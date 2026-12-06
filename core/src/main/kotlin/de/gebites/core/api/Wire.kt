@@ -79,6 +79,21 @@ data class UploadResult(
     val sharedWith: List<String> = emptyList(),
     /** The area of the shared part. */
     val sharedM2: Double = 0.0,
+    /** When the server took the run (the claim's acceptance); null from an older server. */
+    val acceptedAtMs: Long? = null,
+    /** The player deleted this run: it claims nothing and is never taken again (see [DeleteRunResult]). */
+    val deleted: Boolean = false,
+)
+
+/**
+ * `POST /api/v1/runs/{id}/delete`: the run [runId] is deleted (at [deletedAtMs]). Its claim [claimSeq], if it had one,
+ * is retracted by a `retract` link event: replay skips it from the start. Pull the link events to see it.
+ */
+@Serializable
+data class DeleteRunResult(
+    val runId: String,
+    val deletedAtMs: Long,
+    val claimSeq: Long? = null,
 )
 
 @Serializable
@@ -126,6 +141,9 @@ object ApiLimits {
 
     /** A joint link can be voided ("we didn't run together") this long after it was made. */
     const val DISPUTE_WINDOW_MS = 24 * 60 * 60 * 1000L
+
+    /** A run can be deleted this long after the server took it, and only within that season (see `RunDeletion`). */
+    const val DELETE_WINDOW_MS = 7 * 24 * 60 * 60 * 1000L
 
     /** The most a run may span in latitude or in longitude (about 100 km): on foot, no continent-sized claims. */
     const val MAX_RUN_SPAN_DEG = 1.0

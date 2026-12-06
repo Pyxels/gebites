@@ -400,7 +400,19 @@ fun MessageCard(
                 stringResource(R.string.dispute_closed_message)
             }
 
-            UiMessage.DisputeFailed, UiMessage.JoinFailed -> {
+            UiMessage.RunDeleted -> {
+                stringResource(R.string.run_deleted_message)
+            }
+
+            UiMessage.DeleteClosed -> {
+                stringResource(R.string.delete_closed_message)
+            }
+
+            UiMessage.DeleteOffline -> {
+                stringResource(R.string.delete_offline_message)
+            }
+
+            UiMessage.DisputeFailed, UiMessage.JoinFailed, UiMessage.DeleteFailed -> {
                 stringResource(R.string.dispute_failed_message)
             }
 

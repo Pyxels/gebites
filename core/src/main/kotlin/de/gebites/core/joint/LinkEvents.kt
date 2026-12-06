@@ -4,12 +4,14 @@ import de.gebites.core.api.LinkEventDto
 
 /**
  * The link events of the log folded into what [de.gebites.core.territory.World] needs. Events apply in seq order and
- * the last one per claim wins: [VOID] makes the claim solo, [JOIN] links it to its `withSeq`. Unknown kinds (from a
- * newer server) are ignored.
+ * the last one per claim wins: [VOID] makes the claim solo, [JOIN] links it to its `withSeq`. [RETRACT] is final: its
+ * owner deleted the run, and replay skips the claim as if it never existed. Unknown kinds (from a newer server) are
+ * ignored.
  */
 object LinkEvents {
     const val VOID = "void"
     const val JOIN = "join"
+    const val RETRACT = "retract"
 
     /** Claim seq to its link target: null for a voided link. */
     fun overrides(events: List<LinkEventDto>): Map<Long, Long?> {
@@ -34,4 +36,8 @@ object LinkEvents {
         }
         return out
     }
+
+    /** The claims deleted by their owner: replay skips them. */
+    fun retracted(events: List<LinkEventDto>): Set<Long> =
+        events.filter { it.kind == RETRACT }.mapTo(HashSet()) { it.claimSeq }
 }

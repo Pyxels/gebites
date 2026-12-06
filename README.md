@@ -109,6 +109,19 @@ group.
   one who declined can still ask. Either of you can dispute it within 24
   hours of the acceptance.
 
+### Deleting a run
+
+**My runs** (at the end of the standings) lists the runs on this phone,
+newest first, with their date, distance, land, source and whether they are
+uploaded. **Delete** removes a run that should not count, such as a bike ride
+an automation imported by mistake: within 7 days of its upload, and only
+while its month is the current season. It is final and counts from the start,
+as if the run never happened: land it took goes back to whoever held it, the
+points are counted again, and runs that shared land with it as the first of
+their group count as run alone. Deleting an uploaded run needs a connection;
+a run not uploaded yet is just removed. The same GPX file or Health Connect
+session is never imported again, and uploading the run again does nothing.
+
 Poor GPS fixes (worse than 30 m), jumps faster than 43 km/h and standing still
 are filtered out. "Waiting for GPS" shows until the first good fix. A gap
 between fixes (a tunnel, or the app stopped) is bridged by a straight line
@@ -127,7 +140,8 @@ the last 24 hours:
   each route is read only when you pick it and allow it. A gap of more than
   two minutes in a route counts as a pause.
 
-Importing the same file or session again does nothing new.
+Importing the same file or session again does nothing new, and a deleted one
+is not imported again.
 
 ### Notifications
 
@@ -249,8 +263,9 @@ Everything lives in `/var/lib/gebites/gebites.db` (SQLite in WAL mode; the
 service runs as a dynamic user, so the directory is a link into
 `/var/lib/private`). Back it up with `sqlite3 /var/lib/gebites/gebites.db
 ".backup /path/to/backup.db"`, which is safe while the server runs. The claims
-and link events (disputes of shared runs) tables are append-only; the map and
-all scores are replayed from them at start.
+and link events (disputes and joins of shared runs, deleted runs) tables are
+append-only; the map and all scores are replayed from them at start. A deleted
+run keeps its row, marked deleted.
 
 Server updates migrate the database by themselves. An older server refuses to
 open a database written by a newer one.

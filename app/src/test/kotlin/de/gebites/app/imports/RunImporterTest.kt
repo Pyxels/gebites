@@ -1,6 +1,7 @@
 package de.gebites.app.imports
 
 import de.gebites.app.run.RunStore
+import de.gebites.app.run.Tombstones
 import de.gebites.app.run.squareLoop
 import de.gebites.core.TrackPoint
 import de.gebites.core.imports.Imports
@@ -23,7 +24,8 @@ class RunImporterTest {
     /** 2026-12-06 12:00 UTC */
     private var now = 1_796_558_400_000L
     private val store by lazy { RunStore(tmp.root) }
-    private val importer by lazy { RunImporter(store) { now } }
+    private val tombstones by lazy { Tombstones(tmp.root) { now } }
+    private val importer by lazy { RunImporter(store, tombstones) { now } }
 
     /** The 4 ha test square as GPX, one point per second, ending [endedAgoMs] before now. */
     private fun gpx(endedAgoMs: Long = 60_000): ByteArray {
@@ -117,5 +119,35 @@ class RunImporterTest {
         val run = assertIs<ImportResult.Imported>(importer.importHealth("session-gap", points, "p1")).run
         assertEquals(listOf(corner), run.segmentStarts)
         assertEquals(0, LoopDetector.detect(run.points, run.segmentStarts).size)
+    }
+
+    @Test
+    fun aDeletedImportIsNeverImportedAgain() {
+        val run = assertIs<ImportResult.Imported>(importer.importGpx(gpx(), "p1")).run
+        assertEquals(Imports.sourceKey(Imports.KIND_GPX, Imports.sha256Hex(gpx())), run.sourceKey)
+        tombstones.add(run.id, run.sourceKey)
+        store.delete(run.id)
+        assertEquals(ImportResult.Failed(ImportError.Deleted), importer.importGpx(gpx(), "p1"))
+        // By its file, whoever imports it on this phone (a new account, say)
+        assertEquals(ImportResult.Failed(ImportError.Deleted), importer.importGpx(gpx(), "p2"))
+        // Remembered across restarts
+        val again = RunImporter(RunStore(tmp.root), Tombstones(tmp.root)) { now }
+        assertEquals(ImportResult.Failed(ImportError.Deleted), again.importGpx(gpx(), "p1"))
+        assertTrue(store.loadAll().isEmpty())
+        // Another file still imports
+        assertIs<ImportResult.Imported>(importer.importGpx(gpx(endedAgoMs = 120_000), "p1"))
+    }
+
+    @Test
+    fun aDeletedHealthSessionIsNeverImportedAgain() {
+        val points = squareLoop().mapIndexed { i, p -> RoutePoint(now - 600_000 + i * 1_000L, p.lat, p.lon, 5.0) }
+        val run = assertIs<ImportResult.Imported>(importer.importHealth("s1", points, "p1")).run
+        assertEquals("hc:s1", run.sourceKey)
+        tombstones.add(run.id, run.sourceKey)
+        store.delete(run.id)
+        assertTrue(importer.isDeletedHealth("s1", "p1"))
+        assertFalse(importer.isDeletedHealth("s2", "p1"))
+        assertEquals(ImportResult.Failed(ImportError.Deleted), importer.importHealth("s1", points, "p1"))
+        assertIs<ImportResult.Imported>(importer.importHealth("s2", points, "p1"))
     }
 }

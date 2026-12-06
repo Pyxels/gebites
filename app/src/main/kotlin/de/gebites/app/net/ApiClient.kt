@@ -5,6 +5,7 @@ import de.gebites.core.api.ApiLimits
 import de.gebites.core.api.ClaimDto
 import de.gebites.core.api.ColorChange
 import de.gebites.core.api.ColorUsageDto
+import de.gebites.core.api.DeleteRunResult
 import de.gebites.core.api.ErrorDto
 import de.gebites.core.api.JoinProposal
 import de.gebites.core.api.JoinRequestDto
@@ -69,6 +70,9 @@ interface GebitesApi {
 
     /** Declines join request [id]. */
     fun declineJoin(id: String): JoinRequestDto
+
+    /** Deletes my run [runId] for good; its claim, if any, is retracted (pull the link events to see it). */
+    fun deleteRun(runId: String): DeleteRunResult
 }
 
 /** Why a call failed: no answer ([Network]), or an error answer with its HTTP [Http.status] and API [Http.code]. */
@@ -143,6 +147,9 @@ class ApiClient(
 
     override fun declineJoin(id: String): JoinRequestDto =
         call("POST", "/join-requests/${pathSegment(id)}/decline", ByteArray(0), JoinRequestDto.serializer())
+
+    override fun deleteRun(runId: String): DeleteRunResult =
+        call("POST", "/runs/${pathSegment(runId)}/delete", ByteArray(0), DeleteRunResult.serializer())
 
     /** A request id as one URL path segment (ids are UUIDs; anything else is escaped). */
     private fun pathSegment(id: String): String =

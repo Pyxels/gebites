@@ -25,6 +25,12 @@ data class RecordedRun(
     val source: String? = null,
     val segmentStarts: List<Int> = emptyList(),
     val pausedMs: Long = 0,
+    /**
+     * What an import came from, independent of the player: "gpx:<sha-256 of the file>" or "hc:<session id>" (see
+     * [de.gebites.core.imports.Imports.sourceKey]). Kept so a deleted import is never imported again. Null for
+     * recorded runs and imports saved before it existed.
+     */
+    val sourceKey: String? = null,
 ) {
     val durationMs: Long get() = endedAtMs - startedAtMs
 

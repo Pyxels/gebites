@@ -110,6 +110,14 @@ class WireTest {
     }
 
     @Test
+    fun retractedIsOmittedWhenFalse() {
+        assertFalse("retracted" in GebitesJson.encodeToString(ClaimDto.serializer(), claim))
+        val gone = claim.copy(coordinates = emptyList(), retracted = true)
+        assertEquals(gone, GebitesJson.decodeFromString(ClaimDto.serializer(), roundTrip(ClaimDto.serializer(), gone)))
+        assertFalse("deleted" in GebitesJson.encodeToString(UploadResult.serializer(), UploadResult("r1", 0)))
+    }
+
+    @Test
     fun linkEventsRoundTrip() {
         roundTrip(LinkEventDto.serializer(), LinkEventDto(4, "void", 3, null, "p1", 5))
         roundTrip(LinkEventDto.serializer(), LinkEventDto(5, "join", 3, 1, "p1", 6))

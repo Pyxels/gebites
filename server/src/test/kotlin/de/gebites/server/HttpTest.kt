@@ -2,6 +2,8 @@ package de.gebites.server
 
 import de.gebites.core.GebitesJson
 import de.gebites.core.api.ColorUsageDto
+import de.gebites.core.api.DeleteRunResult
+import de.gebites.core.api.ErrorDto
 import de.gebites.core.api.RegisterRequest
 import io.ktor.server.cio.CIO
 import io.ktor.server.engine.EmbeddedServer
@@ -15,6 +17,7 @@ import java.net.URI
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
 
 /** The routes over a real (CIO) server on a free port. */
 class HttpTest {
@@ -45,9 +48,11 @@ class HttpTest {
         port: Int,
         path: String,
         token: String? = null,
+        method: String = "GET",
     ): Pair<Int, String> {
         val c = URI("http://127.0.0.1:$port/api/v1$path").toURL().openConnection() as HttpURLConnection
         try {
+            c.requestMethod = method
             token?.let { c.setRequestProperty("Authorization", "Bearer $it") }
             val status = c.responseCode
             val stream = if (status >= 400) c.errorStream else c.inputStream
@@ -75,6 +80,23 @@ class HttpTest {
         assertEquals(2, counts.sum())
         assertFalse("Ann" in colors)
         assertFalse(ann.player.id in colors)
+    }
+
+    @Test
+    fun deletingARunNeedsItsOwner() {
+        val ann = service.register(RegisterRequest("Ann", 0, "code"))
+        val bob = service.register(RegisterRequest("Bob", 1, "code"))
+        val run = upload(square())
+        service.upload(assertNotNull(service.authenticate(ann.token)), run)
+        val port = start()
+        val path = "/runs/${run.id}/delete"
+        assertEquals(401, get(port, path, method = "POST").first)
+        val (otherStatus, other) = get(port, path, bob.token, "POST")
+        assertEquals(404 to "no_run", otherStatus to GebitesJson.decodeFromString(ErrorDto.serializer(), other).code)
+        val (status, body) = get(port, path, ann.token, "POST")
+        assertEquals(200, status)
+        val result = GebitesJson.decodeFromString(DeleteRunResult.serializer(), body)
+        assertEquals(run.id to 1L, result.runId to result.claimSeq)
     }
 
     private companion object {

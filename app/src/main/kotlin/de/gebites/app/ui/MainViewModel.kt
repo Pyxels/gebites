@@ -31,6 +31,7 @@ import de.gebites.app.run.RecordingState
 import de.gebites.app.run.RunRecorder
 import de.gebites.app.run.RunStore
 import de.gebites.app.run.StopResult
+import de.gebites.app.sync.DeleteOutcome
 import de.gebites.app.sync.DisputeOutcome
 import de.gebites.app.sync.JoinOutcome
 import de.gebites.app.sync.JoinResult
@@ -126,6 +127,17 @@ sealed interface UiMessage {
 
     /** Offline, not allowed (too many open requests), or an older server. */
     data object JoinFailed : UiMessage
+
+    /** The run is deleted; its land went back. */
+    data object RunDeleted : UiMessage
+
+    /** Too late to delete (7 days, or its season is over). */
+    data object DeleteClosed : UiMessage
+
+    /** Deleting needs the server: offline, nothing was deleted. */
+    data object DeleteOffline : UiMessage
+
+    data object DeleteFailed : UiMessage
 }
 
 /** An incoming "we ran together" request: [from] says my run of [myRunAtMs] was run with theirs; [overlapM2] shared. */
@@ -250,6 +262,8 @@ sealed interface Screen {
 
     data object Import : Screen
 
+    data object MyRuns : Screen
+
     data class Summary(
         val summary: RunSummary,
     ) : Screen
@@ -265,6 +279,8 @@ data class UiState(
     val summary: RunSummary? = null,
     val territory: TerritoryRender = TerritoryRender.EMPTY,
     val leaderboardOpen: Boolean = false,
+    /** "My runs", opened from the leaderboard. */
+    val myRunsOpen: Boolean = false,
     val importOpen: Boolean = false,
     val identity: Identity? = null,
     val syncStatus: SyncStatus = SyncStatus.Idle,
@@ -285,7 +301,7 @@ data class UiState(
 ) {
     /**
      * Recording shows the Run screen; else First start until registered; else a pending summary; else the open
-     * Import screen; else the open leaderboard; else the Map.
+     * Import screen; else "My runs"; else the open leaderboard; else the Map.
      */
     val screen: Screen
         get() =
@@ -294,6 +310,7 @@ data class UiState(
                 identity == null -> Screen.FirstStart
                 summary != null -> Screen.Summary(summary)
                 importOpen -> Screen.Import
+                myRunsOpen -> Screen.MyRuns
                 leaderboardOpen -> Screen.Leaderboard
                 else -> Screen.Map
             }
@@ -310,11 +327,12 @@ private class SummaryDraft(
     val kind: SummaryKind,
 )
 
-/** A Health Connect session as listed: [imported] when its run is saved already. */
+/** A Health Connect session as listed: [imported] when its run is saved already, [deleted] when the player deleted it. */
 @Immutable
 data class HealthSessionUi(
     val session: HealthSession,
     val imported: Boolean,
+    val deleted: Boolean = false,
 )
 
 /** The Health Connect card of the Import screen. */
@@ -349,7 +367,7 @@ private const val LAND_MESSAGE_MS = 6_000L
 
 class MainViewModel(
     private val recorder: RunRecorder,
-    runStore: RunStore,
+    private val runStore: RunStore,
     private val claimLog: ClaimLog,
     private val syncStore: SyncStore,
     private val identityStore: IdentityStore,
@@ -364,6 +382,11 @@ class MainViewModel(
     private val permissionProblem = MutableStateFlow<PermissionProblem?>(null)
     private val summaryDraft = MutableStateFlow<SummaryDraft?>(null)
     private val leaderboardOpen = MutableStateFlow(false)
+    private val myRunsOpen = MutableStateFlow(false)
+    private val deleteConfirm = MutableStateFlow<String?>(null)
+
+    /** Runs being deleted: a second delete is ignored until the call ends. */
+    private val deleting = InFlight()
     private val importOpen = MutableStateFlow(false)
     private val disputeConfirm = MutableStateFlow<Long?>(null)
     private val joinPromptId = MutableStateFlow<String?>(null)
@@ -462,7 +485,14 @@ class MainViewModel(
     val ui: StateFlow<UiState> =
         combine(
             combine(recorder.state, runStore.runs, message, permissionProblem, ::UiState),
-            combine(summary, territory, leaderboardOpen, importOpen, identityStore.identity, ::SummaryPart),
+            combine(
+                summary,
+                territory,
+                combine(leaderboardOpen, myRunsOpen, ::Pair),
+                importOpen,
+                identityStore.identity,
+                ::SummaryPart,
+            ),
             combine(
                 sync.status,
                 pendingRuns,
@@ -476,7 +506,8 @@ class MainViewModel(
             state.copy(
                 summary = part.summary,
                 territory = part.territory,
-                leaderboardOpen = part.leaderboardOpen,
+                leaderboardOpen = part.opens.first,
+                myRunsOpen = part.opens.second,
                 importOpen = part.importOpen,
                 identity = part.identity,
                 syncStatus = syncPart.status,
@@ -609,7 +640,7 @@ class MainViewModel(
                 val owners = owners.value
                 val list =
                     withContext(Dispatchers.Default) {
-                        JoinCandidates.of(state.claims, state::rootOf, mySeq, clock()).map {
+                        JoinCandidates.of(state.claims, state::rootOf, mySeq, clock(), state.retracted).map {
                             JoinCandidateUi(it.seq, owners.resolve(it.playerId), it.acceptedAtMs, it.overlapM2)
                         }
                     }
@@ -766,6 +797,61 @@ class MainViewModel(
         leaderboardOpen.value = false
     }
 
+    /** "My runs": the saved runs, newest first, with their status and Delete. */
+    val myRuns: StateFlow<MyRunsUi> =
+        combine(
+            runStore.runs,
+            syncStore.state,
+            claimLog.state,
+            minuteTicks(clock),
+            combine(deleteConfirm, deleting.ids, ::Pair),
+        ) { runs, data, claims, now, (confirm, busy) ->
+            MyRunsUi(buildMyRuns(runs, data, claims, now, busy), confirm)
+        }.flowOn(Dispatchers.Default)
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), MyRunsUi())
+
+    fun openMyRuns() {
+        myRunsOpen.value = true
+    }
+
+    fun closeMyRuns() {
+        myRunsOpen.value = false
+        deleteConfirm.value = null
+    }
+
+    /** Delete on a run of "My runs": asks to confirm first. */
+    fun requestDelete(runId: String) {
+        deleteConfirm.value = runId
+    }
+
+    fun cancelDelete() {
+        deleteConfirm.value = null
+    }
+
+    /** Confirmed: deletes the run (on the server first when it was uploaded); a notice says how it went. */
+    fun confirmDelete() {
+        val runId = deleteConfirm.value ?: return
+        deleteConfirm.value = null
+        if (!deleting.begin(runId)) return
+        viewModelScope.launch {
+            val outcome =
+                try {
+                    sync.deleteRun(runId)
+                } finally {
+                    deleting.end(runId)
+                }
+            if (outcome == DeleteOutcome.Ok && summaryDraft.value?.run?.id == runId) dismissSummary()
+            val message =
+                when (outcome) {
+                    DeleteOutcome.Ok -> UiMessage.RunDeleted
+                    DeleteOutcome.Closed -> UiMessage.DeleteClosed
+                    DeleteOutcome.Offline -> UiMessage.DeleteOffline
+                    DeleteOutcome.Failed -> UiMessage.DeleteFailed
+                }
+            show(message, LAND_MESSAGE_MS)
+        }
+    }
+
     /** Opens the Import screen and looks at Health Connect. */
     fun openImport() {
         importOpen.value = true
@@ -836,7 +922,8 @@ class MainViewModel(
                                             sessions.map { s ->
                                                 val imported =
                                                     me != null && importer.importedHealthRun(s.id, me) != null
-                                                HealthSessionUi(s, imported)
+                                                val deleted = me != null && importer.isDeletedHealth(s.id, me)
+                                                HealthSessionUi(s, imported && !deleted, deleted)
                                             },
                                         )
                                     }
@@ -859,6 +946,8 @@ class MainViewModel(
         if (mutableImport.value.working) return
         mutableImport.update { it.copy(working = true, error = null) }
         viewModelScope.launch {
+            val deleted = withContext(Dispatchers.IO) { importer.isDeletedHealth(session.id, me) }
+            if (deleted) return@launch finishImport(ImportResult.Failed(ImportError.Deleted))
             val already = withContext(Dispatchers.IO) { importer.importedHealthRun(session.id, me) }
             if (already != null) return@launch finishImport(ImportResult.AlreadyImported(already))
             val route =
@@ -1122,7 +1211,8 @@ class MainViewModel(
 private class SummaryPart(
     val summary: RunSummary?,
     val territory: TerritoryRender,
-    val leaderboardOpen: Boolean,
+    /** The leaderboard and "My runs" open. */
+    val opens: Pair<Boolean, Boolean>,
     val importOpen: Boolean,
     val identity: Identity?,
 )

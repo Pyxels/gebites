@@ -3,6 +3,7 @@ package de.gebites.app.run
 import de.gebites.core.GebitesJson
 import de.gebites.core.api.ClaimDto
 import de.gebites.core.api.LinkEventDto
+import de.gebites.core.joint.LinkEvents
 import de.gebites.core.territory.ClaimEffect
 import de.gebites.core.territory.Territory
 import de.gebites.core.territory.TimelineEntry
@@ -22,7 +23,7 @@ private const val LINKS_FILE_NAME = "links.json"
  * The claim log as published: the claims, a [territory] snapshot that later claims do not change, the effect of each
  * claim by seq, the area [timeline] (a copy, one entry per claim) for scoring, and a [version] that grows with each
  * change. Joint runs: the [links] events held, the [groups] (root seq to member seqs) and when each member was
- * [linkedAt].
+ * [linkedAt]. Deleted runs: their [retracted] claims.
  */
 class ClaimState(
     val claims: List<ClaimDto>,
@@ -33,6 +34,8 @@ class ClaimState(
     val links: List<LinkEventDto> = emptyList(),
     val groups: Map<Long, List<Long>> = emptyMap(),
     val linkedAt: Map<Long, Long> = emptyMap(),
+    /** The claims of runs their owner deleted: still in [claims], but replay skips them. */
+    val retracted: Set<Long> = emptySet(),
 ) {
     /** The claims by seq. */
     val claimsBySeq: Map<Long, ClaimDto> by lazy { claims.associateBy { it.seq } }
@@ -48,8 +51,8 @@ class ClaimState(
 /**
  * The phone's copy of the server's claim log in `claims.json` under [filesDir]: claims are only ever appended as the
  * server hands them out ([append]), in seq order, and replayed with core into the territory. The phone never claims
- * itself (rule 7). The link events (disputes of joint runs) live in `links.json` ([addLinkEvents]); they change the
- * past, so a new one replays everything. Blocking; call it off the main thread.
+ * itself (rule 7). The link events (disputes and joins of joint runs, deleted runs) live in `links.json`
+ * ([addLinkEvents]); they change the past, so a new one replays everything. Blocking; call it off the main thread.
  */
 class ClaimLog(
     filesDir: File,
@@ -130,7 +133,8 @@ class ClaimLog(
 
     /**
      * Appends a page of the server's claims: those at or below [lastSeq] are dropped (already held), the rest are
-     * written to the file once, then replayed and published.
+     * written to the file once (without the land of those retracted by an event held already), then replayed and
+     * published.
      */
     @Synchronized
     @Throws(IOException::class)
@@ -138,7 +142,13 @@ class ClaimLog(
         load()
         if (broken) throw IOException("$file is unreadable and could not be moved aside")
         val last = claims.lastOrNull()?.seq ?: 0
-        val fresh = page.filter { it.seq > last }.sortedBy { it.seq }.distinctBy { it.seq }
+        val gone = LinkEvents.retracted(links)
+        val fresh =
+            page
+                .filter { it.seq > last }
+                .sortedBy { it.seq }
+                .distinctBy { it.seq }
+                .map { blankIf(it, gone) }
         if (fresh.isEmpty()) return
         write(file, serializer, claims + fresh)
         claims = claims + fresh
@@ -149,7 +159,7 @@ class ClaimLog(
     /**
      * Adds the server's link events: those already held (by seq) are dropped, the rest are written, then the whole
      * log is replayed from the start (an event changes the past) and published. An event for a claim not held yet
-     * is kept and applies when the claim arrives.
+     * is kept and applies when the claim arrives. A retracted claim's land is dropped from the file (see [append]).
      */
     @Synchronized
     @Throws(IOException::class)
@@ -159,6 +169,14 @@ class ClaimLog(
         val fresh = events.filter { it.seq !in known }.distinctBy { it.seq }
         if (fresh.isEmpty()) return
         val all = (links + fresh).sortedBy { it.seq }
+        // A deleted run's land is nobody's business any more: kept here without it, as the server serves it. First,
+        // so a failure in between leaves the claim marked (skipped) rather than readable
+        val gone = LinkEvents.retracted(all)
+        val blanked = claims.map { blankIf(it, gone) }
+        if (blanked != claims) {
+            write(file, serializer, blanked)
+            claims = blanked
+        }
         write(linksFile, linksSerializer, all)
         links = all
         world = World.replay(claims, links)
@@ -189,6 +207,12 @@ class ClaimLog(
         world = World()
         publish()
     }
+
+    /** [c] without its land (marked retracted) when its seq is in [gone]. */
+    private fun blankIf(
+        c: ClaimDto,
+        gone: Set<Long>,
+    ): ClaimDto = if (c.seq in gone && !c.retracted) c.copy(coordinates = emptyList(), retracted = true) else c
 
     private fun <T> write(
         target: File,
@@ -221,6 +245,7 @@ class ClaimLog(
                     .flatten()
                     .mapNotNull { seq -> world.linkedAt(seq)?.let { seq to it } }
                     .toMap(),
+                LinkEvents.retracted(links) + claims.filter { it.retracted }.map { it.seq },
             )
     }
 }

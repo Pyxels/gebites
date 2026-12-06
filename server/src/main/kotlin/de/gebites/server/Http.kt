@@ -5,6 +5,7 @@ import de.gebites.core.api.ApiLimits
 import de.gebites.core.api.ClaimDto
 import de.gebites.core.api.ColorChange
 import de.gebites.core.api.ColorUsageDto
+import de.gebites.core.api.DeleteRunResult
 import de.gebites.core.api.ErrorDto
 import de.gebites.core.api.JoinProposal
 import de.gebites.core.api.JoinRequestDto
@@ -87,6 +88,13 @@ fun Application.module(
                     val player = call.requirePlayer(service)
                     val req = call.decode(RunUpload.serializer(), ApiLimits.MAX_RUN_BYTES)
                     blocking { service.upload(player, req) }
+                }
+            }
+            post("/runs/{id}/delete") {
+                call.api(DeleteRunResult.serializer()) {
+                    val player = call.requirePlayer(service)
+                    val id = call.parameters["id"].orEmpty()
+                    blocking { service.deleteRun(player, id) }
                 }
             }
             get("/claims") {

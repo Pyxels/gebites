@@ -57,7 +57,7 @@ private val OwnRowShape = RoundedCornerShape(14.dp)
 
 /**
  * The standings: the current season with all rows, then completed seasons, collapsed until tapped, and at the end
- * the entry to the battery and background notice. Pulling down syncs ([refreshing] while it runs).
+ * the entries to "My runs" and to the battery and background notice. Pulling down syncs ([refreshing] while it runs).
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -68,6 +68,7 @@ fun LeaderboardScreen(
     onBack: () -> Unit,
     onChangeColor: () -> Unit,
     onOpenBackgroundNotice: () -> Unit,
+    onOpenMyRuns: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalGebitesColors.current
@@ -120,9 +121,12 @@ fun LeaderboardScreen(
                     onToggle = { expanded = if (key in expanded) expanded - key else expanded + key },
                 )
             }
-            // The battery and background notice, also after "Don't show again"
+            // My runs (to delete one), and the battery and background notice, also after "Don't show again"
             item(key = "background") {
-                TextButton(onClick = onOpenBackgroundNotice) { Text(stringResource(R.string.background_entry)) }
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    TextButton(onClick = onOpenMyRuns) { Text(stringResource(R.string.my_runs_entry)) }
+                    TextButton(onClick = onOpenBackgroundNotice) { Text(stringResource(R.string.background_entry)) }
+                }
             }
         }
     }

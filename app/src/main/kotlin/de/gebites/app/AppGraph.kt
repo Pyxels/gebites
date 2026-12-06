@@ -13,6 +13,7 @@ import de.gebites.app.run.BackgroundCheck
 import de.gebites.app.run.ClaimLog
 import de.gebites.app.run.RunRecorder
 import de.gebites.app.run.RunStore
+import de.gebites.app.run.Tombstones
 import de.gebites.app.sync.SyncEngine
 import de.gebites.app.sync.SyncStore
 import kotlinx.coroutines.CompletableDeferred
@@ -36,12 +37,13 @@ class AppGraph(
     val runStore = RunStore(filesDir)
     val claimLog = ClaimLog(filesDir, clock)
     val syncStore = SyncStore(filesDir, clock)
+    val tombstones = Tombstones(filesDir, clock)
     val recorder = RunRecorder(filesDir, runStore)
 
     /** The API client for a server and token; a factory so tests can put in fakes. */
     val apiFor: (String, String?) -> GebitesApi = ::ApiClient
 
-    val importer = RunImporter(runStore, clock)
+    val importer = RunImporter(runStore, tombstones, clock)
     val health = HealthConnectSource(context)
 
     /** Completed once the start-up loading of the claim log, sync file and runs is done; syncs wait for it. */
@@ -66,6 +68,7 @@ class AppGraph(
             runStore,
             claimLog,
             syncStore,
+            tombstones,
             clock,
             appScope,
             notifier = notifier,

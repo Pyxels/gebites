@@ -26,7 +26,7 @@ import de.gebites.app.ui.map.MapMode
 
 /**
  * One map underneath; on top the Run screen while recording, First start until registered, the summary of a saved
- * run, the Import screen, the leaderboard, or the Map screen.
+ * run, the Import screen, "My runs", the leaderboard, or the Map screen.
  */
 @Composable
 fun GebitesRoot(
@@ -66,6 +66,12 @@ fun GebitesRoot(
     onProposeJoin: (Long) -> Unit,
     onCloseJoinCandidates: () -> Unit,
     onOpenBackgroundNotice: () -> Unit,
+    myRuns: MyRunsUi,
+    onOpenMyRuns: () -> Unit,
+    onCloseMyRuns: () -> Unit,
+    onDeleteRun: (String) -> Unit,
+    onConfirmDeleteRun: () -> Unit,
+    onCancelDeleteRun: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val run = ui.recording as? RecordingState.Recording
@@ -98,14 +104,16 @@ fun GebitesRoot(
                     )
                 }
 
-                Screen.Map, Screen.Leaderboard, Screen.FirstStart, Screen.Import -> {
+                Screen.Map, Screen.Leaderboard, Screen.FirstStart, Screen.Import, Screen.MyRuns -> {
                     BoardMapState(MapMode.Home, savedRuns = ui.runs, territory = ui.territory, pending = ui.pendingLand)
                 }
             }
         }
     Box(modifier.fillMaxSize()) {
         // Hidden from accessibility under the opaque screens
-        val opaque = screen == Screen.Leaderboard || screen == Screen.FirstStart || screen == Screen.Import
+        val opaque =
+            screen == Screen.Leaderboard || screen == Screen.FirstStart || screen == Screen.Import ||
+                screen == Screen.MyRuns
         val mapModifier = if (opaque) Modifier.fillMaxSize().clearAndSetSemantics {} else Modifier.fillMaxSize()
         BoardMap(mapState, follow, onGesture = { follow = false }, mapModifier)
         if (screen == Screen.FirstStart) {
@@ -142,6 +150,9 @@ fun GebitesRoot(
                 onRetryHealth = onRetryHealth,
                 onSession = onHealthSession,
             )
+        } else if (screen == Screen.MyRuns) {
+            BackHandler(onBack = onCloseMyRuns)
+            MyRunsScreen(myRuns, onBack = onCloseMyRuns, onDelete = onDeleteRun)
         } else if (screen == Screen.Leaderboard) {
             BackHandler(onBack = onCloseLeaderboard)
             LeaderboardScreen(
@@ -151,6 +162,7 @@ fun GebitesRoot(
                 onBack = onCloseLeaderboard,
                 onChangeColor = { picking = true },
                 onOpenBackgroundNotice = onOpenBackgroundNotice,
+                onOpenMyRuns = onOpenMyRuns,
             )
         } else {
             MapScreen(
@@ -183,6 +195,10 @@ fun GebitesRoot(
         // From the summary or a "Shared with" notification; not over First start
         if (ui.disputeConfirm != null && ui.identity != null) {
             DisputeDialog(onConfirm = onConfirmDispute, onDismiss = onCancelDispute)
+        }
+        // Deleting a run is final: asked first
+        if (myRuns.confirm != null && screen == Screen.MyRuns) {
+            DeleteRunDialog(onConfirm = onConfirmDeleteRun, onDismiss = onCancelDeleteRun)
         }
         // From a join request notification
         val prompt = ui.joinPrompt

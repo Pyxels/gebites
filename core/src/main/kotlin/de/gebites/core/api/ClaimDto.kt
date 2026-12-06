@@ -19,6 +19,11 @@ data class ClaimDto(
     val coordinates: MultiPolygonCoords,
     val jointWith: Long? = null,
     val jointKind: String? = null,
+    /**
+     * Its owner deleted the run: the claim counts as never made, and the server no longer hands out its land
+     * ([coordinates] empty). Omitted when false.
+     */
+    val retracted: Boolean = false,
 )
 
 /** How a joint claim was matched. */
@@ -31,8 +36,9 @@ object JointKind {
 }
 
 /**
- * One event of the append-only link log: [kind] `void` (the claim [claimSeq] counts as solo from the start, a dispute)
- * or `join` (it is linked to [withSeq]); the last event per claim wins. [playerId] made it at [atMs].
+ * One event of the append-only link log: [kind] `void` (the claim [claimSeq] counts as solo from the start, a dispute),
+ * `join` (it is linked to [withSeq]) or `retract` (its owner deleted the run: the claim counts as never made); the
+ * last event per claim wins, and a retract is final. [playerId] made it at [atMs].
  */
 @Serializable
 data class LinkEventDto(

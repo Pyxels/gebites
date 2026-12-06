@@ -84,6 +84,7 @@ class MainActivity : ComponentActivity() {
                 val score by vm.score.collectAsStateWithLifecycle()
                 val firstStart by vm.firstStart.collectAsStateWithLifecycle()
                 val importUi by vm.importUi.collectAsStateWithLifecycle()
+                val myRuns by vm.myRuns.collectAsStateWithLifecycle()
                 GebitesRoot(
                     ui = ui,
                     score = score,
@@ -129,6 +130,12 @@ class MainActivity : ComponentActivity() {
                     onOpenBackgroundNotice = {
                         vm.showBackgroundNotice(graph.backgroundCheck.status(), beforeRun = false)
                     },
+                    myRuns = myRuns,
+                    onOpenMyRuns = vm::openMyRuns,
+                    onCloseMyRuns = vm::closeMyRuns,
+                    onDeleteRun = vm::requestDelete,
+                    onConfirmDeleteRun = vm::confirmDelete,
+                    onCancelDeleteRun = vm::cancelDelete,
                 )
                 val backgroundNotice by vm.backgroundNotice.collectAsStateWithLifecycle()
                 backgroundNotice?.let { notice ->

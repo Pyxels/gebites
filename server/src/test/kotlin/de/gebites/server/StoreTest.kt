@@ -44,7 +44,7 @@ class StoreTest {
         Store.open(path).use { store ->
             assertEquals(listOf(player), store.loadPlayers())
             assertEquals(run("r1"), store.findRun("r1"))
-            assertEquals(RunRef("p1", 1), store.findRunRef("r1"))
+            assertEquals(RunRef("p1", 1, 3), store.findRunRef("r1"))
             assertNull(store.findRunRef("nope"))
             assertEquals(listOf(ClaimRow(1, "p1", "r1", 5, "[]")), store.loadClaims())
             assertEquals(2L, store.insertRun(run("r3"), ClaimInsert(6, "[]")))
@@ -294,8 +294,9 @@ class StoreTest {
         Store.open(path).use { store ->
             store.insertPlayer(player, token("hash"))
             store.insertRun(run("r1"), ClaimInsert(5, "[]"))
-            // Back to version 4: no join requests yet
+            // Back to version 4: no join requests and no deletions yet
             store.execute("DROP TABLE join_requests")
+            store.execute("ALTER TABLE runs DROP COLUMN deleted_at")
             store.execute("PRAGMA user_version = 4")
         }
         Store.open(path).use { store ->
@@ -304,6 +305,50 @@ class StoreTest {
             assertEquals(1, store.loadClaims().size)
             store.insertJoinRequest(JoinRequestRow("q1", "p1", 1, "p1", 1, 10, "open"))
             assertEquals("1", store.scalar("SELECT count(*) FROM join_requests"))
+        }
+    }
+
+    @Test
+    fun version5IsMigrated() {
+        Store.open(path).use { store ->
+            store.insertPlayer(player, token("hash"))
+            store.insertRun(run("r1"), ClaimInsert(5, "[]"))
+            store.insertRun(run("r2"), null)
+            // Back to version 5: runs cannot be deleted yet
+            store.execute("ALTER TABLE runs DROP COLUMN deleted_at")
+            store.execute("PRAGMA user_version = 5")
+        }
+        Store.open(path).use { store ->
+            assertEquals("${Store.SCHEMA_VERSION}", store.scalar("PRAGMA user_version"))
+            assertEquals(RunRef("p1", 1, 3, null), store.findRunRef("r1"))
+            assertEquals(1L, store.deleteRun("r1", 1, "p1", 20))
+            assertNull(store.deleteRun("r2", null, "p1", 21))
+        }
+        Store.open(path).use { store ->
+            assertEquals(RunRef("p1", 1, 3, 20), store.findRunRef("r1"))
+            assertEquals(RunRef("p1", 1, 3, 21), store.findRunRef("r2"))
+            assertEquals(listOf(LinkEventDto(1, "retract", 1, null, "p1", 20)), store.loadLinkEvents())
+            // The claim row stays: the log is append-only
+            assertEquals(1, store.loadClaims().size)
+        }
+    }
+
+    @Test
+    fun deletingARunIsOneTransaction() {
+        Store.open(path).use { store ->
+            store.insertPlayer(player, token("hash"))
+            store.insertRun(run("r1"), ClaimInsert(5, "[]"))
+            store.insertJoinRequest(JoinRequestRow("q1", "p1", 1, "p1", 1, 10, "open"))
+            // A second delete finds no undeleted run and writes nothing
+            store.deleteRun("r1", 1, "p1", 20, listOf("q1"))
+            assertFailsWith<IllegalStateException> { store.deleteRun("r1", 1, "p1", 21) }
+            assertEquals(1, store.loadLinkEvents().size)
+            assertEquals("expired", store.loadJoinRequests().single().status)
+            // An unknown request rolls the whole delete back
+            store.insertRun(run("r2"), ClaimInsert(6, "[]"))
+            assertFailsWith<IllegalStateException> { store.deleteRun("r2", 2, "p1", 22, listOf("nope")) }
+            assertNull(store.findRunRef("r2")?.deletedAtMs)
+            assertEquals(1, store.loadLinkEvents().size)
         }
     }
 }

@@ -2,10 +2,12 @@ package de.gebites.server
 
 import de.gebites.core.GebitesJson
 import de.gebites.core.PlayerPalette
+import de.gebites.core.RunDeletion
 import de.gebites.core.TrackPoint
 import de.gebites.core.api.ApiLimits
 import de.gebites.core.api.ClaimDto
 import de.gebites.core.api.ColorUsageDto
+import de.gebites.core.api.DeleteRunResult
 import de.gebites.core.api.JoinRequestDto
 import de.gebites.core.api.JoinStatus
 import de.gebites.core.api.JointKind
@@ -111,6 +113,7 @@ class GameService(
                     GebitesJson.decodeFromString(coordsSerializer, row.geometryJson),
                     row.jointWith,
                     row.jointKind,
+                    row.retracted,
                 )
             claims += dto
             claimByRun[dto.runId] = dto
@@ -238,9 +241,10 @@ class GameService(
 
     /**
      * Stores [req] as [player]'s run and claims the land of its loops. Idempotent on the run id: a repeated upload
-     * returns the stored result; another player's run with that id is a conflict. An imported run must have ended
-     * less than 24 hours before, by the server's clock (rule 8), else 422 `stale_import`; this is checked after the
-     * idempotency branch, so a retry of an import accepted earlier still gets its stored result.
+     * returns the stored result (marked `deleted` once the player deleted it); another player's run with that id is a
+     * conflict. An imported run must have ended less than 24 hours before, by the server's clock (rule 8), else 422
+     * `stale_import`; this is checked after the idempotency branch, so a retry of an import accepted earlier still gets
+     * its stored result.
      */
     fun upload(
         player: PlayerRow,
@@ -289,12 +293,12 @@ class GameService(
             if (seq != null) tracks[req.id] = track
             val result =
                 if (seq == null || coords == null) {
-                    UploadResult(req.id, loops.size)
+                    UploadResult(req.id, loops.size, acceptedAtMs = now)
                 } else {
                     val dto = ClaimDto(seq, player.id, req.id, now, coords, joint?.root, joint?.kind)
                     val effect =
                         try {
-                            world.apply(dto).also {
+                            (world.apply(dto) ?: error("new claim $seq is retracted")).also {
                                 claims += dto
                                 claimByRun[dto.runId] = dto
                             }
@@ -394,6 +398,65 @@ class GameService(
         }
 
     /**
+     * Deletes [player]'s run [runId] for good (rule 15): the run is marked deleted, so uploading it again returns
+     * `deleted`, and its claim, if it had one, is retracted by a `retract` link event. Its track and its claim's land
+     * are blanked: `/claims` serves the claim marked [ClaimDto.retracted] without coordinates. Replay then skips the claim from
+     * the start: the land goes back to whoever held it, points are recomputed, and a group it was the root of falls
+     * apart (its members count as solo). Open join requests for the claim are closed. Allowed within
+     * [ApiLimits.DELETE_WINDOW_MS] of the upload and while its season is current ([RunDeletion]). Idempotent: a run
+     * deleted already returns the same answer. 404 `no_run` (unknown, or another player's), 409 `delete_closed`.
+     */
+    fun deleteRun(
+        player: PlayerRow,
+        runId: String,
+    ): DeleteRunResult =
+        lock.withLock {
+            val run = store.findRunRef(runId)
+            if (run == null || run.playerId != player.id) throw ApiException(404, "no_run", "No such run of yours")
+            val claim = claimByRun[runId]
+            run.deletedAtMs?.let { return@withLock DeleteRunResult(runId, it, claim?.seq) }
+            val now = clock()
+            if (!RunDeletion.isOpen(run.uploadedAtMs, now)) {
+                throw ApiException(409, "delete_closed", "Runs can only be deleted for 7 days, within their month")
+            }
+            expireRequests(now)
+            val close =
+                if (claim == null) {
+                    emptyList()
+                } else {
+                    requests.values
+                        .filter {
+                            it.status == JoinStatus.OPEN && (it.fromClaim == claim.seq || it.toClaim == claim.seq)
+                        }.map { it.id }
+                }
+            val seq = store.deleteRun(runId, claim?.seq, player.id, now, close)
+            close.forEach { id ->
+                requests[id] =
+                    requests.getValue(id).copy(status = JoinStatus.EXPIRED, decidedAtMs = now)
+            }
+            tracks.remove(runId)
+            if (claim != null && seq != null) {
+                try {
+                    // Nobody gets its land any more: served blank and marked, as after a restart
+                    val blank = claim.copy(coordinates = emptyList(), retracted = true)
+                    claims[claims.indexOfFirst { it.seq == claim.seq }] = blank
+                    claimByRun[runId] = blank
+                    links += LinkEventDto(seq, LinkEvents.RETRACT, claim.seq, null, player.id, now)
+                    world = World.replay(claims, links)
+                } catch (t: Throwable) {
+                    log.error("Link event {} is stored but could not be applied; stopping", seq, t)
+                    onDiverged(t)
+                    throw t
+                }
+            }
+            log.info("{} deleted run {} (claim {})", player.name, runId, claim?.seq)
+            DeleteRunResult(runId, now, claim?.seq)
+        }
+
+    /** The claims deleted by their owners. */
+    private fun retracted(): Set<Long> = LinkEvents.retracted(links)
+
+    /**
      * "We ran together": [player] proposes to join their claim [fromSeq] with another player's claim [toSeq]; the
      * other player accepts or declines within [JoinCandidates.WINDOW_MS]. 404 `no_claim`, 403 `not_owner` (the
      * first claim is not the player's), 409 `not_candidate` (see [JoinCandidates]), 409 `request_open` (one open
@@ -410,7 +473,7 @@ class GameService(
             val from = world.claim(fromSeq) ?: throw ApiException(404, "no_claim", "No such claim")
             val to = world.claim(toSeq) ?: throw ApiException(404, "no_claim", "No such claim")
             if (from.playerId != player.id) throw ApiException(403, "not_owner", "That run is not yours")
-            if (!JoinCandidates.isCandidate(claims, world::rootOf, fromSeq, toSeq, now)) {
+            if (!JoinCandidates.isCandidate(claims, world::rootOf, fromSeq, toSeq, now, retracted())) {
                 throw ApiException(409, "not_candidate", "These runs cannot be joined")
             }
             val pair = minOf(fromSeq, toSeq) to maxOf(fromSeq, toSeq)
@@ -460,7 +523,7 @@ class GameService(
             expireRequests(now)
             val row = recipientRequest(player, id)
             if (row.status != JoinStatus.OPEN) throw ApiException(409, "request_closed", "The request is closed")
-            if (!JoinCandidates.isCandidate(claims, world::rootOf, row.fromClaim, row.toClaim, now)) {
+            if (!JoinCandidates.isCandidate(claims, world::rootOf, row.fromClaim, row.toClaim, now, retracted())) {
                 store.setJoinRequestStatus(row.id, JoinStatus.DECLINED, now)
                 requests[row.id] = row.copy(status = JoinStatus.DECLINED, decidedAtMs = now)
                 throw ApiException(409, "not_candidate", "These runs cannot be joined any more")
@@ -556,7 +619,10 @@ class GameService(
     ): UploadResult? {
         val run = store.findRunRef(runId) ?: return null
         if (run.playerId != player.id) throw ApiException(409, "run_conflict", "Another player uploaded this run id")
-        val claim = claimByRun[runId] ?: return UploadResult(runId, run.loops)
+        // Deleted for good: a re-upload (an automation, a phone that lost its sync state) never brings it back
+        val acceptedAtMs = run.uploadedAtMs
+        if (run.deletedAtMs != null) return UploadResult(runId, run.loops, acceptedAtMs = acceptedAtMs, deleted = true)
+        val claim = claimByRun[runId] ?: return UploadResult(runId, run.loops, acceptedAtMs = acceptedAtMs)
         return result(runId, run.loops, claim, world.effects.getValue(claim.seq))
     }
 
@@ -576,6 +642,7 @@ class GameService(
             jointWith = effect.jointWith,
             sharedWith = if (effect.jointWith == null) emptyList() else effect.owners - claim.playerId,
             sharedM2 = effect.sharedM2,
+            acceptedAtMs = claim.acceptedAtMs,
         )
 
     /** The group a new claim joins, and how it matched. */
@@ -586,8 +653,8 @@ class GameService(
 
     /**
      * The group [player]'s new claim with [track] joins, if any: other players' claims accepted in the last
-     * [JointMatcher.CLAIM_WINDOW_MS] (newest first, at most [MAX_CANDIDATES]) are matched, groups that hold the
-     * player already are skipped. Of the groups with a match, the one with the most matched claims wins, then one
+     * [JointMatcher.CLAIM_WINDOW_MS] (newest first, at most [MAX_CANDIDATES]; deleted runs are skipped) are matched,
+     * groups that hold the player already are skipped. Of the groups with a match, the one with the most matched claims wins, then one
      * with a "together" match, then the oldest. Call under the lock.
      */
     private fun findJoint(
@@ -601,7 +668,7 @@ class GameService(
         for (k in claims.indices.reversed()) {
             val c = claims[k]
             if (now - c.acceptedAtMs > JointMatcher.CLAIM_WINDOW_MS) break
-            if (c.playerId == player.id) continue
+            if (c.playerId == player.id || world.isRetracted(c.seq)) continue
             if (++looked > MAX_CANDIDATES) break
             val root = world.rootOf(c.seq)
             if (player.id in world.groupPlayers(root)) continue

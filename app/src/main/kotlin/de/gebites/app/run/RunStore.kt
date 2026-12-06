@@ -40,6 +40,15 @@ class RunStore(
             mutableRuns.update { runs -> (runs.filter { it.id != run.id } + run).sortedBy { it.startedAtMs } }
         }
 
+    /** Deletes the run file [id] (nothing when there is none); throws [IOException] when it stays. */
+    @Throws(IOException::class)
+    fun delete(id: String): Unit =
+        synchronized(lock) {
+            val file = File(dir, "$id.json")
+            if (file.exists() && !file.delete()) throw IOException("cannot delete $file")
+            mutableRuns.update { runs -> runs.filter { it.id != id } }
+        }
+
     /** Whether the run [id] has been saved. */
     fun has(id: String): Boolean = File(dir, "$id.json").isFile
 

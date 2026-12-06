@@ -278,9 +278,9 @@ private fun SessionRow(
                 overflow = TextOverflow.Ellipsis,
             )
         }
-        if (item.imported) {
+        if (item.imported || item.deleted) {
             Text(
-                stringResource(R.string.health_imported),
+                stringResource(if (item.deleted) R.string.health_deleted else R.string.health_imported),
                 Modifier
                     .background(colors.surface, CircleShape)
                     .padding(horizontal = 10.dp, vertical = 4.dp),
@@ -377,4 +377,5 @@ private fun errorText(error: ImportError): Int =
         ImportError.NoRoute -> R.string.import_error_no_route
         ImportError.RouteDenied -> R.string.import_error_route_denied
         ImportError.HealthFailed -> R.string.import_error_health
+        ImportError.Deleted -> R.string.import_error_deleted
     }

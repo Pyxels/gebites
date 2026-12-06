@@ -22,10 +22,16 @@ data class TimelineEntry(
  * The claim is joint only when the target is a known earlier claim and the claim's player is not in that group yet;
  * otherwise it is solo. So replay is total and deterministic on any log. [joinedAtMs] holds the time of a manual join
  * per claim (see [linkedAt]).
+ *
+ * The [retracted] claims (runs their owner deleted), and claims marked [ClaimDto.retracted] (whose land the server no
+ * longer hands out; their geometry is not read), are skipped entirely, as if they never existed: no territory, no
+ * timeline entry, no effect, and a claim linked to one falls back to solo (its target is unknown). So the claim and
+ * its `retract` event may arrive in either order.
  */
 class World(
     private val overrides: Map<Long, Long?> = emptyMap(),
     private val joinedAtMs: Map<Long, Long> = emptyMap(),
+    private val retracted: Set<Long> = emptySet(),
 ) {
     val territory = Territory()
     private val mutableTimeline = ArrayList<TimelineEntry>()
@@ -36,6 +42,7 @@ class World(
     private val members = LinkedHashMap<Long, MutableList<Long>>()
     private val unions = HashMap<Long, MultiPolygon>()
     private val linkTimes = HashMap<Long, Long>()
+    private val markedRetracted = HashSet<Long>()
 
     /** One entry per claim, in seq order. */
     val timeline: List<TimelineEntry> get() = mutableTimeline
@@ -67,9 +74,20 @@ class World(
      */
     fun linkedAt(seq: Long): Long? = linkTimes[seq]
 
-    /** Applies the next claim; its seq must be above every earlier one (a later claim wins). */
-    fun apply(c: ClaimDto): ClaimEffect {
+    /** Whether claim [seq] was deleted by its owner (skipped by replay). */
+    fun isRetracted(seq: Long): Boolean = seq in retracted || seq in markedRetracted
+
+    /**
+     * Applies the next claim; its seq must be above every earlier one (a later claim wins). Null for a retracted
+     * claim, which changes nothing.
+     */
+    fun apply(c: ClaimDto): ClaimEffect? {
         require(c.seq > lastSeq) { "claim seq ${c.seq} not after $lastSeq" }
+        if (c.seq in retracted || c.retracted) {
+            if (c.retracted) markedRetracted += c.seq
+            lastSeq = c.seq
+            return null
+        }
         val g = GeoCodec.fromCoords(c.coordinates)
         val target = if (c.seq in overrides) overrides[c.seq] else c.jointWith
         val root = target?.takeIf { it < c.seq && it in refs }?.let(::rootOf)
@@ -101,7 +119,7 @@ class World(
             claims: List<ClaimDto>,
             links: List<LinkEventDto> = emptyList(),
         ): World =
-            World(LinkEvents.overrides(links), LinkEvents.joinedAt(links)).also { w ->
+            World(LinkEvents.overrides(links), LinkEvents.joinedAt(links), LinkEvents.retracted(links)).also { w ->
                 claims.sortedBy { it.seq }.forEach(w::apply)
             }
     }

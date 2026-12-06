@@ -26,10 +26,13 @@ data class TokenRow(
     val createdAtMs: Long,
 )
 
-/** The owner and loop count of a stored run, without its track. */
+/** The owner, loop count, upload time and deletion of a stored run, without its track. */
 data class RunRef(
     val playerId: String,
     val loops: Int,
+    val uploadedAtMs: Long,
+    /** When its player deleted it; null while it counts. */
+    val deletedAtMs: Long? = null,
 )
 
 /**
@@ -57,11 +60,14 @@ data class ClaimRow(
     val geometryJson: String,
     val jointWith: Long? = null,
     val jointKind: String? = null,
+    /** Its run was deleted: the claim is retracted and [geometryJson] is blanked ("[]"). */
+    val retracted: Boolean = false,
 )
 
 /**
  * The SQLite database: one connection, plain JDBC, WAL. Blocking and not thread-safe: [GameService] serialises every
- * call. The claims table is append-only.
+ * call. The claims table is append-only; a deleted run keeps its claim row, retracted by a link event, but its track
+ * and its claim's geometry are blanked so nobody can read them any more.
  */
 class Store private constructor(
     private val connection: Connection,
@@ -126,11 +132,59 @@ class Store private constructor(
             TokenRow(it.getString(1), it.getString(2), it.getLong(3))
         }
 
-    /** Who uploaded the run [id] and how many loops it had; null when unknown. Reads no track. */
+    /** Who uploaded the run [id], how many loops it had, when, and whether it is deleted; null when unknown. */
     fun findRunRef(id: String): RunRef? =
-        connection.prepareStatement("SELECT player_id, loops FROM runs WHERE id = ?").use { st ->
-            st.setString(1, id)
-            st.executeQuery().use { rs -> if (rs.next()) RunRef(rs.getString(1), rs.getInt(2)) else null }
+        connection
+            .prepareStatement("SELECT player_id, loops, uploaded_at, deleted_at FROM runs WHERE id = ?")
+            .use { st ->
+                st.setString(1, id)
+                st.executeQuery().use { rs ->
+                    if (rs.next()) {
+                        RunRef(rs.getString(1), rs.getInt(2), rs.getLong(3), rs.getLong(4).takeUnless { rs.wasNull() })
+                    } else {
+                        null
+                    }
+                }
+            }
+
+    /**
+     * Deletes run [runId] at [atMs] in one transaction: marks the run and blanks its track, blanks the geometry of its
+     * claim [claimSeq] (when it had one) and appends a `retract` link event for it, and closes the open join requests
+     * [closeRequests] as expired. Returns the event's seq, null without a claim.
+     */
+    fun deleteRun(
+        runId: String,
+        claimSeq: Long?,
+        playerId: String,
+        atMs: Long,
+        closeRequests: List<String> = emptyList(),
+    ): Long? =
+        transaction {
+            val changed =
+                connection
+                    .prepareStatement(
+                        "UPDATE runs SET deleted_at = ?, track_json = '[]', segment_starts = '[]' " +
+                            "WHERE id = ? AND deleted_at IS NULL",
+                    ).use {
+                        it.setLong(1, atMs)
+                        it.setString(2, runId)
+                        it.executeUpdate()
+                    }
+            check(changed == 1) { "no undeleted run $runId" }
+            closeRequests.forEach { setJoinRequestStatus(it, "expired", atMs) }
+            claimSeq?.let { seq ->
+                val blanked =
+                    connection
+                        .prepareStatement(
+                            "UPDATE claims SET geometry_json = '[]' WHERE seq = ? AND run_id = ?",
+                        ).use {
+                            it.setLong(1, seq)
+                            it.setString(2, runId)
+                            it.executeUpdate()
+                        }
+                check(blanked == 1) { "claim $seq is not of run $runId" }
+                insertLinkEvent("retract", seq, null, playerId, atMs)
+            }
         }
 
     fun findRun(id: String): RunRow? =
@@ -188,10 +242,11 @@ class Store private constructor(
             }
         }
 
-    /** Every claim, in seq order. */
+    /** Every claim, in seq order; those of deleted runs marked retracted. */
     fun loadClaims(): List<ClaimRow> =
         query(
-            "SELECT seq, player_id, run_id, accepted_at, geometry_json, joint_with, joint_kind FROM claims ORDER BY seq",
+            "SELECT c.seq, c.player_id, c.run_id, c.accepted_at, c.geometry_json, c.joint_with, c.joint_kind, " +
+                "r.deleted_at IS NOT NULL FROM claims c JOIN runs r ON r.id = c.run_id ORDER BY c.seq",
         ) {
             ClaimRow(
                 it.getLong(1),
@@ -201,10 +256,11 @@ class Store private constructor(
                 it.getString(5),
                 it.getLong(6).takeUnless { _ -> it.wasNull() },
                 it.getString(7),
+                it.getInt(8) != 0,
             )
         }
 
-    /** Appends a link event (`void` or `join`) for claim [claimSeq]; returns its seq. */
+    /** Appends a link event (`void`, `join` or `retract`) for claim [claimSeq]; returns its seq. */
     fun insertLinkEvent(
         kind: String,
         claimSeq: Long,
@@ -398,11 +454,14 @@ class Store private constructor(
     }
 
     companion object {
-        const val SCHEMA_VERSION = 5
+        const val SCHEMA_VERSION = 6
 
         private val startsSerializer = ListSerializer(Int.serializer())
 
-        /** Append-only: `void` makes a claim solo, `join` links it to `with_seq`; the last event per claim wins. */
+        /**
+         * Append-only: `void` makes a claim solo, `join` links it to `with_seq`, `retract` deletes it (final); the last
+         * event per claim wins.
+         */
         private val LINK_EVENTS =
             """
             CREATE TABLE link_events(seq INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL,
@@ -449,6 +508,8 @@ class Store private constructor(
                     ),
                 // Join requests ("we ran together" by consent): workflow state, only an accepted one reaches the log
                 4 to JOIN_REQUESTS,
+                // Deleting runs: a deleted run stays (its id is never taken again), marked; its claim is retracted
+                5 to listOf("ALTER TABLE runs ADD COLUMN deleted_at INTEGER"),
             )
 
         private val SCHEMA =
@@ -465,7 +526,7 @@ class Store private constructor(
                 CREATE TABLE runs(id TEXT PRIMARY KEY, player_id TEXT NOT NULL REFERENCES players(id),
                   started_at INTEGER NOT NULL, ended_at INTEGER NOT NULL, uploaded_at INTEGER NOT NULL,
                   imported INTEGER NOT NULL, loops INTEGER NOT NULL, track_json TEXT NOT NULL,
-                  segment_starts TEXT NOT NULL DEFAULT '[]')
+                  segment_starts TEXT NOT NULL DEFAULT '[]', deleted_at INTEGER)
                 """.trimIndent(),
                 """
                 CREATE TABLE claims(seq INTEGER PRIMARY KEY AUTOINCREMENT, player_id TEXT NOT NULL REFERENCES players(id),

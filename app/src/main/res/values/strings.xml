@@ -217,4 +217,26 @@
     <string name="background_start_run">Start run</string>
     <string name="background_never">Don\'t show again</string>
     <string name="background_entry">Recording with the screen off</string>
+    <string name="my_runs_entry">My runs</string>
+    <string name="my_runs_title">My runs</string>
+    <string name="my_runs_hint">Delete a run that should not count, such as a bike ride imported by mistake. Land it claimed goes back to the players who held it. Runs can be deleted for 7 days after upload, within their month.</string>
+    <string name="my_runs_empty">No runs on this phone yet.</string>
+    <string name="run_details">%1$s km · %2$s</string>
+    <string name="run_details_land">%1$s km · %2$s ha · %3$s</string>
+    <string name="run_source_recorded">Recorded</string>
+    <string name="run_source_gpx">GPX file</string>
+    <string name="run_source_health">Health Connect</string>
+    <string name="run_status_pending">Waiting for upload</string>
+    <string name="run_status_uploaded">Uploaded</string>
+    <string name="run_status_rejected">Not accepted</string>
+    <string name="run_status_deleted">Deleted</string>
+    <string name="delete_run">Delete</string>
+    <string name="delete_run_title">Delete this run?</string>
+    <string name="delete_run_text">Land it claimed goes back to the players who held it. This can\'t be undone.</string>
+    <string name="delete_run_confirm">Delete</string>
+    <string name="run_deleted_message">Run deleted</string>
+    <string name="delete_closed_message">Too late: runs can only be deleted for 7 days, within their month</string>
+    <string name="delete_offline_message">Deleting a run needs a connection. Try again when you are online.</string>
+    <string name="import_error_deleted">You deleted this run, so it can\'t be imported again</string>
+    <string name="health_deleted">Deleted</string>
 </resources>

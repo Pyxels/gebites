@@ -12,6 +12,7 @@ import de.gebites.app.notify.SharedNotices
 import de.gebites.app.notify.TakenNotices
 import de.gebites.app.run.ClaimLog
 import de.gebites.app.run.RunStore
+import de.gebites.app.run.Tombstones
 import de.gebites.core.api.ApiLimits
 import de.gebites.core.api.PlayerDto
 import de.gebites.core.api.RegisterRequest
@@ -88,6 +89,21 @@ sealed interface JoinOutcome {
     data object Failed : JoinOutcome
 }
 
+/** How deleting a run went. */
+sealed interface DeleteOutcome {
+    /** Deleted: on the server (when it was uploaded) and on this phone. */
+    data object Ok : DeleteOutcome
+
+    /** Too late: more than 7 days after the upload, or its season is over. */
+    data object Closed : DeleteOutcome
+
+    /** No answer from the server; nothing was deleted (and nothing is queued). */
+    data object Offline : DeleteOutcome
+
+    /** Anything else (not this player's run, an older server, the phone's files). */
+    data object Failed : DeleteOutcome
+}
+
 /** Builds the API client for a server address and token. */
 typealias ApiFactory = (url: String, token: String?) -> GebitesApi
 
@@ -103,6 +119,8 @@ class SyncEngine(
     private val runStore: RunStore,
     private val claimLog: ClaimLog,
     private val syncStore: SyncStore,
+    /** The runs this player deleted; a deleted run is never imported again. */
+    private val tombstones: Tombstones,
     private val clock: () -> Long,
     private val scope: CoroutineScope,
     /** Where [register] and [rejoin] do their network and file work, whatever thread calls them. */
@@ -188,6 +206,7 @@ class SyncEngine(
         mutableStatus.value = SyncStatus.Running
         val api = apiFor(me.serverUrl, me.token)
         try {
+            retryUnconfirmed(api)
             val uploadsFailed = uploadPending(api)
             val players = api.players()
             syncStore.update { it.copy(players = players) }
@@ -422,6 +441,161 @@ class SyncEngine(
     }
 
     /**
+     * Deletes the run [runId] for good (rule 15), under the mutex so no upload runs meanwhile. The server is asked
+     * first, whatever this phone thinks the run's status is (an upload whose answer got lost, or a lost `sync.json`,
+     * leaves a run on the server that looks pending here). Then:
+     * - deleted there: the link events are pulled in order (the `retract` replays the world; the answer is never
+     *   stored by itself), and the run is forgotten here;
+     * - `no_run` (the server never had it): forgotten here;
+     * - too late (`delete_closed`): [DeleteOutcome.Closed], nothing changes;
+     * - no answer (or a 5xx): an uploaded run stays ([DeleteOutcome.Offline], nothing queued); a run that looks
+     *   pending or refused is forgotten here anyway, with an unconfirmed tombstone the next sync retries on the server
+     *   ([retryUnconfirmed]);
+     * - a 404 from an older server without deleting: pending or refused runs are forgotten here, uploaded ones fail.
+     * Forgetting means remembering the run as deleted (so no import brings it back) and deleting its file. A 401 also
+     * sets [SyncStatus.Unauthorized].
+     */
+    suspend fun deleteRun(runId: String): DeleteOutcome {
+        val outcome =
+            withContext(io) {
+                mutex.withLock {
+                    val result = syncStore.state.value.results[runId]
+                    val uploaded = result != null && !result.deleted
+                    val me = identity.identity.value
+                    var confirmed = true
+                    if (me != null) {
+                        val api = apiFor(me.serverUrl, me.token)
+                        try {
+                            api.deleteRun(runId)
+                            pullLinksQuietly(api)
+                        } catch (e: ApiError) {
+                            when (val step = deleteError(e, uploaded)) {
+                                DeleteStep.Forget -> Unit
+                                DeleteStep.ForgetUnconfirmed -> confirmed = false
+                                is DeleteStep.Stop -> return@withLock step.outcome
+                            }
+                        }
+                    } else if (uploaded) {
+                        return@withLock DeleteOutcome.Failed
+                    }
+                    try {
+                        forgetRun(runId, confirmed)
+                        DeleteOutcome.Ok
+                    } catch (_: IOException) {
+                        // Deleted on the server (a retry is idempotent), but the phone's files could not follow
+                        DeleteOutcome.Failed
+                    }
+                }
+            }
+        if (outcome == DeleteOutcome.Ok) requestSync()
+        return outcome
+    }
+
+    /** What to do after the server refused or did not answer a delete. */
+    private sealed interface DeleteStep {
+        data object Forget : DeleteStep
+
+        data object ForgetUnconfirmed : DeleteStep
+
+        data class Stop(
+            val outcome: DeleteOutcome,
+        ) : DeleteStep
+    }
+
+    private fun deleteError(
+        e: ApiError,
+        uploaded: Boolean,
+    ): DeleteStep {
+        val noAnswer = e !is ApiError.Http || e.status >= SERVER_ERROR
+        return when {
+            noAnswer && uploaded -> {
+                DeleteStep.Stop(DeleteOutcome.Offline)
+            }
+
+            noAnswer -> {
+                DeleteStep.ForgetUnconfirmed
+            }
+
+            e !is ApiError.Http -> {
+                DeleteStep.Stop(DeleteOutcome.Failed)
+            }
+
+            e.status == UNAUTHORIZED -> {
+                mutableStatus.value = SyncStatus.Unauthorized
+                DeleteStep.Stop(DeleteOutcome.Failed)
+            }
+
+            e.code == "delete_closed" -> {
+                DeleteStep.Stop(DeleteOutcome.Closed)
+            }
+
+            e.status == NOT_FOUND && e.code == "no_run" -> {
+                DeleteStep.Forget
+            }
+
+            // An older server without deleting: only what never reached it can go
+            e.status == NOT_FOUND && !uploaded -> {
+                DeleteStep.Forget
+            }
+
+            else -> {
+                DeleteStep.Stop(DeleteOutcome.Failed)
+            }
+        }
+    }
+
+    /** Link events after a delete, best effort: the next sync pulls them anyway. */
+    private fun pullLinksQuietly(api: GebitesApi) {
+        try {
+            pullLinks(api)
+        } catch (_: ApiError) {
+            // The next sync
+        } catch (_: IOException) {
+            // The same
+        }
+    }
+
+    /**
+     * Runs deleted here while the server did not answer: deletes them there too. Confirmed once deleted, unknown
+     * there (`no_run`), too late (`delete_closed`) or unknown to an older server (404); kept on no answer or a 5xx. A
+     * 401 ends the sync. Before the uploads, so nothing deleted here is uploaded meanwhile.
+     */
+    private fun retryUnconfirmed(api: GebitesApi) {
+        for (runId in tombstones.unconfirmed()) {
+            try {
+                api.deleteRun(runId)
+            } catch (e: ApiError) {
+                if (e !is ApiError.Http || e.status >= SERVER_ERROR) return
+                if (e.status == UNAUTHORIZED) throw e
+                if (e.status != NOT_FOUND && e.code != "delete_closed") continue
+            }
+            tombstones.confirm(runId)
+        }
+    }
+
+    /**
+     * The run [runId] is deleted (on the server, or it never got there): tombstone first (with its import source;
+     * [serverConfirmed] false while the server may still hold it), then its upload status (a result is marked
+     * deleted, a refusal dropped), then the file. Call under the mutex.
+     */
+    @Throws(IOException::class)
+    private fun forgetRun(
+        runId: String,
+        serverConfirmed: Boolean = true,
+    ) {
+        tombstones.add(runId, runStore.load(runId)?.sourceKey, serverConfirmed)
+        syncStore.update { d ->
+            val result = d.results[runId]
+            if (result != null) {
+                d.copy(results = d.results + (runId to result.copy(deleted = true)))
+            } else {
+                d.copy(rejected = d.rejected - runId)
+            }
+        }
+        runStore.delete(runId)
+    }
+
+    /**
      * Takes this player's name and colour from the server's list when they differ, so a colour change whose answer
      * got lost still shows here after the next sync.
      */
@@ -533,9 +707,26 @@ class SyncEngine(
                 .pending(runStore.runs.value)
                 .sortedBy { it.endedAtMs }
         for (run in pending) {
+            // Deleted, but the phone stopped half way (the file stayed): finish it, never upload it
+            if (tombstones.isDeleted(run.id)) {
+                try {
+                    forgetRun(run.id)
+                } catch (_: IOException) {
+                    // Not uploaded anyway; the next sync tries again
+                }
+                continue
+            }
             try {
                 val result = api.uploadRun(run.toUpload())
                 syncStore.update { it.copy(results = it.results + (run.id to result)) }
+                // Deleted before (this phone lost its sync state, say): done, and it stays deleted here too
+                if (result.deleted) {
+                    try {
+                        forgetRun(run.id)
+                    } catch (_: IOException) {
+                        // It is done as far as uploads go; the list shows it as deleted
+                    }
+                }
             } catch (e: ApiError.Http) {
                 when {
                     e.status == UNAUTHORIZED -> throw e
@@ -607,6 +798,7 @@ class SyncEngine(
 
     private companion object {
         const val UNAUTHORIZED = 401
+        const val SERVER_ERROR = 500
         private const val TAG = "SyncEngine"
         const val NOT_FOUND = 404
 

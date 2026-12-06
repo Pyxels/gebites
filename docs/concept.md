@@ -80,6 +80,16 @@ with its own leaderboard.
     one who declined can still ask. Either can dispute within 24 hours of the
     acceptance.
 
+## Deleting runs
+
+15. You can delete a run of yours, for example a bike ride an automation
+    imported by mistake, within 7 days of its sync and while its season is
+    still running (finished seasons stay frozen). Deleting is final and works
+    from the start, as if the run never existed: land it took goes back to
+    whoever held it, points are counted again, and runs that shared land with
+    it as the first of their group count as run alone. A deleted run is never
+    matched or joined, and the same run or import never comes back.
+
 ## Screens
 
 - Map: the shared territory in each player's color with a badge per owner, a
@@ -88,6 +98,7 @@ with its own leaderboard.
 - Run: live track, distance, time, loops closed so far.
 - Run summary: area claimed, from whom, shared with whom.
 - Leaderboard: this month's full standings, past months.
+- My runs: the runs on the phone with their status, and Delete.
 - First start: name, color, invite code.
 
 ## Milestones

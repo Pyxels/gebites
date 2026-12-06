@@ -13,7 +13,8 @@ import de.gebites.core.geo.GeoCodec
  * [MIN_OVERLAP_M2], and they are not in the same group. The later claim must be its own group root (a member of a
  * joint run would be pulled out of its group; a claim solo after a dispute qualifies), and no player of its group may
  * be in the earlier claim's group yet (else replay would keep it solo, and two joins of one later claim cannot both
- * apply). Pure.
+ * apply). Claims deleted by their owner ([retracted], see [LinkEvents.retracted], or marked
+ * [ClaimDto.retracted]) are never candidates and never qualify. Pure.
  */
 object JoinCandidates {
     const val WINDOW_MS = 24 * 60 * 60 * 1000L
@@ -31,18 +32,20 @@ object JoinCandidates {
 
     /**
      * The candidates for my claim [mySeq] among [claims] (the replayed log; [rootOf] gives a claim's group root as
-     * the world applied it), the largest overlap first. Empty when [mySeq] is unknown.
+     * the world applied it), the largest overlap first. Empty when [mySeq] is unknown or retracted.
      */
     fun of(
         claims: List<ClaimDto>,
         rootOf: (Long) -> Long,
         mySeq: Long,
         nowMs: Long,
+        retracted: Set<Long> = emptySet(),
     ): List<Candidate> {
-        val groups = Groups(claims, rootOf)
+        val live = claims.filter { it.seq !in retracted && !it.retracted }
+        val groups = Groups(live, rootOf)
         val mine = groups.claim(mySeq) ?: return emptyList()
         val g = GeoCodec.fromCoords(mine.coordinates)
-        return claims
+        return live
             .filter {
                 it.playerId != mine.playerId && within(it, mine) && fresh(it, mine, nowMs) && groups.joinable(it, mine)
             }.mapNotNull { c ->
@@ -58,19 +61,21 @@ object JoinCandidates {
         aSeq: Long,
         bSeq: Long,
         nowMs: Long,
+        retracted: Set<Long> = emptySet(),
     ): Boolean {
-        val groups = Groups(claims, rootOf)
+        if (aSeq in retracted || bSeq in retracted) return false
+        val groups = Groups(claims.filter { it.seq !in retracted && !it.retracted }, rootOf)
         val a = groups.claim(aSeq) ?: return false
         val b = groups.claim(bSeq) ?: return false
         if (a.playerId == b.playerId || !within(a, b) || !fresh(a, b, nowMs) || !groups.joinable(a, b)) return false
         return overlap(GeoCodec.fromCoords(a.coordinates), b) != null
     }
 
-    /** The land claims [a] and [b] have in common, m². */
+    /** The land claims [a] and [b] have in common, m²; 0 when either is retracted (its land is gone). */
     fun overlapM2(
         a: ClaimDto,
         b: ClaimDto,
-    ): Double = overlap(GeoCodec.fromCoords(a.coordinates), b, 0.0) ?: 0.0
+    ): Double = if (a.retracted || b.retracted) 0.0 else overlap(GeoCodec.fromCoords(a.coordinates), b, 0.0) ?: 0.0
 
     /** The later of [a] and [b] was accepted no longer than [WINDOW_MS] before [nowMs]. */
     private fun fresh(

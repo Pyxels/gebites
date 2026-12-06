@@ -48,6 +48,7 @@ object JoinNotices {
         state: ClaimState,
         request: JoinRequestDto,
     ): Double {
+        if (request.fromClaimSeq in state.retracted || request.toClaimSeq in state.retracted) return 0.0
         val a = state.claimsBySeq[request.fromClaimSeq] ?: return 0.0
         val b = state.claimsBySeq[request.toClaimSeq] ?: return 0.0
         return try {
@@ -57,7 +58,10 @@ object JoinNotices {
         }
     }
 
-    /** `join` events after [afterSeq] made by others on a claim of [meId]: requests of mine they accepted. */
+    /**
+     * `join` events after [afterSeq] made by others on a claim of [meId]: requests of mine they accepted. Joins of a
+     * claim deleted since are no news.
+     */
     fun accepted(
         state: ClaimState,
         meId: String,
@@ -66,6 +70,7 @@ object JoinNotices {
         state.links
             .filter { e ->
                 e.seq > afterSeq && e.kind == LinkEvents.JOIN && e.playerId != meId &&
+                    e.claimSeq !in state.retracted && e.withSeq?.let { it in state.retracted } != true &&
                     (
                         state.claimsBySeq[e.claimSeq]?.playerId == meId ||
                             e.withSeq?.let { state.claimsBySeq[it]?.playerId } == meId

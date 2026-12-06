@@ -1,6 +1,7 @@
 package de.gebites.app.imports
 
 import de.gebites.app.run.RunStore
+import de.gebites.app.run.Tombstones
 import de.gebites.core.RecordedRun
 import de.gebites.core.TrackPoint
 import de.gebites.core.gpx.Gpx
@@ -37,6 +38,9 @@ enum class ImportError {
     NoRoute,
     RouteDenied,
     HealthFailed,
+
+    /** The player deleted this run: it is never imported again. */
+    Deleted,
 }
 
 /** What an import did. */
@@ -58,11 +62,12 @@ sealed interface ImportResult {
 
 /**
  * Turns GPX files and Health Connect routes into saved runs. Ids are deterministic (per player and file or session),
- * so a second import finds the first. A run that may not claim (ended 24 hours ago or more) is not saved. Blocking;
- * call it off the main thread.
+ * so a second import finds the first. A run that may not claim (ended 24 hours ago or more) is not saved, and neither
+ * is one the player deleted ([tombstones], by run id or by file or session). Blocking; call it off the main thread.
  */
 class RunImporter(
     private val runStore: RunStore,
+    private val tombstones: Tombstones,
     private val clock: () -> Long,
 ) {
     /** Imports the GPX file [bytes] for [playerId]. */
@@ -71,7 +76,10 @@ class RunImporter(
         playerId: String,
     ): ImportResult {
         if (bytes.size > MAX_GPX_BYTES) return ImportResult.Failed(ImportError.TooLarge)
-        val id = Imports.runId(Imports.KIND_GPX, playerId, Imports.sha256Hex(bytes))
+        val hash = Imports.sha256Hex(bytes)
+        val id = Imports.runId(Imports.KIND_GPX, playerId, hash)
+        val sourceKey = Imports.sourceKey(Imports.KIND_GPX, hash)
+        if (tombstones.isDeleted(id, sourceKey)) return ImportResult.Failed(ImportError.Deleted)
         runStore.load(id)?.let { return ImportResult.AlreadyImported(it) }
         val track =
             try {
@@ -87,7 +95,7 @@ class RunImporter(
             } catch (_: IOException) {
                 return ImportResult.Failed(ImportError.ReadFailed)
             }
-        return finish(Imports.buildRun(id, track.segments, Imports.SOURCE_GPX, clock()))
+        return finish(Imports.buildRun(id, track.segments, Imports.SOURCE_GPX, clock(), sourceKey))
     }
 
     /** Imports the route of the Health Connect session [sessionId] for [playerId]. */
@@ -97,12 +105,31 @@ class RunImporter(
         playerId: String,
     ): ImportResult {
         val id = healthRunId(sessionId, playerId)
+        if (isDeletedHealth(sessionId, playerId)) return ImportResult.Failed(ImportError.Deleted)
         runStore.load(id)?.let { return ImportResult.AlreadyImported(it) }
         if (points.isEmpty()) return ImportResult.Failed(ImportError.NoRoute)
         val track = points.filter { it.lat.isFinite() && it.lon.isFinite() }.map(::toTrackPoint)
         // A route has no segments: a long gap between two points is taken as a pause
-        return finish(Imports.buildRun(id, Imports.splitAtGaps(track), Imports.SOURCE_HEALTH_CONNECT, clock()))
+        return finish(
+            Imports.buildRun(
+                id,
+                Imports.splitAtGaps(track),
+                Imports.SOURCE_HEALTH_CONNECT,
+                clock(),
+                Imports.sourceKey(Imports.KIND_HEALTH_CONNECT, sessionId),
+            ),
+        )
     }
+
+    /** Whether the player deleted the run of the Health Connect session [sessionId]. */
+    fun isDeletedHealth(
+        sessionId: String,
+        playerId: String,
+    ): Boolean =
+        tombstones.isDeleted(
+            healthRunId(sessionId, playerId),
+            Imports.sourceKey(Imports.KIND_HEALTH_CONNECT, sessionId),
+        )
 
     /** The saved run of the Health Connect session [sessionId], if it was imported. */
     fun importedHealthRun(

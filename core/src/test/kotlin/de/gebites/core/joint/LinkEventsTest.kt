@@ -29,4 +29,13 @@ class LinkEventsTest {
         assertEquals(emptyMap(), LinkEvents.overrides(listOf(odd)))
         assertEquals(emptyMap(), LinkEvents.joinedAt(listOf(odd)))
     }
+
+    @Test
+    fun retractsAreCollectedAndLeaveLinksAlone() {
+        val retract = LinkEventDto(3, LinkEvents.RETRACT, 7, null, "p", 30)
+        val events = listOf(join(1, 7, 2), void(2, 5), retract)
+        assertEquals(setOf(7L), LinkEvents.retracted(events))
+        assertEquals(mapOf(7L to 2L, 5L to null), LinkEvents.overrides(events))
+        assertEquals(emptySet(), LinkEvents.retracted(listOf(void(1, 7))))
+    }
 }

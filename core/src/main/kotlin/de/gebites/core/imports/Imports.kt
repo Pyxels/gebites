@@ -74,6 +74,12 @@ object Imports {
         key: String,
     ): String = UUID.nameUUIDFromBytes("$kind:$playerId:$key".toByteArray(Charsets.UTF_8)).toString()
 
+    /** The source key of an import (see [RecordedRun.sourceKey]): [kind] and the file hash or session id [key]. */
+    fun sourceKey(
+        kind: String,
+        key: String,
+    ): String = "$kind:$key"
+
     /** SHA-256 of [bytes] as lower-case hex: the key of a GPX file. */
     fun sha256Hex(bytes: ByteArray): String =
         MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
@@ -107,13 +113,15 @@ object Imports {
     /**
      * A run from imported [segments] (in order, each a segment of its own), cleaned by the
      * [de.gebites.core.track.TrackFilter] and checked against the rules: enough points, not too many, within the
-     * server's range, and fresh at [nowMs]. Start and end are the earliest and latest time of the raw points.
+     * server's range, and fresh at [nowMs]. Start and end are the earliest and latest time of the raw points. The run
+     * keeps [sourceKey] (see [RecordedRun.sourceKey]).
      */
     fun buildRun(
         id: String,
         segments: List<List<TrackPoint>>,
         source: String,
         nowMs: Long,
+        sourceKey: String? = null,
     ): ImportOutcome {
         val raw = segments.flatten()
         val starts = ArrayList<Int>()
@@ -148,6 +156,7 @@ object Imports {
                 version = RecordedRun.VERSION,
                 imported = true,
                 source = source,
+                sourceKey = sourceKey,
             ),
         )
     }

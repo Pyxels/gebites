@@ -11,12 +11,14 @@ import de.gebites.app.notify.LandNotifier
 import de.gebites.app.notify.SharedNotice
 import de.gebites.app.run.ClaimLog
 import de.gebites.app.run.RunStore
+import de.gebites.app.run.Tombstones
 import de.gebites.app.run.claimOf
 import de.gebites.app.run.squareLoop
 import de.gebites.core.RecordedRun
 import de.gebites.core.api.ApiLimits
 import de.gebites.core.api.ClaimDto
 import de.gebites.core.api.ColorUsageDto
+import de.gebites.core.api.DeleteRunResult
 import de.gebites.core.api.JoinRequestDto
 import de.gebites.core.api.JoinStatus
 import de.gebites.core.api.LinkEventDto
@@ -254,6 +256,20 @@ private class FakeApi : GebitesApi {
         return requests.first { it.id == id }
     }
 
+    /** Run id to the claim the server holds for it, for [deleteRun]. */
+    var deleteFail: ApiError? = null
+    val deleted = ArrayList<String>()
+
+    override fun deleteRun(runId: String): DeleteRunResult {
+        deleteFail?.let { throw it }
+        deleted += runId
+        val claim = claims.firstOrNull { it.runId == runId }
+        if (claim != null && links.none { it.kind == "retract" && it.claimSeq == claim.seq }) {
+            links = links + LinkEventDto((links.lastOrNull()?.seq ?: 0) + 1, "retract", claim.seq, null, "p1", 0)
+        }
+        return DeleteRunResult(runId, 0, claim?.seq)
+    }
+
     companion object {
         const val DAY = 86_400_000L
     }
@@ -270,6 +286,7 @@ class SyncEngineTest {
     private val runStore by lazy { RunStore(tmp.root) }
     private val claimLog by lazy { ClaimLog(tmp.root) { now } }
     private val syncStore by lazy { SyncStore(tmp.root) { now } }
+    private val tombstones by lazy { Tombstones(tmp.root) { now } }
     private var apiArgs: Pair<String, String?>? = null
     private val notifier =
         FakeNotifier {
@@ -289,6 +306,7 @@ class SyncEngineTest {
             runStore,
             claimLog,
             syncStore,
+            tombstones,
             { now },
             CoroutineScope(Dispatchers.Unconfined),
             Dispatchers.Unconfined,
@@ -1005,5 +1023,285 @@ class SyncEngineTest {
         assertEquals(listOf(AcceptedNotice(1, "p2")), notifier.joinAccepted)
         engine.syncOnce()
         assertEquals(1, notifier.joinAccepted.size)
+    }
+
+    /** My run "mine" was uploaded and claimed as seq 2, after Bob's claim 1 it took land from. */
+    private fun myUploadedRun(): RecordedRun {
+        val run = saveRun("mine", 1_000)
+        api.claims = listOf(claimOf(1, playerId = "p2"), claimOf(2, runId = "mine"))
+        engine.syncOnce()
+        assertEquals(setOf("mine"), syncStore.state.value.results.keys)
+        assertEquals(
+            0.0,
+            claimLog.state.value.territory
+                .areaM2("p2"),
+        )
+        return run
+    }
+
+    @Test
+    fun deletingAnUploadedRunPullsTheEventsInOrder() {
+        myUploadedRun()
+        val other = { seq: Long -> LinkEventDto(seq, "void", 99, null, "p3", seq) }
+        api.links = (1L..3L).map(other)
+        engine.syncOnce()
+        // Others disputed meanwhile (4, 5); the server answers the delete with the retract 6
+        api.links = api.links + other(4) + other(5)
+        assertEquals(DeleteOutcome.Ok, runBlocking { engine.deleteRun("mine") })
+        assertEquals(listOf("mine"), api.deleted)
+        val state = claimLog.state.value
+        assertEquals((1L..6L).toList(), state.links.map { it.seq })
+        assertEquals(setOf(2L), state.retracted)
+        // Bob's land is his again, and my run is gone here too
+        assertTrue(state.territory.areaM2("p2") > 30_000, "${state.territory.areaM2("p2")}")
+        assertEquals(0.0, state.territory.areaM2("p1"))
+        assertNull(runStore.load("mine"))
+        assertTrue(runStore.runs.value.isEmpty())
+        assertTrue(tombstones.isDeleted("mine"))
+        assertTrue(Tombstones(tmp.root).isDeleted("mine"))
+        assertTrue(
+            syncStore.state.value.results
+                .getValue("mine")
+                .deleted,
+        )
+        // Nothing to upload, nothing notified to Bob's land being back
+        engine.syncOnce()
+        assertEquals(listOf("mine"), api.uploaded)
+        assertTrue(notifier.shown.isEmpty())
+    }
+
+    @Test
+    fun deletingNeedsTheServerForAnUploadedRun() {
+        myUploadedRun()
+        api.deleteFail = ApiError.Network(IOException("gone"))
+        assertEquals(DeleteOutcome.Offline, runBlocking { engine.deleteRun("mine") })
+        api.deleteFail = ApiError.Http(503, "http_503")
+        assertEquals(DeleteOutcome.Offline, runBlocking { engine.deleteRun("mine") })
+        api.deleteFail = ApiError.Http(409, "delete_closed")
+        assertEquals(DeleteOutcome.Closed, runBlocking { engine.deleteRun("mine") })
+        // An older server that cannot delete
+        api.deleteFail = ApiError.Http(404, "http_404")
+        assertEquals(DeleteOutcome.Failed, runBlocking { engine.deleteRun("mine") })
+        // Nothing deleted, nothing queued
+        assertTrue(runStore.has("mine"))
+        assertTrue(!tombstones.isDeleted("mine"))
+        assertTrue(api.deleted.isEmpty())
+        assertTrue(
+            claimLog.state.value.retracted
+                .isEmpty(),
+        )
+        api.deleteFail = ApiError.Http(401, "unauthorized")
+        assertEquals(DeleteOutcome.Failed, runBlocking { engine.deleteRun("mine") })
+        assertEquals(SyncStatus.Unauthorized, engine.status.value)
+    }
+
+    @Test
+    fun aPendingRunIsDeletedHereOnly() {
+        api.failUpload = { ApiError.Network(IOException("offline")) }
+        val run =
+            RecordedRun(
+                "gpx-run",
+                0,
+                1_000,
+                600.0,
+                squareLoop(),
+                imported = true,
+                source = "gpx",
+                sourceKey = "gpx:abc",
+            ).also(runStore::save)
+        saveRun("other", 2_000)
+        engine.syncOnce()
+        assertEquals(
+            2,
+            syncStore.state.value
+                .pending(runStore.runs.value)
+                .size,
+        )
+        api.failUpload = { null }
+        // Offline does not matter: it never reached the server
+        api.deleteFail = ApiError.Network(IOException("offline"))
+        assertEquals(DeleteOutcome.Ok, runBlocking { engine.deleteRun(run.id) })
+        assertTrue(api.deleted.isEmpty())
+        assertNull(runStore.load(run.id))
+        assertEquals(
+            listOf("other"),
+            syncStore.state.value
+                .pending(runStore.runs.value)
+                .map { it.id },
+        )
+        assertTrue(tombstones.isDeleted(null, "gpx:abc"))
+        engine.syncOnce()
+        assertEquals(listOf("other"), api.uploaded)
+    }
+
+    @Test
+    fun aDeletedAnswerToAnUploadIsDone() {
+        val run = saveRun("again", 1_000)
+        val uploads = api.uploaded
+        api.failUpload = { null }
+        val deletedApi =
+            object : GebitesApi by api {
+                override fun uploadRun(u: RunUpload): UploadResult {
+                    uploads += u.id
+                    return UploadResult(u.id, 1, acceptedAtMs = 0, deleted = true)
+                }
+            }
+        val engine2 =
+            SyncEngine(
+                identity,
+                { _, _ -> deletedApi },
+                runStore,
+                claimLog,
+                syncStore,
+                tombstones,
+                { now },
+                CoroutineScope(Dispatchers.Unconfined),
+                Dispatchers.Unconfined,
+                notifier,
+            )
+        engine2.syncOnce()
+        assertTrue(
+            syncStore.state.value.results
+                .getValue(run.id)
+                .deleted,
+        )
+        assertTrue(tombstones.isDeleted(run.id))
+        assertNull(runStore.load(run.id))
+        engine2.syncOnce()
+        assertEquals(listOf(run.id), uploads)
+    }
+
+    @Test
+    fun aRetractNotifiesNobody() {
+        // Bob's claim 1, mine 2 took part of it, Cat's 3 took from me: told once
+        val shifted = squareLoop(50.1, 8.6015)
+        api.players = listOf(PlayerDto("p1", "Ann", 0), PlayerDto("p2", "Bob", 1), PlayerDto("p3", "Cat", 2))
+        api.claims = listOf(claimOf(1, playerId = "p2"), claimOf(2, shifted))
+        engine.syncOnce()
+        api.claims = api.claims + claimOf(3, playerId = "p3")
+        engine.syncOnce()
+        assertEquals(
+            setOf("p3"),
+            notifier.shown
+                .single()
+                .totals.keys,
+        )
+        // Bob deletes his run: replay changes the past, but no claim is new, so nothing is told
+        api.links = listOf(LinkEventDto(1, "retract", 1, null, "p2", 5))
+        engine.syncOnce()
+        assertEquals(setOf(1L), claimLog.state.value.retracted)
+        assertEquals(1, notifier.shown.size)
+        assertTrue(notifier.shared.isEmpty())
+        assertTrue(notifier.joinAccepted.isEmpty())
+    }
+
+    @Test
+    fun aRunTheServerNeverHadIsDeletedHere() {
+        myUploadedRun()
+        api.deleteFail = ApiError.Http(404, "no_run")
+        assertEquals(DeleteOutcome.Ok, runBlocking { engine.deleteRun("mine") })
+        assertNull(runStore.load("mine"))
+        assertTrue(tombstones.isDeleted("mine"))
+        assertTrue(tombstones.unconfirmed().isEmpty())
+    }
+
+    @Test
+    fun aLostUploadAnswerStillDeletesOnTheServer() {
+        // The upload reached the server (claim 1) but its answer got lost: the run looks pending here
+        saveRun("lost", 1_000)
+        api.failUpload = { ApiError.Network(IOException("lost")) }
+        api.claims = listOf(claimOf(1, runId = "lost"))
+        engine.syncOnce()
+        assertTrue(
+            syncStore.state.value.results
+                .isEmpty(),
+        )
+        assertEquals(DeleteOutcome.Ok, runBlocking { engine.deleteRun("lost") })
+        assertEquals(listOf("lost"), api.deleted)
+        assertEquals(setOf(1L), claimLog.state.value.retracted)
+        assertNull(runStore.load("lost"))
+        assertTrue(tombstones.unconfirmed().isEmpty())
+    }
+
+    @Test
+    fun aPendingRunDeletedOfflineIsDeletedOnTheServerLater() {
+        saveRun("lost", 1_000)
+        api.failUpload = { ApiError.Network(IOException("lost")) }
+        api.claims = listOf(claimOf(1, runId = "lost"))
+        engine.syncOnce()
+        api.deleteFail = ApiError.Network(IOException("offline"))
+        assertEquals(DeleteOutcome.Ok, runBlocking { engine.deleteRun("lost") })
+        assertNull(runStore.load("lost"))
+        assertEquals(listOf("lost"), tombstones.unconfirmed())
+        // Still offline: kept for the next sync
+        engine.syncOnce()
+        assertEquals(listOf("lost"), Tombstones(tmp.root).unconfirmed())
+        // Back online: deleted there before any upload, confirmed, and the retract replays here
+        api.deleteFail = null
+        api.failUpload = { null }
+        engine.syncOnce()
+        assertEquals(listOf("lost"), api.deleted)
+        assertTrue(tombstones.unconfirmed().isEmpty())
+        assertEquals(setOf(1L), claimLog.state.value.retracted)
+        assertTrue(api.uploaded.isEmpty())
+        // Too late or unknown there: confirmed as well
+        tombstones.add("late", null, serverConfirmed = false)
+        tombstones.add("never", null, serverConfirmed = false)
+        api.deleteFail = ApiError.Http(409, "delete_closed")
+        engine.syncOnce()
+        assertTrue(tombstones.unconfirmed().isEmpty())
+        tombstones.add("gone", null, serverConfirmed = false)
+        api.deleteFail = ApiError.Http(404, "no_run")
+        engine.syncOnce()
+        assertTrue(tombstones.unconfirmed().isEmpty())
+    }
+
+    @Test
+    fun aHalfDoneDeleteIsFinishedNotUploaded() {
+        // The tombstone was written, then the app died before the file went
+        val run = saveRun("half", 1_000)
+        tombstones.add(run.id, null)
+        engine.syncOnce()
+        assertTrue(api.uploaded.isEmpty())
+        assertNull(runStore.load(run.id))
+    }
+
+    @Test
+    fun acceptsOfADeletedRunAreNoNews() {
+        api.claims = listOf(claimOf(1), claimOf(2, playerId = "p2"))
+        engine.syncOnce()
+        // Bob accepted my request, then deleted his run: by the time this phone looks, it is no news
+        api.links =
+            listOf(
+                LinkEventDto(1, "join", 2, 1, "p2", 5),
+                LinkEventDto(2, "retract", 2, null, "p2", 6),
+            )
+        engine.syncOnce()
+        assertTrue(notifier.joinAccepted.isEmpty())
+    }
+
+    @Test
+    fun aRetractedClaimServedBlankIsSkippedInAnyOrder() {
+        // The server serves the deleted claim without land, before this phone has the retract event
+        api.claims = listOf(claimOf(1, playerId = "p2"), claimOf(2).copy(coordinates = emptyList(), retracted = true))
+        engine.syncOnce()
+        val state = claimLog.state.value
+        assertEquals(setOf(2L), state.retracted)
+        assertTrue(state.territory.areaM2("p2") > 30_000)
+        assertEquals(0.0, state.territory.areaM2("p1"))
+        // A claim held with its land loses it once the retract arrives
+        api.claims = api.claims + claimOf(3, playerId = "p3")
+        engine.syncOnce()
+        api.links = listOf(LinkEventDto(1, "retract", 3, null, "p3", 7))
+        engine.syncOnce()
+        val held = ClaimLog(tmp.root).also { it.load() }.state.value
+        assertTrue(
+            held.claimsBySeq
+                .getValue(3)
+                .coordinates
+                .isEmpty(),
+        )
+        assertEquals(setOf(2L, 3L), held.retracted)
+        assertTrue(held.territory.areaM2("p2") > 30_000)
     }
 }
