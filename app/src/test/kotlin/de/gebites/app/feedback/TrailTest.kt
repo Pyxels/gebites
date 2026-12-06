@@ -58,6 +58,11 @@ class TrailTest {
 
         val standings = view(map.copy(leaderboardOpen = true))
         assertEquals(listOf(TrailEvent.ScreenChange("map", "standings")), trailEvents(start, standings))
+        // My runs opened in the settings closes back to them
+        val settings = view(map.copy(leaderboardOpen = true, settingsOpen = true))
+        assertEquals(listOf(TrailEvent.ScreenChange("standings", "settings")), trailEvents(standings, settings))
+        val myRuns = view(map.copy(leaderboardOpen = true, settingsOpen = true, myRunsOpen = true))
+        assertEquals(listOf(TrailEvent.ScreenChange("my-runs", "settings")), trailEvents(myRuns, settings))
 
         val dispute = view(map.copy(disputeConfirm = 3))
         assertEquals(listOf(TrailEvent.Dialog("dispute", true)), trailEvents(start, dispute))

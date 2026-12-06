@@ -216,7 +216,6 @@
     <string name="background_help">Steps for your phone (dontkillmyapp.com)</string>
     <string name="background_start_run">Start run</string>
     <string name="background_never">Don\'t show again</string>
-    <string name="background_entry">Recording with the screen off</string>
     <string name="my_runs_entry">My runs</string>
     <string name="my_runs_title">My runs</string>
     <string name="my_runs_hint">Delete a run that should not count, such as a bike ride imported by mistake. Land it claimed goes back to the players who held it. Runs can be deleted for 7 days after upload, within their month.</string>

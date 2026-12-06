@@ -2,12 +2,6 @@
 <resources>
     <string name="feedback_button">Feedback</string>
     <string name="feedback_saved">Saved</string>
-    <string name="feedback_mode_off">Feedback mode: Off</string>
-    <string name="feedback_mode_on">Feedback mode: On</string>
-    <plurals name="feedback_mode_waiting">
-        <item quantity="one">Feedback mode: On, %d waiting</item>
-        <item quantity="other">Feedback mode: On, %d waiting</item>
-    </plurals>
     <string name="feedback_title">Feedback</string>
     <string name="feedback_bug">Bug</string>
     <string name="feedback_idea">Idea</string>

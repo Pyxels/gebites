@@ -1,0 +1,457 @@
+package de.gebites.app.ui
+
+import androidx.annotation.DrawableRes
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import de.gebites.app.BuildConfig
+import de.gebites.app.R
+import de.gebites.app.account.Identity
+import de.gebites.app.run.BackgroundStatus
+import de.gebites.app.ui.theme.LocalGebitesColors
+import de.gebites.app.ui.theme.boardCard
+import de.gebites.app.ui.theme.boardText
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.io.IOException
+
+private val SettingsCardShape = RoundedCornerShape(20.dp)
+
+/** Teal from the player colours: dark enough on white for a check mark. */
+private val OkColor = Color(0xFF0F766E)
+
+/** Amber from the player colours, for a warning sign (never text). */
+private val WarningColor = Color(0xFFF59E0B)
+
+/** What the settings do: each opens another screen, a dialog or a system settings page. */
+class SettingsActions(
+    val onBack: () -> Unit,
+    val onChangeColor: () -> Unit,
+    val onOpenMyRuns: () -> Unit,
+    val onBatterySettings: () -> Unit,
+    val onAppSettings: () -> Unit,
+    val onHelp: () -> Unit,
+    val onToggleFeedback: () -> Unit,
+)
+
+/**
+ * The settings, opened from the standings: the account (name, colour, server), "My runs", whether Android lets a
+ * run record with the screen off ([background], read again whenever the app comes back), feedback mode, and about.
+ */
+@Composable
+fun SettingsScreen(
+    identity: Identity,
+    background: BackgroundStatus?,
+    feedbackOn: Boolean,
+    feedbackWaiting: Int,
+    actions: SettingsActions,
+    modifier: Modifier = Modifier,
+) {
+    val colors = LocalGebitesColors.current
+    val insets = WindowInsets.safeDrawing.asPaddingValues()
+    val layoutDirection = LocalLayoutDirection.current
+    var licenses by rememberSaveable { mutableStateOf(false) }
+    LazyColumn(
+        modifier
+            .fillMaxSize()
+            .background(colors.ground),
+        contentPadding =
+            PaddingValues(
+                start = insets.calculateStartPadding(layoutDirection) + 16.dp,
+                top = insets.calculateTopPadding() + 16.dp,
+                end = insets.calculateEndPadding(layoutDirection) + 16.dp,
+                bottom = insets.calculateBottomPadding() + 16.dp,
+            ),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        item(key = "header") { ScreenHeader(stringResource(R.string.settings_title), actions.onBack) }
+        item(key = "account") {
+            Section(stringResource(R.string.settings_account)) {
+                AccountRow(identity)
+                Divider()
+                LinkRow(stringResource(R.string.settings_change_color), onClick = actions.onChangeColor)
+                Divider()
+                ValueRow(stringResource(R.string.settings_server), identity.serverUrl)
+            }
+        }
+        item(key = "runs") {
+            Section(stringResource(R.string.settings_runs)) {
+                LinkRow(
+                    stringResource(R.string.my_runs_entry),
+                    subtitle = stringResource(R.string.settings_my_runs_hint),
+                    onClick = actions.onOpenMyRuns,
+                )
+            }
+        }
+        item(key = "background") {
+            Section(stringResource(R.string.settings_background)) {
+                Text(
+                    stringResource(R.string.settings_background_text),
+                    Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 4.dp),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colors.inkSecondary,
+                )
+                if (background != null) {
+                    StatusRow(
+                        stringResource(
+                            if (background.batteryOptimized) {
+                                R.string.settings_battery_on
+                            } else {
+                                R.string.settings_battery_off
+                            },
+                        ),
+                        ok = !background.batteryOptimized,
+                    )
+                    StatusRow(
+                        stringResource(
+                            if (background.backgroundRestricted) {
+                                R.string.settings_restricted_yes
+                            } else {
+                                R.string.settings_restricted_no
+                            },
+                        ),
+                        ok = !background.backgroundRestricted,
+                    )
+                }
+                Divider(Modifier.padding(top = 8.dp))
+                LinkRow(stringResource(R.string.background_battery_settings), onClick = actions.onBatterySettings)
+                if (background?.backgroundRestricted == true) {
+                    Divider()
+                    LinkRow(stringResource(R.string.background_app_settings), onClick = actions.onAppSettings)
+                }
+                Divider()
+                LinkRow(
+                    stringResource(R.string.settings_help),
+                    subtitle = stringResource(R.string.settings_help_site),
+                    onClick = actions.onHelp,
+                )
+            }
+        }
+        item(key = "feedback") {
+            Section(stringResource(R.string.settings_feedback)) {
+                FeedbackRow(feedbackOn, feedbackWaiting, actions.onToggleFeedback)
+            }
+        }
+        item(key = "about") {
+            Section(stringResource(R.string.settings_about)) {
+                ValueRow(stringResource(R.string.settings_version), BuildConfig.VERSION_NAME)
+                Divider()
+                ValueRow(stringResource(R.string.settings_license), stringResource(R.string.settings_license_value))
+                Divider()
+                LinkRow(
+                    stringResource(R.string.settings_open_source),
+                    subtitle = stringResource(R.string.settings_open_source_value),
+                    onClick = { licenses = true },
+                )
+                Divider()
+                ValueRow(stringResource(R.string.settings_map_data), stringResource(R.string.settings_map_data_value))
+            }
+        }
+    }
+    if (licenses) LicensesDialog(onDismiss = { licenses = false })
+}
+
+/** A section title over a white card holding [content]'s rows. */
+@Composable
+private fun Section(
+    title: String,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
+) {
+    val colors = LocalGebitesColors.current
+    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            title,
+            Modifier.padding(start = 4.dp, top = 4.dp),
+            style = boardText(14.sp, FontWeight.W800),
+            color = colors.inkSecondary,
+        )
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .boardCard(colors, SettingsCardShape)
+                .clip(SettingsCardShape),
+        ) { content() }
+    }
+}
+
+@Composable
+private fun Divider(modifier: Modifier = Modifier) {
+    val colors = LocalGebitesColors.current
+    Box(
+        modifier
+            .padding(horizontal = 16.dp)
+            .fillMaxWidth()
+            .height(1.dp)
+            .background(colors.ground),
+    )
+}
+
+/** My name next to my colour. */
+@Composable
+private fun AccountRow(
+    identity: Identity,
+    modifier: Modifier = Modifier,
+) {
+    val colors = LocalGebitesColors.current
+    val player = colors.players[identity.colorIndex % colors.players.size]
+    Row(
+        modifier
+            .fillMaxWidth()
+            .heightIn(min = 64.dp)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            Modifier
+                .size(30.dp)
+                .background(player.base, CircleShape),
+        )
+        Column(Modifier.weight(1f)) {
+            Text(identity.name, style = boardText(18.sp, FontWeight.W900), color = colors.ink)
+            Text(
+                stringResource(R.string.settings_color_label),
+                style = boardText(12.sp, FontWeight.W700),
+                color = colors.inkSecondary,
+            )
+        }
+    }
+}
+
+/** A row that opens something: [title], maybe a [subtitle], and a chevron. */
+@Composable
+private fun LinkRow(
+    title: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    subtitle: String? = null,
+) {
+    val colors = LocalGebitesColors.current
+    Row(
+        modifier
+            .fillMaxWidth()
+            .heightIn(min = 52.dp)
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(title, style = boardText(16.sp, FontWeight.W800), color = colors.ink)
+            subtitle?.let { Text(it, style = boardText(12.sp, FontWeight.W700), color = colors.inkSecondary) }
+        }
+        Icon(
+            painterResource(R.drawable.ic_chevron_end),
+            contentDescription = null,
+            modifier = Modifier.size(20.dp),
+            tint = colors.inkSecondary,
+        )
+    }
+}
+
+/** A label over its read-only [value]. */
+@Composable
+private fun ValueRow(
+    label: String,
+    value: String,
+    modifier: Modifier = Modifier,
+) {
+    val colors = LocalGebitesColors.current
+    Column(
+        modifier
+            .fillMaxWidth()
+            .heightIn(min = 52.dp)
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        Text(label, style = boardText(12.sp, FontWeight.W700), color = colors.inkSecondary)
+        Text(value, style = boardText(15.sp, FontWeight.W800), color = colors.ink)
+    }
+}
+
+/** One fact about the background: a check mark when [ok], else a warning sign. */
+@Composable
+private fun StatusRow(
+    text: String,
+    ok: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val colors = LocalGebitesColors.current
+    Row(
+        modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        StatusIcon(
+            if (ok) R.drawable.ic_check else R.drawable.ic_warning,
+            stringResource(if (ok) R.string.settings_status_ok else R.string.settings_status_problem),
+            if (ok) OkColor else WarningColor,
+        )
+        Text(text, style = boardText(15.sp, FontWeight.W700), color = colors.ink)
+    }
+}
+
+@Composable
+private fun StatusIcon(
+    @DrawableRes icon: Int,
+    description: String,
+    tint: Color,
+    modifier: Modifier = Modifier,
+) {
+    Icon(painterResource(icon), contentDescription = description, modifier = modifier.size(22.dp), tint = tint)
+}
+
+/** Feedback mode with a switch; the whole row toggles it. */
+@Composable
+private fun FeedbackRow(
+    on: Boolean,
+    waiting: Int,
+    onToggle: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = LocalGebitesColors.current
+    Row(
+        modifier
+            .fillMaxWidth()
+            .toggleable(value = on, role = Role.Switch, onValueChange = { onToggle() })
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                stringResource(R.string.settings_feedback_mode),
+                style = boardText(16.sp, FontWeight.W800),
+                color = colors.ink,
+            )
+            Text(
+                stringResource(R.string.settings_feedback_text),
+                style = boardText(12.sp, FontWeight.W700),
+                color = colors.inkSecondary,
+            )
+            if (waiting > 0) {
+                Text(
+                    pluralStringResource(R.plurals.settings_feedback_waiting, waiting, waiting),
+                    style = boardText(12.sp, FontWeight.W800),
+                    color = colors.ink,
+                )
+            }
+        }
+        // The row handles the tap, so the switch is only drawn
+        Switch(
+            checked = on,
+            onCheckedChange = null,
+            colors =
+                SwitchDefaults.colors(
+                    checkedTrackColor = colors.primary,
+                    uncheckedTrackColor = colors.ground,
+                ),
+        )
+    }
+}
+
+/** The licence texts of the bundled parts (JTS, Nunito), read from the app's assets. */
+@Composable
+private fun LicensesDialog(onDismiss: () -> Unit) {
+    val colors = LocalGebitesColors.current
+    val context = LocalContext.current
+    val texts by produceState<List<Pair<Int, String?>>?>(null) {
+        value =
+            withContext(Dispatchers.IO) {
+                LICENSES.map { (title, file) ->
+                    title to
+                        try {
+                            context.assets
+                                .open("licenses/$file")
+                                .bufferedReader()
+                                .use { it.readText() }
+                        } catch (_: IOException) {
+                            null
+                        }
+                }
+            }
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.close)) } },
+        title = { Text(stringResource(R.string.licenses_title)) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                texts?.forEach { (title, text) ->
+                    Text(stringResource(title), style = boardText(15.sp, FontWeight.W800), color = colors.ink)
+                    // As written: the texts are wrapped by hand, so they scroll sideways instead of wrapping again
+                    Text(
+                        text ?: stringResource(R.string.licenses_missing),
+                        Modifier
+                            .horizontalScroll(rememberScrollState())
+                            .padding(bottom = 8.dp),
+                        style = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 11.sp, lineHeight = 15.sp),
+                        color = colors.inkSecondary,
+                        softWrap = false,
+                    )
+                }
+            }
+        },
+        containerColor = colors.surface,
+    )
+}
+
+/** Title and asset file of each licence text in `assets/licenses/`. */
+private val LICENSES =
+    listOf(
+        R.string.licenses_jts to "jts-EDL.txt",
+        R.string.licenses_nunito to "nunito-OFL.txt",
+    )

@@ -36,14 +36,16 @@ data class FeedbackSpot(
 
 /**
  * The Feedback button's place on [screen], clear of each screen's own buttons: on the Map it mirrors the Import pill,
- * on the Run screen the Recenter button; over the opaque screens it sits level with their header.
+ * on the Run screen the Recenter button; over the opaque screens it sits level with their header, on the standings
+ * left of the Settings button.
  */
 fun feedbackSpot(screen: Screen): FeedbackSpot =
     when (screen) {
         Screen.Map -> FeedbackSpot(FeedbackCorner.BottomStart, 18, 116)
         Screen.Run -> FeedbackSpot(FeedbackCorner.BottomStart, 16, 156)
         is Screen.Summary -> FeedbackSpot(FeedbackCorner.TopEnd, 14, 16)
-        Screen.Leaderboard, Screen.Import, Screen.MyRuns -> FeedbackSpot(FeedbackCorner.TopEnd, 16, 18)
+        Screen.Leaderboard -> FeedbackSpot(FeedbackCorner.TopEnd, 72, 20)
+        Screen.Import, Screen.MyRuns, Screen.Settings -> FeedbackSpot(FeedbackCorner.TopEnd, 16, 20)
         Screen.FirstStart -> FeedbackSpot(FeedbackCorner.TopEnd, 16, 16)
     }
 

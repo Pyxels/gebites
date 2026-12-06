@@ -14,6 +14,8 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.result.contract.ActivityResultContracts.RequestMultiplePermissions
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.core.net.toUri
 import androidx.health.connect.client.PermissionController
 import androidx.health.connect.client.contracts.ExerciseRouteRequestContract
@@ -30,6 +32,7 @@ import de.gebites.app.feedback.Picture
 import de.gebites.app.feedback.collectDiagnostics
 import de.gebites.app.feedback.trailView
 import de.gebites.app.imports.HealthConnectSource
+import de.gebites.app.run.BackgroundStatus
 import de.gebites.app.run.LocationService
 import de.gebites.app.run.RecordingState
 import de.gebites.app.ui.BackgroundNoticeDialog
@@ -49,6 +52,9 @@ class MainActivity : ComponentActivity() {
     private lateinit var vm: MainViewModel
     private lateinit var feedback: FeedbackViewModel
     private var resumeJob: Job? = null
+
+    /** Battery optimisation and background restriction as of the last resume, for the settings. */
+    private var backgroundStatus by mutableStateOf<BackgroundStatus?>(null)
 
     /** Asked once right after joining; the answer needs no handling (no notification is ever owed). */
     private val notificationRequest = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
@@ -141,9 +147,11 @@ class MainActivity : ComponentActivity() {
                     onAskJoin = vm::openJoinCandidates,
                     onProposeJoin = vm::proposeJoin,
                     onCloseJoinCandidates = vm::closeJoinCandidates,
-                    onOpenBackgroundNotice = {
-                        vm.showBackgroundNotice(graph.backgroundCheck.status(), beforeRun = false)
-                    },
+                    onOpenSettings = vm::openSettings,
+                    onCloseSettings = vm::closeSettings,
+                    background = backgroundStatus,
+                    onBatterySettings = ::openBatterySettings,
+                    onBackgroundHelp = ::openBackgroundHelp,
                     myRuns = myRuns,
                     onOpenMyRuns = vm::openMyRuns,
                     onCloseMyRuns = vm::closeMyRuns,
@@ -169,7 +177,7 @@ class MainActivity : ComponentActivity() {
                         onDismiss = vm::closeBackgroundNotice,
                         onBatterySettings = ::openBatterySettings,
                         onAppSettings = ::openAppSettings,
-                        onHelp = { open(Intent(Intent.ACTION_VIEW, DONT_KILL_MY_APP_URL.toUri())) },
+                        onHelp = ::openBackgroundHelp,
                     )
                 }
             }
@@ -299,8 +307,10 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         vm.onResume()
-        // Back from the settings the notice links to: show what changed
-        if (vm.backgroundNotice.value != null) vm.refreshBackgroundNotice(graph.backgroundCheck.status())
+        // Back from the settings the notice and the settings screen link to: show what changed
+        val status = graph.backgroundCheck.status()
+        backgroundStatus = status
+        if (vm.backgroundNotice.value != null) vm.refreshBackgroundNotice(status)
         // The recorder restores a run cut off by the process dying off the main thread: decide once that is done
         resumeJob?.cancel()
         resumeJob =
@@ -388,6 +398,10 @@ class MainActivity : ComponentActivity() {
         } catch (_: ActivityNotFoundException) {
             openAppSettings()
         }
+    }
+
+    private fun openBackgroundHelp() {
+        open(Intent(Intent.ACTION_VIEW, DONT_KILL_MY_APP_URL.toUri()))
     }
 
     private fun openLocationSettings() {

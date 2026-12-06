@@ -264,6 +264,8 @@ sealed interface Screen {
 
     data object MyRuns : Screen
 
+    data object Settings : Screen
+
     data class Summary(
         val summary: RunSummary,
     ) : Screen
@@ -279,7 +281,9 @@ data class UiState(
     val summary: RunSummary? = null,
     val territory: TerritoryRender = TerritoryRender.EMPTY,
     val leaderboardOpen: Boolean = false,
-    /** "My runs", opened from the leaderboard. */
+    /** Settings, opened from the leaderboard. */
+    val settingsOpen: Boolean = false,
+    /** "My runs", opened from the settings. */
     val myRunsOpen: Boolean = false,
     val importOpen: Boolean = false,
     val identity: Identity? = null,
@@ -301,7 +305,8 @@ data class UiState(
 ) {
     /**
      * Recording shows the Run screen; else First start until registered; else a pending summary; else the open
-     * Import screen; else "My runs"; else the open leaderboard; else the Map.
+     * Import screen; else "My runs"; else the settings; else the open leaderboard; else the Map. Each closes back to
+     * the next one open, so Back from "My runs" opened in the settings returns there.
      */
     val screen: Screen
         get() =
@@ -311,6 +316,7 @@ data class UiState(
                 summary != null -> Screen.Summary(summary)
                 importOpen -> Screen.Import
                 myRunsOpen -> Screen.MyRuns
+                settingsOpen -> Screen.Settings
                 leaderboardOpen -> Screen.Leaderboard
                 else -> Screen.Map
             }
@@ -382,6 +388,7 @@ class MainViewModel(
     private val permissionProblem = MutableStateFlow<PermissionProblem?>(null)
     private val summaryDraft = MutableStateFlow<SummaryDraft?>(null)
     private val leaderboardOpen = MutableStateFlow(false)
+    private val settingsOpen = MutableStateFlow(false)
     private val myRunsOpen = MutableStateFlow(false)
     private val deleteConfirm = MutableStateFlow<String?>(null)
 
@@ -488,7 +495,7 @@ class MainViewModel(
             combine(
                 summary,
                 territory,
-                combine(leaderboardOpen, myRunsOpen, ::Pair),
+                combine(leaderboardOpen, settingsOpen, myRunsOpen, ::Triple),
                 importOpen,
                 identityStore.identity,
                 ::SummaryPart,
@@ -507,7 +514,8 @@ class MainViewModel(
                 summary = part.summary,
                 territory = part.territory,
                 leaderboardOpen = part.opens.first,
-                myRunsOpen = part.opens.second,
+                settingsOpen = part.opens.second,
+                myRunsOpen = part.opens.third,
                 importOpen = part.importOpen,
                 identity = part.identity,
                 syncStatus = syncPart.status,
@@ -795,6 +803,15 @@ class MainViewModel(
 
     fun closeLeaderboard() {
         leaderboardOpen.value = false
+    }
+
+    /** The settings, opened from the leaderboard; Back returns there. */
+    fun openSettings() {
+        settingsOpen.value = true
+    }
+
+    fun closeSettings() {
+        settingsOpen.value = false
     }
 
     /** "My runs": the saved runs, newest first, with their status and Delete. */
@@ -1211,8 +1228,8 @@ class MainViewModel(
 private class SummaryPart(
     val summary: RunSummary?,
     val territory: TerritoryRender,
-    /** The leaderboard and "My runs" open. */
-    val opens: Pair<Boolean, Boolean>,
+    /** The leaderboard, the settings and "My runs" open. */
+    val opens: Triple<Boolean, Boolean, Boolean>,
     val importOpen: Boolean,
     val identity: Identity?,
 )

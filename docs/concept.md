@@ -92,7 +92,7 @@ with its own leaderboard.
 
 ## Feedback
 
-16. Feedback mode is off by default and switched on in the standings. While
+16. Feedback mode is off by default and switched on in the settings. While
     it is on, every screen has a Feedback button. A report holds its kind
     (bug, idea, other), the player's words, optionally a picture of the
     screen with marks in magenta, optionally the current or last run, and
@@ -109,8 +109,13 @@ with its own leaderboard.
   the Run button, a button to the leaderboard.
 - Run: live track, distance, time, loops closed so far.
 - Run summary: area claimed, from whom, shared with whom.
-- Leaderboard: this month's full standings, past months.
-- My runs: the runs on the phone with their status, and Delete.
+- Leaderboard: this month's full standings, past months, a button to the
+  settings.
+- Settings: your name, color and server; My runs; whether Android lets a run
+  record with the screen off, with links to fix it; feedback mode; version,
+  licenses and map attribution.
+- My runs (from the settings): the runs on the phone with their status, and
+  Delete.
 - Feedback sheet (feedback mode): kind, words, picture with marks, run.
 - First start: name, color, invite code.
 

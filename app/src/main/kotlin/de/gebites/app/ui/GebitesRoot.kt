@@ -30,6 +30,7 @@ import de.gebites.app.feedback.feedbackSpot
 import de.gebites.app.feedback.placedAt
 import de.gebites.app.feedback.trailName
 import de.gebites.app.imports.HealthSession
+import de.gebites.app.run.BackgroundStatus
 import de.gebites.app.run.RecordingState
 import de.gebites.app.sync.SyncStatus
 import de.gebites.app.ui.map.BoardMap
@@ -41,7 +42,7 @@ import kotlinx.coroutines.async
 
 /**
  * One map underneath; on top the Run screen while recording, First start until registered, the summary of a saved
- * run, the Import screen, "My runs", the leaderboard, or the Map screen. In feedback mode ([feedbackOn]) every screen
+ * run, the Import screen, "My runs", the settings, the leaderboard, or the Map screen. In feedback mode ([feedbackOn]) every screen
  * has a Feedback button; a tap starts the picture of the screen and calls [onFeedback].
  */
 @Composable
@@ -81,7 +82,11 @@ fun GebitesRoot(
     onAskJoin: (Long) -> Unit,
     onProposeJoin: (Long) -> Unit,
     onCloseJoinCandidates: () -> Unit,
-    onOpenBackgroundNotice: () -> Unit,
+    onOpenSettings: () -> Unit,
+    onCloseSettings: () -> Unit,
+    background: BackgroundStatus?,
+    onBatterySettings: () -> Unit,
+    onBackgroundHelp: () -> Unit,
     myRuns: MyRunsUi,
     onOpenMyRuns: () -> Unit,
     onCloseMyRuns: () -> Unit,
@@ -128,7 +133,7 @@ fun GebitesRoot(
                     )
                 }
 
-                Screen.Map, Screen.Leaderboard, Screen.FirstStart, Screen.Import, Screen.MyRuns -> {
+                Screen.Map, Screen.Leaderboard, Screen.FirstStart, Screen.Import, Screen.MyRuns, Screen.Settings -> {
                     BoardMapState(MapMode.Home, savedRuns = ui.runs, territory = ui.territory, pending = ui.pendingLand)
                 }
             }
@@ -137,7 +142,7 @@ fun GebitesRoot(
         // Hidden from accessibility under the opaque screens
         val opaque =
             screen == Screen.Leaderboard || screen == Screen.FirstStart || screen == Screen.Import ||
-                screen == Screen.MyRuns
+                screen == Screen.MyRuns || screen == Screen.Settings
         val mapModifier = if (opaque) Modifier.fillMaxSize().clearAndSetSemantics {} else Modifier.fillMaxSize()
         BoardMap(mapState, follow, onGesture = { follow = false }, mapModifier, capture = mapCapture)
         // The screens only, so a feedback picture has them over the map's own picture; recorded while the mode is on
@@ -179,6 +184,23 @@ fun GebitesRoot(
             } else if (screen == Screen.MyRuns) {
                 BackHandler(onBack = onCloseMyRuns)
                 MyRunsScreen(myRuns, onBack = onCloseMyRuns, onDelete = onDeleteRun)
+            } else if (screen == Screen.Settings && ui.identity != null) {
+                BackHandler(onBack = onCloseSettings)
+                SettingsScreen(
+                    ui.identity,
+                    background,
+                    feedbackOn,
+                    feedbackWaiting,
+                    SettingsActions(
+                        onBack = onCloseSettings,
+                        onChangeColor = { picking = true },
+                        onOpenMyRuns = onOpenMyRuns,
+                        onBatterySettings = onBatterySettings,
+                        onAppSettings = onOpenAppSettings,
+                        onHelp = onBackgroundHelp,
+                        onToggleFeedback = onToggleFeedback,
+                    ),
+                )
             } else if (screen == Screen.Leaderboard) {
                 BackHandler(onBack = onCloseLeaderboard)
                 LeaderboardScreen(
@@ -187,11 +209,7 @@ fun GebitesRoot(
                     onRefresh = onSync,
                     onBack = onCloseLeaderboard,
                     onChangeColor = { picking = true },
-                    onOpenBackgroundNotice = onOpenBackgroundNotice,
-                    onOpenMyRuns = onOpenMyRuns,
-                    feedbackOn = feedbackOn,
-                    feedbackWaiting = feedbackWaiting,
-                    onToggleFeedback = onToggleFeedback,
+                    onOpenSettings = onOpenSettings,
                 )
             } else {
                 MapScreen(
@@ -209,10 +227,11 @@ fun GebitesRoot(
                 )
             }
             val me = ui.identity
-            val canPick = me != null && (screen == Screen.Map || screen == Screen.Leaderboard)
+            val pickScreen = screen == Screen.Map || screen == Screen.Leaderboard || screen == Screen.Settings
+            val canPick = me != null && pickScreen
             // A run, summary or First start in between closes the picker
             LaunchedEffect(canPick) { if (!canPick) picking = false }
-            if (picking && me != null && (screen == Screen.Map || screen == Screen.Leaderboard)) {
+            if (picking && me != null && pickScreen) {
                 ColorPickerDialog(
                     current = me.colorIndex,
                     meId = me.playerId,

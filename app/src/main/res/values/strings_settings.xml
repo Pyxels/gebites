@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_title">Settings</string>
+    <string name="settings_open">Settings</string>
+    <string name="settings_account">Account</string>
+    <string name="settings_color_label">Your name and colour</string>
+    <string name="settings_change_color">Change colour</string>
+    <string name="settings_server">Server</string>
+    <string name="settings_runs">Runs</string>
+    <string name="settings_my_runs_hint">See your runs and delete one that should not count.</string>
+    <string name="settings_background">Recording with the screen off</string>
+    <string name="settings_background_text">Android may stop gebites while the screen is off. These settings keep a run recording.</string>
+    <string name="settings_battery_off">Battery optimisation is off</string>
+    <string name="settings_battery_on">Battery optimisation is on</string>
+    <string name="settings_restricted_no">Background use is allowed</string>
+    <string name="settings_restricted_yes">Background use is restricted</string>
+    <string name="settings_status_ok">OK</string>
+    <string name="settings_status_problem">Needs a change</string>
+    <string name="settings_help">Steps for your phone</string>
+    <string name="settings_help_site">dontkillmyapp.com</string>
+    <string name="settings_feedback">Feedback</string>
+    <string name="settings_feedback_mode">Feedback mode</string>
+    <string name="settings_feedback_text">Puts a Feedback button on every screen to report a bug or an idea, with a picture of the screen.</string>
+    <plurals name="settings_feedback_waiting">
+        <item quantity="one">%d report waiting to be sent</item>
+        <item quantity="other">%d reports waiting to be sent</item>
+    </plurals>
+    <string name="settings_about">About</string>
+    <string name="settings_version">Version</string>
+    <string name="settings_license">Licence</string>
+    <string name="settings_license_value">GPL-3.0-or-later</string>
+    <string name="settings_open_source">Open-source licences</string>
+    <string name="settings_open_source_value">JTS, Nunito</string>
+    <string name="settings_map_data">Map data</string>
+    <string name="settings_map_data_value">© OpenStreetMap contributors, OpenFreeMap</string>
+    <string name="licenses_title">Open-source licences</string>
+    <string name="licenses_jts">JTS Topology Suite: Eclipse Distribution License 1.0</string>
+    <string name="licenses_nunito">Nunito font: SIL Open Font License 1.1</string>
+    <string name="licenses_missing">The licence text could not be read.</string>
+</resources>

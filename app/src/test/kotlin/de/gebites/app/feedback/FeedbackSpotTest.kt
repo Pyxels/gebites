@@ -25,12 +25,22 @@ class FeedbackSpotTest {
                 ),
             )
         val screens =
-            listOf(Screen.Map, Screen.Run, Screen.FirstStart, Screen.Leaderboard, Screen.Import, Screen.MyRuns, summary)
+            listOf(
+                Screen.Map,
+                Screen.Run,
+                Screen.FirstStart,
+                Screen.Leaderboard,
+                Screen.Import,
+                Screen.MyRuns,
+                Screen.Settings,
+                summary,
+            )
         val spots = screens.associateWith(::feedbackSpot)
         assertEquals(screens.size, spots.size)
         assertEquals(FeedbackCorner.BottomStart, feedbackSpot(Screen.Map).corner)
         assertEquals(FeedbackCorner.BottomStart, feedbackSpot(Screen.Run).corner)
         assertEquals(FeedbackCorner.TopEnd, feedbackSpot(summary).corner)
         assertEquals(FeedbackCorner.TopEnd, feedbackSpot(Screen.Leaderboard).corner)
+        assertEquals(FeedbackCorner.TopEnd, feedbackSpot(Screen.Settings).corner)
     }
 }

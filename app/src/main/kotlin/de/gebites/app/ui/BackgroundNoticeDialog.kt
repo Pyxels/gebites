@@ -16,7 +16,7 @@ import de.gebites.app.R
 import de.gebites.app.run.BackgroundStatus
 import de.gebites.app.ui.theme.LocalGebitesColors
 
-/** The battery and background notice: before a run ([beforeRun]: it starts on Continue), or from the standings. */
+/** The battery and background notice: before a run ([beforeRun]: it starts on Continue), or just to read. */
 data class BackgroundNoticeUi(
     val status: BackgroundStatus,
     val beforeRun: Boolean,

@@ -39,7 +39,7 @@ class BackgroundCheck(
         }
     }
 
-    /** "Don't show again": no more notices before runs (the entry in the standings stays). */
+    /** "Don't show again": no more notices before runs (the settings still show the status). */
     fun neverAgain() {
         prefs.edit { putBoolean(KEY_NEVER, true) }
     }

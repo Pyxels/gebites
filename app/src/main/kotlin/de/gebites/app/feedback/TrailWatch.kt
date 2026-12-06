@@ -24,6 +24,7 @@ fun Screen.trailName(): String =
         Screen.Leaderboard -> "standings"
         Screen.Import -> "import"
         Screen.MyRuns -> "my-runs"
+        Screen.Settings -> "settings"
         Screen.FirstStart -> "first-start"
     }
 

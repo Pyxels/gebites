@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Gear: eight teeth around a round hole -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M18.90,9.94L21.41,10.09L21.41,13.91L18.90,14.06L18.33,15.42L20.00,17.30L17.30,20.00L15.42,18.33L14.06,18.90L13.91,21.41L10.09,21.41L9.94,18.90L8.58,18.33L6.70,20.00L4.00,17.30L5.67,15.42L5.10,14.06L2.59,13.91L2.59,10.09L5.10,9.94L5.67,8.58L4.00,6.70L6.70,4.00L8.58,5.67L9.94,5.10L10.09,2.59L13.91,2.59L14.06,5.10L15.42,5.67L17.30,4.00L20.00,6.70L18.33,8.58Z"
+        android:strokeWidth="2"
+        android:strokeColor="#FF1B2440"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M15,12A3,3 0,1 1,9,12A3,3 0,1 1,15,12Z"
+        android:strokeWidth="2"
+        android:strokeColor="#FF1B2440" />
+</vector>

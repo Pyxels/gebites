@@ -43,7 +43,8 @@ old version the same way; your runs and account stay.
 2. Pick a name (1 to 16 characters, unique on the server) and a colour
    (colours may repeat; borders and initials keep owners apart). The app
    suggests the colour fewest players use. Tap your own card in the standings
-   strip or the leaderboard to change your colour later.
+   strip or the leaderboard, or use **Change colour** in the settings, to
+   change your colour later.
 3. Enter the invite code.
 
 Until you have joined, the app only learns that the address is a gebites
@@ -63,8 +64,9 @@ old name.
   optimisation is on or background use is restricted, the app explains why
   Android may stop a run with the screen off and links to the settings and to
   [dontkillmyapp.com](https://dontkillmyapp.com) for steps on your phone.
-  "Don't show again" turns it off; **Recording with the screen off** at the
-  end of the standings shows it any time.
+  "Don't show again" turns it off. The app's settings (the gear in the standings)
+  always show whether battery optimisation is on and background use is
+  restricted, with the same links.
 - If Android stops the app anyway, the run is kept. Opening the app resumes
   it, and the background sync posts "Run interrupted: tap to resume" when it
   finds such a run. The recording notification says "GPS lost" after 30
@@ -111,7 +113,7 @@ group.
 
 ### Deleting a run
 
-**My runs** (at the end of the standings) lists the runs on this phone,
+**My runs** (in the settings) lists the runs on this phone,
 newest first, with their date, distance, land, source and whether they are
 uploaded. **Delete** removes a run that should not count, such as a bike ride
 an automation imported by mistake: within 7 days of its upload, and only
@@ -159,7 +161,7 @@ know shared land and show the later runner owning it.
 
 ### Feedback
 
-**Feedback mode** (at the end of the standings) is off by default. While it is
+**Feedback mode** (a switch in the settings) is off by default. While it is
 on, every screen has a **Feedback** button. It opens a sheet for a bug, an
 idea or anything else, with your words and a picture of the screen (dialogs
 are not in it), on which you can mark things in magenta. **Include my current
@@ -397,5 +399,5 @@ The release build is not minified (R8 off).
 
 gebites is free software under the GNU General Public License, version 3 or (at your option) any later version; see
 [LICENSE](LICENSE). Bundled third-party parts keep their own licenses: JTS (Eclipse Distribution License 1.0) and the
-Nunito font (SIL Open Font License 1.1), whose texts ship in `app/src/main/assets/licenses/`. Map data from
-OpenStreetMap via OpenFreeMap is under the ODbL.
+Nunito font (SIL Open Font License 1.1), whose texts ship in `app/src/main/assets/licenses/` and show in the app under
+Settings, Open-source licences. Map data from OpenStreetMap via OpenFreeMap is under the ODbL.

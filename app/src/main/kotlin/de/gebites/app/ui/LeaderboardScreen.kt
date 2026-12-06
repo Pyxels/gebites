@@ -6,7 +6,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -28,7 +27,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -57,8 +55,8 @@ private val SeasonCardShape = RoundedCornerShape(20.dp)
 private val OwnRowShape = RoundedCornerShape(14.dp)
 
 /**
- * The standings: the current season with all rows, then completed seasons, collapsed until tapped, and at the end
- * the entries to "My runs" and to the battery and background notice. Pulling down syncs ([refreshing] while it runs).
+ * The standings: the current season with all rows, then completed seasons, collapsed until tapped. The gear in the
+ * header opens the settings. Pulling down syncs ([refreshing] while it runs).
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -68,12 +66,8 @@ fun LeaderboardScreen(
     onRefresh: () -> Unit,
     onBack: () -> Unit,
     onChangeColor: () -> Unit,
-    onOpenBackgroundNotice: () -> Unit,
-    onOpenMyRuns: () -> Unit,
+    onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
-    feedbackOn: Boolean = false,
-    feedbackWaiting: Int = 0,
-    onToggleFeedback: () -> Unit = {},
 ) {
     val colors = LocalGebitesColors.current
     var expanded by rememberSaveable { mutableStateOf(listOf<String>()) }
@@ -99,7 +93,11 @@ fun LeaderboardScreen(
                 ),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            item(key = "header") { ScreenHeader(stringResource(R.string.standings), onBack) }
+            item(key = "header") {
+                ScreenHeader(stringResource(R.string.standings), onBack) {
+                    HeaderButton(R.drawable.ic_settings, stringResource(R.string.settings_open), onOpenSettings)
+                }
+            }
             item(key = "current") { CurrentSeasonCard(score.current, score.nowMs, onChangeColor) }
             item(key = "past") {
                 Text(
@@ -124,34 +122,6 @@ fun LeaderboardScreen(
                     expanded = key in expanded,
                     onToggle = { expanded = if (key in expanded) expanded - key else expanded + key },
                 )
-            }
-            // My runs (to delete one), the battery and background notice (also after "Don't show again"), feedback mode
-            item(key = "background") {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    TextButton(onClick = onOpenMyRuns) { Text(stringResource(R.string.my_runs_entry)) }
-                    TextButton(onClick = onOpenBackgroundNotice) { Text(stringResource(R.string.background_entry)) }
-                    TextButton(onClick = onToggleFeedback) {
-                        Text(
-                            when {
-                                !feedbackOn -> {
-                                    stringResource(R.string.feedback_mode_off)
-                                }
-
-                                feedbackWaiting > 0 -> {
-                                    pluralStringResource(
-                                        R.plurals.feedback_mode_waiting,
-                                        feedbackWaiting,
-                                        feedbackWaiting,
-                                    )
-                                }
-
-                                else -> {
-                                    stringResource(R.string.feedback_mode_on)
-                                }
-                            },
-                        )
-                    }
-                }
             }
         }
     }
