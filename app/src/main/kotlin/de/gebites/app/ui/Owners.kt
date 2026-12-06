@@ -20,7 +20,7 @@ const val UNKNOWN_NAME = "?"
 
 /**
  * Who is who, from the server's [players]. [me] is this phone's player (from the identity, so it resolves before the
- * player list has it); an id nobody knows shows as "?" in the last palette colour.
+ * player list has it, and a colour change shows at once); an id nobody knows shows as "?" in the last palette colour.
  */
 @Immutable
 class Owners(
@@ -35,7 +35,7 @@ class Owners(
     val ids: Set<String> = byId.keys + listOfNotNull(me?.id)
 
     fun resolve(id: String): OwnerUi {
-        if (id == me?.id) return OwnerUi(id, null, byId[id]?.colorIndex ?: me.colorIndex, true)
+        if (id == me?.id) return OwnerUi(id, null, me.colorIndex, true)
         val p = byId[id] ?: return OwnerUi(id, UNKNOWN_NAME, PlayerPalette.colors.lastIndex, false)
         return OwnerUi(id, p.name, p.colorIndex, false)
     }

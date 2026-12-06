@@ -28,7 +28,7 @@ class StoreTest {
     fun walAndSchemaVersion() {
         Store.open(path).use { store ->
             assertEquals("wal", store.scalar("PRAGMA journal_mode"))
-            assertEquals("2", store.scalar("PRAGMA user_version"))
+            assertEquals("3", store.scalar("PRAGMA user_version"))
             assertEquals("1", store.scalar("PRAGMA foreign_keys"))
         }
     }
@@ -52,7 +52,7 @@ class StoreTest {
 
     @Test
     fun newerDatabaseIsRefused() {
-        Store.open(path).use { it.execute("PRAGMA user_version = 3") }
+        Store.open(path).use { it.execute("PRAGMA user_version = 4") }
         assertFailsWith<IllegalStateException> { Store.open(path) }
     }
 
@@ -81,7 +81,7 @@ class StoreTest {
             }
         }
         Store.open(path).use { store ->
-            assertEquals("2", store.scalar("PRAGMA user_version"))
+            assertEquals("3", store.scalar("PRAGMA user_version"))
             assertEquals(listOf(player), store.loadPlayers())
             assertEquals(listOf(token("hash")), store.loadTokens())
             assertEquals(run("r1"), store.findRun("r1"))
@@ -125,12 +125,63 @@ class StoreTest {
     }
 
     @Test
-    fun uniqueNameKeyAndColour() {
+    fun uniqueNameKeyOnly() {
         Store.open(path).use { store ->
             store.insertPlayer(player, token("hash"))
             assertFailsWith<SQLException> { store.insertPlayer(PlayerRow("p2", "ann", 1, 2), token("h2", "p2")) }
-            assertFailsWith<SQLException> { store.insertPlayer(PlayerRow("p3", "Bob", 0, 3), token("h3", "p3")) }
-            assertEquals(1, store.loadPlayers().size)
+            store.insertPlayer(PlayerRow("p3", "Bob", 0, 3), token("h3", "p3"))
+            assertEquals(listOf(0, 0), store.loadPlayers().map { it.colorIndex })
+        }
+    }
+
+    @Test
+    fun updateColorPersists() {
+        Store.open(path).use { store ->
+            store.insertPlayer(player, token("hash"))
+            store.updateColor("p1", 5)
+            assertFailsWith<IllegalStateException> { store.updateColor("nope", 5) }
+        }
+        Store.open(path).use { assertEquals(listOf(player.copy(colorIndex = 5)), it.loadPlayers()) }
+    }
+
+    @Test
+    fun version2IsMigrated() {
+        // A version 2 database as M7 wrote it: colours unique, with players, tokens, a run and a claim
+        DriverManager.getConnection("jdbc:sqlite:$path").use { c ->
+            c.createStatement().use { st ->
+                V1_SCHEMA.forEach(st::execute)
+                st.execute("ALTER TABLE runs ADD COLUMN segment_starts TEXT NOT NULL DEFAULT '[]'")
+                st.execute("INSERT INTO players VALUES ('p1', 'Ann', 'ann', 0, 1, 'reg')")
+                st.execute("INSERT INTO players VALUES ('p2', 'Bob', 'bob', 1, 2, NULL)")
+                st.execute("INSERT INTO tokens VALUES ('hash', 'p1', 1)")
+                st.execute("INSERT INTO tokens VALUES ('hash2', 'p2', 2)")
+                st.execute("INSERT INTO runs VALUES ('r1', 'p1', 1, 2, 3, 0, 1, '[]', '[4]')")
+                st.execute(
+                    "INSERT INTO claims(player_id, run_id, accepted_at, geometry_json) VALUES ('p1', 'r1', 5, '[]')",
+                )
+                st.execute("PRAGMA user_version = 2")
+            }
+        }
+        val ann = player.copy(registrationHash = "reg")
+        val bob = PlayerRow("p2", "Bob", 1, 2)
+        Store.open(path).use { store ->
+            assertEquals("3", store.scalar("PRAGMA user_version"))
+            assertEquals("1", store.scalar("PRAGMA foreign_keys"))
+            assertEquals(listOf(ann, bob), store.loadPlayers())
+            assertEquals(listOf(token("hash"), token("hash2", "p2").copy(createdAtMs = 2)), store.loadTokens())
+            assertEquals(run("r1").copy(segmentStarts = listOf(4)), store.findRun("r1"))
+            assertEquals(listOf(ClaimRow(1, "p1", "r1", 5, "[]")), store.loadClaims())
+            assertEquals("0", store.scalar("SELECT count(*) FROM pragma_foreign_key_check"))
+            assertEquals("0", store.scalar("SELECT count(*) FROM sqlite_master WHERE name = 'players_new'"))
+            // The same colour now fits; name key and registration hash stay unique
+            store.insertPlayer(PlayerRow("p3", "Cat", 0, 3), token("h3", "p3"))
+            assertFailsWith<SQLException> { store.insertPlayer(PlayerRow("p4", "ANN", 2, 4), token("h4", "p4")) }
+            assertFailsWith<SQLException> {
+                store.insertPlayer(PlayerRow("p5", "Dan", 2, 5, "reg"), token("h5", "p5"))
+            }
+            // Foreign keys are live again
+            assertFailsWith<SQLException> { store.insertToken(token("h6", "ghost")) }
+            assertEquals(2L, store.insertRun(run("r2"), ClaimInsert(6, "[]")))
         }
     }
 }

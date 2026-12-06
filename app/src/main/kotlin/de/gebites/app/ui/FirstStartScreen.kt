@@ -6,7 +6,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -16,7 +15,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
@@ -41,11 +39,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.pluralStringResource
-import androidx.compose.ui.res.stringArrayResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -65,8 +60,9 @@ private val FirstStartCardShape = RoundedCornerShape(20.dp)
 private val FieldShape = RoundedCornerShape(14.dp)
 
 /**
- * First start: the server address, a name, a colour and the invite code. Opaque over the map. Taken colours are
- * greyed out once the server has been checked; [localRuns] saved runs upload after joining.
+ * First start: the server address, a name, a colour and the invite code. Opaque over the map. Colours may repeat: once
+ * the server has been checked the chips say who uses which, and without a prefill the least used one is suggested
+ * until the player picks one. [localRuns] saved runs upload after joining.
  */
 @Composable
 fun FirstStartScreen(
@@ -81,21 +77,19 @@ fun FirstStartScreen(
     var url by rememberSaveable { mutableStateOf(prefill.serverUrl.orEmpty()) }
     var name by rememberSaveable { mutableStateOf(prefill.name.orEmpty()) }
     var color by rememberSaveable { mutableIntStateOf(prefill.colorIndex ?: 0) }
+    var colorTouched by rememberSaveable { mutableStateOf(prefill.colorIndex != null) }
     var code by rememberSaveable { mutableStateOf("") }
-    val takenBy = state.players?.associate { it.colorIndex to it.name }.orEmpty()
-    val freeColor = PlayerPalette.colors.indices.firstOrNull { it !in takenBy }
 
     // A prefilled server is checked right away (once: later checks come from the field)
     val checkServer by rememberUpdatedState(onCheckServer)
     LaunchedEffect(Unit) { if (url.isNotBlank()) checkServer(url) }
-    // Taken colours cannot be picked: move to the first free one
-    LaunchedEffect(state.players) { if (color in takenBy && freeColor != null) color = freeColor }
+    // Without a choice yet: the colour fewest players use
+    LaunchedEffect(state.players) { state.players?.let { if (!colorTouched) color = suggestedColor(it) } }
 
     val canJoin =
         url.isNotBlank() &&
             normalizeName(name) != null &&
             color in PlayerPalette.colors.indices &&
-            color !in takenBy &&
             code.isNotBlank() &&
             !state.submitting
     Column(
@@ -151,14 +145,14 @@ fun FirstStartScreen(
                 BadgePreview(name, color, Modifier.padding(start = 12.dp))
             }
             Text(stringResource(R.string.color_label), style = MaterialTheme.typography.labelLarge, color = colors.ink)
-            ColorChips(selected = color, takenBy = takenBy, onSelect = { color = it })
-            if (freeColor == null && state.players != null) {
-                Text(
-                    stringResource(R.string.all_colors_taken),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = colors.ink,
-                )
-            }
+            ColorChips(
+                selected = color,
+                usedBy = usedBy(state.players.orEmpty()),
+                onSelect = {
+                    color = it
+                    colorTouched = true
+                },
+            )
             OutlinedTextField(
                 value = code,
                 onValueChange = { code = it },
@@ -238,46 +232,6 @@ private fun BadgePreview(
 }
 
 @Composable
-private fun ColorChips(
-    selected: Int,
-    takenBy: Map<Int, String>,
-    onSelect: (Int) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val colors = LocalGebitesColors.current
-    val names = stringArrayResource(R.array.color_names)
-    FlowRow(
-        modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        colors.players.forEachIndexed { i, player ->
-            val taken = takenBy[i]
-            val label = names.getOrElse(i) { "" }
-            val description = if (taken != null) stringResource(R.string.color_taken_by, label, taken) else label
-            val ring = if (i == selected) colors.primary else Color.Transparent
-            Box(
-                Modifier
-                    .size(52.dp)
-                    .border(3.dp, ring, CircleShape)
-                    .padding(4.dp)
-                    .alpha(if (taken != null) TAKEN_ALPHA else 1f)
-                    .clip(CircleShape)
-                    .background(player.base)
-                    .selectable(
-                        selected = i == selected,
-                        enabled = taken == null,
-                        role = Role.RadioButton,
-                        onClick = { onSelect(i) },
-                    ).semantics { contentDescription = description },
-            )
-        }
-    }
-}
-
-private const val TAKEN_ALPHA = 0.3f
-
-@Composable
 private fun ErrorLine(
     error: FirstStartError,
     modifier: Modifier = Modifier,
@@ -290,7 +244,6 @@ private fun ErrorLine(
             FirstStartError.WrongCode -> R.string.error_wrong_code
             FirstStartError.RateLimited -> R.string.error_rate_limited
             FirstStartError.NameTaken -> R.string.error_name_taken
-            FirstStartError.ColorTaken -> R.string.error_color_taken
             FirstStartError.BadName -> R.string.error_bad_name
             FirstStartError.Failed -> R.string.error_join_failed
         }

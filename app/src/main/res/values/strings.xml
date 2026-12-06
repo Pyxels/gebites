@@ -70,7 +70,14 @@
     <string name="checking_server">Checking…</string>
     <string name="name_label">Name</string>
     <string name="color_label">Colour</string>
-    <string name="color_taken_by">%1$s, taken by %2$s</string>
+    <string name="color_used_by">%1$s, used by %2$s</string>
+    <plurals name="color_shared">
+        <item quantity="one">%1$s has this colour too</item>
+        <item quantity="other">%1$s have this colour too</item>
+    </plurals>
+    <string name="color_picker_title">Your colour</string>
+    <string name="change_color">Change your colour</string>
+    <string name="error_color_change">Your colour could not be changed. Try again when online.</string>
     <string-array name="color_names">
         <item>Blue</item>
         <item>Amber</item>
@@ -81,7 +88,6 @@
         <item>Cyan</item>
         <item>Slate</item>
     </string-array>
-    <string name="all_colors_taken">All colours are taken</string>
     <string name="invite_code">Invite code</string>
     <string name="join">Join</string>
     <string name="error_unreachable">Can\'t reach the server</string>
@@ -90,7 +96,6 @@
     <string name="error_wrong_code">Wrong invite code</string>
     <string name="error_rate_limited">Too many wrong codes. Wait a minute and try again.</string>
     <string name="error_name_taken">That name is taken</string>
-    <string name="error_color_taken">That colour was just taken</string>
     <string name="error_bad_name">Use 1 to 16 characters</string>
     <string name="error_join_failed">Joining did not work. Try again.</string>
     <string name="summary_preview">+%1$s ha (preview)</string>

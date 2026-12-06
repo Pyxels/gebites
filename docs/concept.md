@@ -85,9 +85,9 @@ with its own leaderboard.
   drift apart.
 - Hosting: the flake exports the server package and a NixOS module (systemd
   service, state directory, port). Reverse proxy and TLS are the host's job.
-- Access: APK from GitHub releases. First start: pick a name and a color, enter
-  the shared invite code. No email, no password. Losing the phone loses the
-  account in v1.
+- Access: APK from GitHub releases. First start: pick a name (unique) and a
+  color (colors may repeat), enter the shared invite code. No email, no
+  password. Losing the phone loses the account in v1.
 
 ## Look
 
@@ -96,7 +96,8 @@ Light theme only, direction "Board": the map reads like a friendly board game.
 - Base map: very pale blue-grey ground, thick white rounded streets, soft blue
   water, soft green parks. No label clutter; the land is the loudest thing.
 - Land: opaque pastel fill in the owner's color with a thick white rounded
-  border, and a round owner badge (initial, or "You") in the middle.
+  border, and a round owner badge (initial, or "You") in the middle. The white
+  border and the initial keep owners in the same color apart.
 - UI: white rounded cards and pills with a flat drop shadow straight down, no
   blur. Big round Run button in the primary blue with a white ring.
 - Type: Nunito, heavy weights (800 to 900) for numbers and buttons.

@@ -38,6 +38,7 @@ class WireTest {
             StandingsDto("2026-12", false, listOf(StandingDto(1, "p1", "Ann", 2, 12, 40_000.0))),
         )
         roundTrip(ErrorDto.serializer(), ErrorDto("bad_name", "no"))
+        assertEquals("""{"colorIndex":5}""", roundTrip(ColorChange.serializer(), ColorChange(5)))
     }
 
     @Test

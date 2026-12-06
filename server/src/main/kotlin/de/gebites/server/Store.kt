@@ -99,6 +99,20 @@ class Store private constructor(
         }
     }
 
+    /** Sets player [id]'s colour; the player must exist. */
+    fun updateColor(
+        id: String,
+        colorIndex: Int,
+    ) {
+        val changed =
+            connection.prepareStatement("UPDATE players SET color = ? WHERE id = ?").use { st ->
+                st.setInt(1, colorIndex)
+                st.setString(2, id)
+                st.executeUpdate()
+            }
+        check(changed == 1) { "no player $id" }
+    }
+
     fun loadPlayers(): List<PlayerRow> =
         query("SELECT id, name, color, created_at, registration_hash FROM players ORDER BY created_at, id") {
             PlayerRow(it.getString(1), it.getString(2), it.getInt(3), it.getLong(4), it.getString(5))
@@ -246,16 +260,25 @@ class Store private constructor(
         }
         while (version < SCHEMA_VERSION) {
             val from = version
-            transaction {
-                MIGRATIONS.getValue(from).forEach(::execute)
-                execute("PRAGMA user_version = ${from + 1}")
+            // A step may rebuild a referenced table. PRAGMA foreign_keys is a no-op inside a transaction, so it is
+            // switched off around it and the references are checked before the commit (SQLite's 12-step pattern).
+            execute("PRAGMA foreign_keys=OFF")
+            try {
+                transaction {
+                    MIGRATIONS.getValue(from).forEach(::execute)
+                    val broken = query("PRAGMA foreign_key_check") { it.getString(1) }
+                    check(broken.isEmpty()) { "migration from $from breaks references in $broken" }
+                    execute("PRAGMA user_version = ${from + 1}")
+                }
+            } finally {
+                execute("PRAGMA foreign_keys=ON")
             }
             version = from + 1
         }
     }
 
     companion object {
-        const val SCHEMA_VERSION = 2
+        const val SCHEMA_VERSION = 3
 
         private val startsSerializer = ListSerializer(Int.serializer())
 
@@ -264,13 +287,26 @@ class Store private constructor(
             mapOf(
                 // Pauses: where a run resumed, so its stored raw input can be detected again
                 1 to listOf("ALTER TABLE runs ADD COLUMN segment_starts TEXT NOT NULL DEFAULT '[]'"),
+                // Colours may repeat: the inline UNIQUE on color cannot be dropped, so the table is rebuilt
+                2 to
+                    listOf(
+                        """
+                        CREATE TABLE players_new(id TEXT PRIMARY KEY, name TEXT NOT NULL,
+                          name_key TEXT NOT NULL UNIQUE, color INTEGER NOT NULL, created_at INTEGER NOT NULL,
+                          registration_hash TEXT UNIQUE)
+                        """.trimIndent(),
+                        "INSERT INTO players_new(id, name, name_key, color, created_at, registration_hash) " +
+                            "SELECT id, name, name_key, color, created_at, registration_hash FROM players",
+                        "DROP TABLE players",
+                        "ALTER TABLE players_new RENAME TO players",
+                    ),
             )
 
         private val SCHEMA =
             listOf(
                 """
                 CREATE TABLE players(id TEXT PRIMARY KEY, name TEXT NOT NULL, name_key TEXT NOT NULL UNIQUE,
-                  color INTEGER NOT NULL UNIQUE, created_at INTEGER NOT NULL, registration_hash TEXT UNIQUE)
+                  color INTEGER NOT NULL, created_at INTEGER NOT NULL, registration_hash TEXT UNIQUE)
                 """.trimIndent(),
                 """
                 CREATE TABLE tokens(token_hash TEXT PRIMARY KEY, player_id TEXT NOT NULL REFERENCES players(id),

@@ -3,6 +3,7 @@ package de.gebites.app.net
 import de.gebites.core.GebitesJson
 import de.gebites.core.api.ApiLimits
 import de.gebites.core.api.ClaimDto
+import de.gebites.core.api.ColorChange
 import de.gebites.core.api.ErrorDto
 import de.gebites.core.api.PlayerDto
 import de.gebites.core.api.RegisterRequest
@@ -24,6 +25,9 @@ interface GebitesApi {
     fun register(r: RegisterRequest): RegisterResponse
 
     fun uploadRun(u: RunUpload): UploadResult
+
+    /** Sets this player's colour; the answer is the player as the server now has it. */
+    fun setColor(colorIndex: Int): PlayerDto
 
     fun claims(
         after: Long,
@@ -62,6 +66,9 @@ class ApiClient(
 
     override fun uploadRun(u: RunUpload): UploadResult =
         call("POST", "/runs", encode(RunUpload.serializer(), u), UploadResult.serializer())
+
+    override fun setColor(colorIndex: Int): PlayerDto =
+        call("POST", "/me/color", encode(ColorChange.serializer(), ColorChange(colorIndex)), PlayerDto.serializer())
 
     override fun claims(
         after: Long,

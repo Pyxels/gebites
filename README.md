@@ -36,7 +36,9 @@ old version the same way; your runs and account stay.
 ### First start
 
 1. Enter the server address you got from whoever hosts it (`https://...`).
-2. Pick a name (1 to 16 characters) and a colour. Both are unique on the server.
+2. Pick a name (1 to 16 characters, unique on the server) and a colour
+   (colours may repeat; borders and initials keep owners apart). Tap your own
+   card in the standings strip or the leaderboard to change your colour later.
 3. Enter the invite code.
 
 There is no password: the account lives on this phone. Losing the phone (or
@@ -81,8 +83,7 @@ take it back.
 ### Not supported
 
 Runs near the poles (beyond 85°) or across the antimeridian, and runs spanning
-more than about 100 km. There are 8 player colours, so a server holds at most
-8 players.
+more than about 100 km.
 
 ## Hosting a server
 

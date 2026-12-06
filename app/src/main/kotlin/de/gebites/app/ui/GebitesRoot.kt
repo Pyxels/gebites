@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -54,12 +55,14 @@ fun GebitesRoot(
     onAllowHealth: () -> Unit,
     onRetryHealth: () -> Unit,
     onHealthSession: (HealthSession) -> Unit,
+    onChangeColor: (Int) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val run = ui.recording as? RecordingState.Recording
     val screen = ui.screen
     // Every run starts following the position
     var follow by rememberSaveable(run?.id) { mutableStateOf(true) }
+    var picking by rememberSaveable { mutableStateOf(false) }
     val mapState =
         remember(run?.points, run?.segmentStarts, ui.runs, screen, ui.territory, ui.pendingLand) {
             when (screen) {
@@ -131,9 +134,33 @@ fun GebitesRoot(
                 refreshing = ui.syncStatus == SyncStatus.Running,
                 onRefresh = onSync,
                 onBack = onCloseLeaderboard,
+                onChangeColor = { picking = true },
             )
         } else {
-            MapScreen(ui, score, onRun, onOpenLeaderboard, onOpenImport, onOpenAppSettings, onSync, onJoinAgain)
+            MapScreen(
+                ui,
+                score,
+                onRun,
+                onOpenLeaderboard,
+                onOpenImport,
+                onOpenAppSettings,
+                onSync,
+                onJoinAgain,
+                onChangeColor = { picking = true },
+            )
+        }
+        val me = ui.identity
+        val canPick = me != null && (screen == Screen.Map || screen == Screen.Leaderboard)
+        // A run, summary or First start in between closes the picker
+        LaunchedEffect(canPick) { if (!canPick) picking = false }
+        if (picking && me != null && (screen == Screen.Map || screen == Screen.Leaderboard)) {
+            ColorPickerDialog(
+                current = me.colorIndex,
+                meId = me.playerId,
+                players = ui.players,
+                onPick = onChangeColor,
+                onDismiss = { picking = false },
+            )
         }
         // The Map and Run screens place the notice themselves; on the others it floats at the bottom
         val placesOwnMessage = screen == Screen.Run || screen == Screen.Map

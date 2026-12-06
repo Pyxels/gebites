@@ -77,6 +77,9 @@ sealed interface UiMessage {
 
     data object StartFailed : UiMessage
 
+    /** The server did not take the new colour (offline, or an older server). */
+    data object ColorChangeFailed : UiMessage
+
     /**
      * Land was taken while the app was open: [takers] players took [m2] in all; with one taker, [name] is theirs
      * (null when the player list does not know them yet).
@@ -138,7 +141,6 @@ enum class FirstStartError {
     WrongCode,
     RateLimited,
     NameTaken,
-    ColorTaken,
     BadName,
     Failed,
 }
@@ -187,6 +189,8 @@ data class UiState(
     val pendingCount: Int = 0,
     /** Their land, as a preview. */
     val pendingLand: List<MultiPolygon> = emptyList(),
+    /** The server's players as of the last sync, for the colour picker. */
+    val players: List<PlayerDto> = emptyList(),
 ) {
     /**
      * Recording shows the Run screen; else First start until registered; else a pending summary; else the open
@@ -293,7 +297,7 @@ class MainViewModel(
 
     /**
      * The registration id sent with Join, kept while server, name and colour stay the same: a retry after a lost
-     * response then gets the same player back instead of burning the name and colour. Main thread only.
+     * response then gets the same player back instead of burning the name. Main thread only.
      */
     private var registration: Pair<Triple<String, String, Int>, String>? = null
 
@@ -336,7 +340,13 @@ class MainViewModel(
         combine(
             combine(recorder.state, runStore.runs, message, permissionProblem, ::UiState),
             combine(summary, territory, leaderboardOpen, importOpen, identityStore.identity, ::SummaryPart),
-            combine(sync.status, pendingRuns, pendingLand, ::SyncPart),
+            combine(
+                sync.status,
+                pendingRuns,
+                pendingLand,
+                syncStore.state.map { it.players }.distinctUntilChanged(),
+                ::SyncPart,
+            ),
         ) { state, part, syncPart ->
             state.copy(
                 summary = part.summary,
@@ -347,6 +357,7 @@ class MainViewModel(
                 syncStatus = syncPart.status,
                 pendingCount = syncPart.pending.size,
                 pendingLand = syncPart.land,
+                players = syncPart.players,
             )
         }.stateIn(
             viewModelScope,
@@ -667,6 +678,13 @@ class MainViewModel(
         sync.requestSync()
     }
 
+    /** Changes this player's colour; a notice says so when the server did not take it. */
+    fun changeColor(colorIndex: Int) {
+        viewModelScope.launch {
+            if (!sync.changeColor(colorIndex)) show(UiMessage.ColorChangeFailed)
+        }
+    }
+
     /** "Join again" after the server forgot this phone: back to First start, prefilled. */
     fun rejoin() {
         viewModelScope.launch {
@@ -738,16 +756,7 @@ class MainViewModel(
             ) {
                 registration = null
             }
-            // A colour someone just took: show the new state of the chips
-            val players = if (error == FirstStartError.ColorTaken) loadPlayers(url) else null
-            mutableFirstStart.update {
-                it.copy(
-                    submitting = false,
-                    error = error,
-                    checkedUrl = if (players != null) url else it.checkedUrl,
-                    players = players ?: it.players,
-                )
-            }
+            mutableFirstStart.update { it.copy(submitting = false, error = error) }
         }
     }
 
@@ -774,7 +783,6 @@ class MainViewModel(
             e.code == "bad_invite" -> FirstStartError.WrongCode
             e.code == "rate_limited" -> FirstStartError.RateLimited
             e.code == "name_taken" -> FirstStartError.NameTaken
-            e.code == "color_taken" -> FirstStartError.ColorTaken
             e.code == "bad_name" -> FirstStartError.BadName
             e.status >= SERVER_ERROR -> FirstStartError.Unreachable
             else -> FirstStartError.Failed
@@ -831,6 +839,7 @@ private class SyncPart(
     val status: SyncStatus,
     val pending: List<RecordedRun>,
     val land: List<MultiPolygon>,
+    val players: List<PlayerDto>,
 )
 
 /** The summary as it stands: the server's numbers once it took the run, else the preview. */

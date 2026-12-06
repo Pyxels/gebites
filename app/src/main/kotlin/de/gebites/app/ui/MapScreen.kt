@@ -56,6 +56,7 @@ fun MapScreen(
     onOpenAppSettings: () -> Unit,
     onSyncTap: () -> Unit,
     onJoinAgain: () -> Unit,
+    onChangeColor: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Box(
@@ -71,7 +72,7 @@ fun MapScreen(
                 repeat(STRIP_SLOTS) { i ->
                     val standing = score.strip.getOrNull(i)
                     if (standing != null) {
-                        StandingCard(standing, Modifier.weight(1f))
+                        StandingCard(standing, onChangeColor, Modifier.weight(1f))
                     } else {
                         Spacer(Modifier.weight(1f))
                     }
@@ -135,10 +136,11 @@ private fun ImportPill(
 
 private const val STRIP_SLOTS = 3
 
-/** One player in the strip: rank, name and compact points; my own card has a blue border. */
+/** One player in the strip: rank, name and compact points; my own card has a blue border and changes my colour. */
 @Composable
 private fun StandingCard(
     standing: StandingUi,
+    onChangeColor: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalGebitesColors.current
@@ -148,8 +150,20 @@ private fun StandingCard(
         modifier
             .flatShadow(3.dp, shadow, StripCardShape)
             .background(colors.surface, StripCardShape)
-            .then(if (me) Modifier.border(2.dp, colors.primary, StripCardShape) else Modifier)
-            .padding(horizontal = 10.dp, vertical = 8.dp),
+            .then(
+                if (me) {
+                    Modifier
+                        .border(2.dp, colors.primary, StripCardShape)
+                        .clip(StripCardShape)
+                        .clickable(
+                            onClickLabel = stringResource(R.string.change_color),
+                            role = Role.Button,
+                            onClick = onChangeColor,
+                        )
+                } else {
+                    Modifier
+                },
+            ).padding(horizontal = 10.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         RankCircle(standing.rank, standing.owner)
@@ -347,6 +361,10 @@ fun MessageCard(
 
             UiMessage.StartFailed -> {
                 stringResource(R.string.run_start_failed)
+            }
+
+            UiMessage.ColorChangeFailed -> {
+                stringResource(R.string.error_color_change)
             }
 
             is UiMessage.LandTaken -> {

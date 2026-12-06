@@ -2,6 +2,7 @@ package de.gebites.app.net
 
 import com.sun.net.httpserver.HttpServer
 import de.gebites.core.GebitesJson
+import de.gebites.core.api.ColorChange
 import de.gebites.core.api.PlayerDto
 import de.gebites.core.api.RegisterRequest
 import de.gebites.core.api.RegisterResponse
@@ -57,6 +58,15 @@ class ApiClientTest {
         val request = RegisterRequest("Ann", 1, "code")
         assertEquals(response, ApiClient(url, null).register(request))
         assertEquals(request, GebitesJson.decodeFromString(RegisterRequest.serializer(), body!!))
+    }
+
+    @Test
+    fun setColorPostsToMe() {
+        respond("/me/color", 200, """{"id":"a","name":"Ann","colorIndex":3}""")
+        server.start()
+        assertEquals(PlayerDto("a", "Ann", 3), ApiClient(url, "tok").setColor(3))
+        assertEquals("Bearer tok", authorization)
+        assertEquals(ColorChange(3), GebitesJson.decodeFromString(ColorChange.serializer(), body!!))
     }
 
     @Test

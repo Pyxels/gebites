@@ -21,10 +21,15 @@ data class RegisterRequest(
     val inviteCode: String,
     /**
      * A canonical lower-case UUID chosen by the phone and kept across retries: a repeat with the same id, name and
-     * colour within an hour returns the same player (with another token), so a lost response does not burn the name
-     * and colour.
+     * colour within an hour returns the same player (with another token), so a lost response does not burn the name.
      */
     val registrationId: String? = null,
+)
+
+/** `POST /api/v1/me/color`: your new colour, a palette index; colours may repeat. The answer is your [PlayerDto]. */
+@Serializable
+data class ColorChange(
+    val colorIndex: Int,
 )
 
 /** The new player and its bearer token; the token is shown once and only its hash is stored. */

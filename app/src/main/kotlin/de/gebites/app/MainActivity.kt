@@ -113,6 +113,7 @@ class MainActivity : ComponentActivity() {
                     },
                     onRetryHealth = vm::refreshHealth,
                     onHealthSession = vm::importHealthSession,
+                    onChangeColor = vm::changeColor,
                 )
             }
         }

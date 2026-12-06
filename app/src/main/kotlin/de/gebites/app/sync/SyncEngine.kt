@@ -9,6 +9,7 @@ import de.gebites.app.notify.TakenNotices
 import de.gebites.app.run.ClaimLog
 import de.gebites.app.run.RunStore
 import de.gebites.core.api.ApiLimits
+import de.gebites.core.api.PlayerDto
 import de.gebites.core.api.RegisterRequest
 import de.gebites.core.api.toUpload
 import kotlinx.coroutines.CancellationException
@@ -157,6 +158,7 @@ class SyncEngine(
             val uploadsFailed = uploadPending(api)
             val players = api.players()
             syncStore.update { it.copy(players = players) }
+            reconcileIdentity(me, players)
             do {
                 val page = api.claims(claimLog.lastSeq, ApiLimits.CLAIMS_PAGE)
                 claimLog.append(page)
@@ -178,6 +180,65 @@ class SyncEngine(
         } finally {
             if (mutableStatus.value == SyncStatus.Running) mutableStatus.value = SyncStatus.Idle
         }
+    }
+
+    /**
+     * Takes this player's name and colour from the server's list when they differ, so a colour change whose answer
+     * got lost still shows here after the next sync.
+     */
+    private fun reconcileIdentity(
+        me: Identity,
+        players: List<PlayerDto>,
+    ) {
+        val row = players.firstOrNull { it.id == me.playerId } ?: return
+        if (row.colorIndex != me.colorIndex || row.name != me.name) {
+            identity.save(me.copy(name = row.name, colorIndex = row.colorIndex))
+        }
+    }
+
+    /**
+     * Changes this player's colour on the server, then here (identity and player list), and requests a sync so the
+     * map catches up. False when there is no account or the server did not take it; a 401 also sets
+     * [SyncStatus.Unauthorized].
+     */
+    suspend fun changeColor(colorIndex: Int): Boolean {
+        val ok =
+            withContext(io) {
+                mutex.withLock {
+                    val me = identity.identity.value ?: return@withLock false
+                    val player =
+                        try {
+                            apiFor(me.serverUrl, me.token).setColor(colorIndex)
+                        } catch (e: ApiError) {
+                            if (e is ApiError.Http && e.status == UNAUTHORIZED) {
+                                mutableStatus.value = SyncStatus.Unauthorized
+                            }
+                            return@withLock false
+                        }
+                    identity.save(me.copy(name = player.name, colorIndex = player.colorIndex))
+                    try {
+                        syncStore.update { d ->
+                            d.copy(
+                                players =
+                                    d.players.map {
+                                        if (it.id ==
+                                            player.id
+                                        ) {
+                                            player
+                                        } else {
+                                            it
+                                        }
+                                    },
+                            )
+                        }
+                    } catch (_: IOException) {
+                        // The next sync pulls the players again
+                    }
+                    true
+                }
+            }
+        if (ok) requestSync()
+        return ok
     }
 
     /**

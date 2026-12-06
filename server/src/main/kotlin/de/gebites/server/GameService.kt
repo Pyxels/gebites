@@ -135,13 +135,12 @@ class GameService(
                 if (same && now - earlier.createdAtMs <= REGISTRATION_REPEAT_MS) {
                     return@withLock addToken(earlier, token, now)
                 }
-                // Too late or for another name: an ordinary registration, which then meets its name or colour
+                // Too late: an ordinary registration, which then meets its name
                 if (!same) {
                     throw ApiException(409, "registration_conflict", "This registration id is used already")
                 }
             }
             if (players.values.any { nameKey(it.name) == key }) throw nameTaken()
-            if (players.values.any { it.colorIndex == req.colorIndex }) throw colorTaken()
             val row = PlayerRow(UUID.randomUUID().toString(), name, req.colorIndex, now, registrationHash)
             val tokenRow = TokenRow(sha256(token), row.id, now)
             try {
@@ -151,7 +150,6 @@ class GameService(
                 val message = e.message.orEmpty()
                 when {
                     "UNIQUE" !in message -> throw e
-                    "color" in message -> throw colorTaken()
                     "registration_hash" in message -> throw ApiException(409, "registration_conflict", "Used id")
                     else -> throw nameTaken()
                 }
@@ -177,6 +175,23 @@ class GameService(
         byTokenHash[row.tokenHash] = player.id
         log.info("Registration of {} repeated, another token issued", player.name)
         return RegisterResponse(player.toDto(), token)
+    }
+
+    /** Sets [player]'s colour; colours may repeat. The same colour again changes nothing. */
+    fun changeColor(
+        player: PlayerRow,
+        colorIndex: Int,
+    ): PlayerDto {
+        if (colorIndex !in PlayerPalette.colors.indices) throw ApiException(400, "bad_color", "No such colour")
+        return lock.withLock {
+            val current = players[player.id] ?: throw ApiException(401, "unauthorized", "Unknown player")
+            if (current.colorIndex != colorIndex) {
+                store.updateColor(current.id, colorIndex)
+                players[current.id] = current.copy(colorIndex = colorIndex)
+                log.info("{} changed colour to {}", current.name, colorIndex)
+            }
+            players.getValue(current.id).toDto()
+        }
     }
 
     /** Every player, oldest first. */
@@ -363,8 +378,6 @@ class GameService(
     private fun encode(coords: MultiPolygonCoords): String = GebitesJson.encodeToString(coordsSerializer, coords)
 
     private fun nameTaken() = ApiException(409, "name_taken", "That name is taken")
-
-    private fun colorTaken() = ApiException(409, "color_taken", "That colour is taken")
 
     companion object {
         private const val TOKEN_BYTES = 32

@@ -112,6 +112,16 @@ private class FakeApi : GebitesApi {
         return UploadResult(u.id, 1, claimM2 = 40_000.0, gainedM2 = 40_000.0)
     }
 
+    var failSetColor: ApiError? = null
+    val colorCalls = ArrayList<Int>()
+
+    override fun setColor(colorIndex: Int): PlayerDto {
+        colorCalls += colorIndex
+        failSetColor?.let { throw it }
+        players = players.map { if (it.id == "p1") it.copy(colorIndex = colorIndex) else it }
+        return players.first { it.id == "p1" }
+    }
+
     override fun claims(
         after: Long,
         limit: Int,
@@ -409,6 +419,64 @@ class SyncEngineTest {
                 .map { it.relativeTo(tmp.root).path }
                 .toSet()
         assertEquals(setOf("runs/a.json"), left)
+    }
+
+    @Test
+    fun changeColorSavesItAndRequestsASync() {
+        api.players = listOf(PlayerDto("p1", "Ann", 0), PlayerDto("p2", "Bob", 1))
+        engine.syncOnce()
+        engine.start()
+        val callsBefore = api.claimCalls.size
+        assertTrue(runBlocking { engine.changeColor(1) })
+        assertEquals(listOf(1), api.colorCalls)
+        assertEquals(me.copy(colorIndex = 1), identity.identity.value)
+        assertEquals(
+            listOf(1, 1),
+            syncStore.state.value.players
+                .map { it.colorIndex },
+        )
+        // The requested sync ran
+        assertTrue(api.claimCalls.size > callsBefore)
+    }
+
+    @Test
+    fun changeColorUnauthorized() {
+        api.failSetColor = ApiError.Http(401, "unauthorized")
+        assertEquals(false, runBlocking { engine.changeColor(3) })
+        assertEquals(SyncStatus.Unauthorized, engine.status.value)
+        assertEquals(me, identity.identity.value)
+    }
+
+    @Test
+    fun changeColorOfflineChangesNothing() {
+        engine.syncOnce()
+        api.failSetColor = ApiError.Network(IOException("down"))
+        assertEquals(false, runBlocking { engine.changeColor(3) })
+        assertEquals(me, identity.identity.value)
+        assertEquals(
+            listOf(0),
+            syncStore.state.value.players
+                .map { it.colorIndex },
+        )
+        assertEquals(SyncStatus.Idle, engine.status.value)
+    }
+
+    @Test
+    fun changeColorWithoutAccount() {
+        identity.clear()
+        assertEquals(false, runBlocking { engine.changeColor(3) })
+        assertTrue(api.colorCalls.isEmpty())
+    }
+
+    @Test
+    fun syncTakesMyColourFromTheServer() {
+        // A colour change whose answer got lost: the server has 4, the phone still 0
+        api.players = listOf(PlayerDto("p1", "Ann", 4))
+        engine.syncOnce()
+        assertEquals(me.copy(colorIndex = 4), identity.identity.value)
+        api.players = listOf(PlayerDto("p2", "Bob", 1))
+        engine.syncOnce()
+        assertEquals(me.copy(colorIndex = 4), identity.identity.value)
     }
 
     private val bob = PlayerDto("p2", "Bob", 1)

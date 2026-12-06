@@ -64,13 +64,51 @@ class GameServiceTest {
         assertApi(403, "bad_invite") { s.register(RegisterRequest("Bob", 1, "nope")) }
         assertApi(409, "name_taken") { s.join("ann", 1) }
         assertApi(409, "name_taken") { s.join("  ANN ", 1) }
-        assertApi(409, "color_taken") { s.join("Bob", 0) }
         assertApi(400, "bad_name") { s.join("   ", 1) }
         assertApi(400, "bad_name") { s.join("a".repeat(17), 1) }
         assertApi(400, "bad_color") { s.join("Bob", 8) }
         assertApi(400, "bad_color") { s.join("Bob", -1) }
         val bob = s.join("Bob", 1)
-        assertEquals(listOf(ann.player, bob.player), s.players())
+        // Colours may repeat
+        val cat = s.join("Cat", 0)
+        assertEquals(0, cat.player.colorIndex)
+        assertEquals(listOf(ann.player, bob.player, cat.player), s.players())
+    }
+
+    @Test
+    fun noPlayerLimit() {
+        val s = service()
+        val joined = (0 until 20).map { s.join("P$it", it % 8).player }
+        assertEquals(joined, s.players())
+        assertEquals((0 until 20).map { it % 8 }, s.players().map { it.colorIndex })
+    }
+
+    @Test
+    fun changeColor() {
+        val s = service()
+        val annToken = s.join("Ann", 0).token
+        val ann = assertNotNull(s.authenticate(annToken))
+        s.join("Bob", 1)
+        val changed = s.changeColor(ann, 1)
+        assertEquals(1, changed.colorIndex)
+        assertEquals(listOf(1, 1), s.players().map { it.colorIndex })
+        assertEquals(
+            1,
+            s
+                .standings()
+                .rows
+                .single { it.playerId == ann.id }
+                .colorIndex,
+        )
+        assertEquals(1, s.authenticate(annToken)?.colorIndex)
+        // The same colour again is a no-op, from a stale row too
+        assertEquals(changed, s.changeColor(ann, 1))
+        assertApi(400, "bad_color") { s.changeColor(ann, 8) }
+        assertApi(400, "bad_color") { s.changeColor(ann, -1) }
+        s.close()
+        val again = service()
+        assertEquals(listOf(1, 1), again.players().map { it.colorIndex })
+        assertEquals(1, again.authenticate(annToken)?.colorIndex)
     }
 
     @Test

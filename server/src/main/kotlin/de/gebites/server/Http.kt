@@ -3,6 +3,7 @@ package de.gebites.server
 import de.gebites.core.GebitesJson
 import de.gebites.core.api.ApiLimits
 import de.gebites.core.api.ClaimDto
+import de.gebites.core.api.ColorChange
 import de.gebites.core.api.ErrorDto
 import de.gebites.core.api.PlayerDto
 import de.gebites.core.api.RegisterRequest
@@ -49,6 +50,13 @@ fun Application.module(service: GameService) {
                     val req = call.decode(RegisterRequest.serializer(), ApiLimits.MAX_SMALL_BYTES)
                     val remote = call.request.local.remoteAddress
                     blocking { service.register(req, remote) }
+                }
+            }
+            post("/me/color") {
+                call.api(PlayerDto.serializer()) {
+                    val player = call.requirePlayer(service)
+                    val req = call.decode(ColorChange.serializer(), ApiLimits.MAX_SMALL_BYTES)
+                    blocking { service.changeColor(player, req.colorIndex) }
                 }
             }
             post("/runs") {
