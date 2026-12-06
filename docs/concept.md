@@ -69,6 +69,16 @@ with its own leaderboard.
     the overlap), points included. So two rivals running the same loop an
     hour apart share it, and the later one can dispute to restore "later
     wins".
+14. If a joint run was not detected, one runner can ask the other ("we ran
+    together") for two claims synced within 24 hours of each other whose land
+    overlaps, as long as the later one was synced less than 24 hours ago. If
+    the other accepts within 24 hours, and the later claim is still less than
+    24 hours old then, the runs count as joint from the later sync on, even
+    after a dispute. So a request is settled within about 48 hours of the
+    later sync. A run already shared with others cannot be pulled into
+    another group this way. Asking again after a "no" is not possible; the
+    one who declined can still ask. Either can dispute within 24 hours of the
+    acceptance.
 
 ## Screens
 

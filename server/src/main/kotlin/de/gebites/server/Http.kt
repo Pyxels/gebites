@@ -6,6 +6,8 @@ import de.gebites.core.api.ClaimDto
 import de.gebites.core.api.ColorChange
 import de.gebites.core.api.ColorUsageDto
 import de.gebites.core.api.ErrorDto
+import de.gebites.core.api.JoinProposal
+import de.gebites.core.api.JoinRequestDto
 import de.gebites.core.api.LinkEventDto
 import de.gebites.core.api.PlayerDto
 import de.gebites.core.api.RegisterRequest
@@ -112,6 +114,35 @@ fun Application.module(
                     val player = call.requirePlayer(service)
                     val req = call.decode(VoidLinkRequest.serializer(), ApiLimits.MAX_SMALL_BYTES)
                     blocking { service.voidLink(player, req.claimSeq) }
+                }
+            }
+            route("/join-requests") {
+                post {
+                    call.api(JoinRequestDto.serializer()) {
+                        val player = call.requirePlayer(service)
+                        val req = call.decode(JoinProposal.serializer(), ApiLimits.MAX_SMALL_BYTES)
+                        blocking { service.proposeJoin(player, req.fromClaimSeq, req.toClaimSeq) }
+                    }
+                }
+                get {
+                    call.api(ListSerializer(JoinRequestDto.serializer())) {
+                        val player = call.requirePlayer(service)
+                        blocking { service.joinRequests(player) }
+                    }
+                }
+                post("/{id}/accept") {
+                    call.api(LinkEventDto.serializer()) {
+                        val player = call.requirePlayer(service)
+                        val id = call.parameters["id"].orEmpty()
+                        blocking { service.acceptJoin(player, id) }
+                    }
+                }
+                post("/{id}/decline") {
+                    call.api(JoinRequestDto.serializer()) {
+                        val player = call.requirePlayer(service)
+                        val id = call.parameters["id"].orEmpty()
+                        blocking { service.declineJoin(player, id) }
+                    }
                 }
             }
             get("/standings") {

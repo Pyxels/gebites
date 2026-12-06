@@ -172,6 +172,30 @@ class ClaimLogTest {
     }
 
     @Test
+    fun aJoinEventReplaysTheRunsAsJoint() {
+        val log = log()
+        // Bob's run was not detected as run together: solo, so it took my overlap
+        log.append(listOf(claimOf(1), claimOf(2, playerId = "p2")))
+        assertTrue(
+            log.state.value.groups
+                .isEmpty(),
+        )
+        assertTrue(
+            log.state.value.territory
+                .areaM2("p1") < 1_000,
+        )
+        // Accepted a day later: joint from the start, linked at the join
+        log.addLinkEvents(listOf(LinkEventDto(1, "join", 2, 1, "p1", 90_000)))
+        val state = log.state.value
+        assertEquals(mapOf(1L to listOf(2L)), state.groups)
+        assertEquals(90_000L, state.linkedAt[2])
+        assertEquals(1L, state.rootOf(2))
+        assertEquals(40_000.0, state.territory.areaM2("p1"), 400.0)
+        val reloaded = log().also { it.load() }
+        assertEquals(state.groups, reloaded.state.value.groups)
+    }
+
+    @Test
     fun aLinkEventBeforeItsClaimIsHonoured() {
         val log = log()
         log.append(listOf(claimOf(1)))

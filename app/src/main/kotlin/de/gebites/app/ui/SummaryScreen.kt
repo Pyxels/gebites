@@ -40,13 +40,14 @@ private val SummaryCardShape = RoundedCornerShape(20.dp)
 
 /**
  * After a saved run: the land it gained, from whom, with whom it is shared, and Done. The map behind frames the run.
- * [onDispute] is "we didn't run together" for the shared run's link.
+ * [onDispute] is "we didn't run together" for the shared run's link, [onAskJoin] "ran with someone?" for a solo one.
  */
 @Composable
 fun SummaryScreen(
     summary: RunSummary,
     onDone: () -> Unit,
     onDispute: (Long) -> Unit,
+    onAskJoin: (Long) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalGebitesColors.current
@@ -159,6 +160,13 @@ fun SummaryScreen(
                     style = MaterialTheme.typography.bodyMedium,
                     color = colors.inkSecondary,
                 )
+            }
+            summary.outgoingJoins.forEach { OutgoingJoinRow(it) }
+            val askSeq = summary.askJoinSeq
+            if (askSeq != null) {
+                TextButton(onClick = { onAskJoin(askSeq) }, Modifier.align(Alignment.End)) {
+                    Text(stringResource(R.string.join_ask), style = MaterialTheme.typography.labelLarge)
+                }
             }
             DoneButton(onDone, Modifier.padding(top = 10.dp))
         }

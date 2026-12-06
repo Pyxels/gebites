@@ -59,6 +59,12 @@ fun GebitesRoot(
     onRequestDispute: (Long) -> Unit,
     onConfirmDispute: () -> Unit,
     onCancelDispute: () -> Unit,
+    onAcceptJoin: (String) -> Unit,
+    onDeclineJoin: (String) -> Unit,
+    onDismissJoinPrompt: () -> Unit,
+    onAskJoin: (Long) -> Unit,
+    onProposeJoin: (Long) -> Unit,
+    onCloseJoinCandidates: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val run = ui.recording as? RecordingState.Recording
@@ -105,7 +111,12 @@ fun GebitesRoot(
             FirstStartScreen(firstStart, prefill, ui.runs.size, onCheckServer, onJoin)
         } else if (screen is Screen.Summary) {
             BackHandler(onBack = onDismissSummary)
-            SummaryScreen(screen.summary, onDone = onDismissSummary, onDispute = onRequestDispute)
+            SummaryScreen(
+                screen.summary,
+                onDone = onDismissSummary,
+                onDispute = onRequestDispute,
+                onAskJoin = onAskJoin,
+            )
         } else if (run != null) {
             RunScreen(
                 run = run,
@@ -150,6 +161,8 @@ fun GebitesRoot(
                 onSync,
                 onJoinAgain,
                 onChangeColor = { picking = true },
+                onAcceptJoin = onAcceptJoin,
+                onDeclineJoin = onDeclineJoin,
             )
         }
         val me = ui.identity
@@ -168,6 +181,20 @@ fun GebitesRoot(
         // From the summary or a "Shared with" notification; not over First start
         if (ui.disputeConfirm != null && ui.identity != null) {
             DisputeDialog(onConfirm = onConfirmDispute, onDismiss = onCancelDispute)
+        }
+        // From a join request notification
+        val prompt = ui.joinPrompt
+        if (prompt != null && ui.identity != null && ui.disputeConfirm == null) {
+            JoinPromptDialog(
+                prompt,
+                onAccept = { onAcceptJoin(prompt.id) },
+                onDecline = { onDeclineJoin(prompt.id) },
+                onDismiss = onDismissJoinPrompt,
+            )
+        }
+        val sheet = ui.joinSheet
+        if (sheet != null && screen is Screen.Summary) {
+            JoinCandidatesDialog(sheet, onAsk = onProposeJoin, onDismiss = onCloseJoinCandidates)
         }
         // The Map and Run screens place the notice themselves; on the others it floats at the bottom
         val placesOwnMessage = screen == Screen.Run || screen == Screen.Map

@@ -119,6 +119,12 @@ class MainActivity : ComponentActivity() {
                     onRequestDispute = { vm.requestDispute(it) },
                     onConfirmDispute = vm::confirmDispute,
                     onCancelDispute = vm::cancelDispute,
+                    onAcceptJoin = vm::acceptJoin,
+                    onDeclineJoin = vm::declineJoin,
+                    onDismissJoinPrompt = vm::dismissJoinPrompt,
+                    onAskJoin = vm::openJoinCandidates,
+                    onProposeJoin = vm::proposeJoin,
+                    onCloseJoinCandidates = vm::closeJoinCandidates,
                 )
             }
         }
@@ -154,15 +160,22 @@ class MainActivity : ComponentActivity() {
     }
 
     /**
-     * "We didn't run together" from a notification: the app asks to confirm first. Handled once: not again when the
-     * task is relaunched from Recents (which redelivers the intent), and the action is cleared afterwards.
+     * "We didn't run together" or a join request from a notification: the app asks to confirm first. Handled once:
+     * not again when the task is relaunched from Recents (which redelivers the intent), and the action is cleared
+     * afterwards.
      */
     private fun handleIntent(intent: Intent?) {
-        if (intent?.action != ACTION_DISPUTE) return
+        val action = intent?.action ?: return
+        if (action !in HANDLED_ACTIONS) return
         if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
-        val seq = intent.getLongExtra(EXTRA_DISPUTE_SEQ, 0L)
-        val notice = intent.getLongExtra(EXTRA_NOTICE_SEQ, 0L)
-        if (seq > 0) vm.requestDispute(seq, notice.takeIf { it > 0 })
+        if (action == ACTION_DISPUTE) {
+            val seq = intent.getLongExtra(EXTRA_DISPUTE_SEQ, 0L)
+            val notice = intent.getLongExtra(EXTRA_NOTICE_SEQ, 0L)
+            if (seq > 0) vm.requestDispute(seq, notice.takeIf { it > 0 })
+        } else {
+            // Accept, Decline or a tap: the same prompt with both answers
+            intent.getStringExtra(EXTRA_JOIN_REQUEST)?.let(vm::promptJoin)
+        }
         setIntent(Intent(intent).setAction(null))
     }
 
@@ -293,5 +306,15 @@ class MainActivity : ComponentActivity() {
 
         /** The claim seq of the "shared" notification, removed once the dispute went through. */
         const val EXTRA_NOTICE_SEQ = "de.gebites.app.extra.NOTICE_SEQ"
+
+        /** A join request notification: tapped, Accept or Decline. Each opens the in-app prompt. */
+        const val ACTION_JOIN_OPEN = "de.gebites.app.action.JOIN_OPEN"
+        const val ACTION_JOIN_ACCEPT = "de.gebites.app.action.JOIN_ACCEPT"
+        const val ACTION_JOIN_DECLINE = "de.gebites.app.action.JOIN_DECLINE"
+
+        /** The join request id. */
+        const val EXTRA_JOIN_REQUEST = "de.gebites.app.extra.JOIN_REQUEST"
+
+        private val HANDLED_ACTIONS = setOf(ACTION_DISPUTE, ACTION_JOIN_OPEN, ACTION_JOIN_ACCEPT, ACTION_JOIN_DECLINE)
     }
 }

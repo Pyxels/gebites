@@ -36,6 +36,13 @@ class ClaimState(
 ) {
     /** The claims by seq. */
     val claimsBySeq: Map<Long, ClaimDto> by lazy { claims.associateBy { it.seq } }
+
+    private val roots: Map<Long, Long> by lazy {
+        groups.entries.flatMap { (root, members) -> members.map { it to root } }.toMap()
+    }
+
+    /** The group root of claim [seq] as replayed: [seq] itself unless it is a joint member. */
+    fun rootOf(seq: Long): Long = roots[seq] ?: seq
 }
 
 /**

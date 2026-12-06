@@ -49,3 +49,35 @@ data class LinkEventDto(
 data class VoidLinkRequest(
     val claimSeq: Long,
 )
+
+/** `POST /api/v1/join-requests`: "we ran together" for my claim [fromClaimSeq] and another player's [toClaimSeq]. */
+@Serializable
+data class JoinProposal(
+    val fromClaimSeq: Long,
+    val toClaimSeq: Long,
+)
+
+/**
+ * A request to make two claims joint by consent: [fromPlayerId] proposed it for their claim [fromClaimSeq] and
+ * [toPlayerId]'s claim [toClaimSeq]; [toPlayerId] accepts or declines until [expiresAtMs]. [status] is one of
+ * [JoinStatus].
+ */
+@Serializable
+data class JoinRequestDto(
+    val id: String,
+    val fromPlayerId: String,
+    val fromClaimSeq: Long,
+    val toPlayerId: String,
+    val toClaimSeq: Long,
+    val createdAtMs: Long,
+    val expiresAtMs: Long,
+    val status: String,
+)
+
+/** The states of a [JoinRequestDto]. */
+object JoinStatus {
+    const val OPEN = "open"
+    const val ACCEPTED = "accepted"
+    const val DECLINED = "declined"
+    const val EXPIRED = "expired"
+}

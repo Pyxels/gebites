@@ -88,6 +88,16 @@ group.
   run alone from the start: the later one wins the overlap, and the points are
   counted again. This also means two rivals running the same loop an hour
   apart share it, until the later one disputes.
+- Ran together but the server did not notice (one track was poor, say)? In
+  the run summary, "Ran with someone?" lists runs of others synced within 24
+  hours of yours whose land overlaps it, while the later of the two is less
+  than 24 hours old (runs already shared with others are not listed). Pick
+  one and that runner is asked ("Ann says you ran together"), on the map and
+  by notification. If they accept within 24 hours, and the later run is still
+  less than 24 hours old, both runs count as run together from the later sync
+  on, even after a dispute. A declined request cannot be sent again, but the
+  one who declined can still ask. Either of you can dispute it within 24
+  hours of the acceptance.
 
 Poor GPS fixes (worse than 30 m), jumps faster than 43 km/h and standing still
 are filtered out. "Waiting for GPS" shows until the first good fix.
@@ -113,7 +123,8 @@ someone takes your land ("Ann took 3.20 ha from you", or "Ann and Bob took
 
 When a run of others is found to be run together with yours, it says "Shared
 with Bob" (also while the app is open), with a button for "We didn't run
-together".
+together". It also tells you when someone says you ran together, with
+Accept and Decline, and when someone accepts your request.
 
 All players should update the app together with the server: older apps do not
 know shared land and show the later runner owning it.

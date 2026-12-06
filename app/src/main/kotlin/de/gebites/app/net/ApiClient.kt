@@ -6,6 +6,8 @@ import de.gebites.core.api.ClaimDto
 import de.gebites.core.api.ColorChange
 import de.gebites.core.api.ColorUsageDto
 import de.gebites.core.api.ErrorDto
+import de.gebites.core.api.JoinProposal
+import de.gebites.core.api.JoinRequestDto
 import de.gebites.core.api.LinkEventDto
 import de.gebites.core.api.PlayerDto
 import de.gebites.core.api.RegisterRequest
@@ -52,6 +54,21 @@ interface GebitesApi {
 
     /** "We didn't run together": voids the link of the joint claim [claimSeq]; the answer is the event. */
     fun voidLink(claimSeq: Long): LinkEventDto
+
+    /** This player's join requests, incoming and outgoing; an older server answers 404. */
+    fun joinRequests(): List<JoinRequestDto>
+
+    /** "We ran together": proposes to join my claim [fromClaimSeq] with another player's [toClaimSeq]. */
+    fun proposeJoin(
+        fromClaimSeq: Long,
+        toClaimSeq: Long,
+    ): JoinRequestDto
+
+    /** Accepts join request [id]; the answer is the `join` link event. */
+    fun acceptJoin(id: String): LinkEventDto
+
+    /** Declines join request [id]. */
+    fun declineJoin(id: String): JoinRequestDto
 }
 
 /** Why a call failed: no answer ([Network]), or an error answer with its HTTP [Http.status] and API [Http.code]. */
@@ -106,6 +123,32 @@ class ApiClient(
         limit: Int,
     ): List<LinkEventDto> =
         call("GET", "/links?after=$after&limit=$limit", null, ListSerializer(LinkEventDto.serializer()))
+
+    override fun joinRequests(): List<JoinRequestDto> =
+        call("GET", "/join-requests", null, ListSerializer(JoinRequestDto.serializer()))
+
+    override fun proposeJoin(
+        fromClaimSeq: Long,
+        toClaimSeq: Long,
+    ): JoinRequestDto =
+        call(
+            "POST",
+            "/join-requests",
+            encode(JoinProposal.serializer(), JoinProposal(fromClaimSeq, toClaimSeq)),
+            JoinRequestDto.serializer(),
+        )
+
+    override fun acceptJoin(id: String): LinkEventDto =
+        call("POST", "/join-requests/${pathSegment(id)}/accept", ByteArray(0), LinkEventDto.serializer())
+
+    override fun declineJoin(id: String): JoinRequestDto =
+        call("POST", "/join-requests/${pathSegment(id)}/decline", ByteArray(0), JoinRequestDto.serializer())
+
+    /** A request id as one URL path segment (ids are UUIDs; anything else is escaped). */
+    private fun pathSegment(id: String): String =
+        java.net.URLEncoder
+            .encode(id, "UTF-8")
+            .replace("+", "%20")
 
     override fun voidLink(claimSeq: Long): LinkEventDto =
         call(

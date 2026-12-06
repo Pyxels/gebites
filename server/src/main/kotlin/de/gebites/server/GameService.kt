@@ -6,6 +6,8 @@ import de.gebites.core.TrackPoint
 import de.gebites.core.api.ApiLimits
 import de.gebites.core.api.ClaimDto
 import de.gebites.core.api.ColorUsageDto
+import de.gebites.core.api.JoinRequestDto
+import de.gebites.core.api.JoinStatus
 import de.gebites.core.api.JointKind
 import de.gebites.core.api.LinkEventDto
 import de.gebites.core.api.PlayerDto
@@ -20,6 +22,7 @@ import de.gebites.core.api.normalizeName
 import de.gebites.core.geo.GeoCodec
 import de.gebites.core.geo.MultiPolygonCoords
 import de.gebites.core.imports.Imports
+import de.gebites.core.joint.JoinCandidates
 import de.gebites.core.joint.JointMatcher
 import de.gebites.core.joint.LinkEvents
 import de.gebites.core.joint.MatchTrack
@@ -83,6 +86,9 @@ class GameService(
     private val claims = ArrayList<ClaimDto>()
     private val claimByRun = HashMap<String, ClaimDto>()
     private val links = ArrayList<LinkEventDto>()
+
+    /** Join requests by id, oldest first. */
+    private val requests = LinkedHashMap<String, JoinRequestRow>()
     private var world: World
 
     /** Match tracks of recent claims by run id, so matching rarely reads tracks from the database. */
@@ -110,6 +116,7 @@ class GameService(
             claimByRun[dto.runId] = dto
         }
         links += store.loadLinkEvents()
+        store.loadJoinRequests().forEach { requests[it.id] = it }
         world = World.replay(claims, links)
         log.info(
             "Replayed {} claims and {} link events of {} players in {} ms",
@@ -386,6 +393,143 @@ class GameService(
             event
         }
 
+    /**
+     * "We ran together": [player] proposes to join their claim [fromSeq] with another player's claim [toSeq]; the
+     * other player accepts or declines within [JoinCandidates.WINDOW_MS]. 404 `no_claim`, 403 `not_owner` (the
+     * first claim is not the player's), 409 `not_candidate` (see [JoinCandidates]), 409 `request_open` (one open
+     * request per pair, either direction), 429 `rate_limited` (at most [MAX_OPEN_REQUESTS] open per proposer).
+     */
+    fun proposeJoin(
+        player: PlayerRow,
+        fromSeq: Long,
+        toSeq: Long,
+    ): JoinRequestDto =
+        lock.withLock {
+            val now = clock()
+            expireRequests(now)
+            val from = world.claim(fromSeq) ?: throw ApiException(404, "no_claim", "No such claim")
+            val to = world.claim(toSeq) ?: throw ApiException(404, "no_claim", "No such claim")
+            if (from.playerId != player.id) throw ApiException(403, "not_owner", "That run is not yours")
+            if (!JoinCandidates.isCandidate(claims, world::rootOf, fromSeq, toSeq, now)) {
+                throw ApiException(409, "not_candidate", "These runs cannot be joined")
+            }
+            val pair = minOf(fromSeq, toSeq) to maxOf(fromSeq, toSeq)
+            if (requests.values.any { it.status == JoinStatus.OPEN && it.pair() == pair }) {
+                throw ApiException(409, "request_open", "There is a request for these runs already")
+            }
+            // Asking again after a "no" would only nag; the other may still ask (a mis-tapped decline)
+            if (requests.values.any {
+                    it.status == JoinStatus.DECLINED && it.fromPlayer == player.id && it.pair() == pair
+                }
+            ) {
+                throw ApiException(409, "request_declined", "These runs were declined already")
+            }
+            if (requests.values.count { it.status == JoinStatus.OPEN && it.fromPlayer == player.id } >=
+                MAX_OPEN_REQUESTS
+            ) {
+                throw ApiException(429, "rate_limited", "Too many open requests")
+            }
+            val row =
+                JoinRequestRow(
+                    UUID.randomUUID().toString(),
+                    player.id,
+                    fromSeq,
+                    to.playerId,
+                    toSeq,
+                    now,
+                    JoinStatus.OPEN,
+                )
+            store.insertJoinRequest(row)
+            requests[row.id] = row
+            log.info("{} proposed to join claims {} and {}", player.name, fromSeq, toSeq)
+            row.toDto()
+        }
+
+    /**
+     * The recipient accepts join request [id]: a `join` link event links the later claim to the earlier one, and the
+     * world is replayed (co-ownership counts from the later claim's acceptance). 404 `no_request`, 403
+     * `not_recipient`, 409 `request_closed` (not open or expired), 409 `not_candidate` (the pair no longer qualifies;
+     * the request is declined).
+     */
+    fun acceptJoin(
+        player: PlayerRow,
+        id: String,
+    ): LinkEventDto =
+        lock.withLock {
+            val now = clock()
+            expireRequests(now)
+            val row = recipientRequest(player, id)
+            if (row.status != JoinStatus.OPEN) throw ApiException(409, "request_closed", "The request is closed")
+            if (!JoinCandidates.isCandidate(claims, world::rootOf, row.fromClaim, row.toClaim, now)) {
+                store.setJoinRequestStatus(row.id, JoinStatus.DECLINED, now)
+                requests[row.id] = row.copy(status = JoinStatus.DECLINED, decidedAtMs = now)
+                throw ApiException(409, "not_candidate", "These runs cannot be joined any more")
+            }
+            val (earlier, later) = row.pair()
+            val seq = store.acceptJoinRequest(row.id, later, earlier, player.id, now)
+            requests[row.id] = row.copy(status = JoinStatus.ACCEPTED, decidedAtMs = now)
+            val event = LinkEventDto(seq, LinkEvents.JOIN, later, earlier, player.id, now)
+            try {
+                links += event
+                world = World.replay(claims, links)
+            } catch (t: Throwable) {
+                log.error("Link event {} is stored but could not be applied; stopping", seq, t)
+                onDiverged(t)
+                throw t
+            }
+            log.info("{} accepted joining claims {} and {}", player.name, earlier, later)
+            event
+        }
+
+    /** The recipient declines join request [id]; idempotent (a closed request is returned as it is). */
+    fun declineJoin(
+        player: PlayerRow,
+        id: String,
+    ): JoinRequestDto =
+        lock.withLock {
+            val now = clock()
+            expireRequests(now)
+            val row = recipientRequest(player, id)
+            if (row.status != JoinStatus.OPEN) return@withLock row.toDto()
+            store.setJoinRequestStatus(row.id, JoinStatus.DECLINED, now)
+            val declined = row.copy(status = JoinStatus.DECLINED, decidedAtMs = now)
+            requests[row.id] = declined
+            declined.toDto()
+        }
+
+    /**
+     * [player]'s join requests, incoming and outgoing: the open ones, and those decided (accepted, declined, expired)
+     * in the last [JoinCandidates.WINDOW_MS], so the proposer sees how it ended.
+     */
+    fun joinRequests(player: PlayerRow): List<JoinRequestDto> =
+        lock.withLock {
+            val now = clock()
+            expireRequests(now)
+            requests.values
+                .filter { it.fromPlayer == player.id || it.toPlayer == player.id }
+                .filter { it.status == JoinStatus.OPEN || now - (it.decidedAtMs ?: now) <= JoinCandidates.WINDOW_MS }
+                .map { it.toDto() }
+        }
+
+    private fun recipientRequest(
+        player: PlayerRow,
+        id: String,
+    ): JoinRequestRow {
+        val row = requests[id] ?: throw ApiException(404, "no_request", "No such request")
+        if (row.toPlayer != player.id) throw ApiException(403, "not_recipient", "Only the other runner can answer")
+        return row
+    }
+
+    /** Marks open requests older than [JoinCandidates.WINDOW_MS] as expired. Call under the lock. */
+    private fun expireRequests(now: Long) {
+        for (row in requests.values.toList()) {
+            if (row.status == JoinStatus.OPEN && now - row.createdAtMs >= JoinCandidates.WINDOW_MS) {
+                store.setJoinRequestStatus(row.id, JoinStatus.EXPIRED, now)
+                requests[row.id] = row.copy(status = JoinStatus.EXPIRED, decidedAtMs = now)
+            }
+        }
+    }
+
     /** The standings of [season] (default: the current one), every player included. */
     fun standings(season: Season? = null): StandingsDto =
         lock.withLock {
@@ -545,6 +689,9 @@ class GameService(
         /** The most recent claims of others a new claim is matched against. */
         const val MAX_CANDIDATES = 50
 
+        /** The most open join requests one player may have proposed. */
+        const val MAX_OPEN_REQUESTS = 20
+
         /** How many match tracks stay in memory. */
         private const val TRACK_CACHE = 64
 
@@ -561,6 +708,21 @@ fun sha256(token: String): String =
         .joinToString("") { "%02x".format(it) }
 
 private fun PlayerRow.toDto() = PlayerDto(id, name, colorIndex)
+
+/** The pair's claim seqs, lower first. */
+private fun JoinRequestRow.pair() = minOf(fromClaim, toClaim) to maxOf(fromClaim, toClaim)
+
+private fun JoinRequestRow.toDto() =
+    JoinRequestDto(
+        id,
+        fromPlayer,
+        fromClaim,
+        toPlayer,
+        toClaim,
+        createdAtMs,
+        createdAtMs + JoinCandidates.WINDOW_MS,
+        status,
+    )
 
 /**
  * Counts failures per key in a sliding window: at [max] failures the key is refused until the oldest leaves the

@@ -153,4 +153,24 @@ class WorldJointTest {
         assertTrue(World.replay(unlinked, listOf(join, void)).groups.isEmpty())
         assertEquals(mapOf(1L to listOf(2L)), World.replay(pair, listOf(void, join.copy(seq = 3))).groups)
     }
+
+    @Test
+    fun aJoinWithAMemberResolvesToTheRoot() {
+        // c joins b's claim 2 by consent: 2 is a member of 1's group, so c joins that group
+        val claims = pair + claim(3, "c", 100.0, 25.0)
+        val join = LinkEventDto(1, LinkEvents.JOIN, 3, 2, "c", 9_000)
+        val w = World.replay(claims, listOf(join))
+        assertEquals(1L, w.effects.getValue(3).jointWith)
+        assertEquals(listOf("a", "b", "c"), w.groupPlayers(1))
+        assertEquals(9_000L, w.linkedAt(3))
+    }
+
+    @Test
+    fun aJoinIntoAGroupHoldingThePlayerIsSolo() {
+        val claims = pair + claim(3, "b", 100.0, 25.0)
+        val join = LinkEventDto(1, LinkEvents.JOIN, 3, 1, "a", 9_000)
+        val w = World.replay(claims, listOf(join))
+        assertNull(w.effects.getValue(3).jointWith)
+        assertNull(w.linkedAt(3))
+    }
 }

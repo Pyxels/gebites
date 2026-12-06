@@ -2,6 +2,7 @@ package de.gebites.app.sync
 
 import de.gebites.core.GebitesJson
 import de.gebites.core.RecordedRun
+import de.gebites.core.api.JoinRequestDto
 import de.gebites.core.api.PlayerDto
 import de.gebites.core.api.UploadResult
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -27,6 +28,12 @@ data class SyncData(
     val rejected: Map<String, String> = emptyMap(),
     val lastNotifiedSeq: Long? = null,
     val unseenTaken: Map<String, Double> = emptyMap(),
+    /** This player's join requests as of the last sync, incoming and outgoing. */
+    val joinRequests: List<JoinRequestDto> = emptyList(),
+    /** Incoming requests notified already (each at most once). */
+    val notifiedRequestIds: Set<String> = emptySet(),
+    /** Link events up to this seq were looked at for "accepted" news (null: no baseline yet). */
+    val lastNotifiedLinkSeq: Long? = null,
 )
 
 /** The runs not yet uploaded: neither a result nor rejected. */

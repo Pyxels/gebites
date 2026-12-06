@@ -57,6 +57,8 @@ fun MapScreen(
     onSyncTap: () -> Unit,
     onJoinAgain: () -> Unit,
     onChangeColor: () -> Unit,
+    onAcceptJoin: (String) -> Unit,
+    onDeclineJoin: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Box(
@@ -83,6 +85,9 @@ fun MapScreen(
             if (ui.syncStatus == SyncStatus.Unauthorized) UnauthorizedCard(onJoinAgain)
             ui.permissionProblem?.let { PermissionCard(it, onOpenAppSettings) }
             ui.message?.let { MessageCard(it) }
+            ui.joinRequests.forEach { r ->
+                JoinRequestCard(r, onAccept = { onAcceptJoin(r.id) }, onDecline = { onDeclineJoin(r.id) })
+            }
         }
         Row(
             Modifier
@@ -395,8 +400,28 @@ fun MessageCard(
                 stringResource(R.string.dispute_closed_message)
             }
 
-            UiMessage.DisputeFailed -> {
+            UiMessage.DisputeFailed, UiMessage.JoinFailed -> {
                 stringResource(R.string.dispute_failed_message)
+            }
+
+            UiMessage.JoinSent -> {
+                stringResource(R.string.join_sent_message)
+            }
+
+            UiMessage.JoinAccepted -> {
+                stringResource(R.string.join_accepted_message)
+            }
+
+            UiMessage.JoinDeclined -> {
+                stringResource(R.string.join_declined_message)
+            }
+
+            UiMessage.JoinClosed -> {
+                stringResource(R.string.join_closed_message)
+            }
+
+            UiMessage.JoinNotPossible -> {
+                stringResource(R.string.join_not_possible_message)
             }
         }
     NoticeCard(text, modifier)

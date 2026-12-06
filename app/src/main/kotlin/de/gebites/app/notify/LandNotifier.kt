@@ -41,6 +41,21 @@ interface LandNotifier {
         players: List<PlayerDto>,
     )
 
+    /** "Ann says you ran together": an incoming join request, with Accept and Decline (they open the app). */
+    fun showJoinRequest(
+        notice: JoinNotice,
+        players: List<PlayerDto>,
+    )
+
+    /** "Bob accepted": a request of this player was accepted, the runs are shared now. */
+    fun showJoinAccepted(
+        notice: AcceptedNotice,
+        players: List<PlayerDto>,
+    )
+
+    /** Removes the notification of join request [id] (it was answered). */
+    fun cancelJoinRequest(id: String)
+
     /** Removes the "shared" notification of claim [claimSeq] (its link was disputed). */
     fun cancelShared(claimSeq: Long)
 
@@ -205,6 +220,83 @@ class AndroidLandNotifier(
             .setAutoCancel(true)
             .setCategory(NotificationCompat.CATEGORY_SOCIAL)
 
+    override fun showJoinRequest(
+        notice: JoinNotice,
+        players: List<PlayerDto>,
+    ) {
+        if (!allowed()) return
+        val name = namesOf(listOf(notice.fromPlayerId), players)
+        val open =
+            Intent(context, MainActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        val requestCode = notice.requestId.hashCode()
+
+        // Each action its own action string, so the PendingIntents differ (extras do not count)
+        fun answer(action: String) =
+            PendingIntent.getActivity(
+                context,
+                requestCode,
+                Intent(open).setAction(action).putExtra(MainActivity.EXTRA_JOIN_REQUEST, notice.requestId),
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+            )
+        val n =
+            NotificationCompat
+                .Builder(context, SHARED_CHANNEL_ID)
+                .setSmallIcon(R.drawable.ic_notification_land)
+                .setColor(ContextCompat.getColor(context, R.color.primary))
+                .setGroup(SHARED_GROUP)
+                .setContentIntent(answer(MainActivity.ACTION_JOIN_OPEN))
+                .setAutoCancel(true)
+                .setCategory(NotificationCompat.CATEGORY_SOCIAL)
+                .setContentTitle(context.getString(R.string.join_request_title, name))
+                .setContentText(context.getString(R.string.join_request_text, formatHa(notice.overlapM2)))
+                .addAction(0, context.getString(R.string.join_accept), answer(MainActivity.ACTION_JOIN_ACCEPT))
+                .addAction(0, context.getString(R.string.join_decline), answer(MainActivity.ACTION_JOIN_DECLINE))
+                .build()
+        try {
+            manager.notify(JOIN_TAG_PREFIX + notice.requestId, SHARED_ID, n)
+        } catch (_: SecurityException) {
+            // The permission was taken away in between
+        }
+    }
+
+    override fun showJoinAccepted(
+        notice: AcceptedNotice,
+        players: List<PlayerDto>,
+    ) {
+        if (!allowed()) return
+        val name = namesOf(listOf(notice.partnerId), players)
+        val tap =
+            PendingIntent.getActivity(
+                context,
+                0,
+                Intent(context, MainActivity::class.java)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+                PendingIntent.FLAG_IMMUTABLE,
+            )
+        val n =
+            NotificationCompat
+                .Builder(context, SHARED_CHANNEL_ID)
+                .setSmallIcon(R.drawable.ic_notification_land)
+                .setColor(ContextCompat.getColor(context, R.color.primary))
+                .setGroup(SHARED_GROUP)
+                .setContentIntent(tap)
+                .setAutoCancel(true)
+                .setCategory(NotificationCompat.CATEGORY_SOCIAL)
+                .setContentTitle(context.getString(R.string.join_accepted_title, name))
+                .setContentText(context.getString(R.string.shared_with, name))
+                .build()
+        try {
+            manager.notify(JOINED_TAG_PREFIX + notice.eventSeq, SHARED_ID, n)
+        } catch (_: SecurityException) {
+            // The permission was taken away in between
+        }
+    }
+
+    override fun cancelJoinRequest(id: String) {
+        manager.cancel(JOIN_TAG_PREFIX + id, SHARED_ID)
+    }
+
     override fun cancelShared(claimSeq: Long) {
         manager.cancel(SHARED_TAG_PREFIX + claimSeq, SHARED_ID)
     }
@@ -227,6 +319,8 @@ class AndroidLandNotifier(
         const val SHARED_CHANNEL_ID = "land_shared"
         const val SHARED_GROUP = "land_shared"
         const val SHARED_TAG_PREFIX = "shared:"
+        const val JOIN_TAG_PREFIX = "join:"
+        const val JOINED_TAG_PREFIX = "joined:"
         const val SHARED_ID = 1002
 
         /** The taker's full key is in the tag, so two takers never share a notification. */

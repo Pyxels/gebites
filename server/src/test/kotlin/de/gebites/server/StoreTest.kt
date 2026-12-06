@@ -249,12 +249,61 @@ class StoreTest {
             }
         }
         Store.open(path).use { store ->
-            assertEquals("4", store.scalar("PRAGMA user_version"))
+            assertEquals("${Store.SCHEMA_VERSION}", store.scalar("PRAGMA user_version"))
             assertEquals(listOf(ClaimRow(1, "p1", "r1", 5, "[]")), store.loadClaims())
             assertEquals(emptyList(), store.loadLinkEvents())
             assertEquals(2L, store.insertRun(run("r2"), ClaimInsert(6, "[]", 1, "together")))
             assertEquals(1L, store.insertLinkEvent("void", 2, null, "p1", 7))
             assertEquals("0", store.scalar("SELECT count(*) FROM pragma_foreign_key_check"))
+        }
+    }
+
+    @Test
+    fun joinRequestsAreStoredWithOneOpenPerPair() {
+        Store.open(path).use { store ->
+            store.insertPlayer(player, token("hash"))
+            store.insertPlayer(PlayerRow("p2", "Bob", 1, 2), token("h2", "p2"))
+            store.insertRun(run("r1"), ClaimInsert(5, "[]"))
+            store.insertRun(run("r2").copy(playerId = "p2"), ClaimInsert(6, "[]"))
+            val open = JoinRequestRow("q1", "p1", 1, "p2", 2, 10, "open")
+            store.insertJoinRequest(open)
+            // The same pair the other way round while one is open
+            assertFailsWith<SQLException> {
+                store.insertJoinRequest(
+                    JoinRequestRow("q2", "p2", 2, "p1", 1, 11, "open"),
+                )
+            }
+            store.setJoinRequestStatus("q1", "declined", 12)
+            store.insertJoinRequest(JoinRequestRow("q3", "p2", 2, "p1", 1, 13, "open"))
+            assertEquals(1L, store.acceptJoinRequest("q3", 2, 1, "p1", 14))
+        }
+        Store.open(path).use { store ->
+            assertEquals(
+                listOf(
+                    JoinRequestRow("q1", "p1", 1, "p2", 2, 10, "declined", 12),
+                    JoinRequestRow("q3", "p2", 2, "p1", 1, 13, "accepted", 14),
+                ),
+                store.loadJoinRequests(),
+            )
+            assertEquals(listOf(LinkEventDto(1, "join", 2, 1, "p1", 14)), store.loadLinkEvents())
+        }
+    }
+
+    @Test
+    fun version4IsMigrated() {
+        Store.open(path).use { store ->
+            store.insertPlayer(player, token("hash"))
+            store.insertRun(run("r1"), ClaimInsert(5, "[]"))
+            // Back to version 4: no join requests yet
+            store.execute("DROP TABLE join_requests")
+            store.execute("PRAGMA user_version = 4")
+        }
+        Store.open(path).use { store ->
+            assertEquals("${Store.SCHEMA_VERSION}", store.scalar("PRAGMA user_version"))
+            assertEquals(emptyList(), store.loadJoinRequests())
+            assertEquals(1, store.loadClaims().size)
+            store.insertJoinRequest(JoinRequestRow("q1", "p1", 1, "p1", 1, 10, "open"))
+            assertEquals("1", store.scalar("SELECT count(*) FROM join_requests"))
         }
     }
 }

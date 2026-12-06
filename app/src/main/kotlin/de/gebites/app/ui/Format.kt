@@ -1,7 +1,10 @@
 package de.gebites.app.ui
 
 import de.gebites.core.score.Season
+import java.time.Instant
 import java.time.Month
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
 import java.util.Locale
 
@@ -76,3 +79,8 @@ fun joinNames(
         1 -> names.single()
         else -> pair(names.dropLast(1).joinToString(", "), names.last())
     }
+
+private val RunTimeFormat = DateTimeFormatter.ofPattern("MMM d, HH:mm", Locale.ENGLISH)
+
+/** A moment in local time, for example "Dec 5, 18:30". */
+fun formatRunTime(ms: Long): String = RunTimeFormat.format(Instant.ofEpochMilli(ms).atZone(ZoneId.systemDefault()))

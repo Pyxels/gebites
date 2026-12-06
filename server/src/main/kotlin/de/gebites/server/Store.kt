@@ -227,6 +227,75 @@ class Store private constructor(
                 }
             }
 
+    /** Inserts an open join request. */
+    fun insertJoinRequest(r: JoinRequestRow) {
+        connection
+            .prepareStatement(
+                "INSERT INTO join_requests(id, from_player, from_claim, to_player, to_claim, pair_lo, pair_hi, " +
+                    "created_at, status, decided_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            ).use { st ->
+                st.setString(1, r.id)
+                st.setString(2, r.fromPlayer)
+                st.setLong(3, r.fromClaim)
+                st.setString(4, r.toPlayer)
+                st.setLong(5, r.toClaim)
+                st.setLong(6, minOf(r.fromClaim, r.toClaim))
+                st.setLong(7, maxOf(r.fromClaim, r.toClaim))
+                st.setLong(8, r.createdAtMs)
+                st.setString(9, r.status)
+                st.setObject(10, r.decidedAtMs)
+                st.executeUpdate()
+            }
+    }
+
+    /** Sets the status of join request [id], decided at [atMs]. */
+    fun setJoinRequestStatus(
+        id: String,
+        status: String,
+        atMs: Long,
+    ) {
+        val changed =
+            connection.prepareStatement("UPDATE join_requests SET status = ?, decided_at = ? WHERE id = ?").use { st ->
+                st.setString(1, status)
+                st.setLong(2, atMs)
+                st.setString(3, id)
+                st.executeUpdate()
+            }
+        check(changed == 1) { "no join request $id" }
+    }
+
+    /** Accepts join request [id]: the `join` link event and the status in one transaction; returns the event seq. */
+    fun acceptJoinRequest(
+        id: String,
+        claimSeq: Long,
+        withSeq: Long,
+        playerId: String,
+        atMs: Long,
+    ): Long =
+        transaction {
+            val seq = insertLinkEvent("join", claimSeq, withSeq, playerId, atMs)
+            setJoinRequestStatus(id, "accepted", atMs)
+            seq
+        }
+
+    /** Every join request, oldest first. */
+    fun loadJoinRequests(): List<JoinRequestRow> =
+        query(
+            "SELECT id, from_player, from_claim, to_player, to_claim, created_at, status, decided_at " +
+                "FROM join_requests ORDER BY created_at, id",
+        ) {
+            JoinRequestRow(
+                it.getString(1),
+                it.getString(2),
+                it.getLong(3),
+                it.getString(4),
+                it.getLong(5),
+                it.getLong(6),
+                it.getString(7),
+                it.getLong(8).takeUnless { _ -> it.wasNull() },
+            )
+        }
+
     /** Every link event, in seq order. */
     fun loadLinkEvents(): List<LinkEventDto> =
         query("SELECT seq, kind, claim_seq, with_seq, player_id, at FROM link_events ORDER BY seq") {
@@ -329,7 +398,7 @@ class Store private constructor(
     }
 
     companion object {
-        const val SCHEMA_VERSION = 4
+        const val SCHEMA_VERSION = 5
 
         private val startsSerializer = ListSerializer(Int.serializer())
 
@@ -340,6 +409,18 @@ class Store private constructor(
               claim_seq INTEGER NOT NULL REFERENCES claims(seq), with_seq INTEGER REFERENCES claims(seq),
               player_id TEXT NOT NULL REFERENCES players(id), at INTEGER NOT NULL)
             """.trimIndent()
+
+        /** At most one open request per pair of claims, in either direction. */
+        private val JOIN_REQUESTS =
+            listOf(
+                """
+                CREATE TABLE join_requests(id TEXT PRIMARY KEY, from_player TEXT NOT NULL REFERENCES players(id),
+                  from_claim INTEGER NOT NULL REFERENCES claims(seq), to_player TEXT NOT NULL REFERENCES players(id),
+                  to_claim INTEGER NOT NULL REFERENCES claims(seq), pair_lo INTEGER NOT NULL, pair_hi INTEGER NOT NULL,
+                  created_at INTEGER NOT NULL, status TEXT NOT NULL, decided_at INTEGER)
+                """.trimIndent(),
+                "CREATE UNIQUE INDEX join_requests_one_open ON join_requests(pair_lo, pair_hi) WHERE status = 'open'",
+            )
 
         /** The statements that take the schema from version k to k + 1. */
         private val MIGRATIONS =
@@ -366,6 +447,8 @@ class Store private constructor(
                         "ALTER TABLE claims ADD COLUMN joint_kind TEXT",
                         LINK_EVENTS,
                     ),
+                // Join requests ("we ran together" by consent): workflow state, only an accepted one reaches the log
+                4 to JOIN_REQUESTS,
             )
 
         private val SCHEMA =
@@ -390,7 +473,7 @@ class Store private constructor(
                   geometry_json TEXT NOT NULL, joint_with INTEGER REFERENCES claims(seq), joint_kind TEXT)
                 """.trimIndent(),
                 LINK_EVENTS,
-            )
+            ) + JOIN_REQUESTS
 
         /** Opens (or creates) the database at [path] in WAL mode and brings its schema up to date. */
         fun open(path: String): Store {
@@ -414,6 +497,18 @@ class Store private constructor(
         }
     }
 }
+
+/** A join request as stored (see `JoinRequestDto`); [decidedAtMs] once it is no longer open. */
+data class JoinRequestRow(
+    val id: String,
+    val fromPlayer: String,
+    val fromClaim: Long,
+    val toPlayer: String,
+    val toClaim: Long,
+    val createdAtMs: Long,
+    val status: String,
+    val decidedAtMs: Long? = null,
+)
 
 /** A claim to insert with its run; [jointWith]/[jointKind] when the server matched it as a joint run. */
 data class ClaimInsert(

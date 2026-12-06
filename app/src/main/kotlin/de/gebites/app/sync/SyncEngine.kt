@@ -1,9 +1,12 @@
 package de.gebites.app.sync
 
+import android.annotation.SuppressLint
+import android.util.Log
 import de.gebites.app.account.Identity
 import de.gebites.app.account.IdentityStore
 import de.gebites.app.net.ApiError
 import de.gebites.app.net.GebitesApi
+import de.gebites.app.notify.JoinNotices
 import de.gebites.app.notify.LandNotifier
 import de.gebites.app.notify.SharedNotices
 import de.gebites.app.notify.TakenNotices
@@ -69,6 +72,20 @@ sealed interface DisputeOutcome {
 
     /** Offline, an older server, or anything else. */
     data object Failed : DisputeOutcome
+}
+
+/** How proposing, accepting or declining a join went. */
+sealed interface JoinOutcome {
+    data object Ok : JoinOutcome
+
+    /** The request is closed (answered, expired) or the runs cannot be joined (any more), or one is open already. */
+    data object Closed : JoinOutcome
+
+    /** Not this player's to do, or too many open requests. */
+    data object NotAllowed : JoinOutcome
+
+    /** Offline, an older server, or anything else. */
+    data object Failed : JoinOutcome
 }
 
 /** Builds the API client for a server address and token. */
@@ -180,7 +197,9 @@ class SyncEngine(
                 claimLog.append(page)
             } while (page.size >= ApiLimits.CLAIMS_PAGE)
             pullLinks(api)
+            pullJoinRequests(api)
             notifyTaken(me.playerId)
+            notifyJoins(me.playerId)
             mutableLastOk.value = clock()
             // Runs still waiting on a server error: the chip says so, the next sync retries
             mutableStatus.value = if (uploadsFailed) SyncStatus.Offline(offlineSince ?: clock()) else SyncStatus.Idle
@@ -211,6 +230,139 @@ class SyncEngine(
                 }
             claimLog.addLinkEvents(page)
         } while (page.size >= ApiLimits.LINKS_PAGE)
+    }
+
+    /**
+     * Pulls this player's join requests; an older server has none (404). Any other error answer keeps the last list
+     * and lets the sync go on (no answer at all still fails it, as offline).
+     */
+    private fun pullJoinRequests(api: GebitesApi) {
+        val list =
+            try {
+                api.joinRequests()
+            } catch (e: ApiError.Http) {
+                if (e.status != NOT_FOUND) warn("Join requests failed: ${e.status} ${e.code}")
+                return
+            }
+        val ids = list.mapTo(HashSet()) { it.id }
+        syncStore.update { it.copy(joinRequests = list, notifiedRequestIds = it.notifiedRequestIds intersect ids) }
+    }
+
+    /**
+     * Tells the player about new incoming join requests (each once) and about requests of theirs others accepted
+     * (link events after [SyncData.lastNotifiedLinkSeq]; the first time only sets the baseline). As with land taken,
+     * what was told is written before anything shows (at most once).
+     */
+    private fun notifyJoins(meId: String) {
+        val data = syncStore.state.value
+        val state = claimLog.state.value
+        val fresh = JoinNotices.toNotify(data.joinRequests, meId, data.notifiedRequestIds, state, clock())
+        val lastLink = claimLog.lastLinkSeq
+        val accepted = data.lastNotifiedLinkSeq?.let { JoinNotices.accepted(state, meId, it) }.orEmpty()
+        syncStore.update {
+            it.copy(
+                notifiedRequestIds = it.notifiedRequestIds + fresh.map { n -> n.requestId },
+                lastNotifiedLinkSeq = lastLink,
+            )
+        }
+        fresh.forEach { notifier.showJoinRequest(it, data.players) }
+        accepted.forEach { notifier.showJoinAccepted(it, data.players) }
+    }
+
+    /** "We ran together": proposes to join my claim [fromSeq] with [toSeq], then pulls the requests. */
+    suspend fun proposeJoin(
+        fromSeq: Long,
+        toSeq: Long,
+    ): JoinOutcome =
+        joinCall { api ->
+            api.proposeJoin(fromSeq, toSeq)
+            refreshAfterJoin(api)
+        }
+
+    /**
+     * Accepts join request [id], then pulls the link events in order (never the answer alone: link seqs are global)
+     * and the requests, and removes its notification.
+     */
+    suspend fun acceptJoin(id: String): JoinOutcome =
+        joinCall(answering = id) { api ->
+            api.acceptJoin(id)
+            refreshAfterJoin(api)
+        }
+
+    /** Declines join request [id], then pulls as [acceptJoin] does and removes its notification. */
+    suspend fun declineJoin(id: String): JoinOutcome =
+        joinCall(answering = id) { api ->
+            api.declineJoin(id)
+            refreshAfterJoin(api)
+        }
+
+    /** Join request [id] is no longer open: its notification goes. */
+    fun forgetJoinRequest(id: String) = notifier.cancelJoinRequest(id)
+
+    /** After a join call went through: links and requests, best effort (the next sync pulls them anyway). */
+    private fun refreshAfterJoin(api: GebitesApi) {
+        try {
+            pullLinks(api)
+            pullJoinRequests(api)
+        } catch (_: ApiError) {
+            // The next sync
+        } catch (_: IOException) {
+            // The same
+        }
+    }
+
+    /** Logs [message]; the JVM unit tests have no Android log (its stub throws), so it is best effort. */
+    @SuppressLint("LogNotTimber") // The app has no Timber; one warning does not warrant it
+    private fun warn(message: String) {
+        runCatching { Log.w(TAG, message) }
+    }
+
+    /**
+     * Runs a join [call] under the mutex and maps the server's answer to a [JoinOutcome]. When [answering] a request,
+     * its notification goes once the request is answered or found closed.
+     */
+    private suspend fun joinCall(
+        answering: String? = null,
+        call: (GebitesApi) -> Unit,
+    ): JoinOutcome {
+        val outcome =
+            withContext(io) {
+                mutex.withLock {
+                    val me = identity.identity.value ?: return@withLock JoinOutcome.Failed
+                    try {
+                        call(apiFor(me.serverUrl, me.token))
+                        JoinOutcome.Ok
+                    } catch (e: ApiError) {
+                        when {
+                            e !is ApiError.Http -> {
+                                JoinOutcome.Failed
+                            }
+
+                            e.status == UNAUTHORIZED -> {
+                                mutableStatus.value = SyncStatus.Unauthorized
+                                JoinOutcome.Failed
+                            }
+
+                            e.code in setOf("request_closed", "not_candidate", "request_open", "request_declined") -> {
+                                JoinOutcome.Closed
+                            }
+
+                            e.code in setOf("not_owner", "not_recipient", "rate_limited") -> {
+                                JoinOutcome.NotAllowed
+                            }
+
+                            else -> {
+                                JoinOutcome.Failed
+                            }
+                        }
+                    }
+                }
+            }
+        if (answering != null && (outcome == JoinOutcome.Ok || outcome == JoinOutcome.Closed)) {
+            notifier.cancelJoinRequest(answering)
+        }
+        if (outcome == JoinOutcome.Ok) requestSync()
+        return outcome
     }
 
     /**
@@ -455,6 +607,7 @@ class SyncEngine(
 
     private companion object {
         const val UNAUTHORIZED = 401
+        private const val TAG = "SyncEngine"
         const val NOT_FOUND = 404
 
         /**

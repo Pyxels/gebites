@@ -5,6 +5,8 @@ import de.gebites.app.account.IdentityStore
 import de.gebites.app.account.Prefill
 import de.gebites.app.net.ApiError
 import de.gebites.app.net.GebitesApi
+import de.gebites.app.notify.AcceptedNotice
+import de.gebites.app.notify.JoinNotice
 import de.gebites.app.notify.LandNotifier
 import de.gebites.app.notify.SharedNotice
 import de.gebites.app.run.ClaimLog
@@ -15,6 +17,8 @@ import de.gebites.core.RecordedRun
 import de.gebites.core.api.ApiLimits
 import de.gebites.core.api.ClaimDto
 import de.gebites.core.api.ColorUsageDto
+import de.gebites.core.api.JoinRequestDto
+import de.gebites.core.api.JoinStatus
 import de.gebites.core.api.LinkEventDto
 import de.gebites.core.api.PlayerDto
 import de.gebites.core.api.RegisterRequest
@@ -88,6 +92,27 @@ private class FakeNotifier(
     }
 
     val cancelledShared = ArrayList<Long>()
+    val joinRequests = ArrayList<JoinNotice>()
+    val joinAccepted = ArrayList<AcceptedNotice>()
+    val cancelledJoins = ArrayList<String>()
+
+    override fun showJoinRequest(
+        notice: JoinNotice,
+        players: List<PlayerDto>,
+    ) {
+        joinRequests += notice
+    }
+
+    override fun showJoinAccepted(
+        notice: AcceptedNotice,
+        players: List<PlayerDto>,
+    ) {
+        joinAccepted += notice
+    }
+
+    override fun cancelJoinRequest(id: String) {
+        cancelledJoins += id
+    }
 
     override fun cancelShared(claimSeq: Long) {
         cancelledShared += claimSeq
@@ -175,6 +200,62 @@ private class FakeApi : GebitesApi {
         val event = LinkEventDto((links.lastOrNull()?.seq ?: 0) + 1, "void", claimSeq, null, "p1", 0)
         links = links + event
         return event
+    }
+
+    var requests: List<JoinRequestDto> = emptyList()
+
+    /** An older server has no join requests. */
+    var requestsMissing = false
+    var failRequests: ApiError? = null
+    var failJoin: ApiError? = null
+    val proposed = ArrayList<Pair<Long, Long>>()
+    val answered = ArrayList<String>()
+
+    override fun joinRequests(): List<JoinRequestDto> {
+        if (requestsMissing) throw ApiError.Http(404, "http_404")
+        failRequests?.let { throw it }
+        return requests
+    }
+
+    override fun proposeJoin(
+        fromClaimSeq: Long,
+        toClaimSeq: Long,
+    ): JoinRequestDto {
+        failJoin?.let { throw it }
+        proposed += fromClaimSeq to toClaimSeq
+        val r = JoinRequestDto("r${requests.size + 1}", "p1", fromClaimSeq, "p2", toClaimSeq, 0, DAY, JoinStatus.OPEN)
+        requests = requests + r
+        return r
+    }
+
+    override fun acceptJoin(id: String): LinkEventDto {
+        failJoin?.let { throw it }
+        answered += "accept:$id"
+        val r = requests.first { it.id == id }
+        requests = requests.map { if (it.id == id) it.copy(status = JoinStatus.ACCEPTED) else it }
+        val later = maxOf(r.fromClaimSeq, r.toClaimSeq)
+        val event =
+            LinkEventDto(
+                (links.lastOrNull()?.seq ?: 0) + 1,
+                "join",
+                later,
+                minOf(r.fromClaimSeq, r.toClaimSeq),
+                "p1",
+                0,
+            )
+        links = links + event
+        return event
+    }
+
+    override fun declineJoin(id: String): JoinRequestDto {
+        failJoin?.let { throw it }
+        answered += "decline:$id"
+        requests = requests.map { if (it.id == id) it.copy(status = JoinStatus.DECLINED) else it }
+        return requests.first { it.id == id }
+    }
+
+    companion object {
+        const val DAY = 86_400_000L
     }
 }
 
@@ -799,5 +880,130 @@ class SyncEngineTest {
                 .isEmpty(),
         )
         assertEquals(listOf(2L), notifier.cancelledShared)
+    }
+
+    /** Bob asks to join his claim 2 with my claim 1 (they overlap: the same square). */
+    private fun bobAsks(id: String = "j1") =
+        JoinRequestDto(id, "p2", 2, "p1", 1, now, now + FakeApi.DAY, JoinStatus.OPEN)
+
+    @Test
+    fun joinRequestsArePulledAndNotifiedOnce() {
+        api.claims = listOf(claimOf(1), claimOf(2, playerId = "p2"))
+        api.requests = listOf(bobAsks())
+        engine.syncOnce()
+        assertEquals(listOf(bobAsks()), syncStore.state.value.joinRequests)
+        val notice = notifier.joinRequests.single()
+        assertEquals("j1", notice.requestId)
+        assertEquals("p2", notice.fromPlayerId)
+        assertEquals(40_000.0, notice.overlapM2, 400.0)
+        engine.syncOnce()
+        assertEquals(1, notifier.joinRequests.size)
+        // Gone from the server: forgotten, so the id is not kept forever
+        api.requests = emptyList()
+        engine.syncOnce()
+        assertTrue(
+            syncStore.state.value.notifiedRequestIds
+                .isEmpty(),
+        )
+    }
+
+    @Test
+    fun aFailingJoinRequestsCallKeepsTheListAndTheSyncGoesOn() {
+        api.players = listOf(PlayerDto("p1", "Ann", 0), bob)
+        api.claims = listOf(claimOf(1))
+        api.requests = listOf(bobAsks())
+        engine.syncOnce()
+        api.failRequests = ApiError.Http(500, "http_500")
+        // Bob takes my land meanwhile: still told
+        bobTakes(2)
+        engine.syncOnce()
+        assertEquals(SyncStatus.Idle, engine.status.value)
+        assertEquals(now, engine.lastOkMs.value)
+        assertEquals(listOf(bobAsks()), syncStore.state.value.joinRequests)
+        assertEquals(1, notifier.shown.size)
+        // No answer at all is offline, as before
+        api.failRequests = ApiError.Network(IOException("gone"))
+        engine.syncOnce()
+        assertIs<SyncStatus.Offline>(engine.status.value)
+    }
+
+    @Test
+    fun anOlderServerWithoutJoinRequestsIsFine() {
+        api.requestsMissing = true
+        api.claims = listOf(claimOf(1))
+        engine.syncOnce()
+        assertEquals(SyncStatus.Idle, engine.status.value)
+        assertTrue(
+            syncStore.state.value.joinRequests
+                .isEmpty(),
+        )
+    }
+
+    @Test
+    fun acceptingPullsTheEventsBeforeAndIncludingItsOwn() {
+        api.claims = listOf(claimOf(1), claimOf(2, playerId = "p2"))
+        val other = { seq: Long -> LinkEventDto(seq, "void", 99, null, "p3", seq) }
+        api.links = (1L..3L).map(other)
+        api.requests = listOf(bobAsks())
+        engine.syncOnce()
+        assertTrue(
+            claimLog.state.value.groups
+                .isEmpty(),
+        )
+        // Others meanwhile (4); the server answers the accept with 5
+        api.links = api.links + other(4)
+        assertEquals(JoinOutcome.Ok, runBlocking { engine.acceptJoin("j1") })
+        assertEquals(
+            (1L..5L).toList(),
+            claimLog.state.value.links
+                .map { it.seq },
+        )
+        assertEquals(mapOf(1L to listOf(2L)), claimLog.state.value.groups)
+        assertEquals(listOf("j1"), notifier.cancelledJoins)
+        assertEquals(
+            JoinStatus.ACCEPTED,
+            syncStore.state.value.joinRequests
+                .single()
+                .status,
+        )
+    }
+
+    @Test
+    fun joinErrorsMapToOutcomes() {
+        api.requests = listOf(bobAsks())
+        engine.syncOnce()
+        assertEquals(JoinOutcome.Ok, runBlocking { engine.declineJoin("j1") })
+        assertEquals(listOf("decline:j1"), api.answered)
+        assertEquals(JoinOutcome.Ok, runBlocking { engine.proposeJoin(1, 2) })
+        assertEquals(listOf(1L to 2L), api.proposed)
+        api.failJoin = ApiError.Http(409, "request_closed")
+        assertEquals(JoinOutcome.Closed, runBlocking { engine.acceptJoin("j1") })
+        api.failJoin = ApiError.Http(409, "not_candidate")
+        assertEquals(JoinOutcome.Closed, runBlocking { engine.proposeJoin(1, 2) })
+        api.failJoin = ApiError.Http(409, "request_declined")
+        assertEquals(JoinOutcome.Closed, runBlocking { engine.proposeJoin(1, 2) })
+        api.failJoin = ApiError.Http(429, "rate_limited")
+        assertEquals(JoinOutcome.NotAllowed, runBlocking { engine.proposeJoin(1, 2) })
+        api.failJoin = ApiError.Http(403, "not_recipient")
+        assertEquals(JoinOutcome.NotAllowed, runBlocking { engine.acceptJoin("j1") })
+        api.failJoin = ApiError.Http(404, "http_404")
+        assertEquals(JoinOutcome.Failed, runBlocking { engine.acceptJoin("j1") })
+        api.failJoin = ApiError.Network(IOException("gone"))
+        assertEquals(JoinOutcome.Failed, runBlocking { engine.declineJoin("j1") })
+        // Answered, or found closed: the notification goes
+        assertEquals(listOf("j1", "j1"), notifier.cancelledJoins)
+    }
+
+    @Test
+    fun anAcceptedRequestOfMineIsNotifiedAfterTheBaseline() {
+        api.players = listOf(PlayerDto("p1", "Ann", 0), bob)
+        api.claims = listOf(claimOf(1), claimOf(2, playerId = "p2"))
+        engine.syncOnce()
+        // Bob accepted my request: his claim 2 joins my 1
+        api.links = listOf(LinkEventDto(1, "join", 2, 1, "p2", now))
+        engine.syncOnce()
+        assertEquals(listOf(AcceptedNotice(1, "p2")), notifier.joinAccepted)
+        engine.syncOnce()
+        assertEquals(1, notifier.joinAccepted.size)
     }
 }

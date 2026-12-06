@@ -22,6 +22,7 @@ import de.gebites.app.net.ApiError
 import de.gebites.app.net.GebitesApi
 import de.gebites.app.net.ServerUrl
 import de.gebites.app.net.normalizeServerUrl
+import de.gebites.app.notify.JoinNotices
 import de.gebites.app.notify.SharedNotices
 import de.gebites.app.run.ClaimLog
 import de.gebites.app.run.ClaimState
@@ -30,6 +31,7 @@ import de.gebites.app.run.RunRecorder
 import de.gebites.app.run.RunStore
 import de.gebites.app.run.StopResult
 import de.gebites.app.sync.DisputeOutcome
+import de.gebites.app.sync.JoinOutcome
 import de.gebites.app.sync.JoinResult
 import de.gebites.app.sync.SyncData
 import de.gebites.app.sync.SyncEngine
@@ -40,10 +42,12 @@ import de.gebites.app.ui.map.TerritoryRender
 import de.gebites.core.RecordedRun
 import de.gebites.core.TrackPoint
 import de.gebites.core.api.ClaimDto
+import de.gebites.core.api.JoinStatus
 import de.gebites.core.api.PlayerDto
 import de.gebites.core.api.normalizeName
 import de.gebites.core.geo.Geo
 import de.gebites.core.geo.GeoCodec
+import de.gebites.core.joint.JoinCandidates
 import de.gebites.core.joint.LinkEvents
 import de.gebites.core.loop.LoopDetector
 import de.gebites.core.territory.ClaimEffect
@@ -103,7 +107,56 @@ sealed interface UiMessage {
 
     /** The dispute did not go through (offline, not allowed, an older server). */
     data object DisputeFailed : UiMessage
+
+    /** "We ran together" was sent. */
+    data object JoinSent : UiMessage
+
+    /** A join request was accepted: the runs are shared now. */
+    data object JoinAccepted : UiMessage
+
+    data object JoinDeclined : UiMessage
+
+    /** The request was answered or expired meanwhile. */
+    data object JoinClosed : UiMessage
+
+    /** Asked already, or the runs cannot be joined (any more). */
+    data object JoinNotPossible : UiMessage
+
+    /** Offline, not allowed (too many open requests), or an older server. */
+    data object JoinFailed : UiMessage
 }
+
+/** An incoming "we ran together" request: [from] says my run of [myRunAtMs] was run with theirs; [overlapM2] shared. */
+@Immutable
+data class JoinRequestUi(
+    val id: String,
+    val from: OwnerUi,
+    val myRunAtMs: Long,
+    val overlapM2: Double,
+)
+
+/** A run of [owner] (synced at [atMs]) that may have been run together with mine: they overlap by [overlapM2]. */
+@Immutable
+data class JoinCandidateUi(
+    val seq: Long,
+    val owner: OwnerUi,
+    val atMs: Long,
+    val overlapM2: Double,
+)
+
+/** "Ran with someone?" for my claim [mySeq]: the [candidates], null while they are looked for. */
+@Immutable
+data class JoinSheet(
+    val mySeq: Long,
+    val candidates: List<JoinCandidateUi>?,
+)
+
+/** A request of mine for a summary's run: to [to], one of [JoinStatus] (open, declined, expired). */
+@Immutable
+data class OutgoingJoinUi(
+    val to: OwnerUi,
+    val status: String,
+)
 
 /** Location permission is missing or only approximate; [openSettings] when asking again will not help. */
 data class PermissionProblem(
@@ -147,6 +200,9 @@ data class RunSummary(
     val disputable: Boolean = false,
     /** The run was shared and is run alone now (disputed). */
     val disputed: Boolean = false,
+    /** The claim "Ran with someone?" asks for (synced, not shared), and what came of the requests sent. */
+    val askJoinSeq: Long? = null,
+    val outgoingJoins: List<OutgoingJoinUi> = emptyList(),
     /** The run's points, for the map behind. */
     val track: List<TrackPoint>,
     /** Where [track] resumed after a pause. */
@@ -218,6 +274,12 @@ data class UiState(
     val players: List<PlayerDto> = emptyList(),
     /** "We didn't run together" waits for confirmation: the claim seq whose link it voids. */
     val disputeConfirm: Long? = null,
+    /** Incoming open join requests, oldest first. */
+    val joinRequests: List<JoinRequestUi> = emptyList(),
+    /** The request a notification opened: accept or decline it. */
+    val joinPrompt: JoinRequestUi? = null,
+    /** "Ran with someone?" is open. */
+    val joinSheet: JoinSheet? = null,
 ) {
     /**
      * Recording shows the Run screen; else First start until registered; else a pending summary; else the open
@@ -287,7 +349,7 @@ class MainViewModel(
     private val recorder: RunRecorder,
     runStore: RunStore,
     private val claimLog: ClaimLog,
-    syncStore: SyncStore,
+    private val syncStore: SyncStore,
     private val identityStore: IdentityStore,
     private val sync: SyncEngine,
     private val apiFor: (String, String?) -> GebitesApi,
@@ -302,6 +364,12 @@ class MainViewModel(
     private val leaderboardOpen = MutableStateFlow(false)
     private val importOpen = MutableStateFlow(false)
     private val disputeConfirm = MutableStateFlow<Long?>(null)
+    private val joinPromptId = MutableStateFlow<String?>(null)
+    private val joinSheet = MutableStateFlow<JoinSheet?>(null)
+
+    /** Join requests being accepted or declined: their card and prompt are hidden, a second answer is ignored. */
+    private val answering = InFlight()
+    private var candidatesJob: Job? = null
 
     /** The "shared" notification the dispute waiting for confirmation came from. */
     private var disputeNotice: Long? = null
@@ -369,6 +437,26 @@ class MainViewModel(
             draft?.toSummary(data, owners, claims, clock())
         }
 
+    private val joinRequests =
+        combine(syncStore.state, claimLog.state, owners, minuteTicks(clock)) { data, claims, owners, now ->
+            val me = owners.meId ?: return@combine emptyList()
+            JoinNotices.incoming(data.joinRequests, me, now).map { r ->
+                JoinRequestUi(
+                    r.id,
+                    owners.resolve(r.fromPlayerId),
+                    claims.claimsBySeq[r.toClaimSeq]?.acceptedAtMs ?: r.createdAtMs,
+                    JoinNotices.overlapM2(claims, r),
+                )
+            }
+        }.distinctUntilChanged()
+            .flowOn(Dispatchers.Default)
+
+    private val joinPart =
+        combine(joinRequests, joinPromptId, joinSheet, answering.ids) { all, promptId, sheet, busy ->
+            val requests = all.filter { it.id !in busy }
+            JoinPart(requests, requests.firstOrNull { it.id == promptId }, sheet)
+        }
+
     val ui: StateFlow<UiState> =
         combine(
             combine(recorder.state, runStore.runs, message, permissionProblem, ::UiState),
@@ -381,7 +469,8 @@ class MainViewModel(
                 disputeConfirm,
                 ::SyncPart,
             ),
-        ) { state, part, syncPart ->
+            joinPart,
+        ) { state, part, syncPart, joins ->
             state.copy(
                 summary = part.summary,
                 territory = part.territory,
@@ -393,6 +482,9 @@ class MainViewModel(
                 pendingLand = syncPart.land,
                 players = syncPart.players,
                 disputeConfirm = syncPart.disputeConfirm,
+                joinRequests = joins.requests,
+                joinPrompt = joins.prompt,
+                joinSheet = joins.sheet,
             )
         }.stateIn(
             viewModelScope,
@@ -453,6 +545,91 @@ class MainViewModel(
                     DisputeOutcome.Ok -> UiMessage.Disputed
                     DisputeOutcome.Closed -> UiMessage.DisputeClosed
                     DisputeOutcome.NotAllowed, DisputeOutcome.Failed -> UiMessage.DisputeFailed
+                }
+            show(message, LAND_MESSAGE_MS)
+        }
+    }
+
+    /**
+     * A join request notification was tapped (or its Accept or Decline): asks in the app. A request no longer open
+     * says so instead and its notification goes.
+     */
+    fun promptJoin(id: String) {
+        val me = identityStore.identity.value?.playerId ?: return
+        val open = JoinNotices.incoming(syncStore.state.value.joinRequests, me, clock()).any { it.id == id }
+        if (open) {
+            joinPromptId.value = id
+        } else {
+            sync.forgetJoinRequest(id)
+            show(UiMessage.JoinClosed, LAND_MESSAGE_MS)
+        }
+    }
+
+    fun dismissJoinPrompt() {
+        joinPromptId.value = null
+    }
+
+    /** Accepts join request [id] (map card or prompt): the runs count as run together. */
+    fun acceptJoin(id: String) = answerJoin(id, accept = true)
+
+    fun declineJoin(id: String) = answerJoin(id, accept = false)
+
+    private fun answerJoin(
+        id: String,
+        accept: Boolean,
+    ) {
+        if (joinPromptId.value == id) joinPromptId.value = null
+        if (!answering.begin(id)) return
+        viewModelScope.launch {
+            val outcome =
+                try {
+                    if (accept) sync.acceptJoin(id) else sync.declineJoin(id)
+                } finally {
+                    answering.end(id)
+                }
+            val message =
+                when (outcome) {
+                    JoinOutcome.Ok -> if (accept) UiMessage.JoinAccepted else UiMessage.JoinDeclined
+                    JoinOutcome.Closed -> UiMessage.JoinClosed
+                    JoinOutcome.NotAllowed, JoinOutcome.Failed -> UiMessage.JoinFailed
+                }
+            show(message, LAND_MESSAGE_MS)
+        }
+    }
+
+    /** "Ran with someone?" for my claim [mySeq]: looks for runs of others it may have been run with. */
+    fun openJoinCandidates(mySeq: Long) {
+        joinSheet.value = JoinSheet(mySeq, null)
+        candidatesJob?.cancel()
+        candidatesJob =
+            viewModelScope.launch {
+                val state = claimLog.state.value
+                val owners = owners.value
+                val list =
+                    withContext(Dispatchers.Default) {
+                        JoinCandidates.of(state.claims, state::rootOf, mySeq, clock()).map {
+                            JoinCandidateUi(it.seq, owners.resolve(it.playerId), it.acceptedAtMs, it.overlapM2)
+                        }
+                    }
+                joinSheet.update { if (it?.mySeq == mySeq) it.copy(candidates = list) else it }
+            }
+    }
+
+    fun closeJoinCandidates() {
+        candidatesJob?.cancel()
+        joinSheet.value = null
+    }
+
+    /** Asks the owner of claim [toSeq] whether we ran together. */
+    fun proposeJoin(toSeq: Long) {
+        val sheet = joinSheet.value ?: return
+        closeJoinCandidates()
+        viewModelScope.launch {
+            val message =
+                when (sync.proposeJoin(sheet.mySeq, toSeq)) {
+                    JoinOutcome.Ok -> UiMessage.JoinSent
+                    JoinOutcome.Closed -> UiMessage.JoinNotPossible
+                    JoinOutcome.NotAllowed, JoinOutcome.Failed -> UiMessage.JoinFailed
                 }
             show(message, LAND_MESSAGE_MS)
         }
@@ -741,6 +918,7 @@ class MainViewModel(
 
     fun dismissSummary() {
         summaryDraft.value = null
+        closeJoinCandidates()
     }
 
     fun showPermissionProblem(openSettings: Boolean) {
@@ -925,6 +1103,12 @@ private class SummaryPart(
     val identity: Identity?,
 )
 
+private class JoinPart(
+    val requests: List<JoinRequestUi>,
+    val prompt: JoinRequestUi?,
+    val sheet: JoinSheet?,
+)
+
 private class SyncPart(
     val status: SyncStatus,
     val pending: List<RecordedRun>,
@@ -965,6 +1149,21 @@ private fun SummaryDraft.toSummary(
         }
     val disputed =
         seq != null && !joint && claims.links.lastOrNull { it.claimSeq == seq }?.kind == LinkEvents.VOID
+    // Requests I sent for this run; accepted ones show as shared above
+    val outgoing =
+        data.joinRequests
+            .filter { it.fromClaimSeq == seq && it.fromPlayerId == owners.meId && it.status != JoinStatus.ACCEPTED }
+            .map {
+                val status =
+                    if (it.status == JoinStatus.OPEN &&
+                        it.expiresAtMs <= nowMs
+                    ) {
+                        JoinStatus.EXPIRED
+                    } else {
+                        it.status
+                    }
+                OutgoingJoinUi(owners.resolve(it.toPlayerId), status)
+            }
     return RunSummary(
         runId = run.id,
         distanceM = run.distanceM,
@@ -980,6 +1179,8 @@ private fun SummaryDraft.toSummary(
         disputeSeq = seq.takeIf { joint },
         disputable = joint && seq != null && SharedNotices.isDisputable(claims, seq, nowMs),
         disputed = disputed,
+        askJoinSeq = seq.takeIf { !joint && effect != null },
+        outgoingJoins = outgoing,
         track = run.points,
         trackSegmentStarts = run.segmentStarts,
         status = status,

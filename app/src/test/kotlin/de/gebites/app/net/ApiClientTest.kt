@@ -4,6 +4,8 @@ import com.sun.net.httpserver.HttpServer
 import de.gebites.core.GebitesJson
 import de.gebites.core.api.ColorChange
 import de.gebites.core.api.ColorUsageDto
+import de.gebites.core.api.JoinProposal
+import de.gebites.core.api.LinkEventDto
 import de.gebites.core.api.PlayerDto
 import de.gebites.core.api.RegisterRequest
 import de.gebites.core.api.RegisterResponse
@@ -89,6 +91,26 @@ class ApiClientTest {
         assertEquals(PlayerDto("a", "Ann", 3), ApiClient(url, "tok").setColor(3))
         assertEquals("Bearer tok", authorization)
         assertEquals(ColorChange(3), GebitesJson.decodeFromString(ColorChange.serializer(), body!!))
+    }
+
+    @Test
+    fun joinRequestsPostWithAndWithoutABody() {
+        val request =
+            """{"id":"j1","fromPlayerId":"a","fromClaimSeq":1,"toPlayerId":"b","toClaimSeq":2,""" +
+                """"createdAtMs":5,"expiresAtMs":9,"status":"open"}"""
+        respond("/join-requests", 200, request)
+        respond(
+            "/join-requests/j1/accept",
+            200,
+            """{"seq":3,"kind":"join","claimSeq":2,"withSeq":1,"playerId":"b","atMs":7}""",
+        )
+        server.start()
+        val client = ApiClient(url, "tok")
+        assertEquals("j1", client.proposeJoin(1, 2).id)
+        assertEquals(JoinProposal(1, 2), GebitesJson.decodeFromString(JoinProposal.serializer(), body!!))
+        assertEquals(LinkEventDto(3, "join", 2, 1, "b", 7), client.acceptJoin("j1"))
+        assertEquals("", body)
+        assertEquals("Bearer tok", authorization)
     }
 
     @Test

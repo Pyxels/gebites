@@ -178,4 +178,27 @@
     <string name="disputed_message">Your runs count as run alone now</string>
     <string name="dispute_closed_message">Too late: shared land can only be disputed for 24 hours</string>
     <string name="dispute_failed_message">That did not work. Try again later.</string>
+    <string name="join_request_title">%1$s says you ran together</string>
+    <string name="join_request_text">%1$s ha overlap</string>
+    <string name="join_accept">Accept</string>
+    <string name="join_decline">Decline</string>
+    <string name="join_later">Later</string>
+    <string name="join_accepted_title">%1$s accepted</string>
+    <string name="join_card_meta">Your run of %1$s · %2$s ha overlap</string>
+    <string name="join_prompt_title">Ran together?</string>
+    <string name="join_prompt_text">%1$s says you ran together (%2$s ha overlap). If you accept, both runs count as run together, from the later one on. Either of you can still dispute it for 24 hours.</string>
+    <string name="join_ask">Ran with someone?</string>
+    <string name="join_sheet_text">Runs of others synced within 24 hours of yours that overlap it. The runner is asked and has 24 hours to accept.</string>
+    <string name="join_sheet_looking">Looking for runs</string>
+    <string name="join_sheet_empty">No run of others overlaps this one.</string>
+    <string name="join_candidate_meta">%1$s · %2$s ha overlap</string>
+    <string name="join_ask_send">Ask</string>
+    <string name="join_status_open">Request sent to %1$s</string>
+    <string name="join_status_declined">%1$s declined</string>
+    <string name="join_status_expired">Request to %1$s expired</string>
+    <string name="join_sent_message">Request sent</string>
+    <string name="join_accepted_message">Accepted: the runs are shared now</string>
+    <string name="join_declined_message">Declined</string>
+    <string name="join_closed_message">This request is no longer open</string>
+    <string name="join_not_possible_message">Asked already, or these runs cannot be joined</string>
 </resources>
