@@ -116,3 +116,16 @@ fun focusFeatures(
             )
         },
     )
+
+/** An outline of [land] in [color] as `base`, one feature (none when empty): lost land, the land tapped. */
+fun outlineFeatures(
+    land: JtsMultiPolygon,
+    color: PlayerColor,
+): FeatureCollection =
+    FeatureCollection.fromFeatures(
+        if (land.isEmpty) {
+            emptyList()
+        } else {
+            listOf(Feature.fromGeometry(land.toGeoJson()).apply { addStringProperty("base", argbToHex(color.base)) })
+        },
+    )

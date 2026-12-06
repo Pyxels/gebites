@@ -103,3 +103,15 @@ fun minuteTicks(clock: () -> Long): Flow<Long> =
             delay(msUntilNextMinute(now))
         }
     }
+
+private const val MS_PER_HOUR = 60 * MS_PER_MINUTE
+
+/** Emits [clock]'s time now and right after each following hour boundary. */
+fun hourTicks(clock: () -> Long): Flow<Long> =
+    flow {
+        while (true) {
+            val now = clock()
+            emit(now)
+            delay(MS_PER_HOUR - Math.floorMod(now, MS_PER_HOUR) + TICK_SLACK_MS)
+        }
+    }

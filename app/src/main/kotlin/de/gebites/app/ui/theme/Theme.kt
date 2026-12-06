@@ -15,6 +15,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
@@ -114,8 +115,11 @@ fun Modifier.flatShadow(
 
 private val CardShape = RoundedCornerShape(18.dp)
 
-/** A white Board card: rounded, with the flat shadow. */
+/** A white Board card: rounded, with the flat shadow; it takes the touches on it, so they never reach the map below. */
 fun Modifier.boardCard(
     colors: GebitesColors,
     shape: Shape = CardShape,
-): Modifier = flatShadow(3.dp, colors.ink.copy(alpha = 0.10f), shape).background(colors.surface, shape)
+): Modifier = flatShadow(3.dp, colors.ink.copy(alpha = 0.10f), shape).background(colors.surface, shape).blocksMap()
+
+/** Takes the touches on this element (without handling them), so they do not fall through to the map below. */
+fun Modifier.blocksMap(): Modifier = pointerInput(Unit) {}

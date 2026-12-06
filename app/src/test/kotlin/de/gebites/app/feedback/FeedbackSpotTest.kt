@@ -48,5 +48,8 @@ class FeedbackSpotTest {
         assertEquals(FeedbackCorner.TopEnd, feedbackSpot(Screen.UpdateRequired).corner)
         // Level with the detail's Back button, as over My runs
         assertEquals(feedbackSpot(Screen.MyRuns), feedbackSpot(Screen.RunDetail(emptyRunDetail())))
+        // A land story's card covers the bottom: the button moves up, under the season pill
+        assertEquals(FeedbackSpot(FeedbackCorner.TopEnd, 14, 132), feedbackSpot(Screen.Map, landOpen = true))
+        assertEquals(feedbackSpot(Screen.Run), feedbackSpot(Screen.Run, landOpen = true))
     }
 }

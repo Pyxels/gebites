@@ -110,3 +110,38 @@ private val ClockFormat = DateTimeFormatter.ofPattern("HH:mm", Locale.ENGLISH)
 
 /** A time of day in local time, for example "18:42". */
 fun formatClock(ms: Long): String = ClockFormat.format(Instant.ofEpochMilli(ms).atZone(ZoneId.systemDefault()))
+
+private val ShortDayFormat = DateTimeFormatter.ofPattern("MMM d", Locale.ENGLISH)
+private val YearDayFormat = DateTimeFormatter.ofPattern("MMM d, yyyy", Locale.ENGLISH)
+
+/** A hold that ended within this of its start shows times on both ends, even across midnight. */
+private const val SHORT_HOLD_MS = 24 * 60 * 60_000L
+
+/**
+ * When an owner held land, in [zone]: "Nov 4 – Dec 4"; within a day "Dec 6, 20:32 – 20:47", or "Dec 6, 23:50 – Dec
+ * 7, 00:10" across midnight; within one minute "Dec 6, 20:47"; still held ([untilMs] null) "since Dec 4". Days carry
+ * their year when the two ends differ in year or one is not in the year of [nowMs].
+ */
+fun formatHoldRange(
+    fromMs: Long,
+    untilMs: Long?,
+    nowMs: Long,
+    zone: ZoneId = ZoneId.systemDefault(),
+): String {
+    val from = Instant.ofEpochMilli(fromMs).atZone(zone)
+    val until = untilMs?.let { Instant.ofEpochMilli(it).atZone(zone) }
+    val year = Instant.ofEpochMilli(nowMs).atZone(zone).year
+    val withYear = from.year != year || (until != null && until.year != from.year)
+    val days = if (withYear) YearDayFormat else ShortDayFormat
+    val fromDay = days.format(from)
+    if (until == null) return "since $fromDay"
+    val untilDay = days.format(until)
+    val fromClock = ClockFormat.format(from)
+    val untilClock = ClockFormat.format(until)
+    return when {
+        fromDay == untilDay && fromClock == untilClock -> "$fromDay, $fromClock"
+        fromDay == untilDay -> "$fromDay, $fromClock – $untilClock"
+        untilMs - fromMs < SHORT_HOLD_MS -> "$fromDay, $fromClock – $untilDay, $untilClock"
+        else -> "$fromDay – $untilDay"
+    }
+}

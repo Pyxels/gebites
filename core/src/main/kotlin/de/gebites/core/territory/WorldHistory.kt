@@ -1,0 +1,352 @@
+package de.gebites.core.territory
+
+import de.gebites.core.api.ClaimDto
+import de.gebites.core.geo.Areas
+import de.gebites.core.geo.Geo
+import de.gebites.core.geo.GeoCodec
+import de.gebites.core.score.MS_PER_MINUTE
+import org.locationtech.jts.geom.Coordinate
+import org.locationtech.jts.geom.Envelope
+import org.locationtech.jts.geom.Geometry
+import org.locationtech.jts.geom.MultiPolygon
+import org.locationtech.jts.geom.Polygon
+import org.locationtech.jts.geom.util.AffineTransformation
+import java.util.IdentityHashMap
+import kotlin.math.cos
+
+/** Checkpoints kept whatever their size (see [CheckpointPolicy]). */
+const val KEEP_NEWEST_CHECKPOINTS = 4
+
+/** Metres per degree of latitude (and of longitude at the equator). */
+private const val M_PER_DEGREE_LAT = 111_320.0
+
+/** Lost land below this is a sliver along a border, not land taken. */
+const val LOST_MIN_M2 = 200.0
+
+/** Lost land that vanishes when shrunk by this much on every side (narrower than twice it) is a border strip. */
+const val LOST_MIN_HALF_WIDTH_M = 2.0
+
+/**
+ * How a [World] keeps territory checkpoints for its [WorldHistory]: one every [every] applied claims, at most
+ * [maxCount] of them holding at most [maxCoords] coordinates in all (a geometry shared by several counts once). Over
+ * either limit older checkpoints are dropped, old ones before recent ones, so the spacing grows with age. The newest
+ * [KEEP_NEWEST_CHECKPOINTS] (at most [maxCount]) always stay, even over [maxCoords], so recent states (the last week
+ * for lost land) stay cheap. That only changes speed, never results.
+ */
+data class CheckpointPolicy(
+    val every: Int = 8,
+    val maxCount: Int = 128,
+    val maxCoords: Int = 250_000,
+) {
+    init {
+        require(every >= 1) { "checkpoints need a spacing of at least 1" }
+        require(maxCount >= 1) { "checkpoints need room for at least 1" }
+    }
+}
+
+/**
+ * Who held a point from claim [fromSeq] (accepted at [fromMs]) on; [lastSeq] is the latest claim of that holding
+ * that covers the point. [untilSeq] and [untilMs] name the claim that ended it, null while it still holds.
+ */
+data class Holding(
+    val owners: OwnerSet,
+    val fromSeq: Long,
+    val fromMs: Long,
+    val lastSeq: Long,
+    val untilSeq: Long? = null,
+    val untilMs: Long? = null,
+)
+
+/** The territory after the first [index] applied claims. Never changed: users take a [Territory.snapshot]. */
+internal class Checkpoint(
+    val index: Int,
+    val territory: Territory,
+)
+
+/**
+ * The past of a [World]: its applied claims in order (retracted ones are not among them), so the territory after
+ * any prefix can be rebuilt from the nearest checkpoint, and the owners of a point can be read from the claims that
+ * cover it. Link events are settled as in the world, for the whole log. Immutable.
+ */
+class WorldHistory internal constructor(
+    private val applied: List<ClaimDto>,
+    private val envelopes: List<Envelope>,
+    private val minutes: LongArray,
+    private val jointTargets: Map<Long, JointTarget>,
+    private val roots: Map<Long, Long>,
+    private val checkpoints: List<Checkpoint>,
+) {
+    /** The number of applied claims. */
+    val size: Int get() = applied.size
+
+    /** The seq of the claim applied as number [index] (from 0). */
+    fun seqAt(index: Int): Long = applied[index].seq
+
+    /** When the claim applied as number [index] (from 0) was accepted. */
+    fun timeAt(index: Int): Long = applied[index].acceptedAtMs
+
+    /**
+     * How many claims show at [tMs]: those whose minute, clamped to never go back (as scoring does), is at or before
+     * the minute of [tMs].
+     */
+    fun indexAt(tMs: Long): Int {
+        val m = Math.floorDiv(tMs, MS_PER_MINUTE)
+        var lo = 0
+        var hi = minutes.size
+        while (lo < hi) {
+            val mid = (lo + hi) ushr 1
+            if (minutes[mid] <= m) lo = mid + 1 else hi = mid
+        }
+        return lo
+    }
+
+    /** A fresh territory after the first [index] claims: the nearest checkpoint, then the claims after it. */
+    fun territoryAt(index: Int): Territory {
+        require(index in 0..size) { "index $index outside 0..$size" }
+        val start = checkpointAt(index)
+        val t = start?.territory?.snapshot() ?: Territory()
+        for (i in (start?.index ?: 0) until index) applyTo(t, i)
+        return t
+    }
+
+    /** A cursor to move a territory through the history step by step. */
+    fun cursor(): TerritoryCursor = TerritoryCursor(this)
+
+    /**
+     * Who held the point ([lon], [lat]) among the first [upTo] claims, oldest first, consecutive equal owners merged.
+     * The latest claim covering a point sets its owners: the claimer, or for a joint claim its owners when the point
+     * lies in the group's land at the time.
+     */
+    fun pointHistory(
+        lon: Double,
+        lat: Double,
+        upTo: Int = size,
+    ): List<Holding> {
+        val pt = Geo.FACTORY.createPoint(Coordinate(lon, lat))
+        val out = ArrayList<Holding>()
+        for (i in 0 until minOf(upTo, size)) {
+            if (!envelopes[i].covers(lon, lat)) continue
+            val c = applied[i]
+            if (!parse(c).covers(pt)) continue
+            val owners = ownersAt(c, pt)
+            val last = out.lastOrNull()
+            if (last != null && last.owners == owners) {
+                out[out.size - 1] = last.copy(lastSeq = c.seq)
+            } else {
+                if (last != null) out[out.size - 1] = last.copy(untilSeq = c.seq, untilMs = c.acceptedAtMs)
+                out += Holding(owners, c.seq, c.acceptedAtMs, c.seq)
+            }
+        }
+        return out
+    }
+
+    /**
+     * The land [me] held at some time from [sinceMs] on but no longer holds in [now] nor in [alsoMine] (such as runs
+     * not uploaded yet), without slivers: polygons below [minM2] or narrower than twice [minHalfWidthM]. Held: my land
+     * as of [sinceMs] (see [indexAt]), each claim of mine after it, and the shared part of each joint claim after it
+     * that made me an owner.
+     */
+    fun lostLand(
+        me: String,
+        sinceMs: Long,
+        now: Territory,
+        alsoMine: List<Geometry> = emptyList(),
+        minM2: Double = LOST_MIN_M2,
+        minHalfWidthM: Double = LOST_MIN_HALF_WIDTH_M,
+    ): MultiPolygon {
+        val from = indexAt(sinceMs)
+        val held = ArrayList<Geometry>()
+        territoryAt(from).byOwner.forEach { (owners, land) -> if (me in owners) held += land }
+        for (i in from until size) {
+            val c = applied[i]
+            val joint = jointTargets[c.seq]
+            when {
+                c.playerId == me -> held += parse(c)
+                joint != null && me in joint.owners -> held += Geo.intersection(parse(c), joint.union)
+            }
+        }
+        if (held.isEmpty()) return Geo.EMPTY
+        val mine =
+            now.byOwner
+                .filterKeys { me in it }
+                .values
+                .toList()
+        val lost = Geo.difference(Geo.unionAll(held), Geo.unionAll(mine + alsoMine))
+        val kept =
+            (0 until lost.numGeometries)
+                .map { lost.getGeometryN(it) as Polygon }
+                .filter { Areas.m2(it) >= minM2 && wideEnough(it, minHalfWidthM) }
+        return if (kept.size == lost.numGeometries) lost else Geo.FACTORY.createMultiPolygon(kept.toTypedArray())
+    }
+
+    /** Whether [p] keeps some area when shrunk by [halfWidthM] on every side (in a local metric frame). */
+    private fun wideEnough(
+        p: Polygon,
+        halfWidthM: Double,
+    ): Boolean {
+        if (halfWidthM <= 0) return true
+        val centre = p.envelopeInternal.centre()
+        // Degrees of longitude to the length of degrees of latitude, so the buffer is round on the ground
+        val scale = cos(Math.toRadians(centre.y))
+        val local = AffineTransformation.scaleInstance(scale, 1.0).transform(p)
+        return !local.buffer(-halfWidthM / M_PER_DEGREE_LAT).isEmpty
+    }
+
+    /** How many claims [territoryAt] ([index]) applies after its checkpoint. */
+    internal fun replayCost(index: Int): Int = index - (checkpointAt(index)?.index ?: 0)
+
+    private fun ownersAt(
+        c: ClaimDto,
+        pt: Geometry,
+    ): OwnerSet = jointTargets[c.seq]?.takeIf { it.union.covers(pt) }?.owners ?: OwnerSet.solo(c.playerId)
+
+    /** The latest checkpoint at or before [index], or null for the start. */
+    internal fun checkpointAt(index: Int): Checkpoint? {
+        var lo = 0
+        var hi = checkpoints.size
+        while (lo < hi) {
+            val mid = (lo + hi) ushr 1
+            if (checkpoints[mid].index <= index) lo = mid + 1 else hi = mid
+        }
+        return checkpoints.getOrNull(lo - 1)
+    }
+
+    /** Applies claim number [i] to [t] with the same arguments the world used. */
+    internal fun applyTo(
+        t: Territory,
+        i: Int,
+    ) {
+        val c = applied[i]
+        val joint = jointTargets[c.seq]
+        t.apply(c.seq, c.playerId, parse(c), joint, joint?.let { roots[c.seq] })
+    }
+
+    private fun parse(c: ClaimDto): MultiPolygon = GeoCodec.fromCoords(c.coordinates)
+
+    companion object {
+        val EMPTY = WorldHistory(emptyList(), emptyList(), LongArray(0), emptyMap(), emptyMap(), emptyList())
+    }
+}
+
+/**
+ * Moves one territory through a [WorldHistory]: [seek] sets a target, each [step] applies one claim toward it, so a
+ * caller can yield between steps. Not thread-safe.
+ */
+class TerritoryCursor internal constructor(
+    private val history: WorldHistory,
+) {
+    private var territory = Territory()
+
+    /** How many claims the territory holds now. */
+    var index: Int = 0
+        private set
+
+    /** Where [step] goes. */
+    var target: Int = 0
+        private set
+
+    /**
+     * Prepares to reach [target]: goes on from here when that takes no more claims than from the nearest checkpoint,
+     * else restarts from that checkpoint (a snapshot copy).
+     */
+    fun seek(target: Int) {
+        require(target in 0..history.size) { "target $target outside 0..${history.size}" }
+        this.target = target
+        val start = history.checkpointAt(target)
+        val startIndex = start?.index ?: 0
+        if (index <= target && target - index <= target - startIndex) return
+        territory = start?.territory?.snapshot() ?: Territory()
+        index = startIndex
+    }
+
+    /** Applies the next claim toward the target; false when already there. */
+    fun step(): Boolean {
+        if (index >= target) return false
+        history.applyTo(territory, index)
+        index++
+        return true
+    }
+
+    /** The territory at [index], a copy later steps do not change. */
+    fun snapshot(): Territory = territory.snapshot()
+}
+
+/** Keeps a world's applied claims and checkpoints by [policy] (see [CheckpointPolicy]). */
+internal class CheckpointKeeper(
+    private val policy: CheckpointPolicy,
+) {
+    private val applied = ArrayList<ClaimDto>()
+    private val envelopes = ArrayList<Envelope>()
+    private val jointTargets = HashMap<Long, JointTarget>()
+    private val checkpoints = ArrayList<Checkpoint>()
+    private val refs = IdentityHashMap<MultiPolygon, Int>()
+    private var coords = 0L
+
+    /** Records claim [c] (parsed as [g], joint by [joint]) just applied to [territory]. */
+    fun add(
+        c: ClaimDto,
+        g: MultiPolygon,
+        joint: JointTarget?,
+        territory: Territory,
+    ) {
+        applied += c
+        envelopes += g.envelopeInternal
+        if (joint != null) jointTargets[c.seq] = joint
+        if (applied.size % policy.every != 0) return
+        val cp = Checkpoint(applied.size, territory.snapshot())
+        checkpoints += cp
+        count(cp, +1)
+        val keep = minOf(KEEP_NEWEST_CHECKPOINTS, policy.maxCount)
+        while (checkpoints.size > keep && (checkpoints.size > policy.maxCount || coords > policy.maxCoords)) thin(keep)
+    }
+
+    /**
+     * Drops one checkpoint other than the [keep] newest: the one whose gap after dropping, relative to its age
+     * (claims since it), is smallest, the oldest on a tie. So gaps grow with age and recent states stay cheap.
+     */
+    private fun thin(keep: Int) {
+        val newest = checkpoints.last().index
+        var best = 0
+        var bestScore = Double.MAX_VALUE
+        for (k in 0 until checkpoints.size - keep) {
+            val before = if (k == 0) 0 else checkpoints[k - 1].index
+            val gap = checkpoints[k + 1].index - before
+            val score = gap.toDouble() / (newest - checkpoints[k].index)
+            if (score < bestScore) {
+                bestScore = score
+                best = k
+            }
+        }
+        count(checkpoints.removeAt(best), -1)
+    }
+
+    private fun count(
+        cp: Checkpoint,
+        by: Int,
+    ) {
+        for (land in cp.territory.byOwner.values) {
+            val before = refs[land] ?: 0
+            val after = before + by
+            if (after == 0) refs.remove(land) else refs[land] = after
+            if (before == 0) coords += land.numPoints
+            if (after == 0) coords -= land.numPoints
+        }
+    }
+
+    fun history(roots: Map<Long, Long>): WorldHistory {
+        val minutes = LongArray(applied.size)
+        var last = Long.MIN_VALUE
+        for (i in applied.indices) {
+            last = maxOf(last, Math.floorDiv(applied[i].acceptedAtMs, MS_PER_MINUTE))
+            minutes[i] = last
+        }
+        return WorldHistory(
+            applied.toList(),
+            envelopes.toList(),
+            minutes,
+            HashMap(jointTargets),
+            roots,
+            checkpoints.toList(),
+        )
+    }
+}

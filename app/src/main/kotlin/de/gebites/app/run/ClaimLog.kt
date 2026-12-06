@@ -4,10 +4,12 @@ import de.gebites.core.GebitesJson
 import de.gebites.core.api.ClaimDto
 import de.gebites.core.api.LinkEventDto
 import de.gebites.core.joint.LinkEvents
+import de.gebites.core.territory.CheckpointPolicy
 import de.gebites.core.territory.ClaimEffect
 import de.gebites.core.territory.Territory
 import de.gebites.core.territory.TimelineEntry
 import de.gebites.core.territory.World
+import de.gebites.core.territory.WorldHistory
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -23,7 +25,7 @@ private const val LINKS_FILE_NAME = "links.json"
  * The claim log as published: the claims, a [territory] snapshot that later claims do not change, the effect of each
  * claim by seq, the area [timeline] (a copy, one entry per claim) for scoring, and a [version] that grows with each
  * change. Joint runs: the [links] events held, the [groups] (root seq to member seqs) and when each member was
- * [linkedAt]. Deleted runs: their [retracted] claims.
+ * [linkedAt]. Deleted runs: their [retracted] claims. The [history] rebuilds any past state and a point's owners.
  */
 class ClaimState(
     val claims: List<ClaimDto>,
@@ -36,6 +38,7 @@ class ClaimState(
     val linkedAt: Map<Long, Long> = emptyMap(),
     /** The claims of runs their owner deleted: still in [claims], but replay skips them. */
     val retracted: Set<Long> = emptySet(),
+    val history: WorldHistory = WorldHistory.EMPTY,
 ) {
     /** The claims by seq. */
     val claimsBySeq: Map<Long, ClaimDto> by lazy { claims.associateBy { it.seq } }
@@ -68,7 +71,7 @@ class ClaimLog(
     private var broken = false
     private var claims: List<ClaimDto> = emptyList()
     private var links: List<LinkEventDto> = emptyList()
-    private var world = World()
+    private var world = newWorld()
     private val mutableState =
         MutableStateFlow(ClaimState(emptyList(), world.territory.snapshot(), emptyMap(), emptyList(), 0))
     val state: StateFlow<ClaimState> = mutableState.asStateFlow()
@@ -106,7 +109,7 @@ class ClaimLog(
         if (file.isFile) {
             try {
                 val read = GebitesJson.decodeFromString(serializer, file.readText())
-                val replayed = World.replay(read, links)
+                val replayed = World.replay(read, links, CHECKPOINTS)
                 claims = read.sortedBy { it.seq }
                 world = replayed
             } catch (_: IOException) {
@@ -117,7 +120,7 @@ class ClaimLog(
             }
         }
         // Without claims the world still needs the events, for the claims appended later
-        if (claims.isEmpty()) world = World.replay(emptyList(), links)
+        if (claims.isEmpty()) world = World.replay(emptyList(), links, CHECKPOINTS)
         if (claims.isNotEmpty() || links.isNotEmpty()) publish()
         loaded = true
     }
@@ -179,7 +182,7 @@ class ClaimLog(
         }
         write(linksFile, linksSerializer, all)
         links = all
-        world = World.replay(claims, links)
+        world = World.replay(claims, links, CHECKPOINTS)
         publish()
     }
 
@@ -204,7 +207,7 @@ class ClaimLog(
         broken = false
         claims = emptyList()
         links = emptyList()
-        world = World()
+        world = newWorld()
         publish()
     }
 
@@ -246,6 +249,14 @@ class ClaimLog(
                     .mapNotNull { seq -> world.linkedAt(seq)?.let { seq to it } }
                     .toMap(),
                 LinkEvents.retracted(links) + claims.filter { it.retracted }.map { it.seq },
+                world.history(),
             )
+    }
+
+    private companion object {
+        /** The phone keeps territory checkpoints, for the land story and the timeline. */
+        val CHECKPOINTS = CheckpointPolicy()
+
+        fun newWorld() = World(checkpoints = CHECKPOINTS)
     }
 }

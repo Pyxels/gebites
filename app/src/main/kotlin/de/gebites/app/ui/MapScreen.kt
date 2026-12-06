@@ -5,6 +5,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -38,6 +39,7 @@ import de.gebites.app.R
 import de.gebites.app.sync.SyncStatus
 import de.gebites.app.ui.theme.ButtonTextStyle
 import de.gebites.app.ui.theme.LocalGebitesColors
+import de.gebites.app.ui.theme.blocksMap
 import de.gebites.app.ui.theme.boardCard
 import de.gebites.app.ui.theme.boardText
 import de.gebites.app.ui.theme.flatShadow
@@ -47,7 +49,10 @@ import de.gebites.core.version.Verdict
 private val LandCardShape = RoundedCornerShape(20.dp)
 private val StripCardShape = RoundedCornerShape(18.dp)
 
-/** The home overlay on the map: the standings strip, the season pill, notices, and the bottom bar. */
+/**
+ * The home overlay on the map: the standings strip, the season pill, notices, and the bottom bar; while a land story
+ * is open its card instead of the bottom bar.
+ */
 @Composable
 fun MapScreen(
     ui: UiState,
@@ -64,6 +69,8 @@ fun MapScreen(
     onDownloadUpdate: () -> Unit,
     onLaterUpdate: () -> Unit,
     modifier: Modifier = Modifier,
+    onOpenRun: (String) -> Unit = {},
+    onCloseLand: () -> Unit = {},
 ) {
     Box(
         modifier
@@ -96,26 +103,51 @@ fun MapScreen(
                 JoinRequestCard(r, onAccept = { onAcceptJoin(r.id) }, onDecline = { onDeclineJoin(r.id) })
             }
         }
-        Row(
-            Modifier
-                .align(Alignment.BottomCenter)
-                .fillMaxWidth()
-                .padding(start = 18.dp, end = 18.dp, bottom = 26.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            LandCard(ui.territory.myAreaM2)
-            RunButton(onRun)
-            StandingsButton(onOpenLeaderboard)
+        val story = ui.landStory
+        if (story != null) {
+            LandStoryCard(
+                story,
+                onOpenRun = onOpenRun,
+                onClose = onCloseLand,
+                modifier =
+                    Modifier
+                        .align(Alignment.BottomCenter)
+                        // As high as the bottom bar, clear of the map's attribution
+                        .padding(start = 14.dp, end = 14.dp, bottom = 26.dp),
+            )
+        } else {
+            BottomBar(ui.territory.myAreaM2, onRun, onOpenLeaderboard, onOpenImport)
         }
-        // Stacked 10 dp above the Standings button (centred in the 96 dp row 26 dp up, so its top is 106 dp up)
-        ImportPill(
-            onOpenImport,
-            Modifier
-                .align(Alignment.BottomEnd)
-                .padding(end = 18.dp, bottom = 116.dp),
-        )
     }
+}
+
+/** Land, Run and Standings, with Import stacked above Standings. */
+@Composable
+private fun BoxScope.BottomBar(
+    myAreaM2: Double,
+    onRun: () -> Unit,
+    onOpenLeaderboard: () -> Unit,
+    onOpenImport: () -> Unit,
+) {
+    Row(
+        Modifier
+            .align(Alignment.BottomCenter)
+            .fillMaxWidth()
+            .padding(start = 18.dp, end = 18.dp, bottom = 26.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        LandCard(myAreaM2)
+        RunButton(onRun)
+        StandingsButton(onOpenLeaderboard)
+    }
+    // Stacked 10 dp above the Standings button (centred in the 96 dp row 26 dp up, so its top is 106 dp up)
+    ImportPill(
+        onOpenImport,
+        Modifier
+            .align(Alignment.BottomEnd)
+            .padding(end = 18.dp, bottom = 116.dp),
+    )
 }
 
 private val ImportPillShape = RoundedCornerShape(20.dp)
@@ -162,6 +194,7 @@ private fun StandingCard(
         modifier
             .flatShadow(3.dp, shadow, StripCardShape)
             .background(colors.surface, StripCardShape)
+            .blocksMap()
             .then(
                 if (me) {
                     Modifier
@@ -209,6 +242,7 @@ private fun SeasonPill(
         modifier
             .flatShadow(2.dp, colors.ink.copy(alpha = 0.08f), CircleShape)
             .background(colors.surface, CircleShape)
+            .blocksMap()
             .padding(horizontal = 12.dp, vertical = 4.dp),
         style = boardText(12.sp, FontWeight.W800),
         color = colors.inkSecondary,

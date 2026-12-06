@@ -36,13 +36,25 @@ data class FeedbackSpot(
 
 /**
  * The Feedback button's place on [screen], clear of each screen's own buttons: on the Map it mirrors the Import pill,
- * on the Run screen the Recenter button; over the opaque screens and a run's detail it sits level with their header
- * (Back), on the standings left of the Settings button.
+ * or with a land story open ([landOpen]) moves up right under the season pill, clear of the card; on the Run screen it
+ * mirrors the Recenter button; over the opaque screens and a run's detail it sits level with their header (Back), on
+ * the standings left of the Settings button.
  */
-fun feedbackSpot(screen: Screen): FeedbackSpot =
+fun feedbackSpot(
+    screen: Screen,
+    landOpen: Boolean = false,
+): FeedbackSpot =
     when (screen) {
         Screen.Map -> {
-            FeedbackSpot(FeedbackCorner.BottomStart, 18, 116)
+            if (landOpen) {
+                FeedbackSpot(
+                    FeedbackCorner.TopEnd,
+                    14,
+                    132,
+                )
+            } else {
+                FeedbackSpot(FeedbackCorner.BottomStart, 18, 116)
+            }
         }
 
         Screen.Run -> {

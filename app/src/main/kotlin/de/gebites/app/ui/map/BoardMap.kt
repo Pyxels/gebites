@@ -79,7 +79,8 @@ enum class MapMode { Home, Recording, Summary, Detail }
  * What the map draws: the territory always; while recording the live track, position and pending loops; on the
  * summary the run's track; at home the saved runs; at home and on the summary the [pending] land of runs not yet
  * synced. A run's detail draws its track and its [focusLand] (dashed when [focusPreview]) in the colours of
- * [focusColorIndex] over the dimmed territory.
+ * [focusColorIndex] over the dimmed territory. At home the [lostJson] land shows dashed and the [selectedLand]
+ * (the land whose story is open) outlined in the colours of [selectedColorIndex].
  */
 @Immutable
 data class BoardMapState(
@@ -96,14 +97,17 @@ data class BoardMapState(
     val focusColorIndex: Int = 0,
     /** The room the detail's card takes at the bottom. */
     val focusBottom: Dp = DETAIL_CARD_SPACE,
+    val lostJson: String = EMPTY_COLLECTION,
+    val selectedLand: MultiPolygon = Geo.EMPTY,
+    val selectedColorIndex: Int = 0,
 ) {
     val recording: Boolean get() = mode == MapMode.Recording
 }
 
 /**
  * The one map of the app, under both screens. Data goes into the GeoJSON sources declared (empty) by the bundled
- * Board style. While recording with [follow], the camera follows each new fix; a pan or zoom calls [onGesture].
- * [capture] holds the map while it is shown, for feedback pictures.
+ * Board style. While recording with [follow], the camera follows each new fix; a pan or zoom calls [onGesture], a
+ * tap (not a pan) [onTap] with its position. [capture] holds the map while it is shown, for feedback pictures.
  */
 @Composable
 fun BoardMap(
@@ -112,12 +116,14 @@ fun BoardMap(
     onGesture: () -> Unit,
     modifier: Modifier = Modifier,
     capture: MapCapture? = null,
+    onTap: (lon: Double, lat: Double) -> Unit = { _, _ -> },
 ) {
     val context = LocalContext.current
     val density = LocalDensity.current
     var map by remember { mutableStateOf<MapLibreMap?>(null) }
     var style by remember { mutableStateOf<Style?>(null) }
     val currentOnGesture by rememberUpdatedState(onGesture)
+    val currentOnTap by rememberUpdatedState(onTap)
     val mapView =
         remember {
             MapView(context).apply {
@@ -134,6 +140,10 @@ fun BoardMap(
                     m.setMaxZoomPreference(MAX_ZOOM)
                     m.addOnCameraMoveStartedListener { reason ->
                         if (reason == MapLibreMap.OnCameraMoveStartedListener.REASON_API_GESTURE) currentOnGesture()
+                    }
+                    m.addOnMapClickListener { point ->
+                        currentOnTap(point.longitude, point.latitude)
+                        false
                     }
                     m.setStyle(Style.Builder().fromUri(STYLE_URI)) { style = it }
                     map = m
@@ -198,6 +208,18 @@ fun BoardMap(
         val land = if (state.mode == MapMode.Detail) state.focusLand else Geo.EMPTY
         val color = PlayerPalette[state.focusColorIndex.mod(PlayerPalette.size)]
         s.getSourceAs<GeoJsonSource>("focus")?.setGeoJson(focusFeatures(land, color, state.focusPreview))
+    }
+    // At home only: lost land dashed, the land whose story is open outlined
+    LaunchedEffect(style, state.lostJson, state.mode) {
+        val s = style ?: return@LaunchedEffect
+        val json = if (state.mode == MapMode.Home) state.lostJson else EMPTY_COLLECTION
+        s.getSourceAs<GeoJsonSource>("lost")?.setGeoJson(json)
+    }
+    LaunchedEffect(style, state.selectedLand, state.selectedColorIndex, state.mode) {
+        val s = style ?: return@LaunchedEffect
+        val land = if (state.mode == MapMode.Home) state.selectedLand else Geo.EMPTY
+        val color = PlayerPalette[state.selectedColorIndex.mod(PlayerPalette.size)]
+        s.getSourceAs<GeoJsonSource>("selected")?.setGeoJson(outlineFeatures(land, color))
     }
     // A run's detail: the other land steps back
     val dimmed = state.mode == MapMode.Detail

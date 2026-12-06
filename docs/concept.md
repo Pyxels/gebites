@@ -122,7 +122,9 @@ with its own leaderboard.
 
 - Map: the shared territory in each player's color with a badge per owner, a
   compact standings strip (rank, name, points) on top, your land in hectares,
-  the Run button, a button to the leaderboard.
+  the Run button, a button to the leaderboard. Tap land for its story: who
+  holds it and since when, the run that took it, earlier holders. Land you
+  lost in the last 7 days shows as a dashed outline in your color.
 - Run: live track, distance, time, loops closed so far.
 - Run summary: area claimed, from whom, shared with whom.
 - Leaderboard: this month's full standings, past months, a button to the

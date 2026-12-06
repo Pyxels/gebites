@@ -62,6 +62,20 @@
         "type": "FeatureCollection",
         "features": []
       }
+    },
+    "lost": {
+      "type": "geojson",
+      "data": {
+        "type": "FeatureCollection",
+        "features": []
+      }
+    },
+    "selected": {
+      "type": "geojson",
+      "data": {
+        "type": "FeatureCollection",
+        "features": []
+      }
     }
   },
   "layers": [
@@ -419,6 +433,54 @@
       "paint": {
         "line-color": "#FFFFFF",
         "line-width": 6
+      }
+    },
+    {
+      "id": "lost-line",
+      "type": "line",
+      "source": "lost",
+      "layout": {
+        "line-join": "round"
+      },
+      "paint": {
+        "line-color": [
+          "get",
+          "base"
+        ],
+        "line-width": [
+          "interpolate",
+          [
+            "linear"
+          ],
+          [
+            "zoom"
+          ],
+          12,
+          1.5,
+          16,
+          3
+        ],
+        "line-dasharray": [
+          1.2,
+          1.2
+        ],
+        "line-opacity": 0.9
+      }
+    },
+    {
+      "id": "selected-line",
+      "type": "line",
+      "source": "selected",
+      "layout": {
+        "line-cap": "round",
+        "line-join": "round"
+      },
+      "paint": {
+        "line-color": [
+          "get",
+          "base"
+        ],
+        "line-width": 4
       }
     },
     {

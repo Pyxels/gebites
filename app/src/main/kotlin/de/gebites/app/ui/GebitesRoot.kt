@@ -39,6 +39,7 @@ import de.gebites.app.ui.map.BoardMapState
 import de.gebites.app.ui.map.DETAIL_CARD_SPACE
 import de.gebites.app.ui.map.MapMode
 import de.gebites.app.ui.theme.LocalGebitesColors
+import de.gebites.core.geo.Geo
 import de.gebites.core.version.Verdict
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.async
@@ -101,6 +102,8 @@ fun GebitesRoot(
     onCancelDeleteRun: () -> Unit,
     onDownloadUpdate: () -> Unit,
     onLaterUpdate: () -> Unit,
+    onTapLand: (lon: Double, lat: Double) -> Unit,
+    onCloseLand: () -> Unit,
     modifier: Modifier = Modifier,
     feedbackOn: Boolean = false,
     feedbackWaiting: Int = 0,
@@ -119,7 +122,17 @@ fun GebitesRoot(
     // The room the run detail's card takes, so the map frames the run above it
     var detailCardSpace by remember { mutableStateOf(DETAIL_CARD_SPACE) }
     val mapState =
-        remember(run?.points, run?.segmentStarts, ui.runs, screen, ui.territory, ui.pendingLand, detailCardSpace) {
+        remember(
+            run?.points,
+            run?.segmentStarts,
+            ui.runs,
+            screen,
+            ui.territory,
+            ui.pendingLand,
+            detailCardSpace,
+            ui.lostJson,
+            ui.landStory,
+        ) {
             when (screen) {
                 Screen.Run -> {
                     BoardMapState(
@@ -160,7 +173,21 @@ fun GebitesRoot(
                 Screen.Map, Screen.Leaderboard, Screen.FirstStart, Screen.Import, Screen.MyRuns, Screen.Settings,
                 Screen.UpdateRequired,
                 -> {
-                    BoardMapState(MapMode.Home, savedRuns = ui.runs, territory = ui.territory, pending = ui.pendingLand)
+                    val story = ui.landStory.takeIf { screen == Screen.Map }
+                    BoardMapState(
+                        MapMode.Home,
+                        savedRuns = ui.runs,
+                        territory = ui.territory,
+                        pending = ui.pendingLand,
+                        lostJson = ui.lostJson,
+                        selectedLand = story?.selection ?: Geo.EMPTY,
+                        selectedColorIndex =
+                            story
+                                ?.owners
+                                ?.members
+                                ?.first()
+                                ?.colorIndex ?: 0,
+                    )
                 }
             }
         }
@@ -170,7 +197,7 @@ fun GebitesRoot(
             screen == Screen.Leaderboard || screen == Screen.FirstStart || screen == Screen.Import ||
                 screen == Screen.MyRuns || screen == Screen.Settings || screen == Screen.UpdateRequired
         val mapModifier = if (opaque) Modifier.fillMaxSize().clearAndSetSemantics {} else Modifier.fillMaxSize()
-        BoardMap(mapState, follow, onGesture = { follow = false }, mapModifier, capture = mapCapture)
+        BoardMap(mapState, follow, onGesture = { follow = false }, mapModifier, capture = mapCapture, onTap = onTapLand)
         // The screens only, so a feedback picture has them over the map's own picture; recorded while the mode is on
         Box(Modifier.fillMaxSize().then(if (feedbackOn) Modifier.captured(layer) else Modifier)) {
             if (screen == Screen.FirstStart) {
@@ -253,6 +280,7 @@ fun GebitesRoot(
                     onOpenSettings = onOpenSettings,
                 )
             } else {
+                if (ui.landStory != null) BackHandler(onBack = onCloseLand)
                 MapScreen(
                     ui,
                     score,
@@ -267,6 +295,8 @@ fun GebitesRoot(
                     onDeclineJoin = onDeclineJoin,
                     onDownloadUpdate = onDownloadUpdate,
                     onLaterUpdate = onLaterUpdate,
+                    onOpenRun = onOpenRun,
+                    onCloseLand = onCloseLand,
                 )
             }
             val me = ui.identity
@@ -322,7 +352,7 @@ fun GebitesRoot(
             }
         }
         if (feedbackOn) {
-            val spot = feedbackSpot(screen)
+            val spot = feedbackSpot(screen, landOpen = ui.landStory != null)
             val ground = LocalGebitesColors.current.ground.toArgb()
             FeedbackButton(
                 saved = feedbackSaved,

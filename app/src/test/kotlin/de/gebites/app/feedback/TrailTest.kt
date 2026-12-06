@@ -6,6 +6,7 @@ import de.gebites.app.sync.SyncStatus
 import de.gebites.app.ui.UiMessage
 import de.gebites.app.ui.UiState
 import de.gebites.app.ui.emptyRunDetail
+import de.gebites.app.ui.landStory
 import de.gebites.core.version.AppVersion
 import de.gebites.core.version.Verdict
 import kotlin.test.Test
@@ -90,6 +91,11 @@ class TrailTest {
         val dispute = view(map.copy(disputeConfirm = 3))
         assertEquals(listOf(TrailEvent.Dialog("dispute", true)), trailEvents(start, dispute))
         assertEquals(listOf(TrailEvent.Dialog("dispute", false)), trailEvents(dispute, start))
+        val land = view(map.copy(landStory = landStory()))
+        assertEquals(listOf(TrailEvent.Dialog("land", true)), trailEvents(start, land))
+        assertEquals(listOf(TrailEvent.Dialog("land", false)), trailEvents(land, start))
+        // Kept under a run detail opened from it, but not shown there
+        assertEquals(setOf(), view(detailUi.copy(landStory = landStory())).dialogs)
         val notice = trailView(map, myRunsConfirm = false, backgroundNotice = true)
         assertEquals(listOf(TrailEvent.Dialog("background", true)), trailEvents(start, notice))
 

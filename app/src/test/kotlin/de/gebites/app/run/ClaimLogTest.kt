@@ -172,6 +172,26 @@ class ClaimLogTest {
     }
 
     @Test
+    fun theHistoryIsPublishedAndFollowsTheLinkEvents() {
+        val log = log()
+        log.append(listOf(claimOf(1), joint(2, 1, "p2")))
+        val history = log.state.value.history
+        assertEquals(2, history.size)
+        assertEquals(2L, history.seqAt(1))
+        log.addLinkEvents(listOf(void(1, 2)))
+        val state = log.state.value
+        val replayed = state.history.territoryAt(state.history.size)
+        assertEquals(state.territory.byOwner.keys, replayed.byOwner.keys)
+        assertEquals(state.territory.areasM2, replayed.areasM2)
+        // Solo from the start: the later claim holds the overlap
+        val owners = state.history.pointHistory(8.6 + 0.001, 50.1 + 0.0009).map { it.owners.key }
+        assertEquals(listOf("p1", "p2"), owners)
+        // A reset forgets it
+        log.reset(backup = false)
+        assertEquals(0, log.state.value.history.size)
+    }
+
+    @Test
     fun aJoinEventReplaysTheRunsAsJoint() {
         val log = log()
         // Bob's run was not detected as run together: solo, so it took my overlap

@@ -38,4 +38,4 @@ class TerritoryRender(
     }
 }
 
-private const val EMPTY_COLLECTION = """{"type":"FeatureCollection","features":[]}"""
+internal const val EMPTY_COLLECTION = """{"type":"FeatureCollection","features":[]}"""

@@ -254,4 +254,14 @@
     <string name="delete_offline_message">Deleting a run needs a connection. Try again when you are online.</string>
     <string name="import_error_deleted">You deleted this run, so it can\'t be imported again</string>
     <string name="health_deleted">Deleted</string>
+    <string name="land_since">Since %1$s</string>
+    <string name="land_run_yours">Your run · %1$s</string>
+    <string name="land_run_of">%1$s\'s run · %2$s</string>
+    <string name="open_run">Open run</string>
+    <string name="land_before">Before</string>
+    <string name="land_pending">Not synced yet</string>
+    <plurals name="land_more_earlier">
+        <item quantity="one">and %d earlier</item>
+        <item quantity="other">and %d earlier</item>
+    </plurals>
 </resources>

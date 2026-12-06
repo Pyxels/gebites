@@ -171,6 +171,8 @@ class MainActivity : ComponentActivity() {
                     onCancelDeleteRun = vm::cancelDelete,
                     onDownloadUpdate = ::openReleases,
                     onLaterUpdate = vm::dismissUpdate,
+                    onTapLand = vm::tapLand,
+                    onCloseLand = vm::closeLand,
                     feedbackOn = feedbackOn,
                     feedbackWaiting = feedbackWaiting,
                     feedbackSaved = feedbackUi.justSaved,

@@ -61,6 +61,7 @@ fun trailView(
             if (ui.joinPrompt != null) add("join-request")
             if (ui.joinSheet != null) add("ran-with")
             if (myRunsConfirm && (screen == Screen.MyRuns || screen is Screen.RunDetail)) add("delete-run")
+            if (ui.landStory != null && screen == Screen.Map) add("land")
             if (backgroundNotice) add("background")
         }
     return TrailView(

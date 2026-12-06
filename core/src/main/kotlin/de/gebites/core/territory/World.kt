@@ -27,11 +27,15 @@ data class TimelineEntry(
  * longer hands out; their geometry is not read), are skipped entirely, as if they never existed: no territory, no
  * timeline entry, no effect, and a claim linked to one falls back to solo (its target is unknown). So the claim and
  * its `retract` event may arrive in either order.
+ *
+ * With a [checkpoints] policy the world also keeps what [history] needs: each applied claim with its envelope and
+ * joint target, and a territory snapshot every few claims. Without one (the server) it keeps none of it.
  */
 class World(
     private val overrides: Map<Long, Long?> = emptyMap(),
     private val joinedAtMs: Map<Long, Long> = emptyMap(),
     private val retracted: Set<Long> = emptySet(),
+    checkpoints: CheckpointPolicy? = null,
 ) {
     val territory = Territory()
     private val mutableTimeline = ArrayList<TimelineEntry>()
@@ -43,6 +47,7 @@ class World(
     private val unions = HashMap<Long, MultiPolygon>()
     private val linkTimes = HashMap<Long, Long>()
     private val markedRetracted = HashSet<Long>()
+    private val keeper = checkpoints?.let(::CheckpointKeeper)
 
     /** One entry per claim, in seq order. */
     val timeline: List<TimelineEntry> get() = mutableTimeline
@@ -92,13 +97,15 @@ class World(
         val target = if (c.seq in overrides) overrides[c.seq] else c.jointWith
         val root = target?.takeIf { it < c.seq && it in refs }?.let(::rootOf)
         val players = root?.let(::groupPlayers)
+        var joint: JointTarget? = null
         val effect =
             if (root == null || players == null || c.playerId in players) {
                 territory.apply(c.seq, c.playerId, g)
             } else {
                 val union = unions[root] ?: GeoCodec.fromCoords(refs.getValue(root).coordinates)
                 val owners = OwnerSet.of(players + c.playerId)
-                territory.apply(c.seq, c.playerId, g, JointTarget(owners, union), root).also {
+                joint = JointTarget(owners, union)
+                territory.apply(c.seq, c.playerId, g, joint, root).also {
                     unions[root] = Geo.union(union, g)
                     rootOfMember[c.seq] = root
                     members.getOrPut(root) { ArrayList() } += c.seq
@@ -110,16 +117,32 @@ class World(
         lastSeq = c.seq
         mutableEffects[c.seq] = effect
         mutableTimeline += TimelineEntry(c.acceptedAtMs, territory.areasM2.toMap())
+        keeper?.add(c, g, joint, territory)
         return effect
     }
 
+    /** The history of the claims applied so far, a copy later claims do not change. Needs a [CheckpointPolicy]. */
+    fun history(): WorldHistory {
+        val k = checkNotNull(keeper) { "a world without a checkpoint policy keeps no history" }
+        return k.history(HashMap(rootOfMember))
+    }
+
     companion object {
-        /** Replays [claims] in seq order with the link events [links] (see [LinkEvents]). */
+        /**
+         * Replays [claims] in seq order with the link events [links] (see [LinkEvents]), keeping history by the
+         * [checkpoints] policy when given.
+         */
         fun replay(
             claims: List<ClaimDto>,
             links: List<LinkEventDto> = emptyList(),
+            checkpoints: CheckpointPolicy? = null,
         ): World =
-            World(LinkEvents.overrides(links), LinkEvents.joinedAt(links), LinkEvents.retracted(links)).also { w ->
+            World(
+                LinkEvents.overrides(links),
+                LinkEvents.joinedAt(links),
+                LinkEvents.retracted(links),
+                checkpoints,
+            ).also { w ->
                 claims.sortedBy { it.seq }.forEach(w::apply)
             }
     }

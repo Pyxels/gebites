@@ -63,6 +63,14 @@ There is no password: the account lives on this phone. Losing the phone (or
 uninstalling the app) loses the account; the land stays on the map under your
 old name.
 
+### The map
+
+The map shows everyone's land in their colour, with a badge per owner. Tap
+land for its story: who holds it and since when, the run that took it (**Open
+run** shows the detail of a run from this phone), and the earlier holders.
+Tapping empty map, the cross or Back closes it. Land you lost in the last 7
+days shows as a dashed outline in your colour.
+
 ### Running
 
 - **Run** starts a recording. The app asks for precise location and for

@@ -78,4 +78,29 @@ class FormatTest {
         assertEquals("Fri 4 Dec 2026", formatDay(ms))
         assertEquals("18:02", formatClock(ms))
     }
+
+    @Test
+    fun holdRanges() {
+        val utc = ZoneId.of("UTC")
+
+        fun ms(text: String) =
+            LocalDateTime
+                .parse(text)
+                .atZone(utc)
+                .toInstant()
+                .toEpochMilli()
+        val now = ms("2026-12-06T21:00")
+
+        fun range(
+            from: String,
+            until: String?,
+        ) = formatHoldRange(ms(from), until?.let(::ms), now, utc)
+        assertEquals("Dec 6, 20:32 – 20:47", range("2026-12-06T20:32", "2026-12-06T20:47"))
+        assertEquals("Nov 4 – Dec 4", range("2026-11-04T10:00", "2026-12-04T09:00"))
+        assertEquals("Dec 6, 20:47", range("2026-12-06T20:47:05", "2026-12-06T20:47:40"))
+        assertEquals("Dec 5, 23:50 – Dec 6, 00:10", range("2026-12-05T23:50", "2026-12-06T00:10"))
+        assertEquals("Dec 28, 2025 – Jan 3, 2026", range("2025-12-28T10:00", "2026-01-03T10:00"))
+        assertEquals("Mar 1, 2025 – Mar 9, 2025", range("2025-03-01T10:00", "2025-03-09T10:00"))
+        assertEquals("since Dec 4", range("2026-12-04T10:00", null))
+    }
 }

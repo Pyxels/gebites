@@ -40,7 +40,9 @@ import de.gebites.app.sync.SyncEngine
 import de.gebites.app.sync.SyncStatus
 import de.gebites.app.sync.SyncStore
 import de.gebites.app.sync.pending
+import de.gebites.app.ui.map.EMPTY_COLLECTION
 import de.gebites.app.ui.map.TerritoryRender
+import de.gebites.app.ui.map.outlineFeatures
 import de.gebites.app.update.UpdateNotice
 import de.gebites.app.update.visibleVerdict
 import de.gebites.core.RecordedRun
@@ -318,6 +320,10 @@ data class UiState(
     val joinSheet: JoinSheet? = null,
     /** What to say about this app's version: an update card on the map, or the block (Later already applied). */
     val update: Verdict = Verdict.Ok,
+    /** The story of the land tapped on the map, null when none is open. */
+    val landStory: LandStoryUi? = null,
+    /** My land lost in the last [LOST_WINDOW_MS], as GeoJSON for its dashed outline. */
+    val lostJson: String = EMPTY_COLLECTION,
 ) {
     /**
      * Recording shows the Run screen; else First start until registered; else a pending summary; else "Update
@@ -388,6 +394,15 @@ data class ImportUi(
 
 private const val MESSAGE_MS = 3_000L
 
+/** Land lost within this window shows as a dashed outline. */
+const val LOST_WINDOW_MS = 7 * 24 * 60 * 60_000L
+
+/** A tapped point on the map. */
+private data class LngLat(
+    val lon: Double,
+    val lat: Double,
+)
+
 /** Land taken is news worth a longer look. */
 private const val LAND_MESSAGE_MS = 6_000L
 
@@ -417,6 +432,9 @@ class MainViewModel(
 
     /** The run whose detail is open. */
     private val runDetailId = MutableStateFlow<String?>(null)
+
+    /** The land tapped on the map whose story is open; kept while a run detail opened from it shows. */
+    private val landTap = MutableStateFlow<LngLat?>(null)
 
     /** Runs being deleted: a second delete is ignored until the call ends. */
     private val deleting = InFlight()
@@ -480,15 +498,19 @@ class MainViewModel(
     private val pendingRuns =
         combine(runStore.runs, syncStore.state) { runs, data -> data.pending(runs) }.distinctUntilChanged()
 
-    private val pendingLand =
+    /** The runs not uploaded yet, each with the land it would claim (a preview). */
+    private val pendingClaims =
         pendingRuns
             .map { runs ->
                 runs.map { run ->
-                    claimCache.getOrPut(
-                        run.id,
-                    ) { LoopDetector.claimGeometry(LoopDetector.detect(run.points, run.segmentStarts)) }
+                    run to
+                        claimCache.getOrPut(
+                            run.id,
+                        ) { LoopDetector.claimGeometry(LoopDetector.detect(run.points, run.segmentStarts)) }
                 }
             }.flowOn(Dispatchers.Default)
+
+    private val pendingLand = pendingClaims.map { claims -> claims.map { it.second } }
 
     private val summary =
         combine(summaryDraft, syncStore.state, owners, claimLog.state) { draft, data, owners, claims ->
@@ -542,6 +564,32 @@ class MainViewModel(
         }.distinctUntilChanged()
             .flowOn(Dispatchers.Default)
 
+    /**
+     * The story of the land tapped, as it stands: null when none is tapped or nobody holds it now. Then the tap is
+     * forgotten too, so the card never shows up later on its own.
+     */
+    private val landStory: Flow<LandStoryUi?> =
+        combine(landTap, claimLog.state, owners, runStore.runs, pendingClaims) { tap, claims, owners, runs, pending ->
+            tap ?: return@combine null
+            val holdings = claims.history.pointHistory(tap.lon, tap.lat)
+            val story = buildLandStory(holdings, claims, runs, owners, claims.territory, tap.lon, tap.lat, pending)
+            if (story == null) landTap.compareAndSet(tap, null)
+            story
+        }.distinctUntilChanged()
+            .flowOn(Dispatchers.Default)
+
+    /**
+     * My land lost lately (land my runs not uploaded yet cover again is not lost), recomputed on each change of the
+     * log, my colour or those runs, and every hour.
+     */
+    private val lostJson: Flow<String> =
+        combine(claimLog.state, owners, pendingLand, hourTicks(clock)) { claims, owners, pending, now ->
+            val me = owners.meId ?: return@combine EMPTY_COLLECTION
+            val lost = claims.history.lostLand(me, now - LOST_WINDOW_MS, claims.territory, pending)
+            if (lost.isEmpty) EMPTY_COLLECTION else outlineFeatures(lost, owners.resolve(me).color).toJson()
+        }.distinctUntilChanged()
+            .flowOn(Dispatchers.Default)
+
     /** The loops of [run] and the land they claim, from the caches when known (the claim then without its loops). */
     private fun localClaim(run: RecordedRun): Pair<Int, MultiPolygon> {
         val cachedLoops = loopCache[run.id]
@@ -579,7 +627,7 @@ class MainViewModel(
                 ::SyncPart,
             ),
             joinPart,
-            combine(update, runDetail, ::DetailPart),
+            combine(update, runDetail, landStory, lostJson, ::DetailPart),
         ) { state, part, syncPart, joins, detail ->
             state.copy(
                 summary = part.summary,
@@ -599,6 +647,8 @@ class MainViewModel(
                 joinSheet = joins.sheet,
                 update = detail.update,
                 runDetail = detail.runDetail,
+                landStory = detail.landStory,
+                lostJson = detail.lostJson,
             )
         }.stateIn(
             viewModelScope,
@@ -789,6 +839,7 @@ class MainViewModel(
     /** Starts a run; true when it records now, so the caller starts the location service. */
     fun startRun(): Boolean {
         permissionProblem.value = null
+        closeLand()
         val started = recorder.start()
         if (!started && recorder.state.value == RecordingState.Idle) show(UiMessage.StartFailed)
         return started
@@ -834,6 +885,7 @@ class MainViewModel(
     ) {
         claimCache[run.id] = claim
         val preview = withContext(Dispatchers.Default) { previewOf(run.id, claim) }
+        closeLand()
         summaryDraft.value = SummaryDraft(run, loops, preview, kind)
         sync.requestSync()
     }
@@ -872,6 +924,7 @@ class MainViewModel(
 
     fun openLeaderboard() {
         leaderboardOpen.value = true
+        closeLand()
     }
 
     fun closeLeaderboard() {
@@ -902,6 +955,7 @@ class MainViewModel(
 
     fun openMyRuns() {
         myRunsOpen.value = true
+        closeLand()
     }
 
     fun closeMyRuns() {
@@ -909,7 +963,24 @@ class MainViewModel(
         deleteConfirm.value = null
     }
 
-    /** A run's detail, from "My runs": Back returns there. */
+    /**
+     * A tap on the map at ([lon], [lat]): on the Map screen it opens the story of the land there; when nobody holds
+     * it the story resolves to none and closes. Elsewhere it is ignored (taps can reach the map under other screens).
+     */
+    fun tapLand(
+        lon: Double,
+        lat: Double,
+    ) {
+        if (ui.value.screen != Screen.Map) return
+        landTap.value = LngLat(lon, lat)
+    }
+
+    /** Closes the land story; also on the way to any screen but a run detail opened from it. */
+    fun closeLand() {
+        landTap.value = null
+    }
+
+    /** A run's detail, from "My runs" or a land story: Back returns there. */
     fun openRunDetail(runId: String) {
         runDetailId.value = runId
     }
@@ -957,6 +1028,7 @@ class MainViewModel(
     /** Opens the Import screen and looks at Health Connect. */
     fun openImport() {
         importOpen.value = true
+        closeLand()
         mutableImport.update { it.copy(error = null) }
         refreshHealth()
     }
@@ -1329,6 +1401,8 @@ private class SummaryPart(
 private class DetailPart(
     val update: Verdict,
     val runDetail: RunDetailUi?,
+    val landStory: LandStoryUi?,
+    val lostJson: String,
 )
 
 private class JoinPart(
