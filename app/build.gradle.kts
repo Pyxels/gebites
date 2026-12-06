@@ -34,6 +34,8 @@ android {
         targetSdk = 37
         versionCode = gebitesVersionCode
         versionName = gebitesVersion
+        // Phones only (no emulator is used): MapLibre's x86 libraries would add 10 to 15 MB
+        ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
     }
 
     compileOptions {
@@ -50,6 +52,8 @@ android {
         warningsAsErrors = true
         // Version checks depend on the day the build runs, not on the code
         disable += setOf("GradleDependency", "NewerVersionAvailable", "AndroidGradlePluginVersion")
+        // Phones only: the ABI filter drops x86 on purpose, ChromeOS is no target
+        disable += "ChromeOsAbiSupport"
     }
 }
 
@@ -61,6 +65,10 @@ dependencies {
     implementation(libs.androidx.compose.material3)
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.core.ktx)
+    implementation(libs.androidx.lifecycle.runtime.compose)
+    implementation(libs.androidx.lifecycle.viewmodel.compose)
+    implementation(libs.maplibre.android)
 
     testImplementation(libs.junit)
+    testImplementation(libs.kotlin.test.junit)
 }

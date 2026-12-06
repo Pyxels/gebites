@@ -1,5 +1,7 @@
 package de.gebites.app.ui.theme
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
 import androidx.compose.material3.lightColorScheme
@@ -18,6 +20,7 @@ import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import de.gebites.app.R
 import de.gebites.core.PlayerColor
@@ -101,3 +104,11 @@ fun Modifier.flatShadow(
         val outline = shape.createOutline(size, layoutDirection, this)
         translate(top = offsetY.toPx()) { drawOutline(outline, color) }
     }
+
+private val CardShape = RoundedCornerShape(18.dp)
+
+/** A white Board card: rounded, with the flat shadow. */
+fun Modifier.boardCard(
+    colors: GebitesColors,
+    shape: Shape = CardShape,
+): Modifier = flatShadow(3.dp, colors.ink.copy(alpha = 0.10f), shape).background(colors.surface, shape)

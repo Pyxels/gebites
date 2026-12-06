@@ -1,116 +1,109 @@
 package de.gebites.app
 
+import android.Manifest
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawingPadding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.dp
-import de.gebites.app.ui.theme.ButtonTextStyle
+import androidx.activity.result.contract.ActivityResultContracts.RequestMultiplePermissions
+import androidx.compose.runtime.getValue
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import de.gebites.app.run.LocationService
+import de.gebites.app.run.RecordingState
+import de.gebites.app.ui.GebitesRoot
+import de.gebites.app.ui.MainViewModel
 import de.gebites.app.ui.theme.GebitesTheme
-import de.gebites.app.ui.theme.LocalGebitesColors
-import de.gebites.app.ui.theme.flatShadow
-import java.time.YearMonth
-import java.time.ZoneOffset
-import java.time.format.DateTimeFormatter
-import java.util.Locale
 
 class MainActivity : ComponentActivity() {
+    private lateinit var vm: MainViewModel
+
+    private val permissionRequest =
+        registerForActivityResult(RequestMultiplePermissions()) { result ->
+            if (result[Manifest.permission.ACCESS_FINE_LOCATION] == true || hasFineLocation()) {
+                startRun()
+            } else {
+                // Only approximate location, or asking again shows nothing: the settings are the way out
+                val coarseOnly = result[Manifest.permission.ACCESS_COARSE_LOCATION] == true
+                val rationale = shouldShowRequestPermissionRationale(Manifest.permission.ACCESS_FINE_LOCATION)
+                vm.showPermissionProblem(openSettings = coarseOnly || !rationale)
+            }
+        }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        vm = ViewModelProvider(this, MainViewModel.factory(graph))[MainViewModel::class.java]
         setContent {
-            GebitesTheme { HelloScreen() }
+            GebitesTheme {
+                val ui by vm.ui.collectAsStateWithLifecycle()
+                GebitesRoot(
+                    ui = ui,
+                    onRun = ::onRun,
+                    onStop = vm::stopRun,
+                    onOpenAppSettings = ::openAppSettings,
+                    onTurnOnLocation = ::openLocationSettings,
+                )
+            }
         }
     }
-}
 
-/** M0 placeholder: the title card and the (not yet working) Run button in the Board look. */
-@Composable
-fun HelloScreen(modifier: Modifier = Modifier) {
-    val colors = LocalGebitesColors.current
-    // Seasons are UTC months (core gets Season in M3)
-    val season = YearMonth.now(ZoneOffset.UTC).format(DateTimeFormatter.ofPattern("MMMM yyyy", Locale.ENGLISH))
-    Box(
-        modifier
-            .fillMaxSize()
-            .background(colors.ground)
-            .safeDrawingPadding()
-            .padding(16.dp),
-    ) {
-        val cardShape = RoundedCornerShape(18.dp)
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .flatShadow(3.dp, colors.ink.copy(alpha = 0.10f), cardShape)
-                .background(colors.surface, cardShape)
-                .padding(20.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Text(
-                stringResource(R.string.hello_title),
-                style = MaterialTheme.typography.headlineLarge,
-                color = colors.ink,
-            )
-            Text(
-                stringResource(R.string.hello_subtitle),
-                style = MaterialTheme.typography.bodyLarge,
-                color = colors.inkSecondary,
-            )
-            Spacer(Modifier.height(4.dp))
-            SeasonPill(season)
+    override fun onResume() {
+        super.onResume()
+        val recording = graph.recorder.state.value is RecordingState.Recording
+        if (!hasFineLocation()) {
+            // A run restored after the permission was taken away records nothing: say so on the Run screen
+            if (recording) {
+                graph.recorder.setGpsOff(true)
+                vm.showPermissionProblem(openSettings = true)
+            }
+            return
         }
-        RunButton(Modifier.align(Alignment.BottomCenter).padding(bottom = 24.dp))
+        vm.clearPermissionProblem()
+        // After the process died during a run the recorder restored it; the service was not restarted
+        if (recording) LocationService.start(this)
     }
-}
 
-@Composable
-private fun SeasonPill(
-    season: String,
-    modifier: Modifier = Modifier,
-) {
-    val colors = LocalGebitesColors.current
-    Text(
-        stringResource(R.string.season_pill, season),
-        modifier
-            .background(colors.ground, CircleShape)
-            .padding(horizontal = 12.dp, vertical = 6.dp),
-        style = MaterialTheme.typography.labelLarge,
-        color = colors.ink,
-    )
-}
+    private fun onRun() {
+        if (hasFineLocation()) {
+            startRun()
+            return
+        }
+        val permissions =
+            buildList {
+                add(Manifest.permission.ACCESS_FINE_LOCATION)
+                add(Manifest.permission.ACCESS_COARSE_LOCATION)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) add(Manifest.permission.POST_NOTIFICATIONS)
+            }
+        permissionRequest.launch(permissions.toTypedArray())
+    }
 
-@Composable
-private fun RunButton(modifier: Modifier = Modifier) {
-    val colors = LocalGebitesColors.current
-    Box(
-        modifier
-            .size(96.dp)
-            .flatShadow(6.dp, Color(0x591E40AF), CircleShape)
-            .background(colors.primary, CircleShape)
-            .border(5.dp, colors.surface, CircleShape),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(stringResource(R.string.run), style = ButtonTextStyle, color = colors.surface)
+    private fun startRun() {
+        if (vm.startRun()) LocationService.start(this)
+    }
+
+    private fun hasFineLocation(): Boolean =
+        checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+
+    private fun openAppSettings() {
+        open(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)))
+    }
+
+    private fun openLocationSettings() {
+        open(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS))
+    }
+
+    private fun open(intent: Intent) {
+        try {
+            startActivity(intent)
+        } catch (_: ActivityNotFoundException) {
+            // No settings screen for it on this device
+        }
     }
 }

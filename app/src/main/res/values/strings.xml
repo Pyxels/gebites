@@ -1,8 +1,30 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">gebites</string>
-    <string name="hello_title">gebites</string>
-    <string name="hello_subtitle">Run loops, claim land.</string>
+    <string name="tagline">Run loops, claim land.</string>
     <string name="season_pill">Season %1$s</string>
+    <plurals name="runs_saved">
+        <item quantity="one">%d run saved</item>
+        <item quantity="other">%d runs saved</item>
+    </plurals>
     <string name="run">Run</string>
+    <string name="stop">Stop</string>
+    <string name="keep_running">Keep running</string>
+    <string name="stop_confirm_title">Stop and save this run?</string>
+    <string name="km_value">%1$s km</string>
+    <string name="stat_distance">Distance</string>
+    <string name="stat_time">Time</string>
+    <string name="waiting_for_gps">Waiting for GPS…</string>
+    <string name="gps_off">Location is off, so no GPS fixes come in.</string>
+    <string name="turn_on_location">Turn on location</string>
+    <string name="recenter">Follow my position</string>
+    <string name="permission_precise">Precise location is needed to record runs</string>
+    <string name="open_settings">Open settings</string>
+    <string name="run_saved">Run saved · %1$s km</string>
+    <string name="run_too_short">Too short, not saved</string>
+    <string name="run_save_failed">The run could not be saved. It keeps recording, try Stop again.</string>
+    <string name="run_start_failed">The run could not be started</string>
+    <string name="notification_channel_name">Run recording</string>
+    <string name="notification_channel_description">Shows the distance while a run records</string>
+    <string name="notification_title">Recording run</string>
 </resources>
