@@ -280,3 +280,10 @@ as `gebites-<tag>.apk`. It needs the repository secrets
 optionally the variable `GEBITES_SERVER_URL` to prefill the server address.
 
 The release build is not minified (R8 off).
+
+## License
+
+gebites is free software under the GNU General Public License, version 3 or (at your option) any later version; see
+[LICENSE](LICENSE). Bundled third-party parts keep their own licenses: JTS (Eclipse Distribution License 1.0) and the
+Nunito font (SIL Open Font License 1.1), whose texts ship in `app/src/main/assets/licenses/`. Map data from
+OpenStreetMap via OpenFreeMap is under the ODbL.
