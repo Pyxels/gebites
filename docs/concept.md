@@ -74,8 +74,9 @@ with its own leaderboard.
 - App: Kotlin, Jetpack Compose, English only (strings in resources).
 - Map: MapLibre with OpenStreetMap based vector tiles (for example OpenFreeMap).
   No API key.
-- Location: Google Play services fused location provider, in a foreground
-  service. Push later via Firebase Cloud Messaging.
+- Location: platform LocationManager (GPS provider) in a foreground service.
+  Notifications later by polling the server (WorkManager) and posting local
+  notifications. No Play services, no Firebase.
 - Backend: small Kotlin server (Ktor) with a database. It is the one place that
   decides who owns what.
 - Shared logic: loop detection, territory and scoring live in one Kotlin module

@@ -1,0 +1,20 @@
+root = true
+
+[*]
+charset = utf-8
+end_of_line = lf
+indent_size = 2
+indent_style = space
+insert_final_newline = true
+trim_trailing_whitespace = true
+
+[{*.kt,*.kts,*.xml,JUSTFILE}]
+indent_size = 4
+
+[*.{kt,kts}]
+ktlint_code_style = ktlint_official
+max_line_length = 120
+# Composables are named like types
+ktlint_function_naming_ignore_when_annotated_with = Composable
+# compose-rules: the theme's colour tokens are the only CompositionLocal
+compose_allowed_composition_locals = LocalGebitesColors

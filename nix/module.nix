@@ -1,0 +1,78 @@
+# NixOS module: the gebites server as a systemd service. Reverse proxy and TLS are the host's job.
+self: {
+  config,
+  lib,
+  pkgs,
+  ...
+}: let
+  cfg = config.services.gebites;
+in {
+  options.services.gebites = {
+    enable = lib.mkEnableOption "the gebites game server";
+
+    package = lib.mkOption {
+      type = lib.types.package;
+      default = self.packages.${pkgs.stdenv.hostPlatform.system}.server;
+      defaultText = lib.literalExpression "gebites.packages.\${pkgs.stdenv.hostPlatform.system}.server";
+      description = "The gebites server package.";
+    };
+
+    host = lib.mkOption {
+      type = lib.types.str;
+      default = "127.0.0.1";
+      description = "Address the server listens on.";
+    };
+
+    port = lib.mkOption {
+      type = lib.types.port;
+      default = 8473;
+      description = "Port the server listens on.";
+    };
+
+    inviteCodeFile = lib.mkOption {
+      type = lib.types.externalPath;
+      description = ''
+        File holding the shared invite code. It is read through systemd credentials
+        (LoadCredential), so it may be readable by root only, e.g. an agenix or sops secret.
+      '';
+    };
+
+    openFirewall = lib.mkOption {
+      type = lib.types.bool;
+      default = false;
+      description = "Open the port in the firewall.";
+    };
+  };
+
+  config = lib.mkIf cfg.enable {
+    systemd.services.gebites = {
+      description = "gebites game server";
+      wantedBy = ["multi-user.target"];
+      after = ["network.target"];
+      environment = {
+        GEBITES_HOST = cfg.host;
+        GEBITES_PORT = toString cfg.port;
+        GEBITES_DB = "/var/lib/gebites/gebites.db";
+      };
+      serviceConfig = {
+        ExecStart = lib.getExe cfg.package;
+        DynamicUser = true;
+        StateDirectory = "gebites";
+        # The server reads $CREDENTIALS_DIRECTORY/invite-code
+        LoadCredential = "invite-code:${cfg.inviteCodeFile}";
+        Restart = "on-failure";
+        NoNewPrivileges = true;
+        ProtectSystem = "strict";
+        ProtectHome = true;
+        # sqlite-jdbc unpacks its native library to /tmp
+        PrivateTmp = true;
+        PrivateDevices = true;
+        RestrictAddressFamilies = ["AF_INET" "AF_INET6" "AF_UNIX"];
+        LockPersonality = true;
+        # No MemoryDenyWriteExecute: the JVM's JIT needs writable and executable memory
+      };
+    };
+
+    networking.firewall.allowedTCPPorts = lib.mkIf cfg.openFirewall [cfg.port];
+  };
+}

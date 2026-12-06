@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">gebites</string>
+    <string name="hello_title">gebites</string>
+    <string name="hello_subtitle">Run loops, claim land.</string>
+    <string name="season_pill">Season %1$s</string>
+    <string name="run">Run</string>
+</resources>

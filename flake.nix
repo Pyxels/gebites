@@ -15,18 +15,37 @@
     git-hooks,
     ...
   }: let
-    forAllSystems = f:
-      nixpkgs.lib.genAttrs ["x86_64-linux" "aarch64-linux" "aarch64-darwin"]
-      (system: f system nixpkgs.legacyPackages.${system});
+    systems = ["x86_64-linux" "aarch64-linux" "aarch64-darwin"];
+    # The JVM server is packaged for Linux only
+    linux = ["x86_64-linux" "aarch64-linux"];
+    forSystems = ss: f: nixpkgs.lib.genAttrs ss (system: f system nixpkgs.legacyPackages.${system});
+    forAllSystems = forSystems systems;
+    # One Gradle for the dev shell and the server package, pinned by flake.lock
+    gradleFor = pkgs: pkgs.gradle_9.override {java = pkgs.jdk21;};
   in {
-    checks = forAllSystems (system: pkgs: {
-      git-hooks = import ./nix/git-hooks.nix {inherit git-hooks system pkgs;};
+    checks = forAllSystems (system: pkgs:
+      {
+        git-hooks = import ./nix/git-hooks.nix {inherit git-hooks system pkgs;};
+      }
+      // nixpkgs.lib.optionalAttrs (builtins.elem system linux) {
+        # Gradle build plus the core and server tests in the sandbox
+        inherit (self.packages.${system}) server;
+        nixos-module = import ./nix/module-check.nix {inherit self nixpkgs system pkgs;};
+      });
+
+    packages = forSystems linux (_: pkgs: rec {
+      server = pkgs.callPackage ./nix/server.nix {gradle = gradleFor pkgs;};
+      default = server;
     });
+
+    nixosModules.default = import ./nix/module.nix self;
 
     devShells = forAllSystems (system: pkgs: {
       default = import ./nix/devshell.nix {
         inherit pkgs;
         git-hooks = self.checks.${system}.git-hooks;
+        android-sdk = import ./nix/android.nix {inherit nixpkgs system;};
+        gradle = gradleFor pkgs;
       };
     });
 

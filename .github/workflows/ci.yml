@@ -22,3 +22,17 @@ jobs:
       - uses: cachix/install-nix-action@v32
       # nix-fast-build evaluates and builds the checks in parallel; nixpkgs is the flake's own pin
       - run: nix run --inputs-from . nixpkgs#nix-fast-build -- --no-nom --skip-cached
+  # The Gradle part of `just check`; Gradle needs the network, so it runs in the dev shell and not as a flake check
+  gradle:
+    # Not for release-please: its pull request and the release commit only change the version and the changelog
+    if: >-
+      !startsWith(github.head_ref, 'release-please--') && !startsWith(github.event.head_commit.message, 'chore(master): release')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: cachix/install-nix-action@v32
+      # Caches the Gradle user home (dependencies, build cache); basic is the open-source provider
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          cache-provider: basic
+      - run: nix develop -c just gradle-check
