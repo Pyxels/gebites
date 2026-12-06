@@ -72,25 +72,33 @@ fun territoryFeatures(
             Feature.fromGeometry(land.toGeoJson()).apply {
                 addStringProperty("pastel", argbToHex(color.pastel))
                 addStringProperty("base", argbToHex(color.base))
-                if (!g.isSolo) addStringProperty("pattern", stripeImage(g.key))
+                if (!g.isSolo) addStringProperty("pattern", stripeImage(g))
             }
         },
     )
 
-/** The badge image name of an owner set (its key). */
-fun badgeImage(key: String): String = "badge-$key"
+/**
+ * The badge image name of an owner group: its key and its look (names, colours). A new look gets a new name, so the
+ * map never keeps drawing an image it has cached under the old name (seen: "?" badges after the names arrived).
+ */
+fun badgeImage(group: OwnerGroupUi): String = "badge-${group.key}-${lookOf(group)}"
 
-/** The stripe pattern image name of a co-owner set (its key). */
-fun stripeImage(key: String): String = "stripes-$key"
+/** The stripe pattern image name of a co-owner group, by key and look as [badgeImage]. */
+fun stripeImage(group: OwnerGroupUi): String = "stripes-${group.key}-${lookOf(group)}"
+
+private fun lookOf(group: OwnerGroupUi): String = Integer.toHexString(group.members.hashCode())
 
 /** One point per badge, with its image as `icon`. */
-fun badgeFeatures(territory: Territory): FeatureCollection =
+fun badgeFeatures(
+    territory: Territory,
+    group: (OwnerSet) -> OwnerGroupUi,
+): FeatureCollection =
     FeatureCollection.fromFeatures(
         territory.badgePoints().map { b ->
             Feature
                 .fromGeometry(
                     Point.fromLngLat(b.lon, b.lat),
-                ).apply { addStringProperty("icon", badgeImage(b.owners.key)) }
+                ).apply { addStringProperty("icon", badgeImage(group(b.owners))) }
         },
     )
 

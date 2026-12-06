@@ -7,6 +7,7 @@ import de.gebites.app.sync.SyncData
 import de.gebites.core.RecordedRun
 import de.gebites.core.RunDeletion
 import de.gebites.core.TrackPoint
+import de.gebites.core.api.ClaimDto
 import de.gebites.core.api.JoinStatus
 import de.gebites.core.api.UploadResult
 import de.gebites.core.geo.Areas
@@ -61,7 +62,7 @@ fun buildMyRuns(
         .sortedWith(compareByDescending<RecordedRun> { it.startedAtMs }.thenBy { it.id })
         .map { run ->
             val result = data.results[run.id]
-            val status = statusOf(run, data)
+            val status = statusOf(run, data, claims)
             val claim = result?.claim
             val claimM2 =
                 when {
@@ -81,18 +82,26 @@ fun buildMyRuns(
             )
         }
 
+/** A run whose claim is retracted counts as deleted, also before its result says so (deleted on another phone). */
 private fun statusOf(
     run: RecordedRun,
     data: SyncData,
+    claims: ClaimState,
 ): RunStatus {
     val result = data.results[run.id]
     return when {
-        result?.deleted == true -> RunStatus.Deleted
+        result != null && isGone(result, claims) -> RunStatus.Deleted
         result != null -> RunStatus.Uploaded
         run.id in data.rejected -> RunStatus.Rejected
         else -> RunStatus.Pending
     }
 }
+
+/** The run [result] is about was deleted: so its result says, or its claim is retracted in the synced log. */
+private fun isGone(
+    result: UploadResult,
+    claims: ClaimState,
+): Boolean = result.deleted || result.claim?.seq?.let { it in claims.retracted } == true
 
 private fun deletableOf(
     status: RunStatus,
@@ -117,7 +126,8 @@ private fun sourceOf(run: RecordedRun): RunSource =
 /**
  * What a run's claim did and who it is shared with, as the run summary and the run detail show it: once the claim is
  * in the synced log, its effect there (so a dispute or a deletion of others changes it too); else the server's
- * numbers once it took the run; else the [preview] (which is always solo).
+ * numbers once it took the run; else the [preview] (which is always solo). A deleted run (its claim retracted) has
+ * none of them: no land, nobody to share or dispute with.
  */
 @Immutable
 data class RunClaimFacts(
@@ -151,6 +161,9 @@ fun runClaimFacts(
 ): RunClaimFacts {
     val result = data.results[runId]
     val seq = result?.claim?.seq
+    if (result != null && isGone(result, claims)) {
+        return RunClaimFacts(seq, 0.0, 0.0, emptyList(), emptyList(), 0.0, null, false, false, null, emptyList())
+    }
     val effect = seq?.let { claims.effects[it] }
     val claimM2 = effect?.claimM2 ?: result?.claimM2 ?: preview?.claimM2 ?: 0.0
     val gainedM2 = effect?.gainedM2 ?: result?.gainedM2 ?: preview?.gainedM2 ?: 0.0
@@ -224,25 +237,24 @@ data class RunDetailUi(
 )
 
 /**
- * The land to show for [run]: the claim's own geometry once the server took it (nothing once it is retracted, or for
- * a deleted or refused run); while pending this phone's [local] claim geometry (a preview).
+ * The land to show for [run]: the claim's own geometry once the server took it, as [synced] makes it (nothing once it
+ * is retracted, or for a deleted or refused run); while pending this phone's [local] claim geometry (a preview). Both
+ * are only called when needed, so a caller can cache them.
  */
 fun runLand(
     run: RecordedRun,
     data: SyncData,
     claims: ClaimState,
+    synced: (ClaimDto) -> MultiPolygon = { GeoCodec.fromCoords(it.coordinates) },
     local: () -> MultiPolygon,
 ): MultiPolygon =
-    when (statusOf(run, data)) {
+    when (statusOf(run, data, claims)) {
         RunStatus.Pending -> {
             local()
         }
 
         RunStatus.Uploaded -> {
-            data.results[run.id]
-                ?.claim
-                ?.takeIf { it.seq !in claims.retracted }
-                ?.let { GeoCodec.fromCoords(it.coordinates) } ?: Geo.EMPTY
+            data.results[run.id]?.claim?.let(synced) ?: Geo.EMPTY
         }
 
         RunStatus.Rejected, RunStatus.Deleted -> {
@@ -252,7 +264,8 @@ fun runLand(
 
 /**
  * The detail of [run]: its times and numbers, upload status and Delete as in "My runs" ([deleting] when a delete runs),
- * the claim facts as in its summary, its [loops] and its [land] (see [runLand]).
+ * the claim facts as in its summary, its [loops], its [land] (see [runLand]) and how much of it is [heldNowM2] (a
+ * caller can pass it computed already: it does not change with the time).
  */
 fun buildRunDetail(
     run: RecordedRun,
@@ -263,8 +276,9 @@ fun buildRunDetail(
     deleting: Boolean,
     loops: Int,
     land: MultiPolygon,
+    heldNowM2: Double? = heldNowM2(run, data, claims, owners, land),
 ): RunDetailUi {
-    val status = statusOf(run, data)
+    val status = statusOf(run, data, claims)
     val facts = runClaimFacts(run.id, data, owners, claims, nowMs, preview = null)
     val claimM2 =
         when (status) {
@@ -272,9 +286,6 @@ fun buildRunDetail(
             RunStatus.Pending -> Areas.m2(land)
             RunStatus.Rejected, RunStatus.Deleted -> null
         }
-    val me = owners.meId
-    val heldNowM2 =
-        if (status == RunStatus.Uploaded && me != null && !land.isEmpty) heldM2(land, claims, me) else null
     return RunDetailUi(
         runId = run.id,
         startedAtMs = run.startedAtMs,
@@ -297,6 +308,19 @@ fun buildRunDetail(
         landIsPreview = status == RunStatus.Pending,
         heldNowM2 = heldNowM2,
     )
+}
+
+/** The part of [run]'s [land] that is still mine (alone or shared) once uploaded, else null. */
+fun heldNowM2(
+    run: RecordedRun,
+    data: SyncData,
+    claims: ClaimState,
+    owners: Owners,
+    land: MultiPolygon,
+): Double? {
+    val me = owners.meId
+    val uploaded = statusOf(run, data, claims) == RunStatus.Uploaded
+    return if (uploaded && me != null && !land.isEmpty) heldM2(land, claims, me) else null
 }
 
 /** The part of [land] held now by owner sets with [me] (they never overlap, so their parts add up). */

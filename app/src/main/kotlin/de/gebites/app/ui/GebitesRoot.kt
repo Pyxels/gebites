@@ -18,6 +18,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import de.gebites.app.BuildConfig
 import de.gebites.app.account.Prefill
@@ -36,7 +37,6 @@ import de.gebites.app.run.RecordingState
 import de.gebites.app.sync.SyncStatus
 import de.gebites.app.ui.map.BoardMap
 import de.gebites.app.ui.map.BoardMapState
-import de.gebites.app.ui.map.DETAIL_CARD_SPACE
 import de.gebites.app.ui.map.MapMode
 import de.gebites.app.ui.theme.LocalGebitesColors
 import de.gebites.core.geo.Geo
@@ -119,8 +119,9 @@ fun GebitesRoot(
     val layer = rememberGraphicsLayer()
     val mapCapture = remember { MapCapture() }
     val scope = rememberCoroutineScope()
-    // The room the run detail's card takes, so the map frames the run above it
-    var detailCardSpace by remember { mutableStateOf(DETAIL_CARD_SPACE) }
+    // The room the run detail's card takes, so the map frames the run above it; measured anew for each detail
+    val detailRunId = (screen as? Screen.RunDetail)?.detail?.runId
+    var detailCardSpace by remember(detailRunId) { mutableStateOf<Dp?>(null) }
     val mapState =
         remember(
             run?.points,
@@ -166,6 +167,7 @@ fun GebitesRoot(
                         focusLand = screen.detail.land,
                         focusPreview = screen.detail.landIsPreview,
                         focusColorIndex = ui.identity?.colorIndex ?: 0,
+                        focusId = screen.detail.runId,
                         focusBottom = detailCardSpace,
                     )
                 }

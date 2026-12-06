@@ -4,6 +4,7 @@ import androidx.compose.runtime.Immutable
 import de.gebites.app.run.ClaimState
 import de.gebites.app.ui.OwnerGroupUi
 import de.gebites.app.ui.Owners
+import de.gebites.core.territory.OwnerSet
 
 /**
  * The territory ready for the map: GeoJSON of the land and the badges, and the owner groups (solo and co-owners)
@@ -27,10 +28,12 @@ class TerritoryRender(
             version: Long,
         ): TerritoryRender {
             val territory = state.territory
+            val groups = territory.byOwner.keys.associateWith(owners::resolveGroup)
+            val group = { set: OwnerSet -> groups[set] ?: owners.resolveGroup(set) }
             return TerritoryRender(
-                landJson = territoryFeatures(territory, owners::resolveGroup).toJson(),
-                badgesJson = badgeFeatures(territory).toJson(),
-                owners = territory.byOwner.keys.map(owners::resolveGroup),
+                landJson = territoryFeatures(territory, group).toJson(),
+                badgesJson = badgeFeatures(territory, group).toJson(),
+                owners = groups.values.toList(),
                 myAreaM2 = owners.meId?.let(territory::areaM2) ?: 0.0,
                 version = version,
             )

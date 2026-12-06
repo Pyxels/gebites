@@ -225,6 +225,62 @@ class MyRunsTest {
     }
 
     @Test
+    fun aRetractedClaimShowsTheRunAsDeleted() {
+        // A joint run that took land from Bob, deleted on another phone: the result here does not say so yet
+        val bobs = claimOf(1, squareLoop(lat0 = 50.1005), playerId = "bob", acceptedAtMs = now - 2 * DAY)
+        val mine =
+            claimOf(2, playerId = "me", runId = "j", acceptedAtMs = now - DAY).copy(jointWith = 1, jointKind = "course")
+        val retract = LinkEventDto(1, "retract", 2, null, "me", now - 1)
+        val claims = state(listOf(bobs, mine), listOf(retract))
+        val data =
+            SyncData(
+                results =
+                    mapOf("j" to UploadResult("j", 1, mine, claimM2 = 900.0, sharedWith = listOf("bob"))),
+            )
+        val d = detail(run("j", now - DAY), data, claims)
+        assertEquals(RunStatus.Deleted, d.status)
+        assertNull(d.claimM2)
+        assertTrue(d.land.isEmpty)
+        assertNull(d.heldNowM2)
+        assertFalse(d.deletable)
+        assertEquals(2L, d.facts.seq)
+        assertEquals(0.0, d.facts.claimM2)
+        assertTrue(d.facts.takenFrom.isEmpty())
+        assertTrue(d.facts.sharedWith.isEmpty())
+        assertNull(d.facts.disputeSeq)
+        assertFalse(d.facts.disputable)
+        assertFalse(d.facts.disputed)
+        assertNull(d.facts.askJoinSeq)
+        // My runs reads it the same way
+        val row = buildMyRuns(listOf(run("j", now - DAY)), data, claims, now).single()
+        assertEquals(RunStatus.Deleted, row.status)
+        assertNull(row.claimM2)
+        assertFalse(row.deletable)
+        // Before the retraction it was shared with Bob
+        val live = detail(run("j", now - DAY), data, state(listOf(bobs, mine)))
+        assertEquals(RunStatus.Uploaded, live.status)
+        assertEquals(listOf("bob"), live.facts.sharedWith.map { it.id })
+    }
+
+    @Test
+    fun theSyncedLandIsMadeOnlyWhenNeeded() {
+        val claim = claimOf(7, playerId = "me", runId = "up", acceptedAtMs = now - DAY)
+        val claims = state(listOf(claim))
+        val data = SyncData(results = mapOf("up" to UploadResult("up", 1, claim)))
+        var made = 0
+        val synced = { _: ClaimDto ->
+            made++
+            Geo.EMPTY
+        }
+        val land = runLand(run("up", now - DAY), data, claims, synced) { error("not pending") }
+        assertTrue(land.isEmpty)
+        assertEquals(1, made)
+        val retracted = state(listOf(claim), listOf(LinkEventDto(1, "retract", 7, null, "me", now)))
+        runLand(run("up", now - DAY), data, retracted, synced) { error("not pending") }
+        assertEquals(1, made)
+    }
+
+    @Test
     fun pace() {
         val run = RecordedRun("r", 0, 1_000_000, 2_000.0, squareLoop(), pausedMs = 100_000)
         val d = detail(run, SyncData(), state(emptyList()))

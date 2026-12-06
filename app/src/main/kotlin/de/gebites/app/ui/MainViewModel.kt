@@ -543,24 +543,36 @@ class MainViewModel(
     /** The geometry of synced claims shown in a run detail, parsed once per claim seq. */
     private val landCache = ConcurrentHashMap<Long, MultiPolygon>()
 
+    /**
+     * The parts of the open run detail that do not change with the time: its run, loops, land and the part still mine.
+     * Null when none is open or its run file is gone (it was deleted); then the detail is forgotten too.
+     */
+    private val runDetailBase: Flow<DetailBase?> =
+        combine(runDetailId, runStore.runs, syncStore.state, claimLog.state, owners) { id, runs, data, claims, owners ->
+            id ?: return@combine null
+            val run = runs.firstOrNull { it.id == id }
+            if (run == null) {
+                runDetailId.compareAndSet(id, null)
+                return@combine null
+            }
+            val loops = data.results[run.id]?.loops ?: loopCache.getOrPut(run.id) { localClaim(run).first }
+            val land =
+                runLand(
+                    run,
+                    data,
+                    claims,
+                    synced = { claim -> landCache.getOrPut(claim.seq) { GeoCodec.fromCoords(claim.coordinates) } },
+                ) { localClaim(run).second }
+            DetailBase(run, data, claims, owners, loops, land, heldNowM2(run, data, claims, owners, land))
+        }.flowOn(Dispatchers.Default)
+
     /** The open run detail, as it stands: null when none is open or its run file is gone (it was deleted). */
     private val runDetail: Flow<RunDetailUi?> =
-        combine(
-            runDetailId,
-            runStore.runs,
-            syncStore.state,
-            claimLog.state,
-            combine(owners, minuteTicks(clock), deleting.ids, ::Triple),
-        ) { id, runs, data, claims, (owners, now, busy) ->
-            val run = runs.firstOrNull { it.id == id } ?: return@combine null
-            val result = data.results[run.id]
-            val loops = result?.loops ?: loopCache.getOrPut(run.id) { localClaim(run).first }
-            val land =
-                runLand(run, data, claims) { localClaim(run).second }.let { land ->
-                    val seq = result?.claim?.seq
-                    if (seq == null || land.isEmpty) land else landCache.getOrPut(seq) { land }
-                }
-            buildRunDetail(run, data, claims, owners, now, run.id in busy, loops, land)
+        combine(runDetailBase, minuteTicks(clock), deleting.ids) { base, now, busy ->
+            base?.let {
+                val deleting = it.run.id in busy
+                buildRunDetail(it.run, it.data, it.claims, it.owners, now, deleting, it.loops, it.land, it.heldNowM2)
+            }
         }.distinctUntilChanged()
             .flowOn(Dispatchers.Default)
 
@@ -961,6 +973,7 @@ class MainViewModel(
     fun closeMyRuns() {
         myRunsOpen.value = false
         deleteConfirm.value = null
+        runDetailId.value = null
     }
 
     /**
@@ -1417,6 +1430,17 @@ private class SyncPart(
     val land: List<MultiPolygon>,
     val players: List<PlayerDto>,
     val disputeConfirm: Long?,
+)
+
+/** What a run detail shows apart from the time and a running delete (see [buildRunDetail]). */
+private class DetailBase(
+    val run: RecordedRun,
+    val data: SyncData,
+    val claims: ClaimState,
+    val owners: Owners,
+    val loops: Int,
+    val land: MultiPolygon,
+    val heldNowM2: Double?,
 )
 
 /** The summary as it stands: the claim facts as in [runClaimFacts], the run's own numbers, and how it went up. */
