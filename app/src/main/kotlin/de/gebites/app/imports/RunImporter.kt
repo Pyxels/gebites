@@ -27,6 +27,7 @@ enum class ImportError {
     NoTimes,
     TooFewPoints,
     TooManyPoints,
+    TooManySegments,
     OutOfRange,
     TooLong,
     Stale,
@@ -99,7 +100,8 @@ class RunImporter(
         runStore.load(id)?.let { return ImportResult.AlreadyImported(it) }
         if (points.isEmpty()) return ImportResult.Failed(ImportError.NoRoute)
         val track = points.filter { it.lat.isFinite() && it.lon.isFinite() }.map(::toTrackPoint)
-        return finish(Imports.buildRun(id, listOf(track), Imports.SOURCE_HEALTH_CONNECT, clock()))
+        // A route has no segments: a long gap between two points is taken as a pause
+        return finish(Imports.buildRun(id, Imports.splitAtGaps(track), Imports.SOURCE_HEALTH_CONNECT, clock()))
     }
 
     /** The saved run of the Health Connect session [sessionId], if it was imported. */
@@ -138,6 +140,10 @@ class RunImporter(
 
             ImportOutcome.TooManyPoints -> {
                 ImportResult.Failed(ImportError.TooManyPoints)
+            }
+
+            ImportOutcome.TooManySegments -> {
+                ImportResult.Failed(ImportError.TooManySegments)
             }
 
             ImportOutcome.OutOfRange -> {

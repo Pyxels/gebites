@@ -34,7 +34,11 @@ data class RegisterResponse(
     val token: String,
 )
 
-/** A finished run sent to the server; [id] is a UUID string chosen by the phone (uploads are idempotent on it). */
+/**
+ * A finished run sent to the server; [id] is a UUID string chosen by the phone (uploads are idempotent on it).
+ * [segmentStarts] are the indices into [points] where the run resumed after a pause (see [RecordedRun]); no loop
+ * closes across them. An older server ignores the key.
+ */
 @Serializable
 data class RunUpload(
     val id: String,
@@ -42,6 +46,7 @@ data class RunUpload(
     val endedAtMs: Long,
     val points: List<TrackPoint>,
     val imported: Boolean = false,
+    val segmentStarts: List<Int> = emptyList(),
 )
 
 /** What the server did with a run: its loops and, with at least one loop, the accepted claim and its effect. */
@@ -81,12 +86,15 @@ data class ErrorDto(
     val message: String,
 )
 
-fun RecordedRun.toUpload(): RunUpload = RunUpload(id, startedAtMs, endedAtMs, points, imported)
+fun RecordedRun.toUpload(): RunUpload = RunUpload(id, startedAtMs, endedAtMs, points, imported, segmentStarts)
 
 /** Limits shared by the server (enforced) and the app. */
 object ApiLimits {
     const val MAX_NAME_CHARS = 16
     const val MAX_POINTS = 100_000
+
+    /** The most segments starts (pauses) a run may have. */
+    const val MAX_SEGMENTS = 1_000
 
     /** A run upload body: 100k points at about 60 bytes each, with room. */
     const val MAX_RUN_BYTES = 16 * 1024 * 1024

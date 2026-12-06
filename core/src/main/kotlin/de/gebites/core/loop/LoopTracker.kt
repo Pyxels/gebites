@@ -4,6 +4,7 @@ import de.gebites.core.TrackPoint
 import de.gebites.core.geo.Areas
 import de.gebites.core.geo.Geo
 import de.gebites.core.geo.LocalProjection
+import de.gebites.core.track.RunTrack
 import org.locationtech.jts.geom.Coordinate
 import org.locationtech.jts.geom.MultiPolygon
 import org.locationtech.jts.simplify.DouglasPeuckerSimplifier
@@ -46,6 +47,9 @@ class Loop(
  *   the route from a back to j plus the gap j -> i, never by a straight a -> i link.
  * - Rings are simplified (Douglas-Peucker, [SIMPLIFY_DEG], about 2 m) before the geometry is built.
  *
+ * - [breakSegment] (a pause) clears the grid and starts a new chain at the next point: no earlier point is a closing
+ *   target any more, so no loop closes across a pause. Accepted loops and the union stay.
+ *
  * Cost: chain segments of rings are cut out, so ring lengths stay near the loop sizes; per fix a 3x3 grid scan.
  * Long rings remain where a path repeats inside the 25 m band without closing (the near flag stays up, so nothing
  * is cut): the next arrival's ring then runs along all of it.
@@ -85,6 +89,12 @@ class LoopTracker(
     private val grid = HashMap<Long, IntList>()
     private var projection: LocalProjection? = null
     private var near = false
+
+    /** Set by [breakSegment]: the next point starts a new chain. */
+    private var newSegment = false
+
+    /** The first node of the current segment. */
+    private var segmentFirst = 0
     private val closeM2 = closeM * closeM
 
     private val mutableLoops = ArrayList<Loop>()
@@ -108,9 +118,12 @@ class LoopTracker(
         points += p
         x[i] = proj.x(p.lon)
         y[i] = proj.y(p.lat)
-        if (i == 0) {
-            s[i] = 0.0
+        if (i == 0 || newSegment) {
+            // No path across a pause: the new chain starts here (the earlier nodes are out of the grid)
+            s[i] = if (i == 0) 0.0 else s[i - 1]
             prev[i] = -1
+            newSegment = false
+            segmentFirst = i
         } else {
             val dx = x[i] - x[i - 1]
             val dy = y[i] - y[i - 1]
@@ -128,6 +141,17 @@ class LoopTracker(
         near = j >= 0
         if (!arrival) return null
         return close(j, i, p.tMs)
+    }
+
+    /**
+     * A pause: the next point starts a new segment. Every earlier point leaves the grid, so none is a closing target
+     * any more, and the chain starts over (routes and relinks only ever reach nodes of the current segment, since
+     * every node they visit was a closing target or chain node of it). [loops] and [union] stay.
+     */
+    fun breakSegment() {
+        grid.clear()
+        near = false
+        newSegment = true
     }
 
     private fun earliestNear(i: Int): Int {
@@ -279,6 +303,40 @@ class LoopTracker(
         prev[i] = tail
     }
 
+    /**
+     * For tests: null when the structure is sound, else what is broken. The current segment's live nodes form one
+     * chain ending at the newest point, every one of its nodes not removed is in the grid exactly once, and no node of
+     * an earlier segment is.
+     */
+    internal fun checkInvariants(): String? {
+        val live = (segmentFirst until n).filter { cutBy[it] == LIVE }.toSet()
+        val heads = live.filter { prev[it] < segmentFirst || cutBy[prev[it]] != LIVE || next[prev[it]] != it }
+        if (n > 0 && heads.size != 1) return "heads $heads"
+        var k = heads.firstOrNull() ?: -1
+        var count = 0
+        while (k >= 0) {
+            if (k < segmentFirst || cutBy[k] != LIVE) return "node $k on the chain"
+            if (++count > live.size) return "cycle at $k"
+            val nx = next[k]
+            if (nx >= 0 && prev[nx] != k) return "prev of $nx is not $k"
+            if (nx < 0 && k != n - 1) return "tail $k is not ${n - 1}"
+            k = nx
+        }
+        if (count != live.size) return "chain $count, live ${live.size}"
+        val inGrid = HashSet<Int>()
+        for (list in grid.values) {
+            for (q in 0 until list.size) {
+                if (!inGrid.add(list[q])) return "${list[q]} twice in the grid"
+                if (q > 0 && list[q - 1] >= list[q]) return "grid cell not ascending"
+            }
+        }
+        for (q in 0 until n) {
+            val expected = q >= segmentFirst && cutBy[q] != REMOVED
+            if (expected != (q in inGrid)) return "node $q in grid: ${q in inGrid}"
+        }
+        return null
+    }
+
     private fun cell(v: Double): Long = floor(v / closeM).toLong()
 
     private fun key(
@@ -311,14 +369,25 @@ class LoopTracker(
     }
 }
 
-/** Final detection: a [LoopTracker] fed all points in order, so it equals live detection by construction. */
+/**
+ * Final detection: the points fed through a [RunTrack] ([de.gebites.core.track.TrackFilter] plus a [LoopTracker], with
+ * a break before every index in [segmentStarts]), the same path as live detection, so the results are equal by
+ * construction. The filter is idempotent, so it changes nothing on stored (already filtered) runs and cleans raw old
+ * runs, imports and the server's input. Loop indices refer to the kept points; for stored runs those are the stored
+ * indices.
+ */
 object LoopDetector {
     fun detect(
         points: List<TrackPoint>,
+        segmentStarts: List<Int> = emptyList(),
         closeM: Double = 25.0,
         minAreaM2: Double = 1000.0,
         minLoopPathM: Double = 100.0,
-    ): List<Loop> = LoopTracker(closeM, minAreaM2, minLoopPathM).also { t -> points.forEach { t.add(it) } }.loops
+    ): List<Loop> {
+        val tracker = LoopTracker(closeM, minAreaM2, minLoopPathM)
+        RunTrack(tracker).replay(points, segmentStarts)
+        return tracker.loops
+    }
 
     /** The claim of a run: the union of its loops. */
     fun claimGeometry(loops: List<Loop>): MultiPolygon = Geo.unionAll(loops.map { it.geometry })

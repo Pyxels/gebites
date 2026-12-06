@@ -1,3 +1,5 @@
+import java.security.KeyStore
+
 plugins {
     // AGP 9 compiles Kotlin itself (built-in Kotlin); no kotlin-android plugin
     alias(libs.plugins.android.application)
@@ -24,6 +26,19 @@ val gebitesVersionCode: Int =
             (ma * 10_000 + mi * 100 + pa).also { require(it > 0) { "version $gebitesVersion gives versionCode 0" } }
         }
 
+// Release key: named by four Gradle properties kept outside the repository (~/.gradle/gradle.properties
+// or ORG_GRADLE_PROJECT_<name> environment variables). With none set the release build signs with the
+// debug key; with only some set, or a key that does not open, it fails before it signs
+// (checkReleaseKey). Debug builds and tests never check it.
+val releaseKeyProperties =
+    listOf("gebites.keystore", "gebites.keystore.password", "gebites.key.alias", "gebites.key.password")
+        .associateWith { providers.gradleProperty(it).orNull?.takeIf(String::isNotEmpty) }
+val releaseKeySet = releaseKeyProperties.values.all { it != null }
+
+// CI sets -Pgebites.requireReleaseKey=true: a key it cannot see then fails the build instead of signing with the
+// debug key (a phone only installs an update signed with the key of the installed app)
+val releaseKeyRequired = providers.gradleProperty("gebites.requireReleaseKey").orNull == "true"
+
 android {
     namespace = "de.gebites.app"
     // Keep compileSdk and buildToolsVersion in sync with nix/android.nix
@@ -41,6 +56,27 @@ android {
         // The server prefilled on First start: -Pgebites.serverUrl=https://... (empty: the player types it)
         val serverUrl = providers.gradleProperty("gebites.serverUrl").orNull.orEmpty()
         buildConfigField("String", "SERVER_URL", "\"$serverUrl\"")
+    }
+
+    signingConfigs {
+        if (releaseKeySet) {
+            create("release") {
+                storeFile = file(releaseKeyProperties.getValue("gebites.keystore")!!)
+                storePassword = releaseKeyProperties.getValue("gebites.keystore.password")
+                keyAlias = releaseKeyProperties.getValue("gebites.key.alias")
+                keyPassword = releaseKeyProperties.getValue("gebites.key.password")
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            // Not minified: R8 trouble (kotlinx.serialization in core, JTS, MapLibre's JNI) would only show on a
+            // phone, and MapLibre's native libraries dominate the size anyway. A later switch needs at least
+            // -dontwarn java.awt.**, javax.xml.stream.** and org.locationtech.jts.awt.**, plus keep rules for core's
+            // @Serializable classes (checked through GebitesJson round trips)
+            signingConfig = signingConfigs.getByName(if (releaseKeySet) "release" else "debug")
+        }
     }
 
     compileOptions {
@@ -61,6 +97,45 @@ android {
         disable += "ChromeOsAbiSupport"
     }
 }
+
+// Fails a release build whose key is set only in part or does not open, before AGP's own checks, whose
+// messages would name the keystore's path and the alias
+val checkReleaseKey =
+    tasks.register("checkReleaseKey") {
+        val anySet = releaseKeyProperties.values.any { it != null }
+        val missing = releaseKeyProperties.filterValues { it == null }.keys.joinToString()
+        val keystore = releaseKeyProperties.getValue("gebites.keystore")?.let(::file)
+        val storePassword = releaseKeyProperties.getValue("gebites.keystore.password")
+        val alias = releaseKeyProperties.getValue("gebites.key.alias")
+        val keyPassword = releaseKeyProperties.getValue("gebites.key.password")
+        val required = releaseKeyRequired
+        // Says which key signs the release APK, never its path or alias. Logged here, as this task runs on every
+        // release build, also when the APK itself is up to date
+        val line = "Release APK signed with the ${if (anySet) "release key" else "debug key"}"
+        doLast {
+            if (!anySet) {
+                if (required) throw GradleException("Release key: required, but none of the four properties is set")
+                logger.lifecycle(line)
+                return@doLast
+            }
+            if (missing.isNotEmpty()) {
+                throw GradleException("Release key: set all four properties or none; missing: $missing")
+            }
+            if (!keystore!!.isFile) throw GradleException("Release key: gebites.keystore names no file")
+            val store =
+                runCatching { KeyStore.getInstance(keystore, storePassword!!.toCharArray()) }.getOrNull()
+                    ?: throw GradleException("Release key: the keystore does not open with gebites.keystore.password")
+            runCatching { store.getKey(alias, keyPassword!!.toCharArray()) }.getOrNull()
+                ?: throw GradleException(
+                    "Release key: gebites.key.alias with gebites.key.password names no key in the keystore",
+                )
+            logger.lifecycle(line)
+        }
+    }
+
+tasks
+    .matching { it.name == "preReleaseBuild" || it.name == "validateSigningRelease" }
+    .configureEach { dependsOn(checkReleaseKey) }
 
 dependencies {
     implementation(project(":core"))

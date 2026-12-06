@@ -1,1 +1,269 @@
 # gebites
+
+A running game for friends on Android. Every loop you run becomes land on a
+shared map, taken from whoever held it before. Land earns points for as long as
+you hold it, and each month is a season with its own leaderboard.
+
+- [Playing](#playing)
+- [Hosting a server](#hosting-a-server)
+- [Development](#development)
+
+## Playing
+
+### The rules
+
+- A run is a GPS track, recorded in the app or imported.
+- A loop closes when you come back to within about 25 m of your own track. The
+  land inside is yours, whoever held it before. Tiny loops (under 0.1 ha) do
+  not count.
+- Land stays yours until someone else runs a loop around it.
+- You score 1 point per hectare per day you hold it, counted every minute.
+- Each calendar month (UTC) is a season: points start at 0, land stays.
+- Land is claimed when the run is saved and synced, not while you run. If two
+  runs overlap, the one synced later wins. Imported runs must have ended less
+  than 24 hours ago.
+
+There is one world: everybody on the server sees everybody's land. On foot
+only, by honour system.
+
+### Install
+
+Download `gebites-<version>.apk` from the GitHub releases of this repository on
+an Android 10 (or newer) phone and open it. Android asks you to allow "install
+unknown apps" for the browser or file manager once. Updates install over the
+old version the same way; your runs and account stay.
+
+### First start
+
+1. Enter the server address you got from whoever hosts it (`https://...`).
+2. Pick a name (1 to 16 characters) and a colour. Both are unique on the server.
+3. Enter the invite code.
+
+There is no password: the account lives on this phone. Losing the phone (or
+uninstalling the app) loses the account; the land stays on the map under your
+old name.
+
+### Running
+
+- **Run** starts a recording. The app asks for precise location and for
+  notifications (to show the recording). Keep the phone with you; the screen
+  may be off.
+- **Pause** stops recording while you wait at a light or take a break; GPS stays
+  on. **Resume** goes on from wherever you are. A loop never closes across a
+  pause, and the way between pause and resume is not counted.
+- Loops you close show dashed on your screen while you run.
+- **Stop** saves the run and shows the summary: the land you gained and whom
+  you took it from. The land is claimed once the run is synced; without a
+  network the run waits and uploads later by itself.
+
+Poor GPS fixes (worse than 30 m), jumps faster than 43 km/h and standing still
+are filtered out. "Waiting for GPS" shows until the first good fix.
+
+### Importing
+
+**Import** on the map takes runs recorded elsewhere, as long as they ended in
+the last 24 hours:
+
+- **GPX file**: any GPX export (OsmAnd, watches, other running apps). Track
+  segments count as pauses.
+- **Health Connect**: lists your runs, walks and hikes of the last 24 hours;
+  each route is read only when you pick it and allow it. A gap of more than
+  two minutes in a route counts as a pause.
+
+Importing the same file or session again does nothing new.
+
+### Notifications
+
+The app syncs in the background about every 15 minutes and tells you when
+someone takes your land ("Ann took 3.20 ha from you"). Run a loop around it to
+take it back.
+
+### Not supported
+
+Runs near the poles (beyond 85°) or across the antimeridian, and runs spanning
+more than about 100 km. There are 8 player colours, so a server holds at most
+8 players.
+
+## Hosting a server
+
+The server is a small Kotlin (Ktor) service with an SQLite database. It is the
+one place that decides who owns what. The flake exports it as a package and a
+NixOS module (Linux, x86_64 and aarch64).
+
+### NixOS
+
+Add the flake as an input and import the module:
+
+```nix
+{
+  inputs.gebites.url = "github:<owner>/gebites";
+
+  outputs = {nixpkgs, gebites, ...}: {
+    nixosConfigurations.myhost = nixpkgs.lib.nixosSystem {
+      modules = [
+        gebites.nixosModules.default
+        ./configuration.nix
+      ];
+    };
+  };
+}
+```
+
+```nix
+# configuration.nix
+{
+  services.gebites = {
+    enable = true;
+    # A file holding the invite code, e.g. an agenix or sops secret; it may be readable by root only
+    inviteCodeFile = "/run/secrets/gebites-invite";
+    port = 8473; # the default; listens on 127.0.0.1
+  };
+}
+```
+
+Pick a long random invite code (`openssl rand -base64 24`) and share it with
+your friends. Wrong codes are rate limited, but behind a proxy all clients share
+one limit.
+
+### Reverse proxy and TLS
+
+Release builds of the app only talk https, so the server needs a reverse proxy
+with TLS. Run uploads can be up to 16 MiB: raise the proxy's body limit (nginx
+defaults to 1 MB, which cuts long runs off).
+
+Either way the proxy needs ports 80 (certificates) and 443 open:
+
+```nix
+networking.firewall.allowedTCPPorts = [80 443];
+```
+
+Caddy (certificates come by themselves; no body limit by default):
+
+```nix
+services.caddy = {
+  enable = true;
+  virtualHosts."gebites.example.org".extraConfig = ''
+    reverse_proxy 127.0.0.1:8473
+  '';
+};
+```
+
+nginx:
+
+```nix
+security.acme = {
+  acceptTerms = true;
+  defaults.email = "you@example.org";
+};
+services.nginx = {
+  enable = true;
+  virtualHosts."gebites.example.org" = {
+    enableACME = true;
+    forceSSL = true;
+    extraConfig = "client_max_body_size 16m;";
+    locations."/".proxyPass = "http://127.0.0.1:8473";
+  };
+};
+```
+
+Players then enter `https://gebites.example.org` on first start. Check the
+server with `curl https://gebites.example.org/health`.
+
+### State and backups
+
+Everything lives in `/var/lib/gebites/gebites.db` (SQLite in WAL mode; the
+service runs as a dynamic user, so the directory is a link into
+`/var/lib/private`). Back it up with `sqlite3 /var/lib/gebites/gebites.db
+".backup /path/to/backup.db"`, which is safe while the server runs. The claims
+table is append-only; the map and all scores are replayed from it at start.
+
+Server updates migrate the database by themselves. An older server refuses to
+open a database written by a newer one.
+
+### Without NixOS
+
+`nix build .#server` gives `result/bin/gebites-server`. It reads its settings
+from the environment: `GEBITES_HOST` (default `127.0.0.1`), `GEBITES_PORT`
+(`8473`), `GEBITES_DB` (`./gebites.db`) and the invite code from
+`GEBITES_INVITE_CODE_FILE`, the systemd credential `invite-code` or
+`GEBITES_INVITE_CODE`.
+
+## Development
+
+### Layout
+
+- `core/`: shared Kotlin logic used by app and server: GPS filter, loop
+  detection, territory, scoring, GPX, the wire types.
+- `app/`: the Android app (Jetpack Compose, MapLibre with OpenFreeMap tiles,
+  platform LocationManager and JobScheduler; no Google Play services).
+- `server/`: the Ktor server.
+- `nix/`: dev shell, server package, NixOS module, pre-commit hooks.
+
+### Tools
+
+Everything comes from the flake's dev shell (`direnv allow`, or prefix commands
+with `nix develop -c`). There is no Gradle wrapper: Gradle comes from nixpkgs
+(in Android Studio, use "Gradle from local installation").
+
+`just` lists the recipes:
+
+| Recipe | What it does |
+| --- | --- |
+| `just check` | The commit gate: `nix flake check` (hooks, server package with its tests, NixOS module), then the Gradle checks |
+| `just test` | JVM unit tests of core, server and app |
+| `just build` | Debug APK and the server distribution |
+| `just install` | Installs the debug APK on the phone connected through adb |
+| `just apk` | Release APK (`app/build/outputs/apk/release`) |
+| `just run-server` | Local server on `127.0.0.1:8473`, invite code `dev`, database in `.state/` |
+| `just server-deps` | Regenerates `nix/server-deps.json` after changing a core or server dependency |
+
+Pre-commit hooks run with `prek run --all-files`. Commits follow Conventional
+Commits with a scope; release-please turns them into versions, the changelog
+and GitHub releases.
+
+### Against a local server
+
+Debug builds allow plain http. Start the server, forward its port to the phone
+and use `http://127.0.0.1:8473` with invite code `dev` on first start:
+
+```sh
+just run-server
+adb reverse tcp:8473 tcp:8473
+just install
+```
+
+`-Pgebites.serverUrl=https://...` (or `gebites.serverUrl` in
+`~/.gradle/gradle.properties`) prefills the server address on first start.
+
+### Release signing
+
+Phones only install an update signed with the same key as the installed app, so
+keep the release key safe. Create it once:
+
+```sh
+keytool -genkeypair -keystore gebites-release.jks -alias gebites \
+  -keyalg RSA -keysize 4096 -validity 10000 -dname "CN=gebites"
+```
+
+For local release builds put four properties into `~/.gradle/gradle.properties`
+(never into the repository):
+
+```properties
+gebites.keystore=/path/to/gebites-release.jks
+gebites.keystore.password=...
+gebites.key.alias=gebites
+gebites.key.password=...
+```
+
+With none of them set, `just apk` signs with the debug key and says so ("Release
+APK signed with the debug key"); with only some set, or a key that does not
+open, it fails. CI passes `-Pgebites.requireReleaseKey=true` (`just apk` takes
+Gradle arguments), so there a missing key fails the build too.
+
+CI builds the release APK when release-please creates a release and attaches it
+as `gebites-<tag>.apk`. It needs the repository secrets
+`GEBITES_KEYSTORE_BASE64` (`base64 -w0 gebites-release.jks`),
+`GEBITES_KEYSTORE_PASSWORD`, `GEBITES_KEY_ALIAS` and `GEBITES_KEY_PASSWORD`, and
+optionally the variable `GEBITES_SERVER_URL` to prefill the server address.
+
+The release build is not minified (R8 off).

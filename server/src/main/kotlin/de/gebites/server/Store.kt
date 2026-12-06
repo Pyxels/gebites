@@ -1,6 +1,9 @@
 package de.gebites.server
 
+import de.gebites.core.GebitesJson
 import de.gebites.core.api.nameKey
+import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.builtins.serializer
 import java.sql.Connection
 import java.sql.DriverManager
 import java.sql.ResultSet
@@ -28,7 +31,10 @@ data class RunRef(
     val loops: Int,
 )
 
-/** A stored run; [trackJson] is the uploaded points as JSON. */
+/**
+ * A stored run; [trackJson] is the uploaded points as JSON and [segmentStarts] where it resumed after a pause, so the
+ * raw input can be detected again.
+ */
 data class RunRow(
     val id: String,
     val playerId: String,
@@ -38,6 +44,7 @@ data class RunRow(
     val imported: Boolean,
     val loops: Int,
     val trackJson: String,
+    val segmentStarts: List<Int> = emptyList(),
 )
 
 /** A stored claim: [geometryJson] is the `ClaimDto.coordinates` JSON. */
@@ -112,8 +119,8 @@ class Store private constructor(
     fun findRun(id: String): RunRow? =
         connection
             .prepareStatement(
-                "SELECT id, player_id, started_at, ended_at, uploaded_at, imported, loops, track_json " +
-                    "FROM runs WHERE id = ?",
+                "SELECT id, player_id, started_at, ended_at, uploaded_at, imported, loops, track_json, " +
+                    "segment_starts FROM runs WHERE id = ?",
             ).use { st ->
                 st.setString(1, id)
                 st.executeQuery().use { rs -> if (rs.next()) runRow(rs) else null }
@@ -130,8 +137,8 @@ class Store private constructor(
         transaction {
             connection
                 .prepareStatement(
-                    "INSERT INTO runs(id, player_id, started_at, ended_at, uploaded_at, imported, loops, track_json) " +
-                        "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                    "INSERT INTO runs(id, player_id, started_at, ended_at, uploaded_at, imported, loops, track_json, " +
+                        "segment_starts) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 ).use { st ->
                     st.setString(1, run.id)
                     st.setString(2, run.playerId)
@@ -141,6 +148,7 @@ class Store private constructor(
                     st.setInt(6, if (run.imported) 1 else 0)
                     st.setInt(7, run.loops)
                     st.setString(8, run.trackJson)
+                    st.setString(9, GebitesJson.encodeToString(startsSerializer, run.segmentStarts))
                     st.executeUpdate()
                 }
             claim?.let { c ->
@@ -220,31 +228,43 @@ class Store private constructor(
             imported = rs.getInt(6) != 0,
             loops = rs.getInt(7),
             trackJson = rs.getString(8),
+            segmentStarts = GebitesJson.decodeFromString(startsSerializer, rs.getString(9)),
         )
 
+    /** Creates the schema, or brings an older one up to [SCHEMA_VERSION] step by step, each step in a transaction. */
     private fun migrate() {
-        when (val version = scalar("PRAGMA user_version").toInt()) {
-            0 -> {
-                transaction {
-                    SCHEMA.forEach(::execute)
-                    execute("PRAGMA user_version = $SCHEMA_VERSION")
-                }
+        var version = scalar("PRAGMA user_version").toInt()
+        check(version <= SCHEMA_VERSION) {
+            "database is newer than this server (user_version $version, expected $SCHEMA_VERSION)"
+        }
+        if (version == 0) {
+            transaction {
+                SCHEMA.forEach(::execute)
+                execute("PRAGMA user_version = $SCHEMA_VERSION")
             }
-
-            SCHEMA_VERSION -> {
-                Unit
+            return
+        }
+        while (version < SCHEMA_VERSION) {
+            val from = version
+            transaction {
+                MIGRATIONS.getValue(from).forEach(::execute)
+                execute("PRAGMA user_version = ${from + 1}")
             }
-
-            else -> {
-                throw IllegalStateException(
-                    "database is newer than this server (user_version $version, expected $SCHEMA_VERSION)",
-                )
-            }
+            version = from + 1
         }
     }
 
     companion object {
-        const val SCHEMA_VERSION = 1
+        const val SCHEMA_VERSION = 2
+
+        private val startsSerializer = ListSerializer(Int.serializer())
+
+        /** The statements that take the schema from version k to k + 1. */
+        private val MIGRATIONS =
+            mapOf(
+                // Pauses: where a run resumed, so its stored raw input can be detected again
+                1 to listOf("ALTER TABLE runs ADD COLUMN segment_starts TEXT NOT NULL DEFAULT '[]'"),
+            )
 
         private val SCHEMA =
             listOf(
@@ -259,7 +279,8 @@ class Store private constructor(
                 """
                 CREATE TABLE runs(id TEXT PRIMARY KEY, player_id TEXT NOT NULL REFERENCES players(id),
                   started_at INTEGER NOT NULL, ended_at INTEGER NOT NULL, uploaded_at INTEGER NOT NULL,
-                  imported INTEGER NOT NULL, loops INTEGER NOT NULL, track_json TEXT NOT NULL)
+                  imported INTEGER NOT NULL, loops INTEGER NOT NULL, track_json TEXT NOT NULL,
+                  segment_starts TEXT NOT NULL DEFAULT '[]')
                 """.trimIndent(),
                 """
                 CREATE TABLE claims(seq INTEGER PRIMARY KEY AUTOINCREMENT, player_id TEXT NOT NULL REFERENCES players(id),

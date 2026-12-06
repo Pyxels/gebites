@@ -4,6 +4,7 @@ import de.gebites.core.RecordedRun
 import de.gebites.core.TrackPoint
 import de.gebites.core.api.ApiLimits
 import de.gebites.core.pathLengthM
+import de.gebites.core.track.TrackFilter
 import java.security.MessageDigest
 import java.util.UUID
 
@@ -27,6 +28,9 @@ sealed interface ImportOutcome {
 
     /** More than [ApiLimits.MAX_POINTS]. */
     data object TooManyPoints : ImportOutcome
+
+    /** More than [ApiLimits.MAX_SEGMENTS] segment starts. */
+    data object TooManySegments : ImportOutcome
 
     /** The server would refuse it as `bad_run`: beyond [ApiLimits.MAX_RUN_LAT] or wider than [ApiLimits.MAX_RUN_SPAN_DEG]. */
     data object OutOfRange : ImportOutcome
@@ -74,9 +78,36 @@ object Imports {
     fun sha256Hex(bytes: ByteArray): String =
         MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
 
+    /** Health Connect routes have no segments: a gap longer than this between two points is taken as a pause. */
+    const val HEALTH_GAP_MS = 120_000L
+
     /**
-     * A run from imported [segments] (concatenated in order), checked against the rules: enough points, not too many,
-     * within the server's range, and fresh at [nowMs].
+     * [points] split where consecutive points lie more than [gapMs] apart in time: for imports without segments
+     * (Health Connect). Recorded runs never break on a gap, since a tunnel is no pause.
+     */
+    fun splitAtGaps(
+        points: List<TrackPoint>,
+        gapMs: Long = HEALTH_GAP_MS,
+    ): List<List<TrackPoint>> {
+        val segments = ArrayList<List<TrackPoint>>()
+        var current = ArrayList<TrackPoint>()
+        for (p in points) {
+            val last = current.lastOrNull()
+            // Compared before subtracting, so extreme times cannot wrap
+            if (last != null && p.tMs > last.tMs && p.tMs - last.tMs > gapMs) {
+                segments += current
+                current = ArrayList()
+            }
+            current += p
+        }
+        if (current.isNotEmpty()) segments += current
+        return segments
+    }
+
+    /**
+     * A run from imported [segments] (in order, each a segment of its own), cleaned by the
+     * [de.gebites.core.track.TrackFilter] and checked against the rules: enough points, not too many, within the
+     * server's range, and fresh at [nowMs]. Start and end are the earliest and latest time of the raw points.
      */
     fun buildRun(
         id: String,
@@ -84,7 +115,11 @@ object Imports {
         source: String,
         nowMs: Long,
     ): ImportOutcome {
-        val points = segments.flatten()
+        val raw = segments.flatten()
+        val starts = ArrayList<Int>()
+        for (segment in segments.dropLast(1)) starts += (starts.lastOrNull() ?: 0) + segment.size
+        val filtered = TrackFilter.filter(raw, starts)
+        val points = filtered.points
         if (points.size < 2) return ImportOutcome.TooFewPoints
         if (points.size > ApiLimits.MAX_POINTS) return ImportOutcome.TooManyPoints
         val maxLat = ApiLimits.MAX_RUN_LAT
@@ -95,8 +130,9 @@ object Imports {
         ) {
             return ImportOutcome.OutOfRange
         }
-        val startedAtMs = points.minOf { it.tMs }
-        val endedAtMs = points.maxOf { it.tMs }
+        if (filtered.segmentStarts.size > ApiLimits.MAX_SEGMENTS) return ImportOutcome.TooManySegments
+        val startedAtMs = raw.minOf { it.tMs }
+        val endedAtMs = raw.maxOf { it.tMs }
         if (endedAtMs > nowMs + FUTURE_SKEW_MS) return ImportOutcome.FromFuture(endedAtMs)
         if (!isFresh(endedAtMs, nowMs)) return ImportOutcome.Stale(endedAtMs)
         // endedAtMs is fresh here, so this cannot wrap
@@ -106,8 +142,10 @@ object Imports {
                 id = id,
                 startedAtMs = startedAtMs,
                 endedAtMs = endedAtMs,
-                distanceM = pathLengthM(points),
+                distanceM = pathLengthM(points, filtered.segmentStarts),
                 points = points,
+                segmentStarts = filtered.segmentStarts,
+                version = RecordedRun.VERSION,
                 imported = true,
                 source = source,
             ),

@@ -68,6 +68,8 @@ enum class MapMode { Home, Recording, Summary }
 data class BoardMapState(
     val mode: MapMode = MapMode.Home,
     val track: List<TrackPoint> = emptyList(),
+    /** Where [track] resumed after a pause. */
+    val trackSegmentStarts: List<Int> = emptyList(),
     val savedRuns: List<RecordedRun> = emptyList(),
     val territory: TerritoryRender = TerritoryRender.EMPTY,
     val liveLoops: MultiPolygon = Geo.EMPTY,
@@ -143,9 +145,9 @@ fun BoardMap(
         map?.uiSettings?.setAttributionMargins(margin, 0, 0, navigationBottom + margin)
     }
 
-    LaunchedEffect(style, state.track, state.recording) {
+    LaunchedEffect(style, state.track, state.trackSegmentStarts, state.recording) {
         val s = style ?: return@LaunchedEffect
-        s.getSourceAs<GeoJsonSource>("track")?.setGeoJson(trackFeatures(state.track))
+        s.getSourceAs<GeoJsonSource>("track")?.setGeoJson(trackFeatures(state.track, state.trackSegmentStarts))
         s.getSourceAs<GeoJsonSource>("me")?.setGeoJson(meFeatures(if (state.recording) state.track else emptyList()))
     }
     LaunchedEffect(style, state.savedRuns, state.mode) {

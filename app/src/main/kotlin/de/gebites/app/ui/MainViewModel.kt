@@ -124,6 +124,8 @@ data class RunSummary(
     val takenFrom: List<Pair<OwnerUi, Double>>,
     /** The run's points, for the map behind. */
     val track: List<TrackPoint>,
+    /** Where [track] resumed after a pause. */
+    val trackSegmentStarts: List<Int> = emptyList(),
     val status: SummaryStatus,
     val kind: SummaryKind = SummaryKind.Recorded,
 )
@@ -321,7 +323,9 @@ class MainViewModel(
         pendingRuns
             .map { runs ->
                 runs.map { run ->
-                    claimCache.getOrPut(run.id) { LoopDetector.claimGeometry(LoopDetector.detect(run.points)) }
+                    claimCache.getOrPut(
+                        run.id,
+                    ) { LoopDetector.claimGeometry(LoopDetector.detect(run.points, run.segmentStarts)) }
                 }
             }.flowOn(Dispatchers.Default)
 
@@ -390,6 +394,15 @@ class MainViewModel(
         return started
     }
 
+    /** Pauses the run (a log line is written, so off the main thread). */
+    fun pauseRun() {
+        viewModelScope.launch(Dispatchers.IO) { recorder.pause() }
+    }
+
+    fun resumeRun() {
+        viewModelScope.launch(Dispatchers.IO) { recorder.resume() }
+    }
+
     fun stopRun() {
         if (stopping) return
         stopping = true
@@ -430,7 +443,7 @@ class MainViewModel(
         run: RecordedRun,
         kind: SummaryKind,
     ) {
-        val loops = withContext(Dispatchers.Default) { LoopDetector.detect(run.points) }
+        val loops = withContext(Dispatchers.Default) { LoopDetector.detect(run.points, run.segmentStarts) }
         val claim =
             claimCache[run.id] ?: withContext(Dispatchers.Default) { LoopDetector.claimGeometry(loops) }
         showSummary(run, loops.size, claim, kind)
@@ -839,7 +852,7 @@ private fun SummaryDraft.toSummary(
     return RunSummary(
         runId = run.id,
         distanceM = run.distanceM,
-        durationMs = run.durationMs,
+        durationMs = run.movingMs,
         loops = result?.loops ?: loops,
         claimM2 = claimM2,
         gainedM2 = gainedM2,
@@ -847,6 +860,7 @@ private fun SummaryDraft.toSummary(
         alreadyOwnedM2 = (claimM2 - gainedM2).coerceAtLeast(0.0),
         takenFrom = takenFrom.map { (id, m2) -> owners.resolve(id) to m2 },
         track = run.points,
+        trackSegmentStarts = run.segmentStarts,
         status = status,
         kind = kind,
     )

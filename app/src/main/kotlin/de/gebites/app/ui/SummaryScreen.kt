@@ -78,6 +78,14 @@ fun SummaryScreen(
                     style = MaterialTheme.typography.titleLarge,
                     color = colors.ink,
                 )
+            } else if (summary.loops > 0 && allYours(summary)) {
+                // A loop inside your own land: nothing new, nobody notified
+                Text(
+                    stringResource(R.string.summary_all_yours),
+                    style = ButtonTextStyle.copy(fontSize = 32.sp),
+                    color = colors.primary,
+                )
+                if (status == SummaryStatus.Pending) WaitingPill()
             } else if (summary.loops > 0) {
                 val pending = status == SummaryStatus.Pending
                 Text(
@@ -154,6 +162,10 @@ private const val STALE_IMPORT = "stale_import"
 
 /** Below this the "already yours" line would read 0.00 ha. */
 private const val ALREADY_OWNED_MIN_M2 = 50.0
+
+/** The claim lay within your own land: below 0.01 ha new, the rest yours already. */
+private fun allYours(summary: RunSummary) =
+    summary.gainedM2 < ALREADY_OWNED_MIN_M2 && summary.alreadyOwnedM2 >= ALREADY_OWNED_MIN_M2
 
 @Composable
 private fun TakenRow(

@@ -38,6 +38,8 @@ fun GebitesRoot(
     onSync: () -> Unit,
     onJoinAgain: () -> Unit,
     onRun: () -> Unit,
+    onPause: () -> Unit,
+    onResume: () -> Unit,
     onStop: () -> Unit,
     onDismissSummary: () -> Unit,
     onOpenAppSettings: () -> Unit,
@@ -59,16 +61,24 @@ fun GebitesRoot(
     // Every run starts following the position
     var follow by rememberSaveable(run?.id) { mutableStateOf(true) }
     val mapState =
-        remember(run?.points, ui.runs, screen, ui.territory, ui.pendingLand) {
+        remember(run?.points, run?.segmentStarts, ui.runs, screen, ui.territory, ui.pendingLand) {
             when (screen) {
                 Screen.Run -> {
-                    BoardMapState(MapMode.Recording, run?.points.orEmpty(), ui.runs, ui.territory, ui.liveLoops)
+                    BoardMapState(
+                        MapMode.Recording,
+                        run?.points.orEmpty(),
+                        run?.segmentStarts.orEmpty(),
+                        ui.runs,
+                        ui.territory,
+                        ui.liveLoops,
+                    )
                 }
 
                 is Screen.Summary -> {
                     BoardMapState(
                         MapMode.Summary,
                         screen.summary.track,
+                        screen.summary.trackSegmentStarts,
                         ui.runs,
                         ui.territory,
                         pending = ui.pendingLand,
@@ -76,7 +86,7 @@ fun GebitesRoot(
                 }
 
                 Screen.Map, Screen.Leaderboard, Screen.FirstStart, Screen.Import -> {
-                    BoardMapState(MapMode.Home, emptyList(), ui.runs, ui.territory, pending = ui.pendingLand)
+                    BoardMapState(MapMode.Home, savedRuns = ui.runs, territory = ui.territory, pending = ui.pendingLand)
                 }
             }
         }
@@ -97,6 +107,8 @@ fun GebitesRoot(
                 permissionProblem = ui.permissionProblem,
                 follow = follow,
                 onRecenter = { follow = true },
+                onPause = onPause,
+                onResume = onResume,
                 onStop = onStop,
                 onTurnOnLocation = onTurnOnLocation,
                 onOpenAppSettings = onOpenAppSettings,

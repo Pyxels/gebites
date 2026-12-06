@@ -1,14 +1,17 @@
 package de.gebites.app.run
 
+import de.gebites.core.Pause
 import de.gebites.core.RecordedRun
 import de.gebites.core.RunLog
 import de.gebites.core.RunLogHeader
 import de.gebites.core.TrackPoint
+import de.gebites.core.api.ApiLimits
 import de.gebites.core.geo.Geo
 import de.gebites.core.haversineM
 import de.gebites.core.loop.Loop
 import de.gebites.core.loop.LoopTracker
 import de.gebites.core.pathLengthM
+import de.gebites.core.track.RunTrack
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -38,7 +41,22 @@ sealed interface RecordingState {
         val loopUnion: MultiPolygon = Geo.EMPTY,
         /** The area of [loopUnion]. */
         val loopAreaM2: Double = 0.0,
-    ) : RecordingState
+        /** Since when the run is paused (fixes are ignored), null while running. */
+        val pausedAtMs: Long? = null,
+        /** The time of the pauses that ended. */
+        val pausedMs: Long = 0,
+        /** Indices into [points] where the run resumed after a pause. */
+        val segmentStarts: List<Int> = emptyList(),
+        /** The run holds [ApiLimits.MAX_POINTS] points: later fixes are ignored. */
+        val full: Boolean = false,
+        /** False once the run has [ApiLimits.MAX_SEGMENTS] pauses (the server refuses more): Pause is gone. */
+        val canPause: Boolean = true,
+    ) : RecordingState {
+        val paused: Boolean get() = pausedAtMs != null
+
+        /** Time spent running at [nowMs]: the elapsed time without the pauses. */
+        fun movingMs(nowMs: Long): Long = ((pausedAtMs ?: nowMs) - startedAtMs - pausedMs).coerceAtLeast(0)
+    }
 }
 
 /** How [RunRecorder.stop] went. */
@@ -97,10 +115,19 @@ class RunRecorder(
     val state: StateFlow<RecordingState> = mutableState.asStateFlow()
 
     private var writer: Writer? = null
+
+    /** The kept points: only these are logged and stored. */
     private val points = ArrayList<TrackPoint>()
 
-    /** Live loop detection, fed exactly the stored points, so it equals the final detection on save. */
-    private var tracker = LoopTracker()
+    /**
+     * Filter and live loop detection with pauses; the stored points pass its filter unchanged (it is idempotent), so
+     * the final detection on save (and on the server) gives the same loops.
+     */
+    private var track = RunTrack()
+    private val tracker: LoopTracker get() = track.tracker!!
+
+    /** The pauses that ended, for the paused time up to the run's end. Guarded by [lock]. */
+    private val pauses = ArrayList<Pause>()
 
     /** Monotonic time of the last accepted fix; not stored, so null after a restore (the next fix is accepted). */
     private var lastElapsedNs: Long? = null
@@ -148,19 +175,36 @@ class RunRecorder(
         points.clear()
         lastElapsedNs = null
         resumed = true
-        points += recovered.points
-        tracker = LoopTracker().also { t -> points.forEach { t.add(it) } }
+        // Logs from before the filter hold raw fixes: the replay keeps what the filter keeps, as the final detection
+        // will (for newer logs that is every point)
+        track = RunTrack()
+        track.replay(recovered.points, recovered.segmentStarts) { p, added -> if (added.kept) points += p }
+        if (recovered.breakPending) track.breakSegment()
+        pauses.clear()
+        pauses += recovered.pauses
+        val starts = track.segmentStarts.toList()
         mutableState.value =
             RecordingState.Recording(
                 id = recovered.header.id,
                 startedAtMs = recovered.header.startedAtMs,
                 points = points.toList(),
-                distanceM = pathLengthM(points),
+                distanceM = pathLengthM(points, starts),
                 loopCount = tracker.loops.size,
                 loopUnion = tracker.union,
                 loopAreaM2 = tracker.unionAreaM2,
+                pausedAtMs = recovered.pausedAtMs,
+                pausedMs = recovered.pausedMs,
+                segmentStarts = starts,
+                full = points.size >= ApiLimits.MAX_POINTS,
+                canPause = canPause(),
             )
     }
+
+    /**
+     * Whether another pause stays within [ApiLimits.MAX_SEGMENTS] segment starts. A pause right after a resume with no
+     * point since adds none (it joins the pending break). Under [lock].
+     */
+    private fun canPause(): Boolean = track.breakPending || track.segmentStarts.size < ApiLimits.MAX_SEGMENTS
 
     /**
      * The end time of a run being stopped: now, except for a run resumed after process death whose last fix lies more
@@ -200,16 +244,51 @@ class RunRecorder(
             points.clear()
             lastElapsedNs = null
             resumed = false
-            tracker = LoopTracker()
+            pauses.clear()
+            track = RunTrack()
             mutableState.value = RecordingState.Recording(header.id, header.startedAtMs, emptyList(), 0.0)
+            true
+        }
+
+    /**
+     * Pauses the run: fixes are ignored until [resume] (GPS and the service keep running, so the position stays live).
+     * False when not recording or paused already.
+     */
+    fun pause(): Boolean =
+        synchronized(lock) {
+            val current = mutableState.value as? RecordingState.Recording ?: return false
+            if (current.paused || stopping || !canPause()) return false
+            val now = clock()
+            append(RunLog.paused(now))
+            mutableState.value = current.copy(pausedAtMs = now)
+            true
+        }
+
+    /**
+     * Resumes a paused run: the next kept fix starts a new segment, so no loop closes across the pause and the
+     * distance does not count the way between. False when not paused.
+     */
+    fun resume(): Boolean =
+        synchronized(lock) {
+            val current = mutableState.value as? RecordingState.Recording ?: return false
+            val pausedAt = current.pausedAtMs ?: return false
+            if (stopping) return false
+            val now = clock()
+            append(RunLog.resumed(now))
+            track.breakSegment()
+            val pause = Pause(pausedAt, now)
+            pauses += pause
+            mutableState.value =
+                current.copy(pausedAtMs = null, pausedMs = current.pausedMs + pause.lengthMs, canPause = canPause())
             true
         }
 
     /**
      * A GPS fix, with [elapsedNs] from a monotonic clock (`Location.elapsedRealtimeNanos`) for ordering: the fix's
      * own [TrackPoint.tMs] can jump (a future-dated GNSS time would otherwise block every later fix). Recorded while
-     * recording, unless it is not newer than the last accepted fix; the points are exactly the accepted fixes, in
-     * order.
+     * recording and not paused, unless it is not newer than the last accepted fix or the track filter drops it; the
+     * points are exactly the kept fixes, in order. At [ApiLimits.MAX_POINTS] points further fixes are ignored (the
+     * server would refuse a longer run).
      */
     fun onFix(
         p: TrackPoint,
@@ -218,22 +297,32 @@ class RunRecorder(
         synchronized(lock) {
             val current = mutableState.value as? RecordingState.Recording ?: return
             // The run is being saved: a fix now would be in neither the saved run nor the (deleted) log
-            if (stopping) return
+            if (stopping || current.paused) return
+            if (points.size >= ApiLimits.MAX_POINTS) {
+                if (!current.full) mutableState.value = current.copy(full = true)
+                return
+            }
             val lastNs = lastElapsedNs
             if (lastNs != null && elapsedNs <= lastNs) return
             lastElapsedNs = elapsedNs
+            val added = track.add(p)
+            if (!added.kept) return
             val last = points.lastOrNull()
             append(RunLog.point(p))
+            val segmentStart = track.segmentStarts.lastOrNull() == points.size
             points += p
-            val added = if (last == null) 0.0 else haversineM(last, p)
-            val closed = tracker.add(p)
+            // The way between a pause and the resume is not run
+            val step = if (last == null || segmentStart) 0.0 else haversineM(last, p)
             mutableState.value =
                 current.copy(
                     points = points.toList(),
-                    distanceM = current.distanceM + added,
+                    distanceM = current.distanceM + step,
                     loopCount = tracker.loops.size,
-                    loopUnion = if (closed == null) current.loopUnion else tracker.union,
+                    loopUnion = if (added.loop == null) current.loopUnion else tracker.union,
                     loopAreaM2 = tracker.unionAreaM2,
+                    segmentStarts = if (segmentStart) track.segmentStarts.toList() else current.segmentStarts,
+                    full = points.size >= ApiLimits.MAX_POINTS,
+                    canPause = canPause(),
                 )
         }
 
@@ -259,13 +348,21 @@ class RunRecorder(
                         return StopResult.Discarded
                     }
                     stopping = true
+                    val endedAtMs = endOf(current.startedAtMs)
+                    // Paused time up to the end only: a run resumed after process death may end at its last fix,
+                    // before later pauses. Stopped while paused: that pause lasts up to the end
+                    val trailingPauseMs = current.pausedAtMs?.let { Pause(it, endedAtMs).lengthMs } ?: 0
+                    val pausedMs = pauses.sumOf { it.lengthBeforeMs(endedAtMs) } + trailingPauseMs
                     val run =
                         RecordedRun(
                             id = current.id,
                             startedAtMs = current.startedAtMs,
-                            endedAtMs = endOf(current.startedAtMs),
+                            endedAtMs = endedAtMs,
                             distanceM = current.distanceM,
                             points = points.toList(),
+                            version = RecordedRun.VERSION,
+                            segmentStarts = track.segmentStarts.toList(),
+                            pausedMs = pausedMs,
                         )
                     StopResult.Saved(run, tracker.loops.toList(), tracker.union, tracker.unionAreaM2)
                 }

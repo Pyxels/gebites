@@ -2,6 +2,7 @@ package de.gebites.server
 
 import org.junit.Rule
 import org.junit.rules.TemporaryFolder
+import java.sql.DriverManager
 import java.sql.SQLException
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -27,7 +28,7 @@ class StoreTest {
     fun walAndSchemaVersion() {
         Store.open(path).use { store ->
             assertEquals("wal", store.scalar("PRAGMA journal_mode"))
-            assertEquals("1", store.scalar("PRAGMA user_version"))
+            assertEquals("2", store.scalar("PRAGMA user_version"))
             assertEquals("1", store.scalar("PRAGMA foreign_keys"))
         }
     }
@@ -51,8 +52,43 @@ class StoreTest {
 
     @Test
     fun newerDatabaseIsRefused() {
-        Store.open(path).use { it.execute("PRAGMA user_version = 2") }
+        Store.open(path).use { it.execute("PRAGMA user_version = 3") }
         assertFailsWith<IllegalStateException> { Store.open(path) }
+    }
+
+    @Test
+    fun segmentStartsAreStored() {
+        Store.open(path).use { store ->
+            store.insertPlayer(player, token("hash"))
+            store.insertRun(run("r1").copy(segmentStarts = listOf(4, 9)), null)
+        }
+        Store.open(path).use { assertEquals(listOf(4, 9), it.findRun("r1")?.segmentStarts) }
+    }
+
+    @Test
+    fun version1IsMigrated() {
+        // A version 1 database as M4 to M6 wrote it, with a run and a claim
+        DriverManager.getConnection("jdbc:sqlite:$path").use { c ->
+            c.createStatement().use { st ->
+                V1_SCHEMA.forEach(st::execute)
+                st.execute("INSERT INTO players VALUES ('p1', 'Ann', 'ann', 0, 1, NULL)")
+                st.execute("INSERT INTO tokens VALUES ('hash', 'p1', 1)")
+                st.execute("INSERT INTO runs VALUES ('r1', 'p1', 1, 2, 3, 0, 1, '[]')")
+                st.execute(
+                    "INSERT INTO claims(player_id, run_id, accepted_at, geometry_json) VALUES ('p1', 'r1', 5, '[]')",
+                )
+                st.execute("PRAGMA user_version = 1")
+            }
+        }
+        Store.open(path).use { store ->
+            assertEquals("2", store.scalar("PRAGMA user_version"))
+            assertEquals(listOf(player), store.loadPlayers())
+            assertEquals(listOf(token("hash")), store.loadTokens())
+            assertEquals(run("r1"), store.findRun("r1"))
+            assertEquals(listOf(ClaimRow(1, "p1", "r1", 5, "[]")), store.loadClaims())
+            assertEquals(2L, store.insertRun(run("r2").copy(segmentStarts = listOf(1)), ClaimInsert(6, "[]")))
+        }
+        Store.open(path).use { assertEquals(listOf(1), it.findRun("r2")?.segmentStarts) }
     }
 
     @Test
@@ -98,3 +134,26 @@ class StoreTest {
         }
     }
 }
+
+/** The schema of version 1, as M4 shipped it. */
+private val V1_SCHEMA =
+    listOf(
+        """
+        CREATE TABLE players(id TEXT PRIMARY KEY, name TEXT NOT NULL, name_key TEXT NOT NULL UNIQUE,
+          color INTEGER NOT NULL UNIQUE, created_at INTEGER NOT NULL, registration_hash TEXT UNIQUE)
+        """.trimIndent(),
+        """
+        CREATE TABLE tokens(token_hash TEXT PRIMARY KEY, player_id TEXT NOT NULL REFERENCES players(id),
+          created_at INTEGER NOT NULL)
+        """.trimIndent(),
+        """
+        CREATE TABLE runs(id TEXT PRIMARY KEY, player_id TEXT NOT NULL REFERENCES players(id),
+          started_at INTEGER NOT NULL, ended_at INTEGER NOT NULL, uploaded_at INTEGER NOT NULL,
+          imported INTEGER NOT NULL, loops INTEGER NOT NULL, track_json TEXT NOT NULL)
+        """.trimIndent(),
+        """
+        CREATE TABLE claims(seq INTEGER PRIMARY KEY AUTOINCREMENT, player_id TEXT NOT NULL REFERENCES players(id),
+          run_id TEXT NOT NULL UNIQUE REFERENCES runs(id), accepted_at INTEGER NOT NULL,
+          geometry_json TEXT NOT NULL)
+        """.trimIndent(),
+    )

@@ -12,5 +12,82 @@ concurrency:
 jobs:
   release-please:
     runs-on: ubuntu-latest
+    outputs:
+      release_created: ${{ steps.release.outputs.release_created }}
+      tag_name: ${{ steps.release.outputs.tag_name }}
     steps:
       - uses: googleapis/release-please-action@v5
+        id: release
+  # The release APK, signed with the release key from the repository secrets, attached to the release
+  # release-please just created. Fails rather than sign with another key, since a phone only installs an
+  # update signed with the key of the installed app.
+  apk:
+    needs: release-please
+    if: needs.release-please.outputs.release_created == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.release-please.outputs.tag_name }}
+          persist-credentials: false
+      - uses: cachix/install-nix-action@v32
+      # The Gradle user home cache of ci.yml, read only: nothing this job writes, the release key included, goes into the cache
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          cache-provider: basic
+          cache-read-only: true
+      - name: Version matches the tag
+        env:
+          TAG: ${{ needs.release-please.outputs.tag_name }}
+        run: |
+          version=$(tr -d '[:space:]' < version.txt)
+          if [ "v$version" != "$TAG" ]; then
+            echo "::error::version.txt holds $version, which does not match the tag $TAG"
+            exit 1
+          fi
+      - name: Release key
+        env:
+          KEYSTORE_BASE64: ${{ secrets.GEBITES_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.GEBITES_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.GEBITES_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.GEBITES_KEY_PASSWORD }}
+          # Optional: the server address prefilled on First start
+          SERVER_URL: ${{ vars.GEBITES_SERVER_URL }}
+        run: |
+          for v in KEYSTORE_BASE64 KEYSTORE_PASSWORD KEY_ALIAS KEY_PASSWORD; do
+            if [ -z "${!v}" ]; then
+              echo "::error::Release key secret missing: GEBITES_${v}"
+              exit 1
+            fi
+          done
+          keystore="$RUNNER_TEMP/gebites.keystore"
+          printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$keystore"
+          # A properties file reads a backslash as an escape and drops a leading space
+          prop() {
+            local value=${2//\\/\\\\}
+            [[ $value == ' '* ]] && value="\\$value"
+            printf '%s=%s\n' "$1" "$value"
+          }
+          mkdir -p ~/.gradle
+          {
+            prop gebites.keystore "$keystore"
+            prop gebites.keystore.password "$KEYSTORE_PASSWORD"
+            prop gebites.key.alias "$KEY_ALIAS"
+            prop gebites.key.password "$KEY_PASSWORD"
+            if [ -n "$SERVER_URL" ]; then prop gebites.serverUrl "$SERVER_URL"; fi
+          } >> ~/.gradle/gradle.properties
+      # Fails rather than fall back to the debug key if Gradle does not see the properties
+      - name: Release APK
+        run: nix develop -c just apk -Pgebites.requireReleaseKey=true
+      - name: Attach to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.release-please.outputs.tag_name }}
+        run: |
+          cp app/build/outputs/apk/release/app-release.apk "gebites-$TAG.apk"
+          gh release upload "$TAG" "gebites-$TAG.apk" --clobber --repo "$GITHUB_REPOSITORY"
+      - name: Forget the release key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/gebites.keystore" ~/.gradle/gradle.properties

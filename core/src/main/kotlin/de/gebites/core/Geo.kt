@@ -18,9 +18,16 @@ fun haversineM(
     return 2 * EARTH_RADIUS_M * StrictMath.asin(StrictMath.sqrt(h.coerceIn(0.0, 1.0)))
 }
 
-/** Length of the path through [points] in metres; 0 for fewer than 2 points. */
-fun pathLengthM(points: List<TrackPoint>): Double {
+/**
+ * Length of the path through [points] in metres; 0 for fewer than 2 points. The jump into a segment start (an index in
+ * [segmentStarts], where the run resumed after a pause) is not counted.
+ */
+fun pathLengthM(
+    points: List<TrackPoint>,
+    segmentStarts: List<Int> = emptyList(),
+): Double {
+    val starts = segmentStarts.toHashSet()
     var sum = 0.0
-    for (i in 1 until points.size) sum += haversineM(points[i - 1], points[i])
+    for (i in 1 until points.size) if (i !in starts) sum += haversineM(points[i - 1], points[i])
     return sum
 }

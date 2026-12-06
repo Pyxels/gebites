@@ -395,6 +395,7 @@ fun RoundActionButton(
     shadow: Color,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    labelColor: Color = LocalGebitesColors.current.surface,
 ) {
     val colors = LocalGebitesColors.current
     Box(
@@ -407,7 +408,7 @@ fun RoundActionButton(
             .clickable(role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        Text(label, style = ButtonTextStyle, color = colors.surface)
+        Text(label, style = ButtonTextStyle, color = labelColor)
     }
 }
 

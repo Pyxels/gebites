@@ -104,4 +104,18 @@ class RunImporterTest {
         assertEquals(ImportResult.Failed(ImportError.NoRoute), importer.importHealth("session-2", emptyList(), "p1"))
         assertFalse(store.has(Imports.runId(Imports.KIND_HEALTH_CONNECT, "p1", "session-2")))
     }
+
+    @Test
+    fun healthRouteSplitsAtLongGaps() {
+        val square = squareLoop()
+        val corner = square.size * 3 / 4
+        // Three sides, 5 minutes without points, the last side: two segments, no loop across the gap
+        val shifted =
+            square.mapIndexed { i, p -> if (i < corner) p else p.copy(tMs = p.tMs + 5 * 60_000) }
+        val shift = now - 60_000 - shifted.last().tMs
+        val points = shifted.map { RoutePoint(it.tMs + shift, it.lat, it.lon, null) }
+        val run = assertIs<ImportResult.Imported>(importer.importHealth("session-gap", points, "p1")).run
+        assertEquals(listOf(corner), run.segmentStarts)
+        assertEquals(0, LoopDetector.detect(run.points, run.segmentStarts).size)
+    }
 }

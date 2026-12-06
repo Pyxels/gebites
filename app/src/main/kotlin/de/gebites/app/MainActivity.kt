@@ -91,6 +91,8 @@ class MainActivity : ComponentActivity() {
                     onSync = vm::requestSync,
                     onJoinAgain = vm::rejoin,
                     onRun = ::onRun,
+                    onPause = vm::pauseRun,
+                    onResume = vm::resumeRun,
                     onStop = vm::stopRun,
                     onDismissSummary = vm::dismissSummary,
                     onOpenAppSettings = ::openAppSettings,

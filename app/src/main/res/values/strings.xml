@@ -20,6 +20,11 @@
     <string name="run">Run</string>
     <string name="stop">Stop</string>
     <string name="keep_running">Keep running</string>
+    <string name="pause">Pause</string>
+    <string name="resume">Resume</string>
+    <string name="paused">Paused</string>
+    <string name="pause_limit">This run has paused 1,000 times, the most a run can. It records on until you stop it.</string>
+    <string name="run_full">This run holds the most points a run can have. Stop it to save it.</string>
     <string name="stop_confirm_title">Stop and save this run?</string>
     <string name="km_value">%1$s km</string>
     <string name="stat_distance">Distance</string>
@@ -36,6 +41,7 @@
     <string name="notification_channel_name">Run recording</string>
     <string name="notification_channel_description">Shows the distance while a run records</string>
     <string name="notification_title">Recording run</string>
+    <string name="notification_paused">Paused · %1$s km</string>
     <string name="you">You</string>
     <plurals name="loops_stat">
         <item quantity="one">%1$d loop · %2$s ha</item>
@@ -48,6 +54,7 @@
         <item quantity="other">%1$s km · %2$s · %3$d loops</item>
     </plurals>
     <string name="already_yours">Already yours: %1$s ha</string>
+    <string name="summary_all_yours">All yours already</string>
     <string name="taken_from">Taken from</string>
     <string name="ha_value">%1$s ha</string>
     <string name="no_loop">No loop closed</string>
@@ -129,6 +136,7 @@
     <string name="import_error_no_times">The track has no times, so its date can\'t be checked</string>
     <string name="import_error_too_few">The track has too few points</string>
     <string name="import_error_too_many">The track has too many points (over 100,000)</string>
+    <string name="import_error_too_many_segments">The track has too many segments (over 1,000)</string>
     <string name="import_error_out_of_range">The track spans more than about 100 km, or lies too close to a pole</string>
     <string name="import_error_too_long">The track lasts more than 7 days</string>
     <string name="stale_import">This run ended more than 24 hours ago, so it can\'t claim land.</string>

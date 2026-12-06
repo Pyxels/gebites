@@ -1,8 +1,11 @@
 package de.gebites.core.loop
 
+import de.gebites.core.TrackPoint
 import de.gebites.core.geo.Areas
 import de.gebites.core.geo.Geo
 import de.gebites.core.geo.LocalProjection
+import de.gebites.core.track.RunTrack
+import de.gebites.core.track.TrackFilter
 import org.locationtech.jts.geom.Coordinate
 import org.locationtech.jts.geom.CoordinateFilter
 import org.locationtech.jts.geom.Geometry
@@ -253,18 +256,27 @@ class LoopDetectorTest {
         assertEquals(1, loops.size)
         assertNear(22_500.0, loops[0].areaM2, 0.05)
         val p = LocalProjection(LAT0, LON0)
+        // Loop indices refer to the filtered points
+        val kept = TrackFilter.filter(points).points
         for (k in listOf(loops[0].startIndex, loops[0].endIndex)) {
-            val d = hypot(p.x(points[k].lon), p.y(points[k].lat) - 150.0)
+            val d = hypot(p.x(kept[k].lon), p.y(kept[k].lat) - 150.0)
             assertTrue(d <= 25.0 + 1e-6, "point $k is $d m from the crossing")
         }
     }
 
     @Test
     fun selfCrossingRingThroughAGpsGapKeepsBothLobes() {
-        // One straight jump from (200, 0) to (0, 200)
-        val metres =
-            polyline(listOf(0.0 to 0.0, 200.0 to 200.0, 200.0 to 0.0)) + polyline(listOf(0.0 to 200.0, 0.0 to 0.0))
-        val loops = LoopDetector.detect(points(metres))
+        // One straight jump from (200, 0) to (0, 200) after a minute without fixes (a tunnel: kept, as the gap is over
+        // the filter's 30 s speed window)
+        val before = points(polyline(listOf(0.0 to 0.0, 200.0 to 200.0, 200.0 to 0.0)))
+        val after =
+            points(polyline(listOf(0.0 to 200.0, 0.0 to 0.0))).map {
+                it.copy(
+                    tMs =
+                        it.tMs + before.size * 1_000L + 60_000,
+                )
+            }
+        val loops = LoopDetector.detect(before + after)
         assertEquals(1, loops.size)
         val g = loops[0].geometry
         assertTrue(g.isValid)
@@ -326,11 +338,12 @@ class LoopDetectorTest {
     }
 
     @Test
-    fun fixTimesDoNotMatter() {
+    fun fixTimesDoNotMatterToTheTracker() {
+        // Only the filter's spike rule looks at times; the tracker itself never does
         val points = randomWalk(3, 2_000)
         val shuffled = points.mapIndexed { k, p -> p.copy(tMs = if (k % 2 == 0) 5_000_000L - k else k.toLong()) }
-        val a = LoopDetector.detect(points)
-        val b = LoopDetector.detect(shuffled)
+        val a = LoopTracker().also { t -> points.forEach { t.add(it) } }.loops
+        val b = LoopTracker().also { t -> shuffled.forEach { t.add(it) } }.loops
         assertEquals(a.map { it.startIndex to it.endIndex }, b.map { it.startIndex to it.endIndex })
         assertEquals(a.map { it.areaM2 }, b.map { it.areaM2 })
     }
@@ -339,16 +352,24 @@ class LoopDetectorTest {
     fun incrementalEqualsFinal() {
         for (seed in 1..5) {
             val points = randomWalk(seed, 2_000)
-            val tracker = LoopTracker()
-            val live = points.mapNotNull(tracker::add)
+            val track = RunTrack()
+            val tracker = track.tracker!!
+            val stored = ArrayList<TrackPoint>()
+            val live =
+                points.mapNotNull { p ->
+                    track.add(p).also { if (it.kept) stored += p }.loop
+                }
             val final = LoopDetector.detect(points)
             assertTrue(final.size >= 3, "seed $seed: only ${final.size} loops")
             assertSame(final, live)
-            // A restored tracker: the first k points, then the rest
-            val restored = LoopTracker()
-            points.take(1_234).forEach { restored.add(it) }
-            points.drop(1_234).forEach { restored.add(it) }
-            assertSame(final, restored.loops)
+            // Detection on the stored (filtered) points: the same, the filter is idempotent
+            assertEquals(stored, TrackFilter.filter(stored).points)
+            assertSame(final, LoopDetector.detect(stored))
+            // A restored track: the first k stored points, then the rest
+            val restored = RunTrack()
+            stored.take(1_234).forEach { restored.add(it) }
+            stored.drop(1_234).forEach { restored.add(it) }
+            assertSame(final, restored.tracker!!.loops)
             // The run's claim equals the live union
             val claim = LoopDetector.claimGeometry(final)
             assertEquals(Areas.m2(claim), tracker.unionAreaM2, 1.0)

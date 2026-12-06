@@ -23,7 +23,7 @@ class ImportsTest {
     private fun points(
         endedAtMs: Long,
         n: Int = 3,
-    ) = (0 until n).map { TrackPoint(50.0 + it * 0.001, 8.0, endedAtMs - (n - 1 - it) * 1_000L) }
+    ) = (0 until n).map { TrackPoint(50.0 + it * 0.00005, 8.0, endedAtMs - (n - 1 - it) * 1_000L) }
 
     @Test
     fun freshness() {
@@ -58,7 +58,22 @@ class ImportsTest {
         assertEquals(now - 12_000, ok.startedAtMs)
         assertEquals(now - 1_000, ok.endedAtMs)
         assertEquals(seg1 + seg2, ok.points)
-        assertEquals(pathLengthM(seg1 + seg2), ok.distanceM)
+        // Each segment of the file is a segment of the run; the jump between them is not distance
+        assertEquals(listOf(3), ok.segmentStarts)
+        assertEquals(RecordedRun.VERSION, ok.version)
+        assertEquals(pathLengthM(seg1) + pathLengthM(seg2), ok.distanceM, 1e-9)
+        assertEquals(listOf(3), ok.toUpload().segmentStarts)
+        // Filtered: a spike and a point standing still go, empty segments split nothing
+        val spike = TrackPoint(50.01, 8.0, now - 9_500)
+        val still = seg1[2].copy(tMs = now - 9_000)
+        val cleaned =
+            Imports.buildRun(
+                "id",
+                listOf(emptyList(), seg1 + spike + still, emptyList(), seg2),
+                Imports.SOURCE_GPX,
+                now,
+            )
+        assertEquals(ok, assertIs<ImportOutcome.Ok>(cleaned).run)
         assertTrue(ok.imported)
         assertEquals("gpx", ok.source)
         assertTrue(ok.toUpload().imported)
@@ -79,7 +94,7 @@ class ImportsTest {
             ImportOutcome.TooManyPoints,
             Imports.buildRun("id", listOf(points(now, ApiLimits.MAX_POINTS + 1)), Imports.SOURCE_GPX, now),
         )
-        val wrap = listOf(TrackPoint(50.0, 8.0, Long.MIN_VALUE + 1), TrackPoint(50.0, 8.001, Long.MIN_VALUE + 2))
+        val wrap = listOf(TrackPoint(50.0, 8.0, Long.MIN_VALUE + 1), TrackPoint(50.0, 8.001, Long.MIN_VALUE + 60_001))
         assertIs<ImportOutcome.Stale>(Imports.buildRun("id", listOf(wrap), Imports.SOURCE_GPX, now))
         val long = listOf(TrackPoint(50.0, 8.0, now - 8 * day), TrackPoint(50.0, 8.001, now))
         assertEquals(ImportOutcome.TooLong, Imports.buildRun("id", listOf(long), Imports.SOURCE_GPX, now))
@@ -87,6 +102,19 @@ class ImportsTest {
         assertEquals(ImportOutcome.OutOfRange, Imports.buildRun("id", listOf(far), Imports.SOURCE_GPX, now))
         val polar = listOf(TrackPoint(86.0, 8.0, now), TrackPoint(86.0, 8.001, now))
         assertEquals(ImportOutcome.OutOfRange, Imports.buildRun("id", listOf(polar), Imports.SOURCE_GPX, now))
+    }
+
+    @Test
+    fun healthRoutesSplitAtGaps() {
+        val a = points(now - 600_000)
+        val b = points(now - 300_000)
+        val c = points(now - 300_000 + Imports.HEALTH_GAP_MS + 3_000)
+        // Exactly the gap stays one segment
+        val d = listOf(c.last().copy(tMs = c.last().tMs + Imports.HEALTH_GAP_MS))
+        assertEquals(listOf(a, b, c + d), Imports.splitAtGaps(a + b + c + d))
+        assertEquals(emptyList(), Imports.splitAtGaps(emptyList()))
+        // Times going back never split
+        assertEquals(listOf(b + a), Imports.splitAtGaps(b + a))
     }
 
     @Test

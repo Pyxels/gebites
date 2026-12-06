@@ -367,6 +367,7 @@ private fun errorText(error: ImportError): Int =
         ImportError.NoTimes -> R.string.import_error_no_times
         ImportError.TooFewPoints -> R.string.import_error_too_few
         ImportError.TooManyPoints -> R.string.import_error_too_many
+        ImportError.TooManySegments -> R.string.import_error_too_many_segments
         ImportError.OutOfRange -> R.string.import_error_out_of_range
         ImportError.TooLong -> R.string.import_error_too_long
         ImportError.Stale -> R.string.stale_import

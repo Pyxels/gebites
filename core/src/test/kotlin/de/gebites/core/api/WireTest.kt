@@ -51,6 +51,13 @@ class WireTest {
     fun runToUpload() {
         val points = listOf(TrackPoint(50.0, 8.0, 1), TrackPoint(50.1, 8.0, 2))
         assertEquals(RunUpload("r1", 1, 2, points), RecordedRun("r1", 1, 2, 10.0, points).toUpload())
+        val paused = RecordedRun("r1", 1, 2, 10.0, points, segmentStarts = listOf(1)).toUpload()
+        assertEquals(listOf(1), paused.segmentStarts)
+        // An upload without the key (an older app) is one segment
+        val json = GebitesJson.encodeToString(RunUpload.serializer(), RunUpload("r1", 1, 2, points))
+        assertFalse("segmentStarts" in json)
+        assertEquals(emptyList(), GebitesJson.decodeFromString(RunUpload.serializer(), json).segmentStarts)
+        roundTrip(RunUpload.serializer(), paused)
     }
 
     @Test

@@ -21,6 +21,7 @@ import de.gebites.core.loop.LoopDetector
 import de.gebites.core.score.Scoring
 import de.gebites.core.score.Season
 import de.gebites.core.territory.World
+import de.gebites.core.validSegmentStarts
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.builtins.serializer
 import org.slf4j.LoggerFactory
@@ -199,7 +200,7 @@ class GameService(
         checkFresh(req)
         // CPU only, outside the lock
         val started = System.nanoTime()
-        val loops = LoopDetector.detect(req.points)
+        val loops = LoopDetector.detect(req.points, req.segmentStarts)
         val geometry = LoopDetector.claimGeometry(loops).takeUnless { it.isEmpty }
         val coords = geometry?.let(GeoCodec::toCoords)
         // The same parse the world and the phones run: a claim they would refuse is refused here, before it is stored
@@ -217,7 +218,17 @@ class GameService(
             checkFresh(req)
             val now = clock()
             val run =
-                RunRow(req.id, player.id, req.startedAtMs, req.endedAtMs, now, req.imported, loops.size, trackJson)
+                RunRow(
+                    req.id,
+                    player.id,
+                    req.startedAtMs,
+                    req.endedAtMs,
+                    now,
+                    req.imported,
+                    loops.size,
+                    trackJson,
+                    req.segmentStarts,
+                )
             val seq = store.insertRun(run, coords?.let { ClaimInsert(now, encode(it)) })
             val result =
                 if (seq == null || coords == null) {
@@ -313,6 +324,8 @@ class GameService(
             }
         if (!canonical) bad("The run id is no UUID")
         if (req.points.size !in 2..ApiLimits.MAX_POINTS) bad("A run needs 2 to ${ApiLimits.MAX_POINTS} points")
+        if (req.segmentStarts.size > ApiLimits.MAX_SEGMENTS) bad("A run may have ${ApiLimits.MAX_SEGMENTS} pauses")
+        if (!validSegmentStarts(req.segmentStarts, req.points.size)) bad("The segment starts are out of order or range")
         if (req.endedAtMs < req.startedAtMs) bad("The run ends before it starts")
         // Plausible times only (no subtraction of client values, so nothing wraps)
         val now = clock()

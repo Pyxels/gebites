@@ -1,5 +1,6 @@
 package de.gebites.app.ui
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -29,16 +30,22 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import de.gebites.app.R
 import de.gebites.app.run.RecordingState
 import de.gebites.app.ui.theme.LocalGebitesColors
 import de.gebites.app.ui.theme.boardCard
+import de.gebites.app.ui.theme.boardText
 import kotlinx.coroutines.delay
 
 private const val TICK_MS = 1_000L
 
-/** The overlay while recording: distance and time, GPS notices, recenter, and Stop with a confirmation. */
+/**
+ * The overlay while recording: distance and moving time, GPS notices, recenter, Pause or Resume, and Stop with a
+ * confirmation.
+ */
 @Composable
 fun RunScreen(
     run: RecordingState.Recording,
@@ -46,6 +53,8 @@ fun RunScreen(
     permissionProblem: PermissionProblem?,
     follow: Boolean,
     onRecenter: () -> Unit,
+    onPause: () -> Unit,
+    onResume: () -> Unit,
     onStop: () -> Unit,
     onTurnOnLocation: () -> Unit,
     onOpenAppSettings: () -> Unit,
@@ -60,23 +69,46 @@ fun RunScreen(
             .padding(16.dp),
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            StatCard(run, waiting = run.points.isEmpty())
+            StatCard(run, waiting = run.points.isEmpty() && !run.paused)
             when {
                 permissionProblem != null -> PermissionCard(permissionProblem, onOpenAppSettings)
                 run.gpsOff -> GpsOffCard(onTurnOnLocation)
             }
+            if (run.full) NoticeCard(stringResource(R.string.run_full))
+            if (!run.canPause && !run.paused) NoticeCard(stringResource(R.string.pause_limit))
             message?.let { MessageCard(it) }
         }
         if (!follow) {
-            RecenterButton(onRecenter, Modifier.align(Alignment.BottomEnd).padding(bottom = 44.dp))
+            RecenterButton(onRecenter, Modifier.align(Alignment.BottomEnd).padding(bottom = 140.dp))
         }
-        RoundActionButton(
-            label = stringResource(R.string.stop),
-            color = colors.ink,
-            shadow = colors.ink.copy(alpha = 0.35f),
-            onClick = { confirmStop = true },
-            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 24.dp),
-        )
+        Row(
+            Modifier.align(Alignment.BottomCenter).padding(bottom = 24.dp),
+            horizontalArrangement = Arrangement.spacedBy(24.dp),
+        ) {
+            if (run.paused) {
+                RoundActionButton(
+                    label = stringResource(R.string.resume),
+                    color = colors.primary,
+                    shadow = colors.primary.copy(alpha = 0.35f),
+                    onClick = onResume,
+                )
+            } else if (run.canPause) {
+                // White like the cards: the secondary action beside the ink Stop
+                RoundActionButton(
+                    label = stringResource(R.string.pause),
+                    color = colors.surface,
+                    shadow = colors.ink.copy(alpha = 0.18f),
+                    onClick = onPause,
+                    labelColor = colors.ink,
+                )
+            }
+            RoundActionButton(
+                label = stringResource(R.string.stop),
+                color = colors.ink,
+                shadow = colors.ink.copy(alpha = 0.35f),
+                onClick = { confirmStop = true },
+            )
+        }
     }
     if (confirmStop) {
         AlertDialog(
@@ -103,10 +135,16 @@ private fun StatCard(
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalGebitesColors.current
-    val startedAtMs = run.startedAtMs
-    val elapsedMs by produceState(System.currentTimeMillis() - startedAtMs, startedAtMs) {
+    // Moving time: frozen while paused, so it only ticks while running
+    val movingMs by produceState(
+        run.movingMs(System.currentTimeMillis()),
+        run.startedAtMs,
+        run.pausedAtMs,
+        run.pausedMs,
+    ) {
         while (true) {
-            value = System.currentTimeMillis() - startedAtMs
+            value = run.movingMs(System.currentTimeMillis())
+            if (run.paused) break
             delay(TICK_MS)
         }
     }
@@ -123,8 +161,9 @@ private fun StatCard(
             verticalAlignment = Alignment.Bottom,
         ) {
             Stat(stringResource(R.string.km_value, formatKm(run.distanceM)), stringResource(R.string.stat_distance))
-            Stat(formatDuration(elapsedMs), stringResource(R.string.stat_time), alignment = Alignment.End)
+            Stat(formatDuration(movingMs), stringResource(R.string.stat_time), alignment = Alignment.End)
         }
+        if (run.paused) PausedPill()
         Text(
             pluralStringResource(R.plurals.loops_stat, run.loopCount, run.loopCount, formatHa(run.loopAreaM2)),
             style = MaterialTheme.typography.titleMedium,
@@ -138,6 +177,20 @@ private fun StatCard(
             )
         }
     }
+}
+
+/** "Paused": fixes are ignored until Resume. */
+@Composable
+private fun PausedPill(modifier: Modifier = Modifier) {
+    val colors = LocalGebitesColors.current
+    Text(
+        stringResource(R.string.paused),
+        modifier
+            .background(colors.ink, CircleShape)
+            .padding(horizontal = 12.dp, vertical = 4.dp),
+        style = boardText(12.sp, FontWeight.W800),
+        color = colors.surface,
+    )
 }
 
 @Composable

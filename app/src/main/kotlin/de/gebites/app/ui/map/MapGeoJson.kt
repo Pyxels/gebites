@@ -18,17 +18,25 @@ private fun TrackPoint.toPoint(): Point = Point.fromLngLat(lon, lat)
 private fun List<TrackPoint>.toLineFeature(): Feature? =
     if (size < 2) null else Feature.fromGeometry(LineString.fromLngLats(map { it.toPoint() }))
 
-/** The live track as one line; empty below 2 points. */
-fun trackFeatures(points: List<TrackPoint>): FeatureCollection =
-    FeatureCollection.fromFeatures(listOfNotNull(points.toLineFeature()))
+/** One line per segment: the way between a pause and the resume is not drawn. */
+private fun List<TrackPoint>.toLineFeatures(segmentStarts: List<Int>): List<Feature> {
+    val bounds = listOf(0) + segmentStarts.filter { it in 1 until size } + size
+    return bounds.zipWithNext().mapNotNull { (from, to) -> subList(from, to).toLineFeature() }
+}
+
+/** The live (or summary) track, one line per segment; empty below 2 points. */
+fun trackFeatures(
+    points: List<TrackPoint>,
+    segmentStarts: List<Int> = emptyList(),
+): FeatureCollection = FeatureCollection.fromFeatures(points.toLineFeatures(segmentStarts))
 
 /** The own position: the last fix, if any. */
 fun meFeatures(points: List<TrackPoint>): FeatureCollection =
     FeatureCollection.fromFeatures(listOfNotNull(points.lastOrNull()?.let { Feature.fromGeometry(it.toPoint()) }))
 
-/** One line per saved run. */
+/** The lines of the saved runs, one per segment. */
 fun runsFeatures(runs: List<RecordedRun>): FeatureCollection =
-    FeatureCollection.fromFeatures(runs.mapNotNull { it.points.toLineFeature() })
+    FeatureCollection.fromFeatures(runs.flatMap { it.points.toLineFeatures(it.segmentStarts) })
 
 private fun JtsMultiPolygon.toGeoJson(): MultiPolygon =
     MultiPolygon.fromLngLats(

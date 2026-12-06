@@ -2,6 +2,7 @@ package de.gebites.app.run
 
 import de.gebites.core.RecordedRun
 import de.gebites.core.TrackPoint
+import de.gebites.core.api.ApiLimits
 import de.gebites.core.geo.Areas
 import de.gebites.core.haversineM
 import de.gebites.core.loop.LoopDetector
@@ -22,9 +23,10 @@ class RunRecorderTest {
 
     private fun recorder(dir: File = tmp.root) = RunRecorder(dir, RunStore(dir)) { now }
 
+    // About 11 m apart, 1 s apart: what the track filter keeps
     private val a = TrackPoint(50.0, 8.0, 2_000, 5f)
-    private val b = TrackPoint(50.001, 8.0, 3_000)
-    private val c = TrackPoint(50.002, 8.0, 4_000)
+    private val b = TrackPoint(50.0001, 8.0, 3_000)
+    private val c = TrackPoint(50.0002, 8.0, 4_000)
 
     /** A fix whose monotonic time follows its own time, as normally. */
     private fun RunRecorder.fix(p: TrackPoint) = onFix(p, p.tMs * 1_000_000)
@@ -282,5 +284,170 @@ class RunRecorderTest {
         assertEquals(RecordingState.Idle, second.state.value)
         assertFalse(File(tmp.root, "current-run.ndjson").exists())
         assertEquals(listOf(run), RunStore(tmp.root).loadAll())
+    }
+
+    @Test
+    fun filteredFixesAreNotStoredOrCounted() {
+        val r = recorder()
+        r.start()
+        r.fix(a)
+        // Too inaccurate, standing still, a spike: all dropped
+        r.fix(b.copy(acc = 45f))
+        r.fix(a.copy(lat = a.lat + 0.00001, tMs = 2_500))
+        r.fix(TrackPoint(50.01, 8.0, 3_200))
+        // Its monotonic time after the dropped ones (dropped fixes still count for the ordering)
+        r.onFix(b, 4_000_000_000)
+        val s = r.recording()
+        assertEquals(listOf(a, b), s.points)
+        assertEquals(haversineM(a, b), s.distanceM, 1e-9)
+        assertEquals(listOf(a, b), recorder().also { it.restore() }.recording().points)
+    }
+
+    @Test
+    fun pauseIgnoresFixesAndResumeStartsASegment() {
+        val r = recorder()
+        r.start()
+        r.fix(a)
+        r.fix(b)
+        now = 5_000
+        assertTrue(r.pause())
+        assertFalse(r.pause())
+        r.fix(c)
+        assertEquals(listOf(a, b), r.recording().points)
+        assertTrue(r.recording().paused)
+        now = 65_000
+        assertTrue(r.resume())
+        assertFalse(r.resume())
+        // Far away after the pause: kept (the filter starts over), not counted as distance
+        val far = TrackPoint(50.01, 8.0, 66_000)
+        r.fix(far)
+        val s = r.recording()
+        assertEquals(listOf(a, b, far), s.points)
+        assertEquals(listOf(2), s.segmentStarts)
+        assertEquals(60_000, s.pausedMs)
+        assertEquals(haversineM(a, b), s.distanceM, 1e-9)
+        // Moving time: 4 s before the pause, 5 s after it
+        assertEquals(9_000, s.movingMs(70_000))
+        now = 70_000
+        val run = assertIs<StopResult.Saved>(r.stop()).run
+        assertEquals(listOf(2), run.segmentStarts)
+        assertEquals(60_000, run.pausedMs)
+        assertEquals(9_000, run.movingMs)
+        assertEquals(RecordedRun.VERSION, run.version)
+    }
+
+    @Test
+    fun stoppedWhilePausedCountsThePauseToTheEnd() {
+        val r = recorder()
+        r.start()
+        r.fix(a)
+        r.fix(b)
+        now = 5_000
+        r.pause()
+        now = 20_000
+        val run = assertIs<StopResult.Saved>(r.stop()).run
+        assertEquals(15_000, run.pausedMs)
+        assertEquals(4_000, run.movingMs)
+        assertEquals(emptyList(), run.segmentStarts)
+    }
+
+    @Test
+    fun restoredPausedAndResumedLater() {
+        val first = recorder()
+        first.start()
+        first.fix(a)
+        first.fix(b)
+        now = 5_000
+        first.pause()
+        // The process dies while paused
+        val second = recorder()
+        second.restore()
+        val restored = second.recording()
+        assertEquals(5_000L, restored.pausedAtMs)
+        second.fix(c)
+        assertEquals(listOf(a, b), second.recording().points)
+        now = 8_000
+        second.resume()
+        second.fix(c)
+        assertEquals(listOf(2), second.recording().segmentStarts)
+        assertEquals(3_000, second.recording().pausedMs)
+        // And again, after the resume: the segment survives
+        val third = recorder()
+        third.restore()
+        assertEquals(listOf(2), third.recording().segmentStarts)
+        assertEquals(3_000, third.recording().pausedMs)
+        assertFalse(third.recording().paused)
+    }
+
+    @Test
+    fun noLoopAcrossAPauseLiveOrFinal() {
+        // The square, paused at its last corner and resumed there: the closing side is a segment of its own
+        val square = squareLoop()
+        val corner = square.size * 3 / 4
+        val r = recorder()
+        r.start()
+        square.take(corner).forEach { r.fix(it) }
+        r.pause()
+        // The process dies after the resume, before the next fix
+        r.resume()
+        val second = recorder()
+        second.restore()
+        square.drop(corner).forEach { second.fix(it) }
+        val s = second.recording()
+        assertEquals(0, s.loopCount)
+        assertEquals(listOf(corner), s.segmentStarts)
+        val saved = assertIs<StopResult.Saved>(second.stop())
+        assertEquals(0, saved.loops.size)
+        assertEquals(0, LoopDetector.detect(saved.run.points, saved.run.segmentStarts).size)
+        // Without the pause the same fixes close the loop
+        assertEquals(1, LoopDetector.detect(saved.run.points).size)
+    }
+
+    @Test
+    fun pausesAfterAResumedRunsLastFixDoNotCount() {
+        val first = recorder()
+        first.start()
+        first.fix(a)
+        first.fix(b)
+        // The process dies; much later the app opens, the run is paused, resumed and stopped without a fix
+        now = 10 * 60 * 60 * 1000L
+        val second = recorder()
+        second.restore()
+        second.pause()
+        now += 60_000
+        second.resume()
+        now += 60_000
+        second.pause()
+        now += 60_000
+        val run = assertIs<StopResult.Saved>(second.stop()).run
+        assertEquals(b.tMs, run.endedAtMs)
+        assertEquals(0, run.pausedMs)
+        assertEquals(2_000, run.movingMs)
+    }
+
+    @Test
+    fun pausesStopAtTheSegmentLimit() {
+        val r = recorder()
+        r.start()
+        var t = 2_000L
+
+        fun next() {
+            t += 1_000
+            r.fix(TrackPoint(50.0 + t * 1e-7, 8.0, t))
+        }
+        next()
+        repeat(ApiLimits.MAX_SEGMENTS) {
+            assertTrue(r.pause())
+            assertTrue(r.resume())
+            // A pause before any new point joins the pending break
+            assertTrue(r.pause())
+            assertTrue(r.resume())
+            next()
+        }
+        val s = r.recording()
+        assertEquals(ApiLimits.MAX_SEGMENTS, s.segmentStarts.size)
+        assertFalse(s.canPause)
+        assertFalse(r.pause())
+        assertFalse(recorder().also { it.restore() }.recording().canPause)
     }
 }

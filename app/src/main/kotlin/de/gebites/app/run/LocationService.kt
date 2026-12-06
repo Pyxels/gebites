@@ -29,7 +29,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.filterIsInstance
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -93,7 +93,7 @@ class LocationService : Service() {
             ServiceCompat.startForeground(
                 this,
                 NOTIFICATION_ID,
-                build(currentDistanceM()),
+                currentNotification(),
                 ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION,
             )
         } catch (_: RuntimeException) {
@@ -115,10 +115,12 @@ class LocationService : Service() {
         }
         scope.launch {
             recorder.state
-                .filter { it is RecordingState.Recording }
-                .map { formatKm(currentDistanceM()) }
+                .filterIsInstance<RecordingState.Recording>()
+                .map { it.paused to formatKm(it.distanceM) }
                 .distinctUntilChanged()
-                .collect { getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, build(it)) }
+                .collect { (paused, km) ->
+                    getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, build(km, paused))
+                }
         }
         return START_NOT_STICKY
     }
@@ -158,11 +160,16 @@ class LocationService : Service() {
         super.onDestroy()
     }
 
-    private fun currentDistanceM(): Double = (recorder.state.value as? RecordingState.Recording)?.distanceM ?: 0.0
+    private fun currentNotification(): Notification {
+        val run = recorder.state.value as? RecordingState.Recording
+        return build(formatKm(run?.distanceM ?: 0.0), run?.paused == true)
+    }
 
-    private fun build(distanceM: Double): Notification = build(formatKm(distanceM))
-
-    private fun build(km: String): Notification {
+    /** "Recording run" with the distance, or "Paused · 3.2 km". */
+    private fun build(
+        km: String,
+        paused: Boolean,
+    ): Notification {
         val flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
         val intent = Intent(this, MainActivity::class.java).addFlags(flags)
         val pending = PendingIntent.getActivity(this, 0, intent, PendingIntent.FLAG_IMMUTABLE)
@@ -170,7 +177,7 @@ class LocationService : Service() {
             .Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_notification_run)
             .setContentTitle(getString(R.string.notification_title))
-            .setContentText(getString(R.string.km_value, km))
+            .setContentText(getString(if (paused) R.string.notification_paused else R.string.km_value, km))
             .setContentIntent(pending)
             .setOngoing(true)
             .setOnlyAlertOnce(true)

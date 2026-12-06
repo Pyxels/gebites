@@ -327,6 +327,38 @@ class GameServiceTest {
     }
 
     @Test
+    fun noClaimAcrossAPause() {
+        val s = service()
+        val a = assertNotNull(s.authenticate(s.join("Ann", 0).token))
+        // The square paused at its last corner: the closing side is a segment of its own
+        val points = square()
+        val corner = points.indexOfFirst { it.lat > points[0].lat + 0.0017 && it.lon < points[0].lon + 0.0001 }
+        assertTrue(corner > 0)
+        val paused = upload(points).copy(segmentStarts = listOf(corner))
+        val result = s.upload(a, paused)
+        assertEquals(0, result.loops)
+        assertNull(result.claim)
+        val stored = Store.open(tmp.root.resolve("g.db").path).use { it.findRun(paused.id) }
+        assertEquals(listOf(corner), stored?.segmentStarts)
+        // Bad segment starts
+        val run = upload(square(300.0))
+        val n = run.points.size
+        for (starts in listOf(
+            listOf(0),
+            listOf(n),
+            listOf(5, 5),
+            listOf(9, 4),
+            List(ApiLimits.MAX_SEGMENTS + 1) {
+                it +
+                    1
+            },
+        )) {
+            assertApi(400, "bad_run") { s.upload(a, run.copy(segmentStarts = starts)) }
+        }
+        assertEquals(1, s.upload(a, run.copy(segmentStarts = listOf(1, n - 1))).loops)
+    }
+
+    @Test
     fun recordedRunsKeepLenientTimes() {
         val s = service()
         val a = assertNotNull(s.authenticate(s.join("Ann", 0).token))

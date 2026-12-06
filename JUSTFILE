@@ -22,6 +22,10 @@ build:
 test:
     gradle :core:test :server:test :app:testDebugUnitTest
 
+# Release APK (signed with the release key when the four gebites.* properties are set, else the debug key): app/build/outputs/apk/release
+apk *args:
+    gradle assembleRelease "$@"
+
 # Installs the debug APK on the phone connected through adb
 install:
     gradle installDebug
