@@ -1,0 +1,104 @@
+# gebites concept
+
+Status: concept and design agreed on 2026-12-06. Ready for implementation.
+
+## Idea
+
+A native Android running game for friends. You record a run; every closed loop
+you run becomes land you own on a shared map, taken from whoever held it
+before. Land earns points for as long as you hold it. Each month is a season
+with its own leaderboard.
+
+## Goals
+
+- Make running more fun by turning routes into land on a shared map.
+- Reward holding land over time, so both big loops and defending them matter.
+- Stay minimal: one core loop (run, claim, watch the map), few screens.
+- Low friction: open app, press start, run.
+
+## Non-goals (v1)
+
+- No groups or friend lists: there is one world and everybody in it sees
+  everything. It stays friends only by who gets the app.
+- No anti-cheat and no privacy features (home zones and the like). Friends trust
+  each other.
+- No training plans, pace coaching, heart rate, or other fitness tracker features.
+- No iOS, no web client, no purchases, no ads.
+
+## Core rules
+
+1. A run is a GPS track, recorded by the app or imported.
+2. A loop closes when the track comes back to within about 25 m of an earlier
+   point of the same run. One run can close several loops. Tiny loops from GPS
+   jitter (below about 0.1 ha) are ignored.
+3. Closing a loop gives you the whole enclosed area. Whatever others held
+   inside it is now yours. There is no difference between new and old land.
+4. Land stays yours forever, until someone else encircles it. No decay, no
+   activity requirement.
+5. Score is land held over time, counted continuously: 1 point per hectare
+   (10,000 m2) per day held, accrued to the minute.
+6. A month is a season. At month end the scores are frozen into the history and
+   everyone starts at 0 points again. The land stays as it is.
+7. Claims take effect when the run is saved and synced, not at the moment the
+   loop closes. During the run, loops are shown live on your own screen only.
+   If two runs overlap, the one saved later wins the overlap.
+8. Imported runs claim at import time and must have ended less than 24 hours
+   before.
+9. On foot only, by honor system. Nothing is enforced in v1.
+
+## Screens
+
+- Map: the shared territory in each player's color with a badge per owner, a
+  compact standings strip (rank, name, points) on top, your land in hectares,
+  the Run button, a button to the leaderboard.
+- Run: live track, distance, time, loops closed so far.
+- Run summary: area claimed, from whom.
+- Leaderboard: this month's full standings, past months.
+- First start: name, color, invite code.
+
+## Milestones
+
+- M0 Skeleton: Android project builds in the flake dev shell and in CI.
+- M1 Record: start/stop a run, background GPS tracking, live track on a map,
+  runs stored on device.
+- M2 Claim: loop detection, polygon area, territory drawn on the map, run
+  summary. Works solo and offline.
+- M3 Score: points for land held over time, monthly season, history.
+- M4 Shared world: identity, sync, contested land, leaderboard.
+- M5 Import: runs from Health Connect and GPX files.
+- M6 Notifications: get told when someone takes your land.
+- M7 Polish: GPS filtering, pause/resume, edge cases.
+
+## Design
+
+- App: Kotlin, Jetpack Compose, English only (strings in resources).
+- Map: MapLibre with OpenStreetMap based vector tiles (for example OpenFreeMap).
+  No API key.
+- Location: Google Play services fused location provider, in a foreground
+  service. Push later via Firebase Cloud Messaging.
+- Backend: small Kotlin server (Ktor) with a database. It is the one place that
+  decides who owns what.
+- Shared logic: loop detection, territory and scoring live in one Kotlin module
+  used by both app and server, so offline preview and server truth cannot
+  drift apart.
+- Hosting: the flake exports the server package and a NixOS module (systemd
+  service, state directory, port). Reverse proxy and TLS are the host's job.
+- Access: APK from GitHub releases. First start: pick a name and a color, enter
+  the shared invite code. No email, no password. Losing the phone loses the
+  account in v1.
+
+## Look
+
+Light theme only, direction "Board": the map reads like a friendly board game.
+
+- Base map: very pale blue-grey ground, thick white rounded streets, soft blue
+  water, soft green parks. No label clutter; the land is the loudest thing.
+- Land: opaque pastel fill in the owner's color with a thick white rounded
+  border, and a round owner badge (initial, or "You") in the middle.
+- UI: white rounded cards and pills with a flat drop shadow straight down, no
+  blur. Big round Run button in the primary blue with a white ring.
+- Type: Nunito, heavy weights (800 to 900) for numbers and buttons.
+- Player colors differ in lightness as well as hue, so they stay apart for
+  color blind players: start with blue #1E40AF, amber #F59E0B, teal #0F766E
+  and extend the set the same way. Text is never set in a player color on
+  white unless it passes 4.5:1 contrast.
