@@ -1,5 +1,6 @@
 package de.gebites.server
 
+import de.gebites.core.version.AppVersion
 import java.io.File
 
 /** Server settings, read from the environment (no HOCON). */
@@ -12,16 +13,25 @@ data class ServerConfig(
     val trustedProxies: Set<String> = DEFAULT_TRUSTED_PROXIES,
     /** Where feedback reports are written (see [FeedbackStore]): beside the database unless set. */
     val feedbackDir: String = defaultFeedbackDir(db),
+    /** The oldest app version served, "major.minor.patch"; an older app asks its player to update. */
+    val minAppVersion: String = OLDEST_SUPPORTED_APP,
 ) {
     // The invite code never shows up in logs
     override fun toString(): String =
         "ServerConfig(host=$host, port=$port, db=$db, inviteCode=<set>, trustedProxies=$trustedProxies, " +
-            "feedbackDir=$feedbackDir)"
+            "feedbackDir=$feedbackDir, minAppVersion=$minAppVersion)"
 
     companion object {
         const val DEFAULT_HOST = "127.0.0.1"
         const val DEFAULT_PORT = 8473
         const val DEFAULT_DB = "./gebites.db"
+
+        /**
+         * The oldest app version this server code still serves, the default of [minAppVersion]. Raise it to the first
+         * app release that speaks the new wire format whenever a change breaks older apps (a request or response
+         * they cannot handle); additive changes that older apps ignore leave it as it is.
+         */
+        const val OLDEST_SUPPORTED_APP = "0.1.0"
 
         /** A proxy on the same host. */
         val DEFAULT_TRUSTED_PROXIES: Set<String> = setOf("127.0.0.1", "::1").mapNotNull(::canonicalIp).toSet()
@@ -42,6 +52,9 @@ data class ServerConfig(
          * means [DEFAULT_TRUSTED_PROXIES]. An entry that is no IP address throws [IllegalStateException].
          *
          * GEBITES_FEEDBACK_DIR sets where feedback reports go; unset means [defaultFeedbackDir].
+         *
+         * GEBITES_MIN_APP_VERSION raises (or lowers) the oldest app version served; unset or blank means
+         * [OLDEST_SUPPORTED_APP]. A value that is no "major.minor.patch" throws [IllegalStateException].
          */
         fun fromEnv(env: Map<String, String> = System.getenv()): ServerConfig {
             val port = env["GEBITES_PORT"]?.let { it.toIntOrNull() ?: error("GEBITES_PORT is no number: $it") }
@@ -58,6 +71,11 @@ data class ServerConfig(
                         .toSet()
                 } ?: DEFAULT_TRUSTED_PROXIES
             val db = env["GEBITES_DB"] ?: DEFAULT_DB
+            val minAppVersion =
+                env["GEBITES_MIN_APP_VERSION"]?.takeIf { it.isNotBlank() }?.let {
+                    AppVersion.parse(it)?.toString()
+                        ?: error("GEBITES_MIN_APP_VERSION is no major.minor.patch version: $it")
+                } ?: OLDEST_SUPPORTED_APP
             return ServerConfig(
                 host = env["GEBITES_HOST"] ?: DEFAULT_HOST,
                 port = port ?: DEFAULT_PORT,
@@ -70,6 +88,7 @@ data class ServerConfig(
                         ),
                 trustedProxies = trustedProxies,
                 feedbackDir = env["GEBITES_FEEDBACK_DIR"]?.takeIf { it.isNotBlank() } ?: defaultFeedbackDir(db),
+                minAppVersion = minAppVersion,
             )
         }
     }

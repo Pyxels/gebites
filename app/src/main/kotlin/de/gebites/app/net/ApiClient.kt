@@ -17,6 +17,7 @@ import de.gebites.core.api.RegisterRequest
 import de.gebites.core.api.RegisterResponse
 import de.gebites.core.api.RunUpload
 import de.gebites.core.api.UploadResult
+import de.gebites.core.api.VersionDto
 import de.gebites.core.api.VoidLinkRequest
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.SerializationException
@@ -76,6 +77,12 @@ interface GebitesApi {
     /** Deletes my run [runId] for good; its claim, if any, is retracted (pull the link events to see it). */
     fun deleteRun(runId: String): DeleteRunResult
 
+    /**
+     * The server's version and the oldest app it serves (public); an older server answers 404 (the default, so fakes
+     * need not have it).
+     */
+    fun version(): VersionDto = throw ApiError.Http(404, "not_found")
+
     /** Sends a feedback report; a server without feedback answers 404 (the default, so fakes need not have it). */
     fun sendFeedback(report: FeedbackUpload): FeedbackResult = throw ApiError.Http(404, "not_found")
 }
@@ -110,6 +117,8 @@ class ApiClient(
     }
 
     override fun colors(): ColorUsageDto = call("GET", "/colors", null, ColorUsageDto.serializer())
+
+    override fun version(): VersionDto = call("GET", "/version", null, VersionDto.serializer())
 
     override fun players(): List<PlayerDto> = call("GET", "/players", null, ListSerializer(PlayerDto.serializer()))
 

@@ -31,6 +31,8 @@ import de.gebites.core.api.RegisterRequest
 import de.gebites.core.api.RegisterResponse
 import de.gebites.core.api.RunUpload
 import de.gebites.core.api.UploadResult
+import de.gebites.core.api.VersionDto
+import de.gebites.core.version.AppVersion
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -44,6 +46,7 @@ import java.io.File
 import java.io.IOException
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -150,6 +153,15 @@ private class FakeApi : GebitesApi {
         feedbackError?.let { throw it }
         feedbackSent += report.id
         return FeedbackResult(report.id)
+    }
+
+    /** The answer to [version]: a version, or an error (default 404, an older server). */
+    var version: Result<VersionDto> = Result.failure(ApiError.Http(404, "not_found"))
+    var versionCalls = 0
+
+    override fun version(): VersionDto {
+        versionCalls++
+        return version.getOrThrow()
     }
 
     override fun health() = Unit
@@ -382,6 +394,66 @@ class SyncEngineTest {
         withFeedback.syncOnce()
         assertEquals(listOf(waiting.id), api.feedbackSent)
         assertEquals(emptyList(), queue.ids())
+    }
+
+    private fun engineAt(app: String) =
+        SyncEngine(
+            identity,
+            { _, _ -> api },
+            runStore,
+            claimLog,
+            syncStore,
+            tombstones,
+            { now },
+            CoroutineScope(Dispatchers.Unconfined),
+            Dispatchers.Unconfined,
+            notifier,
+            appVersion = AppVersion.parse(app)!!,
+        )
+
+    @Test
+    fun anOutdatedAppPausesTheSyncButKeepsChecking() {
+        val engine = engineAt("0.2.0")
+        saveRun("a", 1_000)
+        api.version = Result.success(VersionDto("0.4.0", "0.3.0"))
+        engine.syncOnce()
+        assertEquals(1, api.versionCalls)
+        assertEquals(VersionDto("0.4.0", "0.3.0"), syncStore.state.value.serverVersion)
+        assertTrue(engine.updateRequired())
+        assertEquals(emptyList(), api.uploaded)
+        assertEquals(emptyList(), api.claimCalls)
+        assertEquals(SyncStatus.Idle, engine.status.value)
+        // Offline the last answer stays: still blocked, and still nothing else is tried
+        api.version = Result.failure(ApiError.Network(IOException("down")))
+        engine.syncOnce()
+        assertEquals(2, api.versionCalls)
+        assertTrue(engine.updateRequired())
+        assertEquals(emptyList(), api.uploaded)
+        // The server lowers its minimum: the next sync goes through, the waiting run included
+        api.version = Result.success(VersionDto("0.4.0", "0.1.0"))
+        engine.syncOnce()
+        assertFalse(engine.updateRequired())
+        assertEquals(listOf("a"), api.uploaded)
+        assertEquals(listOf(0L), api.claimCalls)
+    }
+
+    @Test
+    fun aNewerServerOrNoVersionDoesNotBlock() {
+        val engine = engineAt("0.2.0")
+        api.version = Result.success(VersionDto("0.9.0", "0.2.0"))
+        saveRun("a", 1_000)
+        engine.syncOnce()
+        assertFalse(engine.updateRequired())
+        assertEquals(listOf("a"), api.uploaded)
+        // A server without the route (404): the kept answer goes, nothing blocks
+        api.version = Result.success(VersionDto("0.9.0", "0.5.0"))
+        engine.syncOnce()
+        assertTrue(engine.updateRequired())
+        api.version = Result.failure(ApiError.Http(404, "not_found"))
+        saveRun("b", 2_000)
+        engine.syncOnce()
+        assertNull(syncStore.state.value.serverVersion)
+        assertEquals(listOf("a", "b"), api.uploaded)
     }
 
     @Test

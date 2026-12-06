@@ -5,6 +5,8 @@ import de.gebites.core.api.ColorUsageDto
 import de.gebites.core.api.DeleteRunResult
 import de.gebites.core.api.ErrorDto
 import de.gebites.core.api.RegisterRequest
+import de.gebites.core.api.VersionDto
+import de.gebites.core.version.AppVersion
 import io.ktor.server.cio.CIO
 import io.ktor.server.engine.EmbeddedServer
 import io.ktor.server.engine.embeddedServer
@@ -33,8 +35,11 @@ class HttpTest {
         service.close()
     }
 
-    private fun start(): Int {
-        val s = embeddedServer(CIO, host = "127.0.0.1", port = 0) { module(service) }.start(wait = false)
+    private fun start(version: VersionDto? = null): Int {
+        val s =
+            embeddedServer(CIO, host = "127.0.0.1", port = 0) {
+                if (version == null) module(service) else module(service, version = version)
+            }.start(wait = false)
         server = s
         return runBlocking {
             s.engine
@@ -60,6 +65,25 @@ class HttpTest {
         } finally {
             c.disconnect()
         }
+    }
+
+    @Test
+    fun versionIsPublic() {
+        val port = start()
+        val (status, body) = get(port, "/version")
+        assertEquals(200, status)
+        assertEquals(
+            VersionDto(SERVER_VERSION, ServerConfig.OLDEST_SUPPORTED_APP),
+            GebitesJson.decodeFromString(VersionDto.serializer(), body),
+        )
+        assertNotNull(AppVersion.parse(SERVER_VERSION))
+    }
+
+    @Test
+    fun versionAnswersTheConfiguredMinimum() {
+        val port = start(VersionDto("1.2.3", "1.0.0"))
+        val body = get(port, "/version").second
+        assertEquals(VersionDto("1.2.3", "1.0.0"), GebitesJson.decodeFromString(VersionDto.serializer(), body))
     }
 
     @Test

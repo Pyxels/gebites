@@ -1,5 +1,6 @@
 package de.gebites.server
 
+import de.gebites.core.api.VersionDto
 import io.ktor.server.cio.CIO
 import io.ktor.server.engine.embeddedServer
 import org.slf4j.LoggerFactory
@@ -21,7 +22,7 @@ fun main() {
     val feedback = FeedbackStore(File(config.feedbackDir))
     val server =
         embeddedServer(CIO, host = config.host, port = config.port) {
-            module(service, config.trustedProxies, feedback)
+            module(service, config.trustedProxies, feedback, VersionDto(SERVER_VERSION, config.minAppVersion))
         }
     // Stop serving first, then close the database (SQLite checkpoints the WAL on close)
     Runtime.getRuntime().addShutdownHook(

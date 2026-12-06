@@ -33,6 +33,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import de.gebites.app.BuildConfig
 import de.gebites.app.R
 import de.gebites.app.sync.SyncStatus
 import de.gebites.app.ui.theme.ButtonTextStyle
@@ -41,6 +42,7 @@ import de.gebites.app.ui.theme.boardCard
 import de.gebites.app.ui.theme.boardText
 import de.gebites.app.ui.theme.flatShadow
 import de.gebites.core.score.Season
+import de.gebites.core.version.Verdict
 
 private val LandCardShape = RoundedCornerShape(20.dp)
 private val StripCardShape = RoundedCornerShape(18.dp)
@@ -59,6 +61,8 @@ fun MapScreen(
     onChangeColor: () -> Unit,
     onAcceptJoin: (String) -> Unit,
     onDeclineJoin: (String) -> Unit,
+    onDownloadUpdate: () -> Unit,
+    onLaterUpdate: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Box(
@@ -83,6 +87,9 @@ fun MapScreen(
             SeasonPill(score.current.season, Modifier.align(Alignment.CenterHorizontally))
             SyncChip(ui.syncStatus, ui.pendingCount, onSyncTap, Modifier.align(Alignment.CenterHorizontally))
             if (ui.syncStatus == SyncStatus.Unauthorized) UnauthorizedCard(onJoinAgain)
+            (ui.update as? Verdict.UpdateAvailable)?.let {
+                UpdateCard(it.latest, BuildConfig.VERSION_NAME, onDownloadUpdate, onLaterUpdate)
+            }
             ui.permissionProblem?.let { PermissionCard(it, onOpenAppSettings) }
             ui.message?.let { MessageCard(it) }
             ui.joinRequests.forEach { r ->

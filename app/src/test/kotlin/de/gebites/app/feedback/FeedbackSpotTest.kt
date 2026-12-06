@@ -33,6 +33,7 @@ class FeedbackSpotTest {
                 Screen.Import,
                 Screen.MyRuns,
                 Screen.Settings,
+                Screen.UpdateRequired,
                 summary,
             )
         val spots = screens.associateWith(::feedbackSpot)
@@ -42,5 +43,6 @@ class FeedbackSpotTest {
         assertEquals(FeedbackCorner.TopEnd, feedbackSpot(summary).corner)
         assertEquals(FeedbackCorner.TopEnd, feedbackSpot(Screen.Leaderboard).corner)
         assertEquals(FeedbackCorner.TopEnd, feedbackSpot(Screen.Settings).corner)
+        assertEquals(FeedbackCorner.TopEnd, feedbackSpot(Screen.UpdateRequired).corner)
     }
 }

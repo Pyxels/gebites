@@ -114,6 +114,12 @@
     <string name="sync_offline">Offline</string>
     <string name="unauthorized">This phone is no longer known to the server</string>
     <string name="join_again">Join again</string>
+    <string name="update_available">gebites %1$s is available. You have %2$s.</string>
+    <string name="update_download">Download</string>
+    <string name="update_later">Later</string>
+    <string name="update_required_title">Update required</string>
+    <string name="update_required_text">This server needs gebites %1$s or newer. You have %2$s. Download the update to keep playing.</string>
+    <string name="update_required_runs">Your runs stay on this phone and upload once you have updated.</string>
     <string name="summary_title_imported">Run imported</string>
     <string name="summary_title_already_imported">Already imported</string>
     <string name="import_button">Import</string>

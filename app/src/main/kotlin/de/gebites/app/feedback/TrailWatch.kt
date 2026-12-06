@@ -26,6 +26,7 @@ fun Screen.trailName(): String =
         Screen.MyRuns -> "my-runs"
         Screen.Settings -> "settings"
         Screen.FirstStart -> "first-start"
+        Screen.UpdateRequired -> "update-required"
     }
 
 /** The run state in the trail's words: idle, recording or paused. */

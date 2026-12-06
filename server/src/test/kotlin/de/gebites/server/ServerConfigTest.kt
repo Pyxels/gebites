@@ -48,6 +48,24 @@ class ServerConfigTest {
     }
 
     @Test
+    fun minAppVersion() {
+        fun min(value: String?) =
+            ServerConfig
+                .fromEnv(
+                    listOfNotNull(
+                        "GEBITES_INVITE_CODE" to "dev",
+                        value?.let { "GEBITES_MIN_APP_VERSION" to it },
+                    ).toMap(),
+                ).minAppVersion
+        assertEquals(ServerConfig.OLDEST_SUPPORTED_APP, min(null))
+        assertEquals(ServerConfig.OLDEST_SUPPORTED_APP, min(" "))
+        assertEquals("0.4.2", min(" 0.4.2\n"))
+        assertFailsWith<IllegalStateException> { min("0.4") }
+        assertFailsWith<IllegalStateException> { min("v0.4.2") }
+        assertTrue("minAppVersion=0.1.0" in ServerConfig.fromEnv(mapOf("GEBITES_INVITE_CODE" to "dev")).toString())
+    }
+
+    @Test
     fun inviteCodeFileWinsAndIsNeverPrinted() {
         val file = Files.createTempFile("invite", "").toFile().apply { writeText("secret\n") }
         val config =

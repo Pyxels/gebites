@@ -37,6 +37,14 @@ an Android 10 (or newer) phone and open it. Android asks you to allow "install
 unknown apps" for the browser or file manager once. Updates install over the
 old version the same way; your runs and account stay.
 
+The app asks the server for its version when it starts and after each sync.
+When the server runs a newer release, the map shows "gebites 0.5.0 is
+available" with **Download** (the latest release on GitHub) and **Later**,
+which hides it until the next release. When the server no longer serves your
+version, **Update required** covers the app and nothing syncs until you
+install the update. A run you are recording can still be finished: it stays on
+the phone and uploads after the update.
+
 ### First start
 
 1. Enter the server address you got from whoever hosts it (`https://...`).
@@ -306,6 +314,22 @@ A report is at most 4 MiB, well within the proxy's body limit, and a player
 may send 20 in 24 hours. `GEBITES_FEEDBACK_DIR` puts them elsewhere; under
 NixOS it must stay inside the state directory.
 
+### App updates
+
+The server tells the app its own version (the release it was built from) and
+the oldest app version it serves. Apps older than the server show a notice
+they can put off; apps below the oldest version show **Update required** and
+stop syncing until updated. By default the oldest version is the oldest app
+the server's code still works with, which a release raises when it breaks
+older apps. Set it higher to make everybody update, for example after a
+release that fixes what apps upload:
+
+```nix
+services.gebites.minAppVersion = "0.5.0"; # default null: the server's own default
+```
+
+Lowering it again unblocks the older apps with their next sync.
+
 ### Without NixOS
 
 `nix build .#server` gives `result/bin/gebites-server`. It reads its settings
@@ -315,7 +339,9 @@ from the environment: `GEBITES_HOST` (default `127.0.0.1`), `GEBITES_PORT`
 `GEBITES_INVITE_CODE`. `GEBITES_TRUSTED_PROXIES` lists the reverse proxies
 whose X-Forwarded-For is believed (comma-separated, default `127.0.0.1,::1`,
 empty to trust none). `GEBITES_FEEDBACK_DIR` is where feedback reports go
-(default: `feedback` beside the database).
+(default: `feedback` beside the database). `GEBITES_MIN_APP_VERSION` is the
+oldest app version served (`major.minor.patch`, default: the server's own, see
+App updates); another format stops the server at start.
 
 ## Development
 

@@ -18,6 +18,7 @@ import de.gebites.core.api.RegisterResponse
 import de.gebites.core.api.RunUpload
 import de.gebites.core.api.StandingsDto
 import de.gebites.core.api.UploadResult
+import de.gebites.core.api.VersionDto
 import de.gebites.core.api.VoidLinkRequest
 import de.gebites.core.score.Season
 import io.ktor.http.ContentType
@@ -47,17 +48,20 @@ private val log = LoggerFactory.getLogger("de.gebites.server.Http")
 /**
  * The HTTP API on top of [service]: JSON under `/api/v1`, plus `/health`. Wrong invite codes are counted per client,
  * taken from X-Forwarded-For when the request comes from one of the [trustedProxies] (see [clientAddress]).
- * `POST /api/v1/feedback` exists only with a [feedback] store.
+ * `POST /api/v1/feedback` exists only with a [feedback] store. `GET /api/v1/version` (public) answers [version].
  */
 fun Application.module(
     service: GameService,
     trustedProxies: Set<String> = ServerConfig.DEFAULT_TRUSTED_PROXIES,
     feedback: FeedbackStore? = null,
+    version: VersionDto = VersionDto(SERVER_VERSION, ServerConfig.OLDEST_SUPPORTED_APP),
 ) {
     routing {
         get("/health") { call.respondText("ok") }
         route("/api/v1") {
             get("/health") { call.respondText("ok") }
+            // Public: the app compares its own version with these before it syncs
+            get("/version") { call.api(VersionDto.serializer()) { version } }
             get("/players") {
                 call.api(ListSerializer(PlayerDto.serializer())) {
                     call.requirePlayer(service)

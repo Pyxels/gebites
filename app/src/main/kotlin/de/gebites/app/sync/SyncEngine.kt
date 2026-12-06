@@ -19,6 +19,9 @@ import de.gebites.core.api.ApiLimits
 import de.gebites.core.api.PlayerDto
 import de.gebites.core.api.RegisterRequest
 import de.gebites.core.api.toUpload
+import de.gebites.core.version.AppVersion
+import de.gebites.core.version.Verdict
+import de.gebites.core.version.versionVerdict
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -131,6 +134,8 @@ class SyncEngine(
     private val notifier: LandNotifier,
     /** Feedback reports waiting on the phone, sent last in each sync. */
     private val feedback: FeedbackQueue? = null,
+    /** This app's version, for the version check; null never blocks (tests). */
+    private val appVersion: AppVersion? = null,
     /** True while the app is on screen: land taken then shows in the app ([takenWhileOpen]), not as a notification. */
     private val isForeground: () -> Boolean = { false },
 ) {
@@ -202,13 +207,19 @@ class SyncEngine(
      * `too_large`, `stale_import`) is marked rejected; any other error answer (a 5xx, or a proxy's page such as an
      * HTML 413) keeps it pending for the next sync and the others still upload. The players and claims are pulled
      * unless the server is unreachable or no longer knows this phone.
+     *
+     * First of all the server's version is fetched ([checkVersion]); while the server no longer serves this app
+     * ([updateRequired]) nothing else happens: no uploads, no pulls. The check itself goes on, so an update of the
+     * server's minimum unblocks.
      */
     internal fun syncOnce() {
         val me = identity.identity.value ?: return
+        val api = apiFor(me.serverUrl, me.token)
+        checkVersion(api)
+        if (updateRequired()) return
         if (mutableStatus.value == SyncStatus.Unauthorized) return
         val offlineSince = (mutableStatus.value as? SyncStatus.Offline)?.sinceMs
         mutableStatus.value = SyncStatus.Running
-        val api = apiFor(me.serverUrl, me.token)
         try {
             retryUnconfirmed(api)
             val uploadsFailed = uploadPending(api)
@@ -242,6 +253,29 @@ class SyncEngine(
             if (mutableStatus.value == SyncStatus.Running) mutableStatus.value = SyncStatus.Idle
         }
     }
+
+    /**
+     * Fetches the server's version into [SyncData.serverVersion]. A 404 (an older server without the route) clears it;
+     * no answer, any other error or a file that cannot be written keeps the last one.
+     */
+    private fun checkVersion(api: GebitesApi) {
+        val version =
+            try {
+                api.version()
+            } catch (e: ApiError) {
+                if (e !is ApiError.Http || e.status != NOT_FOUND) return
+                null
+            }
+        try {
+            syncStore.update { it.copy(serverVersion = version) }
+        } catch (_: IOException) {
+            // The next sync asks again
+        }
+    }
+
+    /** True while the server, as last heard, no longer serves this app: syncs wait for the update. */
+    fun updateRequired(): Boolean =
+        appVersion != null && versionVerdict(appVersion, syncStore.state.value.serverVersion) is Verdict.UpdateRequired
 
     /** Pulls the link events (disputes of joint runs) after the last one held; an older server has none (404). */
     private fun pullLinks(api: GebitesApi) {

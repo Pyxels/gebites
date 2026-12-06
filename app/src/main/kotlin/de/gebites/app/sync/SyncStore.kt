@@ -5,6 +5,7 @@ import de.gebites.core.RecordedRun
 import de.gebites.core.api.JoinRequestDto
 import de.gebites.core.api.PlayerDto
 import de.gebites.core.api.UploadResult
+import de.gebites.core.api.VersionDto
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -34,6 +35,11 @@ data class SyncData(
     val notifiedRequestIds: Set<String> = emptySet(),
     /** Link events up to this seq were looked at for "accepted" news (null: no baseline yet). */
     val lastNotifiedLinkSeq: Long? = null,
+    /**
+     * The server's last answer to the version check (null: none yet, or an older server without it). Kept so an app
+     * the server no longer serves stays blocked offline too.
+     */
+    val serverVersion: VersionDto? = null,
 )
 
 /** The runs not yet uploaded: neither a result nor rejected. */

@@ -15,6 +15,7 @@
         services.gebites = {
           enable = true;
           inviteCodeFile = "/run/secrets/gebites-invite";
+          minAppVersion = "0.1.0";
         };
       }
     ];

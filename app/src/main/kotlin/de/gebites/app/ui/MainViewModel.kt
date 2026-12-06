@@ -41,6 +41,8 @@ import de.gebites.app.sync.SyncStatus
 import de.gebites.app.sync.SyncStore
 import de.gebites.app.sync.pending
 import de.gebites.app.ui.map.TerritoryRender
+import de.gebites.app.update.UpdateNotice
+import de.gebites.app.update.visibleVerdict
 import de.gebites.core.RecordedRun
 import de.gebites.core.TrackPoint
 import de.gebites.core.api.ClaimDto
@@ -55,6 +57,9 @@ import de.gebites.core.loop.LoopDetector
 import de.gebites.core.territory.ClaimEffect
 import de.gebites.core.territory.OwnerSet
 import de.gebites.core.territory.World
+import de.gebites.core.version.AppVersion
+import de.gebites.core.version.Verdict
+import de.gebites.core.version.versionVerdict
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -266,6 +271,9 @@ sealed interface Screen {
 
     data object Settings : Screen
 
+    /** The server no longer serves this app: nothing but Download until it is updated. */
+    data object UpdateRequired : Screen
+
     data class Summary(
         val summary: RunSummary,
     ) : Screen
@@ -302,11 +310,15 @@ data class UiState(
     val joinPrompt: JoinRequestUi? = null,
     /** "Ran with someone?" is open. */
     val joinSheet: JoinSheet? = null,
+    /** What to say about this app's version: an update card on the map, or the block (Later already applied). */
+    val update: Verdict = Verdict.Ok,
 ) {
     /**
-     * Recording shows the Run screen; else First start until registered; else a pending summary; else the open
-     * Import screen; else "My runs"; else the settings; else the open leaderboard; else the Map. Each closes back to
-     * the next one open, so Back from "My runs" opened in the settings returns there.
+     * Recording shows the Run screen; else First start until registered; else a pending summary; else "Update
+     * required" while the server no longer serves this app; else the open Import screen; else "My runs"; else the
+     * settings; else the open leaderboard; else the Map. Each closes back to the next one open, so Back from "My
+     * runs" opened in the settings returns there. A run being recorded comes before the block, and so does its
+     * summary: it is saved on the phone and uploads after the update.
      */
     val screen: Screen
         get() =
@@ -314,6 +326,7 @@ data class UiState(
                 recording is RecordingState.Recording -> Screen.Run
                 identity == null -> Screen.FirstStart
                 summary != null -> Screen.Summary(summary)
+                update is Verdict.UpdateRequired -> Screen.UpdateRequired
                 importOpen -> Screen.Import
                 myRunsOpen -> Screen.MyRuns
                 settingsOpen -> Screen.Settings
@@ -382,6 +395,9 @@ class MainViewModel(
     private val clock: () -> Long,
     private val importer: RunImporter,
     private val health: HealthConnectSource,
+    /** This app's version; null never shows an update. */
+    private val appVersion: AppVersion?,
+    private val updateNotice: UpdateNotice,
     private val allowHttp: Boolean = BuildConfig.DEBUG,
 ) : ViewModel() {
     private val message = MutableStateFlow<UiMessage?>(null)
@@ -489,6 +505,12 @@ class MainViewModel(
             JoinPart(requests, requests.firstOrNull { it.id == promptId }, sheet)
         }
 
+    /** The version verdict against the server's last answer, an update put off with Later hidden. */
+    private val update =
+        combine(syncStore.state.map { it.serverVersion }.distinctUntilChanged(), updateNotice.dismissed) { dto, later ->
+            appVersion?.let { visibleVerdict(versionVerdict(it, dto), later) } ?: Verdict.Ok
+        }.distinctUntilChanged()
+
     val ui: StateFlow<UiState> =
         combine(
             combine(recorder.state, runStore.runs, message, permissionProblem, ::UiState),
@@ -509,7 +531,8 @@ class MainViewModel(
                 ::SyncPart,
             ),
             joinPart,
-        ) { state, part, syncPart, joins ->
+            update,
+        ) { state, part, syncPart, joins, update ->
             state.copy(
                 summary = part.summary,
                 territory = part.territory,
@@ -526,6 +549,7 @@ class MainViewModel(
                 joinRequests = joins.requests,
                 joinPrompt = joins.prompt,
                 joinSheet = joins.sheet,
+                update = update,
             )
         }.stateIn(
             viewModelScope,
@@ -1059,6 +1083,11 @@ class MainViewModel(
         permissionProblem.value = null
     }
 
+    /** Later on the update card: nothing more about this version. */
+    fun dismissUpdate() {
+        (ui.value.update as? Verdict.UpdateAvailable)?.let { updateNotice.dismiss(it.latest) }
+    }
+
     /** The sync chip or a pull on the leaderboard. */
     fun requestSync() {
         sync.requestSync()
@@ -1219,6 +1248,8 @@ class MainViewModel(
                         graph.clock,
                         graph.importer,
                         graph.health,
+                        graph.appVersion,
+                        graph.updateNotice,
                     )
                 }
             }

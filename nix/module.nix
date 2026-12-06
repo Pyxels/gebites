@@ -51,6 +51,18 @@ in {
       '';
     };
 
+    minAppVersion = lib.mkOption {
+      type = lib.types.nullOr (lib.types.strMatching "[0-9]+\\.[0-9]+\\.[0-9]+");
+      default = null;
+      example = "0.4.0";
+      description = ''
+        The oldest app version the server serves ("major.minor.patch"). Older apps show "Update required" and stop
+        syncing until updated (a run being recorded is still saved and uploads after the update). Null keeps the
+        server's own default, the oldest app its code still speaks with; set it to push everybody to a release, for
+        example one that fixes a bug in what the app uploads.
+      '';
+    };
+
     openFirewall = lib.mkOption {
       type = lib.types.bool;
       default = false;
@@ -70,6 +82,7 @@ in {
         # stay inside the state directory (ProtectSystem)
         GEBITES_DB = "/var/lib/gebites/gebites.db";
         GEBITES_TRUSTED_PROXIES = lib.concatStringsSep "," cfg.trustedProxies;
+        GEBITES_MIN_APP_VERSION = lib.mkIf (cfg.minAppVersion != null) cfg.minAppVersion;
       };
       serviceConfig = {
         ExecStart = lib.getExe cfg.package;

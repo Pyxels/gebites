@@ -19,6 +19,8 @@ import de.gebites.app.run.RunStore
 import de.gebites.app.run.Tombstones
 import de.gebites.app.sync.SyncEngine
 import de.gebites.app.sync.SyncStore
+import de.gebites.app.update.UpdateNotice
+import de.gebites.core.version.AppVersion
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -68,6 +70,12 @@ class AppGraph(
     val feedbackSettings = FeedbackSettings(context)
     val feedbackTrail = FeedbackTrail(clock)
 
+    /** This app's version for the version check (version.txt, checked by the build). */
+    val appVersion: AppVersion? = AppVersion.parse(BuildConfig.VERSION_NAME)
+
+    /** The update card's Later. */
+    val updateNotice = UpdateNotice(context)
+
     /** Reports waiting for the sync. */
     val feedbackQueue = FeedbackQueue(filesDir, clock)
 
@@ -84,5 +92,6 @@ class AppGraph(
             notifier = notifier,
             isForeground = { foreground },
             feedback = feedbackQueue,
+            appVersion = appVersion,
         )
 }

@@ -19,6 +19,7 @@ import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
+import de.gebites.app.BuildConfig
 import de.gebites.app.account.Prefill
 import de.gebites.app.feedback.FeedbackButton
 import de.gebites.app.feedback.MapCapture
@@ -37,12 +38,13 @@ import de.gebites.app.ui.map.BoardMap
 import de.gebites.app.ui.map.BoardMapState
 import de.gebites.app.ui.map.MapMode
 import de.gebites.app.ui.theme.LocalGebitesColors
+import de.gebites.core.version.Verdict
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.async
 
 /**
  * One map underneath; on top the Run screen while recording, First start until registered, the summary of a saved
- * run, the Import screen, "My runs", the settings, the leaderboard, or the Map screen. In feedback mode ([feedbackOn]) every screen
+ * run, "Update required" while the server no longer serves this app, the Import screen, "My runs", the settings, the leaderboard, or the Map screen. In feedback mode ([feedbackOn]) every screen
  * has a Feedback button; a tap starts the picture of the screen and calls [onFeedback].
  */
 @Composable
@@ -94,6 +96,8 @@ fun GebitesRoot(
     onDeleteRun: (String) -> Unit,
     onConfirmDeleteRun: () -> Unit,
     onCancelDeleteRun: () -> Unit,
+    onDownloadUpdate: () -> Unit,
+    onLaterUpdate: () -> Unit,
     modifier: Modifier = Modifier,
     feedbackOn: Boolean = false,
     feedbackWaiting: Int = 0,
@@ -134,7 +138,9 @@ fun GebitesRoot(
                     )
                 }
 
-                Screen.Map, Screen.Leaderboard, Screen.FirstStart, Screen.Import, Screen.MyRuns, Screen.Settings -> {
+                Screen.Map, Screen.Leaderboard, Screen.FirstStart, Screen.Import, Screen.MyRuns, Screen.Settings,
+                Screen.UpdateRequired,
+                -> {
                     BoardMapState(MapMode.Home, savedRuns = ui.runs, territory = ui.territory, pending = ui.pendingLand)
                 }
             }
@@ -143,7 +149,7 @@ fun GebitesRoot(
         // Hidden from accessibility under the opaque screens
         val opaque =
             screen == Screen.Leaderboard || screen == Screen.FirstStart || screen == Screen.Import ||
-                screen == Screen.MyRuns || screen == Screen.Settings
+                screen == Screen.MyRuns || screen == Screen.Settings || screen == Screen.UpdateRequired
         val mapModifier = if (opaque) Modifier.fillMaxSize().clearAndSetSemantics {} else Modifier.fillMaxSize()
         BoardMap(mapState, follow, onGesture = { follow = false }, mapModifier, capture = mapCapture)
         // The screens only, so a feedback picture has them over the map's own picture; recorded while the mode is on
@@ -171,6 +177,10 @@ fun GebitesRoot(
                     onTurnOnLocation = onTurnOnLocation,
                     onOpenAppSettings = onOpenAppSettings,
                 )
+            } else if (screen == Screen.UpdateRequired) {
+                (ui.update as? Verdict.UpdateRequired)?.let {
+                    UpdateRequiredScreen(it.min, BuildConfig.VERSION_NAME, onDownloadUpdate)
+                }
             } else if (screen == Screen.Import) {
                 BackHandler(onBack = onCloseImport)
                 ImportScreen(
@@ -226,6 +236,8 @@ fun GebitesRoot(
                     onChangeColor = { picking = true },
                     onAcceptJoin = onAcceptJoin,
                     onDeclineJoin = onDeclineJoin,
+                    onDownloadUpdate = onDownloadUpdate,
+                    onLaterUpdate = onLaterUpdate,
                 )
             }
             val me = ui.identity
@@ -242,8 +254,10 @@ fun GebitesRoot(
                     onDismiss = { picking = false },
                 )
             }
-            // From the summary or a "Shared with" notification; not over First start
-            if (ui.disputeConfirm != null && ui.identity != null) {
+            // Neither over First start nor over "Update required" (the server would not take it)
+            val blocked = screen == Screen.UpdateRequired
+            // From the summary or a "Shared with" notification
+            if (ui.disputeConfirm != null && ui.identity != null && !blocked) {
                 DisputeDialog(onConfirm = onConfirmDispute, onDismiss = onCancelDispute)
             }
             // Deleting a run is final: asked first
@@ -252,7 +266,7 @@ fun GebitesRoot(
             }
             // From a join request notification
             val prompt = ui.joinPrompt
-            if (prompt != null && ui.identity != null && ui.disputeConfirm == null) {
+            if (prompt != null && ui.identity != null && ui.disputeConfirm == null && !blocked) {
                 JoinPromptDialog(
                     prompt,
                     onAccept = { onAcceptJoin(prompt.id) },

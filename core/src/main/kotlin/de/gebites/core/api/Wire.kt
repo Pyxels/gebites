@@ -114,6 +114,16 @@ data class StandingsDto(
     val rows: List<StandingDto>,
 )
 
+/**
+ * `GET /api/v1/version` (public): the server's [version] and the oldest app version it still serves,
+ * [minAppVersion], both as "major.minor.patch". An older server has no such route (404). See `versionVerdict`.
+ */
+@Serializable
+data class VersionDto(
+    val version: String,
+    val minAppVersion: String,
+)
+
 /** Every error response: a stable [code] for the app and a [message] for humans. */
 @Serializable
 data class ErrorDto(

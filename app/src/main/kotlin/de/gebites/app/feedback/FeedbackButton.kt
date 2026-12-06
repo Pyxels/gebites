@@ -46,7 +46,7 @@ fun feedbackSpot(screen: Screen): FeedbackSpot =
         is Screen.Summary -> FeedbackSpot(FeedbackCorner.TopEnd, 14, 16)
         Screen.Leaderboard -> FeedbackSpot(FeedbackCorner.TopEnd, 72, 20)
         Screen.Import, Screen.MyRuns, Screen.Settings -> FeedbackSpot(FeedbackCorner.TopEnd, 16, 20)
-        Screen.FirstStart -> FeedbackSpot(FeedbackCorner.TopEnd, 16, 16)
+        Screen.FirstStart, Screen.UpdateRequired -> FeedbackSpot(FeedbackCorner.TopEnd, 16, 16)
     }
 
 /** [this] placed at [spot] inside a full-screen box. */

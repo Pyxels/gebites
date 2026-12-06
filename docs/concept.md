@@ -104,6 +104,20 @@ with its own leaderboard.
     with the next sync, at most 20 per player a day. The server keeps them as
     files for the admin.
 
+## Versions
+
+17. The server says its version and the oldest app version it serves
+    (`GET /api/v1/version`). The app asks on start and after each sync. A
+    newer server shows a card on the map with Download (the latest GitHub
+    release) and Later (nothing more until a newer release). An app below the
+    minimum shows "Update required" and does not sync (no uploads, no pulls)
+    until updated; the check itself goes on, so a lowered minimum unblocks. A
+    run being recorded can still be finished and is saved on the phone; it
+    uploads after the update. A server that is older, unreachable or without
+    the route says nothing. The minimum defaults to the oldest app the server
+    code works with, raised in the code when the wire format breaks; the host
+    can set it higher.
+
 ## Screens
 
 - Map: the shared territory in each player's color with a badge per owner, a
@@ -120,6 +134,8 @@ with its own leaderboard.
   Delete.
 - Feedback sheet (feedback mode): kind, words, picture with marks, run.
 - First start: name, color, invite code.
+- Update required: covers everything but a run being recorded and its
+  summary; Download.
 
 ## Milestones
 

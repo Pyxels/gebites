@@ -42,6 +42,7 @@ import de.gebites.app.ui.BackgroundNoticeDialog
 import de.gebites.app.ui.GebitesRoot
 import de.gebites.app.ui.MainViewModel
 import de.gebites.app.ui.theme.GebitesTheme
+import de.gebites.app.update.RELEASES_URL
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -166,6 +167,8 @@ class MainActivity : ComponentActivity() {
                     onDeleteRun = vm::requestDelete,
                     onConfirmDeleteRun = vm::confirmDelete,
                     onCancelDeleteRun = vm::cancelDelete,
+                    onDownloadUpdate = ::openReleases,
+                    onLaterUpdate = vm::dismissUpdate,
                     feedbackOn = feedbackOn,
                     feedbackWaiting = feedbackWaiting,
                     feedbackSaved = feedbackUi.justSaved,
@@ -425,6 +428,11 @@ class MainActivity : ComponentActivity() {
 
     private fun openBackgroundHelp() {
         open(Intent(Intent.ACTION_VIEW, DONT_KILL_MY_APP_URL.toUri()))
+    }
+
+    /** Download: the newest release's page in the browser. */
+    private fun openReleases() {
+        open(Intent(Intent.ACTION_VIEW, RELEASES_URL.toUri()))
     }
 
     private fun openLocationSettings() {

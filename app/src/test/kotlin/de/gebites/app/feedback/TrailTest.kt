@@ -5,6 +5,8 @@ import de.gebites.app.run.RecordingState
 import de.gebites.app.sync.SyncStatus
 import de.gebites.app.ui.UiMessage
 import de.gebites.app.ui.UiState
+import de.gebites.core.version.AppVersion
+import de.gebites.core.version.Verdict
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
@@ -63,6 +65,13 @@ class TrailTest {
         assertEquals(listOf(TrailEvent.ScreenChange("standings", "settings")), trailEvents(standings, settings))
         val myRuns = view(map.copy(leaderboardOpen = true, settingsOpen = true, myRunsOpen = true))
         assertEquals(listOf(TrailEvent.ScreenChange("my-runs", "settings")), trailEvents(myRuns, settings))
+
+        // An outdated app: the block, but a run being recorded still comes first
+        val v = AppVersion(0, 4, 0)
+        val blocked = map.copy(update = Verdict.UpdateRequired(v, v))
+        assertEquals(listOf(TrailEvent.ScreenChange("map", "update-required")), trailEvents(start, view(blocked)))
+        assertEquals("run", view(blocked.copy(recording = recording())).screen)
+        assertEquals("map", view(map.copy(update = Verdict.UpdateAvailable(v))).screen)
 
         val dispute = view(map.copy(disputeConfirm = 3))
         assertEquals(listOf(TrailEvent.Dialog("dispute", true)), trailEvents(start, dispute))
