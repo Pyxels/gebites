@@ -6,17 +6,11 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.asPaddingValues
-import androidx.compose.foundation.layout.calculateEndPadding
-import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -37,7 +31,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
-import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -71,57 +64,45 @@ fun LeaderboardScreen(
 ) {
     val colors = LocalGebitesColors.current
     var expanded by rememberSaveable { mutableStateOf(listOf<String>()) }
-    val insets = WindowInsets.safeDrawing.asPaddingValues()
-    val layoutDirection = LocalLayoutDirection.current
-    // The list covers the whole screen, insets included, so no touch reaches the map underneath
-    PullToRefreshBox(
-        isRefreshing = refreshing,
-        onRefresh = onRefresh,
-        modifier =
-            modifier
-                .fillMaxSize()
-                .background(colors.ground),
-    ) {
-        LazyColumn(
-            Modifier.fillMaxSize(),
-            contentPadding =
-                PaddingValues(
-                    start = insets.calculateStartPadding(layoutDirection) + 16.dp,
-                    top = insets.calculateTopPadding() + 16.dp,
-                    end = insets.calculateEndPadding(layoutDirection) + 16.dp,
-                    bottom = insets.calculateBottomPadding() + 16.dp,
-                ),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+    val settings: @Composable () -> Unit = {
+        HeaderButton(R.drawable.ic_settings, stringResource(R.string.settings_open), onOpenSettings)
+    }
+    HeaderedScreen(stringResource(R.string.standings), onBack, modifier, action = settings) { padding ->
+        PullToRefreshBox(
+            isRefreshing = refreshing,
+            onRefresh = onRefresh,
+            modifier = Modifier.fillMaxSize(),
         ) {
-            item(key = "header") {
-                ScreenHeader(stringResource(R.string.standings), onBack) {
-                    HeaderButton(R.drawable.ic_settings, stringResource(R.string.settings_open), onOpenSettings)
-                }
-            }
-            item(key = "current") { CurrentSeasonCard(score.current, score.nowMs, onChangeColor) }
-            item(key = "past") {
-                Text(
-                    stringResource(R.string.past_seasons),
-                    style = boardText(14.sp, FontWeight.W800),
-                    color = colors.inkSecondary,
-                )
-            }
-            if (score.history.isEmpty()) {
-                item(key = "past-empty") {
+            LazyColumn(
+                Modifier.fillMaxSize(),
+                contentPadding = padding,
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                item(key = "current") { CurrentSeasonCard(score.current, score.nowMs, onChangeColor) }
+                item(key = "past") {
                     Text(
-                        stringResource(R.string.past_seasons_empty),
-                        style = MaterialTheme.typography.bodyLarge,
+                        stringResource(R.string.past_seasons),
+                        style = boardText(14.sp, FontWeight.W800),
                         color = colors.inkSecondary,
                     )
                 }
-            }
-            items(score.history, key = { it.season.key }) { season ->
-                val key = season.season.key
-                PastSeasonCard(
-                    season = season,
-                    expanded = key in expanded,
-                    onToggle = { expanded = if (key in expanded) expanded - key else expanded + key },
-                )
+                if (score.history.isEmpty()) {
+                    item(key = "past-empty") {
+                        Text(
+                            stringResource(R.string.past_seasons_empty),
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = colors.inkSecondary,
+                        )
+                    }
+                }
+                items(score.history, key = { it.season.key }) { season ->
+                    val key = season.season.key
+                    PastSeasonCard(
+                        season = season,
+                        expanded = key in expanded,
+                        onToggle = { expanded = if (key in expanded) expanded - key else expanded + key },
+                    )
+                }
             }
         }
     }

@@ -7,18 +7,12 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.asPaddingValues
-import androidx.compose.foundation.layout.calculateEndPadding
-import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
@@ -44,7 +38,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -78,6 +71,7 @@ class SettingsActions(
     val onBack: () -> Unit,
     val onChangeColor: () -> Unit,
     val onOpenMyRuns: () -> Unit,
+    val onAllowBackground: () -> Unit,
     val onBatterySettings: () -> Unit,
     val onAppSettings: () -> Unit,
     val onHelp: () -> Unit,
@@ -98,103 +92,105 @@ fun SettingsScreen(
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalGebitesColors.current
-    val insets = WindowInsets.safeDrawing.asPaddingValues()
-    val layoutDirection = LocalLayoutDirection.current
     var licenses by rememberSaveable { mutableStateOf(false) }
-    LazyColumn(
-        modifier
-            .fillMaxSize()
-            .background(colors.ground),
-        contentPadding =
-            PaddingValues(
-                start = insets.calculateStartPadding(layoutDirection) + 16.dp,
-                top = insets.calculateTopPadding() + 16.dp,
-                end = insets.calculateEndPadding(layoutDirection) + 16.dp,
-                bottom = insets.calculateBottomPadding() + 16.dp,
-            ),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        item(key = "header") { ScreenHeader(stringResource(R.string.settings_title), actions.onBack) }
-        item(key = "account") {
-            Section(stringResource(R.string.settings_account)) {
-                AccountRow(identity)
-                Divider()
-                LinkRow(stringResource(R.string.settings_change_color), onClick = actions.onChangeColor)
-                Divider()
-                ValueRow(stringResource(R.string.settings_server), identity.serverUrl)
-            }
-        }
-        item(key = "runs") {
-            Section(stringResource(R.string.settings_runs)) {
-                LinkRow(
-                    stringResource(R.string.my_runs_entry),
-                    subtitle = stringResource(R.string.settings_my_runs_hint),
-                    onClick = actions.onOpenMyRuns,
-                )
-            }
-        }
-        item(key = "background") {
-            Section(stringResource(R.string.settings_background)) {
-                Text(
-                    stringResource(R.string.settings_background_text),
-                    Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 4.dp),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = colors.inkSecondary,
-                )
-                if (background != null) {
-                    StatusRow(
-                        stringResource(
-                            if (background.batteryOptimized) {
-                                R.string.settings_battery_on
-                            } else {
-                                R.string.settings_battery_off
-                            },
-                        ),
-                        ok = !background.batteryOptimized,
-                    )
-                    StatusRow(
-                        stringResource(
-                            if (background.backgroundRestricted) {
-                                R.string.settings_restricted_yes
-                            } else {
-                                R.string.settings_restricted_no
-                            },
-                        ),
-                        ok = !background.backgroundRestricted,
-                    )
-                }
-                Divider(Modifier.padding(top = 8.dp))
-                LinkRow(stringResource(R.string.background_battery_settings), onClick = actions.onBatterySettings)
-                if (background?.backgroundRestricted == true) {
+    HeaderedScreen(stringResource(R.string.settings_title), actions.onBack, modifier) { padding ->
+        LazyColumn(
+            Modifier.fillMaxSize(),
+            contentPadding = padding,
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            item(key = "account") {
+                Section(stringResource(R.string.settings_account)) {
+                    AccountRow(identity)
                     Divider()
-                    LinkRow(stringResource(R.string.background_app_settings), onClick = actions.onAppSettings)
+                    LinkRow(stringResource(R.string.settings_change_color), onClick = actions.onChangeColor)
+                    Divider()
+                    ValueRow(stringResource(R.string.settings_server), identity.serverUrl)
                 }
-                Divider()
-                LinkRow(
-                    stringResource(R.string.settings_help),
-                    subtitle = stringResource(R.string.settings_help_site),
-                    onClick = actions.onHelp,
-                )
             }
-        }
-        item(key = "feedback") {
-            Section(stringResource(R.string.settings_feedback)) {
-                FeedbackRow(feedbackOn, feedbackWaiting, actions.onToggleFeedback)
+            item(key = "runs") {
+                Section(stringResource(R.string.settings_runs)) {
+                    LinkRow(
+                        stringResource(R.string.my_runs_entry),
+                        subtitle = stringResource(R.string.settings_my_runs_hint),
+                        onClick = actions.onOpenMyRuns,
+                    )
+                }
             }
-        }
-        item(key = "about") {
-            Section(stringResource(R.string.settings_about)) {
-                ValueRow(stringResource(R.string.settings_version), BuildConfig.VERSION_NAME)
-                Divider()
-                ValueRow(stringResource(R.string.settings_license), stringResource(R.string.settings_license_value))
-                Divider()
-                LinkRow(
-                    stringResource(R.string.settings_open_source),
-                    subtitle = stringResource(R.string.settings_open_source_value),
-                    onClick = { licenses = true },
-                )
-                Divider()
-                ValueRow(stringResource(R.string.settings_map_data), stringResource(R.string.settings_map_data_value))
+            item(key = "background") {
+                Section(stringResource(R.string.settings_background)) {
+                    Text(
+                        stringResource(R.string.settings_background_text),
+                        Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 4.dp),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = colors.inkSecondary,
+                    )
+                    if (background != null) {
+                        StatusRow(
+                            stringResource(
+                                if (background.batteryOptimized) {
+                                    R.string.settings_battery_on
+                                } else {
+                                    R.string.settings_battery_off
+                                },
+                            ),
+                            ok = !background.batteryOptimized,
+                        )
+                        StatusRow(
+                            stringResource(
+                                if (background.backgroundRestricted) {
+                                    R.string.settings_restricted_yes
+                                } else {
+                                    R.string.settings_restricted_no
+                                },
+                            ),
+                            ok = !background.backgroundRestricted,
+                        )
+                        if (background.batteryOptimized) {
+                            PillButton(
+                                stringResource(R.string.background_allow),
+                                enabled = true,
+                                onClick = actions.onAllowBackground,
+                                modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 4.dp),
+                            )
+                        }
+                    }
+                    Divider(Modifier.padding(top = 8.dp))
+                    LinkRow(stringResource(R.string.background_battery_settings), onClick = actions.onBatterySettings)
+                    if (background?.backgroundRestricted == true) {
+                        Divider()
+                        LinkRow(stringResource(R.string.background_app_settings), onClick = actions.onAppSettings)
+                    }
+                    Divider()
+                    LinkRow(
+                        stringResource(R.string.settings_help),
+                        subtitle = stringResource(R.string.settings_help_site),
+                        onClick = actions.onHelp,
+                    )
+                }
+            }
+            item(key = "feedback") {
+                Section(stringResource(R.string.settings_feedback)) {
+                    FeedbackRow(feedbackOn, feedbackWaiting, actions.onToggleFeedback)
+                }
+            }
+            item(key = "about") {
+                Section(stringResource(R.string.settings_about)) {
+                    ValueRow(stringResource(R.string.settings_version), BuildConfig.VERSION_NAME)
+                    Divider()
+                    ValueRow(stringResource(R.string.settings_license), stringResource(R.string.settings_license_value))
+                    Divider()
+                    LinkRow(
+                        stringResource(R.string.settings_open_source),
+                        subtitle = stringResource(R.string.settings_open_source_value),
+                        onClick = { licenses = true },
+                    )
+                    Divider()
+                    ValueRow(
+                        stringResource(R.string.settings_map_data),
+                        stringResource(R.string.settings_map_data_value),
+                    )
+                }
             }
         }
     }

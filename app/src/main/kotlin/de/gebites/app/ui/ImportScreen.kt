@@ -6,17 +6,11 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.asPaddingValues
-import androidx.compose.foundation.layout.calculateEndPadding
-import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
@@ -29,7 +23,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -66,38 +59,29 @@ fun ImportScreen(
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalGebitesColors.current
-    val insets = WindowInsets.safeDrawing.asPaddingValues()
-    val layoutDirection = LocalLayoutDirection.current
-    LazyColumn(
-        modifier
-            .fillMaxSize()
-            .background(colors.ground),
-        contentPadding =
-            PaddingValues(
-                start = insets.calculateStartPadding(layoutDirection) + 16.dp,
-                top = insets.calculateTopPadding() + 16.dp,
-                end = insets.calculateEndPadding(layoutDirection) + 16.dp,
-                bottom = insets.calculateBottomPadding() + 16.dp,
-            ),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        item(key = "header") { ScreenHeader(stringResource(R.string.import_title), onBack) }
-        item(key = "hint") {
-            Text(
-                stringResource(R.string.import_hint),
-                Modifier
-                    .fillMaxWidth()
-                    .boardCard(colors)
-                    .padding(horizontal = 20.dp, vertical = 14.dp),
-                style = MaterialTheme.typography.bodyLarge,
-                color = colors.ink,
-            )
-        }
-        if (state.working) item(key = "working") { WorkingRow() }
-        state.error?.let { error -> item(key = "error") { NoticeCard(stringResource(errorText(error))) } }
-        item(key = "gpx") { GpxCard(enabled = !state.working, onChooseGpx) }
-        item(key = "health") {
-            HealthCard(state.health, !state.working, onInstallHealth, onAllowHealth, onRetryHealth, onSession)
+    HeaderedScreen(stringResource(R.string.import_title), onBack, modifier) { padding ->
+        LazyColumn(
+            Modifier.fillMaxSize(),
+            contentPadding = padding,
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            item(key = "hint") {
+                Text(
+                    stringResource(R.string.import_hint),
+                    Modifier
+                        .fillMaxWidth()
+                        .boardCard(colors)
+                        .padding(horizontal = 20.dp, vertical = 14.dp),
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = colors.ink,
+                )
+            }
+            if (state.working) item(key = "working") { WorkingRow() }
+            state.error?.let { error -> item(key = "error") { NoticeCard(stringResource(errorText(error))) } }
+            item(key = "gpx") { GpxCard(enabled = !state.working, onChooseGpx) }
+            item(key = "health") {
+                HealthCard(state.health, !state.working, onInstallHealth, onAllowHealth, onRetryHealth, onSession)
+            }
         }
     }
 }
@@ -354,7 +338,7 @@ private fun SecondaryText(
 
 /** A primary blue pill button. */
 @Composable
-private fun PillButton(
+fun PillButton(
     label: String,
     enabled: Boolean,
     onClick: () -> Unit,

@@ -144,7 +144,8 @@ with its own leaderboard.
   gap of more than 30 s at more than 7 m/s on average (a vehicle) splits the
   track like a pause. Phone and server apply the same rule. The app asks
   (once, then at most daily while it matters) to exempt it from battery
-  optimisation via the settings, and the background job reports a run whose
+  optimisation, with the system's one-tap prompt and the battery settings as
+  the fallback, and the background job reports a run whose
   recording was stopped by the system ("Run interrupted").
   Notifications by polling the server (platform JobScheduler) and posting local
   notifications. No Play services, no Firebase.

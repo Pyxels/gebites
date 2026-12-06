@@ -62,11 +62,13 @@ old name.
   may be off.
 - Before the first run, and again (at most once a day) while battery
   optimisation is on or background use is restricted, the app explains why
-  Android may stop a run with the screen off and links to the settings and to
-  [dontkillmyapp.com](https://dontkillmyapp.com) for steps on your phone.
-  "Don't show again" turns it off. The app's settings (the gear in the standings)
-  always show whether battery optimisation is on and background use is
-  restricted, with the same links.
+  Android may stop a run with the screen off. "Allow running in the
+  background" opens the system's one-tap prompt to turn battery optimisation
+  off; the battery settings and
+  [dontkillmyapp.com](https://dontkillmyapp.com) (steps for your phone) are
+  linked too. "Don't show again" turns it off. The app's settings (the gear in
+  the standings) always show whether battery optimisation is on and background
+  use is restricted, with the same button and links.
 - If Android stops the app anyway, the run is kept. Opening the app resumes
   it, and the background sync posts "Run interrupted: tap to resume" when it
   finds such a run. The recording notification says "GPS lost" after 30

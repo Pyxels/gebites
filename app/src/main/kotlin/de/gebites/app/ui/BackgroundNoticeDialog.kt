@@ -24,7 +24,8 @@ data class BackgroundNoticeUi(
 
 /**
  * Why the app must be allowed to run in the background, what stands in the way now, and the settings to change it.
- * Before a run, "Start run" and "Don't show again" both start it; dismissing starts nothing.
+ * Before a run, "Start run" and "Don't show again" both start it; dismissing starts nothing. While battery optimisation
+ * is on, [onAllow] (the system's one-tap prompt) is the main way out; the battery settings stay as the second.
  */
 @Composable
 fun BackgroundNoticeDialog(
@@ -32,6 +33,7 @@ fun BackgroundNoticeDialog(
     onContinue: () -> Unit,
     onNeverAgain: () -> Unit,
     onDismiss: () -> Unit,
+    onAllow: () -> Unit,
     onBatterySettings: () -> Unit,
     onAppSettings: () -> Unit,
     onHelp: () -> Unit,
@@ -63,6 +65,9 @@ fun BackgroundNoticeDialog(
                     }
                 lines.forEach {
                     Text(stringResource(it), style = MaterialTheme.typography.bodyMedium, color = colors.ink)
+                }
+                if (status.batteryOptimized) {
+                    PillButton(stringResource(R.string.background_allow), enabled = true, onClick = onAllow)
                 }
                 TextButton(onClick = onBatterySettings) { Text(stringResource(R.string.background_battery_settings)) }
                 if (status.backgroundRestricted) {

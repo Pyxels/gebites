@@ -1,14 +1,17 @@
 package de.gebites.app
 
 import android.Manifest
+import android.annotation.SuppressLint
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Color
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
@@ -90,7 +93,11 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
+        // The theme is light, the map too: dark status and navigation bar icons everywhere, whatever the system's mode
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT),
+        )
         vm = ViewModelProvider(this, MainViewModel.factory(graph))[MainViewModel::class.java]
         feedback = ViewModelProvider(this, FeedbackViewModel.factory(graph))[FeedbackViewModel::class.java]
         // Not again after a rotation: the confirmation is in the VM's state already
@@ -150,6 +157,7 @@ class MainActivity : ComponentActivity() {
                     onOpenSettings = vm::openSettings,
                     onCloseSettings = vm::closeSettings,
                     background = backgroundStatus,
+                    onAllowBackground = ::askForUnrestrictedBattery,
                     onBatterySettings = ::openBatterySettings,
                     onBackgroundHelp = ::openBackgroundHelp,
                     myRuns = myRuns,
@@ -175,6 +183,7 @@ class MainActivity : ComponentActivity() {
                             passBackgroundNotice(start = notice.beforeRun)
                         },
                         onDismiss = vm::closeBackgroundNotice,
+                        onAllow = ::askForUnrestrictedBattery,
                         onBatterySettings = ::openBatterySettings,
                         onAppSettings = ::openAppSettings,
                         onHelp = ::openBackgroundHelp,
@@ -389,6 +398,20 @@ class MainActivity : ComponentActivity() {
 
     private fun openAppSettings() {
         open(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)))
+    }
+
+    /**
+     * The system's one-tap prompt to turn battery optimisation off for gebites; the battery settings where a phone
+     * lacks it. The answer shows in onResume, which reads the status again. Lint's BatteryLife is about Google Play's
+     * policy for this prompt, and gebites is not distributed there.
+     */
+    @SuppressLint("BatteryLife")
+    private fun askForUnrestrictedBattery() {
+        try {
+            startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, "package:$packageName".toUri()))
+        } catch (_: ActivityNotFoundException) {
+            openBatterySettings()
+        }
     }
 
     /** The list of apps and their battery optimisation; the app's own details where a phone lacks it. */

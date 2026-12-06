@@ -209,8 +209,9 @@
     <string name="background_title">Keep recording with the screen off</string>
     <string name="background_text">To save battery, Android may stop gebites while the screen is off. The run then stops recording until you open the app again: the way in between is missing, and loops you close there do not count.</string>
     <string name="background_ok">gebites may run in the background.</string>
-    <string name="background_battery_optimized">Battery optimisation is on. Set gebites to "Unrestricted" or "Not optimised".</string>
+    <string name="background_battery_optimized">Battery optimisation is on. Allow gebites to run in the background, or set it to \"Unrestricted\" or \"Not optimised\" in the battery settings.</string>
     <string name="background_restricted">Background use is restricted. Allow it in the app\'s battery settings.</string>
+    <string name="background_allow">Allow running in the background</string>
     <string name="background_battery_settings">Battery settings</string>
     <string name="background_app_settings">App settings</string>
     <string name="background_help">Steps for your phone (dontkillmyapp.com)</string>
