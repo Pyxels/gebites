@@ -9,14 +9,27 @@ const val M2_MINUTES_PER_POINT = 10_000.0 * 1_440
 /** Guards Double sums like 0.99999999 when flooring to whole points. */
 private const val POINTS_EPSILON = 1e-6
 
-/** One player's place in a season: [areaM2] is the land held in the last scored minute. */
+/** Below this many points the app shows one decimal, so a fresh claim visibly counts up. */
+const val DECIMAL_POINTS_BELOW = 10
+
+/**
+ * One player's place in a season: [areaM2] is the land held in the last scored minute. [shownTenths] is the score
+ * as shown, in tenths of a point: floored to 0.1 below [DECIMAL_POINTS_BELOW] points, else to whole points.
+ */
 data class Standing(
     val playerId: String,
     val rank: Int,
     val points: Long,
     val exactPoints: Double,
     val areaM2: Double,
+    val shownTenths: Long = shownTenths(exactPoints),
 )
+
+/** [exact] points as shown, in tenths: one decimal below [DECIMAL_POINTS_BELOW] points, whole points above. */
+fun shownTenths(exact: Double): Long {
+    val whole = floor(exact + POINTS_EPSILON).toLong()
+    return if (whole < DECIMAL_POINTS_BELOW) floor(exact * 10 + POINTS_EPSILON).toLong() else whole * 10
+}
 
 /** A season's standings, best first; [final] once the season has ended. */
 data class Standings(
@@ -66,7 +79,7 @@ object Scoring {
             }
         val sorted =
             unranked.sortedWith(
-                compareByDescending<Standing> { it.points }
+                compareByDescending<Standing> { it.shownTenths }
                     .thenByDescending { it.exactPoints }
                     .thenBy { it.playerId },
             )
@@ -74,7 +87,7 @@ object Scoring {
         var rank = 0
         val rows =
             sorted.mapIndexed { i, s ->
-                if (i == 0 || s.points != sorted[i - 1].points) rank = i + 1
+                if (i == 0 || s.shownTenths != sorted[i - 1].shownTenths) rank = i + 1
                 s.copy(rank = rank)
             }
         return Standings(season, rows, now >= seasonEnd)

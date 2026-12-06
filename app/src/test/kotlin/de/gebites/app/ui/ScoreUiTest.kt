@@ -43,7 +43,7 @@ class ScoreUiTest {
                 .map { it.owner.id }
                 .toSet(),
         )
-        assertTrue(score.current.rows.all { it.points == 0L && it.rank == 1 })
+        assertTrue(score.current.rows.all { it.pointsTenths == 0L && it.rank == 1 })
     }
 
     @Test

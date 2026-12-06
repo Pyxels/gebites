@@ -182,7 +182,7 @@ private fun StandingCard(
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
-                formatPointsCompact(standing.points),
+                formatPointsCompact(standing.pointsTenths),
                 style = boardText(17.sp, FontWeight.W900),
                 color = colors.ink,
                 maxLines = 1,

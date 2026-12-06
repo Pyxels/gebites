@@ -36,7 +36,9 @@ with its own leaderboard.
 4. Land stays yours forever, until someone else encircles it. No decay, no
    activity requirement.
 5. Score is land held over time, counted continuously: 1 point per hectare
-   (10,000 m2) per day held, accrued to the minute.
+   (10,000 m2) per day held, accrued to the minute. Below 10 points the score
+   shows one decimal, so a fresh claim visibly counts up; ranks follow the
+   shown score.
 6. A month is a season. At month end the scores are frozen into the history and
    everyone starts at 0 points again. The land stays as it is. Months follow
    German time (Europe/Berlin).

@@ -19,7 +19,8 @@ import java.time.temporal.ChronoUnit
 data class StandingUi(
     val rank: Int,
     val owner: OwnerUi,
-    val points: Long,
+    /** Points as shown, in tenths (see [formatPoints]). */
+    val pointsTenths: Long,
     val areaM2: Double,
 )
 
@@ -64,7 +65,7 @@ fun buildScoreUi(
     playerIds: Set<String> = emptySet(),
 ): ScoreUi {
     fun Standings.toUi() =
-        SeasonUi(season, rows.map { StandingUi(it.rank, resolve(it.playerId), it.points, it.areaM2) }, final)
+        SeasonUi(season, rows.map { StandingUi(it.rank, resolve(it.playerId), it.shownTenths, it.areaM2) }, final)
     val players = playerIds + listOfNotNull(meId)
     val current = Scoring.standings(timeline, Season.of(nowMs), nowMs, players = players).toUi()
     return ScoreUi(

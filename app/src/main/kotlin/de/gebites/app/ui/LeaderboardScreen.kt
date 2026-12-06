@@ -219,7 +219,7 @@ private fun PastSeasonCard(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                Points(winner.points)
+                Points(winner.pointsTenths)
             }
         }
     }
@@ -270,7 +270,7 @@ private fun StandingRow(
                 color = colors.inkSecondary,
             )
         }
-        Points(standing.points)
+        Points(standing.pointsTenths)
     }
 }
 

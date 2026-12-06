@@ -1,5 +1,6 @@
 package de.gebites.app.ui
 
+import de.gebites.core.score.DECIMAL_POINTS_BELOW
 import de.gebites.core.score.Season
 import java.time.Instant
 import java.time.Month
@@ -38,18 +39,27 @@ fun formatHa(m2: Double): String {
     return String.format(Locale.ENGLISH, pattern, ha)
 }
 
-/** Points with thousands separators, for example "1,284". */
-fun formatPoints(points: Long): String = String.format(Locale.ENGLISH, "%,d", points)
+/**
+ * Points from tenths ([de.gebites.core.score.shownTenths]): one decimal below 10 points ("0.3", "9.9"), else whole
+ * with thousands separators ("1,284").
+ */
+fun formatPoints(tenths: Long): String =
+    if (tenths < DECIMAL_POINTS_BELOW * 10L) {
+        String.format(Locale.ENGLISH, "%d.%d", tenths / 10, tenths % 10)
+    } else {
+        String.format(Locale.ENGLISH, "%,d", tenths / 10)
+    }
 
 private const val COMPACT_FROM = 10_000L
 private const val THOUSAND = 1_000L
 private const val MILLION = 1_000_000L
 
-/** Points for the narrow strip: as [formatPoints] below 10,000, else floored to 0.1k ("12.3k") or 0.1M ("1.2M"). */
-fun formatPointsCompact(points: Long): String {
+/** Points from tenths for the narrow strip: as [formatPoints] below 10,000, else floored to 0.1k ("12.3k") or 0.1M. */
+fun formatPointsCompact(tenths: Long): String {
+    val points = tenths / 10
     val (unit, suffix) =
         when {
-            points < COMPACT_FROM -> return formatPoints(points)
+            points < COMPACT_FROM -> return formatPoints(tenths)
             points < MILLION -> THOUSAND to "k"
             else -> MILLION to "M"
         }

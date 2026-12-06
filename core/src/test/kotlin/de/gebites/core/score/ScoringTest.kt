@@ -117,7 +117,7 @@ class ScoringTest {
 
     @Test
     fun tiesShareTheShownRank() {
-        // At now = 1 day: a 5.5, b 5.2, c 5.2 (exact equal, id order), d 3
+        // At now = 1 day: a 5.5, b 5.2, c 5.2 (exact equal, id order), d 3. Below 10 points one decimal shows
         val t =
             listOf(
                 entry("2026-12-01T00:00:00Z", "a" to 5.5 * HA, "b" to 5.2 * HA, "c" to 5.2 * HA, "d" to 3 * HA),
@@ -125,7 +125,17 @@ class ScoringTest {
         val s = Scoring.standings(t, dec, ms("2026-12-02T00:00:00Z"))
         assertEquals(listOf("a", "b", "c", "d"), s.rows.map { it.playerId })
         assertEquals(listOf(5L, 5L, 5L, 3L), s.rows.map { it.points })
-        assertEquals(listOf(1, 1, 1, 4), s.rows.map { it.rank })
+        assertEquals(listOf(55L, 52L, 52L, 30L), s.rows.map { it.shownTenths })
+        assertEquals(listOf(1, 2, 2, 4), s.rows.map { it.rank })
+        // From 10 points on whole points show, so 15.5 and 15.2 tie
+        val big =
+            Scoring.standings(
+                listOf(entry("2026-12-01T00:00:00Z", "a" to 15.5 * HA, "b" to 15.2 * HA)),
+                dec,
+                ms("2026-12-02T00:00:00Z"),
+            )
+        assertEquals(listOf(150L, 150L), big.rows.map { it.shownTenths })
+        assertEquals(listOf(1, 1), big.rows.map { it.rank })
         val two =
             Scoring.standings(
                 listOf(entry("2026-12-01T00:00:00Z", "x" to 2 * HA, "y" to 2 * HA, "z" to HA)),

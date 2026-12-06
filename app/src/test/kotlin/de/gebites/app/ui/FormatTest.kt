@@ -29,12 +29,17 @@ class FormatTest {
 
     @Test
     fun points() {
-        assertEquals("0", formatPoints(0))
-        assertEquals("1,284", formatPoints(1284))
-        assertEquals("9,999", formatPointsCompact(9_999))
-        assertEquals("12.3k", formatPointsCompact(12_345))
-        assertEquals("999.9k", formatPointsCompact(999_999))
-        assertEquals("1.2M", formatPointsCompact(1_250_000))
+        // Tenths: one decimal below 10 points, whole points from 10 on
+        assertEquals("0.0", formatPoints(0))
+        assertEquals("0.3", formatPoints(3))
+        assertEquals("9.9", formatPoints(99))
+        assertEquals("10", formatPoints(100))
+        assertEquals("1,284", formatPoints(12_840))
+        assertEquals("0.3", formatPointsCompact(3))
+        assertEquals("9,999", formatPointsCompact(99_990))
+        assertEquals("12.3k", formatPointsCompact(123_450))
+        assertEquals("999.9k", formatPointsCompact(9_999_990))
+        assertEquals("1.2M", formatPointsCompact(12_500_000))
     }
 
     @Test
