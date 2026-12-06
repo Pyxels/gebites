@@ -15,12 +15,18 @@ import java.io.IOException
 /**
  * What the phone knows from the server besides the claims: the [players], the server's [results] per uploaded run
  * id, and the runs it [rejected] (run id to error code). Run files stay as saved; this is their upload status.
+ *
+ * Notifications: claims up to [lastNotifiedSeq] were looked at for land taken from this player (null: no baseline
+ * yet, the next sync sets one without notifying), and [unseenTaken] is the land taken per taker id (m²) since the
+ * app was last open. Both live here so registering and rejoining reset them with the rest.
  */
 @Serializable
 data class SyncData(
     val players: List<PlayerDto> = emptyList(),
     val results: Map<String, UploadResult> = emptyMap(),
     val rejected: Map<String, String> = emptyMap(),
+    val lastNotifiedSeq: Long? = null,
+    val unseenTaken: Map<String, Double> = emptyMap(),
 )
 
 /** The runs not yet uploaded: neither a result nor rejected. */

@@ -5,11 +5,13 @@ import de.gebites.app.account.IdentityStore
 import de.gebites.app.account.Prefill
 import de.gebites.app.net.ApiError
 import de.gebites.app.net.GebitesApi
+import de.gebites.app.notify.LandNotifier
 import de.gebites.app.run.ClaimLog
 import de.gebites.app.run.RunStore
 import de.gebites.app.run.claimOf
 import de.gebites.app.run.squareLoop
 import de.gebites.core.RecordedRun
+import de.gebites.core.api.ApiLimits
 import de.gebites.core.api.ClaimDto
 import de.gebites.core.api.PlayerDto
 import de.gebites.core.api.RegisterRequest
@@ -20,7 +22,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.Rule
 import org.junit.rules.TemporaryFolder
 import java.io.File
@@ -50,6 +54,33 @@ private class FakeIdentity(
     override fun prefill(): Prefill = prefill
 }
 
+/** Records each [show] with the baseline persisted at that moment ([persistedSeq] reads the file). */
+private class FakeNotifier(
+    private val persistedSeq: () -> Long?,
+) : LandNotifier {
+    class Shown(
+        val totals: Map<String, Double>,
+        val fresh: Set<String>,
+        val players: List<PlayerDto>,
+        val persistedSeq: Long?,
+    )
+
+    val shown = ArrayList<Shown>()
+    var cleared = 0
+
+    override fun show(
+        totals: Map<String, Double>,
+        fresh: Set<String>,
+        players: List<PlayerDto>,
+    ) {
+        shown += Shown(totals, fresh, players, persistedSeq())
+    }
+
+    override fun clear() {
+        cleared++
+    }
+}
+
 private class FakeApi : GebitesApi {
     val uploaded = ArrayList<String>()
     val uploads = ArrayList<RunUpload>()
@@ -58,6 +89,7 @@ private class FakeApi : GebitesApi {
     var players = listOf(PlayerDto("p1", "Ann", 0))
     var failUpload: (String) -> ApiError? = { null }
     var failPlayers: ApiError? = null
+    var failClaims: (Long) -> ApiError? = { null }
     var lastRegister: RegisterRequest? = null
     var register: (
         RegisterRequest,
@@ -85,6 +117,7 @@ private class FakeApi : GebitesApi {
         limit: Int,
     ): List<ClaimDto> {
         claimCalls += after
+        failClaims(after)?.let { throw it }
         return claims.filter { it.seq > after }.take(limit)
     }
 }
@@ -101,6 +134,13 @@ class SyncEngineTest {
     private val claimLog by lazy { ClaimLog(tmp.root) { now } }
     private val syncStore by lazy { SyncStore(tmp.root) { now } }
     private var apiArgs: Pair<String, String?>? = null
+    private val notifier =
+        FakeNotifier {
+            SyncStore(tmp.root)
+                .also { it.load() }
+                .state.value.lastNotifiedSeq
+        }
+    private var foreground = false
 
     private val engine by lazy {
         SyncEngine(
@@ -114,7 +154,9 @@ class SyncEngineTest {
             syncStore,
             { now },
             CoroutineScope(Dispatchers.Unconfined),
-        )
+            Dispatchers.Unconfined,
+            notifier,
+        ) { foreground }
     }
 
     private fun saveRun(
@@ -367,5 +409,178 @@ class SyncEngineTest {
                 .map { it.relativeTo(tmp.root).path }
                 .toSet()
         assertEquals(setOf("runs/a.json"), left)
+    }
+
+    private val bob = PlayerDto("p2", "Bob", 1)
+
+    /** My square (seq 1), then Bob's claims over it from seq 2 on. */
+    private fun bobTakes(vararg seqs: Long) {
+        api.claims = api.claims + seqs.map { claimOf(it, playerId = "p2") }
+    }
+
+    private fun meRetakes(seq: Long) {
+        api.claims = api.claims + claimOf(seq)
+    }
+
+    @Test
+    fun firstSyncSetsTheBaselineWithoutNotifying() {
+        api.players = listOf(PlayerDto("p1", "Ann", 0), bob)
+        // The backlog: Bob already took my land before this phone ever synced
+        api.claims = listOf(claimOf(1))
+        bobTakes(2)
+        engine.syncOnce()
+        assertTrue(notifier.shown.isEmpty())
+        assertEquals(2L, syncStore.state.value.lastNotifiedSeq)
+        assertTrue(
+            syncStore.state.value.unseenTaken
+                .isEmpty(),
+        )
+    }
+
+    @Test
+    fun landTakenNotifiesOnceAndAccumulates() {
+        api.players = listOf(PlayerDto("p1", "Ann", 0), bob)
+        api.claims = listOf(claimOf(1))
+        engine.syncOnce()
+        bobTakes(2)
+        engine.syncOnce()
+        assertEquals(1, notifier.shown.size)
+        val first = notifier.shown.single()
+        assertEquals(setOf("p2"), first.fresh)
+        // At most once: the new baseline was on disk before anything showed
+        assertEquals(2L, first.persistedSeq)
+        assertEquals(40_000.0, first.totals.getValue("p2"), 400.0)
+        assertEquals(api.players, first.players)
+        assertEquals(2L, syncStore.state.value.lastNotifiedSeq)
+        // Nothing new: nothing shown again
+        engine.syncOnce()
+        assertEquals(1, notifier.shown.size)
+        // I take it back, Bob takes it again: the totals add up until the app is opened
+        meRetakes(3)
+        bobTakes(4)
+        engine.syncOnce()
+        assertEquals(2, notifier.shown.size)
+        assertEquals(
+            80_000.0,
+            notifier.shown
+                .last()
+                .totals
+                .getValue("p2"),
+            800.0,
+        )
+        assertEquals(
+            80_000.0,
+            syncStore.state.value.unseenTaken
+                .getValue("p2"),
+            800.0,
+        )
+        // Persisted before showing (at most once): a fresh store reads the new baseline
+        assertEquals(
+            4L,
+            SyncStore(tmp.root)
+                .also { it.load() }
+                .state.value.lastNotifiedSeq,
+        )
+    }
+
+    @Test
+    fun appOpenedClearsTheUnseenTotals() {
+        api.claims = listOf(claimOf(1))
+        engine.syncOnce()
+        bobTakes(2)
+        engine.syncOnce()
+        assertTrue(
+            syncStore.state.value.unseenTaken
+                .isNotEmpty(),
+        )
+        runBlocking { engine.appOpened() }
+        assertTrue(
+            syncStore.state.value.unseenTaken
+                .isEmpty(),
+        )
+        assertEquals(1, notifier.cleared)
+        // The next notification counts only what was taken after
+        meRetakes(3)
+        bobTakes(4)
+        engine.syncOnce()
+        assertEquals(
+            40_000.0,
+            notifier.shown
+                .last()
+                .totals
+                .getValue("p2"),
+            400.0,
+        )
+    }
+
+    @Test
+    fun rejoinResetsTheBaseline() {
+        api.claims = listOf(claimOf(1))
+        engine.syncOnce()
+        runBlocking { engine.rejoin() }
+        assertNull(syncStore.state.value.lastNotifiedSeq)
+        bobTakes(2)
+        val joined = runBlocking { engine.register("http://server", "Ann", 0, "code") }
+        assertEquals(JoinResult.Joined, joined)
+        engine.syncOnce()
+        // Bob's claim came before this registration's first sync: backlog, not news
+        assertTrue(notifier.shown.isEmpty())
+        assertEquals(2L, syncStore.state.value.lastNotifiedSeq)
+    }
+
+    @Test
+    fun inTheForegroundTheAppIsToldInstead() {
+        api.claims = listOf(claimOf(1))
+        engine.syncOnce()
+        foreground = true
+        bobTakes(2)
+        engine.syncOnce()
+        assertTrue(notifier.shown.isEmpty())
+        assertTrue(
+            syncStore.state.value.unseenTaken
+                .isEmpty(),
+        )
+        assertEquals(2L, syncStore.state.value.lastNotifiedSeq)
+        val told = runBlocking { withTimeoutOrNull(1_000) { engine.takenWhileOpen.first() } }
+        assertEquals(40_000.0, told?.get("p2") ?: 0.0, 400.0)
+    }
+
+    @Test
+    fun myOwnClaimsNeverNotify() {
+        api.claims = listOf(claimOf(1))
+        engine.syncOnce()
+        meRetakes(2)
+        engine.syncOnce()
+        assertTrue(notifier.shown.isEmpty())
+        assertEquals(2L, syncStore.state.value.lastNotifiedSeq)
+    }
+
+    @Test
+    fun claimsFromAFailedSyncNotifyOnceLater() {
+        api.claims = listOf(claimOf(1))
+        engine.syncOnce()
+        // A full first page (Bob takes my land at seq 2), then the network fails on the second page
+        bobTakes(*(2L..ApiLimits.CLAIMS_PAGE + 2L).toList().toLongArray())
+        val pageTwo = 1L + ApiLimits.CLAIMS_PAGE
+        api.failClaims = { after -> if (after == pageTwo) ApiError.Network(IOException("gone")) else null }
+        engine.syncOnce()
+        assertEquals(pageTwo, claimLog.lastSeq)
+        assertTrue(notifier.shown.isEmpty())
+        assertEquals(1L, syncStore.state.value.lastNotifiedSeq)
+        // The next sync fetches the rest; the claims appended before the failure count once
+        api.failClaims = { null }
+        engine.syncOnce()
+        assertEquals(1, notifier.shown.size)
+        assertEquals(
+            40_000.0,
+            notifier.shown
+                .single()
+                .totals
+                .getValue("p2"),
+            400.0,
+        )
+        assertEquals(ApiLimits.CLAIMS_PAGE + 2L, syncStore.state.value.lastNotifiedSeq)
+        engine.syncOnce()
+        assertEquals(1, notifier.shown.size)
     }
 }

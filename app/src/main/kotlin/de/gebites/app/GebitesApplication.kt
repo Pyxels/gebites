@@ -2,6 +2,7 @@ package de.gebites.app
 
 import android.app.Application
 import android.content.Context
+import de.gebites.app.sync.SyncJob
 import kotlinx.coroutines.launch
 import org.maplibre.android.MapLibre
 
@@ -17,13 +18,20 @@ class GebitesApplication : Application() {
         // A run cut off by the process dying comes back as recording (off the main thread: loop replay); the
         // activity restarts the service once it is done
         scope.launch { graph.recorder.restore() }
-        // The files first, then the sync loop (it reads them); requests made meanwhile wait in its channel
+        // The files first, then the sync loop and the background job (they read them); requests made meanwhile wait
         scope.launch {
-            graph.claimLog.load()
-            graph.syncStore.load()
-            graph.runStore.refresh()
+            try {
+                graph.notifier.createChannel()
+                graph.claimLog.load()
+                graph.syncStore.load()
+                graph.runStore.refresh()
+            } finally {
+                graph.ready.complete(Unit)
+            }
             graph.sync.start()
         }
+        // The periodic background sync, which also tells about land taken (idempotent; persisted across reboots)
+        scope.launch { SyncJob.schedule(this@GebitesApplication) }
     }
 }
 

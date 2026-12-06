@@ -3,14 +3,18 @@ package de.gebites.app.ui
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.unit.dp
 import de.gebites.app.account.Prefill
 import de.gebites.app.imports.HealthSession
 import de.gebites.app.run.RecordingState
@@ -118,6 +122,19 @@ fun GebitesRoot(
             )
         } else {
             MapScreen(ui, score, onRun, onOpenLeaderboard, onOpenImport, onOpenAppSettings, onSync, onJoinAgain)
+        }
+        // The Map and Run screens place the notice themselves; on the others it floats at the bottom
+        val placesOwnMessage = screen == Screen.Run || screen == Screen.Map
+        if (!placesOwnMessage) {
+            ui.message?.let {
+                MessageCard(
+                    it,
+                    Modifier
+                        .align(Alignment.BottomCenter)
+                        .safeDrawingPadding()
+                        .padding(horizontal = 14.dp, vertical = 16.dp),
+                )
+            }
         }
     }
 }

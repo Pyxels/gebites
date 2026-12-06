@@ -4,6 +4,8 @@ import de.gebites.app.account.Identity
 import de.gebites.app.account.IdentityStore
 import de.gebites.app.net.ApiError
 import de.gebites.app.net.GebitesApi
+import de.gebites.app.notify.LandNotifier
+import de.gebites.app.notify.TakenNotices
 import de.gebites.app.run.ClaimLog
 import de.gebites.app.run.RunStore
 import de.gebites.core.api.ApiLimits
@@ -14,9 +16,11 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -54,8 +58,9 @@ sealed interface JoinResult {
 typealias ApiFactory = (url: String, token: String?) -> GebitesApi
 
 /**
- * Uploads saved runs the server has not seen, then pulls the players and the claims after the last one held. One
- * sync at a time: [requestSync] signals a conflated channel that one coroutine in [scope] drains. Every result is
+ * Uploads saved runs the server has not seen, then pulls the players and the claims after the last one held, then
+ * tells the player about land others took (see [syncOnce]). One sync at a time: [requestSync] signals a conflated
+ * channel that one coroutine in [scope] drains, and [syncNow] (the background job) waits its turn. Every result is
  * persisted run by run, so a network error never loses anything.
  */
 class SyncEngine(
@@ -68,6 +73,10 @@ class SyncEngine(
     private val scope: CoroutineScope,
     /** Where [register] and [rejoin] do their network and file work, whatever thread calls them. */
     private val io: CoroutineDispatcher = Dispatchers.IO,
+    /** Posts the "land taken" notifications. */
+    private val notifier: LandNotifier,
+    /** True while the app is on screen: land taken then shows in the app ([takenWhileOpen]), not as a notification. */
+    private val isForeground: () -> Boolean = { false },
 ) {
     private val mutex = Mutex()
     private val signals = Channel<Unit>(Channel.CONFLATED)
@@ -79,20 +88,49 @@ class SyncEngine(
     /** When the last sync went through. */
     val lastOkMs: StateFlow<Long?> = mutableLastOk.asStateFlow()
 
+    private val takenSignals = Channel<Map<String, Double>>(Channel.CONFLATED)
+
+    /** Land taken from this player (taker id to m²) found by a sync while the app was on screen. One collector. */
+    val takenWhileOpen: Flow<Map<String, Double>> = takenSignals.receiveAsFlow()
+
     /** Starts the coroutine that syncs on each [requestSync]; call once. */
     fun start() {
         scope.launch {
             for (signal in signals) {
-                mutex.withLock {
-                    try {
-                        syncOnce()
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (_: RuntimeException) {
-                        // A bug or a claim the phone cannot replay: the next signal tries again
-                    }
-                }
+                mutex.withLock { syncGuarded() }
             }
+        }
+    }
+
+    /** One sync now, after any running one; for the background job. Returns when it is done. */
+    suspend fun syncNow(): Unit =
+        withContext(io) {
+            mutex.withLock { syncGuarded() }
+        }
+
+    /**
+     * The app came on screen: the land taken while it was away has been seen. Clears [SyncData.unseenTaken] and the
+     * notifications, after any running sync (so one that posted just before is cleared too).
+     */
+    suspend fun appOpened(): Unit =
+        withContext(io) {
+            mutex.withLock {
+                try {
+                    syncStore.update { it.copy(unseenTaken = emptyMap()) }
+                } catch (_: IOException) {
+                    // Then the next notification also counts the old totals; nothing worse
+                }
+                notifier.clear()
+            }
+        }
+
+    private fun syncGuarded() {
+        try {
+            syncOnce()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: RuntimeException) {
+            // A bug or a claim the phone cannot replay: the next signal tries again
         }
     }
 
@@ -123,6 +161,7 @@ class SyncEngine(
                 val page = api.claims(claimLog.lastSeq, ApiLimits.CLAIMS_PAGE)
                 claimLog.append(page)
             } while (page.size >= ApiLimits.CLAIMS_PAGE)
+            notifyTaken(me.playerId)
             mutableLastOk.value = clock()
             // Runs still waiting on a server error: the chip says so, the next sync retries
             mutableStatus.value = if (uploadsFailed) SyncStatus.Offline(offlineSince ?: clock()) else SyncStatus.Idle
@@ -138,6 +177,46 @@ class SyncEngine(
             mutableStatus.value = SyncStatus.Idle
         } finally {
             if (mutableStatus.value == SyncStatus.Running) mutableStatus.value = SyncStatus.Idle
+        }
+    }
+
+    /**
+     * Tells the player about land other players took since [SyncData.lastNotifiedSeq], from the replayed log.
+     *
+     * - No baseline yet (the first sync after registering, rejoining or installing): the baseline becomes the last
+     *   seq held and nothing is told, so the backlog of the world never notifies.
+     * - The new baseline and the totals are written before anything shows: a crash after that loses a notification
+     *   rather than repeating it (at most once).
+     * - On screen the totals of this sync go to [takenWhileOpen]; otherwise they add up in [SyncData.unseenTaken]
+     *   until the app is opened, and the notifier shows them.
+     */
+    private fun notifyTaken(meId: String) {
+        val last = syncStore.state.value.lastNotifiedSeq
+        val seq = claimLog.lastSeq
+        if (last == null) {
+            syncStore.update { it.copy(lastNotifiedSeq = seq) }
+            return
+        }
+        if (seq <= last) return
+        val taken =
+            TakenNotices.collect(
+                claimLog.state.value.effects.values,
+                meId,
+                last,
+            )
+        val open = isForeground()
+        syncStore.update {
+            it.copy(
+                lastNotifiedSeq = seq,
+                unseenTaken = if (open) emptyMap() else TakenNotices.merge(it.unseenTaken, taken),
+            )
+        }
+        if (taken.isEmpty()) return
+        if (open) {
+            takenSignals.trySend(taken)
+        } else {
+            val data = syncStore.state.value
+            notifier.show(data.unseenTaken, taken.keys, data.players)
         }
     }
 

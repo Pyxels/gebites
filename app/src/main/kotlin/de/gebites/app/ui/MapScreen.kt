@@ -337,9 +337,34 @@ fun MessageCard(
 ) {
     val text =
         when (message) {
-            UiMessage.TooShort -> stringResource(R.string.run_too_short)
-            UiMessage.SaveFailed -> stringResource(R.string.run_save_failed)
-            UiMessage.StartFailed -> stringResource(R.string.run_start_failed)
+            UiMessage.TooShort -> {
+                stringResource(R.string.run_too_short)
+            }
+
+            UiMessage.SaveFailed -> {
+                stringResource(R.string.run_save_failed)
+            }
+
+            UiMessage.StartFailed -> {
+                stringResource(R.string.run_start_failed)
+            }
+
+            is UiMessage.LandTaken -> {
+                if (message.takers == 1) {
+                    stringResource(
+                        R.string.land_taken_by,
+                        message.name ?: stringResource(R.string.land_taken_someone),
+                        formatHa(message.m2),
+                    )
+                } else {
+                    pluralStringResource(
+                        R.plurals.land_taken_many,
+                        message.takers,
+                        message.takers,
+                        formatHa(message.m2),
+                    )
+                }
+            }
         }
     NoticeCard(text, modifier)
 }

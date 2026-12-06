@@ -6,7 +6,6 @@ compose-bom = "2026.09.00"
 activity-compose = "1.13.0"
 core-ktx = "1.19.1"
 lifecycle = "2.11.1"
-work = "2.12.0"
 health-connect = "1.1.0"
 maplibre = "13.8.0"
 kotlinx-serialization = "1.13.0"
@@ -26,7 +25,6 @@ androidx-activity-compose = { module = "androidx.activity:activity-compose", ver
 androidx-core-ktx = { module = "androidx.core:core-ktx", version.ref = "core-ktx" }
 androidx-lifecycle-runtime-compose = { module = "androidx.lifecycle:lifecycle-runtime-compose", version.ref = "lifecycle" }
 androidx-lifecycle-viewmodel-compose = { module = "androidx.lifecycle:lifecycle-viewmodel-compose", version.ref = "lifecycle" }
-androidx-work-runtime = { module = "androidx.work:work-runtime", version.ref = "work" }
 androidx-health-connect = { module = "androidx.health.connect:connect-client", version.ref = "health-connect" }
 # The plain android-sdk 13.x artifact is the Vulkan build and requires Vulkan; the OpenGL build runs everywhere
 maplibre-android = { module = "org.maplibre.gl:android-sdk-opengl", version.ref = "maplibre" }

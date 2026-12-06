@@ -141,4 +141,14 @@
     <string name="health_rationale_title">Health Connect in gebites</string>
     <string name="health_rationale_body">gebites reads your exercise sessions (runs, walks and hikes) of the last 24 hours, so you can pick one to import. The route of a session is read only when you pick it and allow it. The route is uploaded to your gebites server, where it claims land on the shared map like a recorded run. Nothing is written to Health Connect.</string>
     <string name="close">Close</string>
+    <string name="land_channel_name">Land taken</string>
+    <string name="land_channel_description">Tells you when someone takes your land</string>
+    <string name="land_taken_by">%1$s took %2$s ha from you</string>
+    <string name="land_taken_someone">Someone</string>
+    <string name="land_taken_hint">Run a loop around it to take it back</string>
+    <string name="land_taken_summary">Your land was taken</string>
+    <plurals name="land_taken_many">
+        <item quantity="one">%1$d player took %2$s ha from you</item>
+        <item quantity="other">%1$d players took %2$s ha from you</item>
+    </plurals>
 </resources>

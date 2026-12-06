@@ -7,6 +7,8 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- The background sync job is persisted across reboots -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <!-- Health Connect import: exercise sessions; routes come through a consent dialog per session -->
     <uses-permission android:name="android.permission.health.READ_EXERCISE" />
 
@@ -61,6 +63,10 @@
             android:name=".run.LocationService"
             android:exported="false"
             android:foregroundServiceType="location" />
+        <service
+            android:name=".sync.SyncJobService"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
     </application>
 
 </manifest>

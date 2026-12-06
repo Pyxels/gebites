@@ -76,6 +76,16 @@ sealed interface UiMessage {
     data object SaveFailed : UiMessage
 
     data object StartFailed : UiMessage
+
+    /**
+     * Land was taken while the app was open: [takers] players took [m2] in all; with one taker, [name] is theirs
+     * (null when the player list does not know them yet).
+     */
+    data class LandTaken(
+        val name: String?,
+        val m2: Double,
+        val takers: Int,
+    ) : UiMessage
 }
 
 /** Location permission is missing or only approximate; [openSettings] when asking again will not help. */
@@ -237,6 +247,9 @@ data class ImportUi(
 
 private const val MESSAGE_MS = 3_000L
 
+/** Land taken is news worth a longer look. */
+private const val LAND_MESSAGE_MS = 6_000L
+
 class MainViewModel(
     private val recorder: RunRecorder,
     runStore: RunStore,
@@ -257,6 +270,10 @@ class MainViewModel(
     private val importOpen = MutableStateFlow(false)
     private val mutableImport = MutableStateFlow(ImportUi())
     private val consentRequests = Channel<String>(Channel.BUFFERED)
+    private val joinedEvents = Channel<Unit>(Channel.CONFLATED)
+
+    /** One event per successful Join (kept until the activity, maybe a recreated one, collects it). */
+    val joined: Flow<Unit> = joinedEvents.receiveAsFlow()
     private var healthJob: Job? = null
 
     /** The session waiting for Health Connect's route consent. Main thread only. */
@@ -332,6 +349,23 @@ class MainViewModel(
             SharingStarted.WhileSubscribed(5_000),
             UiState(recorder.state.value, runStore.runs.value, identity = identityStore.identity.value),
         )
+
+    init {
+        // Land taken while the app is open: a notice on the map instead of a notification
+        viewModelScope.launch {
+            sync.takenWhileOpen.collect { totals -> landTakenMessage(totals)?.let { show(it, LAND_MESSAGE_MS) } }
+        }
+    }
+
+    private fun landTakenMessage(totals: Map<String, Double>): UiMessage.LandTaken? {
+        val top = totals.maxByOrNull { it.value } ?: return null
+        val name =
+            owners.value
+                .resolve(top.key)
+                .name
+                ?.takeUnless { it == UNKNOWN_NAME }
+        return UiMessage.LandTaken(name, totals.values.sum(), totals.size)
+    }
 
     /** The live score, recomputed on each new claim, player change and minute; apart from [ui] for the tick. */
     val score: StateFlow<ScoreUi> =
@@ -683,6 +717,7 @@ class MainViewModel(
                     JoinResult.LocalFailure -> FirstStartError.Failed
                     is JoinResult.Failed -> errorOf(result.error)
                 }
+            if (result == JoinResult.Joined) joinedEvents.trySend(Unit)
             // The id belongs to an earlier attempt the server took: the next try starts afresh
             if ((result as? JoinResult.Failed)?.error.let {
                     it is ApiError.Http && it.code == "registration_conflict"
@@ -732,12 +767,15 @@ class MainViewModel(
             else -> FirstStartError.Failed
         }
 
-    private fun show(m: UiMessage) {
+    private fun show(
+        m: UiMessage,
+        ms: Long = MESSAGE_MS,
+    ) {
         messageJob?.cancel()
         message.value = m
         messageJob =
             viewModelScope.launch {
-                delay(MESSAGE_MS)
+                delay(ms)
                 message.value = null
             }
     }

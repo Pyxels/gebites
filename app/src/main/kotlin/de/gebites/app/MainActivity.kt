@@ -39,6 +39,9 @@ class MainActivity : ComponentActivity() {
     private lateinit var vm: MainViewModel
     private var resumeJob: Job? = null
 
+    /** Asked once right after joining; the answer needs no handling (no notification is ever owed). */
+    private val notificationRequest = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
+
     private val permissionRequest =
         registerForActivityResult(RequestMultiplePermissions()) { result ->
             if (result[Manifest.permission.ACCESS_FINE_LOCATION] == true || hasFineLocation()) {
@@ -119,6 +122,12 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+        // Right after a successful Join: ask for notifications (land taken), once, if not allowed yet
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                vm.joined.collect { askForNotifications() }
+            }
+        }
         // Sync while visible: now (app start included) and every minute
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -128,6 +137,29 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        // On screen: land taken shows as a notice here; what was taken meanwhile has now been seen
+        graph.foreground = true
+        val graph = graph
+        graph.appScope.launch {
+            graph.ready.await()
+            graph.sync.appOpened()
+        }
+    }
+
+    override fun onStop() {
+        // A rotation stops this activity and starts the next at once: the app stays on screen meanwhile
+        if (!isChangingConfigurations) graph.foreground = false
+        super.onStop()
+    }
+
+    private fun askForNotifications() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+        if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) return
+        launchSafely { notificationRequest.launch(Manifest.permission.POST_NOTIFICATIONS) }
     }
 
     override fun onResume() {

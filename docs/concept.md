@@ -75,7 +75,7 @@ with its own leaderboard.
 - Map: MapLibre with OpenStreetMap based vector tiles (for example OpenFreeMap).
   No API key.
 - Location: platform LocationManager (GPS provider) in a foreground service.
-  Notifications later by polling the server (WorkManager) and posting local
+  Notifications by polling the server (platform JobScheduler) and posting local
   notifications. No Play services, no Firebase.
 - Backend: small Kotlin server (Ktor) with a database. It is the one place that
   decides who owns what.

@@ -7,11 +7,13 @@ import de.gebites.app.imports.HealthConnectSource
 import de.gebites.app.imports.RunImporter
 import de.gebites.app.net.ApiClient
 import de.gebites.app.net.GebitesApi
+import de.gebites.app.notify.AndroidLandNotifier
 import de.gebites.app.run.ClaimLog
 import de.gebites.app.run.RunRecorder
 import de.gebites.app.run.RunStore
 import de.gebites.app.sync.SyncEngine
 import de.gebites.app.sync.SyncStore
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -40,5 +42,25 @@ class AppGraph(
     val importer = RunImporter(runStore, clock)
     val health = HealthConnectSource(context)
 
-    val sync = SyncEngine(identity, apiFor, runStore, claimLog, syncStore, clock, appScope)
+    /** Completed once the start-up loading of the claim log, sync file and runs is done; syncs wait for it. */
+    val ready = CompletableDeferred<Unit>()
+
+    /** True while the main activity is started: land taken then shows in the app, not as a notification. */
+    @Volatile
+    var foreground = false
+
+    val notifier = AndroidLandNotifier(context)
+
+    val sync =
+        SyncEngine(
+            identity,
+            apiFor,
+            runStore,
+            claimLog,
+            syncStore,
+            clock,
+            appScope,
+            notifier = notifier,
+            isForeground = { foreground },
+        )
 }
