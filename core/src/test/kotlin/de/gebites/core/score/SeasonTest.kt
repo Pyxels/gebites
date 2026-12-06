@@ -1,6 +1,7 @@
 package de.gebites.core.score
 
 import java.time.Instant
+import java.util.Locale
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -10,16 +11,42 @@ class SeasonTest {
     private fun ms(iso: String) = Instant.parse(iso).toEpochMilli()
 
     @Test
-    fun ofCutsAtUtcMonthStart() {
-        assertEquals(Season(2026, 12), Season.of(ms("2026-12-31T23:59:59.999Z")))
-        assertEquals(Season(2027, 1), Season.of(ms("2027-01-01T00:00:00Z")))
+    fun ofCutsAtBerlinMidnight() {
+        assertEquals(Season(2026, 12), Season.of(ms("2026-11-30T23:30:00Z")))
+        assertEquals(Season(2026, 11), Season.of(ms("2026-11-30T22:59:59.999Z")))
+        assertEquals(Season(2027, 1), Season.of(ms("2026-12-31T23:00:00Z")))
+        assertEquals(Season(2026, 12), Season.of(ms("2026-12-31T22:59:59.999Z")))
     }
 
     @Test
     fun startAndEnd() {
         val dec = Season(2026, 12)
-        assertEquals(ms("2026-12-01T00:00:00Z"), dec.startMs)
-        assertEquals(ms("2027-01-01T00:00:00Z"), dec.endMs)
+        assertEquals(ms("2026-11-30T23:00:00Z"), dec.startMs)
+        assertEquals(ms("2026-12-31T23:00:00Z"), dec.endMs)
+        // Summer time: midnight is 22:00 UTC
+        assertEquals(ms("2027-06-30T22:00:00Z"), Season(2027, 7).startMs)
+    }
+
+    @Test
+    fun dstMonths() {
+        val mar = Season(2027, 3)
+        assertEquals(31L * 86_400_000 - 3_600_000, mar.endMs - mar.startMs)
+        assertEquals(ms("2027-03-31T22:00:00Z"), Season(2027, 4).startMs)
+        val oct = Season(2026, 10)
+        assertEquals(31L * 86_400_000 + 3_600_000, oct.endMs - oct.startMs)
+        assertEquals(ms("2026-10-31T23:00:00Z"), Season(2026, 11).startMs)
+    }
+
+    @Test
+    fun startsAreWholeMinutesOneOrTwoHoursBeforeUtc() {
+        for (year in 2020..2040) {
+            for (month in 1..12) {
+                val start = Season(year, month).startMs
+                assertEquals(0L, start % MS_PER_MINUTE, "$year-$month")
+                val utcMidnight = ms(String.format(Locale.ROOT, "%04d-%02d-01T00:00:00Z", year, month))
+                assertTrue(utcMidnight - start in setOf(3_600_000L, 7_200_000L), "$year-$month")
+            }
+        }
     }
 
     @Test

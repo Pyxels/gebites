@@ -38,7 +38,8 @@ with its own leaderboard.
 5. Score is land held over time, counted continuously: 1 point per hectare
    (10,000 m2) per day held, accrued to the minute.
 6. A month is a season. At month end the scores are frozen into the history and
-   everyone starts at 0 points again. The land stays as it is.
+   everyone starts at 0 points again. The land stays as it is. Months follow
+   German time (Europe/Berlin).
 7. Claims take effect when the run is saved and synced, not at the moment the
    loop closes. During the run, loops are shown live on your own screen only.
    If two runs overlap, the one saved later wins the overlap.

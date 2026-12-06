@@ -6,6 +6,7 @@ import de.gebites.core.territory.TimelineEntry
 import de.gebites.core.territory.World
 import de.gebites.core.territory.land
 import java.time.Instant
+import java.time.LocalDateTime
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -15,6 +16,14 @@ private const val HA = 10_000.0
 
 class ScoringTest {
     private fun ms(iso: String) = Instant.parse(iso).toEpochMilli()
+
+    /** Epoch ms of a wall-clock time in German time, like "2026-12-15T00:00". */
+    private fun berlin(local: String) =
+        LocalDateTime
+            .parse(local)
+            .atZone(SEASON_ZONE)
+            .toInstant()
+            .toEpochMilli()
 
     private fun entry(
         iso: String,
@@ -75,13 +84,14 @@ class ScoringTest {
         val atJan = listOf(entry("2027-01-01T00:00:00Z", "a" to big))
         assertEquals(mapOf(), points(atJan, dec, "2027-01-01T00:10:00Z"))
         assertEquals(mapOf("a" to 10L), points(atJan, jan, "2027-01-01T00:10:00Z"))
-        val lastMinute = listOf(entry("2026-12-31T23:59:00Z", "a" to big))
+        // 23:59 on New Year's Eve in Berlin
+        val lastMinute = listOf(entry("2026-12-31T22:59:00Z", "a" to big))
         assertEquals(mapOf("a" to 1L), points(lastMinute, dec, "2027-01-05T00:00:00Z"))
     }
 
     @Test
     fun resetKeepsLand() {
-        val t = listOf(entry("2026-12-15T00:00:00Z", "a" to 10 * HA))
+        val t = listOf(TimelineEntry(berlin("2026-12-15T00:00"), mapOf("a" to 10 * HA)))
         val janS = Scoring.standings(t, jan, ms("2027-01-02T00:00:00Z"))
         assertEquals(10L, janS.rows.single().points)
         val decS = Scoring.standings(t, dec, ms("2027-01-02T00:00:00Z"))
@@ -143,7 +153,7 @@ class ScoringTest {
 
     @Test
     fun historyRange() {
-        val t = listOf(entry("2026-10-20T00:00:00Z", "a" to HA))
+        val t = listOf(TimelineEntry(berlin("2026-10-20T00:00"), mapOf("a" to HA)))
         val h = Scoring.history(t, ms("2026-12-06T00:00:00Z"))
         assertEquals(listOf(Season(2026, 11), Season(2026, 10)), h.map { it.season })
         assertTrue(h.all { it.final })

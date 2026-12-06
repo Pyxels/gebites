@@ -52,12 +52,20 @@ class ScoreUiTest {
 
         fun at(iso: String) = daysLeft(dec, Instant.parse(iso).toEpochMilli())
         assertEquals(25, at("2026-12-06T00:00:00Z"))
-        assertEquals(25, at("2026-12-06T23:59:59Z"))
+        // 23:59:59 in Berlin; an hour later it is Dec 7 there
+        assertEquals(25, at("2026-12-06T22:59:59Z"))
+        assertEquals(24, at("2026-12-06T23:00:00Z"))
         // 47 hours before the end is still two calendar days, not one
         assertEquals(2, at("2026-12-29T01:00:00Z"))
         assertEquals(1, at("2026-12-30T01:00:00Z"))
         assertEquals(0, at("2026-12-31T00:00:00Z"))
-        assertEquals(0, at("2026-12-31T23:59:59Z"))
+        assertEquals(0, at("2026-12-31T22:59:59Z"))
+        // 00:30 on Dec 1 in Berlin is already December, with 30 days to go
+        val early = Instant.parse("2026-11-30T23:30:00Z").toEpochMilli()
+        assertEquals(dec, Season.of(early))
+        assertEquals(30, daysLeft(Season.of(early), early))
+        // Midnight in Berlin: the January season has begun
+        assertEquals(Season(2027, 1), Season.of(Instant.parse("2026-12-31T23:00:00Z").toEpochMilli()))
     }
 
     @Test

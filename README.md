@@ -18,7 +18,7 @@ you hold it, and each month is a season with its own leaderboard.
   not count.
 - Land stays yours until someone else runs a loop around it.
 - You score 1 point per hectare per day you hold it, counted every minute.
-- Each calendar month (UTC) is a season: points start at 0, land stays.
+- Each calendar month (German time, Europe/Berlin) is a season: points start at 0, land stays.
 - Land is claimed when the run is saved and synced, not while you run. If two
   runs overlap, the one synced later wins. Imported runs must have ended less
   than 24 hours ago.

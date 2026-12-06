@@ -3,11 +3,10 @@ package de.gebites.core.score
 import java.time.Instant
 import java.time.YearMonth
 import java.time.ZoneId
-import java.time.ZoneOffset
 import java.util.Locale
 
-/** The zone seasons are cut in: the one switch (Europe/Berlin later is one line). */
-val SEASON_ZONE: ZoneId = ZoneOffset.UTC
+/** Calendar months in German time (CET/CEST); phone and server must agree, so nothing else may pick a zone. */
+val SEASON_ZONE: ZoneId = ZoneId.of("Europe/Berlin")
 
 const val MS_PER_MINUTE = 60_000L
 
