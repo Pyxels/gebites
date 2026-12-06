@@ -10,6 +10,14 @@ import de.gebites.app.AppGraph
 import de.gebites.app.BuildConfig
 import de.gebites.app.account.Identity
 import de.gebites.app.account.IdentityStore
+import de.gebites.app.imports.HealthConnectSource
+import de.gebites.app.imports.HealthSession
+import de.gebites.app.imports.HealthStatus
+import de.gebites.app.imports.ImportError
+import de.gebites.app.imports.ImportResult
+import de.gebites.app.imports.RoutePoint
+import de.gebites.app.imports.RouteRead
+import de.gebites.app.imports.RunImporter
 import de.gebites.app.net.ApiError
 import de.gebites.app.net.GebitesApi
 import de.gebites.app.net.ServerUrl
@@ -39,7 +47,9 @@ import de.gebites.core.territory.World
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -47,11 +57,14 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.locationtech.jts.geom.MultiPolygon
+import java.io.IOException
+import java.io.InputStream
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
@@ -83,6 +96,9 @@ sealed interface SummaryStatus {
     ) : SummaryStatus
 }
 
+/** How the run of a summary came about. */
+enum class SummaryKind { Recorded, Imported, AlreadyImported }
+
 /** What a saved run did, shown until dismissed (not persisted: the land is on the map anyway). */
 @Immutable
 data class RunSummary(
@@ -99,6 +115,7 @@ data class RunSummary(
     /** The run's points, for the map behind. */
     val track: List<TrackPoint>,
     val status: SummaryStatus,
+    val kind: SummaryKind = SummaryKind.Recorded,
 )
 
 /** Why joining did not work. */
@@ -134,6 +151,8 @@ sealed interface Screen {
 
     data object Leaderboard : Screen
 
+    data object Import : Screen
+
     data class Summary(
         val summary: RunSummary,
     ) : Screen
@@ -149,6 +168,7 @@ data class UiState(
     val summary: RunSummary? = null,
     val territory: TerritoryRender = TerritoryRender.EMPTY,
     val leaderboardOpen: Boolean = false,
+    val importOpen: Boolean = false,
     val identity: Identity? = null,
     val syncStatus: SyncStatus = SyncStatus.Idle,
     /** Saved runs not yet uploaded. */
@@ -158,7 +178,7 @@ data class UiState(
 ) {
     /**
      * Recording shows the Run screen; else First start until registered; else a pending summary; else the open
-     * leaderboard; else the Map.
+     * Import screen; else the open leaderboard; else the Map.
      */
     val screen: Screen
         get() =
@@ -166,6 +186,7 @@ data class UiState(
                 recording is RecordingState.Recording -> Screen.Run
                 identity == null -> Screen.FirstStart
                 summary != null -> Screen.Summary(summary)
+                importOpen -> Screen.Import
                 leaderboardOpen -> Screen.Leaderboard
                 else -> Screen.Map
             }
@@ -179,6 +200,39 @@ private class SummaryDraft(
     val run: RecordedRun,
     val loops: Int,
     val preview: ClaimEffect?,
+    val kind: SummaryKind,
+)
+
+/** A Health Connect session as listed: [imported] when its run is saved already. */
+@Immutable
+data class HealthSessionUi(
+    val session: HealthSession,
+    val imported: Boolean,
+)
+
+/** The Health Connect card of the Import screen. */
+sealed interface HealthUi {
+    data object Checking : HealthUi
+
+    data object Unavailable : HealthUi
+
+    data object NeedsInstall : HealthUi
+
+    data object NeedsPermission : HealthUi
+
+    data class Sessions(
+        val sessions: List<HealthSessionUi>,
+    ) : HealthUi
+
+    data object Failed : HealthUi
+}
+
+/** The Import screen: progress, the last error, and the Health Connect card. */
+@Immutable
+data class ImportUi(
+    val working: Boolean = false,
+    val error: ImportError? = null,
+    val health: HealthUi = HealthUi.Checking,
 )
 
 private const val MESSAGE_MS = 3_000L
@@ -192,12 +246,27 @@ class MainViewModel(
     private val sync: SyncEngine,
     private val apiFor: (String, String?) -> GebitesApi,
     private val clock: () -> Long,
+    private val importer: RunImporter,
+    private val health: HealthConnectSource,
     private val allowHttp: Boolean = BuildConfig.DEBUG,
 ) : ViewModel() {
     private val message = MutableStateFlow<UiMessage?>(null)
     private val permissionProblem = MutableStateFlow<PermissionProblem?>(null)
     private val summaryDraft = MutableStateFlow<SummaryDraft?>(null)
     private val leaderboardOpen = MutableStateFlow(false)
+    private val importOpen = MutableStateFlow(false)
+    private val mutableImport = MutableStateFlow(ImportUi())
+    private val consentRequests = Channel<String>(Channel.BUFFERED)
+    private var healthJob: Job? = null
+
+    /** The session waiting for Health Connect's route consent. Main thread only. */
+    private var consentSession: String? = null
+
+    /** The Import screen's state. */
+    val importUi: StateFlow<ImportUi> = mutableImport
+
+    /** Session ids whose route needs Health Connect's consent dialog; the activity launches it. */
+    val routeConsentRequests: Flow<String> = consentRequests.receiveAsFlow()
     private val mutableFirstStart = MutableStateFlow(FirstStartState())
     private var messageJob: Job? = null
     private var checkJob: Job? = null
@@ -245,13 +314,14 @@ class MainViewModel(
     val ui: StateFlow<UiState> =
         combine(
             combine(recorder.state, runStore.runs, message, permissionProblem, ::UiState),
-            combine(summary, territory, leaderboardOpen, identityStore.identity, ::SummaryPart),
+            combine(summary, territory, leaderboardOpen, importOpen, identityStore.identity, ::SummaryPart),
             combine(sync.status, pendingRuns, pendingLand, ::SyncPart),
         ) { state, part, syncPart ->
             state.copy(
                 summary = part.summary,
                 territory = part.territory,
                 leaderboardOpen = part.leaderboardOpen,
+                importOpen = part.importOpen,
                 identity = part.identity,
                 syncStatus = syncPart.status,
                 pendingCount = syncPart.pending.size,
@@ -294,10 +364,7 @@ class MainViewModel(
             stopping = false
             when (result) {
                 is StopResult.Saved -> {
-                    claimCache[result.run.id] = result.claim
-                    val preview = withContext(Dispatchers.Default) { previewOf(result) }
-                    summaryDraft.value = SummaryDraft(result.run, result.loops.size, preview)
-                    sync.requestSync()
+                    showSummary(result.run, result.loops.size, result.claim, SummaryKind.Recorded)
                 }
 
                 StopResult.Discarded -> {
@@ -311,16 +378,43 @@ class MainViewModel(
         }
     }
 
+    /** Shows the summary of a saved [run] with the preview of its [claim], and syncs. */
+    private suspend fun showSummary(
+        run: RecordedRun,
+        loops: Int,
+        claim: MultiPolygon,
+        kind: SummaryKind,
+    ) {
+        claimCache[run.id] = claim
+        val preview = withContext(Dispatchers.Default) { previewOf(run.id, claim) }
+        summaryDraft.value = SummaryDraft(run, loops, preview, kind)
+        sync.requestSync()
+    }
+
+    /** [showSummary] for a run that comes without its loops (imports): they are detected here. */
+    private suspend fun showImported(
+        run: RecordedRun,
+        kind: SummaryKind,
+    ) {
+        val loops = withContext(Dispatchers.Default) { LoopDetector.detect(run.points) }
+        val claim =
+            claimCache[run.id] ?: withContext(Dispatchers.Default) { LoopDetector.claimGeometry(loops) }
+        showSummary(run, loops.size, claim, kind)
+    }
+
     /** What the run's claim would do on top of the land as this phone knows it: the summary until the sync. */
-    private fun previewOf(saved: StopResult.Saved): ClaimEffect? {
+    private fun previewOf(
+        runId: String,
+        claim: MultiPolygon,
+    ): ClaimEffect? {
         val me = identityStore.identity.value?.playerId ?: return null
-        if (saved.claim.isEmpty) return null
+        if (claim.isEmpty) return null
         return try {
             val claims = claimLog.state.value.claims
             val seq = (claims.lastOrNull()?.seq ?: 0) + 1
             World
                 .replay(claims)
-                .apply(ClaimDto(seq, me, saved.run.id, clock(), GeoCodec.toCoords(saved.claim)))
+                .apply(ClaimDto(seq, me, runId, clock(), GeoCodec.toCoords(claim)))
         } catch (_: RuntimeException) {
             // Geometry trouble: no preview, the server's numbers follow
             null
@@ -333,6 +427,180 @@ class MainViewModel(
 
     fun closeLeaderboard() {
         leaderboardOpen.value = false
+    }
+
+    /** Opens the Import screen and looks at Health Connect. */
+    fun openImport() {
+        importOpen.value = true
+        mutableImport.update { it.copy(error = null) }
+        refreshHealth()
+    }
+
+    /** Back in the app (for example from installing Health Connect): its state may have changed. */
+    fun onResume() {
+        if (importOpen.value) refreshHealth()
+    }
+
+    fun closeImport() {
+        importOpen.value = false
+        healthJob?.cancel()
+    }
+
+    /** Imports the GPX file [open] gives (read on IO, at most [RunImporter.MAX_GPX_BYTES]). */
+    fun importGpx(open: () -> InputStream?) {
+        val me = identityStore.identity.value?.playerId ?: return
+        if (mutableImport.value.working) return
+        mutableImport.update { it.copy(working = true, error = null) }
+        viewModelScope.launch {
+            val result =
+                withContext(Dispatchers.IO) {
+                    try {
+                        val bytes = open()?.use { RunImporter.readCapped(it) ?: TOO_LARGE }
+                        when {
+                            bytes == null -> ImportResult.Failed(ImportError.ReadFailed)
+                            bytes === TOO_LARGE -> ImportResult.Failed(ImportError.TooLarge)
+                            else -> importer.importGpx(bytes, me)
+                        }
+                    } catch (_: IOException) {
+                        ImportResult.Failed(ImportError.ReadFailed)
+                    } catch (_: RuntimeException) {
+                        // A provider's SecurityException, or any parser bug: an error, never a crash
+                        ImportResult.Failed(ImportError.ReadFailed)
+                    }
+                }
+            finishImport(result)
+        }
+    }
+
+    /** Reads Health Connect's state and, with access, the sessions of the last 24 hours. */
+    fun refreshHealth() {
+        healthJob?.cancel()
+        healthJob =
+            viewModelScope.launch {
+                val me = identityStore.identity.value?.playerId
+                val state =
+                    withContext(Dispatchers.IO) {
+                        try {
+                            when (health.status()) {
+                                HealthStatus.Unavailable -> {
+                                    HealthUi.Unavailable
+                                }
+
+                                HealthStatus.NeedsInstall -> {
+                                    HealthUi.NeedsInstall
+                                }
+
+                                HealthStatus.Available -> {
+                                    if (!health.hasPermission()) {
+                                        HealthUi.NeedsPermission
+                                    } else {
+                                        val sessions = health.recentSessions(clock())
+                                        HealthUi.Sessions(
+                                            sessions.map { s ->
+                                                val imported =
+                                                    me != null && importer.importedHealthRun(s.id, me) != null
+                                                HealthSessionUi(s, imported)
+                                            },
+                                        )
+                                    }
+                                }
+                            }
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (_: Exception) {
+                            // Health Connect throws RemoteException, SecurityException, IllegalStateException and more
+                            HealthUi.Failed
+                        }
+                    }
+                mutableImport.update { it.copy(health = state) }
+            }
+    }
+
+    /** A tapped session: its summary when imported already, else its route is read (asking for consent if needed). */
+    fun importHealthSession(session: HealthSession) {
+        val me = identityStore.identity.value?.playerId ?: return
+        if (mutableImport.value.working) return
+        mutableImport.update { it.copy(working = true, error = null) }
+        viewModelScope.launch {
+            val already = withContext(Dispatchers.IO) { importer.importedHealthRun(session.id, me) }
+            if (already != null) return@launch finishImport(ImportResult.AlreadyImported(already))
+            val route =
+                withContext(Dispatchers.IO) {
+                    try {
+                        health.route(session.id)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        null
+                    }
+                }
+            when (route) {
+                is RouteRead.Points -> {
+                    importRoute(session.id, route.points, me)
+                }
+
+                RouteRead.NeedsConsent -> {
+                    consentSession = session.id
+                    consentRequests.send(session.id)
+                }
+
+                RouteRead.NoRoute -> {
+                    finishImport(ImportResult.Failed(ImportError.NoRoute))
+                }
+
+                null -> {
+                    finishImport(ImportResult.Failed(ImportError.HealthFailed))
+                }
+            }
+        }
+    }
+
+    /** Health Connect's consent dialog answered: the route's points, or null when it was not allowed. */
+    fun onRouteConsent(points: List<RoutePoint>?) {
+        val id = consentSession ?: return
+        consentSession = null
+        val me = identityStore.identity.value?.playerId ?: return
+        if (points == null) {
+            mutableImport.update { it.copy(working = false, error = ImportError.RouteDenied) }
+            return
+        }
+        viewModelScope.launch { importRoute(id, points, me) }
+    }
+
+    private suspend fun importRoute(
+        sessionId: String,
+        points: List<RoutePoint>,
+        me: String,
+    ) {
+        val result =
+            withContext(Dispatchers.IO) {
+                try {
+                    importer.importHealth(sessionId, points, me)
+                } catch (_: RuntimeException) {
+                    ImportResult.Failed(ImportError.HealthFailed)
+                }
+            }
+        finishImport(result)
+    }
+
+    private suspend fun finishImport(result: ImportResult) {
+        when (result) {
+            is ImportResult.Imported -> {
+                showImported(result.run, SummaryKind.Imported)
+                mutableImport.update { it.copy(working = false) }
+                importOpen.value = false
+            }
+
+            is ImportResult.AlreadyImported -> {
+                showImported(result.run, SummaryKind.AlreadyImported)
+                mutableImport.update { it.copy(working = false) }
+                importOpen.value = false
+            }
+
+            is ImportResult.Failed -> {
+                mutableImport.update { it.copy(working = false, error = result.error) }
+            }
+        }
     }
 
     fun dismissSummary() {
@@ -477,6 +745,9 @@ class MainViewModel(
     companion object {
         private const val SERVER_ERROR = 500
 
+        /** Marks a file over the size cap (compared by identity). */
+        private val TOO_LARGE = ByteArray(0)
+
         fun factory(graph: AppGraph): ViewModelProvider.Factory =
             viewModelFactory {
                 initializer {
@@ -489,6 +760,8 @@ class MainViewModel(
                         graph.sync,
                         graph.apiFor,
                         graph.clock,
+                        graph.importer,
+                        graph.health,
                     )
                 }
             }
@@ -499,6 +772,7 @@ private class SummaryPart(
     val summary: RunSummary?,
     val territory: TerritoryRender,
     val leaderboardOpen: Boolean,
+    val importOpen: Boolean,
     val identity: Identity?,
 )
 
@@ -536,5 +810,6 @@ private fun SummaryDraft.toSummary(
         takenFrom = takenFrom.map { (id, m2) -> owners.resolve(id) to m2 },
         track = run.points,
         status = status,
+        kind = kind,
     )
 }

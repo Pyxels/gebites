@@ -3,6 +3,8 @@ package de.gebites.server
 import de.gebites.core.TrackPoint
 import de.gebites.core.api.ApiLimits
 import de.gebites.core.api.RegisterRequest
+import de.gebites.core.api.RunUpload
+import de.gebites.core.imports.Imports
 import de.gebites.core.score.Scoring
 import de.gebites.core.score.Season
 import de.gebites.core.territory.World
@@ -190,6 +192,35 @@ class GameServiceTest {
     }
 
     @Test
+    fun importsMustBeFresh() {
+        val s = service()
+        val a = assertNotNull(s.authenticate(s.join("Ann", 0).token))
+
+        // The square's points end at T0 (Dec 2025); shift them to end [endedAgoMs] before now
+        fun imported(
+            endedAgoMs: Long,
+            dx: Double = 0.0,
+        ): RunUpload {
+            val points = square(dx)
+            val shift = now - endedAgoMs - points.last().tMs
+            return upload(points.map { it.copy(tMs = it.tMs + shift) }).copy(imported = true)
+        }
+        val fresh = imported(60_000)
+        val accepted = s.upload(a, fresh)
+        assertEquals(1L, accepted.claim?.seq)
+        assertApi(422, "stale_import") { s.upload(a, imported(Imports.MAX_AGE_MS, dx = 300.0)) }
+        assertApi(422, "stale_import") { s.upload(a, imported(-10 * 60_000L, dx = 300.0)) }
+        // A retry long after the accepted import still gets the stored result
+        now += 25 * 60 * 60 * 1000L
+        assertEquals(accepted, s.upload(a, fresh))
+        // A recorded (not imported) run may be old
+        val old = upload(square(600.0))
+        assertTrue(now - old.endedAtMs > Imports.MAX_AGE_MS)
+        assertEquals(2L, s.upload(a, old).claim?.seq)
+        assertEquals(2, s.claimsAfter(0).size)
+    }
+
+    @Test
     fun runWithoutLoopIsStored() {
         val s = service()
         val a = assertNotNull(s.authenticate(s.join("Ann", 0).token))
@@ -271,12 +302,43 @@ class GameServiceTest {
         // Spans above a degree, the antimeridian, near the pole
         assertApi(400, "bad_run") { s.upload(a, upload(points + points.last().copy(lat = 53.6))) }
         assertApi(400, "bad_run") { s.upload(a, upload(points + points.last().copy(lon = 14.5))) }
-        val antimeridian = listOf(TrackPoint(10.0, 179.9, 1), TrackPoint(10.1, -179.9, 2), TrackPoint(10.0, 179.9, 3))
+        val t = points[0].tMs
+        val antimeridian =
+            listOf(TrackPoint(10.0, 179.9, t), TrackPoint(10.1, -179.9, t + 1), TrackPoint(10.0, 179.9, t + 2))
         assertApi(400, "bad_run") { s.upload(a, upload(antimeridian)) }
         val polar = points.map { it.copy(lat = it.lat + 33.0) }
         assertApi(400, "bad_run") { s.upload(a, upload(polar)) }
+        // Implausible import times: before 2020, over a day ahead, longer than 7 days; wild point times for any run
+        val day = 24 * 60 * 60 * 1000L
+        val imp = upload(points).copy(imported = true)
+        assertApi(400, "bad_run") { s.upload(a, imp.copy(startedAtMs = ApiLimits.EARLIEST_RUN_MS - 1)) }
+        assertApi(400, "bad_run") { s.upload(a, imp.copy(endedAtMs = now + day + 1)) }
+        assertApi(400, "bad_run") { s.upload(a, imp.copy(startedAtMs = points.last().tMs - 8 * day)) }
+        assertApi(400, "bad_run") { s.upload(a, upload(points + points.last().copy(tMs = Long.MIN_VALUE + 1))) }
+        assertApi(400, "bad_run") { s.upload(a, upload(points + points.last().copy(tMs = Long.MAX_VALUE))) }
+        // An import claiming to end near Long.MIN_VALUE is neither fresh nor plausible
+        val wrap =
+            upload(
+                points,
+            ).copy(startedAtMs = Long.MIN_VALUE + 1, endedAtMs = Long.MIN_VALUE + 1, imported = true)
+        assertApi(400, "bad_run") { s.upload(a, wrap) }
         assertEquals(emptyList(), s.claimsAfter(0))
         assertNull(diverged)
+    }
+
+    @Test
+    fun recordedRunsKeepLenientTimes() {
+        val s = service()
+        val a = assertNotNull(s.authenticate(s.join("Ann", 0).token))
+        val day = 24 * 60 * 60 * 1000L
+        val points = square()
+        // Resumed after process death and stopped 8 days later
+        assertEquals(1, s.upload(a, upload(points).copy(endedAtMs = points.last().tMs + 8 * day)).loops)
+        // A phone clock reset before 2020, or 2 days ahead
+        assertEquals(1, s.upload(a, upload(square(300.0)).copy(startedAtMs = 1_000)).loops)
+        assertEquals(1, s.upload(a, upload(square(600.0)).copy(endedAtMs = now + 2 * day)).loops)
+        // Point times outside the loose window still are bad_run
+        assertApi(400, "bad_run") { s.upload(a, upload(points + points.last().copy(tMs = 1))) }
     }
 
     private companion object {

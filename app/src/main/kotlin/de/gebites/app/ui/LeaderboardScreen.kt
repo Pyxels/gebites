@@ -91,7 +91,7 @@ fun LeaderboardScreen(
                 ),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            item(key = "header") { Header(onBack) }
+            item(key = "header") { ScreenHeader(stringResource(R.string.standings), onBack) }
             item(key = "current") { CurrentSeasonCard(score.current, score.nowMs) }
             item(key = "past") {
                 Text(
@@ -118,36 +118,6 @@ fun LeaderboardScreen(
                 )
             }
         }
-    }
-}
-
-@Composable
-private fun Header(
-    onBack: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val colors = LocalGebitesColors.current
-    Row(
-        modifier,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(
-            Modifier
-                .size(44.dp)
-                .boardCard(colors, CircleShape)
-                .clip(CircleShape)
-                .clickable(role = Role.Button, onClick = onBack),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                painterResource(R.drawable.ic_back),
-                contentDescription = stringResource(R.string.back),
-                modifier = Modifier.size(22.dp),
-                tint = colors.ink,
-            )
-        }
-        Text(stringResource(R.string.standings), style = MaterialTheme.typography.headlineMedium, color = colors.ink)
     }
 }
 

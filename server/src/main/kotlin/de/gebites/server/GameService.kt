@@ -16,6 +16,7 @@ import de.gebites.core.api.nameKey
 import de.gebites.core.api.normalizeName
 import de.gebites.core.geo.GeoCodec
 import de.gebites.core.geo.MultiPolygonCoords
+import de.gebites.core.imports.Imports
 import de.gebites.core.loop.LoopDetector
 import de.gebites.core.score.Scoring
 import de.gebites.core.score.Season
@@ -185,7 +186,9 @@ class GameService(
 
     /**
      * Stores [req] as [player]'s run and claims the land of its loops. Idempotent on the run id: a repeated upload
-     * returns the stored result; another player's run with that id is a conflict.
+     * returns the stored result; another player's run with that id is a conflict. An imported run must have ended
+     * less than 24 hours before, by the server's clock (rule 8), else 422 `stale_import`; this is checked after the
+     * idempotency branch, so a retry of an import accepted earlier still gets its stored result.
      */
     fun upload(
         player: PlayerRow,
@@ -193,6 +196,7 @@ class GameService(
     ): UploadResult {
         validate(req)
         lock.withLock { existing(player, req.id)?.let { return it } }
+        checkFresh(req)
         // CPU only, outside the lock
         val started = System.nanoTime()
         val loops = LoopDetector.detect(req.points)
@@ -210,6 +214,7 @@ class GameService(
         return lock.withLock {
             // The same id may have arrived meanwhile
             existing(player, req.id)?.let { return it }
+            checkFresh(req)
             val now = clock()
             val run =
                 RunRow(req.id, player.id, req.startedAtMs, req.endedAtMs, now, req.imported, loops.size, trackJson)
@@ -292,6 +297,12 @@ class GameService(
         return UploadResult(runId, run.loops, claim, effect.claimM2, effect.gainedM2, effect.takenFrom)
     }
 
+    private fun checkFresh(req: RunUpload) {
+        if (req.imported && !Imports.isFresh(req.endedAtMs, clock())) {
+            throw ApiException(422, "stale_import", "Imported runs must have ended in the last 24 hours")
+        }
+    }
+
     private fun validate(req: RunUpload) {
         fun bad(why: String): Nothing = throw ApiException(400, "bad_run", why)
         val canonical =
@@ -303,6 +314,19 @@ class GameService(
         if (!canonical) bad("The run id is no UUID")
         if (req.points.size !in 2..ApiLimits.MAX_POINTS) bad("A run needs 2 to ${ApiLimits.MAX_POINTS} points")
         if (req.endedAtMs < req.startedAtMs) bad("The run ends before it starts")
+        // Plausible times only (no subtraction of client values, so nothing wraps)
+        val now = clock()
+        // Imports only: a recorded run's start and end come from the phone's wall clock (which may be off) and a run
+        // resumed after process death may last days; bad_run is final on the phone, so those stay accepted
+        if (req.imported) {
+            val runTimes = ApiLimits.EARLIEST_RUN_MS..now + ApiLimits.MAX_RUN_AHEAD_MS
+            if (req.startedAtMs !in runTimes || req.endedAtMs !in runTimes) {
+                bad("The import's start or end time is implausible")
+            }
+            if (req.startedAtMs < req.endedAtMs - ApiLimits.MAX_RUN_DURATION_MS) bad("The import lasts over 7 days")
+        }
+        val pointTimes = ApiLimits.EARLIEST_POINT_MS..now + ApiLimits.MAX_POINT_AHEAD_MS
+        if (req.points.any { it.tMs !in pointTimes }) bad("A point's time is implausible")
         val max = ApiLimits.MAX_RUN_LAT
         for (p in req.points) {
             if (!p.lat.isFinite() || !p.lon.isFinite() || p.lat !in -max..max || p.lon !in -180.0..180.0) {

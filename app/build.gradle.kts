@@ -73,6 +73,8 @@ dependencies {
     implementation(libs.androidx.lifecycle.runtime.compose)
     implementation(libs.androidx.lifecycle.viewmodel.compose)
     implementation(libs.maplibre.android)
+    // Import from Health Connect (best effort; pulls in guava, about 3 to 4 MB)
+    implementation(libs.androidx.health.connect)
 
     testImplementation(libs.junit)
     testImplementation(libs.kotlin.test.junit)

@@ -43,6 +43,9 @@ class RunStore(
     /** Whether the run [id] has been saved. */
     fun has(id: String): Boolean = File(dir, "$id.json").isFile
 
+    /** The saved run [id], or null when it is missing or unreadable. */
+    fun load(id: String): RecordedRun? = File(dir, "$id.json").takeIf { it.isFile }?.let(::read)
+
     /** Every readable run file, oldest first; broken files are skipped. */
     fun loadAll(): List<RecordedRun> =
         dir

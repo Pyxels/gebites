@@ -1,0 +1,107 @@
+package de.gebites.app.imports
+
+import de.gebites.app.run.RunStore
+import de.gebites.app.run.squareLoop
+import de.gebites.core.TrackPoint
+import de.gebites.core.imports.Imports
+import de.gebites.core.loop.LoopDetector
+import org.junit.Rule
+import org.junit.rules.TemporaryFolder
+import java.time.Instant
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertIs
+import kotlin.test.assertNotEquals
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+class RunImporterTest {
+    @get:Rule
+    val tmp = TemporaryFolder()
+
+    /** 2026-12-06 12:00 UTC */
+    private var now = 1_796_558_400_000L
+    private val store by lazy { RunStore(tmp.root) }
+    private val importer by lazy { RunImporter(store) { now } }
+
+    /** The 4 ha test square as GPX, one point per second, ending [endedAgoMs] before now. */
+    private fun gpx(endedAgoMs: Long = 60_000): ByteArray {
+        val points = squareLoop()
+        val end = now - endedAgoMs
+        return buildString {
+            append("<?xml version=\"1.0\"?><gpx version=\"1.1\" xmlns=\"http://www.topografix.com/GPX/1/1\">")
+            append("<trk><trkseg>")
+            points.forEachIndexed { i, p ->
+                val t = Instant.ofEpochMilli(end - (points.size - 1 - i) * 1_000L)
+                append("<trkpt lat=\"${p.lat}\" lon=\"${p.lon}\"><time>$t</time></trkpt>")
+            }
+            append("</trkseg></trk></gpx>")
+        }.toByteArray()
+    }
+
+    @Test
+    fun gpxIsSavedAsImportedRun() {
+        val run = assertIs<ImportResult.Imported>(importer.importGpx(gpx(), "p1")).run
+        assertTrue(run.imported)
+        assertEquals(Imports.SOURCE_GPX, run.source)
+        assertEquals(now - 60_000, run.endedAtMs)
+        assertEquals(1, LoopDetector.detect(run.points).size)
+        assertEquals(run, store.load(run.id))
+        assertEquals(listOf(run), store.runs.value)
+        // Again: found by its id, nothing new saved
+        assertEquals(ImportResult.AlreadyImported(run), importer.importGpx(gpx(), "p1"))
+        assertEquals(1, store.loadAll().size)
+        // Another player importing the same file gets another id
+        val other = assertIs<ImportResult.Imported>(importer.importGpx(gpx(), "p2")).run
+        assertNotEquals(run.id, other.id)
+    }
+
+    @Test
+    fun staleRunIsNotSaved() {
+        assertEquals(
+            ImportResult.Failed(ImportError.Stale),
+            importer.importGpx(gpx(endedAgoMs = Imports.MAX_AGE_MS), "p1"),
+        )
+        assertTrue(store.loadAll().isEmpty())
+    }
+
+    @Test
+    fun badFiles() {
+        assertEquals(ImportResult.Failed(ImportError.NotGpx), importer.importGpx("PK\u0003\u0004".toByteArray(), "p1"))
+        assertEquals(
+            ImportResult.Failed(ImportError.NoTrack),
+            importer.importGpx("<gpx><wpt lat=\"1\" lon=\"1\"/></gpx>".toByteArray(), "p1"),
+        )
+        assertEquals(
+            ImportResult.Failed(ImportError.TooLarge),
+            importer.importGpx(ByteArray(RunImporter.MAX_GPX_BYTES + 1), "p1"),
+        )
+        assertTrue(store.loadAll().isEmpty())
+    }
+
+    @Test
+    fun readCapped() {
+        assertEquals(5, RunImporter.readCapped(ByteArray(5).inputStream(), max = 5)?.size)
+        assertNull(RunImporter.readCapped(ByteArray(6).inputStream(), max = 5))
+    }
+
+    @Test
+    fun healthRoute() {
+        val square = squareLoop()
+        val shift = now - 60_000 - square.last().tMs
+        val points =
+            square.mapIndexed { i, p -> RoutePoint(p.tMs + shift, p.lat, p.lon, if (i % 2 == 1) 4.5 else null) }
+        val run = assertIs<ImportResult.Imported>(importer.importHealth("session-1", points, "p1")).run
+        assertTrue(run.imported)
+        assertEquals(Imports.SOURCE_HEALTH_CONNECT, run.source)
+        assertEquals(Imports.runId(Imports.KIND_HEALTH_CONNECT, "p1", "session-1"), run.id)
+        assertEquals(TrackPoint(square[1].lat, square[1].lon, square[1].tMs + shift, 4.5f), run.points[1])
+        assertNull(run.points[0].acc)
+        assertEquals(run, importer.importedHealthRun("session-1", "p1"))
+        assertNull(importer.importedHealthRun("session-1", "p2"))
+        assertEquals(ImportResult.AlreadyImported(run), importer.importHealth("session-1", points, "p1"))
+        assertEquals(ImportResult.Failed(ImportError.NoRoute), importer.importHealth("session-2", emptyList(), "p1"))
+        assertFalse(store.has(Imports.runId(Imports.KIND_HEALTH_CONNECT, "p1", "session-2")))
+    }
+}

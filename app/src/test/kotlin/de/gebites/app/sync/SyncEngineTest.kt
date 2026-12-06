@@ -52,6 +52,7 @@ private class FakeIdentity(
 
 private class FakeApi : GebitesApi {
     val uploaded = ArrayList<String>()
+    val uploads = ArrayList<RunUpload>()
     var claims: List<ClaimDto> = emptyList()
     val claimCalls = ArrayList<Long>()
     var players = listOf(PlayerDto("p1", "Ann", 0))
@@ -75,6 +76,7 @@ private class FakeApi : GebitesApi {
     override fun uploadRun(u: RunUpload): UploadResult {
         failUpload(u.id)?.let { throw it }
         uploaded += u.id
+        uploads += u
         return UploadResult(u.id, 1, claimM2 = 40_000.0, gainedM2 = 40_000.0)
     }
 
@@ -200,6 +202,22 @@ class SyncEngineTest {
                 .isEmpty(),
         )
         assertEquals(SyncStatus.Idle, engine.status.value)
+    }
+
+    @Test
+    fun importedRunsUploadAsImportedAndStaleOnesAreRejected() {
+        saveRun("a", 1_000)
+        runStore.save(RecordedRun("b", 1_000, 2_000, 600.0, squareLoop(), imported = true, source = "gpx"))
+        runStore.save(RecordedRun("c", 2_000, 3_000, 600.0, squareLoop(), imported = true, source = "gpx"))
+        api.failUpload = { if (it == "c") ApiError.Http(422, "stale_import") else null }
+        engine.syncOnce()
+        assertEquals(mapOf("a" to false, "b" to true), api.uploads.associate { it.id to it.imported })
+        assertEquals(mapOf("c" to "stale_import"), syncStore.state.value.rejected)
+        assertTrue(
+            syncStore.state.value
+                .pending(runStore.runs.value)
+                .isEmpty(),
+        )
     }
 
     @Test

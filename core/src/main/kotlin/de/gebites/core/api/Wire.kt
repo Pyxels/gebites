@@ -81,7 +81,7 @@ data class ErrorDto(
     val message: String,
 )
 
-fun RecordedRun.toUpload(): RunUpload = RunUpload(id, startedAtMs, endedAtMs, points)
+fun RecordedRun.toUpload(): RunUpload = RunUpload(id, startedAtMs, endedAtMs, points, imported)
 
 /** Limits shared by the server (enforced) and the app. */
 object ApiLimits {
@@ -100,6 +100,22 @@ object ApiLimits {
 
     /** Runs must stay within this latitude (the local projections get poor towards the poles). */
     const val MAX_RUN_LAT = 85.0
+
+    /** A run's start and end lie from 2020-01-01 UTC on ... */
+    const val EARLIEST_RUN_MS = 1_577_836_800_000L
+
+    /** ... up to a day after the server's now (clocks drift, time zones get mixed up). */
+    const val MAX_RUN_AHEAD_MS = 24 * 60 * 60 * 1000L
+
+    /** The longest a run may last, start to end. */
+    const val MAX_RUN_DURATION_MS = 7 * 24 * 60 * 60 * 1000L
+
+    /**
+     * Point times lie from the GPS epoch (1980-01-06 UTC) up to a year after the server's now. Looser than start and
+     * end: recorded points carry the receiver's time, which can be off (week rollover, a future-dated fix).
+     */
+    const val EARLIEST_POINT_MS = 315_964_800_000L
+    const val MAX_POINT_AHEAD_MS = 366 * 24 * 60 * 60 * 1000L
 }
 
 private val WHITESPACE = Regex("""(?U)\s+""")

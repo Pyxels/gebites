@@ -59,14 +59,22 @@ fun SummaryScreen(
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             Text(
-                stringResource(R.string.summary_title),
+                stringResource(
+                    when (summary.kind) {
+                        SummaryKind.Recorded -> R.string.summary_title
+                        SummaryKind.Imported -> R.string.summary_title_imported
+                        SummaryKind.AlreadyImported -> R.string.summary_title_already_imported
+                    },
+                ),
                 style = MaterialTheme.typography.titleMedium,
                 color = colors.inkSecondary,
             )
             val status = summary.status
             if (status is SummaryStatus.Rejected) {
                 Text(
-                    stringResource(R.string.summary_rejected),
+                    stringResource(
+                        if (status.code == STALE_IMPORT) R.string.stale_import else R.string.summary_rejected,
+                    ),
                     style = MaterialTheme.typography.titleLarge,
                     color = colors.ink,
                 )
@@ -140,6 +148,9 @@ private fun WaitingPill(modifier: Modifier = Modifier) {
         color = colors.inkSecondary,
     )
 }
+
+/** The server's code for an import that ended 24 hours ago or earlier. */
+private const val STALE_IMPORT = "stale_import"
 
 /** Below this the "already yours" line would read 0.00 ha. */
 private const val ALREADY_OWNED_MIN_M2 = 50.0

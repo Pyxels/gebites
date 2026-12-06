@@ -142,6 +142,41 @@ class RunRecorderTest {
     }
 
     @Test
+    fun resumedRunStoppedMuchLaterEndsAtItsLastFix() {
+        val first = recorder()
+        first.start()
+        first.fix(a)
+        first.fix(b)
+        // The process dies; days later the app opens again and the run is stopped
+        now = 8 * 24 * 60 * 60 * 1000L
+        val second = recorder()
+        second.restore()
+        val run = assertIs<StopResult.Saved>(second.stop()).run
+        assertEquals(1_000L, run.startedAtMs)
+        assertEquals(b.tMs, run.endedAtMs)
+    }
+
+    @Test
+    fun resumedRunStillRecordingEndsNow() {
+        val first = recorder()
+        first.start()
+        first.fix(a)
+        now = 10_000L
+        val second = recorder()
+        second.restore()
+        second.fix(b)
+        val run = assertIs<StopResult.Saved>(second.stop()).run
+        assertEquals(10_000L, run.endedAtMs)
+        // A fresh run ends at the Stop tap however old its fixes are
+        val third = recorder()
+        third.start()
+        third.fix(a)
+        third.fix(b)
+        now = 8 * 24 * 60 * 60 * 1000L
+        assertEquals(now, assertIs<StopResult.Saved>(third.stop()).run.endedAtMs)
+    }
+
+    @Test
     fun restoreSkipsTruncatedTail() {
         val first = recorder()
         first.start()

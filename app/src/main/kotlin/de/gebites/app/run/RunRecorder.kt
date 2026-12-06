@@ -63,6 +63,9 @@ sealed interface StopResult {
 /** The log of the run in progress. */
 private const val LOG_NAME = "current-run.ndjson"
 
+/** A resumed run whose last fix is this far back ends at that fix, not at the Stop tap. */
+private const val RESUMED_GAP_MS = 60 * 60 * 1000L
+
 /**
  * The one run recording of the app. Every fix is appended to a log in [dir] and flushed, so the points survive the
  * process dying; [restore] brings such a run back as recording. Thread-safe: fixes arrive on the service's thread.
@@ -80,6 +83,9 @@ class RunRecorder(
 
     /** Set while [stop] saves the run: fixes are ignored. Guarded by [lock]. */
     private var stopping = false
+
+    /** Whether the current run was brought back from an earlier process's log. Guarded by [lock]. */
+    private var resumed = false
 
     /** Whether [restore] has run. Guarded by [lock]. */
     private var restored = false
@@ -141,6 +147,7 @@ class RunRecorder(
         }
         points.clear()
         lastElapsedNs = null
+        resumed = true
         points += recovered.points
         tracker = LoopTracker().also { t -> points.forEach { t.add(it) } }
         mutableState.value =
@@ -153,6 +160,18 @@ class RunRecorder(
                 loopUnion = tracker.union,
                 loopAreaM2 = tracker.unionAreaM2,
             )
+    }
+
+    /**
+     * The end time of a run being stopped: now, except for a run resumed after process death whose last fix lies more
+     * than [RESUMED_GAP_MS] back (stopped long after the process died): then its last fix, so the stored duration is
+     * the run's, not the time the phone lay around. Never before [startedAtMs].
+     */
+    private fun endOf(startedAtMs: Long): Long {
+        val now = clock()
+        if (!resumed) return now
+        val lastFix = points.maxOf { it.tMs }
+        return if (lastFix < now - RESUMED_GAP_MS) maxOf(startedAtMs, lastFix) else now
     }
 
     /** Starts a new run; false when one is recording already or the log cannot be written. */
@@ -180,6 +199,7 @@ class RunRecorder(
             }
             points.clear()
             lastElapsedNs = null
+            resumed = false
             tracker = LoopTracker()
             mutableState.value = RecordingState.Recording(header.id, header.startedAtMs, emptyList(), 0.0)
             true
@@ -243,7 +263,7 @@ class RunRecorder(
                         RecordedRun(
                             id = current.id,
                             startedAtMs = current.startedAtMs,
-                            endedAtMs = clock(),
+                            endedAtMs = endOf(current.startedAtMs),
                             distanceM = current.distanceM,
                             points = points.toList(),
                         )

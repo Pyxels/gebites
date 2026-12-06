@@ -12,6 +12,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import de.gebites.app.account.Prefill
+import de.gebites.app.imports.HealthSession
 import de.gebites.app.run.RecordingState
 import de.gebites.app.sync.SyncStatus
 import de.gebites.app.ui.map.BoardMap
@@ -20,7 +21,7 @@ import de.gebites.app.ui.map.MapMode
 
 /**
  * One map underneath; on top the Run screen while recording, First start until registered, the summary of a saved
- * run, the leaderboard, or the Map screen.
+ * run, the Import screen, the leaderboard, or the Map screen.
  */
 @Composable
 fun GebitesRoot(
@@ -39,6 +40,14 @@ fun GebitesRoot(
     onTurnOnLocation: () -> Unit,
     onOpenLeaderboard: () -> Unit,
     onCloseLeaderboard: () -> Unit,
+    importUi: ImportUi,
+    onOpenImport: () -> Unit,
+    onCloseImport: () -> Unit,
+    onChooseGpx: () -> Unit,
+    onInstallHealth: () -> Unit,
+    onAllowHealth: () -> Unit,
+    onRetryHealth: () -> Unit,
+    onHealthSession: (HealthSession) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val run = ui.recording as? RecordingState.Recording
@@ -62,14 +71,14 @@ fun GebitesRoot(
                     )
                 }
 
-                Screen.Map, Screen.Leaderboard, Screen.FirstStart -> {
+                Screen.Map, Screen.Leaderboard, Screen.FirstStart, Screen.Import -> {
                     BoardMapState(MapMode.Home, emptyList(), ui.runs, ui.territory, pending = ui.pendingLand)
                 }
             }
         }
     Box(modifier.fillMaxSize()) {
         // Hidden from accessibility under the opaque screens
-        val opaque = screen == Screen.Leaderboard || screen == Screen.FirstStart
+        val opaque = screen == Screen.Leaderboard || screen == Screen.FirstStart || screen == Screen.Import
         val mapModifier = if (opaque) Modifier.fillMaxSize().clearAndSetSemantics {} else Modifier.fillMaxSize()
         BoardMap(mapState, follow, onGesture = { follow = false }, mapModifier)
         if (screen == Screen.FirstStart) {
@@ -88,6 +97,17 @@ fun GebitesRoot(
                 onTurnOnLocation = onTurnOnLocation,
                 onOpenAppSettings = onOpenAppSettings,
             )
+        } else if (screen == Screen.Import) {
+            BackHandler(onBack = onCloseImport)
+            ImportScreen(
+                importUi,
+                onBack = onCloseImport,
+                onChooseGpx = onChooseGpx,
+                onInstallHealth = onInstallHealth,
+                onAllowHealth = onAllowHealth,
+                onRetryHealth = onRetryHealth,
+                onSession = onHealthSession,
+            )
         } else if (screen == Screen.Leaderboard) {
             BackHandler(onBack = onCloseLeaderboard)
             LeaderboardScreen(
@@ -97,7 +117,7 @@ fun GebitesRoot(
                 onBack = onCloseLeaderboard,
             )
         } else {
-            MapScreen(ui, score, onRun, onOpenLeaderboard, onOpenAppSettings, onSync, onJoinAgain)
+            MapScreen(ui, score, onRun, onOpenLeaderboard, onOpenImport, onOpenAppSettings, onSync, onJoinAgain)
         }
     }
 }

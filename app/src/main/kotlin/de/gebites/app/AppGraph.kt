@@ -3,6 +3,8 @@ package de.gebites.app
 import android.content.Context
 import de.gebites.app.account.IdentityStore
 import de.gebites.app.account.PrefsIdentityStore
+import de.gebites.app.imports.HealthConnectSource
+import de.gebites.app.imports.RunImporter
 import de.gebites.app.net.ApiClient
 import de.gebites.app.net.GebitesApi
 import de.gebites.app.run.ClaimLog
@@ -34,6 +36,9 @@ class AppGraph(
 
     /** The API client for a server and token; a factory so tests can put in fakes. */
     val apiFor: (String, String?) -> GebitesApi = ::ApiClient
+
+    val importer = RunImporter(runStore, clock)
+    val health = HealthConnectSource(context)
 
     val sync = SyncEngine(identity, apiFor, runStore, claimLog, syncStore, clock, appScope)
 }

@@ -11,13 +11,18 @@ import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.result.contract.ActivityResultContracts.RequestMultiplePermissions
 import androidx.compose.runtime.getValue
+import androidx.core.net.toUri
+import androidx.health.connect.client.PermissionController
+import androidx.health.connect.client.contracts.ExerciseRouteRequestContract
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
+import de.gebites.app.imports.HealthConnectSource
 import de.gebites.app.run.LocationService
 import de.gebites.app.run.RecordingState
 import de.gebites.app.ui.GebitesRoot
@@ -46,6 +51,23 @@ class MainActivity : ComponentActivity() {
             }
         }
 
+    /** Any file: file managers report GPX as octet-stream, xml or nothing, so the content is checked instead. */
+    private val gpxPicker =
+        registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+            if (uri != null) vm.importGpx { contentResolver.openInputStream(uri) }
+        }
+
+    private val healthPermission =
+        registerForActivityResult(PermissionController.createRequestPermissionResultContract()) {
+            vm.refreshHealth()
+        }
+
+    /** Health Connect's per-session route consent; null when it was not allowed. */
+    private val routeConsent =
+        registerForActivityResult(ExerciseRouteRequestContract()) { route ->
+            vm.onRouteConsent(route?.let(HealthConnectSource::pointsOf))
+        }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
@@ -55,6 +77,7 @@ class MainActivity : ComponentActivity() {
                 val ui by vm.ui.collectAsStateWithLifecycle()
                 val score by vm.score.collectAsStateWithLifecycle()
                 val firstStart by vm.firstStart.collectAsStateWithLifecycle()
+                val importUi by vm.importUi.collectAsStateWithLifecycle()
                 GebitesRoot(
                     ui = ui,
                     score = score,
@@ -71,7 +94,29 @@ class MainActivity : ComponentActivity() {
                     onTurnOnLocation = ::openLocationSettings,
                     onOpenLeaderboard = vm::openLeaderboard,
                     onCloseLeaderboard = vm::closeLeaderboard,
+                    importUi = importUi,
+                    onOpenImport = vm::openImport,
+                    onCloseImport = vm::closeImport,
+                    onChooseGpx = ::chooseGpx,
+                    onInstallHealth = ::installHealthConnect,
+                    onAllowHealth = {
+                        launchSafely {
+                            healthPermission.launch(
+                                setOf(HealthConnectSource.READ_PERMISSION),
+                            )
+                        }
+                    },
+                    onRetryHealth = vm::refreshHealth,
+                    onHealthSession = vm::importHealthSession,
                 )
+            }
+        }
+        // Route consent asked for by the VM: Health Connect's dialog
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                vm.routeConsentRequests.collect { id ->
+                    if (!launchSafely { routeConsent.launch(id) }) vm.onRouteConsent(null)
+                }
             }
         }
         // Sync while visible: now (app start included) and every minute
@@ -87,6 +132,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        vm.onResume()
         // The recorder restores a run cut off by the process dying off the main thread: decide once that is done
         resumeJob?.cancel()
         resumeJob =
@@ -145,6 +191,31 @@ class MainActivity : ComponentActivity() {
     private fun openLocationSettings() {
         open(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS))
     }
+
+    private fun chooseGpx() {
+        launchSafely { gpxPicker.launch(arrayOf("*/*")) }
+    }
+
+    /** The Health Connect app in the Play Store (API 29 to 33, or an update). */
+    private fun installHealthConnect() {
+        val uri =
+            "market://details"
+                .toUri()
+                .buildUpon()
+                .appendQueryParameter("id", HealthConnectSource.PROVIDER_PACKAGE)
+                .appendQueryParameter("url", "healthconnect://onboarding")
+                .build()
+        open(Intent(Intent.ACTION_VIEW, uri).setPackage("com.android.vending").putExtra("overlay", true))
+    }
+
+    /** Runs a launcher; false when no activity handles it. */
+    private inline fun launchSafely(launch: () -> Unit): Boolean =
+        try {
+            launch()
+            true
+        } catch (_: ActivityNotFoundException) {
+            false
+        }
 
     private fun open(intent: Intent) {
         try {

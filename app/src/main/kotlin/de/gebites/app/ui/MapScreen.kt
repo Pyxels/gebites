@@ -52,6 +52,7 @@ fun MapScreen(
     score: ScoreUi,
     onRun: () -> Unit,
     onOpenLeaderboard: () -> Unit,
+    onOpenImport: () -> Unit,
     onOpenAppSettings: () -> Unit,
     onSyncTap: () -> Unit,
     onJoinAgain: () -> Unit,
@@ -94,6 +95,41 @@ fun MapScreen(
             RunButton(onRun)
             StandingsButton(onOpenLeaderboard)
         }
+        // Stacked 10 dp above the Standings button (centred in the 96 dp row 26 dp up, so its top is 106 dp up)
+        ImportPill(
+            onOpenImport,
+            Modifier
+                .align(Alignment.BottomEnd)
+                .padding(end = 18.dp, bottom = 116.dp),
+        )
+    }
+}
+
+private val ImportPillShape = RoundedCornerShape(20.dp)
+
+/** "Import": opens the Import screen. */
+@Composable
+private fun ImportPill(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = LocalGebitesColors.current
+    Row(
+        modifier
+            .size(width = 104.dp, height = 40.dp)
+            .boardCard(colors, ImportPillShape)
+            .clip(ImportPillShape)
+            .clickable(role = Role.Button, onClick = onClick),
+        horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            painterResource(R.drawable.ic_import),
+            contentDescription = null,
+            modifier = Modifier.size(18.dp),
+            tint = colors.ink,
+        )
+        Text(stringResource(R.string.import_button), style = boardText(12.sp, FontWeight.W800), color = colors.ink)
     }
 }
 
@@ -299,13 +335,22 @@ fun MessageCard(
     message: UiMessage,
     modifier: Modifier = Modifier,
 ) {
-    val colors = LocalGebitesColors.current
     val text =
         when (message) {
             UiMessage.TooShort -> stringResource(R.string.run_too_short)
             UiMessage.SaveFailed -> stringResource(R.string.run_save_failed)
             UiMessage.StartFailed -> stringResource(R.string.run_start_failed)
         }
+    NoticeCard(text, modifier)
+}
+
+/** A white card with one notice. */
+@Composable
+fun NoticeCard(
+    text: String,
+    modifier: Modifier = Modifier,
+) {
+    val colors = LocalGebitesColors.current
     Text(
         text,
         modifier
