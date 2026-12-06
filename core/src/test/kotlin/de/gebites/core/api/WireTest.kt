@@ -62,6 +62,19 @@ class WireTest {
     }
 
     @Test
+    fun whitespaceMatchesUnicodeWhiteSpace() {
+        // The JVM's Unicode \s (not available on Android) as the reference for every BMP code point
+        val reference = Regex("(?U)\\s")
+        for (cp in 0..0xFFFF) {
+            if (cp in 0xD800..0xDFFF) continue
+            val s = "a" + String(Character.toChars(cp)) + "b"
+            val expected = if (reference.matches(String(Character.toChars(cp)))) "a b" else null
+            if (expected != null) assertEquals(expected, normalizeName(s), "U+%04X".format(cp))
+        }
+        assertEquals("Ann Lee", normalizeName("Ann\u2003\u2029Lee"))
+    }
+
+    @Test
     fun names() {
         assertEquals("Ann", normalizeName("  Ann "))
         assertEquals("Ann Lee", normalizeName("Ann \t  Lee"))

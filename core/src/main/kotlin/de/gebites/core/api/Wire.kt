@@ -183,7 +183,30 @@ object ApiLimits {
     const val FEEDBACK_PER_DAY = 20
 }
 
-private val WHITESPACE = Regex("""(?U)\s+""")
+/** NEL: Unicode white space, but neither [Character.isWhitespace] nor [Character.isSpaceChar]. */
+private const val NEXT_LINE = 0x85
+
+/**
+ * Unicode white space, checked per code point. No regex: Android's ICU engine rejects the `(?U)` flag, and phone and
+ * server must agree on every name.
+ */
+private fun isWhite(cp: Int): Boolean = Character.isWhitespace(cp) || Character.isSpaceChar(cp) || cp == NEXT_LINE
+
+/** [s] with every run of white space turned into one space. */
+private fun collapseWhitespace(s: String): String {
+    val out = StringBuilder(s.length)
+    var inRun = false
+    s.codePoints().forEach { cp ->
+        if (isWhite(cp)) {
+            if (!inRun) out.append(' ')
+            inRun = true
+        } else {
+            out.appendCodePoint(cp)
+            inRun = false
+        }
+    }
+    return out.toString()
+}
 
 /** Character types a name must not contain: invisible, direction overrides, broken or unknown code points. */
 private val FORBIDDEN_TYPES =
@@ -201,7 +224,7 @@ private val FORBIDDEN_TYPES =
  * a format (zero-width, direction override), surrogate, private use, unassigned or control character.
  */
 fun normalizeName(raw: String): String? {
-    val name = Normalizer.normalize(raw, Normalizer.Form.NFKC).replace(WHITESPACE, " ").trim()
+    val name = collapseWhitespace(Normalizer.normalize(raw, Normalizer.Form.NFKC)).trim()
     val codePoints = name.codePointCount(0, name.length)
     if (codePoints !in 1..ApiLimits.MAX_NAME_CHARS) return null
     if (name.codePoints().anyMatch { Character.getType(it) in FORBIDDEN_TYPES }) return null
