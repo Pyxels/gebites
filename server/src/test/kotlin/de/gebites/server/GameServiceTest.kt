@@ -1,0 +1,286 @@
+package de.gebites.server
+
+import de.gebites.core.TrackPoint
+import de.gebites.core.api.ApiLimits
+import de.gebites.core.api.RegisterRequest
+import de.gebites.core.score.Scoring
+import de.gebites.core.score.Season
+import de.gebites.core.territory.World
+import org.junit.After
+import org.junit.Rule
+import org.junit.rules.TemporaryFolder
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
+import kotlin.test.assertNotEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+class GameServiceTest {
+    @get:Rule
+    val tmp = TemporaryFolder()
+
+    /** 2026-12-06 12:00 UTC */
+    private var now = 1_796_558_400_000L
+    private val open = ArrayList<GameService>()
+
+    private fun service(): GameService =
+        GameService(Store.open(tmp.root.resolve("g.db").path), INVITE, { now }, { diverged = it }).also { open += it }
+
+    private var diverged: Throwable? = null
+
+    @After
+    fun close() {
+        open.forEach { it.close() }
+    }
+
+    private fun GameService.join(
+        name: String,
+        color: Int,
+    ) = register(RegisterRequest(name, color, INVITE))
+
+    private fun assertApi(
+        status: Int,
+        code: String,
+        block: () -> Unit,
+    ) {
+        val e = assertFailsWith<ApiException> { block() }
+        assertEquals(status to code, e.status to e.code)
+    }
+
+    @Test
+    fun register() {
+        val s = service()
+        val ann = s.join("Ann", 0)
+        assertEquals("Ann", ann.player.name)
+        assertTrue(ann.token.length >= 43)
+        val stored = Store.open(tmp.root.resolve("g.db").path).use { it.scalar("SELECT token_hash FROM tokens") }
+        assertNotEquals(ann.token, stored)
+        assertEquals(sha256(ann.token), stored)
+        assertApi(403, "bad_invite") { s.register(RegisterRequest("Bob", 1, "nope")) }
+        assertApi(409, "name_taken") { s.join("ann", 1) }
+        assertApi(409, "name_taken") { s.join("  ANN ", 1) }
+        assertApi(409, "color_taken") { s.join("Bob", 0) }
+        assertApi(400, "bad_name") { s.join("   ", 1) }
+        assertApi(400, "bad_name") { s.join("a".repeat(17), 1) }
+        assertApi(400, "bad_color") { s.join("Bob", 8) }
+        assertApi(400, "bad_color") { s.join("Bob", -1) }
+        val bob = s.join("Bob", 1)
+        assertEquals(listOf(ann.player, bob.player), s.players())
+    }
+
+    @Test
+    fun unicodeNamesShareAKey() {
+        val s = service()
+        s.join("Ann", 0)
+        assertApi(409, "name_taken") { s.join("\uFF21\uFF4E\uFF4E", 1) }
+        assertApi(400, "bad_name") { s.join("An\u200Bn", 1) }
+        assertEquals("Ära", s.join("A\u0308ra", 1).player.name)
+        assertApi(409, "name_taken") { s.join("ÄRA", 2) }
+    }
+
+    @Test
+    fun retriedRegistrationReturnsTheSamePlayer() {
+        val s = service()
+        val first = s.register(RegisterRequest("Ann", 0, INVITE, REG))
+        // The response got lost: the phone retries with the same id
+        now += 60_000
+        val again = s.register(RegisterRequest("ann ", 0, INVITE, REG))
+        assertEquals(first.player, again.player)
+        assertNotEquals(first.token, again.token)
+        // Both tokens work: a late original must not lock out the token the phone saved
+        assertEquals(first.player.id, s.authenticate(first.token)?.id)
+        assertEquals(first.player.id, s.authenticate(again.token)?.id)
+        assertEquals(1, s.players().size)
+        assertApi(409, "registration_conflict") { s.register(RegisterRequest("Bob", 1, INVITE, REG)) }
+        assertApi(403, "bad_invite") { s.register(RegisterRequest("Ann", 0, "nope", REG)) }
+        assertApi(400, "bad_json") { s.register(RegisterRequest("Bob", 1, INVITE, "reg-1")) }
+        assertApi(400, "bad_json") { s.register(RegisterRequest("Bob", 1, INVITE, REG.uppercase())) }
+        // The id is stored hashed
+        val stored =
+            Store
+                .open(
+                    tmp.root.resolve("g.db").path,
+                ).use { it.scalar("SELECT registration_hash FROM players") }
+        assertEquals(sha256(REG), stored)
+        // After a restart too, and all tokens survive it
+        s.close()
+        open.clear()
+        val restarted = service()
+        val third = restarted.register(RegisterRequest("Ann", 0, INVITE, REG))
+        assertEquals(first.player, third.player)
+        listOf(first, again, third).forEach { assertEquals(first.player.id, restarted.authenticate(it.token)?.id) }
+    }
+
+    @Test
+    fun registrationRepeatsOnlyWithinAnHour() {
+        val s = service()
+        s.register(RegisterRequest("Ann", 0, INVITE, REG))
+        now += GameService.REGISTRATION_REPEAT_MS + 1
+        assertApi(409, "name_taken") { s.register(RegisterRequest("Ann", 0, INVITE, REG)) }
+        assertEquals(1, s.players().size)
+    }
+
+    @Test
+    fun limiterSweepsIdleKeys() {
+        val limiter = FailureLimiter({ now }, max = 2, sweepAbove = 3)
+        repeat(3) { assertTrue(limiter.attempt("k$it", failed = true)) }
+        assertEquals(3, limiter.size)
+        now += 60_001
+        assertTrue(limiter.attempt("new", failed = true))
+        assertEquals(1, limiter.size)
+        assertTrue(limiter.attempt("new", failed = true))
+        assertFalse(limiter.attempt("new", failed = false))
+    }
+
+    @Test
+    fun wrongInviteCodesAreRateLimited() {
+        val s = service()
+        repeat(10) { assertApi(403, "bad_invite") { s.register(RegisterRequest("Ann", 0, "nope"), "1.2.3.4") } }
+        assertApi(429, "rate_limited") { s.register(RegisterRequest("Ann", 0, INVITE), "1.2.3.4") }
+        // Another address is not affected
+        s.register(RegisterRequest("Bob", 1, INVITE), "5.6.7.8")
+        now += 60_001
+        assertEquals("Ann", s.register(RegisterRequest("Ann", 0, INVITE), "1.2.3.4").player.name)
+    }
+
+    @Test
+    fun authenticate() {
+        val s = service()
+        val ann = s.join("Ann", 0)
+        assertEquals(ann.player.id, s.authenticate(ann.token)?.id)
+        assertNull(s.authenticate("garbage"))
+        assertNull(s.authenticate(sha256(ann.token)))
+    }
+
+    @Test
+    fun upload() {
+        val s = service()
+        val a = assertNotNull(s.authenticate(s.join("Ann", 0).token))
+        val b = assertNotNull(s.authenticate(s.join("Bob", 1).token))
+        val run = upload(square())
+        val first = s.upload(a, run)
+        assertEquals(1, first.loops)
+        assertEquals(1L, first.claim?.seq)
+        assertEquals(a.id, first.claim?.playerId)
+        assertEquals(now, first.claim?.acceptedAtMs)
+        assertEquals(40_000.0, first.claimM2, 1_200.0)
+        assertEquals(first.claimM2, first.gainedM2, 1e-6)
+        // Idempotent
+        now += 1_000
+        assertEquals(first, s.upload(a, run))
+        assertEquals(1, s.claimsAfter(0).size)
+        assertApi(409, "run_conflict") { s.upload(b, run) }
+        // No loop: stored without a claim
+        val line = s.upload(a, upload(outAndBack()))
+        assertEquals(0, line.loops)
+        assertNull(line.claim)
+        assertEquals(1, s.claimsAfter(0).size)
+        // B's square half over A's
+        val shifted = s.upload(b, upload(square(100.0)))
+        assertEquals(2L, shifted.claim?.seq)
+        assertEquals(20_000.0, assertNotNull(shifted.takenFrom[a.id]), 1_000.0)
+        assertEquals(listOf(1L, 2L), s.claimsAfter(0).map { it.seq })
+        assertEquals(listOf(2L), s.claimsAfter(1).map { it.seq })
+        assertEquals(listOf(1L), s.claimsAfter(0, limit = 1).map { it.seq })
+        assertEquals(listOf(2L), s.claimsAfter(1, limit = 1).map { it.seq })
+        assertEquals(emptyList(), s.claimsAfter(2))
+    }
+
+    @Test
+    fun runWithoutLoopIsStored() {
+        val s = service()
+        val a = assertNotNull(s.authenticate(s.join("Ann", 0).token))
+        val run = upload(outAndBack())
+        s.upload(a, run)
+        val stored = Store.open(tmp.root.resolve("g.db").path).use { it.findRun(run.id) }
+        assertEquals(0, stored?.loops)
+        assertEquals(a.id, stored?.playerId)
+    }
+
+    @Test
+    fun replayAfterRestart() {
+        val s = service()
+        val annToken = s.join("Ann", 0).token
+        val a = assertNotNull(s.authenticate(annToken))
+        val bobToken = s.join("Bob", 1).token
+        val b = assertNotNull(s.authenticate(bobToken))
+        val runA = upload(square())
+        s.upload(a, runA)
+        val runB = upload(square(100.0))
+        val resultB = s.upload(b, runB)
+        val claims = s.claimsAfter(0)
+        val areas = World.replay(claims).territory.areasM2
+        s.close()
+        open.clear()
+
+        val again = service()
+        assertEquals(claims, again.claimsAfter(0))
+        val replayed = World.replay(again.claimsAfter(0)).territory.areasM2
+        assertEquals(areas.keys, replayed.keys)
+        areas.forEach { (id, m2) -> assertEquals(m2, replayed.getValue(id), m2 * 1e-6) }
+        val a2 = assertNotNull(again.authenticate(annToken))
+        assertEquals(a.id, a2.id)
+        val b2 = assertNotNull(again.authenticate(bobToken))
+        assertEquals(b.id, b2.id)
+        assertEquals(resultB, again.upload(b2, runB))
+        // A new claim goes on after the replayed seqs
+        assertEquals(3L, again.upload(a2, upload(square(300.0))).claim?.seq)
+    }
+
+    @Test
+    fun standings() {
+        val s = service()
+        val a = assertNotNull(s.authenticate(s.join("Ann", 0).token))
+        val bob = s.join("Bob", 1).player
+        val before = s.standings()
+        assertEquals("2026-12", before.season)
+        assertEquals(setOf(a.id, bob.id), before.rows.map { it.playerId }.toSet())
+        assertTrue(before.rows.all { it.points == 0L })
+        val claimM2 = s.upload(a, upload(square())).claimM2
+        now += 86_400_000L
+        val after = s.standings()
+        val expected =
+            Scoring.standings(World.replay(s.claimsAfter(0)).timeline, Season.of(now), now, listOf(a.id, bob.id))
+        assertEquals(expected.rows.map { it.playerId to it.points }, after.rows.map { it.playerId to it.points })
+        assertEquals(a.id, after.rows.first().playerId)
+        // One day: 1 point per hectare held
+        assertEquals(kotlin.math.floor(claimM2 / 10_000 + 1e-6).toLong(), after.rows.first().points)
+        val bobRow = after.rows.single { it.playerId == bob.id }
+        assertEquals(0L, bobRow.points)
+        assertEquals("Bob", bobRow.name)
+        assertEquals(1, bobRow.colorIndex)
+        val november = s.standings(Season(2026, 11))
+        assertTrue(november.final)
+        assertTrue(november.rows.all { it.points == 0L })
+    }
+
+    @Test
+    fun validation() {
+        val s = service()
+        val a = assertNotNull(s.authenticate(s.join("Ann", 0).token))
+        val points = square()
+        assertApi(400, "bad_run") { s.upload(a, upload(points.take(1))) }
+        assertApi(400, "bad_run") { s.upload(a, upload(List(ApiLimits.MAX_POINTS + 1) { points[it % points.size] })) }
+        assertApi(400, "bad_run") { s.upload(a, upload(points, id = "not-a-uuid")) }
+        assertApi(400, "bad_run") { s.upload(a, upload(points).copy(endedAtMs = 0)) }
+        assertApi(400, "bad_run") { s.upload(a, upload(points + points.last().copy(lat = 91.0))) }
+        assertApi(400, "bad_run") { s.upload(a, upload(points + points.last().copy(lon = Double.NaN))) }
+        // Spans above a degree, the antimeridian, near the pole
+        assertApi(400, "bad_run") { s.upload(a, upload(points + points.last().copy(lat = 53.6))) }
+        assertApi(400, "bad_run") { s.upload(a, upload(points + points.last().copy(lon = 14.5))) }
+        val antimeridian = listOf(TrackPoint(10.0, 179.9, 1), TrackPoint(10.1, -179.9, 2), TrackPoint(10.0, 179.9, 3))
+        assertApi(400, "bad_run") { s.upload(a, upload(antimeridian)) }
+        val polar = points.map { it.copy(lat = it.lat + 33.0) }
+        assertApi(400, "bad_run") { s.upload(a, upload(polar)) }
+        assertEquals(emptyList(), s.claimsAfter(0))
+        assertNull(diverged)
+    }
+
+    private companion object {
+        const val INVITE = "secret code"
+        const val REG = "2f1c8f8e-5d6a-4b8e-9f3a-0c1d2e3f4a5b"
+    }
+}

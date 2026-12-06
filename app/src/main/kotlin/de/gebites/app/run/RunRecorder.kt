@@ -6,9 +6,9 @@ import de.gebites.core.RunLogHeader
 import de.gebites.core.TrackPoint
 import de.gebites.core.geo.Geo
 import de.gebites.core.haversineM
+import de.gebites.core.loop.Loop
 import de.gebites.core.loop.LoopTracker
 import de.gebites.core.pathLengthM
-import de.gebites.core.territory.ClaimEffect
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -32,7 +32,7 @@ sealed interface RecordingState {
         val distanceM: Double,
         /** The GPS provider is off or missing, so no fixes come in. */
         val gpsOff: Boolean = false,
-        /** How many loops closed so far (pending: claimed on save). */
+        /** How many loops closed so far (pending: they claim once the saved run is synced). */
         val loopCount: Int = 0,
         /** The union of the loops so far, drawn as one pending area. */
         val loopUnion: MultiPolygon = Geo.EMPTY,
@@ -45,11 +45,12 @@ sealed interface RecordingState {
 sealed interface StopResult {
     data class Saved(
         val run: RecordedRun,
-        val loops: Int,
-        /** The area of the run's loops together. */
+        /** The run's loops, equal to the final detection on the saved points (the server runs that on upload). */
+        val loops: List<Loop>,
+        /** The run's claim: the union of [loops] (empty without one). */
+        val claim: MultiPolygon,
+        /** The area of [claim]. */
         val claimM2: Double,
-        /** What the claim did; null without a loop. */
-        val effect: ClaimEffect?,
     ) : StopResult
 
     /** Fewer than 2 points: nothing worth saving, the run is dropped. */
@@ -69,7 +70,6 @@ private const val LOG_NAME = "current-run.ndjson"
 class RunRecorder(
     dir: File,
     private val store: RunStore,
-    private val claims: ClaimLog,
     private val clock: () -> Long = System::currentTimeMillis,
 ) {
     private val log = File(dir, LOG_NAME)
@@ -101,7 +101,7 @@ class RunRecorder(
 
     /**
      * Brings back a run left in the log by an earlier process. Call once at app start, off the main thread: it
-     * replays the loops and reads the claim log. [start] runs it first if it has not run yet.
+     * replays the loops. [start] runs it first if it has not run yet.
      */
     fun restore(): Unit =
         synchronized(lock) {
@@ -126,9 +126,9 @@ class RunRecorder(
             log.delete()
             return
         }
-        // The process died after the run was saved and claimed, before the log went: the run is done. Resuming
-        // would record loops that the claim (one per run) never gets
-        if (claims.hasClaim(recovered.header.id)) {
+        // The process died after the run was saved, before the log went: the run is done. Resuming would record
+        // points that the saved (and maybe uploaded) run never gets
+        if (store.has(recovered.header.id)) {
             log.delete()
             return
         }
@@ -224,8 +224,8 @@ class RunRecorder(
         }
 
     /**
-     * Ends the run: saved and claimed with 2 or more points, else dropped. Blocking (writes the run and claim files).
-     * The log goes last, so a crash in between brings the run back; claiming again is a no-op for the same run.
+     * Ends the run: saved with 2 or more points, else dropped. Blocking (writes the run file). The log goes last, so a
+     * crash before the save brings the run back; the land is claimed later, when the sync uploads the run.
      */
     fun stop(): StopResult =
         synchronized(stopLock) {
@@ -247,20 +247,18 @@ class RunRecorder(
                             distanceM = current.distanceM,
                             points = points.toList(),
                         )
-                    StopResult.Saved(run, tracker.loops.size, tracker.unionAreaM2, effect = null)
+                    StopResult.Saved(run, tracker.loops.toList(), tracker.union, tracker.unionAreaM2)
                 }
-            val effect =
-                try {
-                    store.save(snapshot.run)
-                    claims.claimRun(snapshot.run)
-                } catch (_: IOException) {
-                    return failed()
-                } catch (_: RuntimeException) {
-                    // A bug in detection or geometry must not lose the run either
-                    return failed()
-                }
+            try {
+                store.save(snapshot.run)
+            } catch (_: IOException) {
+                return failed()
+            } catch (_: RuntimeException) {
+                // Serialisation trouble must not lose the run either
+                return failed()
+            }
             synchronized(lock) { finish() }
-            snapshot.copy(effect = effect)
+            snapshot
         }
 
     /** Still recording; the next fix reopens the log. */

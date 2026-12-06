@@ -1,0 +1,78 @@
+package de.gebites.app.net
+
+import com.sun.net.httpserver.HttpServer
+import de.gebites.core.GebitesJson
+import de.gebites.core.api.PlayerDto
+import de.gebites.core.api.RegisterRequest
+import de.gebites.core.api.RegisterResponse
+import org.junit.After
+import java.net.InetSocketAddress
+import java.net.ServerSocket
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+
+class ApiClientTest {
+    private val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+    private var authorization: String? = null
+    private var body: String? = null
+
+    private val url get() = "http://127.0.0.1:${server.address.port}"
+
+    private fun respond(
+        path: String,
+        status: Int,
+        json: String,
+    ) {
+        server.createContext("/api/v1$path") { exchange ->
+            authorization = exchange.requestHeaders.getFirst("Authorization")
+            body = exchange.requestBody.readBytes().decodeToString()
+            val bytes = json.toByteArray()
+            exchange.responseHeaders.add("Content-Type", "application/json")
+            exchange.sendResponseHeaders(status, bytes.size.toLong())
+            exchange.responseBody.use { it.write(bytes) }
+        }
+    }
+
+    @After
+    fun stop() {
+        server.stop(0)
+    }
+
+    @Test
+    fun bearerHeaderIsSent() {
+        respond("/players", 200, """[{"id":"a","name":"Ann","colorIndex":1}]""")
+        server.start()
+        assertEquals(listOf(PlayerDto("a", "Ann", 1)), ApiClient(url, "tok").players())
+        assertEquals("Bearer tok", authorization)
+        ApiClient(url, null).players()
+        assertEquals(null, authorization)
+    }
+
+    @Test
+    fun bodyRoundTrips() {
+        val response = RegisterResponse(PlayerDto("a", "Ann", 1), "tok")
+        respond("/register", 200, GebitesJson.encodeToString(RegisterResponse.serializer(), response))
+        server.start()
+        val request = RegisterRequest("Ann", 1, "code")
+        assertEquals(response, ApiClient(url, null).register(request))
+        assertEquals(request, GebitesJson.decodeFromString(RegisterRequest.serializer(), body!!))
+    }
+
+    @Test
+    fun errorBodyBecomesHttpError() {
+        respond("/register", 409, """{"code":"name_taken","message":"That name is taken"}""")
+        respond("/players", 502, "<html>bad gateway</html>")
+        server.start()
+        val e = assertFailsWith<ApiError.Http> { ApiClient(url, null).register(RegisterRequest("Ann", 1, "c")) }
+        assertEquals(409 to "name_taken", e.status to e.code)
+        val gateway = assertFailsWith<ApiError.Http> { ApiClient(url, null).players() }
+        assertEquals(502 to "http_502", gateway.status to gateway.code)
+    }
+
+    @Test
+    fun closedPortIsNetworkError() {
+        val port = ServerSocket(0).use { it.localPort }
+        assertFailsWith<ApiError.Network> { ApiClient("http://127.0.0.1:$port", null).players() }
+    }
+}

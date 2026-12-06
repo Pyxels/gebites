@@ -1,14 +1,11 @@
 package de.gebites.app.run
 
-import de.gebites.core.TrackPoint
 import org.junit.Rule
 import org.junit.rules.TemporaryFolder
 import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
-import kotlin.test.assertNotNull
-import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class ClaimLogTest {
@@ -20,67 +17,78 @@ class ClaimLogTest {
     private fun log() = ClaimLog(tmp.root) { now }
 
     @Test
-    fun loopRunClaims() {
+    fun appendPersistsAndReloads() {
         val log = log()
-        val effect = assertNotNull(log.claimRun(runOf("r1", squareLoop())))
-        assertEquals(1, effect.seq)
-        assertEquals(LOCAL_PLAYER_ID, effect.playerId)
-        assertEquals(40_000.0, effect.gainedM2, 400.0)
-        assertTrue(effect.takenFrom.isEmpty())
-        val claim =
-            log.state.value.claims
-                .single()
-        assertEquals("r1", claim.runId)
-        assertEquals(5_000, claim.acceptedAtMs)
+        assertEquals(0, log.lastSeq)
+        log.append(listOf(claimOf(1), claimOf(2, squareLoop(50.2), playerId = "p2")))
+        assertEquals(2, log.lastSeq)
+        val state = log.state.value
+        assertEquals(40_000.0, state.territory.areaM2("p1"), 400.0)
+        assertEquals(listOf(1L, 2L), state.effects.keys.toList())
+        val reloaded = log().also { it.load() }
+        assertEquals(state.claims, reloaded.state.value.claims)
+        assertEquals(2, reloaded.lastSeq)
         assertEquals(
-            effect.gainedM2,
-            log.state.value.territory
-                .areaM2(LOCAL_PLAYER_ID),
+            state.territory.areaM2("p2"),
+            reloaded.state.value.territory
+                .areaM2("p2"),
             1e-6,
         )
     }
 
     @Test
-    fun sameRunClaimsOnce() {
+    fun oldOrDuplicateSeqIsIgnored() {
         val log = log()
-        val first = log.claimRun(runOf("r1", squareLoop()))
-        val again = log.claimRun(runOf("r1", squareLoop()))
-        assertEquals(first, again)
-        assertEquals(1, log.state.value.claims.size)
+        log.append(listOf(claimOf(1), claimOf(2, squareLoop(50.2))))
+        val version = log.state.value.version
+        log.append(listOf(claimOf(1), claimOf(2, squareLoop(50.2))))
+        assertEquals(version, log.state.value.version)
+        log.append(listOf(claimOf(2, squareLoop(50.2)), claimOf(3, squareLoop(50.3))))
+        assertEquals(
+            listOf(1L, 2L, 3L),
+            log.state.value.claims
+                .map { it.seq },
+        )
     }
 
     @Test
-    fun runWithoutLoopClaimsNothing() {
+    fun emptyPageWritesNothing() {
         val log = log()
-        val line = List(100) { TrackPoint(50.0 + it * 0.0001, 8.0, it * 1_000L) }
-        assertNull(log.claimRun(runOf("r1", line)))
-        assertTrue(
-            log.state.value.claims
-                .isEmpty(),
-        )
+        log.append(emptyList())
         assertFalse(File(tmp.root, "claims.json").exists())
     }
 
     @Test
-    fun reloadGivesTheSameTerritory() {
+    fun resetWithBackupKeepsTheSoloLog() {
         val log = log()
-        log.claimRun(runOf("r1", squareLoop()))
-        log.claimRun(runOf("r2", squareLoop(50.2)))
-        val area =
-            log.state.value.territory
-                .areaM2(LOCAL_PLAYER_ID)
-        val reloaded = log().also { it.load() }
-        assertEquals(2, reloaded.state.value.claims.size)
-        assertEquals(
-            area,
-            reloaded.state.value.territory
-                .areaM2(LOCAL_PLAYER_ID),
-            1e-6,
+        log.append(listOf(claimOf(1, playerId = "local")))
+        log.reset(backup = true)
+        assertTrue(File(tmp.root, "claims-solo-5000.json").isFile)
+        assertFalse(File(tmp.root, "claims.json").exists())
+        assertTrue(
+            log.state.value.claims
+                .isEmpty(),
         )
-        assertEquals(
-            listOf(1L, 2L),
-            reloaded.state.value.effects.keys
-                .toList(),
+        assertEquals(0, log.lastSeq)
+        // The server's seq 1 is new again
+        log.append(listOf(claimOf(1)))
+        assertEquals(1, log.state.value.claims.size)
+    }
+
+    @Test
+    fun resetWithoutBackupDeletes() {
+        val log = log()
+        log.append(listOf(claimOf(1)))
+        log.reset(backup = false)
+        assertTrue(
+            tmp.root
+                .list()
+                .orEmpty()
+                .none { it.startsWith("claims") },
+        )
+        assertTrue(
+            log.state.value.territory.byOwner
+                .isEmpty(),
         )
     }
 
@@ -94,7 +102,7 @@ class ClaimLogTest {
                 .isEmpty(),
         )
         assertTrue(File(tmp.root, "claims.json.corrupt-5000").isFile)
-        assertNotNull(log.claimRun(runOf("r1", squareLoop())))
+        log.append(listOf(claimOf(1)))
         assertEquals(
             1,
             log.state.value.claims
@@ -106,7 +114,7 @@ class ClaimLogTest {
     @Test
     fun logThatDoesNotReplayIsSetAside() {
         val log = log()
-        log.claimRun(runOf("r1", squareLoop()))
+        log.append(listOf(claimOf(1)))
         val file = File(tmp.root, "claims.json")
         // Two claims with the same seq: valid JSON, but replay rejects it
         val text = file.readText()
@@ -118,6 +126,6 @@ class ClaimLogTest {
                 .isEmpty(),
         )
         assertTrue(File(tmp.root, "claims.json.corrupt-5000").isFile)
-        assertFalse(reloaded.hasClaim("r1"))
+        assertEquals(0, reloaded.lastSeq)
     }
 }

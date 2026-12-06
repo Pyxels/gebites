@@ -61,7 +61,8 @@ enum class MapMode { Home, Recording, Summary }
 
 /**
  * What the map draws: the territory always; while recording the live track, position and pending loops; on the
- * summary the run's track; at home the saved runs.
+ * summary the run's track; at home the saved runs; at home and on the summary the [pending] land of runs not yet
+ * synced.
  */
 @Immutable
 data class BoardMapState(
@@ -70,6 +71,7 @@ data class BoardMapState(
     val savedRuns: List<RecordedRun> = emptyList(),
     val territory: TerritoryRender = TerritoryRender.EMPTY,
     val liveLoops: MultiPolygon = Geo.EMPTY,
+    val pending: List<MultiPolygon> = emptyList(),
 ) {
     val recording: Boolean get() = mode == MapMode.Recording
 }
@@ -155,6 +157,13 @@ fun BoardMap(
         val s = style ?: return@LaunchedEffect
         val loops = if (state.recording) state.liveLoops else Geo.EMPTY
         s.getSourceAs<GeoJsonSource>("live-loops")?.setGeoJson(liveLoopsFeatures(loops))
+    }
+    LaunchedEffect(style, state.pending, state.recording) {
+        val s = style ?: return@LaunchedEffect
+        s
+            .getSourceAs<GeoJsonSource>(
+                "pending",
+            )?.setGeoJson(pendingFeatures(if (state.recording) emptyList() else state.pending))
     }
     // Badge images first (only for owners whose look changed), then the land and the badges
     val addedBadges = remember(style) { HashMap<String, OwnerUi>() }

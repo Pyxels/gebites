@@ -3,14 +3,14 @@ package de.gebites.server
 import java.nio.file.Files
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
-import kotlin.test.assertNull
 
 class ServerConfigTest {
     @Test
     fun defaults() {
-        val config = ServerConfig.fromEnv(emptyMap())
-        assertEquals(ServerConfig("127.0.0.1", 8473, "./gebites.db", null), config)
+        val config = ServerConfig.fromEnv(mapOf("GEBITES_INVITE_CODE" to "dev"))
+        assertEquals(ServerConfig("127.0.0.1", 8473, "./gebites.db", "dev"), config)
     }
 
     @Test
@@ -24,7 +24,8 @@ class ServerConfigTest {
     }
 
     @Test
-    fun blankInviteCodeIsAbsent() {
-        assertNull(ServerConfig.fromEnv(mapOf("GEBITES_INVITE_CODE" to " ")).inviteCode)
+    fun missingInviteCodeThrows() {
+        assertFailsWith<IllegalStateException> { ServerConfig.fromEnv(emptyMap()) }
+        assertFailsWith<IllegalStateException> { ServerConfig.fromEnv(mapOf("GEBITES_INVITE_CODE" to " ")) }
     }
 }

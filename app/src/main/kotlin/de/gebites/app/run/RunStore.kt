@@ -40,6 +40,9 @@ class RunStore(
             mutableRuns.update { runs -> (runs.filter { it.id != run.id } + run).sortedBy { it.startedAtMs } }
         }
 
+    /** Whether the run [id] has been saved. */
+    fun has(id: String): Boolean = File(dir, "$id.json").isFile
+
     /** Every readable run file, oldest first; broken files are skipped. */
     fun loadAll(): List<RecordedRun> =
         dir

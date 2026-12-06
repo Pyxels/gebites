@@ -46,5 +46,15 @@ data class Season(
             val ym = YearMonth.from(Instant.ofEpochMilli(ms).atZone(SEASON_ZONE))
             return Season(ym.year, ym.monthValue)
         }
+
+        private val KEY = Regex("""(\d{4})-(\d{2})""")
+
+        /** The season of a [key] like "2026-12"; null when it is not one. */
+        fun parse(key: String): Season? {
+            val m = KEY.matchEntire(key) ?: return null
+            val month = m.groupValues[2].toInt()
+            if (month !in 1..12) return null
+            return Season(m.groupValues[1].toInt(), month)
+        }
     }
 }

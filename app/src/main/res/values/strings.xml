@@ -53,4 +53,52 @@
     <string name="no_loop">No loop closed</string>
     <string name="no_loop_hint">Come back within 25 m of your track to claim the land inside.</string>
     <string name="done">Done</string>
+    <string name="first_start_title">Join gebites</string>
+    <string name="first_start_subtitle">Pick a name and a colour. Everybody on the server sees your land.</string>
+    <plurals name="first_start_runs">
+        <item quantity="one">Your %d saved run will be uploaded and claim land when you join.</item>
+        <item quantity="other">Your %d saved runs will be uploaded and claim land when you join.</item>
+    </plurals>
+    <string name="server_url">Server address</string>
+    <string name="checking_server">Checking…</string>
+    <string name="name_label">Name</string>
+    <string name="color_label">Colour</string>
+    <string name="color_taken_by">%1$s, taken by %2$s</string>
+    <string-array name="color_names">
+        <item>Blue</item>
+        <item>Amber</item>
+        <item>Teal</item>
+        <item>Rose</item>
+        <item>Lime</item>
+        <item>Violet</item>
+        <item>Cyan</item>
+        <item>Slate</item>
+    </string-array>
+    <string name="all_colors_taken">All colours are taken</string>
+    <string name="invite_code">Invite code</string>
+    <string name="join">Join</string>
+    <string name="error_unreachable">Can\'t reach the server</string>
+    <string name="error_insecure">Use an https address</string>
+    <string name="error_invalid_url">That is not a server address</string>
+    <string name="error_wrong_code">Wrong invite code</string>
+    <string name="error_rate_limited">Too many wrong codes. Wait a minute and try again.</string>
+    <string name="error_name_taken">That name is taken</string>
+    <string name="error_color_taken">That colour was just taken</string>
+    <string name="error_bad_name">Use 1 to 16 characters</string>
+    <string name="error_join_failed">Joining did not work. Try again.</string>
+    <string name="summary_preview">+%1$s ha (preview)</string>
+    <string name="waiting_for_sync">Waiting for sync</string>
+    <string name="summary_rejected">The server did not accept this run</string>
+    <string name="sync_running">Syncing…</string>
+    <plurals name="sync_offline_pending">
+        <item quantity="one">Offline · %d run waiting</item>
+        <item quantity="other">Offline · %d runs waiting</item>
+    </plurals>
+    <plurals name="sync_pending">
+        <item quantity="one">%d run waiting for sync</item>
+        <item quantity="other">%d runs waiting for sync</item>
+    </plurals>
+    <string name="sync_offline">Offline</string>
+    <string name="unauthorized">This phone is no longer known to the server</string>
+    <string name="join_again">Join again</string>
 </resources>

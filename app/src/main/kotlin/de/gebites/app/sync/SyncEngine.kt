@@ -1,0 +1,236 @@
+package de.gebites.app.sync
+
+import de.gebites.app.account.Identity
+import de.gebites.app.account.IdentityStore
+import de.gebites.app.net.ApiError
+import de.gebites.app.net.GebitesApi
+import de.gebites.app.run.ClaimLog
+import de.gebites.app.run.RunStore
+import de.gebites.core.api.ApiLimits
+import de.gebites.core.api.RegisterRequest
+import de.gebites.core.api.toUpload
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import java.io.IOException
+
+/** Where the sync with the server stands. */
+sealed interface SyncStatus {
+    data object Idle : SyncStatus
+
+    data object Running : SyncStatus
+
+    /** No answer from the server (or a 5xx) since [sinceMs]. */
+    data class Offline(
+        val sinceMs: Long,
+    ) : SyncStatus
+
+    /** The server no longer knows this phone's token; only [SyncEngine.rejoin] leaves this state. */
+    data object Unauthorized : SyncStatus
+}
+
+/** How joining went. */
+sealed interface JoinResult {
+    data object Joined : JoinResult
+
+    data class Failed(
+        val error: ApiError,
+    ) : JoinResult
+
+    /** The server took the player, but this phone could not reset its files; nothing was saved here. */
+    data object LocalFailure : JoinResult
+}
+
+/** Builds the API client for a server address and token. */
+typealias ApiFactory = (url: String, token: String?) -> GebitesApi
+
+/**
+ * Uploads saved runs the server has not seen, then pulls the players and the claims after the last one held. One
+ * sync at a time: [requestSync] signals a conflated channel that one coroutine in [scope] drains. Every result is
+ * persisted run by run, so a network error never loses anything.
+ */
+class SyncEngine(
+    private val identity: IdentityStore,
+    private val apiFor: ApiFactory,
+    private val runStore: RunStore,
+    private val claimLog: ClaimLog,
+    private val syncStore: SyncStore,
+    private val clock: () -> Long,
+    private val scope: CoroutineScope,
+    /** Where [register] and [rejoin] do their network and file work, whatever thread calls them. */
+    private val io: CoroutineDispatcher = Dispatchers.IO,
+) {
+    private val mutex = Mutex()
+    private val signals = Channel<Unit>(Channel.CONFLATED)
+    private val mutableStatus = MutableStateFlow<SyncStatus>(SyncStatus.Idle)
+    val status: StateFlow<SyncStatus> = mutableStatus.asStateFlow()
+
+    private val mutableLastOk = MutableStateFlow<Long?>(null)
+
+    /** When the last sync went through. */
+    val lastOkMs: StateFlow<Long?> = mutableLastOk.asStateFlow()
+
+    /** Starts the coroutine that syncs on each [requestSync]; call once. */
+    fun start() {
+        scope.launch {
+            for (signal in signals) {
+                mutex.withLock {
+                    try {
+                        syncOnce()
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: RuntimeException) {
+                        // A bug or a claim the phone cannot replay: the next signal tries again
+                    }
+                }
+            }
+        }
+    }
+
+    /** Asks for a sync soon; requests while one is pending merge into one. */
+    fun requestSync() {
+        signals.trySend(Unit)
+    }
+
+    /**
+     * One sync, blocking. Internal for tests; the app goes through [requestSync].
+     *
+     * Runs upload oldest end first. A run the server refuses for good (its own codes `bad_run`, `run_conflict`,
+     * `too_large`, `stale_import`) is marked rejected; any other error answer (a 5xx, or a proxy's page such as an
+     * HTML 413) keeps it pending for the next sync and the others still upload. The players and claims are pulled
+     * unless the server is unreachable or no longer knows this phone.
+     */
+    internal fun syncOnce() {
+        val me = identity.identity.value ?: return
+        if (mutableStatus.value == SyncStatus.Unauthorized) return
+        val offlineSince = (mutableStatus.value as? SyncStatus.Offline)?.sinceMs
+        mutableStatus.value = SyncStatus.Running
+        val api = apiFor(me.serverUrl, me.token)
+        try {
+            val uploadsFailed = uploadPending(api)
+            val players = api.players()
+            syncStore.update { it.copy(players = players) }
+            do {
+                val page = api.claims(claimLog.lastSeq, ApiLimits.CLAIMS_PAGE)
+                claimLog.append(page)
+            } while (page.size >= ApiLimits.CLAIMS_PAGE)
+            mutableLastOk.value = clock()
+            // Runs still waiting on a server error: the chip says so, the next sync retries
+            mutableStatus.value = if (uploadsFailed) SyncStatus.Offline(offlineSince ?: clock()) else SyncStatus.Idle
+        } catch (e: ApiError) {
+            mutableStatus.value =
+                if (e is ApiError.Http && e.status == UNAUTHORIZED) {
+                    SyncStatus.Unauthorized
+                } else {
+                    SyncStatus.Offline(offlineSince ?: clock())
+                }
+        } catch (_: IOException) {
+            // The phone's own files: nothing the server can help with, try again next time
+            mutableStatus.value = SyncStatus.Idle
+        } finally {
+            if (mutableStatus.value == SyncStatus.Running) mutableStatus.value = SyncStatus.Idle
+        }
+    }
+
+    /**
+     * Uploads every pending run; true when some stay pending on a server error. Throws [ApiError] for a network
+     * error or 401, which end the sync.
+     */
+    private fun uploadPending(api: GebitesApi): Boolean {
+        var failed = false
+        val pending =
+            syncStore.state.value
+                .pending(runStore.runs.value)
+                .sortedBy { it.endedAtMs }
+        for (run in pending) {
+            try {
+                val result = api.uploadRun(run.toUpload())
+                syncStore.update { it.copy(results = it.results + (run.id to result)) }
+            } catch (e: ApiError.Http) {
+                when {
+                    e.status == UNAUTHORIZED -> throw e
+
+                    // The server will never take this run: say so, and go on with the next
+                    e.code in REJECTED -> syncStore.update { it.copy(rejected = it.rejected + (run.id to e.code)) }
+
+                    else -> failed = true
+                }
+            }
+        }
+        return failed
+    }
+
+    /**
+     * Registers on [url] and switches this phone over: the old claim log is backed up and emptied, all saved runs
+     * become pending (they claim when uploaded, rule 7), and the identity is saved last, so a crash before that
+     * leaves the phone unregistered. Then a sync is requested.
+     */
+    suspend fun register(
+        url: String,
+        name: String,
+        colorIndex: Int,
+        inviteCode: String,
+        registrationId: String? = null,
+    ): JoinResult {
+        val result =
+            withContext(io) {
+                mutex.withLock {
+                    val response =
+                        try {
+                            apiFor(url, null).register(RegisterRequest(name, colorIndex, inviteCode, registrationId))
+                        } catch (e: ApiError) {
+                            return@withLock JoinResult.Failed(e)
+                        }
+                    try {
+                        claimLog.reset(backup = true)
+                        syncStore.reset()
+                    } catch (_: IOException) {
+                        return@withLock JoinResult.LocalFailure
+                    }
+                    val p = response.player
+                    identity.save(Identity(url, p.id, response.token, p.name, p.colorIndex))
+                    mutableStatus.value = SyncStatus.Idle
+                    JoinResult.Joined
+                }
+            }
+        if (result == JoinResult.Joined) requestSync()
+        return result
+    }
+
+    /**
+     * After the server forgot this phone: drops the identity (server, name and colour stay as First start prefill),
+     * the claim cache and the upload status. The run files stay; they upload again after joining.
+     */
+    suspend fun rejoin(): Unit =
+        withContext(io) {
+            mutex.withLock {
+                identity.clear(keepPrefill = true)
+                try {
+                    claimLog.reset(backup = false)
+                    syncStore.reset()
+                } catch (_: IOException) {
+                    // Registering resets both again
+                }
+                mutableStatus.value = SyncStatus.Idle
+            }
+        }
+
+    private companion object {
+        const val UNAUTHORIZED = 401
+
+        /**
+         * The server's own codes that reject a run for good. Status alone is not enough: a reverse proxy answers 413
+         * with its own page when its body limit is below the server's 16 MiB.
+         */
+        val REJECTED = setOf("bad_run", "run_conflict", "too_large", "stale_import")
+    }
+}

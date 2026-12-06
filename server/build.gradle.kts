@@ -25,6 +25,7 @@ dependencies {
     implementation(libs.ktor.server.core)
     implementation(libs.ktor.server.cio)
     implementation(libs.slf4j.simple)
+    implementation(libs.sqlite.jdbc)
 
     testImplementation(libs.kotlin.test.junit)
 }

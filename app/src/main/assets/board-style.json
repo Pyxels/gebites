@@ -48,6 +48,13 @@
         "type": "FeatureCollection",
         "features": []
       }
+    },
+    "pending": {
+      "type": "geojson",
+      "data": {
+        "type": "FeatureCollection",
+        "features": []
+      }
     }
   },
   "layers": [
@@ -396,6 +403,31 @@
       "id": "live-loops-line",
       "type": "line",
       "source": "live-loops",
+      "layout": {
+        "line-join": "round"
+      },
+      "paint": {
+        "line-color": "#1E40AF",
+        "line-width": 3,
+        "line-dasharray": [
+          2,
+          1.5
+        ]
+      }
+    },
+    {
+      "id": "pending-fill",
+      "type": "fill",
+      "source": "pending",
+      "paint": {
+        "fill-color": "#A9C0FF",
+        "fill-opacity": 0.5
+      }
+    },
+    {
+      "id": "pending-line",
+      "type": "line",
+      "source": "pending",
       "layout": {
         "line-join": "round"
       },

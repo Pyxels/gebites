@@ -26,6 +26,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -33,6 +34,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import de.gebites.app.R
+import de.gebites.app.sync.SyncStatus
 import de.gebites.app.ui.theme.ButtonTextStyle
 import de.gebites.app.ui.theme.LocalGebitesColors
 import de.gebites.app.ui.theme.boardCard
@@ -51,6 +53,8 @@ fun MapScreen(
     onRun: () -> Unit,
     onOpenLeaderboard: () -> Unit,
     onOpenAppSettings: () -> Unit,
+    onSyncTap: () -> Unit,
+    onJoinAgain: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Box(
@@ -73,6 +77,8 @@ fun MapScreen(
                 }
             }
             SeasonPill(score.current.season, Modifier.align(Alignment.CenterHorizontally))
+            SyncChip(ui.syncStatus, ui.pendingCount, onSyncTap, Modifier.align(Alignment.CenterHorizontally))
+            if (ui.syncStatus == SyncStatus.Unauthorized) UnauthorizedCard(onJoinAgain)
             ui.permissionProblem?.let { PermissionCard(it, onOpenAppSettings) }
             ui.message?.let { MessageCard(it) }
         }
@@ -145,6 +151,70 @@ private fun SeasonPill(
         style = boardText(12.sp, FontWeight.W800),
         color = colors.inkSecondary,
     )
+}
+
+/** The sync state, only when there is something to say; a tap syncs now. */
+@Composable
+private fun SyncChip(
+    status: SyncStatus,
+    pending: Int,
+    onTap: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = LocalGebitesColors.current
+    val text =
+        when {
+            status == SyncStatus.Running -> {
+                stringResource(R.string.sync_running)
+            }
+
+            status is SyncStatus.Offline && pending > 0 -> {
+                pluralStringResource(R.plurals.sync_offline_pending, pending, pending)
+            }
+
+            status is SyncStatus.Offline -> {
+                stringResource(R.string.sync_offline)
+            }
+
+            status == SyncStatus.Idle && pending > 0 -> {
+                pluralStringResource(R.plurals.sync_pending, pending, pending)
+            }
+
+            else -> {
+                return
+            }
+        }
+    Text(
+        text,
+        modifier
+            .flatShadow(2.dp, colors.ink.copy(alpha = 0.08f), CircleShape)
+            .background(colors.surface, CircleShape)
+            .clip(CircleShape)
+            .clickable(role = Role.Button, onClick = onTap)
+            .padding(horizontal = 12.dp, vertical = 6.dp),
+        style = boardText(12.sp, FontWeight.W800),
+        color = colors.ink,
+    )
+}
+
+/** The server answered 401: this phone's account is gone there. */
+@Composable
+private fun UnauthorizedCard(
+    onJoinAgain: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = LocalGebitesColors.current
+    Column(
+        modifier
+            .fillMaxWidth()
+            .boardCard(colors)
+            .padding(horizontal = 20.dp, vertical = 14.dp),
+    ) {
+        Text(stringResource(R.string.unauthorized), style = MaterialTheme.typography.bodyLarge, color = colors.ink)
+        TextButton(onClick = onJoinAgain, Modifier.align(Alignment.End)) {
+            Text(stringResource(R.string.join_again), style = MaterialTheme.typography.labelLarge)
+        }
+    }
 }
 
 /** My land now, for example "186 ha / your land". */

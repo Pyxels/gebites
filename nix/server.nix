@@ -60,6 +60,7 @@ in
       description = "gebites game server";
       mainProgram = "gebites-server";
       platforms = lib.platforms.linux;
-      sourceProvenance = with lib.sourceTypes; [fromSource binaryBytecode];
+      # sqlite-jdbc ships its native library as .so files in the jar
+      sourceProvenance = with lib.sourceTypes; [fromSource binaryBytecode binaryNativeCode];
     };
   })

@@ -1,4 +1,5 @@
-# NixOS module: the gebites server as a systemd service. Reverse proxy and TLS are the host's job.
+# NixOS module: the gebites server as a systemd service. Reverse proxy and TLS are the host's job; the proxy must
+# accept run uploads of up to 16 MiB (nginx: client_max_body_size 16m), its default 1 MB cuts long runs off.
 self: {
   config,
   lib,
@@ -20,7 +21,10 @@ in {
     host = lib.mkOption {
       type = lib.types.str;
       default = "127.0.0.1";
-      description = "Address the server listens on.";
+      description = ''
+        Address the server listens on. Put it behind a TLS reverse proxy that accepts request bodies of 16 MiB
+        (nginx: `client_max_body_size 16m;`): run uploads can be that large.
+      '';
     };
 
     port = lib.mkOption {
@@ -32,8 +36,9 @@ in {
     inviteCodeFile = lib.mkOption {
       type = lib.types.externalPath;
       description = ''
-        File holding the shared invite code. It is read through systemd credentials
-        (LoadCredential), so it may be readable by root only, e.g. an agenix or sops secret.
+        File holding the shared invite code; required, the server refuses to start without it. It is read
+        through systemd credentials (LoadCredential), so it may be readable by root only, e.g. an agenix or
+        sops secret.
       '';
     };
 

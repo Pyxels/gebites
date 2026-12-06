@@ -4,6 +4,7 @@ import de.gebites.core.RecordedRun
 import de.gebites.core.TrackPoint
 import de.gebites.core.geo.Areas
 import de.gebites.core.haversineM
+import de.gebites.core.loop.LoopDetector
 import org.junit.Rule
 import org.junit.rules.TemporaryFolder
 import java.io.File
@@ -11,7 +12,6 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
-import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 class RunRecorderTest {
@@ -20,10 +20,7 @@ class RunRecorderTest {
 
     private var now = 1_000L
 
-    private fun recorder(
-        dir: File = tmp.root,
-        claims: ClaimLog = ClaimLog(dir) { now },
-    ) = RunRecorder(dir, RunStore(dir), claims) { now }
+    private fun recorder(dir: File = tmp.root) = RunRecorder(dir, RunStore(dir)) { now }
 
     private val a = TrackPoint(50.0, 8.0, 2_000, 5f)
     private val b = TrackPoint(50.001, 8.0, 3_000)
@@ -204,16 +201,20 @@ class RunRecorderTest {
     }
 
     @Test
-    fun stopClaimsTheLoops() {
-        val claims = ClaimLog(tmp.root) { now }
-        val r = recorder(claims = claims)
+    fun stopCarriesTheLoopsAndClaimsNothing() {
+        val r = recorder()
         r.start()
         squareLoop().forEach { r.fix(it) }
         val saved = assertIs<StopResult.Saved>(r.stop())
-        assertEquals(1, saved.loops)
-        val effect = assertNotNull(saved.effect)
-        assertEquals(saved.claimM2, effect.claimM2, 1.0)
-        assertEquals(1, claims.state.value.claims.size)
+        assertEquals(1, saved.loops.size)
+        assertEquals(40_000.0, saved.claimM2, 400.0)
+        assertEquals(saved.claimM2, Areas.m2(saved.claim), 1e-6)
+        // Final detection on the saved points (what the server runs) gives the same
+        val final = LoopDetector.detect(saved.run.points)
+        assertEquals(saved.loops.size, final.size)
+        assertEquals(saved.claimM2, Areas.m2(LoopDetector.claimGeometry(final)), 1.0)
+        // The phone no longer claims: the land comes from the server
+        assertFalse(File(tmp.root, "claims.json").exists())
     }
 
     @Test
@@ -233,38 +234,18 @@ class RunRecorderTest {
     }
 
     @Test
-    fun crashAfterClaimFinishesTheRunOnRestore() {
-        val claims = ClaimLog(tmp.root) { now }
-        val first = recorder(claims = claims)
-        first.start()
-        squareLoop().forEach { first.fix(it) }
-        val s = first.recording()
-        // The process dies after saving and claiming, before the log is deleted
-        val run = RecordedRun(s.id, s.startedAtMs, now, s.distanceM, s.points)
-        RunStore(tmp.root).save(run)
-        claims.claimRun(run)
-        val restartedClaims = ClaimLog(tmp.root) { now }
-        val second = recorder(claims = restartedClaims)
-        second.restore()
-        assertEquals(RecordingState.Idle, second.state.value)
-        assertFalse(File(tmp.root, "current-run.ndjson").exists())
-        assertEquals(1, restartedClaims.state.value.claims.size)
-        assertEquals(listOf(run), RunStore(tmp.root).loadAll())
-    }
-
-    @Test
-    fun crashAfterSaveBeforeClaimResumesAndClaimsOnStop() {
+    fun crashAfterSaveFinishesTheRunOnRestore() {
         val first = recorder()
         first.start()
         squareLoop().forEach { first.fix(it) }
         val s = first.recording()
-        RunStore(tmp.root).save(RecordedRun(s.id, s.startedAtMs, now, s.distanceM, s.points))
-        val claims = ClaimLog(tmp.root) { now }
-        val second = recorder(claims = claims)
+        // The process dies after saving, before the log is deleted
+        val run = RecordedRun(s.id, s.startedAtMs, now, s.distanceM, s.points)
+        RunStore(tmp.root).save(run)
+        val second = recorder()
         second.restore()
-        val saved = assertIs<StopResult.Saved>(second.stop())
-        assertEquals(1L, saved.effect?.seq)
-        assertEquals(1, claims.state.value.claims.size)
-        assertEquals(1, RunStore(tmp.root).loadAll().size)
+        assertEquals(RecordingState.Idle, second.state.value)
+        assertFalse(File(tmp.root, "current-run.ndjson").exists())
+        assertEquals(listOf(run), RunStore(tmp.root).loadAll())
     }
 }

@@ -13,17 +13,22 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts.RequestMultiplePermissions
 import androidx.compose.runtime.getValue
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import de.gebites.app.run.LocationService
 import de.gebites.app.run.RecordingState
 import de.gebites.app.ui.GebitesRoot
 import de.gebites.app.ui.MainViewModel
 import de.gebites.app.ui.theme.GebitesTheme
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+
+private const val SYNC_INTERVAL_MS = 60_000L
 
 class MainActivity : ComponentActivity() {
     private lateinit var vm: MainViewModel
@@ -49,9 +54,16 @@ class MainActivity : ComponentActivity() {
             GebitesTheme {
                 val ui by vm.ui.collectAsStateWithLifecycle()
                 val score by vm.score.collectAsStateWithLifecycle()
+                val firstStart by vm.firstStart.collectAsStateWithLifecycle()
                 GebitesRoot(
                     ui = ui,
                     score = score,
+                    firstStart = firstStart,
+                    prefill = vm.prefill,
+                    onCheckServer = vm::checkServer,
+                    onJoin = vm::join,
+                    onSync = vm::requestSync,
+                    onJoinAgain = vm::rejoin,
                     onRun = ::onRun,
                     onStop = vm::stopRun,
                     onDismissSummary = vm::dismissSummary,
@@ -60,6 +72,15 @@ class MainActivity : ComponentActivity() {
                     onOpenLeaderboard = vm::openLeaderboard,
                     onCloseLeaderboard = vm::closeLeaderboard,
                 )
+            }
+        }
+        // Sync while visible: now (app start included) and every minute
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                while (true) {
+                    graph.sync.requestSync()
+                    delay(SYNC_INTERVAL_MS)
+                }
             }
         }
     }

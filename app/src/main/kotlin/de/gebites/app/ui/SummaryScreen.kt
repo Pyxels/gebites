@@ -32,6 +32,7 @@ import de.gebites.app.R
 import de.gebites.app.ui.theme.ButtonTextStyle
 import de.gebites.app.ui.theme.LocalGebitesColors
 import de.gebites.app.ui.theme.boardCard
+import de.gebites.app.ui.theme.boardText
 
 private val SummaryCardShape = RoundedCornerShape(20.dp)
 
@@ -62,12 +63,24 @@ fun SummaryScreen(
                 style = MaterialTheme.typography.titleMedium,
                 color = colors.inkSecondary,
             )
-            if (summary.loops > 0) {
+            val status = summary.status
+            if (status is SummaryStatus.Rejected) {
                 Text(
-                    stringResource(R.string.ha_gained, formatHa(summary.gainedM2)),
-                    style = ButtonTextStyle.copy(fontSize = 44.sp),
+                    stringResource(R.string.summary_rejected),
+                    style = MaterialTheme.typography.titleLarge,
+                    color = colors.ink,
+                )
+            } else if (summary.loops > 0) {
+                val pending = status == SummaryStatus.Pending
+                Text(
+                    stringResource(
+                        if (pending) R.string.summary_preview else R.string.ha_gained,
+                        formatHa(summary.gainedM2),
+                    ),
+                    style = ButtonTextStyle.copy(fontSize = if (pending) 32.sp else 44.sp),
                     color = colors.primary,
                 )
+                if (pending) WaitingPill()
             } else {
                 Text(
                     stringResource(R.string.no_loop),
@@ -86,7 +99,7 @@ fun SummaryScreen(
                 style = MaterialTheme.typography.bodyLarge,
                 color = colors.ink,
             )
-            if (summary.loops == 0) {
+            if (summary.loops == 0 && status !is SummaryStatus.Rejected) {
                 Text(
                     stringResource(R.string.no_loop_hint),
                     style = MaterialTheme.typography.bodyMedium,
@@ -112,6 +125,20 @@ fun SummaryScreen(
             DoneButton(onDone, Modifier.padding(top = 10.dp))
         }
     }
+}
+
+/** "Waiting for sync": the numbers above are a preview until the server took the run. */
+@Composable
+private fun WaitingPill(modifier: Modifier = Modifier) {
+    val colors = LocalGebitesColors.current
+    Text(
+        stringResource(R.string.waiting_for_sync),
+        modifier
+            .background(colors.ground, CircleShape)
+            .padding(horizontal = 12.dp, vertical = 4.dp),
+        style = boardText(12.sp, FontWeight.W800),
+        color = colors.inkSecondary,
+    )
 }
 
 /** Below this the "already yours" line would read 0.00 ha. */

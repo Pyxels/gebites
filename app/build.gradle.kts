@@ -2,6 +2,8 @@ plugins {
     // AGP 9 compiles Kotlin itself (built-in Kotlin); no kotlin-android plugin
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
+    // sync.json (SyncData) is the one @Serializable class of the app
+    alias(libs.plugins.kotlin.serialization)
 }
 
 // One version for the app: version.txt at the repository root, which release-please bumps
@@ -36,6 +38,9 @@ android {
         versionName = gebitesVersion
         // Phones only (no emulator is used): MapLibre's x86 libraries would add 10 to 15 MB
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
+        // The server prefilled on First start: -Pgebites.serverUrl=https://... (empty: the player types it)
+        val serverUrl = providers.gradleProperty("gebites.serverUrl").orNull.orEmpty()
+        buildConfigField("String", "SERVER_URL", "\"$serverUrl\"")
     }
 
     compileOptions {

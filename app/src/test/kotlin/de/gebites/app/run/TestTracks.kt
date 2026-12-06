@@ -2,7 +2,10 @@ package de.gebites.app.run
 
 import de.gebites.core.RecordedRun
 import de.gebites.core.TrackPoint
+import de.gebites.core.api.ClaimDto
+import de.gebites.core.geo.GeoCodec
 import de.gebites.core.geo.LocalProjection
+import de.gebites.core.loop.LoopDetector
 import de.gebites.core.pathLengthM
 
 /** A 200 m square around ([lat0], [lon0]) at 1 Hz and 3 m per step, closing 10 m short of the start: one 4 ha loop. */
@@ -30,3 +33,18 @@ fun runOf(
     id: String,
     points: List<TrackPoint>,
 ) = RecordedRun(id, 0, 1_000L * points.size, pathLengthM(points), points)
+
+/** A server claim of [points]' loops by [playerId]. */
+fun claimOf(
+    seq: Long,
+    points: List<TrackPoint> = squareLoop(),
+    playerId: String = "p1",
+    runId: String = "r$seq",
+    acceptedAtMs: Long = seq * 1_000,
+) = ClaimDto(
+    seq,
+    playerId,
+    runId,
+    acceptedAtMs,
+    GeoCodec.toCoords(LoopDetector.claimGeometry(LoopDetector.detect(points))),
+)

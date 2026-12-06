@@ -1,0 +1,93 @@
+package de.gebites.app.sync
+
+import de.gebites.core.GebitesJson
+import de.gebites.core.RecordedRun
+import de.gebites.core.api.PlayerDto
+import de.gebites.core.api.UploadResult
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.serialization.Serializable
+import java.io.File
+import java.io.FileOutputStream
+import java.io.IOException
+
+/**
+ * What the phone knows from the server besides the claims: the [players], the server's [results] per uploaded run
+ * id, and the runs it [rejected] (run id to error code). Run files stay as saved; this is their upload status.
+ */
+@Serializable
+data class SyncData(
+    val players: List<PlayerDto> = emptyList(),
+    val results: Map<String, UploadResult> = emptyMap(),
+    val rejected: Map<String, String> = emptyMap(),
+)
+
+/** The runs not yet uploaded: neither a result nor rejected. */
+fun SyncData.pending(runs: List<RecordedRun>): List<RecordedRun> =
+    runs.filter { it.id !in results && it.id !in rejected }
+
+private const val FILE_NAME = "sync.json"
+
+/**
+ * [SyncData] in `sync.json` under [filesDir], written atomically (`.tmp`, fsync, rename). Blocking; call it off the
+ * main thread. An unreadable file is renamed aside: the runs then count as pending again and re-upload, which the
+ * server answers with its stored results.
+ */
+class SyncStore(
+    filesDir: File,
+    private val clock: () -> Long = System::currentTimeMillis,
+) {
+    private val file = File(filesDir, FILE_NAME)
+    private var loaded = false
+    private val mutable = MutableStateFlow(SyncData())
+    val state: StateFlow<SyncData> = mutable.asStateFlow()
+
+    @Synchronized
+    fun load() {
+        if (loaded) return
+        loaded = true
+        if (!file.isFile) return
+        try {
+            mutable.value = GebitesJson.decodeFromString(SyncData.serializer(), file.readText())
+        } catch (_: IOException) {
+            file.renameTo(File(file.parentFile, "$FILE_NAME.corrupt-${clock()}"))
+        } catch (_: IllegalArgumentException) {
+            // SerializationException included
+            file.renameTo(File(file.parentFile, "$FILE_NAME.corrupt-${clock()}"))
+        }
+    }
+
+    /** Changes the data and writes it before publishing; throws [IOException] when it cannot be written. */
+    @Synchronized
+    @Throws(IOException::class)
+    fun update(change: (SyncData) -> SyncData) {
+        load()
+        val next = change(mutable.value)
+        if (next == mutable.value) return
+        write(next)
+        mutable.value = next
+    }
+
+    /** Forgets everything: every saved run is pending again. */
+    @Synchronized
+    @Throws(IOException::class)
+    fun reset() {
+        loaded = true
+        if (file.exists() && !file.delete()) throw IOException("cannot delete $file")
+        mutable.value = SyncData()
+    }
+
+    private fun write(data: SyncData) {
+        file.parentFile?.mkdirs()
+        val tmp = File(file.parentFile, "$FILE_NAME.tmp")
+        FileOutputStream(tmp).use { out ->
+            out.write(GebitesJson.encodeToString(SyncData.serializer(), data).toByteArray())
+            out.fd.sync()
+        }
+        if (!tmp.renameTo(file)) {
+            tmp.delete()
+            throw IOException("cannot rename $tmp")
+        }
+    }
+}

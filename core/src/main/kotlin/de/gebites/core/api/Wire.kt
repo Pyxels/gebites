@@ -1,0 +1,135 @@
+package de.gebites.core.api
+
+import de.gebites.core.RecordedRun
+import de.gebites.core.TrackPoint
+import kotlinx.serialization.Serializable
+import java.text.Normalizer
+import java.util.Locale
+
+/** A registered player as everybody sees it: no token. */
+@Serializable
+data class PlayerDto(
+    val id: String,
+    val name: String,
+    val colorIndex: Int,
+)
+
+@Serializable
+data class RegisterRequest(
+    val name: String,
+    val colorIndex: Int,
+    val inviteCode: String,
+    /**
+     * A canonical lower-case UUID chosen by the phone and kept across retries: a repeat with the same id, name and
+     * colour within an hour returns the same player (with another token), so a lost response does not burn the name
+     * and colour.
+     */
+    val registrationId: String? = null,
+)
+
+/** The new player and its bearer token; the token is shown once and only its hash is stored. */
+@Serializable
+data class RegisterResponse(
+    val player: PlayerDto,
+    val token: String,
+)
+
+/** A finished run sent to the server; [id] is a UUID string chosen by the phone (uploads are idempotent on it). */
+@Serializable
+data class RunUpload(
+    val id: String,
+    val startedAtMs: Long,
+    val endedAtMs: Long,
+    val points: List<TrackPoint>,
+    val imported: Boolean = false,
+)
+
+/** What the server did with a run: its loops and, with at least one loop, the accepted claim and its effect. */
+@Serializable
+data class UploadResult(
+    val runId: String,
+    val loops: Int,
+    val claim: ClaimDto? = null,
+    val claimM2: Double = 0.0,
+    /** New land, land taken from others included. */
+    val gainedM2: Double = 0.0,
+    val takenFrom: Map<String, Double> = emptyMap(),
+)
+
+@Serializable
+data class StandingDto(
+    val rank: Int,
+    val playerId: String,
+    val name: String,
+    val colorIndex: Int,
+    val points: Long,
+    val areaM2: Double,
+)
+
+/** A season's standings, [season] as "2026-12". */
+@Serializable
+data class StandingsDto(
+    val season: String,
+    val final: Boolean,
+    val rows: List<StandingDto>,
+)
+
+/** Every error response: a stable [code] for the app and a [message] for humans. */
+@Serializable
+data class ErrorDto(
+    val code: String,
+    val message: String,
+)
+
+fun RecordedRun.toUpload(): RunUpload = RunUpload(id, startedAtMs, endedAtMs, points)
+
+/** Limits shared by the server (enforced) and the app. */
+object ApiLimits {
+    const val MAX_NAME_CHARS = 16
+    const val MAX_POINTS = 100_000
+
+    /** A run upload body: 100k points at about 60 bytes each, with room. */
+    const val MAX_RUN_BYTES = 16 * 1024 * 1024
+
+    /** Every other request body. */
+    const val MAX_SMALL_BYTES = 4 * 1024
+    const val CLAIMS_PAGE = 500
+
+    /** The most a run may span in latitude or in longitude (about 100 km): on foot, no continent-sized claims. */
+    const val MAX_RUN_SPAN_DEG = 1.0
+
+    /** Runs must stay within this latitude (the local projections get poor towards the poles). */
+    const val MAX_RUN_LAT = 85.0
+}
+
+private val WHITESPACE = Regex("""(?U)\s+""")
+
+/** Character types a name must not contain: invisible, direction overrides, broken or unknown code points. */
+private val FORBIDDEN_TYPES =
+    setOf(
+        Character.FORMAT,
+        Character.SURROGATE,
+        Character.PRIVATE_USE,
+        Character.UNASSIGNED,
+        Character.CONTROL,
+    ).map { it.toInt() }.toSet()
+
+/**
+ * A player name as stored: NFKC normalised (so NFC/NFD forms and NBSP become one), trimmed, inner whitespace
+ * collapsed to one space, 1 to [ApiLimits.MAX_NAME_CHARS] code points. Null when nothing valid is left or it holds
+ * a format (zero-width, direction override), surrogate, private use, unassigned or control character.
+ */
+fun normalizeName(raw: String): String? {
+    val name = Normalizer.normalize(raw, Normalizer.Form.NFKC).replace(WHITESPACE, " ").trim()
+    val codePoints = name.codePointCount(0, name.length)
+    if (codePoints !in 1..ApiLimits.MAX_NAME_CHARS) return null
+    if (name.codePoints().anyMatch { Character.getType(it) in FORBIDDEN_TYPES }) return null
+    return name
+}
+
+/** The key names are unique by: NFKC plus case folding, so "Ann", "ANN" and "ａｎｎ" are one name. */
+fun nameKey(name: String): String {
+    val nfkc = Normalizer.normalize(name, Normalizer.Form.NFKC)
+    val folded = nfkc.uppercase(Locale.ROOT).lowercase(Locale.ROOT)
+    return Normalizer.normalize(folded, Normalizer.Form.NFKC)
+}

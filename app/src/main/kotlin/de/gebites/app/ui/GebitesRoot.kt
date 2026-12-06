@@ -11,19 +11,27 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import de.gebites.app.account.Prefill
 import de.gebites.app.run.RecordingState
+import de.gebites.app.sync.SyncStatus
 import de.gebites.app.ui.map.BoardMap
 import de.gebites.app.ui.map.BoardMapState
 import de.gebites.app.ui.map.MapMode
 
 /**
- * One map underneath; on top the Run screen while recording, the summary of a saved run, the leaderboard, or the Map
- * screen.
+ * One map underneath; on top the Run screen while recording, First start until registered, the summary of a saved
+ * run, the leaderboard, or the Map screen.
  */
 @Composable
 fun GebitesRoot(
     ui: UiState,
     score: ScoreUi,
+    firstStart: FirstStartState,
+    prefill: Prefill,
+    onCheckServer: (String) -> Unit,
+    onJoin: (url: String, name: String, colorIndex: Int, inviteCode: String) -> Unit,
+    onSync: () -> Unit,
+    onJoinAgain: () -> Unit,
     onRun: () -> Unit,
     onStop: () -> Unit,
     onDismissSummary: () -> Unit,
@@ -38,27 +46,35 @@ fun GebitesRoot(
     // Every run starts following the position
     var follow by rememberSaveable(run?.id) { mutableStateOf(true) }
     val mapState =
-        remember(run?.points, ui.runs, screen, ui.territory) {
+        remember(run?.points, ui.runs, screen, ui.territory, ui.pendingLand) {
             when (screen) {
                 Screen.Run -> {
                     BoardMapState(MapMode.Recording, run?.points.orEmpty(), ui.runs, ui.territory, ui.liveLoops)
                 }
 
                 is Screen.Summary -> {
-                    BoardMapState(MapMode.Summary, screen.summary.track, ui.runs, ui.territory)
+                    BoardMapState(
+                        MapMode.Summary,
+                        screen.summary.track,
+                        ui.runs,
+                        ui.territory,
+                        pending = ui.pendingLand,
+                    )
                 }
 
-                Screen.Map, Screen.Leaderboard -> {
-                    BoardMapState(MapMode.Home, emptyList(), ui.runs, ui.territory)
+                Screen.Map, Screen.Leaderboard, Screen.FirstStart -> {
+                    BoardMapState(MapMode.Home, emptyList(), ui.runs, ui.territory, pending = ui.pendingLand)
                 }
             }
         }
     Box(modifier.fillMaxSize()) {
-        // Hidden from accessibility under the opaque leaderboard
-        val mapModifier =
-            if (screen == Screen.Leaderboard) Modifier.fillMaxSize().clearAndSetSemantics {} else Modifier.fillMaxSize()
+        // Hidden from accessibility under the opaque screens
+        val opaque = screen == Screen.Leaderboard || screen == Screen.FirstStart
+        val mapModifier = if (opaque) Modifier.fillMaxSize().clearAndSetSemantics {} else Modifier.fillMaxSize()
         BoardMap(mapState, follow, onGesture = { follow = false }, mapModifier)
-        if (screen is Screen.Summary) {
+        if (screen == Screen.FirstStart) {
+            FirstStartScreen(firstStart, prefill, ui.runs.size, onCheckServer, onJoin)
+        } else if (screen is Screen.Summary) {
             BackHandler(onBack = onDismissSummary)
             SummaryScreen(screen.summary, onDone = onDismissSummary)
         } else if (run != null) {
@@ -74,9 +90,14 @@ fun GebitesRoot(
             )
         } else if (screen == Screen.Leaderboard) {
             BackHandler(onBack = onCloseLeaderboard)
-            LeaderboardScreen(score, onBack = onCloseLeaderboard)
+            LeaderboardScreen(
+                score,
+                refreshing = ui.syncStatus == SyncStatus.Running,
+                onRefresh = onSync,
+                onBack = onCloseLeaderboard,
+            )
         } else {
-            MapScreen(ui, score, onRun, onOpenLeaderboard, onOpenAppSettings)
+            MapScreen(ui, score, onRun, onOpenLeaderboard, onOpenAppSettings, onSync, onJoinAgain)
         }
     }
 }

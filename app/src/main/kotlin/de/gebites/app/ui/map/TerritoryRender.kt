@@ -2,7 +2,6 @@ package de.gebites.app.ui.map
 
 import androidx.compose.runtime.Immutable
 import de.gebites.app.run.ClaimState
-import de.gebites.app.run.LOCAL_PLAYER_ID
 import de.gebites.app.ui.OwnerUi
 import de.gebites.app.ui.Owners
 
@@ -18,15 +17,19 @@ class TerritoryRender(
     companion object {
         val EMPTY = TerritoryRender(EMPTY_COLLECTION, EMPTY_COLLECTION, emptyList(), 0.0, -1)
 
-        /** Builds the render of [state]; costly for large territories, so off the main thread. */
-        fun of(state: ClaimState): TerritoryRender {
+        /** Builds the render of [state] with names and colours from [owners]; costly, so off the main thread. */
+        fun of(
+            state: ClaimState,
+            owners: Owners,
+            version: Long,
+        ): TerritoryRender {
             val territory = state.territory
             return TerritoryRender(
-                landJson = territoryFeatures(territory, Owners::resolve).toJson(),
+                landJson = territoryFeatures(territory, owners::resolve).toJson(),
                 badgesJson = badgeFeatures(territory).toJson(),
-                owners = territory.byOwner.keys.map(Owners::resolve),
-                myAreaM2 = territory.areaM2(LOCAL_PLAYER_ID),
-                version = state.version,
+                owners = territory.byOwner.keys.map(owners::resolve),
+                myAreaM2 = owners.meId?.let(territory::areaM2) ?: 0.0,
+                version = version,
             )
         }
     }

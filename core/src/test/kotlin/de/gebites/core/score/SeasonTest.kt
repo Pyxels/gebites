@@ -45,4 +45,13 @@ class SeasonTest {
         assertTrue(Season(2026, 2) < Season(2026, 11))
         assertEquals(0, Season(2026, 5).compareTo(Season(2026, 5)))
     }
+
+    @Test
+    fun parse() {
+        assertEquals(Season(2026, 12), Season.parse("2026-12"))
+        assertEquals(Season(2027, 1), Season.parse("2027-01"))
+        listOf("2026-13", "2026-00", "2026-1", "26-12", "2026-12-01", "", "abcd-ef", "2026–12").forEach {
+            assertEquals(null, Season.parse(it), it)
+        }
+    }
 }

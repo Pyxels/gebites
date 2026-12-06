@@ -1,24 +1,29 @@
 package de.gebites.server
 
-import io.ktor.server.application.Application
 import io.ktor.server.cio.CIO
 import io.ktor.server.engine.embeddedServer
-import io.ktor.server.response.respondText
-import io.ktor.server.routing.get
-import io.ktor.server.routing.routing
 import org.slf4j.LoggerFactory
+import kotlin.system.exitProcess
 
 private val log = LoggerFactory.getLogger("de.gebites.server")
 
 fun main() {
-    val config = ServerConfig.fromEnv()
+    val config =
+        try {
+            ServerConfig.fromEnv()
+        } catch (e: IllegalStateException) {
+            log.error("Cannot start: {}", e.message)
+            exitProcess(2)
+        }
     log.info("Starting with {}", config)
-    if (config.inviteCode == null) log.warn("No invite code configured")
-    embeddedServer(CIO, host = config.host, port = config.port) { module() }.start(wait = true)
-}
-
-fun Application.module() {
-    routing {
-        get("/health") { call.respondText("ok") }
-    }
+    val service = GameService(Store.open(config.db), config.inviteCode)
+    val server = embeddedServer(CIO, host = config.host, port = config.port) { module(service) }
+    // Stop serving first, then close the database (SQLite checkpoints the WAL on close)
+    Runtime.getRuntime().addShutdownHook(
+        Thread {
+            server.stop(gracePeriodMillis = 1_000, timeoutMillis = 5_000)
+            service.close()
+        },
+    )
+    server.start(wait = true)
 }

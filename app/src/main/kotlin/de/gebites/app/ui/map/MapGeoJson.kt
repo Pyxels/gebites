@@ -43,6 +43,10 @@ fun liveLoopsFeatures(union: JtsMultiPolygon): FeatureCollection =
         if (union.isEmpty) emptyList() else listOf(Feature.fromGeometry(union.toGeoJson())),
     )
 
+/** The land of runs not yet synced (a preview: it claims once the server took the run), one feature each. */
+fun pendingFeatures(claims: List<JtsMultiPolygon>): FeatureCollection =
+    FeatureCollection.fromFeatures(claims.filterNot { it.isEmpty }.map { Feature.fromGeometry(it.toGeoJson()) })
+
 /** One feature per owner with its colours as `pastel` and `base`. */
 fun territoryFeatures(
     territory: Territory,

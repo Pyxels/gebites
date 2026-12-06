@@ -1,10 +1,7 @@
 package de.gebites.app.run
 
 import de.gebites.core.GebitesJson
-import de.gebites.core.RecordedRun
 import de.gebites.core.api.ClaimDto
-import de.gebites.core.geo.GeoCodec
-import de.gebites.core.loop.LoopDetector
 import de.gebites.core.territory.ClaimEffect
 import de.gebites.core.territory.Territory
 import de.gebites.core.territory.TimelineEntry
@@ -16,9 +13,6 @@ import kotlinx.serialization.builtins.ListSerializer
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
-
-/** The player id of the local solo claim log (M2, M3); M4 replaces it with the server's. */
-const val LOCAL_PLAYER_ID = "local"
 
 private const val FILE_NAME = "claims.json"
 
@@ -36,8 +30,9 @@ class ClaimState(
 )
 
 /**
- * The local solo claim log in `claims.json` under [filesDir]: one claim per saved run with a loop, in save order
- * (rule 7: accepted at save time). Replayed with core into the territory. Blocking; call it off the main thread.
+ * The phone's copy of the server's claim log in `claims.json` under [filesDir]: claims are only ever appended as the
+ * server hands them out ([append]), in seq order, and replayed with core into the territory. The phone never claims
+ * itself (rule 7). Blocking; call it off the main thread.
  */
 class ClaimLog(
     filesDir: File,
@@ -47,7 +42,7 @@ class ClaimLog(
     private val serializer = ListSerializer(ClaimDto.serializer())
     private var loaded = false
 
-    /** The file could neither be read nor moved aside: claiming would overwrite land, so it fails. */
+    /** The file could neither be read nor moved aside: appending would overwrite it, so it fails. */
     private var broken = false
     private var claims: List<ClaimDto> = emptyList()
     private var world = World()
@@ -55,7 +50,14 @@ class ClaimLog(
         MutableStateFlow(ClaimState(emptyList(), world.territory.snapshot(), emptyMap(), emptyList(), 0))
     val state: StateFlow<ClaimState> = mutableState.asStateFlow()
 
-    /** Reads and replays the log, once. An unreadable file is renamed aside, never overwritten: it holds land. */
+    /** The highest seq held; the next sync asks the server for claims after it. */
+    val lastSeq: Long
+        @Synchronized get() {
+            load()
+            return claims.lastOrNull()?.seq ?: 0
+        }
+
+    /** Reads and replays the log, once. An unreadable file is renamed aside (the next sync fetches it all again). */
     @Synchronized
     fun load() {
         if (loaded) return
@@ -76,43 +78,45 @@ class ClaimLog(
         loaded = true
     }
 
-    /** Whether [runId] has been claimed already (an earlier stop got that far). */
-    @Synchronized
-    fun hasClaim(runId: String): Boolean {
-        load()
-        return claims.any { it.runId == runId }
-    }
-
     private fun setAside() {
         broken = !file.renameTo(File(file.parentFile, "$FILE_NAME.corrupt-${clock()}"))
     }
 
     /**
-     * Claims the land of [run]'s loops (final detection on the saved points) and returns the effect; null when the
-     * run closed no loop. Idempotent per run id: a run claimed before returns its earlier effect.
+     * Appends a page of the server's claims: those at or below [lastSeq] are dropped (already held), the rest are
+     * written to the file once, then replayed and published.
      */
     @Synchronized
     @Throws(IOException::class)
-    fun claimRun(run: RecordedRun): ClaimEffect? {
+    fun append(page: List<ClaimDto>) {
         load()
         if (broken) throw IOException("$file is unreadable and could not be moved aside")
-        claims.firstOrNull { it.runId == run.id }?.let { return world.effects[it.seq] }
-        val loops = LoopDetector.detect(run.points)
-        if (loops.isEmpty()) return null
-        val geometry = LoopDetector.claimGeometry(loops)
-        val dto =
-            ClaimDto(
-                seq = (claims.lastOrNull()?.seq ?: 0) + 1,
-                playerId = LOCAL_PLAYER_ID,
-                runId = run.id,
-                acceptedAtMs = clock(),
-                coordinates = GeoCodec.toCoords(geometry),
-            )
-        write(claims + dto)
-        claims = claims + dto
-        val effect = world.apply(dto)
+        val last = claims.lastOrNull()?.seq ?: 0
+        val fresh = page.filter { it.seq > last }.sortedBy { it.seq }.distinctBy { it.seq }
+        if (fresh.isEmpty()) return
+        write(claims + fresh)
+        claims = claims + fresh
+        fresh.forEach(world::apply)
         publish()
-        return effect
+    }
+
+    /**
+     * Empties the log. With [backup] the file is kept as `claims-solo-<ms>.json` (the land of the M2/M3 solo log is
+     * never silently deleted), else it is deleted.
+     */
+    @Synchronized
+    @Throws(IOException::class)
+    fun reset(backup: Boolean) {
+        if (file.exists()) {
+            val gone =
+                if (backup) file.renameTo(File(file.parentFile, "claims-solo-${clock()}.json")) else file.delete()
+            if (!gone) throw IOException("cannot move $file out of the way")
+        }
+        loaded = true
+        broken = false
+        claims = emptyList()
+        world = World()
+        publish()
     }
 
     private fun write(all: List<ClaimDto>) {

@@ -44,7 +44,7 @@ private const val STRIP_SIZE = 3
 /** The first three rows; when [meId] is not among them, the third slot is my row with my real rank. */
 fun stripOf(
     rows: List<StandingUi>,
-    meId: String,
+    meId: String?,
 ): List<StandingUi> {
     val top = rows.take(STRIP_SIZE)
     if (top.any { it.owner.id == meId }) return top
@@ -52,16 +52,21 @@ fun stripOf(
     return rows.take(STRIP_SIZE - 1) + mine
 }
 
-/** Scores [timeline] as of [nowMs]; [meId] always has a row in the current season (solo: "You · 0"). */
+/**
+ * Scores [timeline] as of [nowMs]; every id in [playerIds] and [meId] has a row in the current season, with 0 points
+ * if need be.
+ */
 fun buildScoreUi(
     timeline: List<TimelineEntry>,
     nowMs: Long,
-    meId: String,
+    meId: String?,
     resolve: (String) -> OwnerUi,
+    playerIds: Set<String> = emptySet(),
 ): ScoreUi {
     fun Standings.toUi() =
         SeasonUi(season, rows.map { StandingUi(it.rank, resolve(it.playerId), it.points, it.areaM2) }, final)
-    val current = Scoring.standings(timeline, Season.of(nowMs), nowMs, players = setOf(meId)).toUi()
+    val players = playerIds + listOfNotNull(meId)
+    val current = Scoring.standings(timeline, Season.of(nowMs), nowMs, players = players).toUi()
     return ScoreUi(
         nowMs = nowMs,
         current = current,

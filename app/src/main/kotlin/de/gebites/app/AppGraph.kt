@@ -1,18 +1,39 @@
 package de.gebites.app
 
+import android.content.Context
+import de.gebites.app.account.IdentityStore
+import de.gebites.app.account.PrefsIdentityStore
+import de.gebites.app.net.ApiClient
+import de.gebites.app.net.GebitesApi
 import de.gebites.app.run.ClaimLog
 import de.gebites.app.run.RunRecorder
 import de.gebites.app.run.RunStore
-import java.io.File
+import de.gebites.app.sync.SyncEngine
+import de.gebites.app.sync.SyncStore
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 
 /** The app's long-lived objects, wired by hand. */
 class AppGraph(
-    filesDir: File,
+    context: Context,
 ) {
-    val runStore = RunStore(filesDir)
-    val claimLog = ClaimLog(filesDir)
-    val recorder = RunRecorder(filesDir, runStore, claimLog)
+    private val filesDir = context.filesDir
 
-    /** Wall clock for the live score. */
+    /** Wall clock for the live score and the sync. */
     val clock: () -> Long = System::currentTimeMillis
+
+    /** Lives as long as the process: start-up loading and the sync loop. */
+    val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    val identity: IdentityStore = PrefsIdentityStore(context)
+    val runStore = RunStore(filesDir)
+    val claimLog = ClaimLog(filesDir, clock)
+    val syncStore = SyncStore(filesDir, clock)
+    val recorder = RunRecorder(filesDir, runStore)
+
+    /** The API client for a server and token; a factory so tests can put in fakes. */
+    val apiFor: (String, String?) -> GebitesApi = ::ApiClient
+
+    val sync = SyncEngine(identity, apiFor, runStore, claimLog, syncStore, clock, appScope)
 }

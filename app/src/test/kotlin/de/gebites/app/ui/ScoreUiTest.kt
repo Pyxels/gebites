@@ -35,6 +35,18 @@ class ScoreUiTest {
     }
 
     @Test
+    fun everyPlayerGetsARow() {
+        val score = buildScoreUi(emptyList(), 1_796_000_000_000, "me", ::owner, setOf("a", "b"))
+        assertEquals(
+            setOf("me", "a", "b"),
+            score.current.rows
+                .map { it.owner.id }
+                .toSet(),
+        )
+        assertTrue(score.current.rows.all { it.points == 0L && it.rank == 1 })
+    }
+
+    @Test
     fun daysLeftCountsCalendarDays() {
         val dec = Season(2026, 12)
 

@@ -1,0 +1,137 @@
+package de.gebites.app.net
+
+import de.gebites.core.GebitesJson
+import de.gebites.core.api.ApiLimits
+import de.gebites.core.api.ClaimDto
+import de.gebites.core.api.ErrorDto
+import de.gebites.core.api.PlayerDto
+import de.gebites.core.api.RegisterRequest
+import de.gebites.core.api.RegisterResponse
+import de.gebites.core.api.RunUpload
+import de.gebites.core.api.UploadResult
+import kotlinx.serialization.KSerializer
+import kotlinx.serialization.SerializationException
+import kotlinx.serialization.builtins.ListSerializer
+import java.io.IOException
+import java.net.HttpURLConnection
+import java.net.URI
+import java.net.URISyntaxException
+
+/** The server API as the app uses it. Blocking: call it off the main thread. Errors are [ApiError]s. */
+interface GebitesApi {
+    fun players(): List<PlayerDto>
+
+    fun register(r: RegisterRequest): RegisterResponse
+
+    fun uploadRun(u: RunUpload): UploadResult
+
+    fun claims(
+        after: Long,
+        limit: Int = ApiLimits.CLAIMS_PAGE,
+    ): List<ClaimDto>
+}
+
+/** Why a call failed: no answer ([Network]), or an error answer with its HTTP [Http.status] and API [Http.code]. */
+sealed class ApiError(
+    message: String,
+    cause: Throwable? = null,
+) : Exception(message, cause) {
+    class Network(
+        cause: IOException,
+    ) : ApiError("Network: ${cause.message}", cause)
+
+    class Http(
+        val status: Int,
+        val code: String,
+    ) : ApiError("HTTP $status $code")
+}
+
+private const val CONNECT_TIMEOUT_MS = 10_000
+private const val READ_TIMEOUT_MS = 30_000
+private const val JSON = "application/json; charset=utf-8"
+
+/** [GebitesApi] over `HttpURLConnection` against [baseUrl] (no trailing slash), with the bearer [token] when set. */
+class ApiClient(
+    private val baseUrl: String,
+    private val token: String?,
+) : GebitesApi {
+    override fun players(): List<PlayerDto> = call("GET", "/players", null, ListSerializer(PlayerDto.serializer()))
+
+    override fun register(r: RegisterRequest): RegisterResponse =
+        call("POST", "/register", encode(RegisterRequest.serializer(), r), RegisterResponse.serializer())
+
+    override fun uploadRun(u: RunUpload): UploadResult =
+        call("POST", "/runs", encode(RunUpload.serializer(), u), UploadResult.serializer())
+
+    override fun claims(
+        after: Long,
+        limit: Int,
+    ): List<ClaimDto> = call("GET", "/claims?after=$after&limit=$limit", null, ListSerializer(ClaimDto.serializer()))
+
+    private fun <T> encode(
+        serializer: KSerializer<T>,
+        value: T,
+    ): ByteArray = GebitesJson.encodeToString(serializer, value).toByteArray()
+
+    private fun <T> call(
+        method: String,
+        path: String,
+        body: ByteArray?,
+        serializer: KSerializer<T>,
+    ): T {
+        try {
+            val connection = URI("$baseUrl/api/v1$path").toURL().openConnection() as HttpURLConnection
+            try {
+                connection.requestMethod = method
+                connection.connectTimeout = CONNECT_TIMEOUT_MS
+                connection.readTimeout = READ_TIMEOUT_MS
+                connection.useCaches = false
+                connection.setRequestProperty("Accept", "application/json")
+                token?.let { connection.setRequestProperty("Authorization", "Bearer $it") }
+                if (body != null) {
+                    connection.doOutput = true
+                    connection.setRequestProperty("Content-Type", JSON)
+                    connection.setFixedLengthStreamingMode(body.size)
+                    connection.outputStream.use { it.write(body) }
+                }
+                val status = connection.responseCode
+                if (status >=
+                    HttpURLConnection.HTTP_BAD_REQUEST
+                ) {
+                    throw ApiError.Http(status, errorCode(connection, status))
+                }
+                val text = connection.inputStream.use { it.readBytes().decodeToString() }
+                return GebitesJson.decodeFromString(serializer, text)
+            } finally {
+                connection.disconnect()
+            }
+        } catch (e: IOException) {
+            throw ApiError.Network(e)
+        } catch (e: URISyntaxException) {
+            throw ApiError.Network(IOException("Bad server address", e))
+        } catch (e: SerializationException) {
+            // Not our server, or a proxy page: as good as no answer
+            throw ApiError.Network(IOException("Unexpected response", e))
+        } catch (e: IllegalArgumentException) {
+            throw ApiError.Network(IOException("Unexpected response", e))
+        } catch (e: RuntimeException) {
+            // The platform network stack can throw unchecked (a SecurityException, NetworkOnMainThreadException):
+            // an error for the caller, never a crash
+            throw ApiError.Network(IOException("Network stack failed", e))
+        }
+    }
+
+    private fun errorCode(
+        connection: HttpURLConnection,
+        status: Int,
+    ): String =
+        try {
+            val text = connection.errorStream?.use { it.readBytes().decodeToString() }
+            text?.let { GebitesJson.decodeFromString(ErrorDto.serializer(), it).code } ?: "http_$status"
+        } catch (_: IOException) {
+            "http_$status"
+        } catch (_: IllegalArgumentException) {
+            // SerializationException included
+            "http_$status"
+        }
+}
