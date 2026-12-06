@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.2.0](https://github.com/Pyxels/gebites/compare/v0.1.0...v0.2.0) (2026-12-06)
+
+
+### Features
+
+* **history:** scrub the map through time ([ddbed1e](https://github.com/Pyxels/gebites/commit/ddbed1e0317b4b0d99f9fff04baa275af64cf2cf))
+* **map:** tap land to see its story and mark land lost lately ([b610f32](https://github.com/Pyxels/gebites/commit/b610f32ea860890d6c0f7397de3ebd5e6fab81ac))
+* **runs:** show a run's detail from My runs ([90b8c4f](https://github.com/Pyxels/gebites/commit/90b8c4ff7debb5b6744be665df0a4ec384931059))
+* **score:** show one decimal below 10 points ([a9250d5](https://github.com/Pyxels/gebites/commit/a9250d54698674812e2a581776deab8b489e8898))
+* **settings:** move account, runs, recording and feedback into Settings ([723b6fc](https://github.com/Pyxels/gebites/commit/723b6fca7dc1c6cd8e8f969f5c585268f73d5d98))
+* **ui:** ask for unrestricted battery and keep headers clear ([5f8d584](https://github.com/Pyxels/gebites/commit/5f8d5845646d195b6848a2c8d13865bfeb5cbfa9))
+* **version:** tell players about updates and block outdated apps ([88d5fb3](https://github.com/Pyxels/gebites/commit/88d5fb3b91628e419181e671bed66b3ba0a43f01))
+
+
+### Bug Fixes
+
+* **core:** collapse name whitespace without a Unicode regex flag ([e7d4d18](https://github.com/Pyxels/gebites/commit/e7d4d1882ea1b05b753aa7cf858c390b967a876c))
+* **runs:** frame run details safely and keep map badges current ([1ccb95f](https://github.com/Pyxels/gebites/commit/1ccb95f2b5f42f441c091bb127885a38edc35e74))
+
 ## 0.1.0 (2026-12-06)
 
 
