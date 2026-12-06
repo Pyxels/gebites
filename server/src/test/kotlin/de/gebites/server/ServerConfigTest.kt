@@ -5,12 +5,30 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 
 class ServerConfigTest {
     @Test
     fun defaults() {
         val config = ServerConfig.fromEnv(mapOf("GEBITES_INVITE_CODE" to "dev"))
-        assertEquals(ServerConfig("127.0.0.1", 8473, "./gebites.db", "dev"), config)
+        assertEquals(
+            ServerConfig("127.0.0.1", 8473, "./gebites.db", "dev", setOf("127.0.0.1", canonicalIp("::1")!!)),
+            config,
+        )
+    }
+
+    @Test
+    fun trustedProxies() {
+        fun proxies(value: String) =
+            ServerConfig
+                .fromEnv(
+                    mapOf("GEBITES_INVITE_CODE" to "dev", "GEBITES_TRUSTED_PROXIES" to value),
+                ).trustedProxies
+        assertEquals(setOf("10.0.0.2", canonicalIp("fd00::2")), proxies("10.0.0.2, fd00::2"))
+        assertEquals(setOf("10.0.0.2", "10.0.0.3"), proxies(" 10.0.0.2\n10.0.0.3 "))
+        assertEquals(emptySet(), proxies(""))
+        assertFailsWith<IllegalStateException> { proxies("10.0.0.2, proxy.lan") }
+        assertTrue("trustedProxies=" in ServerConfig.fromEnv(mapOf("GEBITES_INVITE_CODE" to "dev")).toString())
     }
 
     @Test

@@ -149,6 +149,12 @@ services.caddy = {
 };
 ```
 
+Caddy sets X-Forwarded-For to the client's address by default (dropping what
+clients send). The server believes that header only from
+`services.gebites.trustedProxies` (default `127.0.0.1` and `::1`, a proxy on
+the same host), so wrong invite codes are limited per player, not for
+everybody at once. A proxy on another machine: add its address.
+
 nginx:
 
 ```nix
@@ -162,7 +168,11 @@ services.nginx = {
     enableACME = true;
     forceSSL = true;
     extraConfig = "client_max_body_size 16m;";
-    locations."/".proxyPass = "http://127.0.0.1:8473";
+    locations."/" = {
+      proxyPass = "http://127.0.0.1:8473";
+      # Sends X-Forwarded-For $proxy_add_x_forwarded_for, among others
+      recommendedProxySettings = true;
+    };
   };
 };
 ```
@@ -187,7 +197,9 @@ open a database written by a newer one.
 from the environment: `GEBITES_HOST` (default `127.0.0.1`), `GEBITES_PORT`
 (`8473`), `GEBITES_DB` (`./gebites.db`) and the invite code from
 `GEBITES_INVITE_CODE_FILE`, the systemd credential `invite-code` or
-`GEBITES_INVITE_CODE`.
+`GEBITES_INVITE_CODE`. `GEBITES_TRUSTED_PROXIES` lists the reverse proxies
+whose X-Forwarded-For is believed (comma-separated, default `127.0.0.1,::1`,
+empty to trust none).
 
 ## Development
 

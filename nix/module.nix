@@ -42,6 +42,15 @@ in {
       '';
     };
 
+    trustedProxies = lib.mkOption {
+      type = lib.types.listOf lib.types.str;
+      default = ["127.0.0.1" "::1"];
+      description = ''
+        Addresses of reverse proxies whose X-Forwarded-For is believed (for the invite code rate limit). Direct
+        clients' headers are ignored. The default fits a proxy on the same host; empty trusts nobody.
+      '';
+    };
+
     openFirewall = lib.mkOption {
       type = lib.types.bool;
       default = false;
@@ -58,6 +67,7 @@ in {
         GEBITES_HOST = cfg.host;
         GEBITES_PORT = toString cfg.port;
         GEBITES_DB = "/var/lib/gebites/gebites.db";
+        GEBITES_TRUSTED_PROXIES = lib.concatStringsSep "," cfg.trustedProxies;
       };
       serviceConfig = {
         ExecStart = lib.getExe cfg.package;

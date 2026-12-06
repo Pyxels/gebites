@@ -17,7 +17,7 @@ fun main() {
         }
     log.info("Starting with {}", config)
     val service = GameService(Store.open(config.db), config.inviteCode)
-    val server = embeddedServer(CIO, host = config.host, port = config.port) { module(service) }
+    val server = embeddedServer(CIO, host = config.host, port = config.port) { module(service, config.trustedProxies) }
     // Stop serving first, then close the database (SQLite checkpoints the WAL on close)
     Runtime.getRuntime().addShutdownHook(
         Thread {

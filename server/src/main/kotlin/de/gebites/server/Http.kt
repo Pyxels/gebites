@@ -36,8 +36,14 @@ import org.slf4j.LoggerFactory
 
 private val log = LoggerFactory.getLogger("de.gebites.server.Http")
 
-/** The HTTP API on top of [service]: JSON under `/api/v1`, plus `/health`. */
-fun Application.module(service: GameService) {
+/**
+ * The HTTP API on top of [service]: JSON under `/api/v1`, plus `/health`. Wrong invite codes are counted per client,
+ * taken from X-Forwarded-For when the request comes from one of the [trustedProxies] (see [clientAddress]).
+ */
+fun Application.module(
+    service: GameService,
+    trustedProxies: Set<String> = ServerConfig.DEFAULT_TRUSTED_PROXIES,
+) {
     routing {
         get("/health") { call.respondText("ok") }
         route("/api/v1") {
@@ -48,7 +54,12 @@ fun Application.module(service: GameService) {
             post("/register") {
                 call.api(RegisterResponse.serializer()) {
                     val req = call.decode(RegisterRequest.serializer(), ApiLimits.MAX_SMALL_BYTES)
-                    val remote = call.request.local.remoteAddress
+                    val remote =
+                        clientAddress(
+                            call.request.local.remoteAddress,
+                            call.request.headers.getAll("X-Forwarded-For"),
+                            trustedProxies,
+                        )
                     blocking { service.register(req, remote) }
                 }
             }
