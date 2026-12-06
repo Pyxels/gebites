@@ -7,13 +7,16 @@ import android.app.job.JobService
 import android.content.ComponentName
 import android.content.Context
 import de.gebites.app.graph
+import de.gebites.app.run.LocationService
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import java.util.concurrent.TimeUnit
 
 /**
- * The background sync: uploads waiting runs, pulls the claims and notifies about land taken. Platform JobScheduler
- * (no WorkManager): every 15 minutes with any network, kept across reboots.
+ * The background sync: uploads waiting runs, pulls the claims and notifies about land taken; it also notices a run
+ * cut off by the process dying ("Run interrupted"). Platform JobScheduler (no WorkManager): every 15 minutes with any
+ * network, kept across reboots.
  */
 object SyncJob {
     /** Also for `adb shell cmd jobscheduler run -f de.gebites.app 1`. */
@@ -37,7 +40,11 @@ object SyncJob {
     }
 }
 
-/** Runs one sync per [SyncJob] in the app scope, after the start-up loading; a thin wrapper around [SyncEngine]. */
+/**
+ * Runs one sync per [SyncJob] in the app scope, after the start-up loading; a thin wrapper around [SyncEngine]. First
+ * it checks for a run that still records without its location service: the process died (the service flag lives in
+ * the process), so the run was restored here and the player is told to open the app.
+ */
 class SyncJobService : JobService() {
     private var running: Job? = null
 
@@ -45,6 +52,8 @@ class SyncJobService : JobService() {
         val graph = graph
         running =
             graph.appScope.launch {
+                graph.recorder.isRestored.first { it }
+                graph.interruptNotifier.check(graph.recorder.state.value, LocationService.running, graph.foreground)
                 graph.ready.await()
                 graph.sync.syncNow()
                 jobFinished(params, false)

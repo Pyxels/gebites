@@ -16,6 +16,7 @@ import android.location.LocationManager
 import android.os.Bundle
 import android.os.HandlerThread
 import android.os.IBinder
+import android.os.SystemClock
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
@@ -28,21 +29,30 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterIsInstance
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 private const val CHANNEL_ID = "run_recording"
 private const val NOTIFICATION_ID = 1
 private const val FIX_INTERVAL_MS = 1_000L
 
+/** No fix for this long: the notification says "GPS lost". */
+private const val GPS_LOST_MS = 30_000L
+
+/** How often the time since the last fix is checked. */
+private const val GPS_CHECK_MS = 5_000L
+
 /**
  * Runs while a run records: a foreground service of type location with an ongoing notification of the distance,
  * so recording goes on with the screen off. Fixes come from the platform GPS provider once per second on a thread
  * of their own and go to the [RunRecorder]. It ends itself when the recording stops. Not sticky: after the process
- * died, [MainActivity] starts it again on resume.
+ * died, [MainActivity] starts it again on resume, and the background job posts "Run interrupted" meanwhile. The
+ * notification says "GPS lost" while no fix came for [GPS_LOST_MS].
  */
 class LocationService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
@@ -51,12 +61,20 @@ class LocationService : Service() {
     private val thread = HandlerThread("gps")
     private var watching = false
 
+    /** [SystemClock.elapsedRealtime] of the last fix (or of the start of listening). */
+    @Volatile
+    private var lastFixMs = SystemClock.elapsedRealtime()
+    private val gpsLost = MutableStateFlow(false)
+
     // An explicit object, not a lambda: on API 29 the provider callbacks are abstract, and a lambda listener
     // crashes with AbstractMethodError when GPS is switched on or off
     private val listener =
         object : LocationListener {
-            override fun onLocationChanged(location: Location) =
+            override fun onLocationChanged(location: Location) {
+                lastFixMs = SystemClock.elapsedRealtime()
+                gpsLost.value = false
                 recorder.onFix(location.toTrackPoint(), location.elapsedRealtimeNanos)
+            }
 
             override fun onProviderEnabled(provider: String) = recorder.setGpsOff(false)
 
@@ -106,6 +124,10 @@ class LocationService : Service() {
         // Started again on resume while running: listen and watch only once
         if (watching) return START_NOT_STICKY
         watching = true
+        running = true
+        // Recording again: an earlier "Run interrupted" is over
+        graph.interruptNotifier.cancel()
+        lastFixMs = SystemClock.elapsedRealtime()
         listen()
         scope.launch {
             recorder.state.first { it == RecordingState.Idle }
@@ -114,12 +136,19 @@ class LocationService : Service() {
             stopSelf()
         }
         scope.launch {
-            recorder.state
-                .filterIsInstance<RecordingState.Recording>()
-                .map { it.paused to formatKm(it.distanceM) }
-                .distinctUntilChanged()
-                .collect { (paused, km) ->
-                    getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, build(km, paused))
+            while (true) {
+                delay(GPS_CHECK_MS)
+                gpsLost.value = SystemClock.elapsedRealtime() - lastFixMs > GPS_LOST_MS
+            }
+        }
+        scope.launch {
+            combine(recorder.state.filterIsInstance<RecordingState.Recording>(), gpsLost) { run, lost ->
+                Triple(formatKm(run.distanceM), run.paused, lost || run.gpsOff)
+            }.distinctUntilChanged()
+                .collect { (km, paused, lost) ->
+                    // Stopped meanwhile: the notification is going with the foreground, do not post it again
+                    if (recorder.state.value !is RecordingState.Recording) return@collect
+                    getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, build(km, paused, lost))
                 }
         }
         return START_NOT_STICKY
@@ -154,6 +183,7 @@ class LocationService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onDestroy() {
+        running = false
         if (watching) locationManager.removeUpdates(listener)
         scope.cancel()
         thread.quitSafely()
@@ -162,13 +192,14 @@ class LocationService : Service() {
 
     private fun currentNotification(): Notification {
         val run = recorder.state.value as? RecordingState.Recording
-        return build(formatKm(run?.distanceM ?: 0.0), run?.paused == true)
+        return build(formatKm(run?.distanceM ?: 0.0), run?.paused == true, gpsLost = run?.gpsOff == true)
     }
 
-    /** "Recording run" with the distance, or "Paused · 3.2 km". */
+    /** "Recording run" with the distance, "Paused · 3.2 km", or "GPS lost · 3.2 km". */
     private fun build(
         km: String,
         paused: Boolean,
+        gpsLost: Boolean,
     ): Notification {
         val flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
         val intent = Intent(this, MainActivity::class.java).addFlags(flags)
@@ -177,8 +208,16 @@ class LocationService : Service() {
             .Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_notification_run)
             .setContentTitle(getString(R.string.notification_title))
-            .setContentText(getString(if (paused) R.string.notification_paused else R.string.km_value, km))
-            .setContentIntent(pending)
+            .setContentText(
+                getString(
+                    when {
+                        paused -> R.string.notification_paused
+                        gpsLost -> R.string.notification_gps_lost
+                        else -> R.string.km_value
+                    },
+                    km,
+                ),
+            ).setContentIntent(pending)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setShowWhen(false)
@@ -188,6 +227,14 @@ class LocationService : Service() {
     }
 
     companion object {
+        /**
+         * Whether the service records in this process. It is gone with the process, so false after the process died:
+         * a run that records then has no service ("Run interrupted").
+         */
+        @Volatile
+        var running = false
+            private set
+
         /** Starts (or touches) the service for the running recording; call from the foreground. */
         fun start(context: Context) {
             // Without it the service could not enter the foreground; the activity shows the problem instead

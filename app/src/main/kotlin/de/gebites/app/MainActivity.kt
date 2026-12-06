@@ -25,6 +25,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import de.gebites.app.imports.HealthConnectSource
 import de.gebites.app.run.LocationService
 import de.gebites.app.run.RecordingState
+import de.gebites.app.ui.BackgroundNoticeDialog
 import de.gebites.app.ui.GebitesRoot
 import de.gebites.app.ui.MainViewModel
 import de.gebites.app.ui.theme.GebitesTheme
@@ -125,7 +126,25 @@ class MainActivity : ComponentActivity() {
                     onAskJoin = vm::openJoinCandidates,
                     onProposeJoin = vm::proposeJoin,
                     onCloseJoinCandidates = vm::closeJoinCandidates,
+                    onOpenBackgroundNotice = {
+                        vm.showBackgroundNotice(graph.backgroundCheck.status(), beforeRun = false)
+                    },
                 )
+                val backgroundNotice by vm.backgroundNotice.collectAsStateWithLifecycle()
+                backgroundNotice?.let { notice ->
+                    BackgroundNoticeDialog(
+                        notice,
+                        onContinue = { passBackgroundNotice(start = notice.beforeRun) },
+                        onNeverAgain = {
+                            graph.backgroundCheck.neverAgain()
+                            passBackgroundNotice(start = notice.beforeRun)
+                        },
+                        onDismiss = vm::closeBackgroundNotice,
+                        onBatterySettings = ::openBatterySettings,
+                        onAppSettings = ::openAppSettings,
+                        onHelp = { open(Intent(Intent.ACTION_VIEW, DONT_KILL_MY_APP_URL.toUri())) },
+                    )
+                }
             }
         }
         // Route consent asked for by the VM: Health Connect's dialog
@@ -205,6 +224,8 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         vm.onResume()
+        // Back from the settings the notice links to: show what changed
+        if (vm.backgroundNotice.value != null) vm.refreshBackgroundNotice(graph.backgroundCheck.status())
         // The recorder restores a run cut off by the process dying off the main thread: decide once that is done
         resumeJob?.cancel()
         resumeJob =
@@ -222,6 +243,8 @@ class MainActivity : ComponentActivity() {
 
     private fun onResumeRestored() {
         val recording = graph.recorder.state.value is RecordingState.Recording
+        // No run records (stopped meanwhile): a "Run interrupted" left over is stale
+        if (!recording) graph.interruptNotifier.cancel()
         if (!hasFineLocation()) {
             // A run restored after the permission was taken away records nothing: say so on the Run screen
             if (recording) {
@@ -231,11 +254,34 @@ class MainActivity : ComponentActivity() {
             return
         }
         vm.clearPermissionProblem()
-        // After the process died during a run the recorder restored it; the service was not restarted
+        // After the process died during a run the recorder restored it; the service was not restarted (it removes
+        // the "Run interrupted" notification once it runs)
         if (recording) LocationService.start(this)
     }
 
+    /**
+     * Run: first the battery and background notice when it is due ([de.gebites.app.run.RecordingNotices]), then the
+     * permissions, then the run.
+     */
     private fun onRun() {
+        val check = graph.backgroundCheck
+        val status = check.status()
+        val now = graph.clock()
+        if (check.dueBeforeRun(status, now)) {
+            check.shown(now)
+            vm.showBackgroundNotice(status, beforeRun = true)
+            return
+        }
+        runWithPermission()
+    }
+
+    /** The notice is passed (Start run, Don't show again, Close): the run starts if it was shown before one. */
+    private fun passBackgroundNotice(start: Boolean) {
+        vm.closeBackgroundNotice()
+        if (start) runWithPermission()
+    }
+
+    private fun runWithPermission() {
         if (hasFineLocation()) {
             startRun()
             return
@@ -258,6 +304,15 @@ class MainActivity : ComponentActivity() {
 
     private fun openAppSettings() {
         open(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)))
+    }
+
+    /** The list of apps and their battery optimisation; the app's own details where a phone lacks it. */
+    private fun openBatterySettings() {
+        try {
+            startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+        } catch (_: ActivityNotFoundException) {
+            openAppSettings()
+        }
     }
 
     private fun openLocationSettings() {
@@ -314,6 +369,9 @@ class MainActivity : ComponentActivity() {
 
         /** The join request id. */
         const val EXTRA_JOIN_REQUEST = "de.gebites.app.extra.JOIN_REQUEST"
+
+        /** Maker-specific steps to keep apps running in the background. */
+        private const val DONT_KILL_MY_APP_URL = "https://dontkillmyapp.com"
 
         private val HANDLED_ACTIONS = setOf(ACTION_DISPUTE, ACTION_JOIN_OPEN, ACTION_JOIN_ACCEPT, ACTION_JOIN_DECLINE)
     }

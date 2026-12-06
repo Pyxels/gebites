@@ -65,6 +65,7 @@ fun GebitesRoot(
     onAskJoin: (Long) -> Unit,
     onProposeJoin: (Long) -> Unit,
     onCloseJoinCandidates: () -> Unit,
+    onOpenBackgroundNotice: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val run = ui.recording as? RecordingState.Recording
@@ -149,6 +150,7 @@ fun GebitesRoot(
                 onRefresh = onSync,
                 onBack = onCloseLeaderboard,
                 onChangeColor = { picking = true },
+                onOpenBackgroundNotice = onOpenBackgroundNotice,
             )
         } else {
             MapScreen(

@@ -27,6 +27,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -55,8 +56,8 @@ private val SeasonCardShape = RoundedCornerShape(20.dp)
 private val OwnRowShape = RoundedCornerShape(14.dp)
 
 /**
- * The standings: the current season with all rows, then completed seasons, collapsed until tapped. Pulling down
- * syncs ([refreshing] while it runs).
+ * The standings: the current season with all rows, then completed seasons, collapsed until tapped, and at the end
+ * the entry to the battery and background notice. Pulling down syncs ([refreshing] while it runs).
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -66,6 +67,7 @@ fun LeaderboardScreen(
     onRefresh: () -> Unit,
     onBack: () -> Unit,
     onChangeColor: () -> Unit,
+    onOpenBackgroundNotice: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalGebitesColors.current
@@ -117,6 +119,10 @@ fun LeaderboardScreen(
                     expanded = key in expanded,
                     onToggle = { expanded = if (key in expanded) expanded - key else expanded + key },
                 )
+            }
+            // The battery and background notice, also after "Don't show again"
+            item(key = "background") {
+                TextButton(onClick = onOpenBackgroundNotice) { Text(stringResource(R.string.background_entry)) }
             }
         }
     }

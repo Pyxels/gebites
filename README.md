@@ -59,6 +59,16 @@ old name.
 - **Run** starts a recording. The app asks for precise location and for
   notifications (to show the recording). Keep the phone with you; the screen
   may be off.
+- Before the first run, and again (at most once a day) while battery
+  optimisation is on or background use is restricted, the app explains why
+  Android may stop a run with the screen off and links to the settings and to
+  [dontkillmyapp.com](https://dontkillmyapp.com) for steps on your phone.
+  "Don't show again" turns it off; **Recording with the screen off** at the
+  end of the standings shows it any time.
+- If Android stops the app anyway, the run is kept. Opening the app resumes
+  it, and the background sync posts "Run interrupted: tap to resume" when it
+  finds such a run. The recording notification says "GPS lost" after 30
+  seconds without a fix.
 - **Pause** stops recording while you wait at a light or take a break; GPS stays
   on. **Resume** goes on from wherever you are. A loop never closes across a
   pause, and the way between pause and resume is not counted.
@@ -100,7 +110,11 @@ group.
   hours of the acceptance.
 
 Poor GPS fixes (worse than 30 m), jumps faster than 43 km/h and standing still
-are filtered out. "Waiting for GPS" shows until the first good fix.
+are filtered out. "Waiting for GPS" shows until the first good fix. A gap
+between fixes (a tunnel, or the app stopped) is bridged by a straight line
+when it could have been run; a gap of more than 30 seconds that would need
+more than 7 m/s (25 km/h) on average, such as a tram ride, splits the track
+like a pause, so no loop closes across it and it is not counted.
 
 ### Importing
 

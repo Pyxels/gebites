@@ -24,6 +24,7 @@ import de.gebites.app.net.ServerUrl
 import de.gebites.app.net.normalizeServerUrl
 import de.gebites.app.notify.JoinNotices
 import de.gebites.app.notify.SharedNotices
+import de.gebites.app.run.BackgroundStatus
 import de.gebites.app.run.ClaimLog
 import de.gebites.app.run.ClaimState
 import de.gebites.app.run.RecordingState
@@ -62,6 +63,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOn
@@ -649,6 +651,28 @@ class MainViewModel(
     /** First start fields: the last server, name and colour, else the build's server address. */
     val prefill =
         identityStore.prefill().let { it.copy(serverUrl = it.serverUrl ?: BuildConfig.SERVER_URL.ifEmpty { null }) }
+
+    private val mutableBackgroundNotice = MutableStateFlow<BackgroundNoticeUi?>(null)
+
+    /** The battery and background notice on screen (kept across a rotation), null when none. */
+    val backgroundNotice: StateFlow<BackgroundNoticeUi?> = mutableBackgroundNotice.asStateFlow()
+
+    /** Shows the notice with [status]; [beforeRun]: the run starts once it is passed. */
+    fun showBackgroundNotice(
+        status: BackgroundStatus,
+        beforeRun: Boolean,
+    ) {
+        mutableBackgroundNotice.value = BackgroundNoticeUi(status, beforeRun)
+    }
+
+    /** The settings may have changed meanwhile (back from them): the notice shows [status]. */
+    fun refreshBackgroundNotice(status: BackgroundStatus) {
+        mutableBackgroundNotice.update { it?.copy(status = status) }
+    }
+
+    fun closeBackgroundNotice() {
+        mutableBackgroundNotice.value = null
+    }
 
     /** Starts a run; true when it records now, so the caller starts the location service. */
     fun startRun(): Boolean {

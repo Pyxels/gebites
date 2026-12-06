@@ -14,6 +14,8 @@ import de.gebites.core.haversineM
  * - faster than [MAX_SPEED_MPS] within [SPEED_WINDOW_MS] is a spike and dropped. Over a longer gap (a tunnel) or with
  *   a time that does not increase (non-monotonic GNSS time) the speed is not judged, so one outlier cannot block the
  *   rest of a run.
+ *
+ * [breaksGap] does not drop a point; [RunTrack] starts a new segment there.
  */
 class TrackFilter {
     /** The last kept point, null at the start of a segment. */
@@ -45,6 +47,23 @@ class TrackFilter {
         /** Points closer than this (metres) to the last kept one add nothing but noise. */
         const val MIN_STEP_M = 3.0
 
+        /** A gap longer than [SPEED_WINDOW_MS] faster than this on average (m/s, 25 km/h) was not run. */
+        const val GAP_BREAK_SPEED_MPS = 7.0
+
+        /**
+         * Whether the gap from the kept point [last] to the kept point [p] needs a new segment: longer than
+         * [SPEED_WINDOW_MS] (shorter gaps are judged by the speed filter) and faster than [GAP_BREAK_SPEED_MPS] on
+         * average, a vehicle rather than a tunnel. A time that does not increase is not judged.
+         */
+        fun breaksGap(
+            last: TrackPoint,
+            p: TrackPoint,
+        ): Boolean {
+            if (p.tMs <= last.tMs) return false
+            val dt = p.tMs - last.tMs
+            return dt > SPEED_WINDOW_MS && haversineM(last, p) * 1000.0 / dt > GAP_BREAK_SPEED_MPS
+        }
+
         /** Whether [p] is kept after [last] (null: first point of a segment). */
         fun keeps(
             last: TrackPoint?,
@@ -65,7 +84,7 @@ class TrackFilter {
 
         /**
          * [points] filtered, with a reset at every index in [segmentStarts]; returns the kept points and the indices
-         * (into them) where segments 2..n start, empty segments left out.
+         * (into them) where segments 2..n start, empty segments left out, gap breaks ([breaksGap]) added.
          */
         fun filter(
             points: List<TrackPoint>,

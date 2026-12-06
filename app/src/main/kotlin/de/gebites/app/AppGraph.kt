@@ -8,6 +8,8 @@ import de.gebites.app.imports.RunImporter
 import de.gebites.app.net.ApiClient
 import de.gebites.app.net.GebitesApi
 import de.gebites.app.notify.AndroidLandNotifier
+import de.gebites.app.notify.InterruptNotifier
+import de.gebites.app.run.BackgroundCheck
 import de.gebites.app.run.ClaimLog
 import de.gebites.app.run.RunRecorder
 import de.gebites.app.run.RunStore
@@ -50,6 +52,12 @@ class AppGraph(
     var foreground = false
 
     val notifier = AndroidLandNotifier(context)
+
+    /** "Run interrupted": a recording run whose location service is gone. */
+    val interruptNotifier = InterruptNotifier(context)
+
+    /** Battery optimisation and background restriction, for the notice before runs. */
+    val backgroundCheck = BackgroundCheck(context)
 
     val sync =
         SyncEngine(

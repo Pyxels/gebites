@@ -23,7 +23,7 @@
     <string name="pause">Pause</string>
     <string name="resume">Resume</string>
     <string name="paused">Paused</string>
-    <string name="pause_limit">This run has paused 1,000 times, the most a run can. It records on until you stop it.</string>
+    <string name="pause_limit">This run has 1,000 breaks (pauses and GPS gaps), the most a run can. It records on until you stop it.</string>
     <string name="run_full">This run holds the most points a run can have. Stop it to save it.</string>
     <string name="stop_confirm_title">Stop and save this run?</string>
     <string name="km_value">%1$s km</string>
@@ -42,6 +42,7 @@
     <string name="notification_channel_description">Shows the distance while a run records</string>
     <string name="notification_title">Recording run</string>
     <string name="notification_paused">Paused · %1$s km</string>
+    <string name="notification_gps_lost">GPS lost · %1$s km</string>
     <string name="you">You</string>
     <plurals name="loops_stat">
         <item quantity="one">%1$d loop · %2$s ha</item>
@@ -201,4 +202,19 @@
     <string name="join_declined_message">Declined</string>
     <string name="join_closed_message">This request is no longer open</string>
     <string name="join_not_possible_message">Asked already, or these runs cannot be joined</string>
+    <string name="interrupted_channel_name">Run interrupted</string>
+    <string name="interrupted_channel_description">Tells you when Android stopped a run that was recording</string>
+    <string name="interrupted_title">Run interrupted</string>
+    <string name="interrupted_text">Tap to resume</string>
+    <string name="background_title">Keep recording with the screen off</string>
+    <string name="background_text">To save battery, Android may stop gebites while the screen is off. The run then stops recording until you open the app again: the way in between is missing, and loops you close there do not count.</string>
+    <string name="background_ok">gebites may run in the background.</string>
+    <string name="background_battery_optimized">Battery optimisation is on. Set gebites to "Unrestricted" or "Not optimised".</string>
+    <string name="background_restricted">Background use is restricted. Allow it in the app\'s battery settings.</string>
+    <string name="background_battery_settings">Battery settings</string>
+    <string name="background_app_settings">App settings</string>
+    <string name="background_help">Steps for your phone (dontkillmyapp.com)</string>
+    <string name="background_start_run">Start run</string>
+    <string name="background_never">Don\'t show again</string>
+    <string name="background_entry">Recording with the screen off</string>
 </resources>
