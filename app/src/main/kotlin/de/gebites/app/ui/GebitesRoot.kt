@@ -10,20 +10,27 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import de.gebites.app.run.RecordingState
 import de.gebites.app.ui.map.BoardMap
 import de.gebites.app.ui.map.BoardMapState
 import de.gebites.app.ui.map.MapMode
 
-/** One map underneath; on top the Run screen while recording, the summary of a saved run, or the Map screen. */
+/**
+ * One map underneath; on top the Run screen while recording, the summary of a saved run, the leaderboard, or the Map
+ * screen.
+ */
 @Composable
 fun GebitesRoot(
     ui: UiState,
+    score: ScoreUi,
     onRun: () -> Unit,
     onStop: () -> Unit,
     onDismissSummary: () -> Unit,
     onOpenAppSettings: () -> Unit,
     onTurnOnLocation: () -> Unit,
+    onOpenLeaderboard: () -> Unit,
+    onCloseLeaderboard: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val run = ui.recording as? RecordingState.Recording
@@ -41,13 +48,16 @@ fun GebitesRoot(
                     BoardMapState(MapMode.Summary, screen.summary.track, ui.runs, ui.territory)
                 }
 
-                Screen.Map -> {
+                Screen.Map, Screen.Leaderboard -> {
                     BoardMapState(MapMode.Home, emptyList(), ui.runs, ui.territory)
                 }
             }
         }
     Box(modifier.fillMaxSize()) {
-        BoardMap(mapState, follow, onGesture = { follow = false }, Modifier.fillMaxSize())
+        // Hidden from accessibility under the opaque leaderboard
+        val mapModifier =
+            if (screen == Screen.Leaderboard) Modifier.fillMaxSize().clearAndSetSemantics {} else Modifier.fillMaxSize()
+        BoardMap(mapState, follow, onGesture = { follow = false }, mapModifier)
         if (screen is Screen.Summary) {
             BackHandler(onBack = onDismissSummary)
             SummaryScreen(screen.summary, onDone = onDismissSummary)
@@ -62,8 +72,11 @@ fun GebitesRoot(
                 onTurnOnLocation = onTurnOnLocation,
                 onOpenAppSettings = onOpenAppSettings,
             )
+        } else if (screen == Screen.Leaderboard) {
+            BackHandler(onBack = onCloseLeaderboard)
+            LeaderboardScreen(score, onBack = onCloseLeaderboard)
         } else {
-            MapScreen(ui, onRun, onOpenAppSettings)
+            MapScreen(ui, score, onRun, onOpenLeaderboard, onOpenAppSettings)
         }
     }
 }

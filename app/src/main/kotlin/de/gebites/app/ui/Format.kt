@@ -1,5 +1,8 @@
 package de.gebites.app.ui
 
+import de.gebites.core.score.Season
+import java.time.Month
+import java.time.format.TextStyle
 import java.util.Locale
 
 /** Kilometres with two decimals, for example "3.27". */
@@ -31,6 +34,31 @@ fun formatHa(m2: Double): String {
         }
     return String.format(Locale.ENGLISH, pattern, ha)
 }
+
+/** Points with thousands separators, for example "1,284". */
+fun formatPoints(points: Long): String = String.format(Locale.ENGLISH, "%,d", points)
+
+private const val COMPACT_FROM = 10_000L
+private const val THOUSAND = 1_000L
+private const val MILLION = 1_000_000L
+
+/** Points for the narrow strip: as [formatPoints] below 10,000, else floored to 0.1k ("12.3k") or 0.1M ("1.2M"). */
+fun formatPointsCompact(points: Long): String {
+    val (unit, suffix) =
+        when {
+            points < COMPACT_FROM -> return formatPoints(points)
+            points < MILLION -> THOUSAND to "k"
+            else -> MILLION to "M"
+        }
+    val tenths = points / (unit / 10)
+    return String.format(Locale.ENGLISH, "%d.%d%s", tenths / 10, tenths % 10, suffix)
+}
+
+/** The season's month, for example "December". */
+fun formatMonth(season: Season): String = Month.of(season.month).getDisplayName(TextStyle.FULL, Locale.ENGLISH)
+
+/** The season's month and year, for example "December 2026". */
+fun formatSeason(season: Season): String = "${formatMonth(season)} ${season.year}"
 
 /** An ARGB colour as "#RRGGBB" for map styles. */
 fun argbToHex(argb: Long): String = String.format(Locale.ENGLISH, "#%06X", argb and 0xFFFFFF)

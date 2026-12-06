@@ -1,0 +1,50 @@
+package de.gebites.core.score
+
+import java.time.Instant
+import java.time.YearMonth
+import java.time.ZoneId
+import java.time.ZoneOffset
+import java.util.Locale
+
+/** The zone seasons are cut in: the one switch (Europe/Berlin later is one line). */
+val SEASON_ZONE: ZoneId = ZoneOffset.UTC
+
+const val MS_PER_MINUTE = 60_000L
+
+/** A scoring season: one calendar month in [SEASON_ZONE], from [startMs] (inclusive) to [endMs] (exclusive). */
+data class Season(
+    val year: Int,
+    val month: Int,
+) : Comparable<Season> {
+    init {
+        require(month in 1..12) { "month $month not in 1..12" }
+    }
+
+    val startMs: Long
+        get() =
+            YearMonth
+                .of(year, month)
+                .atDay(1)
+                .atStartOfDay(SEASON_ZONE)
+                .toInstant()
+                .toEpochMilli()
+
+    val endMs: Long get() = next().startMs
+
+    /** "2026-12": the season's id on the wire and in saved UI state. */
+    val key: String get() = String.format(Locale.ROOT, "%04d-%02d", year, month)
+
+    fun next(): Season = if (month == 12) Season(year + 1, 1) else Season(year, month + 1)
+
+    fun previous(): Season = if (month == 1) Season(year - 1, 12) else Season(year, month - 1)
+
+    override fun compareTo(other: Season): Int = compareValuesBy(this, other, Season::year, Season::month)
+
+    companion object {
+        /** The season [ms] falls in. */
+        fun of(ms: Long): Season {
+            val ym = YearMonth.from(Instant.ofEpochMilli(ms).atZone(SEASON_ZONE))
+            return Season(ym.year, ym.monthValue)
+        }
+    }
+}

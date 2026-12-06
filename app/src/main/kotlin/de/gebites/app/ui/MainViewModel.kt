@@ -8,6 +8,7 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import de.gebites.app.AppGraph
 import de.gebites.app.run.ClaimLog
+import de.gebites.app.run.LOCAL_PLAYER_ID
 import de.gebites.app.run.RecordingState
 import de.gebites.app.run.RunRecorder
 import de.gebites.app.run.RunStore
@@ -67,6 +68,8 @@ sealed interface Screen {
 
     data object Run : Screen
 
+    data object Leaderboard : Screen
+
     data class Summary(
         val summary: RunSummary,
     ) : Screen
@@ -81,13 +84,15 @@ data class UiState(
     val permissionProblem: PermissionProblem? = null,
     val summary: RunSummary? = null,
     val territory: TerritoryRender = TerritoryRender.EMPTY,
+    val leaderboardOpen: Boolean = false,
 ) {
-    /** Recording shows the Run screen; otherwise a pending summary; otherwise the Map screen. */
+    /** Recording shows the Run screen; otherwise a pending summary; otherwise the open leaderboard; else the Map. */
     val screen: Screen
         get() =
             when {
                 recording is RecordingState.Recording -> Screen.Run
                 summary != null -> Screen.Summary(summary)
+                leaderboardOpen -> Screen.Leaderboard
                 else -> Screen.Map
             }
 
@@ -101,10 +106,12 @@ class MainViewModel(
     private val recorder: RunRecorder,
     runStore: RunStore,
     claimLog: ClaimLog,
+    clock: () -> Long,
 ) : ViewModel() {
     private val message = MutableStateFlow<UiMessage?>(null)
     private val permissionProblem = MutableStateFlow<PermissionProblem?>(null)
     private val summary = MutableStateFlow<RunSummary?>(null)
+    private val leaderboardOpen = MutableStateFlow(false)
     private var messageJob: Job? = null
     private var stopping = false
 
@@ -119,11 +126,24 @@ class MainViewModel(
             combine(recorder.state, runStore.runs, message, permissionProblem, ::UiState),
             summary,
             territory,
-        ) { state, summary, territory -> state.copy(summary = summary, territory = territory) }
+            leaderboardOpen,
+        ) { state, summary, territory, leaderboardOpen ->
+            state.copy(summary = summary, territory = territory, leaderboardOpen = leaderboardOpen)
+        }.stateIn(
+            viewModelScope,
+            SharingStarted.WhileSubscribed(5_000),
+            UiState(recorder.state.value, runStore.runs.value),
+        )
+
+    /** The live score, recomputed on each new claim and each minute; apart from [ui] so the tick leaves it alone. */
+    val score: StateFlow<ScoreUi> =
+        combine(claimLog.state, minuteTicks(clock)) { state, now ->
+            buildScoreUi(state.timeline, now, LOCAL_PLAYER_ID, Owners::resolve)
+        }.flowOn(Dispatchers.Default)
             .stateIn(
                 viewModelScope,
                 SharingStarted.WhileSubscribed(5_000),
-                UiState(recorder.state.value, runStore.runs.value),
+                buildScoreUi(claimLog.state.value.timeline, clock(), LOCAL_PLAYER_ID, Owners::resolve),
             )
 
     /** Starts a run; true when it records now, so the caller starts the location service. */
@@ -146,6 +166,14 @@ class MainViewModel(
                 StopResult.Failed -> show(UiMessage.SaveFailed)
             }
         }
+    }
+
+    fun openLeaderboard() {
+        leaderboardOpen.value = true
+    }
+
+    fun closeLeaderboard() {
+        leaderboardOpen.value = false
     }
 
     fun dismissSummary() {
@@ -172,7 +200,16 @@ class MainViewModel(
 
     companion object {
         fun factory(graph: AppGraph): ViewModelProvider.Factory =
-            viewModelFactory { initializer { MainViewModel(graph.recorder, graph.runStore, graph.claimLog) } }
+            viewModelFactory {
+                initializer {
+                    MainViewModel(
+                        graph.recorder,
+                        graph.runStore,
+                        graph.claimLog,
+                        graph.clock,
+                    )
+                }
+            }
     }
 }
 

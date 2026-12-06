@@ -7,6 +7,7 @@ import de.gebites.core.geo.GeoCodec
 import de.gebites.core.loop.LoopDetector
 import de.gebites.core.territory.ClaimEffect
 import de.gebites.core.territory.Territory
+import de.gebites.core.territory.TimelineEntry
 import de.gebites.core.territory.World
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -23,12 +24,14 @@ private const val FILE_NAME = "claims.json"
 
 /**
  * The claim log as published: the claims, a [territory] snapshot that later claims do not change, the effect of each
- * claim by seq, and a [version] that grows with each change.
+ * claim by seq, the area [timeline] (a copy, one entry per claim) for scoring, and a [version] that grows with each
+ * change.
  */
 class ClaimState(
     val claims: List<ClaimDto>,
     val territory: Territory,
     val effects: Map<Long, ClaimEffect>,
+    val timeline: List<TimelineEntry>,
     val version: Long,
 )
 
@@ -48,7 +51,8 @@ class ClaimLog(
     private var broken = false
     private var claims: List<ClaimDto> = emptyList()
     private var world = World()
-    private val mutableState = MutableStateFlow(ClaimState(emptyList(), world.territory.snapshot(), emptyMap(), 0))
+    private val mutableState =
+        MutableStateFlow(ClaimState(emptyList(), world.territory.snapshot(), emptyMap(), emptyList(), 0))
     val state: StateFlow<ClaimState> = mutableState.asStateFlow()
 
     /** Reads and replays the log, once. An unreadable file is renamed aside, never overwritten: it holds land. */
@@ -126,6 +130,12 @@ class ClaimLog(
 
     private fun publish() {
         mutableState.value =
-            ClaimState(claims, world.territory.snapshot(), world.effects.toMap(), mutableState.value.version + 1)
+            ClaimState(
+                claims,
+                world.territory.snapshot(),
+                world.effects.toMap(),
+                world.timeline.toList(),
+                mutableState.value.version + 1,
+            )
     }
 }

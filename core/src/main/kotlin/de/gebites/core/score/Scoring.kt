@@ -1,0 +1,111 @@
+package de.gebites.core.score
+
+import de.gebites.core.territory.TimelineEntry
+import kotlin.math.floor
+
+/** m² minutes per point: 1 point = 1 ha held for 1 day. */
+const val M2_MINUTES_PER_POINT = 10_000.0 * 1_440
+
+/** Guards Double sums like 0.99999999 when flooring to whole points. */
+private const val POINTS_EPSILON = 1e-6
+
+/** One player's place in a season: [areaM2] is the land held in the last scored minute. */
+data class Standing(
+    val playerId: String,
+    val rank: Int,
+    val points: Long,
+    val exactPoints: Double,
+    val areaM2: Double,
+)
+
+/** A season's standings, best first; [final] once the season has ended. */
+data class Standings(
+    val season: Season,
+    val rows: List<Standing>,
+    val final: Boolean,
+)
+
+/**
+ * Points: the integral of each player's land over whole minutes of a season. A claim counts from the minute it
+ * landed in; the minute in progress does not count yet.
+ */
+object Scoring {
+    /** The [season]'s standings as of [nowMs]; every id in [players] gets a row, with 0 if absent. */
+    fun standings(
+        timeline: List<TimelineEntry>,
+        season: Season,
+        nowMs: Long,
+        players: Collection<String> = emptyList(),
+    ): Standings {
+        val lo = minuteOf(season.startMs)
+        val seasonEnd = minuteOf(season.endMs)
+        val now = minuteOf(nowMs)
+        val hi = minOf(seasonEnd, now)
+        val acc = HashMap<String, Double>()
+        var lastArea: Map<String, Double> = emptyMap()
+        if (hi > lo) {
+            val minutes = effectiveMinutes(timeline)
+            for (k in timeline.indices) {
+                val mk = minutes[k]
+                if (mk >= hi) break
+                lastArea = timeline[k].areas
+                val a = maxOf(mk, lo)
+                val b = if (k + 1 < timeline.size) minOf(minutes[k + 1], hi) else hi
+                if (b <= a) continue
+                val span = (b - a).toDouble()
+                for ((p, area) in timeline[k].areas) acc[p] = (acc[p] ?: 0.0) + area * span
+            }
+        }
+        val ids = LinkedHashSet<String>()
+        acc.forEach { (p, v) -> if (v > 0.0) ids += p }
+        ids += players
+        val unranked =
+            ids.map { p ->
+                val exact = (acc[p] ?: 0.0) / M2_MINUTES_PER_POINT
+                Standing(p, 0, floor(exact + POINTS_EPSILON).toLong(), exact, lastArea[p] ?: 0.0)
+            }
+        val sorted =
+            unranked.sortedWith(
+                compareByDescending<Standing> { it.points }
+                    .thenByDescending { it.exactPoints }
+                    .thenBy { it.playerId },
+            )
+        // Competition ranking on the shown points: 1, 1, 3
+        var rank = 0
+        val rows =
+            sorted.mapIndexed { i, s ->
+                if (i == 0 || s.points != sorted[i - 1].points) rank = i + 1
+                s.copy(rank = rank)
+            }
+        return Standings(season, rows, now >= seasonEnd)
+    }
+
+    /** Every completed season from the first claim's month up to last month, newest first. */
+    fun history(
+        timeline: List<TimelineEntry>,
+        nowMs: Long,
+    ): List<Standings> {
+        if (timeline.isEmpty()) return emptyList()
+        val first = Season.of(timeline.first().tMs)
+        val result = ArrayList<Standings>()
+        var s = Season.of(nowMs).previous()
+        while (s >= first) {
+            result += standings(timeline, s, nowMs)
+            s = s.previous()
+        }
+        return result
+    }
+
+    private fun minuteOf(ms: Long): Long = Math.floorDiv(ms, MS_PER_MINUTE)
+
+    /** Claim minutes clamped to be monotonic (a clock that went backwards). */
+    private fun effectiveMinutes(timeline: List<TimelineEntry>): LongArray {
+        val out = LongArray(timeline.size)
+        var last = Long.MIN_VALUE
+        for (k in timeline.indices) {
+            last = maxOf(last, minuteOf(timeline[k].tMs))
+            out[k] = last
+        }
+        return out
+    }
+}

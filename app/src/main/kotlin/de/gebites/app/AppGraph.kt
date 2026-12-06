@@ -12,4 +12,7 @@ class AppGraph(
     val runStore = RunStore(filesDir)
     val claimLog = ClaimLog(filesDir)
     val recorder = RunRecorder(filesDir, runStore, claimLog)
+
+    /** Wall clock for the live score. */
+    val clock: () -> Long = System::currentTimeMillis
 }

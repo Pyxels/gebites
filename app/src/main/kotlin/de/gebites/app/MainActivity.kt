@@ -48,13 +48,17 @@ class MainActivity : ComponentActivity() {
         setContent {
             GebitesTheme {
                 val ui by vm.ui.collectAsStateWithLifecycle()
+                val score by vm.score.collectAsStateWithLifecycle()
                 GebitesRoot(
                     ui = ui,
+                    score = score,
                     onRun = ::onRun,
                     onStop = vm::stopRun,
                     onDismissSummary = vm::dismissSummary,
                     onOpenAppSettings = ::openAppSettings,
                     onTurnOnLocation = ::openLocationSettings,
+                    onOpenLeaderboard = vm::openLeaderboard,
+                    onCloseLeaderboard = vm::closeLeaderboard,
                 )
             }
         }

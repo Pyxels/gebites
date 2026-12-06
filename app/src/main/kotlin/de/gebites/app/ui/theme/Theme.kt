@@ -20,6 +20,7 @@ import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import de.gebites.app.R
@@ -72,6 +73,12 @@ private val typography =
             labelMedium = labelMedium.copy(fontFamily = Nunito, fontWeight = FontWeight.W800),
         )
     }
+
+/** Nunito at [size] and [weight], for the Board's small labels and numbers. */
+fun boardText(
+    size: TextUnit,
+    weight: FontWeight,
+): TextStyle = TextStyle(fontFamily = Nunito, fontWeight = weight, fontSize = size)
 
 /** Big numbers and the Run button label. */
 val ButtonTextStyle = TextStyle(fontFamily = Nunito, fontWeight = FontWeight.W900, fontSize = 22.sp)

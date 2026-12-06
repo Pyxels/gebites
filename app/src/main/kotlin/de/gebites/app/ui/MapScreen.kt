@@ -7,12 +7,16 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -21,88 +25,175 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import de.gebites.app.R
 import de.gebites.app.ui.theme.ButtonTextStyle
 import de.gebites.app.ui.theme.LocalGebitesColors
 import de.gebites.app.ui.theme.boardCard
+import de.gebites.app.ui.theme.boardText
 import de.gebites.app.ui.theme.flatShadow
-import java.time.YearMonth
-import java.time.ZoneOffset
-import java.time.format.DateTimeFormatter
-import java.util.Locale
+import de.gebites.core.score.Season
 
-/** The home overlay on the map: title card, saved runs, notices and the Run button. */
+private val LandCardShape = RoundedCornerShape(20.dp)
+private val StripCardShape = RoundedCornerShape(18.dp)
+
+/** The home overlay on the map: the standings strip, the season pill, notices, and the bottom bar. */
 @Composable
 fun MapScreen(
     ui: UiState,
+    score: ScoreUi,
     onRun: () -> Unit,
+    onOpenLeaderboard: () -> Unit,
     onOpenAppSettings: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val colors = LocalGebitesColors.current
-    // Seasons are UTC months (core gets Season in M3)
-    val season = YearMonth.now(ZoneOffset.UTC).format(DateTimeFormatter.ofPattern("MMMM yyyy", Locale.ENGLISH))
     Box(
         modifier
             .fillMaxSize()
-            .safeDrawingPadding()
-            .padding(16.dp),
+            .safeDrawingPadding(),
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Column(
-                Modifier
-                    .fillMaxWidth()
-                    .boardCard(colors)
-                    .padding(20.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Text(
-                    stringResource(R.string.app_name),
-                    style = MaterialTheme.typography.headlineLarge,
-                    color = colors.ink,
-                )
-                Text(
-                    stringResource(R.string.tagline),
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = colors.inkSecondary,
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Pill(stringResource(R.string.season_pill, season))
-                    Pill(
-                        pluralStringResource(
-                            R.plurals.runs_land,
-                            ui.runs.size,
-                            ui.runs.size,
-                            formatHa(ui.territory.myAreaM2),
-                        ),
-                    )
+        Column(
+            Modifier.padding(start = 14.dp, end = 14.dp, top = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                repeat(STRIP_SLOTS) { i ->
+                    val standing = score.strip.getOrNull(i)
+                    if (standing != null) {
+                        StandingCard(standing, Modifier.weight(1f))
+                    } else {
+                        Spacer(Modifier.weight(1f))
+                    }
                 }
             }
+            SeasonPill(score.current.season, Modifier.align(Alignment.CenterHorizontally))
             ui.permissionProblem?.let { PermissionCard(it, onOpenAppSettings) }
             ui.message?.let { MessageCard(it) }
         }
-        RunButton(onRun, Modifier.align(Alignment.BottomCenter).padding(bottom = 24.dp))
+        Row(
+            Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .padding(start = 18.dp, end = 18.dp, bottom = 26.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            LandCard(ui.territory.myAreaM2)
+            RunButton(onRun)
+            StandingsButton(onOpenLeaderboard)
+        }
+    }
+}
+
+private const val STRIP_SLOTS = 3
+
+/** One player in the strip: rank, name and compact points; my own card has a blue border. */
+@Composable
+private fun StandingCard(
+    standing: StandingUi,
+    modifier: Modifier = Modifier,
+) {
+    val colors = LocalGebitesColors.current
+    val me = standing.owner.isMe
+    val shadow = if (me) colors.primary.copy(alpha = 0.30f) else colors.ink.copy(alpha = 0.10f)
+    Row(
+        modifier
+            .flatShadow(3.dp, shadow, StripCardShape)
+            .background(colors.surface, StripCardShape)
+            .then(if (me) Modifier.border(2.dp, colors.primary, StripCardShape) else Modifier)
+            .padding(horizontal = 10.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        RankCircle(standing.rank, standing.owner)
+        Spacer(Modifier.width(8.dp))
+        Column {
+            Text(
+                ownerName(standing.owner),
+                style = boardText(12.sp, FontWeight.W700),
+                color = colors.inkSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                formatPointsCompact(standing.points),
+                style = boardText(17.sp, FontWeight.W900),
+                color = colors.ink,
+                maxLines = 1,
+            )
+        }
     }
 }
 
 @Composable
-private fun Pill(
-    text: String,
+private fun SeasonPill(
+    season: Season,
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalGebitesColors.current
     Text(
-        text,
+        stringResource(R.string.season_pill, formatMonth(season)),
         modifier
-            .background(colors.ground, CircleShape)
-            .padding(horizontal = 12.dp, vertical = 6.dp),
-        style = MaterialTheme.typography.labelLarge,
-        color = colors.ink,
+            .flatShadow(2.dp, colors.ink.copy(alpha = 0.08f), CircleShape)
+            .background(colors.surface, CircleShape)
+            .padding(horizontal = 12.dp, vertical = 4.dp),
+        style = boardText(12.sp, FontWeight.W800),
+        color = colors.inkSecondary,
     )
+}
+
+/** My land now, for example "186 ha / your land". */
+@Composable
+private fun LandCard(
+    areaM2: Double,
+    modifier: Modifier = Modifier,
+) {
+    val colors = LocalGebitesColors.current
+    Column(
+        modifier
+            .size(width = 104.dp, height = 64.dp)
+            .boardCard(colors, LandCardShape),
+        verticalArrangement = Arrangement.Center,
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text(
+            stringResource(R.string.ha_value, formatHa(areaM2)),
+            style = boardText(19.sp, FontWeight.W900),
+            color = colors.ink,
+            maxLines = 1,
+        )
+        Text(stringResource(R.string.your_land), style = boardText(12.sp, FontWeight.W700), color = colors.inkSecondary)
+    }
+}
+
+@Composable
+private fun StandingsButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = LocalGebitesColors.current
+    Column(
+        modifier
+            .size(width = 104.dp, height = 64.dp)
+            .boardCard(colors, LandCardShape)
+            .clip(LandCardShape)
+            .clickable(role = Role.Button, onClick = onClick),
+        verticalArrangement = Arrangement.Center,
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Icon(
+            painterResource(R.drawable.ic_standings),
+            contentDescription = null,
+            modifier = Modifier.size(22.dp),
+            tint = colors.ink,
+        )
+        Text(stringResource(R.string.standings), style = boardText(12.sp, FontWeight.W800), color = colors.ink)
+    }
 }
 
 /** Location permission is missing; with "Open settings" when asking again will not help. */

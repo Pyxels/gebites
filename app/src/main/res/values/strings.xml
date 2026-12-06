@@ -1,12 +1,22 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">gebites</string>
-    <string name="tagline">Run loops, claim land.</string>
-    <string name="season_pill">Season %1$s</string>
-    <plurals name="runs_land">
-        <item quantity="one">%1$d run · %2$s ha</item>
-        <item quantity="other">%1$d runs · %2$s ha</item>
+    <string name="season_pill">%1$s season</string>
+    <string name="your_land">your land</string>
+    <string name="standings">Standings</string>
+    <string name="back">Back</string>
+    <string name="points_unit">pts</string>
+    <plurals name="season_ends_in_days">
+        <item quantity="one">Ends in %d day</item>
+        <item quantity="other">Ends in %d days</item>
     </plurals>
+    <string name="season_ends_today">Ends today</string>
+    <string name="scoring_rule">1 point per hectare per day, counted every minute. Points reset each month, land stays.</string>
+    <string name="past_seasons">Past seasons</string>
+    <string name="past_seasons_empty">Finished months show up here.</string>
+    <string name="standings_empty">No land yet. Close a loop to start scoring.</string>
+    <string name="expand">Show standings</string>
+    <string name="collapse">Hide standings</string>
     <string name="run">Run</string>
     <string name="stop">Stop</string>
     <string name="keep_running">Keep running</string>
