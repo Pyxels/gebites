@@ -51,7 +51,7 @@ android {
         targetSdk = 37
         versionCode = gebitesVersionCode
         versionName = gebitesVersion
-        // Phones only (no emulator is used): MapLibre's x86 libraries would add 10 to 15 MB
+        // Phones: MapLibre's x86 libraries would add 10 to 15 MB to the release APK
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
         // The server prefilled on First start: -Pgebites.serverUrl=https://... (empty: the player types it)
         val serverUrl = providers.gradleProperty("gebites.serverUrl").orNull.orEmpty()
@@ -70,6 +70,10 @@ android {
     }
 
     buildTypes {
+        debug {
+            // Also the emulator (`just emulator`, x86_64)
+            ndk { abiFilters += "x86_64" }
+        }
         release {
             // Not minified: R8 trouble (kotlinx.serialization in core, JTS, MapLibre's JNI) would only show on a
             // phone, and MapLibre's native libraries dominate the size anyway. A later switch needs at least

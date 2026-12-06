@@ -30,6 +30,31 @@ apk *args:
 install:
     gradle installDebug
 
+# Starts the "gebites" emulator (API 37, built once through nix) in the background and installs the debug APK on it;
+# extra arguments go to the emulator, e.g. `just emulator -no-window` on a machine without a display
+emulator *args:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    out="$(nix build .#emulator --no-link --print-out-paths)"
+    sdk="$out/libexec/android-sdk"
+    # The emulator's SDK only for these tools, the build keeps the dev shell's
+    avd() { ANDROID_SDK_ROOT="$sdk" ANDROID_HOME="$sdk" "$@"; }
+    if ! avd "$out/bin/avdmanager" list avd -c | grep -qx gebites; then
+        echo no | avd "$out/bin/avdmanager" create avd -n gebites -d pixel_6 \
+            -k "system-images;android-37.0;default;x86_64" > /dev/null
+        printf 'hw.keyboard=yes\nhw.gpu.enabled=yes\nhw.gpu.mode=auto\n' >> "$HOME/.android/avd/gebites.avd/config.ini"
+    fi
+    serial=emulator-5554
+    if ! adb devices | grep -q "^$serial"; then
+        avd nohup "$out/bin/emulator" -avd gebites -port 5554 "$@" > /dev/null 2>&1 &
+    fi
+    adb -s "$serial" wait-for-device
+    until [ "$(adb -s "$serial" shell getprop sys.boot_completed | tr -d '\r')" = 1 ]; do sleep 2; done
+    gradle -q assembleDebug
+    adb -s "$serial" install -r app/build/outputs/apk/debug/app-debug.apk > /dev/null
+    adb -s "$serial" shell monkey -p de.gebites.app -c android.intent.category.LAUNCHER 1 > /dev/null 2>&1
+    echo "gebites runs on $serial"
+
 # Server on 127.0.0.1:8473 with invite code "dev" and its database in .state/
 run-server:
     mkdir -p .state

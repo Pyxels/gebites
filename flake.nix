@@ -33,10 +33,19 @@
         nixos-module = import ./nix/module-check.nix {inherit self nixpkgs system pkgs;};
       });
 
-    packages = forSystems linux (_: pkgs: rec {
-      server = pkgs.callPackage ./nix/server.nix {gradle = gradleFor pkgs;};
-      default = server;
-    });
+    packages =
+      nixpkgs.lib.recursiveUpdate
+      (forSystems linux (_: pkgs: rec {
+        server = pkgs.callPackage ./nix/server.nix {gradle = gradleFor pkgs;};
+        default = server;
+      }))
+      {
+        # Only for `just emulator`; built on demand, never by `nix flake check`
+        x86_64-linux.emulator = import ./nix/emulator.nix {
+          inherit nixpkgs;
+          system = "x86_64-linux";
+        };
+      };
 
     nixosModules.default = import ./nix/module.nix self;
 
