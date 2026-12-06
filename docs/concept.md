@@ -125,6 +125,11 @@ with its own leaderboard.
   the Run button, a button to the leaderboard. Tap land for its story: who
   holds it and since when, the run that took it, earlier holders. Land you
   lost in the last 7 days shows as a dashed outline in your color.
+- History (from the map): a time slider over all seasons with month marks
+  shows land, badges and standings at any past moment, with Play (one day
+  per second) and Back to now. Tapping land there tells its story up to that
+  moment. Corrections apply here as for points: disputes and deletions count
+  from the start.
 - Run: live track, distance, time, loops closed so far.
 - Run summary: area claimed, from whom, shared with whom.
 - Leaderboard: this month's full standings, past months, a button to the

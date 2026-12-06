@@ -71,6 +71,7 @@ fun MapScreen(
     modifier: Modifier = Modifier,
     onOpenRun: (String) -> Unit = {},
     onCloseLand: () -> Unit = {},
+    onOpenHistory: () -> Unit = {},
 ) {
     Box(
         modifier
@@ -81,17 +82,15 @@ fun MapScreen(
             Modifier.padding(start = 14.dp, end = 14.dp, top = 16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                repeat(STRIP_SLOTS) { i ->
-                    val standing = score.strip.getOrNull(i)
-                    if (standing != null) {
-                        StandingCard(standing, onChangeColor, Modifier.weight(1f))
-                    } else {
-                        Spacer(Modifier.weight(1f))
-                    }
-                }
+            StandingsStrip(score.strip, onChangeColor)
+            Row(
+                Modifier.align(Alignment.CenterHorizontally),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                SeasonPill(score.current.season)
+                HistoryPill(enabled = ui.historyAvailable, onClick = onOpenHistory)
             }
-            SeasonPill(score.current.season, Modifier.align(Alignment.CenterHorizontally))
             SyncChip(ui.syncStatus, ui.pendingCount, onSyncTap, Modifier.align(Alignment.CenterHorizontally))
             if (ui.syncStatus == SyncStatus.Unauthorized) UnauthorizedCard(onJoinAgain)
             (ui.update as? Verdict.UpdateAvailable)?.let {
@@ -180,11 +179,30 @@ private fun ImportPill(
 
 private const val STRIP_SLOTS = 3
 
-/** One player in the strip: rank, name and compact points; my own card has a blue border and changes my colour. */
+/** The standings strip: three cards; my own changes my colour on a tap when [onChangeColor] is given. */
+@Composable
+fun StandingsStrip(
+    strip: List<StandingUi>,
+    onChangeColor: (() -> Unit)?,
+    modifier: Modifier = Modifier,
+) {
+    Row(modifier, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        repeat(STRIP_SLOTS) { i ->
+            val standing = strip.getOrNull(i)
+            if (standing != null) {
+                StandingCard(standing, onChangeColor, Modifier.weight(1f))
+            } else {
+                Spacer(Modifier.weight(1f))
+            }
+        }
+    }
+}
+
+/** One player in the strip: rank, name and compact points; my own card has a blue border (and changes my colour). */
 @Composable
 private fun StandingCard(
     standing: StandingUi,
-    onChangeColor: () -> Unit,
+    onChangeColor: (() -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalGebitesColors.current
@@ -195,10 +213,10 @@ private fun StandingCard(
             .flatShadow(3.dp, shadow, StripCardShape)
             .background(colors.surface, StripCardShape)
             .blocksMap()
+            .then(if (me) Modifier.border(2.dp, colors.primary, StripCardShape) else Modifier)
             .then(
-                if (me) {
+                if (me && onChangeColor != null) {
                     Modifier
-                        .border(2.dp, colors.primary, StripCardShape)
                         .clip(StripCardShape)
                         .clickable(
                             onClickLabel = stringResource(R.string.change_color),
@@ -232,7 +250,7 @@ private fun StandingCard(
 }
 
 @Composable
-private fun SeasonPill(
+fun SeasonPill(
     season: Season,
     modifier: Modifier = Modifier,
 ) {
@@ -247,6 +265,31 @@ private fun SeasonPill(
         style = boardText(12.sp, FontWeight.W800),
         color = colors.inkSecondary,
     )
+}
+
+/** "History": opens the map's history; greyed out while there is no claim to look back on. */
+@Composable
+private fun HistoryPill(
+    enabled: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = LocalGebitesColors.current
+    val tint = if (enabled) colors.ink else colors.inkSecondary.copy(alpha = 0.5f)
+    Row(
+        modifier
+            .flatShadow(2.dp, colors.ink.copy(alpha = 0.08f), CircleShape)
+            .background(colors.surface, CircleShape)
+            .blocksMap()
+            .clip(CircleShape)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .padding(start = 10.dp, end = 12.dp, top = 4.dp, bottom = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(painterResource(R.drawable.ic_history), contentDescription = null, Modifier.size(15.dp), tint = tint)
+        Text(stringResource(R.string.history), style = boardText(12.sp, FontWeight.W800), color = tint)
+    }
 }
 
 /** The sync state, only when there is something to say; a tap syncs now. */

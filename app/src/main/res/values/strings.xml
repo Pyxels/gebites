@@ -264,4 +264,9 @@
         <item quantity="one">and %d earlier</item>
         <item quantity="other">and %d earlier</item>
     </plurals>
+    <string name="history">History</string>
+    <string name="history_back_to_now">Back to now</string>
+    <string name="history_play">Play</string>
+    <string name="history_pause">Pause</string>
+    <string name="history_slider">Time shown</string>
 </resources>

@@ -1,6 +1,7 @@
 package de.gebites.app.ui
 
 import de.gebites.core.score.Season
+import de.gebites.core.territory.TimelineEntry
 import java.time.Instant
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -72,5 +73,31 @@ class ScoreUiTest {
     fun tickWaitsForTheNextMinute() {
         assertEquals(60_020, msUntilNextMinute(0))
         assertEquals(1_020, msUntilNextMinute(59_000))
+    }
+
+    @Test
+    fun historyStripIsTheStripAsItWasThen() {
+        val t0 = Instant.parse("2026-11-20T10:00:00Z").toEpochMilli()
+        val day = 24 * 60 * 60_000L
+        val timeline =
+            listOf(
+                TimelineEntry(t0, mapOf("a" to 40_000.0)),
+                TimelineEntry(t0 + day, mapOf("a" to 40_000.0, "me" to 10_000.0)),
+                TimelineEntry(t0 + 12 * day, mapOf("a" to 5_000.0, "b" to 80_000.0, "me" to 10_000.0)),
+                TimelineEntry(t0 + 15 * day, mapOf("b" to 80_000.0, "me" to 60_000.0)),
+            )
+        for (t in listOf(t0 + 3 * day, t0 + 10 * day + 7, t0 + 13 * day, t0 + 16 * day)) {
+            val prefix = timeline.filter { it.tMs <= t }
+            assertEquals(
+                buildScoreUi(prefix, t, "me", ::owner, setOf("a", "b", "c")).strip,
+                historyStrip(timeline, t, "me", ::owner, setOf("a", "b", "c")),
+            )
+        }
+        // November's standings in November, though later claims exist; every player has a row, as on the live map
+        val nov = historyStrip(timeline, t0 + 3 * day, "me", ::owner, setOf("a", "b"))
+        assertEquals(listOf("a", "me", "b"), nov.map { it.owner.id })
+        assertEquals(Season(2026, 11), Season.of(t0 + 3 * day))
+        val dec = historyStrip(timeline, t0 + 16 * day, "me", ::owner)
+        assertTrue(dec.first().pointsTenths > 0)
     }
 }

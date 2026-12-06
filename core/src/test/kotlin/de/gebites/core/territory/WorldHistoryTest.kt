@@ -287,6 +287,9 @@ class WorldHistoryTest {
         assertEquals(5, h.indexAt(Long.MAX_VALUE))
         assertEquals(0, WorldHistory.EMPTY.indexAt(0))
         assertEquals(20_000, h.timeAt(3))
+        // Shown from its clamped minute, so indexAt there counts it
+        assertEquals(listOf(0L, 60_000, 60_000, 60_000, 180_000), (0 until h.size).map(h::shownFrom))
+        for (i in 0 until h.size) assertTrue(h.indexAt(h.shownFrom(i)) > i)
     }
 
     private fun lost(

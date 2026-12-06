@@ -22,6 +22,7 @@ fun Screen.trailName(): String =
         Screen.Run -> "run"
         is Screen.Summary -> "summary"
         Screen.Leaderboard -> "standings"
+        Screen.History -> "history"
         Screen.Import -> "import"
         Screen.MyRuns -> "my-runs"
         is Screen.RunDetail -> "run-detail"
@@ -61,7 +62,7 @@ fun trailView(
             if (ui.joinPrompt != null) add("join-request")
             if (ui.joinSheet != null) add("ran-with")
             if (myRunsConfirm && (screen == Screen.MyRuns || screen is Screen.RunDetail)) add("delete-run")
-            if (ui.landStory != null && screen == Screen.Map) add("land")
+            if (ui.landStory != null && (screen == Screen.Map || screen == Screen.History)) add("land")
             if (backgroundNotice) add("background")
         }
     return TrailView(

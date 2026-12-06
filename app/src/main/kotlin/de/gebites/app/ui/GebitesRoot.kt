@@ -47,7 +47,7 @@ import kotlinx.coroutines.async
 /**
  * One map underneath; on top the Run screen while recording, First start until registered, the summary of a saved
  * run, "Update required" while the server no longer serves this app, the Import screen, a run's detail, "My runs", the
- * settings, the leaderboard, or the Map screen. In feedback mode ([feedbackOn]) every screen has a Feedback button; a tap starts the picture of the screen and calls [onFeedback].
+ * settings, the leaderboard, history, or the Map screen. In feedback mode ([feedbackOn]) every screen has a Feedback button; a tap starts the picture of the screen and calls [onFeedback].
  */
 @Composable
 fun GebitesRoot(
@@ -104,6 +104,8 @@ fun GebitesRoot(
     onLaterUpdate: () -> Unit,
     onTapLand: (lon: Double, lat: Double) -> Unit,
     onCloseLand: () -> Unit,
+    history: HistoryActions,
+    onOpenHistory: () -> Unit,
     modifier: Modifier = Modifier,
     feedbackOn: Boolean = false,
     feedbackWaiting: Int = 0,
@@ -133,6 +135,7 @@ fun GebitesRoot(
             detailCardSpace,
             ui.lostJson,
             ui.landStory,
+            ui.history?.render,
         ) {
             when (screen) {
                 Screen.Run -> {
@@ -169,6 +172,25 @@ fun GebitesRoot(
                         focusColorIndex = ui.identity?.colorIndex ?: 0,
                         focusId = screen.detail.runId,
                         focusBottom = detailCardSpace,
+                    )
+                }
+
+                // The land at the time shown (now until the first frame is made), without anything of now; the camera
+                // stays (still Home)
+                Screen.History -> {
+                    val story = ui.landStory
+                    BoardMapState(
+                        MapMode.Home,
+                        savedRuns = ui.runs,
+                        territory = ui.history?.render ?: ui.territory,
+                        selectedLand = story?.selection ?: Geo.EMPTY,
+                        selectedColorIndex =
+                            story
+                                ?.owners
+                                ?.members
+                                ?.first()
+                                ?.colorIndex ?: 0,
+                        historic = true,
                     )
                 }
 
@@ -281,6 +303,9 @@ fun GebitesRoot(
                     onChangeColor = { picking = true },
                     onOpenSettings = onOpenSettings,
                 )
+            } else if (screen == Screen.History && ui.history != null) {
+                BackHandler(onBack = if (ui.landStory != null) onCloseLand else history.onBackToNow)
+                HistoryScreen(ui.history, ui, history)
             } else {
                 if (ui.landStory != null) BackHandler(onBack = onCloseLand)
                 MapScreen(
@@ -299,6 +324,7 @@ fun GebitesRoot(
                     onLaterUpdate = onLaterUpdate,
                     onOpenRun = onOpenRun,
                     onCloseLand = onCloseLand,
+                    onOpenHistory = onOpenHistory,
                 )
             }
             val me = ui.identity
@@ -340,7 +366,7 @@ fun GebitesRoot(
                 JoinCandidatesDialog(sheet, onAsk = onProposeJoin, onDismiss = onCloseJoinCandidates)
             }
             // The Map and Run screens place the notice themselves; on the others it floats at the bottom
-            val placesOwnMessage = screen == Screen.Run || screen == Screen.Map
+            val placesOwnMessage = screen == Screen.Run || screen == Screen.Map || screen == Screen.History
             if (!placesOwnMessage) {
                 ui.message?.let {
                     MessageCard(

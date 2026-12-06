@@ -1,0 +1,119 @@
+package de.gebites.app.ui
+
+import de.gebites.app.ui.map.TerritoryRender
+import de.gebites.core.territory.TerritoryCursor
+import de.gebites.core.territory.WorldHistory
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.flow.onStart
+import kotlinx.coroutines.flow.transform
+import kotlinx.coroutines.yield
+import java.util.concurrent.atomic.AtomicReference
+
+/** What the map shows in history: the first [index] claims of [history], drawn by [owners]. */
+internal class FrameKey(
+    val history: WorldHistory,
+    val index: Int,
+    val owners: Owners,
+) {
+    override fun equals(other: Any?): Boolean =
+        other is FrameKey && other.history === history && other.index == index && other.owners === owners
+
+    override fun hashCode(): Int =
+        (System.identityHashCode(history) * 31 + index) * 31 + System.identityHashCode(owners)
+}
+
+/** The land at a time in history, ready for the map: the [render] of the first [index] claims of [history]. */
+class HistoryFrame internal constructor(
+    val history: WorldHistory,
+    val index: Int,
+    val render: TerritoryRender,
+)
+
+/**
+ * Makes history frames with one [TerritoryCursor] per history, so moving a little steps a few claims on instead of
+ * rebuilding. While it steps it follows the newest key ([latest]) of the same history, so a drag never waits for
+ * a frame nobody wants any more; with no newest key (closed) or one of another history (the log changed) it gives
+ * up. One caller at a time.
+ */
+internal class HistoryFrames(
+    private val version: () -> Long,
+) {
+    private var cursor: TerritoryCursor? = null
+    private var cursorOf: WorldHistory? = null
+    private var last: FrameKey? = null
+
+    /** The frame for [key] (or the newest), null when that frame was the last one made or it gave up. */
+    suspend fun make(
+        key: FrameKey,
+        latest: () -> FrameKey?,
+    ): HistoryFrame? {
+        if (key == last) return null
+        val history = key.history
+        val c =
+            cursor.takeIf { cursorOf === history } ?: history.cursor().also {
+                cursor = it
+                cursorOf = history
+            }
+        var target = key
+        c.seek(target.index)
+        while (true) {
+            // History closed meanwhile, or the log changed: this frame is not wanted, the next key follows
+            val newest = latest() ?: return null
+            if (newest.history !== history) return null
+            if (newest != target) {
+                target = newest
+                c.seek(target.index)
+            }
+            if (!c.step()) break
+            yield()
+        }
+        last = target
+        return HistoryFrame(history, target.index, TerritoryRender.of(c.snapshot(), target.owners, version()))
+    }
+
+    /** Out of history: the cursor goes (its territory can be large). */
+    fun reset() {
+        cursor = null
+        cursorOf = null
+        last = null
+    }
+}
+
+/**
+ * The frames of history while [shown]: null at once when it opens or closes, then a frame for each new key of [keys]
+ * (only collected while shown, so nothing is built while closed). Keys are conflated while a frame is made and frames
+ * come at most every [gapMs], so a drag never queues stale frames. Each opening starts with a new cursor.
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
+internal fun historyFrames(
+    shown: Flow<Boolean>,
+    keys: Flow<FrameKey>,
+    version: () -> Long,
+    gapMs: Long,
+): Flow<HistoryFrame?> =
+    shown.distinctUntilChanged().flatMapLatest { open ->
+        if (!open) {
+            flowOf(null)
+        } else {
+            val frames = HistoryFrames(version)
+            val latest = AtomicReference<FrameKey?>()
+            keys
+                .distinctUntilChanged()
+                .onEach { latest.set(it) }
+                .conflate()
+                .transform<FrameKey, HistoryFrame?> { key ->
+                    val frame = frames.make(key) { latest.get() }
+                    if (frame != null) {
+                        emit(frame)
+                        delay(gapMs)
+                    }
+                }.onStart { emit(null) }
+        }
+    }

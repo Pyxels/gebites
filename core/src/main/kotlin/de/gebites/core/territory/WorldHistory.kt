@@ -85,6 +85,9 @@ class WorldHistory internal constructor(
     /** When the claim applied as number [index] (from 0) was accepted. */
     fun timeAt(index: Int): Long = applied[index].acceptedAtMs
 
+    /** From when the claim applied as number [index] shows: its minute, clamped as in [indexAt]. */
+    fun shownFrom(index: Int): Long = minutes[index] * MS_PER_MINUTE
+
     /**
      * How many claims show at [tMs]: those whose minute, clamped to never go back (as scoring does), is at or before
      * the minute of [tMs].

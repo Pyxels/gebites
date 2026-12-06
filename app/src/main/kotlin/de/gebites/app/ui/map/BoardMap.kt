@@ -80,7 +80,8 @@ enum class MapMode { Home, Recording, Summary, Detail }
  * summary the run's track; at home the saved runs; at home and on the summary the [pending] land of runs not yet
  * synced. A run's detail ([focusId]) draws its track and its [focusLand] (dashed when [focusPreview]) in the colours
  * of [focusColorIndex] over the dimmed territory. At home the [lostJson] land shows dashed and the [selectedLand]
- * (the land whose story is open) outlined in the colours of [selectedColorIndex].
+ * (the land whose story is open) outlined in the colours of [selectedColorIndex]. In history ([historic]) the
+ * [territory] is the land at the time shown, and nothing of now (saved runs, pending and lost land) is drawn.
  */
 @Immutable
 data class BoardMapState(
@@ -102,6 +103,7 @@ data class BoardMapState(
     val lostJson: String = EMPTY_COLLECTION,
     val selectedLand: MultiPolygon = Geo.EMPTY,
     val selectedColorIndex: Int = 0,
+    val historic: Boolean = false,
 ) {
     val recording: Boolean get() = mode == MapMode.Recording
 }
@@ -188,9 +190,9 @@ fun BoardMap(
         s.getSourceAs<GeoJsonSource>("track")?.setGeoJson(trackFeatures(state.track, state.trackSegmentStarts))
         s.getSourceAs<GeoJsonSource>("me")?.setGeoJson(meFeatures(if (state.recording) state.track else emptyList()))
     }
-    LaunchedEffect(style, state.savedRuns, state.mode) {
+    LaunchedEffect(style, state.savedRuns, state.mode, state.historic) {
         val s = style ?: return@LaunchedEffect
-        val runs = if (state.mode == MapMode.Home) state.savedRuns else emptyList()
+        val runs = if (state.mode == MapMode.Home && !state.historic) state.savedRuns else emptyList()
         s.getSourceAs<GeoJsonSource>("runs")?.setGeoJson(runsFeatures(runs))
     }
     LaunchedEffect(style, state.liveLoops, state.recording) {

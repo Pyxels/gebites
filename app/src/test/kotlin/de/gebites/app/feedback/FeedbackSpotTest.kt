@@ -31,6 +31,7 @@ class FeedbackSpotTest {
                 Screen.Run,
                 Screen.FirstStart,
                 Screen.Leaderboard,
+                Screen.History,
                 Screen.Import,
                 Screen.MyRuns,
                 Screen.Settings,
@@ -51,5 +52,8 @@ class FeedbackSpotTest {
         // A land story's card covers the bottom: the button moves up, under the season pill
         assertEquals(FeedbackSpot(FeedbackCorner.TopEnd, 14, 132), feedbackSpot(Screen.Map, landOpen = true))
         assertEquals(feedbackSpot(Screen.Run), feedbackSpot(Screen.Run, landOpen = true))
+        // History's panel covers the bottom: up under the season pill, with or without a land story
+        assertEquals(feedbackSpot(Screen.Map, landOpen = true), feedbackSpot(Screen.History))
+        assertEquals(feedbackSpot(Screen.History), feedbackSpot(Screen.History, landOpen = true))
     }
 }

@@ -72,6 +72,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
@@ -266,6 +267,9 @@ sealed interface Screen {
 
     data object Leaderboard : Screen
 
+    /** The map at a past time: a time slider, the land, badges and standings then, and "Back to now". */
+    data object History : Screen
+
     data object Import : Screen
 
     data object MyRuns : Screen
@@ -324,13 +328,18 @@ data class UiState(
     val landStory: LandStoryUi? = null,
     /** My land lost in the last [LOST_WINDOW_MS], as GeoJSON for its dashed outline. */
     val lostJson: String = EMPTY_COLLECTION,
+    /** The map in history, null when it shows now. */
+    val history: HistoryUi? = null,
+    /** There is history to look at (the log has a claim). */
+    val historyAvailable: Boolean = false,
 ) {
     /**
      * Recording shows the Run screen; else First start until registered; else a pending summary; else "Update
      * required" while the server no longer serves this app; else the open Import screen; else a run's detail; else "My
-     * runs"; else the settings; else the open leaderboard; else the Map. Each closes back to the next one open, so Back
-     * from "My runs" opened in the settings returns there, and Back from a run's detail to "My runs". A run being recorded comes before the block, and so does its
-     * summary: it is saved on the phone and uploads after the update.
+     * runs"; else the settings; else the open leaderboard; else history; else the Map. Each closes back to the next
+     * one open, so Back from "My runs" opened in the settings returns there, and Back from a run's detail to "My runs"
+     * (or to history, when it was opened from a land story there). A run being recorded comes before the block, and so
+     * does its summary: it is saved on the phone and uploads after the update.
      */
     val screen: Screen
         get() =
@@ -344,6 +353,7 @@ data class UiState(
                 myRunsOpen -> Screen.MyRuns
                 settingsOpen -> Screen.Settings
                 leaderboardOpen -> Screen.Leaderboard
+                history != null -> Screen.History
                 else -> Screen.Map
             }
 
@@ -402,6 +412,9 @@ private data class LngLat(
     val lon: Double,
     val lat: Double,
 )
+
+/** History frames come at most this often (about 15 a second). */
+private const val FRAME_GAP_MS = 66L
 
 /** Land taken is news worth a longer look. */
 private const val LAND_MESSAGE_MS = 6_000L
@@ -488,9 +501,70 @@ class MainViewModel(
 
     private val territory =
         combine(claimLog.state, owners) { state, owners ->
-            TerritoryRender.of(state, owners, renderVersion.incrementAndGet())
+            TerritoryRender.of(state.territory, owners, renderVersion.incrementAndGet())
         }.flowOn(Dispatchers.Default)
             .stateIn(viewModelScope, SharingStarted.Eagerly, TerritoryRender.EMPTY)
+
+    /** History's time and Play; Play runs only while history is on screen. */
+    private val history =
+        HistoryController(
+            viewModelScope,
+            clock,
+            history = { claimLog.state.value.history },
+            canPlay = { ui.value.screen == Screen.History },
+        )
+
+    /** History is open and has claims to show. */
+    private val historyShown: StateFlow<Boolean> =
+        combine(history.open, claimLog.state) { open, state -> open && state.history.size > 0 }
+            .stateIn(viewModelScope, SharingStarted.Eagerly, false)
+
+    /**
+     * The land at the history time, null out of history. Made off the main thread and only when the claim count at
+     * that time changes (quiet days cost nothing); nothing is made while history is closed (see [historyFrames]).
+     */
+    private val historyFrame: StateFlow<HistoryFrame?> =
+        historyFrames(
+            historyShown,
+            combine(claimLog.state, history.at, owners) { state, at, owners ->
+                FrameKey(state.history, state.history.indexAt(at), owners)
+            },
+            version = renderVersion::incrementAndGet,
+            gapMs = FRAME_GAP_MS,
+        ).flowOn(Dispatchers.Default)
+            .conflate()
+            .stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    /** The standings strip at the history time, every player with a row as on the live map (empty out of history). */
+    private val historyStandings: Flow<List<StandingUi>> =
+        combine(historyShown, history.at, claimLog.state, owners) { open, at, state, owners ->
+            if (open) historyStrip(state.timeline, at, owners.meId, owners::resolve, owners.ids) else emptyList()
+        }.flowOn(Dispatchers.Default)
+            .conflate()
+
+    /** The slider's span: from the first claim's season to now (see [historyEndOf]), with the season marks. */
+    private val historyRange: Flow<HistoryRange?> =
+        combine(claimLog.state.map { it.history }.distinctUntilChanged(), minuteTicks(clock)) { history, now ->
+            historyStartOf(history)?.let {
+                val end = historyEndOf(history, now)
+                HistoryRange(it, end, historyMarks(it, end))
+            }
+        }
+
+    private val historyUi: Flow<HistoryUi?> =
+        combine(
+            historyShown,
+            combine(history.at, history.playing, ::Pair),
+            historyRange,
+            historyFrame,
+            historyStandings,
+        ) { open, (at, play), range, frame, strip ->
+            if (!open || range == null) {
+                null
+            } else {
+                HistoryUi(at, range.startMs, maxOf(range.nowMs, at), range.marks, play, frame?.render, strip)
+            }
+        }
 
     /** The claim geometry of each saved run, computed once per run id (a run file never changes). */
     private val claimCache = ConcurrentHashMap<String, MultiPolygon>()
@@ -581,10 +655,26 @@ class MainViewModel(
      * forgotten too, so the card never shows up later on its own.
      */
     private val landStory: Flow<LandStoryUi?> =
-        combine(landTap, claimLog.state, owners, runStore.runs, pendingClaims) { tap, claims, owners, runs, pending ->
+        combine(
+            landTap,
+            claimLog.state,
+            owners,
+            runStore.runs,
+            combine(pendingClaims, historyFrame, historyShown, ::Triple),
+        ) { tap, claims, owners, runs, (pending, shownFrame, open) ->
             tap ?: return@combine null
-            val holdings = claims.history.pointHistory(tap.lon, tap.lat)
-            val story = buildLandStory(holdings, claims, runs, owners, claims.territory, tap.lon, tap.lat, pending)
+            // A frame is used only while history shows; its claims may briefly be older than [claims] after a sync
+            // (the next frame follows within a frame gap), which only shows in names and areas looked up by seq
+            val frame = shownFrame?.takeIf { open }
+            val story =
+                if (frame != null) {
+                    // In history: the story up to the time shown, on the land shown
+                    val holdings = frame.history.pointHistory(tap.lon, tap.lat, frame.index)
+                    buildLandStory(holdings, claims, runs, owners, frame.render.territory, tap.lon, tap.lat)
+                } else {
+                    val holdings = claims.history.pointHistory(tap.lon, tap.lat)
+                    buildLandStory(holdings, claims, runs, owners, claims.territory, tap.lon, tap.lat, pending)
+                }
             if (story == null) landTap.compareAndSet(tap, null)
             story
         }.distinctUntilChanged()
@@ -639,7 +729,14 @@ class MainViewModel(
                 ::SyncPart,
             ),
             joinPart,
-            combine(update, runDetail, landStory, lostJson, ::DetailPart),
+            combine(
+                update,
+                runDetail,
+                landStory,
+                lostJson,
+                combine(historyUi, claimLog.state.map { it.history.size > 0 }.distinctUntilChanged(), ::Pair),
+                ::DetailPart,
+            ),
         ) { state, part, syncPart, joins, detail ->
             state.copy(
                 summary = part.summary,
@@ -661,6 +758,8 @@ class MainViewModel(
                 runDetail = detail.runDetail,
                 landStory = detail.landStory,
                 lostJson = detail.lostJson,
+                history = detail.history.first,
+                historyAvailable = detail.history.second,
             )
         }.stateIn(
             viewModelScope,
@@ -669,6 +768,8 @@ class MainViewModel(
         )
 
     init {
+        // An emptied log (another server, a reset) leaves no history to show
+        viewModelScope.launch { claimLog.state.collect { history.logChanged(it.history) } }
         // Land taken while the app is open: a notice on the map instead of a notification
         viewModelScope.launch {
             sync.takenWhileOpen.collect { totals -> landTakenMessage(totals)?.let { show(it, LAND_MESSAGE_MS) } }
@@ -851,6 +952,7 @@ class MainViewModel(
     /** Starts a run; true when it records now, so the caller starts the location service. */
     fun startRun(): Boolean {
         permissionProblem.value = null
+        closeHistory()
         closeLand()
         val started = recorder.start()
         if (!started && recorder.state.value == RecordingState.Idle) show(UiMessage.StartFailed)
@@ -984,9 +1086,39 @@ class MainViewModel(
         lon: Double,
         lat: Double,
     ) {
-        if (ui.value.screen != Screen.Map) return
+        val screen = ui.value.screen
+        if (screen != Screen.Map && screen != Screen.History) return
         landTap.value = LngLat(lon, lat)
     }
+
+    /** History from the map: it starts at now; nothing without a claim. */
+    fun openHistory() {
+        if (claimLog.state.value.history.size == 0) return
+        closeLand()
+        history.open()
+    }
+
+    /** "Back to now" and Back: Play stops, the land story closes, and the map shows now again. */
+    fun closeHistory() {
+        val wasOpen = history.open.value
+        history.close()
+        if (wasOpen) closeLand()
+    }
+
+    /** The slider moved to [ms]: history shows that minute (within its span); Play stops. */
+    fun scrubTo(ms: Long) = history.scrubTo(ms)
+
+    /** The slider let go at [ms]: to the nearest claim within [toleranceMs] (one is easy to hit), else at [ms]. */
+    fun scrubEnd(
+        ms: Long,
+        toleranceMs: Long,
+    ) = history.scrubEnd(ms, toleranceMs)
+
+    /** Play (one day per second, from the start when at the end) or Pause; Play stops at the end. */
+    fun togglePlay() = history.togglePlay()
+
+    /** The app went to the background: Play pauses. */
+    fun onBackground() = history.stop()
 
     /** Closes the land story; also on the way to any screen but a run detail opened from it. */
     fun closeLand() {
@@ -995,6 +1127,7 @@ class MainViewModel(
 
     /** A run's detail, from "My runs" or a land story: Back returns there. */
     fun openRunDetail(runId: String) {
+        history.stop()
         runDetailId.value = runId
     }
 
@@ -1416,6 +1549,15 @@ private class DetailPart(
     val runDetail: RunDetailUi?,
     val landStory: LandStoryUi?,
     val lostJson: String,
+    /** History as shown (null out of it), and whether there is any. */
+    val history: Pair<HistoryUi?, Boolean>,
+)
+
+/** The history slider's span, from [startMs] to [nowMs], with its season [marks]. */
+private class HistoryRange(
+    val startMs: Long,
+    val nowMs: Long,
+    val marks: List<SeasonMark>,
 )
 
 private class JoinPart(

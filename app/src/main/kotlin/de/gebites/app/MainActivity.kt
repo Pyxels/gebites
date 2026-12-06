@@ -18,6 +18,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.result.contract.ActivityResultContracts.RequestMultiplePermissions
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.core.net.toUri
 import androidx.health.connect.client.PermissionController
@@ -40,6 +41,7 @@ import de.gebites.app.run.LocationService
 import de.gebites.app.run.RecordingState
 import de.gebites.app.ui.BackgroundNoticeDialog
 import de.gebites.app.ui.GebitesRoot
+import de.gebites.app.ui.HistoryActions
 import de.gebites.app.ui.MainViewModel
 import de.gebites.app.ui.theme.GebitesTheme
 import de.gebites.app.update.RELEASES_URL
@@ -113,6 +115,17 @@ class MainActivity : ComponentActivity() {
                 val feedbackUi by feedback.ui.collectAsStateWithLifecycle()
                 val feedbackOn by feedback.on.collectAsStateWithLifecycle()
                 val feedbackWaiting by feedback.waiting.collectAsStateWithLifecycle()
+                val historyActions =
+                    remember {
+                        HistoryActions(
+                            onBackToNow = vm::closeHistory,
+                            onTogglePlay = vm::togglePlay,
+                            onScrub = vm::scrubTo,
+                            onScrubEnd = vm::scrubEnd,
+                            onOpenRun = vm::openRunDetail,
+                            onCloseLand = vm::closeLand,
+                        )
+                    }
                 GebitesRoot(
                     ui = ui,
                     score = score,
@@ -173,6 +186,8 @@ class MainActivity : ComponentActivity() {
                     onLaterUpdate = vm::dismissUpdate,
                     onTapLand = vm::tapLand,
                     onCloseLand = vm::closeLand,
+                    history = historyActions,
+                    onOpenHistory = vm::openHistory,
                     feedbackOn = feedbackOn,
                     feedbackWaiting = feedbackWaiting,
                     feedbackSaved = feedbackUi.justSaved,
@@ -310,7 +325,10 @@ class MainActivity : ComponentActivity() {
 
     override fun onStop() {
         // A rotation stops this activity and starts the next at once: the app stays on screen meanwhile
-        if (!isChangingConfigurations) graph.foreground = false
+        if (!isChangingConfigurations) {
+            graph.foreground = false
+            vm.onBackground()
+        }
         super.onStop()
     }
 

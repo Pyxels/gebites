@@ -71,6 +71,16 @@ run** shows the detail of a run from this phone), and the earlier holders.
 Tapping empty map, the cross or Back closes it. Land you lost in the last 7
 days shows as a dashed outline in your colour.
 
+### History
+
+**History** next to the season on the map shows the map as it was at any
+past moment: drag the time slider (it spans all seasons, with a mark at each
+month) and the land, the badges and the standings change to that minute; the
+date and time show in large type. Letting go near a claim lands on it. **Play**
+moves one day per second and stops at now, **Back to now** or Back returns to
+the live map. Tap land there for its story up to that moment. Disputes and
+deleted runs count from the start, as they do for points.
+
 ### Running
 
 - **Run** starts a recording. The app asks for precise location and for
