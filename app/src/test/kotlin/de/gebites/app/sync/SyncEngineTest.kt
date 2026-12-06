@@ -14,6 +14,7 @@ import de.gebites.app.run.squareLoop
 import de.gebites.core.RecordedRun
 import de.gebites.core.api.ApiLimits
 import de.gebites.core.api.ClaimDto
+import de.gebites.core.api.ColorUsageDto
 import de.gebites.core.api.LinkEventDto
 import de.gebites.core.api.PlayerDto
 import de.gebites.core.api.RegisterRequest
@@ -110,6 +111,10 @@ private class FakeApi : GebitesApi {
     var register: (
         RegisterRequest,
     ) -> RegisterResponse = { RegisterResponse(PlayerDto("p1", it.name, it.colorIndex), "tok") }
+
+    override fun health() = Unit
+
+    override fun colors(): ColorUsageDto = ColorUsageDto(emptyList())
 
     override fun players(): List<PlayerDto> {
         failPlayers?.let { throw it }

@@ -84,7 +84,7 @@ fun FirstStartScreen(
     val checkServer by rememberUpdatedState(onCheckServer)
     LaunchedEffect(Unit) { if (url.isNotBlank()) checkServer(url) }
     // Without a choice yet: the colour fewest players use
-    LaunchedEffect(state.players) { state.players?.let { if (!colorTouched) color = suggestedColor(it) } }
+    LaunchedEffect(state.colorCounts) { state.colorCounts?.let { if (!colorTouched) color = suggestedColor(it) } }
 
     val canJoin =
         url.isNotBlank() &&
@@ -147,7 +147,8 @@ fun FirstStartScreen(
             Text(stringResource(R.string.color_label), style = MaterialTheme.typography.labelLarge, color = colors.ink)
             ColorChips(
                 selected = color,
-                usedBy = usedBy(state.players.orEmpty()),
+                // Before joining there is no player list (it needs a token): no "used by" names
+                usedBy = emptyMap(),
                 onSelect = {
                     color = it
                     colorTouched = true

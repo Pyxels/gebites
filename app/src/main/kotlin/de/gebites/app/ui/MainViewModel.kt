@@ -167,11 +167,14 @@ enum class FirstStartError {
     Failed,
 }
 
-/** First start: the players of the checked server ([players] null until a check went through), and progress. */
+/**
+ * First start: how many players use each colour on the checked server ([colorCounts] null until a check went
+ * through; empty from a server without `/colors`), and progress.
+ */
 @Immutable
 data class FirstStartState(
     val checkedUrl: String? = null,
-    val players: List<PlayerDto>? = null,
+    val colorCounts: List<Int>? = null,
     val checking: Boolean = false,
     val error: FirstStartError? = null,
     val submitting: Boolean = false,
@@ -768,7 +771,7 @@ class MainViewModel(
         }
     }
 
-    /** Checks the server address on First start and loads its players, for the taken colours. */
+    /** Checks the server address on First start and loads its colour counts, for the suggested colour. */
     fun checkServer(raw: String) {
         val url =
             when (val checked = normalizeServerUrl(raw, allowHttp)) {
@@ -777,18 +780,18 @@ class MainViewModel(
                 ServerUrl.Invalid -> return firstStartError(FirstStartError.InvalidUrl)
             }
         val current = mutableFirstStart.value
-        if (current.checkedUrl == url && current.players != null && current.error == null) return
+        if (current.checkedUrl == url && current.colorCounts != null && current.error == null) return
         checkJob?.cancel()
         mutableFirstStart.update { it.copy(checking = true, error = null) }
         checkJob =
             viewModelScope.launch {
-                val players = loadPlayers(url)
+                val counts = loadColorCounts(url)
                 mutableFirstStart.update {
                     it.copy(
                         checkedUrl = url,
-                        players = players,
+                        colorCounts = counts,
                         checking = false,
-                        error = if (players == null) FirstStartError.Unreachable else null,
+                        error = if (counts == null) FirstStartError.Unreachable else null,
                     )
                 }
             }
@@ -840,14 +843,26 @@ class MainViewModel(
         mutableFirstStart.update { it.copy(checking = false, error = e) }
     }
 
-    private suspend fun loadPlayers(url: String): List<PlayerDto>? =
+    /**
+     * The colour counts of the server at [url]: null when it is no (reachable) gebites server, empty when it answers
+     * health but has no `/colors` (an older server).
+     */
+    private suspend fun loadColorCounts(url: String): List<Int>? =
         withContext(Dispatchers.IO) {
+            val api = apiFor(url, null)
             try {
-                apiFor(url, null).players()
+                api.health()
             } catch (e: CancellationException) {
                 throw e
             } catch (_: ApiError) {
-                null
+                return@withContext null
+            }
+            try {
+                api.colors().counts
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: ApiError) {
+                emptyList()
             }
         }
 

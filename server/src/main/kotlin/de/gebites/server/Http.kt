@@ -4,6 +4,7 @@ import de.gebites.core.GebitesJson
 import de.gebites.core.api.ApiLimits
 import de.gebites.core.api.ClaimDto
 import de.gebites.core.api.ColorChange
+import de.gebites.core.api.ColorUsageDto
 import de.gebites.core.api.ErrorDto
 import de.gebites.core.api.LinkEventDto
 import de.gebites.core.api.PlayerDto
@@ -51,7 +52,14 @@ fun Application.module(
         route("/api/v1") {
             get("/health") { call.respondText("ok") }
             get("/players") {
-                call.api(ListSerializer(PlayerDto.serializer())) { blocking { service.players() } }
+                call.api(ListSerializer(PlayerDto.serializer())) {
+                    call.requirePlayer(service)
+                    blocking { service.players() }
+                }
+            }
+            // Public, for First start: counts per colour only, no names or ids
+            get("/colors") {
+                call.api(ColorUsageDto.serializer()) { blocking { service.colorUsage() } }
             }
             post("/register") {
                 call.api(RegisterResponse.serializer()) {

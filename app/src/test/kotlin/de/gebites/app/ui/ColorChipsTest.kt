@@ -6,23 +6,16 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 
 class ColorChipsTest {
-    private fun players(vararg colors: Int) = colors.mapIndexed { i, c -> PlayerDto("p$i", "P$i", c) }
-
     @Test
     fun suggestedCyclesThroughThePalette() {
+        val n = PlayerPalette.colors.size
         assertEquals(0, suggestedColor(emptyList()))
-        assertEquals(1, suggestedColor(players(0)))
-        assertEquals(2, suggestedColor(players(0, 1, 3)))
-        val full =
-            players(
-                *PlayerPalette.colors.indices
-                    .toList()
-                    .toIntArray(),
-            )
-        assertEquals(0, suggestedColor(full))
-        assertEquals(1, suggestedColor(full + players(0)))
-        // Out-of-palette indices count for nothing
-        assertEquals(0, suggestedColor(players(-1, 99)))
+        assertEquals(1, suggestedColor(listOf(1)))
+        assertEquals(2, suggestedColor(listOf(1, 1, 0, 1) + List(n - 4) { 1 }))
+        assertEquals(0, suggestedColor(List(n) { 1 }))
+        assertEquals(1, suggestedColor(listOf(2) + List(n - 1) { 1 }))
+        // Counts past the palette are ignored, missing ones count 0
+        assertEquals(n - 1, suggestedColor(List(n - 1) { 3 } + listOf(0, 0, 0)))
     }
 
     @Test

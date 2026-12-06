@@ -14,6 +14,15 @@ data class PlayerDto(
     val colorIndex: Int,
 )
 
+/**
+ * `GET /api/v1/colors` (public): how many players use each palette colour, indexed by palette index. No names or
+ * ids: First start suggests the least used colour before the player has a token.
+ */
+@Serializable
+data class ColorUsageDto(
+    val counts: List<Int>,
+)
+
 @Serializable
 data class RegisterRequest(
     val name: String,

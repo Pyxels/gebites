@@ -41,9 +41,14 @@ old version the same way; your runs and account stay.
 
 1. Enter the server address you got from whoever hosts it (`https://...`).
 2. Pick a name (1 to 16 characters, unique on the server) and a colour
-   (colours may repeat; borders and initials keep owners apart). Tap your own
-   card in the standings strip or the leaderboard to change your colour later.
+   (colours may repeat; borders and initials keep owners apart). The app
+   suggests the colour fewest players use. Tap your own card in the standings
+   strip or the leaderboard to change your colour later.
 3. Enter the invite code.
+
+Until you have joined, the app only learns that the address is a gebites
+server and how many players use each colour: the player list, the map and
+the standings need an account.
 
 There is no password: the account lives on this phone. Losing the phone (or
 uninstalling the app) loses the account; the land stays on the map under your

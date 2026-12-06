@@ -4,6 +4,7 @@ import de.gebites.core.GebitesJson
 import de.gebites.core.api.ApiLimits
 import de.gebites.core.api.ClaimDto
 import de.gebites.core.api.ColorChange
+import de.gebites.core.api.ColorUsageDto
 import de.gebites.core.api.ErrorDto
 import de.gebites.core.api.LinkEventDto
 import de.gebites.core.api.PlayerDto
@@ -22,6 +23,13 @@ import java.net.URISyntaxException
 
 /** The server API as the app uses it. Blocking: call it off the main thread. Errors are [ApiError]s. */
 interface GebitesApi {
+    /** Answers when the address is a gebites server ("ok"); no token needed. */
+    fun health()
+
+    /** How many players use each colour (public, for First start). */
+    fun colors(): ColorUsageDto
+
+    /** Every player; needs the token. */
     fun players(): List<PlayerDto>
 
     fun register(r: RegisterRequest): RegisterResponse
@@ -70,6 +78,13 @@ class ApiClient(
     private val baseUrl: String,
     private val token: String?,
 ) : GebitesApi {
+    override fun health() {
+        val text = request("GET", "/health", null) { it }
+        if (text.trim() != "ok") throw ApiError.Network(IOException("Not a gebites server"))
+    }
+
+    override fun colors(): ColorUsageDto = call("GET", "/colors", null, ColorUsageDto.serializer())
+
     override fun players(): List<PlayerDto> = call("GET", "/players", null, ListSerializer(PlayerDto.serializer()))
 
     override fun register(r: RegisterRequest): RegisterResponse =
@@ -110,6 +125,14 @@ class ApiClient(
         path: String,
         body: ByteArray?,
         serializer: KSerializer<T>,
+    ): T = request(method, path, body) { GebitesJson.decodeFromString(serializer, it) }
+
+    /** One request; [decode] turns the response text into the result. */
+    private fun <T> request(
+        method: String,
+        path: String,
+        body: ByteArray?,
+        decode: (String) -> T,
     ): T {
         try {
             val connection = URI("$baseUrl/api/v1$path").toURL().openConnection() as HttpURLConnection
@@ -133,7 +156,7 @@ class ApiClient(
                     throw ApiError.Http(status, errorCode(connection, status))
                 }
                 val text = connection.inputStream.use { it.readBytes().decodeToString() }
-                return GebitesJson.decodeFromString(serializer, text)
+                return decode(text)
             } finally {
                 connection.disconnect()
             }

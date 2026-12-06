@@ -110,7 +110,9 @@ with its own leaderboard.
   service, state directory, port). Reverse proxy and TLS are the host's job.
 - Access: APK from GitHub releases. First start: pick a name (unique) and a
   color (colors may repeat), enter the shared invite code. No email, no
-  password. Losing the phone loses the account in v1.
+  password. Losing the phone loses the account in v1. Before joining, the app
+  sees only a health check and per-color usage counts (for the suggested
+  color); players, claims and standings need the account's token.
 
 ## Look
 

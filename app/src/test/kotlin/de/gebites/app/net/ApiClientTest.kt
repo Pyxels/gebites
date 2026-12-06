@@ -3,6 +3,7 @@ package de.gebites.app.net
 import com.sun.net.httpserver.HttpServer
 import de.gebites.core.GebitesJson
 import de.gebites.core.api.ColorChange
+import de.gebites.core.api.ColorUsageDto
 import de.gebites.core.api.PlayerDto
 import de.gebites.core.api.RegisterRequest
 import de.gebites.core.api.RegisterResponse
@@ -48,6 +49,27 @@ class ApiClientTest {
         assertEquals("Bearer tok", authorization)
         ApiClient(url, null).players()
         assertEquals(null, authorization)
+    }
+
+    @Test
+    fun healthAndColors() {
+        server.createContext("/api/v1/health") { exchange ->
+            val bytes = "ok".toByteArray()
+            exchange.sendResponseHeaders(200, bytes.size.toLong())
+            exchange.responseBody.use { it.write(bytes) }
+        }
+        respond("/colors", 200, """{"counts":[2,0,1]}""")
+        server.start()
+        ApiClient(url, null).health()
+        assertEquals(ColorUsageDto(listOf(2, 0, 1)), ApiClient(url, null).colors())
+        assertEquals(null, authorization)
+    }
+
+    @Test
+    fun anotherServersHealthIsNoAnswer() {
+        respond("/health", 200, "<html>hello</html>")
+        server.start()
+        assertFailsWith<ApiError.Network> { ApiClient(url, null).health() }
     }
 
     @Test

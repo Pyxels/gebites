@@ -86,8 +86,8 @@ fun usedBy(
     exceptId: String? = null,
 ): Map<Int, List<String>> = players.filter { it.id != exceptId }.groupBy({ it.colorIndex }, { it.name })
 
-/** The colour fewest [players] use, the lowest index on a tie: new players cycle through the palette. */
-fun suggestedColor(players: List<PlayerDto>): Int {
-    val counts = players.groupingBy { it.colorIndex }.eachCount()
-    return PlayerPalette.colors.indices.minBy { counts[it] ?: 0 }
-}
+/**
+ * The colour fewest players use by [counts] (per palette index, as `/colors` answers; missing ones count 0), the
+ * lowest index on a tie: new players cycle through the palette.
+ */
+fun suggestedColor(counts: List<Int>): Int = PlayerPalette.colors.indices.minBy { counts.getOrElse(it) { 0 } }

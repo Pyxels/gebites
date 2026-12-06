@@ -5,6 +5,7 @@ import de.gebites.core.PlayerPalette
 import de.gebites.core.TrackPoint
 import de.gebites.core.api.ApiLimits
 import de.gebites.core.api.ClaimDto
+import de.gebites.core.api.ColorUsageDto
 import de.gebites.core.api.JointKind
 import de.gebites.core.api.LinkEventDto
 import de.gebites.core.api.PlayerDto
@@ -214,6 +215,13 @@ class GameService(
             players.getValue(current.id).toDto()
         }
     }
+
+    /** How many players use each palette colour, by palette index. */
+    fun colorUsage(): ColorUsageDto =
+        lock.withLock {
+            val counts = players.values.groupingBy { it.colorIndex }.eachCount()
+            ColorUsageDto(PlayerPalette.colors.indices.map { counts[it] ?: 0 })
+        }
 
     /** Every player, oldest first. */
     fun players(): List<PlayerDto> = lock.withLock { players.values.map { it.toDto() } }
