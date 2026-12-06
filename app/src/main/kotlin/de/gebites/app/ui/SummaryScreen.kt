@@ -1,0 +1,172 @@
+package de.gebites.app.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import de.gebites.app.R
+import de.gebites.app.ui.theme.ButtonTextStyle
+import de.gebites.app.ui.theme.LocalGebitesColors
+import de.gebites.app.ui.theme.boardCard
+
+private val SummaryCardShape = RoundedCornerShape(20.dp)
+
+/** After a saved run: the land it gained, from whom, and Done. The map behind frames the run. */
+@Composable
+fun SummaryScreen(
+    summary: RunSummary,
+    onDone: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = LocalGebitesColors.current
+    Box(
+        modifier
+            .fillMaxSize()
+            .safeDrawingPadding()
+            .padding(16.dp),
+    ) {
+        Column(
+            Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .boardCard(colors, SummaryCardShape)
+                .padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Text(
+                stringResource(R.string.summary_title),
+                style = MaterialTheme.typography.titleMedium,
+                color = colors.inkSecondary,
+            )
+            if (summary.loops > 0) {
+                Text(
+                    stringResource(R.string.ha_gained, formatHa(summary.gainedM2)),
+                    style = ButtonTextStyle.copy(fontSize = 44.sp),
+                    color = colors.primary,
+                )
+            } else {
+                Text(
+                    stringResource(R.string.no_loop),
+                    style = MaterialTheme.typography.headlineMedium,
+                    color = colors.ink,
+                )
+            }
+            Text(
+                pluralStringResource(
+                    R.plurals.summary_stats,
+                    summary.loops,
+                    formatKm(summary.distanceM),
+                    formatDuration(summary.durationMs),
+                    summary.loops,
+                ),
+                style = MaterialTheme.typography.bodyLarge,
+                color = colors.ink,
+            )
+            if (summary.loops == 0) {
+                Text(
+                    stringResource(R.string.no_loop_hint),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colors.inkSecondary,
+                )
+            }
+            if (summary.alreadyOwnedM2 >= ALREADY_OWNED_MIN_M2) {
+                Text(
+                    stringResource(R.string.already_yours, formatHa(summary.alreadyOwnedM2)),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colors.inkSecondary,
+                )
+            }
+            if (summary.takenFrom.isNotEmpty()) {
+                Text(
+                    stringResource(R.string.taken_from),
+                    Modifier.padding(top = 6.dp),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = colors.inkSecondary,
+                )
+                summary.takenFrom.forEach { (owner, m2) -> TakenRow(owner, m2) }
+            }
+            DoneButton(onDone, Modifier.padding(top = 10.dp))
+        }
+    }
+}
+
+/** Below this the "already yours" line would read 0.00 ha. */
+private const val ALREADY_OWNED_MIN_M2 = 50.0
+
+@Composable
+private fun TakenRow(
+    owner: OwnerUi,
+    m2: Double,
+    modifier: Modifier = Modifier,
+) {
+    val colors = LocalGebitesColors.current
+    val name = owner.name ?: stringResource(R.string.you)
+    Row(
+        modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            Modifier
+                .size(30.dp)
+                .background(Color(owner.color.base), CircleShape)
+                .border(2.dp, colors.surface, CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                name.take(1).uppercase(),
+                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.W900),
+                color = Color(owner.color.badgeText),
+            )
+        }
+        Text(name, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge, color = colors.ink)
+        Text(
+            stringResource(R.string.ha_value, formatHa(m2)),
+            style = MaterialTheme.typography.titleMedium,
+            color = colors.ink,
+        )
+    }
+}
+
+@Composable
+private fun DoneButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = LocalGebitesColors.current
+    Box(
+        modifier
+            .fillMaxWidth()
+            .height(52.dp)
+            .clip(CircleShape)
+            .background(colors.primary)
+            .clickable(role = Role.Button, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(stringResource(R.string.done), style = MaterialTheme.typography.titleMedium, color = colors.surface)
+    }
+}

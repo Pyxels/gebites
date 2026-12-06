@@ -1,0 +1,367 @@
+package de.gebites.core.loop
+
+import de.gebites.core.TrackPoint
+import de.gebites.core.geo.Areas
+import de.gebites.core.geo.Geo
+import de.gebites.core.geo.LocalProjection
+import org.locationtech.jts.geom.Coordinate
+import org.locationtech.jts.geom.MultiPolygon
+import org.locationtech.jts.simplify.DouglasPeuckerSimplifier
+import kotlin.math.floor
+import kotlin.math.sqrt
+
+/**
+ * One accepted loop of a run: the points [startIndex]..[endIndex] closed it at the point [endIndex] (fix time
+ * [closedAtMs], informational only: fix times are not guaranteed to increase). [geometry] is the area enclosed by the
+ * chain path from [startIndex] to [endIndex], so it can include earlier loops of the run, and index ranges can
+ * overlap. Identity equality on purpose.
+ */
+class Loop(
+    val startIndex: Int,
+    val endIndex: Int,
+    val closedAtMs: Long,
+    val geometry: MultiPolygon,
+    val areaM2: Double,
+)
+
+/**
+ * Incremental loop detection, the same code for live (one [add] per fix) and final detection ([LoopDetector]).
+ *
+ * Points are projected around the first point and kept on a "chain" (the path with closed loops cut out) and in a
+ * grid of closing targets. A point i is near an earlier target j when the raw path between them is at least
+ * [minLoopPathM] and they are at most [closeM] apart. An arrival is a point that is near while the previous point
+ * was not; it closes a ring from the earliest near j to i, which becomes a loop when its area is at least
+ * [minAreaM2].
+ *
+ * - Rejected ring: its inner chain nodes leave chain and grid, so jitter blobs and hairpins drop out and
+ *   out-and-back runs claim nothing.
+ * - Accepted ring: its inner chain nodes leave the chain (it stays short) but stay in the grid, tagged with the
+ *   loop, as closing targets: a later loop that only returns to the old boundary (an adjacent block) still closes.
+ * - A ring from such a tagged j runs along the old loop's ring from j towards the nearer of its two ends (and on
+ *   through loops that cut out that end) up to the first live chain node a, then along the chain to i. The extra
+ *   path follows already accepted boundaries, so the union, which is the claim, is the same as for the plain new
+ *   region.
+ * - The route never repeats a node: a node on several loop rings, met again, cuts the route back to its first visit.
+ * - The chain only ever links real track or a closing gap of at most [closeM]: the cut section a..i is replaced by
+ *   the route from a back to j plus the gap j -> i, never by a straight a -> i link.
+ * - Rings are simplified (Douglas-Peucker, [SIMPLIFY_DEG], about 2 m) before the geometry is built.
+ *
+ * Cost: chain segments of rings are cut out, so ring lengths stay near the loop sizes; per fix a 3x3 grid scan.
+ * Long rings remain where a path repeats inside the 25 m band without closing (the near flag stays up, so nothing
+ * is cut): the next arrival's ring then runs along all of it.
+ */
+class LoopTracker(
+    val closeM: Double = 25.0,
+    val minAreaM2: Double = 1000.0,
+    val minLoopPathM: Double = 100.0,
+) {
+    private var n = 0
+    private var x = DoubleArray(INITIAL)
+    private var y = DoubleArray(INITIAL)
+    private var s = DoubleArray(INITIAL)
+    private var prev = IntArray(INITIAL)
+    private var next = IntArray(INITIAL)
+
+    /** [LIVE] on the chain, [REMOVED] gone from chain and grid, else the index of the loop ring that cut it out. */
+    private var cutBy = IntArray(INITIAL)
+
+    /** For a node cut out by a loop: its position in that loop's ring. */
+    private var posInRing = IntArray(INITIAL)
+
+    /** The node path of each accepted loop's ring, from its start to its end node. */
+    private val rings = ArrayList<IntArray>()
+    private val path = IntList()
+
+    /** Marks the nodes of the current route ([stamp]) and their position on it, to cut off repeats. */
+    private var seen = IntArray(INITIAL)
+    private var at = IntArray(INITIAL)
+    private var hopSeen = IntArray(INITIAL)
+    private var stamp = 0
+
+    /** How often a route met a cycle and its ring was dropped; 0 on sound data (tests check it). */
+    internal var guardTrips = 0
+        private set
+    private val points = ArrayList<TrackPoint>()
+    private val grid = HashMap<Long, IntList>()
+    private var projection: LocalProjection? = null
+    private var near = false
+    private val closeM2 = closeM * closeM
+
+    private val mutableLoops = ArrayList<Loop>()
+
+    /** The accepted loops so far, in closing order. */
+    val loops: List<Loop> get() = mutableLoops
+
+    /** The union of all accepted loops. */
+    var union: MultiPolygon = Geo.EMPTY
+        private set
+
+    var unionAreaM2: Double = 0.0
+        private set
+
+    /** Adds the next point; the loop it closed and accepted, else null. */
+    fun add(p: TrackPoint): Loop? {
+        val proj = projection ?: LocalProjection(p.lat, p.lon).also { projection = it }
+        val i = n
+        grow(i + 1)
+        n = i + 1
+        points += p
+        x[i] = proj.x(p.lon)
+        y[i] = proj.y(p.lat)
+        if (i == 0) {
+            s[i] = 0.0
+            prev[i] = -1
+        } else {
+            val dx = x[i] - x[i - 1]
+            val dy = y[i] - y[i - 1]
+            s[i] = s[i - 1] + sqrt(dx * dx + dy * dy)
+            // The chain tail is always the previous point: erasure never removes the newest node
+            prev[i] = i - 1
+            next[i - 1] = i
+        }
+        next[i] = -1
+        cutBy[i] = LIVE
+        grid.getOrPut(key(cell(x[i]), cell(y[i]))) { IntList() }.add(i)
+
+        val j = earliestNear(i)
+        val arrival = j >= 0 && !near
+        near = j >= 0
+        if (!arrival) return null
+        return close(j, i, p.tMs)
+    }
+
+    private fun earliestNear(i: Int): Int {
+        val cx = cell(x[i])
+        val cy = cell(y[i])
+        var best = -1
+        for (dx in -1L..1L) {
+            for (dy in -1L..1L) {
+                val list = grid[key(cx + dx, cy + dy)] ?: continue
+                for (k in 0 until list.size) {
+                    val j = list[k]
+                    // Ascending: later points have a shorter path to i
+                    if (j >= i || s[i] - s[j] < minLoopPathM) break
+                    if (best in 0..j) break
+                    val ex = x[i] - x[j]
+                    val ey = y[i] - y[j]
+                    if (ex * ex + ey * ey <= closeM2) {
+                        best = j
+                        break
+                    }
+                }
+            }
+        }
+        return best
+    }
+
+    private fun close(
+        j: Int,
+        i: Int,
+        tMs: Long,
+    ): Loop? {
+        // From j to the first live chain node a, along real track only. A node cut out by a loop: along that
+        // loop's ring towards its end (or towards its start when that is on the chain and nearer). A node removed by
+        // a rejected ring: along its old path. A node can lie on several loops' rings, so the route may pass it
+        // again: the piece in between is closed, already claimed track and is cut off (the route stays free of
+        // repeats, as relink needs). Only a hop target seen before as a hop target would be a real cycle (possible
+        // through removed nodes' old links): then the ring is dropped and counted in [guardTrips].
+        path.clear()
+        stamp++
+        var k = j
+        while (cutBy[k] != LIVE) {
+            if (hopSeen[k] == stamp) {
+                guardTrips++
+                return null
+            }
+            hopSeen[k] = stamp
+            routeAdd(k)
+            if (cutBy[k] == REMOVED) {
+                k = next[k]
+                continue
+            }
+            val ring = rings[cutBy[k]]
+            var pos = posInRing[k]
+            val back = cutBy[ring[0]] == LIVE && pos <= ring.size - 1 - pos
+            val end = if (back) 0 else ring.size - 1
+            val step = if (back) -1 else 1
+            while (pos != end) {
+                pos += step
+                val node = ring[pos]
+                if (pos == end || cutBy[node] == LIVE) break
+                routeAdd(node)
+            }
+            k = ring[pos]
+        }
+        val a = k
+        val chainStart = path.size
+        while (true) {
+            path.add(k)
+            if (k == i) break
+            k = next[k]
+        }
+
+        val coords = ArrayList<Coordinate>(path.size + 1)
+        for (q in 0 until path.size) {
+            val pt = points[path[q]]
+            val c = Coordinate(pt.lon, pt.lat)
+            Geo.PRECISION.makePrecise(c)
+            if (coords.isEmpty() || !coords.last().equals2D(c)) coords += c
+        }
+        if (coords.size > 1 && coords.last().equals2D(coords.first())) coords.removeAt(coords.size - 1)
+        if (coords.size < 3) return null
+        coords += Coordinate(coords.first())
+        // GPS noise below the simplification tolerance only costs vertices (ring, fixer, union, storage)
+        val simple =
+            DouglasPeuckerSimplifier
+                .simplify(Geo.FACTORY.createLineString(coords.toTypedArray()), SIMPLIFY_DEG)
+                .coordinates
+        val g = if (simple.size < 4) Geo.EMPTY else Geo.clean(Geo.FACTORY.createPolygon(simple))
+        val area = Areas.m2(g)
+        if (area < minAreaM2) {
+            // Rejected: the chain nodes between a and i are gone for good
+            for (q in chainStart + 1 until path.size - 1) {
+                val node = path[q]
+                cutBy[node] = REMOVED
+                grid[key(cell(x[node]), cell(y[node]))]?.remove(node)
+            }
+            relink(a, chainStart, i)
+            return null
+        }
+        // Accepted: the chain nodes between a and i leave the chain but stay closing targets
+        val id = rings.size
+        val ring = path.toIntArray()
+        rings += ring
+        for (q in chainStart + 1 until ring.size - 1) {
+            cutBy[ring[q]] = id
+            posInRing[ring[q]] = q
+        }
+        relink(a, chainStart, i)
+        val loop = Loop(j, i, tMs, g, area)
+        mutableLoops += loop
+        union = Geo.union(union, g)
+        unionAreaM2 = Areas.m2(union)
+        return loop
+    }
+
+    /** Appends [node] to the route; a node already on it cuts the route back to that first visit. */
+    private fun routeAdd(node: Int) {
+        if (seen[node] == stamp) {
+            for (q in at[node] + 1 until path.size) seen[path[q]] = 0
+            path.truncate(at[node] + 1)
+            return
+        }
+        seen[node] = stamp
+        at[node] = path.size
+        path.add(node)
+    }
+
+    /**
+     * Replaces the cut chain section a..i by real track: back from a along the route to j (path[chainStart - 1] down
+     * to path[0], which come back onto the chain), then the closing gap of at most [closeM] from j to i. A straight
+     * a -> i link would let later rings cut across ground no track encloses.
+     */
+    private fun relink(
+        a: Int,
+        chainStart: Int,
+        i: Int,
+    ) {
+        var tail = a
+        for (q in chainStart - 1 downTo 0) {
+            val node = path[q]
+            // A node removed by a rejected ring comes back as a closing target too
+            if (cutBy[node] == REMOVED) grid.getOrPut(key(cell(x[node]), cell(y[node]))) { IntList() }.insert(node)
+            cutBy[node] = LIVE
+            next[tail] = node
+            prev[node] = tail
+            tail = node
+        }
+        next[tail] = i
+        prev[i] = tail
+    }
+
+    private fun cell(v: Double): Long = floor(v / closeM).toLong()
+
+    private fun key(
+        cx: Long,
+        cy: Long,
+    ): Long = (cx shl 32) or (cy and 0xFFFFFFFFL)
+
+    private fun grow(size: Int) {
+        if (size <= x.size) return
+        val cap = maxOf(size, x.size * 2)
+        x = x.copyOf(cap)
+        y = y.copyOf(cap)
+        s = s.copyOf(cap)
+        prev = prev.copyOf(cap)
+        next = next.copyOf(cap)
+        cutBy = cutBy.copyOf(cap)
+        posInRing = posInRing.copyOf(cap)
+        seen = seen.copyOf(cap)
+        at = at.copyOf(cap)
+        hopSeen = hopSeen.copyOf(cap)
+    }
+
+    private companion object {
+        const val INITIAL = 256
+
+        /** Douglas-Peucker tolerance for rings: 2e-5 degrees, about 2 m north-south (1.4 m east-west at 50°). */
+        const val SIMPLIFY_DEG = 2e-5
+        const val LIVE = -2
+        const val REMOVED = -1
+    }
+}
+
+/** Final detection: a [LoopTracker] fed all points in order, so it equals live detection by construction. */
+object LoopDetector {
+    fun detect(
+        points: List<TrackPoint>,
+        closeM: Double = 25.0,
+        minAreaM2: Double = 1000.0,
+        minLoopPathM: Double = 100.0,
+    ): List<Loop> = LoopTracker(closeM, minAreaM2, minLoopPathM).also { t -> points.forEach { t.add(it) } }.loops
+
+    /** The claim of a run: the union of its loops. */
+    fun claimGeometry(loops: List<Loop>): MultiPolygon = Geo.unionAll(loops.map { it.geometry })
+}
+
+/** A growable, ascending int list with removal by value. */
+private class IntList {
+    private var a = IntArray(4)
+    var size = 0
+        private set
+
+    operator fun get(k: Int): Int = a[k]
+
+    fun clear() {
+        size = 0
+    }
+
+    fun toIntArray(): IntArray = a.copyOf(size)
+
+    fun truncate(newSize: Int) {
+        size = newSize
+    }
+
+    /** Inserts [v] keeping the list ascending (no-op when present). */
+    fun insert(v: Int) {
+        val k = a.binarySearch(v, 0, size)
+        if (k >= 0) return
+        val p = -k - 1
+        if (size == a.size) a = a.copyOf(size * 2)
+        System.arraycopy(a, p, a, p + 1, size - p)
+        a[p] = v
+        size++
+    }
+
+    fun add(v: Int) {
+        if (size == a.size) a = a.copyOf(size * 2)
+        a[size++] = v
+    }
+
+    fun remove(v: Int) {
+        val k = a.binarySearch(v, 0, size)
+        if (k < 0) return
+        System.arraycopy(a, k + 1, a, k, size - k - 1)
+        size--
+    }
+}

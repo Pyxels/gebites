@@ -1,0 +1,65 @@
+package de.gebites.core.territory
+
+import de.gebites.core.api.ClaimDto
+import de.gebites.core.geo.GeoCodec
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
+
+class WorldTest {
+    private fun claim(
+        seq: Long,
+        player: String,
+        sideM: Double,
+        xM: Double = 0.0,
+    ) = ClaimDto(seq, player, "run-$seq", 1_000L * seq, GeoCodec.toCoords(land(sideM, xM)))
+
+    private val claims = listOf(claim(1, "a", 100.0), claim(2, "b", 100.0, 50.0), claim(3, "a", 50.0, 500.0))
+
+    @Test
+    fun replayEqualsStepwise() {
+        val stepwise = World()
+        claims.forEach { stepwise.apply(it) }
+        val replayed = World.replay(claims.reversed())
+        assertEquals(stepwise.effects, replayed.effects)
+        assertEquals(stepwise.timeline, replayed.timeline)
+        for ((id, g) in stepwise.territory.byOwner) {
+            assert(g.equalsExact(replayed.territory.byOwner.getValue(id)))
+        }
+    }
+
+    @Test
+    fun laterSeqWinsTheOverlap() {
+        val w = World.replay(listOf(claim(2, "b", 100.0, 50.0), claim(1, "a", 100.0)))
+        assertEquals(5_000.0, w.territory.areaM2("a"), 50.0)
+        assertEquals(10_000.0, w.territory.areaM2("b"), 50.0)
+        assertEquals(
+            setOf("a"),
+            w.effects
+                .getValue(2)
+                .takenFrom.keys,
+        )
+    }
+
+    @Test
+    fun timelineHasOneEntryPerClaim() {
+        val w = World.replay(claims)
+        assertEquals(listOf(1_000L, 2_000L, 3_000L), w.timeline.map { it.tMs })
+        assertEquals(10_000.0, w.timeline[0].areas.getValue("a"), 50.0)
+        assertFalse("b" in w.timeline[0].areas)
+        assertEquals(5_000.0, w.timeline[1].areas.getValue("a"), 50.0)
+        assertEquals(10_000.0, w.timeline[1].areas.getValue("b"), 50.0)
+        assertEquals(7_500.0, w.timeline[2].areas.getValue("a"), 50.0)
+        assertEquals(listOf(1L, 2L, 3L), w.effects.keys.toList())
+        assertEquals(3L, w.effects.getValue(3).seq)
+    }
+
+    @Test
+    fun seqMustIncrease() {
+        val w = World()
+        w.apply(claim(2, "a", 100.0))
+        assertFailsWith<IllegalArgumentException> { w.apply(claim(2, "b", 100.0)) }
+        assertFailsWith<IllegalArgumentException> { w.apply(claim(1, "b", 100.0)) }
+    }
+}

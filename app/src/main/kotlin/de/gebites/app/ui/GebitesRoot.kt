@@ -1,5 +1,6 @@
 package de.gebites.app.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
@@ -12,27 +13,45 @@ import androidx.compose.ui.Modifier
 import de.gebites.app.run.RecordingState
 import de.gebites.app.ui.map.BoardMap
 import de.gebites.app.ui.map.BoardMapState
+import de.gebites.app.ui.map.MapMode
 
-/** One map underneath; on top the Run screen while recording, else the Map screen. */
+/** One map underneath; on top the Run screen while recording, the summary of a saved run, or the Map screen. */
 @Composable
 fun GebitesRoot(
     ui: UiState,
     onRun: () -> Unit,
     onStop: () -> Unit,
+    onDismissSummary: () -> Unit,
     onOpenAppSettings: () -> Unit,
     onTurnOnLocation: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val run = ui.recording as? RecordingState.Recording
+    val screen = ui.screen
     // Every run starts following the position
     var follow by rememberSaveable(run?.id) { mutableStateOf(true) }
     val mapState =
-        remember(run?.points, ui.runs) {
-            BoardMapState(track = run?.points.orEmpty(), savedRuns = ui.runs, recording = run != null)
+        remember(run?.points, ui.runs, screen, ui.territory) {
+            when (screen) {
+                Screen.Run -> {
+                    BoardMapState(MapMode.Recording, run?.points.orEmpty(), ui.runs, ui.territory, ui.liveLoops)
+                }
+
+                is Screen.Summary -> {
+                    BoardMapState(MapMode.Summary, screen.summary.track, ui.runs, ui.territory)
+                }
+
+                Screen.Map -> {
+                    BoardMapState(MapMode.Home, emptyList(), ui.runs, ui.territory)
+                }
+            }
         }
     Box(modifier.fillMaxSize()) {
         BoardMap(mapState, follow, onGesture = { follow = false }, Modifier.fillMaxSize())
-        if (run != null) {
+        if (screen is Screen.Summary) {
+            BackHandler(onBack = onDismissSummary)
+            SummaryScreen(screen.summary, onDone = onDismissSummary)
+        } else if (run != null) {
             RunScreen(
                 run = run,
                 message = ui.message,

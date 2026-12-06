@@ -72,7 +72,14 @@ fun MapScreen(
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Pill(stringResource(R.string.season_pill, season))
-                    Pill(pluralStringResource(R.plurals.runs_saved, ui.runs.size, ui.runs.size))
+                    Pill(
+                        pluralStringResource(
+                            R.plurals.runs_land,
+                            ui.runs.size,
+                            ui.runs.size,
+                            formatHa(ui.territory.myAreaM2),
+                        ),
+                    )
                 }
             }
             ui.permissionProblem?.let { PermissionCard(it, onOpenAppSettings) }
@@ -134,7 +141,6 @@ fun MessageCard(
     val colors = LocalGebitesColors.current
     val text =
         when (message) {
-            is UiMessage.Saved -> stringResource(R.string.run_saved, formatKm(message.distanceM))
             UiMessage.TooShort -> stringResource(R.string.run_too_short)
             UiMessage.SaveFailed -> stringResource(R.string.run_save_failed)
             UiMessage.StartFailed -> stringResource(R.string.run_start_failed)

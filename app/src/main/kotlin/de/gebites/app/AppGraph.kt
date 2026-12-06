@@ -1,5 +1,6 @@
 package de.gebites.app
 
+import de.gebites.app.run.ClaimLog
 import de.gebites.app.run.RunRecorder
 import de.gebites.app.run.RunStore
 import java.io.File
@@ -9,5 +10,6 @@ class AppGraph(
     filesDir: File,
 ) {
     val runStore = RunStore(filesDir)
-    val recorder = RunRecorder(filesDir, runStore)
+    val claimLog = ClaimLog(filesDir)
+    val recorder = RunRecorder(filesDir, runStore, claimLog)
 }

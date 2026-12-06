@@ -26,6 +26,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
@@ -59,7 +60,7 @@ fun RunScreen(
             .padding(16.dp),
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            StatCard(run.startedAtMs, run.distanceM, waiting = run.points.isEmpty())
+            StatCard(run, waiting = run.points.isEmpty())
             when {
                 permissionProblem != null -> PermissionCard(permissionProblem, onOpenAppSettings)
                 run.gpsOff -> GpsOffCard(onTurnOnLocation)
@@ -97,12 +98,12 @@ fun RunScreen(
 
 @Composable
 private fun StatCard(
-    startedAtMs: Long,
-    distanceM: Double,
+    run: RecordingState.Recording,
     waiting: Boolean,
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalGebitesColors.current
+    val startedAtMs = run.startedAtMs
     val elapsedMs by produceState(System.currentTimeMillis() - startedAtMs, startedAtMs) {
         while (true) {
             value = System.currentTimeMillis() - startedAtMs
@@ -121,9 +122,14 @@ private fun StatCard(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.Bottom,
         ) {
-            Stat(stringResource(R.string.km_value, formatKm(distanceM)), stringResource(R.string.stat_distance))
+            Stat(stringResource(R.string.km_value, formatKm(run.distanceM)), stringResource(R.string.stat_distance))
             Stat(formatDuration(elapsedMs), stringResource(R.string.stat_time), alignment = Alignment.End)
         }
+        Text(
+            pluralStringResource(R.plurals.loops_stat, run.loopCount, run.loopCount, formatHa(run.loopAreaM2)),
+            style = MaterialTheme.typography.titleMedium,
+            color = colors.primary,
+        )
         if (waiting) {
             Text(
                 stringResource(R.string.waiting_for_gps),

@@ -15,14 +15,19 @@ import androidx.activity.result.contract.ActivityResultContracts.RequestMultiple
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.lifecycleScope
 import de.gebites.app.run.LocationService
 import de.gebites.app.run.RecordingState
 import de.gebites.app.ui.GebitesRoot
 import de.gebites.app.ui.MainViewModel
 import de.gebites.app.ui.theme.GebitesTheme
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     private lateinit var vm: MainViewModel
+    private var resumeJob: Job? = null
 
     private val permissionRequest =
         registerForActivityResult(RequestMultiplePermissions()) { result ->
@@ -47,6 +52,7 @@ class MainActivity : ComponentActivity() {
                     ui = ui,
                     onRun = ::onRun,
                     onStop = vm::stopRun,
+                    onDismissSummary = vm::dismissSummary,
                     onOpenAppSettings = ::openAppSettings,
                     onTurnOnLocation = ::openLocationSettings,
                 )
@@ -56,6 +62,22 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        // The recorder restores a run cut off by the process dying off the main thread: decide once that is done
+        resumeJob?.cancel()
+        resumeJob =
+            lifecycleScope.launch {
+                graph.recorder.isRestored.first { it }
+                onResumeRestored()
+            }
+    }
+
+    override fun onPause() {
+        resumeJob?.cancel()
+        resumeJob = null
+        super.onPause()
+    }
+
+    private fun onResumeRestored() {
         val recording = graph.recorder.state.value is RecordingState.Recording
         if (!hasFineLocation()) {
             // A run restored after the permission was taken away records nothing: say so on the Run screen

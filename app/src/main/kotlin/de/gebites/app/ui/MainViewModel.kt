@@ -7,11 +7,15 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import de.gebites.app.AppGraph
+import de.gebites.app.run.ClaimLog
 import de.gebites.app.run.RecordingState
 import de.gebites.app.run.RunRecorder
 import de.gebites.app.run.RunStore
 import de.gebites.app.run.StopResult
+import de.gebites.app.ui.map.TerritoryRender
 import de.gebites.core.RecordedRun
+import de.gebites.core.TrackPoint
+import de.gebites.core.geo.Geo
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -19,16 +23,15 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.locationtech.jts.geom.MultiPolygon
 
 /** A one-shot notice on the map screen. */
 sealed interface UiMessage {
-    data class Saved(
-        val distanceM: Double,
-    ) : UiMessage
-
     data object TooShort : UiMessage
 
     data object SaveFailed : UiMessage
@@ -41,28 +44,82 @@ data class PermissionProblem(
     val openSettings: Boolean,
 )
 
-/** Everything the screens show. Recording shows the Run screen, Idle the Map screen. */
+/** What a saved run did, shown until dismissed (not persisted: the land is on the map anyway). */
+@Immutable
+data class RunSummary(
+    val runId: String,
+    val distanceM: Double,
+    val durationMs: Long,
+    val loops: Int,
+    val claimM2: Double,
+    /** New land, land taken from others included. */
+    val gainedM2: Double,
+    /** The part of the claim that was yours already. */
+    val alreadyOwnedM2: Double,
+    val takenFrom: List<Pair<OwnerUi, Double>>,
+    /** The run's points, for the map behind. */
+    val track: List<TrackPoint>,
+)
+
+/** The screen on top of the map. */
+sealed interface Screen {
+    data object Map : Screen
+
+    data object Run : Screen
+
+    data class Summary(
+        val summary: RunSummary,
+    ) : Screen
+}
+
+/** Everything the screens show. */
 @Immutable
 data class UiState(
     val recording: RecordingState = RecordingState.Idle,
     val runs: List<RecordedRun> = emptyList(),
     val message: UiMessage? = null,
     val permissionProblem: PermissionProblem? = null,
-)
+    val summary: RunSummary? = null,
+    val territory: TerritoryRender = TerritoryRender.EMPTY,
+) {
+    /** Recording shows the Run screen; otherwise a pending summary; otherwise the Map screen. */
+    val screen: Screen
+        get() =
+            when {
+                recording is RecordingState.Recording -> Screen.Run
+                summary != null -> Screen.Summary(summary)
+                else -> Screen.Map
+            }
+
+    /** The union of the loops closed so far in the recording run. */
+    val liveLoops: MultiPolygon get() = (recording as? RecordingState.Recording)?.loopUnion ?: Geo.EMPTY
+}
 
 private const val MESSAGE_MS = 3_000L
 
 class MainViewModel(
     private val recorder: RunRecorder,
     runStore: RunStore,
+    claimLog: ClaimLog,
 ) : ViewModel() {
     private val message = MutableStateFlow<UiMessage?>(null)
     private val permissionProblem = MutableStateFlow<PermissionProblem?>(null)
+    private val summary = MutableStateFlow<RunSummary?>(null)
     private var messageJob: Job? = null
     private var stopping = false
 
+    private val territory =
+        claimLog.state
+            .map(TerritoryRender::of)
+            .flowOn(Dispatchers.Default)
+            .stateIn(viewModelScope, SharingStarted.Eagerly, TerritoryRender.EMPTY)
+
     val ui: StateFlow<UiState> =
-        combine(recorder.state, runStore.runs, message, permissionProblem, ::UiState)
+        combine(
+            combine(recorder.state, runStore.runs, message, permissionProblem, ::UiState),
+            summary,
+            territory,
+        ) { state, summary, territory -> state.copy(summary = summary, territory = territory) }
             .stateIn(
                 viewModelScope,
                 SharingStarted.WhileSubscribed(5_000),
@@ -83,14 +140,16 @@ class MainViewModel(
         viewModelScope.launch {
             val result = withContext(Dispatchers.IO) { recorder.stop() }
             stopping = false
-            show(
-                when (result) {
-                    is StopResult.Saved -> UiMessage.Saved(result.run.distanceM)
-                    StopResult.Discarded -> UiMessage.TooShort
-                    StopResult.Failed -> UiMessage.SaveFailed
-                },
-            )
+            when (result) {
+                is StopResult.Saved -> summary.value = result.toSummary()
+                StopResult.Discarded -> show(UiMessage.TooShort)
+                StopResult.Failed -> show(UiMessage.SaveFailed)
+            }
         }
+    }
+
+    fun dismissSummary() {
+        summary.value = null
     }
 
     fun showPermissionProblem(openSettings: Boolean) {
@@ -113,6 +172,23 @@ class MainViewModel(
 
     companion object {
         fun factory(graph: AppGraph): ViewModelProvider.Factory =
-            viewModelFactory { initializer { MainViewModel(graph.recorder, graph.runStore) } }
+            viewModelFactory { initializer { MainViewModel(graph.recorder, graph.runStore, graph.claimLog) } }
     }
+}
+
+private fun StopResult.Saved.toSummary(): RunSummary {
+    val claimM2 = effect?.claimM2 ?: 0.0
+    val gainedM2 = effect?.gainedM2 ?: 0.0
+    return RunSummary(
+        runId = run.id,
+        distanceM = run.distanceM,
+        durationMs = run.durationMs,
+        loops = loops,
+        claimM2 = claimM2,
+        gainedM2 = gainedM2,
+        // Land taken from others is part of the gain, so what was yours already is the rest of the claim
+        alreadyOwnedM2 = (claimM2 - gainedM2).coerceAtLeast(0.0),
+        takenFrom = effect?.takenFrom.orEmpty().map { (id, m2) -> Owners.resolve(id) to m2 },
+        track = run.points,
+    )
 }

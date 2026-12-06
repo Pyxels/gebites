@@ -20,14 +20,18 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import de.gebites.app.ui.OwnerUi
 import de.gebites.core.RecordedRun
 import de.gebites.core.TrackPoint
+import de.gebites.core.geo.Geo
+import org.locationtech.jts.geom.MultiPolygon
 import org.maplibre.android.camera.CameraUpdate
 import org.maplibre.android.camera.CameraUpdateFactory
 import org.maplibre.android.geometry.LatLng
@@ -49,13 +53,26 @@ private const val SINGLE_SPOT_ZOOM = 16.0
 private const val MIN_BOUNDS_DEG = 1e-4
 private val GERMANY = LatLng(51.16, 10.45)
 
-/** What the map draws: the live track while recording, else the saved runs. */
+/** Room for the summary card under the framed run. */
+private val SUMMARY_CARD_SPACE = 320.dp
+
+/** Which screen the map is under: it decides the camera and what is drawn. */
+enum class MapMode { Home, Recording, Summary }
+
+/**
+ * What the map draws: the territory always; while recording the live track, position and pending loops; on the
+ * summary the run's track; at home the saved runs.
+ */
 @Immutable
 data class BoardMapState(
+    val mode: MapMode = MapMode.Home,
     val track: List<TrackPoint> = emptyList(),
     val savedRuns: List<RecordedRun> = emptyList(),
-    val recording: Boolean = false,
-)
+    val territory: TerritoryRender = TerritoryRender.EMPTY,
+    val liveLoops: MultiPolygon = Geo.EMPTY,
+) {
+    val recording: Boolean get() = mode == MapMode.Recording
+}
 
 /**
  * The one map of the app, under both screens. Data goes into the GeoJSON sources declared (empty) by the bundled
@@ -124,15 +141,34 @@ fun BoardMap(
         map?.uiSettings?.setAttributionMargins(margin, 0, 0, navigationBottom + margin)
     }
 
-    LaunchedEffect(style, state.track) {
+    LaunchedEffect(style, state.track, state.recording) {
         val s = style ?: return@LaunchedEffect
         s.getSourceAs<GeoJsonSource>("track")?.setGeoJson(trackFeatures(state.track))
-        s.getSourceAs<GeoJsonSource>("me")?.setGeoJson(meFeatures(state.track))
+        s.getSourceAs<GeoJsonSource>("me")?.setGeoJson(meFeatures(if (state.recording) state.track else emptyList()))
     }
-    LaunchedEffect(style, state.savedRuns, state.recording) {
+    LaunchedEffect(style, state.savedRuns, state.mode) {
         val s = style ?: return@LaunchedEffect
-        val runs = if (state.recording) emptyList() else state.savedRuns
+        val runs = if (state.mode == MapMode.Home) state.savedRuns else emptyList()
         s.getSourceAs<GeoJsonSource>("runs")?.setGeoJson(runsFeatures(runs))
+    }
+    LaunchedEffect(style, state.liveLoops, state.recording) {
+        val s = style ?: return@LaunchedEffect
+        val loops = if (state.recording) state.liveLoops else Geo.EMPTY
+        s.getSourceAs<GeoJsonSource>("live-loops")?.setGeoJson(liveLoopsFeatures(loops))
+    }
+    // Badge images first (only for owners whose look changed), then the land and the badges
+    val addedBadges = remember(style) { HashMap<String, OwnerUi>() }
+    LaunchedEffect(style, state.territory.version) {
+        val s = style ?: return@LaunchedEffect
+        val territory = state.territory
+        for (owner in territory.owners) {
+            if (addedBadges[owner.id] != owner) {
+                s.addImage(badgeImage(owner.id), BadgeIcons.render(context, owner))
+                addedBadges[owner.id] = owner
+            }
+        }
+        s.getSourceAs<GeoJsonSource>("territory")?.setGeoJson(territory.landJson)
+        s.getSourceAs<GeoJsonSource>("badges")?.setGeoJson(territory.badgesJson)
     }
 
     val lastFix = state.track.lastOrNull()
@@ -147,35 +183,45 @@ fun BoardMap(
 
     // Map screen: frame the last saved run when the screen shows and whenever a new run is saved
     val lastRun = state.savedRuns.lastOrNull()
-    LaunchedEffect(style, state.recording, lastRun?.id) {
+    LaunchedEffect(style, state.mode, lastRun?.id) {
         val m = map
-        if (style == null || m == null || state.recording) return@LaunchedEffect
-        m.moveCamera(homeCamera(context, lastRun, density))
+        if (style == null || m == null || state.mode != MapMode.Home) return@LaunchedEffect
+        // Room for the title card at the top and the Run button at the bottom
+        val camera = fitCamera(lastRun?.points.orEmpty(), density, top = 200.dp, bottom = 160.dp)
+        m.moveCamera(camera ?: fallbackCamera(context))
+    }
+    // Summary: frame the run above the bottom card
+    LaunchedEffect(style, state.mode, state.track) {
+        val m = map
+        if (style == null || m == null || state.mode != MapMode.Summary) return@LaunchedEffect
+        fitCamera(state.track, density, top = 64.dp, bottom = SUMMARY_CARD_SPACE)?.let(m::moveCamera)
     }
 
     AndroidView(factory = { mapView }, modifier = modifier)
 }
 
-private fun homeCamera(
-    context: Context,
-    lastRun: RecordedRun?,
+/** Frames [points] with 64 dp at the sides; null without points. */
+private fun fitCamera(
+    points: List<TrackPoint>,
     density: Density,
-): CameraUpdate {
-    val points = lastRun?.points.orEmpty()
-    if (points.isNotEmpty()) {
-        val north = points.maxOf { it.lat }
-        val south = points.minOf { it.lat }
-        val east = points.maxOf { it.lon }
-        val west = points.minOf { it.lon }
-        if (north - south < MIN_BOUNDS_DEG && east - west < MIN_BOUNDS_DEG) {
-            return CameraUpdateFactory.newLatLngZoom(LatLng((north + south) / 2, (east + west) / 2), SINGLE_SPOT_ZOOM)
-        }
-        // Room for the title card at the top and the Run button at the bottom
-        val side = with(density) { 64.dp.roundToPx() }
-        val top = with(density) { 200.dp.roundToPx() }
-        val bottom = with(density) { 160.dp.roundToPx() }
-        return CameraUpdateFactory.newLatLngBounds(LatLngBounds.from(north, east, south, west), side, top, side, bottom)
+    top: Dp,
+    bottom: Dp,
+): CameraUpdate? {
+    if (points.isEmpty()) return null
+    val north = points.maxOf { it.lat }
+    val south = points.minOf { it.lat }
+    val east = points.maxOf { it.lon }
+    val west = points.minOf { it.lon }
+    if (north - south < MIN_BOUNDS_DEG && east - west < MIN_BOUNDS_DEG) {
+        return CameraUpdateFactory.newLatLngZoom(LatLng((north + south) / 2, (east + west) / 2), SINGLE_SPOT_ZOOM)
     }
+    val side = with(density) { 64.dp.roundToPx() }
+    val topPx = with(density) { top.roundToPx() }
+    val bottomPx = with(density) { bottom.roundToPx() }
+    return CameraUpdateFactory.newLatLngBounds(LatLngBounds.from(north, east, south, west), side, topPx, side, bottomPx)
+}
+
+private fun fallbackCamera(context: Context): CameraUpdate {
     lastKnownGps(context)?.let { return CameraUpdateFactory.newLatLngZoom(it, LAST_KNOWN_ZOOM) }
     return CameraUpdateFactory.newLatLngZoom(GERMANY, COUNTRY_ZOOM)
 }

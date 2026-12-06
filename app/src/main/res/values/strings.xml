@@ -3,9 +3,9 @@
     <string name="app_name">gebites</string>
     <string name="tagline">Run loops, claim land.</string>
     <string name="season_pill">Season %1$s</string>
-    <plurals name="runs_saved">
-        <item quantity="one">%d run saved</item>
-        <item quantity="other">%d runs saved</item>
+    <plurals name="runs_land">
+        <item quantity="one">%1$d run · %2$s ha</item>
+        <item quantity="other">%1$d runs · %2$s ha</item>
     </plurals>
     <string name="run">Run</string>
     <string name="stop">Stop</string>
@@ -20,11 +20,27 @@
     <string name="recenter">Follow my position</string>
     <string name="permission_precise">Precise location is needed to record runs</string>
     <string name="open_settings">Open settings</string>
-    <string name="run_saved">Run saved · %1$s km</string>
     <string name="run_too_short">Too short, not saved</string>
     <string name="run_save_failed">The run could not be saved. It keeps recording, try Stop again.</string>
     <string name="run_start_failed">The run could not be started</string>
     <string name="notification_channel_name">Run recording</string>
     <string name="notification_channel_description">Shows the distance while a run records</string>
     <string name="notification_title">Recording run</string>
+    <string name="you">You</string>
+    <plurals name="loops_stat">
+        <item quantity="one">%1$d loop · %2$s ha</item>
+        <item quantity="other">%1$d loops · %2$s ha</item>
+    </plurals>
+    <string name="summary_title">Run saved</string>
+    <string name="ha_gained">+%1$s ha</string>
+    <plurals name="summary_stats">
+        <item quantity="one">%1$s km · %2$s · %3$d loop</item>
+        <item quantity="other">%1$s km · %2$s · %3$d loops</item>
+    </plurals>
+    <string name="already_yours">Already yours: %1$s ha</string>
+    <string name="taken_from">Taken from</string>
+    <string name="ha_value">%1$s ha</string>
+    <string name="no_loop">No loop closed</string>
+    <string name="no_loop_hint">Come back within 25 m of your track to claim the land inside.</string>
+    <string name="done">Done</string>
 </resources>

@@ -18,9 +18,11 @@ class GebitesApplication : Application() {
         super.onCreate()
         MapLibre.getInstance(this)
         graph = AppGraph(filesDir)
-        // A run cut off by the process dying comes back as recording; the activity restarts the service
-        graph.recorder.restore()
+        // A run cut off by the process dying comes back as recording (off the main thread: loop replay and the
+        // claim log); the activity restarts the service once it is done
+        scope.launch { graph.recorder.restore() }
         scope.launch { graph.runStore.refresh() }
+        scope.launch { graph.claimLog.load() }
     }
 }
 
