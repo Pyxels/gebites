@@ -6,6 +6,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -70,6 +71,9 @@ fun LeaderboardScreen(
     onOpenBackgroundNotice: () -> Unit,
     onOpenMyRuns: () -> Unit,
     modifier: Modifier = Modifier,
+    feedbackOn: Boolean = false,
+    feedbackWaiting: Int = 0,
+    onToggleFeedback: () -> Unit = {},
 ) {
     val colors = LocalGebitesColors.current
     var expanded by rememberSaveable { mutableStateOf(listOf<String>()) }
@@ -121,11 +125,32 @@ fun LeaderboardScreen(
                     onToggle = { expanded = if (key in expanded) expanded - key else expanded + key },
                 )
             }
-            // My runs (to delete one), and the battery and background notice, also after "Don't show again"
+            // My runs (to delete one), the battery and background notice (also after "Don't show again"), feedback mode
             item(key = "background") {
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     TextButton(onClick = onOpenMyRuns) { Text(stringResource(R.string.my_runs_entry)) }
                     TextButton(onClick = onOpenBackgroundNotice) { Text(stringResource(R.string.background_entry)) }
+                    TextButton(onClick = onToggleFeedback) {
+                        Text(
+                            when {
+                                !feedbackOn -> {
+                                    stringResource(R.string.feedback_mode_off)
+                                }
+
+                                feedbackWaiting > 0 -> {
+                                    pluralStringResource(
+                                        R.plurals.feedback_mode_waiting,
+                                        feedbackWaiting,
+                                        feedbackWaiting,
+                                    )
+                                }
+
+                                else -> {
+                                    stringResource(R.string.feedback_mode_on)
+                                }
+                            },
+                        )
+                    }
                 }
             }
         }

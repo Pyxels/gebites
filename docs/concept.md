@@ -90,6 +90,18 @@ with its own leaderboard.
     it as the first of their group count as run alone. A deleted run is never
     matched or joined, and the same run or import never comes back.
 
+## Feedback
+
+16. Feedback mode is off by default and switched on in the standings. While
+    it is on, every screen has a Feedback button. A report holds its kind
+    (bug, idea, other), the player's words, optionally a picture of the
+    screen with marks in magenta, optionally the current or last run, and
+    details: app version, device, the screen it was sent from, the last 50
+    screen changes and actions (fixed words, never typed text), the sync and
+    run state, and the player. Reports wait on the phone and go to the server
+    with the next sync, at most 20 per player a day. The server keeps them as
+    files for the admin.
+
 ## Screens
 
 - Map: the shared territory in each player's color with a badge per owner, a
@@ -99,6 +111,7 @@ with its own leaderboard.
 - Run summary: area claimed, from whom, shared with whom.
 - Leaderboard: this month's full standings, past months.
 - My runs: the runs on the phone with their status, and Delete.
+- Feedback sheet (feedback mode): kind, words, picture with marks, run.
 - First start: name, color, invite code.
 
 ## Milestones

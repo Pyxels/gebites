@@ -3,6 +3,9 @@ package de.gebites.app
 import android.content.Context
 import de.gebites.app.account.IdentityStore
 import de.gebites.app.account.PrefsIdentityStore
+import de.gebites.app.feedback.FeedbackQueue
+import de.gebites.app.feedback.FeedbackSettings
+import de.gebites.app.feedback.FeedbackTrail
 import de.gebites.app.imports.HealthConnectSource
 import de.gebites.app.imports.RunImporter
 import de.gebites.app.net.ApiClient
@@ -61,6 +64,13 @@ class AppGraph(
     /** Battery optimisation and background restriction, for the notice before runs. */
     val backgroundCheck = BackgroundCheck(context)
 
+    /** Feedback mode: off by default; while on, the trail records and every screen has a Feedback button. */
+    val feedbackSettings = FeedbackSettings(context)
+    val feedbackTrail = FeedbackTrail(clock)
+
+    /** Reports waiting for the sync. */
+    val feedbackQueue = FeedbackQueue(filesDir, clock)
+
     val sync =
         SyncEngine(
             identity,
@@ -73,5 +83,6 @@ class AppGraph(
             appScope,
             notifier = notifier,
             isForeground = { foreground },
+            feedback = feedbackQueue,
         )
 }

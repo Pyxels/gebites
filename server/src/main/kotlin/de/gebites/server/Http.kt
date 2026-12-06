@@ -7,6 +7,8 @@ import de.gebites.core.api.ColorChange
 import de.gebites.core.api.ColorUsageDto
 import de.gebites.core.api.DeleteRunResult
 import de.gebites.core.api.ErrorDto
+import de.gebites.core.api.FeedbackResult
+import de.gebites.core.api.FeedbackUpload
 import de.gebites.core.api.JoinProposal
 import de.gebites.core.api.JoinRequestDto
 import de.gebites.core.api.LinkEventDto
@@ -45,10 +47,12 @@ private val log = LoggerFactory.getLogger("de.gebites.server.Http")
 /**
  * The HTTP API on top of [service]: JSON under `/api/v1`, plus `/health`. Wrong invite codes are counted per client,
  * taken from X-Forwarded-For when the request comes from one of the [trustedProxies] (see [clientAddress]).
+ * `POST /api/v1/feedback` exists only with a [feedback] store.
  */
 fun Application.module(
     service: GameService,
     trustedProxies: Set<String> = ServerConfig.DEFAULT_TRUSTED_PROXIES,
+    feedback: FeedbackStore? = null,
 ) {
     routing {
         get("/health") { call.respondText("ok") }
@@ -150,6 +154,15 @@ fun Application.module(
                         val player = call.requirePlayer(service)
                         val id = call.parameters["id"].orEmpty()
                         blocking { service.declineJoin(player, id) }
+                    }
+                }
+            }
+            if (feedback != null) {
+                post("/feedback") {
+                    call.api(FeedbackResult.serializer()) {
+                        val player = call.requirePlayer(service)
+                        val req = call.decode(FeedbackUpload.serializer(), ApiLimits.MAX_FEEDBACK_BYTES)
+                        blocking { feedback.save(player, req) }
                     }
                 }
             }

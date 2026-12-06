@@ -32,6 +32,22 @@ class ServerConfigTest {
     }
 
     @Test
+    fun feedbackDir() {
+        val beside = ServerConfig.fromEnv(mapOf("GEBITES_INVITE_CODE" to "dev", "GEBITES_DB" to "/var/lib/g/g.db"))
+        assertEquals("/var/lib/g/feedback", beside.feedbackDir)
+        assertTrue("feedbackDir=/var/lib/g/feedback" in beside.toString())
+        val set =
+            ServerConfig.fromEnv(
+                mapOf(
+                    "GEBITES_INVITE_CODE" to "dev",
+                    "GEBITES_DB" to "/var/lib/g/g.db",
+                    "GEBITES_FEEDBACK_DIR" to "/srv/f",
+                ),
+            )
+        assertEquals("/srv/f", set.feedbackDir)
+    }
+
+    @Test
     fun inviteCodeFileWinsAndIsNeverPrinted() {
         val file = Files.createTempFile("invite", "").toFile().apply { writeText("secret\n") }
         val config =

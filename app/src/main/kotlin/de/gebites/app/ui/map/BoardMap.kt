@@ -27,6 +27,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import de.gebites.app.feedback.MapCapture
 import de.gebites.app.ui.OwnerGroupUi
 import de.gebites.core.RecordedRun
 import de.gebites.core.TrackPoint
@@ -81,6 +82,7 @@ data class BoardMapState(
 /**
  * The one map of the app, under both screens. Data goes into the GeoJSON sources declared (empty) by the bundled
  * Board style. While recording with [follow], the camera follows each new fix; a pan or zoom calls [onGesture].
+ * [capture] holds the map while it is shown, for feedback pictures.
  */
 @Composable
 fun BoardMap(
@@ -88,6 +90,7 @@ fun BoardMap(
     follow: Boolean,
     onGesture: () -> Unit,
     modifier: Modifier = Modifier,
+    capture: MapCapture? = null,
 ) {
     val context = LocalContext.current
     val density = LocalDensity.current
@@ -113,6 +116,7 @@ fun BoardMap(
                     }
                     m.setStyle(Style.Builder().fromUri(STYLE_URI)) { style = it }
                     map = m
+                    capture?.map = m
                 }
             }
         }
@@ -131,6 +135,7 @@ fun BoardMap(
             }
         lifecycle.addObserver(observer)
         onDispose {
+            capture?.map = null
             lifecycle.removeObserver(observer)
             if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) mapView.onPause()
             if (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) mapView.onStop()

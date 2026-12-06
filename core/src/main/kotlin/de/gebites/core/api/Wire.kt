@@ -166,6 +166,21 @@ object ApiLimits {
      */
     const val EARLIEST_POINT_MS = 315_964_800_000L
     const val MAX_POINT_AHEAD_MS = 366 * 24 * 60 * 60 * 1000L
+
+    /** A feedback report's request body, base64 pictures and run included. */
+    const val MAX_FEEDBACK_BYTES = 4 * 1024 * 1024
+
+    /** The most code points a feedback report's text may have. */
+    const val MAX_FEEDBACK_TEXT_CHARS = 4_000
+
+    /** The most lines of a feedback report's trail (recent screens and actions). */
+    const val MAX_FEEDBACK_TRAIL = 50
+
+    /** The most characters of one trail line. */
+    const val MAX_FEEDBACK_TRAIL_LINE = 200
+
+    /** Reports one player may send within 24 hours (rolling, by the server's clock). */
+    const val FEEDBACK_PER_DAY = 20
 }
 
 private val WHITESPACE = Regex("""(?U)\s+""")

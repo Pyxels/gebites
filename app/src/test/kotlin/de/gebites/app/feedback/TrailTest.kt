@@ -1,0 +1,88 @@
+package de.gebites.app.feedback
+
+import de.gebites.app.account.Identity
+import de.gebites.app.run.RecordingState
+import de.gebites.app.sync.SyncStatus
+import de.gebites.app.ui.UiMessage
+import de.gebites.app.ui.UiState
+import kotlin.test.Test
+import kotlin.test.assertEquals
+
+class TrailTest {
+    private var now = 0L
+    private val me = Identity("https://g.example", "p1", "token", "Ann", 0)
+    private val map = UiState(identity = me)
+
+    private fun recording(paused: Boolean = false) =
+        RecordingState.Recording("r1", 0, emptyList(), 0.0, pausedAtMs = if (paused) 5 else null)
+
+    private fun view(ui: UiState) = trailView(ui, myRunsConfirm = false, backgroundNotice = false)
+
+    @Test
+    fun keepsTheNewestLinesWhileOn() {
+        val trail = FeedbackTrail { now++ }
+        trail.record(TrailEvent.Start("map"))
+        assertEquals(emptyList(), trail.snapshot())
+        trail.on(true)
+        repeat(60) { trail.record(TrailEvent.Run("recording")) }
+        trail.record(TrailEvent.Shown(false))
+        val lines = trail.snapshot()
+        assertEquals(50, lines.size)
+        assertEquals("app hidden", lines.last().what)
+        assertEquals(60L, lines.last().atMs)
+        trail.on(false)
+        assertEquals(emptyList(), trail.snapshot())
+        trail.record(TrailEvent.Shown(true))
+        assertEquals(emptyList(), trail.snapshot())
+    }
+
+    @Test
+    fun lines() {
+        assertEquals("start: map", TrailEvent.Start("map").line())
+        assertEquals("screen: map to standings", TrailEvent.ScreenChange("map", "standings").line())
+        assertEquals("dialog: dispute opened", TrailEvent.Dialog("dispute", true).line())
+        assertEquals("dialog: dispute closed", TrailEvent.Dialog("dispute", false).line())
+        assertEquals("run: paused", TrailEvent.Run("paused").line())
+        assertEquals("sync: offline", TrailEvent.Sync("offline").line())
+        assertEquals("message: TooShort", TrailEvent.Message("TooShort").line())
+        assertEquals("app shown", TrailEvent.Shown(true).line())
+        assertEquals("feedback: sent", TrailEvent.Feedback("sent").line())
+    }
+
+    @Test
+    fun eventsOfChanges() {
+        val start = view(map)
+        assertEquals(listOf(TrailEvent.Start("map")), trailEvents(null, start))
+        assertEquals(listOf(TrailEvent.Start("first-start")), trailEvents(null, view(UiState())))
+        assertEquals(emptyList(), trailEvents(start, start))
+
+        val standings = view(map.copy(leaderboardOpen = true))
+        assertEquals(listOf(TrailEvent.ScreenChange("map", "standings")), trailEvents(start, standings))
+
+        val dispute = view(map.copy(disputeConfirm = 3))
+        assertEquals(listOf(TrailEvent.Dialog("dispute", true)), trailEvents(start, dispute))
+        assertEquals(listOf(TrailEvent.Dialog("dispute", false)), trailEvents(dispute, start))
+        val notice = trailView(map, myRunsConfirm = false, backgroundNotice = true)
+        assertEquals(listOf(TrailEvent.Dialog("background", true)), trailEvents(start, notice))
+
+        val run = view(map.copy(recording = recording()))
+        assertEquals(
+            listOf(TrailEvent.ScreenChange("map", "run"), TrailEvent.Run("recording")),
+            trailEvents(start, run),
+        )
+        val paused = view(map.copy(recording = recording(paused = true)))
+        assertEquals(listOf(TrailEvent.Run("paused")), trailEvents(run, paused))
+
+        // The sync every minute does not show; going offline does
+        val running = view(map.copy(syncStatus = SyncStatus.Running))
+        assertEquals(emptyList(), trailEvents(start, running))
+        assertEquals(emptyList(), trailEvents(running, start))
+        val offline = view(map.copy(syncStatus = SyncStatus.Offline(1)))
+        assertEquals(listOf(TrailEvent.Sync("offline")), trailEvents(running, offline))
+        assertEquals(listOf(TrailEvent.Sync("ok")), trailEvents(offline, start))
+
+        val message = view(map.copy(message = UiMessage.LandTaken(listOf("Bob"), 10.0, 1)))
+        assertEquals(listOf(TrailEvent.Message("LandTaken")), trailEvents(start, message))
+        assertEquals(emptyList(), trailEvents(message, start))
+    }
+}

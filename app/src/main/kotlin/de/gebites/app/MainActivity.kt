@@ -18,10 +18,17 @@ import androidx.core.net.toUri
 import androidx.health.connect.client.PermissionController
 import androidx.health.connect.client.contracts.ExerciseRouteRequestContract
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
+import de.gebites.app.feedback.FeedbackActions
+import de.gebites.app.feedback.FeedbackSheet
+import de.gebites.app.feedback.FeedbackViewModel
+import de.gebites.app.feedback.Picture
+import de.gebites.app.feedback.collectDiagnostics
+import de.gebites.app.feedback.trailView
 import de.gebites.app.imports.HealthConnectSource
 import de.gebites.app.run.LocationService
 import de.gebites.app.run.RecordingState
@@ -29,8 +36,10 @@ import de.gebites.app.ui.BackgroundNoticeDialog
 import de.gebites.app.ui.GebitesRoot
 import de.gebites.app.ui.MainViewModel
 import de.gebites.app.ui.theme.GebitesTheme
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
@@ -38,6 +47,7 @@ private const val SYNC_INTERVAL_MS = 60_000L
 
 class MainActivity : ComponentActivity() {
     private lateinit var vm: MainViewModel
+    private lateinit var feedback: FeedbackViewModel
     private var resumeJob: Job? = null
 
     /** Asked once right after joining; the answer needs no handling (no notification is ever owed). */
@@ -76,6 +86,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         vm = ViewModelProvider(this, MainViewModel.factory(graph))[MainViewModel::class.java]
+        feedback = ViewModelProvider(this, FeedbackViewModel.factory(graph))[FeedbackViewModel::class.java]
         // Not again after a rotation: the confirmation is in the VM's state already
         if (savedInstanceState == null) handleIntent(intent)
         setContent {
@@ -85,6 +96,9 @@ class MainActivity : ComponentActivity() {
                 val firstStart by vm.firstStart.collectAsStateWithLifecycle()
                 val importUi by vm.importUi.collectAsStateWithLifecycle()
                 val myRuns by vm.myRuns.collectAsStateWithLifecycle()
+                val feedbackUi by feedback.ui.collectAsStateWithLifecycle()
+                val feedbackOn by feedback.on.collectAsStateWithLifecycle()
+                val feedbackWaiting by feedback.waiting.collectAsStateWithLifecycle()
                 GebitesRoot(
                     ui = ui,
                     score = score,
@@ -136,7 +150,13 @@ class MainActivity : ComponentActivity() {
                     onDeleteRun = vm::requestDelete,
                     onConfirmDeleteRun = vm::confirmDelete,
                     onCancelDeleteRun = vm::cancelDelete,
+                    feedbackOn = feedbackOn,
+                    feedbackWaiting = feedbackWaiting,
+                    feedbackSaved = feedbackUi.justSaved,
+                    onToggleFeedback = feedback::toggleMode,
+                    onFeedback = ::openFeedback,
                 )
+                FeedbackSheet(feedbackUi, feedbackActions)
                 val backgroundNotice by vm.backgroundNotice.collectAsStateWithLifecycle()
                 backgroundNotice?.let { notice ->
                     BackgroundNoticeDialog(
@@ -154,6 +174,18 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+        // Feedback mode: the trail follows the screens, dialogs, run and sync while it is on
+        lifecycleScope.launch {
+            combine(vm.ui, vm.myRuns, vm.backgroundNotice, feedback.on) { ui, myRuns, notice, on ->
+                trailView(ui, myRunsConfirm = myRuns.confirm != null, backgroundNotice = notice != null) to on
+            }.collect { (view, on) -> feedback.watch(view, on) }
+        }
+        lifecycle.addObserver(
+            LifecycleEventObserver { _, event ->
+                if (event == Lifecycle.Event.ON_START) feedback.shown(true)
+                if (event == Lifecycle.Event.ON_STOP && !isChangingConfigurations) feedback.shown(false)
+            },
+        )
         // Route consent asked for by the VM: Health Connect's dialog
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -177,6 +209,42 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    private val feedbackActions by lazy {
+        FeedbackActions(
+            onPick = feedback::pick,
+            onType = feedback::type,
+            onIncludePicture = feedback::includePicture,
+            onIncludeRun = feedback::includeRun,
+            onMarkUp = feedback::markUp,
+            onDraw = feedback::draw,
+            onUndo = feedback::undo,
+            onClear = feedback::clear,
+            onCancelMarks = feedback::cancelMarks,
+            onDoneMarks = feedback::doneMarks,
+            onCancel = feedback::cancel,
+            onSend = feedback::send,
+        )
+    }
+
+    /** Feedback tapped on [screen]: the details as of now, and the [picture] being made. */
+    private fun openFeedback(
+        screen: String,
+        picture: Deferred<Picture?>,
+    ) {
+        val ui = vm.ui.value
+        val diagnostics =
+            collectDiagnostics(
+                this,
+                screen,
+                ui.syncStatus,
+                graph.sync.lastOkMs.value,
+                ui.pendingCount,
+                ui.recording,
+                ui.identity,
+            )
+        feedback.open(diagnostics, picture)
     }
 
     override fun onNewIntent(intent: Intent) {

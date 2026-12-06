@@ -4,6 +4,8 @@ import android.annotation.SuppressLint
 import android.util.Log
 import de.gebites.app.account.Identity
 import de.gebites.app.account.IdentityStore
+import de.gebites.app.feedback.FeedbackQueue
+import de.gebites.app.feedback.FeedbackSender
 import de.gebites.app.net.ApiError
 import de.gebites.app.net.GebitesApi
 import de.gebites.app.notify.JoinNotices
@@ -127,6 +129,8 @@ class SyncEngine(
     private val io: CoroutineDispatcher = Dispatchers.IO,
     /** Posts the "land taken" notifications. */
     private val notifier: LandNotifier,
+    /** Feedback reports waiting on the phone, sent last in each sync. */
+    private val feedback: FeedbackQueue? = null,
     /** True while the app is on screen: land taken then shows in the app ([takenWhileOpen]), not as a notification. */
     private val isForeground: () -> Boolean = { false },
 ) {
@@ -219,6 +223,8 @@ class SyncEngine(
             pullJoinRequests(api)
             notifyTaken(me.playerId)
             notifyJoins(me.playerId)
+            // Last, so a large report never holds up runs, claims or links; no answer only stops the sending
+            feedback?.let { queue -> FeedbackSender.sendQueued(queue, clock()) { api.sendFeedback(it) } }
             mutableLastOk.value = clock()
             // Runs still waiting on a server error: the chip says so, the next sync retries
             mutableStatus.value = if (uploadsFailed) SyncStatus.Offline(offlineSince ?: clock()) else SyncStatus.Idle

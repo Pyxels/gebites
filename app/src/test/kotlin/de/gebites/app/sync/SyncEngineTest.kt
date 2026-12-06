@@ -3,6 +3,8 @@ package de.gebites.app.sync
 import de.gebites.app.account.Identity
 import de.gebites.app.account.IdentityStore
 import de.gebites.app.account.Prefill
+import de.gebites.app.feedback.FeedbackQueue
+import de.gebites.app.feedback.report
 import de.gebites.app.net.ApiError
 import de.gebites.app.net.GebitesApi
 import de.gebites.app.notify.AcceptedNotice
@@ -19,6 +21,8 @@ import de.gebites.core.api.ApiLimits
 import de.gebites.core.api.ClaimDto
 import de.gebites.core.api.ColorUsageDto
 import de.gebites.core.api.DeleteRunResult
+import de.gebites.core.api.FeedbackResult
+import de.gebites.core.api.FeedbackUpload
 import de.gebites.core.api.JoinRequestDto
 import de.gebites.core.api.JoinStatus
 import de.gebites.core.api.LinkEventDto
@@ -138,6 +142,15 @@ private class FakeApi : GebitesApi {
     var register: (
         RegisterRequest,
     ) -> RegisterResponse = { RegisterResponse(PlayerDto("p1", it.name, it.colorIndex), "tok") }
+
+    var feedbackError: ApiError? = null
+    val feedbackSent = ArrayList<String>()
+
+    override fun sendFeedback(report: FeedbackUpload): FeedbackResult {
+        feedbackError?.let { throw it }
+        feedbackSent += report.id
+        return FeedbackResult(report.id)
+    }
 
     override fun health() = Unit
 
@@ -339,6 +352,36 @@ class SyncEngineTest {
         // Nothing left to upload
         engine.syncOnce()
         assertEquals(3, api.uploaded.size)
+    }
+
+    @Test
+    fun feedbackGoesWithTheSyncAndNoAnswerKeepsIt() {
+        val queue = FeedbackQueue(tmp.newFolder())
+        val withFeedback =
+            SyncEngine(
+                identity,
+                { _, _ -> api },
+                runStore,
+                claimLog,
+                syncStore,
+                tombstones,
+                { now },
+                CoroutineScope(Dispatchers.Unconfined),
+                Dispatchers.Unconfined,
+                notifier,
+                feedback = queue,
+            )
+        val waiting = report()
+        queue.add(waiting)
+        api.feedbackError = ApiError.Network(IOException("down"))
+        withFeedback.syncOnce()
+        // Runs and claims went through: no answer to the report alone is not offline
+        assertEquals(SyncStatus.Idle, withFeedback.status.value)
+        assertEquals(listOf(waiting.id), queue.ids())
+        api.feedbackError = null
+        withFeedback.syncOnce()
+        assertEquals(listOf(waiting.id), api.feedbackSent)
+        assertEquals(emptyList(), queue.ids())
     }
 
     @Test

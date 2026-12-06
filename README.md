@@ -157,6 +157,21 @@ Accept and Decline, and when someone accepts your request.
 All players should update the app together with the server: older apps do not
 know shared land and show the later runner owning it.
 
+### Feedback
+
+**Feedback mode** (at the end of the standings) is off by default. While it is
+on, every screen has a **Feedback** button. It opens a sheet for a bug, an
+idea or anything else, with your words and a picture of the screen (dialogs
+are not in it), on which you can mark things in magenta. **Include my current
+run** (off by default) adds the run being recorded, or else your last run: it
+holds the places you ran. Every report also holds the app version, the phone
+model, the screen, your last 50 screens and actions (never what you typed),
+the sync and run state, and your player name.
+
+Reports wait on the phone (at most 10) and go to the server with the next
+sync, at most 20 a day. Switching the mode off keeps reports that wait; they
+are still sent.
+
 ### Not supported
 
 Runs near the poles (beyond 85°) or across the antimeridian, and runs spanning
@@ -270,6 +285,23 @@ run keeps its row, marked deleted.
 Server updates migrate the database by themselves. An older server refuses to
 open a database written by a newer one.
 
+### Feedback reports
+
+Feedback reports from the app go to `/var/lib/gebites/feedback/`, one
+directory per report named `<yyyy-mm-dd>-<id>` (the date in Europe/Berlin):
+`report.json` (kind, text, player, device and app details, the trail of the
+last screens and actions), and when sent `screen.png`, `marked.png` (the
+picture with the player's marks) and `run.json`. Read them with `sudo`, as
+the directory is under `/var/lib/private` (dynamic user). They are not in the
+SQLite backup. Removing them is safe while the server runs, one at a time
+(`sudo rm -r /var/lib/gebites/feedback/<dir>`) or by age (`sudo find
+/var/lib/gebites/feedback -mindepth 1 -maxdepth 1 -mtime +90 -exec rm -r {}
++`).
+
+A report is at most 4 MiB, well within the proxy's body limit, and a player
+may send 20 in 24 hours. `GEBITES_FEEDBACK_DIR` puts them elsewhere; under
+NixOS it must stay inside the state directory.
+
 ### Without NixOS
 
 `nix build .#server` gives `result/bin/gebites-server`. It reads its settings
@@ -278,7 +310,8 @@ from the environment: `GEBITES_HOST` (default `127.0.0.1`), `GEBITES_PORT`
 `GEBITES_INVITE_CODE_FILE`, the systemd credential `invite-code` or
 `GEBITES_INVITE_CODE`. `GEBITES_TRUSTED_PROXIES` lists the reverse proxies
 whose X-Forwarded-For is believed (comma-separated, default `127.0.0.1,::1`,
-empty to trust none).
+empty to trust none). `GEBITES_FEEDBACK_DIR` is where feedback reports go
+(default: `feedback` beside the database).
 
 ## Development
 

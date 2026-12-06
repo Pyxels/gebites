@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="feedback_button">Feedback</string>
+    <string name="feedback_saved">Saved</string>
+    <string name="feedback_mode_off">Feedback mode: Off</string>
+    <string name="feedback_mode_on">Feedback mode: On</string>
+    <plurals name="feedback_mode_waiting">
+        <item quantity="one">Feedback mode: On, %d waiting</item>
+        <item quantity="other">Feedback mode: On, %d waiting</item>
+    </plurals>
+    <string name="feedback_title">Feedback</string>
+    <string name="feedback_bug">Bug</string>
+    <string name="feedback_idea">Idea</string>
+    <string name="feedback_other">Other</string>
+    <string name="feedback_text">What happened, or what would you like?</string>
+    <string name="feedback_with_picture">Include a picture of the screen</string>
+    <string name="feedback_picture_pending">Taking the picture…</string>
+    <string name="feedback_picture_none">No picture could be taken.</string>
+    <string name="feedback_picture">The picture of the screen</string>
+    <string name="feedback_mark_up">Mark up the picture</string>
+    <string name="feedback_mark_change">Change the marks</string>
+    <plurals name="feedback_with_current_run">
+        <item quantity="one">Include my current run, %d point</item>
+        <item quantity="other">Include my current run, %d points</item>
+    </plurals>
+    <string name="feedback_with_last_run">Include my last run, %s</string>
+    <string name="feedback_with_no_run">Include my run (there is none yet)</string>
+    <string name="feedback_details">The report also holds the app version, the phone model, the screen you are on, your last screens and actions, and the sync and run state. It goes to the server with the next sync.</string>
+    <string name="feedback_send">Send</string>
+    <string name="feedback_sending">Saving…</string>
+    <string name="feedback_queue_full">Too many reports are waiting to be sent. Try again after the next sync.</string>
+    <string name="feedback_failed">The report could not be saved on the phone.</string>
+    <string name="feedback_mark_title">Mark up</string>
+    <string name="feedback_mark_undo">Undo</string>
+    <string name="feedback_mark_clear">Clear</string>
+    <string name="feedback_mark_done">Done</string>
+</resources>

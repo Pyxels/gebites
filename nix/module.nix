@@ -66,6 +66,8 @@ in {
       environment = {
         GEBITES_HOST = cfg.host;
         GEBITES_PORT = toString cfg.port;
+        # Feedback reports go beside it, to /var/lib/gebites/feedback; a GEBITES_FEEDBACK_DIR set elsewhere must
+        # stay inside the state directory (ProtectSystem)
         GEBITES_DB = "/var/lib/gebites/gebites.db";
         GEBITES_TRUSTED_PROXIES = lib.concatStringsSep "," cfg.trustedProxies;
       };

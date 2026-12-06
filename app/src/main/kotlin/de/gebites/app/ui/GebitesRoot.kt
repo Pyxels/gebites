@@ -10,23 +10,39 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.rememberGraphicsLayer
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
 import de.gebites.app.account.Prefill
+import de.gebites.app.feedback.FeedbackButton
+import de.gebites.app.feedback.MapCapture
+import de.gebites.app.feedback.Picture
+import de.gebites.app.feedback.alignment
+import de.gebites.app.feedback.capturePicture
+import de.gebites.app.feedback.captured
+import de.gebites.app.feedback.feedbackSpot
+import de.gebites.app.feedback.placedAt
+import de.gebites.app.feedback.trailName
 import de.gebites.app.imports.HealthSession
 import de.gebites.app.run.RecordingState
 import de.gebites.app.sync.SyncStatus
 import de.gebites.app.ui.map.BoardMap
 import de.gebites.app.ui.map.BoardMapState
 import de.gebites.app.ui.map.MapMode
+import de.gebites.app.ui.theme.LocalGebitesColors
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.async
 
 /**
  * One map underneath; on top the Run screen while recording, First start until registered, the summary of a saved
- * run, the Import screen, "My runs", the leaderboard, or the Map screen.
+ * run, the Import screen, "My runs", the leaderboard, or the Map screen. In feedback mode ([feedbackOn]) every screen
+ * has a Feedback button; a tap starts the picture of the screen and calls [onFeedback].
  */
 @Composable
 fun GebitesRoot(
@@ -73,12 +89,20 @@ fun GebitesRoot(
     onConfirmDeleteRun: () -> Unit,
     onCancelDeleteRun: () -> Unit,
     modifier: Modifier = Modifier,
+    feedbackOn: Boolean = false,
+    feedbackWaiting: Int = 0,
+    feedbackSaved: Boolean = false,
+    onToggleFeedback: () -> Unit = {},
+    onFeedback: (screen: String, picture: Deferred<Picture?>) -> Unit = { _, _ -> },
 ) {
     val run = ui.recording as? RecordingState.Recording
     val screen = ui.screen
     // Every run starts following the position
     var follow by rememberSaveable(run?.id) { mutableStateOf(true) }
     var picking by rememberSaveable { mutableStateOf(false) }
+    val layer = rememberGraphicsLayer()
+    val mapCapture = remember { MapCapture() }
+    val scope = rememberCoroutineScope()
     val mapState =
         remember(run?.points, run?.segmentStarts, ui.runs, screen, ui.territory, ui.pendingLand) {
             when (screen) {
@@ -115,117 +139,139 @@ fun GebitesRoot(
             screen == Screen.Leaderboard || screen == Screen.FirstStart || screen == Screen.Import ||
                 screen == Screen.MyRuns
         val mapModifier = if (opaque) Modifier.fillMaxSize().clearAndSetSemantics {} else Modifier.fillMaxSize()
-        BoardMap(mapState, follow, onGesture = { follow = false }, mapModifier)
-        if (screen == Screen.FirstStart) {
-            FirstStartScreen(firstStart, prefill, ui.runs.size, onCheckServer, onJoin)
-        } else if (screen is Screen.Summary) {
-            BackHandler(onBack = onDismissSummary)
-            SummaryScreen(
-                screen.summary,
-                onDone = onDismissSummary,
-                onDispute = onRequestDispute,
-                onAskJoin = onAskJoin,
-            )
-        } else if (run != null) {
-            RunScreen(
-                run = run,
-                message = ui.message,
-                permissionProblem = ui.permissionProblem,
-                follow = follow,
-                onRecenter = { follow = true },
-                onPause = onPause,
-                onResume = onResume,
-                onStop = onStop,
-                onTurnOnLocation = onTurnOnLocation,
-                onOpenAppSettings = onOpenAppSettings,
-            )
-        } else if (screen == Screen.Import) {
-            BackHandler(onBack = onCloseImport)
-            ImportScreen(
-                importUi,
-                onBack = onCloseImport,
-                onChooseGpx = onChooseGpx,
-                onInstallHealth = onInstallHealth,
-                onAllowHealth = onAllowHealth,
-                onRetryHealth = onRetryHealth,
-                onSession = onHealthSession,
-            )
-        } else if (screen == Screen.MyRuns) {
-            BackHandler(onBack = onCloseMyRuns)
-            MyRunsScreen(myRuns, onBack = onCloseMyRuns, onDelete = onDeleteRun)
-        } else if (screen == Screen.Leaderboard) {
-            BackHandler(onBack = onCloseLeaderboard)
-            LeaderboardScreen(
-                score,
-                refreshing = ui.syncStatus == SyncStatus.Running,
-                onRefresh = onSync,
-                onBack = onCloseLeaderboard,
-                onChangeColor = { picking = true },
-                onOpenBackgroundNotice = onOpenBackgroundNotice,
-                onOpenMyRuns = onOpenMyRuns,
-            )
-        } else {
-            MapScreen(
-                ui,
-                score,
-                onRun,
-                onOpenLeaderboard,
-                onOpenImport,
-                onOpenAppSettings,
-                onSync,
-                onJoinAgain,
-                onChangeColor = { picking = true },
-                onAcceptJoin = onAcceptJoin,
-                onDeclineJoin = onDeclineJoin,
-            )
-        }
-        val me = ui.identity
-        val canPick = me != null && (screen == Screen.Map || screen == Screen.Leaderboard)
-        // A run, summary or First start in between closes the picker
-        LaunchedEffect(canPick) { if (!canPick) picking = false }
-        if (picking && me != null && (screen == Screen.Map || screen == Screen.Leaderboard)) {
-            ColorPickerDialog(
-                current = me.colorIndex,
-                meId = me.playerId,
-                players = ui.players,
-                onPick = onChangeColor,
-                onDismiss = { picking = false },
-            )
-        }
-        // From the summary or a "Shared with" notification; not over First start
-        if (ui.disputeConfirm != null && ui.identity != null) {
-            DisputeDialog(onConfirm = onConfirmDispute, onDismiss = onCancelDispute)
-        }
-        // Deleting a run is final: asked first
-        if (myRuns.confirm != null && screen == Screen.MyRuns) {
-            DeleteRunDialog(onConfirm = onConfirmDeleteRun, onDismiss = onCancelDeleteRun)
-        }
-        // From a join request notification
-        val prompt = ui.joinPrompt
-        if (prompt != null && ui.identity != null && ui.disputeConfirm == null) {
-            JoinPromptDialog(
-                prompt,
-                onAccept = { onAcceptJoin(prompt.id) },
-                onDecline = { onDeclineJoin(prompt.id) },
-                onDismiss = onDismissJoinPrompt,
-            )
-        }
-        val sheet = ui.joinSheet
-        if (sheet != null && screen is Screen.Summary) {
-            JoinCandidatesDialog(sheet, onAsk = onProposeJoin, onDismiss = onCloseJoinCandidates)
-        }
-        // The Map and Run screens place the notice themselves; on the others it floats at the bottom
-        val placesOwnMessage = screen == Screen.Run || screen == Screen.Map
-        if (!placesOwnMessage) {
-            ui.message?.let {
-                MessageCard(
-                    it,
-                    Modifier
-                        .align(Alignment.BottomCenter)
-                        .safeDrawingPadding()
-                        .padding(horizontal = 14.dp, vertical = 16.dp),
+        BoardMap(mapState, follow, onGesture = { follow = false }, mapModifier, capture = mapCapture)
+        // The screens only, so a feedback picture has them over the map's own picture; recorded while the mode is on
+        Box(Modifier.fillMaxSize().then(if (feedbackOn) Modifier.captured(layer) else Modifier)) {
+            if (screen == Screen.FirstStart) {
+                FirstStartScreen(firstStart, prefill, ui.runs.size, onCheckServer, onJoin)
+            } else if (screen is Screen.Summary) {
+                BackHandler(onBack = onDismissSummary)
+                SummaryScreen(
+                    screen.summary,
+                    onDone = onDismissSummary,
+                    onDispute = onRequestDispute,
+                    onAskJoin = onAskJoin,
+                )
+            } else if (run != null) {
+                RunScreen(
+                    run = run,
+                    message = ui.message,
+                    permissionProblem = ui.permissionProblem,
+                    follow = follow,
+                    onRecenter = { follow = true },
+                    onPause = onPause,
+                    onResume = onResume,
+                    onStop = onStop,
+                    onTurnOnLocation = onTurnOnLocation,
+                    onOpenAppSettings = onOpenAppSettings,
+                )
+            } else if (screen == Screen.Import) {
+                BackHandler(onBack = onCloseImport)
+                ImportScreen(
+                    importUi,
+                    onBack = onCloseImport,
+                    onChooseGpx = onChooseGpx,
+                    onInstallHealth = onInstallHealth,
+                    onAllowHealth = onAllowHealth,
+                    onRetryHealth = onRetryHealth,
+                    onSession = onHealthSession,
+                )
+            } else if (screen == Screen.MyRuns) {
+                BackHandler(onBack = onCloseMyRuns)
+                MyRunsScreen(myRuns, onBack = onCloseMyRuns, onDelete = onDeleteRun)
+            } else if (screen == Screen.Leaderboard) {
+                BackHandler(onBack = onCloseLeaderboard)
+                LeaderboardScreen(
+                    score,
+                    refreshing = ui.syncStatus == SyncStatus.Running,
+                    onRefresh = onSync,
+                    onBack = onCloseLeaderboard,
+                    onChangeColor = { picking = true },
+                    onOpenBackgroundNotice = onOpenBackgroundNotice,
+                    onOpenMyRuns = onOpenMyRuns,
+                    feedbackOn = feedbackOn,
+                    feedbackWaiting = feedbackWaiting,
+                    onToggleFeedback = onToggleFeedback,
+                )
+            } else {
+                MapScreen(
+                    ui,
+                    score,
+                    onRun,
+                    onOpenLeaderboard,
+                    onOpenImport,
+                    onOpenAppSettings,
+                    onSync,
+                    onJoinAgain,
+                    onChangeColor = { picking = true },
+                    onAcceptJoin = onAcceptJoin,
+                    onDeclineJoin = onDeclineJoin,
                 )
             }
+            val me = ui.identity
+            val canPick = me != null && (screen == Screen.Map || screen == Screen.Leaderboard)
+            // A run, summary or First start in between closes the picker
+            LaunchedEffect(canPick) { if (!canPick) picking = false }
+            if (picking && me != null && (screen == Screen.Map || screen == Screen.Leaderboard)) {
+                ColorPickerDialog(
+                    current = me.colorIndex,
+                    meId = me.playerId,
+                    players = ui.players,
+                    onPick = onChangeColor,
+                    onDismiss = { picking = false },
+                )
+            }
+            // From the summary or a "Shared with" notification; not over First start
+            if (ui.disputeConfirm != null && ui.identity != null) {
+                DisputeDialog(onConfirm = onConfirmDispute, onDismiss = onCancelDispute)
+            }
+            // Deleting a run is final: asked first
+            if (myRuns.confirm != null && screen == Screen.MyRuns) {
+                DeleteRunDialog(onConfirm = onConfirmDeleteRun, onDismiss = onCancelDeleteRun)
+            }
+            // From a join request notification
+            val prompt = ui.joinPrompt
+            if (prompt != null && ui.identity != null && ui.disputeConfirm == null) {
+                JoinPromptDialog(
+                    prompt,
+                    onAccept = { onAcceptJoin(prompt.id) },
+                    onDecline = { onDeclineJoin(prompt.id) },
+                    onDismiss = onDismissJoinPrompt,
+                )
+            }
+            val sheet = ui.joinSheet
+            if (sheet != null && screen is Screen.Summary) {
+                JoinCandidatesDialog(sheet, onAsk = onProposeJoin, onDismiss = onCloseJoinCandidates)
+            }
+            // The Map and Run screens place the notice themselves; on the others it floats at the bottom
+            val placesOwnMessage = screen == Screen.Run || screen == Screen.Map
+            if (!placesOwnMessage) {
+                ui.message?.let {
+                    MessageCard(
+                        it,
+                        Modifier
+                            .align(Alignment.BottomCenter)
+                            .safeDrawingPadding()
+                            .padding(horizontal = 14.dp, vertical = 16.dp),
+                    )
+                }
+            }
+        }
+        if (feedbackOn) {
+            val spot = feedbackSpot(screen)
+            val ground = LocalGebitesColors.current.ground.toArgb()
+            FeedbackButton(
+                saved = feedbackSaved,
+                onClick = {
+                    val picture = scope.async { capturePicture(layer, mapCapture, ground, needsMap = !opaque) }
+                    onFeedback(screen.trailName(), picture)
+                },
+                modifier =
+                    Modifier
+                        .align(spot.corner.alignment())
+                        .safeDrawingPadding()
+                        .placedAt(spot),
+            )
         }
     }
 }
