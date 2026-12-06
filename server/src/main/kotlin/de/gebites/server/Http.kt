@@ -5,12 +5,14 @@ import de.gebites.core.api.ApiLimits
 import de.gebites.core.api.ClaimDto
 import de.gebites.core.api.ColorChange
 import de.gebites.core.api.ErrorDto
+import de.gebites.core.api.LinkEventDto
 import de.gebites.core.api.PlayerDto
 import de.gebites.core.api.RegisterRequest
 import de.gebites.core.api.RegisterResponse
 import de.gebites.core.api.RunUpload
 import de.gebites.core.api.StandingsDto
 import de.gebites.core.api.UploadResult
+import de.gebites.core.api.VoidLinkRequest
 import de.gebites.core.score.Season
 import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
@@ -85,6 +87,23 @@ fun Application.module(
                     val limit =
                         params["limit"]?.let { it.toIntOrNull() ?: badQuery("limit") } ?: ApiLimits.CLAIMS_PAGE
                     blocking { service.claimsAfter(after, limit) }
+                }
+            }
+            get("/links") {
+                call.api(ListSerializer(LinkEventDto.serializer())) {
+                    call.requirePlayer(service)
+                    val params = call.request.queryParameters
+                    val after = params["after"]?.let { it.toLongOrNull() ?: badQuery("after") } ?: 0L
+                    val limit =
+                        params["limit"]?.let { it.toIntOrNull() ?: badQuery("limit") } ?: ApiLimits.LINKS_PAGE
+                    blocking { service.linksAfter(after, limit) }
+                }
+            }
+            post("/links/void") {
+                call.api(LinkEventDto.serializer()) {
+                    val player = call.requirePlayer(service)
+                    val req = call.decode(VoidLinkRequest.serializer(), ApiLimits.MAX_SMALL_BYTES)
+                    blocking { service.voidLink(player, req.claimSeq) }
                 }
             }
             get("/standings") {

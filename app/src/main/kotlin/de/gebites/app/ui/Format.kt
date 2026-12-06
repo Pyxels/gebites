@@ -62,3 +62,17 @@ fun formatSeason(season: Season): String = "${formatMonth(season)} ${season.year
 
 /** An ARGB colour as "#RRGGBB" for map styles. */
 fun argbToHex(argb: Long): String = String.format(Locale.ENGLISH, "#%06X", argb and 0xFFFFFF)
+
+/**
+ * Names as a list: "Ann", "Ann and Bob", "Ann, Bob and Cat". [pair] joins the last two (from the `names_pair`
+ * string), commas the rest.
+ */
+fun joinNames(
+    names: List<String>,
+    pair: (String, String) -> String,
+): String =
+    when (names.size) {
+        0 -> ""
+        1 -> names.single()
+        else -> pair(names.dropLast(1).joinToString(", "), names.last())
+    }

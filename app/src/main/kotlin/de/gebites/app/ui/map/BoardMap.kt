@@ -27,7 +27,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import de.gebites.app.ui.OwnerUi
+import de.gebites.app.ui.OwnerGroupUi
 import de.gebites.core.RecordedRun
 import de.gebites.core.TrackPoint
 import de.gebites.core.geo.Geo
@@ -167,15 +167,17 @@ fun BoardMap(
                 "pending",
             )?.setGeoJson(pendingFeatures(if (state.recording) emptyList() else state.pending))
     }
-    // Badge images first (only for owners whose look changed), then the land and the badges
-    val addedBadges = remember(style) { HashMap<String, OwnerUi>() }
+    // Badge and stripe images first (only for owner sets whose look changed; land without its image is invisible),
+    // then the land and the badges
+    val addedBadges = remember(style) { HashMap<String, OwnerGroupUi>() }
     LaunchedEffect(style, state.territory.version) {
         val s = style ?: return@LaunchedEffect
         val territory = state.territory
-        for (owner in territory.owners) {
-            if (addedBadges[owner.id] != owner) {
-                s.addImage(badgeImage(owner.id), BadgeIcons.render(context, owner))
-                addedBadges[owner.id] = owner
+        for (group in territory.owners) {
+            if (addedBadges[group.key] != group) {
+                s.addImage(badgeImage(group.key), BadgeIcons.render(context, group))
+                if (!group.isSolo) s.addImage(stripeImage(group.key), StripePatterns.render(context, group))
+                addedBadges[group.key] = group
             }
         }
         s.getSourceAs<GeoJsonSource>("territory")?.setGeoJson(territory.landJson)

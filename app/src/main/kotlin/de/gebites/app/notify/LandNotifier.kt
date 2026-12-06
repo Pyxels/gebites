@@ -15,13 +15,16 @@ import androidx.core.content.ContextCompat
 import de.gebites.app.MainActivity
 import de.gebites.app.R
 import de.gebites.app.ui.formatHa
+import de.gebites.app.ui.joinNames
 import de.gebites.core.api.PlayerDto
+import de.gebites.core.territory.OwnerSet
 
-/** Tells the player that land was taken while the app was not open. */
+/** Tells the player that land was taken while the app was not open, and that land is shared with others. */
 interface LandNotifier {
     /**
-     * Shows the land taken since the app was last open: [totals] per taker id (m²), of which the takers in [fresh]
-     * took more since the last call (only they alert again). Names come from [players].
+     * Shows the land taken since the app was last open: [totals] per taker key (m²; a player id, or "id1+id2" for a
+     * joint run), of which the takers in [fresh] took more since the last call (only they alert again). Names come
+     * from [players].
      */
     fun show(
         totals: Map<String, Double>,
@@ -29,7 +32,19 @@ interface LandNotifier {
         players: List<PlayerDto>,
     )
 
-    /** Removes the land notifications (the app is open). */
+    /**
+     * "Shared with Bob": a run of others was matched as run together with this player's. Shown whether or not the
+     * app is open (for the root runner it is the one way to dispute); [clear] leaves it.
+     */
+    fun showShared(
+        notice: SharedNotice,
+        players: List<PlayerDto>,
+    )
+
+    /** Removes the "shared" notification of claim [claimSeq] (its link was disputed). */
+    fun cancelShared(claimSeq: Long)
+
+    /** Removes the land taken notifications (the app is open). */
     fun clear()
 }
 
@@ -40,7 +55,7 @@ class AndroidLandNotifier(
     private val context = context.applicationContext
     private val manager = NotificationManagerCompat.from(this.context)
 
-    /** Creates the channel; call once at start-up, before the first [show]. */
+    /** Creates the channels; call once at start-up, before the first [show]. */
     fun createChannel() {
         val channel =
             NotificationChannel(
@@ -48,7 +63,22 @@ class AndroidLandNotifier(
                 context.getString(R.string.land_channel_name),
                 NotificationManager.IMPORTANCE_DEFAULT,
             ).apply { description = context.getString(R.string.land_channel_description) }
-        context.getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
+        val shared =
+            NotificationChannel(
+                SHARED_CHANNEL_ID,
+                context.getString(R.string.shared_channel_name),
+                NotificationManager.IMPORTANCE_DEFAULT,
+            ).apply { description = context.getString(R.string.shared_channel_description) }
+        context.getSystemService(NotificationManager::class.java).createNotificationChannels(listOf(channel, shared))
+    }
+
+    /** Whether notifications may be posted; not allowed or turned off is skipped silently (nothing piles up). */
+    private fun allowed(): Boolean {
+        val granted =
+            Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+                ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) ==
+                PackageManager.PERMISSION_GRANTED
+        return granted && manager.areNotificationsEnabled()
     }
 
     override fun show(
@@ -56,18 +86,66 @@ class AndroidLandNotifier(
         fresh: Set<String>,
         players: List<PlayerDto>,
     ) {
-        if (totals.isEmpty()) return
-        // Not allowed or turned off: skip silently (the seq has advanced anyway, nothing piles up)
-        val granted =
-            Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
-                ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) ==
-                PackageManager.PERMISSION_GRANTED
-        if (!granted || !manager.areNotificationsEnabled()) return
+        if (totals.isEmpty() || !allowed()) return
         try {
             post(totals, fresh, players)
         } catch (_: SecurityException) {
             // The permission was taken away in between
         }
+    }
+
+    override fun showShared(
+        notice: SharedNotice,
+        players: List<PlayerDto>,
+    ) {
+        if (!allowed()) return
+        val names = namesOf(notice.partnerIds, players)
+        val open =
+            Intent(context, MainActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        val requestCode = notice.claimSeq.toInt()
+        val tap = PendingIntent.getActivity(context, requestCode, open, PendingIntent.FLAG_IMMUTABLE)
+        val builder =
+            NotificationCompat
+                .Builder(context, SHARED_CHANNEL_ID)
+                .setSmallIcon(R.drawable.ic_notification_land)
+                .setColor(ContextCompat.getColor(context, R.color.primary))
+                .setGroup(SHARED_GROUP)
+                .setContentIntent(tap)
+                .setAutoCancel(true)
+                .setCategory(NotificationCompat.CATEGORY_SOCIAL)
+                .setContentTitle(context.getString(R.string.shared_with, names))
+                .setContentText(context.getString(R.string.shared_text, formatHa(notice.m2)))
+        if (notice.disputable) {
+            // The dispute itself happens in the app, after a confirmation (no network work in a receiver)
+            val dispute =
+                PendingIntent.getActivity(
+                    context,
+                    requestCode,
+                    // Its own action, so it is not the same PendingIntent as the tap (extras do not count)
+                    Intent(open)
+                        .setAction(MainActivity.ACTION_DISPUTE)
+                        .putExtra(MainActivity.EXTRA_DISPUTE_SEQ, notice.disputeSeq)
+                        .putExtra(MainActivity.EXTRA_NOTICE_SEQ, notice.claimSeq),
+                    PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+                )
+            builder.addAction(0, context.getString(R.string.dispute_action), dispute)
+        }
+        try {
+            manager.notify(SHARED_TAG_PREFIX + notice.claimSeq, SHARED_ID, builder.build())
+        } catch (_: SecurityException) {
+            // The permission was taken away in between
+        }
+    }
+
+    /** "Ann", "Ann and Bob": the players of a taker key or id list; unknown ones are "Someone". */
+    private fun namesOf(
+        ids: List<String>,
+        players: List<PlayerDto>,
+    ): String {
+        val byId = players.associate { it.id to it.name }
+        val names = ids.map { byId[it] ?: context.getString(R.string.land_taken_someone) }
+        return joinNames(names) { a, b -> context.getString(R.string.names_pair, a, b) }
     }
 
     @RequiresPermission(Manifest.permission.POST_NOTIFICATIONS)
@@ -76,14 +154,13 @@ class AndroidLandNotifier(
         fresh: Set<String>,
         players: List<PlayerDto>,
     ) {
-        val names = players.associate { it.id to it.name }
-        // Taker id to "Ann took 3.20 ha from you", largest first
+        // Taker key to "Ann took 3.20 ha from you" ("Ann and Bob took ..." for a joint run), largest first
         val lines =
             totals.entries
                 .sortedByDescending { it.value }
-                .map { (id, m2) ->
-                    val name = names[id] ?: context.getString(R.string.land_taken_someone)
-                    id to context.getString(R.string.land_taken_by, name, formatHa(m2))
+                .map { (key, m2) ->
+                    val name = namesOf(OwnerSet.parse(key).ids, players)
+                    key to context.getString(R.string.land_taken_by, name, formatHa(m2))
                 }
         val tap =
             PendingIntent.getActivity(
@@ -128,6 +205,10 @@ class AndroidLandNotifier(
             .setAutoCancel(true)
             .setCategory(NotificationCompat.CATEGORY_SOCIAL)
 
+    override fun cancelShared(claimSeq: Long) {
+        manager.cancel(SHARED_TAG_PREFIX + claimSeq, SHARED_ID)
+    }
+
     override fun clear() {
         // Only the land notifications (by tag); the run recording's stays
         for (n in manager.activeNotifications) {
@@ -143,8 +224,12 @@ class AndroidLandNotifier(
         const val TAKER_TAG_PREFIX = "land_taken:"
         const val SUMMARY_ID = 1000
         const val TAKER_ID = 1001
+        const val SHARED_CHANNEL_ID = "land_shared"
+        const val SHARED_GROUP = "land_shared"
+        const val SHARED_TAG_PREFIX = "shared:"
+        const val SHARED_ID = 1002
 
-        /** The taker's full player id is in the tag, so two takers never share a notification. */
+        /** The taker's full key is in the tag, so two takers never share a notification. */
         fun tagOf(takerId: String): String = TAKER_TAG_PREFIX + takerId
     }
 }

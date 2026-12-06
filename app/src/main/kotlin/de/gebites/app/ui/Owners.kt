@@ -3,6 +3,8 @@ package de.gebites.app.ui
 import androidx.compose.runtime.Immutable
 import de.gebites.core.PlayerPalette
 import de.gebites.core.api.PlayerDto
+import de.gebites.core.territory.OwnerSet
+import java.util.Locale
 
 /** A land owner as shown: [name] is null for the own player, who shows as "You". */
 @Immutable
@@ -14,6 +16,49 @@ data class OwnerUi(
 ) {
     val color get() = PlayerPalette[colorIndex.mod(PlayerPalette.size)]
 }
+
+/**
+ * The owners of a piece of land as shown: one member for solo land, several for co-owned land, ordered with the own
+ * player first, then by name. [key] is the [OwnerSet.key].
+ */
+@Immutable
+data class OwnerGroupUi(
+    val key: String,
+    val members: List<OwnerUi>,
+) {
+    val isSolo: Boolean get() = members.size == 1
+}
+
+/** From this many members a badge shows the first and a count ("You+3"). */
+const val GROUP_COUNT_FROM = 4
+
+/**
+ * The parts of a group's badge: "You" for the own player, else the initial; from [GROUP_COUNT_FROM] members the
+ * first member and the count of the others.
+ */
+fun groupSegments(
+    members: List<OwnerUi>,
+    you: String,
+): List<String> {
+    val parts =
+        members.map {
+            if (it.isMe) {
+                you
+            } else {
+                it.name
+                    ?.firstOrNull()
+                    ?.toString()
+                    ?.uppercase(Locale.ROOT) ?: ""
+            }
+        }
+    return if (members.size >= GROUP_COUNT_FROM) listOf(parts.first(), "${members.size - 1}") else parts
+}
+
+/** A group's badge text: "You+T", "M+T", "You+M+T", "You+3". */
+fun groupLabel(
+    members: List<OwnerUi>,
+    you: String,
+): String = groupSegments(members, you).joinToString(OwnerSet.SEPARATOR)
 
 /** The name shown for an owner the player list does not know (yet). */
 const val UNKNOWN_NAME = "?"
@@ -39,6 +84,15 @@ class Owners(
         val p = byId[id] ?: return OwnerUi(id, UNKNOWN_NAME, PlayerPalette.colors.lastIndex, false)
         return OwnerUi(id, p.name, p.colorIndex, false)
     }
+
+    /** The owners of [set]: the own player first, then by name. */
+    fun resolveGroup(set: OwnerSet): OwnerGroupUi =
+        OwnerGroupUi(
+            set.key,
+            set.ids
+                .map(::resolve)
+                .sortedWith(compareBy<OwnerUi>({ !it.isMe }, { it.name?.lowercase(Locale.ROOT) }, { it.id })),
+        )
 
     companion object {
         val EMPTY = Owners(emptyList(), null)

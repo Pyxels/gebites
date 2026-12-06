@@ -65,4 +65,22 @@ class TakenNoticesTest {
             TakenNotices.merge(mapOf("bob" to 1.0, "cy" to 2.0), mapOf("bob" to 2.0, "dee" to 4.0)),
         )
     }
+
+    @Test
+    fun aJointRunTakesAsItsGroup() {
+        val joint =
+            ClaimEffect(
+                2,
+                "bob",
+                claimM2 = 50_000.0,
+                gainedM2 = 50_000.0,
+                takenFrom = mapOf("me" to 3_000.0),
+                owners = listOf("ann", "bob"),
+                sharedM2 = 40_000.0,
+                jointWith = 1,
+            )
+        assertEquals(mapOf("ann+bob" to 3_000.0), TakenNotices.collect(listOf(joint), "me", 1))
+        // Ann is one of its owners: her own group's run is no news of land taken
+        assertTrue(TakenNotices.collect(listOf(joint.copy(takenFrom = mapOf("ann" to 3_000.0))), "ann", 1).isEmpty())
+    }
 }

@@ -22,6 +22,10 @@ you hold it, and each month is a season with its own leaderboard.
 - Land is claimed when the run is saved and synced, not while you run. If two
   runs overlap, the one synced later wins. Imported runs must have ended less
   than 24 hours ago.
+- Runs of different players run together, or on the same course within a few
+  hours, share the land where their loops overlap: every runner owns it and
+  scores it fully. Any of them can say "we didn't run together" within 24
+  hours; then both runs count as run alone.
 
 There is one world: everybody on the server sees everybody's land. On foot
 only, by honour system.
@@ -58,6 +62,28 @@ old name.
   you took it from. The land is claimed once the run is synced; without a
   network the run waits and uploads later by itself.
 
+### Running together
+
+The server spots runs that belong together, with no tagging: two players ran
+together (the runs overlap in time for at least half of the shorter one, and
+the tracks stay within about 30 m of each other for 80 % of that time), or ran
+the same course (started within 3 hours of each other, each track lies 90 %
+within about 30 m of the other). Both runs must have been synced within 24
+hours of each other and both must close a loop. A third runner joins the
+group.
+
+- Where the loops overlap the land is co-owned: it shows striped in the
+  owners' colours with a combined badge ("You+B"), and every co-owner gets the
+  full points for it. Land only one of you ran around stays that runner's.
+- Co-ownership starts when the later run syncs.
+- Others take shared land as usual. A later solo run of one partner takes it
+  from the others.
+- Not together after all? "We didn't run together" in the run summary or on
+  the "Shared with ..." notification, within 24 hours. Both runs then count as
+  run alone from the start: the later one wins the overlap, and the points are
+  counted again. This also means two rivals running the same loop an hour
+  apart share it, until the later one disputes.
+
 Poor GPS fixes (worse than 30 m), jumps faster than 43 km/h and standing still
 are filtered out. "Waiting for GPS" shows until the first good fix.
 
@@ -77,8 +103,15 @@ Importing the same file or session again does nothing new.
 ### Notifications
 
 The app syncs in the background about every 15 minutes and tells you when
-someone takes your land ("Ann took 3.20 ha from you"). Run a loop around it to
-take it back.
+someone takes your land ("Ann took 3.20 ha from you", or "Ann and Bob took
+..." for runners who ran together). Run a loop around it to take it back.
+
+When a run of others is found to be run together with yours, it says "Shared
+with Bob" (also while the app is open), with a button for "We didn't run
+together".
+
+All players should update the app together with the server: older apps do not
+know shared land and show the later runner owning it.
 
 ### Not supported
 
@@ -186,7 +219,8 @@ Everything lives in `/var/lib/gebites/gebites.db` (SQLite in WAL mode; the
 service runs as a dynamic user, so the directory is a link into
 `/var/lib/private`). Back it up with `sqlite3 /var/lib/gebites/gebites.db
 ".backup /path/to/backup.db"`, which is safe while the server runs. The claims
-table is append-only; the map and all scores are replayed from it at start.
+and link events (disputes of shared runs) tables are append-only; the map and
+all scores are replayed from them at start.
 
 Server updates migrate the database by themselves. An older server refuses to
 open a database written by a newer one.

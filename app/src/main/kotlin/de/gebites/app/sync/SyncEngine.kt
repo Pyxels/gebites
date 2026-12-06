@@ -5,6 +5,7 @@ import de.gebites.app.account.IdentityStore
 import de.gebites.app.net.ApiError
 import de.gebites.app.net.GebitesApi
 import de.gebites.app.notify.LandNotifier
+import de.gebites.app.notify.SharedNotices
 import de.gebites.app.notify.TakenNotices
 import de.gebites.app.run.ClaimLog
 import de.gebites.app.run.RunStore
@@ -53,6 +54,21 @@ sealed interface JoinResult {
 
     /** The server took the player, but this phone could not reset its files; nothing was saved here. */
     data object LocalFailure : JoinResult
+}
+
+/** How "we didn't run together" went. */
+sealed interface DisputeOutcome {
+    /** The link is void; both runs count as solo from the start. */
+    data object Ok : DisputeOutcome
+
+    /** More than 24 hours after the link. */
+    data object Closed : DisputeOutcome
+
+    /** Not a member of the group, or the run is not shared (any more). */
+    data object NotAllowed : DisputeOutcome
+
+    /** Offline, an older server, or anything else. */
+    data object Failed : DisputeOutcome
 }
 
 /** Builds the API client for a server address and token. */
@@ -163,6 +179,7 @@ class SyncEngine(
                 val page = api.claims(claimLog.lastSeq, ApiLimits.CLAIMS_PAGE)
                 claimLog.append(page)
             } while (page.size >= ApiLimits.CLAIMS_PAGE)
+            pullLinks(api)
             notifyTaken(me.playerId)
             mutableLastOk.value = clock()
             // Runs still waiting on a server error: the chip says so, the next sync retries
@@ -180,6 +197,76 @@ class SyncEngine(
         } finally {
             if (mutableStatus.value == SyncStatus.Running) mutableStatus.value = SyncStatus.Idle
         }
+    }
+
+    /** Pulls the link events (disputes of joint runs) after the last one held; an older server has none (404). */
+    private fun pullLinks(api: GebitesApi) {
+        do {
+            val page =
+                try {
+                    api.links(claimLog.lastLinkSeq, ApiLimits.LINKS_PAGE)
+                } catch (e: ApiError.Http) {
+                    if (e.status == NOT_FOUND) return
+                    throw e
+                }
+            claimLog.addLinkEvents(page)
+        } while (page.size >= ApiLimits.LINKS_PAGE)
+    }
+
+    /**
+     * "We didn't run together": voids the link of the joint claim [claimSeq] on the server, then pulls the link
+     * events (the new one and any before it, in order: link seqs are global, so the answer alone would skip events
+     * of others) and replays, and removes the "shared" notification [noticeSeq] (default [claimSeq]). A 401 also
+     * sets [SyncStatus.Unauthorized].
+     */
+    suspend fun dispute(
+        claimSeq: Long,
+        noticeSeq: Long? = null,
+    ): DisputeOutcome {
+        val outcome =
+            withContext(io) {
+                mutex.withLock {
+                    val me = identity.identity.value ?: return@withLock DisputeOutcome.Failed
+                    val api = apiFor(me.serverUrl, me.token)
+                    try {
+                        api.voidLink(claimSeq)
+                    } catch (e: ApiError) {
+                        return@withLock when {
+                            e !is ApiError.Http -> {
+                                DisputeOutcome.Failed
+                            }
+
+                            e.status == UNAUTHORIZED -> {
+                                mutableStatus.value = SyncStatus.Unauthorized
+                                DisputeOutcome.Failed
+                            }
+
+                            e.code == "dispute_closed" -> {
+                                DisputeOutcome.Closed
+                            }
+
+                            e.code == "not_member" || e.code == "not_joint" -> {
+                                DisputeOutcome.NotAllowed
+                            }
+
+                            else -> {
+                                DisputeOutcome.Failed
+                            }
+                        }
+                    }
+                    try {
+                        pullLinks(api)
+                    } catch (_: ApiError) {
+                        // The next sync pulls them
+                    } catch (_: IOException) {
+                        // The same
+                    }
+                    notifier.cancelShared(noticeSeq ?: claimSeq)
+                    DisputeOutcome.Ok
+                }
+            }
+        if (outcome == DisputeOutcome.Ok) requestSync()
+        return outcome
     }
 
     /**
@@ -242,7 +329,8 @@ class SyncEngine(
     }
 
     /**
-     * Tells the player about land other players took since [SyncData.lastNotifiedSeq], from the replayed log.
+     * Tells the player about land other players took since [SyncData.lastNotifiedSeq], from the replayed log, and
+     * about runs of others found to be shared with theirs.
      *
      * - No baseline yet (the first sync after registering, rejoining or installing): the baseline becomes the last
      *   seq held and nothing is told, so the backlog of the world never notifies.
@@ -250,6 +338,8 @@ class SyncEngine(
      *   rather than repeating it (at most once).
      * - On screen the totals of this sync go to [takenWhileOpen]; otherwise they add up in [SyncData.unseenTaken]
      *   until the app is opened, and the notifier shows them.
+     * - Shared land is notified whether or not the app is on screen: for the runner whose run came first, the
+     *   notification is the one place to say "we didn't run together".
      */
     private fun notifyTaken(meId: String) {
         val last = syncStore.state.value.lastNotifiedSeq
@@ -259,12 +349,9 @@ class SyncEngine(
             return
         }
         if (seq <= last) return
-        val taken =
-            TakenNotices.collect(
-                claimLog.state.value.effects.values,
-                meId,
-                last,
-            )
+        val state = claimLog.state.value
+        val taken = TakenNotices.collect(state.effects.values, meId, last)
+        val shared = SharedNotices.collect(state, meId, last, clock())
         val open = isForeground()
         syncStore.update {
             it.copy(
@@ -272,6 +359,8 @@ class SyncEngine(
                 unseenTaken = if (open) emptyMap() else TakenNotices.merge(it.unseenTaken, taken),
             )
         }
+        val players = syncStore.state.value.players
+        shared.forEach { notifier.showShared(it, players) }
         if (taken.isEmpty()) return
         if (open) {
             takenSignals.trySend(taken)
@@ -366,6 +455,7 @@ class SyncEngine(
 
     private companion object {
         const val UNAUTHORIZED = 401
+        const val NOT_FOUND = 404
 
         /**
          * The server's own codes that reject a run for good. Status alone is not enough: a reverse proxy answers 413

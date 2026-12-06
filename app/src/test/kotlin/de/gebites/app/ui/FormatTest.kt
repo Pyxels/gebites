@@ -47,4 +47,13 @@ class FormatTest {
     fun hex() {
         assertEquals("#1E40AF", argbToHex(0xFF1E40AFL))
     }
+
+    @Test
+    fun names() {
+        val and = { a: String, b: String -> "$a and $b" }
+        assertEquals("", joinNames(emptyList(), and))
+        assertEquals("Ann", joinNames(listOf("Ann"), and))
+        assertEquals("Ann and Bob", joinNames(listOf("Ann", "Bob"), and))
+        assertEquals("Ann, Bob and Cat", joinNames(listOf("Ann", "Bob", "Cat"), and))
+    }
 }

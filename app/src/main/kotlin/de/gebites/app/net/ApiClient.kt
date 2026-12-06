@@ -5,11 +5,13 @@ import de.gebites.core.api.ApiLimits
 import de.gebites.core.api.ClaimDto
 import de.gebites.core.api.ColorChange
 import de.gebites.core.api.ErrorDto
+import de.gebites.core.api.LinkEventDto
 import de.gebites.core.api.PlayerDto
 import de.gebites.core.api.RegisterRequest
 import de.gebites.core.api.RegisterResponse
 import de.gebites.core.api.RunUpload
 import de.gebites.core.api.UploadResult
+import de.gebites.core.api.VoidLinkRequest
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.builtins.ListSerializer
@@ -33,6 +35,15 @@ interface GebitesApi {
         after: Long,
         limit: Int = ApiLimits.CLAIMS_PAGE,
     ): List<ClaimDto>
+
+    /** The link events (disputes of joint runs) after [after]; an older server answers 404. */
+    fun links(
+        after: Long,
+        limit: Int = ApiLimits.LINKS_PAGE,
+    ): List<LinkEventDto>
+
+    /** "We didn't run together": voids the link of the joint claim [claimSeq]; the answer is the event. */
+    fun voidLink(claimSeq: Long): LinkEventDto
 }
 
 /** Why a call failed: no answer ([Network]), or an error answer with its HTTP [Http.status] and API [Http.code]. */
@@ -74,6 +85,20 @@ class ApiClient(
         after: Long,
         limit: Int,
     ): List<ClaimDto> = call("GET", "/claims?after=$after&limit=$limit", null, ListSerializer(ClaimDto.serializer()))
+
+    override fun links(
+        after: Long,
+        limit: Int,
+    ): List<LinkEventDto> =
+        call("GET", "/links?after=$after&limit=$limit", null, ListSerializer(LinkEventDto.serializer()))
+
+    override fun voidLink(claimSeq: Long): LinkEventDto =
+        call(
+            "POST",
+            "/links/void",
+            encode(VoidLinkRequest.serializer(), VoidLinkRequest(claimSeq)),
+            LinkEventDto.serializer(),
+        )
 
     private fun <T> encode(
         serializer: KSerializer<T>,

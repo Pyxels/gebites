@@ -36,7 +36,10 @@ class TerritoryTest {
         near(e.claimM2, e.gainedM2)
         near(5_000.0, t.areaM2("a"))
         near(10_000.0, t.areaM2("b"))
-        assertTrue(Areas.m2(Geo.intersection(t.byOwner.getValue("a"), t.byOwner.getValue("b"))) < 1.0)
+        assertTrue(
+            Areas.m2(Geo.intersection(t.byOwner.getValue(OwnerSet.solo("a")), t.byOwner.getValue(OwnerSet.solo("b")))) <
+                1.0,
+        )
     }
 
     @Test
@@ -62,7 +65,7 @@ class TerritoryTest {
         val t = Territory()
         t.apply(1, "a", land(100.0, 50.0, 50.0))
         t.apply(2, "b", land(300.0))
-        assertFalse("a" in t.byOwner)
+        assertFalse(OwnerSet.solo("a") in t.byOwner)
         assertEquals(0.0, t.areaM2("a"))
     }
 
@@ -78,14 +81,14 @@ class TerritoryTest {
         t.apply(5, "b", land(40.0, 50.0, 3_000.0))
         t.apply(6, "c", land(40.0, 50.0, 4_000.0))
         val badges = t.badgePoints()
-        val a = badges.filter { it.ownerId == "a" }
+        val a = badges.filter { it.owners.key == "a" }
         assertEquals(2, a.size)
-        assertEquals(1, badges.count { it.ownerId == "b" })
-        assertEquals(1, badges.count { it.ownerId == "c" })
+        assertEquals(1, badges.count { it.owners.key == "b" })
+        assertEquals(1, badges.count { it.owners.key == "c" })
         val factory = Geo.FACTORY
         for (badge in badges) {
             val point = factory.createPoint(Coordinate(badge.lon, badge.lat))
-            assertTrue(t.byOwner.getValue(badge.ownerId).contains(point), "$badge")
+            assertTrue(t.byOwner.getValue(badge.owners).contains(point), "$badge")
         }
         // The one in the ring lies on the ring, not in the hole
         val ringBadge = a.maxBy { it.areaM2 }

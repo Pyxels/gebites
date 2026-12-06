@@ -64,6 +64,12 @@ data class UploadResult(
     /** New land, land taken from others included. */
     val gainedM2: Double = 0.0,
     val takenFrom: Map<String, Double> = emptyMap(),
+    /** The group's root seq when the run was matched as joint. */
+    val jointWith: Long? = null,
+    /** The other co-owners of the shared part. */
+    val sharedWith: List<String> = emptyList(),
+    /** The area of the shared part. */
+    val sharedM2: Double = 0.0,
 )
 
 @Serializable
@@ -107,6 +113,10 @@ object ApiLimits {
     /** Every other request body. */
     const val MAX_SMALL_BYTES = 4 * 1024
     const val CLAIMS_PAGE = 500
+    const val LINKS_PAGE = 500
+
+    /** A joint link can be voided ("we didn't run together") this long after it was made. */
+    const val DISPUTE_WINDOW_MS = 24 * 60 * 60 * 1000L
 
     /** The most a run may span in latitude or in longitude (about 100 km): on foot, no continent-sized claims. */
     const val MAX_RUN_SPAN_DEG = 1.0

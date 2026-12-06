@@ -4,8 +4,11 @@ import de.gebites.core.geo.MultiPolygonCoords
 import kotlinx.serialization.Serializable
 
 /**
- * One accepted claim of the append-only claim log: [coordinates] in GeoJSON MultiPolygon order. Local solo log in
- * M2 and M3, the server's log from M4 (the wire format is not frozen before then).
+ * One accepted claim of the append-only claim log: [coordinates] in GeoJSON MultiPolygon order.
+ *
+ * A claim the server matched as run together with earlier claims of other players carries the seq of their group's
+ * root as [jointWith] and how it matched as [jointKind] (see [JointKind]; informational only). Solo claims carry
+ * neither key, so they encode as before, and an older app ignores both.
  */
 @Serializable
 data class ClaimDto(
@@ -14,4 +17,35 @@ data class ClaimDto(
     val runId: String,
     val acceptedAtMs: Long,
     val coordinates: MultiPolygonCoords,
+    val jointWith: Long? = null,
+    val jointKind: String? = null,
+)
+
+/** How a joint claim was matched. */
+object JointKind {
+    /** Run at the same time, side by side. */
+    const val TOGETHER = "together"
+
+    /** The same course, started within a few hours of each other. */
+    const val COURSE = "course"
+}
+
+/**
+ * One event of the append-only link log: [kind] `void` (the claim [claimSeq] counts as solo from the start, a dispute)
+ * or `join` (it is linked to [withSeq]); the last event per claim wins. [playerId] made it at [atMs].
+ */
+@Serializable
+data class LinkEventDto(
+    val seq: Long,
+    val kind: String,
+    val claimSeq: Long,
+    val withSeq: Long? = null,
+    val playerId: String,
+    val atMs: Long,
+)
+
+/** `POST /api/v1/links/void`: "we didn't run together" for the joint claim [claimSeq]. */
+@Serializable
+data class VoidLinkRequest(
+    val claimSeq: Long,
 )

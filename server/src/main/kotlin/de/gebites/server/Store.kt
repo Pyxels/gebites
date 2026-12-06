@@ -1,6 +1,7 @@
 package de.gebites.server
 
 import de.gebites.core.GebitesJson
+import de.gebites.core.api.LinkEventDto
 import de.gebites.core.api.nameKey
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.builtins.serializer
@@ -47,13 +48,15 @@ data class RunRow(
     val segmentStarts: List<Int> = emptyList(),
 )
 
-/** A stored claim: [geometryJson] is the `ClaimDto.coordinates` JSON. */
+/** A stored claim: [geometryJson] is the `ClaimDto.coordinates` JSON; [jointWith]/[jointKind] as in `ClaimDto`. */
 data class ClaimRow(
     val seq: Long,
     val playerId: String,
     val runId: String,
     val acceptedAtMs: Long,
     val geometryJson: String,
+    val jointWith: Long? = null,
+    val jointKind: String? = null,
 )
 
 /**
@@ -168,13 +171,15 @@ class Store private constructor(
             claim?.let { c ->
                 connection
                     .prepareStatement(
-                        "INSERT INTO claims(player_id, run_id, accepted_at, geometry_json) VALUES (?, ?, ?, ?) " +
-                            "RETURNING seq",
+                        "INSERT INTO claims(player_id, run_id, accepted_at, geometry_json, joint_with, joint_kind) " +
+                            "VALUES (?, ?, ?, ?, ?, ?) RETURNING seq",
                     ).use { st ->
                         st.setString(1, run.playerId)
                         st.setString(2, run.id)
                         st.setLong(3, c.acceptedAtMs)
                         st.setString(4, c.geometryJson)
+                        st.setObject(5, c.jointWith)
+                        st.setString(6, c.jointKind)
                         st.executeQuery().use { rs ->
                             check(rs.next()) { "no seq returned" }
                             rs.getLong(1)
@@ -185,8 +190,54 @@ class Store private constructor(
 
     /** Every claim, in seq order. */
     fun loadClaims(): List<ClaimRow> =
-        query("SELECT seq, player_id, run_id, accepted_at, geometry_json FROM claims ORDER BY seq") {
-            ClaimRow(it.getLong(1), it.getString(2), it.getString(3), it.getLong(4), it.getString(5))
+        query(
+            "SELECT seq, player_id, run_id, accepted_at, geometry_json, joint_with, joint_kind FROM claims ORDER BY seq",
+        ) {
+            ClaimRow(
+                it.getLong(1),
+                it.getString(2),
+                it.getString(3),
+                it.getLong(4),
+                it.getString(5),
+                it.getLong(6).takeUnless { _ -> it.wasNull() },
+                it.getString(7),
+            )
+        }
+
+    /** Appends a link event (`void` or `join`) for claim [claimSeq]; returns its seq. */
+    fun insertLinkEvent(
+        kind: String,
+        claimSeq: Long,
+        withSeq: Long?,
+        playerId: String,
+        atMs: Long,
+    ): Long =
+        connection
+            .prepareStatement(
+                "INSERT INTO link_events(kind, claim_seq, with_seq, player_id, at) VALUES (?, ?, ?, ?, ?) RETURNING seq",
+            ).use { st ->
+                st.setString(1, kind)
+                st.setLong(2, claimSeq)
+                st.setObject(3, withSeq)
+                st.setString(4, playerId)
+                st.setLong(5, atMs)
+                st.executeQuery().use { rs ->
+                    check(rs.next()) { "no seq returned" }
+                    rs.getLong(1)
+                }
+            }
+
+    /** Every link event, in seq order. */
+    fun loadLinkEvents(): List<LinkEventDto> =
+        query("SELECT seq, kind, claim_seq, with_seq, player_id, at FROM link_events ORDER BY seq") {
+            LinkEventDto(
+                seq = it.getLong(1),
+                kind = it.getString(2),
+                claimSeq = it.getLong(3),
+                withSeq = it.getLong(4).takeUnless { _ -> it.wasNull() },
+                playerId = it.getString(5),
+                atMs = it.getLong(6),
+            )
         }
 
     /** For tests and checks: one integer PRAGMA or query value. */
@@ -278,9 +329,17 @@ class Store private constructor(
     }
 
     companion object {
-        const val SCHEMA_VERSION = 3
+        const val SCHEMA_VERSION = 4
 
         private val startsSerializer = ListSerializer(Int.serializer())
+
+        /** Append-only: `void` makes a claim solo, `join` links it to `with_seq`; the last event per claim wins. */
+        private val LINK_EVENTS =
+            """
+            CREATE TABLE link_events(seq INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL,
+              claim_seq INTEGER NOT NULL REFERENCES claims(seq), with_seq INTEGER REFERENCES claims(seq),
+              player_id TEXT NOT NULL REFERENCES players(id), at INTEGER NOT NULL)
+            """.trimIndent()
 
         /** The statements that take the schema from version k to k + 1. */
         private val MIGRATIONS =
@@ -299,6 +358,13 @@ class Store private constructor(
                             "SELECT id, name, name_key, color, created_at, registration_hash FROM players",
                         "DROP TABLE players",
                         "ALTER TABLE players_new RENAME TO players",
+                    ),
+                // Joint runs: the link of a claim to its group's root, and the link events (disputes, later joins)
+                3 to
+                    listOf(
+                        "ALTER TABLE claims ADD COLUMN joint_with INTEGER REFERENCES claims(seq)",
+                        "ALTER TABLE claims ADD COLUMN joint_kind TEXT",
+                        LINK_EVENTS,
                     ),
             )
 
@@ -321,8 +387,9 @@ class Store private constructor(
                 """
                 CREATE TABLE claims(seq INTEGER PRIMARY KEY AUTOINCREMENT, player_id TEXT NOT NULL REFERENCES players(id),
                   run_id TEXT NOT NULL UNIQUE REFERENCES runs(id), accepted_at INTEGER NOT NULL,
-                  geometry_json TEXT NOT NULL)
+                  geometry_json TEXT NOT NULL, joint_with INTEGER REFERENCES claims(seq), joint_kind TEXT)
                 """.trimIndent(),
+                LINK_EVENTS,
             )
 
         /** Opens (or creates) the database at [path] in WAL mode and brings its schema up to date. */
@@ -348,8 +415,10 @@ class Store private constructor(
     }
 }
 
-/** A claim to insert with its run. */
+/** A claim to insert with its run; [jointWith]/[jointKind] when the server matched it as a joint run. */
 data class ClaimInsert(
     val acceptedAtMs: Long,
     val geometryJson: String,
+    val jointWith: Long? = null,
+    val jointKind: String? = null,
 )

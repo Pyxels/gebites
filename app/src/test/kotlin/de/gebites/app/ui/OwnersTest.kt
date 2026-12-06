@@ -43,4 +43,38 @@ class OwnersTest {
         assertEquals(listOf("a" to "Ann", "b" to "Bob"), listOf(a.id to a.name, b.id to b.name))
         assertTrue(a != b)
     }
+
+    @Test
+    fun groupsPutMeFirstThenByName() {
+        val bob = PlayerDto("t", "bob", 3)
+        val owners = Owners(listOf(ann, bob, me), me)
+        val group =
+            owners.resolveGroup(
+                de.gebites.core.territory.OwnerSet
+                    .of("t", "a", "m"),
+            )
+        assertEquals("a+m+t", group.key)
+        assertEquals(listOf("m", "a", "t"), group.members.map { it.id })
+        assertEquals(false, group.isSolo)
+        assertTrue(
+            owners
+                .resolveGroup(
+                    de.gebites.core.territory.OwnerSet
+                        .solo("a"),
+                ).isSolo,
+        )
+    }
+
+    @Test
+    fun groupLabels() {
+        val m = OwnerUi("m", null, 0, true)
+        val t = OwnerUi("t", "bob", 1, false)
+        val a = OwnerUi("a", "Ann", 2, false)
+        val x = OwnerUi("x", "Cat", 3, false)
+        assertEquals("You+B", groupLabel(listOf(m, t), "You"))
+        assertEquals("A+B", groupLabel(listOf(a, t), "You"))
+        assertEquals("You+A+B", groupLabel(listOf(m, a, t), "You"))
+        assertEquals("You+3", groupLabel(listOf(m, a, t, x), "You"))
+        assertEquals(listOf("A", "3"), groupSegments(listOf(a, t, x, OwnerUi("y", "Yan", 4, false)), "You"))
+    }
 }

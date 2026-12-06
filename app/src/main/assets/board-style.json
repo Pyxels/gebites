@@ -368,10 +368,34 @@
       "id": "territory-fill",
       "type": "fill",
       "source": "territory",
+      "filter": [
+        "!",
+        [
+          "has",
+          "pattern"
+        ]
+      ],
       "paint": {
         "fill-color": [
           "get",
           "pastel"
+        ],
+        "fill-opacity": 0.88,
+        "fill-antialias": true
+      }
+    },
+    {
+      "id": "territory-stripes",
+      "type": "fill",
+      "source": "territory",
+      "filter": [
+        "has",
+        "pattern"
+      ],
+      "paint": {
+        "fill-pattern": [
+          "get",
+          "pattern"
         ],
         "fill-opacity": 0.88,
         "fill-antialias": true

@@ -16,6 +16,9 @@ const val BADGE_MIN_M2 = 5_000.0
 /**
  * What one claim did: the claim's area, the area new to the claimer (land of others included), and the area taken
  * from each other player (entries of at least [TAKEN_EPSILON_M2] only).
+ *
+ * A joint claim (see [World]) also has the group's root seq as [jointWith], the players who now own its shared part
+ * as [owners] (sorted, the claimer included; just the claimer when solo) and that part's area as [sharedM2].
  */
 data class ClaimEffect(
     val seq: Long,
@@ -23,66 +26,122 @@ data class ClaimEffect(
     val claimM2: Double,
     val gainedM2: Double,
     val takenFrom: Map<String, Double>,
+    val owners: List<String> = listOf(playerId),
+    val sharedM2: Double = 0.0,
+    val jointWith: Long? = null,
 )
 
-/** Where to draw an owner's badge: inside one of its land components. */
+/** Where to draw a badge: inside one of the land components of [owners]. */
 data class BadgePoint(
-    val ownerId: String,
+    val owners: OwnerSet,
     val lon: Double,
     val lat: Double,
     val areaM2: Double,
 )
 
-/** Who owns which land. Owners are kept sorted by id, so every device applies claims in the same order. */
+/** Where a joint claim goes: the shared part (the claim within [union]) to [owners]. */
+internal class JointTarget(
+    val owners: OwnerSet,
+    val union: MultiPolygon,
+)
+
+/**
+ * Who owns which land: a partition keyed by [OwnerSet] (solo land and co-owned land). Owner sets are kept sorted by
+ * key, so every device applies claims in the same order. A player's area is the sum over every set holding them.
+ */
 class Territory internal constructor(
-    private val owners: TreeMap<String, MultiPolygon> = TreeMap(),
+    private val owners: TreeMap<OwnerSet, MultiPolygon> = TreeMap(),
+    private val setAreas: TreeMap<OwnerSet, Double> = TreeMap(),
     private val areas: TreeMap<String, Double> = TreeMap(),
 ) {
-    val byOwner: Map<String, MultiPolygon> get() = owners
+    val byOwner: Map<OwnerSet, MultiPolygon> get() = owners
 
-    /** The land area per owner, owners without land left out. */
+    /** The land area per player (co-owned land counts fully for each owner), players without land left out. */
     val areasM2: Map<String, Double> get() = areas
 
     fun areaM2(playerId: String): Double = areas[playerId] ?: 0.0
 
     /** A copy that later claims do not change (geometries are shared; they are never mutated). */
-    fun snapshot(): Territory = Territory(TreeMap(owners), TreeMap(areas))
+    fun snapshot(): Territory = Territory(TreeMap(owners), TreeMap(setAreas), TreeMap(areas))
 
     internal fun apply(
         seq: Long,
         playerId: String,
         g: MultiPolygon,
+        joint: JointTarget? = null,
+        jointWith: Long? = null,
     ): ClaimEffect {
-        val takenFrom = TreeMap<String, Double>()
+        val solo = OwnerSet.solo(playerId)
         val envelope = g.envelopeInternal
-        for ((other, land) in owners.entries.toList()) {
-            if (other == playerId || !land.envelopeInternal.intersects(envelope)) continue
-            val taken = Areas.m2(Geo.intersection(land, g))
-            set(other, Geo.difference(land, g))
-            if (taken >= TAKEN_EPSILON_M2) takenFrom[other] = taken
+        val parts =
+            if (joint == null) {
+                listOf(solo to g)
+            } else {
+                listOf(joint.owners to Geo.intersection(g, joint.union), solo to Geo.difference(g, joint.union))
+            }
+        val held =
+            owners.entries
+                .filter { (k, land) -> playerId in k && land.envelopeInternal.intersects(envelope) }
+                .map { it.value }
+        val heldBefore = held.singleOrNull() ?: Geo.unionAll(held)
+        val gained = Areas.m2(Geo.difference(g, heldBefore))
+        val taken = TreeMap<String, Double>()
+        for ((target, region) in parts) {
+            if (region.isEmpty) continue
+            val regionEnvelope = region.envelopeInternal
+            for ((other, land) in owners.entries.toList()) {
+                if (other == target || !land.envelopeInternal.intersects(regionEnvelope)) continue
+                val losers = other.ids.filter { it !in target }
+                if (losers.isNotEmpty()) {
+                    val piece = Areas.m2(Geo.intersection(land, region))
+                    for (id in losers) taken[id] = (taken[id] ?: 0.0) + piece
+                }
+                set(other, Geo.difference(land, region))
+            }
+            set(target, Geo.union(owners[target] ?: Geo.EMPTY, region))
         }
-        val before = owners[playerId] ?: Geo.EMPTY
-        val gained = Areas.m2(Geo.difference(g, before))
-        set(playerId, Geo.union(before, g))
-        return ClaimEffect(seq, playerId, Areas.m2(g), gained, takenFrom)
+        val shared = if (joint == null) 0.0 else Areas.m2(parts[0].second)
+        val sharedOwners = joint?.owners?.ids ?: solo.ids
+        return ClaimEffect(
+            seq,
+            playerId,
+            Areas.m2(g),
+            gained,
+            taken.filterValues { it >= TAKEN_EPSILON_M2 },
+            sharedOwners,
+            shared,
+            jointWith,
+        )
     }
 
     private fun set(
-        playerId: String,
+        key: OwnerSet,
         land: MultiPolygon,
     ) {
         if (land.isEmpty) {
-            owners.remove(playerId)
-            areas.remove(playerId)
+            if (owners.remove(key) == null) return
+            setAreas.remove(key)
         } else {
-            owners[playerId] = land
-            areas[playerId] = Areas.m2(land)
+            owners[key] = land
+            setAreas[key] = Areas.m2(land)
+        }
+        // Sums in key order, so every device gets the same doubles
+        for (id in key.ids) {
+            var sum = 0.0
+            var any = false
+            for ((k, a) in setAreas) {
+                if (id in k) {
+                    sum += a
+                    any = true
+                }
+            }
+            if (any) areas[id] = sum else areas.remove(id)
         }
     }
 
     /**
-     * One badge per land component of at least [minM2], and always one in each owner's largest component. The point
-     * is an interior point, so it lies inside even for polygons with holes.
+     * One badge per land component of at least [minM2], and always one in each owner set's largest component. The
+     * point is an interior point, so it lies inside even for polygons with holes.
      */
     fun badgePoints(minM2: Double = BADGE_MIN_M2): List<BadgePoint> =
         owners.flatMap { (owner, land) ->

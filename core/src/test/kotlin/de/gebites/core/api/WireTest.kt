@@ -92,4 +92,27 @@ class WireTest {
         assertEquals(nameKey("\u00C4ra"), nameKey("A\u0308RA"))
         assertEquals(nameKey("Strasse"), nameKey("STRAßE"))
     }
+
+    @Test
+    fun jointKeysAreOptional() {
+        val json = GebitesJson.encodeToString(ClaimDto.serializer(), claim)
+        assertFalse("joint" in json)
+        // An old claim without the keys decodes as solo
+        assertNull(GebitesJson.decodeFromString(ClaimDto.serializer(), json).jointWith)
+        val joint = claim.copy(jointWith = 1, jointKind = JointKind.TOGETHER)
+        assertEquals(
+            joint,
+            GebitesJson.decodeFromString(ClaimDto.serializer(), roundTrip(ClaimDto.serializer(), joint)),
+        )
+        val result = UploadResult("r1", 1, joint, 1.0, 1.0, jointWith = 1, sharedWith = listOf("p2"), sharedM2 = 0.5)
+        roundTrip(UploadResult.serializer(), result)
+        assertFalse("shared" in GebitesJson.encodeToString(UploadResult.serializer(), UploadResult("r1", 0)))
+    }
+
+    @Test
+    fun linkEventsRoundTrip() {
+        roundTrip(LinkEventDto.serializer(), LinkEventDto(4, "void", 3, null, "p1", 5))
+        roundTrip(LinkEventDto.serializer(), LinkEventDto(5, "join", 3, 1, "p1", 6))
+        assertEquals("""{"claimSeq":3}""", roundTrip(VoidLinkRequest.serializer(), VoidLinkRequest(3)))
+    }
 }

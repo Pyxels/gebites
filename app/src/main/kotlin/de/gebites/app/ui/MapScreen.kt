@@ -369,9 +369,12 @@ fun MessageCard(
 
             is UiMessage.LandTaken -> {
                 if (message.takers == 1) {
+                    val pairFormat = stringResource(R.string.names_pair)
+                    val names =
+                        joinNames(message.names) { a, b -> String.format(java.util.Locale.ROOT, pairFormat, a, b) }
                     stringResource(
                         R.string.land_taken_by,
-                        message.name ?: stringResource(R.string.land_taken_someone),
+                        names.ifEmpty { stringResource(R.string.land_taken_someone) },
                         formatHa(message.m2),
                     )
                 } else {
@@ -382,6 +385,18 @@ fun MessageCard(
                         formatHa(message.m2),
                     )
                 }
+            }
+
+            UiMessage.Disputed -> {
+                stringResource(R.string.disputed_message)
+            }
+
+            UiMessage.DisputeClosed -> {
+                stringResource(R.string.dispute_closed_message)
+            }
+
+            UiMessage.DisputeFailed -> {
+                stringResource(R.string.dispute_failed_message)
             }
         }
     NoticeCard(text, modifier)

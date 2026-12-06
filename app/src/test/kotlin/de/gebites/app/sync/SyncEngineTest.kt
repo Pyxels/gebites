@@ -6,6 +6,7 @@ import de.gebites.app.account.Prefill
 import de.gebites.app.net.ApiError
 import de.gebites.app.net.GebitesApi
 import de.gebites.app.notify.LandNotifier
+import de.gebites.app.notify.SharedNotice
 import de.gebites.app.run.ClaimLog
 import de.gebites.app.run.RunStore
 import de.gebites.app.run.claimOf
@@ -13,6 +14,7 @@ import de.gebites.app.run.squareLoop
 import de.gebites.core.RecordedRun
 import de.gebites.core.api.ApiLimits
 import de.gebites.core.api.ClaimDto
+import de.gebites.core.api.LinkEventDto
 import de.gebites.core.api.PlayerDto
 import de.gebites.core.api.RegisterRequest
 import de.gebites.core.api.RegisterResponse
@@ -66,7 +68,15 @@ private class FakeNotifier(
     )
 
     val shown = ArrayList<Shown>()
+    val shared = ArrayList<SharedNotice>()
     var cleared = 0
+
+    override fun showShared(
+        notice: SharedNotice,
+        players: List<PlayerDto>,
+    ) {
+        shared += notice
+    }
 
     override fun show(
         totals: Map<String, Double>,
@@ -74,6 +84,12 @@ private class FakeNotifier(
         players: List<PlayerDto>,
     ) {
         shown += Shown(totals, fresh, players, persistedSeq())
+    }
+
+    val cancelledShared = ArrayList<Long>()
+
+    override fun cancelShared(claimSeq: Long) {
+        cancelledShared += claimSeq
     }
 
     override fun clear() {
@@ -129,6 +145,31 @@ private class FakeApi : GebitesApi {
         claimCalls += after
         failClaims(after)?.let { throw it }
         return claims.filter { it.seq > after }.take(limit)
+    }
+
+    var links: List<LinkEventDto> = emptyList()
+    val linkCalls = ArrayList<Long>()
+
+    /** An older server has no link events. */
+    var linksMissing = false
+    var failVoid: ApiError? = null
+    val voided = ArrayList<Long>()
+
+    override fun links(
+        after: Long,
+        limit: Int,
+    ): List<LinkEventDto> {
+        linkCalls += after
+        if (linksMissing) throw ApiError.Http(404, "http_404")
+        return links.filter { it.seq > after }.take(limit)
+    }
+
+    override fun voidLink(claimSeq: Long): LinkEventDto {
+        failVoid?.let { throw it }
+        voided += claimSeq
+        val event = LinkEventDto((links.lastOrNull()?.seq ?: 0) + 1, "void", claimSeq, null, "p1", 0)
+        links = links + event
+        return event
     }
 }
 
@@ -650,5 +691,108 @@ class SyncEngineTest {
         assertEquals(ApiLimits.CLAIMS_PAGE + 2L, syncStore.state.value.lastNotifiedSeq)
         engine.syncOnce()
         assertEquals(1, notifier.shown.size)
+    }
+
+    /** Bob's run (seq 2) was matched as run together with my claim (seq 1). */
+    private fun bobRunsWithMe() {
+        api.claims = api.claims + claimOf(2, playerId = "p2").copy(jointWith = 1, jointKind = "together")
+    }
+
+    @Test
+    fun linkEventsArePulledAfterTheClaims() {
+        api.claims = listOf(claimOf(1))
+        bobRunsWithMe()
+        engine.syncOnce()
+        assertEquals(1, claimLog.state.value.groups.size)
+        api.links = listOf(LinkEventDto(1, "void", 2, null, "p2", 5))
+        engine.syncOnce()
+        assertEquals(listOf(0L, 0L), api.linkCalls)
+        assertTrue(
+            claimLog.state.value.groups
+                .isEmpty(),
+        )
+        assertEquals(1L, claimLog.lastLinkSeq)
+        // Bob's later claim wins the overlap again
+        assertTrue(
+            claimLog.state.value.territory
+                .areaM2("p1") < 1_000,
+        )
+        assertEquals(SyncStatus.Idle, engine.status.value)
+    }
+
+    @Test
+    fun anOlderServerWithoutLinksIsFine() {
+        api.linksMissing = true
+        api.claims = listOf(claimOf(1))
+        engine.syncOnce()
+        assertEquals(SyncStatus.Idle, engine.status.value)
+        assertEquals(now, engine.lastOkMs.value)
+        assertEquals(1L, claimLog.lastSeq)
+    }
+
+    @Test
+    fun sharedLandIsNotifiedEvenInTheForeground() {
+        api.players = listOf(PlayerDto("p1", "Ann", 0), bob)
+        api.claims = listOf(claimOf(1))
+        engine.syncOnce()
+        foreground = true
+        bobRunsWithMe()
+        engine.syncOnce()
+        val notice = notifier.shared.single()
+        assertEquals(2L, notice.claimSeq)
+        assertEquals(listOf("p2"), notice.partnerIds)
+        // My claim is the root: "we didn't run together" voids Bob's link
+        assertEquals(2L, notice.disputeSeq)
+        assertTrue(notice.disputable)
+        assertEquals(40_000.0, notice.m2, 400.0)
+        // Shared land taken from nobody: no land taken notice
+        assertTrue(notifier.shown.isEmpty())
+        engine.syncOnce()
+        assertEquals(1, notifier.shared.size)
+    }
+
+    @Test
+    fun aDisputeVoidsAndReplaysAtOnce() {
+        api.claims = listOf(claimOf(1))
+        bobRunsWithMe()
+        engine.syncOnce()
+        assertEquals(DisputeOutcome.Ok, runBlocking { engine.dispute(2) })
+        assertEquals(listOf(2L), api.voided)
+        assertTrue(
+            claimLog.state.value.groups
+                .isEmpty(),
+        )
+        api.failVoid = ApiError.Http(409, "dispute_closed")
+        assertEquals(DisputeOutcome.Closed, runBlocking { engine.dispute(2) })
+        api.failVoid = ApiError.Http(403, "not_member")
+        assertEquals(DisputeOutcome.NotAllowed, runBlocking { engine.dispute(2) })
+        // An older server
+        api.failVoid = ApiError.Http(404, "http_404")
+        assertEquals(DisputeOutcome.Failed, runBlocking { engine.dispute(2) })
+        api.failVoid = ApiError.Network(IOException("gone"))
+        assertEquals(DisputeOutcome.Failed, runBlocking { engine.dispute(2) })
+    }
+
+    @Test
+    fun aDisputePullsTheEventsBeforeItsOwn() {
+        api.claims = listOf(claimOf(1))
+        bobRunsWithMe()
+        val other = { seq: Long -> LinkEventDto(seq, "void", 99, null, "p3", seq) }
+        api.links = (1L..5L).map(other)
+        engine.syncOnce()
+        assertEquals(5L, claimLog.lastLinkSeq)
+        // Others disputed meanwhile (6, 7); the server answers the void with 8
+        api.links = api.links + other(6) + other(7)
+        assertEquals(DisputeOutcome.Ok, runBlocking { engine.dispute(2, noticeSeq = 2) })
+        assertEquals(
+            (1L..8L).toList(),
+            claimLog.state.value.links
+                .map { it.seq },
+        )
+        assertTrue(
+            claimLog.state.value.groups
+                .isEmpty(),
+        )
+        assertEquals(listOf(2L), notifier.cancelledShared)
     }
 }

@@ -17,6 +17,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -28,6 +29,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
 import de.gebites.app.R
 import de.gebites.app.ui.theme.ButtonTextStyle
 import de.gebites.app.ui.theme.LocalGebitesColors
@@ -36,11 +38,15 @@ import de.gebites.app.ui.theme.boardText
 
 private val SummaryCardShape = RoundedCornerShape(20.dp)
 
-/** After a saved run: the land it gained, from whom, and Done. The map behind frames the run. */
+/**
+ * After a saved run: the land it gained, from whom, with whom it is shared, and Done. The map behind frames the run.
+ * [onDispute] is "we didn't run together" for the shared run's link.
+ */
 @Composable
 fun SummaryScreen(
     summary: RunSummary,
     onDone: () -> Unit,
+    onDispute: (Long) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalGebitesColors.current
@@ -138,6 +144,22 @@ fun SummaryScreen(
                 )
                 summary.takenFrom.forEach { (owner, m2) -> TakenRow(owner, m2) }
             }
+            if (summary.sharedWith.isNotEmpty()) {
+                SharedRow(summary.sharedWith, summary.sharedM2, Modifier.padding(top = 6.dp))
+                val seq = summary.disputeSeq
+                if (seq != null && summary.disputable) {
+                    TextButton(onClick = { onDispute(seq) }, Modifier.align(Alignment.End)) {
+                        Text(stringResource(R.string.dispute_action), style = MaterialTheme.typography.labelLarge)
+                    }
+                }
+            }
+            if (summary.disputed) {
+                Text(
+                    stringResource(R.string.summary_disputed),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colors.inkSecondary,
+                )
+            }
             DoneButton(onDone, Modifier.padding(top = 10.dp))
         }
     }
@@ -199,6 +221,91 @@ private fun TakenRow(
             style = MaterialTheme.typography.titleMedium,
             color = colors.ink,
         )
+    }
+}
+
+/** "Shared with Bob": the partners' badges side by side, their names, and the shared hectares. */
+@Composable
+private fun SharedRow(
+    partners: List<OwnerUi>,
+    m2: Double,
+    modifier: Modifier = Modifier,
+) {
+    val colors = LocalGebitesColors.current
+    val you = stringResource(R.string.you)
+    val pairFormat = stringResource(R.string.names_pair)
+    val names =
+        joinNames(partners.map { it.name ?: you }) { a, b -> String.format(java.util.Locale.ROOT, pairFormat, a, b) }
+    Row(
+        modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Row(horizontalArrangement = Arrangement.spacedBy((-8).dp)) {
+            partners.forEach { owner ->
+                Box(
+                    Modifier
+                        .size(30.dp)
+                        .background(Color(owner.color.base), CircleShape)
+                        .border(2.dp, colors.surface, CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        (owner.name ?: you).take(1).uppercase(),
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.W900),
+                        color = Color(owner.color.badgeText),
+                    )
+                }
+            }
+        }
+        Text(
+            stringResource(R.string.shared_with, names),
+            Modifier.weight(1f),
+            style = MaterialTheme.typography.bodyLarge,
+            color = colors.ink,
+        )
+        Text(
+            stringResource(R.string.ha_value, formatHa(m2)),
+            style = MaterialTheme.typography.titleMedium,
+            color = colors.ink,
+        )
+    }
+}
+
+/** Confirms "we didn't run together" before the link is voided. */
+@Composable
+fun DisputeDialog(
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val colors = LocalGebitesColors.current
+    Dialog(onDismissRequest = onDismiss) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .boardCard(colors, SummaryCardShape)
+                .padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text(
+                stringResource(R.string.dispute_confirm_title),
+                style = boardText(22.sp, FontWeight.W900),
+                color = colors.ink,
+            )
+            Text(
+                stringResource(R.string.dispute_confirm_text),
+                style = MaterialTheme.typography.bodyMedium,
+                color = colors.ink,
+            )
+            Row(Modifier.align(Alignment.End)) {
+                TextButton(onClick = onDismiss) {
+                    Text(stringResource(R.string.cancel), style = MaterialTheme.typography.labelLarge)
+                }
+                TextButton(onClick = onConfirm) {
+                    Text(stringResource(R.string.dispute_confirm), style = MaterialTheme.typography.labelLarge)
+                }
+            }
+        }
     }
 }
 

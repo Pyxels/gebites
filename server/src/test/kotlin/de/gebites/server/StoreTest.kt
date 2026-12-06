@@ -1,5 +1,6 @@
 package de.gebites.server
 
+import de.gebites.core.api.LinkEventDto
 import org.junit.Rule
 import org.junit.rules.TemporaryFolder
 import java.sql.DriverManager
@@ -28,7 +29,7 @@ class StoreTest {
     fun walAndSchemaVersion() {
         Store.open(path).use { store ->
             assertEquals("wal", store.scalar("PRAGMA journal_mode"))
-            assertEquals("3", store.scalar("PRAGMA user_version"))
+            assertEquals("${Store.SCHEMA_VERSION}", store.scalar("PRAGMA user_version"))
             assertEquals("1", store.scalar("PRAGMA foreign_keys"))
         }
     }
@@ -52,7 +53,7 @@ class StoreTest {
 
     @Test
     fun newerDatabaseIsRefused() {
-        Store.open(path).use { it.execute("PRAGMA user_version = 4") }
+        Store.open(path).use { it.execute("PRAGMA user_version = ${Store.SCHEMA_VERSION + 1}") }
         assertFailsWith<IllegalStateException> { Store.open(path) }
     }
 
@@ -81,7 +82,7 @@ class StoreTest {
             }
         }
         Store.open(path).use { store ->
-            assertEquals("3", store.scalar("PRAGMA user_version"))
+            assertEquals("${Store.SCHEMA_VERSION}", store.scalar("PRAGMA user_version"))
             assertEquals(listOf(player), store.loadPlayers())
             assertEquals(listOf(token("hash")), store.loadTokens())
             assertEquals(run("r1"), store.findRun("r1"))
@@ -165,7 +166,7 @@ class StoreTest {
         val ann = player.copy(registrationHash = "reg")
         val bob = PlayerRow("p2", "Bob", 1, 2)
         Store.open(path).use { store ->
-            assertEquals("3", store.scalar("PRAGMA user_version"))
+            assertEquals("${Store.SCHEMA_VERSION}", store.scalar("PRAGMA user_version"))
             assertEquals("1", store.scalar("PRAGMA foreign_keys"))
             assertEquals(listOf(ann, bob), store.loadPlayers())
             assertEquals(listOf(token("hash"), token("hash2", "p2").copy(createdAtMs = 2)), store.loadTokens())
@@ -182,6 +183,78 @@ class StoreTest {
             // Foreign keys are live again
             assertFailsWith<SQLException> { store.insertToken(token("h6", "ghost")) }
             assertEquals(2L, store.insertRun(run("r2"), ClaimInsert(6, "[]")))
+        }
+    }
+
+    @Test
+    fun jointLinksAreStored() {
+        Store.open(path).use { store ->
+            store.insertPlayer(player, token("hash"))
+            store.insertPlayer(PlayerRow("p2", "Bob", 1, 2), token("h2", "p2"))
+            assertEquals(1L, store.insertRun(run("r1"), ClaimInsert(5, "[]")))
+            val bobRun = run("r2").copy(playerId = "p2")
+            assertEquals(2L, store.insertRun(bobRun, ClaimInsert(6, "[]", jointWith = 1, jointKind = "together")))
+            // A link must point at a claim
+            assertFailsWith<SQLException> {
+                store.insertRun(run("r3"), ClaimInsert(7, "[]", jointWith = 99, jointKind = "course"))
+            }
+        }
+        Store.open(path).use { store ->
+            assertEquals(
+                listOf(ClaimRow(1, "p1", "r1", 5, "[]"), ClaimRow(2, "p2", "r2", 6, "[]", 1, "together")),
+                store.loadClaims(),
+            )
+        }
+    }
+
+    @Test
+    fun linkEventsAreAppended() {
+        Store.open(path).use { store ->
+            store.insertPlayer(player, token("hash"))
+            store.insertRun(run("r1"), ClaimInsert(5, "[]"))
+            store.insertRun(run("r2"), ClaimInsert(6, "[]", jointWith = 1, jointKind = "course"))
+            assertEquals(1L, store.insertLinkEvent("void", 2, null, "p1", 10))
+            // The same claim again (void, join, void): not unique
+            assertEquals(2L, store.insertLinkEvent("join", 2, 1, "p1", 11))
+            assertFailsWith<SQLException> { store.insertLinkEvent("void", 99, null, "p1", 12) }
+            assertFailsWith<SQLException> { store.insertLinkEvent("void", 2, null, "ghost", 12) }
+        }
+        Store.open(path).use { store ->
+            assertEquals(
+                listOf(LinkEventDto(1, "void", 2, null, "p1", 10), LinkEventDto(2, "join", 2, 1, "p1", 11)),
+                store.loadLinkEvents(),
+            )
+        }
+    }
+
+    @Test
+    fun version3IsMigrated() {
+        // A version 3 database: claims without links, no link events
+        DriverManager.getConnection("jdbc:sqlite:$path").use { c ->
+            c.createStatement().use { st ->
+                V1_SCHEMA
+                    .map {
+                        it.replace(
+                            "color INTEGER NOT NULL UNIQUE",
+                            "color INTEGER NOT NULL",
+                        )
+                    }.forEach(st::execute)
+                st.execute("ALTER TABLE runs ADD COLUMN segment_starts TEXT NOT NULL DEFAULT '[]'")
+                st.execute("INSERT INTO players VALUES ('p1', 'Ann', 'ann', 0, 1, NULL)")
+                st.execute("INSERT INTO runs VALUES ('r1', 'p1', 1, 2, 3, 0, 1, '[]', '[]')")
+                st.execute(
+                    "INSERT INTO claims(player_id, run_id, accepted_at, geometry_json) VALUES ('p1', 'r1', 5, '[]')",
+                )
+                st.execute("PRAGMA user_version = 3")
+            }
+        }
+        Store.open(path).use { store ->
+            assertEquals("4", store.scalar("PRAGMA user_version"))
+            assertEquals(listOf(ClaimRow(1, "p1", "r1", 5, "[]")), store.loadClaims())
+            assertEquals(emptyList(), store.loadLinkEvents())
+            assertEquals(2L, store.insertRun(run("r2"), ClaimInsert(6, "[]", 1, "together")))
+            assertEquals(1L, store.insertLinkEvent("void", 2, null, "p1", 7))
+            assertEquals("0", store.scalar("SELECT count(*) FROM pragma_foreign_key_check"))
         }
     }
 }

@@ -1,6 +1,7 @@
 package de.gebites.app.notify
 
 import de.gebites.core.territory.ClaimEffect
+import de.gebites.core.territory.OwnerSet
 
 /** Which land other players took from this one, for the notifications. Pure. */
 object TakenNotices {
@@ -8,8 +9,9 @@ object TakenNotices {
     const val MIN_M2 = 100.0
 
     /**
-     * The land taken from [meId] per taker id (m²) by the [effects] after [lastNotifiedSeq]: own claims do not count,
-     * and totals under [min] are dropped.
+     * The land taken from [meId] per taker (m²) by the [effects] after [lastNotifiedSeq]: claims [meId] co-owns do not
+     * count, and totals under [min] are dropped. A taker is a key: the player id, or for a joint run the
+     * [OwnerSet.key] of its owners ("id1+id2").
      */
     fun collect(
         effects: Collection<ClaimEffect>,
@@ -19,9 +21,10 @@ object TakenNotices {
     ): Map<String, Double> {
         val totals = LinkedHashMap<String, Double>()
         for (e in effects.sortedBy { it.seq }) {
-            if (e.seq <= lastNotifiedSeq || e.playerId == meId) continue
+            if (e.seq <= lastNotifiedSeq || e.playerId == meId || meId in e.owners) continue
             val m2 = e.takenFrom[meId] ?: continue
-            totals[e.playerId] = (totals[e.playerId] ?: 0.0) + m2
+            val taker = OwnerSet.of(e.owners).key
+            totals[taker] = (totals[taker] ?: 0.0) + m2
         }
         return totals.filterValues { it >= min }
     }

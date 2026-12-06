@@ -22,11 +22,14 @@ import de.gebites.app.net.ApiError
 import de.gebites.app.net.GebitesApi
 import de.gebites.app.net.ServerUrl
 import de.gebites.app.net.normalizeServerUrl
+import de.gebites.app.notify.SharedNotices
 import de.gebites.app.run.ClaimLog
+import de.gebites.app.run.ClaimState
 import de.gebites.app.run.RecordingState
 import de.gebites.app.run.RunRecorder
 import de.gebites.app.run.RunStore
 import de.gebites.app.run.StopResult
+import de.gebites.app.sync.DisputeOutcome
 import de.gebites.app.sync.JoinResult
 import de.gebites.app.sync.SyncData
 import de.gebites.app.sync.SyncEngine
@@ -41,8 +44,10 @@ import de.gebites.core.api.PlayerDto
 import de.gebites.core.api.normalizeName
 import de.gebites.core.geo.Geo
 import de.gebites.core.geo.GeoCodec
+import de.gebites.core.joint.LinkEvents
 import de.gebites.core.loop.LoopDetector
 import de.gebites.core.territory.ClaimEffect
+import de.gebites.core.territory.OwnerSet
 import de.gebites.core.territory.World
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -81,14 +86,23 @@ sealed interface UiMessage {
     data object ColorChangeFailed : UiMessage
 
     /**
-     * Land was taken while the app was open: [takers] players took [m2] in all; with one taker, [name] is theirs
-     * (null when the player list does not know them yet).
+     * Land was taken while the app was open: [takers] players (or groups of a joint run) took [m2] in all; with one
+     * taker, [names] are theirs (empty when the player list does not know them yet).
      */
     data class LandTaken(
-        val name: String?,
+        val names: List<String>,
         val m2: Double,
         val takers: Int,
     ) : UiMessage
+
+    /** "We didn't run together" went through: both runs count as run alone. */
+    data object Disputed : UiMessage
+
+    /** Too late to dispute (24 hours after the link). */
+    data object DisputeClosed : UiMessage
+
+    /** The dispute did not go through (offline, not allowed, an older server). */
+    data object DisputeFailed : UiMessage
 }
 
 /** Location permission is missing or only approximate; [openSettings] when asking again will not help. */
@@ -125,6 +139,14 @@ data class RunSummary(
     /** The part of the claim that was yours already. */
     val alreadyOwnedM2: Double,
     val takenFrom: List<Pair<OwnerUi, Double>>,
+    /** The other runners the server found this run was run with; their shared land is [sharedM2]. */
+    val sharedWith: List<OwnerUi> = emptyList(),
+    val sharedM2: Double = 0.0,
+    /** The link "we didn't run together" voids (this run's claim), and whether that is still possible. */
+    val disputeSeq: Long? = null,
+    val disputable: Boolean = false,
+    /** The run was shared and is run alone now (disputed). */
+    val disputed: Boolean = false,
     /** The run's points, for the map behind. */
     val track: List<TrackPoint>,
     /** Where [track] resumed after a pause. */
@@ -191,6 +213,8 @@ data class UiState(
     val pendingLand: List<MultiPolygon> = emptyList(),
     /** The server's players as of the last sync, for the colour picker. */
     val players: List<PlayerDto> = emptyList(),
+    /** "We didn't run together" waits for confirmation: the claim seq whose link it voids. */
+    val disputeConfirm: Long? = null,
 ) {
     /**
      * Recording shows the Run screen; else First start until registered; else a pending summary; else the open
@@ -274,6 +298,10 @@ class MainViewModel(
     private val summaryDraft = MutableStateFlow<SummaryDraft?>(null)
     private val leaderboardOpen = MutableStateFlow(false)
     private val importOpen = MutableStateFlow(false)
+    private val disputeConfirm = MutableStateFlow<Long?>(null)
+
+    /** The "shared" notification the dispute waiting for confirmation came from. */
+    private var disputeNotice: Long? = null
     private val mutableImport = MutableStateFlow(ImportUi())
     private val consentRequests = Channel<String>(Channel.BUFFERED)
     private val joinedEvents = Channel<Unit>(Channel.CONFLATED)
@@ -334,7 +362,9 @@ class MainViewModel(
             }.flowOn(Dispatchers.Default)
 
     private val summary =
-        combine(summaryDraft, syncStore.state, owners) { draft, data, owners -> draft?.toSummary(data, owners) }
+        combine(summaryDraft, syncStore.state, owners, claimLog.state) { draft, data, owners, claims ->
+            draft?.toSummary(data, owners, claims, clock())
+        }
 
     val ui: StateFlow<UiState> =
         combine(
@@ -345,6 +375,7 @@ class MainViewModel(
                 pendingRuns,
                 pendingLand,
                 syncStore.state.map { it.players }.distinctUntilChanged(),
+                disputeConfirm,
                 ::SyncPart,
             ),
         ) { state, part, syncPart ->
@@ -358,6 +389,7 @@ class MainViewModel(
                 pendingCount = syncPart.pending.size,
                 pendingLand = syncPart.land,
                 players = syncPart.players,
+                disputeConfirm = syncPart.disputeConfirm,
             )
         }.stateIn(
             viewModelScope,
@@ -374,12 +406,53 @@ class MainViewModel(
 
     private fun landTakenMessage(totals: Map<String, Double>): UiMessage.LandTaken? {
         val top = totals.maxByOrNull { it.value } ?: return null
-        val name =
-            owners.value
-                .resolve(top.key)
-                .name
-                ?.takeUnless { it == UNKNOWN_NAME }
-        return UiMessage.LandTaken(name, totals.values.sum(), totals.size)
+        // A taker key is a player id, or the ids of a joint run's owners
+        val names =
+            OwnerSet
+                .parse(top.key)
+                .ids
+                .map { owners.value.resolve(it).name }
+        val known = if (names.any { it == null || it == UNKNOWN_NAME }) emptyList() else names.filterNotNull()
+        return UiMessage.LandTaken(known, totals.values.sum(), totals.size)
+    }
+
+    /**
+     * "We didn't run together" for the link of claim [seq] (summary, or the notification of claim [noticeSeq]): asks
+     * to confirm first. When the log already shows the window closed (a summary left open for long), says so instead.
+     */
+    fun requestDispute(
+        seq: Long,
+        noticeSeq: Long? = null,
+    ) {
+        val state = claimLog.state.value
+        if (state.linkedAt[seq] != null && !SharedNotices.isDisputable(state, seq, clock())) {
+            show(UiMessage.DisputeClosed, LAND_MESSAGE_MS)
+            return
+        }
+        disputeNotice = noticeSeq
+        disputeConfirm.value = seq
+    }
+
+    fun cancelDispute() {
+        disputeConfirm.value = null
+        disputeNotice = null
+    }
+
+    /** Confirmed: voids the link on the server; a notice says how it went. */
+    fun confirmDispute() {
+        val seq = disputeConfirm.value ?: return
+        val notice = disputeNotice
+        disputeConfirm.value = null
+        disputeNotice = null
+        viewModelScope.launch {
+            val message =
+                when (sync.dispute(seq, notice)) {
+                    DisputeOutcome.Ok -> UiMessage.Disputed
+                    DisputeOutcome.Closed -> UiMessage.DisputeClosed
+                    DisputeOutcome.NotAllowed, DisputeOutcome.Failed -> UiMessage.DisputeFailed
+                }
+            show(message, LAND_MESSAGE_MS)
+        }
     }
 
     /** The live score, recomputed on each new claim, player change and minute; apart from [ui] for the tick. */
@@ -468,10 +541,12 @@ class MainViewModel(
         val me = identityStore.identity.value?.playerId ?: return null
         if (claim.isEmpty) return null
         return try {
-            val claims = claimLog.state.value.claims
+            val state = claimLog.state.value
+            val claims = state.claims
             val seq = (claims.lastOrNull()?.seq ?: 0) + 1
+            // Solo: only the server can match a joint run
             World
-                .replay(claims)
+                .replay(claims, state.links)
                 .apply(ClaimDto(seq, me, runId, clock(), GeoCodec.toCoords(claim)))
         } catch (_: RuntimeException) {
             // Geometry trouble: no preview, the server's numbers follow
@@ -840,12 +915,18 @@ private class SyncPart(
     val pending: List<RecordedRun>,
     val land: List<MultiPolygon>,
     val players: List<PlayerDto>,
+    val disputeConfirm: Long?,
 )
 
-/** The summary as it stands: the server's numbers once it took the run, else the preview. */
+/**
+ * The summary as it stands: once the claim is in the synced log, its effect there (so a dispute changes the summary
+ * too); else the server's numbers once it took the run; else the preview (which is always solo).
+ */
 private fun SummaryDraft.toSummary(
     data: SyncData,
     owners: Owners,
+    claims: ClaimState,
+    nowMs: Long,
 ): RunSummary {
     val result = data.results[run.id]
     val rejected = data.rejected[run.id]
@@ -855,9 +936,20 @@ private fun SummaryDraft.toSummary(
             rejected != null -> SummaryStatus.Rejected(rejected)
             else -> SummaryStatus.Pending
         }
-    val claimM2 = result?.claimM2 ?: preview?.claimM2 ?: 0.0
-    val gainedM2 = result?.gainedM2 ?: preview?.gainedM2 ?: 0.0
-    val takenFrom = result?.takenFrom ?: preview?.takenFrom.orEmpty()
+    val seq = result?.claim?.seq
+    val effect = seq?.let { claims.effects[it] }
+    val claimM2 = effect?.claimM2 ?: result?.claimM2 ?: preview?.claimM2 ?: 0.0
+    val gainedM2 = effect?.gainedM2 ?: result?.gainedM2 ?: preview?.gainedM2 ?: 0.0
+    val takenFrom = effect?.takenFrom ?: result?.takenFrom ?: preview?.takenFrom.orEmpty()
+    val joint = if (effect != null) effect.jointWith != null else result?.jointWith != null
+    val sharedIds =
+        when {
+            !joint -> emptyList()
+            effect != null -> effect.owners - effect.playerId
+            else -> result?.sharedWith.orEmpty()
+        }
+    val disputed =
+        seq != null && !joint && claims.links.lastOrNull { it.claimSeq == seq }?.kind == LinkEvents.VOID
     return RunSummary(
         runId = run.id,
         distanceM = run.distanceM,
@@ -868,6 +960,11 @@ private fun SummaryDraft.toSummary(
         // Land taken from others is part of the gain, so what was yours already is the rest of the claim
         alreadyOwnedM2 = (claimM2 - gainedM2).coerceAtLeast(0.0),
         takenFrom = takenFrom.map { (id, m2) -> owners.resolve(id) to m2 },
+        sharedWith = sharedIds.map(owners::resolve).sortedBy { it.name.orEmpty().lowercase() },
+        sharedM2 = if (joint) effect?.sharedM2 ?: result?.sharedM2 ?: 0.0 else 0.0,
+        disputeSeq = seq.takeIf { joint },
+        disputable = joint && seq != null && SharedNotices.isDisputable(claims, seq, nowMs),
+        disputed = disputed,
         track = run.points,
         trackSegmentStarts = run.segmentStarts,
         status = status,

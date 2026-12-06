@@ -47,13 +47,36 @@ with its own leaderboard.
    before.
 9. On foot only, by honor system. Nothing is enforced in v1.
 
+## Running together
+
+10. Runs by different players are joint when either
+    - (a) "together": their time windows overlap by at least half of the
+      shorter run, and the tracks are within about 30 m of each other for
+      80 % of that overlap; or
+    - (b) "same course": they started within 3 hours of each other, and each
+      track lies 90 % within about 30 m of the other.
+
+    Only claims synced within 24 hours of each other are matched. The server
+    decides, with no tagging. A third runner joins an existing group. Both
+    runs must have closed a loop.
+11. Where the partners' loops overlap the land is co-owned, and every
+    co-owner scores it fully. Each runner's own extra land stays solo.
+    Co-ownership starts when the later run syncs.
+12. Outsiders take shared land as usual. A partner's later solo run takes it
+    from the others.
+13. Any co-owner can say "we didn't run together" within 24 hours of the
+    match. Both runs then count as solo from the start (the later sync wins
+    the overlap), points included. So two rivals running the same loop an
+    hour apart share it, and the later one can dispute to restore "later
+    wins".
+
 ## Screens
 
 - Map: the shared territory in each player's color with a badge per owner, a
   compact standings strip (rank, name, points) on top, your land in hectares,
   the Run button, a button to the leaderboard.
 - Run: live track, distance, time, loops closed so far.
-- Run summary: area claimed, from whom.
+- Run summary: area claimed, from whom, shared with whom.
 - Leaderboard: this month's full standings, past months.
 - First start: name, color, invite code.
 

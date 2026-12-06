@@ -213,4 +213,21 @@ class ScoringTest {
         assertTrue(expectA > 0 && expectB > 0)
         assertTrue(e2.areas.getValue("a") < e1.areas.getValue("a"))
     }
+
+    @Test
+    fun coOwnersScoreTheSharedLandFully() {
+        val t1 = ms("2026-12-01T08:00:00Z")
+        val now = ms("2026-12-03T08:00:00Z")
+        val w =
+            World.replay(
+                listOf(
+                    ClaimDto(1, "a", "r1", t1, GeoCodec.toCoords(land(300.0))),
+                    ClaimDto(2, "b", "r2", t1 + 1_000, GeoCodec.toCoords(land(300.0)), jointWith = 1),
+                ),
+            )
+        val rows = Scoring.standings(w.timeline, dec, now).rows.associateBy { it.playerId }
+        assertEquals(rows.getValue("a").points, rows.getValue("b").points)
+        assertEquals(rows.getValue("a").areaM2, rows.getValue("b").areaM2)
+        assertTrue(rows.getValue("a").points > 0)
+    }
 }

@@ -2,6 +2,7 @@ package de.gebites.app.run
 
 import de.gebites.core.GebitesJson
 import de.gebites.core.api.ClaimDto
+import de.gebites.core.api.LinkEventDto
 import de.gebites.core.territory.ClaimEffect
 import de.gebites.core.territory.Territory
 import de.gebites.core.territory.TimelineEntry
@@ -15,11 +16,13 @@ import java.io.FileOutputStream
 import java.io.IOException
 
 private const val FILE_NAME = "claims.json"
+private const val LINKS_FILE_NAME = "links.json"
 
 /**
  * The claim log as published: the claims, a [territory] snapshot that later claims do not change, the effect of each
  * claim by seq, the area [timeline] (a copy, one entry per claim) for scoring, and a [version] that grows with each
- * change.
+ * change. Joint runs: the [links] events held, the [groups] (root seq to member seqs) and when each member was
+ * [linkedAt].
  */
 class ClaimState(
     val claims: List<ClaimDto>,
@@ -27,24 +30,34 @@ class ClaimState(
     val effects: Map<Long, ClaimEffect>,
     val timeline: List<TimelineEntry>,
     val version: Long,
-)
+    val links: List<LinkEventDto> = emptyList(),
+    val groups: Map<Long, List<Long>> = emptyMap(),
+    val linkedAt: Map<Long, Long> = emptyMap(),
+) {
+    /** The claims by seq. */
+    val claimsBySeq: Map<Long, ClaimDto> by lazy { claims.associateBy { it.seq } }
+}
 
 /**
  * The phone's copy of the server's claim log in `claims.json` under [filesDir]: claims are only ever appended as the
  * server hands them out ([append]), in seq order, and replayed with core into the territory. The phone never claims
- * itself (rule 7). Blocking; call it off the main thread.
+ * itself (rule 7). The link events (disputes of joint runs) live in `links.json` ([addLinkEvents]); they change the
+ * past, so a new one replays everything. Blocking; call it off the main thread.
  */
 class ClaimLog(
     filesDir: File,
     private val clock: () -> Long = System::currentTimeMillis,
 ) {
     private val file = File(filesDir, FILE_NAME)
+    private val linksFile = File(filesDir, LINKS_FILE_NAME)
     private val serializer = ListSerializer(ClaimDto.serializer())
+    private val linksSerializer = ListSerializer(LinkEventDto.serializer())
     private var loaded = false
 
     /** The file could neither be read nor moved aside: appending would overwrite it, so it fails. */
     private var broken = false
     private var claims: List<ClaimDto> = emptyList()
+    private var links: List<LinkEventDto> = emptyList()
     private var world = World()
     private val mutableState =
         MutableStateFlow(ClaimState(emptyList(), world.territory.snapshot(), emptyMap(), emptyList(), 0))
@@ -57,17 +70,35 @@ class ClaimLog(
             return claims.lastOrNull()?.seq ?: 0
         }
 
-    /** Reads and replays the log, once. An unreadable file is renamed aside (the next sync fetches it all again). */
+    /** The highest link event seq held; the next sync asks for the events after it. */
+    val lastLinkSeq: Long
+        @Synchronized get() {
+            load()
+            return links.lastOrNull()?.seq ?: 0
+        }
+
+    /**
+     * Reads and replays the log, once. An unreadable file is renamed aside (the next sync fetches it all again); an
+     * unreadable `links.json` too, and the claims replay without it until the sync brings the events back.
+     */
     @Synchronized
     fun load() {
         if (loaded) return
+        if (linksFile.isFile) {
+            try {
+                links = GebitesJson.decodeFromString(linksSerializer, linksFile.readText()).sortedBy { it.seq }
+            } catch (_: IOException) {
+                setLinksAside()
+            } catch (_: RuntimeException) {
+                setLinksAside()
+            }
+        }
         if (file.isFile) {
             try {
                 val read = GebitesJson.decodeFromString(serializer, file.readText())
-                val replayed = World.replay(read)
+                val replayed = World.replay(read, links)
                 claims = read.sortedBy { it.seq }
                 world = replayed
-                publish()
             } catch (_: IOException) {
                 setAside()
             } catch (_: RuntimeException) {
@@ -75,11 +106,19 @@ class ClaimLog(
                 setAside()
             }
         }
+        // Without claims the world still needs the events, for the claims appended later
+        if (claims.isEmpty()) world = World.replay(emptyList(), links)
+        if (claims.isNotEmpty() || links.isNotEmpty()) publish()
         loaded = true
     }
 
     private fun setAside() {
         broken = !file.renameTo(File(file.parentFile, "$FILE_NAME.corrupt-${clock()}"))
+    }
+
+    private fun setLinksAside() {
+        links = emptyList()
+        if (!linksFile.renameTo(File(linksFile.parentFile, "$LINKS_FILE_NAME.corrupt-${clock()}"))) linksFile.delete()
     }
 
     /**
@@ -94,9 +133,28 @@ class ClaimLog(
         val last = claims.lastOrNull()?.seq ?: 0
         val fresh = page.filter { it.seq > last }.sortedBy { it.seq }.distinctBy { it.seq }
         if (fresh.isEmpty()) return
-        write(claims + fresh)
+        write(file, serializer, claims + fresh)
         claims = claims + fresh
         fresh.forEach(world::apply)
+        publish()
+    }
+
+    /**
+     * Adds the server's link events: those already held (by seq) are dropped, the rest are written, then the whole
+     * log is replayed from the start (an event changes the past) and published. An event for a claim not held yet
+     * is kept and applies when the claim arrives.
+     */
+    @Synchronized
+    @Throws(IOException::class)
+    fun addLinkEvents(events: List<LinkEventDto>) {
+        load()
+        val known = links.mapTo(HashSet()) { it.seq }
+        val fresh = events.filter { it.seq !in known }.distinctBy { it.seq }
+        if (fresh.isEmpty()) return
+        val all = (links + fresh).sortedBy { it.seq }
+        write(linksFile, linksSerializer, all)
+        links = all
+        world = World.replay(claims, links)
         publish()
     }
 
@@ -107,26 +165,36 @@ class ClaimLog(
     @Synchronized
     @Throws(IOException::class)
     fun reset(backup: Boolean) {
+        val stamp = clock()
         if (file.exists()) {
-            val gone =
-                if (backup) file.renameTo(File(file.parentFile, "claims-solo-${clock()}.json")) else file.delete()
+            val gone = if (backup) file.renameTo(File(file.parentFile, "claims-solo-$stamp.json")) else file.delete()
             if (!gone) throw IOException("cannot move $file out of the way")
+        }
+        if (linksFile.exists()) {
+            val gone =
+                if (backup) linksFile.renameTo(File(file.parentFile, "links-solo-$stamp.json")) else linksFile.delete()
+            if (!gone) throw IOException("cannot move $linksFile out of the way")
         }
         loaded = true
         broken = false
         claims = emptyList()
+        links = emptyList()
         world = World()
         publish()
     }
 
-    private fun write(all: List<ClaimDto>) {
-        file.parentFile?.mkdirs()
-        val tmp = File(file.parentFile, "$FILE_NAME.tmp")
+    private fun <T> write(
+        target: File,
+        serializer: kotlinx.serialization.KSerializer<T>,
+        value: T,
+    ) {
+        target.parentFile?.mkdirs()
+        val tmp = File(target.parentFile, "${target.name}.tmp")
         FileOutputStream(tmp).use { out ->
-            out.write(GebitesJson.encodeToString(serializer, all).toByteArray())
+            out.write(GebitesJson.encodeToString(serializer, value).toByteArray())
             out.fd.sync()
         }
-        if (!tmp.renameTo(file)) {
+        if (!tmp.renameTo(target)) {
             tmp.delete()
             throw IOException("cannot rename $tmp")
         }
@@ -140,6 +208,12 @@ class ClaimLog(
                 world.effects.toMap(),
                 world.timeline.toList(),
                 mutableState.value.version + 1,
+                links,
+                world.groups.mapValues { it.value.toList() },
+                world.groups.values
+                    .flatten()
+                    .mapNotNull { seq -> world.linkedAt(seq)?.let { seq to it } }
+                    .toMap(),
             )
     }
 }

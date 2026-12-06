@@ -5,6 +5,8 @@ import de.gebites.core.PlayerPalette
 import de.gebites.core.TrackPoint
 import de.gebites.core.api.ApiLimits
 import de.gebites.core.api.ClaimDto
+import de.gebites.core.api.JointKind
+import de.gebites.core.api.LinkEventDto
 import de.gebites.core.api.PlayerDto
 import de.gebites.core.api.RegisterRequest
 import de.gebites.core.api.RegisterResponse
@@ -17,9 +19,13 @@ import de.gebites.core.api.normalizeName
 import de.gebites.core.geo.GeoCodec
 import de.gebites.core.geo.MultiPolygonCoords
 import de.gebites.core.imports.Imports
+import de.gebites.core.joint.JointMatcher
+import de.gebites.core.joint.LinkEvents
+import de.gebites.core.joint.MatchTrack
 import de.gebites.core.loop.LoopDetector
 import de.gebites.core.score.Scoring
 import de.gebites.core.score.Season
+import de.gebites.core.territory.ClaimEffect
 import de.gebites.core.territory.World
 import de.gebites.core.validSegmentStarts
 import kotlinx.serialization.builtins.ListSerializer
@@ -50,8 +56,12 @@ private val coordsSerializer =
 const val EXIT_DIVERGED = 70
 
 /**
- * The truth of the shared world, in memory: players, the claim log and the [World] replayed from it at start. The
- * database is written first, then memory. Every method holds one lock, except the loop detection of an upload.
+ * The truth of the shared world, in memory: players, the claim log, the link events and the [World] replayed from
+ * them at start (and again after each link event). The database is written first, then memory. Every method holds one
+ * lock, except the loop detection of an upload.
+ *
+ * Joint runs: an upload's claim is matched under the lock against other players' claims of the last
+ * [JointMatcher.CLAIM_WINDOW_MS] (see [findJoint]), so two partners uploading at once always see each other.
  *
  * When applying a claim fails after it was committed, memory and database would diverge: [onDiverged] is called
  * (in production it halts the process, so the restart replays the database; tests inject their own).
@@ -71,7 +81,14 @@ class GameService(
     private val byTokenHash = HashMap<String, String>()
     private val claims = ArrayList<ClaimDto>()
     private val claimByRun = HashMap<String, ClaimDto>()
-    private val world: World
+    private val links = ArrayList<LinkEventDto>()
+    private var world: World
+
+    /** Match tracks of recent claims by run id, so matching rarely reads tracks from the database. */
+    private val tracks =
+        object : LinkedHashMap<String, MatchTrack?>(TRACK_CACHE, 0.75f, true) {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, MatchTrack?>) = size > TRACK_CACHE
+        }
 
     init {
         val started = System.nanoTime()
@@ -85,14 +102,18 @@ class GameService(
                     row.runId,
                     row.acceptedAtMs,
                     GebitesJson.decodeFromString(coordsSerializer, row.geometryJson),
+                    row.jointWith,
+                    row.jointKind,
                 )
             claims += dto
             claimByRun[dto.runId] = dto
         }
-        world = World.replay(claims)
+        links += store.loadLinkEvents()
+        world = World.replay(claims, links)
         log.info(
-            "Replayed {} claims of {} players in {} ms",
+            "Replayed {} claims and {} link events of {} players in {} ms",
             claims.size,
+            links.size,
             players.size,
             (System.nanoTime() - started) / 1_000_000,
         )
@@ -227,11 +248,15 @@ class GameService(
             }
         }
         val trackJson = GebitesJson.encodeToString(pointsSerializer, req.points)
+        val track = coords?.let { MatchTrack.of(req.points, req.segmentStarts) }
         return lock.withLock {
             // The same id may have arrived meanwhile
             existing(player, req.id)?.let { return it }
             checkFresh(req)
             val now = clock()
+            val matchStarted = System.nanoTime()
+            val joint = if (coords != null && track != null) findJoint(player, track, now) else null
+            val matchMs = (System.nanoTime() - matchStarted) / 1_000_000
             val run =
                 RunRow(
                     req.id,
@@ -244,12 +269,14 @@ class GameService(
                     trackJson,
                     req.segmentStarts,
                 )
-            val seq = store.insertRun(run, coords?.let { ClaimInsert(now, encode(it)) })
+            val claimInsert = coords?.let { ClaimInsert(now, encode(it), joint?.root, joint?.kind) }
+            val seq = store.insertRun(run, claimInsert)
+            if (seq != null) tracks[req.id] = track
             val result =
                 if (seq == null || coords == null) {
                     UploadResult(req.id, loops.size)
                 } else {
-                    val dto = ClaimDto(seq, player.id, req.id, now, coords)
+                    val dto = ClaimDto(seq, player.id, req.id, now, coords, joint?.root, joint?.kind)
                     val effect =
                         try {
                             world.apply(dto).also {
@@ -262,14 +289,17 @@ class GameService(
                             onDiverged(t)
                             throw t
                         }
-                    UploadResult(req.id, loops.size, dto, effect.claimM2, effect.gainedM2, effect.takenFrom)
+                    result(req.id, loops.size, dto, effect)
                 }
             log.info(
-                "Run from {}: {} loops, seq {}, {} ms",
+                "Run from {}: {} loops, seq {}, joint with {} ({}), {} ms, matching {} ms",
                 player.name,
                 loops.size,
                 seq,
+                joint?.root,
+                joint?.kind,
                 (System.nanoTime() - started) / 1_000_000,
+                matchMs,
             )
             result
         }
@@ -290,6 +320,62 @@ class GameService(
                 if (claims[mid].seq <= after) lo = mid + 1 else hi = mid
             }
             claims.subList(lo, minOf(claims.size, lo + n)).toList()
+        }
+
+    /** Link events with a seq above [after], oldest first, at most [limit] (clamped to 1..[ApiLimits.LINKS_PAGE]). */
+    fun linksAfter(
+        after: Long,
+        limit: Int = ApiLimits.LINKS_PAGE,
+    ): List<LinkEventDto> =
+        lock.withLock {
+            val n = limit.coerceIn(1, ApiLimits.LINKS_PAGE)
+            var lo = 0
+            var hi = links.size
+            while (lo < hi) {
+                val mid = (lo + hi) ushr 1
+                if (links[mid].seq <= after) lo = mid + 1 else hi = mid
+            }
+            links.subList(lo, minOf(links.size, lo + n)).toList()
+        }
+
+    /**
+     * "We didn't run together": voids the link of the joint claim [claimSeq], so it counts as solo from the start
+     * (the later claim wins the overlap again) and the world is replayed. Any player of the claim's group may void
+     * it within [ApiLimits.DISPUTE_WINDOW_MS] of the link. Idempotent: a claim voided already returns its event.
+     * 404 `no_claim`, 409 `not_joint` (the claim is solo), 403 `not_member`, 409 `dispute_closed`.
+     */
+    fun voidLink(
+        player: PlayerRow,
+        claimSeq: Long,
+    ): LinkEventDto =
+        lock.withLock {
+            val claim = world.claim(claimSeq) ?: throw ApiException(404, "no_claim", "No such claim")
+            if (!world.isJoint(claim.seq)) {
+                val last = links.lastOrNull { it.claimSeq == claim.seq }
+                if (last?.kind == LinkEvents.VOID) return@withLock last
+                throw ApiException(409, "not_joint", "This run is not shared")
+            }
+            val root = world.rootOf(claim.seq)
+            if (player.id !in world.groupPlayers(root)) {
+                throw ApiException(403, "not_member", "Only the runners who share this land can say so")
+            }
+            val now = clock()
+            val linkedAt = world.linkedAt(claim.seq) ?: claim.acceptedAtMs
+            if (now - linkedAt > ApiLimits.DISPUTE_WINDOW_MS) {
+                throw ApiException(409, "dispute_closed", "Shared land can only be disputed for 24 hours")
+            }
+            val seq = store.insertLinkEvent(LinkEvents.VOID, claim.seq, null, player.id, now)
+            val event = LinkEventDto(seq, LinkEvents.VOID, claim.seq, null, player.id, now)
+            try {
+                links += event
+                world = World.replay(claims, links)
+            } catch (t: Throwable) {
+                log.error("Link event {} is stored but could not be applied; stopping", seq, t)
+                onDiverged(t)
+                throw t
+            }
+            log.info("{} voided the link of claim {} (group {})", player.name, claim.seq, root)
+            event
         }
 
     /** The standings of [season] (default: the current one), every player included. */
@@ -319,8 +405,74 @@ class GameService(
         val run = store.findRunRef(runId) ?: return null
         if (run.playerId != player.id) throw ApiException(409, "run_conflict", "Another player uploaded this run id")
         val claim = claimByRun[runId] ?: return UploadResult(runId, run.loops)
-        val effect = world.effects.getValue(claim.seq)
-        return UploadResult(runId, run.loops, claim, effect.claimM2, effect.gainedM2, effect.takenFrom)
+        return result(runId, run.loops, claim, world.effects.getValue(claim.seq))
+    }
+
+    private fun result(
+        runId: String,
+        loops: Int,
+        claim: ClaimDto,
+        effect: ClaimEffect,
+    ): UploadResult =
+        UploadResult(
+            runId,
+            loops,
+            claim,
+            effect.claimM2,
+            effect.gainedM2,
+            effect.takenFrom,
+            jointWith = effect.jointWith,
+            sharedWith = if (effect.jointWith == null) emptyList() else effect.owners - claim.playerId,
+            sharedM2 = effect.sharedM2,
+        )
+
+    /** The group a new claim joins, and how it matched. */
+    private data class Joint(
+        val root: Long,
+        val kind: String,
+    )
+
+    /**
+     * The group [player]'s new claim with [track] joins, if any: other players' claims accepted in the last
+     * [JointMatcher.CLAIM_WINDOW_MS] (newest first, at most [MAX_CANDIDATES]) are matched, groups that hold the
+     * player already are skipped. Of the groups with a match, the one with the most matched claims wins, then one
+     * with a "together" match, then the oldest. Call under the lock.
+     */
+    private fun findJoint(
+        player: PlayerRow,
+        track: MatchTrack,
+        now: Long,
+    ): Joint? {
+        val prepared = JointMatcher.Prepared(track)
+        val matched = HashMap<Long, MutableList<String>>()
+        var looked = 0
+        for (k in claims.indices.reversed()) {
+            val c = claims[k]
+            if (now - c.acceptedAtMs > JointMatcher.CLAIM_WINDOW_MS) break
+            if (c.playerId == player.id) continue
+            if (++looked > MAX_CANDIDATES) break
+            val root = world.rootOf(c.seq)
+            if (player.id in world.groupPlayers(root)) continue
+            val other = trackOf(c.runId) ?: continue
+            val kind = prepared.match(other) ?: continue
+            matched.getOrPut(root) { ArrayList() } += kind
+        }
+        val best =
+            matched.entries.minWithOrNull(
+                compareByDescending<Map.Entry<Long, List<String>>> { it.value.size }
+                    .thenByDescending { JointKind.TOGETHER in it.value }
+                    .thenBy { it.key },
+            ) ?: return null
+        val kind = if (JointKind.TOGETHER in best.value) JointKind.TOGETHER else JointKind.COURSE
+        return Joint(best.key, kind)
+    }
+
+    /** The match track of the stored run [runId], from the cache or the database. */
+    private fun trackOf(runId: String): MatchTrack? {
+        if (runId in tracks) return tracks[runId]
+        val run = store.findRun(runId) ?: return null
+        val points = GebitesJson.decodeFromString(pointsSerializer, run.trackJson)
+        return MatchTrack.of(points, run.segmentStarts).also { tracks[runId] = it }
     }
 
     private fun checkFresh(req: RunUpload) {
@@ -381,6 +533,12 @@ class GameService(
 
     companion object {
         private const val TOKEN_BYTES = 32
+
+        /** The most recent claims of others a new claim is matched against. */
+        const val MAX_CANDIDATES = 50
+
+        /** How many match tracks stay in memory. */
+        private const val TRACK_CACHE = 64
 
         /** How long after the first registration a repeat with the same registration id returns the player. */
         const val REGISTRATION_REPEAT_MS = 60 * 60 * 1000L

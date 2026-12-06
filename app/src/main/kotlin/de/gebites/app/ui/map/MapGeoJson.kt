@@ -1,10 +1,11 @@
 package de.gebites.app.ui.map
 
-import de.gebites.app.ui.OwnerUi
+import de.gebites.app.ui.OwnerGroupUi
 import de.gebites.app.ui.argbToHex
 import de.gebites.core.RecordedRun
 import de.gebites.core.TrackPoint
 import de.gebites.core.geo.GeoCodec
+import de.gebites.core.territory.OwnerSet
 import de.gebites.core.territory.Territory
 import org.maplibre.geojson.Feature
 import org.maplibre.geojson.FeatureCollection
@@ -55,23 +56,31 @@ fun liveLoopsFeatures(union: JtsMultiPolygon): FeatureCollection =
 fun pendingFeatures(claims: List<JtsMultiPolygon>): FeatureCollection =
     FeatureCollection.fromFeatures(claims.filterNot { it.isEmpty }.map { Feature.fromGeometry(it.toGeoJson()) })
 
-/** One feature per owner with its colours as `pastel` and `base`. */
+/**
+ * One feature per owner set with the (first) owner's colours as `pastel` and `base`; co-owned land also gets its
+ * stripe image as `pattern` (the style draws it striped instead of plain).
+ */
 fun territoryFeatures(
     territory: Territory,
-    owner: (String) -> OwnerUi,
+    group: (OwnerSet) -> OwnerGroupUi,
 ): FeatureCollection =
     FeatureCollection.fromFeatures(
-        territory.byOwner.map { (id, land) ->
-            val color = owner(id).color
+        territory.byOwner.map { (owners, land) ->
+            val g = group(owners)
+            val color = g.members.first().color
             Feature.fromGeometry(land.toGeoJson()).apply {
                 addStringProperty("pastel", argbToHex(color.pastel))
                 addStringProperty("base", argbToHex(color.base))
+                if (!g.isSolo) addStringProperty("pattern", stripeImage(g.key))
             }
         },
     )
 
-/** The badge image name of an owner. */
-fun badgeImage(ownerId: String): String = "badge-$ownerId"
+/** The badge image name of an owner set (its key). */
+fun badgeImage(key: String): String = "badge-$key"
+
+/** The stripe pattern image name of a co-owner set (its key). */
+fun stripeImage(key: String): String = "stripes-$key"
 
 /** One point per badge, with its image as `icon`. */
 fun badgeFeatures(territory: Territory): FeatureCollection =
@@ -80,6 +89,6 @@ fun badgeFeatures(territory: Territory): FeatureCollection =
             Feature
                 .fromGeometry(
                     Point.fromLngLat(b.lon, b.lat),
-                ).apply { addStringProperty("icon", badgeImage(b.ownerId)) }
+                ).apply { addStringProperty("icon", badgeImage(b.owners.key)) }
         },
     )

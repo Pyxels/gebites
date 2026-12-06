@@ -1,5 +1,6 @@
 package de.gebites.app.run
 
+import de.gebites.core.api.LinkEventDto
 import org.junit.Rule
 import org.junit.rules.TemporaryFolder
 import java.io.File
@@ -127,5 +128,104 @@ class ClaimLogTest {
         )
         assertTrue(File(tmp.root, "claims.json.corrupt-5000").isFile)
         assertEquals(0, reloaded.lastSeq)
+    }
+
+    private fun joint(
+        seq: Long,
+        with: Long,
+        playerId: String,
+    ) = claimOf(seq, playerId = playerId).copy(jointWith = with, jointKind = "together")
+
+    private fun void(
+        seq: Long,
+        claimSeq: Long,
+    ) = LinkEventDto(seq, "void", claimSeq, null, "p1", 9_000)
+
+    @Test
+    fun linkEventsReplayFromTheStartAndPersist() {
+        val log = log()
+        log.append(listOf(claimOf(1), joint(2, 1, "p2")))
+        assertEquals(mapOf(1L to listOf(2L)), log.state.value.groups)
+        assertEquals(mapOf(2L to 2_000L), log.state.value.linkedAt)
+        assertEquals(
+            40_000.0,
+            log.state.value.territory
+                .areaM2("p1"),
+            400.0,
+        )
+        log.addLinkEvents(listOf(void(1, 2)))
+        val state = log.state.value
+        assertTrue(state.groups.isEmpty())
+        assertEquals(1L, log.lastLinkSeq)
+        // Solo from the start: the later claim wins the overlap
+        assertTrue(state.territory.areaM2("p1") < 1_000)
+        assertEquals(listOf(void(1, 2)), state.links)
+        // Again: nothing new
+        val version = state.version
+        log.addLinkEvents(listOf(void(1, 2)))
+        assertEquals(version, log.state.value.version)
+        // A fresh log reads both files to the same state
+        val reloaded = log().also { it.load() }
+        assertEquals(state.links, reloaded.state.value.links)
+        assertEquals(state.effects, reloaded.state.value.effects)
+        assertEquals(1L, reloaded.lastLinkSeq)
+    }
+
+    @Test
+    fun aLinkEventBeforeItsClaimIsHonoured() {
+        val log = log()
+        log.append(listOf(claimOf(1)))
+        log.addLinkEvents(listOf(void(1, 2)))
+        log.append(listOf(joint(2, 1, "p2")))
+        assertTrue(
+            log.state.value.groups
+                .isEmpty(),
+        )
+        // Also after a reload with no claims held yet
+        log.reset(backup = false)
+        log.addLinkEvents(listOf(void(1, 2)))
+        val fresh = log().also { it.load() }
+        fresh.append(listOf(claimOf(1), joint(2, 1, "p2")))
+        assertTrue(
+            fresh.state.value.groups
+                .isEmpty(),
+        )
+    }
+
+    @Test
+    fun resetDeletesTheLinks() {
+        val log = log()
+        log.append(listOf(claimOf(1), joint(2, 1, "p2")))
+        log.addLinkEvents(listOf(void(1, 2)))
+        log.reset(backup = false)
+        assertFalse(File(tmp.root, "links.json").exists())
+        assertEquals(0, log.lastLinkSeq)
+        log.append(listOf(claimOf(1)))
+        log.addLinkEvents(listOf(void(1, 2)))
+        log.reset(backup = true)
+        assertFalse(File(tmp.root, "links.json").exists())
+        assertTrue(File(tmp.root, "links-solo-5000.json").isFile)
+    }
+
+    @Test
+    fun aCorruptLinksFileIsSetAside() {
+        File(tmp.root, "links.json").writeText("[{broken")
+        val log = log()
+        log.append(listOf(claimOf(1), joint(2, 1, "p2")))
+        assertEquals(0, log.lastLinkSeq)
+        assertTrue(File(tmp.root, "links.json.corrupt-5000").isFile)
+        assertEquals(mapOf(1L to listOf(2L)), log.state.value.groups)
+    }
+
+    @Test
+    fun anOldClaimsFileLoads() {
+        // Written before joint runs: no link keys, no links.json
+        val log = log()
+        log.append(listOf(claimOf(1)))
+        val text = File(tmp.root, "claims.json").readText()
+        assertFalse("joint" in text)
+        val reloaded = log().also { it.load() }
+        assertEquals(1L, reloaded.lastSeq)
+        assertEquals(0L, reloaded.lastLinkSeq)
     }
 }

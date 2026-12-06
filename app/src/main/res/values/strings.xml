@@ -164,4 +164,18 @@
         <item quantity="one">%1$d player took %2$s ha from you</item>
         <item quantity="other">%1$d players took %2$s ha from you</item>
     </plurals>
+    <string name="names_pair">%1$s and %2$s</string>
+    <string name="shared_channel_name">Shared land</string>
+    <string name="shared_channel_description">Tells you when a run of others was run together with yours</string>
+    <string name="shared_with">Shared with %1$s</string>
+    <string name="shared_text">%1$s ha is yours together</string>
+    <string name="dispute_action">We didn\'t run together</string>
+    <string name="dispute_confirm_title">Didn\'t run together?</string>
+    <string name="dispute_confirm_text">Then both runs count as run alone, from the start: the later run wins the overlap, and points are counted again.</string>
+    <string name="dispute_confirm">Not together</string>
+    <string name="cancel">Cancel</string>
+    <string name="summary_disputed">Run alone: the later run wins the overlap</string>
+    <string name="disputed_message">Your runs count as run alone now</string>
+    <string name="dispute_closed_message">Too late: shared land can only be disputed for 24 hours</string>
+    <string name="dispute_failed_message">That did not work. Try again later.</string>
 </resources>

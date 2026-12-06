@@ -56,6 +56,9 @@ fun GebitesRoot(
     onRetryHealth: () -> Unit,
     onHealthSession: (HealthSession) -> Unit,
     onChangeColor: (Int) -> Unit,
+    onRequestDispute: (Long) -> Unit,
+    onConfirmDispute: () -> Unit,
+    onCancelDispute: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val run = ui.recording as? RecordingState.Recording
@@ -102,7 +105,7 @@ fun GebitesRoot(
             FirstStartScreen(firstStart, prefill, ui.runs.size, onCheckServer, onJoin)
         } else if (screen is Screen.Summary) {
             BackHandler(onBack = onDismissSummary)
-            SummaryScreen(screen.summary, onDone = onDismissSummary)
+            SummaryScreen(screen.summary, onDone = onDismissSummary, onDispute = onRequestDispute)
         } else if (run != null) {
             RunScreen(
                 run = run,
@@ -161,6 +164,10 @@ fun GebitesRoot(
                 onPick = onChangeColor,
                 onDismiss = { picking = false },
             )
+        }
+        // From the summary or a "Shared with" notification; not over First start
+        if (ui.disputeConfirm != null && ui.identity != null) {
+            DisputeDialog(onConfirm = onConfirmDispute, onDismiss = onCancelDispute)
         }
         // The Map and Run screens place the notice themselves; on the others it floats at the bottom
         val placesOwnMessage = screen == Screen.Run || screen == Screen.Map
