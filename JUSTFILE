@@ -50,6 +50,8 @@ emulator *args:
     fi
     adb -s "$serial" wait-for-device
     until [ "$(adb -s "$serial" shell getprop sys.boot_completed | tr -d '\r')" = 1 ]; do sleep 2; done
+    # `just run-server` as http://127.0.0.1:8473 in the app (cleartext is allowed for localhost only)
+    adb -s "$serial" reverse tcp:8473 tcp:8473 > /dev/null
     gradle -q assembleDebug
     adb -s "$serial" install -r app/build/outputs/apk/debug/app-debug.apk > /dev/null
     adb -s "$serial" shell monkey -p de.gebites.app -c android.intent.category.LAUNCHER 1 > /dev/null 2>&1
