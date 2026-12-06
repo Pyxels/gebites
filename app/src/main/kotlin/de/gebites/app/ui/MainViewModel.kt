@@ -52,7 +52,6 @@ import de.gebites.core.api.normalizeName
 import de.gebites.core.geo.Geo
 import de.gebites.core.geo.GeoCodec
 import de.gebites.core.joint.JoinCandidates
-import de.gebites.core.joint.LinkEvents
 import de.gebites.core.loop.LoopDetector
 import de.gebites.core.territory.ClaimEffect
 import de.gebites.core.territory.OwnerSet
@@ -269,6 +268,11 @@ sealed interface Screen {
 
     data object MyRuns : Screen
 
+    /** One run of "My runs" over the map: its track and land, its numbers, and Delete. */
+    data class RunDetail(
+        val detail: RunDetailUi,
+    ) : Screen
+
     data object Settings : Screen
 
     /** The server no longer serves this app: nothing but Download until it is updated. */
@@ -293,6 +297,8 @@ data class UiState(
     val settingsOpen: Boolean = false,
     /** "My runs", opened from the settings. */
     val myRunsOpen: Boolean = false,
+    /** The run detail open (from "My runs"), null when none or its run is gone. */
+    val runDetail: RunDetailUi? = null,
     val importOpen: Boolean = false,
     val identity: Identity? = null,
     val syncStatus: SyncStatus = SyncStatus.Idle,
@@ -315,9 +321,9 @@ data class UiState(
 ) {
     /**
      * Recording shows the Run screen; else First start until registered; else a pending summary; else "Update
-     * required" while the server no longer serves this app; else the open Import screen; else "My runs"; else the
-     * settings; else the open leaderboard; else the Map. Each closes back to the next one open, so Back from "My
-     * runs" opened in the settings returns there. A run being recorded comes before the block, and so does its
+     * required" while the server no longer serves this app; else the open Import screen; else a run's detail; else "My
+     * runs"; else the settings; else the open leaderboard; else the Map. Each closes back to the next one open, so Back
+     * from "My runs" opened in the settings returns there, and Back from a run's detail to "My runs". A run being recorded comes before the block, and so does its
      * summary: it is saved on the phone and uploads after the update.
      */
     val screen: Screen
@@ -328,6 +334,7 @@ data class UiState(
                 summary != null -> Screen.Summary(summary)
                 update is Verdict.UpdateRequired -> Screen.UpdateRequired
                 importOpen -> Screen.Import
+                runDetail != null -> Screen.RunDetail(runDetail)
                 myRunsOpen -> Screen.MyRuns
                 settingsOpen -> Screen.Settings
                 leaderboardOpen -> Screen.Leaderboard
@@ -407,6 +414,9 @@ class MainViewModel(
     private val settingsOpen = MutableStateFlow(false)
     private val myRunsOpen = MutableStateFlow(false)
     private val deleteConfirm = MutableStateFlow<String?>(null)
+
+    /** The run whose detail is open. */
+    private val runDetailId = MutableStateFlow<String?>(null)
 
     /** Runs being deleted: a second delete is ignored until the call ends. */
     private val deleting = InFlight()
@@ -505,6 +515,44 @@ class MainViewModel(
             JoinPart(requests, requests.firstOrNull { it.id == promptId }, sheet)
         }
 
+    /** Loop counts of saved runs not uploaded, computed once per run id (a run file never changes). */
+    private val loopCache = ConcurrentHashMap<String, Int>()
+
+    /** The geometry of synced claims shown in a run detail, parsed once per claim seq. */
+    private val landCache = ConcurrentHashMap<Long, MultiPolygon>()
+
+    /** The open run detail, as it stands: null when none is open or its run file is gone (it was deleted). */
+    private val runDetail: Flow<RunDetailUi?> =
+        combine(
+            runDetailId,
+            runStore.runs,
+            syncStore.state,
+            claimLog.state,
+            combine(owners, minuteTicks(clock), deleting.ids, ::Triple),
+        ) { id, runs, data, claims, (owners, now, busy) ->
+            val run = runs.firstOrNull { it.id == id } ?: return@combine null
+            val result = data.results[run.id]
+            val loops = result?.loops ?: loopCache.getOrPut(run.id) { localClaim(run).first }
+            val land =
+                runLand(run, data, claims) { localClaim(run).second }.let { land ->
+                    val seq = result?.claim?.seq
+                    if (seq == null || land.isEmpty) land else landCache.getOrPut(seq) { land }
+                }
+            buildRunDetail(run, data, claims, owners, now, run.id in busy, loops, land)
+        }.distinctUntilChanged()
+            .flowOn(Dispatchers.Default)
+
+    /** The loops of [run] and the land they claim, from the caches when known (the claim then without its loops). */
+    private fun localClaim(run: RecordedRun): Pair<Int, MultiPolygon> {
+        val cachedLoops = loopCache[run.id]
+        val cachedLand = claimCache[run.id]
+        if (cachedLoops != null && cachedLand != null) return cachedLoops to cachedLand
+        val loops = LoopDetector.detect(run.points, run.segmentStarts)
+        val land = claimCache.getOrPut(run.id) { LoopDetector.claimGeometry(loops) }
+        loopCache[run.id] = loops.size
+        return loops.size to land
+    }
+
     /** The version verdict against the server's last answer, an update put off with Later hidden. */
     private val update =
         combine(syncStore.state.map { it.serverVersion }.distinctUntilChanged(), updateNotice.dismissed) { dto, later ->
@@ -531,8 +579,8 @@ class MainViewModel(
                 ::SyncPart,
             ),
             joinPart,
-            update,
-        ) { state, part, syncPart, joins, update ->
+            combine(update, runDetail, ::DetailPart),
+        ) { state, part, syncPart, joins, detail ->
             state.copy(
                 summary = part.summary,
                 territory = part.territory,
@@ -549,7 +597,8 @@ class MainViewModel(
                 joinRequests = joins.requests,
                 joinPrompt = joins.prompt,
                 joinSheet = joins.sheet,
-                update = update,
+                update = detail.update,
+                runDetail = detail.runDetail,
             )
         }.stateIn(
             viewModelScope,
@@ -860,6 +909,17 @@ class MainViewModel(
         deleteConfirm.value = null
     }
 
+    /** A run's detail, from "My runs": Back returns there. */
+    fun openRunDetail(runId: String) {
+        runDetailId.value = runId
+    }
+
+    fun closeRunDetail() {
+        runDetailId.value = null
+        deleteConfirm.value = null
+        closeJoinCandidates()
+    }
+
     /** Delete on a run of "My runs": asks to confirm first. */
     fun requestDelete(runId: String) {
         deleteConfirm.value = runId
@@ -882,6 +942,7 @@ class MainViewModel(
                     deleting.end(runId)
                 }
             if (outcome == DeleteOutcome.Ok && summaryDraft.value?.run?.id == runId) dismissSummary()
+            if (outcome == DeleteOutcome.Ok && runDetailId.value == runId) closeRunDetail()
             val message =
                 when (outcome) {
                     DeleteOutcome.Ok -> UiMessage.RunDeleted
@@ -1265,6 +1326,11 @@ private class SummaryPart(
     val identity: Identity?,
 )
 
+private class DetailPart(
+    val update: Verdict,
+    val runDetail: RunDetailUi?,
+)
+
 private class JoinPart(
     val requests: List<JoinRequestUi>,
     val prompt: JoinRequestUi?,
@@ -1279,10 +1345,7 @@ private class SyncPart(
     val disputeConfirm: Long?,
 )
 
-/**
- * The summary as it stands: once the claim is in the synced log, its effect there (so a dispute changes the summary
- * too); else the server's numbers once it took the run; else the preview (which is always solo).
- */
+/** The summary as it stands: the claim facts as in [runClaimFacts], the run's own numbers, and how it went up. */
 private fun SummaryDraft.toSummary(
     data: SyncData,
     owners: Owners,
@@ -1297,52 +1360,24 @@ private fun SummaryDraft.toSummary(
             rejected != null -> SummaryStatus.Rejected(rejected)
             else -> SummaryStatus.Pending
         }
-    val seq = result?.claim?.seq
-    val effect = seq?.let { claims.effects[it] }
-    val claimM2 = effect?.claimM2 ?: result?.claimM2 ?: preview?.claimM2 ?: 0.0
-    val gainedM2 = effect?.gainedM2 ?: result?.gainedM2 ?: preview?.gainedM2 ?: 0.0
-    val takenFrom = effect?.takenFrom ?: result?.takenFrom ?: preview?.takenFrom.orEmpty()
-    val joint = if (effect != null) effect.jointWith != null else result?.jointWith != null
-    val sharedIds =
-        when {
-            !joint -> emptyList()
-            effect != null -> effect.owners - effect.playerId
-            else -> result?.sharedWith.orEmpty()
-        }
-    val disputed =
-        seq != null && !joint && claims.links.lastOrNull { it.claimSeq == seq }?.kind == LinkEvents.VOID
-    // Requests I sent for this run; accepted ones show as shared above
-    val outgoing =
-        data.joinRequests
-            .filter { it.fromClaimSeq == seq && it.fromPlayerId == owners.meId && it.status != JoinStatus.ACCEPTED }
-            .map {
-                val status =
-                    if (it.status == JoinStatus.OPEN &&
-                        it.expiresAtMs <= nowMs
-                    ) {
-                        JoinStatus.EXPIRED
-                    } else {
-                        it.status
-                    }
-                OutgoingJoinUi(owners.resolve(it.toPlayerId), status)
-            }
+    val facts = runClaimFacts(run.id, data, owners, claims, nowMs, preview)
     return RunSummary(
         runId = run.id,
         distanceM = run.distanceM,
         durationMs = run.movingMs,
         loops = result?.loops ?: loops,
-        claimM2 = claimM2,
-        gainedM2 = gainedM2,
+        claimM2 = facts.claimM2,
+        gainedM2 = facts.gainedM2,
         // Land taken from others is part of the gain, so what was yours already is the rest of the claim
-        alreadyOwnedM2 = (claimM2 - gainedM2).coerceAtLeast(0.0),
-        takenFrom = takenFrom.map { (id, m2) -> owners.resolve(id) to m2 },
-        sharedWith = sharedIds.map(owners::resolve).sortedBy { it.name.orEmpty().lowercase() },
-        sharedM2 = if (joint) effect?.sharedM2 ?: result?.sharedM2 ?: 0.0 else 0.0,
-        disputeSeq = seq.takeIf { joint },
-        disputable = joint && seq != null && SharedNotices.isDisputable(claims, seq, nowMs),
-        disputed = disputed,
-        askJoinSeq = seq.takeIf { !joint && effect != null },
-        outgoingJoins = outgoing,
+        alreadyOwnedM2 = (facts.claimM2 - facts.gainedM2).coerceAtLeast(0.0),
+        takenFrom = facts.takenFrom,
+        sharedWith = facts.sharedWith,
+        sharedM2 = facts.sharedM2,
+        disputeSeq = facts.disputeSeq,
+        disputable = facts.disputable,
+        disputed = facts.disputed,
+        askJoinSeq = facts.askJoinSeq,
+        outgoingJoins = facts.outgoingJoins,
         track = run.points,
         trackSegmentStarts = run.segmentStarts,
         status = status,

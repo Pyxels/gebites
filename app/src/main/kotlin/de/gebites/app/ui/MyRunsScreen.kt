@@ -1,6 +1,6 @@
 package de.gebites.app.ui
 
-import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -19,7 +18,9 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -31,11 +32,15 @@ import de.gebites.app.ui.theme.boardText
 
 private val RunCardShape = RoundedCornerShape(20.dp)
 
-/** "My runs": the runs saved on this phone, newest first, each with Delete while that is possible. */
+/**
+ * "My runs": the runs saved on this phone, newest first, each with Delete while that is possible. A tap on a run opens
+ * its detail ([onOpen]).
+ */
 @Composable
 fun MyRunsScreen(
     state: MyRunsUi,
     onBack: () -> Unit,
+    onOpen: (String) -> Unit,
     onDelete: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -66,7 +71,9 @@ fun MyRunsScreen(
                     )
                 }
             }
-            items(state.runs, key = { it.runId }) { run -> RunCard(run, onDelete = { onDelete(run.runId) }) }
+            items(state.runs, key = { it.runId }) { run ->
+                RunCard(run, onOpen = { onOpen(run.runId) }, onDelete = { onDelete(run.runId) })
+            }
         }
     }
 }
@@ -74,18 +81,12 @@ fun MyRunsScreen(
 @Composable
 private fun RunCard(
     run: MyRunUi,
+    onOpen: () -> Unit,
     onDelete: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalGebitesColors.current
-    val source =
-        stringResource(
-            when (run.source) {
-                RunSource.Recorded -> R.string.run_source_recorded
-                RunSource.Gpx -> R.string.run_source_gpx
-                RunSource.HealthConnect -> R.string.run_source_health
-            },
-        )
+    val source = sourceLabel(run.source)
     val details =
         run.claimM2?.let { stringResource(R.string.run_details_land, formatKm(run.distanceM), formatHa(it), source) }
             ?: stringResource(R.string.run_details, formatKm(run.distanceM), source)
@@ -93,6 +94,8 @@ private fun RunCard(
         modifier
             .fillMaxWidth()
             .boardCard(colors, RunCardShape)
+            .clip(RunCardShape)
+            .clickable(role = Role.Button, onClickLabel = stringResource(R.string.run_open), onClick = onOpen)
             .padding(start = 16.dp, top = 12.dp, bottom = 12.dp, end = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -100,21 +103,7 @@ private fun RunCard(
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(formatRunTime(run.startedAtMs), style = boardText(16.sp, FontWeight.W800), color = colors.ink)
             Text(details, style = boardText(12.sp, FontWeight.W700), color = colors.inkSecondary)
-            Text(
-                stringResource(
-                    when (run.status) {
-                        RunStatus.Pending -> R.string.run_status_pending
-                        RunStatus.Uploaded -> R.string.run_status_uploaded
-                        RunStatus.Rejected -> R.string.run_status_rejected
-                        RunStatus.Deleted -> R.string.run_status_deleted
-                    },
-                ),
-                Modifier
-                    .background(colors.ground, CircleShape)
-                    .padding(horizontal = 10.dp, vertical = 4.dp),
-                style = boardText(12.sp, FontWeight.W800),
-                color = colors.inkSecondary,
-            )
+            RunPill(statusLabel(run.status))
         }
         when {
             run.deleting -> {

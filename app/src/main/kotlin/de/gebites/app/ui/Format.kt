@@ -94,3 +94,19 @@ private val RunTimeFormat = DateTimeFormatter.ofPattern("MMM d, HH:mm", Locale.E
 
 /** A moment in local time, for example "Dec 5, 18:30". */
 fun formatRunTime(ms: Long): String = RunTimeFormat.format(Instant.ofEpochMilli(ms).atZone(ZoneId.systemDefault()))
+
+/** A pace as minutes and seconds per kilometre, for example "5:32 /km" (rounded to the second). */
+fun formatPace(msPerKm: Long): String {
+    val total = (msPerKm.coerceAtLeast(0) + 500) / 1000
+    return String.format(Locale.ENGLISH, "%d:%02d /km", total / 60, total % 60)
+}
+
+private val DayFormat = DateTimeFormatter.ofPattern("EEE d MMM yyyy", Locale.ENGLISH)
+
+/** A day in local time, for example "Fri 4 Dec 2026". */
+fun formatDay(ms: Long): String = DayFormat.format(Instant.ofEpochMilli(ms).atZone(ZoneId.systemDefault()))
+
+private val ClockFormat = DateTimeFormatter.ofPattern("HH:mm", Locale.ENGLISH)
+
+/** A time of day in local time, for example "18:42". */
+fun formatClock(ms: Long): String = ClockFormat.format(Instant.ofEpochMilli(ms).atZone(ZoneId.systemDefault()))

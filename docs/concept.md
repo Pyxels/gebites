@@ -131,7 +131,9 @@ with its own leaderboard.
   record with the screen off, with links to fix it; feedback mode; version,
   licenses and map attribution.
 - My runs (from the settings): the runs on the phone with their status, and
-  Delete.
+  Delete; tap a run for its detail: its track and land on the map, date,
+  times, distance, duration, pace, loops, land, source, status, shared with,
+  dispute, Delete.
 - Feedback sheet (feedback mode): kind, words, picture with marks, run.
 - First start: name, color, invite code.
 - Update required: covers everything but a run being recorded and its

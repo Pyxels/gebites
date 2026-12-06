@@ -55,6 +55,13 @@
         "type": "FeatureCollection",
         "features": []
       }
+    },
+    "focus": {
+      "type": "geojson",
+      "data": {
+        "type": "FeatureCollection",
+        "features": []
+      }
     }
   },
   "layers": [
@@ -412,6 +419,77 @@
       "paint": {
         "line-color": "#FFFFFF",
         "line-width": 6
+      }
+    },
+    {
+      "id": "focus-fill",
+      "type": "fill",
+      "source": "focus",
+      "paint": {
+        "fill-color": [
+          "get",
+          "pastel"
+        ],
+        "fill-opacity": 0.45
+      }
+    },
+    {
+      "id": "focus-casing",
+      "type": "line",
+      "source": "focus",
+      "layout": {
+        "line-cap": "round",
+        "line-join": "round"
+      },
+      "paint": {
+        "line-color": "#FFFFFF",
+        "line-width": 7
+      }
+    },
+    {
+      "id": "focus-line",
+      "type": "line",
+      "source": "focus",
+      "filter": [
+        "!",
+        [
+          "has",
+          "preview"
+        ]
+      ],
+      "layout": {
+        "line-cap": "round",
+        "line-join": "round"
+      },
+      "paint": {
+        "line-color": [
+          "get",
+          "base"
+        ],
+        "line-width": 3
+      }
+    },
+    {
+      "id": "focus-line-preview",
+      "type": "line",
+      "source": "focus",
+      "filter": [
+        "has",
+        "preview"
+      ],
+      "layout": {
+        "line-join": "round"
+      },
+      "paint": {
+        "line-color": [
+          "get",
+          "base"
+        ],
+        "line-width": 3,
+        "line-dasharray": [
+          2,
+          1.5
+        ]
       }
     },
     {

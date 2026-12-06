@@ -24,6 +24,7 @@ fun Screen.trailName(): String =
         Screen.Leaderboard -> "standings"
         Screen.Import -> "import"
         Screen.MyRuns -> "my-runs"
+        is Screen.RunDetail -> "run-detail"
         Screen.Settings -> "settings"
         Screen.FirstStart -> "first-start"
         Screen.UpdateRequired -> "update-required"
@@ -59,7 +60,7 @@ fun trailView(
             if (ui.disputeConfirm != null) add("dispute")
             if (ui.joinPrompt != null) add("join-request")
             if (ui.joinSheet != null) add("ran-with")
-            if (myRunsConfirm && screen == Screen.MyRuns) add("delete-run")
+            if (myRunsConfirm && (screen == Screen.MyRuns || screen is Screen.RunDetail)) add("delete-run")
             if (backgroundNotice) add("background")
         }
     return TrailView(

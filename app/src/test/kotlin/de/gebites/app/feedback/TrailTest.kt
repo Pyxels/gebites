@@ -5,6 +5,7 @@ import de.gebites.app.run.RecordingState
 import de.gebites.app.sync.SyncStatus
 import de.gebites.app.ui.UiMessage
 import de.gebites.app.ui.UiState
+import de.gebites.app.ui.emptyRunDetail
 import de.gebites.core.version.AppVersion
 import de.gebites.core.version.Verdict
 import kotlin.test.Test
@@ -65,6 +66,19 @@ class TrailTest {
         assertEquals(listOf(TrailEvent.ScreenChange("standings", "settings")), trailEvents(standings, settings))
         val myRuns = view(map.copy(leaderboardOpen = true, settingsOpen = true, myRunsOpen = true))
         assertEquals(listOf(TrailEvent.ScreenChange("my-runs", "settings")), trailEvents(myRuns, settings))
+        // A run's detail opens over My runs and closes back to it; Delete asks there too
+        val detailUi =
+            map.copy(
+                leaderboardOpen = true,
+                settingsOpen = true,
+                myRunsOpen = true,
+                runDetail = emptyRunDetail(),
+            )
+        val detail = view(detailUi)
+        assertEquals(listOf(TrailEvent.ScreenChange("my-runs", "run-detail")), trailEvents(myRuns, detail))
+        assertEquals(listOf(TrailEvent.ScreenChange("run-detail", "my-runs")), trailEvents(detail, myRuns))
+        val deleting = trailView(detailUi, myRunsConfirm = true, backgroundNotice = false)
+        assertEquals(listOf(TrailEvent.Dialog("delete-run", true)), trailEvents(detail, deleting))
 
         // An outdated app: the block, but a run being recorded still comes first
         val v = AppVersion(0, 4, 0)

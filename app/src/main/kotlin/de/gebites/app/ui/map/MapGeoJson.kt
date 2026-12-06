@@ -2,6 +2,7 @@ package de.gebites.app.ui.map
 
 import de.gebites.app.ui.OwnerGroupUi
 import de.gebites.app.ui.argbToHex
+import de.gebites.core.PlayerColor
 import de.gebites.core.RecordedRun
 import de.gebites.core.TrackPoint
 import de.gebites.core.geo.GeoCodec
@@ -90,5 +91,28 @@ fun badgeFeatures(territory: Territory): FeatureCollection =
                 .fromGeometry(
                     Point.fromLngLat(b.lon, b.lat),
                 ).apply { addStringProperty("icon", badgeImage(b.owners.key)) }
+        },
+    )
+
+/**
+ * The land of the run a detail shows, one feature (none when empty) with the owner's colours as `pastel` and `base`;
+ * a [preview] (not uploaded yet) also gets `preview`, so the style draws its outline dashed.
+ */
+fun focusFeatures(
+    land: JtsMultiPolygon,
+    color: PlayerColor,
+    preview: Boolean,
+): FeatureCollection =
+    FeatureCollection.fromFeatures(
+        if (land.isEmpty) {
+            emptyList()
+        } else {
+            listOf(
+                Feature.fromGeometry(land.toGeoJson()).apply {
+                    addStringProperty("pastel", argbToHex(color.pastel))
+                    addStringProperty("base", argbToHex(color.base))
+                    if (preview) addBooleanProperty("preview", true)
+                },
+            )
         },
     )

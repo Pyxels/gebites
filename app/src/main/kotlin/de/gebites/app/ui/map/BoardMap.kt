@@ -29,6 +29,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import de.gebites.app.feedback.MapCapture
 import de.gebites.app.ui.OwnerGroupUi
+import de.gebites.core.PlayerPalette
 import de.gebites.core.RecordedRun
 import de.gebites.core.TrackPoint
 import de.gebites.core.geo.Geo
@@ -40,6 +41,9 @@ import org.maplibre.android.geometry.LatLngBounds
 import org.maplibre.android.maps.MapLibreMap
 import org.maplibre.android.maps.MapView
 import org.maplibre.android.maps.Style
+import org.maplibre.android.style.layers.FillLayer
+import org.maplibre.android.style.layers.PropertyFactory
+import org.maplibre.android.style.layers.SymbolLayer
 import org.maplibre.android.style.sources.GeoJsonSource
 
 private const val STYLE_URI = "asset://board-style.json"
@@ -57,13 +61,25 @@ private val GERMANY = LatLng(51.16, 10.45)
 /** Room for the summary card under the framed run. */
 private val SUMMARY_CARD_SPACE = 320.dp
 
+/** Room for the run detail's card under the framed run, until the card is measured. */
+val DETAIL_CARD_SPACE = 380.dp
+
+/** Room above the run in a detail: the status bar and the Back button. */
+private val DETAIL_TOP_SPACE = 96.dp
+
+/** The territory's fill opacity, and what it is dimmed to around a run's detail. */
+private const val LAND_OPACITY = 0.88f
+private const val LAND_DIMMED_OPACITY = 0.30f
+private const val BADGE_DIMMED_OPACITY = 0.45f
+
 /** Which screen the map is under: it decides the camera and what is drawn. */
-enum class MapMode { Home, Recording, Summary }
+enum class MapMode { Home, Recording, Summary, Detail }
 
 /**
  * What the map draws: the territory always; while recording the live track, position and pending loops; on the
  * summary the run's track; at home the saved runs; at home and on the summary the [pending] land of runs not yet
- * synced.
+ * synced. A run's detail draws its track and its [focusLand] (dashed when [focusPreview]) in the colours of
+ * [focusColorIndex] over the dimmed territory.
  */
 @Immutable
 data class BoardMapState(
@@ -75,6 +91,11 @@ data class BoardMapState(
     val territory: TerritoryRender = TerritoryRender.EMPTY,
     val liveLoops: MultiPolygon = Geo.EMPTY,
     val pending: List<MultiPolygon> = emptyList(),
+    val focusLand: MultiPolygon = Geo.EMPTY,
+    val focusPreview: Boolean = false,
+    val focusColorIndex: Int = 0,
+    /** The room the detail's card takes at the bottom. */
+    val focusBottom: Dp = DETAIL_CARD_SPACE,
 ) {
     val recording: Boolean get() = mode == MapMode.Recording
 }
@@ -172,6 +193,25 @@ fun BoardMap(
                 "pending",
             )?.setGeoJson(pendingFeatures(if (state.recording) emptyList() else state.pending))
     }
+    LaunchedEffect(style, state.focusLand, state.focusPreview, state.focusColorIndex, state.mode) {
+        val s = style ?: return@LaunchedEffect
+        val land = if (state.mode == MapMode.Detail) state.focusLand else Geo.EMPTY
+        val color = PlayerPalette[state.focusColorIndex.mod(PlayerPalette.size)]
+        s.getSourceAs<GeoJsonSource>("focus")?.setGeoJson(focusFeatures(land, color, state.focusPreview))
+    }
+    // A run's detail: the other land steps back
+    val dimmed = state.mode == MapMode.Detail
+    LaunchedEffect(style, dimmed) {
+        val s = style ?: return@LaunchedEffect
+        val land = if (dimmed) LAND_DIMMED_OPACITY else LAND_OPACITY
+        for (id in listOf("territory-fill", "territory-stripes")) {
+            s.getLayerAs<FillLayer>(id)?.setProperties(PropertyFactory.fillOpacity(land))
+        }
+        s
+            .getLayerAs<SymbolLayer>(
+                "badges",
+            )?.setProperties(PropertyFactory.iconOpacity(if (dimmed) BADGE_DIMMED_OPACITY else 1f))
+    }
     // Badge and stripe images first (only for owner sets whose look changed; land without its image is invisible),
     // then the land and the badges
     val addedBadges = remember(style) { HashMap<String, OwnerGroupUi>() }
@@ -214,22 +254,39 @@ fun BoardMap(
         if (style == null || m == null || state.mode != MapMode.Summary) return@LaunchedEffect
         fitCamera(state.track, density, top = 64.dp, bottom = SUMMARY_CARD_SPACE)?.let(m::moveCamera)
     }
+    // A run's detail: frame its track and land above the card
+    LaunchedEffect(style, state.mode, state.track, state.focusBottom) {
+        val m = map
+        if (style == null || m == null || state.mode != MapMode.Detail) return@LaunchedEffect
+        val land = state.focusLand.envelopeInternal
+        val corners =
+            if (land.isNull) emptyList() else listOf(LatLng(land.maxY, land.maxX), LatLng(land.minY, land.minX))
+        fitCamera(
+            state.track,
+            density,
+            top = DETAIL_TOP_SPACE,
+            bottom = state.focusBottom + 16.dp,
+            extra = corners,
+        )?.let(m::moveCamera)
+    }
 
     AndroidView(factory = { mapView }, modifier = modifier)
 }
 
-/** Frames [points] with 64 dp at the sides; null without points. */
+/** Frames [points] and [extra] with 64 dp at the sides; null without any. */
 private fun fitCamera(
     points: List<TrackPoint>,
     density: Density,
     top: Dp,
     bottom: Dp,
+    extra: List<LatLng> = emptyList(),
 ): CameraUpdate? {
-    if (points.isEmpty()) return null
-    val north = points.maxOf { it.lat }
-    val south = points.minOf { it.lat }
-    val east = points.maxOf { it.lon }
-    val west = points.minOf { it.lon }
+    val all = points.map { LatLng(it.lat, it.lon) } + extra
+    if (all.isEmpty()) return null
+    val north = all.maxOf { it.latitude }
+    val south = all.minOf { it.latitude }
+    val east = all.maxOf { it.longitude }
+    val west = all.minOf { it.longitude }
     if (north - south < MIN_BOUNDS_DEG && east - west < MIN_BOUNDS_DEG) {
         return CameraUpdateFactory.newLatLngZoom(LatLng((north + south) / 2, (east + west) / 2), SINGLE_SPOT_ZOOM)
     }

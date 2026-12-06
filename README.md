@@ -134,6 +134,9 @@ their group count as run alone. Deleting an uploaded run needs a connection;
 a run not uploaded yet is just removed. The same GPX file or Health Connect
 session is never imported again, and uploading the run again does nothing.
 
+Tap a run in My runs for its detail: its track and the land it claimed on the
+map, with its numbers, source and status; Delete is there too.
+
 Poor GPS fixes (worse than 30 m), jumps faster than 43 km/h and standing still
 are filtered out. "Waiting for GPS" shows until the first good fix. A gap
 between fixes (a tunnel, or the app stopped) is bridged by a straight line

@@ -236,6 +236,15 @@
     <string name="run_status_uploaded">Uploaded</string>
     <string name="run_status_rejected">Not accepted</string>
     <string name="run_status_deleted">Deleted</string>
+    <string name="run_open">Show run</string>
+    <string name="run_detail_title">Run of %1$s</string>
+    <string name="run_detail_times">%1$s – %2$s</string>
+    <string name="run_detail_claimed">%1$s ha claimed</string>
+    <string name="run_detail_preview">%1$s ha (preview)</string>
+    <string name="run_detail_deleted">Its land went back</string>
+    <string name="run_detail_pace">Pace %1$s</string>
+    <string name="run_detail_paused">paused %1$s</string>
+    <string name="run_detail_held">Still yours: %1$s ha</string>
     <string name="delete_run">Delete</string>
     <string name="delete_run_title">Delete this run?</string>
     <string name="delete_run_text">Land it claimed goes back to the players who held it. This can\'t be undone.</string>

@@ -1,6 +1,8 @@
 package de.gebites.app.ui
 
 import de.gebites.core.score.Season
+import java.time.LocalDateTime
+import java.time.ZoneId
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
@@ -60,5 +62,20 @@ class FormatTest {
         assertEquals("Ann", joinNames(listOf("Ann"), and))
         assertEquals("Ann and Bob", joinNames(listOf("Ann", "Bob"), and))
         assertEquals("Ann, Bob and Cat", joinNames(listOf("Ann", "Bob", "Cat"), and))
+    }
+
+    @Test
+    fun paceDayAndClock() {
+        assertEquals("5:32 /km", formatPace(332_000))
+        assertEquals("5:32 /km", formatPace(331_600))
+        assertEquals("12:05 /km", formatPace(725_000))
+        val ms =
+            LocalDateTime
+                .of(2026, 12, 4, 18, 2)
+                .atZone(ZoneId.systemDefault())
+                .toInstant()
+                .toEpochMilli()
+        assertEquals("Fri 4 Dec 2026", formatDay(ms))
+        assertEquals("18:02", formatClock(ms))
     }
 }

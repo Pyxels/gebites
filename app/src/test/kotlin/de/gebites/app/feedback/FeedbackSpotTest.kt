@@ -3,6 +3,7 @@ package de.gebites.app.feedback
 import de.gebites.app.ui.RunSummary
 import de.gebites.app.ui.Screen
 import de.gebites.app.ui.SummaryStatus
+import de.gebites.app.ui.emptyRunDetail
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
@@ -35,6 +36,7 @@ class FeedbackSpotTest {
                 Screen.Settings,
                 Screen.UpdateRequired,
                 summary,
+                Screen.RunDetail(emptyRunDetail()),
             )
         val spots = screens.associateWith(::feedbackSpot)
         assertEquals(screens.size, spots.size)
@@ -44,5 +46,7 @@ class FeedbackSpotTest {
         assertEquals(FeedbackCorner.TopEnd, feedbackSpot(Screen.Leaderboard).corner)
         assertEquals(FeedbackCorner.TopEnd, feedbackSpot(Screen.Settings).corner)
         assertEquals(FeedbackCorner.TopEnd, feedbackSpot(Screen.UpdateRequired).corner)
+        // Level with the detail's Back button, as over My runs
+        assertEquals(feedbackSpot(Screen.MyRuns), feedbackSpot(Screen.RunDetail(emptyRunDetail())))
     }
 }

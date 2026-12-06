@@ -1,19 +1,51 @@
 package de.gebites.app.ui
 
+import de.gebites.app.run.ClaimLog
 import de.gebites.app.run.ClaimState
 import de.gebites.app.run.claimOf
 import de.gebites.app.run.squareLoop
 import de.gebites.app.sync.SyncData
 import de.gebites.core.RecordedRun
+import de.gebites.core.api.ApiLimits
+import de.gebites.core.api.ClaimDto
+import de.gebites.core.api.JoinRequestDto
+import de.gebites.core.api.JoinStatus
+import de.gebites.core.api.LinkEventDto
+import de.gebites.core.api.PlayerDto
 import de.gebites.core.api.UploadResult
+import de.gebites.core.geo.Areas
+import de.gebites.core.geo.Geo
+import de.gebites.core.geo.GeoCodec
+import de.gebites.core.loop.LoopDetector
+import de.gebites.core.territory.ClaimEffect
 import de.gebites.core.territory.World
+import org.junit.Rule
+import org.junit.rules.TemporaryFolder
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 private const val DAY = 86_400_000L
 
+/** A run detail of nothing much (a run [runId] not uploaded yet), for tests of the screens around it. */
+fun emptyRunDetail(runId: String = "r1"): RunDetailUi =
+    buildRunDetail(
+        RecordedRun(runId, 0, 1_000, 0.0, emptyList()),
+        SyncData(),
+        ClaimState(emptyList(), World().territory.snapshot(), emptyMap(), emptyList(), 0),
+        Owners.EMPTY,
+        nowMs = 0,
+        deleting = false,
+        loops = 0,
+        land = Geo.EMPTY,
+    )
+
 class MyRunsTest {
+    @get:Rule
+    val tmp = TemporaryFolder()
+
     /** 2026-12-06 12:00 UTC */
     private val now = 1_796_558_400_000L
 
@@ -91,5 +123,196 @@ class MyRunsTest {
         // Uploaded on November 30: a day ago, but November is final
         assertEquals(false, deletable(dec1 - DAY))
         assertEquals(true, deletable(dec1 - 6 * 60 * 60 * 1000L))
+    }
+
+    private val owners = Owners(listOf(PlayerDto("bob", "Bob", 2)), PlayerDto("me", "Ann", 0))
+
+    private fun state(
+        claims: List<ClaimDto>,
+        links: List<LinkEventDto> = emptyList(),
+    ): ClaimState =
+        ClaimLog(tmp.newFolder())
+            .also {
+                it.append(claims)
+                if (links.isNotEmpty()) it.addLinkEvents(links)
+            }.state.value
+
+    private fun detail(
+        run: RecordedRun,
+        data: SyncData,
+        claims: ClaimState,
+        nowMs: Long = now,
+        loops: Int = 1,
+    ) = buildRunDetail(
+        run,
+        data,
+        claims,
+        owners,
+        nowMs,
+        deleting = false,
+        loops = loops,
+        land = runLand(run, data, claims) { LoopDetector.claimGeometry(LoopDetector.detect(run.points)) },
+    )
+
+    @Test
+    fun aPendingRunShowsItsPreviewLand() {
+        val run = run("p", now - DAY, "health_connect")
+        val d = detail(run, SyncData(), state(emptyList()))
+        assertEquals(RunStatus.Pending, d.status)
+        assertEquals(RunSource.HealthConnect, d.source)
+        assertTrue(d.landIsPreview)
+        assertFalse(d.land.isEmpty)
+        assertEquals(Areas.m2(d.land), d.claimM2)
+        assertTrue(d.deletable)
+        assertNull(d.heldNowM2)
+        assertNull(d.facts.seq)
+        assertEquals(run.points, d.track)
+        assertEquals(run.startedAtMs, d.startedAtMs)
+        assertEquals(run.endedAtMs, d.endedAtMs)
+    }
+
+    @Test
+    fun anUploadedRunShowsTheReplayedClaim() {
+        val claim = claimOf(7, playerId = "me", runId = "up", acceptedAtMs = now - DAY)
+        val claims = state(listOf(claim))
+        val run = run("up", now - 2 * DAY, "gpx")
+        val data = SyncData(results = mapOf("up" to UploadResult("up", 1, claim, claimM2 = 1.0)))
+        val d = detail(run, data, claims, loops = 1)
+        assertEquals(RunStatus.Uploaded, d.status)
+        assertEquals(RunSource.Gpx, d.source)
+        assertFalse(d.landIsPreview)
+        assertEquals(GeoCodec.fromCoords(claim.coordinates), d.land)
+        // The replayed effect, not the upload's answer
+        val m2 = claims.effects.getValue(7).claimM2
+        assertEquals(m2, d.claimM2)
+        assertEquals(7L, d.facts.seq)
+        // All of it is still mine
+        assertEquals(m2, d.heldNowM2!!, 1.0)
+        assertTrue(d.deletable)
+        assertEquals(7L, d.facts.askJoinSeq)
+        // Bob ran a loop over it later: less of it is still mine
+        val bob = claimOf(8, squareLoop(lat0 = 50.1005), playerId = "bob", acceptedAtMs = now)
+        val taken = detail(run, data, state(listOf(claim, bob)), loops = 1)
+        assertTrue(taken.heldNowM2!! < m2 - 1.0)
+        assertEquals(m2, taken.claimM2)
+        // Too late to delete 8 days after the upload
+        assertFalse(detail(run, data, claims, nowMs = now + 7 * DAY).deletable)
+    }
+
+    @Test
+    fun refusedAndDeletedRunsShowNoLand() {
+        val rejected =
+            detail(run("bad", now - DAY), SyncData(rejected = mapOf("bad" to "stale_import")), state(emptyList()))
+        assertEquals(RunStatus.Rejected, rejected.status)
+        assertEquals("stale_import", rejected.rejectedCode)
+        assertTrue(rejected.land.isEmpty)
+        assertNull(rejected.claimM2)
+        assertTrue(rejected.deletable)
+        assertEquals(RunSource.Recorded, rejected.source)
+
+        val claim = claimOf(3, playerId = "me", runId = "gone", acceptedAtMs = now - DAY)
+        val claims = state(listOf(claim), listOf(LinkEventDto(1, "retract", 3, null, "me", now)))
+        val data = SyncData(results = mapOf("gone" to UploadResult("gone", 1, claim, deleted = true)))
+        val deleted = detail(run("gone", now - DAY), data, claims)
+        assertEquals(RunStatus.Deleted, deleted.status)
+        assertTrue(deleted.land.isEmpty)
+        assertNull(deleted.claimM2)
+        assertNull(deleted.heldNowM2)
+        assertFalse(deleted.deletable)
+        // Deleted from another phone: the result does not say so yet, but the claim is retracted
+        val elsewhere = SyncData(results = mapOf("gone" to UploadResult("gone", 1, claim)))
+        assertTrue(detail(run("gone", now - DAY), elsewhere, claims).land.isEmpty)
+    }
+
+    @Test
+    fun pace() {
+        val run = RecordedRun("r", 0, 1_000_000, 2_000.0, squareLoop(), pausedMs = 100_000)
+        val d = detail(run, SyncData(), state(emptyList()))
+        // 900 s moving for 2 km
+        assertEquals(450_000L, d.paceMsPerKm)
+        assertEquals(900_000L, d.movingMs)
+        assertEquals(100_000L, d.pausedMs)
+        assertNull(detail(run.copy(distanceM = 99.0), SyncData(), state(emptyList())).paceMsPerKm)
+    }
+
+    @Test
+    fun aJointRunIsSharedUntilDisputed() {
+        val root = claimOf(1, playerId = "bob", acceptedAtMs = 1_000)
+        val mine =
+            claimOf(
+                2,
+                playerId = "me",
+                runId = "j",
+                acceptedAtMs = 2_000,
+            ).copy(jointWith = 1, jointKind = "course")
+        val data = SyncData(results = mapOf("j" to UploadResult("j", 1, mine)))
+        val shared = runClaimFacts("j", data, owners, state(listOf(root, mine)), 3_000, preview = null)
+        assertEquals(listOf("bob"), shared.sharedWith.map { it.id })
+        assertTrue(shared.sharedM2 > 0)
+        assertEquals(2L, shared.disputeSeq)
+        assertTrue(shared.disputable)
+        assertFalse(shared.disputed)
+        assertNull(shared.askJoinSeq)
+        val late =
+            runClaimFacts("j", data, owners, state(listOf(root, mine)), 2_001 + ApiLimits.DISPUTE_WINDOW_MS, null)
+        assertFalse(late.disputable)
+
+        val voided = state(listOf(root, mine), listOf(LinkEventDto(1, "void", 2, null, "me", 4_000)))
+        val alone = runClaimFacts("j", data, owners, voided, 5_000, preview = null)
+        assertTrue(alone.disputed)
+        assertTrue(alone.sharedWith.isEmpty())
+        assertNull(alone.disputeSeq)
+        assertEquals(2L, alone.askJoinSeq)
+        // The detail reads the same facts
+        assertEquals(alone, buildRunDetail(run("j", 0), data, voided, owners, 5_000, false, 1, Geo.EMPTY).facts)
+    }
+
+    @Test
+    fun claimFactsFallBackToTheServerThenThePreview() {
+        val preview = ClaimEffect(9, "me", 500.0, 300.0, mapOf("bob" to 100.0))
+        val pending = runClaimFacts("r", SyncData(), owners, state(emptyList()), now, preview)
+        assertEquals(500.0, pending.claimM2)
+        assertEquals(300.0, pending.gainedM2)
+        assertEquals(listOf(owners.resolve("bob") to 100.0), pending.takenFrom)
+        assertNull(pending.seq)
+        assertNull(pending.askJoinSeq)
+
+        // Taken by the server, its claim not in the synced log yet: the server's numbers
+        val claim = claimOf(4, playerId = "me", runId = "r")
+        val result =
+            UploadResult(
+                "r",
+                1,
+                claim,
+                claimM2 = 800.0,
+                gainedM2 = 700.0,
+                jointWith = 1,
+                sharedWith = listOf("bob"),
+                sharedM2 = 50.0,
+            )
+        val requests =
+            listOf(
+                JoinRequestDto("a", "me", 4, "bob", 1, 0, now - 1, JoinStatus.OPEN),
+                JoinRequestDto("b", "me", 4, "bob", 1, 0, now + DAY, JoinStatus.OPEN),
+                JoinRequestDto("c", "me", 4, "bob", 1, 0, now + DAY, JoinStatus.ACCEPTED),
+                JoinRequestDto("d", "bob", 1, "me", 4, 0, now + DAY, JoinStatus.OPEN),
+            )
+        val synced =
+            runClaimFacts(
+                "r",
+                SyncData(results = mapOf("r" to result), joinRequests = requests),
+                owners,
+                state(emptyList()),
+                now,
+                preview,
+            )
+        assertEquals(800.0, synced.claimM2)
+        assertEquals(700.0, synced.gainedM2)
+        assertEquals(listOf("bob"), synced.sharedWith.map { it.id })
+        assertEquals(50.0, synced.sharedM2)
+        assertEquals(4L, synced.disputeSeq)
+        assertFalse(synced.disputable)
+        assertNull(synced.askJoinSeq)
+        assertEquals(listOf(JoinStatus.EXPIRED, JoinStatus.OPEN), synced.outgoingJoins.map { it.status })
     }
 }

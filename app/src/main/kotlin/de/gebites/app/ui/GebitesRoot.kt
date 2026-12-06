@@ -36,6 +36,7 @@ import de.gebites.app.run.RecordingState
 import de.gebites.app.sync.SyncStatus
 import de.gebites.app.ui.map.BoardMap
 import de.gebites.app.ui.map.BoardMapState
+import de.gebites.app.ui.map.DETAIL_CARD_SPACE
 import de.gebites.app.ui.map.MapMode
 import de.gebites.app.ui.theme.LocalGebitesColors
 import de.gebites.core.version.Verdict
@@ -44,8 +45,8 @@ import kotlinx.coroutines.async
 
 /**
  * One map underneath; on top the Run screen while recording, First start until registered, the summary of a saved
- * run, "Update required" while the server no longer serves this app, the Import screen, "My runs", the settings, the leaderboard, or the Map screen. In feedback mode ([feedbackOn]) every screen
- * has a Feedback button; a tap starts the picture of the screen and calls [onFeedback].
+ * run, "Update required" while the server no longer serves this app, the Import screen, a run's detail, "My runs", the
+ * settings, the leaderboard, or the Map screen. In feedback mode ([feedbackOn]) every screen has a Feedback button; a tap starts the picture of the screen and calls [onFeedback].
  */
 @Composable
 fun GebitesRoot(
@@ -93,6 +94,8 @@ fun GebitesRoot(
     myRuns: MyRunsUi,
     onOpenMyRuns: () -> Unit,
     onCloseMyRuns: () -> Unit,
+    onOpenRun: (String) -> Unit,
+    onCloseRunDetail: () -> Unit,
     onDeleteRun: (String) -> Unit,
     onConfirmDeleteRun: () -> Unit,
     onCancelDeleteRun: () -> Unit,
@@ -113,8 +116,10 @@ fun GebitesRoot(
     val layer = rememberGraphicsLayer()
     val mapCapture = remember { MapCapture() }
     val scope = rememberCoroutineScope()
+    // The room the run detail's card takes, so the map frames the run above it
+    var detailCardSpace by remember { mutableStateOf(DETAIL_CARD_SPACE) }
     val mapState =
-        remember(run?.points, run?.segmentStarts, ui.runs, screen, ui.territory, ui.pendingLand) {
+        remember(run?.points, run?.segmentStarts, ui.runs, screen, ui.territory, ui.pendingLand, detailCardSpace) {
             when (screen) {
                 Screen.Run -> {
                     BoardMapState(
@@ -135,6 +140,20 @@ fun GebitesRoot(
                         ui.runs,
                         ui.territory,
                         pending = ui.pendingLand,
+                    )
+                }
+
+                is Screen.RunDetail -> {
+                    BoardMapState(
+                        MapMode.Detail,
+                        screen.detail.track,
+                        screen.detail.segmentStarts,
+                        ui.runs,
+                        ui.territory,
+                        focusLand = screen.detail.land,
+                        focusPreview = screen.detail.landIsPreview,
+                        focusColorIndex = ui.identity?.colorIndex ?: 0,
+                        focusBottom = detailCardSpace,
                     )
                 }
 
@@ -192,9 +211,19 @@ fun GebitesRoot(
                     onRetryHealth = onRetryHealth,
                     onSession = onHealthSession,
                 )
+            } else if (screen is Screen.RunDetail) {
+                BackHandler(onBack = onCloseRunDetail)
+                RunDetailScreen(
+                    screen.detail,
+                    onBack = onCloseRunDetail,
+                    onDelete = onDeleteRun,
+                    onDispute = onRequestDispute,
+                    onAskJoin = onAskJoin,
+                    onCardSpace = { detailCardSpace = it },
+                )
             } else if (screen == Screen.MyRuns) {
                 BackHandler(onBack = onCloseMyRuns)
-                MyRunsScreen(myRuns, onBack = onCloseMyRuns, onDelete = onDeleteRun)
+                MyRunsScreen(myRuns, onBack = onCloseMyRuns, onOpen = onOpenRun, onDelete = onDeleteRun)
             } else if (screen == Screen.Settings && ui.identity != null) {
                 BackHandler(onBack = onCloseSettings)
                 SettingsScreen(
@@ -261,7 +290,7 @@ fun GebitesRoot(
                 DisputeDialog(onConfirm = onConfirmDispute, onDismiss = onCancelDispute)
             }
             // Deleting a run is final: asked first
-            if (myRuns.confirm != null && screen == Screen.MyRuns) {
+            if (myRuns.confirm != null && (screen == Screen.MyRuns || screen is Screen.RunDetail)) {
                 DeleteRunDialog(onConfirm = onConfirmDeleteRun, onDismiss = onCancelDeleteRun)
             }
             // From a join request notification
@@ -275,7 +304,7 @@ fun GebitesRoot(
                 )
             }
             val sheet = ui.joinSheet
-            if (sheet != null && screen is Screen.Summary) {
+            if (sheet != null && (screen is Screen.Summary || screen is Screen.RunDetail)) {
                 JoinCandidatesDialog(sheet, onAsk = onProposeJoin, onDismiss = onCloseJoinCandidates)
             }
             // The Map and Run screens place the notice themselves; on the others it floats at the bottom

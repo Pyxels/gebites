@@ -36,17 +36,38 @@ data class FeedbackSpot(
 
 /**
  * The Feedback button's place on [screen], clear of each screen's own buttons: on the Map it mirrors the Import pill,
- * on the Run screen the Recenter button; over the opaque screens it sits level with their header, on the standings
- * left of the Settings button.
+ * on the Run screen the Recenter button; over the opaque screens and a run's detail it sits level with their header
+ * (Back), on the standings left of the Settings button.
  */
 fun feedbackSpot(screen: Screen): FeedbackSpot =
     when (screen) {
-        Screen.Map -> FeedbackSpot(FeedbackCorner.BottomStart, 18, 116)
-        Screen.Run -> FeedbackSpot(FeedbackCorner.BottomStart, 16, 156)
-        is Screen.Summary -> FeedbackSpot(FeedbackCorner.TopEnd, 14, 16)
-        Screen.Leaderboard -> FeedbackSpot(FeedbackCorner.TopEnd, 72, 20)
-        Screen.Import, Screen.MyRuns, Screen.Settings -> FeedbackSpot(FeedbackCorner.TopEnd, 16, 20)
-        Screen.FirstStart, Screen.UpdateRequired -> FeedbackSpot(FeedbackCorner.TopEnd, 16, 16)
+        Screen.Map -> {
+            FeedbackSpot(FeedbackCorner.BottomStart, 18, 116)
+        }
+
+        Screen.Run -> {
+            FeedbackSpot(FeedbackCorner.BottomStart, 16, 156)
+        }
+
+        is Screen.Summary -> {
+            FeedbackSpot(FeedbackCorner.TopEnd, 14, 16)
+        }
+
+        Screen.Leaderboard -> {
+            FeedbackSpot(FeedbackCorner.TopEnd, 72, 20)
+        }
+
+        Screen.Import, Screen.MyRuns, Screen.Settings, is Screen.RunDetail -> {
+            FeedbackSpot(
+                FeedbackCorner.TopEnd,
+                16,
+                20,
+            )
+        }
+
+        Screen.FirstStart, Screen.UpdateRequired -> {
+            FeedbackSpot(FeedbackCorner.TopEnd, 16, 16)
+        }
     }
 
 /** [this] placed at [spot] inside a full-screen box. */

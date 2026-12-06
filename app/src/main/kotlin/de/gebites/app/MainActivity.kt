@@ -164,6 +164,8 @@ class MainActivity : ComponentActivity() {
                     myRuns = myRuns,
                     onOpenMyRuns = vm::openMyRuns,
                     onCloseMyRuns = vm::closeMyRuns,
+                    onOpenRun = vm::openRunDetail,
+                    onCloseRunDetail = vm::closeRunDetail,
                     onDeleteRun = vm::requestDelete,
                     onConfirmDeleteRun = vm::confirmDelete,
                     onCancelDeleteRun = vm::cancelDelete,
