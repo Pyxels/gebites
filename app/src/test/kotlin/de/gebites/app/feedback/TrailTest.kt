@@ -3,6 +3,7 @@ package de.gebites.app.feedback
 import de.gebites.app.account.Identity
 import de.gebites.app.run.RecordingState
 import de.gebites.app.sync.SyncStatus
+import de.gebites.app.ui.DisputeConfirmUi
 import de.gebites.app.ui.HistoryUi
 import de.gebites.app.ui.UiMessage
 import de.gebites.app.ui.UiState
@@ -89,7 +90,7 @@ class TrailTest {
         assertEquals("run", view(blocked.copy(recording = recording())).screen)
         assertEquals("map", view(map.copy(update = Verdict.UpdateAvailable(v))).screen)
 
-        val dispute = view(map.copy(disputeConfirm = 3))
+        val dispute = view(map.copy(disputeConfirm = DisputeConfirmUi(3, null)))
         assertEquals(listOf(TrailEvent.Dialog("dispute", true)), trailEvents(start, dispute))
         assertEquals(listOf(TrailEvent.Dialog("dispute", false)), trailEvents(dispute, start))
         val land = view(map.copy(landStory = landStory()))

@@ -1,16 +1,20 @@
 package de.gebites.app.ui
 
+import androidx.annotation.StringRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -22,9 +26,18 @@ import androidx.compose.ui.unit.sp
 import de.gebites.app.R
 import de.gebites.app.ui.theme.LocalGebitesColors
 import de.gebites.app.ui.theme.boardText
+import de.gebites.core.api.RunRefusals
 
-/** The server's code for an import that ended 24 hours ago or earlier. */
-internal const val STALE_IMPORT = "stale_import"
+/** Why the server refused a run, from its refusal [code] (see [RunRefusals]); a general line for an unknown one. */
+@StringRes
+internal fun rejectedReason(code: String?): Int =
+    when (code) {
+        RunRefusals.STALE_IMPORT -> R.string.stale_import
+        RunRefusals.BAD_RUN -> R.string.rejected_bad_run
+        RunRefusals.TOO_LARGE -> R.string.rejected_too_large
+        RunRefusals.RUN_CONFLICT -> R.string.rejected_run_conflict
+        else -> R.string.summary_rejected
+    }
 
 /** A player's round badge with their initial. */
 @Composable
@@ -65,12 +78,12 @@ internal fun RunPill(
     )
 }
 
-/** "Waiting for sync": the numbers above are a preview until the server took the run. */
+/** "Waiting for upload": the numbers above are a preview until the server took the run. */
 @Composable
 internal fun WaitingPill(modifier: Modifier = Modifier) {
     val colors = LocalGebitesColors.current
     Text(
-        stringResource(R.string.waiting_for_sync),
+        stringResource(R.string.waiting_for_upload),
         modifier
             .background(colors.ground, CircleShape)
             .padding(horizontal = 12.dp, vertical = 4.dp),
@@ -134,10 +147,7 @@ internal fun SharedRow(
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalGebitesColors.current
-    val you = stringResource(R.string.you)
-    val pairFormat = stringResource(R.string.names_pair)
-    val names =
-        joinNames(partners.map { it.name ?: you }) { a, b -> String.format(java.util.Locale.ROOT, pairFormat, a, b) }
+    val names = ownerNames(partners)
     Row(
         modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -158,4 +168,78 @@ internal fun SharedRow(
             color = colors.ink,
         )
     }
+}
+
+/**
+ * A run's claim facts, the same on its summary and its detail: from whom it took land, with whom it is shared (with
+ * "We didn't run together" while possible), who keeps the land in common after a dispute, the requests sent, and a
+ * last row with "Ran with someone?" when offered, followed by the screen's own [actions].
+ */
+@Composable
+internal fun ColumnScope.ClaimFactsBlock(
+    facts: RunClaimFacts,
+    onDispute: (Long) -> Unit,
+    onAskJoin: (Long) -> Unit,
+    actions: (@Composable RowScope.() -> Unit)? = null,
+) {
+    val colors = LocalGebitesColors.current
+    if (facts.takenFrom.isNotEmpty()) {
+        Text(
+            stringResource(R.string.taken_from),
+            Modifier.padding(top = 6.dp),
+            style = MaterialTheme.typography.labelLarge,
+            color = colors.inkSecondary,
+        )
+        facts.takenFrom.forEach { (owner, m2) -> TakenRow(owner, m2) }
+    }
+    if (facts.sharedWith.isNotEmpty()) {
+        SharedRow(facts.sharedWith, facts.sharedM2, Modifier.padding(top = 6.dp))
+        val open = facts.disputes.filter { it.disputable }
+        open.forEach { dispute ->
+            val label =
+                if (facts.disputes.size == 1) {
+                    stringResource(R.string.dispute_action)
+                } else {
+                    stringResource(R.string.dispute_action_with, ownerNames(dispute.partners))
+                }
+            TextButton(onClick = { onDispute(dispute.seq) }, Modifier.align(Alignment.End)) {
+                Text(label, style = MaterialTheme.typography.labelLarge)
+            }
+        }
+    }
+    facts.disputedKeeper?.let { keeper ->
+        Text(
+            if (keeper.isMe) {
+                stringResource(R.string.summary_disputed_you)
+            } else {
+                stringResource(R.string.summary_disputed_other, keeper.name.orEmpty())
+            },
+            style = MaterialTheme.typography.bodyMedium,
+            color = colors.inkSecondary,
+        )
+    }
+    facts.outgoingJoins.forEach { OutgoingJoinRow(it) }
+    val askSeq = facts.askJoinSeq
+    if (askSeq != null || actions != null) {
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.End,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (askSeq != null) {
+                TextButton(onClick = { onAskJoin(askSeq) }) {
+                    Text(stringResource(R.string.join_ask), style = MaterialTheme.typography.labelLarge)
+                }
+            }
+            actions?.invoke(this)
+        }
+    }
+}
+
+/** "Bob", "Bob and Cleo", "Bob, Cleo and Dan"; "You" for the own player. */
+@Composable
+internal fun ownerNames(owners: List<OwnerUi>): String {
+    val you = stringResource(R.string.you)
+    val pairFormat = stringResource(R.string.names_pair)
+    return joinNames(owners.map { it.name ?: you }) { a, b -> String.format(java.util.Locale.ROOT, pairFormat, a, b) }
 }

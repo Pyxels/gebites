@@ -172,6 +172,16 @@ data class JoinSheet(
     val candidates: List<JoinCandidateUi>?,
 )
 
+/**
+ * "We didn't run together" waits for confirmation: it voids the link of claim [seq]; [keeper] keeps the overlap then
+ * when that is one runner (see [overlapKeeper]), else null.
+ */
+@Immutable
+data class DisputeConfirmUi(
+    val seq: Long,
+    val keeper: OwnerUi?,
+)
+
 /** A request of mine for a summary's run: to [to], one of [JoinStatus] (open, declined, expired). */
 @Immutable
 data class OutgoingJoinUi(
@@ -198,7 +208,7 @@ sealed interface SummaryStatus {
 }
 
 /** How the run of a summary came about. */
-enum class SummaryKind { Recorded, Imported, AlreadyImported }
+enum class SummaryKind { Recorded, Imported }
 
 /** What a saved run did, shown until dismissed (not persisted: the land is on the map anyway). */
 @Immutable
@@ -207,23 +217,8 @@ data class RunSummary(
     val distanceM: Double,
     val durationMs: Long,
     val loops: Int,
-    val claimM2: Double,
-    /** New land, land taken from others included. */
-    val gainedM2: Double,
-    /** The part of the claim that was yours already. */
-    val alreadyOwnedM2: Double,
-    val takenFrom: List<Pair<OwnerUi, Double>>,
-    /** The other runners the server found this run was run with; their shared land is [sharedM2]. */
-    val sharedWith: List<OwnerUi> = emptyList(),
-    val sharedM2: Double = 0.0,
-    /** The link "we didn't run together" voids (this run's claim), and whether that is still possible. */
-    val disputeSeq: Long? = null,
-    val disputable: Boolean = false,
-    /** The run was shared and is run alone now (disputed). */
-    val disputed: Boolean = false,
-    /** The claim "Ran with someone?" asks for (synced, not shared), and what came of the requests sent. */
-    val askJoinSeq: Long? = null,
-    val outgoingJoins: List<OutgoingJoinUi> = emptyList(),
+    /** What its claim did and with whom it is shared, as in its run detail. */
+    val facts: RunClaimFacts,
     /** The run's points, for the map behind. */
     val track: List<TrackPoint>,
     /** Where [track] resumed after a pause. */
@@ -296,6 +291,10 @@ data class UiState(
     val runs: List<RecordedRun> = emptyList(),
     val message: UiMessage? = null,
     val permissionProblem: PermissionProblem? = null,
+    /** The runs the home map draws (see [mapRuns]). */
+    val mapRuns: List<RecordedRun> = emptyList(),
+    /** The run the home camera frames (see [cameraRun]). */
+    val cameraRun: RecordedRun? = null,
     val summary: RunSummary? = null,
     val territory: TerritoryRender = TerritoryRender.EMPTY,
     val leaderboardOpen: Boolean = false,
@@ -314,8 +313,8 @@ data class UiState(
     val pendingLand: List<MultiPolygon> = emptyList(),
     /** The server's players as of the last sync, for the colour picker. */
     val players: List<PlayerDto> = emptyList(),
-    /** "We didn't run together" waits for confirmation: the claim seq whose link it voids. */
-    val disputeConfirm: Long? = null,
+    /** "We didn't run together" waits for confirmation. */
+    val disputeConfirm: DisputeConfirmUi? = null,
     /** Incoming open join requests, oldest first. */
     val joinRequests: List<JoinRequestUi> = emptyList(),
     /** The request a notification opened: accept or decline it. */
@@ -445,6 +444,9 @@ class MainViewModel(
 
     /** The run whose detail is open. */
     private val runDetailId = MutableStateFlow<String?>(null)
+
+    /** The run whose detail was opened by importing it again: the detail says "Already imported". */
+    private val alreadyImportedId = MutableStateFlow<String?>(null)
 
     /** The land tapped on the map whose story is open; kept while a run detail opened from it shows. */
     private val landTap = MutableStateFlow<LngLat?>(null)
@@ -588,6 +590,11 @@ class MainViewModel(
 
     private val summary =
         combine(summaryDraft, syncStore.state, owners, claimLog.state) { draft, data, owners, claims ->
+            // Deleted on another phone and forgotten by a sync: dismissed, as after a delete here
+            if (draft != null && data.results[draft.run.id]?.deleted == true) {
+                summaryDraft.compareAndSet(draft, null)
+                return@combine null
+            }
             draft?.toSummary(data, owners, claims, clock())
         }
 
@@ -642,10 +649,11 @@ class MainViewModel(
 
     /** The open run detail, as it stands: null when none is open or its run file is gone (it was deleted). */
     private val runDetail: Flow<RunDetailUi?> =
-        combine(runDetailBase, minuteTicks(clock), deleting.ids) { base, now, busy ->
+        combine(runDetailBase, minuteTicks(clock), deleting.ids, alreadyImportedId) { base, now, busy, again ->
             base?.let {
                 val deleting = it.run.id in busy
                 buildRunDetail(it.run, it.data, it.claims, it.owners, now, deleting, it.loops, it.land, it.heldNowM2)
+                    .copy(alreadyImported = again == it.run.id)
             }
         }.distinctUntilChanged()
             .flowOn(Dispatchers.Default)
@@ -703,6 +711,13 @@ class MainViewModel(
         return loops.size to land
     }
 
+    /** The runs the home map draws, and the one its camera frames. */
+    private val homeRuns: Flow<Pair<List<RecordedRun>, RecordedRun?>> =
+        combine(runStore.runs, syncStore.state, claimLog.state) { runs, data, claims ->
+            mapRuns(runs, data, claims) to cameraRun(runs, data, claims)
+        }.distinctUntilChanged()
+            .flowOn(Dispatchers.Default)
+
     /** The version verdict against the server's last answer, an update put off with Later hidden. */
     private val update =
         combine(syncStore.state.map { it.serverVersion }.distinctUntilChanged(), updateNotice.dismissed) { dto, later ->
@@ -711,7 +726,9 @@ class MainViewModel(
 
     val ui: StateFlow<UiState> =
         combine(
-            combine(recorder.state, runStore.runs, message, permissionProblem, ::UiState),
+            combine(recorder.state, runStore.runs, message, permissionProblem, homeRuns) { rec, runs, msg, perm, home ->
+                UiState(rec, runs, msg, perm, mapRuns = home.first, cameraRun = home.second)
+            },
             combine(
                 summary,
                 territory,
@@ -725,7 +742,9 @@ class MainViewModel(
                 pendingRuns,
                 pendingLand,
                 syncStore.state.map { it.players }.distinctUntilChanged(),
-                disputeConfirm,
+                combine(disputeConfirm, claimLog.state, owners) { seq, claims, who ->
+                    seq?.let { DisputeConfirmUi(it, overlapKeeper(claims, it)?.let(who::resolve)) }
+                },
                 ::SyncPart,
             ),
             joinPart,
@@ -874,7 +893,10 @@ class MainViewModel(
         }
     }
 
-    /** "Ran with someone?" for my claim [mySeq]: looks for runs of others it may have been run with. */
+    /**
+     * "Ran with someone?" for my claim [mySeq]: looks for runs of others it may have been run with, but not of those I
+     * said "we didn't run together" to about it (they still can ask).
+     */
     fun openJoinCandidates(mySeq: Long) {
         joinSheet.value = JoinSheet(mySeq, null)
         candidatesJob?.cancel()
@@ -884,9 +906,11 @@ class MainViewModel(
                 val owners = owners.value
                 val list =
                     withContext(Dispatchers.Default) {
-                        JoinCandidates.of(state.claims, state::rootOf, mySeq, clock(), state.retracted).map {
-                            JoinCandidateUi(it.seq, owners.resolve(it.playerId), it.acceptedAtMs, it.overlapM2)
-                        }
+                        val disputed = owners.meId?.let { disputedPartners(state, mySeq, it) }.orEmpty()
+                        JoinCandidates
+                            .of(state.claims, state::rootOf, mySeq, clock(), state.retracted)
+                            .filter { it.playerId !in disputed }
+                            .map { JoinCandidateUi(it.seq, owners.resolve(it.playerId), it.acceptedAtMs, it.overlapM2) }
                     }
                 joinSheet.update { if (it?.mySeq == mySeq) it.copy(candidates = list) else it }
             }
@@ -1125,14 +1149,22 @@ class MainViewModel(
         landTap.value = null
     }
 
-    /** A run's detail, from "My runs" or a land story: Back returns there. */
-    fun openRunDetail(runId: String) {
+    /**
+     * A run's detail, from "My runs" or a land story: Back returns there. From an import of a run imported already it
+     * says so ([alreadyImported]).
+     */
+    fun openRunDetail(
+        runId: String,
+        alreadyImported: Boolean = false,
+    ) {
         history.stop()
+        alreadyImportedId.value = runId.takeIf { alreadyImported }
         runDetailId.value = runId
     }
 
     fun closeRunDetail() {
         runDetailId.value = null
+        alreadyImportedId.value = null
         deleteConfirm.value = null
         closeJoinCandidates()
     }
@@ -1260,7 +1292,7 @@ class MainViewModel(
             }
     }
 
-    /** A tapped session: its summary when imported already, else its route is read (asking for consent if needed). */
+    /** A tapped session: its run detail when imported already, else its route is read (asking consent if needed). */
     fun importHealthSession(session: HealthSession) {
         val me = identityStore.identity.value?.playerId ?: return
         if (mutableImport.value.working) return
@@ -1337,10 +1369,12 @@ class MainViewModel(
                 importOpen.value = false
             }
 
+            // Nothing new happened: its detail tells what it did back then
             is ImportResult.AlreadyImported -> {
-                showImported(result.run, SummaryKind.AlreadyImported)
                 mutableImport.update { it.copy(working = false) }
                 importOpen.value = false
+                closeLand()
+                openRunDetail(result.run.id, alreadyImported = true)
             }
 
             is ImportResult.Failed -> {
@@ -1571,7 +1605,7 @@ private class SyncPart(
     val pending: List<RecordedRun>,
     val land: List<MultiPolygon>,
     val players: List<PlayerDto>,
-    val disputeConfirm: Long?,
+    val disputeConfirm: DisputeConfirmUi?,
 )
 
 /** What a run detail shows apart from the time and a running delete (see [buildRunDetail]). */
@@ -1600,24 +1634,12 @@ private fun SummaryDraft.toSummary(
             rejected != null -> SummaryStatus.Rejected(rejected)
             else -> SummaryStatus.Pending
         }
-    val facts = runClaimFacts(run.id, data, owners, claims, nowMs, preview)
     return RunSummary(
         runId = run.id,
         distanceM = run.distanceM,
         durationMs = run.movingMs,
         loops = result?.loops ?: loops,
-        claimM2 = facts.claimM2,
-        gainedM2 = facts.gainedM2,
-        // Land taken from others is part of the gain, so what was yours already is the rest of the claim
-        alreadyOwnedM2 = (facts.claimM2 - facts.gainedM2).coerceAtLeast(0.0),
-        takenFrom = facts.takenFrom,
-        sharedWith = facts.sharedWith,
-        sharedM2 = facts.sharedM2,
-        disputeSeq = facts.disputeSeq,
-        disputable = facts.disputable,
-        disputed = facts.disputed,
-        askJoinSeq = facts.askJoinSeq,
-        outgoingJoins = facts.outgoingJoins,
+        facts = runClaimFacts(run.id, data, owners, claims, nowMs, preview),
         track = run.points,
         trackSegmentStarts = run.segmentStarts,
         status = status,

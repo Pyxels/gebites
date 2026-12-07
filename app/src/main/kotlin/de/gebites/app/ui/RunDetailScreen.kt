@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -105,6 +106,13 @@ private fun ColumnScope.DetailBody(
         style = MaterialTheme.typography.titleMedium,
         color = colors.inkSecondary,
     )
+    if (detail.alreadyImported) {
+        Text(
+            stringResource(R.string.run_detail_already_imported),
+            style = MaterialTheme.typography.titleMedium,
+            color = colors.ink,
+        )
+    }
     Headline(detail)
     Text(
         pluralStringResource(
@@ -137,60 +145,27 @@ private fun ColumnScope.DetailBody(
         RunPill(sourceLabel(detail.source))
         RunPill(statusLabel(detail.status))
     }
-    if (facts.takenFrom.isNotEmpty()) {
-        Text(
-            stringResource(R.string.taken_from),
-            Modifier.padding(top = 6.dp),
-            style = MaterialTheme.typography.labelLarge,
-            color = colors.inkSecondary,
-        )
-        facts.takenFrom.forEach { (owner, m2) -> TakenRow(owner, m2) }
-    }
-    if (facts.sharedWith.isNotEmpty()) {
-        SharedRow(facts.sharedWith, facts.sharedM2, Modifier.padding(top = 6.dp))
-        val seq = facts.disputeSeq
-        if (seq != null && facts.disputable) {
-            TextButton(onClick = { onDispute(seq) }, Modifier.align(Alignment.End)) {
-                Text(stringResource(R.string.dispute_action), style = MaterialTheme.typography.labelLarge)
-            }
-        }
-    }
-    if (facts.disputed) {
-        Text(
-            stringResource(R.string.summary_disputed),
-            style = MaterialTheme.typography.bodyMedium,
-            color = colors.inkSecondary,
-        )
-    }
-    facts.outgoingJoins.forEach { OutgoingJoinRow(it) }
-    // "Ran with someone?" and Delete share the last row
-    val askSeq = facts.askJoinSeq.takeIf { detail.status == RunStatus.Uploaded }
-    if (askSeq != null || detail.deleting || detail.deletable) {
-        Row(
-            Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.End,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            if (askSeq != null) {
-                TextButton(onClick = { onAskJoin(askSeq) }) {
-                    Text(stringResource(R.string.join_ask), style = MaterialTheme.typography.labelLarge)
+    val actions: (@Composable RowScope.() -> Unit)? =
+        if (detail.deleting || detail.deletable) {
+            {
+                if (detail.deleting) {
+                    CircularProgressIndicator(
+                        Modifier
+                            .padding(12.dp)
+                            .size(22.dp),
+                        color = colors.primary,
+                        strokeWidth = 3.dp,
+                    )
+                } else {
+                    TextButton(onClick = { onDelete(detail.runId) }) {
+                        Text(stringResource(R.string.delete_run), style = MaterialTheme.typography.labelLarge)
+                    }
                 }
             }
-            if (detail.deleting) {
-                CircularProgressIndicator(
-                    Modifier
-                        .padding(12.dp)
-                        .size(22.dp),
-                    color = colors.primary,
-                    strokeWidth = 3.dp,
-                )
-            } else if (detail.deletable) {
-                TextButton(onClick = { onDelete(detail.runId) }) {
-                    Text(stringResource(R.string.delete_run), style = MaterialTheme.typography.labelLarge)
-                }
-            }
+        } else {
+            null
         }
-    }
+    ClaimFactsBlock(facts, onDispute, onAskJoin, actions)
 }
 
 /** The big line: the land claimed, or why there is none. */
@@ -201,9 +176,7 @@ private fun Headline(detail: RunDetailUi) {
     when {
         detail.status == RunStatus.Rejected -> {
             Text(
-                stringResource(
-                    if (detail.rejectedCode == STALE_IMPORT) R.string.stale_import else R.string.summary_rejected,
-                ),
+                stringResource(rejectedReason(detail.rejectedCode)),
                 style = MaterialTheme.typography.titleLarge,
                 color = colors.ink,
             )

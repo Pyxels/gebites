@@ -133,6 +133,23 @@ data class ErrorDto(
 
 fun RecordedRun.toUpload(): RunUpload = RunUpload(id, startedAtMs, endedAtMs, points, imported, segmentStarts)
 
+/** The codes with which the server refuses an uploaded run for good; the app gives a reason for each. */
+object RunRefusals {
+    /** Implausible times or places, a run too wide, or land too complex. */
+    const val BAD_RUN = "bad_run"
+
+    /** Another player uploaded a run with the same id. */
+    const val RUN_CONFLICT = "run_conflict"
+
+    /** The upload is above the server's size limit. */
+    const val TOO_LARGE = "too_large"
+
+    /** An import that ended 24 hours ago or earlier. */
+    const val STALE_IMPORT = "stale_import"
+
+    val ALL = setOf(BAD_RUN, RUN_CONFLICT, TOO_LARGE, STALE_IMPORT)
+}
+
 /** Limits shared by the server (enforced) and the app. */
 object ApiLimits {
     const val MAX_NAME_CHARS = 16

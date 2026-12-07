@@ -125,7 +125,8 @@ class MyRunsTest {
         assertEquals(true, deletable(dec1 - 6 * 60 * 60 * 1000L))
     }
 
-    private val owners = Owners(listOf(PlayerDto("bob", "Bob", 2)), PlayerDto("me", "Ann", 0))
+    private val owners =
+        Owners(listOf(PlayerDto("bob", "Bob", 2), PlayerDto("cleo", "Cleo", 1)), PlayerDto("me", "Ann", 0))
 
     private fun state(
         claims: List<ClaimDto>,
@@ -247,9 +248,8 @@ class MyRunsTest {
         assertEquals(0.0, d.facts.claimM2)
         assertTrue(d.facts.takenFrom.isEmpty())
         assertTrue(d.facts.sharedWith.isEmpty())
-        assertNull(d.facts.disputeSeq)
-        assertFalse(d.facts.disputable)
-        assertFalse(d.facts.disputed)
+        assertTrue(d.facts.disputes.isEmpty())
+        assertNull(d.facts.disputedKeeper)
         assertNull(d.facts.askJoinSeq)
         // My runs reads it the same way
         val row = buildMyRuns(listOf(run("j", now - DAY)), data, claims, now).single()
@@ -305,19 +305,26 @@ class MyRunsTest {
         val shared = runClaimFacts("j", data, owners, state(listOf(root, mine)), 3_000, preview = null)
         assertEquals(listOf("bob"), shared.sharedWith.map { it.id })
         assertTrue(shared.sharedM2 > 0)
-        assertEquals(2L, shared.disputeSeq)
-        assertTrue(shared.disputable)
-        assertFalse(shared.disputed)
+        assertEquals(listOf(2L), shared.disputes.map { it.seq })
+        assertTrue(shared.disputes.single().disputable)
+        assertEquals(
+            true,
+            shared.disputes
+                .single()
+                .keeper
+                ?.isMe,
+        )
+        assertNull(shared.disputedKeeper)
         assertNull(shared.askJoinSeq)
         val late =
             runClaimFacts("j", data, owners, state(listOf(root, mine)), 2_001 + ApiLimits.DISPUTE_WINDOW_MS, null)
-        assertFalse(late.disputable)
+        assertFalse(late.disputes.single().disputable)
 
         val voided = state(listOf(root, mine), listOf(LinkEventDto(1, "void", 2, null, "me", 4_000)))
         val alone = runClaimFacts("j", data, owners, voided, 5_000, preview = null)
-        assertTrue(alone.disputed)
+        assertEquals(true, alone.disputedKeeper?.isMe)
         assertTrue(alone.sharedWith.isEmpty())
-        assertNull(alone.disputeSeq)
+        assertTrue(alone.disputes.isEmpty())
         assertEquals(2L, alone.askJoinSeq)
         // The detail reads the same facts
         assertEquals(alone, buildRunDetail(run("j", 0), data, voided, owners, 5_000, false, 1, Geo.EMPTY).facts)
@@ -366,9 +373,167 @@ class MyRunsTest {
         assertEquals(700.0, synced.gainedM2)
         assertEquals(listOf("bob"), synced.sharedWith.map { it.id })
         assertEquals(50.0, synced.sharedM2)
-        assertEquals(4L, synced.disputeSeq)
-        assertFalse(synced.disputable)
+        assertEquals(listOf(4L), synced.disputes.map { it.seq })
+        assertFalse(synced.disputes.single().disputable)
         assertNull(synced.askJoinSeq)
         assertEquals(listOf(JoinStatus.EXPIRED, JoinStatus.OPEN), synced.outgoingJoins.map { it.status })
+    }
+
+    @Test
+    fun theFirstRunOfAGroupIsSharedAndDisputedPerPartner() {
+        // My run 1 came first; Bob's 2 and Cleo's 3 were matched with it later
+        val mine = claimOf(1, playerId = "me", runId = "first", acceptedAtMs = 1_000)
+        val bobs = claimOf(2, playerId = "bob", acceptedAtMs = 2_000).copy(jointWith = 1, jointKind = "course")
+        val cleos = claimOf(3, playerId = "cleo", acceptedAtMs = 3_000).copy(jointWith = 1, jointKind = "course")
+        val data = SyncData(results = mapOf("first" to UploadResult("first", 1, mine)))
+        val claims = listOf(mine, bobs, cleos)
+        val group = runClaimFacts("first", data, owners, state(claims), 3_500, preview = null)
+        assertEquals(listOf("bob", "cleo"), group.sharedWith.map { it.id })
+        assertTrue(group.sharedM2 > 30_000, "${group.sharedM2}")
+        // One dispute per partner, each voiding the partner's link. Cleo's run is the latest: without her link she
+        // keeps all of the overlap. Without Bob's, the part Cleo ran too stays with her and me: nobody is named
+        assertEquals(listOf(2L, 3L), group.disputes.map { it.seq })
+        assertEquals(listOf(listOf("bob"), listOf("cleo")), group.disputes.map { d -> d.partners.map { it.id } })
+        assertEquals(listOf(null, "cleo"), group.disputes.map { it.keeper?.id })
+        assertTrue(group.disputes.all { it.disputable })
+        // Already shared: not offered for another group
+        assertNull(group.askJoinSeq)
+        // Each window runs from that partner's link
+        val later = runClaimFacts("first", data, owners, state(claims), 2_001 + ApiLimits.DISPUTE_WINDOW_MS, null)
+        assertEquals(listOf(false, true), later.disputes.map { it.disputable })
+
+        // Not with Bob: Cleo still shares it
+        val notBob = listOf(LinkEventDto(1, "void", 2, null, "me", 4_000))
+        val withCleo = runClaimFacts("first", data, owners, state(claims, notBob), 5_000, null)
+        assertEquals(listOf("cleo"), withCleo.sharedWith.map { it.id })
+        assertEquals(listOf(3L), withCleo.disputes.map { it.seq })
+        assertNull(withCleo.disputedKeeper)
+        // Bob's run is alone now, but the overlap went to him and to Cleo and me: nobody is named
+        val bobOwners =
+            Owners(listOf(PlayerDto("me", "Ann", 0), PlayerDto("cleo", "Cleo", 1)), PlayerDto("bob", "Bob", 2))
+        val bobData = SyncData(results = mapOf("r2" to UploadResult("r2", 1, bobs)))
+        val bobAlone = runClaimFacts("r2", bobData, bobOwners, state(claims, notBob), 5_000, null)
+        assertTrue(bobAlone.sharedWith.isEmpty())
+        assertNull(bobAlone.disputedKeeper)
+        // Nor with Cleo: run alone, the overlap went two ways
+        val neither = notBob + LinkEventDto(2, "void", 3, null, "me", 4_500)
+        val alone = runClaimFacts("first", data, owners, state(claims, neither), 5_000, null)
+        assertTrue(alone.sharedWith.isEmpty())
+        assertTrue(alone.disputes.isEmpty())
+        assertNull(alone.disputedKeeper)
+        assertEquals(1L, alone.askJoinSeq)
+        // The detail reads the same facts
+        assertEquals(
+            alone,
+            buildRunDetail(run("first", 0), data, state(claims, neither), owners, 5_000, false, 1, Geo.EMPTY).facts,
+        )
+    }
+
+    @Test
+    fun bothRunnersCanDisputeAManualJoin() {
+        // Solo runs, joined by consent long after the later one was synced
+        val mine = claimOf(1, playerId = "me", runId = "a", acceptedAtMs = 1_000)
+        val bobs = claimOf(2, playerId = "bob", runId = "b", acceptedAtMs = 2_000)
+        val joinedAt = 2_000 + DAY / 2
+        val claims = state(listOf(mine, bobs), listOf(LinkEventDto(1, "join", 2, 1, "bob", joinedAt)))
+        val atEnd = joinedAt + ApiLimits.DISPUTE_WINDOW_MS
+
+        val ann =
+            runClaimFacts(
+                "a",
+                SyncData(results = mapOf("a" to UploadResult("a", 1, mine))),
+                owners,
+                claims,
+                atEnd,
+                null,
+            )
+        assertEquals(listOf("bob"), ann.sharedWith.map { it.id })
+        assertEquals(2L, ann.disputes.single().seq)
+        assertEquals(
+            "bob",
+            ann.disputes
+                .single()
+                .keeper
+                ?.id,
+        )
+        assertTrue(ann.disputes.single().disputable)
+        assertNull(ann.askJoinSeq)
+
+        val bobOwners = Owners(listOf(PlayerDto("me", "Ann", 0)), PlayerDto("bob", "Bob", 2))
+        val bobData = SyncData(results = mapOf("b" to UploadResult("b", 1, bobs)))
+        val bob = runClaimFacts("b", bobData, bobOwners, claims, atEnd, null)
+        assertEquals(listOf("me"), bob.sharedWith.map { it.id })
+        assertEquals(2L, bob.disputes.single().seq)
+        assertEquals(
+            true,
+            bob.disputes
+                .single()
+                .keeper
+                ?.isMe,
+        )
+        assertTrue(bob.disputes.single().disputable)
+        assertNull(bob.askJoinSeq)
+
+        assertFalse(runClaimFacts("b", bobData, bobOwners, claims, atEnd + 1, null).disputes.single().disputable)
+    }
+
+    @Test
+    fun theDisputerIsNotOfferedTheDisputedPartner() {
+        val mine = claimOf(1, playerId = "me", acceptedAtMs = 1_000)
+        val bobs = claimOf(2, playerId = "bob", acceptedAtMs = 2_000).copy(jointWith = 1, jointKind = "course")
+        val cleos = claimOf(3, playerId = "cleo", acceptedAtMs = 3_000).copy(jointWith = 1, jointKind = "course")
+        // I sent Bob out of the group of my run; he may still ask me
+        val iVoided = state(listOf(mine, bobs, cleos), listOf(LinkEventDto(1, "void", 2, null, "me", 4_000)))
+        assertEquals(setOf("bob"), disputedPartners(iVoided, 1, "me"))
+        assertTrue(disputedPartners(iVoided, 2, "bob").isEmpty())
+        // Bob left the group himself: Ann and Cleo are not offered to him; they may still ask him
+        val heLeft = state(listOf(mine, bobs, cleos), listOf(LinkEventDto(1, "void", 2, null, "bob", 4_000)))
+        assertEquals(setOf("me", "cleo"), disputedPartners(heLeft, 2, "bob"))
+        assertTrue(disputedPartners(heLeft, 1, "me").isEmpty())
+        assertTrue(disputedPartners(heLeft, 3, "cleo").isEmpty())
+    }
+
+    @Test
+    fun theHomeMapDrawsUploadedRunsAndFramesNoDeletedOne() {
+        val up = claimOf(1, playerId = "me", runId = "up", acceptedAtMs = now - DAY)
+        val gone = claimOf(2, playerId = "me", runId = "gone", acceptedAtMs = now - DAY)
+        val claims = state(listOf(up, gone), listOf(LinkEventDto(1, "retract", 2, null, "me", now)))
+        val data =
+            SyncData(
+                results =
+                    mapOf(
+                        "up" to UploadResult("up", 1, up),
+                        "gone" to UploadResult("gone", 1, gone),
+                        "deleted" to UploadResult("deleted", 0, deleted = true),
+                    ),
+                rejected = mapOf("bad" to "bad_run"),
+            )
+        val runs = listOf("up", "pending", "bad", "deleted", "gone").mapIndexed { i, id -> run(id, now - 5 * DAY + i) }
+        assertEquals(listOf("up"), mapRuns(runs, data, claims).map { it.id })
+        // A run refused during a sync stays framed; deleted ones never are
+        assertEquals("bad", cameraRun(runs, data, claims)?.id)
+        assertEquals("pending", cameraRun(runs - runs[2], data, claims)?.id)
+        assertEquals("up", cameraRun(runs.take(1), data, claims)?.id)
+        assertNull(cameraRun(runs.drop(3), data, claims))
+    }
+
+    @Test
+    fun aRetractedSeqCountsOnlyForTheRunsOwnClaim() {
+        // My result says seq 1, but the log's seq 1 is Bob's claim of another run, deleted by him
+        val bobs = claimOf(1, playerId = "bob", runId = "bobs", acceptedAtMs = now - DAY)
+        val claims = state(listOf(bobs), listOf(LinkEventDto(1, "retract", 1, null, "bob", now)))
+        val mineThen = claimOf(1, playerId = "me", runId = "x", acceptedAtMs = now - DAY)
+        val data = SyncData(results = mapOf("x" to UploadResult("x", 1, mineThen)))
+        assertEquals(RunStatus.Uploaded, buildMyRuns(listOf(run("x", now - DAY)), data, claims, now).single().status)
+    }
+
+    @Test
+    fun onlyThePartnersOfTheTimeAreNotOffered() {
+        val mine = claimOf(1, playerId = "me", acceptedAtMs = 1_000)
+        val bobs = claimOf(2, playerId = "bob", acceptedAtMs = 2_000).copy(jointWith = 1, jointKind = "course")
+        // Bob left my group at 4_000; Dan's run joined it at 5_000
+        val dans = claimOf(3, playerId = "dan", acceptedAtMs = 5_000).copy(jointWith = 1, jointKind = "course")
+        val claims = state(listOf(mine, bobs, dans), listOf(LinkEventDto(1, "void", 2, null, "bob", 4_000)))
+        assertEquals(setOf("me"), disputedPartners(claims, 2, "bob"))
     }
 }

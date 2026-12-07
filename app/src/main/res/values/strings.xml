@@ -100,16 +100,19 @@
     <string name="error_bad_name">Use 1 to 16 characters</string>
     <string name="error_join_failed">Joining did not work. Try again.</string>
     <string name="summary_preview">+%1$s ha (preview)</string>
-    <string name="waiting_for_sync">Waiting for sync</string>
+    <string name="waiting_for_upload">Waiting for upload</string>
     <string name="summary_rejected">The server did not accept this run</string>
+    <string name="rejected_bad_run">The server found this run implausible (odd times or places, more than about 100 km across, or land too complex), so it can\'t claim land.</string>
+    <string name="rejected_too_large">This run is too large for the server, so it can\'t claim land.</string>
+    <string name="rejected_run_conflict">Another player uploaded a run with the same id, so this one can\'t claim land.</string>
     <string name="sync_running">Syncing…</string>
     <plurals name="sync_offline_pending">
         <item quantity="one">Offline · %d run waiting</item>
         <item quantity="other">Offline · %d runs waiting</item>
     </plurals>
     <plurals name="sync_pending">
-        <item quantity="one">%d run waiting for sync</item>
-        <item quantity="other">%d runs waiting for sync</item>
+        <item quantity="one">%d run waiting for upload</item>
+        <item quantity="other">%d runs waiting for upload</item>
     </plurals>
     <string name="sync_offline">Offline</string>
     <string name="unauthorized">This phone is no longer known to the server</string>
@@ -121,10 +124,10 @@
     <string name="update_required_text">This server needs gebites %1$s or newer. You have %2$s. Download the update to keep playing.</string>
     <string name="update_required_runs">Your runs stay on this phone and upload once you have updated.</string>
     <string name="summary_title_imported">Run imported</string>
-    <string name="summary_title_already_imported">Already imported</string>
+    <string name="run_detail_already_imported">Already imported</string>
     <string name="import_button">Import</string>
     <string name="import_title">Import a run</string>
-    <string name="import_hint">Runs that ended in the last 24 hours claim land when they sync.</string>
+    <string name="import_hint">Runs that ended in the last 24 hours claim land once uploaded.</string>
     <string name="import_gpx_title">GPX file</string>
     <string name="import_gpx_choose">Choose a GPX file</string>
     <string name="import_working">Importing…</string>
@@ -178,10 +181,14 @@
     <string name="shared_text">%1$s ha is yours together</string>
     <string name="dispute_action">We didn\'t run together</string>
     <string name="dispute_confirm_title">Didn\'t run together?</string>
-    <string name="dispute_confirm_text">Then both runs count as run alone, from the start: the later run wins the overlap, and points are counted again.</string>
+    <string name="dispute_action_with">Not with %1$s</string>
+    <string name="dispute_confirm_text">Then both runs count as run alone, from the start, and points are counted again.</string>
+    <string name="dispute_confirm_text_you">Then both runs count as run alone, from the start: you keep the overlap, and points are counted again.</string>
+    <string name="dispute_confirm_text_other">Then both runs count as run alone, from the start: %1$s keeps the overlap, and points are counted again.</string>
     <string name="dispute_confirm">Not together</string>
     <string name="cancel">Cancel</string>
-    <string name="summary_disputed">Run alone: the later run wins the overlap</string>
+    <string name="summary_disputed_you">Run alone now: you keep the overlap</string>
+    <string name="summary_disputed_other">Run alone now: %1$s keeps the overlap</string>
     <string name="disputed_message">Your runs count as run alone now</string>
     <string name="dispute_closed_message">Too late: shared land can only be disputed for 24 hours</string>
     <string name="dispute_failed_message">That did not work. Try again later.</string>
@@ -195,9 +202,9 @@
     <string name="join_prompt_title">Ran together?</string>
     <string name="join_prompt_text">%1$s says you ran together (%2$s ha overlap). If you accept, both runs count as run together, from the later one on. Either of you can still dispute it for 24 hours.</string>
     <string name="join_ask">Ran with someone?</string>
-    <string name="join_sheet_text">Runs of others synced within 24 hours of yours that overlap it. The runner is asked and has 24 hours to accept.</string>
+    <string name="join_sheet_text">Did you run with one of them? They get asked and have 24 hours to say yes. Then you share the land your runs have in common.</string>
     <string name="join_sheet_looking">Looking for runs</string>
-    <string name="join_sheet_empty">No run of others overlaps this one.</string>
+    <string name="join_sheet_empty">Nobody else ran here around the same time.</string>
     <string name="join_candidate_meta">%1$s · %2$s ha overlap</string>
     <string name="join_ask_send">Ask</string>
     <string name="join_status_open">Request sent to %1$s</string>
@@ -259,7 +266,7 @@
     <string name="land_run_of">%1$s\'s run · %2$s</string>
     <string name="open_run">Open run</string>
     <string name="land_before">Before</string>
-    <string name="land_pending">Not synced yet</string>
+    <string name="land_pending">Not uploaded yet</string>
     <plurals name="land_more_earlier">
         <item quantity="one">and %d earlier</item>
         <item quantity="other">and %d earlier</item>

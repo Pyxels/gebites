@@ -68,7 +68,10 @@ with its own leaderboard.
     from the others.
 13. Any co-owner can say "we didn't run together" within 24 hours of the
     match. Both runs then count as solo from the start (the later sync wins
-    the overlap), points included. So two rivals running the same loop an
+    the overlap), points included. The server lets any runner of a group void
+    any member's link; the app offers less: the runner of a later run leaves
+    the group (all partners at once), the runner of the group's first run
+    sends one partner out at a time. So two rivals running the same loop an
     hour apart share it, and the later one can dispute to restore "later
     wins".
 14. If a joint run was not detected, one runner can ask the other ("we ran
@@ -79,8 +82,9 @@ with its own leaderboard.
     after a dispute. So a request is settled within about 48 hours of the
     later sync. A run already shared with others cannot be pulled into
     another group this way. Asking again after a "no" is not possible; the
-    one who declined can still ask. Either can dispute within 24 hours of the
-    acceptance.
+    one who declined can still ask. Likewise the app does not offer the one
+    who disputed a link the partner of it again; the other can still ask.
+    Either can dispute within 24 hours of the acceptance.
 
 ## Deleting runs
 
@@ -90,7 +94,10 @@ with its own leaderboard.
     from the start, as if the run never existed: land it took goes back to
     whoever held it, points are counted again, and runs that shared land with
     it as the first of their group count as run alone. A deleted run is never
-    matched or joined, and the same run or import never comes back.
+    matched or joined, and the same run or import never comes back. A run
+    deleted on another phone is forgotten on this one with the next sync,
+    just as if it was deleted here. A run without a claim (no loop) leaves no
+    trace in the log, so this phone keeps it.
 
 ## Feedback
 
@@ -124,14 +131,17 @@ with its own leaderboard.
   compact standings strip (rank, name, points) on top, your land in hectares,
   the Run button, a button to the leaderboard. Tap land for its story: who
   holds it and since when, the run that took it, earlier holders. Land you
-  lost in the last 7 days shows as a dashed outline in your color.
+  lost in the last 7 days shows as a dashed outline in your color. The tracks
+  of your uploaded runs show too (not those waiting, refused or deleted).
 - History (from the map): a time slider over all seasons with month marks
   shows land, badges and standings at any past moment, with Play (one day
   per second) and Back to now. Tapping land there tells its story up to that
   moment. Corrections apply here as for points: disputes and deletions count
   from the start.
 - Run: live track, distance, time, loops closed so far.
-- Run summary: area claimed, from whom, shared with whom.
+- Run summary: area claimed, from whom, shared with whom (the first run of a
+  group lists every partner, with a dispute per partner); the dispute names
+  who keeps the overlap.
 - Leaderboard: this month's full standings, past months, a button to the
   settings.
 - Settings: your name, color and server; My runs; whether Android lets a run
@@ -139,8 +149,10 @@ with its own leaderboard.
   licenses and map attribution.
 - My runs (from the settings): the runs on the phone with their status, and
   Delete; tap a run for its detail: its track and land on the map, date,
-  times, distance, duration, pace, loops, land, source, status, shared with,
-  dispute, Delete.
+  times, distance, duration, pace, loops, land, source, status (with the
+  reason when the server refused it), shared with, dispute, "Ran with
+  someone?", Delete. Importing a run again opens its detail, marked "Already
+  imported".
 - Feedback sheet (feedback mode): kind, words, picture with marks, run.
 - First start: name, color, invite code.
 - Update required: covers everything but a run being recorded and its

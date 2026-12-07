@@ -77,7 +77,7 @@ enum class MapMode { Home, Recording, Summary, Detail }
 
 /**
  * What the map draws: the territory always; while recording the live track, position and pending loops; on the
- * summary the run's track; at home the saved runs; at home and on the summary the [pending] land of runs not yet
+ * summary the run's track; at home the [savedRuns] (uploaded ones only); at home and on the summary the [pending] land of runs not yet
  * synced. A run's detail ([focusId]) draws its track and its [focusLand] (dashed when [focusPreview]) in the colours
  * of [focusColorIndex] over the dimmed territory. At home the [lostJson] land shows dashed and the [selectedLand]
  * (the land whose story is open) outlined in the colours of [selectedColorIndex]. In history ([historic]) the
@@ -104,6 +104,8 @@ data class BoardMapState(
     val selectedLand: MultiPolygon = Geo.EMPTY,
     val selectedColorIndex: Int = 0,
     val historic: Boolean = false,
+    /** The run the camera frames at home (never a deleted or refused one); null frames the default view. */
+    val cameraRun: RecordedRun? = null,
 ) {
     val recording: Boolean get() = mode == MapMode.Recording
 }
@@ -277,8 +279,8 @@ fun BoardMap(
         )
     }
 
-    // Map screen: frame the last saved run when the screen shows and whenever a new run is saved
-    val lastRun = state.savedRuns.lastOrNull()
+    // Map screen: frame the camera run when the screen shows and whenever it changes (a new run is saved)
+    val lastRun = state.cameraRun
     LaunchedEffect(style, state.mode, lastRun?.id) {
         val m = map
         if (style == null || m == null || state.mode != MapMode.Home) return@LaunchedEffect

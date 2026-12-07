@@ -34,7 +34,7 @@ interface LandNotifier {
 
     /**
      * "Shared with Bob": a run of others was matched as run together with this player's. Shown whether or not the
-     * app is open (for the root runner it is the one way to dispute); [clear] leaves it.
+     * app is open (the runner of the group's first run can also dispute from its detail); [clear] leaves it.
      */
     fun showShared(
         notice: SharedNotice,

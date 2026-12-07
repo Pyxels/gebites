@@ -128,7 +128,8 @@ fun GebitesRoot(
         remember(
             run?.points,
             run?.segmentStarts,
-            ui.runs,
+            ui.mapRuns,
+            ui.cameraRun,
             screen,
             ui.territory,
             ui.pendingLand,
@@ -143,7 +144,7 @@ fun GebitesRoot(
                         MapMode.Recording,
                         run?.points.orEmpty(),
                         run?.segmentStarts.orEmpty(),
-                        ui.runs,
+                        ui.mapRuns,
                         ui.territory,
                         ui.liveLoops,
                     )
@@ -154,7 +155,7 @@ fun GebitesRoot(
                         MapMode.Summary,
                         screen.summary.track,
                         screen.summary.trackSegmentStarts,
-                        ui.runs,
+                        ui.mapRuns,
                         ui.territory,
                         pending = ui.pendingLand,
                     )
@@ -165,7 +166,7 @@ fun GebitesRoot(
                         MapMode.Detail,
                         screen.detail.track,
                         screen.detail.segmentStarts,
-                        ui.runs,
+                        ui.mapRuns,
                         ui.territory,
                         focusLand = screen.detail.land,
                         focusPreview = screen.detail.landIsPreview,
@@ -181,7 +182,8 @@ fun GebitesRoot(
                     val story = ui.landStory
                     BoardMapState(
                         MapMode.Home,
-                        savedRuns = ui.runs,
+                        savedRuns = ui.mapRuns,
+                        cameraRun = ui.cameraRun,
                         territory = ui.history?.render ?: ui.territory,
                         selectedLand = story?.selection ?: Geo.EMPTY,
                         selectedColorIndex =
@@ -200,7 +202,8 @@ fun GebitesRoot(
                     val story = ui.landStory.takeIf { screen == Screen.Map }
                     BoardMapState(
                         MapMode.Home,
-                        savedRuns = ui.runs,
+                        savedRuns = ui.mapRuns,
+                        cameraRun = ui.cameraRun,
                         territory = ui.territory,
                         pending = ui.pendingLand,
                         lostJson = ui.lostJson,
@@ -344,8 +347,9 @@ fun GebitesRoot(
             // Neither over First start nor over "Update required" (the server would not take it)
             val blocked = screen == Screen.UpdateRequired
             // From the summary or a "Shared with" notification
-            if (ui.disputeConfirm != null && ui.identity != null && !blocked) {
-                DisputeDialog(onConfirm = onConfirmDispute, onDismiss = onCancelDispute)
+            val dispute = ui.disputeConfirm
+            if (dispute != null && ui.identity != null && !blocked) {
+                DisputeDialog(dispute, onConfirm = onConfirmDispute, onDismiss = onCancelDispute)
             }
             // Deleting a run is final: asked first
             if (myRuns.confirm != null && (screen == Screen.MyRuns || screen is Screen.RunDetail)) {

@@ -123,15 +123,20 @@ group.
 - Co-ownership starts when the later run syncs.
 - Others take shared land as usual. A later solo run of one partner takes it
   from the others.
-- Not together after all? "We didn't run together" in the run summary or on
-  the "Shared with ..." notification, within 24 hours. Both runs then count as
-  run alone from the start: the later one wins the overlap, and the points are
-  counted again. This also means two rivals running the same loop an hour
-  apart share it, until the later one disputes.
+- Not together after all? "We didn't run together" in the run summary, the
+  run's detail or on the "Shared with ..." notification, within 24 hours; the
+  first run of a group has one per partner ("Not with Bob"). Both runs then
+  count as run alone from the start: the later one keeps the overlap (the app
+  names who when it is one runner, "Cleo keeps the overlap"), and the points
+  are counted again.
+  This also means two rivals running the same loop an hour apart share it,
+  until the later one disputes.
 - Ran together but the server did not notice (one track was poor, say)? In
-  the run summary, "Ran with someone?" lists runs of others synced within 24
-  hours of yours whose land overlaps it, while the later of the two is less
-  than 24 hours old (runs already shared with others are not listed). Pick
+  the run summary or the run's detail, "Ran with someone?" lists runs of others
+  synced within 24 hours of yours whose land overlaps it, while the later of
+  the two is less than 24 hours old (it is not offered for a run already
+  shared, runs already shared with others are not listed, and after "We
+  didn't run together" the partner you said it to is not listed). Pick
   one and that runner is asked ("Ann says you ran together"), on the map and
   by notification. If they accept within 24 hours, and the later run is still
   less than 24 hours old, both runs count as run together from the later sync
@@ -150,10 +155,14 @@ as if the run never happened: land it took goes back to whoever held it, the
 points are counted again, and runs that shared land with it as the first of
 their group count as run alone. Deleting an uploaded run needs a connection;
 a run not uploaded yet is just removed. The same GPX file or Health Connect
-session is never imported again, and uploading the run again does nothing.
+session is never imported again, and uploading the run again does nothing. A
+run deleted on another phone of yours goes from this one too, with the next
+sync.
 
 Tap a run in My runs for its detail: its track and the land it claimed on the
-map, with its numbers, source and status; Delete is there too.
+map, with its numbers, source and status ("Waiting for upload", "Uploaded",
+or why the server did not accept it); Delete is there too. The map shows the
+tracks of uploaded runs only.
 
 Poor GPS fixes (worse than 30 m), jumps faster than 43 km/h and standing still
 are filtered out. "Waiting for GPS" shows until the first good fix. A gap
@@ -173,8 +182,8 @@ the last 24 hours:
   each route is read only when you pick it and allow it. A gap of more than
   two minutes in a route counts as a pause.
 
-Importing the same file or session again does nothing new, and a deleted one
-is not imported again.
+Importing the same file or session again does nothing new: it opens the run's
+detail, marked "Already imported". A deleted one is not imported again.
 
 ### Notifications
 

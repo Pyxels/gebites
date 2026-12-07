@@ -1,5 +1,6 @@
 package de.gebites.app.feedback
 
+import de.gebites.app.ui.RunClaimFacts
 import de.gebites.app.ui.RunSummary
 import de.gebites.app.ui.Screen
 import de.gebites.app.ui.SummaryStatus
@@ -17,10 +18,7 @@ class FeedbackSpotTest {
                     0.0,
                     0,
                     0,
-                    0.0,
-                    0.0,
-                    0.0,
-                    emptyList(),
+                    RunClaimFacts(),
                     track = emptyList(),
                     status = SummaryStatus.Pending,
                 ),

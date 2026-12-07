@@ -38,4 +38,19 @@ class LinkEventsTest {
         assertEquals(mapOf(7L to 2L, 5L to null), LinkEvents.overrides(events))
         assertEquals(emptySet(), LinkEvents.retracted(listOf(void(1, 7))))
     }
+
+    @Test
+    fun voidsKnowTheLinkTheyVoided() {
+        // Claim 5 was matched with 1, voided, joined with 2 by consent and voided again; claim 7 was never linked
+        val events = listOf(void(1, 5), join(2, 5, 2), void(3, 5), void(4, 7))
+        val own = mapOf(5L to 1L)
+        assertEquals(
+            listOf(
+                LinkEvents.Void(1, "p", 5, 1, 10),
+                LinkEvents.Void(3, "p", 5, 2, 30),
+                LinkEvents.Void(4, "p", 7, null, 40),
+            ),
+            LinkEvents.voids(events) { own[it] },
+        )
+    }
 }

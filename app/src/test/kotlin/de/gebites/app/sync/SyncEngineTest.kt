@@ -1186,6 +1186,44 @@ class SyncEngineTest {
     }
 
     @Test
+    fun aRunDeletedOnAnotherPhoneIsForgottenHereToo() {
+        myUploadedRun()
+        // Deleted elsewhere: this phone learns it from the retract of its claim
+        api.links = listOf(LinkEventDto(1, "retract", 2, null, "p1", 5))
+        engine.syncOnce()
+        assertEquals(setOf(2L), claimLog.state.value.retracted)
+        assertNull(runStore.load("mine"))
+        assertTrue(runStore.runs.value.isEmpty())
+        assertTrue(tombstones.isDeleted("mine"))
+        assertTrue(
+            syncStore.state.value.results
+                .getValue("mine")
+                .deleted,
+        )
+        // As after a delete in the app: nothing sent, nothing uploaded again
+        engine.syncOnce()
+        assertTrue(api.deleted.isEmpty())
+        assertEquals(listOf("mine"), api.uploaded)
+    }
+
+    @Test
+    fun aRetractedSeqOfAnotherPlayerNeverForgetsMyRun() {
+        myUploadedRun()
+        // My result names seq 1 (a log reissued by the server, say), but seq 1 is Bob's claim, which he deleted
+        syncStore.update { d ->
+            d.copy(
+                results =
+                    d.results + ("mine" to d.results.getValue("mine").copy(claim = claimOf(1, playerId = "p1"))),
+            )
+        }
+        api.links = listOf(LinkEventDto(1, "retract", 1, null, "p2", 5))
+        engine.syncOnce()
+        assertEquals(setOf(1L), claimLog.state.value.retracted)
+        assertTrue(runStore.has("mine"))
+        assertFalse(tombstones.isDeleted("mine"))
+    }
+
+    @Test
     fun deletingNeedsTheServerForAnUploadedRun() {
         myUploadedRun()
         api.deleteFail = ApiError.Network(IOException("gone"))

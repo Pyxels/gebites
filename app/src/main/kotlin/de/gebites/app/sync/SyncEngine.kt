@@ -18,6 +18,7 @@ import de.gebites.app.run.Tombstones
 import de.gebites.core.api.ApiLimits
 import de.gebites.core.api.PlayerDto
 import de.gebites.core.api.RegisterRequest
+import de.gebites.core.api.RunRefusals
 import de.gebites.core.api.toUpload
 import de.gebites.core.version.AppVersion
 import de.gebites.core.version.Verdict
@@ -231,6 +232,7 @@ class SyncEngine(
                 claimLog.append(page)
             } while (page.size >= ApiLimits.CLAIMS_PAGE)
             pullLinks(api)
+            forgetDeletedElsewhere(me.playerId)
             pullJoinRequests(api)
             notifyTaken(me.playerId)
             notifyJoins(me.playerId)
@@ -614,6 +616,30 @@ class SyncEngine(
     }
 
     /**
+     * Runs of mine deleted on another phone (the log retracted their claim) or known as deleted already are forgotten
+     * here exactly as after a delete in the app ([forgetRun]): gone from the map and from "My runs". A file that cannot
+     * be deleted waits for the next sync.
+     */
+    private fun forgetDeletedElsewhere(meId: String) {
+        val state = claimLog.state.value
+        // By the run id of my retracted claims only: a seq alone may be another player's claim (a reissued log)
+        val gone =
+            state.retracted.mapNotNullTo(HashSet()) { seq ->
+                state.claimsBySeq[seq]?.takeIf { it.playerId == meId }?.runId
+            }
+        val results = syncStore.state.value.results
+        for (run in runStore.runs.value) {
+            val result = results[run.id] ?: continue
+            if (!result.deleted && run.id !in gone) continue
+            try {
+                forgetRun(run.id)
+            } catch (_: IOException) {
+                // The next sync
+            }
+        }
+    }
+
+    /**
      * The run [runId] is deleted (on the server, or it never got there): tombstone first (with its import source;
      * [serverConfirmed] false while the server may still hold it), then its upload status (a result is marked
      * deleted, a refusal dropped), then the file. Call under the mutex.
@@ -846,6 +872,6 @@ class SyncEngine(
          * The server's own codes that reject a run for good. Status alone is not enough: a reverse proxy answers 413
          * with its own page when its body limit is below the server's 16 MiB.
          */
-        val REJECTED = setOf("bad_run", "run_conflict", "too_large", "stale_import")
+        val REJECTED = RunRefusals.ALL
     }
 }

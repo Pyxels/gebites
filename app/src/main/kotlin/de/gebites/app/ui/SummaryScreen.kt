@@ -67,22 +67,20 @@ fun SummaryScreen(
                     when (summary.kind) {
                         SummaryKind.Recorded -> R.string.summary_title
                         SummaryKind.Imported -> R.string.summary_title_imported
-                        SummaryKind.AlreadyImported -> R.string.summary_title_already_imported
                     },
                 ),
                 style = MaterialTheme.typography.titleMedium,
                 color = colors.inkSecondary,
             )
             val status = summary.status
+            val facts = summary.facts
             if (status is SummaryStatus.Rejected) {
                 Text(
-                    stringResource(
-                        if (status.code == STALE_IMPORT) R.string.stale_import else R.string.summary_rejected,
-                    ),
+                    stringResource(rejectedReason(status.code)),
                     style = MaterialTheme.typography.titleLarge,
                     color = colors.ink,
                 )
-            } else if (summary.loops > 0 && allYours(summary)) {
+            } else if (summary.loops > 0 && allYours(facts)) {
                 // A loop inside your own land: nothing new, nobody notified
                 Text(
                     stringResource(R.string.summary_all_yours),
@@ -95,7 +93,7 @@ fun SummaryScreen(
                 Text(
                     stringResource(
                         if (pending) R.string.summary_preview else R.string.ha_gained,
-                        formatHa(summary.gainedM2),
+                        formatHa(facts.gainedM2),
                     ),
                     style = ButtonTextStyle.copy(fontSize = if (pending) 32.sp else 44.sp),
                     color = colors.primary,
@@ -126,45 +124,14 @@ fun SummaryScreen(
                     color = colors.inkSecondary,
                 )
             }
-            if (summary.alreadyOwnedM2 >= ALREADY_OWNED_MIN_M2) {
+            if (facts.alreadyOwnedM2 >= ALREADY_OWNED_MIN_M2) {
                 Text(
-                    stringResource(R.string.already_yours, formatHa(summary.alreadyOwnedM2)),
+                    stringResource(R.string.already_yours, formatHa(facts.alreadyOwnedM2)),
                     style = MaterialTheme.typography.bodyMedium,
                     color = colors.inkSecondary,
                 )
             }
-            if (summary.takenFrom.isNotEmpty()) {
-                Text(
-                    stringResource(R.string.taken_from),
-                    Modifier.padding(top = 6.dp),
-                    style = MaterialTheme.typography.labelLarge,
-                    color = colors.inkSecondary,
-                )
-                summary.takenFrom.forEach { (owner, m2) -> TakenRow(owner, m2) }
-            }
-            if (summary.sharedWith.isNotEmpty()) {
-                SharedRow(summary.sharedWith, summary.sharedM2, Modifier.padding(top = 6.dp))
-                val seq = summary.disputeSeq
-                if (seq != null && summary.disputable) {
-                    TextButton(onClick = { onDispute(seq) }, Modifier.align(Alignment.End)) {
-                        Text(stringResource(R.string.dispute_action), style = MaterialTheme.typography.labelLarge)
-                    }
-                }
-            }
-            if (summary.disputed) {
-                Text(
-                    stringResource(R.string.summary_disputed),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = colors.inkSecondary,
-                )
-            }
-            summary.outgoingJoins.forEach { OutgoingJoinRow(it) }
-            val askSeq = summary.askJoinSeq
-            if (askSeq != null) {
-                TextButton(onClick = { onAskJoin(askSeq) }, Modifier.align(Alignment.End)) {
-                    Text(stringResource(R.string.join_ask), style = MaterialTheme.typography.labelLarge)
-                }
-            }
+            ClaimFactsBlock(facts, onDispute, onAskJoin)
             DoneButton(onDone, Modifier.padding(top = 10.dp))
         }
     }
@@ -174,12 +141,13 @@ fun SummaryScreen(
 private const val ALREADY_OWNED_MIN_M2 = 50.0
 
 /** The claim lay within your own land: below 0.01 ha new, the rest yours already. */
-private fun allYours(summary: RunSummary) =
-    summary.gainedM2 < ALREADY_OWNED_MIN_M2 && summary.alreadyOwnedM2 >= ALREADY_OWNED_MIN_M2
+private fun allYours(facts: RunClaimFacts) =
+    facts.gainedM2 < ALREADY_OWNED_MIN_M2 && facts.alreadyOwnedM2 >= ALREADY_OWNED_MIN_M2
 
-/** Confirms "we didn't run together" before the link is voided. */
+/** Confirms "we didn't run together" before the link is voided, saying who keeps the land in common then. */
 @Composable
 fun DisputeDialog(
+    confirm: DisputeConfirmUi,
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -197,8 +165,13 @@ fun DisputeDialog(
                 style = boardText(22.sp, FontWeight.W900),
                 color = colors.ink,
             )
+            val keeper = confirm.keeper
             Text(
-                stringResource(R.string.dispute_confirm_text),
+                when {
+                    keeper == null -> stringResource(R.string.dispute_confirm_text)
+                    keeper.isMe -> stringResource(R.string.dispute_confirm_text_you)
+                    else -> stringResource(R.string.dispute_confirm_text_other, keeper.name.orEmpty())
+                },
                 style = MaterialTheme.typography.bodyMedium,
                 color = colors.ink,
             )
