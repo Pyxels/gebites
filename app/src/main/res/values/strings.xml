@@ -264,6 +264,8 @@
     <string name="land_since">Since %1$s</string>
     <string name="land_run_yours">Your run · %1$s</string>
     <string name="land_run_of">%1$s\'s run · %2$s</string>
+    <string name="land_run_yours_plain">Your run</string>
+    <string name="land_run_of_plain">%1$s\'s run</string>
     <string name="open_run">Open run</string>
     <string name="land_before">Before</string>
     <string name="land_pending">Not uploaded yet</string>

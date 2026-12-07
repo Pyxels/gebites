@@ -137,7 +137,10 @@ fun GebitesRoot(
             ui.lostJson,
             ui.landStory,
             ui.history?.render,
+            ui.identity?.colorIndex,
+            ui.homeReady,
         ) {
+            val myColorIndex = ui.identity?.colorIndex ?: 0
             when (screen) {
                 Screen.Run -> {
                     BoardMapState(
@@ -170,7 +173,7 @@ fun GebitesRoot(
                         ui.territory,
                         focusLand = screen.detail.land,
                         focusPreview = screen.detail.landIsPreview,
-                        focusColorIndex = ui.identity?.colorIndex ?: 0,
+                        focusColorIndex = myColorIndex,
                         focusId = screen.detail.runId,
                         focusBottom = detailCardSpace,
                     )
@@ -216,7 +219,7 @@ fun GebitesRoot(
                                 ?.colorIndex ?: 0,
                     )
                 }
-            }
+            }.copy(myColorIndex = myColorIndex, cameraReady = ui.homeReady)
         }
     Box(modifier.fillMaxSize()) {
         // Hidden from accessibility under the opaque screens

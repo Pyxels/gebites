@@ -33,7 +33,7 @@ class TerritoryRender(
             val group = { set: OwnerSet -> groups[set] ?: owners.resolveGroup(set) }
             return TerritoryRender(
                 landJson = territoryFeatures(territory, group).toJson(),
-                badgesJson = badgeFeatures(territory, group).toJson(),
+                badgesJson = badgeFeatures(territory, group, owners.meId).toJson(),
                 owners = groups.values.toList(),
                 myAreaM2 = owners.meId?.let(territory::areaM2) ?: 0.0,
                 version = version,

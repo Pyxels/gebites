@@ -88,19 +88,42 @@ fun stripeImage(group: OwnerGroupUi): String = "stripes-${group.key}-${lookOf(gr
 
 private fun lookOf(group: OwnerGroupUi): String = Integer.toHexString(group.members.hashCode())
 
-/** One point per badge, with its image as `icon`. */
+/** The sort key steps: my largest pieces, then my other land, then everybody else's (each by area within). */
+private const val BADGE_SORT_STEP = 1e9
+
+/**
+ * One point per badge, with its image as `icon` and its land's area as `area`. The map hides badges that collide,
+ * placing them by `sort`: the `keep` ones first, then my other badges ([meId] among the owners), then the others,
+ * each by area, largest first. `keep` marks the badge of my largest land of each owner set: the style shows it at
+ * every zoom, where the others need more area the further out; collision still applies to it, so it can still give
+ * way to another `keep` badge.
+ */
 fun badgeFeatures(
     territory: Territory,
     group: (OwnerSet) -> OwnerGroupUi,
-): FeatureCollection =
-    FeatureCollection.fromFeatures(
-        territory.badgePoints().map { b ->
-            Feature
-                .fromGeometry(
-                    Point.fromLngLat(b.lon, b.lat),
-                ).apply { addStringProperty("icon", badgeImage(group(b.owners))) }
+    meId: String? = null,
+): FeatureCollection {
+    val points = territory.badgePoints()
+    val largest = points.groupBy { it.owners }.mapValues { (_, bs) -> bs.maxOf { it.areaM2 } }
+    return FeatureCollection.fromFeatures(
+        points.map { b ->
+            val mine = meId != null && meId in b.owners
+            Feature.fromGeometry(Point.fromLngLat(b.lon, b.lat)).apply {
+                addStringProperty("icon", badgeImage(group(b.owners)))
+                addNumberProperty("area", b.areaM2)
+                val keep = mine && b.areaM2 == largest[b.owners]
+                val step =
+                    when {
+                        keep -> -BADGE_SORT_STEP
+                        mine -> 0.0
+                        else -> BADGE_SORT_STEP
+                    }
+                addNumberProperty("sort", step - b.areaM2)
+                if (keep) addBooleanProperty("keep", true)
+            }
         },
     )
+}
 
 /**
  * The land of the run a detail shows, one feature (none when empty) with the owner's colours as `pastel` and `base`;

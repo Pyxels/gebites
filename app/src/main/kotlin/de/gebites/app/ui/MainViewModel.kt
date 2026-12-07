@@ -74,6 +74,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
@@ -295,6 +297,8 @@ data class UiState(
     val mapRuns: List<RecordedRun> = emptyList(),
     /** The run the home camera frames (see [cameraRun]). */
     val cameraRun: RecordedRun? = null,
+    /** The runs on the phone are loaded (see [homeReady]). */
+    val homeLoaded: Boolean = false,
     val summary: RunSummary? = null,
     val territory: TerritoryRender = TerritoryRender.EMPTY,
     val leaderboardOpen: Boolean = false,
@@ -332,6 +336,9 @@ data class UiState(
     /** There is history to look at (the log has a claim). */
     val historyAvailable: Boolean = false,
 ) {
+    /** The runs and the land are loaded, so the home camera can decide where to look. */
+    val homeReady: Boolean get() = homeLoaded && territory.version > 0
+
     /**
      * Recording shows the Run screen; else First start until registered; else a pending summary; else "Update
      * required" while the server no longer serves this app; else the open Import screen; else a run's detail; else "My
@@ -433,6 +440,8 @@ class MainViewModel(
     private val appVersion: AppVersion?,
     private val updateNotice: UpdateNotice,
     private val allowHttp: Boolean = BuildConfig.DEBUG,
+    /** Whether the claim log, the sync file and the runs are loaded from disk (false at first after a cold start). */
+    private val loaded: Flow<Boolean> = flowOf(true),
 ) : ViewModel() {
     private val message = MutableStateFlow<UiMessage?>(null)
     private val permissionProblem = MutableStateFlow<PermissionProblem?>(null)
@@ -501,9 +510,18 @@ class MainViewModel(
 
     private val renderVersion = AtomicLong()
 
+    /** The land for the map; the empty render (version below 1) until the claim log is loaded. */
     private val territory =
-        combine(claimLog.state, owners) { state, owners ->
-            TerritoryRender.of(state.territory, owners, renderVersion.incrementAndGet())
+        combine(claimLog.state, owners, loaded) { state, owners, ready ->
+            if (ready) {
+                TerritoryRender.of(
+                    state.territory,
+                    owners,
+                    renderVersion.incrementAndGet(),
+                )
+            } else {
+                TerritoryRender.EMPTY
+            }
         }.flowOn(Dispatchers.Default)
             .stateIn(viewModelScope, SharingStarted.Eagerly, TerritoryRender.EMPTY)
 
@@ -711,10 +729,10 @@ class MainViewModel(
         return loops.size to land
     }
 
-    /** The runs the home map draws, and the one its camera frames. */
-    private val homeRuns: Flow<Pair<List<RecordedRun>, RecordedRun?>> =
-        combine(runStore.runs, syncStore.state, claimLog.state) { runs, data, claims ->
-            mapRuns(runs, data, claims) to cameraRun(runs, data, claims)
+    /** The runs the home map draws, the one its camera frames, and whether they are loaded. */
+    private val homeRuns: Flow<HomeRuns> =
+        combine(runStore.runs, syncStore.state, claimLog.state, loaded) { runs, data, claims, ready ->
+            HomeRuns(mapRuns(runs, data, claims), cameraRun(runs, data, claims), ready)
         }.distinctUntilChanged()
             .flowOn(Dispatchers.Default)
 
@@ -727,7 +745,15 @@ class MainViewModel(
     val ui: StateFlow<UiState> =
         combine(
             combine(recorder.state, runStore.runs, message, permissionProblem, homeRuns) { rec, runs, msg, perm, home ->
-                UiState(rec, runs, msg, perm, mapRuns = home.first, cameraRun = home.second)
+                UiState(
+                    rec,
+                    runs,
+                    msg,
+                    perm,
+                    mapRuns = home.mapRuns,
+                    cameraRun = home.cameraRun,
+                    homeLoaded = home.loaded,
+                )
             },
             combine(
                 summary,
@@ -953,7 +979,7 @@ class MainViewModel(
 
     private val mutableBackgroundNotice = MutableStateFlow<BackgroundNoticeUi?>(null)
 
-    /** The battery and background notice on screen (kept across a rotation), null when none. */
+    /** The battery and background notice on screen (kept across a configuration change), null when none. */
     val backgroundNotice: StateFlow<BackgroundNoticeUi?> = mutableBackgroundNotice.asStateFlow()
 
     /** Shows the notice with [status]; [beforeRun]: the run starts once it is passed. */
@@ -1563,11 +1589,24 @@ class MainViewModel(
                         graph.health,
                         graph.appVersion,
                         graph.updateNotice,
+                        loaded =
+                            flow {
+                                emit(false)
+                                graph.ready.await()
+                                emit(true)
+                            },
                     )
                 }
             }
     }
 }
+
+/** The runs the home map draws ([mapRuns]), the one its camera frames, and whether they are [loaded]. */
+private data class HomeRuns(
+    val mapRuns: List<RecordedRun>,
+    val cameraRun: RecordedRun?,
+    val loaded: Boolean,
+)
 
 private class SummaryPart(
     val summary: RunSummary?,

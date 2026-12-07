@@ -88,8 +88,8 @@ fun nearestClaimTime(
 }
 
 /**
- * The standings strip as of [atMs] in its season, as the map showed it then: every id in [playerIds] and [meId] has a
- * row, as on the live map.
+ * The standings strip as of [atMs] in its season: the players of [playerIds] with land or points then, and always
+ * [meId]; players who had neither (not joined yet, say) are left out.
  */
 fun historyStrip(
     timeline: List<TimelineEntry>,
@@ -100,5 +100,6 @@ fun historyStrip(
 ): List<StandingUi> {
     val players = playerIds + listOfNotNull(meId)
     val standings = Scoring.standings(timeline, Season.of(atMs), atMs, players = players)
-    return stripOf(standings.rows.map { StandingUi(it.rank, resolve(it.playerId), it.shownTenths, it.areaM2) }, meId)
+    val rows = standings.rows.filter { it.playerId == meId || it.exactPoints > 0 || it.areaM2 > 0 }
+    return stripOf(rows.map { StandingUi(it.rank, resolve(it.playerId), it.shownTenths, it.areaM2) }, meId)
 }

@@ -30,7 +30,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
@@ -61,8 +60,6 @@ import java.time.format.TextStyle
 import java.util.Locale
 
 private val PanelShape = RoundedCornerShape(20.dp)
-private val BannerColor = Color(0xFFF59E0B)
-private val BannerText = Color(0xFF3B2A00)
 
 /** The slider's thumb takes this half width at both ends of the track. */
 private val ThumbRadius = 13.dp
@@ -74,8 +71,8 @@ private val SnapDistance = 8.dp
 private val MonthLabelRoom = 28.dp
 
 /**
- * The map in history: the standings strip at the time shown, the History banner with that time's season, notices,
- * and the panel with the date, "Back to now", Play and the time slider; a land story's card sits above the panel.
+ * The map in history: the standings strip at the time shown, that time's season and the History pill (selected, as
+ * on the map), notices, and the panel with the date, "Back to now" ("Close" at now), Play and the time slider; a land story's card sits above the panel.
  */
 @Composable
 fun HistoryScreen(
@@ -99,8 +96,9 @@ fun HistoryScreen(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                HistoryBanner()
+                // Where they are on the map: History selected, a tap goes back to now
                 SeasonPill(history.season)
+                HistoryPill(enabled = true, onClick = actions.onBackToNow, selected = true)
             }
             ui.message?.let { MessageCard(it) }
         }
@@ -127,23 +125,7 @@ class HistoryActions(
     val onCloseLand: () -> Unit,
 )
 
-/** The amber "History" banner pill. */
-@Composable
-private fun HistoryBanner(modifier: Modifier = Modifier) {
-    val colors = LocalGebitesColors.current
-    Text(
-        stringResource(R.string.history),
-        modifier
-            .flatShadow(2.dp, colors.ink.copy(alpha = 0.10f), CircleShape)
-            .background(BannerColor, CircleShape)
-            .blocksMap()
-            .padding(horizontal = 12.dp, vertical = 4.dp),
-        style = boardText(12.sp, FontWeight.W900),
-        color = BannerText,
-    )
-}
-
-/** The date and time shown, "Back to now", Play or Pause, and the slider. */
+/** The date and time shown, "Back to now" (or "Close" at now), Play or Pause, and the slider. */
 @Composable
 private fun HistoryPanel(
     history: HistoryUi,
@@ -177,11 +159,26 @@ private fun HistoryPanel(
                     .padding(horizontal = 16.dp, vertical = 10.dp),
                 contentAlignment = Alignment.Center,
             ) {
-                Text(
-                    stringResource(R.string.history_back_to_now),
-                    style = boardText(14.sp, FontWeight.W900),
-                    color = colors.surface,
-                )
+                // Already at now there is nothing to go back to: it just closes
+                val atNow = history.atMs >= floorMinute(history.nowMs)
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (atNow) {
+                        Icon(
+                            painterResource(R.drawable.ic_close),
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp),
+                            tint = colors.surface,
+                        )
+                    }
+                    Text(
+                        stringResource(if (atNow) R.string.close else R.string.history_back_to_now),
+                        style = boardText(14.sp, FontWeight.W900),
+                        color = colors.surface,
+                    )
+                }
             }
         }
         Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(10.dp)) {

@@ -88,14 +88,18 @@ class ScoreUiTest {
             )
         for (t in listOf(t0 + 3 * day, t0 + 10 * day + 7, t0 + 13 * day, t0 + 16 * day)) {
             val prefix = timeline.filter { it.tMs <= t }
+            // As the live strip then, without the players who had nothing yet
+            val live = buildScoreUi(prefix, t, "me", ::owner, setOf("a", "b", "c")).strip
             assertEquals(
-                buildScoreUi(prefix, t, "me", ::owner, setOf("a", "b", "c")).strip,
+                live.filter { it.owner.id == "me" || it.pointsTenths > 0 || it.areaM2 > 0 },
                 historyStrip(timeline, t, "me", ::owner, setOf("a", "b", "c")),
             )
         }
-        // November's standings in November, though later claims exist; every player has a row, as on the live map
+        // November's standings in November, though later claims exist; Bob (no land, no points yet) is left out, I am not
         val nov = historyStrip(timeline, t0 + 3 * day, "me", ::owner, setOf("a", "b"))
-        assertEquals(listOf("a", "me", "b"), nov.map { it.owner.id })
+        assertEquals(listOf("a", "me"), nov.map { it.owner.id })
+        val before = historyStrip(timeline, t0 - day, "me", ::owner, setOf("a", "b"))
+        assertEquals(listOf("me"), before.map { it.owner.id })
         assertEquals(Season(2026, 11), Season.of(t0 + 3 * day))
         val dec = historyStrip(timeline, t0 + 16 * day, "me", ::owner)
         assertTrue(dec.first().pointsTenths > 0)

@@ -2,12 +2,15 @@ package de.gebites.app.ui
 
 import de.gebites.app.run.ClaimState
 import de.gebites.app.run.claimOf
+import de.gebites.app.run.squareLoop
 import de.gebites.core.RecordedRun
 import de.gebites.core.api.ClaimDto
 import de.gebites.core.api.PlayerDto
+import de.gebites.core.geo.Areas
 import de.gebites.core.geo.Geo
 import de.gebites.core.geo.GeoCodec
 import de.gebites.core.territory.CheckpointPolicy
+import de.gebites.core.territory.Holding
 import de.gebites.core.territory.OwnerSet
 import de.gebites.core.territory.World
 import org.locationtech.jts.geom.Coordinate
@@ -59,8 +62,7 @@ class LandStoryTest {
         assertEquals(60_000, s.sinceMs)
         assertTrue(s.run.claimer.isMe)
         assertEquals("r1", s.run.myRunId)
-        assertEquals(3_200.0, s.run.distanceM)
-        assertEquals(40_000.0, s.run.claimM2, 400.0)
+        assertEquals(40_000.0, s.run.claimM2!!, 400.0)
         assertTrue(s.previous.isEmpty())
         assertEquals(0, s.moreEarlier)
         // The tapped component, alone
@@ -70,15 +72,13 @@ class LandStoryTest {
 
     @Test
     fun theRunLinksOnlyToRunsOnThisPhone() {
-        // Mine, but from another phone: no link, no distance
+        // Mine, but from another phone: no link
         val mine = story(listOf(claimOf(1, runId = "elsewhere")), listOf(run("r1")))!!
         assertNull(mine.run.myRunId)
-        assertNull(mine.run.distanceM)
         // Bob's run never links, even with an equal run id here
         val bobs = story(listOf(claimOf(1), claimOf(2, playerId = "p2", runId = "r1")), listOf(run("r1")))!!
         assertEquals("Bob", bobs.run.claimer.name)
         assertNull(bobs.run.myRunId)
-        assertNull(bobs.run.distanceM)
         assertEquals(listOf("Bob"), bobs.owners.members.map { it.name })
         val annHeld = StoryHolderUi(owners.resolveGroup(OwnerSet.solo("p1")), 1_000, 2_000)
         assertEquals(listOf(annHeld), bobs.previous)
@@ -112,7 +112,7 @@ class LandStoryTest {
         assertTrue(s.pending)
         assertEquals("p1", s.owners.key)
         assertEquals("r9", s.run.myRunId)
-        assertEquals(3_200.0, s.run.distanceM)
+        assertEquals(40_000.0, s.run.claimM2!!, 400.0)
         assertEquals(listOf("p2", "p1"), s.previous.map { it.owners.key })
         assertNull(s.previous.first().untilMs)
         assertEquals(1, s.selection.numGeometries)
@@ -120,5 +120,82 @@ class LandStoryTest {
         assertTrue(story(emptyList(), pending = pending)!!.pending)
         // Outside it: the map's story
         assertNull(story(emptyList(), lon = 8.7, lat = 50.2, pending = pending))
+    }
+
+    @Test
+    fun theSelectionIsTheRunsPartStillHeld() {
+        // My second square overlaps the east half of the first: one piece of my land, 6 ha
+        val claims = listOf(claimOf(1), claimOf(2, squareLoop(50.1, 8.6014)))
+        val state = stateOf(claims)
+        assertEquals(60_000.0, Areas.m2(state.territory.byOwner.getValue(OwnerSet.solo("p1"))), 1_500.0)
+        // Tapped where only the first run went: its 4 ha, as "Since" and the run line say
+        val s = story(claims)!!
+        assertEquals(1_000, s.sinceMs)
+        assertEquals(40_000.0, Areas.m2(s.selection), 1_000.0)
+        // Bob takes the second square: the first run's part I still hold is what is left of it
+        val taken = story(listOf(claimOf(1), claimOf(2, squareLoop(50.1, 8.6014), playerId = "p2")))!!
+        assertEquals(20_000.0, Areas.m2(taken.selection), 1_000.0)
+    }
+
+    @Test
+    fun briefHoldingsFoldIntoTheNext() {
+        val min = 60_000L
+        val a = OwnerSet.solo("a")
+        val b = OwnerSet.solo("b")
+        val ab = OwnerSet.of("a", "b")
+
+        fun h(
+            owners: OwnerSet,
+            from: Long,
+            until: Long?,
+        ) = Holding(owners, from, from, from, until, until)
+        // Two uploads two minutes apart that made a joint group: Ann alone was no real holding
+        assertEquals(listOf(h(ab, 2 * min, null)), foldBriefHoldings(listOf(h(a, 0, 2 * min), h(ab, 2 * min, null))))
+        // Taken by someone else, or held for longer: kept
+        val takenSoon = listOf(h(a, 0, 2 * min), h(b, 2 * min, null))
+        assertEquals(takenSoon, foldBriefHoldings(takenSoon))
+        val heldLonger = listOf(h(a, 0, 20 * min), h(ab, 20 * min, null))
+        assertEquals(heldLonger, foldBriefHoldings(heldLonger))
+        // The neighbours of a folded holding become one when they are the same holders
+        val folded = foldBriefHoldings(listOf(h(ab, 0, 60 * min), h(a, 60 * min, 63 * min), h(ab, 63 * min, null)))
+        assertEquals(listOf(Holding(ab, 0, 0, 63 * min, null, null)), folded)
+    }
+
+    @Test
+    fun theStoryFollowsTheFoldedHoldings() {
+        val min = 60_000L
+        // Ann, Bob joint with her 2 minutes later; an hour on Ann alone again, Bob joint with that 3 minutes later
+        val claims =
+            listOf(
+                claimOf(1, acceptedAtMs = 0),
+                claimOf(2, playerId = "p2", acceptedAtMs = 2 * min).copy(jointWith = 1, jointKind = "course"),
+                claimOf(3, acceptedAtMs = 60 * min),
+                claimOf(4, playerId = "p2", acceptedAtMs = 63 * min).copy(jointWith = 3, jointKind = "course"),
+            )
+        val s = story(claims)!!
+        // Both brief holdings of Ann fold away: Ann and Bob since Bob's first run, with nobody before
+        assertEquals("p1+p2", s.owners.key)
+        assertEquals(2 * min, s.sinceMs)
+        assertEquals("Bob", s.run.claimer.name)
+        assertEquals(2 * min, s.run.atMs)
+        assertTrue(s.previous.isEmpty())
+    }
+
+    @Test
+    fun anUnknownEffectShowsNoArea() {
+        val claims = listOf(claimOf(1))
+        val state = stateOf(claims)
+        val bare = ClaimState(claims, state.territory, emptyMap(), state.timeline, 1, history = state.history)
+        val s =
+            buildLandStory(
+                state.history.pointHistory(LON, LAT),
+                bare,
+                emptyList(),
+                owners,
+                state.territory,
+                LON,
+                LAT,
+            )!!
+        assertNull(s.run.claimM2)
     }
 }

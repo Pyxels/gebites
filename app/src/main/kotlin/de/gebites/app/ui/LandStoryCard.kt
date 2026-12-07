@@ -107,21 +107,24 @@ fun LandStoryCard(
     }
 }
 
-/** "Your run · 3.20 km" with "Open run", or "Bob's run · 2.1 ha". */
+/**
+ * "Your run · 4.0 ha" with "Open run" for a run on this phone, or "Bob's run · 2.1 ha": the land the run claimed
+ * (left out when it is not known).
+ */
 @Composable
 private fun RunLine(
     run: StoryRunUi,
     onOpenRun: (String) -> Unit,
 ) {
     val colors = LocalGebitesColors.current
-    val amount =
-        run.distanceM?.let { stringResource(R.string.km_value, formatKm(it)) }
-            ?: stringResource(R.string.ha_value, formatHa(run.claimM2))
+    val amount = run.claimM2?.let { stringResource(R.string.ha_value, formatHa(it)) }
+    val name = run.claimer.name ?: UNKNOWN_NAME
     val text =
-        if (run.claimer.isMe) {
-            stringResource(R.string.land_run_yours, amount)
-        } else {
-            stringResource(R.string.land_run_of, run.claimer.name ?: UNKNOWN_NAME, amount)
+        when {
+            run.claimer.isMe && amount != null -> stringResource(R.string.land_run_yours, amount)
+            run.claimer.isMe -> stringResource(R.string.land_run_yours_plain)
+            amount != null -> stringResource(R.string.land_run_of, name, amount)
+            else -> stringResource(R.string.land_run_of_plain, name)
         }
     Row(Modifier.fillMaxWidth().padding(end = 10.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(text, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge, color = colors.ink)

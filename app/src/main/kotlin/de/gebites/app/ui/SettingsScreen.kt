@@ -450,4 +450,5 @@ private val LICENSES =
     listOf(
         R.string.licenses_jts to "jts-EDL.txt",
         R.string.licenses_nunito to "nunito-OFL.txt",
+        R.string.licenses_noto to "noto-OFL.txt",
     )

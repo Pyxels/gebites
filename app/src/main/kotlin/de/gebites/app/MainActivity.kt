@@ -103,7 +103,7 @@ class MainActivity : ComponentActivity() {
         )
         vm = ViewModelProvider(this, MainViewModel.factory(graph))[MainViewModel::class.java]
         feedback = ViewModelProvider(this, FeedbackViewModel.factory(graph))[FeedbackViewModel::class.java]
-        // Not again after a rotation: the confirmation is in the VM's state already
+        // Not again after a configuration change: the confirmation is in the VM's state already
         if (savedInstanceState == null) handleIntent(intent)
         setContent {
             GebitesTheme {
@@ -324,7 +324,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onStop() {
-        // A rotation stops this activity and starts the next at once: the app stays on screen meanwhile
+        // A configuration change stops this activity and starts the next at once: the app stays on screen meanwhile
         if (!isChangingConfigurations) {
             graph.foreground = false
             vm.onBackground()

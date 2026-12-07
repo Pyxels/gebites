@@ -7,6 +7,7 @@ import android.location.LocationManager
 import android.view.Gravity
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
@@ -15,6 +16,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -28,11 +30,14 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import de.gebites.app.feedback.MapCapture
+import de.gebites.app.ui.argbToHex
 import de.gebites.core.PlayerPalette
 import de.gebites.core.RecordedRun
 import de.gebites.core.TrackPoint
 import de.gebites.core.geo.Geo
+import org.locationtech.jts.geom.Envelope
 import org.locationtech.jts.geom.MultiPolygon
+import org.maplibre.android.camera.CameraPosition
 import org.maplibre.android.camera.CameraUpdate
 import org.maplibre.android.camera.CameraUpdateFactory
 import org.maplibre.android.geometry.LatLng
@@ -40,7 +45,9 @@ import org.maplibre.android.geometry.LatLngBounds
 import org.maplibre.android.maps.MapLibreMap
 import org.maplibre.android.maps.MapView
 import org.maplibre.android.maps.Style
+import org.maplibre.android.style.layers.CircleLayer
 import org.maplibre.android.style.layers.FillLayer
+import org.maplibre.android.style.layers.LineLayer
 import org.maplibre.android.style.layers.PropertyFactory
 import org.maplibre.android.style.layers.SymbolLayer
 import org.maplibre.android.style.sources.GeoJsonSource
@@ -63,6 +70,13 @@ private val SUMMARY_CARD_SPACE = 320.dp
 /** Room above the run in a detail: the status bar and the Back button. */
 private val DETAIL_TOP_SPACE = 96.dp
 
+/** All land is framed at most this far out; land spread wider is shown around [landFocus] at this zoom. */
+private const val LAND_MIN_ZOOM = 11.0
+
+/** Room above and below the land framed at home (besides the system bars): the standings strip, the bottom bar. */
+private val HOME_TOP_SPACE = 180.dp
+private val HOME_BOTTOM_SPACE = 150.dp
+
 /** Padding at the sides of a framed run, and the least of the map's size it leaves for the run. */
 private val FIT_SIDE_SPACE = 64.dp
 private val FIT_MIN_ROOM = 64.dp
@@ -81,7 +95,8 @@ enum class MapMode { Home, Recording, Summary, Detail }
  * synced. A run's detail ([focusId]) draws its track and its [focusLand] (dashed when [focusPreview]) in the colours
  * of [focusColorIndex] over the dimmed territory. At home the [lostJson] land shows dashed and the [selectedLand]
  * (the land whose story is open) outlined in the colours of [selectedColorIndex]. In history ([historic]) the
- * [territory] is the land at the time shown, and nothing of now (saved runs, pending and lost land) is drawn.
+ * [territory] is the land at the time shown, and nothing of now (saved runs, pending and lost land) is drawn. My own
+ * lines and land (track, position, live loops, pending land, saved runs) take the colours of [myColorIndex].
  */
 @Immutable
 data class BoardMapState(
@@ -104,8 +119,11 @@ data class BoardMapState(
     val selectedLand: MultiPolygon = Geo.EMPTY,
     val selectedColorIndex: Int = 0,
     val historic: Boolean = false,
-    /** The run the camera frames at home (never a deleted or refused one); null frames the default view. */
+    /** The run the camera frames at home (never a deleted or refused one); null frames all land, else the default view. */
     val cameraRun: RecordedRun? = null,
+    val myColorIndex: Int = 0,
+    /** The runs and the land are loaded: the home camera waits for it (see [homeCameraAction]). */
+    val cameraReady: Boolean = true,
 ) {
     val recording: Boolean get() = mode == MapMode.Recording
 }
@@ -114,6 +132,10 @@ data class BoardMapState(
  * The one map of the app, under both screens. Data goes into the GeoJSON sources declared (empty) by the bundled
  * Board style. While recording with [follow], the camera follows each new fix; a pan or zoom calls [onGesture], a
  * tap (not a pan) [onTap] with its position. [capture] holds the map while it is shown, for feedback pictures.
+ *
+ * At home the camera follows [homeCameraAction]: it frames the [BoardMapState.cameraRun] (all land without one) when
+ * the map first shows and for a newer run; else it stays where it was at home, also after another screen, a new map
+ * view or a new process (it is saved).
  */
 @Composable
 fun BoardMap(
@@ -130,6 +152,14 @@ fun BoardMap(
     var style by remember { mutableStateOf<Style?>(null) }
     val currentOnGesture by rememberUpdatedState(onGesture)
     val currentOnTap by rememberUpdatedState(onTap)
+    val currentMode by rememberUpdatedState(state.mode)
+    // The camera at home (see saveCamera), what it last framed there and whether the player moved it since, kept
+    // across screens, a new map view and a new process
+    var homeCamera by rememberSaveable { mutableStateOf<DoubleArray?>(null) }
+    var homeFramed by rememberSaveable(stateSaver = HomeFramedSaver) { mutableStateOf<HomeFramed?>(null) }
+    var userMoved by rememberSaveable { mutableStateOf(false) }
+    // Set once this map view's camera was put at home: before that its idle camera is the default, not worth saving
+    var placed by remember { mutableStateOf(false) }
     val mapView =
         remember {
             MapView(context).apply {
@@ -145,7 +175,16 @@ fun BoardMap(
                     }
                     m.setMaxZoomPreference(MAX_ZOOM)
                     m.addOnCameraMoveStartedListener { reason ->
-                        if (reason == MapLibreMap.OnCameraMoveStartedListener.REASON_API_GESTURE) currentOnGesture()
+                        if (reason == MapLibreMap.OnCameraMoveStartedListener.REASON_API_GESTURE) {
+                            if (currentMode == MapMode.Home) userMoved = true
+                            currentOnGesture()
+                        }
+                    }
+                    m.addOnCameraIdleListener {
+                        if (currentMode == MapMode.Home && placed) {
+                            val p = m.cameraPosition
+                            homeCamera = saveCamera(p)
+                        }
                     }
                     m.addOnMapClickListener { point ->
                         currentOnTap(point.longitude, point.latitude)
@@ -227,6 +266,22 @@ fun BoardMap(
         val color = PlayerPalette[state.selectedColorIndex.mod(PlayerPalette.size)]
         s.getSourceAs<GeoJsonSource>("selected")?.setGeoJson(outlineFeatures(land, color))
     }
+    // My own lines and land in my colours
+    LaunchedEffect(style, state.myColorIndex) {
+        val s = style ?: return@LaunchedEffect
+        val color = PlayerPalette[state.myColorIndex.mod(PlayerPalette.size)]
+        val base = argbToHex(color.base)
+        val pastel = argbToHex(color.pastel)
+        for (id in listOf("runs-line", "live-loops-line", "pending-line", "track-line")) {
+            s.getLayerAs<LineLayer>(id)?.setProperties(PropertyFactory.lineColor(base))
+        }
+        for (id in listOf("live-loops-fill", "pending-fill")) {
+            s.getLayerAs<FillLayer>(id)?.setProperties(PropertyFactory.fillColor(pastel))
+        }
+        for (id in listOf("me-halo", "me-dot")) {
+            s.getLayerAs<CircleLayer>(id)?.setProperties(PropertyFactory.circleColor(base))
+        }
+    }
     // A run's detail: the other land steps back
     val dimmed = state.mode == MapMode.Detail
     LaunchedEffect(style, dimmed) {
@@ -279,14 +334,41 @@ fun BoardMap(
         )
     }
 
-    // Map screen: frame the camera run when the screen shows and whenever it changes (a new run is saved)
+    // Map screen: see homeCameraAction. Not in history, which keeps the camera.
     val lastRun = state.cameraRun
-    LaunchedEffect(style, state.mode, lastRun?.id) {
-        val m = map
-        if (style == null || m == null || state.mode != MapMode.Home) return@LaunchedEffect
-        // Room for the title card at the top and the Run button at the bottom
-        val camera = fitCamera(lastRun?.points.orEmpty(), density, mapView, top = 200.dp, bottom = 160.dp)
-        m.moveCamera(camera ?: fallbackCamera(context))
+    val runStart = lastRun?.startedAtMs
+    val hasLand =
+        state.territory.territory.byOwner
+            .isNotEmpty()
+    val systemTop = WindowInsets.statusBars.getTop(density)
+    val atHome = state.mode == MapMode.Home && !state.historic
+    LaunchedEffect(style, atHome, state.cameraReady, runStart, hasLand) {
+        val m = map ?: return@LaunchedEffect
+        if (style == null) return@LaunchedEffect
+        val saved = homeCamera
+        when (homeCameraAction(atHome && state.cameraReady, homeFramed, runStart, hasLand, userMoved, saved != null)) {
+            HomeCameraAction.Leave -> {
+                return@LaunchedEffect
+            }
+
+            HomeCameraAction.Restore -> {
+                if (saved != null) m.moveCamera(CameraUpdateFactory.newCameraPosition(restoreCamera(saved)))
+            }
+
+            HomeCameraAction.Frame -> {
+                // Clear of the system bars, the title card at the top and the bottom bar
+                val top = with(density) { systemTop.toDp() } + HOME_TOP_SPACE
+                val bottom = with(density) { navigationBottom.toDp() } + HOME_BOTTOM_SPACE
+                val camera =
+                    fitCamera(lastRun?.points.orEmpty(), density, mapView, top, bottom)
+                        ?: landCamera(m, state.territory, context, density, mapView, top, bottom)
+                m.moveCamera(camera ?: fallbackCamera(context))
+                homeFramed = framedAfter(homeFramed, runStart, hasLand)
+                userMoved = false
+            }
+        }
+        placed = true
+        homeCamera = saveCamera(m.cameraPosition)
     }
     // Summary: frame the run above the bottom card
     LaunchedEffect(style, state.mode, state.track) {
@@ -323,7 +405,7 @@ fun BoardMap(
 
 /**
  * Frames [points] and [extra] with 64 dp at the sides; null without any. The paddings shrink to leave at least 64 dp
- * of the [view] for the run (rotated, in split screen), so the camera never gets an impossible zoom.
+ * of the [view] for the run (in split screen), so the camera never gets an impossible zoom.
  */
 private fun fitCamera(
     points: List<TrackPoint>,
@@ -364,6 +446,65 @@ internal fun fitPadding(
     if (size <= 0 || start + end <= room) return start to end
     val scale = room.toDouble() / (start + end)
     return (start * scale).toInt() to (end * scale).toInt()
+}
+
+/**
+ * A camera [position] as numbers that survive a new map view: target, zoom and the padding (a framed camera keeps the
+ * padding it was framed with, and its target is the centre within it); null without a target.
+ */
+private fun saveCamera(position: CameraPosition): DoubleArray? {
+    val target = position.target ?: return null
+    val padding = position.padding ?: DoubleArray(4)
+    return doubleArrayOf(target.latitude, target.longitude, position.zoom, *padding)
+}
+
+private fun restoreCamera(saved: DoubleArray): CameraPosition =
+    CameraPosition
+        .Builder()
+        .target(LatLng(saved[0], saved[1]))
+        .zoom(saved[2])
+        .apply { if (saved.size >= 7) padding(saved.copyOfRange(3, 7)) }
+        .build()
+
+/**
+ * All land of [territory] framed between the paddings, at most as far out as [LAND_MIN_ZOOM]; land spread wider shows
+ * around [landFocus] (near the last location, else the largest piece) at that zoom. Null without land.
+ */
+private fun landCamera(
+    map: MapLibreMap,
+    territory: TerritoryRender,
+    context: Context,
+    density: Density,
+    view: MapView,
+    top: Dp,
+    bottom: Dp,
+): CameraUpdate? {
+    val land = territory.territory.byOwner.values
+    if (land.isEmpty()) return null
+    val env = Envelope().apply { land.forEach { expandToInclude(it.envelopeInternal) } }
+    val minRoom = with(density) { FIT_MIN_ROOM.roundToPx() }
+    val sidePx = with(density) { FIT_SIDE_SPACE.roundToPx() }
+    val side = fitPadding(sidePx, sidePx, view.width, minRoom).first
+    val (topPx, bottomPx) =
+        fitPadding(with(density) { top.roundToPx() }, with(density) { bottom.roundToPx() }, view.height, minRoom)
+    val bounds = LatLngBounds.from(env.maxY, env.maxX, env.minY, env.minX)
+    val fit = map.getCameraForLatLngBounds(bounds, intArrayOf(side, topPx, side, bottomPx))
+    if (fit != null &&
+        fit.zoom >= LAND_MIN_ZOOM
+    ) {
+        return CameraUpdateFactory.newLatLngBounds(bounds, side, topPx, side, bottomPx)
+    }
+    val near = lastKnownGps(context)?.let { it.longitude to it.latitude }
+    val focus = landFocus(territory.territory, near) ?: return null
+    val padding = doubleArrayOf(side.toDouble(), topPx.toDouble(), side.toDouble(), bottomPx.toDouble())
+    return CameraUpdateFactory.newCameraPosition(
+        CameraPosition
+            .Builder()
+            .target(LatLng(focus.y, focus.x))
+            .zoom(LAND_MIN_ZOOM)
+            .padding(padding)
+            .build(),
+    )
 }
 
 private fun fallbackCamera(context: Context): CameraUpdate {

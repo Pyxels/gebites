@@ -65,20 +65,37 @@ old name.
 
 ### The map
 
-The map shows everyone's land in their colour, with a badge per owner. Tap
-land for its story: who holds it and since when, the run that took it (**Open
-run** shows the detail of a run from this phone), and the earlier holders.
-Tapping empty map, the cross or Back closes it. Land you lost in the last 7
-days shows as a dashed outline in your colour.
+The map shows everyone's land in their colour, with a badge per owner. Badges
+never cover each other: where they would, yours win, then the largest land.
+Zoomed out, small land shows without a badge. From street level faint streets
+show over the land, and closer in the names of the main streets. Your own
+tracks and the land of runs not uploaded yet are drawn in your colour. The
+app is upright only (portrait).
+
+The first time, the map shows your last run; without one all the land there
+is (when it spreads wider than a city, the land nearest to you), or where your
+phone last was. After that it frames a run only when a newer one comes, and
+otherwise stays where you left it, also after the app was closed. Street names
+work offline: their font ships with the app.
+
+Tap land for its story: who holds it and since when, the run that took it and
+the land it claimed (**Open run** shows the detail of a run from this phone),
+and the earlier holders; the outline marks that run's land still held there.
+Holdings of a few minutes that only became a joint holding right after (two
+uploads close together) are not listed. Tapping empty map, the cross or Back
+closes it. Land you lost in the last 7 days shows as a dashed outline in your
+colour.
 
 ### History
 
 **History** next to the season on the map shows the map as it was at any
 past moment: drag the time slider (it spans all seasons, with a mark at each
 month) and the land, the badges and the standings change to that minute; the
-date and time show in large type. Letting go near a claim lands on it. **Play**
-moves one day per second and stops at now, **Back to now** or Back returns to
-the live map. Tap land there for its story up to that moment. Disputes and
+date and time show in large type. The standings list only who had land or
+points then (and you). Letting go near a claim lands on it. **Play** moves one
+day per second and stops at now. The History pill stays in its place, filled
+while history is open; tapping it again, **Back to now** (**Close** when
+already at now) or Back returns to the live map. Tap land there for its story up to that moment. Disputes and
 deleted runs count from the start, as they do for points.
 
 ### Running
@@ -574,6 +591,6 @@ The release build is not minified (R8 off).
 ## License
 
 gebites is free software under the GNU General Public License, version 3 or (at your option) any later version; see
-[LICENSE](LICENSE). Bundled third-party parts keep their own licenses: JTS (Eclipse Distribution License 1.0) and the
-Nunito font (SIL Open Font License 1.1), whose texts ship in `app/src/main/assets/licenses/` and show in the app under
+[LICENSE](LICENSE). Bundled third-party parts keep their own licenses: JTS (Eclipse Distribution License 1.0), the
+Nunito font and the Noto Sans glyphs of the map labels (both SIL Open Font License 1.1), whose texts ship in `app/src/main/assets/licenses/` and show in the app under
 Settings, Open-source licences. Map data from OpenStreetMap via OpenFreeMap is under the ODbL.

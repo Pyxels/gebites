@@ -3,8 +3,10 @@ package de.gebites.app.ui
 import androidx.compose.runtime.Immutable
 import de.gebites.app.run.ClaimState
 import de.gebites.core.RecordedRun
+import de.gebites.core.api.ClaimDto
 import de.gebites.core.geo.Areas
 import de.gebites.core.geo.Geo
+import de.gebites.core.geo.GeoCodec
 import de.gebites.core.territory.Holding
 import de.gebites.core.territory.OwnerSet
 import de.gebites.core.territory.Territory
@@ -15,9 +17,13 @@ import org.locationtech.jts.geom.Polygon
 /** The story card lists at most this many earlier holders. */
 const val STORY_PREVIOUS_MAX = 5
 
+/** Earlier holdings shorter than this are folded into the next when it includes their owners (see [foldBriefHoldings]). */
+const val BRIEF_HOLDING_MS = 10 * 60_000L
+
 /**
  * The story of a tapped piece of land: its [owners] since [sinceMs], the [run] that began their holding, the earlier
- * holders ([previous], newest first, and [moreEarlier] beyond them), and the [selection]: the land component tapped.
+ * holders ([previous], newest first, and [moreEarlier] beyond them), and the [selection]: the part of that run's land
+ * the holders still hold, around the point tapped.
  * [pending]: the land of my run not uploaded yet (a preview); the holders on the map then count as earlier ones.
  */
 @Immutable
@@ -32,15 +38,15 @@ data class LandStoryUi(
 )
 
 /**
- * The run that took the land: its [claimer], when, the claim's area, and for a run saved on this phone its distance
- * and id (for "Open run"); the phone knows neither for other players' runs.
+ * The run that took the land: its [claimer], when, the claim's area, and for a run saved on this phone its id (for
+ * "Open run").
  */
 @Immutable
 data class StoryRunUi(
     val claimer: OwnerUi,
     val atMs: Long,
-    val claimM2: Double,
-    val distanceM: Double?,
+    /** Null when the claim's effect is not known here (the amount is not shown). */
+    val claimM2: Double?,
     val myRunId: String?,
 )
 
@@ -68,12 +74,15 @@ fun buildLandStory(
     pending: List<Pair<RecordedRun, MultiPolygon>> = emptyList(),
 ): LandStoryUi? {
     pendingStory(holdings, owners, pending, lon, lat)?.let { return it }
-    val current = holdings.lastOrNull() ?: return null
+    // Folded first, so "since", the run and the earlier holders all tell the same story
+    val folded = foldBriefHoldings(holdings)
+    val current = folded.lastOrNull() ?: return null
     val claim = claims.claimsBySeq[current.fromSeq]
     val claimer = claim?.playerId ?: current.owners.ids.first()
     val mine = claim != null && claimer == owners.meId
     val run = if (mine) runs.firstOrNull { it.id == claim.runId } else null
-    val earlier = holdings.dropLast(1).asReversed()
+    val earlier = folded.dropLast(1).asReversed()
+    val piece = componentAt(shown.byOwner[current.owners], lon, lat)
     return LandStoryUi(
         owners = owners.resolveGroup(current.owners),
         sinceMs = current.fromMs,
@@ -81,8 +90,7 @@ fun buildLandStory(
             StoryRunUi(
                 claimer = owners.resolve(claimer),
                 atMs = current.fromMs,
-                claimM2 = claims.effects[current.fromSeq]?.claimM2 ?: 0.0,
-                distanceM = run?.distanceM,
+                claimM2 = claims.effects[current.fromSeq]?.claimM2,
                 myRunId = run?.id,
             ),
         previous =
@@ -90,8 +98,49 @@ fun buildLandStory(
                 StoryHolderUi(owners.resolveGroup(it.owners), it.fromMs, it.untilMs ?: current.fromMs)
             },
         moreEarlier = (earlier.size - STORY_PREVIOUS_MAX).coerceAtLeast(0),
-        selection = componentAt(shown.byOwner[current.owners], lon, lat),
+        selection = claimPartOf(piece, claim, lon, lat),
     )
+}
+
+/**
+ * The part of [claim]'s land within the tapped [piece] of the holders' land, around the point; the whole piece when
+ * there is no claim, the overlay fails, or the point falls just outside the claim's part (rounding at its border).
+ */
+private fun claimPartOf(
+    piece: MultiPolygon,
+    claim: ClaimDto?,
+    lon: Double,
+    lat: Double,
+): MultiPolygon {
+    if (piece.isEmpty || claim == null) return piece
+    val part =
+        runCatching { componentAt(Geo.intersection(GeoCodec.fromCoords(claim.coordinates), piece), lon, lat) }
+            .getOrNull()
+    return part?.takeUnless { it.isEmpty } ?: piece
+}
+
+/**
+ * [holdings] without the brief ones: an earlier holding shorter than [BRIEF_HOLDING_MS] whose next holders include
+ * all its owners (the same runner with partners, or a joint group) is no real change of hands but two uploads close
+ * together, so it goes. The last holding always stays; equal holders that end up next to each other become one.
+ */
+fun foldBriefHoldings(holdings: List<Holding>): List<Holding> {
+    val kept =
+        holdings.filterIndexed { i, h ->
+            val next = holdings.getOrNull(i + 1) ?: return@filterIndexed true
+            val until = h.untilMs ?: next.fromMs
+            !(until - h.fromMs < BRIEF_HOLDING_MS && h.owners.ids.all { it in next.owners })
+        }
+    val out = ArrayList<Holding>()
+    for (h in kept) {
+        val last = out.lastOrNull()
+        if (last != null && last.owners == h.owners) {
+            out[out.size - 1] = last.copy(lastSeq = h.lastSeq, untilSeq = h.untilSeq, untilMs = h.untilMs)
+        } else {
+            out += h
+        }
+    }
+    return out
 }
 
 /** The story of my newest pending run whose land covers the point, or null. */
@@ -109,11 +158,11 @@ private fun pendingStory(
             .firstNotNullOfOrNull { (run, land) ->
                 componentAt(land, lon, lat).takeUnless { it.isEmpty }?.let { Triple(run, land, it) }
             } ?: return null
-    val earlier = holdings.asReversed()
+    val earlier = foldBriefHoldings(holdings).asReversed()
     return LandStoryUi(
         owners = owners.resolveGroup(OwnerSet.solo(me)),
         sinceMs = run.endedAtMs,
-        run = StoryRunUi(owners.resolve(me), run.startedAtMs, Areas.m2(land), run.distanceM, run.id),
+        run = StoryRunUi(owners.resolve(me), run.startedAtMs, Areas.m2(land), run.id),
         previous =
             earlier.take(STORY_PREVIOUS_MAX).map {
                 StoryHolderUi(owners.resolveGroup(it.owners), it.fromMs, it.untilMs)

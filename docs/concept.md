@@ -129,13 +129,25 @@ with its own leaderboard.
 
 - Map: the shared territory in each player's color with a badge per owner, a
   compact standings strip (rank, name, points) on top, your land in hectares,
-  the Run button, a button to the leaderboard. Tap land for its story: who
-  holds it and since when, the run that took it, earlier holders. Land you
-  lost in the last 7 days shows as a dashed outline in your color. The tracks
-  of your uploaded runs show too (not those waiting, refused or deleted).
+  the Run button, a button to the leaderboard. Badges do not overlap: your own
+  go first, then the largest land; zoomed out, small land has none. From
+  street level (zoom 14) faint streets show over the land, and from zoom 15
+  the names of main streets, below the badges. Tap land for its story: who
+  holds it and since when, the run that took it (with its land in hectares),
+  earlier holders (holdings of under 10 minutes that only became a joint
+  holding are left out); the outline marks the part of that run's land the
+  holders still hold. Land you lost in the last 7 days shows as a dashed
+  outline in your color. The tracks of your uploaded runs show too (not those
+  waiting, refused or deleted). Your tracks, position and land not uploaded
+  yet are drawn in your color. The camera frames your last run the first
+  time (without one all land, at most city-wide around the land nearest to
+  you, else the last location or Germany) and again only for a newer run;
+  otherwise it stays where you left it.
 - History (from the map): a time slider over all seasons with month marks
-  shows land, badges and standings at any past moment, with Play (one day
-  per second) and Back to now. Tapping land there tells its story up to that
+  shows land, badges and standings at any past moment (players without land
+  or points then are left out, except you), with Play (one day per second)
+  and Back to now ("Close" when at now). The History pill keeps its place and
+  shows selected while open; a tap closes history. Tapping land there tells its story up to that
   moment. Corrections apply here as for points: disputes and deletions count
   from the start.
 - Run: live track, distance, time, loops closed so far.
@@ -173,7 +185,7 @@ with its own leaderboard.
 
 ## Design
 
-- App: Kotlin, Jetpack Compose, English only (strings in resources).
+- App: Kotlin, Jetpack Compose, English only (strings in resources), portrait only.
 - Map: MapLibre with OpenStreetMap based vector tiles (for example OpenFreeMap).
   No API key.
 - Location: platform LocationManager (GPS provider) in a foreground service.

@@ -36,5 +36,6 @@
     <string name="licenses_title">Open-source licences</string>
     <string name="licenses_jts">JTS Topology Suite: Eclipse Distribution License 1.0</string>
     <string name="licenses_nunito">Nunito font: SIL Open Font License 1.1</string>
+    <string name="licenses_noto">Noto Sans font (map labels): SIL Open Font License 1.1</string>
     <string name="licenses_missing">The licence text could not be read.</string>
 </resources>

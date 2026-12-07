@@ -144,7 +144,7 @@ class FeedbackViewModel(
 
     /** The app came to the front or went from it. */
     fun shown(shown: Boolean) {
-        // A rotation starts the activity again: no new line
+        // A configuration change starts the activity again: no new line
         if (shown == lastShown) return
         lastShown = shown
         trail.record(TrailEvent.Shown(shown))

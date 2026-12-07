@@ -30,6 +30,8 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -267,22 +269,32 @@ fun SeasonPill(
     )
 }
 
-/** "History": opens the map's history; greyed out while there is no claim to look back on. */
+/**
+ * "History": opens the map's history; greyed out while there is no claim to look back on. In history it shows
+ * [selected] (filled in ink) in the same place, and a tap closes history again.
+ */
 @Composable
-private fun HistoryPill(
+fun HistoryPill(
     enabled: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    selected: Boolean = false,
 ) {
     val colors = LocalGebitesColors.current
-    val tint = if (enabled) colors.ink else colors.inkSecondary.copy(alpha = 0.5f)
+    val tint =
+        when {
+            selected -> colors.surface
+            enabled -> colors.ink
+            else -> colors.inkSecondary.copy(alpha = 0.5f)
+        }
     Row(
         modifier
             .flatShadow(2.dp, colors.ink.copy(alpha = 0.08f), CircleShape)
-            .background(colors.surface, CircleShape)
+            .background(if (selected) colors.ink else colors.surface, CircleShape)
             .blocksMap()
             .clip(CircleShape)
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .then(if (selected) Modifier.semantics { this.selected = true } else Modifier)
             .padding(start = 10.dp, end = 12.dp, top = 4.dp, bottom = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(5.dp),
         verticalAlignment = Alignment.CenterVertically,
