@@ -31,6 +31,8 @@
         # Gradle build plus the core and server tests in the sandbox
         inherit (self.packages.${system}) server;
         nixos-module = import ./nix/module-check.nix {inherit self nixpkgs system pkgs;};
+        # Boots the module in a VM: sandbox, invite limit log, backup, admin command
+        nixos-vm = import ./nix/vm-test.nix {inherit self pkgs;};
       });
 
     packages =

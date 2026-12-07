@@ -51,7 +51,11 @@ in
       runHook preInstall
       mkdir -p $out/share/gebites-server
       cp -r server/build/install/gebites-server/lib $out/share/gebites-server/
+      # The heap is GEBITES_MAX_HEAP (an -Xmx size, default 512m), expanded when the wrapper runs. On running out of
+      # memory the JVM exits with status 3 (and systemd restarts it) instead of limping on with half-failed requests;
+      # the server's own exit codes that stop restarts (65, 78) stay clear of it
       makeWrapper ${jdk21_headless}/bin/java $out/bin/gebites-server \
+        --add-flags '-XX:+ExitOnOutOfMemoryError -Xmx''${GEBITES_MAX_HEAP:-512m}' \
         --add-flags "-cp '$out/share/gebites-server/lib/*' de.gebites.server.MainKt"
       runHook postInstall
     '';
