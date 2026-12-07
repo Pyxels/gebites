@@ -4,6 +4,32 @@ A running game for friends on Android. Every loop you run becomes land on a
 shared map, taken from whoever held it before. Land earns points for as long as
 you hold it, and each month is a season with its own leaderboard.
 
+> [!NOTE]
+> gebites is a personal project, made for a small group of friends. It works
+> for us, but it might contain hard-coded things that do not fit your group:
+>
+> - Seasons are calendar months in German time (Europe/Berlin).
+> - The app is in English only.
+> - Map tiles come from [OpenFreeMap](https://openfreemap.org); with nothing
+>   to show yet, the map starts over Germany.
+> - The release APK is built for arm64-v8a and armeabi-v7a only.
+> - The update notice links to the GitHub releases of this repository.
+> - The game rules are fixed in code: imported runs must have ended in the
+>   last 24 hours, a month is final 48 hours after it ends, a loop closes
+>   within about 25 m and land scores 1 point per hectare per day.
+>
+> Forks are welcome to change any of them.
+
+<p align="center">
+  <img src="docs/screenshots/map.png" width="200" alt="The map: land of three players in their colours, with badges, striped land shared by Bob and Cleo, a dashed outline of land you lost, and the standings strip on top">
+  <img src="docs/screenshots/land-story.png" width="200" alt="Tapped land with its story: Bob holds it since December 4 with a run of 34.9 ha, you held it before">
+  <img src="docs/screenshots/history.png" width="200" alt="History: the map and standings as they were on December 3, with the time slider">
+  <img src="docs/screenshots/standings.png" width="200" alt="Standings of December 2026: points and land per player">
+  <img src="docs/screenshots/run.png" width="200" alt="Recording a run: distance, time, and a closed loop with the message Loop closed +9.57 ha">
+  <img src="docs/screenshots/run-detail.png" width="200" alt="Detail of a run: 9.57 ha claimed, 2.36 km, pace, and 2.69 ha taken from Cleo">
+  <img src="docs/screenshots/legend.png" width="200" alt="How it works: the legend of the map, explaining badges, shared land, lost land, tapped land and land waiting to upload">
+</p>
+
 - [Playing](#playing)
 - [Hosting a server](#hosting-a-server)
 - [Development](#development)
