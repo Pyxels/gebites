@@ -227,11 +227,12 @@ NixOS module (Linux, x86_64 and aarch64).
 
 ### NixOS
 
-Add the flake as an input and import the module:
+Add the flake as an input, pinned to a release tag, and import the module:
 
 ```nix
 {
-  inputs.gebites.url = "github:<owner>/gebites";
+  # A release tag, not master: master may hold changes no app release speaks yet
+  inputs.gebites.url = "github:<owner>/gebites/v0.2.0";
 
   outputs = {nixpkgs, gebites, ...}: {
     nixosConfigurations.myhost = nixpkgs.lib.nixosSystem {
@@ -256,9 +257,27 @@ Add the flake as an input and import the module:
 }
 ```
 
+To update, change the tag to the next release (see its changelog) and run
+`nix flake update gebites`. Update the server together with or before the
+apps: the server tells older apps to update when a release needs it (see App
+updates).
+
 Pick a long random invite code (`openssl rand -base64 24`) and share it with
-your friends. Wrong codes are rate limited, but behind a proxy all clients share
-one limit.
+your friends; the server refuses to start with one shorter than 8 characters.
+Wrong codes are rate limited per client (an IPv4 address or an IPv6 /64): 10
+in 10 minutes. Behind a reverse proxy this needs the proxy among
+`trustedProxies` (see below), else all clients share one limit. On top, after
+100 wrong codes in an hour from anywhere nobody can join until the hour has
+passed. Each wrong code is logged with the client's address (never the code):
+`journalctl -u gebites | grep 'Wrong invite'`.
+
+The service runs as a dynamic user in a systemd sandbox, with a heap of
+`maxHeap` (default `512m`) and a hard limit of `memoryMax` (default `1G`); out
+of memory it exits and systemd restarts it. Its system call filter is tested
+on x86_64; on a first deploy on aarch64, swap it for a log for a while
+(`systemd.services.gebites.serviceConfig` with `SystemCallFilter =
+lib.mkForce [];` and `SystemCallLog = "~@system-service";`) and check
+`journalctl -k` for calls the filter would deny.
 
 ### Reverse proxy and TLS
 
@@ -286,8 +305,9 @@ services.caddy = {
 Caddy sets X-Forwarded-For to the client's address by default (dropping what
 clients send). The server believes that header only from
 `services.gebites.trustedProxies` (default `127.0.0.1` and `::1`, a proxy on
-the same host), so wrong invite codes are limited per player, not for
-everybody at once. A proxy on another machine: add its address.
+the same host), so wrong invite codes are limited per client, not for
+everybody at once. A proxy on another machine: add its address, else every
+client counts as the proxy and shares its limit.
 
 nginx:
 
@@ -318,14 +338,107 @@ server with `curl https://gebites.example.org/health`.
 
 Everything lives in `/var/lib/gebites/gebites.db` (SQLite in WAL mode; the
 service runs as a dynamic user, so the directory is a link into
-`/var/lib/private`). Back it up with `sqlite3 /var/lib/gebites/gebites.db
-".backup /path/to/backup.db"`, which is safe while the server runs. The claims
-and link events (disputes and joins of shared runs, deleted runs) tables are
-append-only; the map and all scores are replayed from them at start. A deleted
-run keeps its row, marked deleted.
+`/var/lib/private/gebites`). The claims and link events (disputes and joins of
+shared runs, deleted runs) tables are append-only; the map and all scores are
+replayed from them at start. A deleted run keeps its row, marked deleted.
 
-Server updates migrate the database by themselves. An older server refuses to
-open a database written by a newer one.
+Server updates migrate the database by themselves. Before a migration the
+server copies the database beside itself, to
+`gebites.db.before-v<new>-from-v<old>`, and keeps the copy; remove it once the
+new version runs well. An older server refuses to open a database written by a
+newer one, so going back to a release from before a migration (0.2.0 or older
+after the schema 7 migration) means restoring its copy, e.g.
+`gebites.db.before-v7-from-v6`, the way a backup is restored (below).
+
+If the server cannot read a row of the database at start, it logs which one
+(`journalctl -u gebites`: "Cannot start: Claim seq 42 ...") and stays stopped
+instead of restarting over and over. Fix the row with `sqlite3` (server
+stopped, copy the database first) or restore a backup.
+
+### Backups
+
+The module makes the backups:
+
+```nix
+services.gebites.backup = {
+  enable = true;
+  directory = "/var/backup/gebites"; # the default, readable by root only
+  schedule = "daily"; # the default, a systemd OnCalendar event
+  keep = 14; # the default: the 14 newest copies stay
+};
+```
+
+Each run (the `gebites-backup` timer; `systemctl start gebites-backup` for one
+now) writes `gebites-<time>.db`, a consistent copy taken with SQLite's
+`VACUUM INTO` while the server runs, and copies new feedback reports to
+`feedback/` (reports removed on the server stay there). Copy the backup
+directory off the machine with your usual backup tool.
+
+Without the module, `sqlite3 gebites.db "VACUUM INTO '/path/to/copy.db'"` (or
+`.backup`) is safe while the server runs; run it as the server's user, so
+SQLite leaves no files the server cannot open.
+
+To restore a copy:
+
+```sh
+sudo systemctl stop gebites
+d=/var/lib/private/gebites
+sudo mkdir -p /root/gebites-replaced
+sudo mv "$d/gebites.db" /root/gebites-replaced/
+# A stopped server leaves no -wal and -shm; any left belong to the replaced database
+sudo rm -f "$d/gebites.db-wal" "$d/gebites.db-shm"
+sudo install -m 0600 /var/backup/gebites/gebites-<time>.db "$d/gebites.db"
+sudo chown --reference="$d" "$d/gebites.db"
+sudo systemctl start gebites
+```
+
+What happened after the copy is lost. Phones that synced since then still
+hold those runs and claims: the app does not reload the map from the server,
+so they show stale land until their app data is cleared and the player joins
+again with a handover (see Admin).
+
+### Admin
+
+Account chores run as `sudo gebites-admin <command>` (installed by the module)
+while the server is stopped: the server reads the database only at start, and
+the command refuses to run beside it. A player is given by id or by name.
+
+```sh
+sudo systemctl stop gebites
+sudo gebites-admin players                 # id, name, colour, tokens, runs
+sudo gebites-admin rename Ann Anna         # same rules as in the app
+sudo gebites-admin revoke-tokens Ann       # signs every phone of Ann out
+sudo gebites-admin handover Ann 2          # prints a code for Ann's new phone, valid 2 hours
+sudo gebites-admin remove Ann              # signs Ann out and deletes all her runs
+sudo systemctl start gebites
+```
+
+- Rename: the phones show the new name with their next sync.
+- Revoke tokens: the server keeps only SHA-256 hashes of the tokens, so tokens
+  cannot be read back, only revoked. A revoked phone gets "signed out" errors
+  and cannot sync any more.
+- New phone: `handover` prints a one-time code (10 characters; the server
+  stores only its hash). Give it to the player privately. On the new phone
+  they join with the same name and this code in the invite code field, within
+  the given hours (default 1, at most 72) and once; the colour stays as before.
+  The new phone then gets the player with all its land and points. The
+  ordinary invite code with a taken name never does, and a wrong handover code
+  counts as a wrong invite code. The old phone stays signed in; for a lost phone run
+  `revoke-tokens` first, then `handover`. Runs recorded on the old phone that
+  never synced stay there.
+- Remove: deletes the player's runs as if each was deleted in the app, from the
+  start: their land goes back to whoever held it before, and points are
+  counted again, past months included. The player stays in the list with 0
+  points (the name stays taken; rename it if needed).
+
+Without NixOS, stop the server and run `GEBITES_DB=/path/to/gebites.db
+gebites-server admin <command>` as the server's user.
+
+For a look inside, `sqlite3` works read-only while the server runs, e.g.
+`sudo sqlite3 -readonly /var/lib/gebites/gebites.db "SELECT name, count(*) FROM
+players JOIN tokens ON tokens.player_id = players.id GROUP BY players.id"`.
+Do not change the database with `sqlite3` while the server runs: it would
+overwrite or ignore the change.
 
 ### Feedback reports
 
@@ -335,7 +448,8 @@ directory per report named `<yyyy-mm-dd>-<id>` (the date in Europe/Berlin):
 last screens and actions), and when sent `screen.png`, `marked.png` (the
 picture with the player's marks) and `run.json`. Read them with `sudo`, as
 the directory is under `/var/lib/private` (dynamic user). They are not in the
-SQLite backup. Removing them is safe while the server runs, one at a time
+database; the module's backup copies them to `feedback/` in the backup
+directory. Removing them is safe while the server runs, one at a time
 (`sudo rm -r /var/lib/gebites/feedback/<dir>`) or by age (`sudo find
 /var/lib/gebites/feedback -mindepth 1 -maxdepth 1 -mtime +90 -exec rm -r {}
 +`).
@@ -371,7 +485,11 @@ whose X-Forwarded-For is believed (comma-separated, default `127.0.0.1,::1`,
 empty to trust none). `GEBITES_FEEDBACK_DIR` is where feedback reports go
 (default: `feedback` beside the database). `GEBITES_MIN_APP_VERSION` is the
 oldest app version served (`major.minor.patch`, default: the server's own, see
-App updates); another format stops the server at start.
+App updates); another format stops the server at start. `GEBITES_MAX_HEAP`
+is the JVM's largest heap (an `-Xmx` size, default `512m`); out of memory the
+server exits (status 3), so run it under a supervisor that restarts it. Exit
+status 78 is a refused setting and 65 a database row the server cannot read
+(both named in the log); restarting does not help with either.
 
 ## Development
 
@@ -399,7 +517,7 @@ with `nix develop -c`). There is no Gradle wrapper: Gradle comes from nixpkgs
 | `just build` | Debug APK and the server distribution |
 | `just install` | Installs the debug APK on the phone connected through adb |
 | `just apk` | Release APK (`app/build/outputs/apk/release`) |
-| `just run-server` | Local server on `127.0.0.1:8473`, invite code `dev`, database in `.state/` |
+| `just run-server` | Local server on `127.0.0.1:8473`, invite code `dev-invite`, database in `.state/` |
 | `just server-deps` | Regenerates `nix/server-deps.json` after changing a core or server dependency |
 
 Pre-commit hooks run with `prek run --all-files`. Commits follow Conventional
@@ -409,7 +527,7 @@ and GitHub releases.
 ### Against a local server
 
 Debug builds allow plain http. Start the server, forward its port to the phone
-and use `http://127.0.0.1:8473` with invite code `dev` on first start:
+and use `http://127.0.0.1:8473` with invite code `dev-invite` on first start:
 
 ```sh
 just run-server
