@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -35,34 +36,19 @@ data class FeedbackSpot(
 )
 
 /**
- * The Feedback button's place on [screen], clear of each screen's own buttons: on the Map it mirrors the Import pill,
- * or with a land story open ([landOpen]) moves up right under the season pill, clear of the card; in history it sits
- * there too (the panel covers the bottom); on the Run screen it mirrors the Recenter button; over the opaque screens
- * and a run's detail it sits level with their header (Back), on the standings left of the Settings button.
+ * The Feedback button's place on [screen], clear of each screen's own buttons and notices; null on the Map and in
+ * history, which hold it in their row of pills under the standings strip (so notices flow below it). On the Run
+ * screen it mirrors the Recenter button; over the opaque screens and a run's detail it sits level with their header
+ * (Back), on the standings left of the Settings button.
  */
-fun feedbackSpot(
-    screen: Screen,
-    landOpen: Boolean = false,
-): FeedbackSpot =
+fun feedbackSpot(screen: Screen): FeedbackSpot? =
     when (screen) {
-        Screen.Map -> {
-            if (landOpen) {
-                FeedbackSpot(
-                    FeedbackCorner.TopEnd,
-                    14,
-                    132,
-                )
-            } else {
-                FeedbackSpot(FeedbackCorner.BottomStart, 18, 116)
-            }
+        Screen.Map, Screen.History -> {
+            null
         }
 
         Screen.Run -> {
             FeedbackSpot(FeedbackCorner.BottomStart, 16, 156)
-        }
-
-        Screen.History -> {
-            FeedbackSpot(FeedbackCorner.TopEnd, 14, 132)
         }
 
         is Screen.Summary -> {
@@ -112,6 +98,8 @@ fun FeedbackButton(
     val colors = LocalGebitesColors.current
     Box(
         modifier
+            // 48 dp to tap, the pill itself stays small
+            .minimumInteractiveComponentSize()
             .height(36.dp)
             .boardCard(colors, PillShape)
             .clip(PillShape)

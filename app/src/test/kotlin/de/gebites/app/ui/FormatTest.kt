@@ -75,8 +75,11 @@ class FormatTest {
                 .atZone(ZoneId.systemDefault())
                 .toInstant()
                 .toEpochMilli()
-        assertEquals("Fri 4 Dec 2026", formatDay(ms))
+        assertEquals("Fri, Dec 4, 2026", formatDay(ms))
         assertEquals("18:02", formatClock(ms))
+        assertEquals("Dec 4, 18:02", formatRunTime(ms, nowMs = ms))
+        val nextYear = ms + 40L * 86_400_000L
+        assertEquals("Dec 4, 2026, 18:02", formatRunTime(ms, nowMs = nextYear))
     }
 
     @Test

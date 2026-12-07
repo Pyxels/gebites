@@ -51,6 +51,12 @@ sealed interface RecordingState {
         val full: Boolean = false,
         /** False once the run has [ApiLimits.MAX_SEGMENTS] pauses (the server refuses more): Pause is gone. */
         val canPause: Boolean = true,
+        /**
+         * When the last fix came in (kept or not, also while paused), on the monotonic clock of
+         * `SystemClock.elapsedRealtime`; never moves backwards; null before the first one of this process. The Run
+         * screen and the notification tell from it that the GPS is lost ([de.gebites.app.ui.gpsLostForMs]).
+         */
+        val lastFixAtMs: Long? = null,
     ) : RecordingState {
         val paused: Boolean get() = pausedAtMs != null
 
@@ -83,6 +89,8 @@ private const val LOG_NAME = "current-run.ndjson"
 
 /** A resumed run whose last fix is this far back ends at that fix, not at the Stop tap. */
 private const val RESUMED_GAP_MS = 60 * 60 * 1000L
+
+private const val NS_PER_MS = 1_000_000L
 
 /**
  * The one run recording of the app. Every fix is appended to a log in [dir] and flushed, so the points survive the
@@ -295,18 +303,32 @@ class RunRecorder(
         elapsedNs: Long,
     ): Unit =
         synchronized(lock) {
-            val current = mutableState.value as? RecordingState.Recording ?: return
+            val recording = mutableState.value as? RecordingState.Recording ?: return
             // The run is being saved: a fix now would be in neither the saved run nor the (deleted) log
-            if (stopping || current.paused) return
+            if (stopping) return
+            // A fix came, whether it is kept or not and also while paused: the GPS is there, so a resume does not
+            // read as "GPS lost". Never backwards (a late fix from before)
+            val fixAtMs = elapsedNs / NS_PER_MS
+            val current = recording.copy(lastFixAtMs = maxOf(fixAtMs, recording.lastFixAtMs ?: fixAtMs))
+            if (recording.paused) {
+                if (current != recording) mutableState.value = current
+                return
+            }
             if (points.size >= ApiLimits.MAX_POINTS) {
-                if (!current.full) mutableState.value = current.copy(full = true)
+                mutableState.value = current.copy(full = true)
                 return
             }
             val lastNs = lastElapsedNs
-            if (lastNs != null && elapsedNs <= lastNs) return
+            if (lastNs != null && elapsedNs <= lastNs) {
+                mutableState.value = current
+                return
+            }
             lastElapsedNs = elapsedNs
             val added = track.add(p)
-            if (!added.kept) return
+            if (!added.kept) {
+                mutableState.value = current
+                return
+            }
             val last = points.lastOrNull()
             append(RunLog.point(p))
             val segmentStart = track.segmentStarts.lastOrNull() == points.size

@@ -90,9 +90,15 @@ import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
 
-/** A one-shot notice on the map screen. */
+/** A one-shot notice: on the Map, History and Run screens in their column of notices, on the others in their layout. */
 sealed interface UiMessage {
     data object TooShort : UiMessage
+
+    /** A loop closed while recording: it added [m2] (0 inside earlier loops); the run's [count]th. */
+    data class LoopClosed(
+        val m2: Double,
+        val count: Int,
+    ) : UiMessage
 
     data object SaveFailed : UiMessage
 
@@ -331,6 +337,8 @@ data class UiState(
     val landStory: LandStoryUi? = null,
     /** My land lost in the last [LOST_WINDOW_MS], as GeoJSON for its dashed outline. */
     val lostJson: String = EMPTY_COLLECTION,
+    /** Their bounds (west, south, east, north), for "X took land from you"; null without. */
+    val lostBounds: List<Double>? = null,
     /** The map in history, null when it shows now. */
     val history: HistoryUi? = null,
     /** There is history to look at (the log has a claim). */
@@ -710,11 +718,19 @@ class MainViewModel(
      * My land lost lately (land my runs not uploaded yet cover again is not lost), recomputed on each change of the
      * log, my colour or those runs, and every hour.
      */
-    private val lostJson: Flow<String> =
+    private val lostLand: Flow<LostLand> =
         combine(claimLog.state, owners, pendingLand, hourTicks(clock)) { claims, owners, pending, now ->
-            val me = owners.meId ?: return@combine EMPTY_COLLECTION
+            val me = owners.meId ?: return@combine LostLand()
             val lost = claims.history.lostLand(me, now - LOST_WINDOW_MS, claims.territory, pending)
-            if (lost.isEmpty) EMPTY_COLLECTION else outlineFeatures(lost, owners.resolve(me).color).toJson()
+            if (lost.isEmpty) {
+                LostLand()
+            } else {
+                val env = lost.envelopeInternal
+                LostLand(
+                    outlineFeatures(lost, owners.resolve(me).color).toJson(),
+                    listOf(env.minX, env.minY, env.maxX, env.maxY),
+                )
+            }
         }.distinctUntilChanged()
             .flowOn(Dispatchers.Default)
 
@@ -778,7 +794,7 @@ class MainViewModel(
                 update,
                 runDetail,
                 landStory,
-                lostJson,
+                lostLand,
                 combine(historyUi, claimLog.state.map { it.history.size > 0 }.distinctUntilChanged(), ::Pair),
                 ::DetailPart,
             ),
@@ -802,7 +818,8 @@ class MainViewModel(
                 update = detail.update,
                 runDetail = detail.runDetail,
                 landStory = detail.landStory,
-                lostJson = detail.lostJson,
+                lostJson = detail.lostLand.json,
+                lostBounds = detail.lostLand.bounds,
                 history = detail.history.first,
                 historyAvailable = detail.history.second,
             )
@@ -813,6 +830,16 @@ class MainViewModel(
         )
 
     init {
+        // A loop closed while recording: said on the Run screen (the service gives the haptic); gone with the run,
+        // so it does not show on the summary
+        viewModelScope.launch {
+            var before: RecordingState? = null
+            recorder.state.collect { now ->
+                loopClosed(before, now)?.let { show(it, LAND_MESSAGE_MS) }
+                if (now !is RecordingState.Recording) clearMessage { it is UiMessage.LoopClosed }
+                before = now
+            }
+        }
         // An emptied log (another server, a reset) leaves no history to show
         viewModelScope.launch { claimLog.state.collect { history.logChanged(it.history) } }
         // Land taken while the app is open: a notice on the map instead of a notification
@@ -1111,9 +1138,9 @@ class MainViewModel(
             syncStore.state,
             claimLog.state,
             minuteTicks(clock),
-            combine(deleteConfirm, deleting.ids, ::Pair),
-        ) { runs, data, claims, now, (confirm, busy) ->
-            MyRunsUi(buildMyRuns(runs, data, claims, now, busy), confirm)
+            combine(deleteConfirm, deleting.ids, owners, ::Triple),
+        ) { runs, data, claims, now, (confirm, busy, who) ->
+            MyRunsUi(buildMyRuns(runs, data, claims, now, busy, who), confirm)
         }.flowOn(Dispatchers.Default)
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), MyRunsUi())
 
@@ -1554,6 +1581,14 @@ class MainViewModel(
             else -> FirstStartError.Failed
         }
 
+    /** Takes the message down now if it is one of [which]. */
+    private fun clearMessage(which: (UiMessage) -> Boolean) {
+        val current = message.value ?: return
+        if (!which(current)) return
+        messageJob?.cancel()
+        message.value = null
+    }
+
     private fun show(
         m: UiMessage,
         ms: Long = MESSAGE_MS,
@@ -1601,6 +1636,12 @@ class MainViewModel(
     }
 }
 
+/** My land lost lately: GeoJSON for its dashed outline, and its [bounds] (west, south, east, north; null without). */
+private data class LostLand(
+    val json: String = EMPTY_COLLECTION,
+    val bounds: List<Double>? = null,
+)
+
 /** The runs the home map draws ([mapRuns]), the one its camera frames, and whether they are [loaded]. */
 private data class HomeRuns(
     val mapRuns: List<RecordedRun>,
@@ -1621,7 +1662,7 @@ private class DetailPart(
     val update: Verdict,
     val runDetail: RunDetailUi?,
     val landStory: LandStoryUi?,
-    val lostJson: String,
+    val lostLand: LostLand,
     /** History as shown (null out of it), and whether there is any. */
     val history: Pair<HistoryUi?, Boolean>,
 )

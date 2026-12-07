@@ -72,7 +72,7 @@ private val MonthLabelRoom = 28.dp
 
 /**
  * The map in history: the standings strip at the time shown, that time's season and the History pill (selected, as
- * on the map), notices, and the panel with the date, "Back to now" ("Close" at now), Play and the time slider; a land story's card sits above the panel.
+ * on the map) with [feedback] in feedback mode, the message, and the panel with the date, "Back to now" ("Close" at now), Play and the time slider; a land story's card sits above the panel.
  */
 @Composable
 fun HistoryScreen(
@@ -80,6 +80,7 @@ fun HistoryScreen(
     ui: UiState,
     actions: HistoryActions,
     modifier: Modifier = Modifier,
+    feedback: (@Composable () -> Unit)? = null,
 ) {
     Box(
         modifier
@@ -88,19 +89,16 @@ fun HistoryScreen(
     ) {
         Column(
             Modifier.padding(start = 14.dp, end = 14.dp, top = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            StandingsStrip(history.strip, onChangeColor = null)
-            Row(
-                Modifier.align(Alignment.CenterHorizontally),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
+            StandingsStrip(history.strip, onOpen = null)
+            PillRow(Modifier.align(Alignment.CenterHorizontally)) {
                 // Where they are on the map: History selected, a tap goes back to now
                 SeasonPill(history.season)
                 HistoryPill(enabled = true, onClick = actions.onBackToNow, selected = true)
+                feedback?.invoke()
             }
-            ui.message?.let { MessageCard(it) }
+            ui.message?.let { MessageCard(it, Modifier.padding(top = 4.dp)) }
         }
         Column(
             Modifier

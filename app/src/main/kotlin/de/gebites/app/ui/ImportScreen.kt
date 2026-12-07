@@ -37,14 +37,9 @@ import de.gebites.app.imports.SessionType
 import de.gebites.app.ui.theme.LocalGebitesColors
 import de.gebites.app.ui.theme.boardCard
 import de.gebites.app.ui.theme.boardText
-import java.time.Instant
-import java.time.ZoneId
-import java.time.format.DateTimeFormatter
-import java.util.Locale
 
 private val ImportCardShape = RoundedCornerShape(20.dp)
 private val RowShape = RoundedCornerShape(14.dp)
-private val ClockFormat = DateTimeFormatter.ofPattern("HH:mm", Locale.ENGLISH)
 
 /** Import a run: from a GPX file or from Health Connect. Opaque over the map, like the leaderboard. */
 @Composable
@@ -255,9 +250,8 @@ private fun SessionRow(
 ) {
     val colors = LocalGebitesColors.current
     val s = item.session
-    val zone = ZoneId.systemDefault()
-    val start = ClockFormat.format(Instant.ofEpochMilli(s.startMs).atZone(zone))
-    val end = ClockFormat.format(Instant.ofEpochMilli(s.endMs).atZone(zone))
+    val start = formatClock(s.startMs)
+    val end = formatClock(s.endMs)
     val minutes = ((s.endMs - s.startMs) / MS_PER_MINUTE).toInt()
     Row(
         modifier

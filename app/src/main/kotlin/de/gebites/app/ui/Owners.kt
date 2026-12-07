@@ -4,6 +4,7 @@ import androidx.compose.runtime.Immutable
 import de.gebites.core.PlayerPalette
 import de.gebites.core.api.PlayerDto
 import de.gebites.core.territory.OwnerSet
+import java.text.BreakIterator
 import java.util.Locale
 
 /** A land owner as shown: [name] is null for the own player, who shows as "You". */
@@ -45,13 +46,32 @@ fun groupSegments(
             if (it.isMe) {
                 you
             } else {
-                it.name
-                    ?.firstOrNull()
-                    ?.toString()
-                    ?.uppercase(Locale.ROOT) ?: ""
+                initialOf(it.name.orEmpty())
             }
         }
     return if (members.size >= GROUP_COUNT_FROM) listOf(parts.first(), "${members.size - 1}") else parts
+}
+
+/** The first character of [name] as the eye sees it (a whole emoji or accented letter), upper case; "" for none. */
+fun initialOf(name: String): String {
+    val text = name.trim()
+    if (text.isEmpty()) return ""
+    val chars = BreakIterator.getCharacterInstance(Locale.ROOT)
+    chars.setText(text)
+    val end = chars.next().takeIf { it != BreakIterator.DONE } ?: text.length
+    return text.substring(0, end).uppercase(Locale.ROOT)
+}
+
+/**
+ * Who uses a colour, as short as a colour chip holds: one or two initials ("A", "AB"), else the first and how many
+ * more ("A+2").
+ */
+fun chipInitials(names: List<String>): String {
+    val initials = names.map(::initialOf).filter { it.isNotEmpty() }
+    return when {
+        initials.size <= 2 -> initials.joinToString("")
+        else -> "${initials.first()}+${initials.size - 1}"
+    }
 }
 
 /** A group's badge text: "You+T", "M+T", "You+M+T", "You+3". */

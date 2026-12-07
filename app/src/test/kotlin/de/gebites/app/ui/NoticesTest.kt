@@ -1,0 +1,54 @@
+package de.gebites.app.ui
+
+import de.gebites.core.version.AppVersion
+import de.gebites.core.version.Verdict
+import kotlin.test.Test
+import kotlin.test.assertEquals
+
+class NoticesTest {
+    private fun join(id: String) = JoinRequestUi(id, OwnerUi(id, "Ann", 1, false), myRunAtMs = 0, overlapM2 = 1.0)
+
+    private val update = Verdict.UpdateAvailable(AppVersion(9, 0, 0))
+    private val permission = PermissionProblem(openSettings = true)
+
+    @Test
+    fun noAccountThenMessageThenUpdatePermissionAndNewestJoinFirst() {
+        val notices =
+            mapNotices(
+                unauthorized = true,
+                update = update,
+                permission = permission,
+                joinRequests = listOf(join("old"), join("new")),
+                message = UiMessage.RunDeleted,
+            )
+        assertEquals(
+            listOf(
+                MapNotice.Unauthorized,
+                MapNotice.Message(UiMessage.RunDeleted),
+                MapNotice.Update(update),
+                MapNotice.Permission(permission),
+                MapNotice.Join(join("new")),
+                MapNotice.Join(join("old")),
+            ),
+            notices,
+        )
+        // No account and the message never fold; the update shows, the rest is behind "+3"
+        assertEquals(3, foldedCount(notices))
+    }
+
+    @Test
+    fun withoutUpdateTheNewestJoinShows() {
+        val notices = mapNotices(false, Verdict.Ok, null, listOf(join("old"), join("new")), message = null)
+        assertEquals(listOf(MapNotice.Join(join("new")), MapNotice.Join(join("old"))), notices)
+        assertEquals(1, foldedCount(notices))
+    }
+
+    @Test
+    fun aMessageAloneOrWithOneOtherFoldsNothing() {
+        val alone = mapNotices(false, Verdict.Ok, null, emptyList(), UiMessage.JoinSent)
+        assertEquals(1, foldedCount(alone))
+        val withUpdate = mapNotices(false, update, null, emptyList(), UiMessage.JoinSent)
+        assertEquals(2, foldedCount(withUpdate))
+        assertEquals(0, foldedCount(emptyList()))
+    }
+}

@@ -13,10 +13,16 @@ import android.content.pm.ServiceInfo
 import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
+import android.media.AudioAttributes
+import android.os.Build
 import android.os.Bundle
 import android.os.HandlerThread
 import android.os.IBinder
 import android.os.SystemClock
+import android.os.VibrationAttributes
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.os.VibratorManager
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
@@ -24,25 +30,30 @@ import de.gebites.app.MainActivity
 import de.gebites.app.R
 import de.gebites.app.graph
 import de.gebites.app.ui.formatKm
+import de.gebites.app.ui.gpsLostForMs
+import de.gebites.app.ui.loopClosed
 import de.gebites.core.TrackPoint
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterIsInstance
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.launch
 
 private const val CHANNEL_ID = "run_recording"
 private const val NOTIFICATION_ID = 1
 private const val FIX_INTERVAL_MS = 1_000L
 
-/** No fix for this long: the notification says "GPS lost". */
-private const val GPS_LOST_MS = 30_000L
+/** Two short pulses (off, on, off, on in ms) when a loop closes. */
+private val LOOP_BUZZ = longArrayOf(0, 60, 80, 60)
+
+/** Loops closing closer together than this buzz once (a dense run can close several within seconds). */
+private const val BUZZ_GAP_MS = 2_000L
 
 /** How often the time since the last fix is checked. */
 private const val GPS_CHECK_MS = 5_000L
@@ -52,7 +63,7 @@ private const val GPS_CHECK_MS = 5_000L
  * so recording goes on with the screen off. Fixes come from the platform GPS provider once per second on a thread
  * of their own and go to the [RunRecorder]. It ends itself when the recording stops. Not sticky: after the process
  * died, [MainActivity] starts it again on resume, and the background job posts "Run interrupted" meanwhile. The
- * notification says "GPS lost" while no fix came for [GPS_LOST_MS].
+ * notification says "GPS lost" by the same rule as the Run screen ([gpsLostForMs]), checked every [GPS_CHECK_MS].
  */
 class LocationService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
@@ -61,18 +72,14 @@ class LocationService : Service() {
     private val thread = HandlerThread("gps")
     private var watching = false
 
-    /** [SystemClock.elapsedRealtime] of the last fix (or of the start of listening). */
-    @Volatile
-    private var lastFixMs = SystemClock.elapsedRealtime()
-    private val gpsLost = MutableStateFlow(false)
+    /** [SystemClock.elapsedRealtime] of the last buzz, for [BUZZ_GAP_MS]. */
+    private var lastBuzzMs: Long? = null
 
     // An explicit object, not a lambda: on API 29 the provider callbacks are abstract, and a lambda listener
     // crashes with AbstractMethodError when GPS is switched on or off
     private val listener =
         object : LocationListener {
             override fun onLocationChanged(location: Location) {
-                lastFixMs = SystemClock.elapsedRealtime()
-                gpsLost.value = false
                 recorder.onFix(location.toTrackPoint(), location.elapsedRealtimeNanos)
             }
 
@@ -127,7 +134,6 @@ class LocationService : Service() {
         running = true
         // Recording again: an earlier "Run interrupted" is over
         graph.interruptNotifier.cancel()
-        lastFixMs = SystemClock.elapsedRealtime()
         listen()
         scope.launch {
             recorder.state.first { it == RecordingState.Idle }
@@ -135,20 +141,29 @@ class LocationService : Service() {
             ServiceCompat.stopForeground(this@LocationService, ServiceCompat.STOP_FOREGROUND_REMOVE)
             stopSelf()
         }
+        // A short buzz for each loop closed, also with the screen off and the phone in a pocket
         scope.launch {
-            while (true) {
-                delay(GPS_CHECK_MS)
-                gpsLost.value = SystemClock.elapsedRealtime() - lastFixMs > GPS_LOST_MS
+            var before: RecordingState? = null
+            recorder.state.collect { now ->
+                if (loopClosed(before, now) != null) buzz()
+                before = now
             }
         }
         scope.launch {
-            combine(recorder.state.filterIsInstance<RecordingState.Recording>(), gpsLost) { run, lost ->
-                Triple(formatKm(run.distanceM), run.paused, lost || run.gpsOff)
+            val ticks =
+                flow {
+                    while (true) {
+                        emit(Unit)
+                        delay(GPS_CHECK_MS)
+                    }
+                }
+            combine(recorder.state.filterIsInstance<RecordingState.Recording>(), ticks) { run, _ ->
+                RunLine(formatKm(run.distanceM), lineState(run))
             }.distinctUntilChanged()
-                .collect { (km, paused, lost) ->
+                .collect { line ->
                     // Stopped meanwhile: the notification is going with the foreground, do not post it again
                     if (recorder.state.value !is RecordingState.Recording) return@collect
-                    getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, build(km, paused, lost))
+                    getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, build(line))
                 }
         }
         return START_NOT_STICKY
@@ -180,6 +195,36 @@ class LocationService : Service() {
         recorder.setGpsOff(!locationManager.isProviderEnabled(LocationManager.GPS_PROVIDER))
     }
 
+    /** A short haptic: a loop closed. Silently nothing on a phone without a vibrator. */
+    private fun buzz() {
+        val now = SystemClock.elapsedRealtime()
+        val last = lastBuzzMs
+        if (last != null && now - last < BUZZ_GAP_MS) return
+        lastBuzzMs = now
+        val vibrator =
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                getSystemService(VibratorManager::class.java)?.defaultVibrator
+            } else {
+                @Suppress("DEPRECATION")
+                getSystemService(Vibrator::class.java)
+            } ?: return
+        if (!vibrator.hasVibrator()) return
+        val effect = VibrationEffect.createWaveform(LOOP_BUZZ, -1)
+        // As a notification, so silent mode, Do not disturb and the vibration settings for notifications apply
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            vibrator.vibrate(effect, VibrationAttributes.createForUsage(VibrationAttributes.USAGE_NOTIFICATION))
+        } else {
+            val audio =
+                AudioAttributes
+                    .Builder()
+                    .setUsage(AudioAttributes.USAGE_NOTIFICATION)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                    .build()
+            @Suppress("DEPRECATION")
+            vibrator.vibrate(effect, audio)
+        }
+    }
+
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onDestroy() {
@@ -192,15 +237,28 @@ class LocationService : Service() {
 
     private fun currentNotification(): Notification {
         val run = recorder.state.value as? RecordingState.Recording
-        return build(formatKm(run?.distanceM ?: 0.0), run?.paused == true, gpsLost = run?.gpsOff == true)
+        return build(RunLine(formatKm(run?.distanceM ?: 0.0), run?.let(::lineState) ?: LineState.Running))
     }
 
-    /** "Recording run" with the distance, "Paused · 3.2 km", or "GPS lost · 3.2 km". */
-    private fun build(
-        km: String,
-        paused: Boolean,
-        gpsLost: Boolean,
-    ): Notification {
+    /** What the notification line says besides the distance. */
+    private enum class LineState { Running, Paused, LocationOff, GpsLost }
+
+    private data class RunLine(
+        val km: String,
+        val state: LineState,
+    )
+
+    /** The line's state now: paused first, then location off, then GPS lost by the Run screen's rule. */
+    private fun lineState(run: RecordingState.Recording): LineState =
+        when {
+            run.paused -> LineState.Paused
+            run.gpsOff -> LineState.LocationOff
+            gpsLostForMs(run, SystemClock.elapsedRealtime()) != null -> LineState.GpsLost
+            else -> LineState.Running
+        }
+
+    /** "Recording run" with "3.2 km", "Paused · 3.2 km", "Location off · 3.2 km" or "GPS lost · 3.2 km". */
+    private fun build(line: RunLine): Notification {
         val flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
         val intent = Intent(this, MainActivity::class.java).addFlags(flags)
         val pending = PendingIntent.getActivity(this, 0, intent, PendingIntent.FLAG_IMMUTABLE)
@@ -210,12 +268,13 @@ class LocationService : Service() {
             .setContentTitle(getString(R.string.notification_title))
             .setContentText(
                 getString(
-                    when {
-                        paused -> R.string.notification_paused
-                        gpsLost -> R.string.notification_gps_lost
-                        else -> R.string.km_value
+                    when (line.state) {
+                        LineState.Paused -> R.string.notification_paused
+                        LineState.LocationOff -> R.string.notification_location_off
+                        LineState.GpsLost -> R.string.notification_gps_lost
+                        LineState.Running -> R.string.km_value
                     },
-                    km,
+                    line.km,
                 ),
             ).setContentIntent(pending)
             .setOngoing(true)

@@ -50,9 +50,9 @@ the phone and uploads after the update.
 1. Enter the server address you got from whoever hosts it (`https://...`).
 2. Pick a name (1 to 16 characters, unique on the server) and a colour
    (colours may repeat; borders and initials keep owners apart). The app
-   suggests the colour fewest players use. Tap your own card in the standings
-   strip or the leaderboard, or use **Change colour** in the settings, to
-   change your colour later.
+   suggests the colour fewest players use. **Change colour** in the settings
+   changes it later; the chips there show the initials of who uses which
+   colour.
 3. Enter the invite code.
 
 Until you have joined, the app only learns that the address is a gebites
@@ -70,7 +70,16 @@ never cover each other: where they would, yours win, then the largest land.
 Zoomed out, small land shows without a badge. From street level faint streets
 show over the land, and closer in the names of the main streets. Your own
 tracks and the land of runs not uploaded yet are drawn in your colour. The
-app is upright only (portrait).
+app is upright only (portrait). The strip of standings at the top opens the
+full standings with a tap on any card. You are "You" everywhere, in your
+colour: your card in the strip and the standings, your badges on the map and
+in the land story.
+
+A message of the moment ("Loop closed", "Bob took 1.2 ha from you") always
+shows under the strip. The other notices (an update, a missing permission, join
+requests, newest first) show one at a time, the most important first; "+2"
+unfolds the others.
+"Bob took 1.2 ha from you" can be tapped: the map moves to the land you lost.
 
 The first time, the map shows your last run; without one all the land there
 is (when it spreads wider than a city, the land nearest to you), or where your
@@ -114,12 +123,17 @@ deleted runs count from the start, as they do for points.
   use is restricted, with the same button and links.
 - If Android stops the app anyway, the run is kept. Opening the app resumes
   it, and the background sync posts "Run interrupted: tap to resume" when it
-  finds such a run. The recording notification says "GPS lost" after 30
-  seconds without a fix.
+  finds such a run. The Run screen says "GPS lost" with the time since the
+  last fix once none came for 10 seconds (also after a pause, as long as fixes
+  came during it); the recording notification says so too, and "Location off"
+  when location is switched off.
 - **Pause** stops recording while you wait at a light or take a break; GPS stays
   on. **Resume** goes on from wherever you are. A loop never closes across a
   pause, and the way between pause and resume is not counted.
-- Loops you close show dashed on your screen while you run.
+- Loops you close show dashed on your screen while you run. Each one buzzes
+  the phone briefly (at most once in 2 seconds, and like a notification, so
+  silent mode and Do not disturb keep it quiet) and shows "Loop closed +4.99 ha"
+  (the land it added).
 - **Stop** saves the run and shows the summary: the land you gained and whom
   you took it from. The land is claimed once the run is synced; without a
   network the run waits and uploads later by itself.
@@ -164,8 +178,9 @@ group.
 ### Deleting a run
 
 **My runs** (in the settings) lists the runs on this phone,
-newest first, with their date, distance, land, source and whether they are
-uploaded. **Delete** removes a run that should not count, such as a bike ride
+newest first, with their date, distance, land, source, whether they are
+uploaded and with whom they are shared ("with Ann"). Open a run for its
+detail; **Delete** there (it asks first) removes a run that should not count, such as a bike ride
 an automation imported by mistake: within 7 days of its upload, and only
 while its month is the current season. It is final and counts from the start,
 as if the run never happened: land it took goes back to whoever held it, the
@@ -178,7 +193,7 @@ sync.
 
 Tap a run in My runs for its detail: its track and the land it claimed on the
 map, with its numbers, source and status ("Waiting for upload", "Uploaded",
-or why the server did not accept it); Delete is there too. The map shows the
+or why the server did not accept it) and Delete. The map shows the
 tracks of uploaded runs only.
 
 Poor GPS fixes (worse than 30 m), jumps faster than 43 km/h and standing still
@@ -591,6 +606,14 @@ The release build is not minified (R8 off).
 ## License
 
 gebites is free software under the GNU General Public License, version 3 or (at your option) any later version; see
-[LICENSE](LICENSE). Bundled third-party parts keep their own licenses: JTS (Eclipse Distribution License 1.0), the
-Nunito font and the Noto Sans glyphs of the map labels (both SIL Open Font License 1.1), whose texts ship in `app/src/main/assets/licenses/` and show in the app under
-Settings, Open-source licences. Map data from OpenStreetMap via OpenFreeMap is under the ODbL.
+[LICENSE](LICENSE). The parts the app ships keep their own licenses: MapLibre Native for Android and MapLibre Android
+Gestures (BSD 2-Clause); AndroidX, the Kotlin standard library, kotlinx.coroutines, kotlinx.serialization, MapLibre
+GeoJSON and Turf, OkHttp, Okio, Gson, Guava, Timber and a few annotation libraries (Apache License 2.0); the Checker
+Framework qualifiers (MIT); Protocol Buffers inside the Health Connect client (BSD 3-Clause); the Public Suffix
+List inside OkHttp (Mozilla Public License 2.0); the libraries built into MapLibre Native's map library (kdbush,
+Boost, RapidJSON, FreeType, HarfBuzz and others, under ISC, BSD, MIT, Boost, FreeType and Apache 2.0 licenses, as
+MapLibre Native lists them); JTS (dual EPL 2.0 and EDL 1.0, used under the EDL); the Nunito font and the Noto Sans
+glyphs of the map labels (both SIL Open Font License 1.1). Their texts ship in `app/src/main/assets/licenses/` and
+show in the app under Settings, Open-source licences. Map data © OpenStreetMap contributors under the ODbL, vector
+tiles by OpenFreeMap in the OpenMapTiles schema. The server uses Ktor and SQLite JDBC (Apache License 2.0) and
+SLF4J (MIT) besides kotlinx and JTS.

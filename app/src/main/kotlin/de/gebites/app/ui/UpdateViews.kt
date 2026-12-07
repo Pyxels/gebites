@@ -90,6 +90,7 @@ fun UpdateRequiredScreen(
             .padding(16.dp),
         verticalArrangement = Arrangement.Center,
     ) {
+        ScreenMessage(Modifier.padding(bottom = 12.dp))
         Column(
             Modifier
                 .fillMaxWidth()

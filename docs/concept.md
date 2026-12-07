@@ -128,8 +128,13 @@ with its own leaderboard.
 ## Screens
 
 - Map: the shared territory in each player's color with a badge per owner, a
-  compact standings strip (rank, name, points) on top, your land in hectares,
-  the Run button, a button to the leaderboard. Badges do not overlap: your own
+  compact standings strip (rank, name, points) on top (a tap on any card opens
+  the leaderboard), your land in hectares, the Run button, a button to the
+  leaderboard. A message of the moment always shows under the strip; other
+  notices one at a time, by importance: an update, a missing permission, join
+  requests (newest first); "+N" unfolds the rest. "X took land from you" is tappable and moves the map to the land
+  lost. You show as "You" in your color everywhere (strip, leaderboard,
+  badges, land story). Badges do not overlap: your own
   go first, then the largest land; zoomed out, small land has none. From
   street level (zoom 14) faint streets show over the land, and from zoom 15
   the names of main streets, below the badges. Tap land for its story: who
@@ -150,21 +155,25 @@ with its own leaderboard.
   shows selected while open; a tap closes history. Tapping land there tells its story up to that
   moment. Corrections apply here as for points: disputes and deletions count
   from the start.
-- Run: live track, distance, time, loops closed so far.
-- Run summary: area claimed, from whom, shared with whom (the first run of a
-  group lists every partner, with a dispute per partner); the dispute names
-  who keeps the overlap.
+- Run: live track, distance, time, loops closed so far. A closed loop buzzes
+  the phone (as a notification would, at most every 2 s) and shows "Loop
+  closed +4.99 ha"; after 10 s without a GPS fix the screen and the recording
+  notification say "GPS lost", the screen with the time since the last fix.
+- Run summary: area claimed, from whom, shared with whom (each under its own
+  heading; the first run of a group lists every partner, with a dispute per
+  partner); the dispute names who keeps the overlap.
 - Leaderboard: this month's full standings, past months, a button to the
   settings.
-- Settings: your name, color and server; My runs; whether Android lets a run
+- Settings: your name, color (the only place to change it; the chips show who
+  uses which color by initials) and server; My runs; whether Android lets a run
   record with the screen off, with links to fix it; feedback mode; version,
   licenses and map attribution.
-- My runs (from the settings): the runs on the phone with their status, and
-  Delete; tap a run for its detail: its track and land on the map, date,
-  times, distance, duration, pace, loops, land, source, status (with the
-  reason when the server refused it), shared with, dispute, "Ran with
-  someone?", Delete. Importing a run again opens its detail, marked "Already
-  imported".
+- My runs (from the settings): the runs on the phone with their status and
+  with whom they are shared; tap a run for its detail: its track and land on
+  the map, date, times, distance, duration, pace, loops, land, source, status
+  (with the reason when the server refused it), shared with, dispute, "Ran
+  with someone?", Delete (in red; the confirmation says what deleting does).
+  Importing a run again opens its detail, marked "Already imported".
 - Feedback sheet (feedback mode): kind, words, picture with marks, run.
 - First start: name, color, invite code.
 - Update required: covers everything but a run being recorded and its
@@ -221,7 +230,11 @@ Light theme only, direction "Board": the map reads like a friendly board game.
   border, and a round owner badge (initial, or "You") in the middle. The white
   border and the initial keep owners in the same color apart.
 - UI: white rounded cards and pills with a flat drop shadow straight down, no
-  blur. Big round Run button in the primary blue with a white ring.
+  blur. Big round Run button in the primary blue with a white ring. Primary
+  blue is for actions and links only; numbers and headlines are in ink, Delete
+  is red, and nothing that cannot be tapped looks like a button. Everything
+  tappable is at least 48 dp; text grows with the system font size.
+- Dates: "Dec 6, 21:47" in lists and cards, "Sun, Dec 6, 2026" in headers.
 - Type: Nunito, heavy weights (800 to 900) for numbers and buttons.
 - Player colors differ in lightness as well as hue, so they stay apart for
   color blind players: start with blue #1E40AF, amber #F59E0B, teal #0F766E

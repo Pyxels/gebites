@@ -116,6 +116,9 @@ data class BoardMapState(
     /** The room the detail's card takes at the bottom; null until it is measured (the map waits to frame the run). */
     val focusBottom: Dp? = null,
     val lostJson: String = EMPTY_COLLECTION,
+    /** The bounds of the lost land (west, south, east, north), framed at home each time [showLost] goes up. */
+    val lostBounds: List<Double>? = null,
+    val showLost: Int = 0,
     val selectedLand: MultiPolygon = Geo.EMPTY,
     val selectedColorIndex: Int = 0,
     val historic: Boolean = false,
@@ -369,6 +372,19 @@ fun BoardMap(
         }
         placed = true
         homeCamera = saveCamera(m.cameraPosition)
+    }
+    // "X took land from you" tapped: the land lost, between the strip and the bottom bar; the camera stays there
+    LaunchedEffect(style, state.showLost) {
+        val m = map ?: return@LaunchedEffect
+        val b = state.lostBounds
+        if (style == null || state.showLost == 0 || b == null || !atHome) return@LaunchedEffect
+        val top = with(density) { systemTop.toDp() } + HOME_TOP_SPACE
+        val bottom = with(density) { navigationBottom.toDp() } + HOME_BOTTOM_SPACE
+        val corners = listOf(LatLng(b[3], b[2]), LatLng(b[1], b[0]))
+        fitCamera(emptyList(), density, mapView, top, bottom, extra = corners)?.let {
+            m.animateCamera(it, FOLLOW_ANIMATION_MS)
+            userMoved = true
+        }
     }
     // Summary: frame the run above the bottom card
     LaunchedEffect(style, state.mode, state.track) {

@@ -85,6 +85,32 @@ class RunRecorderTest {
     }
 
     @Test
+    fun fixesWhilePausedKeepTheGpsFreshButAddNoPoints() {
+        val r = recorder()
+        r.start()
+        r.fix(a)
+        assertTrue(r.pause())
+        r.fix(b)
+        assertEquals(listOf(a), r.recording().points)
+        assertEquals(3_000L, r.recording().lastFixAtMs)
+        // Resumed: the fix during the pause counts, so no "GPS lost" at once
+        assertTrue(r.resume())
+        assertEquals(3_000L, r.recording().lastFixAtMs)
+    }
+
+    @Test
+    fun lastFixTimeNeverGoesBack() {
+        val r = recorder()
+        r.start()
+        r.fix(b)
+        // An older fix (dropped) does not turn the time back
+        r.fix(a)
+        assertEquals(3_000L, r.recording().lastFixAtMs)
+        r.fix(c)
+        assertEquals(4_000L, r.recording().lastFixAtMs)
+    }
+
+    @Test
     fun stopSavesRunAndDeletesLog() {
         val r = recorder()
         r.start()

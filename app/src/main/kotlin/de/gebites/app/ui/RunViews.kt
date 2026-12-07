@@ -6,6 +6,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -23,6 +24,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import de.gebites.app.R
 import de.gebites.app.ui.theme.LocalGebitesColors
 import de.gebites.app.ui.theme.boardText
@@ -39,7 +41,10 @@ internal fun rejectedReason(code: String?): Int =
         else -> R.string.summary_rejected
     }
 
-/** A player's round badge with their initial. */
+/**
+ * A player's round badge in their colour: their initial, or "You" for the own player, as on the map's badges (the one
+ * way the app marks me).
+ */
 @Composable
 internal fun OwnerBadge(
     owner: OwnerUi,
@@ -53,11 +58,32 @@ internal fun OwnerBadge(
             .border(2.dp, colors.surface, CircleShape),
         contentAlignment = Alignment.Center,
     ) {
-        Text(
-            (owner.name ?: stringResource(R.string.you)).take(1).uppercase(),
-            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.W900),
-            color = Color(owner.color.badgeText),
-        )
+        if (owner.isMe) {
+            Text(
+                stringResource(R.string.you),
+                style = boardText(9.sp, FontWeight.W900),
+                color = Color(owner.color.badgeText),
+                maxLines = 1,
+                softWrap = false,
+            )
+        } else {
+            Text(
+                initialOf(owner.name.orEmpty()),
+                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.W900),
+                color = Color(owner.color.badgeText),
+            )
+        }
+    }
+}
+
+/** [owners]' badges side by side, overlapping, each over the next, so the first ("You") reads whole. */
+@Composable
+internal fun OverlappingBadges(
+    owners: List<OwnerUi>,
+    modifier: Modifier = Modifier,
+) {
+    Row(modifier, horizontalArrangement = Arrangement.spacedBy((-8).dp)) {
+        owners.forEachIndexed { i, owner -> OwnerBadge(owner, Modifier.zIndex((owners.size - i).toFloat())) }
     }
 }
 
@@ -139,7 +165,7 @@ internal fun TakenRow(
     }
 }
 
-/** "Shared with Bob": the partners' badges side by side, their names, and the shared hectares. */
+/** One row under "Shared with": the partners' badges side by side, their names, and the shared hectares. */
 @Composable
 internal fun SharedRow(
     partners: List<OwnerUi>,
@@ -147,21 +173,13 @@ internal fun SharedRow(
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalGebitesColors.current
-    val names = ownerNames(partners)
     Row(
         modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(horizontalArrangement = Arrangement.spacedBy((-8).dp)) {
-            partners.forEach { OwnerBadge(it) }
-        }
-        Text(
-            stringResource(R.string.shared_with, names),
-            Modifier.weight(1f),
-            style = MaterialTheme.typography.bodyLarge,
-            color = colors.ink,
-        )
+        OverlappingBadges(partners)
+        Text(ownerNames(partners), Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge, color = colors.ink)
         Text(
             stringResource(R.string.ha_value, formatHa(m2)),
             style = MaterialTheme.typography.titleMedium,
@@ -170,10 +188,22 @@ internal fun SharedRow(
     }
 }
 
+/** A small grey heading over a group of rows in [ClaimFactsBlock]. */
+@Composable
+private fun FactsHeading(text: String) {
+    Text(
+        text,
+        Modifier.padding(top = 6.dp),
+        style = MaterialTheme.typography.labelLarge,
+        color = LocalGebitesColors.current.inkSecondary,
+    )
+}
+
 /**
- * A run's claim facts, the same on its summary and its detail: from whom it took land, with whom it is shared (with
- * "We didn't run together" while possible), who keeps the land in common after a dispute, the requests sent, and a
- * last row with "Ran with someone?" when offered, followed by the screen's own [actions].
+ * A run's claim facts, the same on its summary and its detail: from whom it took land, with whom it is shared, who
+ * keeps the land in common after a dispute, the requests sent, and a last row of buttons: "We didn't run together"
+ * while possible, "Ran with someone?" when offered, then the screen's own [actions]. The buttons wrap when they do
+ * not fit on one line.
  */
 @Composable
 internal fun ColumnScope.ClaimFactsBlock(
@@ -184,28 +214,12 @@ internal fun ColumnScope.ClaimFactsBlock(
 ) {
     val colors = LocalGebitesColors.current
     if (facts.takenFrom.isNotEmpty()) {
-        Text(
-            stringResource(R.string.taken_from),
-            Modifier.padding(top = 6.dp),
-            style = MaterialTheme.typography.labelLarge,
-            color = colors.inkSecondary,
-        )
+        FactsHeading(stringResource(R.string.taken_from))
         facts.takenFrom.forEach { (owner, m2) -> TakenRow(owner, m2) }
     }
     if (facts.sharedWith.isNotEmpty()) {
-        SharedRow(facts.sharedWith, facts.sharedM2, Modifier.padding(top = 6.dp))
-        val open = facts.disputes.filter { it.disputable }
-        open.forEach { dispute ->
-            val label =
-                if (facts.disputes.size == 1) {
-                    stringResource(R.string.dispute_action)
-                } else {
-                    stringResource(R.string.dispute_action_with, ownerNames(dispute.partners))
-                }
-            TextButton(onClick = { onDispute(dispute.seq) }, Modifier.align(Alignment.End)) {
-                Text(label, style = MaterialTheme.typography.labelLarge)
-            }
-        }
+        FactsHeading(stringResource(R.string.shared_heading))
+        SharedRow(facts.sharedWith, facts.sharedM2)
     }
     facts.disputedKeeper?.let { keeper ->
         Text(
@@ -219,13 +233,25 @@ internal fun ColumnScope.ClaimFactsBlock(
         )
     }
     facts.outgoingJoins.forEach { OutgoingJoinRow(it) }
+    val disputes = if (facts.sharedWith.isNotEmpty()) facts.disputes.filter { it.disputable } else emptyList()
     val askSeq = facts.askJoinSeq
-    if (askSeq != null || actions != null) {
-        Row(
+    if (disputes.isNotEmpty() || askSeq != null || actions != null) {
+        FlowRow(
             Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.End,
-            verticalAlignment = Alignment.CenterVertically,
+            itemVerticalAlignment = Alignment.CenterVertically,
         ) {
+            disputes.forEach { dispute ->
+                val label =
+                    if (facts.disputes.size == 1) {
+                        stringResource(R.string.dispute_action)
+                    } else {
+                        stringResource(R.string.dispute_action_with, ownerNames(dispute.partners))
+                    }
+                TextButton(onClick = { onDispute(dispute.seq) }) {
+                    Text(label, style = MaterialTheme.typography.labelLarge)
+                }
+            }
             if (askSeq != null) {
                 TextButton(onClick = { onAskJoin(askSeq) }) {
                     Text(stringResource(R.string.join_ask), style = MaterialTheme.typography.labelLarge)

@@ -77,4 +77,22 @@ class OwnersTest {
         assertEquals("You+3", groupLabel(listOf(m, a, t, x), "You"))
         assertEquals(listOf("A", "3"), groupSegments(listOf(a, t, x, OwnerUi("y", "Yan", 4, false)), "You"))
     }
+
+    @Test
+    fun initialsKeepWholeCharacters() {
+        assertEquals("A", initialOf("ann"))
+        assertEquals("", initialOf("  "))
+        assertEquals("\u00C4", initialOf("\u00E4rger"))
+        // An emoji of two UTF-16 units and a letter with a combining accent stay whole
+        assertEquals("\uD83C\uDFC3", initialOf("\uD83C\uDFC3 runner"))
+        assertEquals("E\u0301", initialOf("e\u0301lise"))
+    }
+
+    @Test
+    fun chipInitialsFitAChip() {
+        assertEquals("", chipInitials(emptyList()))
+        assertEquals("A", chipInitials(listOf("Ann")))
+        assertEquals("AB", chipInitials(listOf("Ann", "bob")))
+        assertEquals("A+2", chipInitials(listOf("Ann", "Bob", "Cleo")))
+    }
 }

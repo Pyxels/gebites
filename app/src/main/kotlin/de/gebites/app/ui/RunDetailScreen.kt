@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -68,6 +69,8 @@ fun RunDetailScreen(
             .padding(16.dp),
     ) {
         HeaderButton(R.drawable.ic_back, stringResource(R.string.back), onBack, Modifier.align(Alignment.TopStart))
+        // Under Back, over the map: never over the card's buttons; not what the run's facts say already
+        ScreenMessage(Modifier.align(Alignment.TopCenter).padding(top = 64.dp), runFacts = true)
         Column(
             Modifier
                 .align(Alignment.BottomCenter)
@@ -153,11 +156,15 @@ private fun ColumnScope.DetailBody(
                         Modifier
                             .padding(12.dp)
                             .size(22.dp),
-                        color = colors.primary,
+                        color = colors.ink,
                         strokeWidth = 3.dp,
                     )
                 } else {
-                    TextButton(onClick = { onDelete(detail.runId) }) {
+                    // Red: it cannot be undone (the dialog says what it does)
+                    TextButton(
+                        onClick = { onDelete(detail.runId) },
+                        colors = ButtonDefaults.textButtonColors(contentColor = colors.danger),
+                    ) {
                         Text(stringResource(R.string.delete_run), style = MaterialTheme.typography.labelLarge)
                     }
                 }
@@ -205,7 +212,7 @@ private fun Headline(detail: RunDetailUi) {
                     formatHa(claimM2),
                 ),
                 style = ButtonTextStyle.copy(fontSize = 32.sp),
-                color = colors.primary,
+                color = colors.ink,
             )
         }
     }

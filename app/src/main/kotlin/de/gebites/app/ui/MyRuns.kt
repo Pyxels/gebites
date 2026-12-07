@@ -37,6 +37,8 @@ data class MyRunUi(
     val deletable: Boolean,
     /** A delete of it is running. */
     val deleting: Boolean = false,
+    /** The partners of its group, as its detail lists them ("with Ann"); empty when run alone. */
+    val sharedWith: List<OwnerUi> = emptyList(),
 )
 
 /** "My runs": the saved runs, newest first, and the run whose delete waits for confirmation. */
@@ -50,6 +52,7 @@ data class MyRunsUi(
  * The rows of "My runs" from the saved [runs], their upload status in [data] and the synced [claims] (the land a
  * claim took as replayed, so it follows disputes and deletions of others), newest first. A run the server took counts
  * as deletable while [RunDeletion.isOpen] at [nowMs] (unknown acceptance, from an older server: the server decides).
+ * Its partners are those of [runClaimFacts], named by [owners].
  */
 fun buildMyRuns(
     runs: List<RecordedRun>,
@@ -57,6 +60,7 @@ fun buildMyRuns(
     claims: ClaimState,
     nowMs: Long,
     deleting: Set<String> = emptySet(),
+    owners: Owners = Owners.EMPTY,
 ): List<MyRunUi> =
     runs
         .sortedWith(compareByDescending<RecordedRun> { it.startedAtMs }.thenBy { it.id })
@@ -79,6 +83,12 @@ fun buildMyRuns(
                 status = status,
                 deletable = deletableOf(status, result, nowMs),
                 deleting = run.id in deleting,
+                sharedWith =
+                    if (status == RunStatus.Uploaded) {
+                        sharedWithOf(run.id, data, owners, claims)
+                    } else {
+                        emptyList()
+                    },
             )
         }
 
@@ -213,13 +223,7 @@ fun runClaimFacts(
     val group = if (effect != null && seq != null) groupOf(claims, seq) else null
     val joint = if (group != null) group.size > 1 else result?.jointWith != null
     val me = effect?.playerId ?: owners.meId
-    val sharedIds =
-        when {
-            !joint -> emptyList()
-            group != null -> group.mapNotNull { claims.claimsBySeq[it]?.playerId }.distinct().filter { it != me }
-            else -> result?.sharedWith.orEmpty()
-        }
-    val sharedWith = sharedIds.map(owners::resolve).sortedBy { it.name.orEmpty().lowercase() }
+    val sharedWith = partnersOf(result, claims, owners, group, joint, me)
     val sharedM2 =
         when {
             !joint -> 0.0
@@ -254,6 +258,43 @@ fun runClaimFacts(
         askJoinSeq = seq.takeIf { !joint && effect != null },
         outgoingJoins = outgoing,
     )
+}
+
+/**
+ * With whom run [runId] shares its land, by name: what [runClaimFacts] says as `sharedWith`, without the rest of the
+ * facts (for the My runs list, which needs only this per row). Empty for a run not taken, gone, or run alone.
+ */
+fun sharedWithOf(
+    runId: String,
+    data: SyncData,
+    owners: Owners,
+    claims: ClaimState,
+): List<OwnerUi> {
+    val result = data.results[runId] ?: return emptyList()
+    if (isGone(result, claims)) return emptyList()
+    val seq = result.claim?.seq
+    val effect = seq?.let { claims.effects[it] }
+    val group = if (effect != null && seq != null) groupOf(claims, seq) else null
+    val joint = if (group != null) group.size > 1 else result.jointWith != null
+    return partnersOf(result, claims, owners, group, joint, effect?.playerId ?: owners.meId)
+}
+
+/** The partners of a run in [group] (or, not replayed yet, from its [result]) other than [me], sorted by name. */
+private fun partnersOf(
+    result: UploadResult?,
+    claims: ClaimState,
+    owners: Owners,
+    group: List<Long>?,
+    joint: Boolean,
+    me: String?,
+): List<OwnerUi> {
+    val ids =
+        when {
+            !joint -> emptyList()
+            group != null -> group.mapNotNull { claims.claimsBySeq[it]?.playerId }.distinct().filter { it != me }
+            else -> result?.sharedWith.orEmpty()
+        }
+    return ids.map(owners::resolve).sortedBy { it.name.orEmpty().lowercase() }
 }
 
 /** The claims of [seq]'s group as replayed: its root first, then the members. */

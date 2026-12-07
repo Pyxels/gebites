@@ -1,6 +1,7 @@
 package de.gebites.app.ui
 
 import androidx.annotation.DrawableRes
+import androidx.annotation.StringRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -399,45 +400,87 @@ private fun FeedbackRow(
     }
 }
 
-/** The licence texts of the bundled parts (JTS, Nunito), read from the app's assets. */
+/**
+ * Every third-party part the app ships, with its licence: what it is ([Licence.parts]) and the licence text from the
+ * app's assets, shown when the entry is tapped; the map data's attribution has no file.
+ */
 @Composable
 private fun LicensesDialog(onDismiss: () -> Unit) {
     val colors = LocalGebitesColors.current
     val context = LocalContext.current
-    val texts by produceState<List<Pair<Int, String?>>?>(null) {
+    val texts by produceState<Map<String, String?>?>(null) {
         value =
             withContext(Dispatchers.IO) {
-                LICENSES.map { (title, file) ->
-                    title to
-                        try {
-                            context.assets
-                                .open("licenses/$file")
-                                .bufferedReader()
-                                .use { it.readText() }
-                        } catch (_: IOException) {
-                            null
-                        }
+                LICENSES.mapNotNull { it.file }.associateWith { file ->
+                    try {
+                        context.assets
+                            .open("licenses/$file")
+                            .bufferedReader()
+                            .use { it.readText() }
+                    } catch (_: IOException) {
+                        null
+                    }
                 }
             }
     }
+    var open by rememberSaveable { mutableStateOf<String?>(null) }
+    val showText = R.string.licenses_show_text
+    val hideText = R.string.licenses_hide_text
     AlertDialog(
         onDismissRequest = onDismiss,
         confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.close)) } },
         title = { Text(stringResource(R.string.licenses_title)) },
         text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                texts?.forEach { (title, text) ->
-                    Text(stringResource(title), style = boardText(15.sp, FontWeight.W800), color = colors.ink)
-                    // As written: the texts are wrapped by hand, so they scroll sideways instead of wrapping again
-                    Text(
-                        text ?: stringResource(R.string.licenses_missing),
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                LICENSES.forEach { licence ->
+                    val file = licence.file
+                    val expanded = file != null && open == file
+                    Column(
                         Modifier
-                            .horizontalScroll(rememberScrollState())
-                            .padding(bottom = 8.dp),
-                        style = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 11.sp, lineHeight = 15.sp),
-                        color = colors.inkSecondary,
-                        softWrap = false,
-                    )
+                            .fillMaxWidth()
+                            .then(
+                                if (file != null) {
+                                    Modifier.clickable(
+                                        role = Role.Button,
+                                        onClickLabel = stringResource(if (expanded) hideText else showText),
+                                        onClick = { open = if (expanded) null else file },
+                                    )
+                                } else {
+                                    Modifier
+                                },
+                            ).padding(vertical = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        Text(
+                            stringResource(licence.title),
+                            style = boardText(15.sp, FontWeight.W800),
+                            color = colors.ink,
+                        )
+                        Text(
+                            stringResource(licence.parts),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.inkSecondary,
+                        )
+                        if (file != null && !expanded) {
+                            Text(
+                                stringResource(R.string.licenses_show_text),
+                                style = MaterialTheme.typography.labelLarge,
+                                color = colors.primary,
+                            )
+                        }
+                    }
+                    if (expanded) {
+                        // As written: the texts are wrapped by hand, so they scroll sideways instead of wrapping again
+                        Text(
+                            texts?.get(file) ?: stringResource(R.string.licenses_missing),
+                            Modifier
+                                .horizontalScroll(rememberScrollState())
+                                .padding(bottom = 8.dp),
+                            style = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 11.sp, lineHeight = 15.sp),
+                            color = colors.inkSecondary,
+                            softWrap = false,
+                        )
+                    }
                 }
             }
         },
@@ -445,10 +488,28 @@ private fun LicensesDialog(onDismiss: () -> Unit) {
     )
 }
 
-/** Title and asset file of each licence text in `assets/licenses/`. */
+/** A licence entry: its [title] (part and licence), the [parts] under it, and its text in `assets/licenses/`. */
+private class Licence(
+    @param:StringRes val title: Int,
+    @param:StringRes val parts: Int,
+    val file: String?,
+)
+
+/** What the APK ships besides gebites itself (see the release runtime classpath), and the map data's attribution. */
 private val LICENSES =
     listOf(
-        R.string.licenses_jts to "jts-EDL.txt",
-        R.string.licenses_nunito to "nunito-OFL.txt",
-        R.string.licenses_noto to "noto-OFL.txt",
+        Licence(R.string.licenses_maplibre, R.string.licenses_maplibre_parts, "maplibre-BSD-2.txt"),
+        Licence(
+            R.string.licenses_maplibre_native,
+            R.string.licenses_maplibre_native_parts,
+            "maplibre-native-third-party.txt",
+        ),
+        Licence(R.string.licenses_apache, R.string.licenses_apache_parts, "apache-2.0.txt"),
+        Licence(R.string.licenses_checker, R.string.licenses_checker_parts, "checker-qual-MIT.txt"),
+        Licence(R.string.licenses_protobuf, R.string.licenses_protobuf_parts, "protobuf-BSD-3.txt"),
+        Licence(R.string.licenses_publicsuffix, R.string.licenses_publicsuffix_parts, "publicsuffix-MPL-2.0.txt"),
+        Licence(R.string.licenses_jts, R.string.licenses_jts_parts, "jts-EDL.txt"),
+        Licence(R.string.licenses_nunito, R.string.licenses_nunito_parts, "nunito-OFL.txt"),
+        Licence(R.string.licenses_noto, R.string.licenses_noto_parts, "noto-OFL.txt"),
+        Licence(R.string.licenses_map_data, R.string.licenses_map_data_parts, null),
     )

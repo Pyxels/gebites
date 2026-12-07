@@ -14,6 +14,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
@@ -21,17 +22,22 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringArrayResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import de.gebites.app.R
 import de.gebites.app.ui.theme.LocalGebitesColors
+import de.gebites.app.ui.theme.boardText
 import de.gebites.core.PlayerPalette
 import de.gebites.core.api.PlayerDto
 
 /**
  * The palette as chips; every colour can be picked, as colours may repeat. [usedBy] names who uses which colour
- * already (for the descriptions and the line under the chips).
+ * already: their initials show in the chip (see [chipInitials]), the names in its description and in the line under
+ * the chips.
  */
 @Composable
 fun ColorChips(
@@ -53,7 +59,7 @@ fun ColorChips(
                 val label = names.getOrElse(i) { "" }
                 val description =
                     if (users.isEmpty()) label else stringResource(R.string.color_used_by, label, users.joinToString())
-                val ring = if (i == selected) colors.primary else Color.Transparent
+                val ring = if (i == selected) colors.ink else Color.Transparent
                 Box(
                     Modifier
                         .size(52.dp)
@@ -66,7 +72,20 @@ fun ColorChips(
                             role = Role.RadioButton,
                             onClick = { onSelect(i) },
                         ).semantics { contentDescription = description },
-                )
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (users.isNotEmpty()) {
+                        // The description names them already
+                        Text(
+                            chipInitials(users),
+                            Modifier.clearAndSetSemantics {},
+                            style = boardText(13.sp, FontWeight.W900),
+                            color = player.badgeText,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                    }
+                }
             }
         }
         val sharing = usedBy[selected].orEmpty()

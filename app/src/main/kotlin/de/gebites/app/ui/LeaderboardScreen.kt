@@ -58,7 +58,6 @@ fun LeaderboardScreen(
     refreshing: Boolean,
     onRefresh: () -> Unit,
     onBack: () -> Unit,
-    onChangeColor: () -> Unit,
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -78,7 +77,7 @@ fun LeaderboardScreen(
                 contentPadding = padding,
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                item(key = "current") { CurrentSeasonCard(score.current, score.nowMs, onChangeColor) }
+                item(key = "current") { CurrentSeasonCard(score.current, score.nowMs) }
                 item(key = "past") {
                     Text(
                         stringResource(R.string.past_seasons),
@@ -112,7 +111,6 @@ fun LeaderboardScreen(
 private fun CurrentSeasonCard(
     season: SeasonUi,
     nowMs: Long,
-    onChangeColor: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalGebitesColors.current
@@ -141,7 +139,7 @@ private fun CurrentSeasonCard(
                 color = colors.ink,
             )
         }
-        season.rows.forEach { StandingRow(it, onChangeColor) }
+        season.rows.forEach { StandingRow(it) }
         Text(
             stringResource(R.string.scoring_rule),
             Modifier.padding(top = 4.dp),
@@ -187,7 +185,7 @@ private fun PastSeasonCard(
             )
         }
         if (expanded) {
-            season.rows.forEach { StandingRow(it, onChangeColor = null) }
+            season.rows.forEach { StandingRow(it) }
         } else if (winner != null) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 RankCircle(winner.rank, winner.owner)
@@ -206,33 +204,20 @@ private fun PastSeasonCard(
     }
 }
 
-/**
- * A leaderboard row: rank, name over land, points; my own row has a blue border and, with [onChangeColor] (the
- * current season only), changes my colour.
- */
+/** A leaderboard row: rank, name over land, points; my own row is "You" with a border in my colour. */
 @Composable
 private fun StandingRow(
     standing: StandingUi,
-    onChangeColor: (() -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalGebitesColors.current
     val me = standing.owner.isMe
+    val mine = colors.players[standing.owner.colorIndex.mod(colors.players.size)].base
     Row(
         modifier
             .fillMaxWidth()
-            .then(if (me) Modifier.border(2.dp, colors.primary, OwnRowShape) else Modifier)
-            .then(
-                if (me && onChangeColor != null) {
-                    Modifier.clip(OwnRowShape).clickable(
-                        onClickLabel = stringResource(R.string.change_color),
-                        role = Role.Button,
-                        onClick = onChangeColor,
-                    )
-                } else {
-                    Modifier
-                },
-            ).padding(8.dp),
+            .then(if (me) Modifier.border(2.dp, mine, OwnRowShape) else Modifier)
+            .padding(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         RankCircle(standing.rank, standing.owner)
@@ -286,7 +271,7 @@ fun RankCircle(
     owner: OwnerUi,
     modifier: Modifier = Modifier,
 ) {
-    val player = LocalGebitesColors.current.players.let { it[owner.colorIndex % it.size] }
+    val player = LocalGebitesColors.current.players.let { it[owner.colorIndex.mod(it.size)] }
     Box(
         modifier
             .size(30.dp)

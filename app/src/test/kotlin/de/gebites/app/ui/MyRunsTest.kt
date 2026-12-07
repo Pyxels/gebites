@@ -260,6 +260,12 @@ class MyRunsTest {
         val live = detail(run("j", now - DAY), data, state(listOf(bobs, mine)))
         assertEquals(RunStatus.Uploaded, live.status)
         assertEquals(listOf("bob"), live.facts.sharedWith.map { it.id })
+        // My runs says so in the row ("with Bob"); once retracted, with nobody
+        val owners = Owners(listOf(PlayerDto("bob", "Bob", 1)), PlayerDto("me", "Me", 0))
+        val liveRow = buildMyRuns(listOf(run("j", now - DAY)), data, state(listOf(bobs, mine)), now, owners = owners)
+        assertEquals(listOf("Bob"), liveRow.single().sharedWith.map { it.name })
+        val goneRow = buildMyRuns(listOf(run("j", now - DAY)), data, claims, now, owners = owners).single()
+        assertTrue(goneRow.sharedWith.isEmpty())
     }
 
     @Test

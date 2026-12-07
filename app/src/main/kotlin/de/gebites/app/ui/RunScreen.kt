@@ -1,5 +1,6 @@
 package de.gebites.app.ui
 
+import android.os.SystemClock
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -29,7 +30,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -148,6 +153,18 @@ private fun StatCard(
             delay(TICK_MS)
         }
     }
+    // No fix for a while: how long, on the clock of the fixes' arrival
+    val lostMs by produceState(
+        gpsLostForMs(run, SystemClock.elapsedRealtime()),
+        run.lastFixAtMs,
+        run.paused,
+        run.gpsOff,
+    ) {
+        while (true) {
+            value = gpsLostForMs(run, SystemClock.elapsedRealtime())
+            delay(TICK_MS)
+        }
+    }
     Column(
         modifier
             .fillMaxWidth()
@@ -164,10 +181,11 @@ private fun StatCard(
             Stat(formatDuration(movingMs), stringResource(R.string.stat_time), alignment = Alignment.End)
         }
         if (run.paused) PausedPill()
+        lostMs?.let { GpsLostPill(it) }
         Text(
             pluralStringResource(R.plurals.loops_stat, run.loopCount, run.loopCount, formatHa(run.loopAreaM2)),
             style = MaterialTheme.typography.titleMedium,
-            color = colors.primary,
+            color = colors.ink,
         )
         if (waiting) {
             Text(
@@ -192,6 +210,40 @@ private fun PausedPill(modifier: Modifier = Modifier) {
         color = colors.surface,
     )
 }
+
+/**
+ * "GPS lost · no fix for 25 s": fixes stopped coming (indoors, a tunnel). Announced once as "GPS lost" when it
+ * appears, not at every second it counts.
+ */
+@Composable
+private fun GpsLostPill(
+    lostMs: Long,
+    modifier: Modifier = Modifier,
+) {
+    val colors = LocalGebitesColors.current
+    val seconds = lostMs / MS_PER_SECOND
+    val age =
+        if (seconds < SECONDS_PER_MINUTE) {
+            stringResource(R.string.gps_lost_seconds, seconds)
+        } else {
+            stringResource(R.string.gps_lost_minutes, seconds / SECONDS_PER_MINUTE)
+        }
+    val announced = stringResource(R.string.gps_lost)
+    Text(
+        stringResource(R.string.gps_lost_for, age),
+        modifier
+            .background(colors.danger, CircleShape)
+            .clearAndSetSemantics {
+                contentDescription = announced
+                liveRegion = LiveRegionMode.Polite
+            }.padding(horizontal = 12.dp, vertical = 4.dp),
+        style = boardText(12.sp, FontWeight.W800),
+        color = colors.surface,
+    )
+}
+
+private const val MS_PER_SECOND = 1_000L
+private const val SECONDS_PER_MINUTE = 60L
 
 @Composable
 private fun Stat(

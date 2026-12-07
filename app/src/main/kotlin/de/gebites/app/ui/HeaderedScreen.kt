@@ -22,7 +22,7 @@ import de.gebites.app.ui.theme.LocalGebitesColors
 
 /**
  * An opaque screen over the map: the [ScreenHeader] stays at the top, below the status bar, and [body] scrolls under
- * it. [body] gets the padding for its content: the sides and the navigation bar. The status bar area shows the ground
+ * it, with the message of the moment ([ScreenMessage]) in between. [body] gets the padding for its content: the sides and the navigation bar. The status bar area shows the ground
  * colour only, as nothing scrolls past the header, and no touch reaches the map underneath.
  */
 @Composable
@@ -51,6 +51,8 @@ fun HeaderedScreen(
             Modifier.padding(start = start, top = insets.calculateTopPadding() + 16.dp, end = end),
             action,
         )
+        // The message of the moment between header and body, so it covers neither
+        ScreenMessage(Modifier.padding(start = start, end = end, top = 12.dp))
         Box(
             Modifier
                 .weight(1f)

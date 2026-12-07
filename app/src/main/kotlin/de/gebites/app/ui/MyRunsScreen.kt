@@ -3,6 +3,7 @@ package de.gebites.app.ui
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -11,6 +12,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -33,15 +35,14 @@ import de.gebites.app.ui.theme.boardText
 private val RunCardShape = RoundedCornerShape(20.dp)
 
 /**
- * "My runs": the runs saved on this phone, newest first, each with Delete while that is possible. A tap on a run opens
- * its detail ([onOpen]).
+ * "My runs": the runs saved on this phone, newest first, each with its status and with whom it is shared. A tap on a
+ * run opens its detail ([onOpen]), which also has Delete.
  */
 @Composable
 fun MyRunsScreen(
     state: MyRunsUi,
     onBack: () -> Unit,
     onOpen: (String) -> Unit,
-    onDelete: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalGebitesColors.current
@@ -54,12 +55,8 @@ fun MyRunsScreen(
             item(key = "hint") {
                 Text(
                     stringResource(R.string.my_runs_hint),
-                    Modifier
-                        .fillMaxWidth()
-                        .boardCard(colors)
-                        .padding(horizontal = 20.dp, vertical = 14.dp),
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = colors.ink,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colors.inkSecondary,
                 )
             }
             if (state.runs.isEmpty()) {
@@ -72,7 +69,7 @@ fun MyRunsScreen(
                 }
             }
             items(state.runs, key = { it.runId }) { run ->
-                RunCard(run, onOpen = { onOpen(run.runId) }, onDelete = { onDelete(run.runId) })
+                RunCard(run, onOpen = { onOpen(run.runId) })
             }
         }
     }
@@ -82,7 +79,6 @@ fun MyRunsScreen(
 private fun RunCard(
     run: MyRunUi,
     onOpen: () -> Unit,
-    onDelete: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalGebitesColors.current
@@ -103,29 +99,29 @@ private fun RunCard(
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(formatRunTime(run.startedAtMs), style = boardText(16.sp, FontWeight.W800), color = colors.ink)
             Text(details, style = boardText(12.sp, FontWeight.W700), color = colors.inkSecondary)
-            RunPill(statusLabel(run.status))
-        }
-        when {
-            run.deleting -> {
-                CircularProgressIndicator(
-                    Modifier
-                        .padding(12.dp)
-                        .size(22.dp),
-                    color = colors.primary,
-                    strokeWidth = 3.dp,
-                )
-            }
-
-            run.deletable -> {
-                TextButton(onClick = onDelete) {
-                    Text(stringResource(R.string.delete_run), style = MaterialTheme.typography.labelLarge)
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                RunPill(statusLabel(run.status))
+                if (run.sharedWith.isNotEmpty()) {
+                    RunPill(stringResource(R.string.run_shared_with, ownerNames(run.sharedWith)))
                 }
             }
+        }
+        if (run.deleting) {
+            CircularProgressIndicator(
+                Modifier
+                    .padding(12.dp)
+                    .size(22.dp),
+                color = colors.ink,
+                strokeWidth = 3.dp,
+            )
         }
     }
 }
 
-/** "Delete this run?": final, so it asks first. */
+/** "Delete this run?": final, so it asks first, and says what it does; Delete in red. */
 @Composable
 fun DeleteRunDialog(
     onConfirm: () -> Unit,
@@ -154,7 +150,10 @@ fun DeleteRunDialog(
                 TextButton(onClick = onDismiss) {
                     Text(stringResource(R.string.cancel), style = MaterialTheme.typography.labelLarge)
                 }
-                TextButton(onClick = onConfirm) {
+                TextButton(
+                    onClick = onConfirm,
+                    colors = ButtonDefaults.textButtonColors(contentColor = colors.danger),
+                ) {
                     Text(stringResource(R.string.delete_run_confirm), style = MaterialTheme.typography.labelLarge)
                 }
             }

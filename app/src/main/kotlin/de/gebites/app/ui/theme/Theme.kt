@@ -35,7 +35,12 @@ data class GebitesColors(
     val ink: Color = Color(0xFF1B2440),
     val inkSecondary: Color = Color(0xFF55607A),
     val surface: Color = Color(0xFFFFFFFF),
+    /** Actions and links only; numbers and headlines are in [ink]. */
     val primary: Color = Color(0xFF1E40AF),
+    /** Destructive actions (Delete); 6.5:1 on white. */
+    val danger: Color = Color(0xFFB91C1C),
+    /** Quiet fills and lines: chips, tracks of switches, dividers. */
+    val line: Color = Color(0xFFD5DCE6),
     val park: Color = Color(0xFFCFEFCB),
     val water: Color = Color(0xFFBFE2FF),
     val players: List<PlayerColors> = PlayerPalette.colors.map(::PlayerColors),
@@ -60,18 +65,30 @@ val Nunito =
         Font(R.font.nunito_black, FontWeight.W900),
     )
 
+/**
+ * All 15 Material text styles in Nunito, so nothing falls back to Roboto (dialog titles use headlineSmall, small
+ * texts bodySmall and labelSmall). Display and headline in Black, titles and labels in ExtraBold, body in SemiBold
+ * (the lightest weight bundled).
+ */
 private val typography =
     Typography().run {
+        fun TextStyle.board(weight: FontWeight) = copy(fontFamily = Nunito, fontWeight = weight)
         Typography(
-            displayLarge = displayLarge.copy(fontFamily = Nunito, fontWeight = FontWeight.W900),
-            headlineLarge = headlineLarge.copy(fontFamily = Nunito, fontWeight = FontWeight.W900),
-            headlineMedium = headlineMedium.copy(fontFamily = Nunito, fontWeight = FontWeight.W900),
-            titleLarge = titleLarge.copy(fontFamily = Nunito, fontWeight = FontWeight.W800),
-            titleMedium = titleMedium.copy(fontFamily = Nunito, fontWeight = FontWeight.W800),
-            bodyLarge = bodyLarge.copy(fontFamily = Nunito, fontWeight = FontWeight.W600),
-            bodyMedium = bodyMedium.copy(fontFamily = Nunito, fontWeight = FontWeight.W600),
-            labelLarge = labelLarge.copy(fontFamily = Nunito, fontWeight = FontWeight.W800),
-            labelMedium = labelMedium.copy(fontFamily = Nunito, fontWeight = FontWeight.W800),
+            displayLarge = displayLarge.board(FontWeight.W900),
+            displayMedium = displayMedium.board(FontWeight.W900),
+            displaySmall = displaySmall.board(FontWeight.W900),
+            headlineLarge = headlineLarge.board(FontWeight.W900),
+            headlineMedium = headlineMedium.board(FontWeight.W900),
+            headlineSmall = headlineSmall.board(FontWeight.W900),
+            titleLarge = titleLarge.board(FontWeight.W800),
+            titleMedium = titleMedium.board(FontWeight.W800),
+            titleSmall = titleSmall.board(FontWeight.W800),
+            bodyLarge = bodyLarge.board(FontWeight.W600),
+            bodyMedium = bodyMedium.board(FontWeight.W600),
+            bodySmall = bodySmall.board(FontWeight.W600),
+            labelLarge = labelLarge.board(FontWeight.W800),
+            labelMedium = labelMedium.board(FontWeight.W800),
+            labelSmall = labelSmall.board(FontWeight.W800),
         )
     }
 
@@ -91,11 +108,54 @@ fun GebitesTheme(content: @Composable () -> Unit) {
         lightColorScheme(
             primary = colors.primary,
             onPrimary = colors.surface,
+            primaryContainer = colors.ground,
+            onPrimaryContainer = colors.ink,
+            // Chips, switches and the like: the Board's greys, not Material's default purple
+            secondary = colors.inkSecondary,
+            onSecondary = colors.surface,
+            secondaryContainer = colors.ground,
+            onSecondaryContainer = colors.ink,
+            tertiary = colors.inkSecondary,
+            onTertiary = colors.surface,
+            tertiaryContainer = colors.ground,
+            onTertiaryContainer = colors.ink,
             background = colors.ground,
             onBackground = colors.ink,
             surface = colors.surface,
             onSurface = colors.ink,
+            surfaceVariant = colors.ground,
             onSurfaceVariant = colors.inkSecondary,
+            surfaceTint = colors.surface,
+            surfaceBright = colors.surface,
+            surfaceDim = colors.ground,
+            surfaceContainerLowest = colors.surface,
+            surfaceContainerLow = colors.surface,
+            surfaceContainer = colors.surface,
+            surfaceContainerHigh = colors.surface,
+            surfaceContainerHighest = colors.ground,
+            inverseSurface = colors.ink,
+            inverseOnSurface = colors.surface,
+            inversePrimary = colors.water,
+            outline = colors.inkSecondary,
+            outlineVariant = colors.line,
+            error = colors.danger,
+            onError = colors.surface,
+            errorContainer = Color(0xFFFDE2E2),
+            onErrorContainer = colors.danger,
+            scrim = Color.Black,
+            // Same in light and dark (only light here): the quiet fills again
+            primaryFixed = colors.ground,
+            primaryFixedDim = colors.line,
+            onPrimaryFixed = colors.ink,
+            onPrimaryFixedVariant = colors.primary,
+            secondaryFixed = colors.ground,
+            secondaryFixedDim = colors.line,
+            onSecondaryFixed = colors.ink,
+            onSecondaryFixedVariant = colors.inkSecondary,
+            tertiaryFixed = colors.ground,
+            tertiaryFixedDim = colors.line,
+            onTertiaryFixed = colors.ink,
+            onTertiaryFixedVariant = colors.inkSecondary,
         )
     CompositionLocalProvider(LocalGebitesColors provides colors) {
         MaterialTheme(colorScheme = scheme, typography = typography, content = content)

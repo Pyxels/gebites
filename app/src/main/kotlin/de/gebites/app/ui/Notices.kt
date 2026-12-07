@@ -1,0 +1,395 @@
+package de.gebites.app.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import de.gebites.app.BuildConfig
+import de.gebites.app.R
+import de.gebites.app.ui.theme.LocalGebitesColors
+import de.gebites.app.ui.theme.blocksMap
+import de.gebites.app.ui.theme.boardCard
+import de.gebites.app.ui.theme.boardText
+import de.gebites.app.ui.theme.flatShadow
+import de.gebites.core.version.Verdict
+
+/**
+ * The transient message of the moment, for the screens that place it in their own layout ([ScreenMessage]): never
+ * over their buttons. The Map, History and Run screens place [UiState.message] themselves.
+ */
+val LocalScreenMessage = compositionLocalOf<UiMessage?> { null }
+
+/** A message the run summary and the run detail already show in the run's facts ("Request sent to Cleo", "Run alone"). */
+val UiMessage.shownInRunFacts: Boolean
+    get() = this == UiMessage.Disputed || this == UiMessage.JoinSent
+
+/** The screen's message from [LocalScreenMessage], if any; with [runFacts] not those the run's facts already show. */
+@Composable
+fun ScreenMessage(
+    modifier: Modifier = Modifier,
+    runFacts: Boolean = false,
+) {
+    val message = LocalScreenMessage.current ?: return
+    if (runFacts && message.shownInRunFacts) return
+    MessageCard(message, modifier)
+}
+
+/** A notice on the map. They are shown in the order of [mapNotices]. */
+sealed interface MapNotice {
+    /** The server answered 401: this phone's account is gone there. */
+    data object Unauthorized : MapNotice
+
+    data class Update(
+        val update: Verdict.UpdateAvailable,
+    ) : MapNotice
+
+    data class Permission(
+        val problem: PermissionProblem,
+    ) : MapNotice
+
+    data class Join(
+        val request: JoinRequestUi,
+    ) : MapNotice
+
+    data class Message(
+        val message: UiMessage,
+    ) : MapNotice
+}
+
+/**
+ * The map's notices by importance: no account first, then the transient [message] (it is gone in seconds, so it
+ * never waits behind "+N"), then an update, a problem with what a run needs (location permission), and join requests
+ * (newest first). The map shows them up to [foldedCount] and folds the rest behind "+N".
+ */
+fun mapNotices(
+    unauthorized: Boolean,
+    update: Verdict,
+    permission: PermissionProblem?,
+    joinRequests: List<JoinRequestUi>,
+    message: UiMessage?,
+): List<MapNotice> =
+    buildList {
+        if (unauthorized) add(MapNotice.Unauthorized)
+        message?.let { add(MapNotice.Message(it)) }
+        (update as? Verdict.UpdateAvailable)?.let { add(MapNotice.Update(it)) }
+        permission?.let { add(MapNotice.Permission(it)) }
+        // Oldest first from the server: the newest on top
+        joinRequests.asReversed().forEach { add(MapNotice.Join(it)) }
+    }
+
+/**
+ * How many of [notices] (from [mapNotices]) show while folded: those that never fold (no account, the transient
+ * message) and the first of the others.
+ */
+fun foldedCount(notices: List<MapNotice>): Int {
+    val pinned = notices.takeWhile { it == MapNotice.Unauthorized || it is MapNotice.Message }.size
+    return minOf(notices.size, pinned + 1)
+}
+
+/** What the map's notices can do. */
+class NoticeActions(
+    val onJoinAgain: () -> Unit,
+    val onDownloadUpdate: () -> Unit,
+    val onLaterUpdate: () -> Unit,
+    val onOpenAppSettings: () -> Unit,
+    val onAcceptJoin: (String) -> Unit,
+    val onDeclineJoin: (String) -> Unit,
+    /** A tap on "X took land from you": the camera shows the land lost; null while its outline is not known. */
+    val onShowLost: (() -> Unit)?,
+)
+
+/**
+ * The first of [notices] (with the ones that never fold, see [foldedCount]) and, with more, a "+N" pill that unfolds
+ * the rest below it (and folds them again). Each card and the pill are polite live regions, so a screen reader reads
+ * a notice when it appears, and says "2 more notices" when one more arrives folded.
+ */
+@Composable
+fun NoticeStack(
+    notices: List<MapNotice>,
+    actions: NoticeActions,
+    modifier: Modifier = Modifier,
+) {
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    val folded = foldedCount(notices)
+    val hidden = notices.size - folded
+    // Nothing folded any more: the next time there is, it starts folded
+    LaunchedEffect(hidden <= 0) { if (hidden <= 0) expanded = false }
+    if (notices.isEmpty()) return
+    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        val shown = if (expanded) notices else notices.take(folded)
+        shown.forEach { notice ->
+            MapNoticeCard(notice, actions, Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+        }
+        if (hidden > 0) {
+            MorePill(
+                text =
+                    if (expanded) {
+                        stringResource(R.string.notices_fewer)
+                    } else {
+                        stringResource(R.string.notices_more, hidden)
+                    },
+                description =
+                    if (expanded) {
+                        stringResource(R.string.notices_fewer)
+                    } else {
+                        pluralStringResource(R.plurals.notices_more_description, hidden, hidden)
+                    },
+                onClick = { expanded = !expanded },
+                modifier = Modifier.align(Alignment.End),
+            )
+        }
+    }
+}
+
+@Composable
+private fun MapNoticeCard(
+    notice: MapNotice,
+    actions: NoticeActions,
+    modifier: Modifier = Modifier,
+) {
+    when (notice) {
+        MapNotice.Unauthorized -> {
+            UnauthorizedCard(actions.onJoinAgain, modifier)
+        }
+
+        is MapNotice.Update -> {
+            UpdateCard(
+                notice.update.latest,
+                BuildConfig.VERSION_NAME,
+                actions.onDownloadUpdate,
+                actions.onLaterUpdate,
+                modifier,
+            )
+        }
+
+        is MapNotice.Permission -> {
+            PermissionCard(notice.problem, actions.onOpenAppSettings, modifier)
+        }
+
+        is MapNotice.Join -> {
+            val id = notice.request.id
+            JoinRequestCard(
+                notice.request,
+                onAccept = { actions.onAcceptJoin(id) },
+                onDecline = { actions.onDeclineJoin(id) },
+                modifier = modifier,
+            )
+        }
+
+        is MapNotice.Message -> {
+            val onClick = actions.onShowLost?.takeIf { notice.message is UiMessage.LandTaken }
+            MessageCard(notice.message, modifier, onClick)
+        }
+    }
+}
+
+/** "+2" (or "Fewer"): unfolds the notices behind the first. */
+@Composable
+private fun MorePill(
+    text: String,
+    description: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = LocalGebitesColors.current
+    Text(
+        text,
+        modifier
+            .minimumInteractiveComponentSize()
+            .flatShadow(2.dp, colors.ink.copy(alpha = 0.08f), CircleShape)
+            .background(colors.surface, CircleShape)
+            .blocksMap()
+            .clip(CircleShape)
+            .clickable(role = Role.Button, onClickLabel = description, onClick = onClick)
+            .semantics {
+                contentDescription = description
+                liveRegion = LiveRegionMode.Polite
+            }.padding(horizontal = 14.dp, vertical = 6.dp),
+        style = boardText(13.sp, FontWeight.W900),
+        color = colors.ink,
+    )
+}
+
+/**
+ * A one-shot notice card, read out politely when it appears. With [onClick] (land taken) the card is a button that
+ * shows the land on the map.
+ */
+@Composable
+fun MessageCard(
+    message: UiMessage,
+    modifier: Modifier = Modifier,
+    onClick: (() -> Unit)? = null,
+) {
+    val text = messageText(message)
+    if (onClick == null) {
+        NoticeCard(text, modifier)
+        return
+    }
+    val colors = LocalGebitesColors.current
+    val label = stringResource(R.string.land_taken_show)
+    Row(
+        modifier
+            .fillMaxWidth()
+            .boardCard(colors)
+            .clip(RoundedCards)
+            .clickable(role = Role.Button, onClickLabel = label, onClick = onClick)
+            .semantics { liveRegion = LiveRegionMode.Polite }
+            .padding(start = 20.dp, end = 12.dp, top = 6.dp, bottom = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text,
+            Modifier.weight(1f).padding(vertical = 8.dp),
+            style = MaterialTheme.typography.titleMedium,
+            color = colors.ink,
+        )
+        Text(
+            label,
+            Modifier.padding(start = 12.dp, end = 8.dp),
+            style = MaterialTheme.typography.labelLarge,
+            color = colors.primary,
+        )
+    }
+}
+
+private val RoundedCards = RoundedCornerShape(18.dp)
+
+/** The words of [message]. */
+@Composable
+private fun messageText(message: UiMessage): String =
+    when (message) {
+        UiMessage.TooShort -> {
+            stringResource(R.string.run_too_short)
+        }
+
+        UiMessage.SaveFailed -> {
+            stringResource(R.string.run_save_failed)
+        }
+
+        UiMessage.StartFailed -> {
+            stringResource(R.string.run_start_failed)
+        }
+
+        UiMessage.ColorChangeFailed -> {
+            stringResource(R.string.error_color_change)
+        }
+
+        is UiMessage.LoopClosed -> {
+            if (message.m2 > 0) {
+                stringResource(R.string.loop_closed_message, formatHa(message.m2))
+            } else {
+                stringResource(R.string.loop_closed_plain)
+            }
+        }
+
+        is UiMessage.LandTaken -> {
+            if (message.takers == 1) {
+                val pairFormat = stringResource(R.string.names_pair)
+                val names =
+                    joinNames(message.names) { a, b -> String.format(java.util.Locale.ROOT, pairFormat, a, b) }
+                stringResource(
+                    R.string.land_taken_by,
+                    names.ifEmpty { stringResource(R.string.land_taken_someone) },
+                    formatHa(message.m2),
+                )
+            } else {
+                pluralStringResource(
+                    R.plurals.land_taken_many,
+                    message.takers,
+                    message.takers,
+                    formatHa(message.m2),
+                )
+            }
+        }
+
+        UiMessage.Disputed -> {
+            stringResource(R.string.disputed_message)
+        }
+
+        UiMessage.DisputeClosed -> {
+            stringResource(R.string.dispute_closed_message)
+        }
+
+        UiMessage.RunDeleted -> {
+            stringResource(R.string.run_deleted_message)
+        }
+
+        UiMessage.DeleteClosed -> {
+            stringResource(R.string.delete_closed_message)
+        }
+
+        UiMessage.DeleteOffline -> {
+            stringResource(R.string.delete_offline_message)
+        }
+
+        UiMessage.DisputeFailed, UiMessage.JoinFailed, UiMessage.DeleteFailed -> {
+            stringResource(R.string.dispute_failed_message)
+        }
+
+        UiMessage.JoinSent -> {
+            stringResource(R.string.join_sent_message)
+        }
+
+        UiMessage.JoinAccepted -> {
+            stringResource(R.string.join_accepted_message)
+        }
+
+        UiMessage.JoinDeclined -> {
+            stringResource(R.string.join_declined_message)
+        }
+
+        UiMessage.JoinClosed -> {
+            stringResource(R.string.join_closed_message)
+        }
+
+        UiMessage.JoinNotPossible -> {
+            stringResource(R.string.join_not_possible_message)
+        }
+    }
+
+/** A white card with one notice, read out politely when it appears. */
+@Composable
+fun NoticeCard(
+    text: String,
+    modifier: Modifier = Modifier,
+) {
+    val colors = LocalGebitesColors.current
+    Text(
+        text,
+        modifier
+            .fillMaxWidth()
+            .boardCard(colors)
+            .semantics { liveRegion = LiveRegionMode.Polite }
+            .padding(horizontal = 20.dp, vertical = 14.dp),
+        style = MaterialTheme.typography.titleMedium,
+        color = colors.ink,
+    )
+}

@@ -8,6 +8,8 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- A short buzz when a loop closes during a run -->
+    <uses-permission android:name="android.permission.VIBRATE" />
     <!-- The background sync job is persisted across reboots -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <!-- The one-tap prompt to turn battery optimisation off, so a run keeps recording with the screen off. BatteryLife

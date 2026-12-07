@@ -90,10 +90,24 @@ fun joinNames(
         else -> pair(names.dropLast(1).joinToString(", "), names.last())
     }
 
+/*
+ * Dates come in one family: short "Dec 6, 21:47" for moments in lists, cards and notices ([formatRunTime]), long
+ * "Sun, Dec 6, 2026" for headers ([formatDay]), the time of day "21:47" ([formatClock]) and ranges built from the
+ * short form ([formatHoldRange]). English like the rest of the app, with a 24-hour clock, in the phone's time zone.
+ */
 private val RunTimeFormat = DateTimeFormatter.ofPattern("MMM d, HH:mm", Locale.ENGLISH)
+private val RunTimeYearFormat = DateTimeFormatter.ofPattern("MMM d, yyyy, HH:mm", Locale.ENGLISH)
 
-/** A moment in local time, for example "Dec 5, 18:30". */
-fun formatRunTime(ms: Long): String = RunTimeFormat.format(Instant.ofEpochMilli(ms).atZone(ZoneId.systemDefault()))
+/** A moment in local time, for example "Dec 5, 18:30"; outside the year of [nowMs] "Dec 5, 2025, 18:30". */
+fun formatRunTime(
+    ms: Long,
+    nowMs: Long = System.currentTimeMillis(),
+    zone: ZoneId = ZoneId.systemDefault(),
+): String {
+    val at = Instant.ofEpochMilli(ms).atZone(zone)
+    val format = if (at.year == Instant.ofEpochMilli(nowMs).atZone(zone).year) RunTimeFormat else RunTimeYearFormat
+    return format.format(at)
+}
 
 /** A pace as minutes and seconds per kilometre, for example "5:32 /km" (rounded to the second). */
 fun formatPace(msPerKm: Long): String {
@@ -101,9 +115,9 @@ fun formatPace(msPerKm: Long): String {
     return String.format(Locale.ENGLISH, "%d:%02d /km", total / 60, total % 60)
 }
 
-private val DayFormat = DateTimeFormatter.ofPattern("EEE d MMM yyyy", Locale.ENGLISH)
+private val DayFormat = DateTimeFormatter.ofPattern("EEE, MMM d, yyyy", Locale.ENGLISH)
 
-/** A day in local time, for example "Fri 4 Dec 2026". */
+/** A day in local time for headers, for example "Fri, Dec 4, 2026". */
 fun formatDay(ms: Long): String = DayFormat.format(Instant.ofEpochMilli(ms).atZone(ZoneId.systemDefault()))
 
 private val ClockFormat = DateTimeFormatter.ofPattern("HH:mm", Locale.ENGLISH)

@@ -7,20 +7,25 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -33,6 +38,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -52,8 +58,9 @@ private val LandCardShape = RoundedCornerShape(20.dp)
 private val StripCardShape = RoundedCornerShape(18.dp)
 
 /**
- * The home overlay on the map: the standings strip, the season pill, notices, and the bottom bar; while a land story
- * is open its card instead of the bottom bar.
+ * The home overlay on the map: the standings strip (a tap opens the standings), the season and History pills (and
+ * [feedback], the Feedback button in feedback mode), the sync chip, the notices (the most important one, the rest
+ * behind "+N"), and the bottom bar; while a land story is open its card instead of the bottom bar.
  */
 @Composable
 fun MapScreen(
@@ -62,18 +69,13 @@ fun MapScreen(
     onRun: () -> Unit,
     onOpenLeaderboard: () -> Unit,
     onOpenImport: () -> Unit,
-    onOpenAppSettings: () -> Unit,
     onSyncTap: () -> Unit,
-    onJoinAgain: () -> Unit,
-    onChangeColor: () -> Unit,
-    onAcceptJoin: (String) -> Unit,
-    onDeclineJoin: (String) -> Unit,
-    onDownloadUpdate: () -> Unit,
-    onLaterUpdate: () -> Unit,
+    notices: NoticeActions,
     modifier: Modifier = Modifier,
     onOpenRun: (String) -> Unit = {},
     onCloseLand: () -> Unit = {},
     onOpenHistory: () -> Unit = {},
+    feedback: (@Composable () -> Unit)? = null,
 ) {
     Box(
         modifier
@@ -82,27 +84,25 @@ fun MapScreen(
     ) {
         Column(
             Modifier.padding(start = 14.dp, end = 14.dp, top = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            StandingsStrip(score.strip, onChangeColor)
-            Row(
-                Modifier.align(Alignment.CenterHorizontally),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
+            StandingsStrip(score.strip, onOpenLeaderboard)
+            PillRow(Modifier.align(Alignment.CenterHorizontally)) {
                 SeasonPill(score.current.season)
                 HistoryPill(enabled = ui.historyAvailable, onClick = onOpenHistory)
+                feedback?.invoke()
             }
             SyncChip(ui.syncStatus, ui.pendingCount, onSyncTap, Modifier.align(Alignment.CenterHorizontally))
-            if (ui.syncStatus == SyncStatus.Unauthorized) UnauthorizedCard(onJoinAgain)
-            (ui.update as? Verdict.UpdateAvailable)?.let {
-                UpdateCard(it.latest, BuildConfig.VERSION_NAME, onDownloadUpdate, onLaterUpdate)
-            }
-            ui.permissionProblem?.let { PermissionCard(it, onOpenAppSettings) }
-            ui.message?.let { MessageCard(it) }
-            ui.joinRequests.forEach { r ->
-                JoinRequestCard(r, onAccept = { onAcceptJoin(r.id) }, onDecline = { onDeclineJoin(r.id) })
-            }
+            NoticeStack(
+                mapNotices(
+                    unauthorized = ui.syncStatus == SyncStatus.Unauthorized,
+                    update = ui.update,
+                    permission = ui.permissionProblem,
+                    joinRequests = ui.joinRequests,
+                    message = ui.message,
+                ),
+                notices,
+            )
         }
         val story = ui.landStory
         if (story != null) {
@@ -120,6 +120,22 @@ fun MapScreen(
             BottomBar(ui.territory.myAreaM2, onRun, onOpenLeaderboard, onOpenImport)
         }
     }
+}
+
+/**
+ * The pills under the strip: season, History and, in feedback mode, Feedback; each 48 dp high to tap. They wrap to a
+ * second line when they do not fit (large fonts), so none leaves the screen.
+ */
+@Composable
+fun PillRow(
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
+) {
+    FlowRow(
+        modifier,
+        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+        itemVerticalAlignment = Alignment.CenterVertically,
+    ) { content() }
 }
 
 /** Land, Run and Standings, with Import stacked above Standings. */
@@ -142,12 +158,13 @@ private fun BoxScope.BottomBar(
         RunButton(onRun)
         StandingsButton(onOpenLeaderboard)
     }
-    // Stacked 10 dp above the Standings button (centred in the 96 dp row 26 dp up, so its top is 106 dp up)
+    // Stacked 10 dp above the Standings button (centred in the 96 dp row 26 dp up, so its top is 106 dp up); the
+    // pill is 40 dp high in a 48 dp touch target
     ImportPill(
         onOpenImport,
         Modifier
             .align(Alignment.BottomEnd)
-            .padding(end = 18.dp, bottom = 116.dp),
+            .padding(end = 18.dp, bottom = 112.dp),
     )
 }
 
@@ -162,6 +179,7 @@ private fun ImportPill(
     val colors = LocalGebitesColors.current
     Row(
         modifier
+            .minimumInteractiveComponentSize()
             .size(width = 104.dp, height = 40.dp)
             .boardCard(colors, ImportPillShape)
             .clip(ImportPillShape)
@@ -181,18 +199,18 @@ private fun ImportPill(
 
 private const val STRIP_SLOTS = 3
 
-/** The standings strip: three cards; my own changes my colour on a tap when [onChangeColor] is given. */
+/** The standings strip: three cards; a tap on any of them opens the standings when [onOpen] is given. */
 @Composable
 fun StandingsStrip(
     strip: List<StandingUi>,
-    onChangeColor: (() -> Unit)?,
+    onOpen: (() -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
     Row(modifier, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         repeat(STRIP_SLOTS) { i ->
             val standing = strip.getOrNull(i)
             if (standing != null) {
-                StandingCard(standing, onChangeColor, Modifier.weight(1f))
+                StandingCard(standing, onOpen, Modifier.weight(1f))
             } else {
                 Spacer(Modifier.weight(1f))
             }
@@ -200,30 +218,34 @@ fun StandingsStrip(
     }
 }
 
-/** One player in the strip: rank, name and compact points; my own card has a blue border (and changes my colour). */
+/**
+ * One player in the strip: rank, name and compact points. My own card is "You" with a border in my colour, the one
+ * way the app marks me (as the badges on the map do).
+ */
 @Composable
 private fun StandingCard(
     standing: StandingUi,
-    onChangeColor: (() -> Unit)?,
+    onOpen: (() -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalGebitesColors.current
     val me = standing.owner.isMe
-    val shadow = if (me) colors.primary.copy(alpha = 0.30f) else colors.ink.copy(alpha = 0.10f)
+    val mine = colors.players[standing.owner.colorIndex.mod(colors.players.size)].base
+    val shadow = if (me) mine.copy(alpha = 0.30f) else colors.ink.copy(alpha = 0.10f)
     Row(
         modifier
             .flatShadow(3.dp, shadow, StripCardShape)
             .background(colors.surface, StripCardShape)
             .blocksMap()
-            .then(if (me) Modifier.border(2.dp, colors.primary, StripCardShape) else Modifier)
+            .then(if (me) Modifier.border(2.dp, mine, StripCardShape) else Modifier)
             .then(
-                if (me && onChangeColor != null) {
+                if (onOpen != null) {
                     Modifier
                         .clip(StripCardShape)
                         .clickable(
-                            onClickLabel = stringResource(R.string.change_color),
+                            onClickLabel = stringResource(R.string.standings_open),
                             role = Role.Button,
-                            onClick = onChangeColor,
+                            onClick = onOpen,
                         )
                 } else {
                     Modifier
@@ -289,6 +311,8 @@ fun HistoryPill(
         }
     Row(
         modifier
+            // 48 dp to tap, the pill itself stays small
+            .minimumInteractiveComponentSize()
             .flatShadow(2.dp, colors.ink.copy(alpha = 0.08f), CircleShape)
             .background(if (selected) colors.ink else colors.surface, CircleShape)
             .blocksMap()
@@ -338,10 +362,12 @@ private fun SyncChip(
     Text(
         text,
         modifier
+            .minimumInteractiveComponentSize()
             .flatShadow(2.dp, colors.ink.copy(alpha = 0.08f), CircleShape)
             .background(colors.surface, CircleShape)
+            .blocksMap()
             .clip(CircleShape)
-            .clickable(role = Role.Button, onClick = onTap)
+            .clickable(role = Role.Button, onClickLabel = stringResource(R.string.sync_now), onClick = onTap)
             .padding(horizontal = 12.dp, vertical = 6.dp),
         style = boardText(12.sp, FontWeight.W800),
         color = colors.ink,
@@ -350,7 +376,7 @@ private fun SyncChip(
 
 /** The server answered 401: this phone's account is gone there. */
 @Composable
-private fun UnauthorizedCard(
+internal fun UnauthorizedCard(
     onJoinAgain: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -377,8 +403,11 @@ private fun LandCard(
     val colors = LocalGebitesColors.current
     Column(
         modifier
-            .size(width = 104.dp, height = 64.dp)
-            .boardCard(colors, LandCardShape),
+            // Grows with large fonts instead of clipping
+            .width(104.dp)
+            .heightIn(min = 64.dp)
+            .boardCard(colors, LandCardShape)
+            .padding(vertical = 6.dp),
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
@@ -400,10 +429,12 @@ private fun StandingsButton(
     val colors = LocalGebitesColors.current
     Column(
         modifier
-            .size(width = 104.dp, height = 64.dp)
+            .width(104.dp)
+            .heightIn(min = 64.dp)
             .boardCard(colors, LandCardShape)
             .clip(LandCardShape)
-            .clickable(role = Role.Button, onClick = onClick),
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(vertical = 6.dp),
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
@@ -444,115 +475,6 @@ fun PermissionCard(
     }
 }
 
-/** A one-shot notice card. */
-@Composable
-fun MessageCard(
-    message: UiMessage,
-    modifier: Modifier = Modifier,
-) {
-    val text =
-        when (message) {
-            UiMessage.TooShort -> {
-                stringResource(R.string.run_too_short)
-            }
-
-            UiMessage.SaveFailed -> {
-                stringResource(R.string.run_save_failed)
-            }
-
-            UiMessage.StartFailed -> {
-                stringResource(R.string.run_start_failed)
-            }
-
-            UiMessage.ColorChangeFailed -> {
-                stringResource(R.string.error_color_change)
-            }
-
-            is UiMessage.LandTaken -> {
-                if (message.takers == 1) {
-                    val pairFormat = stringResource(R.string.names_pair)
-                    val names =
-                        joinNames(message.names) { a, b -> String.format(java.util.Locale.ROOT, pairFormat, a, b) }
-                    stringResource(
-                        R.string.land_taken_by,
-                        names.ifEmpty { stringResource(R.string.land_taken_someone) },
-                        formatHa(message.m2),
-                    )
-                } else {
-                    pluralStringResource(
-                        R.plurals.land_taken_many,
-                        message.takers,
-                        message.takers,
-                        formatHa(message.m2),
-                    )
-                }
-            }
-
-            UiMessage.Disputed -> {
-                stringResource(R.string.disputed_message)
-            }
-
-            UiMessage.DisputeClosed -> {
-                stringResource(R.string.dispute_closed_message)
-            }
-
-            UiMessage.RunDeleted -> {
-                stringResource(R.string.run_deleted_message)
-            }
-
-            UiMessage.DeleteClosed -> {
-                stringResource(R.string.delete_closed_message)
-            }
-
-            UiMessage.DeleteOffline -> {
-                stringResource(R.string.delete_offline_message)
-            }
-
-            UiMessage.DisputeFailed, UiMessage.JoinFailed, UiMessage.DeleteFailed -> {
-                stringResource(R.string.dispute_failed_message)
-            }
-
-            UiMessage.JoinSent -> {
-                stringResource(R.string.join_sent_message)
-            }
-
-            UiMessage.JoinAccepted -> {
-                stringResource(R.string.join_accepted_message)
-            }
-
-            UiMessage.JoinDeclined -> {
-                stringResource(R.string.join_declined_message)
-            }
-
-            UiMessage.JoinClosed -> {
-                stringResource(R.string.join_closed_message)
-            }
-
-            UiMessage.JoinNotPossible -> {
-                stringResource(R.string.join_not_possible_message)
-            }
-        }
-    NoticeCard(text, modifier)
-}
-
-/** A white card with one notice. */
-@Composable
-fun NoticeCard(
-    text: String,
-    modifier: Modifier = Modifier,
-) {
-    val colors = LocalGebitesColors.current
-    Text(
-        text,
-        modifier
-            .fillMaxWidth()
-            .boardCard(colors)
-            .padding(horizontal = 20.dp, vertical = 14.dp),
-        style = MaterialTheme.typography.titleMedium,
-        color = colors.ink,
-    )
-}
-
 /** The big round button of the Board look: Run in primary blue, Stop in ink. */
 @Composable
 fun RoundActionButton(
@@ -574,7 +496,14 @@ fun RoundActionButton(
             .clickable(role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        Text(label, style = ButtonTextStyle, color = labelColor)
+        // Shrinks to fit the circle with large fonts instead of clipping
+        BasicText(
+            label,
+            Modifier.padding(horizontal = 10.dp),
+            style = ButtonTextStyle.copy(color = labelColor, textAlign = TextAlign.Center),
+            maxLines = 1,
+            autoSize = TextAutoSize.StepBased(minFontSize = 12.sp, maxFontSize = ButtonTextStyle.fontSize),
+        )
     }
 }
 

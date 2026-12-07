@@ -50,13 +50,13 @@ fun LandStoryCard(
         modifier
             .fillMaxWidth()
             .boardCard(colors, StoryCardShape)
-            .padding(start = 18.dp, end = 8.dp, top = 8.dp, bottom = 12.dp),
+            .padding(start = 18.dp, end = 4.dp, top = 4.dp, bottom = 12.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             GroupBadges(story.owners)
             Spacer(Modifier.size(10.dp))
-            Column(Modifier.weight(1f).padding(top = 10.dp)) {
+            Column(Modifier.weight(1f).padding(top = 14.dp)) {
                 Text(
                     groupNames(story.owners),
                     style = boardText(18.sp, FontWeight.W900),
@@ -82,7 +82,8 @@ fun LandStoryCard(
                         .align(Alignment.Top)
                         .clip(CircleShape)
                         .clickable(role = Role.Button, onClick = onClose)
-                        .padding(10.dp)
+                        // 48 dp to tap
+                        .padding(14.dp)
                         .size(20.dp),
                 tint = colors.inkSecondary,
             )
@@ -166,9 +167,7 @@ private fun HolderRow(holder: StoryHolderUi) {
 /** The owners' badges side by side, overlapping. */
 @Composable
 private fun GroupBadges(group: OwnerGroupUi) {
-    Row(horizontalArrangement = Arrangement.spacedBy((-8).dp)) {
-        group.members.forEach { OwnerBadge(it) }
-    }
+    OverlappingBadges(group.members)
 }
 
 /** "You", "Bob", "You and Bob". */
