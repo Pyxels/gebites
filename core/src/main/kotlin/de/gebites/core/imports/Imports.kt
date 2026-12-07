@@ -50,9 +50,13 @@ object Imports {
     const val SOURCE_GPX = "gpx"
     const val SOURCE_HEALTH_CONNECT = "health_connect"
 
+    /** Fetched from Garmin Connect with the player's own Personal API key. */
+    const val SOURCE_GARMIN = "garmin"
+
     /** Run id kinds for [runId]. */
     const val KIND_GPX = "gpx"
     const val KIND_HEALTH_CONNECT = "hc"
+    const val KIND_GARMIN = "garmin"
 
     /**
      * Whether a run ending at [endedAtMs] may still claim at [nowMs]. Exactly 24 hours is stale. No subtraction of
@@ -74,7 +78,10 @@ object Imports {
         key: String,
     ): String = UUID.nameUUIDFromBytes("$kind:$playerId:$key".toByteArray(Charsets.UTF_8)).toString()
 
-    /** The source key of an import (see [RecordedRun.sourceKey]): [kind] and the file hash or session id [key]. */
+    /**
+     * The source key of an import (see [RecordedRun.sourceKey]): [kind] and the file hash, session id or Garmin
+     * activity id [key].
+     */
     fun sourceKey(
         kind: String,
         key: String,

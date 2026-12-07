@@ -4,8 +4,8 @@ import kotlinx.serialization.Serializable
 
 /**
  * A finished run as stored on the device (and later sent to the server). [id] is a UUID string. [imported] runs came
- * from a GPX file or Health Connect ([source] "gpx" or "health_connect"); they claim only when they ended in the last
- * 24 hours (rule 8).
+ * from a GPX file, Health Connect or Garmin Connect ([source] "gpx", "health_connect" or "garmin"); they claim only
+ * when they ended in the last 24 hours (rule 8).
  *
  * Version 2 added pauses: [segmentStarts] are the indices into [points] where segments 2..n start (the run resumed
  * there; strictly increasing, within 1 until the point count), and [pausedMs] is the time spent paused. Version 1
@@ -26,9 +26,9 @@ data class RecordedRun(
     val segmentStarts: List<Int> = emptyList(),
     val pausedMs: Long = 0,
     /**
-     * What an import came from, independent of the player: "gpx:<sha-256 of the file>" or "hc:<session id>" (see
-     * [de.gebites.core.imports.Imports.sourceKey]). Kept so a deleted import is never imported again. Null for
-     * recorded runs and imports saved before it existed.
+     * What an import came from, independent of the player: "gpx:<sha-256 of the file>", "hc:<session id>" or
+     * "garmin:<activity id>" (see [de.gebites.core.imports.Imports.sourceKey]). Kept so a deleted import is never
+     * imported again. Null for recorded runs and imports saved before it existed.
      */
     val sourceKey: String? = null,
 ) {
