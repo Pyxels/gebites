@@ -1,5 +1,27 @@
 # Changelog
 
+## [0.3.0](https://github.com/Pyxels/gebites/compare/v0.2.0...v0.3.0) (2026-12-07)
+
+
+### Features
+
+* **app:** Garmin Connect import engine ([ce8d50b](https://github.com/Pyxels/gebites/commit/ce8d50b45d39f4d134bc128c254bddd7643aedd0))
+* **app:** Garmin Connect import in settings and import ([84dcdfa](https://github.com/Pyxels/gebites/commit/84dcdfa45a348f2c058954e6631bdc7de5722730))
+* **core:** FIT decoder ([d63c2dd](https://github.com/Pyxels/gebites/commit/d63c2dda7681e397898124dc61adeb52a1d0420d))
+* **map:** readable land, calm badges and a camera that stays ([cf34b61](https://github.com/Pyxels/gebites/commit/cf34b6163bb6a84618c8f76d476d14f0d5745d12))
+* **nixos:** backups, memory limits, sandbox and a VM test ([63cdbb0](https://github.com/Pyxels/gebites/commit/63cdbb054595692da392143882acc2cc927a347b))
+* **onboarding:** explain the game and ask for notifications in context ([1e50253](https://github.com/Pyxels/gebites/commit/1e5025351a99dcec73ff12859cd419f14ee5ef64))
+* **season:** final after a 48 hour grace, with a wrap-up ([7d5df55](https://github.com/Pyxels/gebites/commit/7d5df55220d7c10981eda4f6582dc541aaf1fba7))
+* **server:** safe link events, invite limits, admin command ([90fa2a8](https://github.com/Pyxels/gebites/commit/90fa2a8fdcb8cede940292eb6ccf3d7cf999a5df))
+* **ui:** clearer colours, quieter notices and an accessible app ([610c69c](https://github.com/Pyxels/gebites/commit/610c69c377e4bc0dc829a81d6781c40bca64d324))
+
+
+### Bug Fixes
+
+* **app:** harden Garmin checks against errors and keystore failures ([528f066](https://github.com/Pyxels/gebites/commit/528f066fa046e461c5d7d65bfe6a93c31f812e93))
+* **app:** survive bad data, show failed syncs and check imports ([04ddc28](https://github.com/Pyxels/gebites/commit/04ddc28623e383b5f86ffff42db48c03baa7156e))
+* **runs:** show joint runs fully and forget runs deleted elsewhere ([3369c31](https://github.com/Pyxels/gebites/commit/3369c314d481d34e7e9acc616bfb32e930385523))
+
 ## [0.2.0](https://github.com/Pyxels/gebites/compare/v0.1.0...v0.2.0) (2026-12-06)
 
 
