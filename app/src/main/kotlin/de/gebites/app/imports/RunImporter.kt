@@ -4,6 +4,8 @@ import de.gebites.app.run.RunStore
 import de.gebites.app.run.Tombstones
 import de.gebites.core.RecordedRun
 import de.gebites.core.TrackPoint
+import de.gebites.core.fit.Fit
+import de.gebites.core.fit.FitException
 import de.gebites.core.gpx.Gpx
 import de.gebites.core.gpx.GpxException
 import de.gebites.core.imports.ImportOutcome
@@ -41,6 +43,12 @@ enum class ImportError {
 
     /** The player deleted this run: it is never imported again. */
     Deleted,
+
+    /** A Garmin download that is no readable FIT activity file. */
+    NotFit,
+
+    /** Garmin did not answer (offline, busy, the key refused). */
+    GarminFailed,
 }
 
 /** What an import did. */
@@ -152,6 +160,42 @@ class RunImporter(
         )
     }
 
+    /**
+     * The run of Garmin Connect activity [activityId] from its FIT file [fitBytes], [ImportResult.Ready] but not saved
+     * (or why not). Timer pauses become segments.
+     */
+    fun prepareGarmin(
+        activityId: Long,
+        fitBytes: ByteArray,
+        playerId: String,
+    ): ImportResult {
+        val id = garminRunId(activityId, playerId)
+        if (tombstones.isDeleted(id, garminSourceKey(activityId))) return ImportResult.Failed(ImportError.Deleted)
+        runStore.load(id)?.let { return ImportResult.AlreadyImported(it) }
+        val fit =
+            try {
+                Fit.decode(fitBytes)
+            } catch (_: FitException) {
+                return ImportResult.Failed(ImportError.NotFit)
+            }
+        if (fit.points.isEmpty()) return ImportResult.Failed(ImportError.NoRoute)
+        return finish(
+            Imports.buildRun(id, fit.segments, Imports.SOURCE_GARMIN, clock(), garminSourceKey(activityId)),
+        )
+    }
+
+    /** Whether the player deleted the run of Garmin activity [activityId]. */
+    fun isDeletedGarmin(
+        activityId: Long,
+        playerId: String,
+    ): Boolean = tombstones.isDeleted(garminRunId(activityId, playerId), garminSourceKey(activityId))
+
+    /** The saved run of Garmin activity [activityId], if it was imported. */
+    fun importedGarminRun(
+        activityId: Long,
+        playerId: String,
+    ): RecordedRun? = runStore.load(garminRunId(activityId, playerId))
+
     /** Whether the player deleted the run of the Health Connect session [sessionId]. */
     fun isDeletedHealth(
         sessionId: String,
@@ -167,6 +211,8 @@ class RunImporter(
         sessionId: String,
         playerId: String,
     ): RecordedRun? = runStore.load(healthRunId(sessionId, playerId))
+
+    private fun garminSourceKey(activityId: Long) = Imports.sourceKey(Imports.KIND_GARMIN, activityId.toString())
 
     private fun healthRunId(
         sessionId: String,
@@ -209,6 +255,12 @@ class RunImporter(
         }
 
     companion object {
+        /** The run id of Garmin activity [activityId] for [playerId]. */
+        fun garminRunId(
+            activityId: Long,
+            playerId: String,
+        ): String = Imports.runId(Imports.KIND_GARMIN, playerId, activityId.toString())
+
         /** GPX files above this are refused (100k points at about 150 bytes each, with room). */
         const val MAX_GPX_BYTES = 20 * 1024 * 1024
 

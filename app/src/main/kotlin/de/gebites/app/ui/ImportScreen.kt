@@ -404,4 +404,6 @@ private fun errorText(error: ImportError): Int =
         ImportError.RouteDenied -> R.string.import_error_route_denied
         ImportError.HealthFailed -> R.string.import_error_health
         ImportError.Deleted -> R.string.import_error_deleted
+        ImportError.NotFit -> R.string.import_error_not_fit
+        ImportError.GarminFailed -> R.string.import_error_garmin
     }

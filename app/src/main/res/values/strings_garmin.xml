@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Garmin Connect import -->
+    <string name="import_error_not_fit">Garmin sent a file gebites can\'t read</string>
+    <string name="import_error_garmin">Garmin did not answer. Try again later.</string>
+</resources>

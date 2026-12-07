@@ -1,5 +1,7 @@
 package de.gebites.app.imports
 
+import de.gebites.app.imports.garmin.endingAt
+import de.gebites.app.imports.garmin.fitOf
 import de.gebites.app.run.RunStore
 import de.gebites.app.run.Tombstones
 import de.gebites.app.run.squareLoop
@@ -162,5 +164,44 @@ class RunImporterTest {
         assertFalse(importer.isDeletedHealth("s2", "p1"))
         assertEquals(ImportResult.Failed(ImportError.Deleted), importer.importHealth("s1", points, "p1"))
         assertIs<ImportResult.Imported>(importer.importHealth("s2", points, "p1"))
+    }
+
+    @Test
+    fun garminFit() {
+        val fit = fitOf(endingAt(squareLoop(), now - 60_000))
+        val run = assertIs<ImportResult.Ready>(importer.prepareGarmin(42L, fit, "p1")).run
+        assertEquals(Imports.SOURCE_GARMIN, run.source)
+        assertEquals("garmin:42", run.sourceKey)
+        assertEquals(Imports.runId(Imports.KIND_GARMIN, "p1", "42"), run.id)
+        assertEquals(RunImporter.garminRunId(42L, "p1"), run.id)
+        assertTrue(run.imported)
+        assertEquals(now - 60_000, run.endedAtMs)
+        assertEquals(1, LoopDetector.detect(run.points).size)
+        assertNull(importer.importedGarminRun(42L, "p1"))
+        // Saved, then found again
+        assertIs<ImportResult.Imported>(importer.save(run))
+        assertEquals(ImportResult.AlreadyImported(run), importer.prepareGarmin(42L, fit, "p1"))
+        assertEquals(run, importer.importedGarminRun(42L, "p1"))
+    }
+
+    @Test
+    fun garminDeletedNotFitAndNoRoute() {
+        val fit = fitOf(endingAt(squareLoop(), now - 60_000))
+        val run = assertIs<ImportResult.Ready>(importer.prepareGarmin(7L, fit, "p1")).run
+        tombstones.add(run.id, run.sourceKey)
+        assertTrue(importer.isDeletedGarmin(7L, "p1"))
+        assertEquals(ImportResult.Failed(ImportError.Deleted), importer.prepareGarmin(7L, fit, "p1"))
+        // Another player's id, but the same activity: the source key still matches
+        assertEquals(ImportResult.Failed(ImportError.Deleted), importer.prepareGarmin(7L, fit, "p2"))
+        assertEquals(ImportResult.Failed(ImportError.NotFit), importer.prepareGarmin(8L, gpx(), "p1"))
+        assertEquals(
+            ImportResult.Failed(ImportError.NotFit),
+            importer.prepareGarmin(8L, fit.copyOf(fit.size - 3), "p1"),
+        )
+        assertEquals(ImportResult.Failed(ImportError.NoRoute), importer.prepareGarmin(9L, fitOf(emptyList()), "p1"))
+        assertEquals(
+            ImportResult.Failed(ImportError.Stale),
+            importer.prepareGarmin(10L, fitOf(endingAt(squareLoop(), now - Imports.MAX_AGE_MS)), "p1"),
+        )
     }
 }

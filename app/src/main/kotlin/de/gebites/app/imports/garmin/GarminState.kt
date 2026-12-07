@@ -1,0 +1,154 @@
+package de.gebites.app.imports.garmin
+
+import de.gebites.core.GebitesJson
+import kotlinx.serialization.Serializable
+import java.io.File
+import java.io.FileOutputStream
+import java.io.IOException
+
+/** How the last Garmin check went. */
+@Serializable
+enum class GarminStatus {
+    /** No check yet with this key (just saved offline, say). */
+    NotChecked,
+    Ok,
+
+    /** Garmin refused the key: expired, deleted or mistyped. No checks until a new key is saved. */
+    KeyRejected,
+
+    /** Too many requests: no check until [GarminStateData.retryAtMs]. */
+    RateLimited,
+
+    /** No connection to Garmin. */
+    Offline,
+
+    /** Garmin answered with an error or something unreadable. */
+    Failing,
+}
+
+/** What became of an activity a check looked at. */
+@Serializable
+enum class GarminOutcome {
+    /** Saved as a run (or found saved already). */
+    Imported,
+
+    /** Faster than running: listed with Import anyway. */
+    SkippedFast,
+
+    /** Covers a run on this phone: listed with Import anyway. */
+    SkippedDuplicate,
+
+    /** No position (treadmill, or no GPS fix): no download. */
+    NoGps,
+
+    /** Ended 24 hours ago or earlier: it may not claim. */
+    Stale,
+
+    /** The download was no readable FIT file. */
+    Unreadable,
+
+    /** Readable, but not a run the server would take (too long, too wide, too many points). */
+    NotImportable,
+
+    /** The player deleted its run: never again. */
+    Deleted,
+}
+
+/** One activity looked at, with what became of it ([runId] once imported; [kmh] and [overlapStartMs] when skipped). */
+@Serializable
+data class GarminSeen(
+    val id: Long,
+    val startMs: Long,
+    val endMs: Long,
+    val typeKey: String,
+    val outcome: GarminOutcome,
+    val runId: String? = null,
+    val distanceM: Double? = null,
+    val kmh: Int? = null,
+    val overlapStartMs: Long? = null,
+)
+
+/** The Garmin check's memory: when it ran, how it went, the backoff, and every activity seen in the last 7 days. */
+@Serializable
+data class GarminStateData(
+    val lastCheckedMs: Long? = null,
+    val lastOkMs: Long? = null,
+    val status: GarminStatus = GarminStatus.NotChecked,
+    /** No check before this (rate limit, or failures in a row). */
+    val retryAtMs: Long? = null,
+    /** Failures in a row (network or server). */
+    val failures: Int = 0,
+    /** Rate limits in a row, for the doubling wait. */
+    val rateLimits: Int = 0,
+    /** The stored key no longer opened on this phone and was cleared: the settings ask to add it again. */
+    val keyLost: Boolean = false,
+    val activities: List<GarminSeen> = emptyList(),
+) {
+    fun seen(id: Long): GarminSeen? = activities.firstOrNull { it.id == id }
+
+    /** [seen] added, or put in place of the entry with its id. */
+    fun with(seen: GarminSeen): GarminStateData = copy(activities = activities.filter { it.id != seen.id } + seen)
+
+    /** Without activities that ended before [beforeMs]. */
+    fun pruned(beforeMs: Long): GarminStateData = copy(activities = activities.filter { it.endMs >= beforeMs })
+}
+
+/**
+ * [GarminStateData] in `garmin-state.json` under [filesDir], written atomically (`.tmp`, fsync, rename) like the
+ * tombstones. An unreadable file starts over (the next check lists the activities again; their runs are found by id).
+ * Blocking; call it off the main thread.
+ */
+class GarminStateStore(
+    filesDir: File,
+) {
+    private val file = File(filesDir, FILE_NAME)
+    private var cached: GarminStateData? = null
+
+    @Synchronized
+    fun load(): GarminStateData {
+        cached?.let { return it }
+        val value =
+            try {
+                if (file.isFile) {
+                    GebitesJson.decodeFromString(GarminStateData.serializer(), file.readText())
+                } else {
+                    GarminStateData()
+                }
+            } catch (_: IOException) {
+                GarminStateData()
+            } catch (_: IllegalArgumentException) {
+                // SerializationException included
+                GarminStateData()
+            }
+        cached = value
+        return value
+    }
+
+    /** Writes [value]; on failure it stays in memory for this process. */
+    @Synchronized
+    fun save(value: GarminStateData) {
+        cached = value
+        try {
+            file.parentFile?.mkdirs()
+            val tmp = File(file.parentFile, "$FILE_NAME.tmp")
+            FileOutputStream(tmp).use { out ->
+                out.write(GebitesJson.encodeToString(GarminStateData.serializer(), value).toByteArray())
+                out.fd.sync()
+            }
+            if (!tmp.renameTo(file)) tmp.delete()
+        } catch (_: IOException) {
+            // Kept in memory; the next save tries again
+        }
+    }
+
+    /** Forgets everything (the key was removed). */
+    @Synchronized
+    fun clear() {
+        cached = GarminStateData()
+        file.delete()
+    }
+
+    private companion object {
+        const val FILE_NAME = "garmin-state.json"
+    }
+}
