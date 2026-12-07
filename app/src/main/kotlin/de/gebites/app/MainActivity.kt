@@ -6,9 +6,12 @@ import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
+import android.net.ConnectivityManager
+import android.net.Network
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.SystemClock
 import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -39,6 +42,7 @@ import de.gebites.app.imports.HealthConnectSource
 import de.gebites.app.run.BackgroundStatus
 import de.gebites.app.run.LocationService
 import de.gebites.app.run.RecordingState
+import de.gebites.app.sync.SyncPolling
 import de.gebites.app.ui.BackgroundNoticeDialog
 import de.gebites.app.ui.GebitesRoot
 import de.gebites.app.ui.HistoryActions
@@ -47,12 +51,11 @@ import de.gebites.app.ui.theme.GebitesTheme
 import de.gebites.app.update.RELEASES_URL
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-
-private const val SYNC_INTERVAL_MS = 60_000L
+import kotlinx.coroutines.withTimeoutOrNull
 
 class MainActivity : ComponentActivity() {
     private lateinit var vm: MainViewModel
@@ -158,6 +161,8 @@ class MainActivity : ComponentActivity() {
                     },
                     onRetryHealth = vm::refreshHealth,
                     onHealthSession = vm::importHealthSession,
+                    onConfirmImport = vm::confirmImport,
+                    onCancelImport = vm::cancelImport,
                     onChangeColor = vm::changeColor,
                     onRequestDispute = { vm.requestDispute(it) },
                     onConfirmDispute = vm::confirmDispute,
@@ -213,11 +218,14 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
-        // Feedback mode: the trail follows the screens, dialogs, run and sync while it is on
+        // Feedback mode: the trail follows the screens, dialogs, run and sync while it is on; only while the app is
+        // started, so the screen state is not built in the background for it
         lifecycleScope.launch {
-            combine(vm.ui, vm.myRuns, vm.backgroundNotice, feedback.on) { ui, myRuns, notice, on ->
-                trailView(ui, myRunsConfirm = myRuns.confirm != null, backgroundNotice = notice != null) to on
-            }.collect { (view, on) -> feedback.watch(view, on) }
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                combine(vm.ui, vm.myRuns, vm.backgroundNotice, feedback.on) { ui, myRuns, notice, on ->
+                    trailView(ui, myRunsConfirm = myRuns.confirm != null, backgroundNotice = notice != null) to on
+                }.collect { (view, on) -> feedback.watch(view, on) }
+            }
         }
         lifecycle.addObserver(
             LifecycleEventObserver { _, event ->
@@ -239,14 +247,56 @@ class MainActivity : ComponentActivity() {
                 vm.joined.collect { askForNotifications() }
             }
         }
-        // Sync while visible: now (app start included) and every minute
+        // Sync while visible: now (coming on screen included), then every minute, backing off while syncs fail
         lifecycleScope.launch {
-            repeatOnLifecycle(Lifecycle.State.STARTED) {
-                while (true) {
-                    graph.sync.requestSync()
-                    delay(SYNC_INTERVAL_MS)
+            repeatOnLifecycle(Lifecycle.State.STARTED) { pollSync() }
+        }
+    }
+
+    /**
+     * Syncs, then waits [SyncPolling.delayMs] after the failures in a row; the network coming back (the default
+     * network's callback) ends a backed-off wait at once. The count starts over each time the app comes on screen.
+     */
+    private suspend fun pollSync() {
+        val graph = graph
+        graph.ready.await()
+        val regained = Channel<Unit>(Channel.CONFLATED)
+        val connectivity = getSystemService(ConnectivityManager::class.java)
+        val callback =
+            object : ConnectivityManager.NetworkCallback() {
+                override fun onAvailable(network: Network) {
+                    regained.trySend(Unit)
                 }
             }
+        val registered =
+            try {
+                connectivity?.registerDefaultNetworkCallback(callback)
+                connectivity != null
+            } catch (_: RuntimeException) {
+                // Too many callbacks or no permission: the back-off alone
+                false
+            }
+        try {
+            var failures = 0
+            while (true) {
+                val okBefore = graph.sync.lastOkMs.value
+                graph.sync.syncNow()
+                val okMoved = graph.sync.lastOkMs.value != okBefore
+                failures = SyncPolling.failuresAfter(failures, graph.sync.status.value, okMoved)
+                // A callback during the sync (also the first one, sent on registering) is not news
+                regained.tryReceive()
+                val until = SystemClock.elapsedRealtime() + SyncPolling.delayMs(failures)
+                while (true) {
+                    val left = until - SystemClock.elapsedRealtime()
+                    if (left <= 0 || withTimeoutOrNull(left) { regained.receive() } == null) break
+                    if (failures > 0) {
+                        failures = 0
+                        break
+                    }
+                }
+            }
+        } finally {
+            if (registered) connectivity?.unregisterNetworkCallback(callback)
         }
     }
 
@@ -317,6 +367,8 @@ class MainActivity : ComponentActivity() {
         // On screen: land taken shows as a notice here; what was taken meanwhile has now been seen
         graph.foreground = true
         val graph = graph
+        // Coming on screen: the next sync asks for the version and the players too
+        graph.sync.wantFullSync()
         graph.appScope.launch {
             graph.ready.await()
             graph.sync.appOpened()
@@ -415,7 +467,8 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun startRun() {
-        if (vm.startRun()) LocationService.start(this)
+        val app = applicationContext
+        vm.startRun { LocationService.start(app) }
     }
 
     private fun hasFineLocation(): Boolean =

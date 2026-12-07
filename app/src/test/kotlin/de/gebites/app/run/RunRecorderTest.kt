@@ -5,9 +5,12 @@ import de.gebites.core.TrackPoint
 import de.gebites.core.api.ApiLimits
 import de.gebites.core.geo.Areas
 import de.gebites.core.haversineM
+import de.gebites.core.loop.Loop
 import de.gebites.core.loop.LoopDetector
+import de.gebites.core.loop.LoopTracker
 import org.junit.Rule
 import org.junit.rules.TemporaryFolder
+import org.locationtech.jts.geom.TopologyException
 import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -21,7 +24,7 @@ class RunRecorderTest {
 
     private var now = 1_000L
 
-    private fun recorder(dir: File = tmp.root) = RunRecorder(dir, RunStore(dir)) { now }
+    private fun recorder(dir: File = tmp.root) = RunRecorder(dir, RunStore(dir), { now })
 
     // About 11 m apart, 1 s apart: what the track filter keeps
     private val a = TrackPoint(50.0, 8.0, 2_000, 5f)
@@ -475,5 +478,112 @@ class RunRecorderTest {
         assertFalse(s.canPause)
         assertFalse(r.pause())
         assertFalse(recorder().also { it.restore() }.recording().canPause)
+    }
+
+    /** A loop detection whose geometry throws from the [after]th point on, as JTS can on data it cannot handle. */
+    private class FailingTracker(
+        private val after: Int,
+    ) : LoopTracker() {
+        private var n = 0
+
+        override fun add(p: TrackPoint): Loop? {
+            if (++n >= after) throw TopologyException("test")
+            return super.add(p)
+        }
+    }
+
+    private fun failingRecorder(after: Int) =
+        RunRecorder(tmp.root, RunStore(tmp.root), { now }) { FailingTracker(after) }
+
+    @Test
+    fun failingGeometryRecordsOnWithoutTheLoopPreview() {
+        val r = failingRecorder(after = 3)
+        r.start()
+        r.fix(a)
+        r.fix(b)
+        assertFalse(r.recording().loopPreviewOff)
+        r.fix(c)
+        // The point that made it fail is kept all the same, and recording goes on
+        val s = r.recording()
+        assertTrue(s.loopPreviewOff)
+        assertEquals(listOf(a, b, c), s.points)
+        r.fix(TrackPoint(50.0003, 8.0, 5_000))
+        assertEquals(4, r.recording().points.size)
+        assertEquals(0, r.recording().loopCount)
+        val saved = assertIs<StopResult.Saved>(r.stop())
+        assertTrue(saved.loopsUnknown)
+        assertEquals(4, saved.run.points.size)
+    }
+
+    @Test
+    fun failingGeometryOnRestoreBringsTheRunBackWithoutThePreview() {
+        val first = recorder()
+        first.start()
+        squareLoop().forEach { first.fix(it) }
+        val before = first.recording()
+        val second = failingRecorder(after = 10)
+        second.restore()
+        val after = second.recording()
+        assertEquals(before.id, after.id)
+        assertEquals(before.points, after.points)
+        assertTrue(after.loopPreviewOff)
+    }
+
+    @Test
+    fun aLogThatCannotBeRestoredIsSavedAsItIsSetAsideAndTheAppStarts() {
+        val r = recorder()
+        r.start()
+        r.fix(a)
+        r.fix(b)
+        // Any trouble in the replay (here the detection cannot even be made) would otherwise fail every start
+        var made = 0
+        val broken =
+            RunRecorder(tmp.root, RunStore(tmp.root), { now }) {
+                if (++made > 1) throw IllegalStateException("test") else LoopTracker()
+            }
+        broken.restore()
+        assertEquals(RecordingState.Idle, broken.state.value)
+        assertTrue(broken.isRestored.value)
+        assertFalse(File(tmp.root, "current-run.ndjson").exists())
+        assertTrue(File(tmp.root, "current-run.ndjson.corrupt-1000").isFile)
+        // The points are not lost: saved as a run, its loops left to the upload
+        val saved = RunStore(tmp.root).loadAll().single()
+        assertEquals(listOf(a, b), saved.points)
+        assertEquals(b.tMs, saved.endedAtMs)
+        // And a new run starts
+        made = 0
+        assertTrue(broken.start())
+    }
+
+    @Test
+    fun failedLogWriteIsShownAndClearedOnceItWorksAgain() {
+        val first = recorder()
+        first.start()
+        first.fix(a)
+        // Restored: the log is opened again at the next write
+        val r = recorder()
+        r.restore()
+        val log = File(tmp.root, "current-run.ndjson")
+        val kept = log.readText()
+        // The log turns into a directory: the write fails
+        log.delete()
+        log.mkdir()
+        r.fix(b)
+        assertTrue(r.recording().logFailing)
+        assertEquals(listOf(a, b), r.recording().points)
+        log.delete()
+        log.writeText(kept)
+        r.fix(c)
+        assertFalse(r.recording().logFailing)
+        assertEquals(listOf(a, b, c), r.recording().points)
+    }
+
+    @Test
+    fun anUnreadableLogIsSetAsideNotDeleted() {
+        File(tmp.root, "current-run.ndjson").writeText("not a log\n")
+        val r = recorder()
+        r.restore()
+        assertEquals(RecordingState.Idle, r.state.value)
+        assertTrue(File(tmp.root, "current-run.ndjson.corrupt-1000").isFile)
     }
 }

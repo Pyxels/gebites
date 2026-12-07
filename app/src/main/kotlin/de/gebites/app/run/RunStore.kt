@@ -1,12 +1,12 @@
 package de.gebites.app.run
 
+import de.gebites.app.logWarn
 import de.gebites.core.GebitesJson
 import de.gebites.core.RecordedRun
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
-import kotlinx.serialization.SerializationException
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
@@ -14,6 +14,7 @@ import java.io.IOException
 /** The saved runs, one JSON file each in `runs/` under [filesDir]. Blocking; call it off the main thread. */
 class RunStore(
     filesDir: File,
+    private val clock: () -> Long = System::currentTimeMillis,
 ) {
     private val dir = File(filesDir, "runs")
     private val lock = Any()
@@ -55,7 +56,7 @@ class RunStore(
     /** The saved run [id], or null when it is missing or unreadable. */
     fun load(id: String): RecordedRun? = File(dir, "$id.json").takeIf { it.isFile }?.let(::read)
 
-    /** Every readable run file, oldest first; broken files are skipped. */
+    /** Every readable run file, oldest first; broken files are set aside or skipped (see [read]). */
     fun loadAll(): List<RecordedRun> =
         dir
             .listFiles { file -> file.isFile && file.name.endsWith(".json") }
@@ -66,14 +67,36 @@ class RunStore(
     /** Reads all runs from disk into [runs]. */
     fun refresh(): Unit = synchronized(lock) { mutableRuns.value = loadAll() }
 
+    /**
+     * The run in [file], or null when it cannot be read. A file that does not parse is renamed aside
+     * (`<id>.json.corrupt-<time>`, kept for a look) with a log line, so it is not tried at every start; one that cannot
+     * be read at all (a disk error) stays for the next try.
+     */
     private fun read(file: File): RecordedRun? =
         try {
             GebitesJson.decodeFromString(RecordedRun.serializer(), file.readText())
-        } catch (_: IOException) {
+        } catch (e: IOException) {
+            logWarn(TAG, "Run file unreadable: ${file.name}", e)
             null
-        } catch (_: SerializationException) {
-            null
-        } catch (_: IllegalArgumentException) {
+        } catch (e: IllegalArgumentException) {
+            // SerializationException included
+            setAside(file, e)
             null
         }
+
+    private fun setAside(
+        file: File,
+        e: Exception,
+    ) {
+        // Never deleted: when the rename fails it is only skipped, and tried again next time
+        if (file.renameTo(File(file.parentFile, "${file.name}.corrupt-${clock()}"))) {
+            logWarn(TAG, "Run file broken, set aside: ${file.name}", e)
+        } else {
+            logWarn(TAG, "Run file broken, skipped (could not be set aside): ${file.name}", e)
+        }
+    }
+
+    private companion object {
+        const val TAG = "RunStore"
+    }
 }

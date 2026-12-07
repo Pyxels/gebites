@@ -50,6 +50,11 @@ sealed interface ImportResult {
         val run: RecordedRun,
     ) : ImportResult
 
+    /** Built and checked, not saved yet ([RunImporter.prepareGpx], [RunImporter.prepareHealth]): see [RunImporter.save]. */
+    data class Ready(
+        val run: RecordedRun,
+    ) : ImportResult
+
     /** The same file or session was imported before (same id). */
     data class AlreadyImported(
         val run: RecordedRun,
@@ -70,8 +75,34 @@ class RunImporter(
     private val tombstones: Tombstones,
     private val clock: () -> Long,
 ) {
-    /** Imports the GPX file [bytes] for [playerId]. */
+    /** Imports the GPX file [bytes] for [playerId]: [prepareGpx], then [save]. */
     fun importGpx(
+        bytes: ByteArray,
+        playerId: String,
+    ): ImportResult = saveReady(prepareGpx(bytes, playerId))
+
+    /** Imports the route of the Health Connect session [sessionId] for [playerId]: [prepareHealth], then [save]. */
+    fun importHealth(
+        sessionId: String,
+        points: List<RoutePoint>,
+        playerId: String,
+    ): ImportResult = saveReady(prepareHealth(sessionId, points, playerId))
+
+    /** Saves a [ImportResult.Ready] run; anything else stays as it is. */
+    private fun saveReady(result: ImportResult): ImportResult =
+        if (result is ImportResult.Ready) save(result.run) else result
+
+    /** Saves a run [prepareGpx] or [prepareHealth] made: [ImportResult.Imported], or failed to save. */
+    fun save(run: RecordedRun): ImportResult =
+        try {
+            runStore.save(run)
+            ImportResult.Imported(run)
+        } catch (_: IOException) {
+            ImportResult.Failed(ImportError.SaveFailed)
+        }
+
+    /** The run of the GPX file [bytes] for [playerId], [ImportResult.Ready] but not saved (or why not). */
+    fun prepareGpx(
         bytes: ByteArray,
         playerId: String,
     ): ImportResult {
@@ -98,8 +129,8 @@ class RunImporter(
         return finish(Imports.buildRun(id, track.segments, Imports.SOURCE_GPX, clock(), sourceKey))
     }
 
-    /** Imports the route of the Health Connect session [sessionId] for [playerId]. */
-    fun importHealth(
+    /** The run of the route of Health Connect session [sessionId], [ImportResult.Ready] but not saved (or why not). */
+    fun prepareHealth(
         sessionId: String,
         points: List<RoutePoint>,
         playerId: String,
@@ -145,12 +176,7 @@ class RunImporter(
     private fun finish(outcome: ImportOutcome): ImportResult =
         when (outcome) {
             is ImportOutcome.Ok -> {
-                try {
-                    runStore.save(outcome.run)
-                    ImportResult.Imported(outcome.run)
-                } catch (_: IOException) {
-                    ImportResult.Failed(ImportError.SaveFailed)
-                }
+                ImportResult.Ready(outcome.run)
             }
 
             is ImportOutcome.Stale -> {

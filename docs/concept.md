@@ -114,7 +114,8 @@ with its own leaderboard.
 ## Versions
 
 17. The server says its version and the oldest app version it serves
-    (`GET /api/v1/version`). The app asks on start and after each sync. A
+    (`GET /api/v1/version`). The app asks on start, when it comes on screen
+    and with the sync at most every 15 minutes. A
     newer server shows a card on the map with Download (the latest GitHub
     release) and Later (nothing more until a newer release). An app below the
     minimum shows "Update required" and does not sync (no uploads, no pulls)
@@ -132,7 +133,9 @@ with its own leaderboard.
   the leaderboard), your land in hectares, the Run button, a button to the
   leaderboard. A message of the moment always shows under the strip; other
   notices one at a time, by importance: an update, a missing permission, join
-  requests (newest first); "+N" unfolds the rest. "X took land from you" is tappable and moves the map to the land
+  requests (newest first); "+N" unfolds the rest. A chip tells about the sync
+  when there is something to say (runs waiting, "Sync failed · retrying"); a
+  tap syncs now. "X took land from you" is tappable and moves the map to the land
   lost. You show as "You" in your color everywhere (strip, leaderboard,
   badges, land story). Badges do not overlap: your own
   go first, then the largest land; zoomed out, small land has none. From
@@ -159,6 +162,8 @@ with its own leaderboard.
   the phone (as a notification would, at most every 2 s) and shows "Loop
   closed +4.99 ha"; after 10 s without a GPS fix the screen and the recording
   notification say "GPS lost", the screen with the time since the last fix.
+  When the phone's storage will not take the run's points, or the live loop
+  detection fails, the screen says so and the run records on.
 - Run summary: area claimed, from whom, shared with whom (each under its own
   heading; the first run of a group lists every partner, with a dispute per
   partner); the dispute names who keeps the overlap.
@@ -174,6 +179,12 @@ with its own leaderboard.
   (with the reason when the server refused it), shared with, dispute, "Ran
   with someone?", Delete (in red; the confirmation says what deleting does).
   Importing a run again opens its detail, marked "Already imported".
+- Import (from the map): a GPX file, or a run, walk or hike from Health
+  Connect. Before saving it asks "Import anyway?" when the run looks like a
+  ride (median moving speed above about 20 km/h, pauses left out) or covers
+  the same time as a run on the phone (at least half of the shorter one). A
+  session without its route (Garmin Connect writes none to Health Connect)
+  says so and points to exporting a GPX file in that app.
 - Feedback sheet (feedback mode): kind, words, picture with marks, run.
 - First start: name, color, invite code.
 - Update required: covers everything but a run being recorded and its
@@ -203,10 +214,17 @@ with its own leaderboard.
   track like a pause. Phone and server apply the same rule. The app asks
   (once, then at most daily while it matters) to exempt it from battery
   optimisation, with the system's one-tap prompt and the battery settings as
-  the fallback, and the background job reports a run whose
-  recording was stopped by the system ("Run interrupted").
-  Notifications by polling the server (platform JobScheduler) and posting local
-  notifications. No Play services, no Firebase.
+  the fallback, and a background job that needs no network, scheduled only
+  while a run records, reports a run whose recording was stopped by the
+  system ("Run interrupted"). No wake lock: the foreground location service
+  gets its fixes with the screen off. A run log write that fails or loop
+  geometry that throws never stops a recording, and a broken run or log file
+  is set aside instead of failing every start.
+  Notifications by polling the server (platform JobScheduler, only with an
+  account) and posting local notifications. No Play services, no Firebase.
+  On screen the app syncs every minute, backing off up to five minutes while
+  syncs fail; the version and the players are pulled when due, not every
+  time.
 - Backend: small Kotlin server (Ktor) with a database. It is the one place that
   decides who owns what.
 - Shared logic: loop detection, territory and scoring live in one Kotlin module

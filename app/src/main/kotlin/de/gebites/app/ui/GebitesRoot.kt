@@ -80,6 +80,8 @@ fun GebitesRoot(
     onAllowHealth: () -> Unit,
     onRetryHealth: () -> Unit,
     onHealthSession: (HealthSession) -> Unit,
+    onConfirmImport: () -> Unit,
+    onCancelImport: () -> Unit,
     onChangeColor: (Int) -> Unit,
     onRequestDispute: (Long) -> Unit,
     onConfirmDispute: () -> Unit,
@@ -296,6 +298,8 @@ fun GebitesRoot(
                         onAllowHealth = onAllowHealth,
                         onRetryHealth = onRetryHealth,
                         onSession = onHealthSession,
+                        onConfirm = onConfirmImport,
+                        onCancel = onCancelImport,
                     )
                 } else if (screen is Screen.RunDetail) {
                     BackHandler(onBack = onCloseRunDetail)

@@ -168,7 +168,10 @@ private class FakeApi : GebitesApi {
 
     override fun colors(): ColorUsageDto = ColorUsageDto(emptyList())
 
+    var playersCalls = 0
+
     override fun players(): List<PlayerDto> {
+        playersCalls++
         failPlayers?.let { throw it }
         return players
     }
@@ -445,15 +448,75 @@ class SyncEngineTest {
         engine.syncOnce()
         assertFalse(engine.updateRequired())
         assertEquals(listOf("a"), api.uploaded)
-        // A server without the route (404): the kept answer goes, nothing blocks
+        // A regular sync soon after does not ask again
         api.version = Result.success(VersionDto("0.9.0", "0.5.0"))
         engine.syncOnce()
+        assertEquals(1, api.versionCalls)
+        assertFalse(engine.updateRequired())
+        // Coming on screen asks
+        engine.wantFullSync()
+        engine.syncOnce()
         assertTrue(engine.updateRequired())
+        // A server without the route (404): the kept answer goes, nothing blocks
         api.version = Result.failure(ApiError.Http(404, "not_found"))
         saveRun("b", 2_000)
         engine.syncOnce()
         assertNull(syncStore.state.value.serverVersion)
         assertEquals(listOf("a", "b"), api.uploaded)
+    }
+
+    @Test
+    fun aQuietSyncSkipsTheVersionAndPlayersWhileFresh() {
+        val engine = engineAt("0.2.0")
+        api.version = Result.success(VersionDto("0.2.0", "0.1.0"))
+        engine.syncOnce()
+        assertEquals(1 to 1, api.versionCalls to api.playersCalls)
+        // A minute later: claims, links and join requests only
+        now += 60_000
+        engine.syncOnce()
+        assertEquals(1 to 1, api.versionCalls to api.playersCalls)
+        // A claim by a player not on the list: the players at once
+        api.claims = listOf(claimOf(1, playerId = "p9"))
+        now += 60_000
+        engine.syncOnce()
+        assertEquals(1 to 2, api.versionCalls to api.playersCalls)
+        // A link event by a player not on the list: the same
+        api.players = api.players + PlayerDto("p9", "Ida", 2)
+        api.links = listOf(LinkEventDto(1, "void", 1, null, "p8", now))
+        now += 60_000
+        engine.syncOnce()
+        assertEquals(1 to 3, api.versionCalls to api.playersCalls)
+        // Still not on the list: not pulled again every minute
+        now += 60_000
+        engine.syncOnce()
+        assertEquals(1 to 3, api.versionCalls to api.playersCalls)
+        // Due again after their time
+        now += 15 * 60_000
+        engine.syncOnce()
+        assertEquals(2 to 4, api.versionCalls to api.playersCalls)
+        // Sync now asks for everything
+        now += 1_000
+        engine.wantFullSync()
+        engine.syncOnce()
+        assertEquals(3 to 5, api.versionCalls to api.playersCalls)
+    }
+
+    @Test
+    fun failuresAreClassedAndLastUntilASyncGoesThrough() {
+        saveRun("a", 1_000)
+        api.failUpload = { ApiError.Http(502, "http_502") }
+        engine.syncOnce()
+        assertEquals(SyncStatus.Failed(SyncFailure.Server, 10_000), engine.status.value)
+        now = 20_000
+        api.failUpload = { ApiError.Http(403, "forbidden") }
+        engine.syncOnce()
+        assertEquals(SyncStatus.Failed(SyncFailure.Refused, 10_000), engine.status.value)
+        api.failUpload = { ApiError.Network(IOException("down")) }
+        engine.syncOnce()
+        assertEquals(SyncStatus.Failed(SyncFailure.Network, 10_000), engine.status.value)
+        api.failUpload = { null }
+        engine.syncOnce()
+        assertEquals(SyncStatus.Idle, engine.status.value)
     }
 
     @Test
@@ -481,7 +544,7 @@ class SyncEngineTest {
         api.failUpload = { if (it == "b") ApiError.Network(IOException("down")) else null }
         engine.syncOnce()
         assertEquals(listOf("a"), api.uploaded)
-        assertEquals(SyncStatus.Offline(10_000), engine.status.value)
+        assertEquals(SyncStatus.Failed(SyncFailure.Network, 10_000), engine.status.value)
         assertEquals(
             listOf("b", "c"),
             syncStore.state.value
@@ -493,7 +556,8 @@ class SyncEngineTest {
         now = 20_000
         api.failUpload = { ApiError.Http(503, "http_503") }
         engine.syncOnce()
-        assertEquals(SyncStatus.Offline(10_000), engine.status.value)
+        // Now the server's fault; still failing since the first one
+        assertEquals(SyncStatus.Failed(SyncFailure.Server, 10_000), engine.status.value)
         api.failUpload = { null }
         engine.syncOnce()
         assertEquals(listOf("a", "b", "c"), api.uploaded)
@@ -551,7 +615,8 @@ class SyncEngineTest {
                 .pending(runStore.runs.value)
                 .map { it.id },
         )
-        assertEquals(SyncStatus.Offline(10_000), engine.status.value)
+        // A 4xx the server did not mean as "never": refused, the run waits for the next try
+        assertEquals(SyncStatus.Failed(SyncFailure.Refused, 10_000), engine.status.value)
         // The pull still ran
         assertEquals(1, claimLog.lastSeq)
         assertEquals(api.players, syncStore.state.value.players)
@@ -1054,10 +1119,10 @@ class SyncEngineTest {
         assertEquals(now, engine.lastOkMs.value)
         assertEquals(listOf(bobAsks()), syncStore.state.value.joinRequests)
         assertEquals(1, notifier.shown.size)
-        // No answer at all is offline, as before
+        // No answer at all is a network failure, as before
         api.failRequests = ApiError.Network(IOException("gone"))
         engine.syncOnce()
-        assertIs<SyncStatus.Offline>(engine.status.value)
+        assertEquals(SyncFailure.Network, assertIs<SyncStatus.Failed>(engine.status.value).reason)
     }
 
     @Test

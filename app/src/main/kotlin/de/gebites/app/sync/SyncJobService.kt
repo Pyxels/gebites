@@ -8,15 +8,17 @@ import android.content.ComponentName
 import android.content.Context
 import de.gebites.app.graph
 import de.gebites.app.run.LocationService
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 
 /**
- * The background sync: uploads waiting runs, pulls the claims and notifies about land taken; it also notices a run
- * cut off by the process dying ("Run interrupted"). Platform JobScheduler (no WorkManager): every 15 minutes with any
- * network, kept across reboots.
+ * The background sync: uploads waiting runs, pulls the claims and notifies about land taken. Platform JobScheduler
+ * (no WorkManager): every 15 minutes with any network, kept across reboots, and only while this phone has an account
+ * (nothing to sync before).
  */
 object SyncJob {
     /** Also for `adb shell cmd jobscheduler run -f de.gebites.app 1`. */
@@ -38,33 +40,94 @@ object SyncJob {
                 .build()
         scheduler.schedule(job)
     }
+
+    /** No account (any more): no job. */
+    fun cancel(context: Context) {
+        context.getSystemService(JobScheduler::class.java)?.cancel(ID)
+    }
 }
 
 /**
- * Runs one sync per [SyncJob] in the app scope, after the start-up loading; a thin wrapper around [SyncEngine]. First
- * it checks for a run that still records without its location service: the process died (the service flag lives in
- * the process), so the run was restored here and the player is told to open the app.
+ * "Run interrupted" without a network: while a run records, a job every 15 minutes with no constraints checks that
+ * its location service still runs. The process dying takes the service (and its flag) along; the job starts the
+ * process again, which restores the run, and tells the player to open the app. Kept across reboots (a reboot
+ * interrupts a run too); cancelled once no run records.
+ */
+object RunWatchJob {
+    /** Also for `adb shell cmd jobscheduler run -f de.gebites.app 2`. */
+    const val ID = 2
+
+    private val PERIOD_MS = TimeUnit.MINUTES.toMillis(15)
+    private val FLEX_MS = TimeUnit.MINUTES.toMillis(5)
+
+    /** Schedules the job unless it already is; call off the main thread. */
+    fun schedule(context: Context) {
+        val scheduler = context.getSystemService(JobScheduler::class.java) ?: return
+        if (scheduler.getPendingJob(ID) != null) return
+        val job =
+            JobInfo
+                .Builder(ID, ComponentName(context, SyncJobService::class.java))
+                .setPeriodic(PERIOD_MS, FLEX_MS)
+                .setPersisted(true)
+                .build()
+        scheduler.schedule(job)
+    }
+
+    fun cancel(context: Context) {
+        context.getSystemService(JobScheduler::class.java)?.cancel(ID)
+    }
+}
+
+/**
+ * Runs [SyncJob] and [RunWatchJob] in the app scope; a thin wrapper. Both first check for a run that still records
+ * without its location service ("Run interrupted"); the sync job then syncs, after the start-up loading.
  */
 class SyncJobService : JobService() {
-    private var running: Job? = null
+    /** Both jobs can run at once: each by its id. */
+    private val running = RunningJobs()
 
     override fun onStartJob(params: JobParameters): Boolean {
         val graph = graph
-        running =
-            graph.appScope.launch {
+        val job =
+            graph.appScope.launch(start = CoroutineStart.LAZY) {
                 graph.recorder.isRestored.first { it }
                 graph.interruptNotifier.check(graph.recorder.state.value, LocationService.running, graph.foreground)
-                graph.ready.await()
-                graph.sync.syncNow()
+                if (params.jobId == SyncJob.ID) {
+                    graph.ready.await()
+                    graph.sync.syncNow()
+                }
                 jobFinished(params, false)
             }
+        running.start(params.jobId, job)
         return true
     }
 
-    /** The system stops the job (network gone, time up): cancel, and run again later. */
+    /** The system stops the job (network gone, time up): cancel it (only this one), and run again later. */
     override fun onStopJob(params: JobParameters): Boolean {
-        running?.cancel()
-        running = null
+        running.stop(params.jobId)
         return true
     }
+}
+
+/** The coroutines of running jobs by job id: each removed when it ends, or cancelled by id. */
+class RunningJobs {
+    private val jobs = ConcurrentHashMap<Int, Job>()
+
+    /** Registers [job] under [id] (cancelling one left there) and starts it. */
+    fun start(
+        id: Int,
+        job: Job,
+    ) {
+        jobs.put(id, job)?.cancel()
+        job.invokeOnCompletion { jobs.remove(id, job) }
+        job.start()
+    }
+
+    /** Cancels and forgets the job [id], if one runs. */
+    fun stop(id: Int) {
+        jobs.remove(id)?.cancel()
+    }
+
+    /** The ids running now. */
+    fun ids(): Set<Int> = jobs.keys.toSet()
 }

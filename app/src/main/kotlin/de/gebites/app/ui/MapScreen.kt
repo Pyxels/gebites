@@ -343,12 +343,12 @@ private fun SyncChip(
                 stringResource(R.string.sync_running)
             }
 
-            status is SyncStatus.Offline && pending > 0 -> {
-                pluralStringResource(R.plurals.sync_offline_pending, pending, pending)
+            status is SyncStatus.Failed && pending > 0 -> {
+                pluralStringResource(R.plurals.sync_failed_pending, pending, pending)
             }
 
-            status is SyncStatus.Offline -> {
-                stringResource(R.string.sync_offline)
+            status is SyncStatus.Failed -> {
+                stringResource(R.string.sync_failed)
             }
 
             status == SyncStatus.Idle && pending > 0 -> {

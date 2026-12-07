@@ -39,7 +39,7 @@ fun collectDiagnostics(
         zone = ZoneId.systemDefault().id,
         screen = screen,
         syncStatus = sync.trailName(),
-        offlineSinceMs = (sync as? SyncStatus.Offline)?.sinceMs,
+        offlineSinceMs = (sync as? SyncStatus.Failed)?.sinceMs,
         lastSyncOkMs = lastSyncOkMs,
         pendingRuns = pendingRuns,
         runState = run.trailName(),

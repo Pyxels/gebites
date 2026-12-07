@@ -4,6 +4,7 @@ import de.gebites.app.run.RecordingState
 import de.gebites.app.sync.SyncStatus
 import de.gebites.app.ui.Screen
 import de.gebites.app.ui.UiState
+import java.util.Locale
 
 /** What the trail watches of the screens, in its fixed words. */
 data class TrailView(
@@ -38,11 +39,14 @@ fun RecordingState.trailName(): String =
         is RecordingState.Recording -> if (paused) "paused" else "recording"
     }
 
-/** The sync in the trail's words. Idle and Running are both ok, so the sync every minute does not fill the trail. */
+/**
+ * The sync in the trail's words. Idle and Running are both ok, so the sync every minute does not fill the trail; a
+ * failure says its class ("failed-network", "failed-server", "failed-refused", "failed-unexpected").
+ */
 fun SyncStatus.trailName(): String =
     when (this) {
         SyncStatus.Idle, SyncStatus.Running -> "ok"
-        is SyncStatus.Offline -> "offline"
+        is SyncStatus.Failed -> "failed-" + reason.name.lowercase(Locale.ROOT)
         SyncStatus.Unauthorized -> "unauthorized"
     }
 

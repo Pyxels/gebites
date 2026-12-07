@@ -118,6 +118,14 @@ private fun ColumnScope.SummaryBody(
             style = MaterialTheme.typography.titleLarge,
             color = colors.ink,
         )
+    } else if (summary.loopsUnknown) {
+        // The phone could not count them: not "No loop closed", the upload tells
+        Text(
+            stringResource(R.string.loops_on_upload),
+            style = MaterialTheme.typography.headlineMedium,
+            color = colors.ink,
+        )
+        if (status == SummaryStatus.Pending) WaitingPill()
     } else if (summary.loops > 0 && allYours(facts)) {
         // A loop inside your own land: nothing new, nobody notified
         Text(
@@ -145,17 +153,25 @@ private fun ColumnScope.SummaryBody(
         )
     }
     Text(
-        pluralStringResource(
-            R.plurals.summary_stats,
-            summary.loops,
-            formatKm(summary.distanceM),
-            formatDuration(summary.durationMs),
-            summary.loops,
-        ),
+        if (summary.loopsUnknown) {
+            stringResource(
+                R.string.summary_stats_plain,
+                formatKm(summary.distanceM),
+                formatDuration(summary.durationMs),
+            )
+        } else {
+            pluralStringResource(
+                R.plurals.summary_stats,
+                summary.loops,
+                formatKm(summary.distanceM),
+                formatDuration(summary.durationMs),
+                summary.loops,
+            )
+        },
         style = MaterialTheme.typography.bodyLarge,
         color = colors.ink,
     )
-    if (summary.loops == 0 && status !is SummaryStatus.Rejected) {
+    if (summary.loops == 0 && !summary.loopsUnknown && status !is SummaryStatus.Rejected) {
         Text(
             stringResource(R.string.no_loop_hint),
             style = MaterialTheme.typography.bodyMedium,

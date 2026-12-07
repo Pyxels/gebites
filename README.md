@@ -37,7 +37,8 @@ an Android 10 (or newer) phone and open it. Android asks you to allow "install
 unknown apps" for the browser or file manager once. Updates install over the
 old version the same way; your runs and account stay.
 
-The app asks the server for its version when it starts and after each sync.
+The app asks the server for its version when it starts, when it comes on
+screen and with the sync at most every 15 minutes.
 When the server runs a newer release, the map shows "gebites 0.5.0 is
 available" with **Download** (the latest release on GitHub) and **Later**,
 which hides it until the next release. When the server no longer serves your
@@ -122,8 +123,11 @@ deleted runs count from the start, as they do for points.
   the standings) always show whether battery optimisation is on and background
   use is restricted, with the same button and links.
 - If Android stops the app anyway, the run is kept. Opening the app resumes
-  it, and the background sync posts "Run interrupted: tap to resume" when it
-  finds such a run. The Run screen says "GPS lost" with the time since the
+  it, and while a run records a background check every 15 minutes (it needs
+  no network) posts "Run interrupted: tap to resume" when it finds such a run.
+  When the phone's storage will not take the run's points, the Run screen says
+  so: the run records on and is saved on Stop, but closing the app before that
+  loses the recent points. The Run screen says "GPS lost" with the time since the
   last fix once none came for 10 seconds (also after a pause, as long as fixes
   came during it); the recording notification says so too, and "Location off"
   when location is switched off.
@@ -214,10 +218,26 @@ the last 24 hours:
   each route is read only when you pick it and allow it. A gap of more than
   two minutes in a route counts as a pause.
 
+Before saving, the app asks when the run looks like a ride ("This looks like a
+ride (23 km/h). Import anyway?", from a median moving speed above about
+20 km/h, pauses left out) or covers the same time as a run already on the
+phone (at least half of the shorter one): **Import** goes on, **Cancel** saves
+nothing.
+
+Some apps write their sessions to Health Connect without the route (Garmin
+Connect does): the app says so, and to export the activity as GPX in that app
+and import the file instead.
+
 Importing the same file or session again does nothing new: it opens the run's
 detail, marked "Already imported". A deleted one is not imported again.
 
 ### Notifications
+
+While the app is on screen it syncs every minute; when that fails (offline,
+the server down) the map's chip says "Sync failed · retrying" and the app
+waits longer between tries, up to five minutes, and tries again at once when
+the network comes back or the app comes on screen. Without an account there
+is no background sync.
 
 The app syncs in the background about every 15 minutes and tells you when
 someone takes your land ("Ann took 3.20 ha from you", or "Ann and Bob took

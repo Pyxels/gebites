@@ -24,13 +24,17 @@ enum class HealthStatus {
 /** The on-foot session types listed for import (a nudge, not enforcement: GPX import takes anything). */
 enum class SessionType { Run, Walk, Hike }
 
-/** An exercise session of the last 24 hours. [source] is the writing app's label, or its package name. */
+/**
+ * An exercise session of the last 24 hours. [source] is the writing app's label, or its package name; [appLabel] the
+ * label only, null when the app is not visible to gebites (then texts about the app stay generic).
+ */
 data class HealthSession(
     val id: String,
     val type: SessionType,
     val startMs: Long,
     val endMs: Long,
     val source: String,
+    val appLabel: String? = null,
 )
 
 /** The route of a session. */
@@ -73,7 +77,7 @@ class HealthConnectSource(
                 ExerciseSessionRecord::class,
                 TimeRangeFilter.between(now.minusMillis(LOOKBACK_MS), now),
             )
-        val labels = HashMap<String, String>()
+        val labels = HashMap<String, String?>()
         return client
             .readRecords(request)
             .records
@@ -81,12 +85,14 @@ class HealthConnectSource(
             .mapNotNull { record ->
                 val type = typeOf(record.exerciseType) ?: return@mapNotNull null
                 val pkg = record.metadata.dataOrigin.packageName
+                val label = labels.getOrPut(pkg) { labelOf(pkg) }
                 HealthSession(
                     id = record.metadata.id,
                     type = type,
                     startMs = record.startTime.toEpochMilli(),
                     endMs = record.endTime.toEpochMilli(),
-                    source = labels.getOrPut(pkg) { labelOf(pkg) },
+                    source = label ?: pkg,
+                    appLabel = label,
                 )
             }.sortedByDescending { it.endMs }
     }
@@ -101,13 +107,13 @@ class HealthConnectSource(
         }
     }
 
-    private fun labelOf(pkg: String): String =
+    /** The app's label; null when it is not visible to this app (package visibility) or uninstalled. */
+    private fun labelOf(pkg: String): String? =
         try {
             val pm = context.packageManager
-            pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString()
+            pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString().takeIf { it.isNotBlank() }
         } catch (_: PackageManager.NameNotFoundException) {
-            // Not visible to this app (package visibility) or uninstalled
-            pkg
+            null
         }
 
     companion object {

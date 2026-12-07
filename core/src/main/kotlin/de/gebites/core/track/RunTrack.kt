@@ -17,8 +17,17 @@ import de.gebites.core.loop.LoopTracker
  */
 class RunTrack(
     /** Null: filtering only. */
-    val tracker: LoopTracker? = LoopTracker(),
+    tracker: LoopTracker? = LoopTracker(),
+    /**
+     * Null (the default, final detection): an exception of the tracker goes to the caller. Else the live preview's
+     * guard: a tracker that throws (geometry JTS cannot handle) is dropped and this is called once; the point stays
+     * kept, and filtering and segments go on as before, so the recording does too, only without loops.
+     */
+    private val onTrackerFailed: ((RuntimeException) -> Unit)? = null,
 ) {
+    /** The loop detection; null for filtering only, or after it failed (see [onTrackerFailed]). */
+    var tracker: LoopTracker? = tracker
+        private set
     private val filter = TrackFilter()
     private var pendingBreak = false
 
@@ -45,17 +54,40 @@ class RunTrack(
         if (!filter.accept(p)) return DROPPED
         // Over the cap the gap stays bridged: the server refuses more segment starts
         val gap = previous != null && starts.size < ApiLimits.MAX_SEGMENTS && TrackFilter.breaksGap(previous, p)
+        var breakTracker = false
         if (pendingBreak || gap) {
             pendingBreak = false
             // A pause before the first point splits nothing
             if (size > 0) {
                 starts += size
-                tracker?.breakSegment()
+                breakTracker = true
             }
         }
+        // Kept from here on, whatever the tracker does
         size++
-        val loop = tracker?.add(p)
+        val loop = track(p, breakTracker)
         return if (loop == null) KEPT else Added(true, loop)
+    }
+
+    /** Feeds the kept [p] to the tracker (after a segment break when [breakFirst]); see [onTrackerFailed]. */
+    private fun track(
+        p: TrackPoint,
+        breakFirst: Boolean,
+    ): Loop? {
+        val t = tracker ?: return null
+        val failed = onTrackerFailed
+        if (failed == null) {
+            if (breakFirst) t.breakSegment()
+            return t.add(p)
+        }
+        return try {
+            if (breakFirst) t.breakSegment()
+            t.add(p)
+        } catch (e: RuntimeException) {
+            tracker = null
+            failed(e)
+            null
+        }
     }
 
     /**

@@ -24,6 +24,8 @@
     <string name="resume">Resume</string>
     <string name="paused">Paused</string>
     <string name="pause_limit">This run has 1,000 breaks (pauses and GPS gaps), the most a run can. It records on until you stop it.</string>
+    <string name="run_log_failing">The phone\'s storage won\'t take the run\'s points right now. It records on and is saved when you stop, but if the app is closed before that, recent points are lost.</string>
+    <string name="loop_preview_off">Loops can\'t be shown for this run. It records on, and its land is worked out when it uploads.</string>
     <string name="run_full">This run holds the most points a run can have. Stop it to save it.</string>
     <string name="stop_confirm_title">Stop and save this run?</string>
     <string name="km_value">%1$s km</string>
@@ -67,6 +69,8 @@
     <string name="shared_heading">Shared with</string>
     <string name="ha_value">%1$s ha</string>
     <string name="no_loop">No loop closed</string>
+    <string name="loops_on_upload">Loops are worked out when the run uploads</string>
+    <string name="summary_stats_plain">%1$s km · %2$s</string>
     <string name="no_loop_hint">Come back within 25 m of your track to claim the land inside.</string>
     <string name="done">Done</string>
     <string name="first_start_title">Join gebites</string>
@@ -115,15 +119,15 @@
     <string name="rejected_too_large">This run is too large for the server, so it can\'t claim land.</string>
     <string name="rejected_run_conflict">Another player uploaded a run with the same id, so this one can\'t claim land.</string>
     <string name="sync_running">Syncing…</string>
-    <plurals name="sync_offline_pending">
-        <item quantity="one">Offline · %d run waiting</item>
-        <item quantity="other">Offline · %d runs waiting</item>
+    <plurals name="sync_failed_pending">
+        <item quantity="one">Sync failed · %d run waiting</item>
+        <item quantity="other">Sync failed · %d runs waiting</item>
     </plurals>
     <plurals name="sync_pending">
         <item quantity="one">%d run waiting for upload</item>
         <item quantity="other">%d runs waiting for upload</item>
     </plurals>
-    <string name="sync_offline">Offline</string>
+    <string name="sync_failed">Sync failed · retrying</string>
     <string name="sync_now">Sync now</string>
     <string name="unauthorized">This phone is no longer known to the server</string>
     <string name="join_again">Join again</string>
@@ -168,7 +172,10 @@
     <string name="import_error_future">The track\'s times lie in the future</string>
     <string name="import_error_read">The file could not be read</string>
     <string name="import_error_save">The run could not be saved</string>
-    <string name="import_error_no_route">This session has no route</string>
+    <string name="import_error_no_route">The app that recorded this session didn\'t share its route with Health Connect. Export the activity as a GPX file in that app and import it under GPX file.</string>
+    <string name="import_error_no_route_app">%1$s didn\'t share this session\'s route with Health Connect. Export the activity as GPX in %1$s and import it under GPX file.</string>
+    <string name="import_fast_confirm">This looks like a ride (%1$d km/h). Import anyway?</string>
+    <string name="import_duplicate_confirm">You already recorded a run at this time (%1$s). Import anyway?</string>
     <string name="import_error_route_denied">Route access was not allowed</string>
     <string name="import_error_health">Health Connect did not answer. Try again.</string>
     <string name="health_rationale_title">Health Connect in gebites</string>

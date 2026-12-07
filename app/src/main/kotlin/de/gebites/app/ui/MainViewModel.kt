@@ -8,13 +8,17 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import de.gebites.app.AppGraph
 import de.gebites.app.BuildConfig
+import de.gebites.app.LastGood
 import de.gebites.app.account.Identity
 import de.gebites.app.account.IdentityStore
+import de.gebites.app.guarded
 import de.gebites.app.imports.HealthConnectSource
 import de.gebites.app.imports.HealthSession
 import de.gebites.app.imports.HealthStatus
+import de.gebites.app.imports.ImportChecks
 import de.gebites.app.imports.ImportError
 import de.gebites.app.imports.ImportResult
+import de.gebites.app.imports.ImportWarning
 import de.gebites.app.imports.RoutePoint
 import de.gebites.app.imports.RouteRead
 import de.gebites.app.imports.RunImporter
@@ -31,6 +35,7 @@ import de.gebites.app.run.RecordingState
 import de.gebites.app.run.RunRecorder
 import de.gebites.app.run.RunStore
 import de.gebites.app.run.StopResult
+import de.gebites.app.runInOrder
 import de.gebites.app.sync.DeleteOutcome
 import de.gebites.app.sync.DisputeOutcome
 import de.gebites.app.sync.JoinOutcome
@@ -233,6 +238,8 @@ data class RunSummary(
     val trackSegmentStarts: List<Int> = emptyList(),
     val status: SummaryStatus,
     val kind: SummaryKind = SummaryKind.Recorded,
+    /** The phone could not count the loops (geometry it cannot handle): the upload tells. */
+    val loopsUnknown: Boolean = false,
 )
 
 /** Why joining did not work. */
@@ -378,7 +385,8 @@ data class UiState(
 /** A saved run as stopped, with the phone's preview of its claim (null without a loop). */
 private class SummaryDraft(
     val run: RecordedRun,
-    val loops: Int,
+    /** Null: unknown (the detection failed); the server's count follows on upload. */
+    val loops: Int?,
     val preview: ClaimEffect?,
     val kind: SummaryKind,
 )
@@ -414,6 +422,10 @@ data class ImportUi(
     val working: Boolean = false,
     val error: ImportError? = null,
     val health: HealthUi = HealthUi.Checking,
+    /** With [ImportError.NoRoute]: the label of the app that wrote the session, null when unknown. */
+    val noRouteApp: String? = null,
+    /** The question before the run is saved (a ride? a run I have?): Import or Cancel. */
+    val confirm: ImportWarning? = null,
 )
 
 private const val MESSAGE_MS = 3_000L
@@ -451,6 +463,11 @@ class MainViewModel(
     /** Whether the claim log, the sync file and the runs are loaded from disk (false at first after a cold start). */
     private val loaded: Flow<Boolean> = flowOf(true),
 ) : ViewModel() {
+    /** The last land, score, runs and "My runs" made well: what shows when making them fails (see [LastGood]). */
+    private val lastTerritory = LastGood<TerritoryRender>()
+    private val lastScore = LastGood<ScoreUi>()
+    private val lastHomeRuns = LastGood<HomeRuns>()
+    private val lastMyRuns = LastGood<List<MyRunUi>>()
     private val message = MutableStateFlow<UiMessage?>(null)
     private val permissionProblem = MutableStateFlow<PermissionProblem?>(null)
     private val summaryDraft = MutableStateFlow<SummaryDraft?>(null)
@@ -490,7 +507,10 @@ class MainViewModel(
     private var healthJob: Job? = null
 
     /** The session waiting for Health Connect's route consent. Main thread only. */
-    private var consentSession: String? = null
+    private var consentSession: HealthSession? = null
+
+    /** An import built but not saved, with the questions still to ask ([ImportUi.confirm] shows the first). */
+    private var importDraft: Pair<RecordedRun, List<ImportWarning>>? = null
 
     /** The Import screen's state. */
     val importUi: StateFlow<ImportUi> = mutableImport
@@ -501,6 +521,12 @@ class MainViewModel(
     private var messageJob: Job? = null
     private var checkJob: Job? = null
     private var stopping = false
+
+    /**
+     * Start, Pause, Resume and Stop, one after the other in the order tapped (each writes the run log, so off the main
+     * thread): a quick Pause then Resume can never arrive at the recorder the other way round.
+     */
+    private val recorderOps = Channel<suspend () -> Unit>(Channel.UNLIMITED)
 
     /**
      * The registration id sent with Join, kept while server, name and colour stay the same: a retry after a lost
@@ -522,11 +548,9 @@ class MainViewModel(
     private val territory =
         combine(claimLog.state, owners, loaded) { state, owners, ready ->
             if (ready) {
-                TerritoryRender.of(
-                    state.territory,
-                    owners,
-                    renderVersion.incrementAndGet(),
-                )
+                lastTerritory.of("Territory", { TerritoryRender.EMPTY }) {
+                    TerritoryRender.of(state.territory, owners, renderVersion.incrementAndGet())
+                }
             } else {
                 TerritoryRender.EMPTY
             }
@@ -566,7 +590,13 @@ class MainViewModel(
     /** The standings strip at the history time, every player with a row as on the live map (empty out of history). */
     private val historyStandings: Flow<List<StandingUi>> =
         combine(historyShown, history.at, claimLog.state, owners) { open, at, state, owners ->
-            if (open) historyStrip(state.timeline, at, owners.meId, owners::resolve, owners.ids) else emptyList()
+            if (open) {
+                guarded("History standings", emptyList()) {
+                    historyStrip(state.timeline, at, owners.meId, owners::resolve, owners.ids)
+                }
+            } else {
+                emptyList()
+            }
         }.flowOn(Dispatchers.Default)
             .conflate()
 
@@ -605,10 +635,13 @@ class MainViewModel(
         pendingRuns
             .map { runs ->
                 runs.map { run ->
+                    // One run whose geometry fails previews nothing (cached, so it is not tried again)
                     run to
-                        claimCache.getOrPut(
-                            run.id,
-                        ) { LoopDetector.claimGeometry(LoopDetector.detect(run.points, run.segmentStarts)) }
+                        claimCache.getOrPut(run.id) {
+                            guarded("Claim preview of run ${run.id}", Geo.EMPTY) {
+                                LoopDetector.claimGeometry(LoopDetector.detect(run.points, run.segmentStarts))
+                            }
+                        }
                 }
             }.flowOn(Dispatchers.Default)
 
@@ -621,8 +654,8 @@ class MainViewModel(
                 summaryDraft.compareAndSet(draft, null)
                 return@combine null
             }
-            draft?.toSummary(data, owners, claims, clock())
-        }
+            draft?.let { guarded("Summary", null) { it.toSummary(data, owners, claims, clock()) } }
+        }.flowOn(Dispatchers.Default)
 
     private val joinRequests =
         combine(syncStore.state, claimLog.state, owners, minuteTicks(clock)) { data, claims, owners, now ->
@@ -632,7 +665,7 @@ class MainViewModel(
                     r.id,
                     owners.resolve(r.fromPlayerId),
                     claims.claimsBySeq[r.toClaimSeq]?.acceptedAtMs ?: r.createdAtMs,
-                    JoinNotices.overlapM2(claims, r),
+                    guarded("Join request overlap", 0.0) { JoinNotices.overlapM2(claims, r) },
                 )
             }
         }.distinctUntilChanged()
@@ -662,15 +695,17 @@ class MainViewModel(
                 runDetailId.compareAndSet(id, null)
                 return@combine null
             }
-            val loops = data.results[run.id]?.loops ?: loopCache.getOrPut(run.id) { localClaim(run).first }
-            val land =
-                runLand(
-                    run,
-                    data,
-                    claims,
-                    synced = { claim -> landCache.getOrPut(claim.seq) { GeoCodec.fromCoords(claim.coordinates) } },
-                ) { localClaim(run).second }
-            DetailBase(run, data, claims, owners, loops, land, heldNowM2(run, data, claims, owners, land))
+            guarded("Run detail of ${run.id}", null) {
+                val loops = data.results[run.id]?.loops ?: loopCache.getOrPut(run.id) { localClaim(run).first }
+                val land =
+                    runLand(
+                        run,
+                        data,
+                        claims,
+                        synced = { claim -> landCache.getOrPut(claim.seq) { GeoCodec.fromCoords(claim.coordinates) } },
+                    ) { localClaim(run).second }
+                DetailBase(run, data, claims, owners, loops, land, heldNowM2(run, data, claims, owners, land))
+            }
         }.flowOn(Dispatchers.Default)
 
     /** The open run detail, as it stands: null when none is open or its run file is gone (it was deleted). */
@@ -678,8 +713,19 @@ class MainViewModel(
         combine(runDetailBase, minuteTicks(clock), deleting.ids, alreadyImportedId) { base, now, busy, again ->
             base?.let {
                 val deleting = it.run.id in busy
-                buildRunDetail(it.run, it.data, it.claims, it.owners, now, deleting, it.loops, it.land, it.heldNowM2)
-                    .copy(alreadyImported = again == it.run.id)
+                guarded("Run detail of ${it.run.id}", null) {
+                    buildRunDetail(
+                        it.run,
+                        it.data,
+                        it.claims,
+                        it.owners,
+                        now,
+                        deleting,
+                        it.loops,
+                        it.land,
+                        it.heldNowM2,
+                    ).copy(alreadyImported = again == it.run.id)
+                }
             }
         }.distinctUntilChanged()
             .flowOn(Dispatchers.Default)
@@ -701,13 +747,15 @@ class MainViewModel(
             // (the next frame follows within a frame gap), which only shows in names and areas looked up by seq
             val frame = shownFrame?.takeIf { open }
             val story =
-                if (frame != null) {
-                    // In history: the story up to the time shown, on the land shown
-                    val holdings = frame.history.pointHistory(tap.lon, tap.lat, frame.index)
-                    buildLandStory(holdings, claims, runs, owners, frame.render.territory, tap.lon, tap.lat)
-                } else {
-                    val holdings = claims.history.pointHistory(tap.lon, tap.lat)
-                    buildLandStory(holdings, claims, runs, owners, claims.territory, tap.lon, tap.lat, pending)
+                guarded("Land story", null) {
+                    if (frame != null) {
+                        // In history: the story up to the time shown, on the land shown
+                        val holdings = frame.history.pointHistory(tap.lon, tap.lat, frame.index)
+                        buildLandStory(holdings, claims, runs, owners, frame.render.territory, tap.lon, tap.lat)
+                    } else {
+                        val holdings = claims.history.pointHistory(tap.lon, tap.lat)
+                        buildLandStory(holdings, claims, runs, owners, claims.territory, tap.lon, tap.lat, pending)
+                    }
                 }
             if (story == null) landTap.compareAndSet(tap, null)
             story
@@ -721,15 +769,17 @@ class MainViewModel(
     private val lostLand: Flow<LostLand> =
         combine(claimLog.state, owners, pendingLand, hourTicks(clock)) { claims, owners, pending, now ->
             val me = owners.meId ?: return@combine LostLand()
-            val lost = claims.history.lostLand(me, now - LOST_WINDOW_MS, claims.territory, pending)
-            if (lost.isEmpty) {
-                LostLand()
-            } else {
-                val env = lost.envelopeInternal
-                LostLand(
-                    outlineFeatures(lost, owners.resolve(me).color).toJson(),
-                    listOf(env.minX, env.minY, env.maxX, env.maxY),
-                )
+            guarded("Land lost", LostLand()) {
+                val lost = claims.history.lostLand(me, now - LOST_WINDOW_MS, claims.territory, pending)
+                if (lost.isEmpty) {
+                    LostLand()
+                } else {
+                    val env = lost.envelopeInternal
+                    LostLand(
+                        outlineFeatures(lost, owners.resolve(me).color).toJson(),
+                        listOf(env.minX, env.minY, env.maxX, env.maxY),
+                    )
+                }
             }
         }.distinctUntilChanged()
             .flowOn(Dispatchers.Default)
@@ -748,7 +798,9 @@ class MainViewModel(
     /** The runs the home map draws, the one its camera frames, and whether they are loaded. */
     private val homeRuns: Flow<HomeRuns> =
         combine(runStore.runs, syncStore.state, claimLog.state, loaded) { runs, data, claims, ready ->
-            HomeRuns(mapRuns(runs, data, claims), cameraRun(runs, data, claims), ready)
+            lastHomeRuns.of("Home runs", { HomeRuns(emptyList(), null, ready) }) {
+                HomeRuns(mapRuns(runs, data, claims), cameraRun(runs, data, claims), ready)
+            }
         }.distinctUntilChanged()
             .flowOn(Dispatchers.Default)
 
@@ -840,6 +892,8 @@ class MainViewModel(
                 before = now
             }
         }
+        // The recorder calls, in order
+        viewModelScope.launch { recorderOps.runInOrder() }
         // An emptied log (another server, a reset) leaves no history to show
         viewModelScope.launch { claimLog.state.collect { history.logChanged(it.history) } }
         // Land taken while the app is open: a notice on the map instead of a notification
@@ -992,7 +1046,9 @@ class MainViewModel(
     /** The live score, recomputed on each new claim, player change and minute; apart from [ui] for the tick. */
     val score: StateFlow<ScoreUi> =
         combine(claimLog.state, owners, minuteTicks(clock)) { state, owners, now ->
-            buildScoreUi(state.timeline, now, owners.meId, owners::resolve, owners.ids)
+            lastScore.of("Score", { buildScoreUi(emptyList(), now, owners.meId, owners::resolve) }) {
+                buildScoreUi(state.timeline, now, owners.meId, owners::resolve, owners.ids)
+            }
         }.flowOn(Dispatchers.Default)
             .stateIn(
                 viewModelScope,
@@ -1026,34 +1082,48 @@ class MainViewModel(
         mutableBackgroundNotice.value = null
     }
 
-    /** Starts a run; true when it records now, so the caller starts the location service. */
-    fun startRun(): Boolean {
+    /** Queues [op] behind the recorder calls tapped before it. */
+    private fun onRecorder(op: suspend () -> Unit) {
+        recorderOps.trySend(op)
+    }
+
+    /** Starts a run; once it records, [onStarted] (on the main thread) starts the location service. */
+    fun startRun(onStarted: () -> Unit) {
         permissionProblem.value = null
         closeHistory()
         closeLand()
-        val started = recorder.start()
-        if (!started && recorder.state.value == RecordingState.Idle) show(UiMessage.StartFailed)
-        return started
+        onRecorder {
+            val started = withContext(Dispatchers.IO) { recorder.start() }
+            if (started) {
+                onStarted()
+            } else if (recorder.state.value == RecordingState.Idle) {
+                show(UiMessage.StartFailed)
+            }
+        }
     }
 
-    /** Pauses the run (a log line is written, so off the main thread). */
     fun pauseRun() {
-        viewModelScope.launch(Dispatchers.IO) { recorder.pause() }
+        onRecorder { withContext(Dispatchers.IO) { recorder.pause() } }
     }
 
     fun resumeRun() {
-        viewModelScope.launch(Dispatchers.IO) { recorder.resume() }
+        onRecorder { withContext(Dispatchers.IO) { recorder.resume() } }
     }
 
     fun stopRun() {
         if (stopping) return
         stopping = true
-        viewModelScope.launch {
+        onRecorder {
             val result = withContext(Dispatchers.IO) { recorder.stop() }
             stopping = false
             when (result) {
                 is StopResult.Saved -> {
-                    showSummary(result.run, result.loops.size, result.claim, SummaryKind.Recorded)
+                    if (result.loopsUnknown) {
+                        // The live detection had failed: the loops are found again, as for an import (guarded)
+                        showImported(result.run, SummaryKind.Recorded)
+                    } else {
+                        showSummary(result.run, result.loops.size, result.claim, SummaryKind.Recorded)
+                    }
                 }
 
                 StopResult.Discarded -> {
@@ -1070,7 +1140,7 @@ class MainViewModel(
     /** Shows the summary of a saved [run] with the preview of its [claim], and syncs. */
     private suspend fun showSummary(
         run: RecordedRun,
-        loops: Int,
+        loops: Int?,
         claim: MultiPolygon,
         kind: SummaryKind,
     ) {
@@ -1081,15 +1151,22 @@ class MainViewModel(
         sync.requestSync()
     }
 
-    /** [showSummary] for a run that comes without its loops (imports): they are detected here. */
+    /**
+     * [showSummary] for a run that comes without its loops (imports): they are detected here. Geometry that fails
+     * leaves them unknown: the summary says the upload works them out.
+     */
     private suspend fun showImported(
         run: RecordedRun,
         kind: SummaryKind,
     ) {
-        val loops = withContext(Dispatchers.Default) { LoopDetector.detect(run.points, run.segmentStarts) }
-        val claim =
-            claimCache[run.id] ?: withContext(Dispatchers.Default) { LoopDetector.claimGeometry(loops) }
-        showSummary(run, loops.size, claim, kind)
+        val (loops, claim) =
+            withContext(Dispatchers.Default) {
+                guarded<Pair<Int?, MultiPolygon>>("Loops of run ${run.id}", null to Geo.EMPTY) {
+                    val loops = LoopDetector.detect(run.points, run.segmentStarts)
+                    loops.size to (claimCache[run.id] ?: LoopDetector.claimGeometry(loops))
+                }
+            }
+        showSummary(run, loops, claim, kind)
     }
 
     /** What the run's claim would do on top of the land as this phone knows it: the summary until the sync. */
@@ -1140,7 +1217,10 @@ class MainViewModel(
             minuteTicks(clock),
             combine(deleteConfirm, deleting.ids, owners, ::Triple),
         ) { runs, data, claims, now, (confirm, busy, who) ->
-            MyRunsUi(buildMyRuns(runs, data, claims, now, busy, who), confirm)
+            MyRunsUi(
+                lastMyRuns.of("My runs", { emptyList() }) { buildMyRuns(runs, data, claims, now, busy, who) },
+                confirm,
+            )
         }.flowOn(Dispatchers.Default)
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), MyRunsUi())
 
@@ -1260,7 +1340,7 @@ class MainViewModel(
     fun openImport() {
         importOpen.value = true
         closeLand()
-        mutableImport.update { it.copy(error = null) }
+        mutableImport.update { it.copy(error = null, noRouteApp = null) }
         refreshHealth()
     }
 
@@ -1272,13 +1352,15 @@ class MainViewModel(
     fun closeImport() {
         importOpen.value = false
         healthJob?.cancel()
+        // A question left open: that import is cancelled
+        if (importDraft != null) cancelImport()
     }
 
     /** Imports the GPX file [open] gives (read on IO, at most [RunImporter.MAX_GPX_BYTES]). */
     fun importGpx(open: () -> InputStream?) {
         val me = identityStore.identity.value?.playerId ?: return
         if (mutableImport.value.working) return
-        mutableImport.update { it.copy(working = true, error = null) }
+        mutableImport.update { it.copy(working = true, error = null, noRouteApp = null) }
         viewModelScope.launch {
             val result =
                 withContext(Dispatchers.IO) {
@@ -1287,7 +1369,7 @@ class MainViewModel(
                         when {
                             bytes == null -> ImportResult.Failed(ImportError.ReadFailed)
                             bytes === TOO_LARGE -> ImportResult.Failed(ImportError.TooLarge)
-                            else -> importer.importGpx(bytes, me)
+                            else -> importer.prepareGpx(bytes, me)
                         }
                     } catch (_: IOException) {
                         ImportResult.Failed(ImportError.ReadFailed)
@@ -1349,7 +1431,7 @@ class MainViewModel(
     fun importHealthSession(session: HealthSession) {
         val me = identityStore.identity.value?.playerId ?: return
         if (mutableImport.value.working) return
-        mutableImport.update { it.copy(working = true, error = null) }
+        mutableImport.update { it.copy(working = true, error = null, noRouteApp = null) }
         viewModelScope.launch {
             val deleted = withContext(Dispatchers.IO) { importer.isDeletedHealth(session.id, me) }
             if (deleted) return@launch finishImport(ImportResult.Failed(ImportError.Deleted))
@@ -1367,16 +1449,17 @@ class MainViewModel(
                 }
             when (route) {
                 is RouteRead.Points -> {
-                    importRoute(session.id, route.points, me)
+                    importRoute(session, route.points, me)
                 }
 
                 RouteRead.NeedsConsent -> {
-                    consentSession = session.id
+                    consentSession = session
                     consentRequests.send(session.id)
                 }
 
+                // Garmin Connect, for one, writes sessions without their route: the text says what to do instead
                 RouteRead.NoRoute -> {
-                    finishImport(ImportResult.Failed(ImportError.NoRoute))
+                    finishImport(ImportResult.Failed(ImportError.NoRoute), session)
                 }
 
                 null -> {
@@ -1388,34 +1471,90 @@ class MainViewModel(
 
     /** Health Connect's consent dialog answered: the route's points, or null when it was not allowed. */
     fun onRouteConsent(points: List<RoutePoint>?) {
-        val id = consentSession ?: return
+        val session = consentSession ?: return
         consentSession = null
         val me = identityStore.identity.value?.playerId ?: return
         if (points == null) {
             mutableImport.update { it.copy(working = false, error = ImportError.RouteDenied) }
             return
         }
-        viewModelScope.launch { importRoute(id, points, me) }
+        viewModelScope.launch { importRoute(session, points, me) }
     }
 
     private suspend fun importRoute(
-        sessionId: String,
+        session: HealthSession,
         points: List<RoutePoint>,
         me: String,
     ) {
         val result =
             withContext(Dispatchers.IO) {
                 try {
-                    importer.importHealth(sessionId, points, me)
+                    importer.prepareHealth(session.id, points, me)
                 } catch (_: RuntimeException) {
                     ImportResult.Failed(ImportError.HealthFailed)
                 }
             }
-        finishImport(result)
+        finishImport(result, session)
     }
 
-    private suspend fun finishImport(result: ImportResult) {
+    /** Import on the question shown: the next question, or the run is saved. */
+    fun confirmImport() {
+        val (run, warnings) = importDraft ?: return
+        val rest = warnings.drop(1)
+        if (rest.isNotEmpty()) {
+            importDraft = run to rest
+            mutableImport.update { it.copy(confirm = rest.first()) }
+            return
+        }
+        importDraft = null
+        mutableImport.update { it.copy(confirm = null) }
+        viewModelScope.launch { saveImport(run) }
+    }
+
+    /** Cancel on the question shown: the run is not saved. */
+    fun cancelImport() {
+        importDraft = null
+        mutableImport.update { it.copy(working = false, confirm = null) }
+    }
+
+    private suspend fun saveImport(run: RecordedRun) {
+        val saved =
+            withContext(Dispatchers.IO) {
+                try {
+                    importer.save(run)
+                } catch (_: RuntimeException) {
+                    ImportResult.Failed(ImportError.SaveFailed)
+                }
+            }
+        finishImport(saved)
+    }
+
+    /** [result] of importing (from [session] when it came from Health Connect). */
+    private suspend fun finishImport(
+        result: ImportResult,
+        session: HealthSession? = null,
+    ) {
         when (result) {
+            // Built: asks first when it looks like a ride or like a run on this phone, else saves
+            is ImportResult.Ready -> {
+                val warnings =
+                    withContext(Dispatchers.Default) {
+                        guarded("Import checks", emptyList()) { ImportChecks.warnings(result.run, runStore.runs.value) }
+                    }
+                // Import was left meanwhile: nothing is saved behind the player's back
+                if (!importOpen.value) {
+                    importDraft = null
+                    mutableImport.update { it.copy(working = false, confirm = null) }
+                    return
+                }
+                if (warnings.isEmpty()) {
+                    saveImport(result.run)
+                } else {
+                    importDraft = result.run to warnings
+                    mutableImport.update { it.copy(confirm = warnings.first()) }
+                }
+            }
+
             is ImportResult.Imported -> {
                 showImported(result.run, SummaryKind.Imported)
                 mutableImport.update { it.copy(working = false) }
@@ -1431,7 +1570,8 @@ class MainViewModel(
             }
 
             is ImportResult.Failed -> {
-                mutableImport.update { it.copy(working = false, error = result.error) }
+                val app = session?.appLabel.takeIf { result.error == ImportError.NoRoute }
+                mutableImport.update { it.copy(working = false, error = result.error, noRouteApp = app) }
             }
         }
     }
@@ -1454,9 +1594,9 @@ class MainViewModel(
         (ui.value.update as? Verdict.UpdateAvailable)?.let { updateNotice.dismiss(it.latest) }
     }
 
-    /** The sync chip or a pull on the leaderboard. */
+    /** The sync chip or a pull on the leaderboard: everything, the version and the players included. */
     fun requestSync() {
-        sync.requestSync()
+        sync.requestSync(full = true)
     }
 
     /** Changes this player's colour; a notice says so when the server did not take it. */
@@ -1718,7 +1858,8 @@ private fun SummaryDraft.toSummary(
         runId = run.id,
         distanceM = run.distanceM,
         durationMs = run.movingMs,
-        loops = result?.loops ?: loops,
+        loops = result?.loops ?: loops ?: 0,
+        loopsUnknown = result == null && loops == null,
         facts = runClaimFacts(run.id, data, owners, claims, nowMs, preview),
         track = run.points,
         trackSegmentStarts = run.segmentStarts,

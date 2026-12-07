@@ -1,11 +1,10 @@
 package de.gebites.app.sync
 
-import android.annotation.SuppressLint
-import android.util.Log
 import de.gebites.app.account.Identity
 import de.gebites.app.account.IdentityStore
 import de.gebites.app.feedback.FeedbackQueue
 import de.gebites.app.feedback.FeedbackSender
+import de.gebites.app.logWarn
 import de.gebites.app.net.ApiError
 import de.gebites.app.net.GebitesApi
 import de.gebites.app.notify.JoinNotices
@@ -45,13 +44,42 @@ sealed interface SyncStatus {
 
     data object Running : SyncStatus
 
-    /** No answer from the server (or a 5xx) since [sinceMs]. */
-    data class Offline(
+    /** Syncs fail since [sinceMs], the last one for [reason]; the next sync tries again. */
+    data class Failed(
+        val reason: SyncFailure,
         val sinceMs: Long,
     ) : SyncStatus
 
     /** The server no longer knows this phone's token; only [SyncEngine.rejoin] leaves this state. */
     data object Unauthorized : SyncStatus
+}
+
+/** Why a sync failed, in classes short enough for the chip and the feedback details. */
+enum class SyncFailure {
+    /** No answer: offline, the server down or unreachable. */
+    Network,
+
+    /** The server (or a proxy before it) answered with a 5xx. */
+    Server,
+
+    /** The server answered, but would not take it (a 4xx other than 401, say a proxy's 413). */
+    Refused,
+
+    /** Anything else: the phone's own files, a claim it cannot replay, a bug. */
+    Unexpected,
+    ;
+
+    companion object {
+        /** The class of an [ApiError] (a 401 is [SyncStatus.Unauthorized], not a failure). */
+        fun of(e: ApiError): SyncFailure =
+            when {
+                e !is ApiError.Http -> Network
+                e.status >= SERVER_ERROR_MIN -> Server
+                else -> Refused
+            }
+
+        private const val SERVER_ERROR_MIN = 500
+    }
 }
 
 /** How joining went. */
@@ -152,6 +180,14 @@ class SyncEngine(
 
     private val takenSignals = Channel<Map<String, Double>>(Channel.CONFLATED)
 
+    /** When the server's version was last asked for; null: at the next sync. */
+    @Volatile
+    private var versionAtMs: Long? = null
+
+    /** When the players were last pulled; null: at the next sync. */
+    @Volatile
+    private var playersAtMs: Long? = null
+
     /** Land taken from this player (taker id to m²) found by a sync while the app was on screen. One collector. */
     val takenWhileOpen: Flow<Map<String, Double>> = takenSignals.receiveAsFlow()
 
@@ -191,14 +227,36 @@ class SyncEngine(
             syncOnce()
         } catch (e: CancellationException) {
             throw e
-        } catch (_: RuntimeException) {
-            // A bug or a claim the phone cannot replay: the next signal tries again
+        } catch (e: RuntimeException) {
+            // A bug or a claim the phone cannot replay: said in the chip, the next signal tries again
+            warn("Sync failed", e)
+            failed(SyncFailure.Unexpected)
         }
     }
 
-    /** Asks for a sync soon; requests while one is pending merge into one. */
-    fun requestSync() {
+    /** The status after a sync that failed for [reason]; failing since the first of a row. */
+    private fun failed(reason: SyncFailure) {
+        val since = (mutableStatus.value as? SyncStatus.Failed)?.sinceMs ?: failedSince ?: clock()
+        mutableStatus.value = SyncStatus.Failed(reason, since)
+    }
+
+    /** Since when syncs fail, as of the start of the last sync (the status is [SyncStatus.Running] while it runs). */
+    @Volatile
+    private var failedSince: Long? = null
+
+    /**
+     * Asks for a sync soon; requests while one is pending merge into one. [full] also asks for the server's version
+     * and the players, which a regular sync skips while they are fresh (see [syncOnce]).
+     */
+    fun requestSync(full: Boolean = false) {
+        if (full) wantFullSync()
         signals.trySend(Unit)
+    }
+
+    /** The next sync asks for everything (the app came on screen, Sync now). */
+    fun wantFullSync() {
+        versionAtMs = null
+        playersAtMs = null
     }
 
     /**
@@ -209,69 +267,111 @@ class SyncEngine(
      * HTML 413) keeps it pending for the next sync and the others still upload. The players and claims are pulled
      * unless the server is unreachable or no longer knows this phone.
      *
-     * First of all the server's version is fetched ([checkVersion]); while the server no longer serves this app
-     * ([updateRequired]) nothing else happens: no uploads, no pulls. The check itself goes on, so an update of the
-     * server's minimum unblocks.
+     * First the server's version is fetched ([checkVersion]) when due; while the server no longer serves this app
+     * ([updateRequired]) nothing else happens: no uploads, no pulls. The check itself goes on (every sync then), so an
+     * update of the server's minimum unblocks.
+     *
+     * A sync every minute would be five GETs; the version (every [VERSION_EVERY_MS]) and the players (every
+     * [PLAYERS_EVERY_MS], or at once when a claim or join request names a player not on the list) are skipped while
+     * fresh, so a quiet sync costs the claims, the links and the join requests. [wantFullSync] asks for all.
+     *
+     * A failure sets [SyncStatus.Failed] with its class, logged; it stays until a sync goes through.
      */
     internal fun syncOnce() {
         val me = identity.identity.value ?: return
         val api = apiFor(me.serverUrl, me.token)
-        checkVersion(api)
+        val now = clock()
+        if (updateRequired() || due(versionAtMs, now, VERSION_EVERY_MS)) {
+            if (checkVersion(api)) versionAtMs = now
+        }
         if (updateRequired()) return
         if (mutableStatus.value == SyncStatus.Unauthorized) return
-        val offlineSince = (mutableStatus.value as? SyncStatus.Offline)?.sinceMs
+        failedSince = (mutableStatus.value as? SyncStatus.Failed)?.sinceMs
         mutableStatus.value = SyncStatus.Running
         try {
             retryUnconfirmed(api)
-            val uploadsFailed = uploadPending(api)
-            val players = api.players()
-            syncStore.update { it.copy(players = players) }
-            reconcileIdentity(me, players)
+            val uploadFailure = uploadPending(api)
             do {
                 val page = api.claims(claimLog.lastSeq, ApiLimits.CLAIMS_PAGE)
                 claimLog.append(page)
             } while (page.size >= ApiLimits.CLAIMS_PAGE)
             pullLinks(api)
-            forgetDeletedElsewhere(me.playerId)
             pullJoinRequests(api)
+            val unknown = unknownPlayers()
+            // Unknown ids pull the players once; ids the list still lacks then wait for the regular pull
+            if (due(playersAtMs, now, PLAYERS_EVERY_MS) || !pulledFor.containsAll(unknown)) {
+                val players = api.players()
+                syncStore.update { it.copy(players = players) }
+                reconcileIdentity(me, players)
+                playersAtMs = now
+                pulledFor = unknown
+            }
+            forgetDeletedElsewhere(me.playerId)
             notifyTaken(me.playerId)
             notifyJoins(me.playerId)
             // Last, so a large report never holds up runs, claims or links; no answer only stops the sending
             feedback?.let { queue -> FeedbackSender.sendQueued(queue, clock()) { api.sendFeedback(it) } }
             mutableLastOk.value = clock()
             // Runs still waiting on a server error: the chip says so, the next sync retries
-            mutableStatus.value = if (uploadsFailed) SyncStatus.Offline(offlineSince ?: clock()) else SyncStatus.Idle
-        } catch (e: ApiError) {
-            mutableStatus.value =
-                if (e is ApiError.Http && e.status == UNAUTHORIZED) {
-                    SyncStatus.Unauthorized
-                } else {
-                    SyncStatus.Offline(offlineSince ?: clock())
-                }
-        } catch (_: IOException) {
-            // The phone's own files: nothing the server can help with, try again next time
             mutableStatus.value = SyncStatus.Idle
+            if (uploadFailure != null) failed(uploadFailure)
+        } catch (e: ApiError) {
+            if (e is ApiError.Http && e.status == UNAUTHORIZED) {
+                mutableStatus.value = SyncStatus.Unauthorized
+            } else {
+                warn("Sync failed", e)
+                failed(SyncFailure.of(e))
+            }
+        } catch (e: IOException) {
+            // The phone's own files: nothing the server can help with, try again next time
+            warn("Sync failed on the phone's files", e)
+            failed(SyncFailure.Unexpected)
         } finally {
             if (mutableStatus.value == SyncStatus.Running) mutableStatus.value = SyncStatus.Idle
         }
     }
 
+    /** Whether something last done at [atMs] (null: never) is due again at [nowMs], after [everyMs]. */
+    private fun due(
+        atMs: Long?,
+        nowMs: Long,
+        everyMs: Long,
+    ): Boolean = atMs == null || nowMs - atMs >= everyMs || nowMs < atMs
+
+    /** The players that claims, link events or join requests held name but the list lacks (new players). */
+    private fun unknownPlayers(): Set<String> {
+        val data = syncStore.state.value
+        val known = data.players.mapTo(HashSet()) { it.id }
+        val state = claimLog.state.value
+        val named =
+            state.claims.map { it.playerId } + state.links.map { it.playerId } +
+                data.joinRequests.flatMap { listOf(it.fromPlayerId, it.toPlayerId) }
+        return named.filterTo(HashSet()) { it !in known }
+    }
+
+    /** The unknown players the last pull was for; only new unknown ones pull again before the regular time. */
+    @Volatile
+    private var pulledFor: Set<String> = emptySet()
+
     /**
-     * Fetches the server's version into [SyncData.serverVersion]. A 404 (an older server without the route) clears it;
-     * no answer, any other error or a file that cannot be written keeps the last one.
+     * Fetches the server's version into [SyncData.serverVersion]; true when the server answered and it was stored. A
+     * 404 (an older server without the route) clears it; no answer, any other error or a file that cannot be written
+     * keeps the last one.
      */
-    private fun checkVersion(api: GebitesApi) {
+    private fun checkVersion(api: GebitesApi): Boolean {
         val version =
             try {
                 api.version()
             } catch (e: ApiError) {
-                if (e !is ApiError.Http || e.status != NOT_FOUND) return
+                if (e !is ApiError.Http || e.status != NOT_FOUND) return false
                 null
             }
-        try {
+        return try {
             syncStore.update { it.copy(serverVersion = version) }
+            true
         } catch (_: IOException) {
             // The next sync asks again
+            false
         }
     }
 
@@ -372,11 +472,10 @@ class SyncEngine(
         }
     }
 
-    /** Logs [message]; the JVM unit tests have no Android log (its stub throws), so it is best effort. */
-    @SuppressLint("LogNotTimber") // The app has no Timber; one warning does not warrant it
-    private fun warn(message: String) {
-        runCatching { Log.w(TAG, message) }
-    }
+    private fun warn(
+        message: String,
+        error: Throwable? = null,
+    ) = logWarn(TAG, message, error)
 
     /**
      * Runs a join [call] under the mutex and maps the server's answer to a [JoinOutcome]. When [answering] a request,
@@ -766,8 +865,8 @@ class SyncEngine(
      * Uploads every pending run; true when some stay pending on a server error. Throws [ApiError] for a network
      * error or 401, which end the sync.
      */
-    private fun uploadPending(api: GebitesApi): Boolean {
-        var failed = false
+    private fun uploadPending(api: GebitesApi): SyncFailure? {
+        var failed: SyncFailure? = null
         val pending =
             syncStore.state.value
                 .pending(runStore.runs.value)
@@ -795,12 +894,19 @@ class SyncEngine(
                 }
             } catch (e: ApiError.Http) {
                 when {
-                    e.status == UNAUTHORIZED -> throw e
+                    e.status == UNAUTHORIZED -> {
+                        throw e
+                    }
 
                     // The server will never take this run: say so, and go on with the next
-                    e.code in REJECTED -> syncStore.update { it.copy(rejected = it.rejected + (run.id to e.code)) }
+                    e.code in REJECTED -> {
+                        syncStore.update { it.copy(rejected = it.rejected + (run.id to e.code)) }
+                    }
 
-                    else -> failed = true
+                    else -> {
+                        warn("Upload failed: ${e.status} ${e.code}")
+                        failed = SyncFailure.of(e)
+                    }
                 }
             }
         }
@@ -837,6 +943,7 @@ class SyncEngine(
                     val p = response.player
                     identity.save(Identity(url, p.id, response.token, p.name, p.colorIndex))
                     mutableStatus.value = SyncStatus.Idle
+                    wantFullSync()
                     JoinResult.Joined
                 }
             }
@@ -859,6 +966,7 @@ class SyncEngine(
                     // Registering resets both again
                 }
                 mutableStatus.value = SyncStatus.Idle
+                wantFullSync()
             }
         }
 
@@ -867,6 +975,12 @@ class SyncEngine(
         const val SERVER_ERROR = 500
         private const val TAG = "SyncEngine"
         const val NOT_FOUND = 404
+
+        /** The version is asked for at most this often by regular syncs. */
+        const val VERSION_EVERY_MS = 15 * 60_000L
+
+        /** The players are pulled at most this often by regular syncs (unless a new one shows up). */
+        const val PLAYERS_EVERY_MS = 10 * 60_000L
 
         /**
          * The server's own codes that reject a run for good. Status alone is not enough: a reverse proxy answers 413

@@ -54,7 +54,7 @@ class Loop(
  * Long rings remain where a path repeats inside the 25 m band without closing (the near flag stays up, so nothing
  * is cut): the next arrival's ring then runs along all of it.
  */
-class LoopTracker(
+open class LoopTracker(
     val closeM: Double = 25.0,
     val minAreaM2: Double = 1000.0,
     val minLoopPathM: Double = 100.0,
@@ -109,8 +109,8 @@ class LoopTracker(
     var unionAreaM2: Double = 0.0
         private set
 
-    /** Adds the next point; the loop it closed and accepted, else null. */
-    fun add(p: TrackPoint): Loop? {
+    /** Adds the next point; the loop it closed and accepted, else null. Open for tests that make it fail. */
+    open fun add(p: TrackPoint): Loop? {
         val proj = projection ?: LocalProjection(p.lat, p.lon).also { projection = it }
         val i = n
         grow(i + 1)

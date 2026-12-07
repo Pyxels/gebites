@@ -60,6 +60,19 @@ class RunImporterTest {
     }
 
     @Test
+    fun preparedRunIsSavedOnlyWhenAskedTo() {
+        val run = assertIs<ImportResult.Ready>(importer.prepareGpx(gpx(), "p1")).run
+        assertNull(store.load(run.id))
+        assertEquals(emptyList(), store.runs.value)
+        // Not saved, so not imported either: preparing again gives it again
+        assertEquals(ImportResult.Ready(run), importer.prepareGpx(gpx(), "p1"))
+        assertEquals(ImportResult.Imported(run), importer.save(run))
+        assertEquals(ImportResult.AlreadyImported(run), importer.prepareGpx(gpx(), "p1"))
+        // An empty route is no route
+        assertEquals(ImportResult.Failed(ImportError.NoRoute), importer.prepareHealth("s", emptyList(), "p1"))
+    }
+
+    @Test
     fun staleRunIsNotSaved() {
         assertEquals(
             ImportResult.Failed(ImportError.Stale),

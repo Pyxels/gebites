@@ -15,10 +15,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -33,6 +35,7 @@ import androidx.compose.ui.unit.sp
 import de.gebites.app.R
 import de.gebites.app.imports.HealthSession
 import de.gebites.app.imports.ImportError
+import de.gebites.app.imports.ImportWarning
 import de.gebites.app.imports.SessionType
 import de.gebites.app.ui.theme.LocalGebitesColors
 import de.gebites.app.ui.theme.boardCard
@@ -51,9 +54,12 @@ fun ImportScreen(
     onAllowHealth: () -> Unit,
     onRetryHealth: () -> Unit,
     onSession: (HealthSession) -> Unit,
+    onConfirm: () -> Unit,
+    onCancel: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalGebitesColors.current
+    state.confirm?.let { ImportConfirmDialog(it, onConfirm, onCancel) }
     HeaderedScreen(stringResource(R.string.import_title), onBack, modifier) { padding ->
         LazyColumn(
             Modifier.fillMaxSize(),
@@ -72,7 +78,7 @@ fun ImportScreen(
                 )
             }
             if (state.working) item(key = "working") { WorkingRow() }
-            state.error?.let { error -> item(key = "error") { NoticeCard(stringResource(errorText(error))) } }
+            state.error?.let { error -> item(key = "error") { NoticeCard(errorMessage(error, state.noRouteApp)) } }
             item(key = "gpx") { GpxCard(enabled = !state.working, onChooseGpx) }
             item(key = "health") {
                 HealthCard(state.health, !state.working, onInstallHealth, onAllowHealth, onRetryHealth, onSession)
@@ -357,6 +363,48 @@ private fun typeLabel(type: SessionType): Int =
         SessionType.Run -> R.string.session_run
         SessionType.Walk -> R.string.session_walk
         SessionType.Hike -> R.string.session_hike
+    }
+
+/** Import or Cancel for a run that looks like a ride, or like a run of mine already on the phone. */
+@Composable
+private fun ImportConfirmDialog(
+    warning: ImportWarning,
+    onConfirm: () -> Unit,
+    onCancel: () -> Unit,
+) {
+    val colors = LocalGebitesColors.current
+    val text =
+        when (warning) {
+            is ImportWarning.Fast -> {
+                stringResource(R.string.import_fast_confirm, warning.kmh)
+            }
+
+            is ImportWarning.Duplicate -> {
+                stringResource(
+                    R.string.import_duplicate_confirm,
+                    formatRunTime(warning.startedAtMs),
+                )
+            }
+        }
+    AlertDialog(
+        onDismissRequest = onCancel,
+        confirmButton = { TextButton(onClick = onConfirm) { Text(stringResource(R.string.import_button)) } },
+        dismissButton = { TextButton(onClick = onCancel) { Text(stringResource(R.string.cancel)) } },
+        title = { Text(text) },
+        containerColor = colors.surface,
+    )
+}
+
+/** The text for [error]; no route names the app that wrote the session ([app]) when known. */
+@Composable
+private fun errorMessage(
+    error: ImportError,
+    app: String?,
+): String =
+    when {
+        error != ImportError.NoRoute -> stringResource(errorText(error))
+        app != null -> stringResource(R.string.import_error_no_route_app, app)
+        else -> stringResource(R.string.import_error_no_route)
     }
 
 private fun errorText(error: ImportError): Int =

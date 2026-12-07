@@ -33,8 +33,12 @@ data class FeedbackDiagnostics(
     val zone: String,
     /** map, run, summary, standings, import, my-runs or first-start. */
     val screen: String,
-    /** ok, offline or unauthorized. */
+    /**
+     * ok, unauthorized, or failed with its class: failed-network, failed-server, failed-refused or failed-unexpected
+     * (older apps said offline for the first two).
+     */
     val syncStatus: String,
+    /** Since when syncs fail (the name is older than the classes). */
     val offlineSinceMs: Long? = null,
     val lastSyncOkMs: Long? = null,
     val pendingRuns: Int = 0,

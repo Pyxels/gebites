@@ -79,6 +79,8 @@ fun RunScreen(
                 permissionProblem != null -> PermissionCard(permissionProblem, onOpenAppSettings)
                 run.gpsOff -> GpsOffCard(onTurnOnLocation)
             }
+            if (run.logFailing) NoticeCard(stringResource(R.string.run_log_failing))
+            if (run.loopPreviewOff) NoticeCard(stringResource(R.string.loop_preview_off))
             if (run.full) NoticeCard(stringResource(R.string.run_full))
             if (!run.canPause && !run.paused) NoticeCard(stringResource(R.string.pause_limit))
             message?.let { MessageCard(it) }
@@ -182,11 +184,14 @@ private fun StatCard(
         }
         if (run.paused) PausedPill()
         lostMs?.let { GpsLostPill(it) }
-        Text(
-            pluralStringResource(R.plurals.loops_stat, run.loopCount, run.loopCount, formatHa(run.loopAreaM2)),
-            style = MaterialTheme.typography.titleMedium,
-            color = colors.ink,
-        )
+        // Without the live detection there is nothing to count; the notice says so
+        if (!run.loopPreviewOff) {
+            Text(
+                pluralStringResource(R.plurals.loops_stat, run.loopCount, run.loopCount, formatHa(run.loopAreaM2)),
+                style = MaterialTheme.typography.titleMedium,
+                color = colors.ink,
+            )
+        }
         if (waiting) {
             Text(
                 stringResource(R.string.waiting_for_gps),

@@ -1,5 +1,6 @@
 package de.gebites.app.ui
 
+import de.gebites.app.guarded
 import de.gebites.app.ui.map.TerritoryRender
 import de.gebites.core.territory.TerritoryCursor
 import de.gebites.core.territory.WorldHistory
@@ -109,7 +110,8 @@ internal fun historyFrames(
                 .onEach { latest.set(it) }
                 .conflate()
                 .transform<FrameKey, HistoryFrame?> { key ->
-                    val frame = frames.make(key) { latest.get() }
+                    // A frame whose geometry fails is skipped; the next key tries again
+                    val frame = guarded("History frame", null) { frames.make(key) { latest.get() } }
                     if (frame != null) {
                         emit(frame)
                         delay(gapMs)

@@ -7,6 +7,8 @@ import org.junit.rules.TemporaryFolder
 import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 
 class RunStoreTest {
     @get:Rule
@@ -40,6 +42,18 @@ class RunStoreTest {
         File(tmp.root, "runs/broken.json").writeText("{\"id\":")
         File(tmp.root, "runs/b.json.tmp").writeText("")
         assertEquals(listOf(r), store.loadAll())
+    }
+
+    @Test
+    fun brokenFileIsSetAsideOnce() {
+        val store = RunStore(tmp.root) { 7 }
+        store.save(run("a", 1_000))
+        File(tmp.root, "runs/broken.json").writeText("{\"id\":")
+        store.refresh()
+        assertEquals(listOf("a"), store.runs.value.map { it.id })
+        assertFalse(File(tmp.root, "runs/broken.json").exists())
+        assertTrue(File(tmp.root, "runs/broken.json.corrupt-7").isFile)
+        assertEquals(listOf("a"), store.loadAll().map { it.id })
     }
 
     @Test

@@ -2,6 +2,7 @@ package de.gebites.app.feedback
 
 import de.gebites.app.account.Identity
 import de.gebites.app.run.RecordingState
+import de.gebites.app.sync.SyncFailure
 import de.gebites.app.sync.SyncStatus
 import de.gebites.app.ui.DisputeConfirmUi
 import de.gebites.app.ui.HistoryUi
@@ -117,8 +118,8 @@ class TrailTest {
         val running = view(map.copy(syncStatus = SyncStatus.Running))
         assertEquals(emptyList(), trailEvents(start, running))
         assertEquals(emptyList(), trailEvents(running, start))
-        val offline = view(map.copy(syncStatus = SyncStatus.Offline(1)))
-        assertEquals(listOf(TrailEvent.Sync("offline")), trailEvents(running, offline))
+        val offline = view(map.copy(syncStatus = SyncStatus.Failed(SyncFailure.Network, 1)))
+        assertEquals(listOf(TrailEvent.Sync("failed-network")), trailEvents(running, offline))
         assertEquals(listOf(TrailEvent.Sync("ok")), trailEvents(offline, start))
 
         val message = view(map.copy(message = UiMessage.LandTaken(listOf("Bob"), 10.0, 1)))

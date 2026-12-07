@@ -1,5 +1,6 @@
 package de.gebites.app.run
 
+import de.gebites.app.logWarn
 import de.gebites.core.Pause
 import de.gebites.core.RecordedRun
 import de.gebites.core.RunLog
@@ -57,6 +58,13 @@ sealed interface RecordingState {
          * screen and the notification tell from it that the GPS is lost ([de.gebites.app.ui.gpsLostForMs]).
          */
         val lastFixAtMs: Long? = null,
+        /**
+         * The last write to the run log failed (a full or failing disk): the run goes on in memory and is saved on
+         * Stop, but the process dying now would lose the fixes since. Cleared by the next write that works.
+         */
+        val logFailing: Boolean = false,
+        /** The live loop detection failed (geometry it cannot handle): the run records on, without loops shown. */
+        val loopPreviewOff: Boolean = false,
     ) : RecordingState {
         val paused: Boolean get() = pausedAtMs != null
 
@@ -75,6 +83,11 @@ sealed interface StopResult {
         val claim: MultiPolygon,
         /** The area of [claim]. */
         val claimM2: Double,
+        /**
+         * The live loop detection had failed ([RecordingState.Recording.loopPreviewOff]): [loops] and [claim] are empty
+         * and unknown, not "no loop"; the server detects them on upload.
+         */
+        val loopsUnknown: Boolean = false,
     ) : StopResult
 
     /** Fewer than 2 points: nothing worth saving, the run is dropped. */
@@ -92,6 +105,8 @@ private const val RESUMED_GAP_MS = 60 * 60 * 1000L
 
 private const val NS_PER_MS = 1_000_000L
 
+private const val TAG = "RunRecorder"
+
 /**
  * The one run recording of the app. Every fix is appended to a log in [dir] and flushed, so the points survive the
  * process dying; [restore] brings such a run back as recording. Thread-safe: fixes arrive on the service's thread.
@@ -100,6 +115,8 @@ class RunRecorder(
     dir: File,
     private val store: RunStore,
     private val clock: () -> Long = System::currentTimeMillis,
+    /** The live loop detection of each run; tests put in one that fails. */
+    private val newTracker: () -> LoopTracker = ::LoopTracker,
 ) {
     private val log = File(dir, LOG_NAME)
     private val lock = Any()
@@ -131,14 +148,31 @@ class RunRecorder(
      * Filter and live loop detection with pauses; the stored points pass its filter unchanged (it is idempotent), so
      * the final detection on save (and on the server) gives the same loops.
      */
-    private var track = RunTrack()
-    private val tracker: LoopTracker get() = track.tracker!!
+    private var track = newTrack()
+
+    /** The live loop detection; null once it failed (see [newTrack]). */
+    private val tracker: LoopTracker? get() = track.tracker
+
+    /** The last log write failed; see [RecordingState.Recording.logFailing]. Guarded by [lock]. */
+    private var logFailing = false
 
     /** The pauses that ended, for the paused time up to the run's end. Guarded by [lock]. */
     private val pauses = ArrayList<Pause>()
 
     /** Monotonic time of the last accepted fix; not stored, so null after a restore (the next fix is accepted). */
     private var lastElapsedNs: Long? = null
+
+    /**
+     * A track whose loop detection, should it throw (geometry JTS cannot handle), is dropped instead of crashing the
+     * app (and again at the next start, replaying the same log): the run records on without the loop preview.
+     */
+    private fun newTrack(): RunTrack =
+        RunTrack(newTracker()) { e -> logWarn(TAG, "Loop preview failed; the run records on without it", e) }
+
+    /** Publishes [s] with the log and preview flags as they stand. Under [lock]. */
+    private fun publish(s: RecordingState.Recording) {
+        mutableState.value = s.copy(logFailing = logFailing, loopPreviewOff = tracker == null)
+    }
 
     /**
      * Brings back a run left in the log by an earlier process. Call once at app start, off the main thread: it
@@ -157,16 +191,80 @@ class RunRecorder(
 
     private fun restoreLocked() {
         if (mutableState.value != RecordingState.Idle || !log.isFile) return
-        val recovered =
-            try {
-                log.useLines { RunLog.parse(it) }
-            } catch (_: IOException) {
-                null
+        var recovered: RunLog.Recovered? = null
+        try {
+            recovered =
+                try {
+                    log.useLines { RunLog.parse(it) }
+                } catch (e: IOException) {
+                    logWarn(TAG, "Run log unreadable; set aside", e)
+                    setLogAside()
+                    return
+                }
+            if (recovered == null) {
+                // Not even a header: nothing to bring back, kept for a look all the same
+                setLogAside()
+                return
             }
-        if (recovered == null) {
-            log.delete()
-            return
+            replayLog(recovered)
+        } catch (e: RuntimeException) {
+            // Whatever it is, it would fail at every start: the points are saved as a run (its loops unknown, the
+            // server finds them), the log goes aside (kept for a look) and the app starts
+            logWarn(TAG, "Run log could not be restored; saved as it is and set aside", e)
+            closeWriter()
+            points.clear()
+            // No new detection here: making it may be what failed; [start] makes one
+            track = RunTrack(tracker = null)
+            mutableState.value = RecordingState.Idle
+            recovered?.let(::saveAsIs)
+            setLogAside()
         }
+    }
+
+    /**
+     * The run of a log that cannot be restored, saved with its points as logged (2 or more) and ended at its last fix,
+     * unless it is saved already. No loop detection: that may be what failed.
+     */
+    private fun saveAsIs(r: RunLog.Recovered) {
+        if (r.points.size < 2 || store.has(r.header.id)) return
+        try {
+            val end = maxOf(r.header.startedAtMs, r.points.maxOf { it.tMs })
+            val trailing = r.pausedAtMs?.let { Pause(it, end).lengthMs } ?: 0
+            val run =
+                RecordedRun(
+                    id = r.header.id,
+                    startedAtMs = r.header.startedAtMs,
+                    endedAtMs = end,
+                    distanceM = pathLengthM(r.points, r.segmentStarts),
+                    points = r.points,
+                    version = RecordedRun.VERSION,
+                    segmentStarts = r.segmentStarts,
+                    pausedMs = r.pauses.sumOf { it.lengthBeforeMs(end) } + trailing,
+                )
+            store.save(run)
+        } catch (e: IOException) {
+            logWarn(TAG, "Run of a broken log could not be saved", e)
+        } catch (e: RuntimeException) {
+            logWarn(TAG, "Run of a broken log could not be saved", e)
+        }
+    }
+
+    /**
+     * Moves the log aside (`current-run.ndjson.corrupt-<time>`). Never deleted: when the rename fails, a copy keeps it
+     * should the next run's log overwrite it.
+     */
+    private fun setLogAside() {
+        closeWriter()
+        val aside = File(log.parentFile, "$LOG_NAME.corrupt-${clock()}")
+        if (log.renameTo(aside)) return
+        try {
+            log.copyTo(aside)
+        } catch (e: IOException) {
+            logWarn(TAG, "Run log could not be set aside", e)
+        }
+    }
+
+    private fun replayLog(recovered: RunLog.Recovered) {
         // The process died after the run was saved, before the log went: the run is done. Resuming would record
         // points that the saved (and maybe uploaded) run never gets
         if (store.has(recovered.header.id)) {
@@ -185,27 +283,28 @@ class RunRecorder(
         resumed = true
         // Logs from before the filter hold raw fixes: the replay keeps what the filter keeps, as the final detection
         // will (for newer logs that is every point)
-        track = RunTrack()
+        track = newTrack()
         track.replay(recovered.points, recovered.segmentStarts) { p, added -> if (added.kept) points += p }
         if (recovered.breakPending) track.breakSegment()
         pauses.clear()
         pauses += recovered.pauses
         val starts = track.segmentStarts.toList()
-        mutableState.value =
+        publish(
             RecordingState.Recording(
                 id = recovered.header.id,
                 startedAtMs = recovered.header.startedAtMs,
                 points = points.toList(),
                 distanceM = pathLengthM(points, starts),
-                loopCount = tracker.loops.size,
-                loopUnion = tracker.union,
-                loopAreaM2 = tracker.unionAreaM2,
+                loopCount = tracker?.loops?.size ?: 0,
+                loopUnion = tracker?.union ?: Geo.EMPTY,
+                loopAreaM2 = tracker?.unionAreaM2 ?: 0.0,
                 pausedAtMs = recovered.pausedAtMs,
                 pausedMs = recovered.pausedMs,
                 segmentStarts = starts,
                 full = points.size >= ApiLimits.MAX_POINTS,
                 canPause = canPause(),
-            )
+            ),
+        )
     }
 
     /**
@@ -245,16 +344,18 @@ class RunRecorder(
                     throw e
                 }
                 writer = out
-            } catch (_: IOException) {
+            } catch (e: IOException) {
+                logWarn(TAG, "Run log could not be started", e)
                 log.delete()
                 return false
             }
             points.clear()
             lastElapsedNs = null
             resumed = false
+            logFailing = false
             pauses.clear()
-            track = RunTrack()
-            mutableState.value = RecordingState.Recording(header.id, header.startedAtMs, emptyList(), 0.0)
+            track = newTrack()
+            publish(RecordingState.Recording(header.id, header.startedAtMs, emptyList(), 0.0))
             true
         }
 
@@ -268,7 +369,7 @@ class RunRecorder(
             if (current.paused || stopping || !canPause()) return false
             val now = clock()
             append(RunLog.paused(now))
-            mutableState.value = current.copy(pausedAtMs = now)
+            publish(current.copy(pausedAtMs = now))
             true
         }
 
@@ -286,8 +387,9 @@ class RunRecorder(
             track.breakSegment()
             val pause = Pause(pausedAt, now)
             pauses += pause
-            mutableState.value =
-                current.copy(pausedAtMs = null, pausedMs = current.pausedMs + pause.lengthMs, canPause = canPause())
+            publish(
+                current.copy(pausedAtMs = null, pausedMs = current.pausedMs + pause.lengthMs, canPause = canPause()),
+            )
             true
         }
 
@@ -335,17 +437,24 @@ class RunRecorder(
             points += p
             // The way between a pause and the resume is not run
             val step = if (last == null || segmentStart) 0.0 else haversineM(last, p)
-            mutableState.value =
+            val loops = tracker
+            publish(
                 current.copy(
                     points = points.toList(),
                     distanceM = current.distanceM + step,
-                    loopCount = tracker.loops.size,
-                    loopUnion = if (added.loop == null) current.loopUnion else tracker.union,
-                    loopAreaM2 = tracker.unionAreaM2,
+                    loopCount = loops?.loops?.size ?: 0,
+                    loopUnion =
+                        when {
+                            loops == null -> Geo.EMPTY
+                            added.loop == null -> current.loopUnion
+                            else -> loops.union
+                        },
+                    loopAreaM2 = loops?.unionAreaM2 ?: 0.0,
                     segmentStarts = if (segmentStart) track.segmentStarts.toList() else current.segmentStarts,
                     full = points.size >= ApiLimits.MAX_POINTS,
                     canPause = canPause(),
-                )
+                ),
+            )
         }
 
     fun setGpsOff(off: Boolean): Unit =
@@ -386,14 +495,21 @@ class RunRecorder(
                             segmentStarts = track.segmentStarts.toList(),
                             pausedMs = pausedMs,
                         )
-                    StopResult.Saved(run, tracker.loops.toList(), tracker.union, tracker.unionAreaM2)
+                    val loops = tracker
+                    if (loops == null) {
+                        StopResult.Saved(run, emptyList(), Geo.EMPTY, 0.0, loopsUnknown = true)
+                    } else {
+                        StopResult.Saved(run, loops.loops.toList(), loops.union, loops.unionAreaM2)
+                    }
                 }
             try {
                 store.save(snapshot.run)
-            } catch (_: IOException) {
+            } catch (e: IOException) {
+                logWarn(TAG, "Run could not be saved", e)
                 return failed()
-            } catch (_: RuntimeException) {
+            } catch (e: RuntimeException) {
                 // Serialisation trouble must not lose the run either
+                logWarn(TAG, "Run could not be saved", e)
                 return failed()
             }
             synchronized(lock) { finish() }
@@ -414,15 +530,23 @@ class RunRecorder(
         mutableState.value = RecordingState.Idle
     }
 
-    /** Appends a line to the log and flushes it, so a crash keeps it. */
+    /**
+     * Appends a line to the log and flushes it, so a crash keeps it. A full or failing disk: the run goes on in memory
+     * and is still saved on Stop; [logFailing] says so (logged once per streak) until a write works again. Under
+     * [lock]; the caller publishes the state.
+     */
     private fun append(line: String) {
         try {
             val out = writer ?: FileOutputStream(log, true).bufferedWriter().also { writer = it }
             out.write(line)
             out.write("\n")
             out.flush()
-        } catch (_: IOException) {
-            // A full or failing disk: the run goes on in memory and is still saved on stop
+            logFailing = false
+        } catch (e: IOException) {
+            if (!logFailing) logWarn(TAG, "Run log write failed; the run goes on in memory", e)
+            logFailing = true
+            // A broken stream stays broken: the next line opens the file again
+            closeWriter()
         }
     }
 
