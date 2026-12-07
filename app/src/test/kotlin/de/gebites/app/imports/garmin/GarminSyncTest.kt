@@ -113,7 +113,8 @@ class GarminSyncTest {
         assertEquals(1, ui.imported)
         assertEquals(now, ui.lastCheckedMs)
         assertEquals(run.id, ui.rows.single().runId)
-        // Again: nothing new, no second download, the cached token reused
+        // Again a minute later: nothing new, no second download, the cached token reused
+        now += GarminSync.MIN_GAP_MS
         assertEquals(emptyList(), check())
         assertEquals(listOf(11L), api.fitCalls)
         assertEquals(1, api.tokenCalls)
@@ -252,6 +253,10 @@ class GarminSyncTest {
         now += 30_000
         check(GarminTrigger.Background)
         assertEquals(2, api.listCalls)
+        // Check now waits a minute after any check too
+        check(GarminTrigger.Manual)
+        assertEquals(2, api.listCalls)
+        now += 30_000
         check(GarminTrigger.Manual)
         assertEquals(3, api.listCalls)
         now += GarminSync.FOREGROUND_EVERY_MS
@@ -272,10 +277,10 @@ class GarminSyncTest {
         now += 3_600_000L
         check()
         assertEquals(2, api.tokenCalls)
-        now += 23 * 3_600_000L - 1
+        now += 23 * 3_600_000L - GarminSync.MIN_GAP_MS
         check()
         assertEquals(2, api.tokenCalls)
-        now += 1
+        now += GarminSync.MIN_GAP_MS
         check()
         assertEquals(3, api.tokenCalls)
     }
@@ -301,19 +306,35 @@ class GarminSyncTest {
     }
 
     @Test
-    fun refusedTwiceCountsAsAKeyRefusalUntilANewKey() {
+    fun aCallRefusedWithAFreshTokenIsAFailureNotARefusedKey() {
         withKey()
         api.list = { throw GarminError.Unauthorized(401) }
         check()
-        assertEquals(GarminStatus.KeyRejected, sync.ui.value.status)
+        // Only the token endpoint judges the key: this is a failure with the usual backoff
+        assertEquals(GarminStatus.Failing, sync.ui.value.status)
         assertEquals(2, api.listCalls)
+        assertEquals(2, api.tokenCalls)
+        api.list = { emptyList() }
+        now += 15 * 60_000L
+        check(GarminTrigger.Background)
+        assertEquals(3, api.listCalls)
+        assertEquals(GarminStatus.Ok, sync.ui.value.status)
+    }
+
+    @Test
+    fun aRefusedKeyStopsChecksUntilANewKey() {
+        withKey()
+        secrets.clearToken()
+        api.tokens.addLast { throw GarminError.KeyRejected(401) }
+        check()
+        assertEquals(GarminStatus.KeyRejected, sync.ui.value.status)
+        now += 3_600_000L
         check()
         check(GarminTrigger.Background)
-        assertEquals(2, api.listCalls)
-        api.list = { emptyList() }
+        assertEquals(0, api.listCalls)
         runBlocking { sync.setKey("new-key") }
         check()
-        assertEquals(3, api.listCalls)
+        assertEquals(1, api.listCalls)
         assertEquals(GarminStatus.Ok, sync.ui.value.status)
     }
 
@@ -407,6 +428,7 @@ class GarminSyncTest {
         assertEquals(emptyList(), check())
         assertNull(outcome(51))
         api.fits[51] = fit
+        now += GarminSync.MIN_GAP_MS
         assertEquals(1, check().size)
     }
 
@@ -432,6 +454,7 @@ class GarminSyncTest {
         assertEquals(45, state.load().activities.size)
         val few = (1..25L).map { activity(2000 + it, endAgoMs = if (it <= 10) 3_600_000L else 60 * 3_600_000L) }
         api.list = { few }
+        now += GarminSync.MIN_GAP_MS
         check()
         assertEquals(4, api.listCalls)
     }
@@ -509,7 +532,184 @@ class GarminSyncTest {
                 { now },
                 Dispatchers.Unconfined,
             )
+        now += GarminSync.MIN_GAP_MS
         assertEquals(emptyList(), runBlocking { again.check(GarminTrigger.Manual) })
         assertEquals(listOf(81L), api.fitCalls)
+        assertEquals(2, api.listCalls)
+    }
+
+    @Test
+    fun aFileGarminRefusesIsMarkedAndTheOthersGoOn() {
+        withKey()
+        val missing = activity(91)
+        api.fits[91] = { throw GarminError.Server(404) }
+        val refused = activity(92)
+        api.fits[92] = { throw GarminError.Unauthorized(403) }
+        val good = activity(93, endAgoMs = 2 * 3_600_000L)
+        api.list = { listOf(missing, refused, good) }
+        assertEquals(1, check().size)
+        assertEquals(GarminOutcome.Unreadable, outcome(91))
+        // Refused twice, the second time with a token just issued: this file, not the key
+        assertEquals(GarminOutcome.Unreadable, outcome(92))
+        assertEquals(GarminOutcome.Imported, outcome(93))
+        assertEquals(GarminStatus.Ok, sync.ui.value.status)
+    }
+
+    @Test
+    fun aFileGarminKeepsFailingIsGivenUpAfterThreeChecks() {
+        withKey()
+        val failing = activity(95)
+        api.fits[95] = { throw GarminError.Server(500) }
+        val older = activity(96, endAgoMs = 5 * 3_600_000L)
+        api.list = { listOf(failing, older) }
+        repeat(GarminSync.FIT_TRIES - 1) {
+            assertEquals(emptyList(), check())
+            assertNull(outcome(95))
+            assertNull(outcome(96))
+            assertEquals(GarminStatus.Failing, sync.ui.value.status)
+            now += 15 * 60_000L
+        }
+        assertEquals(1, check().size)
+        assertEquals(GarminOutcome.Unreadable, outcome(95))
+        assertEquals(GarminOutcome.Imported, outcome(96))
+        assertEquals(emptyMap(), state.load().fitFailures)
+        assertEquals(GarminStatus.Ok, sync.ui.value.status)
+    }
+
+    @Test
+    fun anUnexpectedErrorCountsAsAFailureWithItsBackoff() {
+        withKey()
+        api.list = { throw IllegalStateException("bug") }
+        repeat(GarminSync.FAILURES_BEFORE_WAIT) {
+            check(GarminTrigger.Background)
+            now += 15 * 60_000L
+        }
+        val ui = sync.ui.value
+        assertEquals(GarminStatus.PhoneFailing, ui.status)
+        assertTrue(ui.retryAtMs!! > now)
+        assertEquals(now - 15 * 60_000L, ui.lastCheckedMs)
+        check(GarminTrigger.Background)
+        assertEquals(GarminSync.FAILURES_BEFORE_WAIT, api.listCalls)
+    }
+
+    @Test
+    fun aKeystoreFailingForNowKeepsTheKey() {
+        withKey()
+        box.failing = true
+        check(GarminTrigger.Background)
+        assertTrue(secrets.hasKey())
+        assertFalse(sync.ui.value.keyLost)
+        assertEquals(GarminStatus.PhoneFailing, sync.ui.value.status)
+        assertEquals(StoredKey.Unavailable, secrets.key())
+        assertNull(secrets.token())
+        assertEquals(0, api.listCalls)
+        assertEquals(0, box.destroyed)
+        box.failing = false
+        now += 15 * 60_000L
+        check(GarminTrigger.Background)
+        assertEquals(1, api.listCalls)
+        assertEquals(GarminStatus.Ok, sync.ui.value.status)
+    }
+
+    @Test
+    fun aKeystoreFailingWhenSavingAKeyStoresNothing() {
+        box.failing = true
+        assertEquals(SetKeyResult.Failed, runBlocking { sync.setKey("k") })
+        assertFalse(secrets.hasKey())
+    }
+
+    @Test
+    fun aRateLimitWhenSavingAKeyIsKept() {
+        api.tokens.addLast { throw GarminError.RateLimited(600_000) }
+        assertEquals(SetKeyResult.Unchecked, runBlocking { sync.setKey("k") })
+        assertEquals(GarminStatus.RateLimited, sync.ui.value.status)
+        assertEquals(now + 600_000, sync.ui.value.retryAtMs)
+        check(GarminTrigger.Background)
+        assertEquals(1, api.tokenCalls)
+        assertEquals(0, api.listCalls)
+        // Saved again while limited and offline: the wait stays
+        api.tokens.addLast { throw GarminError.Network("x") }
+        runBlocking { sync.setKey("k2") }
+        assertEquals(now + 600_000, sync.ui.value.retryAtMs)
+        now += 600_000
+        check(GarminTrigger.Background)
+        assertEquals(1, api.listCalls)
+    }
+
+    @Test
+    fun outcomesOfFailedImports() {
+        assertNull(GarminSync.outcomeOf(ImportError.FromFuture))
+        assertNull(GarminSync.outcomeOf(ImportError.SaveFailed))
+        assertEquals(GarminOutcome.NotImportable, GarminSync.outcomeOf(ImportError.TooLong))
+        assertEquals(GarminOutcome.Unreadable, GarminSync.outcomeOf(ImportError.NotFit))
+    }
+
+    @Test
+    fun importAnywayWithALostKeySaysSo() {
+        withKey()
+        api.list = { listOf(activity(97, fast = true)) }
+        check()
+        box.generation++
+        assertEquals(ImportResult.Failed(ImportError.GarminFailed), runBlocking { sync.importAnyway(97) })
+        assertTrue(sync.ui.value.keyLost)
+        assertFalse(sync.ui.value.hasKey)
+    }
+
+    @Test
+    fun aTokenErrorDuringADownloadIsACheckFailureNotTheFiles() {
+        withKey()
+        val one = activity(101)
+        api.fits[101] = { throw GarminError.Unauthorized(401) }
+        api.list = { listOf(one) }
+        repeat(GarminSync.FIT_TRIES + 1) {
+            api.tokens.addLast { throw GarminError.Server(500) }
+            assertEquals(emptyList(), check())
+            assertEquals(GarminStatus.Failing, sync.ui.value.status)
+            assertNull(outcome(101))
+            assertEquals(emptyMap(), state.load().fitFailures)
+            now += 6 * 3_600_000L
+        }
+    }
+
+    @Test
+    fun aSecondFileRefusedWithAFreshTokenFailsTheCheck() {
+        withKey()
+        val first = activity(111)
+        val second = activity(112, endAgoMs = 2 * 3_600_000L)
+        val third = activity(113, endAgoMs = 3 * 3_600_000L)
+        for (id in listOf(111L, 112L, 113L)) api.fits[id] = { throw GarminError.Unauthorized(403) }
+        api.list = { listOf(first, second, third) }
+        assertEquals(emptyList(), check())
+        assertEquals(GarminOutcome.Unreadable, outcome(111))
+        assertNull(outcome(112))
+        assertNull(outcome(113))
+        // One exchange (after the key was saved) and three downloads, not two of each per activity
+        assertEquals(2, api.tokenCalls)
+        assertEquals(listOf(111L, 111L, 112L), api.fitCalls)
+        assertEquals(GarminStatus.Failing, sync.ui.value.status)
+        assertEquals(1, state.load().failures)
+    }
+
+    @Test
+    fun failedDownloadsArePrunedWithTheActivities() {
+        val data =
+            GarminStateData(
+                fitFailures = mapOf(1L to GarminFitFailure(1, endMs = 1_000), 2L to GarminFitFailure(2, endMs = 5_000)),
+            )
+        assertEquals(setOf(2L), data.pruned(beforeMs = 2_000).fitFailures.keys)
+    }
+
+    @Test
+    fun aFileFailingIsForgottenWhenItsActivityIsOld() {
+        withKey()
+        val failing = activity(121)
+        api.fits[121] = { throw GarminError.Server(503) }
+        api.list = { listOf(failing) }
+        check()
+        assertEquals(setOf(121L), state.load().fitFailures.keys)
+        api.list = { emptyList() }
+        now += GarminSync.KEEP_MS + 3_600_000L
+        check()
+        assertEquals(emptyMap(), state.load().fitFailures)
     }
 }

@@ -25,6 +25,7 @@
     <string name="garmin_status_busy">Garmin is busy, trying again at %1$s</string>
     <string name="garmin_status_offline">No connection to Garmin</string>
     <string name="garmin_status_failing">Garmin did not answer</string>
+    <string name="garmin_status_phone_failing">The check failed on this phone</string>
     <string name="garmin_status_retry">%1$s, trying again at %2$s</string>
     <string name="garmin_key_title">Garmin key</string>
     <string name="garmin_key_help">Create a Personal API key in Garmin Connect under Settings, Personal API Key, and paste it here. Keys expire after 30 to 365 days.</string>

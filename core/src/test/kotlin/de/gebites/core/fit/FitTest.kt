@@ -90,6 +90,12 @@ class FitTest {
         assertEquals(3, Fit.decode(simple(headerSize = 12)).points.size)
         assertEquals(3, Fit.decode(simple(headerSize = 14, headerCrc = false)).points.size)
         assertEquals(3, Fit.decode(simple(headerSize = 14, headerCrc = true)).points.size)
+        // A longer header of a future version: its size is the data offset
+        assertEquals(3, Fit.decode(simple(headerSize = 16, headerCrc = true)).points.size)
+        assertEquals(3, Fit.decode(simple(headerSize = 13)).points.size)
+        val short = simple(headerSize = 12)
+        short[0] = 11
+        assertEquals(FitException.Reason.NotFit, reason(short))
     }
 
     @Test

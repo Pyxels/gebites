@@ -10,10 +10,14 @@ import de.gebites.app.logWarn
 import de.gebites.core.GebitesJson
 import de.gebites.core.RecordedRun
 import de.gebites.core.imports.Imports
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
@@ -103,8 +107,24 @@ class GarminSync(
 ) {
     private val mutex = Mutex()
     private val mutableUi = MutableStateFlow(GarminUi())
+    private val mutableImports = MutableSharedFlow<List<RecordedRun>>(extraBufferCapacity = 8)
 
     val ui: StateFlow<GarminUi> = mutableUi.asStateFlow()
+
+    /** Runs the background job imported, for the app on screen to say so (the job posts a notification otherwise). */
+    val backgroundImports: SharedFlow<List<RecordedRun>> = mutableImports.asSharedFlow()
+
+    /** A download of [id] that Garmin failed to serve, its [failure]'s tries so far: ends the check with [error]. */
+    private class FitFailed(
+        val id: Long,
+        val failure: GarminFitFailure,
+        val error: GarminError.Server,
+    ) : RuntimeException()
+
+    /** An error of the download itself (not of the token for it): it concerns this file. */
+    private class FileError(
+        val error: GarminError,
+    ) : RuntimeException()
 
     /** Reads the state from disk into [ui] (at start-up, and when the Import screen or the settings open). */
     suspend fun refresh() {
@@ -133,26 +153,31 @@ class GarminSync(
         val now = clock()
         var state = store.load()
         if (!due(state, trigger, now)) return emptyList()
-        val key =
-            when (val stored = secrets.key()) {
-                StoredKey.None -> {
-                    return emptyList()
-                }
-
-                StoredKey.Lost -> {
-                    store.save(GarminStateData(keyLost = true))
-                    return emptyList()
-                }
-
-                is StoredKey.Present -> {
-                    stored.key
-                }
-            }
         mutableUi.update { it.copy(busy = true) }
+        // Saved however the check ends, so a failure is never retried without its backoff
         state = state.copy(lastCheckedMs = now)
         val imported = ArrayList<RecordedRun>()
-        val session = TokenSession(key, now)
         try {
+            val key =
+                when (val stored = secrets.key()) {
+                    StoredKey.None -> {
+                        return emptyList()
+                    }
+
+                    StoredKey.Lost -> {
+                        state = GarminStateData(keyLost = true)
+                        return emptyList()
+                    }
+
+                    StoredKey.Unavailable -> {
+                        throw GarminError.Local("keystore")
+                    }
+
+                    is StoredKey.Present -> {
+                        stored.key
+                    }
+                }
+            val session = TokenSession(key, now)
             for (activity in recentActivities(session, now)) {
                 // A run started meanwhile: its own copy is saved first, the watch copy waits for the next check
                 if (recording()) break
@@ -169,11 +194,22 @@ class GarminSync(
                     failures = 0,
                     rateLimits = 0,
                 )
+        } catch (e: FitFailed) {
+            logWarn(TAG, e.error.message.orEmpty())
+            state = failed(state.copy(fitFailures = state.fitFailures + (e.id to e.failure)), e.error, now)
         } catch (e: GarminError) {
             logWarn(TAG, e.message.orEmpty())
             state = failed(state, e, now)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: RuntimeException) {
+            // A bug or a platform failure (a keystore ProviderException): a failure with its backoff, not a crash
+            logWarn(TAG, "check failed", e)
+            state = failed(state, GarminError.Local(e.javaClass.simpleName), now)
+        } finally {
+            store.save(state.pruned(now - KEEP_MS))
         }
-        store.save(state.pruned(now - KEEP_MS))
+        if (trigger == GarminTrigger.Background && imported.isNotEmpty()) mutableImports.tryEmit(imported)
         return imported
     }
 
@@ -193,8 +229,11 @@ class GarminSync(
         val since = nowMs - last
         return when (trigger) {
             GarminTrigger.Foreground -> since !in 0 until FOREGROUND_EVERY_MS
+
             GarminTrigger.Background -> since !in 0 until MIN_GAP_MS
-            GarminTrigger.Manual -> true
+
+            // Check now: not again within a minute, so taps cannot hammer Garmin
+            GarminTrigger.Manual -> since !in 0 until MIN_GAP_MS
         }
     }
 
@@ -257,9 +296,15 @@ class GarminSync(
         if (!Imports.isFresh(end, nowMs)) return seen(GarminOutcome.Stale) to null
         val bytes =
             try {
-                session.call { api.fit(it, id) }
-            } catch (_: GarminError.Malformed) {
-                return seen(GarminOutcome.Unreadable) to null
+                session.fit(id)
+            } catch (f: FileError) {
+                val e = f.error
+                // Unreadable, or refused (404, a 401 or 403 with a fresh token): the others go on
+                if (e !is GarminError.Server || e.status in 400..499) return seen(GarminOutcome.Unreadable) to null
+                // Garmin failing on this file: retried a few checks, then given up, so it never blocks the rest
+                val tries = (state.fitFailures[id]?.tries ?: 0) + 1
+                if (tries >= FIT_TRIES) return seen(GarminOutcome.Unreadable) to null
+                throw FitFailed(id, GarminFitFailure(tries, end), e)
             }
         return when (val result = importer.prepareGarmin(id, bytes, me)) {
             is ImportResult.Ready -> {
@@ -324,21 +369,41 @@ class GarminSync(
             state.seen(activityId)?.takeIf { it.outcome in SKIPPED }
                 ?: return ImportResult.Failed(ImportError.GarminFailed)
         if (!Imports.isFresh(seen.endMs, now)) return ImportResult.Failed(ImportError.Stale)
-        val key = (secrets.key() as? StoredKey.Present)?.key ?: return ImportResult.Failed(ImportError.GarminFailed)
+        val key =
+            when (val stored = secrets.key()) {
+                is StoredKey.Present -> {
+                    stored.key
+                }
+
+                StoredKey.Lost -> {
+                    store.save(GarminStateData(keyLost = true))
+                    return ImportResult.Failed(ImportError.GarminFailed)
+                }
+
+                StoredKey.None, StoredKey.Unavailable -> {
+                    return ImportResult.Failed(ImportError.GarminFailed)
+                }
+            }
         if (state.status == GarminStatus.RateLimited && (state.retryAtMs ?: 0) > now) {
             return ImportResult.Failed(ImportError.GarminFailed)
         }
         val bytes =
             try {
-                TokenSession(key, now).call { api.fit(it, activityId) }
-            } catch (e: GarminError) {
+                TokenSession(key, now).fit(activityId)
+            } catch (f: FileError) {
+                val e = f.error
                 logWarn(TAG, e.message.orEmpty())
-                if (e !is GarminError.Malformed) {
+                if (e is GarminError.Server && e.status !in 400..499) {
                     store.save(failed(state, e, now))
                     return ImportResult.Failed(ImportError.GarminFailed)
                 }
                 store.save(state.with(seen.copy(outcome = GarminOutcome.Unreadable)))
                 return ImportResult.Failed(ImportError.NotFit)
+            } catch (e: GarminError) {
+                // The token exchange failed: a failed check, the file is not judged
+                logWarn(TAG, e.message.orEmpty())
+                store.save(failed(state, e, now))
+                return ImportResult.Failed(ImportError.GarminFailed)
             }
         val result =
             when (val prepared = importer.prepareGarmin(activityId, bytes, me)) {
@@ -397,6 +462,7 @@ class GarminSync(
         }
         val key = GarminKey(text)
         val now = clock()
+        var error: GarminError? = null
         val token =
             try {
                 api.token(key)
@@ -404,6 +470,7 @@ class GarminSync(
                 return SetKeyResult.Rejected
             } catch (e: GarminError) {
                 logWarn(TAG, e.message.orEmpty())
+                error = e
                 null
             }
         try {
@@ -411,7 +478,16 @@ class GarminSync(
         } catch (_: IllegalStateException) {
             return SetKeyResult.Failed
         }
+        val before = store.load()
         store.clear()
+        // Garmin asked to wait: the new key waits too (the longer of the old and the new wait)
+        if (error is GarminError.RateLimited) {
+            val limited = failed(GarminStateData(rateLimits = before.rateLimits), error, now)
+            val oldUntil = before.retryAtMs.takeIf { before.status == GarminStatus.RateLimited } ?: 0
+            store.save(limited.copy(retryAtMs = maxOf(limited.retryAtMs ?: 0, oldUntil)))
+        } else if (before.status == GarminStatus.RateLimited && (before.retryAtMs ?: 0) > now && token == null) {
+            store.save(GarminStateData(status = GarminStatus.RateLimited, retryAtMs = before.retryAtMs))
+        }
         if (token == null) return SetKeyResult.Unchecked
         secrets.setToken(GarminToken(token.value, validUntil(token.value, now)))
         return SetKeyResult.Saved
@@ -525,7 +601,12 @@ class GarminSync(
                         null
                     }
                 state.copy(
-                    status = if (e is GarminError.Network) GarminStatus.Offline else GarminStatus.Failing,
+                    status =
+                        when (e) {
+                            is GarminError.Network -> GarminStatus.Offline
+                            is GarminError.Local -> GarminStatus.PhoneFailing
+                            else -> GarminStatus.Failing
+                        },
                     failures = failures,
                     retryAtMs = wait?.let { nowMs + it },
                 )
@@ -534,13 +615,27 @@ class GarminSync(
 
     /**
      * The token for one check: the cached one while valid, else a new exchange. A data call refused with 401 or 403
-     * gets one new exchange and one retry; refused again, the key counts as refused.
+     * gets one new exchange and one retry, at most once per session; refused with a token Garmin has just issued, the
+     * call fails as [GarminError.Server] (only the token endpoint says whether the key is good). [fit] wraps errors of
+     * the download itself in [FileError], so a token error is never taken for a bad file, and only the first download
+     * refused with a fresh token counts as a refused file: a second one fails the check.
      */
     private inner class TokenSession(
         private val key: GarminKey,
         private val nowMs: Long,
     ) {
         private var token: GarminToken? = null
+
+        /** A token was exchanged in this session: a refusal now is not about an old token. */
+        private var issued = false
+
+        /** A download was refused with a fresh token already. */
+        private var refusedFile = false
+
+        /** The last call refused with a fresh token (not an error of the token endpoint). */
+        private var refusal: GarminError.Server? = null
+
+        private fun refused(status: Int): GarminError.Server = GarminError.Server(status).also { refusal = it }
 
         private fun current(): GarminToken {
             token?.let { return it }
@@ -553,6 +648,7 @@ class GarminSync(
             val fresh = GarminToken(raw.value, validUntil(raw.value, nowMs))
             secrets.setToken(fresh)
             token = fresh
+            issued = true
             return fresh
         }
 
@@ -561,15 +657,40 @@ class GarminSync(
             token = first
             return try {
                 block(first)
-            } catch (_: GarminError.Unauthorized) {
+            } catch (e: GarminError.Unauthorized) {
+                // The token endpoint just took the key: this call is refused, not the key
+                if (issued) throw refused(e.status)
                 secrets.clearToken()
                 token = null
                 val second = exchange()
                 try {
                     block(second)
                 } catch (again: GarminError.Unauthorized) {
-                    throw GarminError.KeyRejected(again.status)
+                    throw refused(again.status)
                 }
+            }
+        }
+
+        /** The FIT file of [id]; errors of the download itself come as [FileError], token errors as they are. */
+        fun fit(id: Long): ByteArray {
+            try {
+                return call { t ->
+                    try {
+                        api.fit(t, id)
+                    } catch (e: GarminError.Unauthorized) {
+                        throw e
+                    } catch (e: GarminError.Server) {
+                        throw FileError(e)
+                    } catch (e: GarminError.Malformed) {
+                        throw FileError(e)
+                    }
+                }
+            } catch (e: GarminError.Server) {
+                // Refused with a fresh token: this file once, then the service, so a check cannot spend an exchange
+                // and two downloads on every activity
+                if (e !== refusal || refusedFile) throw e
+                refusedFile = true
+                throw FileError(e)
             }
         }
     }
@@ -608,6 +729,9 @@ class GarminSync(
         const val TOKEN_FALLBACK_MS = 23 * 60 * 60_000L
 
         private const val MAX_KEY_CHARS = 4096
+
+        /** A file Garmin fails to serve (5xx) is given up after this many checks. */
+        const val FIT_TRIES = 3
 
         /** Garmin activity types imported: running, walking and hiking. */
         val TYPES =
@@ -660,10 +784,16 @@ class GarminSync(
         fun outcomeOf(error: ImportError): GarminOutcome? =
             when (error) {
                 ImportError.Deleted -> GarminOutcome.Deleted
+
                 ImportError.Stale -> GarminOutcome.Stale
+
                 ImportError.NotFit -> GarminOutcome.Unreadable
+
                 ImportError.NoRoute, ImportError.TooFewPoints -> GarminOutcome.NoGps
-                ImportError.SaveFailed, ImportError.GarminFailed, ImportError.ReadFailed -> null
+
+                // Tried again later: a passing failure, or a clock that is off for now
+                ImportError.SaveFailed, ImportError.GarminFailed, ImportError.ReadFailed, ImportError.FromFuture -> null
+
                 else -> GarminOutcome.NotImportable
             }
     }

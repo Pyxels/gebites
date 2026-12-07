@@ -2,19 +2,27 @@ package de.gebites.app.imports.garmin
 
 import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyPermanentlyInvalidatedException
 import android.security.keystore.KeyProperties
 import androidx.core.content.edit
 import java.security.GeneralSecurityException
 import java.security.KeyStore
 import java.util.Base64
+import javax.crypto.AEADBadTagException
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
+/** The sealed data will never open again: its key is gone or invalidated, or the data is broken. */
+class SecretGoneException(
+    message: String,
+) : GeneralSecurityException(message)
+
 /**
- * Seals and opens small secrets. [open] throws [GeneralSecurityException] when its key is gone or the data is bad;
- * [seal] throws [IllegalStateException] when it cannot seal.
+ * Seals and opens small secrets. [open] throws [SecretGoneException] when the data will never open again, and any
+ * other exception when it failed for now (a busy or broken keystore service); [seal] throws [IllegalStateException]
+ * when it cannot seal.
  */
 interface SecretBox {
     fun seal(plain: ByteArray): String
@@ -83,28 +91,37 @@ class KeystoreSecretBox(
             throw IllegalStateException("Keystore cannot seal")
         } catch (_: java.io.IOException) {
             throw IllegalStateException("Keystore cannot load")
+        } catch (e: IllegalStateException) {
+            throw e
+        } catch (_: RuntimeException) {
+            // ProviderException and the like from the keystore service
+            throw IllegalStateException("Keystore failed")
         }
 
     override fun open(sealed: String): ByteArray {
-        try {
-            return openOrThrow(sealed)
-        } catch (_: java.io.IOException) {
-            throw GeneralSecurityException("Keystore cannot load")
-        }
-    }
-
-    private fun openOrThrow(sealed: String): ByteArray {
         val bytes =
             try {
                 Base64.getDecoder().decode(sealed)
             } catch (_: IllegalArgumentException) {
-                throw GeneralSecurityException("not base64")
+                throw SecretGoneException("not base64")
             }
-        if (bytes.size <= IV_BYTES) throw GeneralSecurityException("too short")
-        val key = key(create = false) ?: throw GeneralSecurityException("no key")
+        if (bytes.size <= IV_BYTES) throw SecretGoneException("too short")
+        // Loading the keystore can fail for now (IOException, ProviderException): not definitive
+        val key =
+            try {
+                key(create = false)
+            } catch (_: java.io.IOException) {
+                throw GeneralSecurityException("Keystore cannot load")
+            } ?: throw SecretGoneException("no key")
         val cipher = Cipher.getInstance(TRANSFORMATION)
-        cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(TAG_BITS, bytes, 0, IV_BYTES))
-        return cipher.doFinal(bytes, IV_BYTES, bytes.size - IV_BYTES)
+        try {
+            cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(TAG_BITS, bytes, 0, IV_BYTES))
+            return cipher.doFinal(bytes, IV_BYTES, bytes.size - IV_BYTES)
+        } catch (_: KeyPermanentlyInvalidatedException) {
+            throw SecretGoneException("key invalidated")
+        } catch (_: AEADBadTagException) {
+            throw SecretGoneException("bad tag")
+        }
     }
 
     override fun destroy() {
@@ -134,6 +151,9 @@ sealed interface StoredKey {
     /** There was a key, but it no longer opens (the Keystore key is gone, a restore): everything was cleared. */
     data object Lost : StoredKey
 
+    /** The keystore failed for now: the key stays, try again later. */
+    data object Unavailable : StoredKey
+
     data class Present(
         val key: GarminKey,
     ) : StoredKey
@@ -156,13 +176,14 @@ class GarminSecrets(
         val sealed = store.get(KEY) ?: return StoredKey.None
         return try {
             StoredKey.Present(GarminKey(box.open(sealed).decodeToString()))
+        } catch (_: SecretGoneException) {
+            clear()
+            StoredKey.Lost
         } catch (_: GeneralSecurityException) {
-            clear()
-            StoredKey.Lost
+            StoredKey.Unavailable
         } catch (_: RuntimeException) {
-            // Keystore providers throw unchecked too (ProviderException)
-            clear()
-            StoredKey.Lost
+            // Keystore providers throw unchecked too (ProviderException): for now, not for good
+            StoredKey.Unavailable
         }
     }
 
@@ -179,11 +200,12 @@ class GarminSecrets(
         val until = store.get(TOKEN_UNTIL)?.toLongOrNull() ?: return null
         return try {
             GarminToken(box.open(sealed).decodeToString(), until)
-        } catch (_: GeneralSecurityException) {
+        } catch (_: SecretGoneException) {
             clearToken()
             null
+        } catch (_: GeneralSecurityException) {
+            null
         } catch (_: RuntimeException) {
-            clearToken()
             null
         }
     }

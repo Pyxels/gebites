@@ -24,6 +24,9 @@ enum class GarminStatus {
 
     /** Garmin answered with an error or something unreadable. */
     Failing,
+
+    /** The check failed on this phone (the keystore could not open the key, say). */
+    PhoneFailing,
 }
 
 /** What became of an activity a check looked at. */
@@ -83,15 +86,29 @@ data class GarminStateData(
     /** The stored key no longer opened on this phone and was cleared: the settings ask to add it again. */
     val keyLost: Boolean = false,
     val activities: List<GarminSeen> = emptyList(),
+    /** Activities whose download Garmin failed to serve (server errors), by id, until given up as unreadable. */
+    val fitFailures: Map<Long, GarminFitFailure> = emptyMap(),
 ) {
     fun seen(id: Long): GarminSeen? = activities.firstOrNull { it.id == id }
 
     /** [seen] added, or put in place of the entry with its id. */
-    fun with(seen: GarminSeen): GarminStateData = copy(activities = activities.filter { it.id != seen.id } + seen)
+    fun with(seen: GarminSeen): GarminStateData =
+        copy(activities = activities.filter { it.id != seen.id } + seen, fitFailures = fitFailures - seen.id)
 
-    /** Without activities that ended before [beforeMs]. */
-    fun pruned(beforeMs: Long): GarminStateData = copy(activities = activities.filter { it.endMs >= beforeMs })
+    /** Without activities (and failed downloads) that ended before [beforeMs]. */
+    fun pruned(beforeMs: Long): GarminStateData =
+        copy(
+            activities = activities.filter { it.endMs >= beforeMs },
+            fitFailures = fitFailures.filterValues { it.endMs >= beforeMs },
+        )
 }
+
+/** Failed downloads of one activity so far, and when it ended (for pruning). */
+@Serializable
+data class GarminFitFailure(
+    val tries: Int,
+    val endMs: Long,
+)
 
 /**
  * [GarminStateData] in `garmin-state.json` under [filesDir], written atomically (`.tmp`, fsync, rename) like the

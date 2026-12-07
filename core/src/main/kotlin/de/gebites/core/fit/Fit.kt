@@ -71,17 +71,21 @@ object Fit {
 
     private const val SEMICIRCLE_DEGREES = 180.0 / 2147483648.0
 
-    /** Decodes [bytes]; throws [FitException] and nothing else. */
+    /**
+     * Decodes [bytes]; throws [FitException] and nothing else. The header is 12 bytes or more (its first byte); its
+     * CRC (bytes 12 and 13) is checked when the header has one and it is not 0.
+     */
     fun decode(bytes: ByteArray): FitActivity {
         if (bytes.size < 12) {
-            val started = bytes.isNotEmpty() && (bytes[0].toInt() == 12 || bytes[0].toInt() == 14)
+            val started = bytes.isNotEmpty() && (bytes[0].toInt() and 0xFF) >= 12
             throw FitException(if (started) FitException.Reason.Truncated else FitException.Reason.NotFit)
         }
+        // The header size is the data offset: 12 or 14 today, larger ones are skipped over
         val headerSize = bytes[0].toInt() and 0xFF
-        if (headerSize != 12 && headerSize != 14) throw FitException(FitException.Reason.NotFit)
+        if (headerSize < 12) throw FitException(FitException.Reason.NotFit)
         if (!hasSignature(bytes)) throw FitException(FitException.Reason.NotFit)
         if (bytes.size < headerSize) throw FitException(FitException.Reason.Truncated)
-        if (headerSize == 14) {
+        if (headerSize >= 14) {
             val stored = u16le(bytes, 12)
             if (stored != 0 && stored != crc(bytes, 0, 12)) throw FitException(FitException.Reason.BadCrc)
         }

@@ -130,6 +130,11 @@ sealed class GarminError(
         what: String,
     ) : GarminError("Garmin unreachable: $what")
 
+    /** Something on this phone failed (the keystore, a bug): counted as a failure, with its backoff. */
+    class Local(
+        what: String,
+    ) : GarminError("Garmin check failed on this phone: $what")
+
     /** An answer that could not be read: not the expected JSON, a broken or too large file. */
     class Malformed(
         what: String,
@@ -291,8 +296,9 @@ class HttpGarminApi(
         }
 
         /**
-         * A download as FIT bytes: a ZIP's first `.fit` entry (else its first entry), or a bare FIT file. The entry is
-         * read at most [maxFit] bytes far, so a zip bomb stops early.
+         * A download as FIT bytes: a ZIP's first `.fit` entry (else its first entry), or a bare FIT file. All entries
+         * read together are capped at [maxFit] bytes (counted while inflating, skipped entries included), so a zip
+         * bomb stops early.
          */
         fun unpack(
             bytes: ByteArray,
@@ -304,14 +310,20 @@ class HttpGarminApi(
             }
             try {
                 var first: ByteArray? = null
+                var left = maxFit
                 ZipInputStream(bytes.inputStream()).use { zip ->
                     while (true) {
                         val entry = zip.nextEntry ?: break
                         if (entry.isDirectory) continue
                         val isFit = entry.name.endsWith(".fit", ignoreCase = true)
-                        if (!isFit && first != null) continue
-                        val data = readCapped(zip, maxFit) ?: throw GarminError.Malformed("FIT too large")
+                        if (!isFit && first != null) {
+                            // Skipped, but inflated all the same: it counts against the cap
+                            left -= drainCapped(zip, left) ?: throw GarminError.Malformed("ZIP too large")
+                            continue
+                        }
+                        val data = readCapped(zip, left) ?: throw GarminError.Malformed("FIT too large")
                         if (isFit) return data
+                        left -= data.size
                         first = data
                     }
                 }
@@ -323,6 +335,21 @@ class HttpGarminApi(
             } catch (_: IllegalArgumentException) {
                 // A bad entry name encoding
                 throw GarminError.Malformed("broken ZIP")
+            }
+        }
+
+        /** How many bytes [input] held, or null when more than [max]. */
+        private fun drainCapped(
+            input: InputStream,
+            max: Int,
+        ): Int? {
+            val buffer = ByteArray(BUFFER_BYTES)
+            var total = 0
+            while (true) {
+                val n = input.read(buffer)
+                if (n < 0) return total
+                total += n
+                if (total > max) return null
             }
         }
 

@@ -268,6 +268,12 @@ class MainViewModel(
 
     init {
         garmin.refresh()
+        // The background job imported while the app is open: a line on the map (its notification waits for closed)
+        scope.launch {
+            garminSync.backgroundImports.collect { imported ->
+                messages.show(UiMessage.GarminImported(imported.size, imported.last().distanceM))
+            }
+        }
         // An emptied log (another server, a reset) leaves no history to show
         scope.launch { claims.collect { history.logChanged(it.history) } }
         // Land taken while the app is open: a notice on the map instead of a notification

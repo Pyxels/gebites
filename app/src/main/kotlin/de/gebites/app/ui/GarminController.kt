@@ -1,6 +1,7 @@
 package de.gebites.app.ui
 
 import androidx.compose.runtime.Immutable
+import de.gebites.app.guarded
 import de.gebites.app.imports.garmin.GarminSync
 import de.gebites.app.imports.garmin.GarminTrigger
 import de.gebites.app.imports.garmin.GarminUi
@@ -37,7 +38,7 @@ class GarminController(
 
     /** Reads the stored state (the settings or Import opened). */
     fun refresh() {
-        scope.launch { garmin.refresh() }
+        scope.launch { guarded("Garmin state", Unit) { garmin.refresh() } }
     }
 
     fun openKeyDialog() {
@@ -54,7 +55,7 @@ class GarminController(
         if (mutableDialog.value?.saving != false) return
         mutableDialog.value = GarminKeyDialog(saving = true)
         scope.launch {
-            when (val result = garmin.setKey(raw)) {
+            when (val result = guarded("Garmin key", SetKeyResult.Failed) { garmin.setKey(raw) }) {
                 SetKeyResult.Saved -> {
                     mutableDialog.value = null
                     checkNow()
@@ -74,12 +75,12 @@ class GarminController(
     fun checkNow() {
         if (garmin.ui.value.busy) return
         scope.launch {
-            val runs = garmin.check(GarminTrigger.Manual)
+            val runs = guarded("Garmin check", emptyList()) { garmin.check(GarminTrigger.Manual) }
             if (runs.isNotEmpty()) onImported(runs)
         }
     }
 
     fun removeKey() {
-        scope.launch { garmin.removeKey() }
+        scope.launch { guarded("Garmin key removal", Unit) { garmin.removeKey() } }
     }
 }

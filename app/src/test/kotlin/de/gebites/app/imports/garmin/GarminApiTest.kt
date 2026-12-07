@@ -137,6 +137,13 @@ class GarminApiTest {
         assertTrue(bomb.size < 10_000)
         assertIs<GarminError.Malformed>(assertFailsWith<GarminError> { HttpGarminApi.unpack(bomb, maxFit = 64 * 1024) })
         assertEquals(1024 * 1024, HttpGarminApi.unpack(bomb, maxFit = 2 * 1024 * 1024).size)
+        // Skipped entries count too: many of them cannot inflate past the cap
+        val first = fitOf(squareLoop().take(3))
+        val padded = zipOf("a.bin" to first, "b.bin" to ByteArray(512 * 1024), "c.bin" to ByteArray(512 * 1024))
+        assertIs<GarminError.Malformed>(
+            assertFailsWith<GarminError> { HttpGarminApi.unpack(padded, maxFit = 768 * 1024) },
+        )
+        assertContentEquals(first, HttpGarminApi.unpack(padded, maxFit = 2 * 1024 * 1024))
         assertIs<GarminError.Malformed>(
             assertFailsWith<GarminError> {
                 HttpGarminApi.unpack(

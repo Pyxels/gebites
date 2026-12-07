@@ -87,6 +87,10 @@ fun garminStatusText(garmin: GarminUi): String {
                 GarminStatus.Failing -> {
                     retrying(stringResource(R.string.garmin_status_failing))
                 }
+
+                GarminStatus.PhoneFailing -> {
+                    retrying(stringResource(R.string.garmin_status_phone_failing))
+                }
             }
         }
     }

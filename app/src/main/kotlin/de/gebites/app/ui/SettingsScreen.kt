@@ -52,12 +52,14 @@ import de.gebites.app.BuildConfig
 import de.gebites.app.R
 import de.gebites.app.account.Identity
 import de.gebites.app.imports.garmin.GarminStatus
+import de.gebites.app.imports.garmin.GarminSync
 import de.gebites.app.imports.garmin.GarminUi
 import de.gebites.app.run.BackgroundStatus
 import de.gebites.app.ui.theme.LocalGebitesColors
 import de.gebites.app.ui.theme.boardCard
 import de.gebites.app.ui.theme.boardText
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import java.io.IOException
 
@@ -137,6 +139,15 @@ fun SettingsScreen(
                 }
             }
             item(key = "garmin") {
+                // Check now waits a minute after the last check, like the sync: disabled rather than ignored
+                val checkedJustNow by produceState(false, garmin.lastCheckedMs) {
+                    val wait = garmin.lastCheckedMs?.let { it + GarminSync.MIN_GAP_MS - System.currentTimeMillis() }
+                    value = wait != null && wait > 0
+                    if (wait != null && wait > 0) {
+                        delay(wait)
+                        value = false
+                    }
+                }
                 Section(stringResource(R.string.garmin_title)) {
                     Text(
                         garminStatusText(garmin),
@@ -158,7 +169,8 @@ fun SettingsScreen(
                             ActionRow(
                                 stringResource(R.string.garmin_check_now),
                                 onClick = actions.onCheckGarmin,
-                                enabled = !garmin.busy,
+                                // Rate limited: the status line says until when, the button waits as well
+                                enabled = !garmin.busy && !checkedJustNow && garmin.status != GarminStatus.RateLimited,
                             )
                         }
                         Divider()

@@ -3,7 +3,7 @@ package de.gebites.core.fit
 import java.io.ByteArrayOutputStream
 
 /**
- * A tiny FIT encoder for tests: header (12 or 14 bytes, header CRC set or 0), definition and data records (normal and
+ * A tiny FIT encoder for tests: header (12, 14 or more bytes, header CRC set or 0), definition and data records (normal and
  * compressed timestamp headers), either byte order, developer fields, and the file CRC. Values are written in the
  * order of the definition's fields.
  */
@@ -103,7 +103,7 @@ class FitWriter(
         header[9] = 'F'.code.toByte()
         header[10] = 'I'.code.toByte()
         header[11] = 'T'.code.toByte()
-        if (headerSize == 14 && headerCrc) {
+        if (headerSize >= 14 && headerCrc) {
             val crc = Fit.crc(header, 0, 12)
             header[12] = (crc and 0xFF).toByte()
             header[13] = (crc shr 8).toByte()

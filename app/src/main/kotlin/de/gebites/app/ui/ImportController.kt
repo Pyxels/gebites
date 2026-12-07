@@ -288,6 +288,8 @@ class ImportController(
             val result =
                 try {
                     garmin.importAnyway(activityId)
+                } catch (e: CancellationException) {
+                    throw e
                 } catch (_: RuntimeException) {
                     ImportResult.Failed(ImportError.GarminFailed)
                 }

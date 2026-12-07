@@ -1,6 +1,6 @@
 package de.gebites.app.imports.garmin
 
-import java.security.GeneralSecurityException
+import java.security.ProviderException
 import java.util.Base64
 
 /** A [StringStore] in memory. */
@@ -14,17 +14,24 @@ class MapStore : StringStore {
     }
 }
 
-/** A [SecretBox] that reverses and base64-encodes; [destroy] makes everything sealed before unreadable. */
+/**
+ * A [SecretBox] that reverses and base64-encodes; [destroy] makes everything sealed before unreadable for good.
+ * [failing] makes [open] and [seal] fail for now, as a busy keystore service does.
+ */
 class FakeBox : SecretBox {
     var generation = 0
     var destroyed = 0
+    var failing = false
 
-    override fun seal(plain: ByteArray): String =
-        "$generation:" + Base64.getEncoder().encodeToString(plain.reversedArray())
+    override fun seal(plain: ByteArray): String {
+        if (failing) throw IllegalStateException("keystore busy")
+        return "$generation:" + Base64.getEncoder().encodeToString(plain.reversedArray())
+    }
 
     override fun open(sealed: String): ByteArray {
+        if (failing) throw ProviderException("keystore busy")
         val (gen, data) = sealed.split(":", limit = 2)
-        if (gen.toInt() != generation) throw GeneralSecurityException("key gone")
+        if (gen.toInt() != generation) throw SecretGoneException("key gone")
         return Base64.getDecoder().decode(data).reversedArray()
     }
 
