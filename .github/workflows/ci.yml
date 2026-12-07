@@ -18,8 +18,8 @@ jobs:
       !startsWith(github.head_ref, 'release-please--') && !startsWith(github.event.head_commit.message, 'chore(master): release')
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-      - uses: cachix/install-nix-action@v32
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
       # nix-fast-build evaluates and builds the checks in parallel; nixpkgs is the flake's own pin
       - run: nix run --inputs-from . nixpkgs#nix-fast-build -- --no-nom --skip-cached
   # The Gradle part of `just check`; Gradle needs the network, so it runs in the dev shell and not as a flake check
@@ -29,10 +29,10 @@ jobs:
       !startsWith(github.head_ref, 'release-please--') && !startsWith(github.event.head_commit.message, 'chore(master): release')
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-      - uses: cachix/install-nix-action@v32
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
       # Caches the Gradle user home (dependencies, build cache); basic is the open-source provider
-      - uses: gradle/actions/setup-gradle@v6
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
         with:
           cache-provider: basic
       - run: nix develop -c just gradle-check
