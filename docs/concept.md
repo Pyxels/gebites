@@ -52,7 +52,8 @@ with its own leaderboard.
    loop closes. During the run, loops are shown live on your own screen only.
    If two runs overlap, the one saved later wins the overlap.
 8. Imported runs claim at import time and must have ended less than 24 hours
-   before.
+   before, including runs fetched from Garmin Connect with the player's own
+   key.
 9. On foot only, by honor system. Nothing is enforced in v1.
 
 ## Running together
@@ -191,7 +192,11 @@ with its own leaderboard.
   "provisional" until it is final), a button to the settings. Opened from the
   wrap-up or its notification, that month shows expanded.
 - Settings: your name, color (the only place to change it; the chips show who
-  uses which color by initials) and server; How it works; My runs; whether Android lets a run
+  uses which color by initials) and server; How it works; My runs; Garmin
+  Connect (Add key, off by default: where to create a key, that it stays on
+  the phone and goes only to Garmin, Garmin's terms; with a key a status
+  line, "Checked Dec 7, 21:47 · 3 imported, 1 skipped" or what is wrong,
+  Check now and Remove key); whether Android lets a run
   record with the screen off, with links to fix it; feedback mode; version,
   licenses and map attribution.
 - My runs (from the settings): the runs on the phone with their status and
@@ -205,7 +210,14 @@ with its own leaderboard.
   ride (median moving speed above about 20 km/h, pauses left out) or covers
   the same time as a run on the phone (at least half of the shorter one). A
   session without its route (Garmin Connect writes none to Health Connect)
-  says so and points to exporting a GPX file in that app.
+  says so and points to exporting a GPX file in that app. With a Garmin key
+  a Garmin card lists the activities of the last two days: new runs, walks
+  and hikes with GPS come in by themselves, but one that looks like a ride
+  or covers a run on the phone is skipped and listed with the reason and
+  Import anyway (while under 24 hours old); others say "No GPS" or "Too old",
+  and an imported one opens its detail. Garmin is not checked while a run
+  records, so the phone's own run is saved first and the watch's copy
+  skipped.
 - Feedback sheet (feedback mode): kind, words, picture with marks, run.
 - First start: server address, name, color, invite code; the address and the
   code say what goes in them (from the group's host), and an error shows in
@@ -264,6 +276,16 @@ with its own leaderboard.
   On screen the app syncs every minute, backing off up to five minutes while
   syncs fail; the version and the players are pulled when due, not every
   time.
+- Garmin import: with the player's own Garmin Personal API key the app asks
+  Garmin Connect for new activities in the background job before its sync,
+  when it comes on screen (at most every 10 minutes) and on Check now.
+  Each new activity is downloaded once as a FIT file, read by gebites' own
+  decoder, and saved like a GPX import; a deleted one never comes back. A
+  background import posts "Garmin run imported" with the distance and the
+  land once claimed; a tap opens the run. A refused key stops the checks
+  until a new key is added; a rate limit or failures in a row wait longer.
+  The key and token are sealed with a key in Android's keystore, kept from
+  backups and feedback reports, and never sent to the gebites server.
 - Backend: small Kotlin server (Ktor) with a database. It is the one place that
   decides who owns what.
 - Shared logic: loop detection, territory and scoring live in one Kotlin module

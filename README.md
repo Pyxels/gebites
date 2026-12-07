@@ -256,6 +256,46 @@ and import the file instead.
 Importing the same file or session again does nothing new: it opens the run's
 detail, marked "Already imported". A deleted one is not imported again.
 
+#### Garmin Connect
+
+With your own Garmin key, runs, walks and hikes come in from Garmin Connect by
+themselves. It is off until you add a key:
+
+1. In Garmin Connect on the web, open Settings, Personal API Key
+   (<https://connect.garmin.com/app/settings/personalApiToken>) and create a
+   key. Garmin shows it once; it expires after 30 to 365 days, as you choose,
+   and Garmin emails you a week before.
+2. In gebites, open Settings, Garmin Connect, **Add key**, paste the key and
+   **Save**. Garmin checks it once; a refused key is not stored.
+
+The app then asks Garmin for your new activities when it comes on screen (at
+most every 10 minutes), in the background about every 15 minutes, and on
+**Check now**; never while a run records. Each new running, walking or
+hiking activity with GPS that ended less than 24 hours ago is downloaded
+once, saved as a run with the source "Garmin" and uploaded like any import.
+Treadmill and other indoor activities, rides and all other types are left
+alone. In the background a notification says "Garmin run imported" with the
+distance (channel "Garmin imports"); a tap opens the run.
+
+An activity that looks like a ride, or covers a run already on the phone (the
+watch and the phone recorded the same run), is not imported. The Import
+screen's Garmin card lists it with the reason and **Import anyway**, while it
+is less than 24 hours old. The card also lists the imported activities (a tap
+opens the run) and those without GPS or too old. A deleted Garmin run never
+comes back.
+
+The settings show when Garmin was last checked and how many activities were
+imported and skipped, or what is wrong: the key expired or was deleted (add a
+new one), Garmin is busy (the app waits and tries again later), or there is
+no connection. **Remove key** deletes the key from the phone; imported runs
+stay.
+
+The key and Garmin's token stay on the phone, sealed with a key in Android's
+keystore, and go only to Garmin: never to the gebites server, a backup or a
+feedback report. The tracks go to your gebites server like any import.
+Garmin's Personal API is for your own use with your own data: read Garmin's
+terms when you create the key, and do not share it.
+
 ### Notifications
 
 While the app is on screen it syncs every minute; when that fails (offline,
@@ -588,12 +628,12 @@ status 78 is a refused setting and 65 a database row the server cannot read
 ### Layout
 
 - `core/`: shared Kotlin logic used by app and server: GPS filter, loop
-  detection, territory, scoring, GPX, the wire types.
+  detection, territory, scoring, GPX and FIT reading, the wire types.
 - `app/`: the Android app (Jetpack Compose, MapLibre with OpenFreeMap tiles,
   platform LocationManager and JobScheduler; no Google Play services).
   `MainViewModel` only wires one controller per feature (navigation, history,
-  runs and land story, run session, join and dispute, import, first start,
-  messages) and combines their states for the screens; the controllers are
+  runs and land story, run session, join and dispute, import, Garmin, first
+  start, messages) and combines their states for the screens; the controllers are
   plain classes, unit tested on the JVM.
 - `server/`: the Ktor server.
 - `nix/`: dev shell, server package, NixOS module, pre-commit hooks.
