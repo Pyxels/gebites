@@ -182,8 +182,87 @@ class GameServiceTest {
         assertApi(429, "rate_limited") { s.register(RegisterRequest("Ann", 0, INVITE), "1.2.3.4") }
         // Another address is not affected
         s.register(RegisterRequest("Bob", 1, INVITE), "5.6.7.8")
-        now += 60_001
+        now += 10 * 60_000L + 1
         assertEquals("Ann", s.register(RegisterRequest("Ann", 0, INVITE), "1.2.3.4").player.name)
+    }
+
+    @Test
+    fun wrongInviteCodesCountPerIpv6Prefix() {
+        val s = service()
+        // Ten addresses of one /64, written differently
+        repeat(10) {
+            assertApi(403, "bad_invite") { s.register(RegisterRequest("Ann", 0, "nope"), "2001:db8:1:2::${it + 1}") }
+        }
+        assertApi(429, "rate_limited") { s.register(RegisterRequest("Ann", 0, INVITE), "2001:0db8:1:2:ffff::9") }
+        // The next /64 is another client
+        assertEquals("Ann", s.register(RegisterRequest("Ann", 0, INVITE), "2001:db8:1:3::1").player.name)
+    }
+
+    @Test
+    fun wrongInviteCodesHaveAnOverallCap() {
+        val limits = InviteLimits({ now }, perClient = 2, overall = 5)
+        repeat(5) { assertTrue(limits.attempt("10.0.0.$it", failed = true)) }
+        // Nobody gets through now, not even with the right code
+        assertFalse(limits.attempt("10.0.1.1", failed = false))
+        now += 60 * 60_000L + 1
+        assertTrue(limits.attempt("10.0.1.1", failed = false))
+    }
+
+    @Test
+    fun inviteKeys() {
+        assertEquals("1.2.3.4", inviteKey("1.2.3.4"))
+        assertEquals("1.2.3.4", inviteKey("::ffff:1.2.3.4"))
+        assertEquals("2001:db8:1:2::/64", inviteKey("2001:db8:1:2:aaaa:bbbb:cccc:dddd"))
+        assertEquals("2001:db8:0:0::/64", inviteKey("[2001:db8::1]"))
+        assertEquals("not-an-ip", inviteKey("not-an-ip"))
+    }
+
+    @Test
+    fun aHandoverCodeWithThePlayersNameRegistersOnceInTime() {
+        val s = service()
+        val ann = s.join("Ann", 0)
+        s.join("Bob", 1)
+        val path = tmp.root.resolve("g.db").path
+        Store.open(path).use { it.putHandover(Handover(ann.player.id, sha256("handover42"), now + 60_000)) }
+        // Read at start
+        s.close()
+        open.clear()
+        val t = service()
+        // The invite code with the name is no handover
+        assertApi(409, "name_taken") { t.register(RegisterRequest("Ann", 0, INVITE)) }
+        // The code with another player's name is a wrong code
+        assertApi(403, "bad_invite") { t.register(RegisterRequest("Bob", 1, "handover42"), "1.2.3.4") }
+        val again = t.register(RegisterRequest(" ann", 3, " handover42\n", REG))
+        assertEquals(ann.player, again.player)
+        assertEquals(ann.player.id, t.authenticate(again.token)?.id)
+        assertEquals(ann.player.id, t.authenticate(ann.token)?.id)
+        // Once only
+        assertApi(403, "bad_invite") { t.register(RegisterRequest("Ann", 0, "handover42")) }
+        Store.open(path).use { store ->
+            assertTrue(store.loadHandovers().isEmpty())
+            store.putHandover(Handover(ann.player.id, sha256("handover43"), now + 60_000))
+        }
+        t.close()
+        open.clear()
+        val u = service()
+        now += 60_001
+        assertApi(403, "bad_invite") { u.register(RegisterRequest("Ann", 0, "handover43")) }
+        assertEquals(2, u.players().size)
+    }
+
+    @Test
+    fun wrongHandoverCodesCountAsWrongCodes() {
+        val s = service()
+        val ann = s.join("Ann", 0)
+        Store.open(tmp.root.resolve("g.db").path).use {
+            it.putHandover(Handover(ann.player.id, sha256("handover42"), now + 60 * 60_000L))
+        }
+        s.close()
+        open.clear()
+        val t = service()
+        repeat(10) { assertApi(403, "bad_invite") { t.register(RegisterRequest("Ann", 0, "guess$it"), "1.2.3.4") } }
+        assertApi(429, "rate_limited") { t.register(RegisterRequest("Ann", 0, "handover42"), "1.2.3.4") }
+        assertEquals(ann.player, t.register(RegisterRequest("Ann", 0, "handover42"), "5.6.7.8").player)
     }
 
     @Test

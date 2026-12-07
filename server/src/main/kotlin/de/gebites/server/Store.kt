@@ -5,6 +5,8 @@ import de.gebites.core.api.LinkEventDto
 import de.gebites.core.api.nameKey
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.builtins.serializer
+import org.slf4j.LoggerFactory
+import java.io.File
 import java.sql.Connection
 import java.sql.DriverManager
 import java.sql.ResultSet
@@ -365,6 +367,99 @@ class Store private constructor(
             )
         }
 
+    /** Renames player [id] (name and its unique key); throws on a name taken (UNIQUE) or an unknown player. */
+    fun renamePlayer(
+        id: String,
+        name: String,
+    ) {
+        val changed =
+            connection.prepareStatement("UPDATE players SET name = ?, name_key = ? WHERE id = ?").use { st ->
+                st.setString(1, name)
+                st.setString(2, nameKey(name))
+                st.setString(3, id)
+                st.executeUpdate()
+            }
+        check(changed == 1) { "no player $id" }
+    }
+
+    /** Deletes every token of player [playerId]; returns how many there were. */
+    fun deleteTokens(playerId: String): Int =
+        connection.prepareStatement("DELETE FROM tokens WHERE player_id = ?").use { st ->
+            st.setString(1, playerId)
+            st.executeUpdate()
+        }
+
+    /** The runs of player [playerId] not deleted yet, with their claim's seq (null for a run without a loop). */
+    fun liveRunsOf(playerId: String): List<Pair<String, Long?>> =
+        connection
+            .prepareStatement(
+                "SELECT r.id, c.seq FROM runs r LEFT JOIN claims c ON c.run_id = r.id " +
+                    "WHERE r.player_id = ? AND r.deleted_at IS NULL ORDER BY r.uploaded_at, r.id",
+            ).use { st ->
+                st.setString(1, playerId)
+                st.executeQuery().use { rs ->
+                    buildList {
+                        while (rs.next()) add(rs.getString(1) to rs.getLong(2).takeUnless { rs.wasNull() })
+                    }
+                }
+            }
+
+    /** The ids of the open join requests from or to claim [claimSeq]. */
+    fun openJoinRequestsOf(claimSeq: Long): List<String> =
+        connection
+            .prepareStatement(
+                "SELECT id FROM join_requests WHERE status = 'open' AND (from_claim = ? OR to_claim = ?) ORDER BY id",
+            ).use { st ->
+                st.setLong(1, claimSeq)
+                st.setLong(2, claimSeq)
+                st.executeQuery().use { rs -> buildList { while (rs.next()) add(rs.getString(1)) } }
+            }
+
+    /** How many rows of [table] (a fixed name, never input) belong to player [playerId] by its `player_id`. */
+    fun countOf(
+        table: String,
+        playerId: String,
+    ): Int =
+        connection.prepareStatement("SELECT count(*) FROM $table WHERE player_id = ?").use { st ->
+            st.setString(1, playerId)
+            st.executeQuery().use { rs ->
+                rs.next()
+                rs.getInt(1)
+            }
+        }
+
+    /**
+     * Allows player [h]'s account onto another phone until [Handover.untilMs]: a registration with the player's name
+     * and the one-time code hashed in [Handover.codeHash] gets the player with a new token (see
+     * `GameService.register`). Replaces an earlier one.
+     */
+    fun putHandover(h: Handover) {
+        connection
+            .prepareStatement("INSERT OR REPLACE INTO handovers(player_id, code_hash, until) VALUES (?, ?, ?)")
+            .use { st ->
+                st.setString(1, h.playerId)
+                st.setString(2, h.codeHash)
+                st.setLong(3, h.untilMs)
+                st.executeUpdate()
+            }
+    }
+
+    /** Every handover. */
+    fun loadHandovers(): List<Handover> =
+        query("SELECT player_id, code_hash, until FROM handovers") {
+            Handover(it.getString(1), it.getString(2), it.getLong(3))
+        }
+
+    /** Hands player [token]'s player over: the new token is stored and the handover is used up, in one transaction. */
+    fun completeHandover(token: TokenRow): Unit =
+        transaction {
+            connection.prepareStatement("DELETE FROM handovers WHERE player_id = ?").use { st ->
+                st.setString(1, token.playerId)
+                check(st.executeUpdate() == 1) { "no handover for ${token.playerId}" }
+            }
+            insertTokenRow(token)
+        }
+
     /** For tests and checks: one integer PRAGMA or query value. */
     internal fun scalar(sql: String): String =
         connection.createStatement().use { st ->
@@ -384,7 +479,12 @@ class Store private constructor(
         connection.close()
     }
 
-    private fun <T> transaction(block: () -> T): T {
+    /**
+     * Runs [block] in a transaction: committed when it returns, rolled back when it throws. Inside another transaction
+     * it joins that one, so the outer block decides (for example a check before the commit that throws).
+     */
+    fun <T> transaction(block: () -> T): T {
+        if (!connection.autoCommit) return block()
         connection.autoCommit = false
         try {
             val result = block()
@@ -421,12 +521,16 @@ class Store private constructor(
             segmentStarts = GebitesJson.decodeFromString(startsSerializer, rs.getString(9)),
         )
 
-    /** Creates the schema, or brings an older one up to [SCHEMA_VERSION] step by step, each step in a transaction. */
-    private fun migrate() {
+    /**
+     * Creates the schema, or brings an older one up to [SCHEMA_VERSION] step by step, each step in a transaction.
+     * Before an older schema is touched, the database at [path] is copied beside itself ([copyBeforeMigration]).
+     */
+    private fun migrate(path: String) {
         var version = scalar("PRAGMA user_version").toInt()
         check(version <= SCHEMA_VERSION) {
             "database is newer than this server (user_version $version, expected $SCHEMA_VERSION)"
         }
+        if (version in 1 until SCHEMA_VERSION) copyBeforeMigration(path, version)
         if (version == 0) {
             transaction {
                 SCHEMA.forEach(::execute)
@@ -453,8 +557,35 @@ class Store private constructor(
         }
     }
 
+    /**
+     * Copies the database to [migrationCopy] with `VACUUM INTO`: one consistent file, the WAL included. The copy is
+     * kept; the admin removes it once the new version runs well. A copy left by an earlier attempt of the same
+     * migration (which rolled back) is kept as it is. In-memory databases are not copied.
+     */
+    private fun copyBeforeMigration(
+        path: String,
+        version: Int,
+    ) {
+        if (path.isEmpty() || path == ":memory:" || path.startsWith("file:")) return
+        val copy = migrationCopy(path, version)
+        if (copy.exists()) {
+            log.info("Schema {} to {}: the copy {} exists already, kept", version, SCHEMA_VERSION, copy)
+            return
+        }
+        execute("VACUUM INTO '${copy.path.replace("'", "''")}'")
+        log.info("Schema {} to {}: copied the database to {} first", version, SCHEMA_VERSION, copy)
+    }
+
     companion object {
-        const val SCHEMA_VERSION = 6
+        const val SCHEMA_VERSION = 7
+
+        private val log = LoggerFactory.getLogger(Store::class.java)
+
+        /** Where the database at [path] is copied before its schema [version] is migrated. */
+        fun migrationCopy(
+            path: String,
+            version: Int,
+        ): File = File("$path.before-v$SCHEMA_VERSION-from-v$version")
 
         private val startsSerializer = ListSerializer(Int.serializer())
 
@@ -480,6 +611,16 @@ class Store private constructor(
                 """.trimIndent(),
                 "CREATE UNIQUE INDEX join_requests_one_open ON join_requests(pair_lo, pair_hi) WHERE status = 'open'",
             )
+
+        /**
+         * A player the admin allowed to register again on another phone, with the one-time code whose SHA-256 is
+         * `code_hash`, until `until` (see [putHandover]).
+         */
+        private val HANDOVERS =
+            """
+            CREATE TABLE handovers(player_id TEXT PRIMARY KEY REFERENCES players(id), code_hash TEXT NOT NULL,
+              until INTEGER NOT NULL)
+            """.trimIndent()
 
         /** The statements that take the schema from version k to k + 1. */
         private val MIGRATIONS =
@@ -510,6 +651,8 @@ class Store private constructor(
                 4 to JOIN_REQUESTS,
                 // Deleting runs: a deleted run stays (its id is never taken again), marked; its claim is retracted
                 5 to listOf("ALTER TABLE runs ADD COLUMN deleted_at INTEGER"),
+                // Moving a player to a new phone (admin command)
+                6 to listOf(HANDOVERS),
             )
 
         private val SCHEMA =
@@ -534,6 +677,7 @@ class Store private constructor(
                   geometry_json TEXT NOT NULL, joint_with INTEGER REFERENCES claims(seq), joint_kind TEXT)
                 """.trimIndent(),
                 LINK_EVENTS,
+                HANDOVERS,
             ) + JOIN_REQUESTS
 
         /** Opens (or creates) the database at [path] in WAL mode and brings its schema up to date. */
@@ -546,11 +690,13 @@ class Store private constructor(
                         val mode = rs.getString(1)
                         check(mode.equals("wal", ignoreCase = true)) { "journal_mode is $mode, not wal" }
                     }
-                    st.execute("PRAGMA synchronous=NORMAL")
+                    // FULL: a commit survives a power loss too, not only a crash of the process. Writes are rare
+                    // (a run, a dispute), so the extra sync per commit does not matter
+                    st.execute("PRAGMA synchronous=FULL")
                     st.execute("PRAGMA foreign_keys=ON")
                     st.execute("PRAGMA busy_timeout=5000")
                 }
-                return Store(connection).also { it.migrate() }
+                return Store(connection).also { it.migrate(path) }
             } catch (t: Throwable) {
                 connection.close()
                 throw t
@@ -577,4 +723,11 @@ data class ClaimInsert(
     val geometryJson: String,
     val jointWith: Long? = null,
     val jointKind: String? = null,
+)
+
+/** The admin's handover of [playerId] to a new phone: [codeHash] is the SHA-256 (hex) of the one-time code. */
+data class Handover(
+    val playerId: String,
+    val codeHash: String,
+    val untilMs: Long,
 )

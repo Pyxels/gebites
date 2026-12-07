@@ -10,9 +10,9 @@ import kotlin.test.assertTrue
 class ServerConfigTest {
     @Test
     fun defaults() {
-        val config = ServerConfig.fromEnv(mapOf("GEBITES_INVITE_CODE" to "dev"))
+        val config = ServerConfig.fromEnv(mapOf("GEBITES_INVITE_CODE" to "dev-invite"))
         assertEquals(
-            ServerConfig("127.0.0.1", 8473, "./gebites.db", "dev", setOf("127.0.0.1", canonicalIp("::1")!!)),
+            ServerConfig("127.0.0.1", 8473, "./gebites.db", "dev-invite", setOf("127.0.0.1", canonicalIp("::1")!!)),
             config,
         )
     }
@@ -22,24 +22,27 @@ class ServerConfigTest {
         fun proxies(value: String) =
             ServerConfig
                 .fromEnv(
-                    mapOf("GEBITES_INVITE_CODE" to "dev", "GEBITES_TRUSTED_PROXIES" to value),
+                    mapOf("GEBITES_INVITE_CODE" to "dev-invite", "GEBITES_TRUSTED_PROXIES" to value),
                 ).trustedProxies
         assertEquals(setOf("10.0.0.2", canonicalIp("fd00::2")), proxies("10.0.0.2, fd00::2"))
         assertEquals(setOf("10.0.0.2", "10.0.0.3"), proxies(" 10.0.0.2\n10.0.0.3 "))
         assertEquals(emptySet(), proxies(""))
         assertFailsWith<IllegalStateException> { proxies("10.0.0.2, proxy.lan") }
-        assertTrue("trustedProxies=" in ServerConfig.fromEnv(mapOf("GEBITES_INVITE_CODE" to "dev")).toString())
+        assertTrue("trustedProxies=" in ServerConfig.fromEnv(mapOf("GEBITES_INVITE_CODE" to "dev-invite")).toString())
     }
 
     @Test
     fun feedbackDir() {
-        val beside = ServerConfig.fromEnv(mapOf("GEBITES_INVITE_CODE" to "dev", "GEBITES_DB" to "/var/lib/g/g.db"))
+        val beside =
+            ServerConfig.fromEnv(
+                mapOf("GEBITES_INVITE_CODE" to "dev-invite", "GEBITES_DB" to "/var/lib/g/g.db"),
+            )
         assertEquals("/var/lib/g/feedback", beside.feedbackDir)
         assertTrue("feedbackDir=/var/lib/g/feedback" in beside.toString())
         val set =
             ServerConfig.fromEnv(
                 mapOf(
-                    "GEBITES_INVITE_CODE" to "dev",
+                    "GEBITES_INVITE_CODE" to "dev-invite",
                     "GEBITES_DB" to "/var/lib/g/g.db",
                     "GEBITES_FEEDBACK_DIR" to "/srv/f",
                 ),
@@ -53,7 +56,7 @@ class ServerConfigTest {
             ServerConfig
                 .fromEnv(
                     listOfNotNull(
-                        "GEBITES_INVITE_CODE" to "dev",
+                        "GEBITES_INVITE_CODE" to "dev-invite",
                         value?.let { "GEBITES_MIN_APP_VERSION" to it },
                     ).toMap(),
                 ).minAppVersion
@@ -62,15 +65,17 @@ class ServerConfigTest {
         assertEquals("0.4.2", min(" 0.4.2\n"))
         assertFailsWith<IllegalStateException> { min("0.4") }
         assertFailsWith<IllegalStateException> { min("v0.4.2") }
-        assertTrue("minAppVersion=0.1.0" in ServerConfig.fromEnv(mapOf("GEBITES_INVITE_CODE" to "dev")).toString())
+        assertTrue(
+            "minAppVersion=0.1.0" in ServerConfig.fromEnv(mapOf("GEBITES_INVITE_CODE" to "dev-invite")).toString(),
+        )
     }
 
     @Test
     fun inviteCodeFileWinsAndIsNeverPrinted() {
-        val file = Files.createTempFile("invite", "").toFile().apply { writeText("secret\n") }
+        val file = Files.createTempFile("invite", "").toFile().apply { writeText("secret-code\n") }
         val config =
-            ServerConfig.fromEnv(mapOf("GEBITES_INVITE_CODE_FILE" to file.path, "GEBITES_INVITE_CODE" to "dev"))
-        assertEquals("secret", config.inviteCode)
+            ServerConfig.fromEnv(mapOf("GEBITES_INVITE_CODE_FILE" to file.path, "GEBITES_INVITE_CODE" to "dev-invite"))
+        assertEquals("secret-code", config.inviteCode)
         assertFalse("secret" in config.toString())
         file.delete()
     }
@@ -79,5 +84,12 @@ class ServerConfigTest {
     fun missingInviteCodeThrows() {
         assertFailsWith<IllegalStateException> { ServerConfig.fromEnv(emptyMap()) }
         assertFailsWith<IllegalStateException> { ServerConfig.fromEnv(mapOf("GEBITES_INVITE_CODE" to " ")) }
+    }
+
+    @Test
+    fun shortInviteCodeThrows() {
+        val e = assertFailsWith<IllegalStateException> { ServerConfig.fromEnv(mapOf("GEBITES_INVITE_CODE" to " dev ")) }
+        assertTrue("3 characters" in e.message.orEmpty(), e.message)
+        assertEquals("12345678", ServerConfig.fromEnv(mapOf("GEBITES_INVITE_CODE" to "12345678\n")).inviteCode)
     }
 }

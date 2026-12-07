@@ -26,6 +26,9 @@ data class ServerConfig(
         const val DEFAULT_PORT = 8473
         const val DEFAULT_DB = "./gebites.db"
 
+        /** The shortest invite code accepted; wrong codes are rate limited, but a short one could still be guessed. */
+        const val MIN_INVITE_CODE_LENGTH = 8
+
         /**
          * The oldest app version this server code still serves, the default of [minAppVersion]. Raise it to the first
          * app release that speaks the new wire format whenever a change breaks older apps (a request or response
@@ -46,7 +49,8 @@ data class ServerConfig(
         /**
          * The invite code comes from the first source present: GEBITES_INVITE_CODE_FILE, then
          * $CREDENTIALS_DIRECTORY/invite-code (systemd LoadCredential), then GEBITES_INVITE_CODE (for dev). It is
-         * required: without one (or with a blank one) this throws [IllegalStateException].
+         * required: without one, or with one shorter than [MIN_INVITE_CODE_LENGTH] characters (after trimming), this
+         * throws [IllegalStateException].
          *
          * GEBITES_TRUSTED_PROXIES lists IP addresses separated by commas or whitespace; empty trusts nobody, unset
          * means [DEFAULT_TRUSTED_PROXIES]. An entry that is no IP address throws [IllegalStateException].
@@ -76,16 +80,22 @@ data class ServerConfig(
                     AppVersion.parse(it)?.toString()
                         ?: error("GEBITES_MIN_APP_VERSION is no major.minor.patch version: $it")
                 } ?: OLDEST_SUPPORTED_APP
+            val code =
+                inviteCode?.trim()?.takeIf { it.isNotEmpty() }
+                    ?: throw IllegalStateException(
+                        "No invite code: set GEBITES_INVITE_CODE_FILE, LoadCredential invite-code or " +
+                            "GEBITES_INVITE_CODE",
+                    )
+            val length = code.codePointCount(0, code.length)
+            check(length >= MIN_INVITE_CODE_LENGTH) {
+                "The invite code has $length characters, at least $MIN_INVITE_CODE_LENGTH are needed so it cannot " +
+                    "be guessed; pick a long random one, e.g. `openssl rand -base64 24`"
+            }
             return ServerConfig(
                 host = env["GEBITES_HOST"] ?: DEFAULT_HOST,
                 port = port ?: DEFAULT_PORT,
                 db = db,
-                inviteCode =
-                    inviteCode?.trim()?.takeIf { it.isNotEmpty() }
-                        ?: throw IllegalStateException(
-                            "No invite code: set GEBITES_INVITE_CODE_FILE, LoadCredential invite-code or " +
-                                "GEBITES_INVITE_CODE",
-                        ),
+                inviteCode = code,
                 trustedProxies = trustedProxies,
                 feedbackDir = env["GEBITES_FEEDBACK_DIR"]?.takeIf { it.isNotBlank() } ?: defaultFeedbackDir(db),
                 minAppVersion = minAppVersion,

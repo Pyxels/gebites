@@ -57,10 +57,10 @@ emulator *args:
     adb -s "$serial" shell monkey -p de.gebites.app -c android.intent.category.LAUNCHER 1 > /dev/null 2>&1
     echo "gebites runs on $serial"
 
-# Server on 127.0.0.1:8473 with invite code "dev" and its database in .state/
+# Server on 127.0.0.1:8473 with invite code "dev-invite" (the server wants at least 8 characters) and its database in .state/
 run-server:
     mkdir -p .state
-    GEBITES_INVITE_CODE=dev GEBITES_DB={{ justfile_directory() }}/.state/gebites.db gradle :server:run
+    GEBITES_INVITE_CODE=dev-invite GEBITES_DB={{ justfile_directory() }}/.state/gebites.db gradle :server:run
 
 # Regenerates nix/server-deps.json, the dependency lock of the server package; run after changing a core or server dependency
 server-deps:

@@ -22,7 +22,6 @@ import java.nio.file.StandardOpenOption
 import java.time.Instant
 import java.time.format.DateTimeFormatter
 import java.util.Base64
-import java.util.UUID
 
 private val log = LoggerFactory.getLogger(FeedbackStore::class.java)
 
@@ -188,13 +187,7 @@ class FeedbackStore(
 
     private fun validate(r: FeedbackUpload): Pictures {
         fun bad(why: String): Nothing = throw ApiException(400, "bad_feedback", why)
-        val canonical =
-            try {
-                UUID.fromString(r.id).toString() == r.id
-            } catch (_: IllegalArgumentException) {
-                false
-            }
-        if (!canonical) bad("The report id is no UUID")
+        if (!isCanonicalUuid(r.id)) bad("The report id is no UUID")
         if (r.text.codePointCount(0, r.text.length) > ApiLimits.MAX_FEEDBACK_TEXT_CHARS) {
             bad("The text is longer than ${ApiLimits.MAX_FEEDBACK_TEXT_CHARS} characters")
         }

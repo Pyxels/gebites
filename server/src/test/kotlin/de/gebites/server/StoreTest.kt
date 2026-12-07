@@ -8,7 +8,9 @@ import java.sql.SQLException
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 class StoreTest {
     @get:Rule
@@ -24,6 +26,53 @@ class StoreTest {
     ) = TokenRow(hash, playerId, 1)
 
     private fun run(id: String) = RunRow(id, "p1", 1, 2, 3, false, 1, "[]")
+
+    @Test
+    fun commitsSyncFully() {
+        Store.open(path).use { store -> assertEquals("2", store.scalar("PRAGMA synchronous")) }
+    }
+
+    @Test
+    fun theDatabaseIsCopiedBeforeAMigrationAndTheCopyKept() {
+        Store.open(path).use { store ->
+            store.insertPlayer(player, token("hash"))
+            store.execute("DROP TABLE handovers")
+            store.execute("PRAGMA user_version = 6")
+        }
+        val copy = Store.migrationCopy(path, 6)
+        assertFalse(copy.exists())
+        Store.open(path).use { assertEquals("${Store.SCHEMA_VERSION}", it.scalar("PRAGMA user_version")) }
+        assertTrue(copy.isFile)
+        // The copy is the old database, whole
+        DriverManager.getConnection("jdbc:sqlite:${copy.path}").use { c ->
+            c.createStatement().use { st ->
+                st.executeQuery("PRAGMA user_version").use { rs -> assertEquals(6, rs.getInt(1)) }
+                st.executeQuery("SELECT name FROM players").use { rs -> assertEquals("Ann", rs.getString(1)) }
+            }
+        }
+        // Opening an up-to-date database copies nothing
+        val modified = copy.lastModified()
+        Store.open(path).use {}
+        assertEquals(modified, copy.lastModified())
+        assertEquals(1, tmp.root.listFiles()!!.count { it.name.contains(".before-") })
+    }
+
+    @Test
+    fun aTransactionInsideAnotherJoinsIt() {
+        Store.open(path).use { store ->
+            store.insertPlayer(player, token("hash"))
+            // insertRun's own transaction joins the outer one, which then fails: nothing is committed
+            assertFailsWith<IllegalStateException> {
+                store.transaction {
+                    store.insertRun(run("r1"), ClaimInsert(5, "[]"))
+                    error("refused before the commit")
+                }
+            }
+            assertNull(store.findRunRef("r1"))
+            store.transaction { store.insertRun(run("r1"), ClaimInsert(5, "[]")) }
+            assertEquals(1, store.loadClaims().size)
+        }
+    }
 
     @Test
     fun walAndSchemaVersion() {
@@ -297,6 +346,7 @@ class StoreTest {
             // Back to version 4: no join requests and no deletions yet
             store.execute("DROP TABLE join_requests")
             store.execute("ALTER TABLE runs DROP COLUMN deleted_at")
+            store.execute("DROP TABLE handovers")
             store.execute("PRAGMA user_version = 4")
         }
         Store.open(path).use { store ->
@@ -316,6 +366,7 @@ class StoreTest {
             store.insertRun(run("r2"), null)
             // Back to version 5: runs cannot be deleted yet
             store.execute("ALTER TABLE runs DROP COLUMN deleted_at")
+            store.execute("DROP TABLE handovers")
             store.execute("PRAGMA user_version = 5")
         }
         Store.open(path).use { store ->

@@ -37,6 +37,7 @@ import de.gebites.core.validSegmentStarts
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.builtins.serializer
 import org.slf4j.LoggerFactory
+import java.net.InetAddress
 import java.security.MessageDigest
 import java.security.SecureRandom
 import java.sql.SQLException
@@ -70,21 +71,28 @@ const val EXIT_DIVERGED = 70
  * [JointMatcher.CLAIM_WINDOW_MS] (see [findJoint]), so two partners uploading at once always see each other.
  *
  * When applying a claim fails after it was committed, memory and database would diverge: [onDiverged] is called
- * (in production it halts the process, so the restart replays the database; tests inject their own).
+ * (in production it halts the process, so the restart replays the database; tests inject their own). A link event is
+ * replayed before it is committed instead ([appendLink]), so one that cannot be applied is never stored.
+ *
+ * [replay] builds the world from claims and link events ([World.replay]; tests inject failures).
  */
 class GameService(
     private val store: Store,
     private val inviteCode: String,
     private val clock: () -> Long = System::currentTimeMillis,
     private val onDiverged: (Throwable) -> Unit = { Runtime.getRuntime().halt(EXIT_DIVERGED) },
+    private val replay: (List<ClaimDto>, List<LinkEventDto>) -> World = { c, l -> World.replay(c, l) },
 ) : AutoCloseable {
     private val lock = ReentrantLock()
-    private val inviteFailures = FailureLimiter(clock)
+    private val inviteLimits = InviteLimits(clock)
     private val random = SecureRandom()
     private val players = LinkedHashMap<String, PlayerRow>()
 
     /** Token hash to player id; a player can hold several tokens. */
     private val byTokenHash = HashMap<String, String>()
+
+    /** Players allowed to register again on another phone, until when (see [handOver]). */
+    private val handovers = HashMap<String, Handover>()
     private val claims = ArrayList<ClaimDto>()
     private val claimByRun = HashMap<String, ClaimDto>()
     private val links = ArrayList<LinkEventDto>()
@@ -103,24 +111,19 @@ class GameService(
         val started = System.nanoTime()
         store.loadPlayers().forEach { players[it.id] = it }
         store.loadTokens().forEach { byTokenHash[it.tokenHash] = it.playerId }
-        store.loadClaims().forEach { row ->
-            val dto =
-                ClaimDto(
-                    row.seq,
-                    row.playerId,
-                    row.runId,
-                    row.acceptedAtMs,
-                    GebitesJson.decodeFromString(coordsSerializer, row.geometryJson),
-                    row.jointWith,
-                    row.jointKind,
-                    row.retracted,
-                )
+        store.loadHandovers().forEach { handovers[it.playerId] = it }
+        store.loadClaims().map(::claimDto).forEach { dto ->
             claims += dto
             claimByRun[dto.runId] = dto
         }
         links += store.loadLinkEvents()
         store.loadJoinRequests().forEach { requests[it.id] = it }
-        world = World.replay(claims, links)
+        world =
+            try {
+                replay(claims, links)
+            } catch (e: RuntimeException) {
+                throw UnreadableDataException(replayFailure(e), e)
+            }
         log.info(
             "Replayed {} claims and {} link events of {} players in {} ms",
             claims.size,
@@ -131,30 +134,66 @@ class GameService(
     }
 
     /**
-     * Registers a player. [remote] (the client address) counts wrong invite codes: too many in a minute are 429
+     * Where the start's replay failed: the claim ending the shortest prefix of the log whose replay fails (replay
+     * applies claims in seq order, so every longer prefix fails too). Only called when the start fails.
+     */
+    private fun replayFailure(e: RuntimeException): String {
+        // A prefix of length lo replays, one of length hi does not
+        var lo = 0
+        var hi = claims.size
+        while (hi - lo > 1) {
+            val mid = (lo + hi) ushr 1
+            val fails =
+                try {
+                    replay(claims.subList(0, mid), links)
+                    false
+                } catch (_: RuntimeException) {
+                    true
+                }
+            if (fails) hi = mid else lo = mid
+        }
+        val claim =
+            claims.getOrNull(hi - 1)
+                ?: return "Replaying ${links.size} link events without claims fails: ${e.message}"
+        return "Replay fails at claim seq ${claim.seq} (run ${claim.runId}, player ${claim.playerId}): ${e.message}"
+    }
+
+    /**
+     * Registers a player. [remote] (the client address) counts wrong invite codes ([InviteLimits]): too many are 429
      * `rate_limited`. A repeat with the same registration id (a canonical UUID), name and colour within
      * [REGISTRATION_REPEAT_MS] of the first returns that player with an additional token; earlier tokens stay valid.
+     *
+     * Instead of the invite code, a handover code (`admin handover`) with its player's name gets that existing player
+     * with a new token, once ([handOver]). A handover code with another name counts as a wrong code.
      */
     fun register(
         req: RegisterRequest,
         remote: String = "",
     ): RegisterResponse {
-        val wrongCode = !MessageDigest.isEqual(req.inviteCode.toByteArray(), inviteCode.toByteArray())
-        if (!inviteFailures.attempt(remote, failed = wrongCode)) {
-            throw ApiException(429, "rate_limited", "Too many wrong invite codes, wait a minute")
+        val isInvite = MessageDigest.isEqual(req.inviteCode.toByteArray(), inviteCode.toByteArray())
+        val handover = if (isInvite) null else lock.withLock { handoverFor(req, clock()) }
+        val wrongCode = !isInvite && handover == null
+        if (!inviteLimits.attempt(remote, failed = wrongCode)) {
+            throw ApiException(429, "rate_limited", "Too many wrong invite codes, try again later")
         }
         if (wrongCode) throw ApiException(403, "bad_invite", "Wrong invite code")
+        if (handover != null) {
+            val token = newToken()
+            return lock.withLock {
+                val now = clock()
+                val player = players[handover.playerId]
+                // Used or replaced meanwhile
+                if (player == null || handovers[player.id] != handover || now > handover.untilMs) {
+                    throw ApiException(403, "bad_invite", "Wrong invite code")
+                }
+                handOver(player, token, now)
+            }
+        }
         val name = normalizeName(req.name) ?: throw ApiException(400, "bad_name", "Name must be 1 to 16 characters")
         if (req.colorIndex !in PlayerPalette.colors.indices) throw ApiException(400, "bad_color", "No such colour")
         val registrationHash =
             req.registrationId?.let { id ->
-                val canonical =
-                    try {
-                        UUID.fromString(id).toString() == id
-                    } catch (_: IllegalArgumentException) {
-                        false
-                    }
-                if (!canonical) throw ApiException(400, "bad_json", "The registration id is no UUID")
+                if (!isCanonicalUuid(id)) throw ApiException(400, "bad_json", "The registration id is no UUID")
                 sha256(id)
             }
         val token = newToken()
@@ -206,6 +245,42 @@ class GameService(
         store.insertToken(row)
         byTokenHash[row.tokenHash] = player.id
         log.info("Registration of {} repeated, another token issued", player.name)
+        return RegisterResponse(player.toDto(), token)
+    }
+
+    /**
+     * The open handover whose code is [req]'s invite code (trimmed) and whose player has [req]'s name, or null. Call
+     * under the lock.
+     */
+    private fun handoverFor(
+        req: RegisterRequest,
+        now: Long,
+    ): Handover? {
+        if (handovers.isEmpty()) return null
+        val key = normalizeName(req.name)?.let(::nameKey) ?: return null
+        val hash = sha256(req.inviteCode.trim()).toByteArray()
+        return handovers.values.firstOrNull { h ->
+            MessageDigest.isEqual(h.codeHash.toByteArray(), hash) &&
+                now <= h.untilMs &&
+                players[h.playerId]?.let { nameKey(it.name) == key } == true
+        }
+    }
+
+    /**
+     * The admin allowed [player] onto another phone (`admin handover`): this registration with the player's name and
+     * the handover code gets the player with a new token, once. Earlier tokens stay valid (`admin revoke-tokens` ends
+     * them).
+     */
+    private fun handOver(
+        player: PlayerRow,
+        token: String,
+        now: Long,
+    ): RegisterResponse {
+        val row = TokenRow(sha256(token), player.id, now)
+        store.completeHandover(row)
+        handovers.remove(player.id)
+        byTokenHash[row.tokenHash] = player.id
+        log.info("{} registered on another phone (handover), another token issued", player.name)
         return RegisterResponse(player.toDto(), token)
     }
 
@@ -383,16 +458,11 @@ class GameService(
             if (now - linkedAt > ApiLimits.DISPUTE_WINDOW_MS) {
                 throw ApiException(409, "dispute_closed", "Shared land can only be disputed for 24 hours")
             }
-            val seq = store.insertLinkEvent(LinkEvents.VOID, claim.seq, null, player.id, now)
-            val event = LinkEventDto(seq, LinkEvents.VOID, claim.seq, null, player.id, now)
-            try {
-                links += event
-                world = World.replay(claims, links)
-            } catch (t: Throwable) {
-                log.error("Link event {} is stored but could not be applied; stopping", seq, t)
-                onDiverged(t)
-                throw t
-            }
+            val event =
+                appendLink {
+                    val seq = store.insertLinkEvent(LinkEvents.VOID, claim.seq, null, player.id, now)
+                    LinkEventDto(seq, LinkEvents.VOID, claim.seq, null, player.id, now)
+                }
             log.info("{} voided the link of claim {} (group {})", player.name, claim.seq, root)
             event
         }
@@ -429,32 +499,65 @@ class GameService(
                             it.status == JoinStatus.OPEN && (it.fromClaim == claim.seq || it.toClaim == claim.seq)
                         }.map { it.id }
                 }
-            val seq = store.deleteRun(runId, claim?.seq, player.id, now, close)
+            if (claim == null) {
+                store.deleteRun(runId, null, player.id, now, close)
+            } else {
+                // Nobody gets its land any more: served blank and marked, as after a restart
+                val blank = claim.copy(coordinates = emptyList(), retracted = true)
+                val index = claims.indexOfFirst { it.seq == claim.seq }
+                val next = ArrayList(claims).also { it[index] = blank }
+                appendLink(next) {
+                    val seq = checkNotNull(store.deleteRun(runId, claim.seq, player.id, now, close))
+                    LinkEventDto(seq, LinkEvents.RETRACT, claim.seq, null, player.id, now)
+                }
+                claims[index] = blank
+                claimByRun[runId] = blank
+            }
             close.forEach { id ->
                 requests[id] =
                     requests.getValue(id).copy(status = JoinStatus.EXPIRED, decidedAtMs = now)
             }
             tracks.remove(runId)
-            if (claim != null && seq != null) {
-                try {
-                    // Nobody gets its land any more: served blank and marked, as after a restart
-                    val blank = claim.copy(coordinates = emptyList(), retracted = true)
-                    claims[claims.indexOfFirst { it.seq == claim.seq }] = blank
-                    claimByRun[runId] = blank
-                    links += LinkEventDto(seq, LinkEvents.RETRACT, claim.seq, null, player.id, now)
-                    world = World.replay(claims, links)
-                } catch (t: Throwable) {
-                    log.error("Link event {} is stored but could not be applied; stopping", seq, t)
-                    onDiverged(t)
-                    throw t
-                }
-            }
             log.info("{} deleted run {} (claim {})", player.name, runId, claim?.seq)
             DeleteRunResult(runId, now, claim?.seq)
         }
 
     /** The claims deleted by their owners. */
     private fun retracted(): Set<Long> = LinkEvents.retracted(links)
+
+    /**
+     * Appends a link event: [write] stores it (with whatever belongs to it) and returns it, in one transaction, and
+     * before the commit the world is replayed from [nextClaims] and the links with the new event. An event the replay
+     * refuses is rolled back and the call fails (500), so the database never holds an event that a restart would only
+     * refuse again. Memory (links and world) is swapped after the commit; the caller swaps its own state (claims,
+     * requests) after this returns. Call under the lock.
+     */
+    private fun appendLink(
+        nextClaims: List<ClaimDto> = claims,
+        write: () -> LinkEventDto,
+    ): LinkEventDto {
+        val (event, next) =
+            store.transaction {
+                val event = write()
+                val next =
+                    try {
+                        replay(nextClaims, links + event)
+                    } catch (e: RuntimeException) {
+                        log.error(
+                            "Link event {} ({} of claim {}) cannot be applied; not stored",
+                            event.seq,
+                            event.kind,
+                            event.claimSeq,
+                            e,
+                        )
+                        throw e
+                    }
+                event to next
+            }
+        links += event
+        world = next
+        return event
+    }
 
     /**
      * "We ran together": [player] proposes to join their claim [fromSeq] with another player's claim [toSeq]; the
@@ -529,17 +632,12 @@ class GameService(
                 throw ApiException(409, "not_candidate", "These runs cannot be joined any more")
             }
             val (earlier, later) = row.pair()
-            val seq = store.acceptJoinRequest(row.id, later, earlier, player.id, now)
+            val event =
+                appendLink {
+                    val seq = store.acceptJoinRequest(row.id, later, earlier, player.id, now)
+                    LinkEventDto(seq, LinkEvents.JOIN, later, earlier, player.id, now)
+                }
             requests[row.id] = row.copy(status = JoinStatus.ACCEPTED, decidedAtMs = now)
-            val event = LinkEventDto(seq, LinkEvents.JOIN, later, earlier, player.id, now)
-            try {
-                links += event
-                world = World.replay(claims, links)
-            } catch (t: Throwable) {
-                log.error("Link event {} is stored but could not be applied; stopping", seq, t)
-                onDiverged(t)
-                throw t
-            }
             log.info("{} accepted joining claims {} and {}", player.name, earlier, later)
             event
         }
@@ -702,13 +800,7 @@ class GameService(
 
     private fun validate(req: RunUpload) {
         fun bad(why: String): Nothing = throw ApiException(400, "bad_run", why)
-        val canonical =
-            try {
-                UUID.fromString(req.id).toString() == req.id
-            } catch (_: IllegalArgumentException) {
-                false
-            }
-        if (!canonical) bad("The run id is no UUID")
+        if (!isCanonicalUuid(req.id)) bad("The run id is no UUID")
         if (req.points.size !in 2..ApiLimits.MAX_POINTS) bad("A run needs 2 to ${ApiLimits.MAX_POINTS} points")
         if (req.segmentStarts.size > ApiLimits.MAX_SEGMENTS) bad("A run may have ${ApiLimits.MAX_SEGMENTS} pauses")
         if (!validSegmentStarts(req.segmentStarts, req.points.size)) bad("The segment starts are out of order or range")
@@ -774,6 +866,45 @@ fun sha256(token: String): String =
         .digest(token.toByteArray())
         .joinToString("") { "%02x".format(it) }
 
+/** The claim of a stored [row]; [UnreadableDataException] naming the row when its geometry does not decode. */
+internal fun claimDto(row: ClaimRow): ClaimDto {
+    val coordinates =
+        try {
+            GebitesJson.decodeFromString(coordsSerializer, row.geometryJson)
+        } catch (e: IllegalArgumentException) {
+            // SerializationException is one too
+            throw UnreadableDataException(
+                "Claim seq ${row.seq} (run ${row.runId}, player ${row.playerId}) has geometry_json that does not " +
+                    "decode: ${e.message}",
+                e,
+            )
+        }
+    return ClaimDto(
+        row.seq,
+        row.playerId,
+        row.runId,
+        row.acceptedAtMs,
+        coordinates,
+        row.jointWith,
+        row.jointKind,
+        row.retracted,
+    )
+}
+
+/** Whether [s] is a UUID in its canonical form (lower case, with dashes): run, report and registration ids. */
+internal fun isCanonicalUuid(s: String): Boolean =
+    try {
+        UUID.fromString(s).toString() == s
+    } catch (_: IllegalArgumentException) {
+        false
+    }
+
+/** The database holds a row the server cannot read or replay; the message names the row. Restarting does not help. */
+class UnreadableDataException(
+    message: String,
+    cause: Throwable,
+) : Exception(message, cause)
+
 private fun PlayerRow.toDto() = PlayerDto(id, name, colorIndex)
 
 /** The pair's claim seqs, lower first. */
@@ -792,9 +923,71 @@ private fun JoinRequestRow.toDto() =
     )
 
 /**
+ * Wrong invite codes, limited per client and overall. A client is its IPv4 address or its IPv6 /64 ([inviteKey]):
+ * one phone or household usually holds a whole /64, so counting single IPv6 addresses would not limit anything. Per
+ * client at most [perClient] failures in [clientWindowMs]; overall at most [overall] in [overallWindowMs], after which
+ * nobody can register until the oldest failure leaves the window (registering is rare, and guessing gets no further).
+ * Every failure is logged with its client, never with the code that was tried.
+ */
+internal class InviteLimits(
+    clock: () -> Long,
+    perClient: Int = 10,
+    clientWindowMs: Long = 10 * 60_000L,
+    overall: Int = 100,
+    overallWindowMs: Long = 60 * 60_000L,
+) {
+    private val clients = FailureLimiter(clock, perClient, clientWindowMs)
+    private val everyone = FailureLimiter(clock, overall, overallWindowMs)
+    private var capped = false
+
+    /** One attempt from [remote]: false when it is refused (too many failures); else a [failed] one is counted. */
+    @Synchronized
+    fun attempt(
+        remote: String,
+        failed: Boolean,
+    ): Boolean {
+        val key = inviteKey(remote)
+        if (!everyone.allows(ALL)) {
+            if (!capped) log.warn("Too many wrong invite codes overall: registering is refused for a while")
+            capped = true
+            return false
+        }
+        capped = false
+        if (!clients.allows(key)) return false
+        if (failed) {
+            clients.fail(key)
+            everyone.fail(ALL)
+            log.warn("Wrong invite code from {}", key)
+        }
+        return true
+    }
+
+    private companion object {
+        const val ALL = "*"
+    }
+}
+
+/**
+ * The rate limit key of a client address: an IPv4 address as it is, an IPv6 address as its /64 prefix
+ * (`2001:db8:1:2::/64`). Anything that is no IP literal (a forwarded hop that is no address) stays as it is.
+ */
+internal fun inviteKey(remote: String): String {
+    val ip = canonicalIp(remote) ?: return remote
+    if (':' !in ip) return ip
+    val bytes = InetAddress.getByName(ip).address
+    val prefix =
+        (0 until IPV6_PREFIX_BYTES step 2).joinToString(":") {
+            Integer.toHexString(((bytes[it].toInt() and 0xff) shl 8) or (bytes[it + 1].toInt() and 0xff))
+        }
+    return "$prefix::/64"
+}
+
+private const val IPV6_PREFIX_BYTES = 8
+
+/**
  * Counts failures per key in a sliding window: at [max] failures the key is refused until the oldest leaves the
- * window. Small and in memory: wrong invite codes per client address. Keys without a failure in the window are
- * swept, so rotating addresses cannot grow it without bound.
+ * window. Small and in memory. Keys without a failure in the window are swept, so rotating addresses cannot grow it
+ * without bound.
  */
 internal class FailureLimiter(
     private val clock: () -> Long,
@@ -810,18 +1003,27 @@ internal class FailureLimiter(
         key: String,
         failed: Boolean,
     ): Boolean {
-        val now = clock()
-        val times = failures[key]
-        if (times != null) {
-            while (times.isNotEmpty() && times.first() <= now - windowMs) times.removeFirst()
-            if (times.isEmpty()) failures.remove(key)
-            if (times.size >= max) return false
-        }
-        if (failed) {
-            if (failures.size >= sweepAbove) sweep(now)
-            failures.getOrPut(key) { ArrayDeque() }.addLast(now)
-        }
+        if (!allows(key)) return false
+        if (failed) fail(key)
         return true
+    }
+
+    /** Whether [key] may try now (fewer than [max] failures in the window); counts nothing. */
+    @Synchronized
+    fun allows(key: String): Boolean {
+        val now = clock()
+        val times = failures[key] ?: return true
+        while (times.isNotEmpty() && times.first() <= now - windowMs) times.removeFirst()
+        if (times.isEmpty()) failures.remove(key)
+        return times.size < max
+    }
+
+    /** Counts a failure of [key] now. */
+    @Synchronized
+    fun fail(key: String) {
+        val now = clock()
+        if (failures.size >= sweepAbove) sweep(now)
+        failures.getOrPut(key) { ArrayDeque() }.addLast(now)
     }
 
     /** How many keys are tracked (for tests). */

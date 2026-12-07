@@ -1,0 +1,160 @@
+package de.gebites.server
+
+import de.gebites.core.api.ClaimDto
+import de.gebites.core.api.LinkEventDto
+import de.gebites.core.api.nameKey
+import de.gebites.core.api.normalizeName
+import de.gebites.core.territory.World
+import java.io.PrintStream
+import java.security.SecureRandom
+
+/**
+ * `gebites-server admin <command>`: account chores on the database at `GEBITES_DB`, while the server is stopped (the
+ * server keeps everything in memory and reads the database only at start; [DbLock] refuses to run both at once).
+ * Every command is one transaction. A player is given by id or by name.
+ *
+ * - `players`: id, name, colour, tokens and runs of every player.
+ * - `rename <player> <new name>`: the name as the app would accept it (unique, 1 to 16 characters).
+ * - `revoke-tokens <player>`: every phone of the player is signed out (it answers 401 from then on).
+ * - `handover <player> [hours]`: prints a one-time code. For the next [hours] (default 1), registering on a new phone
+ *   with the player's name and that code in place of the invite code gets this player (with its land and points),
+ *   once. Only the code's SHA-256 is stored.
+ * - `remove <player>`: signs the player out and deletes all their runs, as if each was deleted in the app: their land
+ *   goes back to whoever held it before, from the start. The player stays listed with 0 points. The world is replayed
+ *   before the commit, so a removal the server could not replay at its next start is not stored.
+ *
+ * [replay] builds the world as the server does at start ([World.replay]; tests inject failures).
+ */
+class Admin(
+    private val store: Store,
+    private val out: PrintStream,
+    private val clock: () -> Long = System::currentTimeMillis,
+    private val replay: (List<ClaimDto>, List<LinkEventDto>) -> World = { c, l -> World.replay(c, l) },
+) {
+    private val random = SecureRandom()
+
+    /** Runs [args] (the command and its arguments); returns the exit status, 64 on a usage error. */
+    fun run(args: List<String>): Int {
+        val command = args.firstOrNull()
+        val rest = args.drop(1)
+        return try {
+            when {
+                command == "players" && rest.isEmpty() -> players()
+                command == "rename" && rest.size == 2 -> rename(rest[0], rest[1])
+                command == "revoke-tokens" && rest.size == 1 -> revokeTokens(rest[0])
+                command == "handover" && rest.size in 1..2 -> handover(rest[0], rest.getOrNull(1))
+                command == "remove" && rest.size == 1 -> remove(rest[0])
+                else -> return usage()
+            }
+            0
+        } catch (e: AdminException) {
+            out.println("error: ${e.message}")
+            1
+        }
+    }
+
+    private fun usage(): Int {
+        out.println(
+            """
+            usage: gebites-server admin <command>, with the server stopped
+              players                         list the players
+              rename <player> <name>          rename a player
+              revoke-tokens <player>          sign every phone of a player out
+              handover <player> [hours]       a one-time code to join as the player on a new phone (default 1 hour)
+              remove <player>                 sign a player out and delete all their runs
+            <player> is a player id or name.
+            """.trimIndent(),
+        )
+        return EXIT_USAGE
+    }
+
+    private fun players() {
+        for (p in store.loadPlayers()) {
+            val tokens = store.countOf("tokens", p.id)
+            val runs = store.liveRunsOf(p.id).size
+            out.println("${p.id}  ${p.name}  colour ${p.colorIndex}  tokens $tokens  runs $runs")
+        }
+    }
+
+    private fun rename(
+        who: String,
+        newName: String,
+    ) {
+        val player = find(who)
+        val name = normalizeName(newName) ?: throw AdminException("names have 1 to 16 characters, no control ones")
+        val taken = store.loadPlayers().any { it.id != player.id && nameKey(it.name) == nameKey(name) }
+        if (taken) throw AdminException("the name $name is taken")
+        store.renamePlayer(player.id, name)
+        out.println("Renamed ${player.name} to $name")
+    }
+
+    private fun revokeTokens(who: String) {
+        val player = find(who)
+        val n = store.deleteTokens(player.id)
+        out.println("Revoked $n tokens of ${player.name}")
+    }
+
+    private fun handover(
+        who: String,
+        hours: String?,
+    ) {
+        val player = find(who)
+        val h = hours?.let { it.toIntOrNull()?.takeIf { n -> n in 1..MAX_HANDOVER_HOURS } }
+        if (hours != null && h == null) throw AdminException("hours must be 1 to $MAX_HANDOVER_HOURS")
+        val until = clock() + (h ?: 1) * HOUR_MS
+        val code = handoverCode()
+        store.putHandover(Handover(player.id, sha256(code), until))
+        out.println("Handover code for ${player.name}: $code")
+        out.println(
+            "Within ${h ?: 1} h, join on the new phone with the name ${player.name} and this code as the invite " +
+                "code, once. The old phone stays signed in; revoke-tokens signs it out (and the new one too, so do " +
+                "that first).",
+        )
+    }
+
+    private fun remove(who: String) {
+        val player = find(who)
+        val now = clock()
+        val runs = store.liveRunsOf(player.id)
+        try {
+            store.transaction {
+                store.deleteTokens(player.id)
+                for ((runId, seq) in runs) {
+                    val close = seq?.let(store::openJoinRequestsOf).orEmpty()
+                    store.deleteRun(runId, seq, player.id, now, close)
+                }
+                // What the server replays at its next start, checked before the commit
+                replay(store.loadClaims().map(::claimDto), store.loadLinkEvents())
+            }
+        } catch (e: UnreadableDataException) {
+            throw AdminException("nothing changed: ${e.message}")
+        } catch (e: RuntimeException) {
+            throw AdminException("the removal cannot be replayed, nothing changed: ${e.message}")
+        }
+        out.println("Removed ${player.name}: signed out, ${runs.size} runs deleted")
+    }
+
+    /** The player with id [who], else the one named [who] (as the app normalises names). */
+    private fun find(who: String): PlayerRow {
+        val players = store.loadPlayers()
+        return players.firstOrNull { it.id == who }
+            ?: normalizeName(who)?.let(::nameKey)?.let { key -> players.firstOrNull { nameKey(it.name) == key } }
+            ?: throw AdminException("no player $who")
+    }
+
+    /** [HANDOVER_CODE_LENGTH] characters of base32 without look-alikes (no 0, 1, l, o): 50 random bits. */
+    private fun handoverCode(): String =
+        String(CharArray(HANDOVER_CODE_LENGTH) { CODE_ALPHABET[random.nextInt(CODE_ALPHABET.length)] })
+
+    private class AdminException(
+        message: String,
+    ) : Exception(message)
+
+    companion object {
+        const val EXIT_USAGE = 64
+        private const val HOUR_MS = 60 * 60 * 1000L
+        private const val MAX_HANDOVER_HOURS = 72
+        private const val HANDOVER_CODE_LENGTH = 10
+        private const val CODE_ALPHABET = "abcdefghijkmnpqrstuvwxyz23456789"
+    }
+}
