@@ -277,11 +277,14 @@ class GpxTest {
                 }
                 append("</trkseg></trk></gpx>")
             }.toByteArray()
+        // Guards against quadratic parsing (minutes at this size), not against a slow machine:
+        // a warm-up parse first, and a bound that a busy CI runner still meets.
+        parse(xml)
         val started = System.nanoTime()
         val track = parse(xml)
         val ms = (System.nanoTime() - started) / 1_000_000
         assertEquals(50_000, track.segments.single().size)
-        assertTrue(ms < 2_000, "took $ms ms")
+        assertTrue(ms < 10_000, "took $ms ms")
     }
 
     @Test
