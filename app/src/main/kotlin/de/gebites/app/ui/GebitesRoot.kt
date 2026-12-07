@@ -301,6 +301,7 @@ fun GebitesRoot(
                         onRefresh = app.onSync,
                         onBack = nav.onCloseLeaderboard,
                         onOpenSettings = nav.onOpenSettings,
+                        focusSeason = ui.standingsSeason,
                     )
                 } else if (screen == Screen.History && ui.history != null) {
                     HistoryScreen(ui.history, ui, actions.history, feedback = inlineFeedback)
@@ -320,10 +321,14 @@ fun GebitesRoot(
                             onAcceptJoin = join.onAccept,
                             onDeclineJoin = join.onDecline,
                             onShowLost = if (ui.lostBounds != null) ({ showLost++ }) else null,
+                            onOpenWrapUp = app.onOpenWrapUp,
+                            onCloseWrapUp = app.onCloseWrapUp,
+                            onWrapUpShown = app.onWrapUpShown,
                         ),
                         onOpenRun = nav.onOpenRun,
                         onCloseLand = nav.onCloseLand,
                         onOpenHistory = nav.onOpenHistory,
+                        onOpenSeason = nav.onOpenSeason,
                         feedback = inlineFeedback,
                     )
                 }

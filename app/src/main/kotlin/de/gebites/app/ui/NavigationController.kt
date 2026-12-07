@@ -17,6 +17,8 @@ data class NavState(
     val myRuns: Boolean = false,
     val runDetailId: String? = null,
     val alreadyImportedId: String? = null,
+    /** The past season the leaderboard opened at (expanded and scrolled to), like "2026-11"; null for the top. */
+    val standingsSeason: String? = null,
 )
 
 /** What leaving or opening a screen does to the features that keep their own state. */
@@ -50,12 +52,25 @@ class NavigationController(
     val state: StateFlow<NavState> = mutableState.asStateFlow()
 
     fun openLeaderboard() {
-        mutableState.update { it.copy(leaderboard = true) }
+        mutableState.update { it.copy(leaderboard = true, standingsSeason = null) }
         hooks.closeLand()
     }
 
+    /**
+     * The leaderboard at the past season [seasonKey] (the season wrap-up, "provisional"): that season expanded. Every
+     * other screen of [NavState], Import and history close, so Back returns to the map.
+     */
+    fun openStandings(seasonKey: String) {
+        history.close()
+        mutableState.value = NavState(leaderboard = true, standingsSeason = seasonKey)
+        hooks.closeImport()
+        hooks.closeLand()
+        hooks.leftRunDetail()
+        hooks.leftMyRuns()
+    }
+
     fun closeLeaderboard() {
-        mutableState.update { it.copy(leaderboard = false) }
+        mutableState.update { it.copy(leaderboard = false, standingsSeason = null) }
     }
 
     /** The settings, opened from the leaderboard; Back returns there. */

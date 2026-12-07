@@ -106,12 +106,16 @@ data class StandingDto(
     val areaM2: Double,
 )
 
-/** A season's standings, [season] as "2026-12". */
+/**
+ * A season's standings, [season] as "2026-12": [ended] once its points no longer grow, [final] once it can no longer
+ * change (48 hours after its end); ended but not final, it is provisional. An older server sends no [ended].
+ */
 @Serializable
 data class StandingsDto(
     val season: String,
     val final: Boolean,
     val rows: List<StandingDto>,
+    val ended: Boolean = final,
 )
 
 /**
@@ -166,10 +170,10 @@ object ApiLimits {
     const val CLAIMS_PAGE = 500
     const val LINKS_PAGE = 500
 
-    /** A joint link can be voided ("we didn't run together") this long after it was made. */
+    /** A joint link can be voided ("we didn't run together") this long after it was made (see `DisputeWindow`). */
     const val DISPUTE_WINDOW_MS = 24 * 60 * 60 * 1000L
 
-    /** A run can be deleted this long after the server took it, and only within that season (see `RunDeletion`). */
+    /** A run can be deleted this long after the server took it, until its season is final (see `RunDeletion`). */
     const val DELETE_WINDOW_MS = 7 * 24 * 60 * 60 * 1000L
 
     /** The most a run may span in latitude or in longitude (about 100 km): on foot, no continent-sized claims. */

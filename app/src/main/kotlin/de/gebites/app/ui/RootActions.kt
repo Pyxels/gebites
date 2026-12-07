@@ -25,6 +25,8 @@ class RunActions(
 class NavActions(
     val onBack: (screen: Screen, landStory: Boolean) -> Unit,
     val onOpenLeaderboard: () -> Unit,
+    /** The leaderboard at a past season (the "provisional" pill, the season wrap-up). */
+    val onOpenSeason: (String) -> Unit,
     val onCloseLeaderboard: () -> Unit,
     val onOpenSettings: () -> Unit,
     val onCloseSettings: () -> Unit,
@@ -70,13 +72,17 @@ class DeleteActions(
     val onCancel: () -> Unit,
 )
 
-/** The account, the sync, the update and the system settings the screens link to. */
+/** The account, the sync, the update, the season wrap-up and the system settings the screens link to. */
 class AppActions(
     val onSync: () -> Unit,
     val onJoinAgain: () -> Unit,
     val onChangeColor: (Int) -> Unit,
     val onDownloadUpdate: () -> Unit,
     val onLaterUpdate: () -> Unit,
+    val onOpenWrapUp: (SeasonWrapUpUi) -> Unit,
+    val onCloseWrapUp: (SeasonWrapUpUi) -> Unit,
+    /** The wrap-up card is on the map with the app on screen: no notification follows. */
+    val onWrapUpShown: (SeasonWrapUpUi) -> Unit,
     val onOpenAppSettings: () -> Unit,
     val onAllowBackground: () -> Unit,
     val onBatterySettings: () -> Unit,
@@ -149,6 +155,7 @@ fun rootActions(
             NavActions(
                 onBack = nav::back,
                 onOpenLeaderboard = nav::openLeaderboard,
+                onOpenSeason = nav::openStandings,
                 onCloseLeaderboard = nav::closeLeaderboard,
                 onOpenSettings = nav::openSettings,
                 onCloseSettings = nav::closeSettings,
@@ -201,6 +208,9 @@ fun rootActions(
                 onChangeColor = vm::changeColor,
                 onDownloadUpdate = system.onDownloadUpdate,
                 onLaterUpdate = vm.update::later,
+                onOpenWrapUp = { vm.wrapUp.open(it.season.key) },
+                onCloseWrapUp = { vm.wrapUp.close(it.season) },
+                onWrapUpShown = { vm.wrapUp.shown(it.season) },
                 onOpenAppSettings = system.onOpenAppSettings,
                 onAllowBackground = system.onAllowBackground,
                 onBatterySettings = system.onBatterySettings,

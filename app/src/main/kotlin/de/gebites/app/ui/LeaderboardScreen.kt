@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -23,6 +24,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -48,8 +50,10 @@ private val SeasonCardShape = RoundedCornerShape(20.dp)
 private val OwnRowShape = RoundedCornerShape(14.dp)
 
 /**
- * The standings: the current season with all rows, then completed seasons, collapsed until tapped. The gear in the
- * header opens the settings. Pulling down syncs ([refreshing] while it runs).
+ * The standings: the current season with all rows, then completed seasons, collapsed until tapped (last month says
+ * "provisional" for its first 48 hours). Opened at a past season ([focusSeason], from the season wrap-up), that one
+ * starts expanded and scrolled to. The gear in the header opens the settings. Pulling down syncs ([refreshing] while
+ * it runs).
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -60,9 +64,14 @@ fun LeaderboardScreen(
     onBack: () -> Unit,
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
+    focusSeason: String? = null,
 ) {
     val colors = LocalGebitesColors.current
-    var expanded by rememberSaveable { mutableStateOf(listOf<String>()) }
+    var expanded by rememberSaveable(focusSeason) { mutableStateOf(listOfNotNull(focusSeason)) }
+    val listState = rememberLazyListState()
+    val focusIndex = score.history.indexOfFirst { it.season.key == focusSeason }
+    // The current season and the "Past seasons" heading come first
+    LaunchedEffect(focusSeason, focusIndex >= 0) { if (focusIndex >= 0) listState.scrollToItem(2 + focusIndex) }
     val settings: @Composable () -> Unit = {
         HeaderButton(R.drawable.ic_settings, stringResource(R.string.settings_open), onOpenSettings)
     }
@@ -74,6 +83,7 @@ fun LeaderboardScreen(
         ) {
             LazyColumn(
                 Modifier.fillMaxSize(),
+                state = listState,
                 contentPadding = padding,
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
@@ -98,6 +108,7 @@ fun LeaderboardScreen(
                     val key = season.season.key
                     PastSeasonCard(
                         season = season,
+                        nowMs = score.nowMs,
                         expanded = key in expanded,
                         onToggle = { expanded = if (key in expanded) expanded - key else expanded + key },
                     )
@@ -152,6 +163,7 @@ private fun CurrentSeasonCard(
 @Composable
 private fun PastSeasonCard(
     season: SeasonUi,
+    nowMs: Long,
     expanded: Boolean,
     onToggle: () -> Unit,
     modifier: Modifier = Modifier,
@@ -182,6 +194,13 @@ private fun PastSeasonCard(
                 contentDescription = null,
                 modifier = Modifier.size(22.dp).rotate(if (expanded) 180f else 0f),
                 tint = colors.ink,
+            )
+        }
+        if (season.provisional) {
+            Text(
+                stringResource(R.string.season_provisional, formatRunTime(season.season.finalAtMs, nowMs)),
+                style = MaterialTheme.typography.bodyMedium,
+                color = colors.inkSecondary,
             )
         }
         if (expanded) {

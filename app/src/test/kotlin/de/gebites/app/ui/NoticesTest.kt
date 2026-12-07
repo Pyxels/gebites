@@ -1,5 +1,6 @@
 package de.gebites.app.ui
 
+import de.gebites.core.score.Season
 import de.gebites.core.version.AppVersion
 import de.gebites.core.version.Verdict
 import kotlin.test.Test
@@ -50,5 +51,25 @@ class NoticesTest {
         val withUpdate = mapNotices(false, update, null, emptyList(), UiMessage.JoinSent)
         assertEquals(2, foldedCount(withUpdate))
         assertEquals(0, foldedCount(emptyList()))
+    }
+
+    @Test
+    fun theSeasonWrapUpComesLast() {
+        val me = StandingUi(2, OwnerUi("me", null, 0, true), 120, 10_000.0)
+        val wrapUp = SeasonWrapUpUi(Season(2026, 11), listOf(me), me, null)
+        val notices = mapNotices(false, update, permission, listOf(join("a")), null, wrapUp)
+        assertEquals(
+            listOf(
+                MapNotice.Update(update),
+                MapNotice.Permission(permission),
+                MapNotice.Join(join("a")),
+                MapNotice.WrapUp(wrapUp),
+            ),
+            notices,
+        )
+        // The newest card, the rest behind "+3"
+        assertEquals(1, foldedCount(notices))
+        val alone = mapNotices(false, Verdict.Ok, null, emptyList(), null, wrapUp)
+        assertEquals(listOf(MapNotice.WrapUp(wrapUp)), alone)
     }
 }

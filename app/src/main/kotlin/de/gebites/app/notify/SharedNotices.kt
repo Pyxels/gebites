@@ -2,6 +2,7 @@ package de.gebites.app.notify
 
 import de.gebites.app.run.ClaimState
 import de.gebites.core.api.ApiLimits
+import de.gebites.core.joint.DisputeWindow
 
 /**
  * Another player's run was matched as run together with this player's: [partnerIds] now share [m2] with this player
@@ -58,13 +59,17 @@ object SharedNotices {
         root: Long,
     ): Long = if (mySeq == root) theirSeq else mySeq
 
-    /** Whether the joint member [seq]'s link is less than [ApiLimits.DISPUTE_WINDOW_MS] old. */
+    /**
+     * Whether the joint member [seq]'s link can still be voided: less than [ApiLimits.DISPUTE_WINDOW_MS] old, and its
+     * season not final ([DisputeWindow]).
+     */
     fun isDisputable(
         state: ClaimState,
         seq: Long,
         nowMs: Long,
     ): Boolean {
         val linkedAt = state.linkedAt[seq] ?: return false
-        return nowMs - linkedAt <= ApiLimits.DISPUTE_WINDOW_MS
+        val claimAt = state.claimsBySeq[seq]?.acceptedAtMs ?: linkedAt
+        return DisputeWindow.isOpen(linkedAt, claimAt, nowMs)
     }
 }

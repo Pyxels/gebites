@@ -128,7 +128,7 @@ sealed interface DeleteOutcome {
     /** Deleted: on the server (when it was uploaded) and on this phone. */
     data object Ok : DeleteOutcome
 
-    /** Too late: more than 7 days after the upload, or its season is over. */
+    /** Too late: more than 7 days after the upload, or its season is final. */
     data object Closed : DeleteOutcome
 
     /** No answer from the server; nothing was deleted (and nothing is queued). */

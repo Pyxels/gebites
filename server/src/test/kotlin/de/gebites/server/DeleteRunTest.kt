@@ -139,9 +139,12 @@ class DeleteRunTest {
         val ann = s.player("Ann", 0)
         val run = upload(square())
         s.upload(ann, run)
-        // A day later December has begun: within 7 days, but November is final
-        now += DAY
+        // Three days later December has begun: within 7 days, but November is final (48 hours after its end)
+        now += 3 * DAY
         assertApi(409, "delete_closed") { s.deleteRun(ann, run.id) }
+        // A day earlier November was still provisional
+        now -= 2 * DAY
+        assertEquals(1L, s.deleteRun(ann, run.id).claimSeq)
     }
 
     @Test

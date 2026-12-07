@@ -190,4 +190,27 @@ class NavigationControllerTest {
 
     private val summary =
         RunSummary("r1", 0.0, 0, 0, RunClaimFacts(), emptyList(), status = SummaryStatus.Pending)
+
+    @Test
+    fun standingsOpenAtAPastSeasonOverEverythingImportIncluded() =
+        withNav(history = { historyOf(1_000) }) { nav, history, calls ->
+            nav.openLeaderboard()
+            nav.openSettings()
+            nav.openMyRuns()
+            nav.openRunDetail("r1")
+            nav.openHistory()
+            calls.calls.clear()
+            nav.openStandings("2026-11")
+            assertEquals(NavState(leaderboard = true, standingsSeason = "2026-11"), nav.state.value)
+            assertFalse(history.open.value)
+            assertEquals(Screen.Leaderboard, screenOf(nav.state.value, history))
+            assertEquals(listOf("closeImport", "closeLand", "leftRunDetail", "leftMyRuns"), calls.calls)
+            // Back goes to the map and forgets the season; opened plainly it starts at the top
+            nav.back(Screen.Leaderboard, landStory = false)
+            assertEquals(NavState(), nav.state.value)
+            nav.openStandings("2026-11")
+            nav.closeLeaderboard()
+            nav.openLeaderboard()
+            assertNull(nav.state.value.standingsSeason)
+        }
 }

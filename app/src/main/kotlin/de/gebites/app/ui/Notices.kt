@@ -82,12 +82,18 @@ sealed interface MapNotice {
     data class Message(
         val message: UiMessage,
     ) : MapNotice
+
+    /** Last month is final: its standings, once. */
+    data class WrapUp(
+        val wrapUp: SeasonWrapUpUi,
+    ) : MapNotice
 }
 
 /**
  * The map's notices by importance: no account first, then the transient [message] (it is gone in seconds, so it
- * never waits behind "+N"), then an update, a problem with what a run needs (location permission), and join requests
- * (newest first). The map shows them up to [foldedCount] and folds the rest behind "+N".
+ * never waits behind "+N"), then an update, a problem with what a run needs (location permission), join requests
+ * (newest first, they expire), and last month's [wrapUp]. The map shows them up to [foldedCount] and folds the rest
+ * behind "+N".
  */
 fun mapNotices(
     unauthorized: Boolean,
@@ -95,6 +101,7 @@ fun mapNotices(
     permission: PermissionProblem?,
     joinRequests: List<JoinRequestUi>,
     message: UiMessage?,
+    wrapUp: SeasonWrapUpUi? = null,
 ): List<MapNotice> =
     buildList {
         if (unauthorized) add(MapNotice.Unauthorized)
@@ -103,6 +110,7 @@ fun mapNotices(
         permission?.let { add(MapNotice.Permission(it)) }
         // Oldest first from the server: the newest on top
         joinRequests.asReversed().forEach { add(MapNotice.Join(it)) }
+        wrapUp?.let { add(MapNotice.WrapUp(it)) }
     }
 
 /**
@@ -124,6 +132,12 @@ class NoticeActions(
     val onDeclineJoin: (String) -> Unit,
     /** A tap on "X took land from you": the camera shows the land lost; null while its outline is not known. */
     val onShowLost: (() -> Unit)?,
+    /** The season wrap-up's card: its season's standings. */
+    val onOpenWrapUp: (SeasonWrapUpUi) -> Unit = {},
+    /** Close on the season wrap-up: it does not come back. */
+    val onCloseWrapUp: (SeasonWrapUpUi) -> Unit = {},
+    /** The season wrap-up is among the map's notices (folded or not): its notification is not needed. */
+    val onWrapUpShown: (SeasonWrapUpUi) -> Unit = {},
 )
 
 /**
@@ -142,6 +156,8 @@ fun NoticeStack(
     val hidden = notices.size - folded
     // Nothing folded any more: the next time there is, it starts folded
     LaunchedEffect(hidden <= 0) { if (hidden <= 0) expanded = false }
+    val wrapUp = notices.firstNotNullOfOrNull { (it as? MapNotice.WrapUp)?.wrapUp }
+    LaunchedEffect(wrapUp?.season) { wrapUp?.let(actions.onWrapUpShown) }
     if (notices.isEmpty()) return
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         val shown = if (expanded) notices else notices.take(folded)
@@ -207,6 +223,16 @@ private fun MapNoticeCard(
         is MapNotice.Message -> {
             val onClick = actions.onShowLost?.takeIf { notice.message is UiMessage.LandTaken }
             MessageCard(notice.message, modifier, onClick)
+        }
+
+        is MapNotice.WrapUp -> {
+            val wrapUp = notice.wrapUp
+            SeasonWrapUpCard(
+                wrapUp,
+                onOpen = { actions.onOpenWrapUp(wrapUp) },
+                onClose = { actions.onCloseWrapUp(wrapUp) },
+                modifier = modifier,
+            )
         }
     }
 }

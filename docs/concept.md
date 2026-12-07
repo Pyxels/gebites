@@ -39,9 +39,15 @@ with its own leaderboard.
    (10,000 m2) per day held, accrued to the minute. Below 10 points the score
    shows one decimal, so a fresh claim visibly counts up; ranks follow the
    shown score.
-6. A month is a season. At month end the scores are frozen into the history and
-   everyone starts at 0 points again. The land stays as it is. Months follow
-   German time (Europe/Berlin).
+6. A month is a season. At month end everyone starts at 0 points again and the
+   land stays as it is. Months follow German time (Europe/Berlin). A season is
+   final 48 hours after its end: until then disputes, joins and deletions of
+   its runs still change its standings, which show as "provisional"; from then
+   on its scores are frozen into the history and any such change to a run of
+   it is refused. An event changes a run from its sync on, so the season it
+   can change is that run's: a run of the new month stays open whatever
+   happens to the last one. Phone and server ask the same rule, and replay
+   only applies what the server accepted, so a final season never changes.
 7. Claims take effect when the run is saved and synced, not at the moment the
    loop closes. During the run, loops are shown live on your own screen only.
    If two runs overlap, the one saved later wins the overlap.
@@ -67,7 +73,9 @@ with its own leaderboard.
 12. Outsiders take shared land as usual. A partner's later solo run takes it
     from the others.
 13. Any co-owner can say "we didn't run together" within 24 hours of the
-    match. Both runs then count as solo from the start (the later sync wins
+    match, and not once the season of the disputed run is final. That is a
+    guard: a link is at most 24 hours younger than its run (rule 14), so its
+    24 hours always end before the run's season is final. Both runs then count as solo from the start (the later sync wins
     the overlap), points included. The server lets any runner of a group void
     any member's link; the app offers less: the runner of a later run leaves
     the group (all partners at once), the runner of the group's first run
@@ -80,8 +88,9 @@ with its own leaderboard.
     the other accepts within 24 hours, and the later claim is still less than
     24 hours old then, the runs count as joint from the later sync on, even
     after a dispute. So a request is settled within about 48 hours of the
-    later sync. A run already shared with others cannot be pulled into
-    another group this way. Asking again after a "no" is not possible; the
+    later sync. A join changes the later run, so it always lands before that
+    run's season is final (rule 6). A run already shared with others cannot
+    be pulled into another group this way. Asking again after a "no" is not possible; the
     one who declined can still ask. Likewise the app does not offer the one
     who disputed a link the partner of it again; the other can still ask.
     Either can dispute within 24 hours of the acceptance.
@@ -90,7 +99,8 @@ with its own leaderboard.
 
 15. You can delete a run of yours, for example a bike ride an automation
     imported by mistake, within 7 days of its sync and while its season is
-    still running (finished seasons stay frozen). Deleting is final and works
+    not final (rule 6: a run of last month can be deleted in the first 48
+    hours of the next). Deleting is final and works
     from the start, as if the run never existed: land it took goes back to
     whoever held it, points are counted again, and runs that shared land with
     it as the first of their group count as run alone. A deleted run is never
@@ -133,7 +143,12 @@ with its own leaderboard.
   the leaderboard), your land in hectares, the Run button, a button to the
   leaderboard. A message of the moment always shows under the strip; other
   notices one at a time, by importance: an update, a missing permission, join
-  requests (newest first); "+N" unfolds the rest. A chip tells about the sync
+  requests (newest first), and the season wrap-up; "+N" unfolds the rest. In
+  the first 48 hours of a month a "November provisional" pill next to the
+  season opens last month's standings. Once last month is final the map
+  shows its wrap-up once, to players who scored in it: the top three, my rank,
+  points and land at month end, and the biggest single claim; a tap opens
+  that month in the leaderboard, Close puts it away (remembered per season). A chip tells about the sync
   when there is something to say (runs waiting, "Sync failed · retrying"); a
   tap syncs now. "X took land from you" is tappable and moves the map to the land
   lost. You show as "You" in your color everywhere (strip, leaderboard,
@@ -167,8 +182,9 @@ with its own leaderboard.
 - Run summary: area claimed, from whom, shared with whom (each under its own
   heading; the first run of a group lists every partner, with a dispute per
   partner); the dispute names who keeps the overlap.
-- Leaderboard: this month's full standings, past months, a button to the
-  settings.
+- Leaderboard: this month's full standings, past months (last month marked
+  "provisional" until it is final), a button to the settings. Opened from the
+  wrap-up or its notification, that month shows expanded.
 - Settings: your name, color (the only place to change it; the chips show who
   uses which color by initials) and server; My runs; whether Android lets a run
   record with the screen off, with links to fix it; feedback mode; version,
@@ -221,7 +237,11 @@ with its own leaderboard.
   geometry that throws never stops a recording, and a broken run or log file
   is set aside instead of failing every start.
   Notifications by polling the server (platform JobScheduler, only with an
-  account) and posting local notifications. No Play services, no Firebase.
+  account) and posting local notifications; once a season is final the job
+  also posts "November is final" with my rank and points, once per season:
+  only if I scored in it, only from a sync made after it became final and
+  within a day of that, and not once the wrap-up was on the map with the app
+  open. No Play services, no Firebase.
   On screen the app syncs every minute, backing off up to five minutes while
   syncs fail; the version and the players are pulled when due, not every
   time.

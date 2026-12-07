@@ -42,7 +42,7 @@ sealed interface UiMessage {
     /** "We didn't run together" went through: both runs count as run alone. */
     data object Disputed : UiMessage
 
-    /** Too late to dispute (24 hours after the link). */
+    /** Too late to dispute (24 hours after the link, or its season is final). */
     data object DisputeClosed : UiMessage
 
     /** The dispute did not go through (offline, not allowed, an older server). */
@@ -68,7 +68,7 @@ sealed interface UiMessage {
     /** The run is deleted; its land went back. */
     data object RunDeleted : UiMessage
 
-    /** Too late to delete (7 days, or its season is over). */
+    /** Too late to delete (7 days, or its season is final). */
     data object DeleteClosed : UiMessage
 
     /** Deleting needs the server: offline, nothing was deleted. */
@@ -165,6 +165,10 @@ data class UiState(
     val history: HistoryUi? = null,
     /** There is history to look at (the log has a claim). */
     val historyAvailable: Boolean = false,
+    /** The past season the leaderboard opened at (see [NavState.standingsSeason]). */
+    val standingsSeason: String? = null,
+    /** Last month's final standings, once (see [WrapUpController]). */
+    val wrapUp: SeasonWrapUpUi? = null,
 ) {
     /** The runs and the land are loaded, so the home camera can decide where to look. */
     val homeReady: Boolean get() = homeLoaded && territory.version > 0

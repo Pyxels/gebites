@@ -15,6 +15,7 @@ import de.gebites.core.geo.Geo
 import de.gebites.core.geo.GeoCodec
 import de.gebites.core.imports.Imports
 import de.gebites.core.joint.LinkEvents
+import de.gebites.core.score.Season
 import de.gebites.core.territory.ClaimEffect
 import org.locationtech.jts.geom.MultiPolygon
 
@@ -196,7 +197,10 @@ data class RunClaimFacts(
     val disputes: List<DisputeUi> = emptyList(),
     /** The run was shared and is run alone now (disputed): who holds the land in common since. */
     val disputedKeeper: OwnerUi? = null,
-    /** The claim "Ran with someone?" asks for (synced, in no group), and what came of the requests sent. */
+    /**
+     * The claim "Ran with someone?" asks for (synced, in no group, its season not final), and what came of the
+     * requests sent.
+     */
     val askJoinSeq: Long? = null,
     val outgoingJoins: List<OutgoingJoinUi> = emptyList(),
 ) {
@@ -255,10 +259,17 @@ fun runClaimFacts(
         sharedM2 = sharedM2,
         disputes = disputes,
         disputedKeeper = if (!joint && seq != null && effect != null) disputedKeeper(claims, owners, seq) else null,
-        askJoinSeq = seq.takeIf { !joint && effect != null },
+        askJoinSeq = seq?.takeIf { !joint && effect != null && seasonOpen(claims, it, nowMs) },
         outgoingJoins = outgoing,
     )
 }
+
+/** Whether claim [seq]'s season is not final at [nowMs] (a join or a dispute would change it then). */
+private fun seasonOpen(
+    claims: ClaimState,
+    seq: Long,
+    nowMs: Long,
+): Boolean = claims.claimsBySeq[seq]?.let { Season.isOpenFor(it.acceptedAtMs, nowMs) } == true
 
 /**
  * With whom run [runId] shares its land, by name: what [runClaimFacts] says as `sharedWith`, without the rest of the

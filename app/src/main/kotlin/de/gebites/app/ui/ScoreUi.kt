@@ -24,11 +24,16 @@ data class StandingUi(
     val areaM2: Double,
 )
 
+/**
+ * A season's standings as shown: [final] once nothing can change them any more (48 hours after the end),
+ * [provisional] after the end until then (disputes, joins and deletions of its runs still count).
+ */
 @Immutable
 data class SeasonUi(
     val season: Season,
     val rows: List<StandingUi>,
     val final: Boolean,
+    val provisional: Boolean = false,
 )
 
 /** The score as of [nowMs]: the [current] season, its [strip] for the map, and completed seasons newest first. */
@@ -38,7 +43,10 @@ data class ScoreUi(
     val current: SeasonUi,
     val strip: List<StandingUi>,
     val history: List<SeasonUi>,
-)
+) {
+    /** Last month while it is provisional (the first 48 hours of this one), else null. */
+    val provisional: SeasonUi? get() = history.firstOrNull()?.takeIf { it.provisional }
+}
 
 private const val STRIP_SIZE = 3
 
@@ -65,7 +73,12 @@ fun buildScoreUi(
     playerIds: Set<String> = emptySet(),
 ): ScoreUi {
     fun Standings.toUi() =
-        SeasonUi(season, rows.map { StandingUi(it.rank, resolve(it.playerId), it.shownTenths, it.areaM2) }, final)
+        SeasonUi(
+            season,
+            rows.map { StandingUi(it.rank, resolve(it.playerId), it.shownTenths, it.areaM2) },
+            final,
+            provisional,
+        )
     val players = playerIds + listOfNotNull(meId)
     val current = Scoring.standings(timeline, Season.of(nowMs), nowMs, players = players).toUi()
     return ScoreUi(

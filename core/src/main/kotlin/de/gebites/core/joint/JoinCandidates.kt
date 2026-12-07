@@ -4,6 +4,7 @@ import de.gebites.core.api.ClaimDto
 import de.gebites.core.geo.Areas
 import de.gebites.core.geo.Geo
 import de.gebites.core.geo.GeoCodec
+import de.gebites.core.score.Season
 
 /**
  * Which claims of others can be joined with one of mine by consent ("we ran together"), the same answer on the phone
@@ -77,12 +78,18 @@ object JoinCandidates {
         b: ClaimDto,
     ): Double = if (a.retracted || b.retracted) 0.0 else overlap(GeoCodec.fromCoords(a.coordinates), b, 0.0) ?: 0.0
 
-    /** The later of [a] and [b] was accepted no longer than [WINDOW_MS] before [nowMs]. */
+    /**
+     * The later of [a] and [b] (the claim a join changes) was accepted no longer than [WINDOW_MS] before [nowMs], and
+     * its season is not final ([Season.isOpenFor]; within the window it never is, the check keeps the rule explicit).
+     */
     private fun fresh(
         a: ClaimDto,
         b: ClaimDto,
         nowMs: Long,
-    ) = nowMs - (if (a.seq > b.seq) a else b).acceptedAtMs <= WINDOW_MS
+    ): Boolean {
+        val later = if (a.seq > b.seq) a else b
+        return nowMs - later.acceptedAtMs <= WINDOW_MS && Season.isOpenFor(later.acceptedAtMs, nowMs)
+    }
 
     private fun within(
         a: ClaimDto,

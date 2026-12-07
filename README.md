@@ -19,6 +19,9 @@ you hold it, and each month is a season with its own leaderboard.
 - Land stays yours until someone else runs a loop around it.
 - You score 1 point per hectare per day you hold it, counted every minute.
 - Each calendar month (German time, Europe/Berlin) is a season: points start at 0, land stays.
+- A month is final 48 hours after it ends. Until then disputes, joins and
+  deleted runs of that month still change its standings, which show as
+  "provisional"; after that nothing changes them.
 - Land is claimed when the run is saved and synced, not while you run. If two
   runs overlap, the one synced later wins. Imported runs must have ended less
   than 24 hours ago.
@@ -78,8 +81,15 @@ in the land story.
 
 A message of the moment ("Loop closed", "Bob took 1.2 ha from you") always
 shows under the strip. The other notices (an update, a missing permission, join
-requests, newest first) show one at a time, the most important first; "+2"
-unfolds the others.
+requests, newest first, and last month's wrap-up) show one at a time, the most
+important first; "+2" unfolds the others.
+
+In the first 48 hours of a month a "November provisional" pill next to the
+season says last month can still change; a tap opens its standings. Once it is
+final, the map shows its wrap-up once: the top three, your rank, points and
+land at month end, and the biggest single claim. **Standings** (or a tap on the
+card) opens that month in the standings, **Close** puts it away; either way it
+does not come back. It only shows to players who scored that month.
 "Bob took 1.2 ha from you" can be tapped: the map moves to the land you lost.
 
 The first time, the map shows your last run; without one all the land there
@@ -159,7 +169,8 @@ group.
 - Others take shared land as usual. A later solo run of one partner takes it
   from the others.
 - Not together after all? "We didn't run together" in the run summary, the
-  run's detail or on the "Shared with ..." notification, within 24 hours; the
+  run's detail or on the "Shared with ..." notification, within 24 hours
+  (and not once the month of the run is final); the
   first run of a group has one per partner ("Not with Bob"). Both runs then
   count as run alone from the start: the later one keeps the overlap (the app
   names who when it is one runner, "Cleo keeps the overlap"), and the points
@@ -186,7 +197,7 @@ newest first, with their date, distance, land, source, whether they are
 uploaded and with whom they are shared ("with Ann"). Open a run for its
 detail; **Delete** there (it asks first) removes a run that should not count, such as a bike ride
 an automation imported by mistake: within 7 days of its upload, and only
-while its month is the current season. It is final and counts from the start,
+until its month is final (48 hours after the month ends). It is final and counts from the start,
 as if the run never happened: land it took goes back to whoever held it, the
 points are counted again, and runs that shared land with it as the first of
 their group count as run alone. Deleting an uploaded run needs a connection;
@@ -247,6 +258,12 @@ When a run of others is found to be run together with yours, it says "Shared
 with Bob" (also while the app is open), with a button for "We didn't run
 together". It also tells you when someone says you ran together, with
 Accept and Decline, and when someone accepts your request.
+
+Once a month is final, the background sync says "November is final" with
+your rank and points, once: only if you scored that month, only from a sync
+made after it became final and within a day of that, and not when the wrap-up
+was already on the map with the app open. A tap opens that month's standings. It has
+its own channel, "Season results", to turn off in Android's settings.
 
 All players should update the app together with the server: older apps do not
 know shared land and show the later runner owning it.
@@ -480,7 +497,8 @@ sudo systemctl start gebites
   never synced stay there.
 - Remove: deletes the player's runs as if each was deleted in the app, from the
   start: their land goes back to whoever held it before, and points are
-  counted again, past months included. The player stays in the list with 0
+  counted again, past months included (final ones too: the admin is the one
+  exception to finality). The player stays in the list with 0
   points (the name stays taken; rename it if needed).
 
 Without NixOS, stop the server and run `GEBITES_DB=/path/to/gebites.db

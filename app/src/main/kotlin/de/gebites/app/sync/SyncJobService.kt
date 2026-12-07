@@ -7,6 +7,7 @@ import android.app.job.JobService
 import android.content.ComponentName
 import android.content.Context
 import de.gebites.app.graph
+import de.gebites.app.guarded
 import de.gebites.app.run.LocationService
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
@@ -80,7 +81,8 @@ object RunWatchJob {
 
 /**
  * Runs [SyncJob] and [RunWatchJob] in the app scope; a thin wrapper. Both first check for a run that still records
- * without its location service ("Run interrupted"); the sync job then syncs, after the start-up loading.
+ * without its location service ("Run interrupted"); the sync job then syncs, after the start-up loading, and tells
+ * about last month once it is final.
  */
 class SyncJobService : JobService() {
     /** Both jobs can run at once: each by its id. */
@@ -95,6 +97,17 @@ class SyncJobService : JobService() {
                 if (params.jobId == SyncJob.ID) {
                     graph.ready.await()
                     graph.sync.syncNow()
+                    // Last month final: "November is final", once
+                    val me = graph.identity.identity.value
+                    guarded("Season notification", Unit) {
+                        graph.seasonNotifier.check(
+                            graph.claimLog.state.value,
+                            me?.playerId,
+                            graph.clock(),
+                            graph.sync.lastOkMs.value,
+                            graph.foreground,
+                        )
+                    }
                 }
                 jobFinished(params, false)
             }

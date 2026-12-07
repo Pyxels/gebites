@@ -59,7 +59,8 @@ private val StripCardShape = RoundedCornerShape(18.dp)
 
 /**
  * The home overlay on the map: the standings strip (a tap opens the standings), the season and History pills (and
- * [feedback], the Feedback button in feedback mode), the sync chip, the notices (the most important one, the rest
+ * [feedback], the Feedback button in feedback mode; in the first 48 hours of a month last month's "provisional",
+ * which opens its standings through [onOpenSeason]), the sync chip, the notices (the most important one, the rest
  * behind "+N"), and the bottom bar; while a land story is open its card instead of the bottom bar.
  */
 @Composable
@@ -75,6 +76,7 @@ fun MapScreen(
     onOpenRun: (String) -> Unit = {},
     onCloseLand: () -> Unit = {},
     onOpenHistory: () -> Unit = {},
+    onOpenSeason: (String) -> Unit = {},
     feedback: (@Composable () -> Unit)? = null,
 ) {
     Box(
@@ -89,6 +91,7 @@ fun MapScreen(
             StandingsStrip(score.strip, onOpenLeaderboard)
             PillRow(Modifier.align(Alignment.CenterHorizontally)) {
                 SeasonPill(score.current.season)
+                score.provisional?.let { past -> ProvisionalPill(past.season, { onOpenSeason(past.season.key) }) }
                 HistoryPill(enabled = ui.historyAvailable, onClick = onOpenHistory)
                 feedback?.invoke()
             }
@@ -100,6 +103,7 @@ fun MapScreen(
                     permission = ui.permissionProblem,
                     joinRequests = ui.joinRequests,
                     message = ui.message,
+                    wrapUp = ui.wrapUp,
                 ),
                 notices,
             )

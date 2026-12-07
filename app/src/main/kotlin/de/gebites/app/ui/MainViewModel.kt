@@ -56,6 +56,11 @@ class MainViewModel(
     /** This app's version; null never shows an update. */
     appVersion: AppVersion?,
     updateNotice: UpdateNotice,
+    /** The season wrap-up's memory: the newest season whose card is done, and how to mark one done. */
+    wrapUpDismissed: StateFlow<String?>,
+    dismissWrapUp: (String) -> Unit,
+    /** Marks a season notified: its card was on screen, so no notification repeats it. */
+    markWrapUpNotified: (String) -> Unit,
     allowHttp: Boolean = BuildConfig.DEBUG,
     /** Whether the claim log, the sync file and the runs are loaded from disk (false at first after a cold start). */
     loaded: Flow<Boolean> = flowOf(true),
@@ -155,6 +160,19 @@ class MainViewModel(
     /** The live score, recomputed on each new claim, player change and minute; apart from [ui] for the tick. */
     val score: StateFlow<ScoreUi> = board.score
 
+    /** Last month's final standings on the map, once. */
+    val wrapUp =
+        WrapUpController(
+            scope,
+            board.score,
+            claims,
+            board.owners,
+            wrapUpDismissed,
+            dismissWrapUp,
+            openStandings = { nav.openStandings(it) },
+            markNotified = markWrapUpNotified,
+        )
+
     /** First start fields: the last server, name and colour, else the build's server address. */
     val prefill =
         identityStore.prefill().let { it.copy(serverUrl = it.serverUrl ?: BuildConfig.SERVER_URL.ifEmpty { null }) }
@@ -185,7 +203,7 @@ class MainViewModel(
                 runs.runDetail,
                 land.story,
                 board.lostLand,
-                combine(historyView.ui, historyView.available, ::Pair),
+                combine(historyView.ui, historyView.available, wrapUp.ui, ::HistoryPart),
                 ::DetailPart,
             ),
         ) { state, screens, syncPart, detail ->
@@ -210,8 +228,10 @@ class MainViewModel(
                 landStory = detail.landStory,
                 lostJson = detail.lostLand.json,
                 lostBounds = detail.lostLand.bounds,
-                history = detail.history.first,
-                historyAvailable = detail.history.second,
+                history = detail.history.shown,
+                historyAvailable = detail.history.available,
+                standingsSeason = screens.nav.standingsSeason,
+                wrapUp = detail.history.wrapUp,
             )
         }.stateIn(
             scope,
@@ -265,6 +285,9 @@ class MainViewModel(
                         graph.health,
                         graph.appVersion,
                         graph.updateNotice,
+                        graph.seasonWrapUps.dismissed,
+                        graph.seasonWrapUps::dismiss,
+                        graph.seasonWrapUps::notified,
                         loaded =
                             flow {
                                 emit(false)
@@ -378,6 +401,12 @@ private class DetailPart(
     val runDetail: RunDetailUi?,
     val landStory: LandStoryUi?,
     val lostLand: LostLand,
-    /** History as shown (null out of it), and whether there is any. */
-    val history: Pair<HistoryUi?, Boolean>,
+    val history: HistoryPart,
+)
+
+/** History as shown (null out of it), whether there is any, and the season wrap-up (it shares the slot). */
+private class HistoryPart(
+    val shown: HistoryUi?,
+    val available: Boolean,
+    val wrapUp: SeasonWrapUpUi?,
 )

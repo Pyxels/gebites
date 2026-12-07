@@ -76,6 +76,8 @@ class ScoringTest {
         assertEquals(16.0, s.rows[0].exactPoints, 1e-12)
         assertEquals(6 * HA, s.rows[0].areaM2)
         assertFalse(s.final)
+        assertFalse(s.ended)
+        assertFalse(s.provisional)
     }
 
     @Test
@@ -96,9 +98,14 @@ class ScoringTest {
         assertEquals(10L, janS.rows.single().points)
         val decS = Scoring.standings(t, dec, ms("2027-01-02T00:00:00Z"))
         assertEquals(170L, decS.rows.single().points)
-        assertTrue(decS.final)
+        // Ended on Jan 1 (Berlin), final 48 hours later: provisional until then, the points as they will stay
+        assertTrue(decS.ended)
+        assertFalse(decS.final)
+        assertTrue(decS.provisional)
         val later = Scoring.standings(t, dec, ms("2027-02-10T00:00:00Z"))
-        assertEquals(decS, later)
+        assertEquals(decS.rows, later.rows)
+        assertTrue(later.final)
+        assertFalse(later.provisional)
         assertEquals(listOf(jan, dec), Scoring.history(t, ms("2027-02-10T00:00:00Z")).map { it.season })
     }
 
@@ -171,7 +178,8 @@ class ScoringTest {
         assertEquals(12L, h[1].rows.single().points)
         val atStart = Scoring.history(t, ms("2026-12-01T00:00:00Z"))
         assertEquals(Season(2026, 11), atStart.first().season)
-        assertTrue(atStart.first().final)
+        assertTrue(atStart.first().provisional)
+        assertTrue(atStart[1].final)
     }
 
     @Test

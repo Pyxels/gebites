@@ -31,12 +31,19 @@ fun shownTenths(exact: Double): Long {
     return if (whole < DECIMAL_POINTS_BELOW) floor(exact * 10 + POINTS_EPSILON).toLong() else whole * 10
 }
 
-/** A season's standings, best first; [final] once the season has ended. */
+/**
+ * A season's standings, best first. [ended] once the season is over (its points no longer grow), [final] once it can
+ * no longer change at all ([Season.isFinal], 48 hours later); in between it is [provisional].
+ */
 data class Standings(
     val season: Season,
     val rows: List<Standing>,
     val final: Boolean,
-)
+    val ended: Boolean = final,
+) {
+    /** Ended but not final: disputes, joins and deletions of its runs may still change it. */
+    val provisional: Boolean get() = ended && !final
+}
 
 /**
  * Points: the integral of each player's land over whole minutes of a season. A claim counts from the minute it
@@ -90,7 +97,7 @@ object Scoring {
                 if (i == 0 || s.shownTenths != sorted[i - 1].shownTenths) rank = i + 1
                 s.copy(rank = rank)
             }
-        return Standings(season, rows, now >= seasonEnd)
+        return Standings(season, rows, season.isFinal(nowMs), now >= seasonEnd)
     }
 
     /** Every completed season from the first claim's month up to last month, newest first. */

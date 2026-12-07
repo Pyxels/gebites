@@ -298,9 +298,9 @@ class MainActivity : ComponentActivity() {
     }
 
     /**
-     * "We didn't run together" or a join request from a notification: the app asks to confirm first. Handled once:
-     * not again when the task is relaunched from Recents (which redelivers the intent), and the action is cleared
-     * afterwards.
+     * "We didn't run together" or a join request from a notification: the app asks to confirm first; the season
+     * wrap-up opens the standings of its season. Handled once: not again when the task is relaunched from Recents (which
+     * redelivers the intent), and the action is cleared afterwards.
      */
     private fun handleIntent(intent: Intent?) {
         val action = intent?.action ?: return
@@ -310,6 +310,8 @@ class MainActivity : ComponentActivity() {
             val seq = intent.getLongExtra(EXTRA_DISPUTE_SEQ, 0L)
             val notice = intent.getLongExtra(EXTRA_NOTICE_SEQ, 0L)
             if (seq > 0) vm.join.requestDispute(seq, notice.takeIf { it > 0 })
+        } else if (action == ACTION_SEASON) {
+            intent.getStringExtra(EXTRA_SEASON)?.let(vm.wrapUp::open)
         } else {
             // Accept, Decline or a tap: the same prompt with both answers
             intent.getStringExtra(EXTRA_JOIN_REQUEST)?.let(vm.join::promptJoin)
@@ -520,9 +522,16 @@ class MainActivity : ComponentActivity() {
         /** The join request id. */
         const val EXTRA_JOIN_REQUEST = "de.gebites.app.extra.JOIN_REQUEST"
 
+        /** The season wrap-up notification: opens the standings of [EXTRA_SEASON]. */
+        const val ACTION_SEASON = "de.gebites.app.action.SEASON"
+
+        /** The season's key, like "2026-11". */
+        const val EXTRA_SEASON = "de.gebites.app.extra.SEASON"
+
         /** Maker-specific steps to keep apps running in the background. */
         private const val DONT_KILL_MY_APP_URL = "https://dontkillmyapp.com"
 
-        private val HANDLED_ACTIONS = setOf(ACTION_DISPUTE, ACTION_JOIN_OPEN, ACTION_JOIN_ACCEPT, ACTION_JOIN_DECLINE)
+        private val HANDLED_ACTIONS =
+            setOf(ACTION_DISPUTE, ACTION_JOIN_OPEN, ACTION_JOIN_ACCEPT, ACTION_JOIN_DECLINE, ACTION_SEASON)
     }
 }

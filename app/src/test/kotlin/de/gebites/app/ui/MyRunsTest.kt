@@ -17,6 +17,7 @@ import de.gebites.core.geo.Areas
 import de.gebites.core.geo.Geo
 import de.gebites.core.geo.GeoCodec
 import de.gebites.core.loop.LoopDetector
+import de.gebites.core.score.Season
 import de.gebites.core.territory.ClaimEffect
 import de.gebites.core.territory.World
 import org.junit.Rule
@@ -112,17 +113,43 @@ class MyRunsTest {
     }
 
     @Test
-    fun aFinishedSeasonClosesTheWindow() {
-        // 2026-12-01 12:00 UTC
-        val dec1 = 1_796_126_400_000L
+    fun aFinalSeasonClosesTheWindow() {
+        val nov = Season(2026, 11)
         val empty = ClaimState(emptyList(), World().territory.snapshot(), emptyMap(), emptyList(), 0)
-        val deletable = { acceptedAtMs: Long ->
+        val deletable = { acceptedAtMs: Long, nowMs: Long ->
             val data = SyncData(results = mapOf("r" to UploadResult("r", 0, acceptedAtMs = acceptedAtMs)))
-            buildMyRuns(listOf(run("r", acceptedAtMs)), data, empty, dec1).single().deletable
+            buildMyRuns(listOf(run("r", acceptedAtMs)), data, empty, nowMs).single().deletable
         }
-        // Uploaded on November 30: a day ago, but November is final
-        assertEquals(false, deletable(dec1 - DAY))
-        assertEquals(true, deletable(dec1 - 6 * 60 * 60 * 1000L))
+        // Uploaded on November 30: still deletable in the first 48 hours of December, not once November is final
+        val nov30 = nov.endMs - DAY / 2
+        assertEquals(true, deletable(nov30, nov.endMs + DAY))
+        assertEquals(true, deletable(nov30, nov.finalAtMs - 1))
+        assertEquals(false, deletable(nov30, nov.finalAtMs))
+        // A run of December keeps its 7 days
+        assertEquals(true, deletable(nov.endMs + 1, nov.finalAtMs))
+    }
+
+    @Test
+    fun aFinalSeasonOffersNoJoinAndNoDispute() {
+        val nov = Season(2026, 11)
+        val lateNov = nov.endMs - 2 * 60 * 60 * 1000L
+        val solo = claimOf(7, playerId = "me", runId = "s", acceptedAtMs = lateNov)
+        val soloData = SyncData(results = mapOf("s" to UploadResult("s", 1, solo)))
+        val soloState = state(listOf(solo))
+        assertEquals(7L, runClaimFacts("s", soloData, owners, soloState, nov.finalAtMs - 1, null).askJoinSeq)
+        assertNull(runClaimFacts("s", soloData, owners, soloState, nov.finalAtMs, null).askJoinSeq)
+        // Guard only (a join this late cannot happen with the 24 hour windows): the dispute ends with the season
+        val root = claimOf(1, playerId = "bob", acceptedAtMs = lateNov - 60_000)
+        val mine = claimOf(2, playerId = "me", runId = "j", acceptedAtMs = lateNov)
+        val joinedAt = nov.finalAtMs - 60 * 60 * 1000L
+        val joined = state(listOf(root, mine), listOf(LinkEventDto(1, "join", 2, 1, "bob", joinedAt)))
+        val data = SyncData(results = mapOf("j" to UploadResult("j", 1, mine)))
+        val open = runClaimFacts("j", data, owners, joined, nov.finalAtMs - 1, null)
+        assertTrue(open.disputes.single().disputable)
+        val final = runClaimFacts("j", data, owners, joined, nov.finalAtMs, null)
+        assertFalse(final.disputes.single().disputable)
+        assertTrue(final.disputes.single().seq == 2L)
+        assertNull(final.askJoinSeq)
     }
 
     private val owners =

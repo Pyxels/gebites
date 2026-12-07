@@ -24,6 +24,7 @@ import de.gebites.core.api.normalizeName
 import de.gebites.core.geo.GeoCodec
 import de.gebites.core.geo.MultiPolygonCoords
 import de.gebites.core.imports.Imports
+import de.gebites.core.joint.DisputeWindow
 import de.gebites.core.joint.JoinCandidates
 import de.gebites.core.joint.JointMatcher
 import de.gebites.core.joint.LinkEvents
@@ -435,7 +436,8 @@ class GameService(
     /**
      * "We didn't run together": voids the link of the joint claim [claimSeq], so it counts as solo from the start
      * (the later claim wins the overlap again) and the world is replayed. Any player of the claim's group may void
-     * it within [ApiLimits.DISPUTE_WINDOW_MS] of the link. Idempotent: a claim voided already returns its event.
+     * it within [ApiLimits.DISPUTE_WINDOW_MS] of the link and until the claim's season is final ([DisputeWindow]).
+     * Idempotent: a claim voided already returns its event.
      * 404 `no_claim`, 409 `not_joint` (the claim is solo), 403 `not_member`, 409 `dispute_closed`.
      */
     fun voidLink(
@@ -454,8 +456,11 @@ class GameService(
                 throw ApiException(403, "not_member", "Only the runners who share this land can say so")
             }
             val now = clock()
+            if (!Season.isOpenFor(claim.acceptedAtMs, now)) {
+                throw ApiException(409, "dispute_closed", "The season of this run is final")
+            }
             val linkedAt = world.linkedAt(claim.seq) ?: claim.acceptedAtMs
-            if (now - linkedAt > ApiLimits.DISPUTE_WINDOW_MS) {
+            if (!DisputeWindow.isOpen(linkedAt, claim.acceptedAtMs, now)) {
                 throw ApiException(409, "dispute_closed", "Shared land can only be disputed for 24 hours")
             }
             val event =
@@ -473,7 +478,7 @@ class GameService(
      * are blanked: `/claims` serves the claim marked [ClaimDto.retracted] without coordinates. Replay then skips the claim from
      * the start: the land goes back to whoever held it, points are recomputed, and a group it was the root of falls
      * apart (its members count as solo). Open join requests for the claim are closed. Allowed within
-     * [ApiLimits.DELETE_WINDOW_MS] of the upload and while its season is current ([RunDeletion]). Idempotent: a run
+     * [ApiLimits.DELETE_WINDOW_MS] of the upload and until its season is final ([RunDeletion]). Idempotent: a run
      * deleted already returns the same answer. 404 `no_run` (unknown, or another player's), 409 `delete_closed`.
      */
     fun deleteRun(
@@ -487,7 +492,11 @@ class GameService(
             run.deletedAtMs?.let { return@withLock DeleteRunResult(runId, it, claim?.seq) }
             val now = clock()
             if (!RunDeletion.isOpen(run.uploadedAtMs, now)) {
-                throw ApiException(409, "delete_closed", "Runs can only be deleted for 7 days, within their month")
+                throw ApiException(
+                    409,
+                    "delete_closed",
+                    "Runs can only be deleted for 7 days, until their season is final",
+                )
             }
             expireRequests(now)
             val close =
@@ -614,8 +623,8 @@ class GameService(
     /**
      * The recipient accepts join request [id]: a `join` link event links the later claim to the earlier one, and the
      * world is replayed (co-ownership counts from the later claim's acceptance). 404 `no_request`, 403
-     * `not_recipient`, 409 `request_closed` (not open or expired), 409 `not_candidate` (the pair no longer qualifies;
-     * the request is declined).
+     * `not_recipient`, 409 `request_closed` (not open or expired), 409 `not_candidate` (the pair no longer qualifies,
+     * the later claim's season final included, see [JoinCandidates]; the request is declined).
      */
     fun acceptJoin(
         player: PlayerRow,
@@ -703,6 +712,7 @@ class GameService(
                     val p = players[row.playerId]
                     StandingDto(row.rank, row.playerId, p?.name ?: "?", p?.colorIndex ?: -1, row.points, row.areaM2)
                 },
+                ended = s.ended,
             )
         }
 

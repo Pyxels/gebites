@@ -7,12 +7,13 @@ import de.gebites.core.score.Season
 object RunDeletion {
     /**
      * Whether a run the server took at [acceptedAtMs] may still be deleted at [nowMs]: at most
-     * [ApiLimits.DELETE_WINDOW_MS] later, and while its season is the current one (finished seasons stay frozen).
+     * [ApiLimits.DELETE_WINDOW_MS] later, and while its season is not final ([Season.isOpenFor]): a run of last
+     * month can still be deleted in the first 48 hours of the next.
      */
     fun isOpen(
         acceptedAtMs: Long,
         nowMs: Long,
     ): Boolean =
         nowMs - acceptedAtMs <= ApiLimits.DELETE_WINDOW_MS &&
-            Season.of(acceptedAtMs) == Season.of(nowMs)
+            Season.isOpenFor(acceptedAtMs, nowMs)
 }

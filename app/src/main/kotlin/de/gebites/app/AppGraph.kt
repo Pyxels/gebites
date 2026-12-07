@@ -12,6 +12,8 @@ import de.gebites.app.net.ApiClient
 import de.gebites.app.net.GebitesApi
 import de.gebites.app.notify.AndroidLandNotifier
 import de.gebites.app.notify.InterruptNotifier
+import de.gebites.app.notify.SeasonNotifier
+import de.gebites.app.notify.SeasonWrapUpStore
 import de.gebites.app.run.BackgroundCheck
 import de.gebites.app.run.ClaimLog
 import de.gebites.app.run.RunRecorder
@@ -75,6 +77,12 @@ class AppGraph(
 
     /** The update card's Later. */
     val updateNotice = UpdateNotice(context)
+
+    /** The season wrap-up: which card was closed, which season notified. */
+    val seasonWrapUps = SeasonWrapUpStore(context)
+
+    /** "November is final", from the background sync. */
+    val seasonNotifier = SeasonNotifier(context, seasonWrapUps)
 
     /** Reports waiting for the sync. */
     val feedbackQueue = FeedbackQueue(filesDir, clock)
