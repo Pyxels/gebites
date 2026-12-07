@@ -51,6 +51,8 @@ import androidx.compose.ui.unit.sp
 import de.gebites.app.BuildConfig
 import de.gebites.app.R
 import de.gebites.app.account.Identity
+import de.gebites.app.imports.garmin.GarminStatus
+import de.gebites.app.imports.garmin.GarminUi
 import de.gebites.app.run.BackgroundStatus
 import de.gebites.app.ui.theme.LocalGebitesColors
 import de.gebites.app.ui.theme.boardCard
@@ -78,16 +80,20 @@ class SettingsActions(
     val onHelp: () -> Unit,
     val onToggleFeedback: () -> Unit,
     val onHowItWorks: () -> Unit,
+    val onAddGarminKey: () -> Unit,
+    val onCheckGarmin: () -> Unit,
+    val onRemoveGarminKey: () -> Unit,
 )
 
 /**
- * The settings, opened from the standings: the account (name, colour, server), "How it works", "My runs", whether
- * Android lets a run record with the screen off ([background], read again whenever the app comes back), feedback
- * mode, and about.
+ * The settings, opened from the standings: the account (name, colour, server), "How it works", "My runs", the Garmin
+ * import ([garmin]), whether Android lets a run record with the screen off ([background], read again whenever the app
+ * comes back), feedback mode, and about.
  */
 @Composable
 fun SettingsScreen(
     identity: Identity,
+    garmin: GarminUi,
     background: BackgroundStatus?,
     feedbackOn: Boolean,
     feedbackWaiting: Int,
@@ -96,6 +102,7 @@ fun SettingsScreen(
 ) {
     val colors = LocalGebitesColors.current
     var licenses by rememberSaveable { mutableStateOf(false) }
+    var removeGarmin by rememberSaveable { mutableStateOf(false) }
     HeaderedScreen(stringResource(R.string.settings_title), actions.onBack, modifier) { padding ->
         LazyColumn(
             Modifier.fillMaxSize(),
@@ -127,6 +134,40 @@ fun SettingsScreen(
                         subtitle = stringResource(R.string.settings_my_runs_hint),
                         onClick = actions.onOpenMyRuns,
                     )
+                }
+            }
+            item(key = "garmin") {
+                Section(stringResource(R.string.garmin_title)) {
+                    Text(
+                        garminStatusText(garmin),
+                        Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 8.dp),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = if (garmin.hasKey) colors.ink else colors.inkSecondary,
+                    )
+                    if (!garmin.hasKey || garmin.status == GarminStatus.KeyRejected) {
+                        PrimaryPillButton(
+                            stringResource(if (garmin.hasKey) R.string.garmin_add_new_key else R.string.garmin_add_key),
+                            onClick = actions.onAddGarminKey,
+                            modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 14.dp),
+                            compact = true,
+                        )
+                    }
+                    if (garmin.hasKey) {
+                        if (garmin.status != GarminStatus.KeyRejected) {
+                            Divider()
+                            ActionRow(
+                                stringResource(R.string.garmin_check_now),
+                                onClick = actions.onCheckGarmin,
+                                enabled = !garmin.busy,
+                            )
+                        }
+                        Divider()
+                        ActionRow(
+                            stringResource(R.string.garmin_remove_key),
+                            onClick = { removeGarmin = true },
+                            danger = true,
+                        )
+                    }
                 }
             }
             item(key = "background") {
@@ -207,6 +248,15 @@ fun SettingsScreen(
         }
     }
     if (licenses) LicensesDialog(onDismiss = { licenses = false })
+    if (removeGarmin) {
+        GarminRemoveDialog(
+            onConfirm = {
+                removeGarmin = false
+                actions.onRemoveGarminKey()
+            },
+            onCancel = { removeGarmin = false },
+        )
+    }
 }
 
 /** A section title over a white card holding [content]'s rows. */
@@ -306,6 +356,33 @@ private fun LinkRow(
             tint = colors.inkSecondary,
         )
     }
+}
+
+/** A row that does something at once: [title] in ink, or in red when [danger]; dimmed when not [enabled]. */
+@Composable
+private fun ActionRow(
+    title: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    danger: Boolean = false,
+) {
+    val colors = LocalGebitesColors.current
+    Text(
+        title,
+        modifier
+            .fillMaxWidth()
+            .heightIn(min = 52.dp)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 15.dp),
+        style = boardText(16.sp, FontWeight.W800),
+        color =
+            when {
+                !enabled -> colors.inkSecondary
+                danger -> colors.danger
+                else -> colors.ink
+            },
+    )
 }
 
 /** A label over its read-only [value]. */

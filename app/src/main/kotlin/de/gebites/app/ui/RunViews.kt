@@ -126,6 +126,7 @@ internal fun sourceLabel(source: RunSource): String =
             RunSource.Recorded -> R.string.run_source_recorded
             RunSource.Gpx -> R.string.run_source_gpx
             RunSource.HealthConnect -> R.string.run_source_health
+            RunSource.Garmin -> R.string.run_source_garmin
         },
     )
 

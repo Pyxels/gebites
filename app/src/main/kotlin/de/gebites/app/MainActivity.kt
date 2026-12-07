@@ -39,6 +39,7 @@ import de.gebites.app.feedback.Picture
 import de.gebites.app.feedback.collectDiagnostics
 import de.gebites.app.feedback.trailView
 import de.gebites.app.imports.HealthConnectSource
+import de.gebites.app.imports.garmin.GarminTrigger
 import de.gebites.app.run.BackgroundStatus
 import de.gebites.app.run.LocationService
 import de.gebites.app.run.RecordingState
@@ -138,6 +139,8 @@ class MainActivity : ComponentActivity() {
                 val score by vm.score.collectAsStateWithLifecycle()
                 val firstStart by vm.firstStart.state.collectAsStateWithLifecycle()
                 val importUi by vm.imports.ui.collectAsStateWithLifecycle()
+                val garminUi by vm.garmin.ui.collectAsStateWithLifecycle()
+                val garminKey by vm.garmin.keyDialog.collectAsStateWithLifecycle()
                 val myRuns by vm.runs.myRuns.collectAsStateWithLifecycle()
                 val feedbackUi by feedback.ui.collectAsStateWithLifecycle()
                 val feedbackOn by feedback.on.collectAsStateWithLifecycle()
@@ -149,6 +152,8 @@ class MainActivity : ComponentActivity() {
                     firstStart = firstStart,
                     prefill = vm.prefill,
                     importUi = importUi,
+                    garmin = garminUi,
+                    garminKey = garminKey,
                     myRuns = myRuns,
                     background = backgroundStatus,
                     actions = actions,
@@ -295,6 +300,7 @@ class MainActivity : ComponentActivity() {
             onAllowBackground = ::askForUnrestrictedBattery,
             onBatterySettings = ::openBatterySettings,
             onBackgroundHelp = ::openBackgroundHelp,
+            onOpenUrl = { open(Intent(Intent.ACTION_VIEW, it.toUri())) },
         )
 
     private val feedbackActions by lazy {
@@ -329,6 +335,7 @@ class MainActivity : ComponentActivity() {
                 ui.pendingCount,
                 ui.recording,
                 ui.identity,
+                garmin = graph.garmin.diagnostics(),
             )
         feedback.open(diagnostics, picture)
     }
@@ -341,7 +348,7 @@ class MainActivity : ComponentActivity() {
 
     /**
      * "We didn't run together" or a join request from a notification: the app asks to confirm first; the season
-     * wrap-up opens the standings of its season. Handled once: not again when the task is relaunched from Recents (which
+     * wrap-up opens the standings of its season, a Garmin import its run's detail. Handled once: not again when the task is relaunched from Recents (which
      * redelivers the intent), and the action is cleared afterwards.
      */
     private fun handleIntent(intent: Intent?) {
@@ -354,6 +361,11 @@ class MainActivity : ComponentActivity() {
             if (seq > 0) vm.join.requestDispute(seq, notice.takeIf { it > 0 })
         } else if (action == ACTION_SEASON) {
             intent.getStringExtra(EXTRA_SEASON)?.let(vm.wrapUp::open)
+        } else if (action == ACTION_RUN) {
+            intent.getStringExtra(EXTRA_RUN_ID)?.let {
+                vm.imports.closeImport()
+                vm.nav.openRunDetail(it)
+            }
         } else {
             // Accept, Decline or a tap: the same prompt with both answers
             intent.getStringExtra(EXTRA_JOIN_REQUEST)?.let(vm.join::promptJoin)
@@ -371,6 +383,15 @@ class MainActivity : ComponentActivity() {
         graph.appScope.launch {
             graph.ready.await()
             graph.sync.appOpened()
+        }
+        // New Garmin runs (at most every 10 minutes): uploaded with the next sync, a line on the map says so
+        lifecycleScope.launch {
+            graph.ready.await()
+            val imported = guarded("Garmin check", emptyList()) { graph.garmin.check(GarminTrigger.Foreground) }
+            if (imported.isNotEmpty()) {
+                graph.sync.requestSync()
+                vm.messages.show(UiMessage.GarminImported(imported.size, imported.last().distanceM))
+            }
         }
     }
 
@@ -573,6 +594,10 @@ class MainActivity : ComponentActivity() {
         /** The season's key, like "2026-11". */
         const val EXTRA_SEASON = "de.gebites.app.extra.SEASON"
 
+        /** A Garmin import's notification: opens the detail of run [EXTRA_RUN_ID]. */
+        const val ACTION_RUN = "de.gebites.app.action.RUN"
+        const val EXTRA_RUN_ID = "de.gebites.app.extra.RUN_ID"
+
         /** How long the line on turning notifications on in Android's settings shows. */
         private const val NOTIFICATIONS_OFF_MS = 8_000L
 
@@ -580,6 +605,6 @@ class MainActivity : ComponentActivity() {
         private const val DONT_KILL_MY_APP_URL = "https://dontkillmyapp.com"
 
         private val HANDLED_ACTIONS =
-            setOf(ACTION_DISPUTE, ACTION_JOIN_OPEN, ACTION_JOIN_ACCEPT, ACTION_JOIN_DECLINE, ACTION_SEASON)
+            setOf(ACTION_DISPUTE, ACTION_JOIN_OPEN, ACTION_JOIN_ACCEPT, ACTION_JOIN_DECLINE, ACTION_SEASON, ACTION_RUN)
     }
 }

@@ -415,6 +415,14 @@ private fun messageText(message: UiMessage): String =
         UiMessage.NotificationsOff -> {
             stringResource(R.string.notifications_off_message)
         }
+
+        is UiMessage.GarminImported -> {
+            if (message.count == 1) {
+                stringResource(R.string.garmin_imported_message, formatKm(message.distanceM))
+            } else {
+                pluralStringResource(R.plurals.garmin_imported_many_message, message.count, message.count)
+            }
+        }
     }
 
 /** A white card with one notice, read out politely when it appears. */

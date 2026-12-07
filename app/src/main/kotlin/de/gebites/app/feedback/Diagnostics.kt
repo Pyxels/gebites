@@ -12,7 +12,8 @@ import java.util.Locale
 
 /**
  * The app and phone details for a report taken on [screen] (see [trailName]): version, device, display, language,
- * time zone, the sync ([sync], [lastSyncOkMs], [pendingRuns]), the run ([run]) and the player ([identity], no token).
+ * time zone, the sync ([sync], [lastSyncOkMs], [pendingRuns]), the run ([run]), the player ([identity], no token) and
+ * the Garmin import ([garmin]: on or off and its status, never the key).
  */
 fun collectDiagnostics(
     context: Context,
@@ -23,6 +24,7 @@ fun collectDiagnostics(
     run: RecordingState,
     identity: Identity?,
     mapInPicture: Boolean? = null,
+    garmin: String? = null,
 ): FeedbackDiagnostics {
     val metrics = context.resources.displayMetrics
     return FeedbackDiagnostics(
@@ -47,5 +49,6 @@ fun collectDiagnostics(
         playerId = identity?.playerId,
         playerName = identity?.name,
         mapInPicture = mapInPicture,
+        garmin = garmin,
     )
 }

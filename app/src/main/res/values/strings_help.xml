@@ -42,5 +42,5 @@
     <string name="help_delete_text">Recorded a bike ride by mistake? Open it in Settings, My runs, and tap Delete. That works for 7 days after the upload and until its month is final. The run then counts as if it never happened: its land goes back.</string>
 
     <string name="help_import_title">Importing runs</string>
-    <string name="help_import_text">Import on the map takes a GPX file, or a run, walk or hike from Health Connect. An import claims land when you import it, so the run has to have ended less than 24 hours ago.</string>
+    <string name="help_import_text">Import on the map takes a GPX file, or a run, walk or hike from Health Connect. An import claims land when you import it, so the run has to have ended less than 24 hours ago. With a Garmin key in the settings, runs, walks and hikes come in by themselves.</string>
 </resources>

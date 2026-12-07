@@ -1,6 +1,68 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Garmin Connect import -->
+    <!-- Garmin Connect import: the settings section, the key dialog, the Import card, messages and the notification -->
     <string name="import_error_not_fit">Garmin sent a file gebites can\'t read</string>
     <string name="import_error_garmin">Garmin did not answer. Try again later.</string>
+    <string name="garmin_title">Garmin Connect</string>
+    <string name="garmin_intro">Import runs, walks and hikes from Garmin Connect by themselves, with your own Garmin key.</string>
+    <string name="garmin_add_key">Add key</string>
+    <string name="garmin_add_new_key">Add a new key</string>
+    <string name="garmin_check_now">Check now</string>
+    <string name="garmin_remove_key">Remove key</string>
+    <string name="garmin_key_lost">This phone lost the Garmin key. Add it again.</string>
+    <string name="garmin_status_checked">Checked %1$s · %2$s, %3$s</string>
+    <plurals name="garmin_imported_count">
+        <item quantity="one">%d imported</item>
+        <item quantity="other">%d imported</item>
+    </plurals>
+    <plurals name="garmin_skipped_count">
+        <item quantity="one">%d skipped</item>
+        <item quantity="other">%d skipped</item>
+    </plurals>
+    <string name="garmin_status_not_checked">Key saved, not checked yet</string>
+    <string name="garmin_status_checking">Checking Garmin…</string>
+    <string name="garmin_status_key_rejected">Garmin key expired or deleted. Add a new key.</string>
+    <string name="garmin_status_busy">Garmin is busy, trying again at %1$s</string>
+    <string name="garmin_status_offline">No connection to Garmin</string>
+    <string name="garmin_status_failing">Garmin did not answer</string>
+    <string name="garmin_status_retry">%1$s, trying again at %2$s</string>
+    <string name="garmin_key_title">Garmin key</string>
+    <string name="garmin_key_help">Create a Personal API key in Garmin Connect under Settings, Personal API Key, and paste it here. Keys expire after 30 to 365 days.</string>
+    <string name="garmin_key_open">Open Garmin Connect</string>
+    <string name="garmin_key_privacy">The key stays on this phone and goes only to Garmin. It is for your own use under Garmin\'s terms.</string>
+    <string name="garmin_key_terms">Garmin\'s terms</string>
+    <string name="garmin_key_field">Key</string>
+    <string name="garmin_key_save">Save</string>
+    <string name="garmin_key_saving">Checking…</string>
+    <string name="garmin_key_rejected">Garmin refused this key</string>
+    <string name="garmin_key_invalid">That doesn\'t look like a key</string>
+    <string name="garmin_key_failed">This phone could not store the key safely</string>
+    <string name="garmin_remove_title">Remove the Garmin key?</string>
+    <string name="garmin_remove_text">gebites stops importing from Garmin. Runs imported so far stay.</string>
+    <string name="garmin_remove_confirm">Remove</string>
+    <string name="garmin_card_empty">No runs, walks or hikes from Garmin in the last 2 days</string>
+    <string name="garmin_row">%1$s · %2$s–%3$s</string>
+    <string name="garmin_row_distance">%1$s · %2$s–%3$s · %4$s km</string>
+    <string name="garmin_outcome_imported">Imported</string>
+    <string name="garmin_outcome_fast">Looks like a ride (%1$d km/h)</string>
+    <string name="garmin_outcome_fast_plain">Looks like a ride</string>
+    <string name="garmin_outcome_duplicate">Covers your run of %1$s</string>
+    <string name="garmin_outcome_duplicate_plain">Covers a run on this phone</string>
+    <string name="garmin_outcome_no_gps">No GPS</string>
+    <string name="garmin_outcome_stale">Too old</string>
+    <string name="garmin_outcome_unreadable">Could not read</string>
+    <string name="garmin_outcome_not_importable">Can\'t be imported</string>
+    <string name="garmin_outcome_deleted">Deleted</string>
+    <string name="garmin_import_anyway">Import anyway</string>
+    <string name="garmin_imported_message">Garmin run imported: %1$s km</string>
+    <plurals name="garmin_imported_many_message">
+        <item quantity="one">%d Garmin run imported</item>
+        <item quantity="other">%d Garmin runs imported</item>
+    </plurals>
+    <string name="run_source_garmin">Garmin</string>
+    <string name="garmin_channel_name">Garmin imports</string>
+    <string name="garmin_channel_description">Tells you when a run from Garmin Connect was imported</string>
+    <string name="garmin_imported_title">Garmin run imported</string>
+    <string name="garmin_imported_text">%1$s km</string>
+    <string name="garmin_imported_text_land">%1$s km · +%2$s ha</string>
 </resources>

@@ -29,6 +29,7 @@ class GebitesApplication : Application() {
                 graph.notifier.createChannel()
                 graph.interruptNotifier.createChannel()
                 graph.seasonNotifier.createChannel()
+                graph.garminNotifier.createChannel()
                 graph.claimLog.load()
                 graph.syncStore.load()
                 graph.runStore.refresh()

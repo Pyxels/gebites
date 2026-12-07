@@ -49,6 +49,8 @@ data class FeedbackDiagnostics(
     val playerName: String? = null,
     /** False when the map snapshot did not arrive in time and the picture shows the overlay only. */
     val mapInPicture: Boolean? = null,
+    /** The Garmin import: "off", or "on, status=..." (never the key). Absent from older apps. */
+    val garmin: String? = null,
 )
 
 /** One line of the trail: what happened at [atMs], in fixed words (never typed text). */

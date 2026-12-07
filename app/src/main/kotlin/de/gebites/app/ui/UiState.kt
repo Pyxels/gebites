@@ -78,6 +78,12 @@ sealed interface UiMessage {
 
     /** Notifications were refused for good earlier: they are turned on in Android's settings. */
     data object NotificationsOff : UiMessage
+
+    /** The Garmin check imported [count] runs, the last [distanceM] long; they upload with the next sync. */
+    data class GarminImported(
+        val count: Int,
+        val distanceM: Double,
+    ) : UiMessage
 }
 
 /** Location permission is missing or only approximate; [openSettings] when asking again will not help. */

@@ -12,6 +12,7 @@ import de.gebites.app.imports.ImportWarning
 import de.gebites.app.imports.RoutePoint
 import de.gebites.app.imports.RouteRead
 import de.gebites.app.imports.RunImporter
+import de.gebites.app.imports.garmin.GarminSync
 import de.gebites.core.RecordedRun
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -91,6 +92,8 @@ class ImportController(
     private val me: () -> String?,
     private val clock: () -> Long,
     private val hooks: ImportHooks,
+    /** The Garmin card's Import anyway; null without it (tests). */
+    private val garmin: GarminSync? = null,
 ) {
     private val mutableOpen = MutableStateFlow(false)
     private val mutableUi = MutableStateFlow(ImportUi())
@@ -117,6 +120,7 @@ class ImportController(
         hooks.closeLand()
         mutableUi.update { it.copy(error = null, noRouteApp = null) }
         refreshHealth()
+        garmin?.let { scope.launch { it.refresh() } }
     }
 
     /** Back in the app (for example from installing Health Connect): its state may have changed. */
@@ -270,6 +274,25 @@ class ImportController(
                 }
             }
         finish(result, session)
+    }
+
+    /**
+     * Import anyway on a Garmin activity that was skipped (a ride? a run on the phone?): it is downloaded again and
+     * saved without asking, then shows like any import.
+     */
+    fun importGarmin(activityId: Long) {
+        val garmin = garmin ?: return
+        if (mutableUi.value.working) return
+        mutableUi.update { it.copy(working = true, error = null, noRouteApp = null) }
+        scope.launch {
+            val result =
+                try {
+                    garmin.importAnyway(activityId)
+                } catch (_: RuntimeException) {
+                    ImportResult.Failed(ImportError.GarminFailed)
+                }
+            finish(result)
+        }
     }
 
     /** Import on the question shown: the next question, or the run is saved. */

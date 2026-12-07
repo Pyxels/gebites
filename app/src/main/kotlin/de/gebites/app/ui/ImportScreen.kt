@@ -37,6 +37,9 @@ import de.gebites.app.imports.HealthSession
 import de.gebites.app.imports.ImportError
 import de.gebites.app.imports.ImportWarning
 import de.gebites.app.imports.SessionType
+import de.gebites.app.imports.garmin.GarminOutcome
+import de.gebites.app.imports.garmin.GarminRow
+import de.gebites.app.imports.garmin.GarminUi
 import de.gebites.app.ui.theme.LocalGebitesColors
 import de.gebites.app.ui.theme.boardCard
 import de.gebites.app.ui.theme.boardText
@@ -44,10 +47,14 @@ import de.gebites.app.ui.theme.boardText
 private val ImportCardShape = RoundedCornerShape(20.dp)
 private val RowShape = RoundedCornerShape(14.dp)
 
-/** Import a run: from a GPX file or from Health Connect. Opaque over the map, like the leaderboard. */
+/**
+ * Import a run: from a GPX file, from Health Connect, or (with a Garmin key) what the Garmin check found. Opaque over
+ * the map, like the leaderboard.
+ */
 @Composable
 fun ImportScreen(
     state: ImportUi,
+    garmin: GarminUi,
     onBack: () -> Unit,
     onChooseGpx: () -> Unit,
     onInstallHealth: () -> Unit,
@@ -56,6 +63,8 @@ fun ImportScreen(
     onSession: (HealthSession) -> Unit,
     onConfirm: () -> Unit,
     onCancel: () -> Unit,
+    onGarminAnyway: (Long) -> Unit,
+    onOpenRun: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalGebitesColors.current
@@ -82,6 +91,11 @@ fun ImportScreen(
             item(key = "gpx") { GpxCard(enabled = !state.working, onChooseGpx) }
             item(key = "health") {
                 HealthCard(state.health, !state.working, onInstallHealth, onAllowHealth, onRetryHealth, onSession)
+            }
+            if (garmin.hasKey) {
+                item(key = "garmin") {
+                    GarminCard(garmin, enabled = !state.working && !garmin.busy, onGarminAnyway, onOpenRun)
+                }
             }
         }
     }
@@ -305,6 +319,145 @@ private fun SessionRow(
 }
 
 private const val MS_PER_MINUTE = 60_000L
+
+/**
+ * What the Garmin check found in the last two days: imported (a tap opens the run), skipped with Import anyway, or
+ * why it was not imported. The status line on top as in the settings.
+ */
+@Composable
+private fun GarminCard(
+    garmin: GarminUi,
+    enabled: Boolean,
+    onAnyway: (Long) -> Unit,
+    onOpenRun: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = LocalGebitesColors.current
+    Column(
+        modifier
+            .fillMaxWidth()
+            .boardCard(colors, ImportCardShape)
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        CardTitle(R.drawable.ic_import, stringResource(R.string.garmin_title))
+        SecondaryText(garminStatusText(garmin))
+        if (garmin.rows.isEmpty()) SecondaryText(stringResource(R.string.garmin_card_empty))
+        garmin.rows.forEach { row ->
+            GarminRowView(
+                row,
+                enabled,
+                onAnyway = { onAnyway(row.id) },
+                onOpen = row.runId?.takeIf { row.outcome == GarminOutcome.Imported }?.let { { onOpenRun(it) } },
+            )
+        }
+    }
+}
+
+@Composable
+private fun GarminRowView(
+    row: GarminRow,
+    enabled: Boolean,
+    onAnyway: () -> Unit,
+    onOpen: (() -> Unit)?,
+    modifier: Modifier = Modifier,
+) {
+    val colors = LocalGebitesColors.current
+    val type = stringResource(garminTypeLabel(row.typeKey))
+    val start = formatRunTime(row.startMs)
+    val end = formatClock(row.endMs)
+    val title =
+        row.distanceM?.let { stringResource(R.string.garmin_row_distance, type, start, end, formatKm(it)) }
+            ?: stringResource(R.string.garmin_row, type, start, end)
+    Column(
+        modifier
+            .fillMaxWidth()
+            .heightIn(min = 56.dp)
+            .clip(RowShape)
+            .background(colors.ground, RowShape)
+            .then(
+                if (onOpen != null) {
+                    Modifier.clickable(enabled = enabled, role = Role.Button, onClick = onOpen)
+                } else {
+                    Modifier
+                },
+            ).padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(title, style = MaterialTheme.typography.titleMedium, color = colors.ink)
+                Text(
+                    garminOutcomeText(row),
+                    style = boardText(12.sp, FontWeight.W700),
+                    color = colors.inkSecondary,
+                )
+            }
+            if (onOpen != null) {
+                Icon(
+                    painterResource(R.drawable.ic_chevron_end),
+                    contentDescription = null,
+                    modifier = Modifier.size(20.dp),
+                    tint = colors.ink,
+                )
+            }
+        }
+        if (row.canImportAnyway) {
+            PrimaryPillButton(
+                stringResource(R.string.garmin_import_anyway),
+                onAnyway,
+                enabled = enabled,
+                compact = true,
+            )
+        }
+    }
+}
+
+/** Run, walk or hike for a Garmin activity type (the check takes only these). */
+private fun garminTypeLabel(typeKey: String): Int =
+    when {
+        typeKey.contains("walk") -> R.string.session_walk
+        typeKey == "hiking" || typeKey == "mountaineering" -> R.string.session_hike
+        else -> R.string.session_run
+    }
+
+@Composable
+private fun garminOutcomeText(row: GarminRow): String =
+    when (row.outcome) {
+        GarminOutcome.Imported -> {
+            stringResource(R.string.garmin_outcome_imported)
+        }
+
+        GarminOutcome.SkippedFast -> {
+            row.kmh?.let { stringResource(R.string.garmin_outcome_fast, it) }
+                ?: stringResource(R.string.garmin_outcome_fast_plain)
+        }
+
+        GarminOutcome.SkippedDuplicate -> {
+            row.overlapStartMs?.let { stringResource(R.string.garmin_outcome_duplicate, formatRunTime(it)) }
+                ?: stringResource(R.string.garmin_outcome_duplicate_plain)
+        }
+
+        GarminOutcome.NoGps -> {
+            stringResource(R.string.garmin_outcome_no_gps)
+        }
+
+        GarminOutcome.Stale -> {
+            stringResource(R.string.garmin_outcome_stale)
+        }
+
+        GarminOutcome.Unreadable -> {
+            stringResource(R.string.garmin_outcome_unreadable)
+        }
+
+        GarminOutcome.NotImportable -> {
+            stringResource(R.string.garmin_outcome_not_importable)
+        }
+
+        GarminOutcome.Deleted -> {
+            stringResource(R.string.garmin_outcome_deleted)
+        }
+    }
 
 @Composable
 private fun CardTitle(

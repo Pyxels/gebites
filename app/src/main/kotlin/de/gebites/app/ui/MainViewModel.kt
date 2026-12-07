@@ -11,6 +11,7 @@ import de.gebites.app.account.Identity
 import de.gebites.app.account.IdentityStore
 import de.gebites.app.imports.HealthReader
 import de.gebites.app.imports.RunImporter
+import de.gebites.app.imports.garmin.GarminSync
 import de.gebites.app.net.GebitesApi
 import de.gebites.app.run.ClaimLog
 import de.gebites.app.run.RunRecorder
@@ -54,6 +55,8 @@ class MainViewModel(
     clock: () -> Long,
     importer: RunImporter,
     health: HealthReader,
+    /** The Garmin Connect import with the player's own key. */
+    garminSync: GarminSync,
     /** This app's version; null never shows an update. */
     appVersion: AppVersion?,
     updateNotice: UpdateNotice,
@@ -133,7 +136,15 @@ class MainViewModel(
 
                 override fun openAlreadyImported(runId: String) = nav.openRunDetail(runId, alreadyImported = true)
             },
+            garminSync,
         )
+
+    /** The Garmin section of the settings; runs Check now imported upload with the next sync. */
+    val garmin =
+        GarminController(scope, garminSync) { imported ->
+            sync.requestSync()
+            messages.show(UiMessage.GarminImported(imported.size, imported.last().distanceM))
+        }
 
     val nav: NavigationController =
         NavigationController(
@@ -256,6 +267,7 @@ class MainViewModel(
         )
 
     init {
+        garmin.refresh()
         // An emptied log (another server, a reset) leaves no history to show
         scope.launch { claims.collect { history.logChanged(it.history) } }
         // Land taken while the app is open: a notice on the map instead of a notification
@@ -299,6 +311,7 @@ class MainViewModel(
                         graph.clock,
                         graph.importer,
                         graph.health,
+                        graph.garmin,
                         graph.appVersion,
                         graph.updateNotice,
                         graph.seasonWrapUps.dismissed,

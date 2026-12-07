@@ -20,7 +20,7 @@ import de.gebites.core.territory.ClaimEffect
 import org.locationtech.jts.geom.MultiPolygon
 
 /** Where a saved run came from. */
-enum class RunSource { Recorded, Gpx, HealthConnect }
+enum class RunSource { Recorded, Gpx, HealthConnect, Garmin }
 
 /** Where a saved run stands with the server. */
 enum class RunStatus { Pending, Uploaded, Rejected, Deleted }
@@ -160,6 +160,7 @@ private fun sourceOf(run: RecordedRun): RunSource =
     when (run.source) {
         Imports.SOURCE_GPX -> RunSource.Gpx
         Imports.SOURCE_HEALTH_CONNECT -> RunSource.HealthConnect
+        Imports.SOURCE_GARMIN -> RunSource.Garmin
         else -> RunSource.Recorded
     }
 

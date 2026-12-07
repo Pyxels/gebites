@@ -57,6 +57,13 @@ class MyRunsTest {
     ) = RecordedRun(id, startedAtMs, startedAtMs + 1_000, 1_500.0, squareLoop(), source = source)
 
     @Test
+    fun garminRunsShowTheirSource() {
+        val claims = ClaimState(emptyList(), World().territory.snapshot(), emptyMap(), emptyList(), 0)
+        val row = buildMyRuns(listOf(run("g", now - DAY, "garmin")), SyncData(), claims, now).single()
+        assertEquals(RunSource.Garmin, row.source)
+    }
+
+    @Test
     fun newestFirstWithStatusLandAndDelete() {
         val claim = claimOf(7, runId = "up", acceptedAtMs = now - DAY)
         val world = World.replay(listOf(claim))

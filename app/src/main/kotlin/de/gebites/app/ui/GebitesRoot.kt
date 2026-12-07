@@ -33,6 +33,7 @@ import de.gebites.app.feedback.captured
 import de.gebites.app.feedback.feedbackSpot
 import de.gebites.app.feedback.placedAt
 import de.gebites.app.feedback.trailName
+import de.gebites.app.imports.garmin.GarminUi
 import de.gebites.app.run.BackgroundStatus
 import de.gebites.app.run.RecordingState
 import de.gebites.app.sync.SyncStatus
@@ -58,6 +59,8 @@ fun GebitesRoot(
     firstStart: FirstStartState,
     prefill: Prefill,
     importUi: ImportUi,
+    garmin: GarminUi,
+    garminKey: GarminKeyDialog?,
     myRuns: MyRunsUi,
     background: BackgroundStatus?,
     actions: RootActions,
@@ -260,6 +263,7 @@ fun GebitesRoot(
                     val imports = actions.imports
                     ImportScreen(
                         importUi,
+                        garmin,
                         onBack = nav.onCloseImport,
                         onChooseGpx = imports.onChooseGpx,
                         onInstallHealth = imports.onInstallHealth,
@@ -268,6 +272,8 @@ fun GebitesRoot(
                         onSession = imports.onSession,
                         onConfirm = imports.onConfirm,
                         onCancel = imports.onCancel,
+                        onGarminAnyway = imports.onGarminAnyway,
+                        onOpenRun = imports.onOpenRun,
                     )
                 } else if (screen is Screen.RunDetail) {
                     RunDetailScreen(
@@ -283,6 +289,7 @@ fun GebitesRoot(
                 } else if (screen == Screen.Settings && ui.identity != null) {
                     SettingsScreen(
                         ui.identity,
+                        garmin,
                         background,
                         feedbackOn,
                         feedback.waiting,
@@ -296,8 +303,19 @@ fun GebitesRoot(
                             onHelp = app.onBackgroundHelp,
                             onToggleFeedback = feedback.onToggle,
                             onHowItWorks = nav.onOpenHowItWorks,
+                            onAddGarminKey = actions.garmin.onAddKey,
+                            onCheckGarmin = actions.garmin.onCheckNow,
+                            onRemoveGarminKey = actions.garmin.onRemoveKey,
                         ),
                     )
+                    garminKey?.let {
+                        GarminKeyDialogView(
+                            it,
+                            onSave = actions.garmin.onSaveKey,
+                            onCancel = actions.garmin.onCloseKeyDialog,
+                            onOpenUrl = actions.garmin.onOpenUrl,
+                        )
+                    }
                 } else if (screen == Screen.Leaderboard) {
                     LeaderboardScreen(
                         score,

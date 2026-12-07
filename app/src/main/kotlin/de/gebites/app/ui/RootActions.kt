@@ -53,6 +53,21 @@ class ImportActions(
     val onSession: (HealthSession) -> Unit,
     val onConfirm: () -> Unit,
     val onCancel: () -> Unit,
+    /** Import anyway on a skipped Garmin activity. */
+    val onGarminAnyway: (Long) -> Unit,
+    /** An imported Garmin activity: its run's detail. */
+    val onOpenRun: (String) -> Unit,
+)
+
+/** The Garmin import in the settings: the key and Check now. */
+class GarminActions(
+    val onAddKey: () -> Unit,
+    val onSaveKey: (String) -> Unit,
+    val onCloseKeyDialog: () -> Unit,
+    val onCheckNow: () -> Unit,
+    val onRemoveKey: () -> Unit,
+    /** Garmin Connect's key page or Garmin's terms, in the browser. */
+    val onOpenUrl: (String) -> Unit,
 )
 
 /** "We didn't run together", join requests and "Ran with someone?". */
@@ -102,6 +117,7 @@ class RootActions(
     val delete: DeleteActions,
     val history: HistoryActions,
     val app: AppActions,
+    val garmin: GarminActions,
 )
 
 /**
@@ -130,6 +146,7 @@ class SystemActions(
     val onAllowBackground: () -> Unit,
     val onBatterySettings: () -> Unit,
     val onBackgroundHelp: () -> Unit,
+    val onOpenUrl: (String) -> Unit,
 )
 
 /** The screens' actions: the controllers of [vm], and [system] for what only the activity can do. */
@@ -160,7 +177,10 @@ fun rootActions(
                 onOpenLeaderboard = nav::openLeaderboard,
                 onOpenSeason = nav::openStandings,
                 onCloseLeaderboard = nav::closeLeaderboard,
-                onOpenSettings = nav::openSettings,
+                onOpenSettings = {
+                    nav.openSettings()
+                    vm.garmin.refresh()
+                },
                 onCloseSettings = nav::closeSettings,
                 onOpenMyRuns = nav::openMyRuns,
                 onCloseMyRuns = nav::closeMyRuns,
@@ -183,6 +203,11 @@ fun rootActions(
                 onSession = imports::importHealthSession,
                 onConfirm = imports::confirmImport,
                 onCancel = imports::cancelImport,
+                onGarminAnyway = imports::importGarmin,
+                onOpenRun = {
+                    imports.closeImport()
+                    nav.openRunDetail(it)
+                },
             ),
         join =
             JoinActions(
@@ -220,6 +245,15 @@ fun rootActions(
                 onAllowBackground = system.onAllowBackground,
                 onBatterySettings = system.onBatterySettings,
                 onBackgroundHelp = system.onBackgroundHelp,
+            ),
+        garmin =
+            GarminActions(
+                onAddKey = vm.garmin::openKeyDialog,
+                onSaveKey = vm.garmin::saveKey,
+                onCloseKeyDialog = vm.garmin::closeKeyDialog,
+                onCheckNow = vm.garmin::checkNow,
+                onRemoveKey = vm.garmin::removeKey,
+                onOpenUrl = system.onOpenUrl,
             ),
     )
 }

@@ -8,15 +8,23 @@ import de.gebites.app.feedback.FeedbackSettings
 import de.gebites.app.feedback.FeedbackTrail
 import de.gebites.app.imports.HealthConnectSource
 import de.gebites.app.imports.RunImporter
+import de.gebites.app.imports.garmin.GarminSecrets
+import de.gebites.app.imports.garmin.GarminStateStore
+import de.gebites.app.imports.garmin.GarminSync
+import de.gebites.app.imports.garmin.HttpGarminApi
+import de.gebites.app.imports.garmin.KeystoreSecretBox
+import de.gebites.app.imports.garmin.PrefsStringStore
 import de.gebites.app.net.ApiClient
 import de.gebites.app.net.GebitesApi
 import de.gebites.app.notify.AndroidLandNotifier
+import de.gebites.app.notify.GarminNotifier
 import de.gebites.app.notify.InterruptNotifier
 import de.gebites.app.notify.NotificationAsk
 import de.gebites.app.notify.SeasonNotifier
 import de.gebites.app.notify.SeasonWrapUpStore
 import de.gebites.app.run.BackgroundCheck
 import de.gebites.app.run.ClaimLog
+import de.gebites.app.run.RecordingState
 import de.gebites.app.run.RunRecorder
 import de.gebites.app.run.RunStore
 import de.gebites.app.run.Tombstones
@@ -53,6 +61,25 @@ class AppGraph(
 
     val importer = RunImporter(runStore, tombstones, clock)
     val health = HealthConnectSource(context)
+
+    /**
+     * The Garmin Connect import with the player's own Personal API key: checked in the background job and when the
+     * app comes on screen. The key and token are sealed with a Keystore key and go only to Garmin.
+     */
+    val garmin =
+        GarminSync(
+            HttpGarminApi(),
+            GarminSecrets(PrefsStringStore(context, GarminSecrets.PREFS), KeystoreSecretBox()),
+            GarminStateStore(filesDir),
+            importer,
+            runs = { runStore.runs.value },
+            recording = { recorder.state.value is RecordingState.Recording },
+            me = { identity.identity.value?.playerId },
+            clock = clock,
+        )
+
+    /** "Garmin run imported", from the background job. */
+    val garminNotifier = GarminNotifier(context)
 
     /** Completed once the start-up loading of the claim log, sync file and runs is done; syncs wait for it. */
     val ready = CompletableDeferred<Unit>()
