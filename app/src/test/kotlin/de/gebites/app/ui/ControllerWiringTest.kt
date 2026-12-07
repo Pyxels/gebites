@@ -1,0 +1,190 @@
+package de.gebites.app.ui
+
+import de.gebites.app.account.Identity
+import de.gebites.app.run.ClaimState
+import de.gebites.app.run.RunRecorder
+import de.gebites.app.run.RunStore
+import de.gebites.app.run.claimOf
+import de.gebites.app.run.runOf
+import de.gebites.app.run.squareLoop
+import de.gebites.app.sync.DeleteOutcome
+import de.gebites.app.sync.DisputeOutcome
+import de.gebites.app.sync.JoinOutcome
+import de.gebites.app.sync.SyncData
+import de.gebites.core.RecordedRun
+import de.gebites.core.territory.CheckpointPolicy
+import de.gebites.core.territory.World
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import org.junit.Rule
+import org.junit.rules.TemporaryFolder
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+/**
+ * The controllers wired with the hooks MainViewModel uses ([navigationHooks], [runSessionHooks]); the view model
+ * itself needs Android's main dispatcher.
+ */
+class ControllerWiringTest {
+    @get:Rule
+    val tmp = TemporaryFolder()
+
+    private val now = 10L * 24 * 60 * 60_000
+    private val me = Identity("https://example.org", "p1", "t", "Me", 0)
+
+    private object NoJoins : JoinServer {
+        override suspend fun dispute(
+            seq: Long,
+            noticeSeq: Long?,
+        ) = DisputeOutcome.Failed
+
+        override suspend fun acceptJoin(id: String) = JoinOutcome.Failed
+
+        override suspend fun declineJoin(id: String) = JoinOutcome.Failed
+
+        override suspend fun proposeJoin(
+            mySeq: Long,
+            toSeq: Long,
+        ) = JoinOutcome.Failed
+
+        override fun forgetJoinRequest(id: String) = Unit
+    }
+
+    private class Wired(
+        val nav: NavigationController,
+        val history: HistoryController,
+        val land: LandStoryController,
+        val join: JoinController,
+        val session: RunSessionController,
+        val runs: RunsController,
+        val deleted: MutableList<String>,
+    )
+
+    private fun wired(block: suspend Wired.() -> Unit) =
+        runBlocking {
+            val scope = CoroutineScope(coroutineContext + Job())
+            val world = World.replay(listOf(claimOf(1, acceptedAtMs = now - 60_000)), checkpoints = CheckpointPolicy())
+            val claims =
+                MutableStateFlow(
+                    ClaimState(
+                        emptyList(),
+                        world.territory.snapshot(),
+                        emptyMap(),
+                        emptyList(),
+                        0,
+                        history = world.history(),
+                    ),
+                )
+            val syncData = MutableStateFlow(SyncData())
+            val identity = MutableStateFlow<Identity?>(me)
+            val owners = MutableStateFlow(Owners(emptyList(), null))
+            val store = RunStore(tmp.root)
+            val messages = MessageController(scope)
+            val cache = RunClaimCache()
+            val history = HistoryController(scope, { now }, { claims.value.history }, { true })
+            val land =
+                LandStoryController(
+                    claims,
+                    owners,
+                    store.runs,
+                    flowOf(emptyList()),
+                    MutableStateFlow(null),
+                    MutableStateFlow(false),
+                ) {
+                    true
+                }
+            val join = JoinController(scope, claims, syncData, owners, identity, { now }, NoJoins, messages)
+            lateinit var session: RunSessionController
+            lateinit var runs: RunsController
+            val nav =
+                NavigationController(
+                    history,
+                    { claims.value.history.size > 0 },
+                    navigationHooks({ land }, { session }, { error("Import is not wired here") }, { runs }, { join }),
+                )
+            session =
+                RunSessionController(
+                    scope,
+                    RunRecorder(tmp.root, store, { now }),
+                    claims,
+                    syncData,
+                    owners,
+                    identity,
+                    { now },
+                    cache,
+                    messages,
+                    runSessionHooks({ nav }, { land }, { join }, sync = {}),
+                )
+            val deleted = mutableListOf<String>()
+            runs =
+                RunsController(
+                    scope,
+                    store.runs,
+                    syncData,
+                    claims,
+                    owners,
+                    { now },
+                    cache,
+                    nav,
+                    messages,
+                    deleteRun = {
+                        deleted += it
+                        DeleteOutcome.Ok
+                    },
+                    onDeleted = session::runDeleted,
+                )
+            Wired(nav, history, land, join, session, runs, deleted).block()
+            scope.cancel()
+        }
+
+    private fun run(): RecordedRun = runOf("r1", squareLoop())
+
+    @Test
+    fun leavingARunDetailDropsItsDeleteQuestionAndJoinCandidates() =
+        wired {
+            nav.openRunDetail("r1")
+            runs.requestDelete("r1")
+            join.openJoinCandidates(1)
+            assertNotNull(join.ui.first().sheet)
+            nav.closeRunDetail()
+            assertNull(join.ui.first().sheet)
+            // The question is gone: a confirm now deletes nothing
+            runs.confirmDelete()
+            assertTrue(deleted.isEmpty())
+        }
+
+    @Test
+    fun aDeleteDismissesItsSummaryAndClosesItsDetail() =
+        wired {
+            session.showImported(run(), SummaryKind.Imported)
+            assertEquals("r1", session.summary.first()?.runId)
+            nav.openRunDetail("r1")
+            runs.requestDelete("r1")
+            runs.confirmDelete()
+            withTimeout(10_000) { nav.state.first { it.runDetailId == null } }
+            assertEquals(listOf("r1"), deleted)
+            assertNull(session.summary.first())
+        }
+
+    @Test
+    fun startingARunClosesHistoryAndTheLandStory() =
+        wired {
+            nav.openHistory()
+            assertTrue(history.open.value)
+            land.tap(8.6, 50.1)
+            assertTrue(land.isOpen)
+            session.startRun {}
+            assertFalse(history.open.value)
+            assertFalse(land.isOpen)
+        }
+}

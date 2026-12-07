@@ -12,11 +12,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -26,7 +24,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
 import de.gebites.app.R
 import de.gebites.app.ui.theme.LocalGebitesColors
 import de.gebites.app.ui.theme.boardCard
@@ -128,35 +125,18 @@ fun DeleteRunDialog(
     onDismiss: () -> Unit,
 ) {
     val colors = LocalGebitesColors.current
-    Dialog(onDismissRequest = onDismiss) {
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .boardCard(colors, RunCardShape)
-                .padding(20.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Text(
-                stringResource(R.string.delete_run_title),
-                style = boardText(22.sp, FontWeight.W900),
-                color = colors.ink,
-            )
-            Text(
-                stringResource(R.string.delete_run_text),
-                style = MaterialTheme.typography.bodyMedium,
-                color = colors.ink,
-            )
-            Row(Modifier.align(Alignment.End)) {
-                TextButton(onClick = onDismiss) {
-                    Text(stringResource(R.string.cancel), style = MaterialTheme.typography.labelLarge)
-                }
-                TextButton(
-                    onClick = onConfirm,
-                    colors = ButtonDefaults.textButtonColors(contentColor = colors.danger),
-                ) {
-                    Text(stringResource(R.string.delete_run_confirm), style = MaterialTheme.typography.labelLarge)
-                }
-            }
-        }
+    AppDialog(
+        stringResource(R.string.delete_run_title),
+        onDismiss,
+        buttons = {
+            DialogButton(stringResource(R.string.cancel), onDismiss)
+            DialogButton(stringResource(R.string.delete_run_confirm), onConfirm, danger = true)
+        },
+    ) {
+        Text(
+            stringResource(R.string.delete_run_text),
+            style = MaterialTheme.typography.bodyMedium,
+            color = colors.ink,
+        )
     }
 }

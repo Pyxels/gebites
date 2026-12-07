@@ -1,0 +1,198 @@
+package de.gebites.app.ui
+
+import androidx.compose.runtime.Immutable
+import de.gebites.app.account.Identity
+import de.gebites.app.run.RecordingState
+import de.gebites.app.sync.SyncStatus
+import de.gebites.app.ui.map.EMPTY_COLLECTION
+import de.gebites.app.ui.map.TerritoryRender
+import de.gebites.core.RecordedRun
+import de.gebites.core.api.PlayerDto
+import de.gebites.core.geo.Geo
+import de.gebites.core.version.Verdict
+import org.locationtech.jts.geom.MultiPolygon
+
+/** A one-shot notice: on the Map, History and Run screens in their column of notices, on the others in their layout. */
+sealed interface UiMessage {
+    data object TooShort : UiMessage
+
+    /** A loop closed while recording: it added [m2] (0 inside earlier loops); the run's [count]th. */
+    data class LoopClosed(
+        val m2: Double,
+        val count: Int,
+    ) : UiMessage
+
+    data object SaveFailed : UiMessage
+
+    data object StartFailed : UiMessage
+
+    /** The server did not take the new colour (offline, or an older server). */
+    data object ColorChangeFailed : UiMessage
+
+    /**
+     * Land was taken while the app was open: [takers] players (or groups of a joint run) took [m2] in all; with one
+     * taker, [names] are theirs (empty when the player list does not know them yet).
+     */
+    data class LandTaken(
+        val names: List<String>,
+        val m2: Double,
+        val takers: Int,
+    ) : UiMessage
+
+    /** "We didn't run together" went through: both runs count as run alone. */
+    data object Disputed : UiMessage
+
+    /** Too late to dispute (24 hours after the link). */
+    data object DisputeClosed : UiMessage
+
+    /** The dispute did not go through (offline, not allowed, an older server). */
+    data object DisputeFailed : UiMessage
+
+    /** "We ran together" was sent. */
+    data object JoinSent : UiMessage
+
+    /** A join request was accepted: the runs are shared now. */
+    data object JoinAccepted : UiMessage
+
+    data object JoinDeclined : UiMessage
+
+    /** The request was answered or expired meanwhile. */
+    data object JoinClosed : UiMessage
+
+    /** Asked already, or the runs cannot be joined (any more). */
+    data object JoinNotPossible : UiMessage
+
+    /** Offline, not allowed (too many open requests), or an older server. */
+    data object JoinFailed : UiMessage
+
+    /** The run is deleted; its land went back. */
+    data object RunDeleted : UiMessage
+
+    /** Too late to delete (7 days, or its season is over). */
+    data object DeleteClosed : UiMessage
+
+    /** Deleting needs the server: offline, nothing was deleted. */
+    data object DeleteOffline : UiMessage
+
+    data object DeleteFailed : UiMessage
+}
+
+/** Location permission is missing or only approximate; [openSettings] when asking again will not help. */
+data class PermissionProblem(
+    val openSettings: Boolean,
+)
+
+/** The screen on top of the map. */
+sealed interface Screen {
+    data object Map : Screen
+
+    data object Run : Screen
+
+    data object FirstStart : Screen
+
+    data object Leaderboard : Screen
+
+    /** The map at a past time: a time slider, the land, badges and standings then, and "Back to now". */
+    data object History : Screen
+
+    data object Import : Screen
+
+    data object MyRuns : Screen
+
+    /** One run of "My runs" over the map: its track and land, its numbers, and Delete. */
+    data class RunDetail(
+        val detail: RunDetailUi,
+    ) : Screen
+
+    data object Settings : Screen
+
+    /** The server no longer serves this app: nothing but Download until it is updated. */
+    data object UpdateRequired : Screen
+
+    data class Summary(
+        val summary: RunSummary,
+    ) : Screen
+}
+
+/** Everything the screens show. */
+@Immutable
+data class UiState(
+    val recording: RecordingState = RecordingState.Idle,
+    val runs: List<RecordedRun> = emptyList(),
+    val message: UiMessage? = null,
+    val permissionProblem: PermissionProblem? = null,
+    /** The runs the home map draws (see [mapRuns]). */
+    val mapRuns: List<RecordedRun> = emptyList(),
+    /** The run the home camera frames (see [cameraRun]). */
+    val cameraRun: RecordedRun? = null,
+    /** The runs on the phone are loaded (see [homeReady]). */
+    val homeLoaded: Boolean = false,
+    val summary: RunSummary? = null,
+    val territory: TerritoryRender = TerritoryRender.EMPTY,
+    val leaderboardOpen: Boolean = false,
+    /** Settings, opened from the leaderboard. */
+    val settingsOpen: Boolean = false,
+    /** "My runs", opened from the settings. */
+    val myRunsOpen: Boolean = false,
+    /** The run detail open (from "My runs"), null when none or its run is gone. */
+    val runDetail: RunDetailUi? = null,
+    val importOpen: Boolean = false,
+    val identity: Identity? = null,
+    val syncStatus: SyncStatus = SyncStatus.Idle,
+    /** Saved runs not yet uploaded. */
+    val pendingCount: Int = 0,
+    /** Their land, as a preview. */
+    val pendingLand: List<MultiPolygon> = emptyList(),
+    /** The server's players as of the last sync, for the colour picker. */
+    val players: List<PlayerDto> = emptyList(),
+    /** "We didn't run together" waits for confirmation. */
+    val disputeConfirm: DisputeConfirmUi? = null,
+    /** Incoming open join requests, oldest first. */
+    val joinRequests: List<JoinRequestUi> = emptyList(),
+    /** The request a notification opened: accept or decline it. */
+    val joinPrompt: JoinRequestUi? = null,
+    /** "Ran with someone?" is open. */
+    val joinSheet: JoinSheet? = null,
+    /** What to say about this app's version: an update card on the map, or the block (Later already applied). */
+    val update: Verdict = Verdict.Ok,
+    /** The story of the land tapped on the map, null when none is open. */
+    val landStory: LandStoryUi? = null,
+    /** My land lost in the last [LOST_WINDOW_MS], as GeoJSON for its dashed outline. */
+    val lostJson: String = EMPTY_COLLECTION,
+    /** Their bounds (west, south, east, north), for "X took land from you"; null without. */
+    val lostBounds: List<Double>? = null,
+    /** The map in history, null when it shows now. */
+    val history: HistoryUi? = null,
+    /** There is history to look at (the log has a claim). */
+    val historyAvailable: Boolean = false,
+) {
+    /** The runs and the land are loaded, so the home camera can decide where to look. */
+    val homeReady: Boolean get() = homeLoaded && territory.version > 0
+
+    /**
+     * Recording shows the Run screen; else First start until registered; else a pending summary; else "Update
+     * required" while the server no longer serves this app; else the open Import screen; else a run's detail; else "My
+     * runs"; else the settings; else the open leaderboard; else history; else the Map. Each closes back to the next
+     * one open, so Back from "My runs" opened in the settings returns there, and Back from a run's detail to "My runs"
+     * (or to history, when it was opened from a land story there). A run being recorded comes before the block, and so
+     * does its summary: it is saved on the phone and uploads after the update.
+     */
+    val screen: Screen
+        get() =
+            when {
+                recording is RecordingState.Recording -> Screen.Run
+                identity == null -> Screen.FirstStart
+                summary != null -> Screen.Summary(summary)
+                update is Verdict.UpdateRequired -> Screen.UpdateRequired
+                importOpen -> Screen.Import
+                runDetail != null -> Screen.RunDetail(runDetail)
+                myRunsOpen -> Screen.MyRuns
+                settingsOpen -> Screen.Settings
+                leaderboardOpen -> Screen.Leaderboard
+                history != null -> Screen.History
+                else -> Screen.Map
+            }
+
+    /** The union of the loops closed so far in the recording run. */
+    val liveLoops: MultiPolygon get() = (recording as? RecordingState.Recording)?.loopUnion ?: Geo.EMPTY
+}

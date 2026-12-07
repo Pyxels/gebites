@@ -18,3 +18,5 @@ max_line_length = 120
 ktlint_function_naming_ignore_when_annotated_with = Composable
 # compose-rules: the theme's colour tokens and the message of the moment are the only CompositionLocals
 compose_allowed_composition_locals = LocalGebitesColors,LocalScreenMessage
+# compose-rules: the app's dialog shows in a window of its own, like Dialog, so it emits nothing in place
+compose_content_emitters_denylist = AppDialog

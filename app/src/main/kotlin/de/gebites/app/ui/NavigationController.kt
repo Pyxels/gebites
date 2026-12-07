@@ -1,0 +1,154 @@
+package de.gebites.app.ui
+
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+
+/**
+ * The screens opened on top of the map: the leaderboard, the settings (opened from it), "My runs" (from the
+ * settings) and a run's detail ([runDetailId], from "My runs" or a land story; [alreadyImportedId] when an import
+ * of a run imported already opened it). Import, history, the summary and the land story keep their own state; see
+ * [UiState.screen] for which one shows.
+ */
+data class NavState(
+    val leaderboard: Boolean = false,
+    val settings: Boolean = false,
+    val myRuns: Boolean = false,
+    val runDetailId: String? = null,
+    val alreadyImportedId: String? = null,
+)
+
+/** What leaving or opening a screen does to the features that keep their own state. */
+interface NavigationHooks {
+    /** The land story closes (on the way to any screen but a run detail opened from it). */
+    fun closeLand()
+
+    fun dismissSummary()
+
+    fun closeImport()
+
+    /** A run detail closed: its delete question and "Ran with someone?" go with it. */
+    fun leftRunDetail()
+
+    /** "My runs" closed: its delete question goes with it. */
+    fun leftMyRuns()
+}
+
+/**
+ * Opens and closes the screens of [NavState] and history, and decides what Back does on each screen ([back]): each
+ * screen closes back to the next one open, so Back from "My runs" opened in the settings returns there, and Back
+ * from a run's detail to "My runs" (or to history, when it was opened from a land story there). Main thread only.
+ */
+class NavigationController(
+    private val history: HistoryController,
+    private val hasHistory: () -> Boolean,
+    private val hooks: NavigationHooks,
+) {
+    private val mutableState = MutableStateFlow(NavState())
+
+    val state: StateFlow<NavState> = mutableState.asStateFlow()
+
+    fun openLeaderboard() {
+        mutableState.update { it.copy(leaderboard = true) }
+        hooks.closeLand()
+    }
+
+    fun closeLeaderboard() {
+        mutableState.update { it.copy(leaderboard = false) }
+    }
+
+    /** The settings, opened from the leaderboard; Back returns there. */
+    fun openSettings() {
+        mutableState.update { it.copy(settings = true) }
+    }
+
+    fun closeSettings() {
+        mutableState.update { it.copy(settings = false) }
+    }
+
+    /** "My runs": the saved runs, newest first, with their status. */
+    fun openMyRuns() {
+        mutableState.update { it.copy(myRuns = true) }
+        hooks.closeLand()
+    }
+
+    fun closeMyRuns() {
+        mutableState.update { it.copy(myRuns = false, runDetailId = null) }
+        hooks.leftMyRuns()
+    }
+
+    /**
+     * A run's detail, from "My runs" or a land story: Back returns there. From an import of a run imported already it
+     * says so ([alreadyImported]).
+     */
+    fun openRunDetail(
+        runId: String,
+        alreadyImported: Boolean = false,
+    ) {
+        history.stop()
+        mutableState.update { it.copy(runDetailId = runId, alreadyImportedId = runId.takeIf { alreadyImported }) }
+    }
+
+    fun closeRunDetail() {
+        mutableState.update { it.copy(runDetailId = null, alreadyImportedId = null) }
+        hooks.leftRunDetail()
+    }
+
+    /**
+     * The run of the open detail is gone (deleted): the detail is forgotten, unless another one opened meanwhile. Unlike
+     * the rest of this class it may be called from any thread (the run detail flow calls it on Dispatchers.Default), so
+     * it must stay a pure compare-and-set on [state]: no hooks, no other state.
+     */
+    fun forgetRunDetail(runId: String) {
+        mutableState.update { if (it.runDetailId == runId) it.copy(runDetailId = null) else it }
+    }
+
+    /** History from the map: it starts at now; nothing without a claim. */
+    fun openHistory() {
+        if (!hasHistory()) return
+        hooks.closeLand()
+        history.open()
+    }
+
+    /** "Back to now" and Back: Play stops, the land story closes, and the map shows now again. */
+    fun closeHistory() {
+        val wasOpen = history.open.value
+        history.close()
+        if (wasOpen) hooks.closeLand()
+    }
+
+    /** Back on [screen] (with a land story open: [landStory]); only called where [handlesBack] says so. */
+    fun back(
+        screen: Screen,
+        landStory: Boolean,
+    ) {
+        when (screen) {
+            is Screen.Summary -> hooks.dismissSummary()
+            Screen.Import -> hooks.closeImport()
+            is Screen.RunDetail -> closeRunDetail()
+            Screen.MyRuns -> closeMyRuns()
+            Screen.Settings -> closeSettings()
+            Screen.Leaderboard -> closeLeaderboard()
+            Screen.History -> if (landStory) hooks.closeLand() else closeHistory()
+            Screen.Map -> if (landStory) hooks.closeLand()
+            Screen.Run, Screen.FirstStart, Screen.UpdateRequired -> Unit
+        }
+    }
+
+    companion object {
+        /**
+         * Whether the app handles Back on [screen]: everywhere but on the Run screen, First start, "Update required"
+         * and the plain map (there the system's Back leaves the app); on the map while a land story is open it closes.
+         */
+        fun handlesBack(
+            screen: Screen,
+            landStory: Boolean,
+        ): Boolean =
+            when (screen) {
+                Screen.Map -> landStory
+                Screen.Run, Screen.FirstStart, Screen.UpdateRequired -> false
+                else -> true
+            }
+    }
+}

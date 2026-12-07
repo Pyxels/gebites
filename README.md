@@ -551,6 +551,10 @@ status 78 is a refused setting and 65 a database row the server cannot read
   detection, territory, scoring, GPX, the wire types.
 - `app/`: the Android app (Jetpack Compose, MapLibre with OpenFreeMap tiles,
   platform LocationManager and JobScheduler; no Google Play services).
+  `MainViewModel` only wires one controller per feature (navigation, history,
+  runs and land story, run session, join and dispute, import, first start,
+  messages) and combines their states for the screens; the controllers are
+  plain classes, unit tested on the JVM.
 - `server/`: the Ktor server.
 - `nix/`: dev shell, server package, NixOS module, pre-commit hooks.
 

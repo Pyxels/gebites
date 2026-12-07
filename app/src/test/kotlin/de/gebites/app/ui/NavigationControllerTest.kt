@@ -1,0 +1,193 @@
+package de.gebites.app.ui
+
+import de.gebites.app.account.Identity
+import de.gebites.app.run.claimOf
+import de.gebites.core.territory.CheckpointPolicy
+import de.gebites.core.territory.World
+import de.gebites.core.territory.WorldHistory
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.runBlocking
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+class NavigationControllerTest {
+    private val me = Identity("https://example.org", "p1", "t", "Me", 0)
+
+    /** The hooks as calls, in order. */
+    private class Calls : NavigationHooks {
+        val calls = mutableListOf<String>()
+
+        override fun closeLand() {
+            calls += "closeLand"
+        }
+
+        override fun dismissSummary() {
+            calls += "dismissSummary"
+        }
+
+        override fun closeImport() {
+            calls += "closeImport"
+        }
+
+        override fun leftRunDetail() {
+            calls += "leftRunDetail"
+        }
+
+        override fun leftMyRuns() {
+            calls += "leftMyRuns"
+        }
+    }
+
+    private fun historyOf(vararg times: Long): WorldHistory =
+        World
+            .replay(times.mapIndexed { i, t -> claimOf(i + 1L, acceptedAtMs = t) }, checkpoints = CheckpointPolicy())
+            .history()
+
+    private fun runDetailOf(id: String): RunDetailUi =
+        RunDetailUi(
+            runId = id,
+            startedAtMs = 0,
+            endedAtMs = 0,
+            distanceM = 0.0,
+            movingMs = 0,
+            pausedMs = 0,
+            paceMsPerKm = null,
+            loops = 0,
+            claimM2 = null,
+            source = RunSource.Recorded,
+            status = RunStatus.Pending,
+            rejectedCode = null,
+            deletable = true,
+            deleting = false,
+            facts = RunClaimFacts(),
+            track = emptyList(),
+            segmentStarts = emptyList(),
+            land = de.gebites.core.geo.Geo.EMPTY,
+            landIsPreview = false,
+            heldNowM2 = null,
+        )
+
+    /** The screen [UiState.screen] picks from the navigation state (a detail shows while its run is there). */
+    private fun screenOf(
+        nav: NavState,
+        history: HistoryController,
+    ): Screen =
+        UiState(
+            identity = me,
+            leaderboardOpen = nav.leaderboard,
+            settingsOpen = nav.settings,
+            myRunsOpen = nav.myRuns,
+            runDetail = nav.runDetailId?.let(::runDetailOf),
+            history = if (history.open.value) HistoryUi(0, 0, 0, emptyList(), false, null, emptyList()) else null,
+        ).screen
+
+    private fun withNav(
+        history: () -> WorldHistory = { WorldHistory.EMPTY },
+        block: (NavigationController, HistoryController, Calls) -> Unit,
+    ) = runBlocking {
+        val scope = CoroutineScope(coroutineContext + Job())
+        val historyController = HistoryController(scope, { 10L * 24 * 60 * 60_000 }, history, { true })
+        val calls = Calls()
+        val nav = NavigationController(historyController, { history().size > 0 }, calls)
+        block(nav, historyController, calls)
+        scope.cancel()
+    }
+
+    @Test
+    fun backClosesTheScreensInTheOrderTheyOpened() =
+        withNav { nav, history, calls ->
+            nav.openLeaderboard()
+            nav.openSettings()
+            nav.openMyRuns()
+            nav.openRunDetail("r1")
+            val seen = mutableListOf<Screen>()
+            while (true) {
+                val screen = screenOf(nav.state.value, history)
+                seen += screen
+                if (!NavigationController.handlesBack(screen, landStory = false)) break
+                nav.back(screen, landStory = false)
+            }
+            assertEquals(
+                listOf(
+                    Screen.RunDetail(runDetailOf("r1")),
+                    Screen.MyRuns,
+                    Screen.Settings,
+                    Screen.Leaderboard,
+                    Screen.Map,
+                ),
+                seen,
+            )
+            assertEquals(NavState(), nav.state.value)
+            // Opening the leaderboard and "My runs" closed the land story; leaving the detail and the list their dialogs
+            assertEquals(listOf("closeLand", "closeLand", "leftRunDetail", "leftMyRuns"), calls.calls)
+        }
+
+    @Test
+    fun closingMyRunsClosesItsRunDetailToo() =
+        withNav { nav, _, calls ->
+            nav.openMyRuns()
+            nav.openRunDetail("r1", alreadyImported = true)
+            assertEquals("r1", nav.state.value.alreadyImportedId)
+            nav.closeMyRuns()
+            assertFalse(nav.state.value.myRuns)
+            assertNull(nav.state.value.runDetailId)
+            assertEquals(listOf("closeLand", "leftMyRuns"), calls.calls)
+        }
+
+    @Test
+    fun aDeletedRunForgetsOnlyItsOwnDetail() =
+        withNav { nav, _, _ ->
+            nav.openRunDetail("r2")
+            nav.forgetRunDetail("r1")
+            assertEquals("r2", nav.state.value.runDetailId)
+            nav.forgetRunDetail("r2")
+            assertNull(nav.state.value.runDetailId)
+        }
+
+    @Test
+    fun backOnTheMapAndInHistoryClosesTheLandStoryFirst() =
+        withNav(history = { historyOf(60_000) }) { nav, history, calls ->
+            assertFalse(NavigationController.handlesBack(Screen.Map, landStory = false))
+            assertTrue(NavigationController.handlesBack(Screen.Map, landStory = true))
+            nav.back(Screen.Map, landStory = true)
+            assertEquals(listOf("closeLand"), calls.calls)
+            calls.calls.clear()
+
+            nav.openHistory()
+            assertTrue(history.open.value)
+            assertEquals(Screen.History, screenOf(nav.state.value, history))
+            nav.back(Screen.History, landStory = true)
+            assertTrue(history.open.value)
+            nav.back(Screen.History, landStory = false)
+            assertFalse(history.open.value)
+            // Opening, the story on top, then leaving history: each closes the land story
+            assertEquals(listOf("closeLand", "closeLand", "closeLand"), calls.calls)
+        }
+
+    @Test
+    fun historyDoesNotOpenWithoutClaims() =
+        withNav { nav, history, calls ->
+            nav.openHistory()
+            assertFalse(history.open.value)
+            assertTrue(calls.calls.isEmpty())
+        }
+
+    @Test
+    fun backElsewhereGoesToTheFeatureThatOwnsTheScreen() =
+        withNav { nav, _, calls ->
+            nav.back(Screen.Import, landStory = false)
+            nav.back(Screen.Summary(summary), landStory = false)
+            assertEquals(listOf("closeImport", "dismissSummary"), calls.calls)
+            for (screen in listOf(Screen.Run, Screen.FirstStart, Screen.UpdateRequired)) {
+                assertFalse(NavigationController.handlesBack(screen, landStory = true))
+            }
+        }
+
+    private val summary =
+        RunSummary("r1", 0.0, 0, 0, RunClaimFacts(), emptyList(), status = SummaryStatus.Pending)
+}

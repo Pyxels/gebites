@@ -1,13 +1,24 @@
 package de.gebites.app.ui
 
+import de.gebites.app.guarded
+import de.gebites.app.run.ClaimState
 import de.gebites.core.score.Season
 import de.gebites.core.territory.WorldHistory
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 /** Where history begins: the start of the first claim's season; null without claims. */
@@ -109,4 +120,90 @@ class HistoryController(
         playJob = null
         mutablePlaying.value = false
     }
+}
+
+/** History frames come at most this often (about 15 a second). */
+private const val FRAME_GAP_MS = 66L
+
+/** The history slider's span, from [startMs] to [nowMs], with its season [marks]. */
+private class HistoryRange(
+    val startMs: Long,
+    val nowMs: Long,
+    val marks: List<SeasonMark>,
+)
+
+/**
+ * What history shows at the time of [controller]: whether it is [shown], the land as a [frame] and the whole [ui]
+ * (slider, Play, land and standings then); and whether there is any history ([available]).
+ */
+class HistoryView(
+    scope: CoroutineScope,
+    controller: HistoryController,
+    claimLog: StateFlow<ClaimState>,
+    owners: StateFlow<Owners>,
+    /** The next render version (shared with the live map's, so each render is new to it). */
+    version: () -> Long,
+    clock: () -> Long,
+) {
+    /** History is open and has claims to show. */
+    val shown: StateFlow<Boolean> =
+        combine(controller.open, claimLog) { open, state -> open && state.history.size > 0 }
+            .stateIn(scope, SharingStarted.Eagerly, false)
+
+    /**
+     * The land at the history time, null out of history. Made off the main thread and only when the claim count at
+     * that time changes (quiet days cost nothing); nothing is made while history is closed (see [historyFrames]).
+     */
+    val frame: StateFlow<HistoryFrame?> =
+        historyFrames(
+            shown,
+            combine(claimLog, controller.at, owners) { state, at, owners ->
+                FrameKey(state.history, state.history.indexAt(at), owners)
+            },
+            version = version,
+            gapMs = FRAME_GAP_MS,
+        ).flowOn(Dispatchers.Default)
+            .conflate()
+            .stateIn(scope, SharingStarted.Eagerly, null)
+
+    /** The standings strip at the history time, every player with a row as on the live map (empty out of history). */
+    private val standings: Flow<List<StandingUi>> =
+        combine(shown, controller.at, claimLog, owners) { open, at, state, owners ->
+            if (open) {
+                guarded("History standings", emptyList()) {
+                    historyStrip(state.timeline, at, owners.meId, owners::resolve, owners.ids)
+                }
+            } else {
+                emptyList()
+            }
+        }.flowOn(Dispatchers.Default)
+            .conflate()
+
+    /** The slider's span: from the first claim's season to now (see [historyEndOf]), with the season marks. */
+    private val range: Flow<HistoryRange?> =
+        combine(claimLog.map { it.history }.distinctUntilChanged(), minuteTicks(clock)) { history, now ->
+            historyStartOf(history)?.let {
+                val end = historyEndOf(history, now)
+                HistoryRange(it, end, historyMarks(it, end))
+            }
+        }
+
+    /** The map in history, null when it shows now. */
+    val ui: Flow<HistoryUi?> =
+        combine(
+            shown,
+            combine(controller.at, controller.playing, ::Pair),
+            range,
+            frame,
+            standings,
+        ) { open, (at, play), range, frame, strip ->
+            if (!open || range == null) {
+                null
+            } else {
+                HistoryUi(at, range.startMs, maxOf(range.nowMs, at), range.marks, play, frame?.render, strip)
+            }
+        }
+
+    /** There is history to look at (the log has a claim). */
+    val available: Flow<Boolean> = claimLog.map { it.history.size > 0 }.distinctUntilChanged()
 }

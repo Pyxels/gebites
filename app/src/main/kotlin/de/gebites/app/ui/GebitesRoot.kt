@@ -22,20 +22,17 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.dp
 import de.gebites.app.BuildConfig
 import de.gebites.app.R
 import de.gebites.app.account.Prefill
 import de.gebites.app.feedback.FeedbackButton
 import de.gebites.app.feedback.MapCapture
-import de.gebites.app.feedback.Picture
 import de.gebites.app.feedback.alignment
 import de.gebites.app.feedback.capturePicture
 import de.gebites.app.feedback.captured
 import de.gebites.app.feedback.feedbackSpot
 import de.gebites.app.feedback.placedAt
 import de.gebites.app.feedback.trailName
-import de.gebites.app.imports.HealthSession
 import de.gebites.app.run.BackgroundStatus
 import de.gebites.app.run.RecordingState
 import de.gebites.app.sync.SyncStatus
@@ -45,13 +42,14 @@ import de.gebites.app.ui.map.MapMode
 import de.gebites.app.ui.theme.LocalGebitesColors
 import de.gebites.core.geo.Geo
 import de.gebites.core.version.Verdict
-import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.async
 
 /**
  * One map underneath; on top the Run screen while recording, First start until registered, the summary of a saved
  * run, "Update required" while the server no longer serves this app, the Import screen, a run's detail, "My runs", the
- * settings, the leaderboard, history, or the Map screen. In feedback mode ([feedbackOn]) every screen has a Feedback button; a tap starts the picture of the screen and calls [onFeedback].
+ * settings, the leaderboard, history, or the Map screen. [actions] holds what they do, by feature; Back goes through
+ * [NavActions.onBack] wherever [NavigationController.handlesBack] says the app handles it. In feedback mode
+ * ([RootFeedback.on]) every screen has a Feedback button.
  */
 @Composable
 fun GebitesRoot(
@@ -59,67 +57,18 @@ fun GebitesRoot(
     score: ScoreUi,
     firstStart: FirstStartState,
     prefill: Prefill,
-    onCheckServer: (String) -> Unit,
-    onJoin: (url: String, name: String, colorIndex: Int, inviteCode: String) -> Unit,
-    onSync: () -> Unit,
-    onJoinAgain: () -> Unit,
-    onRun: () -> Unit,
-    onPause: () -> Unit,
-    onResume: () -> Unit,
-    onStop: () -> Unit,
-    onDismissSummary: () -> Unit,
-    onOpenAppSettings: () -> Unit,
-    onTurnOnLocation: () -> Unit,
-    onOpenLeaderboard: () -> Unit,
-    onCloseLeaderboard: () -> Unit,
     importUi: ImportUi,
-    onOpenImport: () -> Unit,
-    onCloseImport: () -> Unit,
-    onChooseGpx: () -> Unit,
-    onInstallHealth: () -> Unit,
-    onAllowHealth: () -> Unit,
-    onRetryHealth: () -> Unit,
-    onHealthSession: (HealthSession) -> Unit,
-    onConfirmImport: () -> Unit,
-    onCancelImport: () -> Unit,
-    onChangeColor: (Int) -> Unit,
-    onRequestDispute: (Long) -> Unit,
-    onConfirmDispute: () -> Unit,
-    onCancelDispute: () -> Unit,
-    onAcceptJoin: (String) -> Unit,
-    onDeclineJoin: (String) -> Unit,
-    onDismissJoinPrompt: () -> Unit,
-    onAskJoin: (Long) -> Unit,
-    onProposeJoin: (Long) -> Unit,
-    onCloseJoinCandidates: () -> Unit,
-    onOpenSettings: () -> Unit,
-    onCloseSettings: () -> Unit,
-    background: BackgroundStatus?,
-    onAllowBackground: () -> Unit,
-    onBatterySettings: () -> Unit,
-    onBackgroundHelp: () -> Unit,
     myRuns: MyRunsUi,
-    onOpenMyRuns: () -> Unit,
-    onCloseMyRuns: () -> Unit,
-    onOpenRun: (String) -> Unit,
-    onCloseRunDetail: () -> Unit,
-    onDeleteRun: (String) -> Unit,
-    onConfirmDeleteRun: () -> Unit,
-    onCancelDeleteRun: () -> Unit,
-    onDownloadUpdate: () -> Unit,
-    onLaterUpdate: () -> Unit,
-    onTapLand: (lon: Double, lat: Double) -> Unit,
-    onCloseLand: () -> Unit,
-    history: HistoryActions,
-    onOpenHistory: () -> Unit,
+    background: BackgroundStatus?,
+    actions: RootActions,
     modifier: Modifier = Modifier,
-    feedbackOn: Boolean = false,
-    feedbackWaiting: Int = 0,
-    feedbackSaved: Boolean = false,
-    onToggleFeedback: () -> Unit = {},
-    onFeedback: (screen: String, picture: Deferred<Picture?>) -> Unit = { _, _ -> },
+    feedback: RootFeedback = RootFeedback(),
 ) {
     val run = ui.recording as? RecordingState.Recording
+    val nav = actions.nav
+    val join = actions.join
+    val app = actions.app
+    val feedbackOn = feedback.on
     val screen = ui.screen
     // Every run starts following the position
     var follow by rememberSaveable(run?.id) { mutableStateOf(true) }
@@ -138,11 +87,11 @@ fun GebitesRoot(
     val ground = LocalGebitesColors.current.ground.toArgb()
     val onFeedbackTap = {
         val picture = scope.async { capturePicture(layer, mapCapture, ground, needsMap = !opaque) }
-        onFeedback(screen.trailName(), picture)
+        feedback.onFeedback(screen.trailName(), picture)
     }
     val inlineFeedback: (@Composable () -> Unit)? =
         if (feedbackOn) {
-            { FeedbackButton(saved = feedbackSaved, onClick = onFeedbackTap) }
+            { FeedbackButton(saved = feedback.saved, onClick = onFeedbackTap) }
         } else {
             null
         }
@@ -256,20 +205,36 @@ fun GebitesRoot(
             } else {
                 Modifier.fillMaxSize().semantics { contentDescription = mapDescription }
             }
-        BoardMap(mapState, follow, onGesture = { follow = false }, mapModifier, capture = mapCapture, onTap = onTapLand)
+        BoardMap(
+            mapState,
+            follow,
+            onGesture = { follow = false },
+            mapModifier,
+            capture = mapCapture,
+            onTap = nav.onTapLand,
+        )
         // The screens only, so a feedback picture has them over the map's own picture; recorded while the mode is on
         Box(Modifier.fillMaxSize().then(if (feedbackOn) Modifier.captured(layer) else Modifier)) {
             // The Map, History and Run screens place the message themselves; the others in their own layout
             CompositionLocalProvider(LocalScreenMessage provides ui.message) {
+                val landStoryOpen = ui.landStory != null
+                BackHandler(enabled = NavigationController.handlesBack(screen, landStoryOpen)) {
+                    nav.onBack(screen, landStoryOpen)
+                }
                 if (screen == Screen.FirstStart) {
-                    FirstStartScreen(firstStart, prefill, ui.runs.size, onCheckServer, onJoin)
+                    FirstStartScreen(
+                        firstStart,
+                        prefill,
+                        ui.runs.size,
+                        actions.firstStart.onCheckServer,
+                        actions.firstStart.onJoin,
+                    )
                 } else if (screen is Screen.Summary) {
-                    BackHandler(onBack = onDismissSummary)
                     SummaryScreen(
                         screen.summary,
-                        onDone = onDismissSummary,
-                        onDispute = onRequestDispute,
-                        onAskJoin = onAskJoin,
+                        onDone = actions.run.onDismissSummary,
+                        onDispute = join.onRequestDispute,
+                        onAskJoin = join.onAskJoin,
                     )
                 } else if (run != null) {
                     RunScreen(
@@ -278,93 +243,87 @@ fun GebitesRoot(
                         permissionProblem = ui.permissionProblem,
                         follow = follow,
                         onRecenter = { follow = true },
-                        onPause = onPause,
-                        onResume = onResume,
-                        onStop = onStop,
-                        onTurnOnLocation = onTurnOnLocation,
-                        onOpenAppSettings = onOpenAppSettings,
+                        onPause = actions.run.onPause,
+                        onResume = actions.run.onResume,
+                        onStop = actions.run.onStop,
+                        onTurnOnLocation = actions.run.onTurnOnLocation,
+                        onOpenAppSettings = app.onOpenAppSettings,
                     )
                 } else if (screen == Screen.UpdateRequired) {
                     (ui.update as? Verdict.UpdateRequired)?.let {
-                        UpdateRequiredScreen(it.min, BuildConfig.VERSION_NAME, onDownloadUpdate)
+                        UpdateRequiredScreen(it.min, BuildConfig.VERSION_NAME, app.onDownloadUpdate)
                     }
                 } else if (screen == Screen.Import) {
-                    BackHandler(onBack = onCloseImport)
+                    val imports = actions.imports
                     ImportScreen(
                         importUi,
-                        onBack = onCloseImport,
-                        onChooseGpx = onChooseGpx,
-                        onInstallHealth = onInstallHealth,
-                        onAllowHealth = onAllowHealth,
-                        onRetryHealth = onRetryHealth,
-                        onSession = onHealthSession,
-                        onConfirm = onConfirmImport,
-                        onCancel = onCancelImport,
+                        onBack = nav.onCloseImport,
+                        onChooseGpx = imports.onChooseGpx,
+                        onInstallHealth = imports.onInstallHealth,
+                        onAllowHealth = imports.onAllowHealth,
+                        onRetryHealth = imports.onRetryHealth,
+                        onSession = imports.onSession,
+                        onConfirm = imports.onConfirm,
+                        onCancel = imports.onCancel,
                     )
                 } else if (screen is Screen.RunDetail) {
-                    BackHandler(onBack = onCloseRunDetail)
                     RunDetailScreen(
                         screen.detail,
-                        onBack = onCloseRunDetail,
-                        onDelete = onDeleteRun,
-                        onDispute = onRequestDispute,
-                        onAskJoin = onAskJoin,
+                        onBack = nav.onCloseRunDetail,
+                        onDelete = actions.delete.onDelete,
+                        onDispute = join.onRequestDispute,
+                        onAskJoin = join.onAskJoin,
                         onCardSpace = { detailCardSpace = it },
                     )
                 } else if (screen == Screen.MyRuns) {
-                    BackHandler(onBack = onCloseMyRuns)
-                    MyRunsScreen(myRuns, onBack = onCloseMyRuns, onOpen = onOpenRun)
+                    MyRunsScreen(myRuns, onBack = nav.onCloseMyRuns, onOpen = nav.onOpenRun)
                 } else if (screen == Screen.Settings && ui.identity != null) {
-                    BackHandler(onBack = onCloseSettings)
                     SettingsScreen(
                         ui.identity,
                         background,
                         feedbackOn,
-                        feedbackWaiting,
+                        feedback.waiting,
                         SettingsActions(
-                            onBack = onCloseSettings,
+                            onBack = nav.onCloseSettings,
                             onChangeColor = { picking = true },
-                            onOpenMyRuns = onOpenMyRuns,
-                            onAllowBackground = onAllowBackground,
-                            onBatterySettings = onBatterySettings,
-                            onAppSettings = onOpenAppSettings,
-                            onHelp = onBackgroundHelp,
-                            onToggleFeedback = onToggleFeedback,
+                            onOpenMyRuns = nav.onOpenMyRuns,
+                            onAllowBackground = app.onAllowBackground,
+                            onBatterySettings = app.onBatterySettings,
+                            onAppSettings = app.onOpenAppSettings,
+                            onHelp = app.onBackgroundHelp,
+                            onToggleFeedback = feedback.onToggle,
                         ),
                     )
                 } else if (screen == Screen.Leaderboard) {
-                    BackHandler(onBack = onCloseLeaderboard)
                     LeaderboardScreen(
                         score,
                         refreshing = ui.syncStatus == SyncStatus.Running,
-                        onRefresh = onSync,
-                        onBack = onCloseLeaderboard,
-                        onOpenSettings = onOpenSettings,
+                        onRefresh = app.onSync,
+                        onBack = nav.onCloseLeaderboard,
+                        onOpenSettings = nav.onOpenSettings,
                     )
                 } else if (screen == Screen.History && ui.history != null) {
-                    BackHandler(onBack = if (ui.landStory != null) onCloseLand else history.onBackToNow)
-                    HistoryScreen(ui.history, ui, history, feedback = inlineFeedback)
+                    HistoryScreen(ui.history, ui, actions.history, feedback = inlineFeedback)
                 } else {
-                    if (ui.landStory != null) BackHandler(onBack = onCloseLand)
                     MapScreen(
                         ui,
                         score,
-                        onRun,
-                        onOpenLeaderboard,
-                        onOpenImport,
-                        onSync,
+                        actions.run.onRun,
+                        nav.onOpenLeaderboard,
+                        nav.onOpenImport,
+                        app.onSync,
                         NoticeActions(
-                            onJoinAgain = onJoinAgain,
-                            onDownloadUpdate = onDownloadUpdate,
-                            onLaterUpdate = onLaterUpdate,
-                            onOpenAppSettings = onOpenAppSettings,
-                            onAcceptJoin = onAcceptJoin,
-                            onDeclineJoin = onDeclineJoin,
+                            onJoinAgain = app.onJoinAgain,
+                            onDownloadUpdate = app.onDownloadUpdate,
+                            onLaterUpdate = app.onLaterUpdate,
+                            onOpenAppSettings = app.onOpenAppSettings,
+                            onAcceptJoin = join.onAccept,
+                            onDeclineJoin = join.onDecline,
                             onShowLost = if (ui.lostBounds != null) ({ showLost++ }) else null,
                         ),
-                        onOpenRun = onOpenRun,
-                        onCloseLand = onCloseLand,
-                        onOpenHistory = onOpenHistory,
+                        onOpenRun = nav.onOpenRun,
+                        onCloseLand = nav.onCloseLand,
+                        onOpenHistory = nav.onOpenHistory,
                         feedback = inlineFeedback,
                     )
                 }
@@ -379,7 +338,7 @@ fun GebitesRoot(
                         current = me.colorIndex,
                         meId = me.playerId,
                         players = ui.players,
-                        onPick = onChangeColor,
+                        onPick = app.onChangeColor,
                         onDismiss = { picking = false },
                     )
                 }
@@ -388,25 +347,25 @@ fun GebitesRoot(
                 // From the summary or a "Shared with" notification
                 val dispute = ui.disputeConfirm
                 if (dispute != null && ui.identity != null && !blocked) {
-                    DisputeDialog(dispute, onConfirm = onConfirmDispute, onDismiss = onCancelDispute)
+                    DisputeDialog(dispute, onConfirm = join.onConfirmDispute, onDismiss = join.onCancelDispute)
                 }
                 // Deleting a run is final: asked first
                 if (myRuns.confirm != null && (screen == Screen.MyRuns || screen is Screen.RunDetail)) {
-                    DeleteRunDialog(onConfirm = onConfirmDeleteRun, onDismiss = onCancelDeleteRun)
+                    DeleteRunDialog(onConfirm = actions.delete.onConfirm, onDismiss = actions.delete.onCancel)
                 }
                 // From a join request notification
                 val prompt = ui.joinPrompt
                 if (prompt != null && ui.identity != null && ui.disputeConfirm == null && !blocked) {
                     JoinPromptDialog(
                         prompt,
-                        onAccept = { onAcceptJoin(prompt.id) },
-                        onDecline = { onDeclineJoin(prompt.id) },
-                        onDismiss = onDismissJoinPrompt,
+                        onAccept = { join.onAccept(prompt.id) },
+                        onDecline = { join.onDecline(prompt.id) },
+                        onDismiss = join.onDismissPrompt,
                     )
                 }
                 val sheet = ui.joinSheet
                 if (sheet != null && (screen is Screen.Summary || screen is Screen.RunDetail)) {
-                    JoinCandidatesDialog(sheet, onAsk = onProposeJoin, onDismiss = onCloseJoinCandidates)
+                    JoinCandidatesDialog(sheet, onAsk = join.onPropose, onDismiss = join.onCloseCandidates)
                 }
             }
         }
@@ -414,7 +373,7 @@ fun GebitesRoot(
         val spot = feedbackSpot(screen)
         if (feedbackOn && spot != null) {
             FeedbackButton(
-                saved = feedbackSaved,
+                saved = feedback.saved,
                 onClick = onFeedbackTap,
                 modifier =
                     Modifier

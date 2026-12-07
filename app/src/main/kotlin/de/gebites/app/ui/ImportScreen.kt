@@ -226,17 +226,17 @@ private fun HealthCard(
             }
 
             HealthUi.NeedsInstall -> {
-                PillButton(stringResource(R.string.health_install), enabled, onInstall)
+                PrimaryPillButton(stringResource(R.string.health_install), onInstall, enabled = enabled, compact = true)
             }
 
             HealthUi.NeedsPermission -> {
                 SecondaryText(stringResource(R.string.health_allow_hint))
-                PillButton(stringResource(R.string.health_allow), enabled, onAllow)
+                PrimaryPillButton(stringResource(R.string.health_allow), onAllow, enabled = enabled, compact = true)
             }
 
             HealthUi.Failed -> {
                 SecondaryText(stringResource(R.string.health_failed))
-                PillButton(stringResource(R.string.health_retry), enabled, onRetry)
+                PrimaryPillButton(stringResource(R.string.health_retry), onRetry, enabled = enabled, compact = true)
             }
 
             is HealthUi.Sessions -> {
@@ -334,28 +334,6 @@ private fun SecondaryText(
         style = MaterialTheme.typography.bodyLarge,
         color = LocalGebitesColors.current.inkSecondary,
     )
-}
-
-/** A primary blue pill button. */
-@Composable
-fun PillButton(
-    label: String,
-    enabled: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val colors = LocalGebitesColors.current
-    Box(
-        modifier
-            .fillMaxWidth()
-            .heightIn(min = 48.dp)
-            .clip(CircleShape)
-            .background(colors.primary)
-            .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(label, style = MaterialTheme.typography.titleMedium, color = colors.surface)
-    }
 }
 
 private fun typeLabel(type: SessionType): Int =

@@ -49,6 +49,19 @@ sealed interface RouteRead {
     data object NoRoute : RouteRead
 }
 
+/** What the Import screen reads from Health Connect (the SDK's calls throw on trouble). */
+interface HealthReader {
+    fun status(): HealthStatus
+
+    suspend fun hasPermission(): Boolean
+
+    /** On-foot sessions that ended in the last 24 hours before [nowMs], newest first. */
+    suspend fun recentSessions(nowMs: Long): List<HealthSession>
+
+    /** The route of session [id]. */
+    suspend fun route(id: String): RouteRead
+}
+
 /**
  * The one class that touches the Health Connect SDK. Reads happen only in the foreground and only for the last 24
  * hours (so no history permission). Routes come through Health Connect's per-session consent: 1.1.0 has no constant
@@ -56,21 +69,22 @@ sealed interface RouteRead {
  */
 class HealthConnectSource(
     context: Context,
-) {
+) : HealthReader {
     private val context = context.applicationContext
     private val client by lazy { HealthConnectClient.getOrCreate(this.context) }
 
-    fun status(): HealthStatus =
+    override fun status(): HealthStatus =
         when (HealthConnectClient.getSdkStatus(context)) {
             HealthConnectClient.SDK_AVAILABLE -> HealthStatus.Available
             HealthConnectClient.SDK_UNAVAILABLE_PROVIDER_UPDATE_REQUIRED -> HealthStatus.NeedsInstall
             else -> HealthStatus.Unavailable
         }
 
-    suspend fun hasPermission(): Boolean = READ_PERMISSION in client.permissionController.getGrantedPermissions()
+    override suspend fun hasPermission(): Boolean =
+        READ_PERMISSION in client.permissionController.getGrantedPermissions()
 
     /** On-foot sessions that ended in the last 24 hours before [nowMs], newest first. */
-    suspend fun recentSessions(nowMs: Long): List<HealthSession> {
+    override suspend fun recentSessions(nowMs: Long): List<HealthSession> {
         val now = Instant.ofEpochMilli(nowMs)
         val request =
             ReadRecordsRequest(
@@ -98,7 +112,7 @@ class HealthConnectSource(
     }
 
     /** The route of session [id]. */
-    suspend fun route(id: String): RouteRead {
+    override suspend fun route(id: String): RouteRead {
         val record = client.readRecord(ExerciseSessionRecord::class, id).record
         return when (val result = record.exerciseRouteResult) {
             is ExerciseRouteResult.Data -> RouteRead.Points(pointsOf(result.exerciseRoute))

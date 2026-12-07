@@ -45,8 +45,10 @@ import de.gebites.app.run.RecordingState
 import de.gebites.app.sync.SyncPolling
 import de.gebites.app.ui.BackgroundNoticeDialog
 import de.gebites.app.ui.GebitesRoot
-import de.gebites.app.ui.HistoryActions
 import de.gebites.app.ui.MainViewModel
+import de.gebites.app.ui.RootFeedback
+import de.gebites.app.ui.SystemActions
+import de.gebites.app.ui.rootActions
 import de.gebites.app.ui.theme.GebitesTheme
 import de.gebites.app.update.RELEASES_URL
 import kotlinx.coroutines.Deferred
@@ -76,25 +78,25 @@ class MainActivity : ComponentActivity() {
                 // Only approximate location, or asking again shows nothing: the settings are the way out
                 val coarseOnly = result[Manifest.permission.ACCESS_COARSE_LOCATION] == true
                 val rationale = shouldShowRequestPermissionRationale(Manifest.permission.ACCESS_FINE_LOCATION)
-                vm.showPermissionProblem(openSettings = coarseOnly || !rationale)
+                vm.messages.showPermissionProblem(openSettings = coarseOnly || !rationale)
             }
         }
 
     /** Any file: file managers report GPX as octet-stream, xml or nothing, so the content is checked instead. */
     private val gpxPicker =
         registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-            if (uri != null) vm.importGpx { contentResolver.openInputStream(uri) }
+            if (uri != null) vm.imports.importGpx { contentResolver.openInputStream(uri) }
         }
 
     private val healthPermission =
         registerForActivityResult(PermissionController.createRequestPermissionResultContract()) {
-            vm.refreshHealth()
+            vm.imports.refreshHealth()
         }
 
     /** Health Connect's per-session route consent; null when it was not allowed. */
     private val routeConsent =
         registerForActivityResult(ExerciseRouteRequestContract()) { route ->
-            vm.onRouteConsent(route?.let(HealthConnectSource::pointsOf))
+            vm.imports.onRouteConsent(route?.let(HealthConnectSource::pointsOf))
         }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -112,95 +114,33 @@ class MainActivity : ComponentActivity() {
             GebitesTheme {
                 val ui by vm.ui.collectAsStateWithLifecycle()
                 val score by vm.score.collectAsStateWithLifecycle()
-                val firstStart by vm.firstStart.collectAsStateWithLifecycle()
-                val importUi by vm.importUi.collectAsStateWithLifecycle()
-                val myRuns by vm.myRuns.collectAsStateWithLifecycle()
+                val firstStart by vm.firstStart.state.collectAsStateWithLifecycle()
+                val importUi by vm.imports.ui.collectAsStateWithLifecycle()
+                val myRuns by vm.runs.myRuns.collectAsStateWithLifecycle()
                 val feedbackUi by feedback.ui.collectAsStateWithLifecycle()
                 val feedbackOn by feedback.on.collectAsStateWithLifecycle()
                 val feedbackWaiting by feedback.waiting.collectAsStateWithLifecycle()
-                val historyActions =
-                    remember {
-                        HistoryActions(
-                            onBackToNow = vm::closeHistory,
-                            onTogglePlay = vm::togglePlay,
-                            onScrub = vm::scrubTo,
-                            onScrubEnd = vm::scrubEnd,
-                            onOpenRun = vm::openRunDetail,
-                            onCloseLand = vm::closeLand,
-                        )
-                    }
+                val actions = remember { rootActions(vm, systemActions()) }
                 GebitesRoot(
                     ui = ui,
                     score = score,
                     firstStart = firstStart,
                     prefill = vm.prefill,
-                    onCheckServer = vm::checkServer,
-                    onJoin = vm::join,
-                    onSync = vm::requestSync,
-                    onJoinAgain = vm::rejoin,
-                    onRun = ::onRun,
-                    onPause = vm::pauseRun,
-                    onResume = vm::resumeRun,
-                    onStop = vm::stopRun,
-                    onDismissSummary = vm::dismissSummary,
-                    onOpenAppSettings = ::openAppSettings,
-                    onTurnOnLocation = ::openLocationSettings,
-                    onOpenLeaderboard = vm::openLeaderboard,
-                    onCloseLeaderboard = vm::closeLeaderboard,
                     importUi = importUi,
-                    onOpenImport = vm::openImport,
-                    onCloseImport = vm::closeImport,
-                    onChooseGpx = ::chooseGpx,
-                    onInstallHealth = ::installHealthConnect,
-                    onAllowHealth = {
-                        launchSafely {
-                            healthPermission.launch(
-                                setOf(HealthConnectSource.READ_PERMISSION),
-                            )
-                        }
-                    },
-                    onRetryHealth = vm::refreshHealth,
-                    onHealthSession = vm::importHealthSession,
-                    onConfirmImport = vm::confirmImport,
-                    onCancelImport = vm::cancelImport,
-                    onChangeColor = vm::changeColor,
-                    onRequestDispute = { vm.requestDispute(it) },
-                    onConfirmDispute = vm::confirmDispute,
-                    onCancelDispute = vm::cancelDispute,
-                    onAcceptJoin = vm::acceptJoin,
-                    onDeclineJoin = vm::declineJoin,
-                    onDismissJoinPrompt = vm::dismissJoinPrompt,
-                    onAskJoin = vm::openJoinCandidates,
-                    onProposeJoin = vm::proposeJoin,
-                    onCloseJoinCandidates = vm::closeJoinCandidates,
-                    onOpenSettings = vm::openSettings,
-                    onCloseSettings = vm::closeSettings,
-                    background = backgroundStatus,
-                    onAllowBackground = ::askForUnrestrictedBattery,
-                    onBatterySettings = ::openBatterySettings,
-                    onBackgroundHelp = ::openBackgroundHelp,
                     myRuns = myRuns,
-                    onOpenMyRuns = vm::openMyRuns,
-                    onCloseMyRuns = vm::closeMyRuns,
-                    onOpenRun = vm::openRunDetail,
-                    onCloseRunDetail = vm::closeRunDetail,
-                    onDeleteRun = vm::requestDelete,
-                    onConfirmDeleteRun = vm::confirmDelete,
-                    onCancelDeleteRun = vm::cancelDelete,
-                    onDownloadUpdate = ::openReleases,
-                    onLaterUpdate = vm::dismissUpdate,
-                    onTapLand = vm::tapLand,
-                    onCloseLand = vm::closeLand,
-                    history = historyActions,
-                    onOpenHistory = vm::openHistory,
-                    feedbackOn = feedbackOn,
-                    feedbackWaiting = feedbackWaiting,
-                    feedbackSaved = feedbackUi.justSaved,
-                    onToggleFeedback = feedback::toggleMode,
-                    onFeedback = ::openFeedback,
+                    background = backgroundStatus,
+                    actions = actions,
+                    feedback =
+                        RootFeedback(
+                            on = feedbackOn,
+                            waiting = feedbackWaiting,
+                            saved = feedbackUi.justSaved,
+                            onToggle = feedback::toggleMode,
+                            onFeedback = ::openFeedback,
+                        ),
                 )
                 FeedbackSheet(feedbackUi, feedbackActions)
-                val backgroundNotice by vm.backgroundNotice.collectAsStateWithLifecycle()
+                val backgroundNotice by vm.messages.backgroundNotice.collectAsStateWithLifecycle()
                 backgroundNotice?.let { notice ->
                     BackgroundNoticeDialog(
                         notice,
@@ -209,7 +149,7 @@ class MainActivity : ComponentActivity() {
                             graph.backgroundCheck.neverAgain()
                             passBackgroundNotice(start = notice.beforeRun)
                         },
-                        onDismiss = vm::closeBackgroundNotice,
+                        onDismiss = vm.messages::closeBackgroundNotice,
                         onAllow = ::askForUnrestrictedBattery,
                         onBatterySettings = ::openBatterySettings,
                         onAppSettings = ::openAppSettings,
@@ -222,7 +162,7 @@ class MainActivity : ComponentActivity() {
         // started, so the screen state is not built in the background for it
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
-                combine(vm.ui, vm.myRuns, vm.backgroundNotice, feedback.on) { ui, myRuns, notice, on ->
+                combine(vm.ui, vm.runs.myRuns, vm.messages.backgroundNotice, feedback.on) { ui, myRuns, notice, on ->
                     trailView(ui, myRunsConfirm = myRuns.confirm != null, backgroundNotice = notice != null) to on
                 }.collect { (view, on) -> feedback.watch(view, on) }
             }
@@ -236,15 +176,15 @@ class MainActivity : ComponentActivity() {
         // Route consent asked for by the VM: Health Connect's dialog
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
-                vm.routeConsentRequests.collect { id ->
-                    if (!launchSafely { routeConsent.launch(id) }) vm.onRouteConsent(null)
+                vm.imports.routeConsentRequests.collect { id ->
+                    if (!launchSafely { routeConsent.launch(id) }) vm.imports.onRouteConsent(null)
                 }
             }
         }
         // Right after a successful Join: ask for notifications (land taken), once, if not allowed yet
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
-                vm.joined.collect { askForNotifications() }
+                vm.firstStart.joined.collect { askForNotifications() }
             }
         }
         // Sync while visible: now (coming on screen included), then every minute, backing off while syncs fail
@@ -300,6 +240,21 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /** What only the activity can do: permissions, pickers and system screens. */
+    private fun systemActions() =
+        SystemActions(
+            onRun = ::onRun,
+            onTurnOnLocation = ::openLocationSettings,
+            onChooseGpx = ::chooseGpx,
+            onInstallHealth = ::installHealthConnect,
+            onAllowHealth = { launchSafely { healthPermission.launch(setOf(HealthConnectSource.READ_PERMISSION)) } },
+            onDownloadUpdate = ::openReleases,
+            onOpenAppSettings = ::openAppSettings,
+            onAllowBackground = ::askForUnrestrictedBattery,
+            onBatterySettings = ::openBatterySettings,
+            onBackgroundHelp = ::openBackgroundHelp,
+        )
+
     private val feedbackActions by lazy {
         FeedbackActions(
             onPick = feedback::pick,
@@ -354,10 +309,10 @@ class MainActivity : ComponentActivity() {
         if (action == ACTION_DISPUTE) {
             val seq = intent.getLongExtra(EXTRA_DISPUTE_SEQ, 0L)
             val notice = intent.getLongExtra(EXTRA_NOTICE_SEQ, 0L)
-            if (seq > 0) vm.requestDispute(seq, notice.takeIf { it > 0 })
+            if (seq > 0) vm.join.requestDispute(seq, notice.takeIf { it > 0 })
         } else {
             // Accept, Decline or a tap: the same prompt with both answers
-            intent.getStringExtra(EXTRA_JOIN_REQUEST)?.let(vm::promptJoin)
+            intent.getStringExtra(EXTRA_JOIN_REQUEST)?.let(vm.join::promptJoin)
         }
         setIntent(Intent(intent).setAction(null))
     }
@@ -396,7 +351,7 @@ class MainActivity : ComponentActivity() {
         // Back from the settings the notice and the settings screen link to: show what changed
         val status = graph.backgroundCheck.status()
         backgroundStatus = status
-        if (vm.backgroundNotice.value != null) vm.refreshBackgroundNotice(status)
+        if (vm.messages.backgroundNotice.value != null) vm.messages.refreshBackgroundNotice(status)
         // The recorder restores a run cut off by the process dying off the main thread: decide once that is done
         resumeJob?.cancel()
         resumeJob =
@@ -420,11 +375,11 @@ class MainActivity : ComponentActivity() {
             // A run restored after the permission was taken away records nothing: say so on the Run screen
             if (recording) {
                 graph.recorder.setGpsOff(true)
-                vm.showPermissionProblem(openSettings = true)
+                vm.messages.showPermissionProblem(openSettings = true)
             }
             return
         }
-        vm.clearPermissionProblem()
+        vm.messages.clearPermissionProblem()
         // After the process died during a run the recorder restored it; the service was not restarted (it removes
         // the "Run interrupted" notification once it runs)
         if (recording) LocationService.start(this)
@@ -440,7 +395,7 @@ class MainActivity : ComponentActivity() {
         val now = graph.clock()
         if (check.dueBeforeRun(status, now)) {
             check.shown(now)
-            vm.showBackgroundNotice(status, beforeRun = true)
+            vm.messages.showBackgroundNotice(status, beforeRun = true)
             return
         }
         runWithPermission()
@@ -448,7 +403,7 @@ class MainActivity : ComponentActivity() {
 
     /** The notice is passed (Start run, Don't show again, Close): the run starts if it was shown before one. */
     private fun passBackgroundNotice(start: Boolean) {
-        vm.closeBackgroundNotice()
+        vm.messages.closeBackgroundNotice()
         if (start) runWithPermission()
     }
 
@@ -468,7 +423,7 @@ class MainActivity : ComponentActivity() {
 
     private fun startRun() {
         val app = applicationContext
-        vm.startRun { LocationService.start(app) }
+        vm.session.startRun { LocationService.start(app) }
     }
 
     private fun hasFineLocation(): Boolean =

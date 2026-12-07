@@ -1,0 +1,197 @@
+package de.gebites.app.ui
+
+import de.gebites.app.imports.HealthReader
+import de.gebites.app.imports.HealthSession
+import de.gebites.app.imports.HealthStatus
+import de.gebites.app.imports.ImportWarning
+import de.gebites.app.imports.RouteRead
+import de.gebites.app.imports.RunImporter
+import de.gebites.app.run.RunStore
+import de.gebites.app.run.Tombstones
+import de.gebites.app.run.squareLoop
+import de.gebites.core.RecordedRun
+import de.gebites.core.pathLengthM
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import org.junit.Rule
+import org.junit.rules.TemporaryFolder
+import java.time.Instant
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+class ImportControllerTest {
+    @get:Rule
+    val tmp = TemporaryFolder()
+
+    /** 2026-12-06 12:00 UTC */
+    private val now = 1_796_558_400_000L
+    private val store by lazy { RunStore(tmp.root) }
+    private val importer by lazy { RunImporter(store, Tombstones(tmp.root) { now }) { now } }
+
+    /** The test square, one point per second, ending a minute before now. */
+    private val points =
+        squareLoop().let { pts ->
+            pts.mapIndexed { i, p ->
+                p.copy(
+                    tMs =
+                        now - 60_000 - (pts.size - 1 - i) * 1_000L,
+                )
+            }
+        }
+
+    private val gpx: ByteArray =
+        buildString {
+            append("<?xml version=\"1.0\"?><gpx version=\"1.1\" xmlns=\"http://www.topografix.com/GPX/1/1\">")
+            append("<trk><trkseg>")
+            points.forEach { p ->
+                append("<trkpt lat=\"${p.lat}\" lon=\"${p.lon}\"><time>${Instant.ofEpochMilli(p.tMs)}</time></trkpt>")
+            }
+            append("</trkseg></trk></gpx>")
+        }.toByteArray()
+
+    /** A recorded run of mine over the same minutes: the import looks like the same run twice. */
+    private fun recordSameRun(): RecordedRun {
+        val run = RecordedRun("mine", points.first().tMs, points.last().tMs, pathLengthM(points), points)
+        store.save(run)
+        return run
+    }
+
+    private object NoHealth : HealthReader {
+        override fun status() = HealthStatus.Unavailable
+
+        override suspend fun hasPermission() = false
+
+        override suspend fun recentSessions(nowMs: Long) = emptyList<HealthSession>()
+
+        override suspend fun route(id: String) = RouteRead.NoRoute
+    }
+
+    private class Hooks : ImportHooks {
+        val imported = mutableListOf<RecordedRun>()
+        val already = mutableListOf<String>()
+
+        override fun closeLand() = Unit
+
+        override suspend fun showImported(run: RecordedRun) {
+            imported += run
+        }
+
+        override fun openAlreadyImported(runId: String) {
+            already += runId
+        }
+    }
+
+    private fun CoroutineScope.controller(hooks: Hooks) =
+        ImportController(this, importer, NoHealth, store.runs, { "p1" }, { now }, hooks)
+
+    private suspend fun ImportController.awaitQuestion(): ImportWarning =
+        withTimeout(10_000) {
+            ui
+                .first {
+                    it.confirm !=
+                        null
+                }.confirm!!
+        }
+
+    private suspend fun ImportController.awaitIdle() = withTimeout(10_000) { ui.first { !it.working } }
+
+    @Test
+    fun aQuestionWaitsForImportThenTheRunIsSaved() =
+        runBlocking {
+            val mine = recordSameRun()
+            val hooks = Hooks()
+            val c = controller(hooks)
+            c.openImport()
+            c.importGpx { gpx.inputStream() }
+            assertEquals(ImportWarning.Duplicate(mine.startedAtMs), c.awaitQuestion())
+            // Nothing saved while the question shows
+            assertEquals(listOf("mine"), store.runs.value.map { it.id })
+            c.confirmImport()
+            c.awaitIdle()
+            val run = hooks.imported.single()
+            assertTrue(run.imported)
+            assertEquals(
+                setOf("mine", run.id),
+                store.runs.value
+                    .map { it.id }
+                    .toSet(),
+            )
+            assertFalse(c.open.value)
+            assertNull(c.ui.value.confirm)
+        }
+
+    @Test
+    fun cancelSavesNothing() =
+        runBlocking {
+            recordSameRun()
+            val hooks = Hooks()
+            val c = controller(hooks)
+            c.openImport()
+            c.importGpx { gpx.inputStream() }
+            c.awaitQuestion()
+            c.cancelImport()
+            assertFalse(c.ui.value.working)
+            assertNull(c.ui.value.confirm)
+            assertTrue(c.open.value)
+            assertEquals(listOf("mine"), store.runs.value.map { it.id })
+            assertTrue(hooks.imported.isEmpty())
+            // A confirm after the cancel finds nothing to save
+            c.confirmImport()
+            assertEquals(listOf("mine"), store.runs.value.map { it.id })
+        }
+
+    @Test
+    fun leavingImportWithAQuestionOpenSavesNothing() =
+        runBlocking {
+            recordSameRun()
+            val hooks = Hooks()
+            val c = controller(hooks)
+            c.openImport()
+            c.importGpx { gpx.inputStream() }
+            c.awaitQuestion()
+            c.closeImport()
+            assertFalse(c.open.value)
+            assertFalse(c.ui.value.working)
+            assertNull(c.ui.value.confirm)
+            assertEquals(listOf("mine"), store.runs.value.map { it.id })
+            assertTrue(hooks.imported.isEmpty())
+        }
+
+    @Test
+    fun aRunBuiltAfterImportWasLeftIsDropped() =
+        runBlocking {
+            val hooks = Hooks()
+            val c = controller(hooks)
+            c.openImport()
+            // Left before the file is read: the run is built, then dropped
+            c.importGpx { gpx.inputStream() }
+            c.closeImport()
+            c.awaitIdle()
+            assertFalse(c.open.value)
+            assertTrue(store.runs.value.isEmpty())
+            assertTrue(hooks.imported.isEmpty())
+        }
+
+    @Test
+    fun withoutQuestionsTheRunIsSavedAndAgainItsDetailOpens() =
+        runBlocking {
+            val hooks = Hooks()
+            val c = controller(hooks)
+            c.openImport()
+            c.importGpx { gpx.inputStream() }
+            c.awaitIdle()
+            val run = hooks.imported.single()
+            assertEquals(listOf(run.id), store.runs.value.map { it.id })
+            // The same file again: nothing new, the run's detail says it was imported already
+            c.openImport()
+            c.importGpx { gpx.inputStream() }
+            c.awaitIdle()
+            assertEquals(listOf(run.id), hooks.already)
+            assertFalse(c.open.value)
+        }
+}

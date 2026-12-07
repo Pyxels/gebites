@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -16,17 +15,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
 import de.gebites.app.R
 import de.gebites.app.ui.theme.LocalGebitesColors
 import de.gebites.app.ui.theme.boardCard
-import de.gebites.app.ui.theme.boardText
 import de.gebites.core.api.JoinStatus
-
-private val JoinDialogShape = RoundedCornerShape(20.dp)
 
 /** An incoming "we ran together" request on the map: who, which run of mine, the overlap, Accept and Decline. */
 @Composable
@@ -84,36 +77,20 @@ fun JoinPromptDialog(
 ) {
     val colors = LocalGebitesColors.current
     val name = request.from.name ?: stringResource(R.string.you)
-    Dialog(onDismissRequest = onDismiss) {
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .boardCard(colors, JoinDialogShape)
-                .padding(20.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Text(
-                stringResource(R.string.join_prompt_title),
-                style = boardText(22.sp, FontWeight.W900),
-                color = colors.ink,
-            )
-            Text(
-                stringResource(R.string.join_prompt_text, name, formatHa(request.overlapM2)),
-                style = MaterialTheme.typography.bodyMedium,
-                color = colors.ink,
-            )
-            Row(Modifier.align(Alignment.End)) {
-                TextButton(onClick = onDismiss) {
-                    Text(stringResource(R.string.join_later), style = MaterialTheme.typography.labelLarge)
-                }
-                TextButton(onClick = onDecline) {
-                    Text(stringResource(R.string.join_decline), style = MaterialTheme.typography.labelLarge)
-                }
-                TextButton(onClick = onAccept) {
-                    Text(stringResource(R.string.join_accept), style = MaterialTheme.typography.labelLarge)
-                }
-            }
-        }
+    AppDialog(
+        stringResource(R.string.join_prompt_title),
+        onDismiss,
+        buttons = {
+            DialogButton(stringResource(R.string.join_later), onDismiss)
+            DialogButton(stringResource(R.string.join_decline), onDecline)
+            DialogButton(stringResource(R.string.join_accept), onAccept)
+        },
+    ) {
+        Text(
+            stringResource(R.string.join_prompt_text, name, formatHa(request.overlapM2)),
+            style = MaterialTheme.typography.bodyMedium,
+            color = colors.ink,
+        )
     }
 }
 
@@ -125,55 +102,43 @@ fun JoinCandidatesDialog(
     onDismiss: () -> Unit,
 ) {
     val colors = LocalGebitesColors.current
-    Dialog(onDismissRequest = onDismiss) {
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .boardCard(colors, JoinDialogShape)
-                .padding(20.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Text(
-                stringResource(R.string.join_ask),
-                style = boardText(22.sp, FontWeight.W900),
-                color = colors.ink,
-            )
-            Text(
-                stringResource(R.string.join_sheet_text),
-                style = MaterialTheme.typography.bodyMedium,
-                color = colors.inkSecondary,
-            )
-            val candidates = sheet.candidates
-            when {
-                candidates == null -> {
-                    Text(
-                        stringResource(R.string.join_sheet_looking),
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = colors.ink,
-                    )
-                }
-
-                candidates.isEmpty() -> {
-                    Text(
-                        stringResource(R.string.join_sheet_empty),
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = colors.ink,
-                    )
-                }
-
-                else -> {
-                    Column(
-                        Modifier
-                            .heightIn(max = 320.dp)
-                            .verticalScroll(rememberScrollState()),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        candidates.forEach { CandidateRow(it, onAsk = { onAsk(it.seq) }) }
-                    }
-                }
+    AppDialog(
+        stringResource(R.string.join_ask),
+        onDismiss,
+        buttons = { DialogButton(stringResource(R.string.cancel), onDismiss) },
+    ) {
+        Text(
+            stringResource(R.string.join_sheet_text),
+            style = MaterialTheme.typography.bodyMedium,
+            color = colors.inkSecondary,
+        )
+        val candidates = sheet.candidates
+        when {
+            candidates == null -> {
+                Text(
+                    stringResource(R.string.join_sheet_looking),
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = colors.ink,
+                )
             }
-            TextButton(onClick = onDismiss, Modifier.align(Alignment.End)) {
-                Text(stringResource(R.string.cancel), style = MaterialTheme.typography.labelLarge)
+
+            candidates.isEmpty() -> {
+                Text(
+                    stringResource(R.string.join_sheet_empty),
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = colors.ink,
+                )
+            }
+
+            else -> {
+                Column(
+                    Modifier
+                        .heightIn(max = 320.dp)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    candidates.forEach { CandidateRow(it, onAsk = { onAsk(it.seq) }) }
+                }
             }
         }
     }

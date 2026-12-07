@@ -1,13 +1,9 @@
 package de.gebites.app.ui
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -15,28 +11,21 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
 import de.gebites.app.R
 import de.gebites.app.ui.theme.ButtonTextStyle
 import de.gebites.app.ui.theme.LocalGebitesColors
 import de.gebites.app.ui.theme.boardCard
-import de.gebites.app.ui.theme.boardText
 
 private val SummaryCardShape = RoundedCornerShape(20.dp)
 
@@ -84,7 +73,11 @@ fun SummaryScreen(
                 ) {
                     SummaryBody(summary, onDispute, onAskJoin)
                 }
-                DoneButton(onDone, Modifier.padding(start = 20.dp, end = 20.dp, top = 16.dp))
+                PrimaryPillButton(
+                    stringResource(R.string.done),
+                    onDone,
+                    Modifier.padding(start = 20.dp, end = 20.dp, top = 16.dp),
+                )
             }
         }
     }
@@ -203,56 +196,23 @@ fun DisputeDialog(
     onDismiss: () -> Unit,
 ) {
     val colors = LocalGebitesColors.current
-    Dialog(onDismissRequest = onDismiss) {
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .boardCard(colors, SummaryCardShape)
-                .padding(20.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Text(
-                stringResource(R.string.dispute_confirm_title),
-                style = boardText(22.sp, FontWeight.W900),
-                color = colors.ink,
-            )
-            val keeper = confirm.keeper
-            Text(
-                when {
-                    keeper == null -> stringResource(R.string.dispute_confirm_text)
-                    keeper.isMe -> stringResource(R.string.dispute_confirm_text_you)
-                    else -> stringResource(R.string.dispute_confirm_text_other, keeper.name.orEmpty())
-                },
-                style = MaterialTheme.typography.bodyMedium,
-                color = colors.ink,
-            )
-            Row(Modifier.align(Alignment.End)) {
-                TextButton(onClick = onDismiss) {
-                    Text(stringResource(R.string.cancel), style = MaterialTheme.typography.labelLarge)
-                }
-                TextButton(onClick = onConfirm) {
-                    Text(stringResource(R.string.dispute_confirm), style = MaterialTheme.typography.labelLarge)
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun DoneButton(
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val colors = LocalGebitesColors.current
-    Box(
-        modifier
-            .fillMaxWidth()
-            .height(52.dp)
-            .clip(CircleShape)
-            .background(colors.primary)
-            .clickable(role = Role.Button, onClick = onClick),
-        contentAlignment = Alignment.Center,
+    AppDialog(
+        stringResource(R.string.dispute_confirm_title),
+        onDismiss,
+        buttons = {
+            DialogButton(stringResource(R.string.cancel), onDismiss)
+            DialogButton(stringResource(R.string.dispute_confirm), onConfirm)
+        },
     ) {
-        Text(stringResource(R.string.done), style = MaterialTheme.typography.titleMedium, color = colors.surface)
+        val keeper = confirm.keeper
+        Text(
+            when {
+                keeper == null -> stringResource(R.string.dispute_confirm_text)
+                keeper.isMe -> stringResource(R.string.dispute_confirm_text_you)
+                else -> stringResource(R.string.dispute_confirm_text_other, keeper.name.orEmpty())
+            },
+            style = MaterialTheme.typography.bodyMedium,
+            color = colors.ink,
+        )
     }
 }

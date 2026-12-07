@@ -67,7 +67,7 @@ fun BackgroundNoticeDialog(
                     Text(stringResource(it), style = MaterialTheme.typography.bodyMedium, color = colors.ink)
                 }
                 if (status.batteryOptimized) {
-                    PillButton(stringResource(R.string.background_allow), enabled = true, onClick = onAllow)
+                    PrimaryPillButton(stringResource(R.string.background_allow), onAllow, compact = true)
                 }
                 TextButton(onClick = onBatterySettings) { Text(stringResource(R.string.background_battery_settings)) }
                 if (status.backgroundRestricted) {

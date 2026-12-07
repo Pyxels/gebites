@@ -1,0 +1,210 @@
+package de.gebites.app.ui
+
+import de.gebites.app.feedback.Picture
+import de.gebites.app.imports.HealthSession
+import kotlinx.coroutines.Deferred
+
+/** First start: check the server address, and join. */
+class FirstStartActions(
+    val onCheckServer: (String) -> Unit,
+    val onJoin: (url: String, name: String, colorIndex: Int, inviteCode: String) -> Unit,
+)
+
+/** The run being recorded and its summary. */
+class RunActions(
+    /** Run: the battery notice and the permissions first when due, then the run starts. */
+    val onRun: () -> Unit,
+    val onPause: () -> Unit,
+    val onResume: () -> Unit,
+    val onStop: () -> Unit,
+    val onDismissSummary: () -> Unit,
+    val onTurnOnLocation: () -> Unit,
+)
+
+/** Opening and closing the screens over the map, and Back (see [NavigationController.back]). */
+class NavActions(
+    val onBack: (screen: Screen, landStory: Boolean) -> Unit,
+    val onOpenLeaderboard: () -> Unit,
+    val onCloseLeaderboard: () -> Unit,
+    val onOpenSettings: () -> Unit,
+    val onCloseSettings: () -> Unit,
+    val onOpenMyRuns: () -> Unit,
+    val onCloseMyRuns: () -> Unit,
+    val onOpenRun: (String) -> Unit,
+    val onCloseRunDetail: () -> Unit,
+    val onOpenImport: () -> Unit,
+    val onCloseImport: () -> Unit,
+    val onOpenHistory: () -> Unit,
+    val onTapLand: (lon: Double, lat: Double) -> Unit,
+    val onCloseLand: () -> Unit,
+)
+
+/** What the Import screen does. */
+class ImportActions(
+    val onChooseGpx: () -> Unit,
+    val onInstallHealth: () -> Unit,
+    val onAllowHealth: () -> Unit,
+    val onRetryHealth: () -> Unit,
+    val onSession: (HealthSession) -> Unit,
+    val onConfirm: () -> Unit,
+    val onCancel: () -> Unit,
+)
+
+/** "We didn't run together", join requests and "Ran with someone?". */
+class JoinActions(
+    val onRequestDispute: (Long) -> Unit,
+    val onConfirmDispute: () -> Unit,
+    val onCancelDispute: () -> Unit,
+    val onAccept: (String) -> Unit,
+    val onDecline: (String) -> Unit,
+    val onDismissPrompt: () -> Unit,
+    val onAskJoin: (Long) -> Unit,
+    val onPropose: (Long) -> Unit,
+    val onCloseCandidates: () -> Unit,
+)
+
+/** Delete on a run, and its question. */
+class DeleteActions(
+    val onDelete: (String) -> Unit,
+    val onConfirm: () -> Unit,
+    val onCancel: () -> Unit,
+)
+
+/** The account, the sync, the update and the system settings the screens link to. */
+class AppActions(
+    val onSync: () -> Unit,
+    val onJoinAgain: () -> Unit,
+    val onChangeColor: (Int) -> Unit,
+    val onDownloadUpdate: () -> Unit,
+    val onLaterUpdate: () -> Unit,
+    val onOpenAppSettings: () -> Unit,
+    val onAllowBackground: () -> Unit,
+    val onBatterySettings: () -> Unit,
+    val onBackgroundHelp: () -> Unit,
+)
+
+/** Everything the screens of [GebitesRoot] do, by feature. */
+class RootActions(
+    val firstStart: FirstStartActions,
+    val run: RunActions,
+    val nav: NavActions,
+    val imports: ImportActions,
+    val join: JoinActions,
+    val delete: DeleteActions,
+    val history: HistoryActions,
+    val app: AppActions,
+)
+
+/**
+ * Feedback mode: [on] gives every screen a Feedback button, [waiting] reports wait to be sent, [saved] shows the
+ * button's tick; a tap starts the picture of the screen and calls [onFeedback]. A data class, so GebitesRoot can
+ * skip recomposing when it is built anew with the same values (the callbacks are stable method references).
+ */
+data class RootFeedback(
+    val on: Boolean = false,
+    val waiting: Int = 0,
+    val saved: Boolean = false,
+    val onToggle: () -> Unit = {},
+    val onFeedback: (screen: String, picture: Deferred<Picture?>) -> Unit = { _, _ -> },
+)
+
+/** What only the activity can do: ask for permissions, pick files and open system screens and the browser. */
+class SystemActions(
+    /** Run: the battery notice and the permissions first when due, then the run starts. */
+    val onRun: () -> Unit,
+    val onTurnOnLocation: () -> Unit,
+    val onChooseGpx: () -> Unit,
+    val onInstallHealth: () -> Unit,
+    val onAllowHealth: () -> Unit,
+    val onDownloadUpdate: () -> Unit,
+    val onOpenAppSettings: () -> Unit,
+    val onAllowBackground: () -> Unit,
+    val onBatterySettings: () -> Unit,
+    val onBackgroundHelp: () -> Unit,
+)
+
+/** The screens' actions: the controllers of [vm], and [system] for what only the activity can do. */
+fun rootActions(
+    vm: MainViewModel,
+    system: SystemActions,
+): RootActions {
+    val nav = vm.nav
+    val join = vm.join
+    val imports = vm.imports
+    val runs = vm.runs
+    val session = vm.session
+    val land = vm.land
+    return RootActions(
+        firstStart = FirstStartActions(vm.firstStart::checkServer, vm.firstStart::join),
+        run =
+            RunActions(
+                onRun = system.onRun,
+                onPause = session::pauseRun,
+                onResume = session::resumeRun,
+                onStop = session::stopRun,
+                onDismissSummary = session::dismissSummary,
+                onTurnOnLocation = system.onTurnOnLocation,
+            ),
+        nav =
+            NavActions(
+                onBack = nav::back,
+                onOpenLeaderboard = nav::openLeaderboard,
+                onCloseLeaderboard = nav::closeLeaderboard,
+                onOpenSettings = nav::openSettings,
+                onCloseSettings = nav::closeSettings,
+                onOpenMyRuns = nav::openMyRuns,
+                onCloseMyRuns = nav::closeMyRuns,
+                onOpenRun = { nav.openRunDetail(it) },
+                onCloseRunDetail = nav::closeRunDetail,
+                onOpenImport = imports::openImport,
+                onCloseImport = imports::closeImport,
+                onOpenHistory = nav::openHistory,
+                onTapLand = land::tap,
+                onCloseLand = land::close,
+            ),
+        imports =
+            ImportActions(
+                onChooseGpx = system.onChooseGpx,
+                onInstallHealth = system.onInstallHealth,
+                onAllowHealth = system.onAllowHealth,
+                onRetryHealth = imports::refreshHealth,
+                onSession = imports::importHealthSession,
+                onConfirm = imports::confirmImport,
+                onCancel = imports::cancelImport,
+            ),
+        join =
+            JoinActions(
+                onRequestDispute = { join.requestDispute(it) },
+                onConfirmDispute = join::confirmDispute,
+                onCancelDispute = join::cancelDispute,
+                onAccept = join::acceptJoin,
+                onDecline = join::declineJoin,
+                onDismissPrompt = join::dismissJoinPrompt,
+                onAskJoin = join::openJoinCandidates,
+                onPropose = join::proposeJoin,
+                onCloseCandidates = join::closeJoinCandidates,
+            ),
+        delete = DeleteActions(runs::requestDelete, runs::confirmDelete, runs::cancelDelete),
+        history =
+            HistoryActions(
+                onBackToNow = nav::closeHistory,
+                onTogglePlay = vm.history::togglePlay,
+                onScrub = vm.history::scrubTo,
+                onScrubEnd = vm.history::scrubEnd,
+                onOpenRun = { nav.openRunDetail(it) },
+                onCloseLand = land::close,
+            ),
+        app =
+            AppActions(
+                onSync = vm::requestSync,
+                onJoinAgain = vm.firstStart::rejoin,
+                onChangeColor = vm::changeColor,
+                onDownloadUpdate = system.onDownloadUpdate,
+                onLaterUpdate = vm.update::later,
+                onOpenAppSettings = system.onOpenAppSettings,
+                onAllowBackground = system.onAllowBackground,
+                onBatterySettings = system.onBatterySettings,
+                onBackgroundHelp = system.onBackgroundHelp,
+            ),
+    )
+}
