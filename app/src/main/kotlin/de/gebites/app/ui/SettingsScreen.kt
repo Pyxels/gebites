@@ -77,11 +77,13 @@ class SettingsActions(
     val onAppSettings: () -> Unit,
     val onHelp: () -> Unit,
     val onToggleFeedback: () -> Unit,
+    val onHowItWorks: () -> Unit,
 )
 
 /**
- * The settings, opened from the standings: the account (name, colour, server), "My runs", whether Android lets a
- * run record with the screen off ([background], read again whenever the app comes back), feedback mode, and about.
+ * The settings, opened from the standings: the account (name, colour, server), "How it works", "My runs", whether
+ * Android lets a run record with the screen off ([background], read again whenever the app comes back), feedback
+ * mode, and about.
  */
 @Composable
 fun SettingsScreen(
@@ -107,6 +109,15 @@ fun SettingsScreen(
                     LinkRow(stringResource(R.string.settings_change_color), onClick = actions.onChangeColor)
                     Divider()
                     ValueRow(stringResource(R.string.settings_server), identity.serverUrl)
+                }
+            }
+            item(key = "help") {
+                Section(stringResource(R.string.settings_help_section)) {
+                    LinkRow(
+                        stringResource(R.string.how_it_works),
+                        subtitle = stringResource(R.string.settings_how_it_works_hint),
+                        onClick = actions.onHowItWorks,
+                    )
                 }
             }
             item(key = "runs") {

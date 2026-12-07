@@ -36,6 +36,10 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.error
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -119,7 +123,13 @@ fun FirstStartScreen(
                 style = MaterialTheme.typography.bodyLarge,
                 color = colors.inkSecondary,
             )
-            ServerField(url, onValueChange = { url = it }, onCheck = { onCheckServer(url) })
+            val error = state.error
+            ServerField(
+                url,
+                onValueChange = { url = it },
+                onCheck = { onCheckServer(url) },
+                error = error?.takeIf { it.field == FirstStartField.Server },
+            )
             if (state.checking) {
                 Text(
                     stringResource(R.string.checking_server),
@@ -133,6 +143,8 @@ fun FirstStartScreen(
                     onValueChange = { name = it.take(ApiLimits.MAX_NAME_CHARS * 2) },
                     modifier = Modifier.weight(1f),
                     label = { Text(stringResource(R.string.name_label)) },
+                    supportingText = error?.takeIf { it.field == FirstStartField.Name }?.let { { ErrorText(it) } },
+                    isError = error?.field == FirstStartField.Name,
                     singleLine = true,
                     shape = FieldShape,
                     keyboardOptions =
@@ -155,6 +167,11 @@ fun FirstStartScreen(
                 onValueChange = { code = it },
                 modifier = Modifier.fillMaxWidth(),
                 label = { Text(stringResource(R.string.invite_code)) },
+                supportingText = {
+                    val codeError = error?.takeIf { it.field == FirstStartField.Code }
+                    if (codeError != null) ErrorText(codeError) else Text(stringResource(R.string.invite_code_hint))
+                },
+                isError = error?.field == FirstStartField.Code,
                 singleLine = true,
                 shape = FieldShape,
                 keyboardOptions =
@@ -166,7 +183,7 @@ fun FirstStartScreen(
                     ),
                 keyboardActions = KeyboardActions(onDone = { if (canJoin) onJoin(url, name, color, code) }),
             )
-            state.error?.let { ErrorLine(it) }
+            error?.takeIf { it.field == null }?.let { ErrorText(it, large = true) }
             PrimaryPillButton(
                 stringResource(R.string.join),
                 onClick = { onJoin(url, name, color, code) },
@@ -183,6 +200,7 @@ private fun ServerField(
     onValueChange: (String) -> Unit,
     onCheck: () -> Unit,
     modifier: Modifier = Modifier,
+    error: FirstStartError? = null,
 ) {
     var focused by remember { mutableStateOf(false) }
     OutlinedTextField(
@@ -197,6 +215,8 @@ private fun ServerField(
                     focused = it.isFocused
                 },
         label = { Text(stringResource(R.string.server_url)) },
+        supportingText = { if (error != null) ErrorText(error) else Text(stringResource(R.string.server_url_hint)) },
+        isError = error != null,
         singleLine = true,
         shape = FieldShape,
         keyboardOptions =
@@ -233,10 +253,24 @@ private fun BadgePreview(
     }
 }
 
+/** The field an error belongs to (it shows under it); null for one that belongs to none (shown above Join). */
+private val FirstStartError.field: FirstStartField?
+    get() =
+        when (this) {
+            FirstStartError.InvalidUrl, FirstStartError.Insecure, FirstStartError.Unreachable -> FirstStartField.Server
+            FirstStartError.NameTaken, FirstStartError.BadName -> FirstStartField.Name
+            FirstStartError.WrongCode, FirstStartError.RateLimited -> FirstStartField.Code
+            FirstStartError.Failed -> null
+        }
+
+private enum class FirstStartField { Server, Name, Code }
+
+/** [error] in plain words, in red; [large] on its own line above Join, else under its field. */
 @Composable
-private fun ErrorLine(
+private fun ErrorText(
     error: FirstStartError,
     modifier: Modifier = Modifier,
+    large: Boolean = false,
 ) {
     val text =
         when (error) {
@@ -249,10 +283,17 @@ private fun ErrorLine(
             FirstStartError.BadName -> R.string.error_bad_name
             FirstStartError.Failed -> R.string.error_join_failed
         }
+    val errorText = stringResource(text)
     Text(
-        stringResource(text),
-        modifier,
-        style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.W800),
+        errorText,
+        // Read out when it appears, and marked as an error
+        modifier.semantics {
+            liveRegion = LiveRegionMode.Polite
+            error(errorText)
+        },
+        style =
+            (if (large) MaterialTheme.typography.bodyLarge else MaterialTheme.typography.bodySmall)
+                .copy(fontWeight = FontWeight.W800),
         color = ERROR_RED,
     )
 }

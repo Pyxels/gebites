@@ -87,12 +87,16 @@ sealed interface MapNotice {
     data class WrapUp(
         val wrapUp: SeasonWrapUpUi,
     ) : MapNotice
+
+    /** No land and no run yet: what to do first, and "How it works" (see [showsWelcome]). */
+    data object Welcome : MapNotice
 }
 
 /**
  * The map's notices by importance: no account first, then the transient [message] (it is gone in seconds, so it
  * never waits behind "+N"), then an update, a problem with what a run needs (location permission), join requests
- * (newest first, they expire), and last month's [wrapUp]. The map shows them up to [foldedCount] and folds the rest
+ * (newest first, they expire), last month's [wrapUp], and last the first steps for a player without land or runs
+ * ([welcome]). The map shows them up to [foldedCount] and folds the rest
  * behind "+N".
  */
 fun mapNotices(
@@ -102,6 +106,7 @@ fun mapNotices(
     joinRequests: List<JoinRequestUi>,
     message: UiMessage?,
     wrapUp: SeasonWrapUpUi? = null,
+    welcome: Boolean = false,
 ): List<MapNotice> =
     buildList {
         if (unauthorized) add(MapNotice.Unauthorized)
@@ -111,6 +116,7 @@ fun mapNotices(
         // Oldest first from the server: the newest on top
         joinRequests.asReversed().forEach { add(MapNotice.Join(it)) }
         wrapUp?.let { add(MapNotice.WrapUp(it)) }
+        if (welcome) add(MapNotice.Welcome)
     }
 
 /**
@@ -138,6 +144,8 @@ class NoticeActions(
     val onCloseWrapUp: (SeasonWrapUpUi) -> Unit = {},
     /** The season wrap-up is among the map's notices (folded or not): its notification is not needed. */
     val onWrapUpShown: (SeasonWrapUpUi) -> Unit = {},
+    /** "How it works" on the first card. */
+    val onHowItWorks: () -> Unit = {},
 )
 
 /**
@@ -233,6 +241,10 @@ private fun MapNoticeCard(
                 onClose = { actions.onCloseWrapUp(wrapUp) },
                 modifier = modifier,
             )
+        }
+
+        MapNotice.Welcome -> {
+            WelcomeCard(actions.onHowItWorks, modifier)
         }
     }
 }
@@ -398,6 +410,10 @@ private fun messageText(message: UiMessage): String =
 
         UiMessage.JoinNotPossible -> {
             stringResource(R.string.join_not_possible_message)
+        }
+
+        UiMessage.NotificationsOff -> {
+            stringResource(R.string.notifications_off_message)
         }
     }
 

@@ -116,14 +116,16 @@
     </string-array>
     <string name="invite_code">Invite code</string>
     <string name="join">Join</string>
-    <string name="error_unreachable">Can\'t reach the server</string>
-    <string name="error_insecure">Use an https address</string>
-    <string name="error_invalid_url">That is not a server address</string>
-    <string name="error_wrong_code">Wrong invite code</string>
-    <string name="error_rate_limited">Too many wrong codes. Wait a minute and try again.</string>
-    <string name="error_name_taken">That name is taken</string>
-    <string name="error_bad_name">Use 1 to 16 characters</string>
-    <string name="error_join_failed">Joining did not work. Try again.</string>
+    <string name="error_unreachable">Can\'t reach this server. Check the address and that you are online.</string>
+    <string name="error_insecure">The address has to start with https://</string>
+    <string name="error_invalid_url">This doesn\'t look like a server address. It should look like run.example.org.</string>
+    <string name="error_wrong_code">This invite code isn\'t right. Check it with your host.</string>
+    <string name="error_rate_limited">Too many wrong codes. Wait a minute, then try again.</string>
+    <string name="error_name_taken">Someone has this name already. Pick another one.</string>
+    <string name="error_bad_name">A name has 1 to 16 characters.</string>
+    <string name="error_join_failed">Joining didn\'t work. Try again.</string>
+    <string name="server_url_hint">The address your group\'s host gave you, like run.example.org</string>
+    <string name="invite_code_hint">The code from your host</string>
     <string name="summary_preview">+%1$s ha (preview)</string>
     <string name="waiting_for_upload">Waiting for upload</string>
     <string name="summary_rejected">The server did not accept this run</string>

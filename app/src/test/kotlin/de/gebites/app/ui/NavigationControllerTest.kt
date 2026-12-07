@@ -81,6 +81,7 @@ class NavigationControllerTest {
             identity = me,
             leaderboardOpen = nav.leaderboard,
             settingsOpen = nav.settings,
+            howItWorksOpen = nav.howItWorks,
             myRunsOpen = nav.myRuns,
             runDetail = nav.runDetailId?.let(::runDetailOf),
             history = if (history.open.value) HistoryUi(0, 0, 0, emptyList(), false, null, emptyList()) else null,
@@ -212,5 +213,24 @@ class NavigationControllerTest {
             nav.closeLeaderboard()
             nav.openLeaderboard()
             assertNull(nav.state.value.standingsSeason)
+        }
+
+    @Test
+    fun howItWorksReturnsToWhereItWasOpened() =
+        withNav { nav, history, calls ->
+            // From the map (the season pill or the first card)
+            nav.openHowItWorks()
+            assertEquals(Screen.HowItWorks, screenOf(nav.state.value, history))
+            nav.back(Screen.HowItWorks, landStory = false)
+            assertEquals(Screen.Map, screenOf(nav.state.value, history))
+            // From the settings: Back returns there
+            nav.openLeaderboard()
+            nav.openSettings()
+            nav.openHowItWorks()
+            assertEquals(Screen.HowItWorks, screenOf(nav.state.value, history))
+            assertTrue(NavigationController.handlesBack(Screen.HowItWorks, landStory = false))
+            nav.back(Screen.HowItWorks, landStory = false)
+            assertEquals(Screen.Settings, screenOf(nav.state.value, history))
+            assertEquals(listOf("closeLand", "closeLand", "closeLand"), calls.calls)
         }
 }

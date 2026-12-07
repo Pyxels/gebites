@@ -143,7 +143,12 @@ with its own leaderboard.
   the leaderboard), your land in hectares, the Run button, a button to the
   leaderboard. A message of the moment always shows under the strip; other
   notices one at a time, by importance: an update, a missing permission, join
-  requests (newest first), and the season wrap-up; "+N" unfolds the rest. In
+  requests (newest first), the season wrap-up, and last, once a sync went
+  through, for a player who never claimed land (a run without a loop does not
+  count; a deleted run is as if never run) and holds none, a first card (run a closed loop to claim the land
+  inside it, every hectare scores one point per day, or import a recent run;
+  "How it works"); "+N" unfolds the rest. A tap on the season pill opens "How
+  it works". In
   the first 48 hours of a month a "November provisional" pill next to the
   season opens last month's standings. Once last month is final the map
   shows its wrap-up once, to players who scored in it: the top three, my rank,
@@ -186,7 +191,7 @@ with its own leaderboard.
   "provisional" until it is final), a button to the settings. Opened from the
   wrap-up or its notification, that month shows expanded.
 - Settings: your name, color (the only place to change it; the chips show who
-  uses which color by initials) and server; My runs; whether Android lets a run
+  uses which color by initials) and server; How it works; My runs; whether Android lets a run
   record with the screen off, with links to fix it; feedback mode; version,
   licenses and map attribution.
 - My runs (from the settings): the runs on the phone with their status and
@@ -202,7 +207,21 @@ with its own leaderboard.
   session without its route (Garmin Connect writes none to Health Connect)
   says so and points to exporting a GPX file in that app.
 - Feedback sheet (feedback mode): kind, words, picture with marks, run.
-- First start: name, color, invite code.
+- First start: server address, name, color, invite code; the address and the
+  code say what goes in them (from the group's host), and an error shows in
+  plain words under its field.
+- How it works (from the settings, the season pill and the first card): in
+  short, loops and taking land (the later run wins the overlap), points and
+  monthly seasons with the 48 hour grace, running together (shared land,
+  stripes, disputes, "Ran with someone?"), a legend of the map drawn like the
+  map (land with its badge, striped shared land, the dashed outline of land
+  lost lately, the outline of tapped land, land waiting to upload), the land
+  story, history, deleting runs and imports.
+- Notifications are asked for once, never right after joining: at the first
+  Run (before the location question: the run's notification and a warning if
+  recording stops), or for a player who imports first when land of mine
+  first shows on the map; each time a short note on what they tell comes
+  before Android's question, and either answer goes on.
 - Update required: covers everything but a run being recorded and its
   summary; Download.
 

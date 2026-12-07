@@ -11,12 +11,9 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -72,7 +69,6 @@ class FirstStartController(
     private val allowHttp: Boolean,
 ) {
     private val mutableState = MutableStateFlow(FirstStartState())
-    private val joinedEvents = Channel<Unit>(Channel.CONFLATED)
     private var checkJob: Job? = null
 
     /**
@@ -83,9 +79,6 @@ class FirstStartController(
 
     /** First start's progress and the checked server's players. */
     val state: StateFlow<FirstStartState> = mutableState.asStateFlow()
-
-    /** One event per successful Join (kept until the activity, maybe a recreated one, collects it). */
-    val joined: Flow<Unit> = joinedEvents.receiveAsFlow()
 
     /** "Join again" after the server forgot this phone: back to First start, prefilled. */
     fun rejoin() {
@@ -150,7 +143,6 @@ class FirstStartController(
                     JoinResult.LocalFailure -> FirstStartError.Failed
                     is JoinResult.Failed -> errorOf(result.error)
                 }
-            if (result == JoinResult.Joined) joinedEvents.trySend(Unit)
             // The id belongs to an earlier attempt the server took: the next try starts afresh
             if ((result as? JoinResult.Failed)?.error.let {
                     it is ApiError.Http && it.code == "registration_conflict"

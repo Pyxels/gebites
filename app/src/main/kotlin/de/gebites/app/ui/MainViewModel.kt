@@ -31,6 +31,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
@@ -61,6 +62,9 @@ class MainViewModel(
     dismissWrapUp: (String) -> Unit,
     /** Marks a season notified: its card was on screen, so no notification repeats it. */
     markWrapUpNotified: (String) -> Unit,
+    /** Whether notifications were asked for already, and how to mark it (see [RunNotificationAsk]). */
+    notificationsDecided: () -> Boolean = { true },
+    decideNotifications: () -> Unit = {},
     allowHttp: Boolean = BuildConfig.DEBUG,
     /** Whether the claim log, the sync file and the runs are loaded from disk (false at first after a cold start). */
     loaded: Flow<Boolean> = flowOf(true),
@@ -173,6 +177,15 @@ class MainViewModel(
             markNotified = markWrapUpNotified,
         )
 
+    /** The notification question before the first run; here so its step outlives the activity. */
+    val runAsk = RunNotificationAsk(notificationsDecided, decideNotifications)
+
+    /** Whether a sync went through this session, and whether the log ever had a claim of mine (first card). */
+    private val onboarding =
+        combine(sync.lastOkMs, claims, identity) { ok, log, me ->
+            OnboardingPart(synced = ok != null, everClaimed = everClaimed(log, me?.playerId))
+        }.distinctUntilChanged()
+
     /** First start fields: the last server, name and colour, else the build's server address. */
     val prefill =
         identityStore.prefill().let { it.copy(serverUrl = it.serverUrl ?: BuildConfig.SERVER_URL.ifEmpty { null }) }
@@ -203,7 +216,7 @@ class MainViewModel(
                 runs.runDetail,
                 land.story,
                 board.lostLand,
-                combine(historyView.ui, historyView.available, wrapUp.ui, ::HistoryPart),
+                combine(historyView.ui, historyView.available, wrapUp.ui, onboarding, ::HistoryPart),
                 ::DetailPart,
             ),
         ) { state, screens, syncPart, detail ->
@@ -212,6 +225,7 @@ class MainViewModel(
                 territory = screens.territory,
                 leaderboardOpen = screens.nav.leaderboard,
                 settingsOpen = screens.nav.settings,
+                howItWorksOpen = screens.nav.howItWorks,
                 myRunsOpen = screens.nav.myRuns,
                 importOpen = screens.importOpen,
                 identity = screens.identity,
@@ -232,6 +246,8 @@ class MainViewModel(
                 historyAvailable = detail.history.available,
                 standingsSeason = screens.nav.standingsSeason,
                 wrapUp = detail.history.wrapUp,
+                synced = detail.history.onboarding.synced,
+                everClaimed = detail.history.onboarding.everClaimed,
             )
         }.stateIn(
             scope,
@@ -288,6 +304,8 @@ class MainViewModel(
                         graph.seasonWrapUps.dismissed,
                         graph.seasonWrapUps::dismiss,
                         graph.seasonWrapUps::notified,
+                        notificationsDecided = { graph.notificationAsk.decided.value },
+                        decideNotifications = graph.notificationAsk::decide,
                         loaded =
                             flow {
                                 emit(false)
@@ -404,9 +422,18 @@ private class DetailPart(
     val history: HistoryPart,
 )
 
-/** History as shown (null out of it), whether there is any, and the season wrap-up (it shares the slot). */
+/**
+ * History as shown (null out of it), whether there is any, the season wrap-up and the first card's facts (they share
+ * the slot).
+ */
 private class HistoryPart(
     val shown: HistoryUi?,
     val available: Boolean,
     val wrapUp: SeasonWrapUpUi?,
+    val onboarding: OnboardingPart,
+)
+
+private data class OnboardingPart(
+    val synced: Boolean,
+    val everClaimed: Boolean,
 )

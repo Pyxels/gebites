@@ -83,7 +83,8 @@ fun GebitesRoot(
     var showLost by remember { mutableIntStateOf(0) }
     val opaque =
         screen == Screen.Leaderboard || screen == Screen.FirstStart || screen == Screen.Import ||
-            screen == Screen.MyRuns || screen == Screen.Settings || screen == Screen.UpdateRequired
+            screen == Screen.MyRuns || screen == Screen.Settings || screen == Screen.UpdateRequired ||
+            screen == Screen.HowItWorks
     val ground = LocalGebitesColors.current.ground.toArgb()
     val onFeedbackTap = {
         val picture = scope.async { capturePicture(layer, mapCapture, ground, needsMap = !opaque) }
@@ -173,7 +174,7 @@ fun GebitesRoot(
                 }
 
                 Screen.Map, Screen.Leaderboard, Screen.FirstStart, Screen.Import, Screen.MyRuns, Screen.Settings,
-                Screen.UpdateRequired,
+                Screen.UpdateRequired, Screen.HowItWorks,
                 -> {
                     val story = ui.landStory.takeIf { screen == Screen.Map }
                     BoardMapState(
@@ -253,6 +254,8 @@ fun GebitesRoot(
                     (ui.update as? Verdict.UpdateRequired)?.let {
                         UpdateRequiredScreen(it.min, BuildConfig.VERSION_NAME, app.onDownloadUpdate)
                     }
+                } else if (screen == Screen.HowItWorks) {
+                    HowItWorksScreen(ui.identity?.colorIndex ?: 0, onBack = nav.onCloseHowItWorks)
                 } else if (screen == Screen.Import) {
                     val imports = actions.imports
                     ImportScreen(
@@ -292,6 +295,7 @@ fun GebitesRoot(
                             onAppSettings = app.onOpenAppSettings,
                             onHelp = app.onBackgroundHelp,
                             onToggleFeedback = feedback.onToggle,
+                            onHowItWorks = nav.onOpenHowItWorks,
                         ),
                     )
                 } else if (screen == Screen.Leaderboard) {
@@ -324,11 +328,13 @@ fun GebitesRoot(
                             onOpenWrapUp = app.onOpenWrapUp,
                             onCloseWrapUp = app.onCloseWrapUp,
                             onWrapUpShown = app.onWrapUpShown,
+                            onHowItWorks = nav.onOpenHowItWorks,
                         ),
                         onOpenRun = nav.onOpenRun,
                         onCloseLand = nav.onCloseLand,
                         onOpenHistory = nav.onOpenHistory,
                         onOpenSeason = nav.onOpenSeason,
+                        onHowItWorks = nav.onOpenHowItWorks,
                         feedback = inlineFeedback,
                     )
                 }

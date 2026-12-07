@@ -75,6 +75,9 @@ sealed interface UiMessage {
     data object DeleteOffline : UiMessage
 
     data object DeleteFailed : UiMessage
+
+    /** Notifications were refused for good earlier: they are turned on in Android's settings. */
+    data object NotificationsOff : UiMessage
 }
 
 /** Location permission is missing or only approximate; [openSettings] when asking again will not help. */
@@ -106,6 +109,9 @@ sealed interface Screen {
 
     data object Settings : Screen
 
+    /** "How it works": the rules in short and a legend of the map. */
+    data object HowItWorks : Screen
+
     /** The server no longer serves this app: nothing but Download until it is updated. */
     data object UpdateRequired : Screen
 
@@ -132,6 +138,8 @@ data class UiState(
     val leaderboardOpen: Boolean = false,
     /** Settings, opened from the leaderboard. */
     val settingsOpen: Boolean = false,
+    /** "How it works", from the settings, the season pill or the map's first card. */
+    val howItWorksOpen: Boolean = false,
     /** "My runs", opened from the settings. */
     val myRunsOpen: Boolean = false,
     /** The run detail open (from "My runs"), null when none or its run is gone. */
@@ -169,17 +177,21 @@ data class UiState(
     val standingsSeason: String? = null,
     /** Last month's final standings, once (see [WrapUpController]). */
     val wrapUp: SeasonWrapUpUi? = null,
+    /** A sync went through since the app started, so the claim log is the server's (see [showsWelcome]). */
+    val synced: Boolean = false,
+    /** The claim log holds a claim of mine (see [everClaimed]). */
+    val everClaimed: Boolean = false,
 ) {
     /** The runs and the land are loaded, so the home camera can decide where to look. */
     val homeReady: Boolean get() = homeLoaded && territory.version > 0
 
     /**
      * Recording shows the Run screen; else First start until registered; else a pending summary; else "Update
-     * required" while the server no longer serves this app; else the open Import screen; else a run's detail; else "My
-     * runs"; else the settings; else the open leaderboard; else history; else the Map. Each closes back to the next
-     * one open, so Back from "My runs" opened in the settings returns there, and Back from a run's detail to "My runs"
-     * (or to history, when it was opened from a land story there). A run being recorded comes before the block, and so
-     * does its summary: it is saved on the phone and uploads after the update.
+     * required" while the server no longer serves this app; else "How it works"; else the open Import screen; else a
+     * run's detail; else "My runs"; else the settings; else the open leaderboard; else history; else the Map. Each
+     * closes back to the next one open, so Back from "My runs" opened in the settings returns there, and Back from a
+     * run's detail to "My runs" (or to history, when it was opened from a land story there). A run being recorded
+     * comes before the block, and so does its summary: it is saved on the phone and uploads after the update.
      */
     val screen: Screen
         get() =
@@ -188,6 +200,7 @@ data class UiState(
                 identity == null -> Screen.FirstStart
                 summary != null -> Screen.Summary(summary)
                 update is Verdict.UpdateRequired -> Screen.UpdateRequired
+                howItWorksOpen -> Screen.HowItWorks
                 importOpen -> Screen.Import
                 runDetail != null -> Screen.RunDetail(runDetail)
                 myRunsOpen -> Screen.MyRuns

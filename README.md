@@ -51,13 +51,17 @@ the phone and uploads after the update.
 
 ### First start
 
-1. Enter the server address you got from whoever hosts it (`https://...`).
+1. Enter the server address you got from whoever hosts it, like
+   `run.example.org` (`https://` is added when missing).
 2. Pick a name (1 to 16 characters, unique on the server) and a colour
    (colours may repeat; borders and initials keep owners apart). The app
    suggests the colour fewest players use. **Change colour** in the settings
    changes it later; the chips there show the initials of who uses which
    colour.
-3. Enter the invite code.
+3. Enter the invite code, also from your host.
+
+Each field says what goes into it, and a problem (an address that cannot be
+reached, a wrong code, a taken name) shows in plain words under its field.
 
 Until you have joined, the app only learns that the address is a gebites
 server and how many players use each colour: the player list, the map and
@@ -83,6 +87,16 @@ A message of the moment ("Loop closed", "Bob took 1.2 ha from you") always
 shows under the strip. The other notices (an update, a missing permission, join
 requests, newest first, and last month's wrap-up) show one at a time, the most
 important first; "+2" unfolds the others.
+
+Until you first claim land (a run without a loop does not count), the last of
+them is a first card, shown once the app has synced: run a closed
+loop to claim the land inside it (every hectare scores one point per day), or
+import a recent run, with a link to **How it works**. That page (also behind
+a tap on the season pill and in the settings) explains loops and taking land,
+points and seasons, running together, and shows a legend of the map: land
+with its badge, striped shared land, the dashed outline of land lost lately,
+the outline of tapped land and the dashed land of runs waiting to upload. It
+also covers the land story, history, deleting runs and imports.
 
 In the first 48 hours of a month a "November provisional" pill next to the
 season says last month can still change; a tap opens its standings. Once it is
@@ -120,9 +134,9 @@ deleted runs count from the start, as they do for points.
 
 ### Running
 
-- **Run** starts a recording. The app asks for precise location and for
-  notifications (to show the recording). Keep the phone with you; the screen
-  may be off.
+- **Run** starts a recording. The first time the app asks for notifications
+  (see Notifications), then for precise location. Keep the phone with you;
+  the screen may be off.
 - Before the first run, and again (at most once a day) while battery
   optimisation is on or background use is restricted, the app explains why
   Android may stop a run with the screen off. "Allow running in the
@@ -249,6 +263,14 @@ the server down) the map's chip says "Sync failed · retrying" and the app
 waits longer between tries, up to five minutes, and tries again at once when
 the network comes back or the app comes on screen. Without an account there
 is no background sync.
+
+The app asks whether it may send notifications once: at your first **Run**
+(before the location question; the run shows a notification and warns you if
+recording stops), or, if you import before you ever run, when your first land
+shows on the map. A short note says what it would tell you, then Android asks.
+Either answer is final and the run starts either way; Android's settings
+change it later. Without the permission nothing below is posted (the
+recording notification shows only in Android's list of running apps).
 
 The app syncs in the background about every 15 minutes and tells you when
 someone takes your land ("Ann took 3.20 ha from you", or "Ann and Bob took

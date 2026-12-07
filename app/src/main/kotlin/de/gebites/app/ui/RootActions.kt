@@ -37,6 +37,9 @@ class NavActions(
     val onOpenImport: () -> Unit,
     val onCloseImport: () -> Unit,
     val onOpenHistory: () -> Unit,
+    /** "How it works" (the settings, the season pill, the map's first card); Back returns there. */
+    val onOpenHowItWorks: () -> Unit,
+    val onCloseHowItWorks: () -> Unit,
     val onTapLand: (lon: Double, lat: Double) -> Unit,
     val onCloseLand: () -> Unit,
 )
@@ -166,6 +169,8 @@ fun rootActions(
                 onOpenImport = imports::openImport,
                 onCloseImport = imports::closeImport,
                 onOpenHistory = nav::openHistory,
+                onOpenHowItWorks = nav::openHowItWorks,
+                onCloseHowItWorks = nav::closeHowItWorks,
                 onTapLand = land::tap,
                 onCloseLand = land::close,
             ),

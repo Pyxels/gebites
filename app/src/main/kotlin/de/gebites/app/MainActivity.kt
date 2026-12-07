@@ -46,8 +46,13 @@ import de.gebites.app.sync.SyncPolling
 import de.gebites.app.ui.BackgroundNoticeDialog
 import de.gebites.app.ui.GebitesRoot
 import de.gebites.app.ui.MainViewModel
+import de.gebites.app.ui.NotificationAskDialog
 import de.gebites.app.ui.RootFeedback
+import de.gebites.app.ui.RunAskAction
+import de.gebites.app.ui.RunAskStep
 import de.gebites.app.ui.SystemActions
+import de.gebites.app.ui.UiMessage
+import de.gebites.app.ui.notificationAskDue
 import de.gebites.app.ui.rootActions
 import de.gebites.app.ui.theme.GebitesTheme
 import de.gebites.app.update.RELEASES_URL
@@ -67,8 +72,25 @@ class MainActivity : ComponentActivity() {
     /** Battery optimisation and background restriction as of the last resume, for the settings. */
     private var backgroundStatus by mutableStateOf<BackgroundStatus?>(null)
 
-    /** Asked once right after joining; the answer needs no handling (no notification is ever owed). */
-    private val notificationRequest = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
+    /** Whether Android needs asking for notifications, as of the last resume or answer (see [NotificationAsk]). */
+    private var notificationsNeeded by mutableStateOf(false)
+
+    /**
+     * Asked once, at the first Run ([MainViewModel.runAsk]) or the first land of mine; no notification is ever owed (the
+     * notifiers check the permission before posting). Asked before a run, either answer goes on to the location
+     * question and the run. Denied without Android showing anything (turned off for good earlier): a line on where to
+     * turn them on.
+     */
+    private val notificationRequest =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+            notificationsNeeded = graph.notificationAsk.needed()
+            if (!granted && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                !shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS)
+            ) {
+                vm.messages.show(UiMessage.NotificationsOff, NOTIFICATIONS_OFF_MS)
+            }
+            if (vm.runAsk.answered() == RunAskAction.Run) runWithPermission()
+        }
 
     private val permissionRequest =
         registerForActivityResult(RequestMultiplePermissions()) { result ->
@@ -141,6 +163,32 @@ class MainActivity : ComponentActivity() {
                 )
                 FeedbackSheet(feedbackUi, feedbackActions)
                 val backgroundNotice by vm.messages.backgroundNotice.collectAsStateWithLifecycle()
+                // At the first Run (before location), or for a player who imported first at the first land of mine on
+                // the map: why, then Android's question; once
+                val askDecided by graph.notificationAsk.decided.collectAsStateWithLifecycle()
+                val runAskStep by vm.runAsk.step.collectAsStateWithLifecycle()
+                if (runAskStep == RunAskStep.Asking) {
+                    NotificationAskDialog(
+                        beforeRun = true,
+                        onAllow = {
+                            if (vm.runAsk.allow(::launchNotificationRequest) == RunAskAction.Run) runWithPermission()
+                        },
+                        onNotNow = { if (vm.runAsk.notNow() == RunAskAction.Run) runWithPermission() },
+                        onDismiss = vm.runAsk::dismiss,
+                    )
+                } else if (runAskStep == RunAskStep.Idle &&
+                    ui.notificationAskDue(notificationsNeeded, askDecided, backgroundNotice != null)
+                ) {
+                    NotificationAskDialog(
+                        beforeRun = false,
+                        onAllow = {
+                            graph.notificationAsk.decide()
+                            launchNotificationRequest()
+                        },
+                        onNotNow = graph.notificationAsk::decide,
+                        onDismiss = graph.notificationAsk::decide,
+                    )
+                }
                 backgroundNotice?.let { notice ->
                     BackgroundNoticeDialog(
                         notice,
@@ -179,12 +227,6 @@ class MainActivity : ComponentActivity() {
                 vm.imports.routeConsentRequests.collect { id ->
                     if (!launchSafely { routeConsent.launch(id) }) vm.imports.onRouteConsent(null)
                 }
-            }
-        }
-        // Right after a successful Join: ask for notifications (land taken), once, if not allowed yet
-        lifecycleScope.launch {
-            repeatOnLifecycle(Lifecycle.State.STARTED) {
-                vm.firstStart.joined.collect { askForNotifications() }
             }
         }
         // Sync while visible: now (coming on screen included), then every minute, backing off while syncs fail
@@ -341,15 +383,16 @@ class MainActivity : ComponentActivity() {
         super.onStop()
     }
 
-    private fun askForNotifications() {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
-        if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) return
-        launchSafely { notificationRequest.launch(Manifest.permission.POST_NOTIFICATIONS) }
-    }
+    /** Android's notification question; false when it could not open (Android below 13, or no such screen). */
+    private fun launchNotificationRequest(): Boolean =
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            launchSafely { notificationRequest.launch(Manifest.permission.POST_NOTIFICATIONS) }
 
     override fun onResume() {
         super.onResume()
         vm.onResume()
+        // Allowed or taken away in the system settings meanwhile
+        notificationsNeeded = graph.notificationAsk.needed()
         // Back from the settings the notice and the settings screen link to: show what changed
         val status = graph.backgroundCheck.status()
         backgroundStatus = status
@@ -389,7 +432,7 @@ class MainActivity : ComponentActivity() {
 
     /**
      * Run: first the battery and background notice when it is due ([de.gebites.app.run.RecordingNotices]), then the
-     * permissions, then the run.
+     * notification question once (the first run), then location, then the run.
      */
     private fun onRun() {
         val check = graph.backgroundCheck
@@ -400,13 +443,18 @@ class MainActivity : ComponentActivity() {
             vm.messages.showBackgroundNotice(status, beforeRun = true)
             return
         }
-        runWithPermission()
+        askThenRun()
     }
 
     /** The notice is passed (Start run, Don't show again, Close): the run starts if it was shown before one. */
     private fun passBackgroundNotice(start: Boolean) {
         vm.messages.closeBackgroundNotice()
-        if (start) runWithPermission()
+        if (start) askThenRun()
+    }
+
+    /** The notification question before the first run, when it is due; then (or else) location and the run. */
+    private fun askThenRun() {
+        if (vm.runAsk.run(graph.notificationAsk.needed()) == RunAskAction.Run) runWithPermission()
     }
 
     private fun runWithPermission() {
@@ -414,13 +462,10 @@ class MainActivity : ComponentActivity() {
             startRun()
             return
         }
-        val permissions =
-            buildList {
-                add(Manifest.permission.ACCESS_FINE_LOCATION)
-                add(Manifest.permission.ACCESS_COARSE_LOCATION)
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) add(Manifest.permission.POST_NOTIFICATIONS)
-            }
-        permissionRequest.launch(permissions.toTypedArray())
+        // Location only: notifications were asked for before (askThenRun), with a word on why
+        permissionRequest.launch(
+            arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION),
+        )
     }
 
     private fun startRun() {
@@ -527,6 +572,9 @@ class MainActivity : ComponentActivity() {
 
         /** The season's key, like "2026-11". */
         const val EXTRA_SEASON = "de.gebites.app.extra.SEASON"
+
+        /** How long the line on turning notifications on in Android's settings shows. */
+        private const val NOTIFICATIONS_OFF_MS = 8_000L
 
         /** Maker-specific steps to keep apps running in the background. */
         private const val DONT_KILL_MY_APP_URL = "https://dontkillmyapp.com"

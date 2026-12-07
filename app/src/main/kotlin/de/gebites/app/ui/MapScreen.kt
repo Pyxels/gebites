@@ -58,10 +58,11 @@ private val LandCardShape = RoundedCornerShape(20.dp)
 private val StripCardShape = RoundedCornerShape(18.dp)
 
 /**
- * The home overlay on the map: the standings strip (a tap opens the standings), the season and History pills (and
- * [feedback], the Feedback button in feedback mode; in the first 48 hours of a month last month's "provisional",
- * which opens its standings through [onOpenSeason]), the sync chip, the notices (the most important one, the rest
- * behind "+N"), and the bottom bar; while a land story is open its card instead of the bottom bar.
+ * The home overlay on the map: the standings strip (a tap opens the standings), the season pill (it opens "How it
+ * works") and the History pill (and [feedback], the Feedback button in feedback mode; in the first 48 hours of a
+ * month last month's "provisional", which opens its standings through [onOpenSeason]), the sync chip, the notices
+ * (the most important one, the rest behind "+N"; the first card for a new player last), and the bottom bar; while a
+ * land story is open its card instead of the bottom bar.
  */
 @Composable
 fun MapScreen(
@@ -77,6 +78,7 @@ fun MapScreen(
     onCloseLand: () -> Unit = {},
     onOpenHistory: () -> Unit = {},
     onOpenSeason: (String) -> Unit = {},
+    onHowItWorks: () -> Unit = {},
     feedback: (@Composable () -> Unit)? = null,
 ) {
     Box(
@@ -90,7 +92,7 @@ fun MapScreen(
         ) {
             StandingsStrip(score.strip, onOpenLeaderboard)
             PillRow(Modifier.align(Alignment.CenterHorizontally)) {
-                SeasonPill(score.current.season)
+                SeasonPill(score.current.season, onClick = onHowItWorks)
                 score.provisional?.let { past -> ProvisionalPill(past.season, { onOpenSeason(past.season.key) }) }
                 HistoryPill(enabled = ui.historyAvailable, onClick = onOpenHistory)
                 feedback?.invoke()
@@ -104,6 +106,7 @@ fun MapScreen(
                     joinRequests = ui.joinRequests,
                     message = ui.message,
                     wrapUp = ui.wrapUp,
+                    welcome = ui.showsWelcome,
                 ),
                 notices,
             )
@@ -277,22 +280,49 @@ private fun StandingCard(
     }
 }
 
+/**
+ * "December season". On the map a tap opens "How it works" ([onClick], with a "?" to say so; the "provisional" pill
+ * next to it opens last month's standings); in history it only names the month shown.
+ */
 @Composable
 fun SeasonPill(
     season: Season,
     modifier: Modifier = Modifier,
+    onClick: (() -> Unit)? = null,
 ) {
     val colors = LocalGebitesColors.current
-    Text(
-        stringResource(R.string.season_pill, formatMonth(season)),
+    val text = stringResource(R.string.season_pill, formatMonth(season))
+    if (onClick == null) {
+        Text(
+            text,
+            modifier
+                .flatShadow(2.dp, colors.ink.copy(alpha = 0.08f), CircleShape)
+                .background(colors.surface, CircleShape)
+                .blocksMap()
+                .padding(horizontal = 12.dp, vertical = 4.dp),
+            style = boardText(12.sp, FontWeight.W800),
+            color = colors.inkSecondary,
+        )
+        return
+    }
+    Row(
         modifier
+            .minimumInteractiveComponentSize()
             .flatShadow(2.dp, colors.ink.copy(alpha = 0.08f), CircleShape)
             .background(colors.surface, CircleShape)
             .blocksMap()
-            .padding(horizontal = 12.dp, vertical = 4.dp),
-        style = boardText(12.sp, FontWeight.W800),
-        color = colors.inkSecondary,
-    )
+            .clip(CircleShape)
+            .clickable(
+                role = Role.Button,
+                onClickLabel = stringResource(R.string.how_it_works),
+                onClick = onClick,
+            ).padding(start = 12.dp, end = 10.dp, top = 4.dp, bottom = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(text, style = boardText(12.sp, FontWeight.W800), color = colors.ink)
+        Icon(painterResource(R.drawable.ic_help), contentDescription = null, Modifier.size(15.dp), tint = colors.ink)
+    }
 }
 
 /**

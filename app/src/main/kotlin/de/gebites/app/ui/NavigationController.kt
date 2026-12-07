@@ -19,6 +19,8 @@ data class NavState(
     val alreadyImportedId: String? = null,
     /** The past season the leaderboard opened at (expanded and scrolled to), like "2026-11"; null for the top. */
     val standingsSeason: String? = null,
+    /** "How it works", from the settings, the season pill or the map's first card; Back returns there. */
+    val howItWorks: Boolean = false,
 )
 
 /** What leaving or opening a screen does to the features that keep their own state. */
@@ -80,6 +82,16 @@ class NavigationController(
 
     fun closeSettings() {
         mutableState.update { it.copy(settings = false) }
+    }
+
+    /** "How it works" over the screen it was opened from (the map or the settings). */
+    fun openHowItWorks() {
+        mutableState.update { it.copy(howItWorks = true) }
+        hooks.closeLand()
+    }
+
+    fun closeHowItWorks() {
+        mutableState.update { it.copy(howItWorks = false) }
     }
 
     /** "My runs": the saved runs, newest first, with their status. */
@@ -144,6 +156,7 @@ class NavigationController(
             is Screen.RunDetail -> closeRunDetail()
             Screen.MyRuns -> closeMyRuns()
             Screen.Settings -> closeSettings()
+            Screen.HowItWorks -> closeHowItWorks()
             Screen.Leaderboard -> closeLeaderboard()
             Screen.History -> if (landStory) hooks.closeLand() else closeHistory()
             Screen.Map -> if (landStory) hooks.closeLand()
