@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.1](https://github.com/Pyxels/gebites/compare/v0.4.0...v0.4.1) (2026-12-08)
+
+
+### Bug Fixes
+
+* **map:** outline land in its owner's colour, newest claim on top ([5a4e9ef](https://github.com/Pyxels/gebites/commit/5a4e9ef0230debc132e3856b4b4b79d53366b84a))
+
 ## [0.4.0](https://github.com/Pyxels/gebites/compare/v0.3.0...v0.4.0) (2026-12-08)
 
 
