@@ -329,4 +329,6 @@
     <string name="history_play">Play</string>
     <string name="history_pause">Pause</string>
     <string name="history_slider">Time shown</string>
+    <string name="history_previous_change">Previous change</string>
+    <string name="history_next_change">Next change</string>
 </resources>

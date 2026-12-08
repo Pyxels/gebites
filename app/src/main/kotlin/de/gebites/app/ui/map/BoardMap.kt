@@ -6,6 +6,8 @@ import android.content.pm.PackageManager
 import android.graphics.RectF
 import android.location.LocationManager
 import android.view.Gravity
+import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.statusBars
@@ -14,6 +16,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -31,12 +34,14 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import de.gebites.app.feedback.MapCapture
+import de.gebites.app.ui.HistoryOutline
 import de.gebites.app.ui.MapFrame
 import de.gebites.app.ui.argbToHex
 import de.gebites.core.PlayerPalette
 import de.gebites.core.RecordedRun
 import de.gebites.core.TrackPoint
 import de.gebites.core.geo.Geo
+import kotlinx.coroutines.delay
 import org.locationtech.jts.geom.Envelope
 import org.locationtech.jts.geom.MultiPolygon
 import org.maplibre.android.camera.CameraPosition
@@ -91,6 +96,10 @@ private const val LAND_OPACITY = 0.88f
 private const val LAND_DIMMED_OPACITY = 0.30f
 private const val BADGE_DIMMED_OPACITY = 0.45f
 
+/** The claim reached in history shows outlined this long, then fades out over [REACHED_FADE_MS] (1.5 s in all). */
+private const val REACHED_HOLD_MS = 1_000L
+private const val REACHED_FADE_MS = 500
+
 /** How far around a tap (beyond the badge itself) a badge counts as tapped. */
 private val BADGE_TAP_SLOP = 12.dp
 
@@ -104,7 +113,8 @@ enum class MapMode { Home, Recording, Summary, Detail }
  * of [focusColorIndex] over the dimmed territory. At home the [lostJson] land shows dashed and the [selectedLand]
  * (the land whose story is open, or the run picked in a player view) outlined in the colours of [selectedColorIndex].
  * A player view keeps the land of [highlightKeys] bright and dims the rest, and the camera goes to its [frame] above
- * its card ([frameBottom]). In history ([historic]) the [territory] is the land at the time shown, and nothing of now (saved runs, pending and lost land) is drawn. My own
+ * its card ([frameBottom]). In history ([historic]) the [territory] is the land at the time shown, and nothing of now (saved runs, pending and lost land) is drawn;
+ * the claim reached there ([reached]) shows outlined in its claimer's colours for a moment. My own
  * lines and land (track, position, live loops, pending land, saved runs) take the colours of [myColorIndex].
  */
 @Immutable
@@ -137,6 +147,8 @@ data class BoardMapState(
     /** The room the player view's card takes at the bottom; null until it is measured. */
     val frameBottom: Dp? = null,
     val historic: Boolean = false,
+    /** In history: the claim the time shown last passed or landed on, outlined and faded out; each one anew. */
+    val reached: HistoryOutline? = null,
     /** The run the camera frames at home (never a deleted or refused one); null frames all land, else the default view. */
     val cameraRun: RecordedRun? = null,
     val myColorIndex: Int = 0,
@@ -285,6 +297,28 @@ fun BoardMap(
         val land = if (state.mode == MapMode.Home) state.selectedLand else Geo.EMPTY
         val color = PlayerPalette[state.selectedColorIndex.mod(PlayerPalette.size)]
         s.getSourceAs<GeoJsonSource>("selected")?.setGeoJson(outlineFeatures(land, color))
+    }
+    // In history: the claim reached outlined (white casing, claimer's colour), held, then faded out; a newer one
+    // starts over, leaving history clears it. Each reach plays once: not again after another screen, the background,
+    // a new style or a rotation
+    var playedReach by rememberSaveable { mutableLongStateOf(Long.MIN_VALUE) }
+    val reached = state.reached
+    LaunchedEffect(style, reached?.id) {
+        val s = style ?: return@LaunchedEffect
+        val source = s.getSourceAs<GeoJsonSource>("reached") ?: return@LaunchedEffect
+        if (reached == null || reached.id == playedReach) {
+            source.setGeoJson(EMPTY_COLLECTION)
+            return@LaunchedEffect
+        }
+        playedReach = reached.id
+        val layers = listOfNotNull(s.getLayerAs<LineLayer>("reached-casing"), s.getLayerAs<LineLayer>("reached-line"))
+        layers.forEach { it.setProperties(PropertyFactory.lineOpacity(1f)) }
+        source.setGeoJson(reached.json)
+        delay(REACHED_HOLD_MS)
+        animate(1f, 0f, animationSpec = tween(REACHED_FADE_MS)) { v, _ ->
+            layers.forEach { it.setProperties(PropertyFactory.lineOpacity(v)) }
+        }
+        source.setGeoJson(EMPTY_COLLECTION)
     }
     // My own lines and land in my colours
     LaunchedEffect(style, state.myColorIndex) {

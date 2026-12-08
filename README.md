@@ -164,8 +164,13 @@ elsewhere or Back closes it.
 past moment: drag the time slider (it spans all seasons, with a mark at each
 month) and the land, the badges and the standings change to that minute; the
 date and time show in large type. The standings list only who had land or
-points then (and you). Letting go near a claim lands on it. **Play** moves one
-day per second and stops at now. The History pill stays in its place, filled
+points then (and you). Letting go near a claim lands on it. Each claim is a
+dot on the slider in its runner's color; claims too close to tell apart share
+one dot (in ink when they are of different players), and a ring marks a claim
+that took land from you. The buttons beside the slider jump to the previous or
+next claim. The claim reached by them, a drag or Play is outlined on the map
+in its runner's color for a moment. **Play** moves one day per second and
+stops at now. The History pill stays in its place, filled
 while history is open; tapping it again, **Back to now** (**Close** when
 already at now) or Back returns to the live map. Tap land there for its story up to that moment. Disputes and
 deleted runs count from the start, as they do for points.

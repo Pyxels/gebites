@@ -187,7 +187,12 @@ with its own leaderboard.
 - History (from the map): a time slider over all seasons with month marks
   shows land, badges and standings at any past moment (players without land
   or points then are left out, except you), with Play (one day per second)
-  and Back to now ("Close" when at now). The History pill keeps its place and
+  and Back to now ("Close" when at now). Each claim is a dot on the slider in
+  its claimer's color (claims too close to tell apart merge into one dot, in
+  ink when of several players), ringed when it took land from you. Previous
+  and next change jump from claim to claim; the claim reached by them, a drag
+  or Play is outlined on the map in its claimer's color for a moment (the last
+  one when several pass at once). The History pill keeps its place and
   shows selected while open; a tap closes history. Tapping land there tells its story up to that
   moment. Corrections apply here as for points: disputes and deletions count
   from the start.

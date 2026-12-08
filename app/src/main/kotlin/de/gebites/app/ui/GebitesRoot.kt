@@ -120,6 +120,7 @@ fun GebitesRoot(
             ui.playerView,
             playerCardSpace,
             ui.history?.render,
+            ui.history?.outline,
             ui.identity?.colorIndex,
             ui.homeReady,
         ) {
@@ -162,8 +163,8 @@ fun GebitesRoot(
                     )
                 }
 
-                // The land at the time shown (now until the first frame is made), without anything of now; the camera
-                // stays (still Home)
+                // The land at the time shown (now until the first frame is made), without anything of now, and the claim
+                // reached outlined for a moment; the camera stays (still Home)
                 Screen.History -> {
                     val story = ui.landStory
                     BoardMapState(
@@ -179,6 +180,7 @@ fun GebitesRoot(
                                 ?.first()
                                 ?.colorIndex ?: 0,
                         historic = true,
+                        reached = ui.history?.outline,
                     )
                 }
 

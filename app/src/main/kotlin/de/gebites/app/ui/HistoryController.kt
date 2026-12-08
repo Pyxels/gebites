@@ -2,6 +2,9 @@ package de.gebites.app.ui
 
 import de.gebites.app.guarded
 import de.gebites.app.run.ClaimState
+import de.gebites.app.ui.map.outlineFeatures
+import de.gebites.core.PlayerPalette
+import de.gebites.core.geo.GeoCodec
 import de.gebites.core.score.Season
 import de.gebites.core.territory.WorldHistory
 import kotlinx.coroutines.CoroutineScope
@@ -19,6 +22,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.transform
 import kotlinx.coroutines.launch
 
 /** Where history begins: the start of the first claim's season; null without claims. */
@@ -36,7 +40,7 @@ fun historyEndOf(
 /**
  * History's time and Play: [open], the time shown ([at], a whole minute within the span of [history] at [clock])
  * and [playing]. Play moves one step every [frameMs] while [canPlay] (history is on screen) and stops at the end.
- * Main thread only.
+ * Each move that passes or lands on a claim sets [reached] to it. Main thread only.
  */
 class HistoryController(
     private val scope: CoroutineScope,
@@ -48,23 +52,32 @@ class HistoryController(
     private val mutableOpen = MutableStateFlow(false)
     private val mutableAt = MutableStateFlow(0L)
     private val mutablePlaying = MutableStateFlow(false)
+    private val mutableReached = MutableStateFlow<ReachedClaim?>(null)
     private var playJob: Job? = null
+
+    /** The last reach id; from the clock, so a new process never repeats one the map remembers as played. */
+    private var reachId = clock()
 
     val open: StateFlow<Boolean> = mutableOpen.asStateFlow()
     val at: StateFlow<Long> = mutableAt.asStateFlow()
     val playing: StateFlow<Boolean> = mutablePlaying.asStateFlow()
+
+    /** The claim the last move reached (see [claimReached]), for the map to outline; null when opened or closed. */
+    val reached: StateFlow<ReachedClaim?> = mutableReached.asStateFlow()
 
     /** Opens at the end (now); nothing without a claim. */
     fun open() {
         val h = history()
         if (h.size == 0) return
         mutableAt.value = historyEndOf(h, clock())
+        mutableReached.value = null
         mutableOpen.value = true
     }
 
     /** Back to now: Play stops. */
     fun close() {
         stop()
+        mutableReached.value = null
         mutableOpen.value = false
     }
 
@@ -78,7 +91,29 @@ class HistoryController(
         stop()
         val h = history()
         val start = historyStartOf(h) ?: return
-        mutableAt.value = clampToRange(ms, start, historyEndOf(h, clock()))
+        moveTo(h, clampToRange(ms, start, historyEndOf(h, clock())))
+    }
+
+    /** Previous change: to the latest claim before the time shown; Play stops. Nothing when none is before. */
+    fun previousChange() {
+        val h = history()
+        changeBefore(mutableAt.value, h::indexAt, h::shownFrom)?.let(::scrubTo)
+    }
+
+    /** Next change: to the first claim after the time shown; Play stops. Nothing when none is after. */
+    fun nextChange() {
+        val h = history()
+        changeAfter(mutableAt.value, h.size, h::indexAt, h::shownFrom)?.let(::scrubTo)
+    }
+
+    /** Shows [ms] of [h], and the claim it passed or landed on as [reached]. */
+    private fun moveTo(
+        h: WorldHistory,
+        ms: Long,
+    ) {
+        val from = mutableAt.value
+        mutableAt.value = ms
+        claimReached(from, ms, h::indexAt, h::shownFrom)?.let { mutableReached.value = ReachedClaim(++reachId, h, it) }
     }
 
     /** Let go at [ms]: on the claim nearest within [toleranceMs] (from the minute it shows), else at [ms]. */
@@ -106,8 +141,9 @@ class HistoryController(
                 while (true) {
                     delay(frameMs)
                     if (!canPlay() || !mutableOpen.value) break
-                    val end = historyEndOf(history(), clock())
-                    mutableAt.value = playStep(mutableAt.value, end)
+                    val h = history()
+                    val end = historyEndOf(h, clock())
+                    moveTo(h, playStep(mutableAt.value, end))
                     if (mutableAt.value >= end) break
                 }
                 mutablePlaying.value = false
@@ -124,6 +160,9 @@ class HistoryController(
 
 /** History frames come at most this often (about 15 a second). */
 private const val FRAME_GAP_MS = 66L
+
+/** The claim reached is outlined at most this often while Play runs or a drag goes on. */
+private const val OUTLINE_GAP_MS = 300L
 
 /** The history slider's span, from [startMs] to [nowMs], with its season [marks]. */
 private class HistoryRange(
@@ -188,22 +227,70 @@ class HistoryView(
             }
         }
 
+    /** Every claim as a change on the slider, made off the main thread while history is open (empty while closed). */
+    private val changes: Flow<List<ClaimMark>> =
+        combine(shown, claimLog, owners) { open, state, owners ->
+            if (open) guarded("History changes", emptyList()) { historyChanges(state, owners) } else emptyList()
+        }.distinctUntilChanged()
+            .flowOn(Dispatchers.Default)
+            .conflate()
+
+    /**
+     * The land of the claim last reached as GeoJSON, made off the main thread at most every [OUTLINE_GAP_MS] (the
+     * newest reach then), so Play and drags do not redraw it every frame; null while closed or before a move reaches
+     * one. Made again (on a new collection) it keeps its reach id, so the map does not play it again.
+     */
+    private val outline: Flow<HistoryOutline?> =
+        combine(shown, controller.reached) { open, reached -> reached?.takeIf { open } }
+            .distinctUntilChanged()
+            .conflate()
+            .transform { reached ->
+                emit(
+                    reached?.let { r ->
+                        guarded("History outline", null) { outlineOf(r, claimLog.value, owners.value) }
+                    },
+                )
+                if (reached != null) delay(OUTLINE_GAP_MS)
+            }.flowOn(Dispatchers.Default)
+
     /** The map in history, null when it shows now. */
     val ui: Flow<HistoryUi?> =
         combine(
             shown,
             combine(controller.at, controller.playing, ::Pair),
             range,
-            frame,
-            standings,
-        ) { open, (at, play), range, frame, strip ->
+            combine(frame, standings, ::Pair),
+            combine(changes, outline, ::Pair),
+        ) { open, (at, play), range, (frame, strip), (changes, outline) ->
             if (!open || range == null) {
                 null
             } else {
-                HistoryUi(at, range.startMs, maxOf(range.nowMs, at), range.marks, play, frame?.render, strip)
+                HistoryUi(
+                    at,
+                    range.startMs,
+                    maxOf(range.nowMs, at),
+                    range.marks,
+                    play,
+                    frame?.render,
+                    strip,
+                    changes,
+                    outline,
+                )
             }
         }
 
     /** There is history to look at (the log has a claim). */
     val available: Flow<Boolean> = claimLog.map { it.history.size > 0 }.distinctUntilChanged()
+}
+
+/** The land of [reached] in its claimer's colour, from [state]; null when the log changed since it was reached. */
+private fun outlineOf(
+    reached: ReachedClaim,
+    state: ClaimState,
+    owners: Owners,
+): HistoryOutline? {
+    if (reached.history !== state.history || reached.index !in 0 until state.history.size) return null
+    val claim = state.claimsBySeq[state.history.seqAt(reached.index)] ?: return null
+    val color = PlayerPalette[owners.resolve(claim.playerId).colorIndex.mod(PlayerPalette.size)]
+    return HistoryOutline(reached.id, outlineFeatures(GeoCodec.fromCoords(claim.coordinates), color).toJson())
 }

@@ -240,6 +240,8 @@ fun rootActions(
                 onTogglePlay = vm.history::togglePlay,
                 onScrub = vm.history::scrubTo,
                 onScrubEnd = vm.history::scrubEnd,
+                onPreviousChange = vm.history::previousChange,
+                onNextChange = vm.history::nextChange,
                 onOpenRun = { nav.openRunDetail(it) },
                 onCloseLand = land::close,
             ),

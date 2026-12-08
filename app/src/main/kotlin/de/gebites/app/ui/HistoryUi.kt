@@ -20,8 +20,9 @@ data class SeasonMark(
 
 /**
  * The map in history: the time [atMs] shown on the slider from [startMs] (the first claim's season start) to [nowMs],
- * with the season [marks]; Play running ([playing]); the land and badges at that time ([render], null until the first
- * one is made) and the standings strip then ([strip], in the season of [atMs]).
+ * with the season [marks] and every claim as a change ([changes], in order); Play running ([playing]); the land and
+ * badges at that time ([render], null until the first one is made) and the standings strip then ([strip], in the
+ * season of [atMs]); the claim last reached ([outline]), outlined on the map for a moment.
  */
 @Immutable
 data class HistoryUi(
@@ -32,8 +33,16 @@ data class HistoryUi(
     val playing: Boolean,
     val render: TerritoryRender?,
     val strip: List<StandingUi>,
+    val changes: List<ClaimMark> = emptyList(),
+    val outline: HistoryOutline? = null,
 ) {
     val season: Season get() = Season.of(atMs)
+
+    /** A claim shows from before the minute shown: Previous change has somewhere to go. */
+    val hasPrevious: Boolean get() = changes.isNotEmpty() && changes.first().ms < floorMinute(atMs)
+
+    /** A claim shows from after the minute shown: Next change has somewhere to go. */
+    val hasNext: Boolean get() = changes.isNotEmpty() && changes.last().ms > floorMinute(atMs)
 }
 
 /** [ms] rounded down to its minute. */

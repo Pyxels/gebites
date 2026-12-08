@@ -120,4 +120,49 @@ class HistoryControllerTest {
                 assertTrue(h.indexAt(c.at.value) > i, "claim $i")
             }
         }
+
+    @Test
+    fun previousAndNextGoFromClaimToClaimAndStopAtTheEnds() =
+        runBlocking {
+            val h = historyOf(t0, t0 + 30_000, t0 + 60 * minute)
+            val c = controller({ h }, t0 + 120 * minute)
+            c.open()
+            c.previousChange()
+            assertEquals(t0 + 60 * minute, c.at.value)
+            // The first two show from the same minute: one stop
+            c.previousChange()
+            assertEquals(t0, c.at.value)
+            c.previousChange()
+            assertEquals(t0, c.at.value)
+            c.nextChange()
+            assertEquals(t0 + 60 * minute, c.at.value)
+            c.nextChange()
+            assertEquals(t0 + 60 * minute, c.at.value)
+        }
+
+    @Test
+    fun aMoveReachesTheLastClaimItPassedOrLandedOn() =
+        runBlocking {
+            val h = historyOf(t0, t0 + 10 * minute, t0 + 20 * minute)
+            val c = controller({ h }, t0 + 60 * minute)
+            c.open()
+            assertEquals(null, c.reached.value)
+            // Back past all three: the first one taken back
+            c.scrubTo(t0 - minute)
+            assertEquals(0, c.reached.value?.index)
+            // On past the first two in one go: only the second
+            c.scrubTo(t0 + 15 * minute)
+            assertEquals(1, c.reached.value?.index)
+            // Between claims nothing new is reached
+            val before = c.reached.value
+            c.scrubTo(t0 + 16 * minute)
+            assertTrue(before === c.reached.value)
+            // A step on lands on the third claim, a step back on the second
+            c.nextChange()
+            assertEquals(2, c.reached.value?.index)
+            c.previousChange()
+            assertEquals(1, c.reached.value?.index)
+            c.close()
+            assertEquals(null, c.reached.value)
+        }
 }

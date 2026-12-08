@@ -37,7 +37,19 @@ class BoardStyleTest {
     fun theAppFindsItsLayersAndSources() {
         // Set from BoardMap: the sources it fills and the layers it restyles
         val filled =
-            listOf("track", "me", "runs", "live-loops", "pending", "focus", "lost", "selected", "territory", "badges")
+            listOf(
+                "track",
+                "me",
+                "runs",
+                "live-loops",
+                "pending",
+                "focus",
+                "lost",
+                "selected",
+                "reached",
+                "territory",
+                "badges",
+            )
         filled.forEach { assertTrue(it in sources, "no source $it") }
         val restyled =
             listOf(
@@ -52,6 +64,8 @@ class BoardStyleTest {
                 "pending-fill",
                 "me-halo",
                 "me-dot",
+                "reached-casing",
+                "reached-line",
             )
         val ids = layers.map { it.str("id") }.toSet()
         restyled.forEach { assertTrue(it in ids, "no layer $it") }

@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -17,22 +18,29 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
@@ -55,6 +63,7 @@ import de.gebites.app.ui.theme.blocksMap
 import de.gebites.app.ui.theme.boardCard
 import de.gebites.app.ui.theme.boardText
 import de.gebites.app.ui.theme.flatShadow
+import de.gebites.core.PlayerPalette
 import java.time.Month
 import java.time.format.TextStyle
 import java.util.Locale
@@ -70,9 +79,22 @@ private val SnapDistance = 8.dp
 /** Month names under the ticks only when a month gets this much track; January always shows its year. */
 private val MonthLabelRoom = 28.dp
 
+/** A claim's dot on the track, a dot of merged claims, the white halo around each and the ring of land taken from me. */
+private val ChangeDotRadius = 3.dp
+private val MergedDotRadius = 3.5.dp
+private val ChangeDotHalo = 1.25.dp
+private val ChangeRingGap = 1.dp
+private val ChangeRingWidth = 1.25.dp
+
+/**
+ * Dots are at least this far apart (centre to centre), so two dots with their halos never overlap. A ring may touch its
+ * neighbour's halo: keeping room for rings too merged most claims of a month into ink dots and lost their colours.
+ */
+private val DotGap = (MergedDotRadius + ChangeDotHalo) * 2
+
 /**
  * The map in history: the standings strip at the time shown, that time's season and the History pill (selected, as
- * on the map) with [feedback] in feedback mode, the message, and the panel with the date, "Back to now" ("Close" at now), Play and the time slider; a land story's card sits above the panel.
+ * on the map) with [feedback] in feedback mode, the message, and the panel with the date, "Back to now" ("Close" at now), Play, the previous and next change and the time slider; a land story's card sits above the panel.
  */
 @Composable
 fun HistoryScreen(
@@ -119,11 +141,17 @@ class HistoryActions(
     val onScrub: (Long) -> Unit,
     /** Let go at a time, with how near (in ms) a claim must be to snap to it. */
     val onScrubEnd: (Long, Long) -> Unit,
+    /** To the claim before or after the time shown. */
+    val onPreviousChange: () -> Unit,
+    val onNextChange: () -> Unit,
     val onOpenRun: (String) -> Unit,
     val onCloseLand: () -> Unit,
 )
 
-/** The date and time shown, "Back to now" (or "Close" at now), Play or Pause, and the slider. */
+/**
+ * The date and time shown, "Back to now" (or "Close" at now), Play or Pause, and the slider between the previous and
+ * the next change.
+ */
 @Composable
 private fun HistoryPanel(
     history: HistoryUi,
@@ -179,9 +207,22 @@ private fun HistoryPanel(
                 }
             }
         }
-        Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(verticalAlignment = Alignment.Top) {
             PlayButton(history.playing, actions.onTogglePlay)
+            Spacer(Modifier.width(6.dp))
+            StepButton(
+                R.drawable.ic_skip_previous,
+                stringResource(R.string.history_previous_change),
+                history.hasPrevious,
+                actions.onPreviousChange,
+            )
             HistorySlider(history, actions.onScrub, actions.onScrubEnd, Modifier.weight(1f))
+            StepButton(
+                R.drawable.ic_skip_next,
+                stringResource(R.string.history_next_change),
+                history.hasNext,
+                actions.onNextChange,
+            )
         }
     }
 }
@@ -213,9 +254,46 @@ private fun PlayButton(
 }
 
 /**
+ * A small round button (48 dp to touch, a 36 dp circle in ground grey) with [icon] described by [description]: to the
+ * previous or next change. Faded and off while [enabled] is false (at the first or last claim).
+ */
+@Composable
+private fun StepButton(
+    icon: Int,
+    description: String,
+    enabled: Boolean,
+    onClick: () -> Unit,
+) {
+    val colors = LocalGebitesColors.current
+    Box(
+        Modifier
+            .size(48.dp)
+            .clip(CircleShape)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            Modifier
+                .size(36.dp)
+                .background(colors.ground, CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                painterResource(icon),
+                contentDescription = description,
+                modifier = Modifier.size(20.dp),
+                tint = if (enabled) colors.ink else colors.ink.copy(alpha = 0.3f),
+            )
+        }
+    }
+}
+
+/**
  * The time slider from the first season's start to now: the track filled up to the time shown, a tick at each
- * season start with month names where they fit (the year at January), and the thumb. A tap or a drag moves the time; letting go snaps to
- * a claim within [SnapDistance].
+ * season start with month names where they fit (the year at January), a dot at each claim in its claimer's colour
+ * (close ones merged, see [mergeChanges]; ringed when it took land from me), and the thumb. The dots are drawn only,
+ * the slider tells its time as before. A tap or a drag moves the time; letting go snaps to a claim within
+ * [SnapDistance].
  */
 @Composable
 private fun HistorySlider(
@@ -233,10 +311,21 @@ private fun HistorySlider(
     val fraction = ((history.atMs - history.startMs).toFloat() / span).coerceIn(0f, 1f)
     val description = stringResource(R.string.history_slider)
     val shown = "${formatDay(history.atMs)}, ${formatClock(history.atMs)}"
+    var widthPx by remember { mutableIntStateOf(0) }
+    val density = LocalDensity.current
+    // Merged again only when the claims, the span or the width change, not at each move of the thumb
+    val dots =
+        remember(history.changes, history.startMs, history.nowMs, widthPx, density) {
+            with(density) {
+                val track = widthPx - 2 * ThumbRadius.toPx()
+                mergeChanges(history.changes, history.startMs, history.nowMs, track, DotGap.toPx())
+            }
+        }
     Canvas(
         modifier
             .fillMaxWidth()
             .height(56.dp)
+            .onSizeChanged { widthPx = it.width }
             .semantics {
                 contentDescription = description
                 stateDescription = shown
@@ -265,7 +354,7 @@ private fun HistorySlider(
                 }
             },
     ) {
-        drawSlider(history, fraction, colors, measurer)
+        drawSlider(history, fraction, dots, colors, measurer)
     }
 }
 
@@ -287,6 +376,7 @@ private class SliderScale(
 private fun DrawScope.drawSlider(
     history: HistoryUi,
     fraction: Float,
+    dots: List<ChangeDot>,
     colors: GebitesColors,
     measurer: TextMeasurer,
 ) {
@@ -330,6 +420,20 @@ private fun DrawScope.drawSlider(
         val left = (x - text.size.width / 2f).coerceIn(0f, size.width - text.size.width)
         // Below the thumb, so it never covers a name
         drawText(text, colors.inkSecondary, Offset(left, trackY + pad + 4.dp.toPx()))
+    }
+    // A dot per claim (or per close claims merged) in the claimer's colour, ink for several players, ringed when it
+    // took land from me
+    val halo = ChangeDotHalo.toPx()
+    for (dot in dots) {
+        val r = (if (dot.count > 1) MergedDotRadius else ChangeDotRadius).toPx()
+        val c = Offset(pad + dot.x, trackY)
+        drawCircle(colors.surface, r + halo, c)
+        val fill = dot.colorIndex?.let { Color(PlayerPalette[it.mod(PlayerPalette.size)].base) } ?: colors.ink
+        drawCircle(fill, r, c)
+        if (dot.ring) {
+            val ringW = ChangeRingWidth.toPx()
+            drawCircle(colors.ink, r + halo + ChangeRingGap.toPx() + ringW / 2, c, style = Stroke(ringW))
+        }
     }
     // The thumb: white with a primary ring and the flat shadow
     val cx = pad + width * fraction

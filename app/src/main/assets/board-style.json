@@ -78,6 +78,14 @@
         "features": []
       }
     }
+,
+    "reached": {
+      "type": "geojson",
+      "data": {
+        "type": "FeatureCollection",
+        "features": []
+      }
+    }
   },
   "layers": [
     {
@@ -675,6 +683,35 @@
           "base"
         ],
         "line-width": 4
+      }
+    },
+    {
+      "id": "reached-casing",
+      "type": "line",
+      "source": "reached",
+      "layout": {
+        "line-cap": "round",
+        "line-join": "round"
+      },
+      "paint": {
+        "line-color": "#FFFFFF",
+        "line-width": 9
+      }
+    },
+    {
+      "id": "reached-line",
+      "type": "line",
+      "source": "reached",
+      "layout": {
+        "line-cap": "round",
+        "line-join": "round"
+      },
+      "paint": {
+        "line-color": [
+          "get",
+          "base"
+        ],
+        "line-width": 5
       }
     },
     {
