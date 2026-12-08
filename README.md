@@ -105,7 +105,10 @@ Zoomed out, small land shows without a badge. From street level faint streets
 show over the land, and closer in the names of the main streets. Your own
 tracks and the land of runs not uploaded yet are drawn in your colour. The
 app is upright only (portrait). The strip of standings at the top opens the
-full standings with a tap on any card. You are "You" everywhere, in your
+full standings with a tap on any card. Above this month's rows a graph shows
+everyone's points since the 1st, a line per player in their colour with the
+name at its end (yours thicker); touch or drag on it to read everyone's points
+at that time. You are "You" everywhere, in your
 colour: your card in the strip and the standings, your badges on the map and
 in the land story.
 

@@ -4,6 +4,7 @@
     <string name="season_pill">%1$s season</string>
     <string name="your_land">your land</string>
     <string name="standings">Standings</string>
+    <string name="standings_graph">Points this month per player. Touch to see everyone\'s points at that time.</string>
     <string name="back">Back</string>
     <string name="points_unit">pts</string>
     <plurals name="season_ends_in_days">

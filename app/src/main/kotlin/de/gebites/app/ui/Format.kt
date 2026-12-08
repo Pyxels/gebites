@@ -128,6 +128,15 @@ fun formatClock(ms: Long): String = ClockFormat.format(Instant.ofEpochMilli(ms).
 private val ShortDayFormat = DateTimeFormatter.ofPattern("MMM d", Locale.ENGLISH)
 private val YearDayFormat = DateTimeFormatter.ofPattern("MMM d, yyyy", Locale.ENGLISH)
 
+/** A day and time of day in [zone], for example "Dec 6, 20:47". */
+fun formatDayClock(
+    ms: Long,
+    zone: ZoneId = ZoneId.systemDefault(),
+): String {
+    val at = Instant.ofEpochMilli(ms).atZone(zone)
+    return "${ShortDayFormat.format(at)}, ${ClockFormat.format(at)}"
+}
+
 /** A hold that ended within this of its start shows times on both ends, even across midnight. */
 private const val SHORT_HOLD_MS = 24 * 60 * 60_000L
 

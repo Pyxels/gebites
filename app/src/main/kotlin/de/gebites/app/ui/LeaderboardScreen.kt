@@ -54,7 +54,8 @@ private val OwnRowShape = RoundedCornerShape(14.dp)
  * The standings: the current season with all rows, then completed seasons, collapsed until tapped (last month says
  * "provisional" for its first 48 hours). Opened at a past season ([focusSeason], from the season wrap-up), that one
  * starts expanded and scrolled to. The gear in the header opens the settings. Pulling down syncs ([refreshing] while
- * it runs). A row of the current season opens that player's view on the map ([onOpenPlayer]; my own row mine).
+ * it runs). The current season shows its points over the month as a graph; a row of it opens that player's view on
+ * the map ([onOpenPlayer]; my own row mine).
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -89,7 +90,7 @@ fun LeaderboardScreen(
                 contentPadding = padding,
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                item(key = "current") { CurrentSeasonCard(score.current, score.nowMs, onOpenPlayer) }
+                item(key = "current") { CurrentSeasonCard(score.current, score.nowMs, score.graph, onOpenPlayer) }
                 item(key = "past") {
                     Text(
                         stringResource(R.string.past_seasons),
@@ -120,10 +121,12 @@ fun LeaderboardScreen(
     }
 }
 
+/** The current season: its days left, the [graph] of points so far (when there is one), and all rows. */
 @Composable
 private fun CurrentSeasonCard(
     season: SeasonUi,
     nowMs: Long,
+    graph: SeasonGraphUi?,
     onOpenPlayer: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -146,6 +149,7 @@ private fun CurrentSeasonCard(
             style = MaterialTheme.typography.bodyMedium,
             color = colors.inkSecondary,
         )
+        if (graph != null) StandingsGraph(graph, Modifier.padding(vertical = 8.dp))
         if (season.rows.isEmpty()) {
             Text(
                 stringResource(R.string.standings_empty),

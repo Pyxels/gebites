@@ -201,7 +201,12 @@ with its own leaderboard.
   heading; the first run of a group lists every partner, with a dispute per
   partner); the dispute names who keeps the overlap.
 - Leaderboard: this month's full standings (a tap on a row opens that
-  player's view on the map), past months (last month marked
+  player's view on the map) under a graph of the month's points so far: one
+  line per player in their color, named at its end ("You" for me, my line
+  thicker; with more than 6 players the others lighter), over the days of the
+  month; touching or dragging shows everyone's points at that time, most
+  first. It is hidden while nobody has points yet or the month is minutes old.
+  Past months (last month marked
   "provisional" until it is final), a button to the settings. Opened from the
   wrap-up or its notification, that month shows expanded.
 - Settings: your name, color (the only place to change it; the chips show who

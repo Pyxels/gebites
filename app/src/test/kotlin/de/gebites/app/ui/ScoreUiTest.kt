@@ -1,10 +1,14 @@
 package de.gebites.app.ui
 
+import de.gebites.core.score.Scoring
 import de.gebites.core.score.Season
+import de.gebites.core.score.shownTenths
 import de.gebites.core.territory.TimelineEntry
 import java.time.Instant
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class ScoreUiTest {
@@ -103,5 +107,116 @@ class ScoreUiTest {
         assertEquals(Season(2026, 11), Season.of(t0 + 3 * day))
         val dec = historyStrip(timeline, t0 + 16 * day, "me", ::owner)
         assertTrue(dec.first().pointsTenths > 0)
+    }
+
+    private val dec = Season(2026, 12)
+    private val minute = 60_000L
+    private val hour = 60 * minute
+    private val day = 24 * hour
+
+    @Test
+    fun graphIsExactAtEveryClaimAndNow() {
+        val start = dec.startMs
+        val timeline =
+            listOf(
+                // Held since November: counts from the season start
+                TimelineEntry(start - 3 * day, mapOf("a" to 20_000.0)),
+                TimelineEntry(start + 2 * day + 30_000, mapOf("a" to 20_000.0, "me" to 10_000.0)),
+                TimelineEntry(start + 5 * day + 7 * minute, mapOf("a" to 5_000.0, "b" to 40_000.0, "me" to 10_000.0)),
+            )
+        val now = start + 9 * day + 3 * hour + 42_000
+        val owners = listOf(owner("a"), owner("me"), owner("b"), owner("c"))
+        val graph = assertNotNull(seasonGraph(timeline, dec, now, owners))
+        // Start, the two claim minutes in the season, and the last scored minute
+        assertEquals(
+            listOf(start, start + 2 * day, start + 5 * day + 7 * minute, start + 9 * day + 3 * hour),
+            graph.timesMs,
+        )
+        // Cleo has no points and is left out; I am never left out
+        assertEquals(listOf("a", "me", "b"), graph.lines.map { it.owner.id })
+        // At each sample the points are the standings then, to the minute
+        for ((i, t) in graph.timesMs.withIndex()) {
+            val standings = Scoring.standings(timeline, dec, t)
+            for (line in graph.lines) {
+                val exact = standings.rows.firstOrNull { it.playerId == line.owner.id }?.exactPoints ?: 0.0
+                assertEquals(exact, line.points[i], 1e-9)
+            }
+        }
+        // 2 ha for 2 days, and straight in between: 1 point after half a day
+        assertEquals(4.0, graph.lines[0].points[1], 1e-9)
+        assertEquals(1.0, graph.pointsAt(start + day / 2).first { it.first.id == "a" }.second, 1e-9)
+        // Within a straight piece every minute is exact too
+        val mid = start + 7 * day + 11 * minute
+        val then = Scoring.standings(timeline, dec, mid)
+        for ((owner, points) in graph.pointsAt(mid)) {
+            assertEquals(then.rows.first { it.playerId == owner.id }.exactPoints, points, 1e-9)
+        }
+        // Most first
+        assertEquals(listOf("b", "a", "me"), graph.pointsAt(now).map { it.first.id })
+        // Days 1 to 10 so far, from midnight in Berlin
+        assertEquals(10, graph.dayStartsMs.size)
+        assertEquals(start, graph.dayStartsMs.first())
+        assertEquals(Instant.parse("2026-12-09T23:00:00Z").toEpochMilli(), graph.dayStartsMs.last())
+        assertTrue(graph.yTicks.last() >= graph.lines.maxOf { it.points.last() })
+    }
+
+    @Test
+    fun graphMatchesTheShownScore() {
+        val start = dec.startMs
+        val timeline =
+            listOf(
+                TimelineEntry(start + hour, mapOf("me" to 12_345.0)),
+                // A clock that went backwards counts from the claim before
+                TimelineEntry(start + 50 * minute, mapOf("me" to 2_000.0, "a" to 70_000.0)),
+                TimelineEntry(start + 3 * day, mapOf("me" to 90_000.0, "a" to 70_000.0)),
+            )
+        val now = start + 4 * day + 17 * minute
+        val score = buildScoreUi(timeline, now, "me", ::owner, setOf("a", "b"))
+        val graph = assertNotNull(score.graph)
+        assertEquals(listOf(start, start + hour, start + 3 * day, start + 4 * day + 17 * minute), graph.timesMs)
+        for (row in score.current.rows.filter { it.pointsTenths > 0 }) {
+            val line = graph.lines.first { it.owner.id == row.owner.id }
+            assertEquals(row.pointsTenths, shownTenths(line.points.last()))
+        }
+        assertEquals(setOf("me", "a"), graph.lines.map { it.owner.id }.toSet())
+    }
+
+    @Test
+    fun noGraphWithNothingToDraw() {
+        val start = dec.startMs
+        val owners = listOf(owner("me"), owner("a"))
+        // Nobody holds land
+        assertNull(seasonGraph(emptyList(), dec, start + 5 * day, owners))
+        assertNull(buildScoreUi(emptyList(), start + 5 * day, "me", ::owner).graph)
+        // Land only from later in the month on
+        val later = listOf(TimelineEntry(start + 6 * day, mapOf("a" to 10_000.0)))
+        assertNull(seasonGraph(later, dec, start + 6 * day, owners))
+        assertNotNull(seasonGraph(later, dec, start + 6 * day + 10 * minute, owners))
+        // Land held, but the season is only minutes old
+        val held = listOf(TimelineEntry(start - day, mapOf("a" to 10_000.0)))
+        assertNull(seasonGraph(held, dec, start + 4 * minute + 59_999, owners))
+        assertNotNull(seasonGraph(held, dec, start + 5 * minute, owners))
+    }
+
+    @Test
+    fun ticksAreRoundSteps() {
+        assertEquals(listOf(0.0, 50.0, 100.0), graphTicks(100.0))
+        assertEquals(listOf(0.0, 50.0, 100.0, 150.0), graphTicks(101.0))
+        assertEquals(listOf(0.0, 2.0, 4.0, 6.0), graphTicks(5.5))
+        assertEquals(listOf(0.0, 500.0, 1_000.0, 1_500.0), graphTicks(1_284.0))
+        // Never finer than one decimal
+        assertEquals(listOf(0.0, 0.1), graphTicks(0.04))
+    }
+
+    @Test
+    fun labelsSpreadApart() {
+        // Far enough apart: unmoved
+        assertEquals(listOf(10f, 50f, 90f), spreadLabels(listOf(10f, 50f, 90f), 12f, 0f, 100f))
+        // Two that collide move apart, the others stay
+        assertEquals(listOf(50f, 62f, 10f), spreadLabels(listOf(50f, 52f, 10f), 12f, 0f, 100f))
+        // At the bottom they push up instead of off the chart
+        assertEquals(listOf(88f, 100f, 76f), spreadLabels(listOf(100f, 100f, 99f), 12f, 0f, 100f))
+        // Never above the top while there is room
+        assertEquals(listOf(0f, 12f), spreadLabels(listOf(-5f, 0f), 12f, 0f, 100f))
     }
 }
