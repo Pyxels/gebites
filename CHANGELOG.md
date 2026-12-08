@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.0](https://github.com/Pyxels/gebites/compare/v0.5.0...v0.6.0) (2026-12-08)
+
+
+### Features
+
+* **map:** list the land others took in the player view ([3aa3cbf](https://github.com/Pyxels/gebites/commit/3aa3cbfa50f6d260d05dd7a42d18155efb486be0))
+
 ## [0.5.0](https://github.com/Pyxels/gebites/compare/v0.4.1...v0.5.0) (2026-12-08)
 
 
