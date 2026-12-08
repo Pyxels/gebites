@@ -3,8 +3,10 @@ package de.gebites.app.ui.map
 import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
+import android.graphics.PointF
 import android.graphics.RectF
 import android.location.LocationManager
+import android.os.SystemClock
 import android.view.Gravity
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.tween
@@ -36,6 +38,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import de.gebites.app.feedback.MapCapture
 import de.gebites.app.ui.HistoryOutline
 import de.gebites.app.ui.MapFrame
+import de.gebites.app.ui.PickTarget
 import de.gebites.app.ui.argbToHex
 import de.gebites.core.PlayerPalette
 import de.gebites.core.RecordedRun
@@ -69,6 +72,12 @@ private const val FOLLOW_ANIMATION_MS = 500
 private const val LAST_KNOWN_ZOOM = 15.0
 private const val COUNTRY_ZOOM = 5.0
 private const val SINGLE_SPOT_ZOOM = 16.0
+
+/** Picking a landmark spot zooms in at least this far, so 300 m show clearly. */
+private const val PICK_ZOOM = 15.0
+
+/** While the camera moves in picking mode, the pin's spot is told at most this often. */
+private const val PICK_REPORT_MS = 150L
 
 /** A run whose extent is below this (in degrees) is shown at [SINGLE_SPOT_ZOOM] around its centre. */
 private const val MIN_BOUNDS_DEG = 1e-4
@@ -116,7 +125,8 @@ enum class MapMode { Home, Recording, Summary, Detail }
  * its card ([frameBottom]). In history ([historic]) the [territory] is the land at the time shown, and nothing of now (saved runs, pending and lost land) is drawn;
  * the claim reached there ([reached]) shows outlined in its claimer's colours for a moment. The [landmarks] draw
  * above the land and its badges (those of then in history), dimmed like the badges. My own
- * lines and land (track, position, live loops, pending land, saved runs) take the colours of [myColorIndex].
+ * lines and land (track, position, live loops, pending land, saved runs) take the colours of [myColorIndex]. While
+ * [picking] a landmark spot the [pickCircles] show around the landmarks and the camera goes to each [pickTarget].
  */
 @Immutable
 data class BoardMapState(
@@ -156,6 +166,14 @@ data class BoardMapState(
     /** The runs and the land are loaded: the home camera waits for it (see [homeCameraAction]). */
     val cameraReady: Boolean = true,
     val landmarks: LandmarkRender = LandmarkRender.EMPTY,
+    /** Picking a spot for a landmark: the map reports its centre (under the pin) as it moves. */
+    val picking: Boolean = false,
+    /** Where the camera goes while picking, once per key (the spot long pressed, my location). */
+    val pickTarget: PickTarget? = null,
+    /** The circles around the landmarks while picking, as GeoJSON. */
+    val pickCircles: String = EMPTY_COLLECTION,
+    /** Raised while picking when the map should tell its centre again. */
+    val pickRead: Int = 0,
 ) {
     val recording: Boolean get() = mode == MapMode.Recording
 }
@@ -165,7 +183,10 @@ data class BoardMapState(
  * Board style. While recording with [follow], the camera follows each new fix; a pan or zoom calls [onGesture], a
  * tap (not a pan) [onTap] with its position and either the key of the badge tapped or the id of the landmark tapped,
  * whichever is nearer (each the nearest within [BADGE_TAP_SLOP]; both null off them). [capture] holds the map while it is shown, for
- * feedback pictures.
+ * feedback pictures. A long press calls [onLongPress] with its position. While [BoardMapState.picking] the map calls
+ * [onCentre] with the position at its centre when the camera comes to rest (settled) and at most every
+ * [PICK_REPORT_MS] while it moves, and [onReachTarget] once it went to a [BoardMapState.pickTarget] (so a new map
+ * view does not go there again).
  *
  * At home the camera follows [homeCameraAction]: it frames the [BoardMapState.cameraRun] (all land without one) when
  * the map first shows and for a newer run; else it stays where it was at home, also after another screen, a new map
@@ -179,6 +200,9 @@ fun BoardMap(
     modifier: Modifier = Modifier,
     capture: MapCapture? = null,
     onTap: (lon: Double, lat: Double, badge: String?, landmark: String?) -> Unit = { _, _, _, _ -> },
+    onLongPress: (lon: Double, lat: Double) -> Unit = { _, _ -> },
+    onCentre: (lon: Double, lat: Double, settled: Boolean) -> Unit = { _, _, _ -> },
+    onReachTarget: (key: Long) -> Unit = {},
 ) {
     val context = LocalContext.current
     val density = LocalDensity.current
@@ -187,6 +211,10 @@ fun BoardMap(
     val currentOnGesture by rememberUpdatedState(onGesture)
     val currentOnTap by rememberUpdatedState(onTap)
     val currentMode by rememberUpdatedState(state.mode)
+    val currentOnLongPress by rememberUpdatedState(onLongPress)
+    val currentOnCentre by rememberUpdatedState(onCentre)
+    val currentOnTargetApplied by rememberUpdatedState(onReachTarget)
+    val currentPicking by rememberUpdatedState(state.picking)
     // The camera at home (see saveCamera), what it last framed there and whether the player moved it since, kept
     // across screens, a new map view and a new process
     var homeCamera by rememberSaveable { mutableStateOf<DoubleArray?>(null) }
@@ -219,6 +247,22 @@ fun BoardMap(
                             val p = m.cameraPosition
                             homeCamera = saveCamera(p)
                         }
+                        if (currentPicking) {
+                            centreOf(m, this)?.let { currentOnCentre(it.longitude, it.latitude, true) }
+                        }
+                    }
+                    // While the camera moves the pin's spot follows, but not with every frame
+                    var reportedAt = 0L
+                    m.addOnCameraMoveListener {
+                        val now = SystemClock.uptimeMillis()
+                        if (currentPicking && now - reportedAt >= PICK_REPORT_MS) {
+                            reportedAt = now
+                            centreOf(m, this)?.let { currentOnCentre(it.longitude, it.latitude, false) }
+                        }
+                    }
+                    m.addOnMapLongClickListener { point ->
+                        currentOnLongPress(point.longitude, point.latitude)
+                        true
                     }
                     val slop = with(density) { BADGE_TAP_SLOP.toPx() }
                     m.addOnMapClickListener { point ->
@@ -412,6 +456,35 @@ fun BoardMap(
         markersUnused.clear()
         markersUnused += markerImages - wanted
     }
+    // Picking a landmark spot: the circles around the landmarks, the centre at once (the pin stands on it), and the
+    // camera to each spot asked for, without the home padding so the centre is the pin's
+    LaunchedEffect(style, state.pickCircles, state.picking) {
+        val s = style ?: return@LaunchedEffect
+        s
+            .getSourceAs<GeoJsonSource>(
+                "pick-circles",
+            )?.setGeoJson(if (state.picking) state.pickCircles else EMPTY_COLLECTION)
+    }
+    // The centre once on entering, and again each time it is asked for (after the sheet closed)
+    LaunchedEffect(map, state.picking, state.pickRead) {
+        val m = map ?: return@LaunchedEffect
+        if (state.picking) centreOf(m, mapView)?.let { currentOnCentre(it.longitude, it.latitude, true) }
+    }
+    val pickTarget = state.pickTarget
+    LaunchedEffect(map, style, pickTarget?.key) {
+        val m = map ?: return@LaunchedEffect
+        if (style == null || pickTarget == null || !state.picking) return@LaunchedEffect
+        val camera =
+            CameraPosition
+                .Builder()
+                .target(LatLng(pickTarget.lat, pickTarget.lon))
+                .zoom(maxOf(m.cameraPosition.zoom, PICK_ZOOM))
+                .padding(DoubleArray(4))
+                .build()
+        m.animateCamera(CameraUpdateFactory.newCameraPosition(camera), FOLLOW_ANIMATION_MS)
+        userMoved = true
+        currentOnTargetApplied(pickTarget.key)
+    }
 
     val lastFix = state.track.lastOrNull()
     LaunchedEffect(style, lastFix, follow, state.recording) {
@@ -431,11 +504,22 @@ fun BoardMap(
             .isNotEmpty()
     val systemTop = WindowInsets.statusBars.getTop(density)
     val atHome = state.mode == MapMode.Home && !state.historic
-    LaunchedEffect(style, atHome, state.cameraReady, runStart, hasLand) {
+    // Never while picking a landmark spot: the camera is the player's (and the pin's) then
+    val framesHome = atHome && !state.picking
+    LaunchedEffect(style, framesHome, state.cameraReady, runStart, hasLand) {
         val m = map ?: return@LaunchedEffect
         if (style == null) return@LaunchedEffect
         val saved = homeCamera
-        when (homeCameraAction(atHome && state.cameraReady, homeFramed, runStart, hasLand, userMoved, saved != null)) {
+        when (
+            homeCameraAction(
+                framesHome && state.cameraReady,
+                homeFramed,
+                runStart,
+                hasLand,
+                userMoved,
+                saved != null,
+            )
+        ) {
             HomeCameraAction.Leave -> {
                 return@LaunchedEffect
             }
@@ -519,6 +603,15 @@ fun BoardMap(
     }
 
     AndroidView(factory = { mapView }, modifier = modifier)
+}
+
+/** The position at the centre of [view] (under the picking pin); null before the map has a size. */
+private fun centreOf(
+    map: MapLibreMap,
+    view: MapView,
+): LatLng? {
+    if (view.width <= 0 || view.height <= 0) return null
+    return map.projection.fromScreenLocation(PointF(view.width / 2f, view.height / 2f))
 }
 
 /**
@@ -711,14 +804,36 @@ private fun fallbackCamera(context: Context): CameraUpdate {
     return CameraUpdateFactory.newLatLngZoom(GERMANY, COUNTRY_ZOOM)
 }
 
-private fun lastKnownGps(context: Context): LatLng? {
-    val granted =
-        ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) ==
-            PackageManager.PERMISSION_GRANTED
-    if (!granted) return null
+/** Whether the app may use the location, precise or approximate. */
+internal fun hasLocationPermission(context: Context): Boolean =
+    listOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION).any {
+        ContextCompat.checkSelfPermission(context, it) == PackageManager.PERMISSION_GRANTED
+    }
+
+private fun lastKnownGps(context: Context): LatLng? = lastKnown(context, LocationManager.GPS_PROVIDER)
+
+/** The newest last known position of the GPS and the network provider ("my location" while picking); null without. */
+internal fun lastKnownLocation(context: Context): LatLng? {
+    val fixes =
+        listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER).mapNotNull { provider ->
+            lastKnownFix(context, provider)
+        }
+    return fixes.maxByOrNull { it.time }?.let { LatLng(it.latitude, it.longitude) }
+}
+
+private fun lastKnown(
+    context: Context,
+    provider: String,
+): LatLng? = lastKnownFix(context, provider)?.let { LatLng(it.latitude, it.longitude) }
+
+private fun lastKnownFix(
+    context: Context,
+    provider: String,
+): android.location.Location? {
+    if (!hasLocationPermission(context)) return null
     val manager = context.getSystemService(LocationManager::class.java) ?: return null
     return try {
-        manager.getLastKnownLocation(LocationManager.GPS_PROVIDER)?.let { LatLng(it.latitude, it.longitude) }
+        manager.getLastKnownLocation(provider)
     } catch (_: SecurityException) {
         null
     } catch (_: IllegalArgumentException) {

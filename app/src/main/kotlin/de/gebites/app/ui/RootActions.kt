@@ -54,6 +54,25 @@ class NavActions(
     val onCloseLandmark: () -> Unit,
 )
 
+/** Proposing a landmark: picking its spot (see [LandmarkProposeController]), then the sheet. */
+class ProposeActions(
+    /** A long press on the map: picking mode there (on the Map screen with no card open). */
+    val onLongPress: (lon: Double, lat: Double) -> Unit,
+    /** "Propose a landmark" on a landmark's card: picking mode where the map is. */
+    val onOpen: () -> Unit,
+    /** The map's centre, under the pin, moved; [settled] when the camera came to rest. */
+    val onMoved: (lon: Double, lat: Double, settled: Boolean) -> Unit,
+    /** The map went to the camera target of that key. */
+    val onTargetApplied: (Long) -> Unit,
+    val onMyLocation: (lon: Double, lat: Double) -> Unit,
+    val onCancel: () -> Unit,
+    val onPlace: () -> Unit,
+    val onName: (String) -> Unit,
+    val onIcon: (String) -> Unit,
+    val onPropose: () -> Unit,
+    val onCloseSheet: () -> Unit,
+)
+
 /** What the Import screen does. */
 class ImportActions(
     val onChooseGpx: () -> Unit,
@@ -130,6 +149,7 @@ class RootActions(
     val history: HistoryActions,
     val app: AppActions,
     val garmin: GarminActions,
+    val propose: ProposeActions,
 )
 
 /**
@@ -273,6 +293,20 @@ fun rootActions(
                 onCheckNow = vm.garmin::checkNow,
                 onRemoveKey = vm.garmin::removeKey,
                 onOpenUrl = system.onOpenUrl,
+            ),
+        propose =
+            ProposeActions(
+                onLongPress = vm.propose::longPress,
+                onOpen = vm.propose::openHere,
+                onMoved = vm.propose::moved,
+                onTargetApplied = vm.propose::targetApplied,
+                onMyLocation = vm.propose::centreOn,
+                onCancel = vm.propose::cancel,
+                onPlace = vm.propose::place,
+                onName = vm.propose::setName,
+                onIcon = vm.propose::setIcon,
+                onPropose = vm.propose::propose,
+                onCloseSheet = vm.propose::closeSheet,
             ),
     )
 }

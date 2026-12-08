@@ -822,11 +822,18 @@ class GameService(
             next.stateAt(now)
         }
 
-    /** The approved landmarks and the pending proposals with their votes, oldest proposal first. */
-    fun landmarks(): List<LandmarkDto> =
+    /**
+     * The approved landmarks and the pending proposals with their votes, oldest proposal first. For [forPlayer] also
+     * their own proposals that expired in the last [Landmarks.REPROPOSE_AFTER_MS]: those still keep their new ones
+     * away, so the app can tell before it sends one.
+     */
+    fun landmarks(forPlayer: String? = null): List<LandmarkDto> =
         lock.withLock {
             val now = clock()
-            landmarks.values.map { it.stateAt(now) }.filter { it.state != LandmarkState.EXPIRED }
+            landmarks.values.map { it.stateAt(now) }.filter {
+                it.state != LandmarkState.EXPIRED ||
+                    (it.proposedBy == forPlayer && now - Landmarks.expiresAtMs(it) < Landmarks.REPROPOSE_AFTER_MS)
+            }
         }
 
     /** The standings of [season] (default: the current one), every player included. */

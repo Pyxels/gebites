@@ -37,13 +37,14 @@ data class FeedbackSpot(
 
 /**
  * The Feedback button's place on [screen], clear of each screen's own buttons and notices; null on the Map and in
- * history, which hold it in their row of pills under the standings strip (so notices flow below it). On the Run
+ * history, which hold it in their row of pills under the standings strip (so notices flow below it), and while picking
+ * a landmark spot, which holds it in its top card. On the Run
  * screen it mirrors the Recenter button; over the opaque screens and a run's detail it sits level with their header
  * (Back), on the standings left of the Settings button.
  */
 fun feedbackSpot(screen: Screen): FeedbackSpot? =
     when (screen) {
-        Screen.Map, Screen.History -> {
+        Screen.Map, Screen.History, Screen.PickLandmark -> {
             null
         }
 

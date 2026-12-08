@@ -203,9 +203,14 @@ class LandmarkServiceTest {
         assertApi(409, "not_pending") { s.voteLandmark(cat, l.id, true) }
         // Gone from the sync, and the place is free again
         assertEquals(emptyList(), s.landmarks())
+        // But Ann's own sync still has it for 30 days: it keeps her new ones away
+        assertEquals(LandmarkState.EXPIRED, s.landmarks(ann.id).single().state)
+        assertEquals(emptyList(), s.landmarks(bob.id))
         s.proposeLandmark(cat, proposal(10.0))
         // The expired one no longer counts toward Ann's pending proposals
         repeat(3) { s.proposeLandmark(ann, proposal(1_000.0 * (it + 1))) }
+        now += Landmarks.REPROPOSE_AFTER_MS
+        assertTrue(s.landmarks(ann.id).none { it.id == l.id })
     }
 
     @Test

@@ -128,6 +128,22 @@ class MainViewModel(
     val join =
         JoinController(scope, claims, syncData, board.owners, identity, clock, SyncJoinServer(sync), messages)
 
+    /** Proposing a landmark: picking its spot on the map, then its name and icon. */
+    val propose =
+        LandmarkProposeController(
+            scope,
+            syncData,
+            board.landmarks,
+            identity,
+            clock,
+            { sync.proposeLandmark(it) },
+            messages,
+            canPick = { ui.value.screen == Screen.Map },
+            land = land,
+            player = player,
+            landmark = landmark,
+        )
+
     val session =
         RunSessionController(
             scope,
@@ -139,7 +155,15 @@ class MainViewModel(
             clock,
             board.claimCache,
             messages,
-            runSessionHooks({ nav }, { land }, { player }, { landmark }, { join }, sync = { sync.requestSync() }),
+            runSessionHooks(
+                { nav },
+                { land },
+                { player },
+                { landmark },
+                { propose },
+                { join },
+                sync = { sync.requestSync() },
+            ),
         )
 
     val imports: ImportController =
@@ -155,6 +179,7 @@ class MainViewModel(
                     land.close()
                     player.close()
                     landmark.close()
+                    propose.cancel()
                 }
 
                 override suspend fun showImported(run: RecordedRun) = session.showImported(run, SummaryKind.Imported)
@@ -175,7 +200,16 @@ class MainViewModel(
         NavigationController(
             history,
             hasHistory = { claims.value.history.size > 0 },
-            navigationHooks({ land }, { player }, { landmark }, { session }, { imports }, { runs }, { join }),
+            navigationHooks(
+                { land },
+                { player },
+                { landmark },
+                { session },
+                { imports },
+                { runs },
+                { join },
+                { propose },
+            ),
         )
 
     val runs: RunsController =
@@ -257,7 +291,7 @@ class MainViewModel(
             combine(
                 update.verdict,
                 runs.runDetail,
-                combine(land.story, player.view, landmark.view, ::MapCards),
+                combine(land.story, player.view, landmark.view, propose.ui, ::MapCards),
                 board.lostLand,
                 combine(historyView.ui, historyView.available, wrapUp.ui, onboarding, ::HistoryPart),
                 ::DetailPart,
@@ -286,6 +320,7 @@ class MainViewModel(
                 landStory = detail.cards.landStory,
                 playerView = detail.cards.playerView,
                 landmarkView = detail.cards.landmarkView,
+                propose = detail.cards.propose,
                 lostJson = detail.lostLand.json,
                 lostBounds = detail.lostLand.bounds,
                 history = detail.history.shown,
@@ -384,13 +419,17 @@ internal fun navigationHooks(
     imports: () -> ImportController,
     runs: () -> RunsController,
     join: () -> JoinController,
+    propose: () -> LandmarkProposeController,
 ): NavigationHooks =
     object : NavigationHooks {
         override fun closeLand() {
             land().close()
             player().close()
             landmark().close()
+            propose().cancel()
         }
+
+        override fun backFromPicking() = propose().back()
 
         override fun openPlayer(playerId: String) = player().open(playerId)
 
@@ -412,6 +451,7 @@ internal fun runSessionHooks(
     land: () -> LandStoryController,
     player: () -> PlayerViewController,
     landmark: () -> LandmarkViewController,
+    propose: () -> LandmarkProposeController,
     join: () -> JoinController,
     sync: () -> Unit,
 ): RunSessionHooks =
@@ -422,6 +462,7 @@ internal fun runSessionHooks(
             land().close()
             player().close()
             landmark().close()
+            propose().cancel()
         }
 
         override fun closeJoinCandidates() = join().closeJoinCandidates()
@@ -496,11 +537,15 @@ private class DetailPart(
     val history: HistoryPart,
 )
 
-/** The cards over the map that come from a tap: the land story, the player view and the landmark card (one at most). */
+/**
+ * The cards over the map that come from a tap: the land story, the player view and the landmark card (one at most),
+ * and picking a landmark spot (none of them with it).
+ */
 private class MapCards(
     val landStory: LandStoryUi?,
     val playerView: PlayerViewUi?,
     val landmarkView: LandmarkUi?,
+    val propose: ProposeUi,
 )
 
 /**

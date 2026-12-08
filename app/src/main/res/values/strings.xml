@@ -324,6 +324,77 @@
     <string name="landmark_held_since">Held by %1$s since %2$s</string>
     <string name="landmark_unheld">Nobody holds it yet</string>
     <string name="landmark_bonus">+%1$s ha while held</string>
+    <string name="landmark_propose">Propose a landmark</string>
+    <string name="landmark_pick_hint">Move the map to put the pin on the spot.</string>
+    <string name="landmark_pick_too_close">Too close to %1$s</string>
+    <string name="landmark_pick_too_close_expired">Too close to your expired %1$s</string>
+    <string name="landmark_pick_too_close_unnamed">Too close to another landmark</string>
+    <string name="landmark_pick_bad_position">No landmark can go here</string>
+    <string name="landmark_pin">Pin of the new landmark</string>
+    <string name="landmark_place_here">Place here</string>
+    <string name="landmark_my_location">My location</string>
+    <string name="landmark_name">Name</string>
+    <string name="landmark_icon">Icon</string>
+    <string name="landmark_note">Two other players must approve it within 7 days. Then whoever holds the land here scores +20 ha.</string>
+    <string name="landmark_propose_send">Propose</string>
+    <string name="landmark_proposing">Proposing…</string>
+    <string name="landmark_error_too_close">Too close to another landmark or proposal by now. Cancel and pick a spot farther away.</string>
+    <string name="landmark_error_bad_icon">The server does not know this icon. Pick another one.</string>
+    <string name="landmark_error_bad_position">No landmark can go at this spot.</string>
+    <string name="landmark_error_offline">No answer from the server.</string>
+    <string name="landmark_locked">It may have arrived already, so the name and icon stay as sent: Retry sends the same proposal, it never counts twice.</string>
+    <string name="landmark_retry">Retry</string>
+    <string name="landmark_no_location">Your location is not known yet.</string>
+    <string name="landmark_error_failed">That did not work. Try again later.</string>
+    <string name="landmark_icon_tower">Tower</string>
+    <string name="landmark_icon_church">Church</string>
+    <string name="landmark_icon_windmill">Windmill</string>
+    <string name="landmark_icon_bridge">Bridge</string>
+    <string name="landmark_icon_fountain">Fountain</string>
+    <string name="landmark_icon_statue">Statue</string>
+    <string name="landmark_icon_tree">Tree</string>
+    <string name="landmark_icon_viewpoint">Viewpoint</string>
+    <string name="landmark_icon_castle">Castle</string>
+    <string name="landmark_icon_lighthouse">Lighthouse</string>
+    <string name="landmark_icon_cafe">Café</string>
+    <string name="landmark_icon_playground">Playground</string>
+    <string name="landmark_icon_harbour">Harbour</string>
+    <string name="landmark_icon_stadium">Stadium</string>
+    <string name="landmark_icon_station">Station</string>
+    <string name="landmark_icon_museum">Museum</string>
+    <string name="landmark_icon_market">Market</string>
+    <string name="landmark_icon_hill">Hill</string>
+    <string name="landmark_icon_lake">Lake</string>
+    <string name="landmark_icon_star">Star</string>
+    <string name="landmark_icon_gate">Gate</string>
+    <string name="landmark_icon_ruin">Ruin</string>
+    <string name="landmark_icon_monument">Monument</string>
+    <string name="landmark_icon_pool">Pool</string>
+    <string name="landmark_icon_flag">Flag</string>
+    <plurals name="landmark_pick_too_many">
+        <item quantity="one">You have %1$d proposal waiting</item>
+        <item quantity="other">You have %1$d proposals waiting</item>
+    </plurals>
+    <plurals name="landmark_name_help">
+        <item quantity="one">1 to %1$d character</item>
+        <item quantity="other">1 to %1$d characters</item>
+    </plurals>
+    <plurals name="landmark_proposed_message">
+        <item quantity="one">Proposed %1$s. Waiting for %2$d approval.</item>
+        <item quantity="other">Proposed %1$s. Waiting for %2$d approvals.</item>
+    </plurals>
+    <plurals name="landmark_limit_message">
+        <item quantity="one">You have %1$d proposal waiting. Propose another once it is approved or expired.</item>
+        <item quantity="other">You have %1$d proposals waiting. Propose another once one is approved or expired.</item>
+    </plurals>
+    <plurals name="landmark_error_too_many">
+        <item quantity="one">You have %1$d proposal waiting already. Propose another once it is approved or expired.</item>
+        <item quantity="other">You have %1$d proposals waiting already. Propose another once one is approved or expired.</item>
+    </plurals>
+    <plurals name="landmark_error_bad_name">
+        <item quantity="one">The server did not take this name. Use 1 to %1$d visible character.</item>
+        <item quantity="other">The server did not take this name. Use 1 to %1$d visible characters.</item>
+    </plurals>
     <plurals name="land_more_earlier">
         <item quantity="one">and %d earlier</item>
         <item quantity="other">and %d earlier</item>

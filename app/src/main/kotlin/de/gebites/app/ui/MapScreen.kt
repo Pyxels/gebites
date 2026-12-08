@@ -77,6 +77,7 @@ fun MapScreen(
     onOpenRun: (String) -> Unit = {},
     onCloseLand: () -> Unit = {},
     onCloseLandmark: () -> Unit = {},
+    onProposeLandmark: () -> Unit = {},
     player: PlayerViewActions = PlayerViewActions(),
     onOpenHistory: () -> Unit = {},
     onOpenSeason: (String) -> Unit = {},
@@ -120,6 +121,7 @@ fun MapScreen(
             LandmarkViewCard(
                 landmark,
                 onClose = onCloseLandmark,
+                onPropose = onProposeLandmark,
                 modifier =
                     Modifier
                         .align(Alignment.BottomCenter)

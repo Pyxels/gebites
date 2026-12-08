@@ -80,6 +80,14 @@ sealed interface UiMessage {
     /** Notifications were refused for good earlier: they are turned on in Android's settings. */
     data object NotificationsOff : UiMessage
 
+    /** The landmark proposal [name] (as the server stored it) went through: it waits for other players' approval. */
+    data class LandmarkProposed(
+        val name: String,
+    ) : UiMessage
+
+    /** Picking a landmark did not open: I have the most pending proposals already. */
+    data object LandmarkLimit : UiMessage
+
     /** The Garmin check imported [count] runs, the last [distanceM] long; they upload with the next sync. */
     data class GarminImported(
         val count: Int,
@@ -118,6 +126,12 @@ sealed interface Screen {
 
     /** "How it works": the rules in short and a legend of the map. */
     data object HowItWorks : Screen
+
+    /**
+     * Picking a spot for a new landmark over the map: a pin at the centre, the landmarks with their circles, Cancel and
+     * "Place here" (then the sheet with name and icon).
+     */
+    data object PickLandmark : Screen
 
     /** The server no longer serves this app: nothing but Download until it is updated. */
     data object UpdateRequired : Screen
@@ -178,6 +192,8 @@ data class UiState(
     val playerView: PlayerViewUi? = null,
     /** The landmark card (a landmark tapped on the Map screen), null when none is open. */
     val landmarkView: LandmarkUi? = null,
+    /** Picking a spot for a new landmark, and the sheet after it (see [ProposeUi]). */
+    val propose: ProposeUi = ProposeUi(),
     /** My land lost in the last [LOST_WINDOW_MS], as GeoJSON for its dashed outline. */
     val lostJson: String = EMPTY_COLLECTION,
     /** Their bounds (west, south, east, north), for "X took land from you"; null without. */
@@ -201,7 +217,8 @@ data class UiState(
     /**
      * Recording shows the Run screen; else First start until registered; else a pending summary; else "Update
      * required" while the server no longer serves this app; else "How it works"; else the open Import screen; else a
-     * run's detail; else "My runs"; else the settings; else the open leaderboard; else history; else the Map. Each
+     * run's detail; else "My runs"; else the settings; else the open leaderboard; else history; else picking a spot
+     * for a landmark; else the Map. Each
      * closes back to the next one open, so Back from "My runs" opened in the settings returns there, and Back from a
      * run's detail to "My runs" (or to history, when it was opened from a land story there). A run being recorded
      * comes before the block, and so does its summary: it is saved on the phone and uploads after the update.
@@ -220,6 +237,7 @@ data class UiState(
                 settingsOpen -> Screen.Settings
                 leaderboardOpen -> Screen.Leaderboard
                 history != null -> Screen.History
+                propose.picking != null -> Screen.PickLandmark
                 else -> Screen.Map
             }
 

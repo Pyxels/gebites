@@ -92,6 +92,13 @@
         "type": "FeatureCollection",
         "features": []
       }
+    },
+    "pick-circles": {
+      "type": "geojson",
+      "data": {
+        "type": "FeatureCollection",
+        "features": []
+      }
     }
   },
   "layers": [
@@ -894,6 +901,25 @@
           18,
           10
         ]
+      }
+    },
+    {
+      "id": "pick-circles-fill",
+      "type": "fill",
+      "source": "pick-circles",
+      "paint": {
+        "fill-color": "#1B2440",
+        "fill-opacity": 0.025
+      }
+    },
+    {
+      "id": "pick-circles-line",
+      "type": "line",
+      "source": "pick-circles",
+      "paint": {
+        "line-color": "#1B2440",
+        "line-opacity": 0.35,
+        "line-width": 1.5
       }
     },
     {

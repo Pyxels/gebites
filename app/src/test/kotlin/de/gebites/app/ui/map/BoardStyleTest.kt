@@ -50,6 +50,7 @@ class BoardStyleTest {
                 "territory",
                 "badges",
                 "landmarks",
+                "pick-circles",
             )
         filled.forEach { assertTrue(it in sources, "no source $it") }
         val restyled =

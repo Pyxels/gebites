@@ -15,6 +15,9 @@ import de.gebites.app.run.ClaimLog
 import de.gebites.app.run.RunStore
 import de.gebites.app.run.Tombstones
 import de.gebites.core.api.ApiLimits
+import de.gebites.core.api.LandmarkDto
+import de.gebites.core.api.LandmarkProposal
+import de.gebites.core.api.LandmarkRefusals
 import de.gebites.core.api.PlayerDto
 import de.gebites.core.api.RegisterRequest
 import de.gebites.core.api.RunRefusals
@@ -121,6 +124,25 @@ sealed interface JoinOutcome {
 
     /** Offline, an older server, or anything else. */
     data object Failed : JoinOutcome
+}
+
+/** How proposing a landmark went. */
+sealed interface ProposeOutcome {
+    /** The server took it (or had it from an earlier try with the same id): [landmark] as stored, pending. */
+    data class Ok(
+        val landmark: LandmarkDto,
+    ) : ProposeOutcome
+
+    /** The server refused it: [code] is one of [LandmarkRefusals] (too close, too many pending, a bad name...). */
+    data class Refused(
+        val code: String,
+    ) : ProposeOutcome
+
+    /** No answer from the server; nothing is queued. */
+    data object Offline : ProposeOutcome
+
+    /** Anything else (an older server, the account gone, an unexpected answer). */
+    data object Failed : ProposeOutcome
 }
 
 /** How deleting a run went. */
@@ -477,6 +499,60 @@ class SyncEngine(
             api.declineJoin(id)
             refreshAfterJoin(api)
         }
+
+    /**
+     * Proposes landmark [p] on the server, without waiting for a running sync (the call can take long when the
+     * network is slow). Once it is taken it joins [SyncData.landmarks] right away (as pending; while a sync runs the
+     * sync that follows brings it instead) and a sync follows; a refusal for the place or the count asks for a sync
+     * too, since the server knows of proposals this phone does not yet. A 401 also sets [SyncStatus.Unauthorized].
+     */
+    suspend fun proposeLandmark(p: LandmarkProposal): ProposeOutcome {
+        val outcome =
+            withContext(io) {
+                val me = identity.identity.value ?: return@withContext ProposeOutcome.Failed
+                try {
+                    val stored = apiFor(me.serverUrl, me.token).proposeLandmark(p)
+                    // Not behind a running sync: its pull may drop it, and the sync that follows brings it back
+                    if (mutex.tryLock()) {
+                        try {
+                            syncStore.update { data ->
+                                data.copy(landmarks = data.landmarks.filter { it.id != stored.id } + stored)
+                            }
+                        } catch (_: IOException) {
+                            // The sync that follows brings it
+                        } finally {
+                            mutex.unlock()
+                        }
+                    }
+                    ProposeOutcome.Ok(stored)
+                } catch (e: ApiError.Network) {
+                    warn("Landmark proposal: no answer", e)
+                    ProposeOutcome.Offline
+                } catch (e: ApiError.Http) {
+                    when {
+                        e.status == UNAUTHORIZED -> {
+                            mutableStatus.value = SyncStatus.Unauthorized
+                            ProposeOutcome.Failed
+                        }
+
+                        e.code in PROPOSAL_REFUSALS -> {
+                            ProposeOutcome.Refused(e.code)
+                        }
+
+                        else -> {
+                            warn("Landmark proposal failed: ${e.status} ${e.code}")
+                            ProposeOutcome.Failed
+                        }
+                    }
+                }
+            }
+        val refreshes =
+            outcome is ProposeOutcome.Ok ||
+                (outcome as? ProposeOutcome.Refused)?.code in
+                setOf(LandmarkRefusals.TOO_CLOSE, LandmarkRefusals.TOO_MANY_PENDING)
+        if (refreshes) requestSync()
+        return outcome
+    }
 
     /** Join request [id] is no longer open: its notification goes. */
     fun forgetJoinRequest(id: String) = notifier.cancelJoinRequest(id)
@@ -998,6 +1074,17 @@ class SyncEngine(
         const val SERVER_ERROR = 500
         private const val TAG = "SyncEngine"
         const val NOT_FOUND = 404
+
+        /** The refusals of a landmark proposal the app tells apart; any other error answer is a failure. */
+        val PROPOSAL_REFUSALS =
+            setOf(
+                LandmarkRefusals.BAD_NAME,
+                LandmarkRefusals.BAD_ICON,
+                LandmarkRefusals.BAD_POSITION,
+                LandmarkRefusals.TOO_CLOSE,
+                LandmarkRefusals.TOO_MANY_PENDING,
+                LandmarkRefusals.LANDMARK_CONFLICT,
+            )
 
         /** The version is asked for at most this often by regular syncs. */
         const val VERSION_EVERY_MS = 15 * 60_000L

@@ -39,6 +39,7 @@ import de.gebites.app.ui.theme.blocksMap
 import de.gebites.app.ui.theme.boardCard
 import de.gebites.app.ui.theme.boardText
 import de.gebites.app.ui.theme.flatShadow
+import de.gebites.core.landmark.Landmarks
 import de.gebites.core.version.Verdict
 
 /**
@@ -414,6 +415,19 @@ private fun messageText(message: UiMessage): String =
 
         UiMessage.NotificationsOff -> {
             stringResource(R.string.notifications_off_message)
+        }
+
+        is UiMessage.LandmarkProposed -> {
+            pluralStringResource(
+                R.plurals.landmark_proposed_message,
+                Landmarks.YES_VOTES,
+                message.name,
+                Landmarks.YES_VOTES,
+            )
+        }
+
+        UiMessage.LandmarkLimit -> {
+            pluralStringResource(R.plurals.landmark_limit_message, Landmarks.MAX_PENDING, Landmarks.MAX_PENDING)
         }
 
         is UiMessage.GarminImported -> {

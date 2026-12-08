@@ -10,34 +10,54 @@ import androidx.compose.runtime.Immutable
 import androidx.core.content.ContextCompat
 import de.gebites.app.R
 import de.gebites.app.ui.LandmarkUi
+import de.gebites.app.ui.UNHELD_LANDMARK_FILL
+import de.gebites.app.ui.landmarkIcon
+import de.gebites.core.api.LandmarkDto
+import de.gebites.core.geo.LocalProjection
 import org.maplibre.geojson.Feature
 import org.maplibre.geojson.FeatureCollection
 import org.maplibre.geojson.Point
+import org.maplibre.geojson.Polygon
 import java.util.Locale
+import kotlin.math.PI
 import kotlin.math.ceil
+import kotlin.math.cos
+import kotlin.math.sin
 
 private const val WHITE = 0xFFFFFFFF.toInt()
 
 /** rgba(27, 36, 64, 0.15): the flat shadow of the Board look, as under the badges. */
 private const val SHADOW = 0x261B2440
 
-/** The look of a landmark marker: its [icon] (see [LandmarkUi.icon]) in [ink] on [fill]. */
+/**
+ * The look of a landmark marker: its [icon] (see [LandmarkUi.icon]) in [ink] on [fill]. A [pending] proposal is
+ * hollow: a ring in [ink] instead of the white border.
+ */
 @Immutable
 data class LandmarkMarker(
     val icon: String,
     val fill: Long,
     val ink: Long,
+    val pending: Boolean = false,
 )
 
 /** The marker of [landmark]. */
 fun markerOf(landmark: LandmarkUi): LandmarkMarker = LandmarkMarker(landmark.icon, landmark.fill, landmark.ink)
+
+/** The fill of a pending proposal's hollow marker. */
+const val PENDING_LANDMARK_FILL = 0xFFFFFFFFL
+
+/** The marker of a pending proposal with [icon]: hollow, its ring and icon in the grey of an unheld landmark. */
+fun pendingMarkerOf(icon: String): LandmarkMarker =
+    LandmarkMarker(landmarkIcon(icon), PENDING_LANDMARK_FILL, UNHELD_LANDMARK_FILL, pending = true)
 
 /**
  * The image name of a landmark marker: its icon and colours, so each look is drawn once and a new holder's colour gets
  * a new name (as [badgeImage] does).
  */
 fun landmarkImage(marker: LandmarkMarker): String =
-    String.format(Locale.ROOT, "landmark-%s-%08X-%08X", marker.icon, marker.fill, marker.ink)
+    String.format(Locale.ROOT, "landmark-%s-%08X-%08X", marker.icon, marker.fill, marker.ink) +
+        if (marker.pending) "-pending" else ""
 
 /**
  * One point per landmark, with its marker image as `icon`, its `id` (a tap opens its card) and its holder's owner set
@@ -54,7 +74,21 @@ fun landmarkFeatures(landmarks: List<LandmarkUi>): FeatureCollection =
         },
     )
 
-/** The landmarks ready for the map: GeoJSON of their points ([landmarkFeatures]) and the markers it draws. */
+/**
+ * One point per pending proposal of [pending], with its hollow marker image as `icon` and neither `id` nor `key`: it
+ * shows in picking mode only, where taps open nothing.
+ */
+fun pendingFeatures(pending: List<LandmarkDto>): List<Feature> =
+    pending.map { l ->
+        Feature.fromGeometry(Point.fromLngLat(l.lon, l.lat)).apply {
+            addStringProperty("icon", landmarkImage(pendingMarkerOf(l.icon)))
+        }
+    }
+
+/**
+ * The landmarks ready for the map: GeoJSON of their points ([landmarkFeatures], and in picking mode the pending
+ * proposals of [pendingFeatures] under them) and the markers it draws.
+ */
 @Immutable
 data class LandmarkRender(
     val json: String,
@@ -63,13 +97,45 @@ data class LandmarkRender(
     companion object {
         val EMPTY = LandmarkRender(EMPTY_COLLECTION, emptySet())
 
-        fun of(landmarks: List<LandmarkUi>): LandmarkRender =
-            if (landmarks.isEmpty()) {
+        fun of(
+            landmarks: List<LandmarkUi>,
+            pending: List<LandmarkDto> = emptyList(),
+        ): LandmarkRender =
+            if (landmarks.isEmpty() && pending.isEmpty()) {
                 EMPTY
             } else {
-                LandmarkRender(landmarkFeatures(landmarks).toJson(), landmarks.map(::markerOf).toSet())
+                LandmarkRender(
+                    FeatureCollection
+                        .fromFeatures(
+                            pendingFeatures(pending) + landmarkFeatures(landmarks).features().orEmpty(),
+                        ).toJson(),
+                    landmarks.map(::markerOf).toSet() + pending.map { pendingMarkerOf(it.icon) },
+                )
             }
     }
+}
+
+/** The corners of a circle drawn on the map. */
+private const val CIRCLE_POINTS = 48
+
+/** A polygon of [CIRCLE_POINTS] corners per centre of [centres] (lon, lat), [radiusM] around it, as GeoJSON. */
+fun pickCirclesJson(
+    centres: List<Pair<Double, Double>>,
+    radiusM: Double,
+): String {
+    if (centres.isEmpty()) return EMPTY_COLLECTION
+    return FeatureCollection
+        .fromFeatures(
+            centres.map { (lon, lat) ->
+                val proj = LocalProjection(lat, lon)
+                val ring =
+                    (0..CIRCLE_POINTS).map { i ->
+                        val a = 2 * PI * (i % CIRCLE_POINTS) / CIRCLE_POINTS
+                        Point.fromLngLat(proj.lon(radiusM * cos(a)), proj.lat(radiusM * sin(a)))
+                    }
+                Feature.fromGeometry(Polygon.fromLngLats(listOf(ring)))
+            },
+        ).toJson()
 }
 
 /**
@@ -106,6 +172,36 @@ object LandmarkDrawables {
             "flag" to R.drawable.ic_landmark_flag,
         )
 
+    /** The name of each icon, for the icon grid of a new landmark (read out by screen readers). */
+    val LABELS: Map<String, Int> =
+        mapOf(
+            "tower" to R.string.landmark_icon_tower,
+            "church" to R.string.landmark_icon_church,
+            "windmill" to R.string.landmark_icon_windmill,
+            "bridge" to R.string.landmark_icon_bridge,
+            "fountain" to R.string.landmark_icon_fountain,
+            "statue" to R.string.landmark_icon_statue,
+            "tree" to R.string.landmark_icon_tree,
+            "viewpoint" to R.string.landmark_icon_viewpoint,
+            "castle" to R.string.landmark_icon_castle,
+            "lighthouse" to R.string.landmark_icon_lighthouse,
+            "cafe" to R.string.landmark_icon_cafe,
+            "playground" to R.string.landmark_icon_playground,
+            "harbour" to R.string.landmark_icon_harbour,
+            "stadium" to R.string.landmark_icon_stadium,
+            "station" to R.string.landmark_icon_station,
+            "museum" to R.string.landmark_icon_museum,
+            "market" to R.string.landmark_icon_market,
+            "hill" to R.string.landmark_icon_hill,
+            "lake" to R.string.landmark_icon_lake,
+            "star" to R.string.landmark_icon_star,
+            "gate" to R.string.landmark_icon_gate,
+            "ruin" to R.string.landmark_icon_ruin,
+            "monument" to R.string.landmark_icon_monument,
+            "pool" to R.string.landmark_icon_pool,
+            "flag" to R.string.landmark_icon_flag,
+        )
+
     /** The drawing of [icon], the fallback for a name without one. */
     @DrawableRes
     fun of(icon: String): Int = BY_ICON[icon] ?: R.drawable.ic_landmark_unknown
@@ -113,7 +209,8 @@ object LandmarkDrawables {
 
 /**
  * Landmark marker bitmaps for the map's icon-only symbol layer, drawn like the land badges: a circle in the holder's
- * colour with a white border and the flat shadow 3 dp straight down, the icon in the middle. The bitmap carries the
+ * colour with a white border (a pending proposal's in its ink) and the flat shadow 3 dp straight down, the icon in the
+ * middle. The bitmap carries the
  * display density, so MapLibre draws it at its dp size.
  */
 object MarkerIcons {
@@ -136,7 +233,8 @@ object MarkerIcons {
         val r = size / 2
         fill.color = SHADOW
         canvas.drawCircle(r, r + shadow, r, fill)
-        fill.color = WHITE
+        // A pending proposal: a ring in its ink, for the white border
+        fill.color = if (marker.pending) marker.ink.toInt() else WHITE
         canvas.drawCircle(r, r, r, fill)
         fill.color = marker.fill.toInt()
         canvas.drawCircle(r, r, r - border, fill)

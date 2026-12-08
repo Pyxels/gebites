@@ -165,11 +165,12 @@ fun Application.module(
                 }
             }
             route("/landmarks") {
-                // The approved landmarks and pending proposals, with their votes: pulled with every sync
+                // The approved landmarks and pending proposals, with their votes, and the player's own proposals that
+                // expired lately: pulled with every sync
                 get {
                     call.api(ListSerializer(LandmarkDto.serializer())) {
-                        call.requirePlayer(service)
-                        blocking { service.landmarks() }
+                        val player = call.requirePlayer(service)
+                        blocking { service.landmarks(player.id) }
                     }
                 }
                 post {

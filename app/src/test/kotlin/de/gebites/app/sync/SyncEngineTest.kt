@@ -26,6 +26,8 @@ import de.gebites.core.api.FeedbackUpload
 import de.gebites.core.api.JoinRequestDto
 import de.gebites.core.api.JoinStatus
 import de.gebites.core.api.LandmarkDto
+import de.gebites.core.api.LandmarkProposal
+import de.gebites.core.api.LandmarkRefusals
 import de.gebites.core.api.LinkEventDto
 import de.gebites.core.api.PlayerDto
 import de.gebites.core.api.RegisterRequest
@@ -48,6 +50,9 @@ import org.junit.Rule
 import org.junit.rules.TemporaryFolder
 import java.io.File
 import java.io.IOException
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import kotlin.concurrent.thread
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -172,6 +177,16 @@ private class FakeApi : GebitesApi {
     var landmarks: Result<List<LandmarkDto>> = Result.failure(ApiError.Http(404, "not_found"))
 
     override fun landmarks(): List<LandmarkDto> = landmarks.getOrThrow()
+
+    /** The error a proposal answers with; null stores it (once per id, as the server does). */
+    var failPropose: ApiError? = null
+    val proposals = ArrayList<LandmarkProposal>()
+
+    override fun proposeLandmark(p: LandmarkProposal): LandmarkDto {
+        failPropose?.let { throw it }
+        proposals += p
+        return LandmarkDto(p.id, p.name, p.icon, p.lon, p.lat, "p1", 5_000)
+    }
 
     override fun health() = Unit
 
@@ -1064,6 +1079,81 @@ class SyncEngineTest {
         assertEquals(SyncFailure.Server, assertIs<SyncStatus.Failed>(engine.status.value).reason)
         assertEquals(okAt, engine.lastOkMs.value)
         assertEquals(listOf(approved, pending), syncStore.state.value.landmarks)
+    }
+
+    @Test
+    fun aProposalJoinsTheLandmarksAtOnceAndRefusalsMapToOutcomes() {
+        api.claims = listOf(claimOf(1))
+        val approved = LandmarkDto("l1", "Mill", "windmill", 8.6, 50.1, "p2", 1_000, approvedAtMs = 2_000)
+        api.landmarks = Result.success(listOf(approved))
+        engine.syncOnce()
+        val proposal = LandmarkProposal("n1", "Tower", "tower", 8.7, 50.1)
+        val ok = assertIs<ProposeOutcome.Ok>(runBlocking { engine.proposeLandmark(proposal) })
+        assertEquals("n1", ok.landmark.id)
+        assertEquals(listOf(proposal), api.proposals)
+        // Pending right away, kept on the phone, before the next sync brings it
+        assertEquals(
+            listOf("l1", "n1"),
+            syncStore.state.value.landmarks
+                .map { it.id },
+        )
+        assertEquals(
+            listOf("l1", "n1"),
+            SyncStore(tmp.root)
+                .also { it.load() }
+                .state.value.landmarks
+                .map { it.id },
+        )
+        // The same id again (a retry) replaces it, never twice
+        runBlocking { engine.proposeLandmark(proposal) }
+        assertEquals(
+            listOf("l1", "n1"),
+            syncStore.state.value.landmarks
+                .map { it.id },
+        )
+        for (code in listOf(
+            LandmarkRefusals.TOO_CLOSE,
+            LandmarkRefusals.TOO_MANY_PENDING,
+            LandmarkRefusals.BAD_NAME,
+            LandmarkRefusals.BAD_ICON,
+            LandmarkRefusals.BAD_POSITION,
+            LandmarkRefusals.LANDMARK_CONFLICT,
+        )) {
+            api.failPropose = ApiError.Http(if (code == LandmarkRefusals.TOO_MANY_PENDING) 429 else 409, code)
+            assertEquals(ProposeOutcome.Refused(code), runBlocking { engine.proposeLandmark(proposal) })
+        }
+        api.failPropose = ApiError.Network(IOException("gone"))
+        assertEquals(ProposeOutcome.Offline, runBlocking { engine.proposeLandmark(proposal) })
+        // An older server
+        api.failPropose = ApiError.Http(404, "not_found")
+        assertEquals(ProposeOutcome.Failed, runBlocking { engine.proposeLandmark(proposal) })
+        api.failPropose = ApiError.Http(500, "internal")
+        assertEquals(ProposeOutcome.Failed, runBlocking { engine.proposeLandmark(proposal) })
+        // The account is gone
+        api.failPropose = ApiError.Http(401, "unauthorized")
+        assertEquals(ProposeOutcome.Failed, runBlocking { engine.proposeLandmark(proposal) })
+        assertEquals(SyncStatus.Unauthorized, engine.status.value)
+        assertEquals(2, api.proposals.size)
+    }
+
+    @Test
+    fun aProposalDoesNotWaitForARunningSync() {
+        val inSync = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        api.failClaims = {
+            inSync.countDown()
+            release.await()
+            null
+        }
+        val sync = thread { runBlocking { engine.syncNow() } }
+        assertTrue(inSync.await(10, TimeUnit.SECONDS))
+        val proposal = LandmarkProposal("n1", "Tower", "tower", 8.7, 50.1)
+        // Answered while the sync still runs; the sync that follows brings it into the list
+        assertIs<ProposeOutcome.Ok>(runBlocking { engine.proposeLandmark(proposal) })
+        assertEquals(listOf(proposal), api.proposals)
+        release.countDown()
+        sync.join(10_000)
+        assertFalse(sync.isAlive)
     }
 
     @Test

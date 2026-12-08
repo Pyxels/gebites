@@ -29,6 +29,7 @@ fun Screen.trailName(): String =
         is Screen.RunDetail -> "run-detail"
         Screen.Settings -> "settings"
         Screen.HowItWorks -> "how-it-works"
+        Screen.PickLandmark -> "pick-landmark"
         Screen.FirstStart -> "first-start"
         Screen.UpdateRequired -> "update-required"
     }

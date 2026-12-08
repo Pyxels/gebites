@@ -213,7 +213,26 @@ with its own leaderboard.
   got its point (the claim that gave it to them, or its approval when they
   held it already) or "Nobody holds it yet", and "+20 ha while held". Close,
   Back or a tap elsewhere closes it; it never shows with the land story or
-  the player view. Land you lost in the last 7 days shows as a dashed
+  the player view. A long press on the map (no card open) or "Propose a
+  landmark" on a landmark's card opens picking mode, with a player who has 3
+  pending proposals told so instead: the cards and the strip go, a pin stands
+  fixed at the centre of the map (on the spot pressed) and the map moves under
+  it. The approved landmarks and the pending proposals (hollow markers, shown
+  only here) show with a faint 300 m circle each. The pin is blue where the
+  spot is allowed and grey with the reason where not ("Too close to
+  Westertoren"), by rule 19 as the server applies it (own proposals that
+  expired within 30 days included: the sync brings a player's own). "My
+  location" (with location permission), Cancel (Back too) and "Place here"
+  (only where allowed) are at the bottom. "Place here" opens a sheet: the
+  name (1 to 40 characters, cleaned as the server does), a grid of the icons,
+  "Two other players must approve it within 7 days. Then whoever holds the
+  land here scores +20 ha.", Cancel and Propose. Propose sends it at once
+  (nothing is queued; Cancel works while it waits). Taken, the sheet and
+  picking close with "Proposed <name>. Waiting for 2 approvals." (the name
+  as stored) and a sync follows; refused (too close by now, too many
+  pending, a bad name) the sheet stays with the reason. Without an answer it
+  may have arrived: name and icon lock and only Retry (the same proposal,
+  never counted twice) or Cancel remain. Land you lost in the last 7 days shows as a dashed
   outline in your color. The tracks of your uploaded runs show too (not those
   waiting, refused or deleted). Your tracks, position and land not uploaded
   yet are drawn in your color. The camera frames your last run the first

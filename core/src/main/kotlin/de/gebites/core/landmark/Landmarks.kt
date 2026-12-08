@@ -167,20 +167,59 @@ object Landmarks {
     ): String? =
         when {
             normalizeName(name) == null -> LandmarkRefusals.BAD_NAME
-
             !LandmarkIcons.isKnown(icon) -> LandmarkRefusals.BAD_ICON
+            else -> placeRefusal(lon, lat, proposer, landmarks, nowMs)
+        }
 
+    /**
+     * Why [proposer] cannot propose a landmark at ([lon], [lat]) at [nowMs], whatever its name and icon, given the
+     * [landmarks] so far: a [LandmarkRefusals] code, or null when the place may hold one. The app's picking mode
+     * asks this while the map moves under its pin.
+     */
+    fun placeRefusal(
+        lon: Double,
+        lat: Double,
+        proposer: String,
+        landmarks: Collection<LandmarkDto>,
+        nowMs: Long,
+    ): String? =
+        when {
             !validPosition(lon, lat) -> LandmarkRefusals.BAD_POSITION
-
-            landmarks.count { it.proposedBy == proposer && stateAt(it, nowMs) == LandmarkState.PENDING } >=
-                MAX_PENDING -> LandmarkRefusals.TOO_MANY_PENDING
-
+            pendingOf(proposer, landmarks, nowMs) >= MAX_PENDING -> LandmarkRefusals.TOO_MANY_PENDING
             tooClose(lon, lat, landmarks, nowMs) -> LandmarkRefusals.TOO_CLOSE
-
             recentlyExpiredNearby(lon, lat, proposer, landmarks, nowMs) -> LandmarkRefusals.TOO_CLOSE
-
             else -> null
         }
+
+    /**
+     * The landmark of [landmarks] that keeps [proposer] from proposing at ([lon], [lat]) at [nowMs] (see
+     * [placeRefusal]): the nearest approved landmark or pending proposal within [MIN_DISTANCE_M], else the nearest of
+     * the proposer's own proposals that expired lately within it; null when none does.
+     */
+    fun blocker(
+        lon: Double,
+        lat: Double,
+        proposer: String,
+        landmarks: Collection<LandmarkDto>,
+        nowMs: Long,
+    ): LandmarkDto? {
+        fun nearest(which: (LandmarkDto) -> Boolean): LandmarkDto? =
+            landmarks
+                .filter(which)
+                .map { it to distanceM(lon, lat, it.lon, it.lat) }
+                .filter { it.second < MIN_DISTANCE_M }
+                .minByOrNull { it.second }
+                ?.first
+        return nearest { stateAt(it, nowMs) != LandmarkState.EXPIRED }
+            ?: nearest { recentlyExpiredNearby(lon, lat, proposer, listOf(it), nowMs) }
+    }
+
+    /** How many of [landmarks] are [proposer]'s pending proposals at [nowMs] (at most [MAX_PENDING] are allowed). */
+    fun pendingOf(
+        proposer: String,
+        landmarks: Collection<LandmarkDto>,
+        nowMs: Long,
+    ): Int = landmarks.count { it.proposedBy == proposer && stateAt(it, nowMs) == LandmarkState.PENDING }
 
     /** Why [playerId] cannot vote on [l] at [nowMs]: a [LandmarkRefusals] code, or null when they may. */
     fun voteRefusal(

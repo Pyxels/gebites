@@ -174,6 +174,54 @@ class LandmarksTest {
     }
 
     @Test
+    fun thePlaceAloneIsCheckedWithoutNameAndIcon() {
+        val near = landmark("near", xM = 0.0)
+        val nearer = landmark("nearer", xM = 250.0, approvedAt = t0)
+        val existing = listOf(near, nearer)
+
+        fun place(
+            xM: Double,
+            by: String = "b",
+            now: Long = t0 + 1,
+        ) = Landmarks.placeRefusal(proj.lon(xM), proj.lat(0.0), by, existing, now)
+        assertEquals(LandmarkRefusals.TOO_CLOSE, place(200.0))
+        assertNull(place(600.0))
+        // The same answer as a whole proposal with a good name and icon
+        assertEquals(refusal(200.0, existing), place(200.0))
+        assertEquals(LandmarkRefusals.BAD_POSITION, Landmarks.placeRefusal(Double.NaN, 0.0, "b", existing, t0))
+        // Three pending of mine: no place at all
+        val mine = (1..3).map { landmark("m$it", by = "b", xM = 5_000.0 * it) }
+        assertEquals(
+            LandmarkRefusals.TOO_MANY_PENDING,
+            Landmarks.placeRefusal(proj.lon(600.0), proj.lat(0.0), "b", existing + mine, t0 + 1),
+        )
+        assertEquals(3, Landmarks.pendingOf("b", existing + mine, t0 + 1))
+        assertEquals(0, Landmarks.pendingOf("b", existing + mine, t0 + Landmarks.EXPIRES_AFTER_MS))
+    }
+
+    @Test
+    fun theBlockerIsTheNearestThenAnOwnExpiredOne() {
+        val pending = landmark("pending", xM = 0.0)
+        val approved = landmark("approved", xM = 250.0, approvedAt = t0)
+
+        fun blocker(
+            xM: Double,
+            existing: List<LandmarkDto>,
+            by: String = "b",
+            now: Long = t0 + 1,
+        ) = Landmarks.blocker(proj.lon(xM), proj.lat(0.0), by, existing, now)?.id
+        assertEquals("pending", blocker(100.0, listOf(pending, approved)))
+        assertEquals("approved", blocker(200.0, listOf(pending, approved)))
+        assertNull(blocker(600.0, listOf(pending, approved)))
+        // Expired: only its proposer is kept away, for 30 days
+        val expiredAt = Landmarks.expiresAtMs(pending)
+        val own = landmark("own", by = "b", xM = 0.0)
+        assertEquals("own", blocker(100.0, listOf(own), now = expiredAt))
+        assertNull(blocker(100.0, listOf(own), by = "c", now = expiredAt))
+        assertNull(blocker(100.0, listOf(own), now = expiredAt + Landmarks.REPROPOSE_AFTER_MS))
+    }
+
+    @Test
     fun theApprovalTimeCanBeGiven() {
         val l = Landmarks.withVote(landmark("l", by = "a"), "b", true, t0 + 1_000)
         val approved = Landmarks.withVote(l, "c", true, t0 + 2_000, approveAtMs = t0 + 5_000)

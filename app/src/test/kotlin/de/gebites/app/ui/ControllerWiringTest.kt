@@ -2,6 +2,7 @@ package de.gebites.app.ui
 
 import de.gebites.app.account.Identity
 import de.gebites.app.run.ClaimState
+import de.gebites.app.run.RecordingState
 import de.gebites.app.run.RunRecorder
 import de.gebites.app.run.RunStore
 import de.gebites.app.run.claimOf
@@ -10,6 +11,7 @@ import de.gebites.app.run.squareLoop
 import de.gebites.app.sync.DeleteOutcome
 import de.gebites.app.sync.DisputeOutcome
 import de.gebites.app.sync.JoinOutcome
+import de.gebites.app.sync.ProposeOutcome
 import de.gebites.app.sync.SyncData
 import de.gebites.core.RecordedRun
 import de.gebites.core.territory.CheckpointPolicy
@@ -66,6 +68,8 @@ class ControllerWiringTest {
         val land: LandStoryController,
         val player: PlayerViewController,
         val landmark: LandmarkViewController,
+        val propose: LandmarkProposeController,
+        val recorder: RunRecorder,
         val join: JoinController,
         val session: RunSessionController,
         val runs: RunsController,
@@ -108,6 +112,22 @@ class ControllerWiringTest {
             val player = PlayerViewController(claims, owners, { true }, { true }, land)
             val landmark = LandmarkViewController(MutableStateFlow(listOf(landmarkUi("l1"))), { true }, land, player)
             val join = JoinController(scope, claims, syncData, owners, identity, { now }, NoJoins, messages)
+            val recorder = RunRecorder(tmp.root, store, { now })
+            val propose =
+                LandmarkProposeController(
+                    scope,
+                    syncData,
+                    MutableStateFlow(emptyList()),
+                    identity,
+                    { now },
+                    { ProposeOutcome.Offline },
+                    messages,
+                    // The Map screen: not while recording (the Run screen shows then)
+                    canPick = { recorder.state.value !is RecordingState.Recording },
+                    land = land,
+                    player = player,
+                    landmark = landmark,
+                )
             lateinit var session: RunSessionController
             lateinit var runs: RunsController
             val nav =
@@ -122,12 +142,13 @@ class ControllerWiringTest {
                         { error("Import is not wired here") },
                         { runs },
                         { join },
+                        { propose },
                     ),
                 )
             session =
                 RunSessionController(
                     scope,
-                    RunRecorder(tmp.root, store, { now }),
+                    recorder,
                     claims,
                     syncData,
                     owners,
@@ -135,7 +156,7 @@ class ControllerWiringTest {
                     { now },
                     cache,
                     messages,
-                    runSessionHooks({ nav }, { land }, { player }, { landmark }, { join }, sync = {}),
+                    runSessionHooks({ nav }, { land }, { player }, { landmark }, { propose }, { join }, sync = {}),
                 )
             val deleted = mutableListOf<String>()
             runs =
@@ -155,7 +176,7 @@ class ControllerWiringTest {
                     },
                     onDeleted = session::runDeleted,
                 )
-            Wired(nav, history, land, player, landmark, join, session, runs, deleted).block()
+            Wired(nav, history, land, player, landmark, propose, recorder, join, session, runs, deleted).block()
             scope.cancel()
         }
 
@@ -240,5 +261,42 @@ class ControllerWiringTest {
             assertTrue(NavigationController.handlesBack(Screen.Map, landStory = landmark.isOpen))
             nav.back(Screen.Map, landStory = true)
             assertFalse(landmark.isOpen)
+        }
+
+    @Test
+    fun pickingALandmarkSpotClosesTheCardsAndAnotherScreenEndsIt() =
+        wired {
+            land.tap(8.6, 50.1)
+            assertTrue(land.isOpen)
+            // A long press with a card open does nothing; the card's action closes it
+            propose.longPress(8.6, 50.1)
+            assertFalse(propose.isPicking)
+            land.close()
+            landmark.open("l1")
+            propose.openHere()
+            assertTrue(propose.isPicking)
+            assertFalse(landmark.isOpen)
+            // Another screen on the way (history, the standings) ends picking
+            nav.openLeaderboard()
+            assertFalse(propose.isPicking)
+            nav.closeLeaderboard()
+            propose.longPress(8.6, 50.1)
+            assertTrue(propose.isPicking)
+            // Back ends it
+            nav.back(Screen.PickLandmark, landStory = false)
+            assertFalse(propose.isPicking)
+        }
+
+    @Test
+    fun pickingIsBlockedWhileRecordingAndARunEndsIt() =
+        wired {
+            propose.longPress(8.6, 50.1)
+            assertTrue(propose.isPicking)
+            session.startRun {}
+            withTimeout(10_000) { recorder.state.first { it is RecordingState.Recording } }
+            assertFalse(propose.isPicking)
+            propose.longPress(8.6, 50.1)
+            propose.openHere()
+            assertFalse(propose.isPicking)
         }
 }

@@ -8,7 +8,10 @@ import de.gebites.app.ui.OwnerUi
 import de.gebites.app.ui.UNHELD_LANDMARK_FILL
 import de.gebites.core.PlayerPalette
 import de.gebites.core.landmark.LandmarkIcons
+import de.gebites.core.landmark.Landmarks
+import org.maplibre.geojson.FeatureCollection
 import org.maplibre.geojson.Point
+import org.maplibre.geojson.Polygon
 import java.io.File
 import javax.xml.parsers.DocumentBuilderFactory
 import kotlin.test.Test
@@ -117,5 +120,20 @@ class LandmarkMarkersTest {
         assertEquals("p2" to null, nearerHit(TapHit("p2", 5f), null))
         assertEquals(null to "l1", nearerHit(null, TapHit("l1", 5f)))
         assertEquals(null to null, nearerHit(null, null))
+    }
+
+    @Test
+    fun picking300MetreCirclesAreRoundAndEveryIconHasAName() {
+        val json = pickCirclesJson(listOf(4.88 to 52.36, 4.90 to 52.37), 300.0)
+        val circles = FeatureCollection.fromJson(json).features().orEmpty()
+        assertEquals(2, circles.size)
+        val ring = (circles[0].geometry() as Polygon).coordinates()[0]
+        // Closed, and every corner 300 m from the centre
+        assertEquals(ring.first(), ring.last())
+        for (p in ring) {
+            assertEquals(300.0, Landmarks.distanceM(4.88, 52.36, p.longitude(), p.latitude()), 1.0)
+        }
+        assertEquals(EMPTY_COLLECTION, pickCirclesJson(emptyList(), 300.0))
+        assertEquals(LandmarkIcons.ALL.toSet(), LandmarkDrawables.LABELS.keys)
     }
 }

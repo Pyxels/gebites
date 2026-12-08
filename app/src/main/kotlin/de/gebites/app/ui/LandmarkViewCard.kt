@@ -16,6 +16,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -40,20 +41,22 @@ private val LandmarkCardShape = RoundedCornerShape(20.dp)
 
 /**
  * The card of a landmark tapped on the map: its marker and name, who proposed it, who holds it since when (or that
- * nobody does), the bonus it earns its holder, and Close.
+ * nobody does), the bonus it earns its holder, Close, and "Propose a landmark" ([onPropose]: picking mode for a new
+ * one where the map is).
  */
 @Composable
 fun LandmarkViewCard(
     landmark: LandmarkUi,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
+    onPropose: () -> Unit = {},
 ) {
     val colors = LocalGebitesColors.current
     Column(
         modifier
             .fillMaxWidth()
             .boardCard(colors, LandmarkCardShape)
-            .padding(start = 18.dp, end = 4.dp, top = 4.dp, bottom = 16.dp),
+            .padding(start = 18.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -105,6 +108,9 @@ fun LandmarkViewCard(
             style = MaterialTheme.typography.bodyMedium,
             color = colors.inkSecondary,
         )
+        TextButton(onClick = onPropose, Modifier.align(Alignment.End).padding(end = 6.dp)) {
+            Text(stringResource(R.string.landmark_propose), style = MaterialTheme.typography.labelLarge)
+        }
     }
 }
 

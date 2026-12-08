@@ -45,6 +45,10 @@ class NavigationControllerTest {
         override fun leftMyRuns() {
             calls += "leftMyRuns"
         }
+
+        override fun backFromPicking() {
+            calls += "backFromPicking"
+        }
     }
 
     private fun historyOf(vararg times: Long): WorldHistory =
@@ -187,7 +191,10 @@ class NavigationControllerTest {
         withNav { nav, _, calls ->
             nav.back(Screen.Import, landStory = false)
             nav.back(Screen.Summary(summary), landStory = false)
-            assertEquals(listOf("closeImport", "dismissSummary"), calls.calls)
+            // Picking a landmark spot: its own Back (the sheet, then picking)
+            assertTrue(NavigationController.handlesBack(Screen.PickLandmark, landStory = false))
+            nav.back(Screen.PickLandmark, landStory = false)
+            assertEquals(listOf("closeImport", "dismissSummary", "backFromPicking"), calls.calls)
             for (screen in listOf(Screen.Run, Screen.FirstStart, Screen.UpdateRequired)) {
                 assertFalse(NavigationController.handlesBack(screen, landStory = true))
             }

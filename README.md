@@ -167,6 +167,19 @@ since when (since the run that took it, or since the landmark was approved if
 they held the land already) and the bonus: +20 ha while held. The cross,
 tapping the map elsewhere or Back closes it.
 
+To propose a landmark, long press the map where it should go (with no card
+open), or tap **Propose a landmark** on a landmark's card. A pin stands in the
+middle of the map; move the map under it, or tap the location button to go to
+where you are. The landmarks and other pending proposals (hollow markers) show
+with a faint 300 m circle each: a new one must keep out of them. Where the
+spot is free the pin is blue; where not it is grey and says why ("Too close to
+Westertoren"). **Place here** opens a sheet for the name (1 to 40 characters)
+and the icon; **Propose** sends it. Two other players must approve it within 7
+days; then whoever holds the land there scores +20 ha. You can have 3
+proposals waiting at a time. Proposing needs a connection: without an answer
+the sheet stays open with the name and icon as sent, and **Retry** sends the
+same proposal again (it never counts twice).
+
 ### History
 
 **History** next to the season on the map shows the map as it was at any

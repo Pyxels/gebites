@@ -12,6 +12,7 @@ import de.gebites.core.api.FeedbackUpload
 import de.gebites.core.api.JoinProposal
 import de.gebites.core.api.JoinRequestDto
 import de.gebites.core.api.LandmarkDto
+import de.gebites.core.api.LandmarkProposal
 import de.gebites.core.api.LinkEventDto
 import de.gebites.core.api.PlayerDto
 import de.gebites.core.api.RegisterRequest
@@ -92,6 +93,12 @@ interface GebitesApi {
      * fakes need not have it).
      */
     fun landmarks(): List<LandmarkDto> = throw ApiError.Http(404, "not_found")
+
+    /**
+     * Proposes a landmark; the answer is the proposal as stored. The same [LandmarkProposal.id] again returns the
+     * stored one, so a retry is safe. An older server answers 404 (the default, so fakes need not have it).
+     */
+    fun proposeLandmark(p: LandmarkProposal): LandmarkDto = throw ApiError.Http(404, "not_found")
 }
 
 /** Why a call failed: no answer ([Network]), or an error answer with its HTTP [Http.status] and API [Http.code]. */
@@ -131,6 +138,9 @@ class ApiClient(
 
     override fun landmarks(): List<LandmarkDto> =
         call("GET", "/landmarks", null, ListSerializer(LandmarkDto.serializer()))
+
+    override fun proposeLandmark(p: LandmarkProposal): LandmarkDto =
+        call("POST", "/landmarks", encode(LandmarkProposal.serializer(), p), LandmarkDto.serializer())
 
     override fun register(r: RegisterRequest): RegisterResponse =
         call("POST", "/register", encode(RegisterRequest.serializer(), r), RegisterResponse.serializer())

@@ -26,10 +26,13 @@ data class NavState(
 /** What leaving or opening a screen does to the features that keep their own state. */
 interface NavigationHooks {
     /**
-     * The land story, the player view and the landmark card close (on the way to any screen but a run detail opened
-     * from the story; Back on the map).
+     * The land story, the player view and the landmark card close, and picking a landmark spot (on the way to any
+     * screen but a run detail opened from the story; Back on the map).
      */
     fun closeLand()
+
+    /** Back while picking a landmark spot: its sheet closes, else picking. */
+    fun backFromPicking()
 
     /** The player view of [playerId] opens over the map (from a row of the leaderboard). */
     fun openPlayer(playerId: String)
@@ -178,6 +181,7 @@ class NavigationController(
             Screen.Leaderboard -> closeLeaderboard()
             Screen.History -> if (landStory) hooks.closeLand() else closeHistory()
             Screen.Map -> if (landStory) hooks.closeLand()
+            Screen.PickLandmark -> hooks.backFromPicking()
             Screen.Run, Screen.FirstStart, Screen.UpdateRequired -> Unit
         }
     }

@@ -39,6 +39,7 @@ import de.gebites.app.run.RecordingState
 import de.gebites.app.sync.SyncStatus
 import de.gebites.app.ui.map.BoardMap
 import de.gebites.app.ui.map.BoardMapState
+import de.gebites.app.ui.map.EMPTY_COLLECTION
 import de.gebites.app.ui.map.LandmarkRender
 import de.gebites.app.ui.map.MapMode
 import de.gebites.app.ui.theme.LocalGebitesColors
@@ -104,6 +105,9 @@ fun GebitesRoot(
         } else {
             null
         }
+    // Picking a landmark spot: the map draws its render and goes to its targets (not keyed on the pin's spot, which
+    // changes with every move of the map)
+    val pickSpot = ui.propose.picking.takeIf { screen == Screen.PickLandmark }
     val mapState =
         remember(
             run?.points,
@@ -126,6 +130,9 @@ fun GebitesRoot(
             ui.history?.outline,
             ui.identity?.colorIndex,
             ui.homeReady,
+            pickSpot?.render,
+            pickSpot?.target,
+            pickSpot?.read,
         ) {
             val myColorIndex = ui.identity?.colorIndex ?: 0
             when (screen) {
@@ -189,6 +196,21 @@ fun GebitesRoot(
                     )
                 }
 
+                Screen.PickLandmark -> {
+                    BoardMapState(
+                        MapMode.Home,
+                        savedRuns = ui.mapRuns,
+                        cameraRun = ui.cameraRun,
+                        territory = ui.territory,
+                        pending = ui.pendingLand,
+                        landmarks = pickSpot?.render?.landmarks ?: LandmarkRender.EMPTY,
+                        picking = true,
+                        pickTarget = pickSpot?.target,
+                        pickCircles = pickSpot?.render?.circlesJson ?: EMPTY_COLLECTION,
+                        pickRead = pickSpot?.read ?: 0,
+                    )
+                }
+
                 Screen.Map, Screen.Leaderboard, Screen.FirstStart, Screen.Import, Screen.MyRuns, Screen.Settings,
                 Screen.UpdateRequired, Screen.HowItWorks,
                 -> {
@@ -216,8 +238,12 @@ fun GebitesRoot(
                     )
                 }
             }.let { state ->
-                // History draws the landmarks of then (set above); everywhere else those of now
-                if (screen == Screen.History) state else state.copy(landmarks = ui.landmarks)
+                // History draws the landmarks of then and picking its own (set above); everywhere else those of now
+                if (screen == Screen.History || screen == Screen.PickLandmark) {
+                    state
+                } else {
+                    state.copy(landmarks = ui.landmarks)
+                }
             }.copy(myColorIndex = myColorIndex, cameraReady = ui.homeReady)
         }
     Box(modifier.fillMaxSize()) {
@@ -236,12 +262,16 @@ fun GebitesRoot(
             mapModifier,
             capture = mapCapture,
             onTap = nav.onTapMap,
+            onLongPress = actions.propose.onLongPress,
+            onCentre = actions.propose.onMoved,
+            onReachTarget = actions.propose.onTargetApplied,
         )
         // The screens only, so a feedback picture has them over the map's own picture; recorded while the mode is on
         Box(Modifier.fillMaxSize().then(if (feedbackOn) Modifier.captured(layer) else Modifier)) {
             // The Map, History and Run screens place the message themselves; the others in their own layout
             CompositionLocalProvider(LocalScreenMessage provides ui.message) {
-                // The land story, or on the map the player view or the landmark card: Back closes it first
+                // The land story, or on the map the player view or the landmark card: Back closes it first (picking a
+                // landmark spot handles Back itself)
                 val landStoryOpen =
                     ui.landStory != null ||
                         (screen == Screen.Map && (ui.playerView != null || ui.landmarkView != null))
@@ -352,6 +382,9 @@ fun GebitesRoot(
                     )
                 } else if (screen == Screen.History && ui.history != null) {
                     HistoryScreen(ui.history, ui, actions.history, feedback = inlineFeedback)
+                } else if (screen == Screen.PickLandmark && pickSpot != null) {
+                    LandmarkPickingScreen(pickSpot, actions.propose, feedback = inlineFeedback)
+                    ui.propose.sheet?.let { ProposeLandmarkSheet(it, actions.propose) }
                 } else {
                     MapScreen(
                         ui,
@@ -376,6 +409,7 @@ fun GebitesRoot(
                         onOpenRun = nav.onOpenRun,
                         onCloseLand = nav.onCloseLand,
                         onCloseLandmark = nav.onCloseLandmark,
+                        onProposeLandmark = actions.propose.onOpen,
                         player =
                             PlayerViewActions(
                                 onSelectRun = nav.onSelectPlayerRun,
