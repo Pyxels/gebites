@@ -198,12 +198,13 @@ class LoopDetectorTest {
     /** A walk's own faces (what its track encloses) and claim, in metres around the origin, plus its tracker. */
     private class Walk(
         steps: List<Pair<Double, Double>>,
+        closeM: Double = LoopTracker.CLOSE_M,
     ) {
         val factory = GeometryFactory()
         val track: Geometry
         val faces: Geometry
         val claim: Geometry
-        val tracker = LoopTracker()
+        val tracker = LoopTracker(closeM)
 
         init {
             val p = LocalProjection(LAT0, LON0)
@@ -226,27 +227,46 @@ class LoopDetectorTest {
             )
             claim.geometryChanged()
         }
+
+        /** The track buffered by [m], in pieces: JTS runs out of memory buffering a long jittery walk by 50 m at once. */
+        fun band(m: Double): Geometry =
+            UnaryUnionOp.union(
+                track.coordinates
+                    .toList()
+                    .windowed(200, 199, partialWindows = true)
+                    .filter { it.size > 1 }
+                    .map { factory.createLineString(it.toTypedArray()).buffer(m) },
+            )
     }
 
     @Test
     fun streetGridClaimsOnlyEnclosedLand() {
-        // The claim of a long street grid walk lies within the faces its own track encloses plus a 26 m band. (Seed 4
-        // claimed 780 m² outside with a straight chain link after a routed loop; a walk that ends right after a loop
-        // closed by its 25 m gap would fail this check without being wrong, as that face is not closed by track)
-        val walk = Walk(cityGrid(4, 200))
-        assertTrue(walk.claim.area > 100_000.0)
-        val outside = walk.claim.difference(walk.faces.union(walk.track.buffer(26.0))).area
-        assertTrue(outside < 10.0, "claimed $outside m² outside the enclosed land")
+        // The claim of a long street grid walk lies within the faces its own track encloses plus a band of the closing
+        // distance. (Seed 4 claimed 780 m² outside with a straight chain link after a routed loop; a walk that ends
+        // right after a loop closed by its gap would fail this check without being wrong, as that face is not closed by
+        // track)
+        for (closeM in listOf(25.0, LoopTracker.CLOSE_M)) {
+            val walk = Walk(cityGrid(4, 200), closeM)
+            assertTrue(walk.claim.area > 100_000.0)
+            val outside = walk.claim.difference(walk.faces.union(walk.band(closeM + 1.0))).area
+            assertTrue(outside < 10.0, "$closeM m: claimed $outside m² outside the enclosed land")
+        }
     }
 
     @Test
     fun streetGridClaimsAllEnclosedLand() {
-        // Every face the track encloses is claimed (up to 1 %). Seed 5 lost 69,441 m² when routes that passed a node
-        // twice dropped their loop
-        val walk = Walk(cityGrid(5, 250))
-        val unclaimed = walk.faces.difference(walk.claim.buffer(1.0)).area
-        assertTrue(unclaimed < walk.faces.area * 0.01, "$unclaimed m² of ${walk.faces.area} enclosed but unclaimed")
-        assertEquals(0, walk.tracker.guardTrips)
+        // Every face the track encloses is claimed (up to 1 % at 25 m). Seed 5 lost 69,441 m² when routes that passed
+        // a node twice dropped their loop. A wider closing distance closes earlier and cuts corners of the 100 m
+        // blocks off (1.4 % at 50 m)
+        for ((closeM, share) in listOf(25.0 to 0.01, LoopTracker.CLOSE_M to 0.02)) {
+            val walk = Walk(cityGrid(5, 250), closeM)
+            val unclaimed = walk.faces.difference(walk.claim.buffer(1.0)).area
+            assertTrue(
+                unclaimed < walk.faces.area * share,
+                "$closeM m: $unclaimed m² of ${walk.faces.area} enclosed but unclaimed",
+            )
+            assertEquals(0, walk.tracker.guardTrips)
+        }
     }
 
     @Test
@@ -260,20 +280,20 @@ class LoopDetectorTest {
         val kept = TrackFilter.filter(points).points
         for (k in listOf(loops[0].startIndex, loops[0].endIndex)) {
             val d = hypot(p.x(kept[k].lon), p.y(kept[k].lat) - 150.0)
-            assertTrue(d <= 25.0 + 1e-6, "point $k is $d m from the crossing")
+            assertTrue(d <= LoopTracker.CLOSE_M + 1e-6, "point $k is $d m from the crossing")
         }
     }
 
     @Test
     fun selfCrossingRingThroughAGpsGapKeepsBothLobes() {
-        // One straight jump from (200, 0) to (0, 200) after a minute without fixes (a tunnel: kept, as the gap is over
-        // the filter's 30 s speed window)
-        val before = points(polyline(listOf(0.0 to 0.0, 200.0 to 200.0, 200.0 to 0.0)))
+        // One straight jump from (400, 0) to (0, 400) after two minutes without fixes (a tunnel: kept, as the gap is
+        // over the filter's 30 s speed window and slow enough to be run)
+        val before = points(polyline(listOf(0.0 to 0.0, 400.0 to 400.0, 400.0 to 0.0)))
         val after =
-            points(polyline(listOf(0.0 to 200.0, 0.0 to 0.0))).map {
+            points(polyline(listOf(0.0 to 400.0, 0.0 to 0.0))).map {
                 it.copy(
                     tMs =
-                        it.tMs + before.size * 1_000L + 60_000,
+                        it.tMs + before.size * 1_000L + 120_000,
                 )
             }
         val loops = LoopDetector.detect(before + after)
@@ -281,7 +301,8 @@ class LoopDetectorTest {
         val g = loops[0].geometry
         assertTrue(g.isValid)
         assertEquals(2, g.numGeometries)
-        assertNear(20_000.0, loops[0].areaM2, 0.03)
+        // Less the corner the closing gap cuts off at the start (about 1,250 m² at 50 m)
+        assertNear(80_000.0, loops[0].areaM2, 0.03)
     }
 
     @Test
@@ -299,7 +320,7 @@ class LoopDetectorTest {
     @Test
     fun longRunsAreFast() {
         // 10k points spiralling outwards, 30 laps of a 400 m block, and 30 petals from one hub (every ring runs
-        // through all earlier petals); loose bounds, the test also runs in the Nix sandbox
+        // through all earlier petals; their tips 63 m apart, beyond the closing distance); loose bounds, the test also runs in the Nix sandbox
         val spiral =
             points(
                 List(10_000) { k ->
@@ -315,7 +336,7 @@ class LoopDetectorTest {
                 (0 until 30).flatMap { k ->
                     val a0 = k * 12.0 * PI / 180
                     val a1 = (k + 1) * 12.0 * PI / 180
-                    listOf(0.0 to 0.0, 150 * cos(a0) to 150 * sin(a0), 150 * cos(a1) to 150 * sin(a1))
+                    listOf(0.0 to 0.0, 300 * cos(a0) to 300 * sin(a0), 300 * cos(a1) to 300 * sin(a1))
                 } + (0.0 to 0.0),
             )
         var petalLoops = emptyList<Loop>()

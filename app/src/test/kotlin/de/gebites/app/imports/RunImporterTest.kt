@@ -5,6 +5,7 @@ import de.gebites.app.imports.garmin.fitOf
 import de.gebites.app.run.RunStore
 import de.gebites.app.run.Tombstones
 import de.gebites.app.run.squareLoop
+import de.gebites.app.run.squareResumedAway
 import de.gebites.core.TrackPoint
 import de.gebites.core.imports.Imports
 import de.gebites.core.loop.LoopDetector
@@ -124,9 +125,8 @@ class RunImporterTest {
 
     @Test
     fun healthRouteSplitsAtLongGaps() {
-        val square = squareLoop()
-        val corner = square.size * 3 / 4
-        // Three sides, 5 minutes without points, the last side: two segments, no loop across the gap
+        // Three sides, 5 minutes without points, resumed 60 m away, the last side: two segments, no loop across the gap
+        val (square, corner) = squareResumedAway()
         val shifted =
             square.mapIndexed { i, p -> if (i < corner) p else p.copy(tMs = p.tMs + 5 * 60_000) }
         val shift = now - 60_000 - shifted.last().tMs

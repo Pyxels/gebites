@@ -91,8 +91,9 @@ class RunTrack(
     }
 
     /**
-     * A pause ended: the next kept point starts a new segment. No loop closes across the pause, and the filter starts
-     * over (the first good point after it is kept however far away it is).
+     * A pause ended: the next kept point starts a new segment. No loop closes across the pause unless that point lies
+     * within [LoopTracker.closeM] of the last one, and the filter starts over (the first good point after it is kept
+     * however far away it is).
      */
     fun breakSegment() {
         filter.reset()

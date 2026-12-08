@@ -410,9 +410,8 @@ class RunRecorderTest {
 
     @Test
     fun noLoopAcrossAPauseLiveOrFinal() {
-        // The square, paused at its last corner and resumed there: the closing side is a segment of its own
-        val square = squareLoop()
-        val corner = square.size * 3 / 4
+        // The square, paused at its last corner and resumed 60 m from it: the rest is a segment of its own
+        val (square, corner) = squareResumedAway()
         val r = recorder()
         r.start()
         square.take(corner).forEach { r.fix(it) }

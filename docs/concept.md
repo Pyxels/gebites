@@ -28,9 +28,10 @@ with its own leaderboard.
 ## Core rules
 
 1. A run is a GPS track, recorded by the app or imported.
-2. A loop closes when the track comes back to within about 25 m of an earlier
+2. A loop closes when the track comes back to within about 50 m of an earlier
    point of the same run. One run can close several loops. Tiny loops from GPS
-   jitter (below about 0.1 ha) are ignored.
+   jitter (below about 0.1 ha) are ignored. No loop closes across a pause that
+   resumes more than about 50 m from where it stopped.
 3. Closing a loop gives you the whole enclosed area. Whatever others held
    inside it is now yours. There is no difference between new and old land.
 4. Land stays yours forever, until someone else encircles it. No decay, no

@@ -2,13 +2,35 @@ package de.gebites.core.loop
 
 import de.gebites.core.TrackPoint
 import de.gebites.core.geo.Areas
+import de.gebites.core.geo.LocalProjection
 import de.gebites.core.track.RunTrack
+import kotlin.math.hypot
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
-/** Pauses ([LoopTracker.breakSegment] through [RunTrack]): no loop closes across one. */
+/**
+ * Pauses ([LoopTracker.breakSegment] through [RunTrack]): no loop closes across one that resumes more than
+ * [LoopTracker.CLOSE_M] away; one resumed nearer splits nothing.
+ */
 class PauseTest {
+    private val projection = LocalProjection(LAT0, LON0)
+
+    /** [points] with those from index [from] on moved [dxM] metres east. */
+    private fun shifted(
+        points: List<TrackPoint>,
+        from: Int,
+        dxM: Double,
+    ): List<TrackPoint> =
+        points.mapIndexed { k, p ->
+            if (k < from) p else p.copy(lon = projection.lon(projection.x(p.lon) + dxM))
+        }
+
+    private fun distanceM(
+        a: TrackPoint,
+        b: TrackPoint,
+    ): Double = hypot(projection.x(a.lon) - projection.x(b.lon), projection.y(a.lat) - projection.y(b.lat))
+
     /** Points of [parts] in order, each later part shifted in time to follow on, and the indices where parts start. */
     private fun segments(vararg parts: List<TrackPoint>): Pair<List<TrackPoint>, List<Int>> {
         val points = ArrayList<TrackPoint>()
@@ -22,12 +44,38 @@ class PauseTest {
     }
 
     @Test
-    fun noLoopClosesAcrossAPause() {
-        // Three sides of a block, a pause at the corner, then the fourth side back to the start
+    fun aPauseResumedInPlaceSplitsNothing() {
+        // Three sides of a block, a pause at the corner, then the fourth side back to the start: resumed at the
+        // corner or 40 m on (a watch's auto-pause at a light), it is the same loop as without the pause
+        for (resume in listOf(0.0, 40.0)) {
+            val (points, starts) =
+                segments(
+                    track(0.0 to 0.0, 200.0 to 0.0, 200.0 to 200.0, 0.0 to 200.0),
+                    track(0.0 to 200.0 - resume, 0.0 to 10.0),
+                )
+            val loops = LoopDetector.detect(points, starts)
+            assertEquals(1, loops.size, "resumed $resume m on")
+            assertEquals(40_000.0, loops[0].areaM2, 2_000.0)
+            // The pause stays a segment start (not counted, not drawn)
+            assertEquals(starts, RunTrack(null).also { it.replay(points, starts) }.segmentStarts)
+        }
+        // Two pauses in a row, both in place
+        val (twice, twiceStarts) =
+            segments(
+                track(0.0 to 0.0, 200.0 to 0.0, 200.0 to 200.0),
+                track(200.0 to 200.0, 0.0 to 200.0),
+                track(0.0 to 200.0, 0.0 to 10.0),
+            )
+        assertEquals(1, LoopDetector.detect(twice, twiceStarts).size)
+    }
+
+    @Test
+    fun noLoopClosesAcrossAPauseResumedFarAway() {
+        // Three sides of a block, a pause at the corner, resumed 60 m away, then back past the corner to the start
         val (points, starts) =
             segments(
                 track(0.0 to 0.0, 200.0 to 0.0, 200.0 to 200.0, 0.0 to 200.0),
-                track(0.0 to 200.0, 0.0 to 10.0),
+                track(-60.0 to 200.0, 0.0 to 200.0, 0.0 to 10.0),
             )
         assertEquals(0, LoopDetector.detect(points, starts).size)
         // Without the pause it is a loop
@@ -69,7 +117,8 @@ class PauseTest {
     @Test
     fun liveEqualsFinalWithPausesAndARestoreAtAPause() {
         for (seed in 1..5) {
-            val raw = randomWalk(seed, 3_000)
+            // Resumed 150 m east at 400 and 2,000, in place at the others
+            val raw = shifted(shifted(randomWalk(seed, 3_000), 400, 150.0), 2_000, 150.0)
             val pauses = setOf(400, 1_100, 1_101, 2_000, 2_600)
             // Live: breaks before the pause indices
             val live = RunTrack()
@@ -88,9 +137,11 @@ class PauseTest {
             assertSame(final, liveLoops)
             assertSame(final, LoopDetector.detect(raw, pauses.sorted()))
             assertEquals(0, live.tracker!!.guardTrips)
-            // No loop reaches back over a segment start
+            // No loop reaches back over a segment start resumed away, and the two are found
+            val away = starts.filter { distanceM(stored[it - 1], stored[it]) > LoopTracker.CLOSE_M }
+            assertEquals(2, away.size, "seed $seed: $starts")
             for (loop in final) {
-                assertTrue(starts.none { it in loop.startIndex + 1..loop.endIndex }, "seed $seed: ${loop.startIndex}")
+                assertTrue(away.none { it in loop.startIndex + 1..loop.endIndex }, "seed $seed: ${loop.startIndex}")
             }
             // Restored while paused at the second pause: replay up to it, then resume and go on
             val restored = RunTrack()
@@ -112,7 +163,8 @@ class PauseTest {
 
     @Test
     fun structureStaysSoundAcrossPauses() {
-        // Random walks and street grid walks with a pause every few hundred points (sometimes two in a row)
+        // Random walks and street grid walks with a pause every few hundred points (sometimes two in a row), every
+        // other one resumed 80 m east
         val walks =
             (1..4).map { randomWalk(it, 4_000, boxM = 300.0) } + (1..4).map { trackM(cityGrid(it, 200), jitterM = 3.0) }
         for ((w, points) in walks.withIndex()) {
@@ -120,8 +172,14 @@ class PauseTest {
             val track = RunTrack()
             val tracker = track.tracker!!
             var loops = 0
-            for ((k, p) in points.withIndex()) {
-                if (random.nextInt(300) == 0) track.breakSegment()
+            var pauses = 0
+            var shift = 0.0
+            for ((k, raw) in points.withIndex()) {
+                if (random.nextInt(300) == 0) {
+                    track.breakSegment()
+                    if (pauses++ % 2 == 1) shift += 80.0
+                }
+                val p = raw.copy(lon = projection.lon(projection.x(raw.lon) + shift))
                 if (track.add(p).loop != null) loops++
                 if (k % 50 == 0) tracker.checkInvariants()?.let { error("walk $w at $k: $it") }
             }
@@ -129,6 +187,7 @@ class PauseTest {
             assertEquals(0, tracker.guardTrips, "walk $w")
             assertTrue(loops > 0, "walk $w")
             assertTrue(track.segmentStarts.size > 3, "walk $w")
+            assertTrue(shift > 0.0, "walk $w")
         }
     }
 

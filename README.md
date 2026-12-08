@@ -16,7 +16,7 @@ you hold it, and each month is a season with its own leaderboard.
 > - The update notice links to the GitHub releases of this repository.
 > - The game rules are fixed in code: imported runs must have ended in the
 >   last 24 hours, a month is final 48 hours after it ends, a loop closes
->   within about 25 m and land scores 1 point per hectare per day.
+>   within about 50 m and land scores 1 point per hectare per day.
 >
 > Forks are welcome to change any of them.
 
@@ -39,7 +39,7 @@ you hold it, and each month is a season with its own leaderboard.
 ### The rules
 
 - A run is a GPS track, recorded in the app or imported.
-- A loop closes when you come back to within about 25 m of your own track. The
+- A loop closes when you come back to within about 50 m of your own track. The
   land inside is yours, whoever held it before. Tiny loops (under 0.1 ha) do
   not count.
 - Land stays yours until someone else runs a loop around it.
@@ -182,8 +182,10 @@ deleted runs count from the start, as they do for points.
   came during it); the recording notification says so too, and "Location off"
   when location is switched off.
 - **Pause** stops recording while you wait at a light or take a break; GPS stays
-  on. **Resume** goes on from wherever you are. A loop never closes across a
-  pause, and the way between pause and resume is not counted.
+  on. **Resume** goes on from wherever you are. Resumed within about 50 m of
+  where you paused, loops close across the pause as if there was none;
+  resumed farther away, no loop closes across it. The way between pause and
+  resume is not counted.
 - Loops you close show dashed on your screen while you run. Each one buzzes
   the phone briefly (at most once in 2 seconds, and like a notification, so
   silent mode and Do not disturb keep it quiet) and shows "Loop closed +4.99 ha"
@@ -299,6 +301,7 @@ most every 10 minutes), in the background about every 15 minutes, and on
 **Check now**; never while a run records. Each new running, walking or
 hiking activity with GPS that ended less than 24 hours ago is downloaded
 once, saved as a run with the source "Garmin" and uploaded like any import.
+Timer stops on the watch (auto-pause) count as pauses.
 Treadmill and other indoor activities, rides and all other types are left
 alone. In the background a notification says "Garmin run imported" with the
 distance (channel "Garmin imports"); a tap opens the run.

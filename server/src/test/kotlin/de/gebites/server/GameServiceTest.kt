@@ -447,10 +447,12 @@ class GameServiceTest {
     fun noClaimAcrossAPause() {
         val s = service()
         val a = assertNotNull(s.authenticate(s.join("Ann", 0).token))
-        // The square paused at its last corner: the closing side is a segment of its own
-        val points = square()
-        val corner = points.indexOfFirst { it.lat > points[0].lat + 0.0017 && it.lon < points[0].lon + 0.0001 }
-        assertTrue(corner > 0)
+        // The square paused at its last corner and resumed 60 m west of it (beyond the closing distance): the way back
+        // and the closing side are a segment of their own
+        val sides = trackM(listOf(0.0 to 0.0, 200.0 to 0.0, 200.0 to 200.0, 0.0 to 200.0))
+        val back = trackM(listOf(-60.0 to 200.0, 0.0 to 200.0, 0.0 to 0.0))
+        val corner = sides.size
+        val points = sides + back.map { it.copy(tMs = it.tMs - back[0].tMs + sides.last().tMs + 60_000) }
         val paused = upload(points).copy(segmentStarts = listOf(corner))
         val result = s.upload(a, paused)
         assertEquals(0, result.loops)

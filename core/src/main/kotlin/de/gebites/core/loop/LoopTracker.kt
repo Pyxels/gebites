@@ -47,15 +47,17 @@ class Loop(
  *   the route from a back to j plus the gap j -> i, never by a straight a -> i link.
  * - Rings are simplified (Douglas-Peucker, [SIMPLIFY_DEG], about 2 m) before the geometry is built.
  *
- * - [breakSegment] (a pause) clears the grid and starts a new chain at the next point: no earlier point is a closing
- *   target any more, so no loop closes across a pause. Accepted loops and the union stay.
+ * - [breakSegment] (a pause) is decided at the next point: resumed within [closeM] of the last point, the track goes
+ *   on as if there was no pause (the gap is no longer than a closing gap). Resumed farther away, the grid is cleared
+ *   and a new chain starts there: no earlier point is a closing target any more, so no loop closes across that
+ *   pause. Accepted loops and the union stay.
  *
  * Cost: chain segments of rings are cut out, so ring lengths stay near the loop sizes; per fix a 3x3 grid scan.
- * Long rings remain where a path repeats inside the 25 m band without closing (the near flag stays up, so nothing
+ * Long rings remain where a path repeats inside the [closeM] band without closing (the near flag stays up, so nothing
  * is cut): the next arrival's ring then runs along all of it.
  */
 open class LoopTracker(
-    val closeM: Double = 25.0,
+    val closeM: Double = CLOSE_M,
     val minAreaM2: Double = 1000.0,
     val minLoopPathM: Double = 100.0,
 ) {
@@ -90,10 +92,10 @@ open class LoopTracker(
     private var projection: LocalProjection? = null
     private var near = false
 
-    /** Set by [breakSegment]: the next point starts a new chain. */
+    /** Set by [breakSegment]: the next point starts a new chain, unless it lies within [closeM] of the last one. */
     private var newSegment = false
 
-    /** The first node of the current segment. */
+    /** The first node of the current segment (of the chain: a pause resumed in place starts none). */
     private var segmentFirst = 0
     private val closeM2 = closeM * closeM
 
@@ -118,16 +120,21 @@ open class LoopTracker(
         points += p
         x[i] = proj.x(p.lon)
         y[i] = proj.y(p.lat)
+        val dx = if (i == 0) 0.0 else x[i] - x[i - 1]
+        val dy = if (i == 0) 0.0 else y[i] - y[i - 1]
+        val step2 = dx * dx + dy * dy
+        // Resumed where it paused: the pause splits nothing
+        if (newSegment && step2 <= closeM2) newSegment = false
         if (i == 0 || newSegment) {
-            // No path across a pause: the new chain starts here (the earlier nodes are out of the grid)
+            // No path across a pause: the new chain starts here, the earlier nodes leave the grid
+            grid.clear()
+            near = false
             s[i] = if (i == 0) 0.0 else s[i - 1]
             prev[i] = -1
             newSegment = false
             segmentFirst = i
         } else {
-            val dx = x[i] - x[i - 1]
-            val dy = y[i] - y[i - 1]
-            s[i] = s[i - 1] + sqrt(dx * dx + dy * dy)
+            s[i] = s[i - 1] + sqrt(step2)
             // The chain tail is always the previous point: erasure never removes the newest node
             prev[i] = i - 1
             next[i - 1] = i
@@ -144,13 +151,12 @@ open class LoopTracker(
     }
 
     /**
-     * A pause: the next point starts a new segment. Every earlier point leaves the grid, so none is a closing target
-     * any more, and the chain starts over (routes and relinks only ever reach nodes of the current segment, since
-     * every node they visit was a closing target or chain node of it). [loops] and [union] stay.
+     * A pause: unless the next point lies within [closeM] of the last one, it starts a new segment. Every earlier
+     * point leaves the grid then, so none is a closing target any more, and the chain starts over (routes and relinks
+     * only ever reach nodes of the current segment, since every node they visit was a closing target or chain node of
+     * it). [loops] and [union] stay.
      */
     fun breakSegment() {
-        grid.clear()
-        near = false
         newSegment = true
     }
 
@@ -359,13 +365,16 @@ open class LoopTracker(
         hopSeen = hopSeen.copyOf(cap)
     }
 
-    private companion object {
-        const val INITIAL = 256
+    companion object {
+        /** How close the track must come back to an earlier point to close a loop, in metres. */
+        const val CLOSE_M = 50.0
+
+        private const val INITIAL = 256
 
         /** Douglas-Peucker tolerance for rings: 2e-5 degrees, about 2 m north-south (1.4 m east-west at 50°). */
-        const val SIMPLIFY_DEG = 2e-5
-        const val LIVE = -2
-        const val REMOVED = -1
+        private const val SIMPLIFY_DEG = 2e-5
+        private const val LIVE = -2
+        private const val REMOVED = -1
     }
 }
 
@@ -380,7 +389,7 @@ object LoopDetector {
     fun detect(
         points: List<TrackPoint>,
         segmentStarts: List<Int> = emptyList(),
-        closeM: Double = 25.0,
+        closeM: Double = LoopTracker.CLOSE_M,
         minAreaM2: Double = 1000.0,
         minLoopPathM: Double = 100.0,
     ): List<Loop> {

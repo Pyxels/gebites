@@ -83,7 +83,7 @@
     <string name="no_loop">No loop closed</string>
     <string name="loops_on_upload">Loops are worked out when the run uploads</string>
     <string name="summary_stats_plain">%1$s km · %2$s</string>
-    <string name="no_loop_hint">Come back within 25 m of your track to claim the land inside.</string>
+    <string name="no_loop_hint">Come back within 50 m of your track to claim the land inside.</string>
     <string name="done">Done</string>
     <string name="first_start_title">Join gebites</string>
     <string name="first_start_subtitle">Pick a name and a colour. Everybody on the server sees your land.</string>

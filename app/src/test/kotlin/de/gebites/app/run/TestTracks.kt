@@ -29,6 +29,23 @@ fun squareLoop(
     return out
 }
 
+/**
+ * [squareLoop] paused at its last corner ([corner], the index returned too) and resumed 60 m west of it, beyond the
+ * closing distance, walking back to the corner at 3 m per second before the last side: no loop across the pause.
+ */
+fun squareResumedAway(
+    lat0: Double = 50.1,
+    lon0: Double = 8.6,
+): Pair<List<TrackPoint>, Int> {
+    val square = squareLoop(lat0, lon0)
+    val corner = square.size * 3 / 4
+    val p = LocalProjection(lat0, lon0)
+    val back = (0 until 20).map { s -> TrackPoint(p.lat(200.0), p.lon(-60.0 + 3.0 * s), 0L) }
+    val after = back + square.drop(corner)
+    val t0 = square[corner - 1].tMs + 60_000
+    return square.take(corner) + after.mapIndexed { k, it -> it.copy(tMs = t0 + 1_000L * k) } to corner
+}
+
 fun runOf(
     id: String,
     points: List<TrackPoint>,
