@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Landmark icon "church": Material Symbols Rounded "church" (filled), Apache License 2.0 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M2,20v-4.7q0,-0.6,0.325,-1.087t0.875,-0.738l2.8,-1.25v-2q0,-0.575,0.3,-1.038t0.8,-0.738l3.9,-1.95v-1.5h-1q-0.425,0,-0.713,-0.287T9,4q0,-0.425,0.287,-0.713T10,3h1v-1q0,-0.425,0.287,-0.713T12,1q0.425,0,0.713,0.287T13,2v1h1q0.425,0,0.713,0.287T15,4q0,0.425,-0.287,0.713T14,5h-1v1.5l3.9,1.95q0.5,0.275,0.8,0.738t0.3,1.038v2l2.8,1.25q0.55,0.25,0.875,0.738t0.325,1.087v4.7q0,0.825,-0.588,1.413T20,22H15q-0.425,0,-0.713,-0.287T14,21v-2q0,-0.825,-0.588,-1.413T12,17q-0.825,0,-1.413,0.588T10,19v2q0,0.425,-0.287,0.713T9,22H4q-0.825,0,-1.413,-0.588T2,20Zm10,-6.5q0.625,0,1.062,-0.438T13.5,12q0,-0.625,-0.438,-1.062T12,10.5q-0.625,0,-1.062,0.438T10.5,12q0,0.625,0.438,1.062T12,13.5Z" />
+</vector>

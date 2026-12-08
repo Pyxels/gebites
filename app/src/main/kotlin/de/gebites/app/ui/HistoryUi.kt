@@ -1,6 +1,7 @@
 package de.gebites.app.ui
 
 import androidx.compose.runtime.Immutable
+import de.gebites.app.ui.map.LandmarkRender
 import de.gebites.app.ui.map.TerritoryRender
 import de.gebites.core.score.MS_PER_MINUTE
 import de.gebites.core.score.Scoring
@@ -21,8 +22,9 @@ data class SeasonMark(
 /**
  * The map in history: the time [atMs] shown on the slider from [startMs] (the first claim's season start) to [nowMs],
  * with the season [marks] and every claim as a change ([changes], in order); Play running ([playing]); the land and
- * badges at that time ([render], null until the first one is made) and the standings strip then ([strip], in the
- * season of [atMs]); the claim last reached ([outline]), outlined on the map for a moment.
+ * badges at that time ([render], null until the first one is made), the landmarks approved by then with their holders
+ * then ([landmarks], from the same frame, null with [render]) and the standings strip then ([strip], in the season of [atMs]); the claim
+ * last reached ([outline]), outlined on the map for a moment.
  */
 @Immutable
 data class HistoryUi(
@@ -35,6 +37,7 @@ data class HistoryUi(
     val strip: List<StandingUi>,
     val changes: List<ClaimMark> = emptyList(),
     val outline: HistoryOutline? = null,
+    val landmarks: LandmarkRender? = null,
 ) {
     val season: Season get() = Season.of(atMs)
 

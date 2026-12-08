@@ -40,6 +40,8 @@
     <string name="licenses_maplibre_native_parts">Libraries built into the map\'s native code: kdbush, supercluster, shelf-pack, geojson-vt, cheap-ruler, Boost, csscolorparser, earcut, eternal, parsedate, polylabel, protozero, unique_resource, vector-tile, wagyu, mapbox-base, expected-lite, RapidJSON, geojson.hpp, geometry.hpp, variant, FreeType, FSST, FastPFOR, SIMD Everywhere, JSON for Modern C++ and HarfBuzz (ISC, BSD, MIT, Boost, FreeType and Apache 2.0 licences), as MapLibre Native lists them.</string>
     <string name="licenses_apache">Libraries under the Apache License 2.0</string>
     <string name="licenses_apache_parts">AndroidX (Jetpack Compose, Material 3, Activity, Core, Lifecycle, Health Connect client and the parts they use), the Kotlin standard library, kotlinx.coroutines, kotlinx.serialization, MapLibre GeoJSON and Turf, OkHttp, Okio, Gson, Guava, Timber, and the annotations of JetBrains, JSpecify, Error Prone, J2ObjC and JSR 305.</string>
+    <string name="licenses_material_symbols">Material Symbols: Apache License 2.0</string>
+    <string name="licenses_material_symbols_parts">Most of the landmark icons are Google\'s Material Symbols (Rounded, filled), scaled to the map\'s markers.</string>
     <string name="licenses_checker">Checker Framework qualifiers: MIT License</string>
     <string name="licenses_checker_parts">Annotations Guava uses.</string>
     <string name="licenses_protobuf">Protocol Buffers: BSD 3-Clause License</string>

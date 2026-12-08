@@ -204,7 +204,16 @@ with its own leaderboard.
   ones left out; a run without a loop is not known): when, the land claimed,
   from whom ("from you") and shared with whom. A tap on a run frames it and
   outlines the part of its land they still hold; Close, Back or a tap
-  elsewhere on the map closes the view. Land you lost in the last 7 days shows as a dashed
+  elsewhere on the map closes the view. Each approved landmark shows as a
+  round marker with its icon, filled in its holder's color (the first
+  owner's for co-owned land, as the badge), grey while nobody holds it;
+  pending proposals do not show. Landmarks always show, above the land and
+  its badges, which give way to them; zoomed out they shrink. A tap on one
+  opens its card: icon, name, "Proposed by X", "Held by Y since" the time Y
+  got its point (the claim that gave it to them, or its approval when they
+  held it already) or "Nobody holds it yet", and "+20 ha while held". Close,
+  Back or a tap elsewhere closes it; it never shows with the land story or
+  the player view. Land you lost in the last 7 days shows as a dashed
   outline in your color. The tracks of your uploaded runs show too (not those
   waiting, refused or deleted). Your tracks, position and land not uploaded
   yet are drawn in your color. The camera frames your last run the first
@@ -212,7 +221,8 @@ with its own leaderboard.
   you, else the last location or Germany) and again only for a newer run;
   otherwise it stays where you left it.
 - History (from the map): a time slider over all seasons with month marks
-  shows land, badges and standings at any past moment (players without land
+  shows land, badges, landmarks (those approved by then, in their holder's
+  color then) and standings at any past moment (players without land
   or points then are left out, except you), with Play (one day per second)
   and Back to now ("Close" when at now). Each claim is a dot on the slider in
   its claimer's color (claims too close to tell apart merge into one dot, in

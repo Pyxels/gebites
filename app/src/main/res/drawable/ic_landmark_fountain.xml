@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Landmark icon "fountain": Drawn for gebites -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M12,2Q14.5,4.8 14.5,6.5A2.5,2.5 0 0,1 9.5,6.5Q9.5,4.8 12,2ZM7,9.5H17Q17,11.5 15,11.5H9Q7,11.5 7,9.5ZM10.8,11.5H13.2V15H10.8ZM3,15H21V17Q21,21 17,21H7Q3,21 3,17Z" />
+</vector>

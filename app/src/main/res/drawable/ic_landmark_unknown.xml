@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Landmark icon "unknown": Material Symbols Rounded "location_on" (filled), Apache License 2.0 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M12,21.325q-0.35,0,-0.7,-0.125t-0.625,-0.375q-1.625,-1.5,-2.875,-2.925t-2.087,-2.763q-0.838,-1.337,-1.275,-2.575T4,10.2q0,-3.75,2.413,-5.975T12,2q3.175,0,5.588,2.225T20,10.2q0,1.125,-0.438,2.362t-1.275,2.575Q17.45,16.475,16.2,17.9T13.325,20.825q-0.275,0.25,-0.625,0.375t-0.7,0.125Zm0,-9.325q0.825,0,1.413,-0.588T14,10q0,-0.825,-0.588,-1.413T12,8q-0.825,0,-1.413,0.588T10,10q0,0.825,0.588,1.413T12,12Z" />
+</vector>

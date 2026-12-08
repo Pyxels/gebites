@@ -39,6 +39,7 @@ import de.gebites.app.run.RecordingState
 import de.gebites.app.sync.SyncStatus
 import de.gebites.app.ui.map.BoardMap
 import de.gebites.app.ui.map.BoardMapState
+import de.gebites.app.ui.map.LandmarkRender
 import de.gebites.app.ui.map.MapMode
 import de.gebites.app.ui.theme.LocalGebitesColors
 import de.gebites.core.geo.Geo
@@ -111,6 +112,7 @@ fun GebitesRoot(
             ui.cameraRun,
             screen,
             ui.territory,
+            ui.landmarks,
             ui.pendingLand,
             detailCardSpace,
             ui.lostJson,
@@ -120,6 +122,7 @@ fun GebitesRoot(
             ui.playerView,
             playerCardSpace,
             ui.history?.render,
+            ui.history?.landmarks,
             ui.history?.outline,
             ui.identity?.colorIndex,
             ui.homeReady,
@@ -172,6 +175,8 @@ fun GebitesRoot(
                         savedRuns = ui.mapRuns,
                         cameraRun = ui.cameraRun,
                         territory = ui.history?.render ?: ui.territory,
+                        // None until history has its own (never today's on the land of then)
+                        landmarks = ui.history?.landmarks ?: LandmarkRender.EMPTY,
                         selectedLand = story?.selection ?: Geo.EMPTY,
                         selectedColorIndex =
                             story
@@ -210,6 +215,9 @@ fun GebitesRoot(
                         frameBottom = playerCardSpace,
                     )
                 }
+            }.let { state ->
+                // History draws the landmarks of then (set above); everywhere else those of now
+                if (screen == Screen.History) state else state.copy(landmarks = ui.landmarks)
             }.copy(myColorIndex = myColorIndex, cameraReady = ui.homeReady)
         }
     Box(modifier.fillMaxSize()) {
@@ -233,8 +241,10 @@ fun GebitesRoot(
         Box(Modifier.fillMaxSize().then(if (feedbackOn) Modifier.captured(layer) else Modifier)) {
             // The Map, History and Run screens place the message themselves; the others in their own layout
             CompositionLocalProvider(LocalScreenMessage provides ui.message) {
-                // The land story, or on the map the player view: Back closes it first
-                val landStoryOpen = ui.landStory != null || (screen == Screen.Map && ui.playerView != null)
+                // The land story, or on the map the player view or the landmark card: Back closes it first
+                val landStoryOpen =
+                    ui.landStory != null ||
+                        (screen == Screen.Map && (ui.playerView != null || ui.landmarkView != null))
                 BackHandler(enabled = NavigationController.handlesBack(screen, landStoryOpen)) {
                     nav.onBack(screen, landStoryOpen)
                 }
@@ -365,6 +375,7 @@ fun GebitesRoot(
                         ),
                         onOpenRun = nav.onOpenRun,
                         onCloseLand = nav.onCloseLand,
+                        onCloseLandmark = nav.onCloseLandmark,
                         player =
                             PlayerViewActions(
                                 onSelectRun = nav.onSelectPlayerRun,

@@ -22,6 +22,7 @@ import de.gebites.app.sync.JoinResult
 import de.gebites.app.sync.SyncEngine
 import de.gebites.app.sync.SyncStatus
 import de.gebites.app.sync.SyncStore
+import de.gebites.app.ui.map.LandmarkRender
 import de.gebites.app.ui.map.TerritoryRender
 import de.gebites.app.update.UpdateNotice
 import de.gebites.core.RecordedRun
@@ -91,7 +92,8 @@ class MainViewModel(
             canPlay = { ui.value.screen == Screen.History },
         )
 
-    private val historyView = HistoryView(scope, history, claims, board.owners, board::nextVersion, clock)
+    private val historyView =
+        HistoryView(scope, history, claims, board.landmarkData, board.owners, board::nextVersion, clock)
 
     val land =
         LandStoryController(
@@ -114,6 +116,15 @@ class MainViewModel(
             land = land,
         )
 
+    /** A landmark's card, from its marker on the map. */
+    val landmark =
+        LandmarkViewController(
+            board.landmarks,
+            canTap = { ui.value.screen == Screen.Map },
+            land = land,
+            player = player,
+        )
+
     val join =
         JoinController(scope, claims, syncData, board.owners, identity, clock, SyncJoinServer(sync), messages)
 
@@ -128,7 +139,7 @@ class MainViewModel(
             clock,
             board.claimCache,
             messages,
-            runSessionHooks({ nav }, { land }, { player }, { join }, sync = { sync.requestSync() }),
+            runSessionHooks({ nav }, { land }, { player }, { landmark }, { join }, sync = { sync.requestSync() }),
         )
 
     val imports: ImportController =
@@ -143,6 +154,7 @@ class MainViewModel(
                 override fun closeLand() {
                     land.close()
                     player.close()
+                    landmark.close()
                 }
 
                 override suspend fun showImported(run: RecordedRun) = session.showImported(run, SummaryKind.Imported)
@@ -163,7 +175,7 @@ class MainViewModel(
         NavigationController(
             history,
             hasHistory = { claims.value.history.size > 0 },
-            navigationHooks({ land }, { player }, { session }, { imports }, { runs }, { join }),
+            navigationHooks({ land }, { player }, { landmark }, { session }, { imports }, { runs }, { join }),
         )
 
     val runs: RunsController =
@@ -233,12 +245,19 @@ class MainViewModel(
                     homeLoaded = home.loaded,
                 )
             },
-            combine(session.summary, board.territory, nav.state, imports.open, identity, ::ScreensPart),
+            combine(
+                session.summary,
+                combine(board.territory, board.landmarkRender, ::BoardLand),
+                nav.state,
+                imports.open,
+                identity,
+                ::ScreensPart,
+            ),
             combine(sync.status, board.pendingRuns, board.pendingLand, board.players, join.ui, ::SyncPart),
             combine(
                 update.verdict,
                 runs.runDetail,
-                combine(land.story, player.view, ::MapCards),
+                combine(land.story, player.view, landmark.view, ::MapCards),
                 board.lostLand,
                 combine(historyView.ui, historyView.available, wrapUp.ui, onboarding, ::HistoryPart),
                 ::DetailPart,
@@ -246,7 +265,8 @@ class MainViewModel(
         ) { state, screens, syncPart, detail ->
             state.copy(
                 summary = screens.summary,
-                territory = screens.territory,
+                territory = screens.land.territory,
+                landmarks = screens.land.landmarks,
                 leaderboardOpen = screens.nav.leaderboard,
                 settingsOpen = screens.nav.settings,
                 howItWorksOpen = screens.nav.howItWorks,
@@ -265,6 +285,7 @@ class MainViewModel(
                 runDetail = detail.runDetail,
                 landStory = detail.cards.landStory,
                 playerView = detail.cards.playerView,
+                landmarkView = detail.cards.landmarkView,
                 lostJson = detail.lostLand.json,
                 lostBounds = detail.lostLand.bounds,
                 history = detail.history.shown,
@@ -358,6 +379,7 @@ class MainViewModel(
 internal fun navigationHooks(
     land: () -> LandStoryController,
     player: () -> PlayerViewController,
+    landmark: () -> LandmarkViewController,
     session: () -> RunSessionController,
     imports: () -> ImportController,
     runs: () -> RunsController,
@@ -367,6 +389,7 @@ internal fun navigationHooks(
         override fun closeLand() {
             land().close()
             player().close()
+            landmark().close()
         }
 
         override fun openPlayer(playerId: String) = player().open(playerId)
@@ -388,6 +411,7 @@ internal fun runSessionHooks(
     nav: () -> NavigationController,
     land: () -> LandStoryController,
     player: () -> PlayerViewController,
+    landmark: () -> LandmarkViewController,
     join: () -> JoinController,
     sync: () -> Unit,
 ): RunSessionHooks =
@@ -397,6 +421,7 @@ internal fun runSessionHooks(
         override fun closeLand() {
             land().close()
             player().close()
+            landmark().close()
         }
 
         override fun closeJoinCandidates() = join().closeJoinCandidates()
@@ -440,10 +465,16 @@ private class SyncRegistration(
     override suspend fun rejoin() = sync.rejoin()
 }
 
+/** The land and the landmarks for the map. */
+private class BoardLand(
+    val territory: TerritoryRender,
+    val landmarks: LandmarkRender,
+)
+
 /** The screens' part of [UiState]: the summary, the land, which screens are open, and who I am. */
 private class ScreensPart(
     val summary: RunSummary?,
-    val territory: TerritoryRender,
+    val land: BoardLand,
     val nav: NavState,
     val importOpen: Boolean,
     val identity: Identity?,
@@ -465,10 +496,11 @@ private class DetailPart(
     val history: HistoryPart,
 )
 
-/** The cards over the map that come from a tap: the land story and the player view (never both). */
+/** The cards over the map that come from a tap: the land story, the player view and the landmark card (one at most). */
 private class MapCards(
     val landStory: LandStoryUi?,
     val playerView: PlayerViewUi?,
+    val landmarkView: LandmarkUi?,
 )
 
 /**

@@ -26,8 +26,8 @@ data class NavState(
 /** What leaving or opening a screen does to the features that keep their own state. */
 interface NavigationHooks {
     /**
-     * The land story and the player view close (on the way to any screen but a run detail opened from the story; Back
-     * on the map).
+     * The land story, the player view and the landmark card close (on the way to any screen but a run detail opened
+     * from the story; Back on the map).
      */
     fun closeLand()
 
@@ -161,8 +161,8 @@ class NavigationController(
     }
 
     /**
-     * Back on [screen] (with a land story or, on the map, a player view open: [landStory]); only called where
-     * [handlesBack] says so.
+     * Back on [screen] (with a land story or, on the map, a player view or landmark card open: [landStory]); only
+     * called where [handlesBack] says so.
      */
     fun back(
         screen: Screen,
@@ -185,8 +185,8 @@ class NavigationController(
     companion object {
         /**
          * Whether the app handles Back on [screen]: everywhere but on the Run screen, First start, "Update required"
-         * and the plain map (there the system's Back leaves the app); on the map while a land story or a player view is
-         * open ([landStory]) it closes.
+         * and the plain map (there the system's Back leaves the app); on the map while a land story, a player view or a
+         * landmark card is open ([landStory]) it closes.
          */
         fun handlesBack(
             screen: Screen,

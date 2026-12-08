@@ -1,8 +1,12 @@
 package de.gebites.app.ui
 
 import de.gebites.app.run.claimOf
+import de.gebites.app.ui.map.LandmarkRender
+import de.gebites.core.api.LandmarkDto
 import de.gebites.core.api.PlayerDto
+import de.gebites.core.geo.LocalProjection
 import de.gebites.core.territory.CheckpointPolicy
+import de.gebites.core.territory.LandmarkHolder
 import de.gebites.core.territory.OwnerSet
 import de.gebites.core.territory.World
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -14,6 +18,7 @@ import kotlinx.coroutines.withTimeout
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 /** A frame for [key] with no newer key meanwhile. */
 private suspend fun HistoryFrames.make(key: FrameKey) = make(key) { key }
@@ -105,5 +110,39 @@ class HistoryFramesTest {
             assertNull(seen.value[before])
             assertEquals(5, seen.value.last()!!.index)
             job.cancel()
+        }
+
+    @Test
+    fun eachFrameHasTheLandmarkHoldersOfItsOwnClaims() =
+        runBlocking {
+            val p = LocalProjection(50.1, 8.6)
+            val landmark =
+                LandmarkDto("l1", "L", "tower", p.lon(100.0), p.lat(100.0), "p3", 0, approvedAtMs = 0)
+            val pending = LandmarkDto("l2", "P", "tower", p.lon(900.0), p.lat(900.0), "p3", 0)
+            val landmarks = LandmarkHistory(history, listOf(landmark, pending))
+            assertEquals(listOf("l1"), landmarks.shownAt(60_000))
+            val frames = HistoryFrames { 0 }
+            for (i in listOf(0, 3, 8, 1, 10)) {
+                val frame = frames.make(FrameKey(history, i, owners, landmarks, landmarks.shownAt(60_000)))!!
+                // The same holder the history up to the frame's claims gives, in the frame itself
+                val expected = LandmarkHolder.of(history.pointHistory(landmark.lon, landmark.lat, i), 0)
+                assertEquals(expected, landmarks.holderAt(landmark, i))
+                val key =
+                    if (i == 0) {
+                        null
+                    } else if (i % 2 == 1) {
+                        "p1"
+                    } else {
+                        "p2"
+                    }
+                assertEquals(key, expected?.owners?.key)
+                val json = frame.landmarks.json
+                if (key == null) assertTrue("\"key\"" !in json) else assertTrue("\"key\":\"$key\"" in json, json)
+            }
+            // The holdings were worked out once for all frames
+            assertEquals(1, landmarks.builds)
+            // Not approved by then: not drawn
+            val before = frames.make(FrameKey(history, 4, owners, landmarks, emptyList()))!!
+            assertEquals(LandmarkRender.EMPTY, before.landmarks)
         }
 }

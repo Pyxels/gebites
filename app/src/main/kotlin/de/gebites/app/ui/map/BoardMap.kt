@@ -100,7 +100,7 @@ private const val BADGE_DIMMED_OPACITY = 0.45f
 private const val REACHED_HOLD_MS = 1_000L
 private const val REACHED_FADE_MS = 500
 
-/** How far around a tap (beyond the badge itself) a badge counts as tapped. */
+/** How far around a tap (beyond the badge or landmark itself) a badge or landmark counts as tapped. */
 private val BADGE_TAP_SLOP = 12.dp
 
 /** Which screen the map is under: it decides the camera and what is drawn. */
@@ -114,7 +114,8 @@ enum class MapMode { Home, Recording, Summary, Detail }
  * (the land whose story is open, or the run picked in a player view) outlined in the colours of [selectedColorIndex].
  * A player view keeps the land of [highlightKeys] bright and dims the rest, and the camera goes to its [frame] above
  * its card ([frameBottom]). In history ([historic]) the [territory] is the land at the time shown, and nothing of now (saved runs, pending and lost land) is drawn;
- * the claim reached there ([reached]) shows outlined in its claimer's colours for a moment. My own
+ * the claim reached there ([reached]) shows outlined in its claimer's colours for a moment. The [landmarks] draw
+ * above the land and its badges (those of then in history), dimmed like the badges. My own
  * lines and land (track, position, live loops, pending land, saved runs) take the colours of [myColorIndex].
  */
 @Immutable
@@ -154,6 +155,7 @@ data class BoardMapState(
     val myColorIndex: Int = 0,
     /** The runs and the land are loaded: the home camera waits for it (see [homeCameraAction]). */
     val cameraReady: Boolean = true,
+    val landmarks: LandmarkRender = LandmarkRender.EMPTY,
 ) {
     val recording: Boolean get() = mode == MapMode.Recording
 }
@@ -161,8 +163,9 @@ data class BoardMapState(
 /**
  * The one map of the app, under both screens. Data goes into the GeoJSON sources declared (empty) by the bundled
  * Board style. While recording with [follow], the camera follows each new fix; a pan or zoom calls [onGesture], a
- * tap (not a pan) [onTap] with its position and the key of the badge tapped (the nearest within [BADGE_TAP_SLOP];
- * null off the badges). [capture] holds the map while it is shown, for feedback pictures.
+ * tap (not a pan) [onTap] with its position and either the key of the badge tapped or the id of the landmark tapped,
+ * whichever is nearer (each the nearest within [BADGE_TAP_SLOP]; both null off them). [capture] holds the map while it is shown, for
+ * feedback pictures.
  *
  * At home the camera follows [homeCameraAction]: it frames the [BoardMapState.cameraRun] (all land without one) when
  * the map first shows and for a newer run; else it stays where it was at home, also after another screen, a new map
@@ -175,7 +178,7 @@ fun BoardMap(
     onGesture: () -> Unit,
     modifier: Modifier = Modifier,
     capture: MapCapture? = null,
-    onTap: (lon: Double, lat: Double, badge: String?) -> Unit = { _, _, _ -> },
+    onTap: (lon: Double, lat: Double, badge: String?, landmark: String?) -> Unit = { _, _, _, _ -> },
 ) {
     val context = LocalContext.current
     val density = LocalDensity.current
@@ -219,7 +222,12 @@ fun BoardMap(
                     }
                     val slop = with(density) { BADGE_TAP_SLOP.toPx() }
                     m.addOnMapClickListener { point ->
-                        currentOnTap(point.longitude, point.latitude, badgeAt(m, point, slop))
+                        val (badge, landmark) =
+                            nearerHit(
+                                nearestAt(m, point, slop, "badges", "key"),
+                                nearestAt(m, point, slop, "landmarks", "id"),
+                            )
+                        currentOnTap(point.longitude, point.latitude, badge, landmark)
                         false
                     }
                     m.setStyle(Style.Builder().fromUri(STYLE_URI)) { style = it }
@@ -345,10 +353,12 @@ fun BoardMap(
         for (id in listOf("territory-fill", "territory-stripes")) {
             s.getLayerAs<FillLayer>(id)?.setProperties(PropertyFactory.fillOpacity(land))
         }
-        s
-            .getLayerAs<SymbolLayer>(
-                "badges",
-            )?.setProperties(PropertyFactory.iconOpacity(opacityOf(dimmed, highlight, 1f, BADGE_DIMMED_OPACITY)))
+        for (id in listOf("badges", "landmarks")) {
+            s
+                .getLayerAs<SymbolLayer>(
+                    id,
+                )?.setProperties(PropertyFactory.iconOpacity(opacityOf(dimmed, highlight, 1f, BADGE_DIMMED_OPACITY)))
+        }
         s
             .getLayerAs<LineLayer>(
                 "territory-edge",
@@ -381,6 +391,26 @@ fun BoardMap(
         }
         unused.clear()
         unused += images - wanted
+    }
+    // The landmarks the same way: marker images first (named by look), then the points; unused images go one update
+    // later
+    val markerImages = remember(style) { HashSet<String>() }
+    val markersUnused = remember(style) { HashSet<String>() }
+    LaunchedEffect(style, state.landmarks) {
+        val s = style ?: return@LaunchedEffect
+        val wanted = HashSet<String>()
+        for (marker in state.landmarks.markers) {
+            val name = landmarkImage(marker)
+            wanted += name
+            if (markerImages.add(name)) s.addImage(name, MarkerIcons.render(context, marker))
+        }
+        s.getSourceAs<GeoJsonSource>("landmarks")?.setGeoJson(state.landmarks.json)
+        for (name in markersUnused - wanted) {
+            s.removeImage(name)
+            markerImages -= name
+        }
+        markersUnused.clear()
+        markersUnused += markerImages - wanted
     }
 
     val lastFix = state.track.lastOrNull()
@@ -523,23 +553,53 @@ private fun opacityOf(
         }
     }
 
-/** The owner set key of the badge nearest to [point] within [slopPx] around it, or null. */
-private fun badgeAt(
+/** A feature hit by a tap: its [value] (a badge's key, a landmark's id) and its distance from the tap in px. */
+internal class TapHit(
+    val value: String,
+    val distancePx: Float,
+)
+
+/**
+ * The badge key and landmark id a tap goes to: only the nearer of the [badge] and [landmark] hit (a tie goes to the
+ * landmark, drawn on top); nulls without a hit.
+ */
+internal fun nearerHit(
+    badge: TapHit?,
+    landmark: TapHit?,
+): Pair<String?, String?> =
+    when {
+        landmark != null && (badge == null || landmark.distancePx <= badge.distancePx) -> null to landmark.value
+        else -> badge?.value to null
+    }
+
+/**
+ * The [property] of the feature of [layer] nearest to [point] within [slopPx] around it, with its distance, or null:
+ * the owner set key of a badge, the id of a landmark.
+ */
+private fun nearestAt(
     map: MapLibreMap,
     point: LatLng,
     slopPx: Float,
-): String? =
+    layer: String,
+    property: String,
+): TapHit? =
     runCatching {
         val at = map.projection.toScreenLocation(point)
         val box = RectF(at.x - slopPx, at.y - slopPx, at.x + slopPx, at.y + slopPx)
         map
-            .queryRenderedFeatures(box, "badges")
-            .filter { it.hasNonNullValueForProperty("key") }
-            .minByOrNull { f ->
-                val p = f.geometry() as? Point ?: return@minByOrNull Float.MAX_VALUE
-                val s = map.projection.toScreenLocation(LatLng(p.latitude(), p.longitude()))
-                hypot(s.x - at.x, s.y - at.y)
-            }?.getStringProperty("key")
+            .queryRenderedFeatures(box, layer)
+            .filter { it.hasNonNullValueForProperty(property) }
+            .map { f ->
+                val p = f.geometry() as? Point
+                val d =
+                    if (p == null) {
+                        Float.MAX_VALUE
+                    } else {
+                        val s = map.projection.toScreenLocation(LatLng(p.latitude(), p.longitude()))
+                        hypot(s.x - at.x, s.y - at.y)
+                    }
+                TapHit(f.getStringProperty(property), d)
+            }.minByOrNull { it.distancePx }
     }.getOrNull()
 
 /**

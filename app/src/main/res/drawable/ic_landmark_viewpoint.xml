@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Landmark icon "viewpoint": Material Symbols Rounded "visibility" (filled), Apache License 2.0 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M12,16q1.875,0,3.188,-1.312T16.5,11.5q0,-1.875,-1.312,-3.188T12,7q-1.875,0,-3.188,1.312T7.5,11.5q0,1.875,1.312,3.188T12,16Zm0,-1.8q-1.125,0,-1.913,-0.787T9.3,11.5q0,-1.125,0.787,-1.913T12,8.8q1.125,0,1.913,0.787T14.7,11.5q0,1.125,-0.787,1.913T12,14.2Zm0,4.8q-3.35,0,-6.112,-1.8T1.525,12.45q-0.125,-0.225,-0.188,-0.463T1.275,11.5q0,-0.25,0.062,-0.487T1.525,10.55q1.6,-2.95,4.362,-4.75T12,4q3.35,0,6.112,1.8T22.475,10.55q0.125,0.225,0.188,0.463T22.725,11.5q0,0.25,-0.062,0.487T22.475,12.45q-1.6,2.95,-4.362,4.75T12,19Z" />
+</vector>

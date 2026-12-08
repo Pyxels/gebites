@@ -1,7 +1,11 @@
 package de.gebites.app.ui
 
 import de.gebites.app.guarded
+import de.gebites.app.ui.map.LandmarkRender
 import de.gebites.app.ui.map.TerritoryRender
+import de.gebites.core.api.LandmarkDto
+import de.gebites.core.territory.Holding
+import de.gebites.core.territory.LandmarkHolder
 import de.gebites.core.territory.TerritoryCursor
 import de.gebites.core.territory.WorldHistory
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -17,24 +21,70 @@ import kotlinx.coroutines.flow.transform
 import kotlinx.coroutines.yield
 import java.util.concurrent.atomic.AtomicReference
 
-/** What the map shows in history: the first [index] claims of [history], drawn by [owners]. */
+/**
+ * The approved ones of [landmarks] with who held each one's point over all of [history]: worked out once, when a frame
+ * first needs it (off the main thread), so each frame only looks its holder up by binary search (see
+ * [LandmarkHolder.at]).
+ */
+internal class LandmarkHistory(
+    val history: WorldHistory,
+    landmarks: List<LandmarkDto>,
+) {
+    val approved: List<LandmarkDto> = landmarks.filter { it.approvedAtMs != null }
+
+    /** How often the holdings were worked out (once at most), for the tests. */
+    @Volatile
+    var builds = 0
+        private set
+
+    private val holdings: Map<String, List<Holding>> by lazy {
+        builds++
+        approved.associate { it.id to history.pointHistory(it.lon, it.lat) }
+    }
+
+    /** The ids of the landmarks approved by the minute [atMs] (a landmark shows from the minute of its approval). */
+    fun shownAt(atMs: Long): List<String> =
+        approved.filter { l -> l.approvedAtMs?.let { floorMinute(it) <= atMs } == true }.map { it.id }
+
+    /** The holder of landmark [l] after the first [index] claims of [history]; null for nobody. */
+    fun holderAt(
+        l: LandmarkDto,
+        index: Int,
+    ): LandmarkHolder? {
+        val approvedAt = l.approvedAtMs ?: return null
+        val seq = if (index > 0) history.seqAt(index - 1) else null
+        return LandmarkHolder.at(holdings[l.id].orEmpty(), seq, approvedAt)
+    }
+}
+
+/**
+ * What the map shows in history: the first [index] claims of [history], and of [landmarks] those [shown] then (by
+ * id), drawn by [owners].
+ */
 internal class FrameKey(
     val history: WorldHistory,
     val index: Int,
     val owners: Owners,
+    val landmarks: LandmarkHistory? = null,
+    val shown: List<String> = emptyList(),
 ) {
     override fun equals(other: Any?): Boolean =
-        other is FrameKey && other.history === history && other.index == index && other.owners === owners
+        other is FrameKey && other.history === history && other.index == index && other.owners === owners &&
+            other.landmarks === landmarks && other.shown == shown
 
     override fun hashCode(): Int =
-        (System.identityHashCode(history) * 31 + index) * 31 + System.identityHashCode(owners)
+        ((System.identityHashCode(history) * 31 + index) * 31 + System.identityHashCode(owners)) * 31 + shown.hashCode()
 }
 
-/** The land at a time in history, ready for the map: the [render] of the first [index] claims of [history]. */
+/**
+ * The land at a time in history, ready for the map: the [render] of the first [index] claims of [history], and the
+ * [landmarks] approved by then with their holders after those claims (made with it, so they always match).
+ */
 class HistoryFrame internal constructor(
     val history: WorldHistory,
     val index: Int,
     val render: TerritoryRender,
+    val landmarks: LandmarkRender = LandmarkRender.EMPTY,
 )
 
 /**
@@ -76,7 +126,22 @@ internal class HistoryFrames(
             yield()
         }
         last = target
-        return HistoryFrame(history, target.index, TerritoryRender.of(c.snapshot(), target.owners, version()))
+        val render = TerritoryRender.of(c.snapshot(), target.owners, version())
+        val lm = target.landmarks
+        val shown = target.shown.toSet()
+        val landmarks =
+            if (lm == null || shown.isEmpty()) {
+                LandmarkRender.EMPTY
+            } else {
+                guarded("History landmarks", LandmarkRender.EMPTY) {
+                    LandmarkRender.of(
+                        buildLandmarks(lm.approved.filter { it.id in shown }, target.owners) {
+                            lm.holderAt(it, target.index)
+                        },
+                    )
+                }
+            }
+        return HistoryFrame(history, target.index, render, landmarks)
     }
 
     /** Out of history: the cursor goes (its territory can be large). */

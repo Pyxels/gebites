@@ -4,6 +4,7 @@ import de.gebites.app.guarded
 import de.gebites.app.run.ClaimState
 import de.gebites.app.ui.map.outlineFeatures
 import de.gebites.core.PlayerPalette
+import de.gebites.core.api.LandmarkDto
 import de.gebites.core.geo.GeoCodec
 import de.gebites.core.score.Season
 import de.gebites.core.territory.WorldHistory
@@ -179,6 +180,8 @@ class HistoryView(
     scope: CoroutineScope,
     controller: HistoryController,
     claimLog: StateFlow<ClaimState>,
+    /** The landmarks as of the last sync (proposals among them). */
+    landmarks: Flow<List<LandmarkDto>>,
     owners: StateFlow<Owners>,
     /** The next render version (shared with the live map's, so each render is new to it). */
     version: () -> Long,
@@ -189,15 +192,19 @@ class HistoryView(
         combine(controller.open, claimLog) { open, state -> open && state.history.size > 0 }
             .stateIn(scope, SharingStarted.Eagerly, false)
 
+    /** The log's history with the landmarks, anew for each new history or landmark list. */
+    private val landmarkHistory: Flow<LandmarkHistory> =
+        combine(claimLog.map { it.history }.distinctUntilChanged { a, b -> a === b }, landmarks, ::LandmarkHistory)
+
     /**
-     * The land at the history time, null out of history. Made off the main thread and only when the claim count at
+     * The land (and the landmarks) at the history time, null out of history. Made off the main thread and only when the claim count at
      * that time changes (quiet days cost nothing); nothing is made while history is closed (see [historyFrames]).
      */
     val frame: StateFlow<HistoryFrame?> =
         historyFrames(
             shown,
-            combine(claimLog, controller.at, owners) { state, at, owners ->
-                FrameKey(state.history, state.history.indexAt(at), owners)
+            combine(landmarkHistory, controller.at, owners) { lh, at, owners ->
+                FrameKey(lh.history, lh.history.indexAt(at), owners, lh, lh.shownAt(at))
             },
             version = version,
             gapMs = FRAME_GAP_MS,
@@ -275,6 +282,7 @@ class HistoryView(
                     strip,
                     changes,
                     outline,
+                    frame?.landmarks,
                 )
             }
         }

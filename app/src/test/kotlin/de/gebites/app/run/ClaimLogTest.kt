@@ -4,6 +4,8 @@ import de.gebites.core.api.LinkEventDto
 import de.gebites.core.geo.LocalProjection
 import de.gebites.core.landmark.LANDMARK_M2
 import de.gebites.core.landmark.LandmarkPoint
+import de.gebites.core.territory.LandmarkHolder
+import de.gebites.core.territory.OwnerSet
 import org.junit.Rule
 import org.junit.rules.TemporaryFolder
 import java.io.File
@@ -56,6 +58,9 @@ class ClaimLogTest {
         val state = log.state.value
         assertEquals(listOf(1_000L, 2_000L), state.timeline.map { it.tMs })
         assertEquals(mapOf("p1" to LANDMARK_M2), state.timeline.last().bonusM2)
+        // Its holder for the map, since the approval (p1 held the point before)
+        assertEquals(LandmarkHolder(OwnerSet.solo("p1"), 2_000), state.landmarkHolders["l1"])
+        assertEquals(setOf("l1"), state.landmarkIds)
         // The same landmarks again change nothing
         log.refreshLandmarks()
         assertEquals(state.version, log.state.value.version)

@@ -1,0 +1,121 @@
+package de.gebites.app.ui.map
+
+import de.gebites.app.R
+import de.gebites.app.ui.FALLBACK_LANDMARK_ICON
+import de.gebites.app.ui.LandmarkUi
+import de.gebites.app.ui.OwnerGroupUi
+import de.gebites.app.ui.OwnerUi
+import de.gebites.app.ui.UNHELD_LANDMARK_FILL
+import de.gebites.core.PlayerPalette
+import de.gebites.core.landmark.LandmarkIcons
+import org.maplibre.geojson.Point
+import java.io.File
+import javax.xml.parsers.DocumentBuilderFactory
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotEquals
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+class LandmarkMarkersTest {
+    private val me = OwnerUi("me", null, 0, true)
+    private val bob = OwnerUi("bob", "Bob", 2, false)
+
+    private fun landmark(
+        id: String,
+        holder: OwnerGroupUi? = null,
+        icon: String = "tower",
+    ) = LandmarkUi(id, "L $id", icon, 4.88, 52.36, bob, holder, holder?.let { 1_000L })
+
+    @Test
+    fun featuresCarryTheImageTheIdAndTheHoldersKey() {
+        val held = landmark("a", OwnerGroupUi("bob", listOf(bob)))
+        val free = landmark("b")
+        val features = landmarkFeatures(listOf(held, free)).features().orEmpty()
+        assertEquals(2, features.size)
+        val a = features[0]
+        assertEquals("a", a.getStringProperty("id"))
+        assertEquals("bob", a.getStringProperty("key"))
+        assertEquals(
+            landmarkImage(LandmarkMarker("tower", PlayerPalette[2].base, PlayerPalette[2].badgeText)),
+            a.getStringProperty("icon"),
+        )
+        val p = a.geometry() as Point
+        assertEquals(4.88, p.longitude())
+        assertEquals(52.36, p.latitude())
+        // Nobody holds it: grey, and no key (a player view dims it)
+        val b = features[1]
+        assertFalse(b.hasProperty("key"))
+        assertTrue(Integer.toHexString(UNHELD_LANDMARK_FILL.toInt()).uppercase() in b.getStringProperty("icon"))
+    }
+
+    @Test
+    fun aCoOwnedLandmarkTakesTheFirstOwnersColour() {
+        val shared = landmark("a", OwnerGroupUi("bob+me", listOf(me, bob)))
+        assertEquals(LandmarkMarker("tower", PlayerPalette[0].base, PlayerPalette[0].badgeText), markerOf(shared))
+    }
+
+    @Test
+    fun imageNamesChangeWithTheLook() {
+        val a = LandmarkMarker("tower", PlayerPalette[0].base, PlayerPalette[0].badgeText)
+        assertEquals(landmarkImage(a), landmarkImage(a.copy()))
+        assertNotEquals(landmarkImage(a), landmarkImage(a.copy(fill = PlayerPalette[1].base)))
+        assertNotEquals(landmarkImage(a), landmarkImage(a.copy(icon = "church")))
+        assertNotEquals(landmarkImage(a), badgeImage(OwnerGroupUi("me", listOf(me))))
+    }
+
+    @Test
+    fun theRenderDrawsEachLookOnce() {
+        val held = OwnerGroupUi("bob", listOf(bob))
+        val render = LandmarkRender.of(listOf(landmark("a", held), landmark("b", held), landmark("c")))
+        assertEquals(2, render.markers.size)
+        assertEquals(LandmarkRender.EMPTY, LandmarkRender.of(emptyList()))
+    }
+
+    @Test
+    fun everyIconNameHasADrawingAndOthersTheFallback() {
+        assertEquals(LandmarkIcons.ALL.toSet(), LandmarkDrawables.BY_ICON.keys)
+        assertEquals(
+            LandmarkIcons.ALL.size,
+            LandmarkDrawables.BY_ICON.values
+                .toSet()
+                .size,
+        )
+        assertEquals(R.drawable.ic_landmark_unknown, LandmarkDrawables.of(FALLBACK_LANDMARK_ICON))
+        assertEquals(R.drawable.ic_landmark_unknown, LandmarkDrawables.of("volcano"))
+        assertNull(LandmarkDrawables.BY_ICON[FALLBACK_LANDMARK_ICON])
+    }
+
+    @Test
+    fun theDrawingsAreSmallFilledVectors() {
+        val drawables = File("src/main/res/drawable")
+        for (name in LandmarkIcons.ALL + FALLBACK_LANDMARK_ICON) {
+            val file = File(drawables, "ic_landmark_$name.xml")
+            assertTrue(file.isFile, "no drawing for $name")
+            val doc = DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(file)
+            val root = doc.documentElement
+            assertEquals("vector", root.tagName)
+            assertEquals("24", root.getAttribute("android:viewportWidth"), name)
+            assertEquals("24", root.getAttribute("android:viewportHeight"), name)
+            assertEquals("24dp", root.getAttribute("android:width"), name)
+            val paths = root.getElementsByTagName("path")
+            assertEquals(1, paths.length, "$name: one path")
+            val path = paths.item(0).attributes
+            assertTrue(path.getNamedItem("android:fillColor") != null, "$name: filled")
+            assertNull(path.getNamedItem("android:strokeColor"), "$name: not stroked")
+            assertTrue(file.length() < 2_000, "$name: small")
+        }
+    }
+
+    @Test
+    fun aTapGoesToTheNearerOfBadgeAndLandmark() {
+        assertEquals(null to "l1", nearerHit(TapHit("p2", 20f), TapHit("l1", 5f)))
+        assertEquals("p2" to null, nearerHit(TapHit("p2", 5f), TapHit("l1", 20f)))
+        // A tie: the landmark, drawn on top
+        assertEquals(null to "l1", nearerHit(TapHit("p2", 5f), TapHit("l1", 5f)))
+        assertEquals("p2" to null, nearerHit(TapHit("p2", 5f), null))
+        assertEquals(null to "l1", nearerHit(null, TapHit("l1", 5f)))
+        assertEquals(null to null, nearerHit(null, null))
+    }
+}

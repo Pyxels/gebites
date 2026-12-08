@@ -158,11 +158,21 @@ a run to frame it and outline the part of its land they still hold. The badge
 of shared land opens the land story as before. The cross, tapping the map
 elsewhere or Back closes it.
 
+Landmarks (named places such as a church or a windmill) show as round markers
+with their icon, in the color of whoever holds the land under them (the first
+owner's for shared land, as on the badge), grey while nobody does. They always
+show, above the land and the badges, which make room for them; zoomed out they
+get smaller. Tap one for its card: its name, who proposed it, who holds it
+since when (since the run that took it, or since the landmark was approved if
+they held the land already) and the bonus: +20 ha while held. The cross,
+tapping the map elsewhere or Back closes it.
+
 ### History
 
 **History** next to the season on the map shows the map as it was at any
 past moment: drag the time slider (it spans all seasons, with a mark at each
-month) and the land, the badges and the standings change to that minute; the
+month) and the land, the badges, the landmarks (those approved by then, in the
+color of who held them then) and the standings change to that minute; the
 date and time show in large type. The standings list only who had land or
 points then (and you). Letting go near a claim lands on it. Each claim is a
 dot on the slider in its runner's color; claims too close to tell apart share
@@ -763,11 +773,11 @@ gebites is free software under the GNU General Public License, version 3 or (at 
 [LICENSE](LICENSE). The parts the app ships keep their own licenses: MapLibre Native for Android and MapLibre Android
 Gestures (BSD 2-Clause); AndroidX, the Kotlin standard library, kotlinx.coroutines, kotlinx.serialization, MapLibre
 GeoJSON and Turf, OkHttp, Okio, Gson, Guava, Timber and a few annotation libraries (Apache License 2.0); the Checker
-Framework qualifiers (MIT); Protocol Buffers inside the Health Connect client (BSD 3-Clause); the Public Suffix
-List inside OkHttp (Mozilla Public License 2.0); the libraries built into MapLibre Native's map library (kdbush,
-Boost, RapidJSON, FreeType, HarfBuzz and others, under ISC, BSD, MIT, Boost, FreeType and Apache 2.0 licenses, as
-MapLibre Native lists them); JTS (dual EPL 2.0 and EDL 1.0, used under the EDL); the Nunito font and the Noto Sans
-glyphs of the map labels (both SIL Open Font License 1.1). Their texts ship in `app/src/main/assets/licenses/` and
-show in the app under Settings, Open-source licences. Map data © OpenStreetMap contributors under the ODbL, vector
-tiles by OpenFreeMap in the OpenMapTiles schema. The server uses Ktor and SQLite JDBC (Apache License 2.0) and
-SLF4J (MIT) besides kotlinx and JTS.
+Framework qualifiers (MIT); most landmark icons, from Google's Material Symbols (Apache License 2.0); Protocol Buffers
+inside the Health Connect client (BSD 3-Clause); the Public Suffix List inside OkHttp (Mozilla Public License 2.0);
+the libraries built into MapLibre Native's map library (kdbush, Boost, RapidJSON, FreeType, HarfBuzz and others, under
+ISC, BSD, MIT, Boost, FreeType and Apache 2.0 licenses, as MapLibre Native lists them); JTS (dual EPL 2.0 and EDL 1.0,
+used under the EDL); the Nunito font and the Noto Sans glyphs of the map labels (both SIL Open Font License 1.1).
+Their texts ship in `app/src/main/assets/licenses/` and show in the app under Settings, Open-source licences. Map data
+© OpenStreetMap contributors under the ODbL, vector tiles by OpenFreeMap in the OpenMapTiles schema. The server uses
+Ktor and SQLite JDBC (Apache License 2.0) and SLF4J (MIT) besides kotlinx and JTS.

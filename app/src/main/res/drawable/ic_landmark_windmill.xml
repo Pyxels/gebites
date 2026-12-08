@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Landmark icon "windmill": Drawn for gebites -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M10.3,11H13.7L15.5,22H8.5ZM12.707,9.707L18.081,15.081L15.818,17.344L12.99,11.97ZM11.293,9.707L5.919,15.081L3.656,12.818L9.03,9.99ZM11.293,8.293L5.919,2.919L8.182,0.656L11.01,6.03ZM12.707,8.293L18.081,2.919L20.344,5.182L14.97,8.01ZM10.4,9A1.6,1.6 0 1,1 13.6,9A1.6,1.6 0 1,1 10.4,9Z" />
+</vector>

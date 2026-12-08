@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Landmark icon "ruin": Drawn for gebites -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M5,6L7,5L9,6.5V20H5ZM15,11L17,12L19,10.5V20H15ZM10.5,17H14V20H10.5ZM3,20H21V22H3Z" />
+</vector>

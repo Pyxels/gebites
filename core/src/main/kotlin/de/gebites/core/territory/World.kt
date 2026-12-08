@@ -25,6 +25,51 @@ data class TimelineEntry(
 )
 
 /**
+ * Who holds a landmark: [owners] (one player, or the co-owners of co-owned land) since [sinceMs], the later of the
+ * claim that gave them its point and its approval.
+ */
+data class LandmarkHolder(
+    val owners: OwnerSet,
+    val sinceMs: Long,
+) {
+    companion object {
+        /**
+         * The holder of a landmark approved at [approvedAtMs] from the [holdings] of its point (see
+         * [WorldHistory.pointHistory]): the last holding, the same holder [World] sets; null when nobody holds it.
+         */
+        fun of(
+            holdings: List<Holding>,
+            approvedAtMs: Long,
+        ): LandmarkHolder? =
+            holdings.lastOrNull()?.takeIf { it.untilSeq == null }?.let {
+                LandmarkHolder(it.owners, maxOf(it.fromMs, approvedAtMs))
+            }
+
+        /**
+         * The holder of a landmark approved at [approvedAtMs] once the claims up to seq [upToSeq] are applied (null:
+         * none), from the [holdings] of its point over a whole history (see [WorldHistory.pointHistory]): the last
+         * holding begun by then, found by binary search, so one history serves every time. The same as [of] on the
+         * holdings up to that claim.
+         */
+        fun at(
+            holdings: List<Holding>,
+            upToSeq: Long?,
+            approvedAtMs: Long,
+        ): LandmarkHolder? {
+            if (upToSeq == null) return null
+            var lo = 0
+            var hi = holdings.size
+            while (lo < hi) {
+                val mid = (lo + hi) ushr 1
+                if (holdings[mid].fromSeq <= upToSeq) lo = mid + 1 else hi = mid
+            }
+            val h = holdings.getOrNull(lo - 1) ?: return null
+            return LandmarkHolder(h.owners, maxOf(h.fromMs, approvedAtMs))
+        }
+    }
+}
+
+/**
  * The state after replaying the claim log: territory, the area timeline, the effect of each claim, and the groups of
  * joint runs.
  *
@@ -73,6 +118,9 @@ class World(
 
     /** Each landmark's holder (by index in [approvals]), from the start; absent while nobody holds its point. */
     private val holders = HashMap<Int, OwnerSet>()
+
+    /** When each landmark's holder (by index in [approvals]) got its point: the claim that gave it to them. */
+    private val heldFrom = HashMap<Int, Long>()
 
     /** How many of [approvals] have their entry in the timeline. */
     private var approvalsIn = 0
@@ -193,9 +241,21 @@ class World(
             if (!claim.covers(pt)) continue
             val shared =
                 joint?.takeIf { j -> j.union.envelopeInternal.covers(pt.x, pt.y) && union.value?.covers(pt) == true }
-            holders[k] = shared?.owners ?: OwnerSet.solo(c.playerId)
+            val owners = shared?.owners ?: OwnerSet.solo(c.playerId)
+            // The same holder claiming it again keeps it since the first time
+            if (holders.put(k, owners) != owners) heldFrom[k] = c.acceptedAtMs
         }
     }
+
+    /**
+     * The holder of each landmark by id, as of the claims applied so far, by the same rule as the bonus (see [World]);
+     * a landmark nobody holds is absent. The holder holds it since the later of the claim that gave them its point and
+     * its approval.
+     */
+    fun landmarkHolders(): Map<String, LandmarkHolder> =
+        holders.entries.associate { (k, owners) ->
+            approvals[k].id to LandmarkHolder(owners, maxOf(heldFrom.getValue(k), approvals[k].approvedAtMs))
+        }
 
     /** The bonus per player of the first [approved] landmarks by approval, by their holders now. */
     private fun bonus(approved: Int): Map<String, Double> {

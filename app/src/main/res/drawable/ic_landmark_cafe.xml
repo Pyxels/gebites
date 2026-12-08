@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Landmark icon "cafe": Material Symbols Rounded "local_cafe" (filled), Apache License 2.0 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M5,21q-0.425,0,-0.713,-0.287T4,20q0,-0.425,0.287,-0.713T5,19h14q0.425,0,0.713,0.287T20,20q0,0.425,-0.287,0.713T19,21H5Zm3,-4q-1.65,0,-2.825,-1.175t-1.175,-2.825v-8q0,-0.825,0.588,-1.413T6,3h14q0.825,0,1.413,0.588T22,5v3q0,0.825,-0.588,1.413T20,10h-2v3q0,1.65,-1.175,2.825t-2.825,1.175H8Zm10,-9h2v-3h-2v3Z" />
+</vector>

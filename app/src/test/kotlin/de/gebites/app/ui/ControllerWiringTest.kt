@@ -65,6 +65,7 @@ class ControllerWiringTest {
         val history: HistoryController,
         val land: LandStoryController,
         val player: PlayerViewController,
+        val landmark: LandmarkViewController,
         val join: JoinController,
         val session: RunSessionController,
         val runs: RunsController,
@@ -105,6 +106,7 @@ class ControllerWiringTest {
                     true
                 }
             val player = PlayerViewController(claims, owners, { true }, { true }, land)
+            val landmark = LandmarkViewController(MutableStateFlow(listOf(landmarkUi("l1"))), { true }, land, player)
             val join = JoinController(scope, claims, syncData, owners, identity, { now }, NoJoins, messages)
             lateinit var session: RunSessionController
             lateinit var runs: RunsController
@@ -115,6 +117,7 @@ class ControllerWiringTest {
                     navigationHooks(
                         { land },
                         { player },
+                        { landmark },
                         { session },
                         { error("Import is not wired here") },
                         { runs },
@@ -132,7 +135,7 @@ class ControllerWiringTest {
                     { now },
                     cache,
                     messages,
-                    runSessionHooks({ nav }, { land }, { player }, { join }, sync = {}),
+                    runSessionHooks({ nav }, { land }, { player }, { landmark }, { join }, sync = {}),
                 )
             val deleted = mutableListOf<String>()
             runs =
@@ -152,7 +155,7 @@ class ControllerWiringTest {
                     },
                     onDeleted = session::runDeleted,
                 )
-            Wired(nav, history, land, player, join, session, runs, deleted).block()
+            Wired(nav, history, land, player, landmark, join, session, runs, deleted).block()
             scope.cancel()
         }
 
@@ -215,5 +218,27 @@ class ControllerWiringTest {
             assertFalse(nav.state.value.leaderboard)
             nav.back(Screen.Map, landStory = true)
             assertFalse(player.isOpen)
+        }
+
+    @Test
+    fun startingARunAndOpeningScreensCloseTheLandmarkCard() =
+        wired {
+            landmark.open("l1")
+            assertTrue(landmark.isOpen)
+            session.startRun {}
+            assertFalse(landmark.isOpen)
+            landmark.open("l1")
+            nav.openHistory()
+            assertFalse(landmark.isOpen)
+            nav.closeHistory()
+            landmark.open("l1")
+            nav.openLeaderboard()
+            assertFalse(landmark.isOpen)
+            nav.closeLeaderboard()
+            // Back on the map closes it
+            landmark.open("l1")
+            assertTrue(NavigationController.handlesBack(Screen.Map, landStory = landmark.isOpen))
+            nav.back(Screen.Map, landStory = true)
+            assertFalse(landmark.isOpen)
         }
 }

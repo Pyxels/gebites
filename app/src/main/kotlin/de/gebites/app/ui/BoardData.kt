@@ -7,11 +7,13 @@ import de.gebites.app.run.ClaimState
 import de.gebites.app.sync.SyncData
 import de.gebites.app.sync.pending
 import de.gebites.app.ui.map.EMPTY_COLLECTION
+import de.gebites.app.ui.map.LandmarkRender
 import de.gebites.app.ui.map.TerritoryRender
 import de.gebites.app.ui.map.lostFeatures
 import de.gebites.app.ui.map.lostOutline
 import de.gebites.core.RecordedRun
 import de.gebites.core.api.ClaimDto
+import de.gebites.core.api.LandmarkDto
 import de.gebites.core.api.PlayerDto
 import de.gebites.core.geo.Geo
 import de.gebites.core.geo.GeoCodec
@@ -97,7 +99,7 @@ class RunClaimCache {
 
 /**
  * What the map shows of now, worked out from the claim log, the sync file and the runs: the [owners], the
- * [territory], the runs not uploaded yet with their land, the home runs, my land lost lately and the live [score].
+ * [territory], the [landmarks], the runs not uploaded yet with their land, the home runs, my land lost lately and the live [score].
  * Each falls back to the last value made well when making it fails (see [LastGood]).
  */
 class BoardData(
@@ -113,6 +115,7 @@ class BoardData(
 ) {
     private val lastTerritory = LastGood<TerritoryRender>()
     private val lastScore = LastGood<ScoreUi>()
+    private val lastLandmarks = LastGood<List<LandmarkUi>>()
     private val lastHomeRuns = LastGood<HomeRuns>()
     private val renderVersion = AtomicLong()
 
@@ -139,6 +142,25 @@ class BoardData(
             }
         }.flowOn(Dispatchers.Default)
             .stateIn(scope, SharingStarted.Eagerly, TerritoryRender.EMPTY)
+
+    /** The landmarks as of the last sync, for history (pending and expired proposals among them). */
+    val landmarkData: Flow<List<LandmarkDto>> = syncData.map { it.landmarks }.distinctUntilChanged()
+
+    /**
+     * The approved landmarks, each with its holder now as scoring counts it (see [ClaimState.landmarkHolders]). One
+     * approved since the claim log was last replayed waits for that replay (it is not drawn unheld meanwhile).
+     */
+    val landmarks: StateFlow<List<LandmarkUi>> =
+        combine(claimLog, landmarkData, owners) { state, landmarks, owners ->
+            lastLandmarks.of("Landmarks", { emptyList() }) {
+                liveLandmarks(state, landmarks, owners)
+            }
+        }.flowOn(Dispatchers.Default)
+            .stateIn(scope, SharingStarted.Eagerly, emptyList())
+
+    /** The landmarks for the map. */
+    val landmarkRender: Flow<LandmarkRender> =
+        landmarks.map(LandmarkRender::of).distinctUntilChanged().flowOn(Dispatchers.Default)
 
     /** Saved runs not yet uploaded. */
     val pendingRuns: Flow<List<RecordedRun>> =

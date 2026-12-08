@@ -85,6 +85,13 @@
         "type": "FeatureCollection",
         "features": []
       }
+    },
+    "landmarks": {
+      "type": "geojson",
+      "data": {
+        "type": "FeatureCollection",
+        "features": []
+      }
     }
   },
   "layers": [
@@ -933,6 +940,32 @@
           "get",
           "sort"
         ],
+        "icon-padding": 2
+      }
+    },
+    {
+      "id": "landmarks",
+      "type": "symbol",
+      "source": "landmarks",
+      "layout": {
+        "icon-image": [
+          "get",
+          "icon"
+        ],
+        "icon-size": [
+          "interpolate",
+          [
+            "linear"
+          ],
+          [
+            "zoom"
+          ],
+          10,
+          0.5,
+          14,
+          1
+        ],
+        "icon-allow-overlap": true,
         "icon-padding": 2
       }
     },

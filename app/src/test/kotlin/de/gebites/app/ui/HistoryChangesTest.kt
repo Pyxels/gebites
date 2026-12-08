@@ -12,6 +12,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlin.test.Test
@@ -227,7 +228,7 @@ class HistoryChangesTest {
             try {
                 val clock = { t0 + 60 * MINUTE }
                 val c = HistoryController(scope, clock, { state.value.history }, { true })
-                val view = HistoryView(scope, c, state, MutableStateFlow(owners), { 1L }, clock)
+                val view = HistoryView(scope, c, state, flowOf(emptyList()), MutableStateFlow(owners), { 1L }, clock)
                 c.open()
                 c.previousChange()
                 val reach = assertNotNull(c.reached.value)

@@ -1,0 +1,132 @@
+package de.gebites.app.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import de.gebites.app.R
+import de.gebites.app.ui.map.LandmarkDrawables
+import de.gebites.app.ui.theme.LocalGebitesColors
+import de.gebites.app.ui.theme.boardCard
+import de.gebites.app.ui.theme.boardText
+import de.gebites.core.landmark.LANDMARK_HA
+import java.util.Locale
+
+private val LandmarkCardShape = RoundedCornerShape(20.dp)
+
+/**
+ * The card of a landmark tapped on the map: its marker and name, who proposed it, who holds it since when (or that
+ * nobody does), the bonus it earns its holder, and Close.
+ */
+@Composable
+fun LandmarkViewCard(
+    landmark: LandmarkUi,
+    onClose: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = LocalGebitesColors.current
+    Column(
+        modifier
+            .fillMaxWidth()
+            .boardCard(colors, LandmarkCardShape)
+            .padding(start = 18.dp, end = 4.dp, top = 4.dp, bottom = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            LandmarkMarkerView(landmark, Modifier.padding(top = 14.dp))
+            Spacer(Modifier.size(12.dp))
+            Column(Modifier.weight(1f).padding(top = 14.dp)) {
+                Text(
+                    landmark.name,
+                    style = boardText(18.sp, FontWeight.W900),
+                    color = colors.ink,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    stringResource(R.string.landmark_proposed_by, ownerName(landmark.proposer)),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colors.inkSecondary,
+                )
+            }
+            Icon(
+                painterResource(R.drawable.ic_close),
+                contentDescription = stringResource(R.string.close),
+                modifier =
+                    Modifier
+                        .align(Alignment.Top)
+                        .clip(CircleShape)
+                        .clickable(role = Role.Button, onClick = onClose)
+                        // 48 dp to tap
+                        .padding(14.dp)
+                        .size(20.dp),
+                tint = colors.inkSecondary,
+            )
+        }
+        val holder = landmark.holder
+        val since = landmark.sinceMs
+        Text(
+            if (holder != null && since != null) {
+                stringResource(R.string.landmark_held_since, ownerNames(holder.members), formatRunTime(since))
+            } else {
+                stringResource(R.string.landmark_unheld)
+            },
+            Modifier.padding(top = 6.dp, end = 14.dp),
+            style = MaterialTheme.typography.bodyLarge,
+            color = colors.ink,
+        )
+        Text(
+            stringResource(R.string.landmark_bonus, String.format(Locale.ENGLISH, "%.0f", LANDMARK_HA)),
+            Modifier.padding(end = 14.dp),
+            style = MaterialTheme.typography.bodyMedium,
+            color = colors.inkSecondary,
+        )
+    }
+}
+
+/** A landmark's marker as the map draws it: its icon on the holder's colour (grey for nobody), white border. */
+@Composable
+private fun LandmarkMarkerView(
+    landmark: LandmarkUi,
+    modifier: Modifier = Modifier,
+) {
+    val colors = LocalGebitesColors.current
+    Box(
+        modifier
+            .size(40.dp)
+            .background(Color(landmark.fill), CircleShape)
+            .border(3.dp, colors.surface, CircleShape),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            painterResource(LandmarkDrawables.of(landmark.icon)),
+            contentDescription = null,
+            modifier = Modifier.size(22.dp),
+            tint = Color(landmark.ink),
+        )
+    }
+}

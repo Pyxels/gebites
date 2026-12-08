@@ -320,6 +320,10 @@
     <string name="player_run_show">Show on map</string>
     <string name="player_you">you</string>
     <string name="player_open">Show their land</string>
+    <string name="landmark_proposed_by">Proposed by %1$s</string>
+    <string name="landmark_held_since">Held by %1$s since %2$s</string>
+    <string name="landmark_unheld">Nobody holds it yet</string>
+    <string name="landmark_bonus">+%1$s ha while held</string>
     <plurals name="land_more_earlier">
         <item quantity="one">and %d earlier</item>
         <item quantity="other">and %d earlier</item>

@@ -5,6 +5,7 @@ import de.gebites.app.account.Identity
 import de.gebites.app.run.RecordingState
 import de.gebites.app.sync.SyncStatus
 import de.gebites.app.ui.map.EMPTY_COLLECTION
+import de.gebites.app.ui.map.LandmarkRender
 import de.gebites.app.ui.map.TerritoryRender
 import de.gebites.core.RecordedRun
 import de.gebites.core.api.PlayerDto
@@ -141,6 +142,8 @@ data class UiState(
     val homeLoaded: Boolean = false,
     val summary: RunSummary? = null,
     val territory: TerritoryRender = TerritoryRender.EMPTY,
+    /** The approved landmarks for the map, with their holders now. */
+    val landmarks: LandmarkRender = LandmarkRender.EMPTY,
     val leaderboardOpen: Boolean = false,
     /** Settings, opened from the leaderboard. */
     val settingsOpen: Boolean = false,
@@ -173,6 +176,8 @@ data class UiState(
     val landStory: LandStoryUi? = null,
     /** The player view (a player's land and runs, over the Map screen), null when none is open. */
     val playerView: PlayerViewUi? = null,
+    /** The landmark card (a landmark tapped on the Map screen), null when none is open. */
+    val landmarkView: LandmarkUi? = null,
     /** My land lost in the last [LOST_WINDOW_MS], as GeoJSON for its dashed outline. */
     val lostJson: String = EMPTY_COLLECTION,
     /** Their bounds (west, south, east, north), for "X took land from you"; null without. */

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Landmark icon "gate": Material Symbols Rounded "gate" (filled), Apache License 2.0 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M3,17q-0.425,0,-0.713,-0.287T2,16v-8q0,-0.425,0.287,-0.713T3,7q0.425,0,0.713,0.287T4,8v8q0,0.425,-0.287,0.713T3,17Zm18,0q-0.425,0,-0.713,-0.287T20,16v-8q0,-0.425,0.287,-0.713T21,7q0.425,0,0.713,0.287T22,8v8q0,0.425,-0.287,0.713T21,17Zm-16,1v-9q0,-1.65,1.175,-2.825t2.825,-1.175h1q0.425,0,0.713,0.287T11,6v5h-1q-0.425,0,-0.713,0.287T9,12q0,0.425,0.287,0.713T10,13h1v5q0,0.425,-0.287,0.713T10,19H6q-0.425,0,-0.713,-0.287T5,18Zm8,0v-5h1q0.425,0,0.713,-0.287T15,12q0,-0.425,-0.287,-0.713T14,11h-1v-5q0,-0.425,0.287,-0.713T14,5h1q1.65,0,2.825,1.175t1.175,2.825v9q0,0.425,-0.287,0.713T18,19H14q-0.425,0,-0.713,-0.287T13,18Z" />
+</vector>

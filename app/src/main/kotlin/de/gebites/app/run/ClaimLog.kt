@@ -7,6 +7,7 @@ import de.gebites.core.joint.LinkEvents
 import de.gebites.core.landmark.LandmarkPoint
 import de.gebites.core.territory.CheckpointPolicy
 import de.gebites.core.territory.ClaimEffect
+import de.gebites.core.territory.LandmarkHolder
 import de.gebites.core.territory.Territory
 import de.gebites.core.territory.TimelineEntry
 import de.gebites.core.territory.World
@@ -27,7 +28,8 @@ private const val LINKS_FILE_NAME = "links.json"
  * claim by seq, the area [timeline] (a copy, one entry per claim and per landmark approval, the landmark bonus
  * included) for scoring, and a [version] that grows with each change. Joint runs: the [links] events held, the
  * [groups] (root seq to member seqs) and when each member was [linkedAt]. Deleted runs: their [retracted] claims.
- * The [history] rebuilds any past state and a point's owners.
+ * The [history] rebuilds any past state and a point's owners. [landmarkHolders] holds who holds each approved landmark
+ * (by id) now, as scoring counts it, of the approved landmarks the log was replayed with ([landmarkIds]).
  */
 class ClaimState(
     val claims: List<ClaimDto>,
@@ -41,6 +43,8 @@ class ClaimState(
     /** The claims of runs their owner deleted: still in [claims], but replay skips them. */
     val retracted: Set<Long> = emptySet(),
     val history: WorldHistory = WorldHistory.EMPTY,
+    val landmarkHolders: Map<String, LandmarkHolder> = emptyMap(),
+    val landmarkIds: Set<String> = emptySet(),
 ) {
     /** The claims by seq. */
     val claimsBySeq: Map<Long, ClaimDto> by lazy { claims.associateBy { it.seq } }
@@ -276,6 +280,8 @@ class ClaimLog(
                     .toMap(),
                 LinkEvents.retracted(links) + claims.filter { it.retracted }.map { it.seq },
                 world.history(),
+                world.landmarkHolders(),
+                scored.mapTo(HashSet()) { it.id },
             )
     }
 

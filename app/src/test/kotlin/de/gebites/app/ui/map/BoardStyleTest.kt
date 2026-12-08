@@ -49,6 +49,7 @@ class BoardStyleTest {
                 "reached",
                 "territory",
                 "badges",
+                "landmarks",
             )
         filled.forEach { assertTrue(it in sources, "no source $it") }
         val restyled =
@@ -56,6 +57,7 @@ class BoardStyleTest {
                 "territory-fill",
                 "territory-stripes",
                 "badges",
+                "landmarks",
                 "runs-line",
                 "live-loops-line",
                 "pending-line",

@@ -605,6 +605,7 @@ private val LICENSES =
             "maplibre-native-third-party.txt",
         ),
         Licence(R.string.licenses_apache, R.string.licenses_apache_parts, "apache-2.0.txt"),
+        Licence(R.string.licenses_material_symbols, R.string.licenses_material_symbols_parts, "apache-2.0.txt"),
         Licence(R.string.licenses_checker, R.string.licenses_checker_parts, "checker-qual-MIT.txt"),
         Licence(R.string.licenses_protobuf, R.string.licenses_protobuf_parts, "protobuf-BSD-3.txt"),
         Licence(R.string.licenses_publicsuffix, R.string.licenses_publicsuffix_parts, "publicsuffix-MPL-2.0.txt"),
