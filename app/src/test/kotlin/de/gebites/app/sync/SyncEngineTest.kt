@@ -25,6 +25,7 @@ import de.gebites.core.api.FeedbackResult
 import de.gebites.core.api.FeedbackUpload
 import de.gebites.core.api.JoinRequestDto
 import de.gebites.core.api.JoinStatus
+import de.gebites.core.api.LandmarkDto
 import de.gebites.core.api.LinkEventDto
 import de.gebites.core.api.PlayerDto
 import de.gebites.core.api.RegisterRequest
@@ -32,6 +33,9 @@ import de.gebites.core.api.RegisterResponse
 import de.gebites.core.api.RunUpload
 import de.gebites.core.api.UploadResult
 import de.gebites.core.api.VersionDto
+import de.gebites.core.geo.LocalProjection
+import de.gebites.core.landmark.LANDMARK_M2
+import de.gebites.core.landmark.Landmarks
 import de.gebites.core.version.AppVersion
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -163,6 +167,11 @@ private class FakeApi : GebitesApi {
         versionCalls++
         return version.getOrThrow()
     }
+
+    /** The answer to [landmarks]: a list, or an error (default 404, an older server). */
+    var landmarks: Result<List<LandmarkDto>> = Result.failure(ApiError.Http(404, "not_found"))
+
+    override fun landmarks(): List<LandmarkDto> = landmarks.getOrThrow()
 
     override fun health() = Unit
 
@@ -312,7 +321,12 @@ class SyncEngineTest {
     private val me = Identity("http://server", "p1", "tok", "Ann", 0)
     private val identity = FakeIdentity(me)
     private val runStore by lazy { RunStore(tmp.root) }
-    private val claimLog by lazy { ClaimLog(tmp.root) { now } }
+    private val claimLog by lazy {
+        ClaimLog(tmp.root, {
+            syncStore.load()
+            Landmarks.scored(syncStore.state.value.landmarks)
+        }) { now }
+    }
     private val syncStore by lazy { SyncStore(tmp.root) { now } }
     private val tombstones by lazy { Tombstones(tmp.root) { now } }
     private var apiArgs: Pair<String, String?>? = null
@@ -1012,6 +1026,66 @@ class SyncEngineTest {
         assertEquals(SyncStatus.Idle, engine.status.value)
         assertEquals(now, engine.lastOkMs.value)
         assertEquals(1L, claimLog.lastSeq)
+    }
+
+    @Test
+    fun landmarksArePulledKeptAndScored() {
+        val p = LocalProjection(50.1, 8.6)
+        api.claims = listOf(claimOf(1))
+        // An older server has none: the sync goes through
+        engine.syncOnce()
+        assertEquals(SyncStatus.Idle, engine.status.value)
+        assertEquals(emptyList(), syncStore.state.value.landmarks)
+        val pending = LandmarkDto("l2", "Fountain", "fountain", p.lon(1_000.0), p.lat(0.0), "p2", 1_500)
+        val approved =
+            LandmarkDto("l1", "Mill", "no-such-icon", p.lon(100.0), p.lat(100.0), "p2", 1_000, approvedAtMs = 2_000)
+        api.landmarks = Result.success(listOf(approved, pending))
+        engine.syncOnce()
+        assertEquals(listOf(approved, pending), syncStore.state.value.landmarks)
+        // The approved one in my square adds to my score
+        assertEquals(
+            mapOf("p1" to LANDMARK_M2),
+            claimLog.state.value.timeline
+                .last()
+                .bonusM2,
+        )
+        // Kept in sync.json, unknown icon and all
+        assertEquals(
+            listOf(approved, pending),
+            SyncStore(tmp.root)
+                .also { it.load() }
+                .state.value.landmarks,
+        )
+        // Another error answer fails the sync, as for the links, and keeps the last list
+        val okAt = engine.lastOkMs.value
+        now += 60_000
+        api.landmarks = Result.failure(ApiError.Http(500, "internal"))
+        engine.syncOnce()
+        assertEquals(SyncFailure.Server, assertIs<SyncStatus.Failed>(engine.status.value).reason)
+        assertEquals(okAt, engine.lastOkMs.value)
+        assertEquals(listOf(approved, pending), syncStore.state.value.landmarks)
+    }
+
+    @Test
+    fun registeringForgetsTheOldServersLandmarks() {
+        val p = LocalProjection(50.1, 8.6)
+        api.claims = listOf(claimOf(1))
+        val approved =
+            LandmarkDto("l1", "Mill", "windmill", p.lon(100.0), p.lat(100.0), "p2", 1_000, approvedAtMs = 2_000)
+        api.landmarks = Result.success(listOf(approved))
+        engine.syncOnce()
+        assertEquals(
+            1,
+            claimLog.state.value.timeline
+                .count { it.bonusM2.isNotEmpty() },
+        )
+        assertEquals(JoinResult.Joined, runBlocking { engine.register("http://other", "Ann", 0, "code") })
+        // The new server's first claim in the same place earns nothing from the old server's landmark
+        claimLog.append(listOf(claimOf(1)))
+        assertTrue(
+            claimLog.state.value.timeline
+                .all { it.bonusM2.isEmpty() },
+        )
     }
 
     @Test

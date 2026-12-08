@@ -5,12 +5,23 @@ import de.gebites.core.api.LinkEventDto
 import de.gebites.core.geo.Geo
 import de.gebites.core.geo.GeoCodec
 import de.gebites.core.joint.LinkEvents
+import de.gebites.core.landmark.LANDMARK_M2
+import de.gebites.core.landmark.LandmarkPoint
+import org.locationtech.jts.geom.Coordinate
 import org.locationtech.jts.geom.MultiPolygon
+import org.locationtech.jts.geom.Point
+import org.locationtech.jts.geom.prep.PreparedGeometryFactory
+import java.util.TreeMap
 
-/** The land areas per player right after a claim accepted at [tMs]. */
+/**
+ * The land areas per player from [tMs] on: right after a claim accepted then, or at a landmark's approval. [bonusM2]
+ * is the landmark bonus per player, in m² of land it scores like: [LANDMARK_M2] for each approved landmark the player
+ * holds (each co-owner of co-owned land gets it in full). [areas] is land only.
+ */
 data class TimelineEntry(
     val tMs: Long,
     val areas: Map<String, Double>,
+    val bonusM2: Map<String, Double> = emptyMap(),
 )
 
 /**
@@ -30,12 +41,19 @@ data class TimelineEntry(
  *
  * With a [checkpoints] policy the world also keeps what [history] needs: each applied claim with its envelope and
  * joint target, and a territory snapshot every few claims. Without one (the server) it keeps none of it.
+ *
+ * Approved [landmarks] earn their holder a bonus from their approval on (see [TimelineEntry.bonusM2]). The holder of a
+ * landmark is who holds its point, as the land story tells it: the latest claim covering the point sets it, the
+ * claimer or, for a joint claim, its owners when the point lies in the group's land. Each approval is an entry of the
+ * timeline of its own, placed before the first claim accepted after it; approvals after the last claim end the
+ * timeline. So replaying the same claims and landmarks gives the same timeline, at once or claim by claim.
  */
 class World(
     private val overrides: Map<Long, Long?> = emptyMap(),
     private val joinedAtMs: Map<Long, Long> = emptyMap(),
     private val retracted: Set<Long> = emptySet(),
     checkpoints: CheckpointPolicy? = null,
+    landmarks: List<LandmarkPoint> = emptyList(),
 ) {
     val territory = Territory()
     private val mutableTimeline = ArrayList<TimelineEntry>()
@@ -49,8 +67,37 @@ class World(
     private val markedRetracted = HashSet<Long>()
     private val keeper = checkpoints?.let(::CheckpointKeeper)
 
-    /** One entry per claim, in seq order. */
-    val timeline: List<TimelineEntry> get() = mutableTimeline
+    /** The landmarks by approval, oldest first (ties by id), and their points. */
+    private val approvals = landmarks.sortedWith(compareBy<LandmarkPoint>({ it.approvedAtMs }, { it.id }))
+    private val landmarkPoints: List<Point> = approvals.map { Geo.FACTORY.createPoint(Coordinate(it.lon, it.lat)) }
+
+    /** Each landmark's holder (by index in [approvals]), from the start; absent while nobody holds its point. */
+    private val holders = HashMap<Int, OwnerSet>()
+
+    /** How many of [approvals] have their entry in the timeline. */
+    private var approvalsIn = 0
+
+    /** The timeline with the entries of the approvals after the last claim; null until read after a change. */
+    private var withTrailing: List<TimelineEntry>? = null
+
+    /**
+     * One entry per claim in seq order, and one per landmark approval before the first claim after it (see [World]).
+     */
+    val timeline: List<TimelineEntry>
+        get() {
+            if (approvalsIn == approvals.size) return mutableTimeline
+            withTrailing?.let { return it }
+            val areas = territory.areasM2.toMap()
+            val trailing =
+                (approvalsIn until approvals.size).map {
+                    TimelineEntry(
+                        approvals[it].approvedAtMs,
+                        areas,
+                        bonus(it + 1),
+                    )
+                }
+            return (mutableTimeline + trailing).also { withTrailing = it }
+        }
 
     /** The effect of each claim, by seq. */
     val effects: Map<Long, ClaimEffect> get() = mutableEffects
@@ -94,6 +141,12 @@ class World(
             return null
         }
         val g = GeoCodec.fromCoords(c.coordinates)
+        withTrailing = null
+        while (approvalsIn < approvals.size && approvals[approvalsIn].approvedAtMs < c.acceptedAtMs) {
+            approvalsIn++
+            mutableTimeline +=
+                TimelineEntry(approvals[approvalsIn - 1].approvedAtMs, territory.areasM2.toMap(), bonus(approvalsIn))
+        }
         val target = if (c.seq in overrides) overrides[c.seq] else c.jointWith
         val root = target?.takeIf { it < c.seq && it in refs }?.let(::rootOf)
         val players = root?.let(::groupPlayers)
@@ -116,9 +169,43 @@ class World(
         refs[c.seq] = c
         lastSeq = c.seq
         mutableEffects[c.seq] = effect
-        mutableTimeline += TimelineEntry(c.acceptedAtMs, territory.areasM2.toMap())
+        updateHolders(c, g, joint)
+        mutableTimeline += TimelineEntry(c.acceptedAtMs, territory.areasM2.toMap(), bonus(approvalsIn))
         keeper?.add(c, g, joint, territory)
         return effect
+    }
+
+    /** Sets the holder of each landmark whose point claim [c] (parsed as [g], joint by [joint]) covers. */
+    private fun updateHolders(
+        c: ClaimDto,
+        g: MultiPolygon,
+        joint: JointTarget?,
+    ) {
+        if (approvals.isEmpty()) return
+        val envelope = g.envelopeInternal
+        val candidates = approvals.indices.filter { envelope.covers(approvals[it].lon, approvals[it].lat) }
+        if (candidates.isEmpty()) return
+        // Prepared once per claim (and per group land), so each point test is an indexed lookup
+        val claim = PreparedGeometryFactory.prepare(g)
+        val union = lazy { joint?.let { PreparedGeometryFactory.prepare(it.union) } }
+        for (k in candidates) {
+            val pt = landmarkPoints[k]
+            if (!claim.covers(pt)) continue
+            val shared =
+                joint?.takeIf { j -> j.union.envelopeInternal.covers(pt.x, pt.y) && union.value?.covers(pt) == true }
+            holders[k] = shared?.owners ?: OwnerSet.solo(c.playerId)
+        }
+    }
+
+    /** The bonus per player of the first [approved] landmarks by approval, by their holders now. */
+    private fun bonus(approved: Int): Map<String, Double> {
+        if (approved == 0) return emptyMap()
+        val out = TreeMap<String, Double>()
+        for (k in 0 until approved) {
+            val owners = holders[k] ?: continue
+            for (id in owners.ids) out[id] = (out[id] ?: 0.0) + LANDMARK_M2
+        }
+        return out
     }
 
     /** The history of the claims applied so far, a copy later claims do not change. Needs a [CheckpointPolicy]. */
@@ -129,19 +216,21 @@ class World(
 
     companion object {
         /**
-         * Replays [claims] in seq order with the link events [links] (see [LinkEvents]), keeping history by the
-         * [checkpoints] policy when given.
+         * Replays [claims] in seq order with the link events [links] (see [LinkEvents]) and the approved [landmarks],
+         * keeping history by the [checkpoints] policy when given.
          */
         fun replay(
             claims: List<ClaimDto>,
             links: List<LinkEventDto> = emptyList(),
             checkpoints: CheckpointPolicy? = null,
+            landmarks: List<LandmarkPoint> = emptyList(),
         ): World =
             World(
                 LinkEvents.overrides(links),
                 LinkEvents.joinedAt(links),
                 LinkEvents.retracted(links),
                 checkpoints,
+                landmarks,
             ).also { w ->
                 claims.sortedBy { it.seq }.forEach(w::apply)
             }

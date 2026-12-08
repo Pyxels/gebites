@@ -1,5 +1,7 @@
 package de.gebites.app.ui
 
+import de.gebites.core.landmark.LANDMARK_HA
+import de.gebites.core.landmark.LANDMARK_M2
 import de.gebites.core.score.Scoring
 import de.gebites.core.score.Season
 import de.gebites.core.score.shownTenths
@@ -179,6 +181,46 @@ class ScoreUiTest {
             assertEquals(row.pointsTenths, shownTenths(line.points.last()))
         }
         assertEquals(setOf("me", "a"), graph.lines.map { it.owner.id }.toSet())
+    }
+
+    @Test
+    fun theLandmarkBonusIsInTheScoreAndTheGraph() {
+        val start = dec.startMs
+        val land = mapOf("me" to 10_000.0, "a" to 30_000.0)
+        val timeline =
+            listOf(
+                TimelineEntry(start + hour, land),
+                // A landmark on my land is approved after a day
+                TimelineEntry(start + day + hour, land, mapOf("me" to LANDMARK_M2)),
+                // a takes it two days later (and some of my land with it)
+                TimelineEntry(
+                    start + 3 * day + hour,
+                    mapOf("me" to 5_000.0, "a" to 35_000.0),
+                    mapOf("a" to LANDMARK_M2),
+                ),
+            )
+        val now = start + 4 * day + hour
+        val score = buildScoreUi(timeline, now, "me", ::owner)
+        val rows = score.current.rows.associateBy { it.owner.id }
+        // Land: 1 ha for 3 days and 0.5 ha for 1 day; the bonus for 2 days
+        assertEquals((3 + 0.5 + 2 * LANDMARK_HA).toLong() * 10, rows.getValue("me").pointsTenths)
+        // a: 3 ha for 3 days, 3.5 ha for 1 day, the bonus for 1 day
+        assertEquals((9 + 3.5 + LANDMARK_HA).toLong() * 10, rows.getValue("a").pointsTenths)
+        // The land shown is land only
+        assertEquals(5_000.0, rows.getValue("me").areaM2)
+        // The graph bends at the approval and matches the standings at every sample
+        val graph = assertNotNull(score.graph)
+        assertEquals(listOf(start, start + hour, start + day + hour, start + 3 * day + hour, now), graph.timesMs)
+        for ((i, t) in graph.timesMs.withIndex()) {
+            val standings = Scoring.standings(timeline, dec, t)
+            for (line in graph.lines) {
+                val exact = standings.rows.firstOrNull { it.playerId == line.owner.id }?.exactPoints ?: 0.0
+                assertEquals(exact, line.points[i], 1e-9)
+            }
+        }
+        val me = graph.lines.first { it.owner.id == "me" }
+        assertEquals(2.0 + 2 * LANDMARK_HA, me.points[3] - me.points[2], 1e-9)
+        assertEquals(rows.getValue("me").pointsTenths, shownTenths(me.points.last()))
     }
 
     @Test

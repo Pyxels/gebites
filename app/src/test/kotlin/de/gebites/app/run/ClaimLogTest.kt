@@ -1,6 +1,9 @@
 package de.gebites.app.run
 
 import de.gebites.core.api.LinkEventDto
+import de.gebites.core.geo.LocalProjection
+import de.gebites.core.landmark.LANDMARK_M2
+import de.gebites.core.landmark.LandmarkPoint
 import org.junit.Rule
 import org.junit.rules.TemporaryFolder
 import java.io.File
@@ -34,6 +37,50 @@ class ClaimLogTest {
             reloaded.state.value.territory
                 .areaM2("p2"),
             1e-6,
+        )
+    }
+
+    @Test
+    fun approvedLandmarksReplayTheLog() {
+        val p = LocalProjection(50.1, 8.6)
+        var approved = emptyList<LandmarkPoint>()
+        val log = ClaimLog(tmp.root, { approved }) { now }
+        log.append(listOf(claimOf(1)))
+        assertTrue(
+            log.state.value.timeline
+                .all { it.bonusM2.isEmpty() },
+        )
+        // A landmark in the middle of p1's square, approved after the claim
+        approved = listOf(LandmarkPoint("l1", p.lon(100.0), p.lat(100.0), 2_000))
+        log.refreshLandmarks()
+        val state = log.state.value
+        assertEquals(listOf(1_000L, 2_000L), state.timeline.map { it.tMs })
+        assertEquals(mapOf("p1" to LANDMARK_M2), state.timeline.last().bonusM2)
+        // The same landmarks again change nothing
+        log.refreshLandmarks()
+        assertEquals(state.version, log.state.value.version)
+        // Loaded with them from the start
+        val reloaded = ClaimLog(tmp.root, { approved }) { now }.also { it.load() }
+        assertEquals(state.timeline, reloaded.state.value.timeline)
+    }
+
+    @Test
+    fun linkEventsAndANewApprovalReplayOnce() {
+        val p = LocalProjection(50.1, 8.6)
+        var approved = emptyList<LandmarkPoint>()
+        val log = ClaimLog(tmp.root, { approved }) { now }
+        log.append(listOf(claimOf(1), claimOf(2, squareLoop(50.2), playerId = "p2")))
+        approved = listOf(LandmarkPoint("l1", p.lon(100.0), p.lat(100.0), 5_000))
+        val before = log.state.value.version
+        // A sync that stores the landmarks, then brings a link event, then refreshes
+        log.addLinkEvents(listOf(LinkEventDto(1, "void", 2, null, "p2", 4_000)))
+        log.refreshLandmarks()
+        assertEquals(before + 1, log.state.value.version)
+        assertEquals(
+            mapOf("p1" to LANDMARK_M2),
+            log.state.value.timeline
+                .last()
+                .bonusM2,
         )
     }
 

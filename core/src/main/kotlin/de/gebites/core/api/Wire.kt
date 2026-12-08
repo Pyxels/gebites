@@ -251,13 +251,17 @@ private val FORBIDDEN_TYPES =
 
 /**
  * A player name as stored: NFKC normalised (so NFC/NFD forms and NBSP become one), trimmed, inner whitespace
- * collapsed to one space, 1 to [ApiLimits.MAX_NAME_CHARS] code points. Null when nothing valid is left or it holds
- * a format (zero-width, direction override), surrogate, private use, unassigned or control character.
+ * collapsed to one space, 1 to [maxChars] code points ([ApiLimits.MAX_NAME_CHARS] for players; landmark names allow
+ * more). Null when nothing valid is left or it holds a format (zero-width, direction override), surrogate, private
+ * use, unassigned or control character.
  */
-fun normalizeName(raw: String): String? {
+fun normalizeName(
+    raw: String,
+    maxChars: Int = ApiLimits.MAX_NAME_CHARS,
+): String? {
     val name = collapseWhitespace(Normalizer.normalize(raw, Normalizer.Form.NFKC)).trim()
     val codePoints = name.codePointCount(0, name.length)
-    if (codePoints !in 1..ApiLimits.MAX_NAME_CHARS) return null
+    if (codePoints !in 1..maxChars) return null
     if (name.codePoints().anyMatch { Character.getType(it) in FORBIDDEN_TYPES }) return null
     return name
 }

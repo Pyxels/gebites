@@ -31,6 +31,7 @@ import de.gebites.app.run.Tombstones
 import de.gebites.app.sync.SyncEngine
 import de.gebites.app.sync.SyncStore
 import de.gebites.app.update.UpdateNotice
+import de.gebites.core.landmark.Landmarks
 import de.gebites.core.version.AppVersion
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -51,8 +52,18 @@ class AppGraph(
 
     val identity: IdentityStore = PrefsIdentityStore(context)
     val runStore = RunStore(filesDir)
-    val claimLog = ClaimLog(filesDir, clock)
     val syncStore = SyncStore(filesDir, clock)
+
+    /** The claims, replayed with the approved landmarks of the sync data (loaded first when need be). */
+    val claimLog =
+        ClaimLog(
+            filesDir,
+            landmarks = {
+                syncStore.load()
+                Landmarks.scored(syncStore.state.value.landmarks)
+            },
+            clock = clock,
+        )
     val tombstones = Tombstones(filesDir, clock)
     val recorder = RunRecorder(filesDir, runStore)
 

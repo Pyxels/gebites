@@ -1,6 +1,8 @@
 package de.gebites.server
 
 import de.gebites.core.GebitesJson
+import de.gebites.core.api.LandmarkDto
+import de.gebites.core.api.LandmarkVoteDto
 import de.gebites.core.api.LinkEventDto
 import de.gebites.core.api.nameKey
 import kotlinx.serialization.builtins.ListSerializer
@@ -367,6 +369,113 @@ class Store private constructor(
             )
         }
 
+    /** Inserts a landmark proposal (its votes are stored by [putLandmarkVote]). */
+    fun insertLandmark(l: LandmarkDto) {
+        connection
+            .prepareStatement(
+                "INSERT INTO landmarks(id, name, icon, lon, lat, proposed_by, proposed_at, approved_at) " +
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            ).use { st ->
+                st.setString(1, l.id)
+                st.setString(2, l.name)
+                st.setString(3, l.icon)
+                st.setDouble(4, l.lon)
+                st.setDouble(5, l.lat)
+                st.setString(6, l.proposedBy)
+                st.setLong(7, l.proposedAtMs)
+                st.setObject(8, l.approvedAtMs)
+                st.executeUpdate()
+            }
+    }
+
+    /**
+     * Stores [vote] on landmark [landmarkId], replacing the player's earlier one, and sets the landmark's approval
+     * time to [approvedAtMs] when given, in one transaction.
+     */
+    fun putLandmarkVote(
+        landmarkId: String,
+        vote: LandmarkVoteDto,
+        approvedAtMs: Long?,
+    ): Unit =
+        transaction {
+            connection
+                .prepareStatement(
+                    "INSERT INTO landmark_votes(landmark_id, player_id, yes, at) VALUES (?, ?, ?, ?) " +
+                        "ON CONFLICT(landmark_id, player_id) DO UPDATE SET yes = excluded.yes, at = excluded.at",
+                ).use { st ->
+                    st.setString(1, landmarkId)
+                    st.setString(2, vote.playerId)
+                    st.setInt(3, if (vote.yes) 1 else 0)
+                    st.setLong(4, vote.atMs)
+                    st.executeUpdate()
+                }
+            approvedAtMs?.let { at ->
+                val changed =
+                    connection
+                        .prepareStatement("UPDATE landmarks SET approved_at = ? WHERE id = ? AND approved_at IS NULL")
+                        .use { st ->
+                            st.setLong(1, at)
+                            st.setString(2, landmarkId)
+                            st.executeUpdate()
+                        }
+                check(changed == 1) { "no pending landmark $landmarkId" }
+            }
+        }
+
+    /**
+     * Removes what a removed player [playerId] left open on landmarks: their pending proposals (proposed after
+     * [pendingSinceMs], not approved) with all their votes, and their votes on the pending proposals of others.
+     * Approved landmarks and expired proposals stay. Returns how many proposals were removed. Call in a transaction.
+     */
+    fun removePendingLandmarksOf(
+        playerId: String,
+        pendingSinceMs: Long,
+    ): Int {
+        val pending = "SELECT id FROM landmarks WHERE approved_at IS NULL AND proposed_at > ?"
+        connection
+            .prepareStatement(
+                "DELETE FROM landmark_votes WHERE (player_id = ? AND landmark_id IN ($pending)) " +
+                    "OR landmark_id IN ($pending AND proposed_by = ?)",
+            ).use { st ->
+                st.setString(1, playerId)
+                st.setLong(2, pendingSinceMs)
+                st.setLong(3, pendingSinceMs)
+                st.setString(4, playerId)
+                st.executeUpdate()
+            }
+        return connection
+            .prepareStatement("DELETE FROM landmarks WHERE proposed_by = ? AND approved_at IS NULL AND proposed_at > ?")
+            .use { st ->
+                st.setString(1, playerId)
+                st.setLong(2, pendingSinceMs)
+                st.executeUpdate()
+            }
+    }
+
+    /** Every landmark with its votes (in the order first cast), oldest proposal first; their state is not set. */
+    fun loadLandmarks(): List<LandmarkDto> {
+        val votes =
+            query("SELECT landmark_id, player_id, yes, at FROM landmark_votes ORDER BY rowid") {
+                it.getString(1) to LandmarkVoteDto(it.getString(2), it.getInt(3) != 0, it.getLong(4))
+            }.groupBy({ it.first }, { it.second })
+        return query(
+            "SELECT id, name, icon, lon, lat, proposed_by, proposed_at, approved_at FROM landmarks " +
+                "ORDER BY proposed_at, id",
+        ) {
+            LandmarkDto(
+                id = it.getString(1),
+                name = it.getString(2),
+                icon = it.getString(3),
+                lon = it.getDouble(4),
+                lat = it.getDouble(5),
+                proposedBy = it.getString(6),
+                proposedAtMs = it.getLong(7),
+                votes = votes[it.getString(1)].orEmpty(),
+                approvedAtMs = it.getLong(8).takeUnless { _ -> it.wasNull() },
+            )
+        }
+    }
+
     /** Renames player [id] (name and its unique key); throws on a name taken (UNIQUE) or an unknown player. */
     fun renamePlayer(
         id: String,
@@ -577,7 +686,7 @@ class Store private constructor(
     }
 
     companion object {
-        const val SCHEMA_VERSION = 7
+        const val SCHEMA_VERSION = 8
 
         private val log = LoggerFactory.getLogger(Store::class.java)
 
@@ -622,6 +731,24 @@ class Store private constructor(
               until INTEGER NOT NULL)
             """.trimIndent()
 
+        /**
+         * Landmarks: proposals with their point, and once approved when; one vote per player and landmark, the
+         * latest kept. Expiry is not stored: a proposal not approved within 7 days of `proposed_at` has expired.
+         */
+        private val LANDMARKS =
+            listOf(
+                """
+                CREATE TABLE landmarks(id TEXT PRIMARY KEY, name TEXT NOT NULL, icon TEXT NOT NULL,
+                  lon REAL NOT NULL, lat REAL NOT NULL, proposed_by TEXT NOT NULL REFERENCES players(id),
+                  proposed_at INTEGER NOT NULL, approved_at INTEGER)
+                """.trimIndent(),
+                """
+                CREATE TABLE landmark_votes(landmark_id TEXT NOT NULL REFERENCES landmarks(id),
+                  player_id TEXT NOT NULL REFERENCES players(id), yes INTEGER NOT NULL, at INTEGER NOT NULL,
+                  PRIMARY KEY(landmark_id, player_id))
+                """.trimIndent(),
+            )
+
         /** The statements that take the schema from version k to k + 1. */
         private val MIGRATIONS =
             mapOf(
@@ -653,6 +780,8 @@ class Store private constructor(
                 5 to listOf("ALTER TABLE runs ADD COLUMN deleted_at INTEGER"),
                 // Moving a player to a new phone (admin command)
                 6 to listOf(HANDOVERS),
+                // Landmarks: proposed and voted on by the players, a bonus for whoever holds one
+                7 to LANDMARKS,
             )
 
         private val SCHEMA =
@@ -678,7 +807,7 @@ class Store private constructor(
                 """.trimIndent(),
                 LINK_EVENTS,
                 HANDOVERS,
-            ) + JOIN_REQUESTS
+            ) + JOIN_REQUESTS + LANDMARKS
 
         /** Opens (or creates) the database at [path] in WAL mode and brings its schema up to date. */
         fun open(path: String): Store {

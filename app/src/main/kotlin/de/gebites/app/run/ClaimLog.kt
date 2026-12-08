@@ -4,6 +4,7 @@ import de.gebites.core.GebitesJson
 import de.gebites.core.api.ClaimDto
 import de.gebites.core.api.LinkEventDto
 import de.gebites.core.joint.LinkEvents
+import de.gebites.core.landmark.LandmarkPoint
 import de.gebites.core.territory.CheckpointPolicy
 import de.gebites.core.territory.ClaimEffect
 import de.gebites.core.territory.Territory
@@ -23,9 +24,10 @@ private const val LINKS_FILE_NAME = "links.json"
 
 /**
  * The claim log as published: the claims, a [territory] snapshot that later claims do not change, the effect of each
- * claim by seq, the area [timeline] (a copy, one entry per claim) for scoring, and a [version] that grows with each
- * change. Joint runs: the [links] events held, the [groups] (root seq to member seqs) and when each member was
- * [linkedAt]. Deleted runs: their [retracted] claims. The [history] rebuilds any past state and a point's owners.
+ * claim by seq, the area [timeline] (a copy, one entry per claim and per landmark approval, the landmark bonus
+ * included) for scoring, and a [version] that grows with each change. Joint runs: the [links] events held, the
+ * [groups] (root seq to member seqs) and when each member was [linkedAt]. Deleted runs: their [retracted] claims.
+ * The [history] rebuilds any past state and a point's owners.
  */
 class ClaimState(
     val claims: List<ClaimDto>,
@@ -55,10 +57,13 @@ class ClaimState(
  * The phone's copy of the server's claim log in `claims.json` under [filesDir]: claims are only ever appended as the
  * server hands them out ([append]), in seq order, and replayed with core into the territory. The phone never claims
  * itself (rule 7). The link events (disputes and joins of joint runs, deleted runs) live in `links.json`
- * ([addLinkEvents]); they change the past, so a new one replays everything. Blocking; call it off the main thread.
+ * ([addLinkEvents]); they change the past, so a new one replays everything. The approved [landmarks] (kept with the
+ * sync data) add to the scores: the log replays with them, and again when they change ([refreshLandmarks]; a replay
+ * for link events takes them along). Blocking; call it off the main thread.
  */
 class ClaimLog(
     filesDir: File,
+    private val landmarks: () -> List<LandmarkPoint> = { emptyList() },
     private val clock: () -> Long = System::currentTimeMillis,
 ) {
     private val file = File(filesDir, FILE_NAME)
@@ -71,6 +76,9 @@ class ClaimLog(
     private var broken = false
     private var claims: List<ClaimDto> = emptyList()
     private var links: List<LinkEventDto> = emptyList()
+
+    /** The approved landmarks the world was built with. */
+    private var scored: List<LandmarkPoint> = emptyList()
     private var world = newWorld()
     private val mutableState =
         MutableStateFlow(ClaimState(emptyList(), world.territory.snapshot(), emptyMap(), emptyList(), 0))
@@ -97,6 +105,7 @@ class ClaimLog(
     @Synchronized
     fun load() {
         if (loaded) return
+        scored = landmarks()
         if (linksFile.isFile) {
             try {
                 links = GebitesJson.decodeFromString(linksSerializer, linksFile.readText()).sortedBy { it.seq }
@@ -109,7 +118,7 @@ class ClaimLog(
         if (file.isFile) {
             try {
                 val read = GebitesJson.decodeFromString(serializer, file.readText())
-                val replayed = World.replay(read, links, CHECKPOINTS)
+                val replayed = World.replay(read, links, CHECKPOINTS, scored)
                 claims = read.sortedBy { it.seq }
                 world = replayed
             } catch (_: IOException) {
@@ -120,8 +129,8 @@ class ClaimLog(
             }
         }
         // Without claims the world still needs the events, for the claims appended later
-        if (claims.isEmpty()) world = World.replay(emptyList(), links, CHECKPOINTS)
-        if (claims.isNotEmpty() || links.isNotEmpty()) publish()
+        if (claims.isEmpty()) world = World.replay(emptyList(), links, CHECKPOINTS, scored)
+        if (claims.isNotEmpty() || links.isNotEmpty() || scored.isNotEmpty()) publish()
         loaded = true
     }
 
@@ -182,7 +191,23 @@ class ClaimLog(
         }
         write(linksFile, linksSerializer, all)
         links = all
-        world = World.replay(claims, links, CHECKPOINTS)
+        // The landmarks as they are now, so a sync that brings both replays once
+        scored = landmarks()
+        world = World.replay(claims, links, CHECKPOINTS, scored)
+        publish()
+    }
+
+    /**
+     * Takes the approved landmarks again: when they changed (a new approval), the whole log is replayed (an approval
+     * changes the scores from its minute on, and the holders follow the land from the start) and published.
+     */
+    @Synchronized
+    fun refreshLandmarks() {
+        load()
+        val next = landmarks()
+        if (next.toSet() == scored.toSet()) return
+        scored = next
+        world = World.replay(claims, links, CHECKPOINTS, scored)
         publish()
     }
 
@@ -207,6 +232,7 @@ class ClaimLog(
         broken = false
         claims = emptyList()
         links = emptyList()
+        scored = landmarks()
         world = newWorld()
         publish()
     }
@@ -253,10 +279,10 @@ class ClaimLog(
             )
     }
 
+    private fun newWorld() = World(checkpoints = CHECKPOINTS, landmarks = scored)
+
     private companion object {
         /** The phone keeps territory checkpoints, for the land story and the timeline. */
         val CHECKPOINTS = CheckpointPolicy()
-
-        fun newWorld() = World(checkpoints = CHECKPOINTS)
     }
 }

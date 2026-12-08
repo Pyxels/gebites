@@ -11,6 +11,10 @@ import de.gebites.core.api.DeleteRunResult
 import de.gebites.core.api.JoinRequestDto
 import de.gebites.core.api.JoinStatus
 import de.gebites.core.api.JointKind
+import de.gebites.core.api.LandmarkDto
+import de.gebites.core.api.LandmarkProposal
+import de.gebites.core.api.LandmarkRefusals
+import de.gebites.core.api.LandmarkState
 import de.gebites.core.api.LinkEventDto
 import de.gebites.core.api.PlayerDto
 import de.gebites.core.api.RegisterRequest
@@ -29,6 +33,8 @@ import de.gebites.core.joint.JoinCandidates
 import de.gebites.core.joint.JointMatcher
 import de.gebites.core.joint.LinkEvents
 import de.gebites.core.joint.MatchTrack
+import de.gebites.core.landmark.LandmarkPoint
+import de.gebites.core.landmark.Landmarks
 import de.gebites.core.loop.LoopDetector
 import de.gebites.core.score.Scoring
 import de.gebites.core.score.Season
@@ -75,14 +81,19 @@ const val EXIT_DIVERGED = 70
  * (in production it halts the process, so the restart replays the database; tests inject their own). A link event is
  * replayed before it is committed instead ([appendLink]), so one that cannot be applied is never stored.
  *
- * [replay] builds the world from claims and link events ([World.replay]; tests inject failures).
+ * Landmarks: players propose them and vote on the proposals ([proposeLandmark], [voteLandmark]); an approval replays
+ * the world with the approved landmarks before it is committed, as a link event does, since it changes the scores.
+ *
+ * [replay] builds the world from claims, link events and approved landmarks ([World.replay]; tests inject failures).
  */
 class GameService(
     private val store: Store,
     private val inviteCode: String,
     private val clock: () -> Long = System::currentTimeMillis,
     private val onDiverged: (Throwable) -> Unit = { Runtime.getRuntime().halt(EXIT_DIVERGED) },
-    private val replay: (List<ClaimDto>, List<LinkEventDto>) -> World = { c, l -> World.replay(c, l) },
+    private val replay: (List<ClaimDto>, List<LinkEventDto>, List<LandmarkPoint>) -> World = { c, l, m ->
+        World.replay(c, l, landmarks = m)
+    },
 ) : AutoCloseable {
     private val lock = ReentrantLock()
     private val inviteLimits = InviteLimits(clock)
@@ -100,6 +111,9 @@ class GameService(
 
     /** Join requests by id, oldest first. */
     private val requests = LinkedHashMap<String, JoinRequestRow>()
+
+    /** Landmarks by id, oldest proposal first, expired ones included. */
+    private val landmarks = LinkedHashMap<String, LandmarkDto>()
     private var world: World
 
     /** Match tracks of recent claims by run id, so matching rarely reads tracks from the database. */
@@ -119,9 +133,10 @@ class GameService(
         }
         links += store.loadLinkEvents()
         store.loadJoinRequests().forEach { requests[it.id] = it }
+        store.loadLandmarks().forEach { landmarks[it.id] = it }
         world =
             try {
-                replay(claims, links)
+                replay(claims, links, scored())
             } catch (e: RuntimeException) {
                 throw UnreadableDataException(replayFailure(e), e)
             }
@@ -146,7 +161,7 @@ class GameService(
             val mid = (lo + hi) ushr 1
             val fails =
                 try {
-                    replay(claims.subList(0, mid), links)
+                    replay(claims.subList(0, mid), links, scored())
                     false
                 } catch (_: RuntimeException) {
                     true
@@ -550,7 +565,7 @@ class GameService(
                 val event = write()
                 val next =
                     try {
-                        replay(nextClaims, links + event)
+                        replay(nextClaims, links + event, scored())
                     } catch (e: RuntimeException) {
                         log.error(
                             "Link event {} ({} of claim {}) cannot be applied; not stored",
@@ -699,6 +714,120 @@ class GameService(
             }
         }
     }
+
+    /** The approved landmarks, as the world scores them. */
+    private fun scored(): List<LandmarkPoint> = Landmarks.scored(landmarks.values)
+
+    /**
+     * [player] proposes a landmark (see [Landmarks]). Idempotent on the id (a UUID the phone chose): a repeat returns
+     * the stored proposal; another player's proposal with that id is 409 `landmark_conflict`. The name is stored
+     * normalised. 400 `bad_name`, `bad_icon` (only known icon names), `bad_position`; 409 `too_close` (within
+     * [Landmarks.MIN_DISTANCE_M] of an approved landmark or a pending proposal); 429 `too_many_pending` (at most
+     * [Landmarks.MAX_PENDING] pending proposals per player).
+     */
+    fun proposeLandmark(
+        player: PlayerRow,
+        req: LandmarkProposal,
+    ): LandmarkDto {
+        if (!isCanonicalUuid(req.id)) throw ApiException(400, "bad_json", "The landmark id is no UUID")
+        return lock.withLock {
+            val now = clock()
+            landmarks[req.id]?.let { earlier ->
+                if (earlier.proposedBy != player.id) {
+                    throw ApiException(409, LandmarkRefusals.LANDMARK_CONFLICT, "Another player proposed this id")
+                }
+                return@withLock earlier.stateAt(now)
+            }
+            when (
+                Landmarks.proposalRefusal(req.name, req.icon, req.lon, req.lat, player.id, landmarks.values, now)
+            ) {
+                null -> {}
+
+                LandmarkRefusals.BAD_NAME -> {
+                    throw ApiException(400, LandmarkRefusals.BAD_NAME, "Name must be 1 to 40 characters")
+                }
+
+                LandmarkRefusals.BAD_ICON -> {
+                    throw ApiException(400, LandmarkRefusals.BAD_ICON, "No such icon")
+                }
+
+                LandmarkRefusals.BAD_POSITION -> {
+                    throw ApiException(400, LandmarkRefusals.BAD_POSITION, "No such position")
+                }
+
+                LandmarkRefusals.TOO_MANY_PENDING -> {
+                    throw ApiException(429, LandmarkRefusals.TOO_MANY_PENDING, "Too many pending proposals")
+                }
+
+                else -> {
+                    throw ApiException(409, LandmarkRefusals.TOO_CLOSE, "Too close to another landmark")
+                }
+            }
+            val name = checkNotNull(Landmarks.normalizeName(req.name))
+            val row = LandmarkDto(req.id, name, req.icon, req.lon, req.lat, player.id, now)
+            store.insertLandmark(row)
+            landmarks[row.id] = row
+            log.info("{} proposed landmark {} ({})", player.name, row.id, row.icon)
+            row.stateAt(now)
+        }
+    }
+
+    /**
+     * [player] votes [yes] or no on the pending landmark [id], replacing an earlier vote of theirs. The vote that makes
+     * [Landmarks.YES_VOTES] yes votes approves it as of now (or of the last claim, should the clock have stepped back
+     * before it): the world is replayed with it before the commit, so an
+     * approval that cannot be replayed is not stored. 404 `no_landmark`, 403 `own_proposal`, 409 `not_pending`
+     * (approved or expired).
+     */
+    fun voteLandmark(
+        player: PlayerRow,
+        id: String,
+        yes: Boolean,
+    ): LandmarkDto =
+        lock.withLock {
+            val now = clock()
+            val l = landmarks[id] ?: throw ApiException(404, LandmarkRefusals.NO_LANDMARK, "No such landmark")
+            when (Landmarks.voteRefusal(l, player.id, now)) {
+                null -> {}
+
+                LandmarkRefusals.OWN_PROPOSAL -> {
+                    throw ApiException(403, LandmarkRefusals.OWN_PROPOSAL, "You cannot vote on your own proposal")
+                }
+
+                else -> {
+                    throw ApiException(409, LandmarkRefusals.NOT_PENDING, "The proposal is approved or expired")
+                }
+            }
+            // Never before the last claim: a server clock that stepped back must not approve into the past
+            val approveAt = maxOf(now, claims.lastOrNull()?.acceptedAtMs ?: now)
+            val next = Landmarks.withVote(l, player.id, yes, now, approveAt)
+            val vote = next.votes.first { it.playerId == player.id }
+            if (next.approvedAtMs == null) {
+                store.putLandmarkVote(id, vote, null)
+            } else {
+                val approved = Landmarks.scored(landmarks.values.map { if (it.id == id) next else it })
+                world =
+                    store.transaction {
+                        store.putLandmarkVote(id, vote, next.approvedAtMs)
+                        try {
+                            replay(claims, links, approved)
+                        } catch (e: RuntimeException) {
+                            log.error("Landmark {} cannot be approved; not stored", id, e)
+                            throw e
+                        }
+                    }
+                log.info("Landmark {} approved by {}'s vote", id, player.name)
+            }
+            landmarks[id] = next
+            next.stateAt(now)
+        }
+
+    /** The approved landmarks and the pending proposals with their votes, oldest proposal first. */
+    fun landmarks(): List<LandmarkDto> =
+        lock.withLock {
+            val now = clock()
+            landmarks.values.map { it.stateAt(now) }.filter { it.state != LandmarkState.EXPIRED }
+        }
 
     /** The standings of [season] (default: the current one), every player included. */
     fun standings(season: Season? = null): StandingsDto =
@@ -916,6 +1045,9 @@ class UnreadableDataException(
 ) : Exception(message, cause)
 
 private fun PlayerRow.toDto() = PlayerDto(id, name, colorIndex)
+
+/** This landmark with its [LandmarkDto.state] as of [nowMs]. */
+private fun LandmarkDto.stateAt(nowMs: Long) = copy(state = Landmarks.stateAt(this, nowMs))
 
 /** The pair's claim seqs, lower first. */
 private fun JoinRequestRow.pair() = minOf(fromClaim, toClaim) to maxOf(fromClaim, toClaim)

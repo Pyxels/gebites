@@ -32,9 +32,10 @@ data class ServerConfig(
         /**
          * The oldest app version this server code still serves, the default of [minAppVersion]. Raise it to the first
          * app release that speaks the new wire format whenever a change breaks older apps (a request or response
-         * they cannot handle); additive changes that older apps ignore leave it as it is.
+         * they cannot handle); additive changes that older apps ignore leave it as it is. 0.5.0: landmarks add to the
+         * scores, and older apps would replay the standings without them.
          */
-        const val OLDEST_SUPPORTED_APP = "0.1.0"
+        const val OLDEST_SUPPORTED_APP = "0.5.0"
 
         /** A proxy on the same host. */
         val DEFAULT_TRUSTED_PROXIES: Set<String> = setOf("127.0.0.1", "::1").mapNotNull(::canonicalIp).toSet()

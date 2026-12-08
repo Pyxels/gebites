@@ -13,8 +13,9 @@ private const val POINTS_EPSILON = 1e-6
 const val DECIMAL_POINTS_BELOW = 10
 
 /**
- * One player's place in a season: [areaM2] is the land held in the last scored minute. [shownTenths] is the score
- * as shown, in tenths of a point: floored to 0.1 below [DECIMAL_POINTS_BELOW] points, else to whole points.
+ * One player's place in a season: [areaM2] is the land held in the last scored minute (no landmark bonus).
+ * [shownTenths] is the score as shown, in tenths of a point: floored to 0.1 below [DECIMAL_POINTS_BELOW] points, else
+ * to whole points.
  */
 data class Standing(
     val playerId: String,
@@ -46,8 +47,9 @@ data class Standings(
 }
 
 /**
- * Points: the integral of each player's land over whole minutes of a season. A claim counts from the minute it
- * landed in; the minute in progress does not count yet.
+ * Points: the integral of each player's land over whole minutes of a season, the landmark bonus included (see
+ * [TimelineEntry.bonusM2]). A claim, or a landmark's approval, counts from the minute it landed in; the minute in
+ * progress does not count yet.
  */
 object Scoring {
     /** The [season]'s standings as of [nowMs]; every id in [players] gets a row, with 0 if absent. */
@@ -74,6 +76,7 @@ object Scoring {
                 if (b <= a) continue
                 val span = (b - a).toDouble()
                 for ((p, area) in timeline[k].areas) acc[p] = (acc[p] ?: 0.0) + area * span
+                for ((p, bonus) in timeline[k].bonusM2) acc[p] = (acc[p] ?: 0.0) + bonus * span
             }
         }
         val ids = LinkedHashSet<String>()

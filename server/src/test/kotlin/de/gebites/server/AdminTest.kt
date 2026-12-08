@@ -1,12 +1,17 @@
 package de.gebites.server
 
+import de.gebites.core.api.LandmarkProposal
+import de.gebites.core.api.LandmarkState
 import de.gebites.core.api.RegisterRequest
+import de.gebites.core.geo.LocalProjection
+import de.gebites.core.landmark.LandmarkPoint
 import de.gebites.core.territory.World
 import org.junit.After
 import org.junit.Rule
 import org.junit.rules.TemporaryFolder
 import java.io.ByteArrayOutputStream
 import java.io.PrintStream
+import java.util.UUID
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -40,14 +45,18 @@ class AdminTest {
         val bytes = ByteArrayOutputStream()
         val status =
             Store.open(path).use { store ->
-                Admin(store, PrintStream(bytes, true), { now }, { c, l ->
-                    if (failReplay) error("replay refused") else World.replay(c, l)
+                Admin(store, PrintStream(bytes, true), { now }, { c, l, m ->
+                    replayedLandmarks = m
+                    if (failReplay) error("replay refused") else World.replay(c, l, landmarks = m)
                 }).run(args.toList())
             }
         return status to bytes.toString()
     }
 
     private var failReplay = false
+
+    /** The approved landmarks the last admin replay was given. */
+    private var replayedLandmarks: List<LandmarkPoint> = emptyList()
 
     @Test
     fun renameRevokeAndList() {
@@ -126,5 +135,41 @@ class AdminTest {
         assertTrue(t.joinRequests(a).none { it.status == "open" })
         // Idempotent: nothing left to delete
         assertTrue("0 runs deleted" in admin("remove", bob.player.id).second)
+    }
+
+    @Test
+    fun removeWithdrawsPendingLandmarksAndKeepsApprovedOnes() {
+        val s = service()
+        val p = LocalProjection(52.5, 13.4)
+
+        fun at(xM: Double) = LandmarkProposal(UUID.randomUUID().toString(), "Mill", "windmill", p.lon(xM), p.lat(0.0))
+
+        val ann = assertNotNull(s.authenticate(s.register(RegisterRequest("Ann", 0, "code")).token))
+        val bob = assertNotNull(s.authenticate(s.register(RegisterRequest("Bob", 1, "code")).token))
+        val cat = assertNotNull(s.authenticate(s.register(RegisterRequest("Cat", 2, "code")).token))
+        s.upload(bob, upload(square()))
+        val approved = s.proposeLandmark(bob, at(0.0))
+        s.voteLandmark(ann, approved.id, true)
+        s.voteLandmark(cat, approved.id, true)
+        val bobsPending = s.proposeLandmark(bob, at(1_000.0))
+        s.voteLandmark(cat, bobsPending.id, true)
+        val annsPending = s.proposeLandmark(ann, at(2_000.0))
+        s.voteLandmark(bob, annsPending.id, true)
+        s.voteLandmark(cat, annsPending.id, false)
+        val (status, out) = admin("remove", "Bob")
+        assertEquals(0, status, out)
+        assertTrue("1 pending landmark proposals withdrawn" in out, out)
+        // The check replayed with the approved landmark, as the server does at start
+        assertEquals(listOf(approved.id), replayedLandmarks.map { it.id })
+        val t = service()
+        val left = t.landmarks().associateBy { it.id }
+        assertEquals(setOf(approved.id, annsPending.id), left.keys)
+        assertEquals(LandmarkState.APPROVED, left.getValue(approved.id).state)
+        assertEquals(listOf(cat.id), left.getValue(annsPending.id).votes.map { it.playerId })
+        // Bob's vote is gone: Cat's yes and another one approve
+        val dan = assertNotNull(t.authenticate(t.register(RegisterRequest("Dan", 3, "code")).token))
+        t.voteLandmark(cat, annsPending.id, true)
+        assertEquals(LandmarkState.PENDING, t.landmarks().first { it.id == annsPending.id }.state)
+        assertEquals(LandmarkState.APPROVED, t.voteLandmark(dan, annsPending.id, true).state)
     }
 }

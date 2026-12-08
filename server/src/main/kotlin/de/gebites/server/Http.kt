@@ -11,6 +11,9 @@ import de.gebites.core.api.FeedbackResult
 import de.gebites.core.api.FeedbackUpload
 import de.gebites.core.api.JoinProposal
 import de.gebites.core.api.JoinRequestDto
+import de.gebites.core.api.LandmarkDto
+import de.gebites.core.api.LandmarkProposal
+import de.gebites.core.api.LandmarkVote
 import de.gebites.core.api.LinkEventDto
 import de.gebites.core.api.PlayerDto
 import de.gebites.core.api.RegisterRequest
@@ -158,6 +161,30 @@ fun Application.module(
                         val player = call.requirePlayer(service)
                         val id = call.parameters["id"].orEmpty()
                         blocking { service.declineJoin(player, id) }
+                    }
+                }
+            }
+            route("/landmarks") {
+                // The approved landmarks and pending proposals, with their votes: pulled with every sync
+                get {
+                    call.api(ListSerializer(LandmarkDto.serializer())) {
+                        call.requirePlayer(service)
+                        blocking { service.landmarks() }
+                    }
+                }
+                post {
+                    call.api(LandmarkDto.serializer()) {
+                        val player = call.requirePlayer(service)
+                        val req = call.decode(LandmarkProposal.serializer(), ApiLimits.MAX_SMALL_BYTES)
+                        blocking { service.proposeLandmark(player, req) }
+                    }
+                }
+                post("/{id}/vote") {
+                    call.api(LandmarkDto.serializer()) {
+                        val player = call.requirePlayer(service)
+                        val id = call.parameters["id"].orEmpty()
+                        val req = call.decode(LandmarkVote.serializer(), ApiLimits.MAX_SMALL_BYTES)
+                        blocking { service.voteLandmark(player, id, req.yes) }
                     }
                 }
             }

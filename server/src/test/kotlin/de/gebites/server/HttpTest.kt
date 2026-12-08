@@ -4,6 +4,9 @@ import de.gebites.core.GebitesJson
 import de.gebites.core.api.ColorUsageDto
 import de.gebites.core.api.DeleteRunResult
 import de.gebites.core.api.ErrorDto
+import de.gebites.core.api.LandmarkDto
+import de.gebites.core.api.LandmarkProposal
+import de.gebites.core.api.LandmarkState
 import de.gebites.core.api.RegisterRequest
 import de.gebites.core.api.VersionDto
 import de.gebites.core.version.AppVersion
@@ -54,11 +57,17 @@ class HttpTest {
         path: String,
         token: String? = null,
         method: String = "GET",
+        body: String? = null,
     ): Pair<Int, String> {
         val c = URI("http://127.0.0.1:$port/api/v1$path").toURL().openConnection() as HttpURLConnection
         try {
             c.requestMethod = method
             token?.let { c.setRequestProperty("Authorization", "Bearer $it") }
+            body?.let { json ->
+                c.doOutput = true
+                c.setRequestProperty("Content-Type", "application/json")
+                c.outputStream.use { it.write(json.toByteArray()) }
+            }
             val status = c.responseCode
             val stream = if (status >= 400) c.errorStream else c.inputStream
             return status to stream.use { it.readBytes().decodeToString() }
@@ -123,7 +132,41 @@ class HttpTest {
         assertEquals(run.id to 1L, result.runId to result.claimSeq)
     }
 
+    @Test
+    fun landmarksAreProposedVotedOnAndPulled() {
+        val ann = service.register(RegisterRequest("Ann", 0, "code"))
+        val bob = service.register(RegisterRequest("Bob", 1, "code"))
+        val cat = service.register(RegisterRequest("Cat", 2, "code"))
+        val port = start()
+        assertEquals(401, get(port, "/landmarks").first)
+        assertEquals(200 to "[]", get(port, "/landmarks", ann.token))
+        val proposal =
+            GebitesJson.encodeToString(
+                LandmarkProposal.serializer(),
+                LandmarkProposal("6f1c2a52-8a5e-4d8c-9a57-0b8d5f6d2e11", "Old Mill", "windmill", 13.4, 52.5),
+            )
+        val (status, body) = get(port, "/landmarks", ann.token, "POST", proposal)
+        assertEquals(200, status)
+        val l = GebitesJson.decodeFromString(LandmarkDto.serializer(), body)
+        assertEquals("Old Mill" to LandmarkState.PENDING, l.name to l.state)
+        val bad = proposal.replace("windmill", "spaceport").replace("6f1c", "7f1c")
+        val (badStatus, badBody) = get(port, "/landmarks", bob.token, "POST", bad)
+        assertEquals(400 to "bad_icon", badStatus to GebitesJson.decodeFromString(ErrorDto.serializer(), badBody).code)
+        val vote = "/landmarks/${l.id}/vote"
+        val (ownStatus, own) = get(port, vote, ann.token, "POST", """{"yes":true}""")
+        assertEquals(403 to "own_proposal", ownStatus to GebitesJson.decodeFromString(ErrorDto.serializer(), own).code)
+        assertEquals(200, get(port, vote, bob.token, "POST", """{"yes":true}""").first)
+        val (_, approved) = get(port, vote, cat.token, "POST", """{"yes":true}""")
+        assertEquals(LandmarkState.APPROVED, GebitesJson.decodeFromString(LandmarkDto.serializer(), approved).state)
+        val (_, list) = get(port, "/landmarks", cat.token)
+        val pulled = GebitesJson.decodeFromString(ListLandmarks, list).single()
+        assertEquals(l.id to 2, pulled.id to pulled.votes.size)
+        assertNotNull(pulled.approvedAtMs)
+    }
+
     private companion object {
+        val ListLandmarks = kotlinx.serialization.builtins.ListSerializer(LandmarkDto.serializer())
+
         val ListPlayers =
             kotlinx.serialization.builtins.ListSerializer(
                 de.gebites.core.api.PlayerDto

@@ -1,5 +1,7 @@
 package de.gebites.server
 
+import de.gebites.core.api.LandmarkDto
+import de.gebites.core.api.LandmarkVoteDto
 import de.gebites.core.api.LinkEventDto
 import org.junit.Rule
 import org.junit.rules.TemporaryFolder
@@ -37,6 +39,7 @@ class StoreTest {
         Store.open(path).use { store ->
             store.insertPlayer(player, token("hash"))
             store.execute("DROP TABLE handovers")
+            dropLandmarks(store)
             store.execute("PRAGMA user_version = 6")
         }
         val copy = Store.migrationCopy(path, 6)
@@ -347,6 +350,7 @@ class StoreTest {
             store.execute("DROP TABLE join_requests")
             store.execute("ALTER TABLE runs DROP COLUMN deleted_at")
             store.execute("DROP TABLE handovers")
+            dropLandmarks(store)
             store.execute("PRAGMA user_version = 4")
         }
         Store.open(path).use { store ->
@@ -355,6 +359,62 @@ class StoreTest {
             assertEquals(1, store.loadClaims().size)
             store.insertJoinRequest(JoinRequestRow("q1", "p1", 1, "p1", 1, 10, "open"))
             assertEquals("1", store.scalar("SELECT count(*) FROM join_requests"))
+        }
+    }
+
+    /** Back before version 8: no landmarks. */
+    private fun dropLandmarks(store: Store) {
+        store.execute("DROP TABLE landmark_votes")
+        store.execute("DROP TABLE landmarks")
+    }
+
+    @Test
+    fun version7IsMigrated() {
+        Store.open(path).use { store ->
+            store.insertPlayer(player, token("hash"))
+            dropLandmarks(store)
+            store.execute("PRAGMA user_version = 7")
+        }
+        Store.open(path).use { store ->
+            assertEquals("${Store.SCHEMA_VERSION}", store.scalar("PRAGMA user_version"))
+            assertEquals(emptyList(), store.loadLandmarks())
+            store.insertLandmark(LandmarkDto("l1", "Mill", "windmill", 13.4, 52.5, "p1", 10))
+            assertEquals(1, store.loadLandmarks().size)
+        }
+    }
+
+    @Test
+    fun landmarksKeepTheirLatestVoteAndApproval() {
+        Store.open(path).use { store ->
+            store.insertPlayer(player, token("hash"))
+            store.insertPlayer(PlayerRow("p2", "Bob", 1, 2), token("hash2", "p2"))
+            store.insertPlayer(PlayerRow("p3", "Cat", 2, 3), token("hash3", "p3"))
+            store.insertLandmark(LandmarkDto("l1", "Mill", "windmill", 13.4, 52.5, "p1", 10))
+            store.putLandmarkVote("l1", LandmarkVoteDto("p2", false, 11), null)
+            store.putLandmarkVote("l1", LandmarkVoteDto("p3", true, 12), null)
+            store.putLandmarkVote("l1", LandmarkVoteDto("p2", true, 13), 13)
+            // Approved once only
+            assertFailsWith<IllegalStateException> {
+                store.putLandmarkVote("l1", LandmarkVoteDto("p3", false, 14), 14)
+            }
+        }
+        Store.open(path).use { store ->
+            assertEquals(
+                listOf(
+                    LandmarkDto(
+                        "l1",
+                        "Mill",
+                        "windmill",
+                        13.4,
+                        52.5,
+                        "p1",
+                        10,
+                        listOf(LandmarkVoteDto("p2", true, 13), LandmarkVoteDto("p3", true, 12)),
+                        approvedAtMs = 13,
+                    ),
+                ),
+                store.loadLandmarks(),
+            )
         }
     }
 
@@ -367,6 +427,7 @@ class StoreTest {
             // Back to version 5: runs cannot be deleted yet
             store.execute("ALTER TABLE runs DROP COLUMN deleted_at")
             store.execute("DROP TABLE handovers")
+            dropLandmarks(store)
             store.execute("PRAGMA user_version = 5")
         }
         Store.open(path).use { store ->

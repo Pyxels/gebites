@@ -271,9 +271,10 @@ class SyncEngine(
      * ([updateRequired]) nothing else happens: no uploads, no pulls. The check itself goes on (every sync then), so an
      * update of the server's minimum unblocks.
      *
-     * A sync every minute would be five GETs; the version (every [VERSION_EVERY_MS]) and the players (every
+     * A sync every minute would be six GETs; the version (every [VERSION_EVERY_MS]) and the players (every
      * [PLAYERS_EVERY_MS], or at once when a claim or join request names a player not on the list) are skipped while
-     * fresh, so a quiet sync costs the claims, the links and the join requests. [wantFullSync] asks for all.
+     * fresh, so a quiet sync costs the claims, the links, the landmarks and the join requests. [wantFullSync] asks for
+     * all.
      *
      * A failure sets [SyncStatus.Failed] with its class, logged; it stays until a sync goes through.
      */
@@ -295,7 +296,11 @@ class SyncEngine(
                 val page = api.claims(claimLog.lastSeq, ApiLimits.CLAIMS_PAGE)
                 claimLog.append(page)
             } while (page.size >= ApiLimits.CLAIMS_PAGE)
+            // The landmarks before the links: a replay for new link events takes them along, so one sync that brings
+            // both replays once
+            pullLandmarks(api)
             pullLinks(api)
+            claimLog.refreshLandmarks()
             pullJoinRequests(api)
             val unknown = unknownPlayers()
             // Unknown ids pull the players once; ids the list still lacks then wait for the regular pull
@@ -391,6 +396,22 @@ class SyncEngine(
                 }
             claimLog.addLinkEvents(page)
         } while (page.size >= ApiLimits.LINKS_PAGE)
+    }
+
+    /**
+     * Pulls the landmarks into [SyncData.landmarks]; the claim log takes them at its next replay (link events, or
+     * [ClaimLog.refreshLandmarks] when the approved ones changed). An older server has none (404); any other failure
+     * fails the sync, as for the link events: scores without a landmark the server counts are wrong.
+     */
+    private fun pullLandmarks(api: GebitesApi) {
+        val list =
+            try {
+                api.landmarks()
+            } catch (e: ApiError.Http) {
+                if (e.status == NOT_FOUND) return
+                throw e
+            }
+        syncStore.update { it.copy(landmarks = list) }
     }
 
     /**
@@ -935,8 +956,9 @@ class SyncEngine(
                             return@withLock JoinResult.Failed(e)
                         }
                     try {
-                        claimLog.reset(backup = true)
+                        // The sync data first: the claim log takes its landmarks from it
                         syncStore.reset()
+                        claimLog.reset(backup = true)
                     } catch (_: IOException) {
                         return@withLock JoinResult.LocalFailure
                     }
@@ -960,8 +982,9 @@ class SyncEngine(
             mutex.withLock {
                 identity.clear(keepPrefill = true)
                 try {
-                    claimLog.reset(backup = false)
+                    // The sync data first: the claim log takes its landmarks from it
                     syncStore.reset()
+                    claimLog.reset(backup = false)
                 } catch (_: IOException) {
                     // Registering resets both again
                 }

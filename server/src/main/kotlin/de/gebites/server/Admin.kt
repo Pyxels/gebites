@@ -4,6 +4,8 @@ import de.gebites.core.api.ClaimDto
 import de.gebites.core.api.LinkEventDto
 import de.gebites.core.api.nameKey
 import de.gebites.core.api.normalizeName
+import de.gebites.core.landmark.LandmarkPoint
+import de.gebites.core.landmark.Landmarks
 import de.gebites.core.territory.World
 import java.io.PrintStream
 import java.security.SecureRandom
@@ -20,16 +22,21 @@ import java.security.SecureRandom
  *   with the player's name and that code in place of the invite code gets this player (with its land and points),
  *   once. Only the code's SHA-256 is stored.
  * - `remove <player>`: signs the player out and deletes all their runs, as if each was deleted in the app: their land
- *   goes back to whoever held it before, from the start. The player stays listed with 0 points. The world is replayed
- *   before the commit, so a removal the server could not replay at its next start is not stored.
+ *   goes back to whoever held it before, from the start. Their pending landmark proposals and their votes on pending
+ *   proposals are withdrawn; approved landmarks they proposed stay. The player stays listed with 0 points. The world
+ *   is replayed (with the approved landmarks) before the commit, so a removal the server could not replay at its next
+ *   start is not stored.
  *
- * [replay] builds the world as the server does at start ([World.replay]; tests inject failures).
+ * [replay] builds the world as the server does at start ([World.replay] with the approved landmarks; tests inject
+ * failures).
  */
 class Admin(
     private val store: Store,
     private val out: PrintStream,
     private val clock: () -> Long = System::currentTimeMillis,
-    private val replay: (List<ClaimDto>, List<LinkEventDto>) -> World = { c, l -> World.replay(c, l) },
+    private val replay: (List<ClaimDto>, List<LinkEventDto>, List<LandmarkPoint>) -> World = { c, l, m ->
+        World.replay(c, l, landmarks = m)
+    },
 ) {
     private val random = SecureRandom()
 
@@ -116,6 +123,7 @@ class Admin(
         val player = find(who)
         val now = clock()
         val runs = store.liveRunsOf(player.id)
+        var proposals = 0
         try {
             store.transaction {
                 store.deleteTokens(player.id)
@@ -123,15 +131,23 @@ class Admin(
                     val close = seq?.let(store::openJoinRequestsOf).orEmpty()
                     store.deleteRun(runId, seq, player.id, now, close)
                 }
+                proposals = store.removePendingLandmarksOf(player.id, now - Landmarks.EXPIRES_AFTER_MS)
                 // What the server replays at its next start, checked before the commit
-                replay(store.loadClaims().map(::claimDto), store.loadLinkEvents())
+                replay(
+                    store.loadClaims().map(::claimDto),
+                    store.loadLinkEvents(),
+                    Landmarks.scored(store.loadLandmarks()),
+                )
             }
         } catch (e: UnreadableDataException) {
             throw AdminException("nothing changed: ${e.message}")
         } catch (e: RuntimeException) {
             throw AdminException("the removal cannot be replayed, nothing changed: ${e.message}")
         }
-        out.println("Removed ${player.name}: signed out, ${runs.size} runs deleted")
+        out.println(
+            "Removed ${player.name}: signed out, ${runs.size} runs deleted, $proposals pending landmark proposals " +
+                "withdrawn",
+        )
     }
 
     /** The player with id [who], else the one named [who] (as the app normalises names). */

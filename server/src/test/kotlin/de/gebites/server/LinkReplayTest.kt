@@ -32,8 +32,8 @@ class LinkReplayTest {
     private val path get() = tmp.root.resolve("g.db").path
 
     private fun service(): GameService =
-        GameService(Store.open(path), "code", { now }, { diverged = it }, { c, l ->
-            if (failReplay || c.any { it.seq == badSeq }) error("replay refused") else World.replay(c, l)
+        GameService(Store.open(path), "code", { now }, { diverged = it }, { c, l, m ->
+            if (failReplay || c.any { it.seq == badSeq }) error("replay refused") else World.replay(c, l, landmarks = m)
         }).also { open += it }
 
     @After

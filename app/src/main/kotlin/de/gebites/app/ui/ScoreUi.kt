@@ -114,8 +114,8 @@ data class GraphLineUi(
 
 /**
  * A season's points over time, from its start to the last scored minute. [timesMs] are the season start, each claim
- * minute after it and the last scored minute; in between, each line is straight (its slope the land held then), so
- * the lines are exact at every minute. [lines] follow the standings; [dayStartsMs] are the starts of the days so far
+ * or landmark approval minute after it and the last scored minute; in between, each line is straight (its slope the
+ * land held then, with the landmark bonus), so the lines are exact at every minute. [lines] follow the standings; [dayStartsMs] are the starts of the days so far
  * in [SEASON_ZONE] (day 1 first), [yTicks] the gridlines in points from 0, the last one the top of the axis.
  */
 @Immutable
@@ -143,7 +143,8 @@ private const val GRAPH_MIN_MINUTES = 5L
 /**
  * The graph of [season] as of [nowMs], one line per player of [owners] (in standings order) with points, and mine
  * always; null while it is under [GRAPH_MIN_MINUTES] old or nobody has points. The points are summed as
- * [Scoring.standings] sums them: a claim counts from the minute it landed in, the minute in progress not yet.
+ * [Scoring.standings] sums them, the landmark bonus included: a claim (or an approval) counts from the minute it
+ * landed in, the minute in progress not yet.
  */
 fun seasonGraph(
     timeline: List<TimelineEntry>,
@@ -164,11 +165,15 @@ fun seasonGraph(
     val points = Array(owners.size) { DoubleArray(minutes.size) }
     var next = 0
     var areas: Map<String, Double> = emptyMap()
+    var bonus: Map<String, Double> = emptyMap()
     for (i in 0 until minutes.lastIndex) {
-        while (next < timeline.size && claimMinutes[next] <= minutes[i]) areas = timeline[next++].areas
+        while (next < timeline.size && claimMinutes[next] <= minutes[i]) {
+            areas = timeline[next].areas
+            bonus = timeline[next++].bonusM2
+        }
         val span = (minutes[i + 1] - minutes[i]).toDouble()
         owners.forEachIndexed { j, owner ->
-            held[j] += (areas[owner.id] ?: 0.0) * span
+            held[j] += ((areas[owner.id] ?: 0.0) + (bonus[owner.id] ?: 0.0)) * span
             points[j][i + 1] = held[j] / M2_MINUTES_PER_POINT
         }
     }

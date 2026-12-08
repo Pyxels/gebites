@@ -11,6 +11,7 @@ import de.gebites.core.api.FeedbackResult
 import de.gebites.core.api.FeedbackUpload
 import de.gebites.core.api.JoinProposal
 import de.gebites.core.api.JoinRequestDto
+import de.gebites.core.api.LandmarkDto
 import de.gebites.core.api.LinkEventDto
 import de.gebites.core.api.PlayerDto
 import de.gebites.core.api.RegisterRequest
@@ -85,6 +86,12 @@ interface GebitesApi {
 
     /** Sends a feedback report; a server without feedback answers 404 (the default, so fakes need not have it). */
     fun sendFeedback(report: FeedbackUpload): FeedbackResult = throw ApiError.Http(404, "not_found")
+
+    /**
+     * The approved landmarks and pending proposals with their votes; an older server answers 404 (the default, so
+     * fakes need not have it).
+     */
+    fun landmarks(): List<LandmarkDto> = throw ApiError.Http(404, "not_found")
 }
 
 /** Why a call failed: no answer ([Network]), or an error answer with its HTTP [Http.status] and API [Http.code]. */
@@ -121,6 +128,9 @@ class ApiClient(
     override fun version(): VersionDto = call("GET", "/version", null, VersionDto.serializer())
 
     override fun players(): List<PlayerDto> = call("GET", "/players", null, ListSerializer(PlayerDto.serializer()))
+
+    override fun landmarks(): List<LandmarkDto> =
+        call("GET", "/landmarks", null, ListSerializer(LandmarkDto.serializer()))
 
     override fun register(r: RegisterRequest): RegisterResponse =
         call("POST", "/register", encode(RegisterRequest.serializer(), r), RegisterResponse.serializer())

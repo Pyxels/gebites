@@ -39,7 +39,7 @@ with its own leaderboard.
 5. Score is land held over time, counted continuously: 1 point per hectare
    (10,000 m2) per day held, accrued to the minute. Below 10 points the score
    shows one decimal, so a fresh claim visibly counts up; ranks follow the
-   shown score.
+   shown score. Holding a landmark adds to it (rule 18).
 6. A month is a season. At month end everyone starts at 0 points again and the
    land stays as it is. Months follow German time (Europe/Berlin). A season is
    final 48 hours after its end: until then disputes, joins and deletions of
@@ -140,6 +140,33 @@ with its own leaderboard.
     the route says nothing. The minimum defaults to the oldest app the server
     code works with, raised in the code when the wire format breaks; the host
     can set it higher.
+
+## Landmarks
+
+18. A landmark is a point on the map with a name (1 to 40 characters) and an
+    icon from a fixed set shipped with the app (an icon the app does not know
+    shows a fallback). Whoever holds the land at its point earns a bonus as if
+    they held 20 ha more: 20 points per day, accrued to the minute like land.
+    Every co-owner of co-owned land gets the full bonus, as with the land
+    itself; a point nobody holds earns nobody anything. A landmark is never
+    moved; changing one means a new proposal.
+19. Players propose landmarks. A proposal needs yes votes from 2 players
+    other than the proposer, who cannot vote. Each player has one vote and may
+    change it while the proposal is pending; a no vote does not end it. The
+    second yes vote approves it, and it counts from that minute on; a proposal
+    not approved within 7 days of being proposed expires. A new proposal must
+    be at least 300 m from every approved landmark and every pending proposal,
+    and from the proposer's own proposals that expired in the last 30 days
+    (others may propose there), and a player has at most 3 pending
+    proposals. An approval never lies before the last claim, even when the
+    server's clock steps back. The server enforces all of it. A player the
+    admin removes loses their pending proposals and their votes on pending
+    ones; approved landmarks stay.
+20. The landmark goes with the land at its point: a claim that takes that
+    land takes the landmark, and disputes, joins and deletions move it as they
+    move the land, from the start. An approval always falls in the current
+    season, so a final season never changes (rule 6). Phone and server score
+    it with the same code, so they show the same standings.
 
 ## Screens
 

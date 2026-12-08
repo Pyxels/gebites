@@ -3,6 +3,7 @@ package de.gebites.app.sync
 import de.gebites.core.GebitesJson
 import de.gebites.core.RecordedRun
 import de.gebites.core.api.JoinRequestDto
+import de.gebites.core.api.LandmarkDto
 import de.gebites.core.api.PlayerDto
 import de.gebites.core.api.UploadResult
 import de.gebites.core.api.VersionDto
@@ -40,6 +41,8 @@ data class SyncData(
      * the server no longer serves stays blocked offline too.
      */
     val serverVersion: VersionDto? = null,
+    /** The approved landmarks and pending proposals as of the last sync; the approved ones count in the scores. */
+    val landmarks: List<LandmarkDto> = emptyList(),
 )
 
 /** The runs not yet uploaded: neither a result nor rejected. */

@@ -66,7 +66,8 @@ class ServerConfigTest {
         assertFailsWith<IllegalStateException> { min("0.4") }
         assertFailsWith<IllegalStateException> { min("v0.4.2") }
         assertTrue(
-            "minAppVersion=0.1.0" in ServerConfig.fromEnv(mapOf("GEBITES_INVITE_CODE" to "dev-invite")).toString(),
+            "minAppVersion=${ServerConfig.OLDEST_SUPPORTED_APP}" in
+                ServerConfig.fromEnv(mapOf("GEBITES_INVITE_CODE" to "dev-invite")).toString(),
         )
     }
 
