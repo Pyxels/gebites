@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.4.0](https://github.com/Pyxels/gebites/compare/v0.3.0...v0.4.0) (2026-12-08)
+
+
+### Features
+
+* **import:** import a deleted run again after a confirmation ([c79f6be](https://github.com/Pyxels/gebites/commit/c79f6be8534ea7652b42189677249c6b8748dbde))
+* **loop:** close loops within 50 m and across pauses resumed in place ([0888285](https://github.com/Pyxels/gebites/commit/08882850d1b807ea47099accd92c0d76cae3c1ac))
+
 ## [0.3.0](https://github.com/Pyxels/gebites/compare/v0.2.0...v0.3.0) (2026-12-07)
 
 
