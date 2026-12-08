@@ -68,6 +68,10 @@ class ClaimState(
 class ClaimLog(
     filesDir: File,
     private val landmarks: () -> List<LandmarkPoint> = { emptyList() },
+    /** Replays the log anew with landmarks; a seam for tests of a replay that fails. */
+    private val replay: (List<ClaimDto>, List<LinkEventDto>, List<LandmarkPoint>) -> World = { c, l, p ->
+        World.replay(c, l, CHECKPOINTS, p)
+    },
     private val clock: () -> Long = System::currentTimeMillis,
 ) {
     private val file = File(filesDir, FILE_NAME)
@@ -195,23 +199,27 @@ class ClaimLog(
         }
         write(linksFile, linksSerializer, all)
         links = all
-        // The landmarks as they are now, so a sync that brings both replays once
-        scored = landmarks()
-        world = World.replay(claims, links, CHECKPOINTS, scored)
+        // The landmarks as they are now, so a sync that brings both replays once; taken only once the replay went
+        // through, so a replay that throws is tried again by the next refresh
+        val next = landmarks()
+        world = replay(claims, links, next)
+        scored = next
         publish()
     }
 
     /**
      * Takes the approved landmarks again: when they changed (a new approval), the whole log is replayed (an approval
-     * changes the scores from its minute on, and the holders follow the land from the start) and published.
+     * changes the scores from its minute on, and the holders follow the land from the start) and published. A replay
+     * that throws leaves the log as it was and is tried again at the next call.
      */
     @Synchronized
     fun refreshLandmarks() {
         load()
         val next = landmarks()
         if (next.toSet() == scored.toSet()) return
+        // Taken only once the replay went through: one that throws is tried again next time
+        world = replay(claims, links, next)
         scored = next
-        world = World.replay(claims, links, CHECKPOINTS, scored)
         publish()
     }
 

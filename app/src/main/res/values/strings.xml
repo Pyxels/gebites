@@ -395,6 +395,56 @@
         <item quantity="one">The server did not take this name. Use 1 to %1$d visible character.</item>
         <item quantity="other">The server did not take this name. Use 1 to %1$d visible characters.</item>
     </plurals>
+    <string name="landmarks_title">Landmarks</string>
+    <string name="landmarks_button">Landmarks</string>
+    <plurals name="landmarks_button_votes">
+        <item quantity="one">Landmarks, %1$d proposal needs your vote</item>
+        <item quantity="other">Landmarks, %1$d proposals need your vote</item>
+    </plurals>
+    <string name="landmarks_needs_vote">Needs your vote</string>
+    <string name="landmarks_needs_vote_empty">Nothing waits for your vote.</string>
+    <string name="landmarks_approved">All landmarks</string>
+    <string name="landmarks_approved_empty">No landmarks yet. Propose the first one.</string>
+    <string name="landmarks_mine">Your proposals</string>
+    <string name="landmarks_mine_empty">You have no proposals waiting.</string>
+    <string name="landmarks_howto">Long-press the map, or tap Propose, to add a landmark. Two other players must approve it within 7 days.</string>
+    <string name="landmarks_propose">Propose</string>
+    <string name="landmark_proposed_line">Proposed by %1$s · %2$s</string>
+    <string name="landmark_mine_line">%1$s · %2$s</string>
+    <string name="landmark_you_approved">You approved · %1$s · %2$s</string>
+    <string name="landmark_you_rejected">You rejected · %1$s · %2$s</string>
+    <string name="landmark_change_to_reject">Reject instead</string>
+    <string name="landmark_change_to_approve">Approve instead</string>
+    <string name="landmark_approve">Approve</string>
+    <string name="landmark_reject">Reject</string>
+    <string name="landmark_sending_vote">Sending your vote…</string>
+    <string name="landmark_expired">Expired</string>
+    <string name="landmark_nobody_yet">Nobody yet</string>
+    <string name="landmark_holder_since">%1$s since %2$s</string>
+    <string name="landmark_show">Show on the map</string>
+    <string name="landmark_snippet">Map of the spot</string>
+    <string name="landmark_snippet_credit">© OpenStreetMap</string>
+    <string name="landmark_approved_message">Approved! It now counts for whoever holds the land there.</string>
+    <string name="landmark_vote_not_pending">This proposal is no longer open: it was approved or expired meanwhile.</string>
+    <string name="landmark_vote_own">You cannot vote on your own proposal.</string>
+    <string name="landmark_vote_gone">This proposal is gone.</string>
+    <string name="landmark_vote_offline">No answer from the server. Your vote was not sent.</string>
+    <string name="landmark_channel_name">Landmark proposals</string>
+    <string name="landmark_channel_description">Landmarks other players propose, for your vote</string>
+    <string name="landmark_proposal_title">%1$s proposed %2$s</string>
+    <string name="landmark_proposal_text">Approve it? Tap to vote.</string>
+    <plurals name="landmark_days_left">
+        <item quantity="one">%1$d day left</item>
+        <item quantity="other">%1$d days left</item>
+    </plurals>
+    <plurals name="landmark_hours_left">
+        <item quantity="one">%1$d hour left</item>
+        <item quantity="other">%1$d hours left</item>
+    </plurals>
+    <plurals name="landmark_approvals">
+        <item quantity="one">%1$d of %2$d approval</item>
+        <item quantity="other">%1$d of %2$d approvals</item>
+    </plurals>
     <plurals name="land_more_earlier">
         <item quantity="one">and %d earlier</item>
         <item quantity="other">and %d earlier</item>

@@ -9,6 +9,7 @@ import de.gebites.app.net.ApiError
 import de.gebites.app.net.GebitesApi
 import de.gebites.app.notify.JoinNotices
 import de.gebites.app.notify.LandNotifier
+import de.gebites.app.notify.LandmarkNotices
 import de.gebites.app.notify.SharedNotices
 import de.gebites.app.notify.TakenNotices
 import de.gebites.app.run.ClaimLog
@@ -143,6 +144,30 @@ sealed interface ProposeOutcome {
 
     /** Anything else (an older server, the account gone, an unexpected answer). */
     data object Failed : ProposeOutcome
+}
+
+/** How a vote on a landmark proposal went. */
+sealed interface VoteOutcome {
+    /** The server took it: [landmark] as stored, approved when this vote was the deciding yes ([approved]). */
+    data class Ok(
+        val landmark: LandmarkDto,
+    ) : VoteOutcome {
+        val approved: Boolean get() = landmark.approvedAtMs != null
+    }
+
+    /**
+     * The server refused it: [code] is `not_pending` (approved or expired meanwhile), `own_proposal` or `no_landmark`
+     * (gone, say its proposer was removed).
+     */
+    data class Refused(
+        val code: String,
+    ) : VoteOutcome
+
+    /** No answer from the server; nothing is queued. */
+    data object Offline : VoteOutcome
+
+    /** Anything else (an older server, the account gone, an unexpected answer). */
+    data object Failed : VoteOutcome
 }
 
 /** How deleting a run went. */
@@ -336,6 +361,7 @@ class SyncEngine(
             forgetDeletedElsewhere(me.playerId)
             notifyTaken(me.playerId)
             notifyJoins(me.playerId)
+            notifyLandmarks(me.playerId)
             // Last, so a large report never holds up runs, claims or links; no answer only stops the sending
             feedback?.let { queue -> FeedbackSender.sendQueued(queue, clock()) { api.sendFeedback(it) } }
             mutableLastOk.value = clock()
@@ -365,14 +391,18 @@ class SyncEngine(
         everyMs: Long,
     ): Boolean = atMs == null || nowMs - atMs >= everyMs || nowMs < atMs
 
-    /** The players that claims, link events or join requests held name but the list lacks (new players). */
+    /**
+     * The players that claims, link events, join requests or landmarks held name but the list lacks (new players), so
+     * a proposal's notification has its proposer's name.
+     */
     private fun unknownPlayers(): Set<String> {
         val data = syncStore.state.value
         val known = data.players.mapTo(HashSet()) { it.id }
         val state = claimLog.state.value
         val named =
             state.claims.map { it.playerId } + state.links.map { it.playerId } +
-                data.joinRequests.flatMap { listOf(it.fromPlayerId, it.toPlayerId) }
+                data.joinRequests.flatMap { listOf(it.fromPlayerId, it.toPlayerId) } +
+                data.landmarks.map { it.proposedBy }
         return named.filterTo(HashSet()) { it !in known }
     }
 
@@ -473,6 +503,27 @@ class SyncEngine(
         accepted.forEach { notifier.showJoinAccepted(it, data.players) }
     }
 
+    /**
+     * Tells the player about new proposals of others that need their vote (each once; see [LandmarkNotices]). The
+     * first sync without a baseline only sets it, so proposals from before show in the badge alone. As with land
+     * taken, what was told is written before anything shows (at most once), and nothing is posted while the app is on
+     * screen (the badge on the map says it). Notifications of proposals no longer pending go.
+     */
+    private fun notifyLandmarks(meId: String) {
+        val data = syncStore.state.value
+        val now = clock()
+        val fresh = LandmarkNotices.toNotify(data.landmarks, meId, data.notifiedLandmarkIds, now)
+        val notified = LandmarkNotices.notifiedAfter(data.landmarks, meId, data.notifiedLandmarkIds, fresh, now)
+        syncStore.update { it.copy(notifiedLandmarkIds = notified) }
+        // Decided by others meanwhile (approved, expired) or gone: their notifications go
+        data.notifiedLandmarkIds
+            .orEmpty()
+            .minus(notified)
+            .forEach(notifier::cancelLandmark)
+        if (isForeground()) return
+        fresh.forEach { notifier.showLandmarkProposal(it, data.players) }
+    }
+
     /** "We ran together": proposes to join my claim [fromSeq] with [toSeq], then pulls the requests. */
     suspend fun proposeJoin(
         fromSeq: Long,
@@ -550,6 +601,68 @@ class SyncEngine(
             outcome is ProposeOutcome.Ok ||
                 (outcome as? ProposeOutcome.Refused)?.code in
                 setOf(LandmarkRefusals.TOO_CLOSE, LandmarkRefusals.TOO_MANY_PENDING)
+        if (refreshes) requestSync()
+        return outcome
+    }
+
+    /**
+     * Votes [yes] or no on landmark proposal [id], without waiting for a running sync, as [proposeLandmark] does. Once
+     * taken the answer replaces the proposal in [SyncData.landmarks] right away (when no sync runs; else the sync that
+     * follows brings it), an approval goes into the scores at once ([ClaimLog.refreshLandmarks]), its notification
+     * goes and a sync follows. `not_pending` and `no_landmark` ask for a sync too: this phone's list is behind. A 401
+     * also sets [SyncStatus.Unauthorized].
+     */
+    suspend fun voteLandmark(
+        id: String,
+        yes: Boolean,
+    ): VoteOutcome {
+        val outcome =
+            withContext(io) {
+                val me = identity.identity.value ?: return@withContext VoteOutcome.Failed
+                try {
+                    val stored = apiFor(me.serverUrl, me.token).voteLandmark(id, yes)
+                    if (mutex.tryLock()) {
+                        try {
+                            syncStore.update { data ->
+                                data.copy(landmarks = data.landmarks.map { if (it.id == stored.id) stored else it })
+                            }
+                            if (stored.approvedAtMs != null) claimLog.refreshLandmarks()
+                        } catch (_: IOException) {
+                            // The sync that follows brings it
+                        } catch (e: RuntimeException) {
+                            // A replay the phone cannot do: the sync that follows says so
+                            warn("Landmark vote: no local update", e)
+                        } finally {
+                            mutex.unlock()
+                        }
+                    }
+                    VoteOutcome.Ok(stored)
+                } catch (e: ApiError.Network) {
+                    warn("Landmark vote: no answer", e)
+                    VoteOutcome.Offline
+                } catch (e: ApiError.Http) {
+                    when {
+                        e.status == UNAUTHORIZED -> {
+                            mutableStatus.value = SyncStatus.Unauthorized
+                            VoteOutcome.Failed
+                        }
+
+                        e.code in VOTE_REFUSALS -> {
+                            VoteOutcome.Refused(e.code)
+                        }
+
+                        else -> {
+                            warn("Landmark vote failed: ${e.status} ${e.code}")
+                            VoteOutcome.Failed
+                        }
+                    }
+                }
+            }
+        if (outcome is VoteOutcome.Ok || outcome is VoteOutcome.Refused) notifier.cancelLandmark(id)
+        val refreshes =
+            outcome is VoteOutcome.Ok ||
+                (outcome as? VoteOutcome.Refused)?.code in
+                setOf(LandmarkRefusals.NOT_PENDING, LandmarkRefusals.NO_LANDMARK)
         if (refreshes) requestSync()
         return outcome
     }
@@ -1038,6 +1151,8 @@ class SyncEngine(
                     } catch (_: IOException) {
                         return@withLock JoinResult.LocalFailure
                     }
+                    // The old server's proposals are no business of this account
+                    notifier.clearLandmarks()
                     val p = response.player
                     identity.save(Identity(url, p.id, response.token, p.name, p.colorIndex))
                     mutableStatus.value = SyncStatus.Idle
@@ -1064,6 +1179,7 @@ class SyncEngine(
                 } catch (_: IOException) {
                     // Registering resets both again
                 }
+                notifier.clearLandmarks()
                 mutableStatus.value = SyncStatus.Idle
                 wantFullSync()
             }
@@ -1084,6 +1200,14 @@ class SyncEngine(
                 LandmarkRefusals.TOO_CLOSE,
                 LandmarkRefusals.TOO_MANY_PENDING,
                 LandmarkRefusals.LANDMARK_CONFLICT,
+            )
+
+        /** The refusals of a landmark vote the app tells apart; any other error answer is a failure. */
+        val VOTE_REFUSALS =
+            setOf(
+                LandmarkRefusals.NOT_PENDING,
+                LandmarkRefusals.OWN_PROPOSAL,
+                LandmarkRefusals.NO_LANDMARK,
             )
 
         /** The version is asked for at most this often by regular syncs. */

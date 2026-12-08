@@ -55,7 +55,8 @@ private val SampleShape = RoundedCornerShape(14.dp)
 
 /**
  * "How it works": the rules in short (loops, taking land, points and seasons, running together), a legend of the map
- * drawn with its own badges and stripes in [myColorIndex], the land story, history, deleting runs and imports.
+ * drawn with its own badges and stripes in [myColorIndex], the land story, history, landmarks, deleting runs and
+ * imports.
  * Opaque over the map, scrolls; Back returns to where it was opened.
  */
 @Composable
@@ -86,6 +87,7 @@ fun HowItWorksScreen(
             }
             HelpSection(R.string.help_map_title) { Legend(myColorIndex) }
             HelpSection(R.string.help_history_title) { HelpText(R.string.help_history_text) }
+            HelpSection(R.string.help_landmarks_title) { HelpText(R.string.help_landmarks_text) }
             HelpSection(R.string.help_delete_title) { HelpText(R.string.help_delete_text) }
             HelpSection(R.string.help_import_title) { HelpText(R.string.help_import_text) }
         }

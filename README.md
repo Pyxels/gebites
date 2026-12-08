@@ -180,6 +180,18 @@ proposals waiting at a time. Proposing needs a connection: without an answer
 the sheet stays open with the name and icon as sent, and **Retry** sends the
 same proposal again (it never counts twice).
 
+**Landmarks** above your land on the map opens the Landmarks screen; a small
+number on it counts the proposals that wait for your vote. There, under
+"Needs your vote", each proposal shows with a small map of the spot, who
+proposed it, the days left and its approvals so far; tap **Approve** or
+**Reject**. Your vote shows at once and you can change it while the proposal
+waits. The second approval makes it a landmark right away ("Approved! It now
+counts for whoever holds the land there."). Below are all landmarks (yours
+first, then the nearest; tap one to see it on the map with its card), your
+own proposals (waiting, then those expired in the last 30 days, greyed out),
+and **Propose**, which goes back to the map to pick a spot. Voting needs a
+connection, like proposing.
+
 ### History
 
 **History** next to the season on the map shows the map as it was at any
@@ -393,6 +405,11 @@ When a run of others is found to be run together with yours, it says "Shared
 with Bob" (also while the app is open), with a button for "We didn't run
 together". It also tells you when someone says you ran together, with
 Accept and Decline, and when someone accepts your request.
+
+When another player proposes a landmark, it says "Lena proposed Westertoren"
+once; a tap opens the Landmarks screen to vote. Proposals from before you
+joined, and those that come in while the app is on screen, only show in the
+number on the Landmarks button.
 
 Once a month is final, the background sync says "November is final" with
 your rank and points, once: only if you scored that month, only from a sync

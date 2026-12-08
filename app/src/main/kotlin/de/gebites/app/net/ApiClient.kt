@@ -13,6 +13,7 @@ import de.gebites.core.api.JoinProposal
 import de.gebites.core.api.JoinRequestDto
 import de.gebites.core.api.LandmarkDto
 import de.gebites.core.api.LandmarkProposal
+import de.gebites.core.api.LandmarkVote
 import de.gebites.core.api.LinkEventDto
 import de.gebites.core.api.PlayerDto
 import de.gebites.core.api.RegisterRequest
@@ -99,6 +100,16 @@ interface GebitesApi {
      * stored one, so a retry is safe. An older server answers 404 (the default, so fakes need not have it).
      */
     fun proposeLandmark(p: LandmarkProposal): LandmarkDto = throw ApiError.Http(404, "not_found")
+
+    /**
+     * Votes [yes] or no on the pending proposal [id]; a later vote replaces the earlier one. The answer is the landmark
+     * with the vote, approved when it was the deciding yes. An older server answers 404 (the default, so fakes need not
+     * have it).
+     */
+    fun voteLandmark(
+        id: String,
+        yes: Boolean,
+    ): LandmarkDto = throw ApiError.Http(404, "not_found")
 }
 
 /** Why a call failed: no answer ([Network]), or an error answer with its HTTP [Http.status] and API [Http.code]. */
@@ -141,6 +152,17 @@ class ApiClient(
 
     override fun proposeLandmark(p: LandmarkProposal): LandmarkDto =
         call("POST", "/landmarks", encode(LandmarkProposal.serializer(), p), LandmarkDto.serializer())
+
+    override fun voteLandmark(
+        id: String,
+        yes: Boolean,
+    ): LandmarkDto =
+        call(
+            "POST",
+            "/landmarks/${pathSegment(id)}/vote",
+            encode(LandmarkVote.serializer(), LandmarkVote(yes)),
+            LandmarkDto.serializer(),
+        )
 
     override fun register(r: RegisterRequest): RegisterResponse =
         call("POST", "/register", encode(RegisterRequest.serializer(), r), RegisterResponse.serializer())

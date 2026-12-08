@@ -10,6 +10,7 @@ import de.gebites.app.net.GebitesApi
 import de.gebites.app.notify.AcceptedNotice
 import de.gebites.app.notify.JoinNotice
 import de.gebites.app.notify.LandNotifier
+import de.gebites.app.notify.LandmarkNotice
 import de.gebites.app.notify.SharedNotice
 import de.gebites.app.run.ClaimLog
 import de.gebites.app.run.RunStore
@@ -28,6 +29,7 @@ import de.gebites.core.api.JoinStatus
 import de.gebites.core.api.LandmarkDto
 import de.gebites.core.api.LandmarkProposal
 import de.gebites.core.api.LandmarkRefusals
+import de.gebites.core.api.LandmarkVoteDto
 import de.gebites.core.api.LinkEventDto
 import de.gebites.core.api.PlayerDto
 import de.gebites.core.api.RegisterRequest
@@ -136,6 +138,27 @@ private class FakeNotifier(
         cancelledShared += claimSeq
     }
 
+    val landmarkProposals = ArrayList<LandmarkNotice>()
+    val landmarkPlayers = ArrayList<List<PlayerDto>>()
+    val cancelledLandmarks = ArrayList<String>()
+    var landmarksCleared = 0
+
+    override fun showLandmarkProposal(
+        notice: LandmarkNotice,
+        players: List<PlayerDto>,
+    ) {
+        landmarkProposals += notice
+        landmarkPlayers += players
+    }
+
+    override fun cancelLandmark(id: String) {
+        cancelledLandmarks += id
+    }
+
+    override fun clearLandmarks() {
+        landmarksCleared++
+    }
+
     override fun clear() {
         cleared++
     }
@@ -177,6 +200,23 @@ private class FakeApi : GebitesApi {
     var landmarks: Result<List<LandmarkDto>> = Result.failure(ApiError.Http(404, "not_found"))
 
     override fun landmarks(): List<LandmarkDto> = landmarks.getOrThrow()
+
+    /** The error a vote answers with; null applies it to [landmarks] at [voteAtMs] as player p1, as the server does. */
+    var failVote: ApiError? = null
+    var voteAtMs = 20_000L
+    val votes = ArrayList<Pair<String, Boolean>>()
+
+    override fun voteLandmark(
+        id: String,
+        yes: Boolean,
+    ): LandmarkDto {
+        failVote?.let { throw it }
+        votes += id to yes
+        val l = landmarks.getOrThrow().first { it.id == id }
+        val next = Landmarks.withVote(l, "p1", yes, voteAtMs)
+        landmarks = Result.success(landmarks.getOrThrow().map { if (it.id == id) next else it })
+        return next
+    }
 
     /** The error a proposal answers with; null stores it (once per id, as the server does). */
     var failPropose: ApiError? = null
@@ -1155,6 +1195,210 @@ class SyncEngineTest {
         sync.join(10_000)
         assertFalse(sync.isAlive)
     }
+
+    /** A proposal by [by] in my square (claimOf(1)), with [votes] so far. */
+    private fun proposalInMySquare(
+        id: String = "n1",
+        by: String = "p2",
+        votes: List<LandmarkVoteDto> = emptyList(),
+    ): LandmarkDto {
+        val p = LocalProjection(50.1, 8.6)
+        return LandmarkDto(id, "Tower $id", "tower", p.lon(100.0), p.lat(100.0), by, 5_000, votes)
+    }
+
+    @Test
+    fun aVoteJoinsTheLandmarksAtOnceAndAnApprovalCountsAtOnce() {
+        api.claims = listOf(claimOf(1))
+        api.landmarks = Result.success(listOf(proposalInMySquare(votes = listOf(LandmarkVoteDto("p3", true, 6_000)))))
+        engine.syncOnce()
+        // No first: kept here at once, not approved, its notification goes
+        val no = assertIs<VoteOutcome.Ok>(runBlocking { engine.voteLandmark("n1", false) })
+        assertFalse(no.approved)
+        val stored =
+            syncStore.state.value.landmarks
+                .single()
+        assertEquals(false, stored.votes.single { it.playerId == "p1" }.yes)
+        assertNull(stored.approvedAtMs)
+        assertEquals(listOf("n1"), notifier.cancelledLandmarks)
+        assertTrue(
+            claimLog.state.value.landmarkIds
+                .isEmpty(),
+        )
+        // Changed to yes: the second yes approves it, and it counts in the scores before any sync
+        val yes = assertIs<VoteOutcome.Ok>(runBlocking { engine.voteLandmark("n1", true) })
+        assertTrue(yes.approved)
+        assertEquals(
+            api.voteAtMs,
+            syncStore.state.value.landmarks
+                .single()
+                .approvedAtMs,
+        )
+        assertEquals(setOf("n1"), claimLog.state.value.landmarkIds)
+        assertEquals(
+            mapOf("p1" to LANDMARK_M2),
+            claimLog.state.value.timeline
+                .last()
+                .bonusM2,
+        )
+        assertEquals(listOf("n1" to false, "n1" to true), api.votes)
+        // Kept in sync.json
+        assertEquals(
+            api.voteAtMs,
+            SyncStore(tmp.root)
+                .also { it.load() }
+                .state.value.landmarks
+                .single()
+                .approvedAtMs,
+        )
+    }
+
+    @Test
+    fun voteRefusalsMapToOutcomesAndChangeNothingHere() {
+        api.claims = listOf(claimOf(1))
+        api.landmarks = Result.success(listOf(proposalInMySquare()))
+        engine.syncOnce()
+        val before = syncStore.state.value
+        for ((status, code) in listOf(
+            409 to LandmarkRefusals.NOT_PENDING,
+            403 to LandmarkRefusals.OWN_PROPOSAL,
+            404 to LandmarkRefusals.NO_LANDMARK,
+        )) {
+            api.failVote = ApiError.Http(status, code)
+            assertEquals(VoteOutcome.Refused(code), runBlocking { engine.voteLandmark("n1", true) })
+        }
+        api.failVote = ApiError.Network(IOException("gone"))
+        assertEquals(VoteOutcome.Offline, runBlocking { engine.voteLandmark("n1", true) })
+        // An older server without votes, a server error
+        api.failVote = ApiError.Http(404, "not_found")
+        assertEquals(VoteOutcome.Failed, runBlocking { engine.voteLandmark("n1", true) })
+        api.failVote = ApiError.Http(500, "internal")
+        assertEquals(VoteOutcome.Failed, runBlocking { engine.voteLandmark("n1", true) })
+        assertEquals(before, syncStore.state.value)
+        assertTrue(api.votes.isEmpty())
+        // The account is gone
+        api.failVote = ApiError.Http(401, "unauthorized")
+        assertEquals(VoteOutcome.Failed, runBlocking { engine.voteLandmark("n1", true) })
+        assertEquals(SyncStatus.Unauthorized, engine.status.value)
+    }
+
+    @Test
+    fun aVoteDoesNotWaitForARunningSync() {
+        api.landmarks = Result.success(listOf(proposalInMySquare()))
+        val inSync = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        api.failClaims = {
+            inSync.countDown()
+            release.await()
+            null
+        }
+        val sync = thread { runBlocking { engine.syncNow() } }
+        assertTrue(inSync.await(10, TimeUnit.SECONDS))
+        // Answered while the sync still runs; the sync that follows brings it into the list
+        assertIs<VoteOutcome.Ok>(runBlocking { engine.voteLandmark("n1", true) })
+        assertEquals(listOf("n1" to true), api.votes)
+        release.countDown()
+        sync.join(10_000)
+        assertFalse(sync.isAlive)
+    }
+
+    @Test
+    fun aNewProposalToVoteOnNotifiesOnceButNotOnTheFirstSync() {
+        api.claims = listOf(claimOf(1))
+        val old = proposalInMySquare("old")
+        api.landmarks = Result.success(listOf(old))
+        // The first sync after joining: what is there already shows in the badge only
+        engine.syncOnce()
+        assertTrue(notifier.landmarkProposals.isEmpty())
+        assertEquals(setOf("old"), syncStore.state.value.notifiedLandmarkIds)
+        // New ones: only the one that needs my vote (not my own, not one I voted on)
+        val fresh = proposalInMySquare("fresh", by = "p3")
+        val mine = proposalInMySquare("mine", by = "p1")
+        val voted = proposalInMySquare("voted", votes = listOf(LandmarkVoteDto("p1", false, 6_000)))
+        api.landmarks = Result.success(listOf(old, fresh, mine, voted))
+        now += 60_000
+        engine.syncOnce()
+        assertEquals(listOf(LandmarkNotice("fresh", "Tower fresh", "p3")), notifier.landmarkProposals)
+        // Once
+        now += 60_000
+        engine.syncOnce()
+        assertEquals(1, notifier.landmarkProposals.size)
+        // On screen the badge says it: no notification, and none later either
+        foreground = true
+        val seen = proposalInMySquare("seen")
+        api.landmarks = Result.success(listOf(old, fresh, mine, voted, seen))
+        now += 60_000
+        engine.syncOnce()
+        foreground = false
+        now += 60_000
+        engine.syncOnce()
+        assertEquals(1, notifier.landmarkProposals.size)
+        // Approved or expired ones are forgotten, so the set stays small
+        now = old.proposedAtMs + Landmarks.EXPIRES_AFTER_MS
+        engine.syncOnce()
+        assertEquals(emptySet(), syncStore.state.value.notifiedLandmarkIds)
+    }
+
+    @Test
+    fun aBackgroundSyncPostsANewProposalAndAForegroundSyncDoesNot() {
+        api.claims = listOf(claimOf(1))
+        api.landmarks = Result.success(emptyList())
+        engine.syncOnce()
+        // On screen: marked as told, nothing posted
+        foreground = true
+        api.landmarks = Result.success(listOf(proposalInMySquare("a")))
+        now += 60_000
+        engine.syncOnce()
+        assertTrue(notifier.landmarkProposals.isEmpty())
+        assertEquals(setOf("a"), syncStore.state.value.notifiedLandmarkIds)
+        // In the background: posted
+        foreground = false
+        api.landmarks = Result.success(listOf(proposalInMySquare("a"), proposalInMySquare("b")))
+        now += 60_000
+        engine.syncOnce()
+        assertEquals(listOf("b"), notifier.landmarkProposals.map { it.landmarkId })
+    }
+
+    @Test
+    fun aProposalByAPlayerNotOnTheListPullsThePlayersBeforeItIsPosted() {
+        api.claims = listOf(claimOf(1))
+        api.landmarks = Result.success(emptyList())
+        engine.syncOnce()
+        val calls = api.playersCalls
+        // A player who joined since the last pull proposes
+        val newcomer = PlayerDto("p9", "Lena", 1)
+        api.players = api.players + newcomer
+        api.landmarks = Result.success(listOf(proposalInMySquare("a", by = "p9")))
+        now += 60_000
+        engine.syncOnce()
+        assertEquals(calls + 1, api.playersCalls)
+        assertEquals(listOf("p9"), notifier.landmarkProposals.map { it.proposerId })
+        assertTrue(newcomer in notifier.landmarkPlayers.single())
+    }
+
+    @Test
+    fun aProposalOthersDecidedLosesItsNotificationAndJoiningAgainClearsThemAll() {
+        api.claims = listOf(claimOf(1))
+        api.landmarks = Result.success(emptyList())
+        engine.syncOnce()
+        val a = proposalInMySquare("a")
+        val b = proposalInMySquare("b")
+        api.landmarks = Result.success(listOf(a, b))
+        now += 60_000
+        engine.syncOnce()
+        assertEquals(listOf("a", "b"), notifier.landmarkProposals.map { it.landmarkId })
+        // Approved by others, and gone (its proposer removed)
+        api.landmarks =
+            Result.success(listOf(a.copy(votes = listOf(yes("p2"), yes("p3")), approvedAtMs = now)))
+        now += 60_000
+        engine.syncOnce()
+        assertEquals(setOf("a", "b"), notifier.cancelledLandmarks.toSet())
+        assertEquals(emptySet(), syncStore.state.value.notifiedLandmarkIds)
+        // Joining again (here: after the account was gone) clears every landmark notification
+        runBlocking { engine.rejoin() }
+        assertEquals(1, notifier.landmarksCleared)
+    }
+
+    private fun yes(by: String) = LandmarkVoteDto(by, true, 6_000)
 
     @Test
     fun registeringForgetsTheOldServersLandmarks() {

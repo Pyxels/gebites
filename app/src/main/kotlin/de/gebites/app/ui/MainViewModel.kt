@@ -144,6 +144,23 @@ class MainViewModel(
             landmark = landmark,
         )
 
+    /** The Landmarks screen and the badge on its button: voting, the landmarks, my proposals. */
+    val landmarks =
+        LandmarkListController(
+            scope,
+            syncData,
+            board.landmarks,
+            board.owners,
+            identity,
+            runStore.runs,
+            clock,
+            { id, yes -> sync.voteLandmark(id, yes) },
+            messages,
+            landmark,
+            propose,
+            closeList = { nav.closeLandmarks() },
+        )
+
     val session =
         RunSessionController(
             scope,
@@ -210,6 +227,7 @@ class MainViewModel(
                 { join },
                 { propose },
             ),
+            joined = { identity.value != null },
         )
 
     val runs: RunsController =
@@ -287,11 +305,18 @@ class MainViewModel(
                 identity,
                 ::ScreensPart,
             ),
-            combine(sync.status, board.pendingRuns, board.pendingLand, board.players, join.ui, ::SyncPart),
+            combine(
+                sync.status,
+                board.pendingRuns,
+                board.pendingLand,
+                board.players,
+                combine(join.ui, landmarks.needsVote, ::Pair),
+                ::SyncPart,
+            ),
             combine(
                 update.verdict,
                 runs.runDetail,
-                combine(land.story, player.view, landmark.view, propose.ui, ::MapCards),
+                combine(land.story, player.view, landmark.view, landmark.frame, propose.ui, ::MapCards),
                 board.lostLand,
                 combine(historyView.ui, historyView.available, wrapUp.ui, onboarding, ::HistoryPart),
                 ::DetailPart,
@@ -302,6 +327,7 @@ class MainViewModel(
                 territory = screens.land.territory,
                 landmarks = screens.land.landmarks,
                 leaderboardOpen = screens.nav.leaderboard,
+                landmarksOpen = screens.nav.landmarks,
                 settingsOpen = screens.nav.settings,
                 howItWorksOpen = screens.nav.howItWorks,
                 myRunsOpen = screens.nav.myRuns,
@@ -315,11 +341,13 @@ class MainViewModel(
                 joinRequests = syncPart.join.requests,
                 joinPrompt = syncPart.join.prompt,
                 joinSheet = syncPart.join.sheet,
+                landmarkVotes = syncPart.landmarkVotes,
                 update = detail.update,
                 runDetail = detail.runDetail,
                 landStory = detail.cards.landStory,
                 playerView = detail.cards.playerView,
                 landmarkView = detail.cards.landmarkView,
+                landmarkFrame = detail.cards.landmarkFrame,
                 propose = detail.cards.propose,
                 lostJson = detail.lostLand.json,
                 lostBounds = detail.lostLand.bounds,
@@ -526,8 +554,13 @@ private class SyncPart(
     val pending: List<RecordedRun>,
     val land: List<MultiPolygon>,
     val players: List<PlayerDto>,
-    val join: JoinUi,
-)
+    joinAndVotes: Pair<JoinUi, Int>,
+) {
+    val join: JoinUi = joinAndVotes.first
+
+    /** How many landmark proposals need my vote. */
+    val landmarkVotes: Int = joinAndVotes.second
+}
 
 private class DetailPart(
     val update: Verdict,
@@ -545,6 +578,7 @@ private class MapCards(
     val landStory: LandStoryUi?,
     val playerView: PlayerViewUi?,
     val landmarkView: LandmarkUi?,
+    val landmarkFrame: MapFrame?,
     val propose: ProposeUi,
 )
 

@@ -4,13 +4,16 @@ import de.gebites.core.api.LinkEventDto
 import de.gebites.core.geo.LocalProjection
 import de.gebites.core.landmark.LANDMARK_M2
 import de.gebites.core.landmark.LandmarkPoint
+import de.gebites.core.territory.CheckpointPolicy
 import de.gebites.core.territory.LandmarkHolder
 import de.gebites.core.territory.OwnerSet
+import de.gebites.core.territory.World
 import org.junit.Rule
 import org.junit.rules.TemporaryFolder
 import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
@@ -67,6 +70,43 @@ class ClaimLogTest {
         // Loaded with them from the start
         val reloaded = ClaimLog(tmp.root, { approved }) { now }.also { it.load() }
         assertEquals(state.timeline, reloaded.state.value.timeline)
+    }
+
+    @Test
+    fun aReplayThatFailsIsTriedAgainAtTheNextRefresh() {
+        val p = LocalProjection(50.1, 8.6)
+        var approved = emptyList<LandmarkPoint>()
+        var failNext = false
+        val log =
+            ClaimLog(
+                tmp.root,
+                { approved },
+                { c, l, points ->
+                    if (failNext) {
+                        failNext = false
+                        throw IllegalStateException("cannot replay")
+                    }
+                    World.replay(c, l, CheckpointPolicy(), points)
+                },
+            ) { now }
+        log.append(listOf(claimOf(1)))
+        approved = listOf(LandmarkPoint("l1", p.lon(100.0), p.lat(100.0), 2_000))
+        // The sync that brings the approval fails in the replay: nothing changes
+        failNext = true
+        assertFailsWith<IllegalStateException> { log.refreshLandmarks() }
+        assertTrue(
+            log.state.value.landmarkIds
+                .isEmpty(),
+        )
+        // The next sync replays with it
+        log.refreshLandmarks()
+        assertEquals(setOf("l1"), log.state.value.landmarkIds)
+        assertEquals(
+            mapOf("p1" to LANDMARK_M2),
+            log.state.value.timeline
+                .last()
+                .bonusM2,
+        )
     }
 
     @Test

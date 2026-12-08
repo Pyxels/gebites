@@ -22,11 +22,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.findRootCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import de.gebites.app.R
@@ -42,7 +47,7 @@ private val LandmarkCardShape = RoundedCornerShape(20.dp)
 /**
  * The card of a landmark tapped on the map: its marker and name, who proposed it, who holds it since when (or that
  * nobody does), the bonus it earns its holder, Close, and "Propose a landmark" ([onPropose]: picking mode for a new
- * one where the map is).
+ * one where the map is). [onCardSpace] gets the room the card takes at the bottom of the screen.
  */
 @Composable
 fun LandmarkViewCard(
@@ -50,12 +55,18 @@ fun LandmarkViewCard(
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
     onPropose: () -> Unit = {},
+    onCardSpace: (Dp) -> Unit = {},
 ) {
     val colors = LocalGebitesColors.current
+    val density = LocalDensity.current
     Column(
         modifier
             .fillMaxWidth()
-            .boardCard(colors, LandmarkCardShape)
+            .onGloballyPositioned { card ->
+                // From the card's top to the bottom of the screen: the map frames the landmark above it
+                val below = card.findRootCoordinates().size.height - card.positionInRoot().y
+                onCardSpace(with(density) { below.toDp() })
+            }.boardCard(colors, LandmarkCardShape)
             .padding(start = 18.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
@@ -116,7 +127,7 @@ fun LandmarkViewCard(
 
 /** A landmark's marker as the map draws it: its icon on the holder's colour (grey for nobody), white border. */
 @Composable
-private fun LandmarkMarkerView(
+internal fun LandmarkMarkerView(
     landmark: LandmarkUi,
     modifier: Modifier = Modifier,
 ) {

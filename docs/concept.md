@@ -173,7 +173,8 @@ with its own leaderboard.
 - Map: the shared territory in each player's color with a badge per owner, a
   compact standings strip (rank, name, points) on top (a tap on any card opens
   the leaderboard), your land in hectares, the Run button, a button to the
-  leaderboard. A message of the moment always shows under the strip; other
+  leaderboard with Import above it, and Landmarks above your land, its badge
+  counting the proposals that need your vote (none at 0). A message of the moment always shows under the strip; other
   notices one at a time, by importance: an update, a missing permission, join
   requests (newest first), the season wrap-up, and last, once a sync went
   through, for a player who never claimed land (a run without a loop does not
@@ -239,6 +240,26 @@ with its own leaderboard.
   time (without one all land, at most city-wide around the land nearest to
   you, else the last location or Germany) and again only for a newer run;
   otherwise it stays where you left it.
+- Landmarks (from the map's Landmarks button and a proposal's notification;
+  Back returns to the map): "Needs your vote", a card per pending proposal of
+  others I have not voted on (expiring first) with a small still map of the
+  spot (a picture of the map's own style, made once per proposal), its icon,
+  name, "Proposed by X · N days left", "1 of 2 approvals", and Approve and
+  Reject. A vote shows at once ("Sending your vote…", then the card moves
+  below the open ones as "You approved" or "You rejected", with "Reject
+  instead" or "Approve instead" while it is pending); the deciding second yes
+  says "Approved! It now counts for whoever holds the land there." and the
+  landmark counts in the scores at once. A refusal (approved or expired
+  meanwhile, gone) or no answer says so; nothing is queued. "All landmarks":
+  the approved ones with icon, name and holder since when in the holder's
+  color ("Nobody yet"), those I hold first, then by distance from where the
+  map was (else where my last run ended); a tap returns to the map, frames
+  the landmark and opens its card. "Your proposals": pending ones ("1 of 2
+  approvals · 4 days left"), then those expired in the last 30 days, greyed
+  out, "Expired". Last how to add one ("Long-press the map, or tap Propose,
+  to add a landmark. Two other players must approve it within 7 days.") and
+  Propose, which returns to the map in picking mode where it is (or says that
+  3 proposals wait already). Each section says when it is empty.
 - History (from the map): a time slider over all seasons with month marks
   shows land, badges, landmarks (those approved by then, in their holder's
   color then) and standings at any past moment (players without land
@@ -307,7 +328,8 @@ with its own leaderboard.
   stripes, disputes, "Ran with someone?"), a legend of the map drawn like the
   map (land with its badge, striped shared land, the dashed outline of land
   lost lately, the outline of tapped land, land waiting to upload), the land
-  story, history, deleting runs and imports.
+  story, history, landmarks (the bonus, the long press, the two approvals),
+  deleting runs and imports.
 - Notifications are asked for once, never right after joining: at the first
   Run (before the location question: the run's notification and a warning if
   recording stops), or for a player who imports first when land of mine
@@ -351,7 +373,12 @@ with its own leaderboard.
   also posts "November is final" with my rank and points, once per season:
   only if I scored in it, only from a sync made after it became final and
   within a day of that, and not once the wrap-up was on the map with the app
-  open. No Play services, no Firebase.
+  open. A sync that brings a new proposal of others that needs my vote posts
+  "Lena proposed Westertoren" (once per proposal, on its own channel; a tap
+  opens the Landmarks screen), but not while the app is on screen and not on
+  the first sync after installing or joining, whose proposals only count in
+  the badge. Voting on one removes its notification. No Play services, no
+  Firebase.
   On screen the app syncs every minute, backing off up to five minutes while
   syncs fail; the version and the players are pulled when due, not every
   time.

@@ -3,6 +3,7 @@ package de.gebites.app.ui
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 
@@ -13,19 +14,37 @@ import kotlinx.coroutines.flow.distinctUntilChanged
  * story at the time shown).
  */
 class LandmarkViewController(
-    landmarks: StateFlow<List<LandmarkUi>>,
+    private val landmarks: StateFlow<List<LandmarkUi>>,
     /** Landmark taps count only on the Map screen (taps can reach the map under other screens). */
     private val canTap: () -> Boolean,
     private val land: LandStoryController,
     private val player: PlayerViewController,
 ) {
     private val shown = MutableStateFlow<String?>(null)
+    private val mutableFrame = MutableStateFlow<MapFrame?>(null)
+    private var frames = 0
+
+    /** Where the camera goes for the card opened from the Landmarks screen ([show]); null leaves the camera. */
+    val frame: StateFlow<MapFrame?> = mutableFrame.asStateFlow()
 
     /** Opens the card of landmark [id] (the land story and the player view close); ignored off the Map screen. */
     fun open(id: String) {
         if (!canTap()) return
         land.close()
         player.close()
+        mutableFrame.value = null
+        shown.value = id
+    }
+
+    /**
+     * Opens the card of landmark [id] from the Landmarks screen, which closes to the map at the same time (so the
+     * screen check of [open] does not apply), and frames the landmark above the card.
+     */
+    fun show(id: String) {
+        land.close()
+        player.close()
+        val l = landmarks.value.firstOrNull { it.id == id }
+        mutableFrame.value = l?.let { MapFrame("landmark:$id:${++frames}", frameAround(it.lon, it.lat)) }
         shown.value = id
     }
 
@@ -53,6 +72,7 @@ class LandmarkViewController(
     /** Close, Back and a tap elsewhere; also on the way to any other screen. */
     fun close() {
         shown.value = null
+        mutableFrame.value = null
     }
 
     /** The landmark shown, as it stands; null when none is open. One that is gone (no longer approved) closes. */
@@ -64,3 +84,19 @@ class LandmarkViewController(
             view
         }.distinctUntilChanged()
 }
+
+/** How far around a landmark the camera frames it from the Landmarks screen, metres to each side. */
+private const val FRAME_AROUND_M = 150.0
+
+/** The bounds (west, south, east, north) [FRAME_AROUND_M] around ([lon], [lat]). */
+internal fun frameAround(
+    lon: Double,
+    lat: Double,
+): List<Double> {
+    val dLat = FRAME_AROUND_M / METRES_PER_DEGREE
+    val dLon = dLat / kotlin.math.cos(Math.toRadians(lat)).coerceAtLeast(MIN_COS)
+    return listOf(lon - dLon, lat - dLat, lon + dLon, lat + dLat)
+}
+
+private const val METRES_PER_DEGREE = 111_320.0
+private const val MIN_COS = 0.01

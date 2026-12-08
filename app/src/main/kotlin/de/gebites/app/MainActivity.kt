@@ -142,6 +142,7 @@ class MainActivity : ComponentActivity() {
                 val garminUi by vm.garmin.ui.collectAsStateWithLifecycle()
                 val garminKey by vm.garmin.keyDialog.collectAsStateWithLifecycle()
                 val myRuns by vm.runs.myRuns.collectAsStateWithLifecycle()
+                val landmarks by vm.landmarks.ui.collectAsStateWithLifecycle()
                 val feedbackUi by feedback.ui.collectAsStateWithLifecycle()
                 val feedbackOn by feedback.on.collectAsStateWithLifecycle()
                 val feedbackWaiting by feedback.waiting.collectAsStateWithLifecycle()
@@ -155,6 +156,7 @@ class MainActivity : ComponentActivity() {
                     garmin = garminUi,
                     garminKey = garminKey,
                     myRuns = myRuns,
+                    landmarks = landmarks,
                     background = backgroundStatus,
                     actions = actions,
                     feedback =
@@ -348,7 +350,8 @@ class MainActivity : ComponentActivity() {
 
     /**
      * "We didn't run together" or a join request from a notification: the app asks to confirm first; the season
-     * wrap-up opens the standings of its season, a Garmin import its run's detail. Handled once: not again when the task is relaunched from Recents (which
+     * wrap-up opens the standings of its season, a landmark proposal the Landmarks screen, a Garmin import its run's
+     * detail. Handled once: not again when the task is relaunched from Recents (which
      * redelivers the intent), and the action is cleared afterwards.
      */
     private fun handleIntent(intent: Intent?) {
@@ -361,6 +364,8 @@ class MainActivity : ComponentActivity() {
             if (seq > 0) vm.join.requestDispute(seq, notice.takeIf { it > 0 })
         } else if (action == ACTION_SEASON) {
             intent.getStringExtra(EXTRA_SEASON)?.let(vm.wrapUp::open)
+        } else if (action == ACTION_LANDMARKS) {
+            vm.nav.openLandmarksFromNotice()
         } else if (action == ACTION_RUN) {
             intent.getStringExtra(EXTRA_RUN_ID)?.let {
                 vm.imports.closeImport()
@@ -594,6 +599,9 @@ class MainActivity : ComponentActivity() {
         /** The season's key, like "2026-11". */
         const val EXTRA_SEASON = "de.gebites.app.extra.SEASON"
 
+        /** A landmark proposal's notification: opens the Landmarks screen. */
+        const val ACTION_LANDMARKS = "de.gebites.app.action.LANDMARKS"
+
         /** A Garmin import's notification: opens the detail of run [EXTRA_RUN_ID]. */
         const val ACTION_RUN = "de.gebites.app.action.RUN"
         const val EXTRA_RUN_ID = "de.gebites.app.extra.RUN_ID"
@@ -605,6 +613,14 @@ class MainActivity : ComponentActivity() {
         private const val DONT_KILL_MY_APP_URL = "https://dontkillmyapp.com"
 
         private val HANDLED_ACTIONS =
-            setOf(ACTION_DISPUTE, ACTION_JOIN_OPEN, ACTION_JOIN_ACCEPT, ACTION_JOIN_DECLINE, ACTION_SEASON, ACTION_RUN)
+            setOf(
+                ACTION_DISPUTE,
+                ACTION_JOIN_OPEN,
+                ACTION_JOIN_ACCEPT,
+                ACTION_JOIN_DECLINE,
+                ACTION_SEASON,
+                ACTION_LANDMARKS,
+                ACTION_RUN,
+            )
     }
 }

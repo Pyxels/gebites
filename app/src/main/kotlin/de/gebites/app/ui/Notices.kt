@@ -39,6 +39,7 @@ import de.gebites.app.ui.theme.blocksMap
 import de.gebites.app.ui.theme.boardCard
 import de.gebites.app.ui.theme.boardText
 import de.gebites.app.ui.theme.flatShadow
+import de.gebites.core.api.LandmarkRefusals
 import de.gebites.core.landmark.Landmarks
 import de.gebites.core.version.Verdict
 
@@ -428,6 +429,26 @@ private fun messageText(message: UiMessage): String =
 
         UiMessage.LandmarkLimit -> {
             pluralStringResource(R.plurals.landmark_limit_message, Landmarks.MAX_PENDING, Landmarks.MAX_PENDING)
+        }
+
+        UiMessage.LandmarkApproved -> {
+            stringResource(R.string.landmark_approved_message)
+        }
+
+        is UiMessage.LandmarkVoteRefused -> {
+            when (message.code) {
+                LandmarkRefusals.OWN_PROPOSAL -> stringResource(R.string.landmark_vote_own)
+                LandmarkRefusals.NO_LANDMARK -> stringResource(R.string.landmark_vote_gone)
+                else -> stringResource(R.string.landmark_vote_not_pending)
+            }
+        }
+
+        UiMessage.LandmarkVoteOffline -> {
+            stringResource(R.string.landmark_vote_offline)
+        }
+
+        UiMessage.LandmarkVoteFailed -> {
+            stringResource(R.string.landmark_error_failed)
         }
 
         is UiMessage.GarminImported -> {

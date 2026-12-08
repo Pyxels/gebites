@@ -73,6 +73,20 @@ class ProposeActions(
     val onCloseSheet: () -> Unit,
 )
 
+/** The Landmarks screen (see [LandmarkListController]) and its button on the map. */
+class LandmarksActions(
+    val onOpen: () -> Unit,
+    val onClose: () -> Unit,
+    /** Approve ([yes]) or Reject on a proposal. */
+    val onVote: (id: String, yes: Boolean) -> Unit,
+    /** An approved landmark: back to the map, framed, with its card open. */
+    val onOpenLandmark: (String) -> Unit,
+    /** Propose: back to the map in picking mode. */
+    val onPropose: () -> Unit,
+    /** The map's camera came to rest at home with this centre (the list sorts by the distance from it). */
+    val onMapIdle: (lon: Double, lat: Double) -> Unit,
+)
+
 /** What the Import screen does. */
 class ImportActions(
     val onChooseGpx: () -> Unit,
@@ -150,6 +164,7 @@ class RootActions(
     val app: AppActions,
     val garmin: GarminActions,
     val propose: ProposeActions,
+    val landmarks: LandmarksActions,
 )
 
 /**
@@ -307,6 +322,15 @@ fun rootActions(
                 onIcon = vm.propose::setIcon,
                 onPropose = vm.propose::propose,
                 onCloseSheet = vm.propose::closeSheet,
+            ),
+        landmarks =
+            LandmarksActions(
+                onOpen = nav::openLandmarks,
+                onClose = nav::closeLandmarks,
+                onVote = vm.landmarks::vote,
+                onOpenLandmark = vm.landmarks::openLandmark,
+                onPropose = vm.landmarks::propose,
+                onMapIdle = vm.landmarks::mapMoved,
             ),
     )
 }

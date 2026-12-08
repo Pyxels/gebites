@@ -186,7 +186,8 @@ data class BoardMapState(
  * feedback pictures. A long press calls [onLongPress] with its position. While [BoardMapState.picking] the map calls
  * [onCentre] with the position at its centre when the camera comes to rest (settled) and at most every
  * [PICK_REPORT_MS] while it moves, and [onReachTarget] once it went to a [BoardMapState.pickTarget] (so a new map
- * view does not go there again).
+ * view does not go there again). At home it calls [onHomeIdle] with the camera's target each time the camera comes to
+ * rest.
  *
  * At home the camera follows [homeCameraAction]: it frames the [BoardMapState.cameraRun] (all land without one) when
  * the map first shows and for a newer run; else it stays where it was at home, also after another screen, a new map
@@ -203,6 +204,7 @@ fun BoardMap(
     onLongPress: (lon: Double, lat: Double) -> Unit = { _, _ -> },
     onCentre: (lon: Double, lat: Double, settled: Boolean) -> Unit = { _, _, _ -> },
     onReachTarget: (key: Long) -> Unit = {},
+    onHomeIdle: (lon: Double, lat: Double) -> Unit = { _, _ -> },
 ) {
     val context = LocalContext.current
     val density = LocalDensity.current
@@ -214,6 +216,7 @@ fun BoardMap(
     val currentOnLongPress by rememberUpdatedState(onLongPress)
     val currentOnCentre by rememberUpdatedState(onCentre)
     val currentOnTargetApplied by rememberUpdatedState(onReachTarget)
+    val currentOnHomeIdle by rememberUpdatedState(onHomeIdle)
     val currentPicking by rememberUpdatedState(state.picking)
     // The camera at home (see saveCamera), what it last framed there and whether the player moved it since, kept
     // across screens, a new map view and a new process
@@ -246,6 +249,7 @@ fun BoardMap(
                         if (currentMode == MapMode.Home && placed) {
                             val p = m.cameraPosition
                             homeCamera = saveCamera(p)
+                            p.target?.let { currentOnHomeIdle(it.longitude, it.latitude) }
                         }
                         if (currentPicking) {
                             centreOf(m, this)?.let { currentOnCentre(it.longitude, it.latitude, true) }

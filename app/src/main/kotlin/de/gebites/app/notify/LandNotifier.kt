@@ -56,6 +56,18 @@ interface LandNotifier {
     /** Removes the notification of join request [id] (it was answered). */
     fun cancelJoinRequest(id: String)
 
+    /** "Lena proposed Westertoren": a proposal that needs this player's vote; a tap opens the Landmarks screen. */
+    fun showLandmarkProposal(
+        notice: LandmarkNotice,
+        players: List<PlayerDto>,
+    )
+
+    /** Removes the notification of landmark proposal [id] (voted on, or no longer pending). */
+    fun cancelLandmark(id: String)
+
+    /** Removes every landmark proposal's notification (registering or rejoining). */
+    fun clearLandmarks()
+
     /** Removes the "shared" notification of claim [claimSeq] (its link was disputed). */
     fun cancelShared(claimSeq: Long)
 
@@ -63,7 +75,10 @@ interface LandNotifier {
     fun clear()
 }
 
-/** [LandNotifier] with local notifications on the `land_taken` channel: one per taker, plus a summary for two or more. */
+/**
+ * [LandNotifier] with local notifications on the `land_taken` channel: one per taker, plus a summary for two or more;
+ * shared land and join requests on `land_shared`, landmark proposals on `landmarks`.
+ */
 class AndroidLandNotifier(
     context: Context,
 ) : LandNotifier {
@@ -84,7 +99,15 @@ class AndroidLandNotifier(
                 context.getString(R.string.shared_channel_name),
                 NotificationManager.IMPORTANCE_DEFAULT,
             ).apply { description = context.getString(R.string.shared_channel_description) }
-        context.getSystemService(NotificationManager::class.java).createNotificationChannels(listOf(channel, shared))
+        val landmarks =
+            NotificationChannel(
+                LANDMARK_CHANNEL_ID,
+                context.getString(R.string.landmark_channel_name),
+                NotificationManager.IMPORTANCE_DEFAULT,
+            ).apply { description = context.getString(R.string.landmark_channel_description) }
+        context
+            .getSystemService(NotificationManager::class.java)
+            .createNotificationChannels(listOf(channel, shared, landmarks))
     }
 
     /** Whether notifications may be posted; not allowed or turned off is skipped silently (nothing piles up). */
@@ -297,6 +320,52 @@ class AndroidLandNotifier(
         manager.cancel(JOIN_TAG_PREFIX + id, SHARED_ID)
     }
 
+    override fun showLandmarkProposal(
+        notice: LandmarkNotice,
+        players: List<PlayerDto>,
+    ) {
+        if (!allowed()) return
+        val name = namesOf(listOf(notice.proposerId), players)
+        val open =
+            Intent(context, MainActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                .setAction(MainActivity.ACTION_LANDMARKS)
+        val tap =
+            PendingIntent.getActivity(
+                context,
+                notice.landmarkId.hashCode(),
+                open,
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+            )
+        val n =
+            NotificationCompat
+                .Builder(context, LANDMARK_CHANNEL_ID)
+                .setSmallIcon(R.drawable.ic_notification_land)
+                .setColor(ContextCompat.getColor(context, R.color.primary))
+                .setContentIntent(tap)
+                .setAutoCancel(true)
+                .setCategory(NotificationCompat.CATEGORY_SOCIAL)
+                .setContentTitle(context.getString(R.string.landmark_proposal_title, name, notice.name))
+                .setContentText(context.getString(R.string.landmark_proposal_text))
+                .build()
+        try {
+            manager.notify(LANDMARK_TAG_PREFIX + notice.landmarkId, LANDMARK_ID, n)
+        } catch (_: SecurityException) {
+            // The permission was taken away in between
+        }
+    }
+
+    override fun cancelLandmark(id: String) {
+        manager.cancel(LANDMARK_TAG_PREFIX + id, LANDMARK_ID)
+    }
+
+    override fun clearLandmarks() {
+        for (n in manager.activeNotifications) {
+            val tag = n.tag ?: continue
+            if (tag.startsWith(LANDMARK_TAG_PREFIX)) manager.cancel(tag, n.id)
+        }
+    }
+
     override fun cancelShared(claimSeq: Long) {
         manager.cancel(SHARED_TAG_PREFIX + claimSeq, SHARED_ID)
     }
@@ -322,6 +391,9 @@ class AndroidLandNotifier(
         const val JOIN_TAG_PREFIX = "join:"
         const val JOINED_TAG_PREFIX = "joined:"
         const val SHARED_ID = 1002
+        const val LANDMARK_CHANNEL_ID = "landmarks"
+        const val LANDMARK_TAG_PREFIX = "landmark:"
+        const val LANDMARK_ID = 1005
 
         /** The taker's full key is in the tag, so two takers never share a notification. */
         fun tagOf(takerId: String): String = TAKER_TAG_PREFIX + takerId

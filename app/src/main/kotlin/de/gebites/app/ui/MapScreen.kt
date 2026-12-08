@@ -13,10 +13,12 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
@@ -35,11 +37,14 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import de.gebites.app.BuildConfig
@@ -78,6 +83,8 @@ fun MapScreen(
     onCloseLand: () -> Unit = {},
     onCloseLandmark: () -> Unit = {},
     onProposeLandmark: () -> Unit = {},
+    onOpenLandmarks: () -> Unit = {},
+    onLandmarkCardSpace: (Dp) -> Unit = {},
     player: PlayerViewActions = PlayerViewActions(),
     onOpenHistory: () -> Unit = {},
     onOpenSeason: (String) -> Unit = {},
@@ -122,6 +129,7 @@ fun MapScreen(
                 landmark,
                 onClose = onCloseLandmark,
                 onPropose = onProposeLandmark,
+                onCardSpace = onLandmarkCardSpace,
                 modifier =
                     Modifier
                         .align(Alignment.BottomCenter)
@@ -149,7 +157,7 @@ fun MapScreen(
                         .padding(start = 14.dp, end = 14.dp, bottom = 26.dp),
             )
         } else {
-            BottomBar(ui.territory.myAreaM2, onRun, onOpenLeaderboard, onOpenImport)
+            BottomBar(ui.territory.myAreaM2, ui.landmarkVotes, onRun, onOpenLeaderboard, onOpenImport, onOpenLandmarks)
         }
     }
 }
@@ -170,13 +178,18 @@ fun PillRow(
     ) { content() }
 }
 
-/** Land, Run and Standings, with Import stacked above Standings. */
+/**
+ * Land, Run and Standings, with Import stacked above Standings and Landmarks (its badge counting the proposals that
+ * need my vote, [votes]) above the land.
+ */
 @Composable
 private fun BoxScope.BottomBar(
     myAreaM2: Double,
+    votes: Int,
     onRun: () -> Unit,
     onOpenLeaderboard: () -> Unit,
     onOpenImport: () -> Unit,
+    onOpenLandmarks: () -> Unit,
 ) {
     Row(
         Modifier
@@ -198,9 +211,73 @@ private fun BoxScope.BottomBar(
             .align(Alignment.BottomEnd)
             .padding(end = 18.dp, bottom = 112.dp),
     )
+    // The same above the land, on the left
+    LandmarksPill(
+        votes,
+        onOpenLandmarks,
+        Modifier
+            .align(Alignment.BottomStart)
+            .padding(start = 18.dp, bottom = 112.dp),
+    )
 }
 
 private val ImportPillShape = RoundedCornerShape(20.dp)
+
+/** Above this many, the badge says "9+". */
+private const val MAX_BADGE_COUNT = 9
+
+/**
+ * "Landmarks": opens the Landmarks screen, like Import in look and size; a small badge in the corner counts the
+ * proposals that need my vote ([votes]), none at 0.
+ */
+@Composable
+private fun LandmarksPill(
+    votes: Int,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = LocalGebitesColors.current
+    val label = stringResource(R.string.landmarks_button)
+    val description =
+        if (votes > 0) pluralStringResource(R.plurals.landmarks_button_votes, votes, votes) else label
+    // 48 dp to tap like Import; the badge sits on the pill's corner
+    Box(modifier.minimumInteractiveComponentSize(), contentAlignment = Alignment.Center) {
+        Row(
+            Modifier
+                .size(width = 104.dp, height = 40.dp)
+                .boardCard(colors, ImportPillShape)
+                .clip(ImportPillShape)
+                .clickable(role = Role.Button, onClick = onClick)
+                .semantics { contentDescription = description },
+            horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                painterResource(R.drawable.ic_landmark_tower),
+                contentDescription = null,
+                modifier = Modifier.size(18.dp),
+                tint = colors.ink,
+            )
+            Text(label, style = boardText(12.sp, FontWeight.W800), color = colors.ink)
+        }
+        if (votes > 0) {
+            Text(
+                if (votes > MAX_BADGE_COUNT) "$MAX_BADGE_COUNT+" else votes.toString(),
+                Modifier
+                    .align(Alignment.TopEnd)
+                    .offset(x = 6.dp, y = (-6).dp)
+                    .clearAndSetSemantics {}
+                    .heightIn(min = 20.dp)
+                    .widthIn(min = 20.dp)
+                    .background(colors.danger, CircleShape)
+                    .border(2.dp, colors.surface, CircleShape)
+                    .padding(horizontal = 5.dp, vertical = 1.dp),
+                style = boardText(11.sp, FontWeight.W900).copy(textAlign = TextAlign.Center),
+                color = colors.surface,
+            )
+        }
+    }
+}
 
 /** "Import": opens the Import screen. */
 @Composable

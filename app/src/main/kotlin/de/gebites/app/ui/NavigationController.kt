@@ -7,8 +7,8 @@ import kotlinx.coroutines.flow.update
 
 /**
  * The screens opened on top of the map: the leaderboard, the settings (opened from it), "My runs" (from the
- * settings) and a run's detail ([runDetailId], from "My runs" or a land story; [alreadyImportedId] when an import
- * of a run imported already opened it). Import, history, the summary and the land story keep their own state; see
+ * settings), the Landmarks screen and a run's detail ([runDetailId], from "My runs" or a land story;
+ * [alreadyImportedId] when an import of a run imported already opened it). Import, history, the summary and the land story keep their own state; see
  * [UiState.screen] for which one shows.
  */
 data class NavState(
@@ -21,6 +21,8 @@ data class NavState(
     val standingsSeason: String? = null,
     /** "How it works", from the settings, the season pill or the map's first card; Back returns there. */
     val howItWorks: Boolean = false,
+    /** The Landmarks screen, from the map's Landmarks button or a proposal's notification; Back returns to the map. */
+    val landmarks: Boolean = false,
 )
 
 /** What leaving or opening a screen does to the features that keep their own state. */
@@ -57,6 +59,8 @@ class NavigationController(
     private val history: HistoryController,
     private val hasHistory: () -> Boolean,
     private val hooks: NavigationHooks,
+    /** Whether this phone has joined; a notification's link means nothing on First start. */
+    private val joined: () -> Boolean = { true },
 ) {
     private val mutableState = MutableStateFlow(NavState())
 
@@ -91,6 +95,30 @@ class NavigationController(
     fun openPlayer(playerId: String) {
         closeLeaderboard()
         hooks.openPlayer(playerId)
+    }
+
+    /** The Landmarks screen from the map: the proposals to vote on, the landmarks and my proposals. */
+    fun openLandmarks() {
+        mutableState.update { it.copy(landmarks = true) }
+        hooks.closeLand()
+    }
+
+    /**
+     * The Landmarks screen from a proposal's notification: over everything, as [openStandings] (every other screen of
+     * [NavState], Import and history close), so Back returns to the map. Ignored before joining (First start).
+     */
+    fun openLandmarksFromNotice() {
+        if (!joined()) return
+        history.close()
+        mutableState.value = NavState(landmarks = true)
+        hooks.closeImport()
+        hooks.closeLand()
+        hooks.leftRunDetail()
+        hooks.leftMyRuns()
+    }
+
+    fun closeLandmarks() {
+        mutableState.update { it.copy(landmarks = false) }
     }
 
     /** The settings, opened from the leaderboard; Back returns there. */
@@ -179,6 +207,7 @@ class NavigationController(
             Screen.Settings -> closeSettings()
             Screen.HowItWorks -> closeHowItWorks()
             Screen.Leaderboard -> closeLeaderboard()
+            Screen.Landmarks -> closeLandmarks()
             Screen.History -> if (landStory) hooks.closeLand() else closeHistory()
             Screen.Map -> if (landStory) hooks.closeLand()
             Screen.PickLandmark -> hooks.backFromPicking()

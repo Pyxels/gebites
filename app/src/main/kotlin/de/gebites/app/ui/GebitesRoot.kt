@@ -50,7 +50,7 @@ import kotlinx.coroutines.async
 /**
  * One map underneath; on top the Run screen while recording, First start until registered, the summary of a saved
  * run, "Update required" while the server no longer serves this app, the Import screen, a run's detail, "My runs", the
- * settings, the leaderboard, history, or the Map screen. [actions] holds what they do, by feature; Back goes through
+ * settings, the leaderboard, the Landmarks screen, history, or the Map screen. [actions] holds what they do, by feature; Back goes through
  * [NavActions.onBack] wherever [NavigationController.handlesBack] says the app handles it. In feedback mode
  * ([RootFeedback.on]) every screen has a Feedback button.
  */
@@ -64,6 +64,7 @@ fun GebitesRoot(
     garmin: GarminUi,
     garminKey: GarminKeyDialog?,
     myRuns: MyRunsUi,
+    landmarks: LandmarksUi,
     background: BackgroundStatus?,
     actions: RootActions,
     modifier: Modifier = Modifier,
@@ -88,12 +89,15 @@ fun GebitesRoot(
     // keeps the card in place, which may not measure it again)
     val playerViewOpen = ui.playerView != null
     var playerCardSpace by remember(playerViewOpen) { mutableStateOf<Dp?>(null) }
+    // The same for the landmark card opened from the Landmarks screen, which frames its landmark above it
+    val landmarkCardOpen = ui.landmarkView != null
+    var landmarkCardSpace by remember(landmarkCardOpen) { mutableStateOf<Dp?>(null) }
     // Taps on "X took land from you": each one frames the land lost
     var showLost by remember { mutableIntStateOf(0) }
     val opaque =
         screen == Screen.Leaderboard || screen == Screen.FirstStart || screen == Screen.Import ||
             screen == Screen.MyRuns || screen == Screen.Settings || screen == Screen.UpdateRequired ||
-            screen == Screen.HowItWorks
+            screen == Screen.HowItWorks || screen == Screen.Landmarks
     val ground = LocalGebitesColors.current.ground.toArgb()
     val onFeedbackTap = {
         val picture = scope.async { capturePicture(layer, mapCapture, ground, needsMap = !opaque) }
@@ -125,6 +129,9 @@ fun GebitesRoot(
             ui.landStory,
             ui.playerView,
             playerCardSpace,
+            ui.landmarkView,
+            ui.landmarkFrame,
+            landmarkCardSpace,
             ui.history?.render,
             ui.history?.landmarks,
             ui.history?.outline,
@@ -212,10 +219,12 @@ fun GebitesRoot(
                 }
 
                 Screen.Map, Screen.Leaderboard, Screen.FirstStart, Screen.Import, Screen.MyRuns, Screen.Settings,
-                Screen.UpdateRequired, Screen.HowItWorks,
+                Screen.UpdateRequired, Screen.HowItWorks, Screen.Landmarks,
                 -> {
                     val story = ui.landStory.takeIf { screen == Screen.Map }
                     val player = ui.playerView.takeIf { screen == Screen.Map }
+                    // A landmark card opened from the Landmarks screen frames its landmark above the card
+                    val landmarkFrame = ui.landmarkFrame.takeIf { screen == Screen.Map && ui.landmarkView != null }
                     BoardMapState(
                         MapMode.Home,
                         savedRuns = ui.mapRuns,
@@ -233,8 +242,8 @@ fun GebitesRoot(
                                 ?.first()
                                 ?.colorIndex ?: 0,
                         highlightKeys = player?.landKeys,
-                        frame = player?.frame,
-                        frameBottom = playerCardSpace,
+                        frame = player?.frame ?: landmarkFrame,
+                        frameBottom = if (player != null) playerCardSpace else landmarkCardSpace,
                     )
                 }
             }.let { state ->
@@ -265,6 +274,7 @@ fun GebitesRoot(
             onLongPress = actions.propose.onLongPress,
             onCentre = actions.propose.onMoved,
             onReachTarget = actions.propose.onTargetApplied,
+            onHomeIdle = actions.landmarks.onMapIdle,
         )
         // The screens only, so a feedback picture has them over the map's own picture; recorded while the mode is on
         Box(Modifier.fillMaxSize().then(if (feedbackOn) Modifier.captured(layer) else Modifier)) {
@@ -380,6 +390,14 @@ fun GebitesRoot(
                         focusSeason = ui.standingsSeason,
                         onOpenPlayer = nav.onOpenPlayer,
                     )
+                } else if (screen == Screen.Landmarks) {
+                    LandmarksScreen(
+                        landmarks,
+                        onBack = actions.landmarks.onClose,
+                        onVote = actions.landmarks.onVote,
+                        onOpenLandmark = actions.landmarks.onOpenLandmark,
+                        onPropose = actions.landmarks.onPropose,
+                    )
                 } else if (screen == Screen.History && ui.history != null) {
                     HistoryScreen(ui.history, ui, actions.history, feedback = inlineFeedback)
                 } else if (screen == Screen.PickLandmark && pickSpot != null) {
@@ -410,6 +428,8 @@ fun GebitesRoot(
                         onCloseLand = nav.onCloseLand,
                         onCloseLandmark = nav.onCloseLandmark,
                         onProposeLandmark = actions.propose.onOpen,
+                        onOpenLandmarks = actions.landmarks.onOpen,
+                        onLandmarkCardSpace = { landmarkCardSpace = it },
                         player =
                             PlayerViewActions(
                                 onSelectRun = nav.onSelectPlayerRun,

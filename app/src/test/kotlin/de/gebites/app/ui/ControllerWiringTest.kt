@@ -299,4 +299,24 @@ class ControllerWiringTest {
             propose.openHere()
             assertFalse(propose.isPicking)
         }
+
+    @Test
+    fun openingTheLandmarksScreenClosesTheCardsAndPicking() =
+        wired {
+            landmark.open("l1")
+            nav.openLandmarks()
+            assertFalse(landmark.isOpen)
+            nav.closeLandmarks()
+            propose.openHere()
+            assertTrue(propose.isPicking)
+            nav.openLandmarks()
+            assertFalse(propose.isPicking)
+            // A landmark tapped in the list: the card opens although the screen was not the map
+            landmark.show("l1")
+            assertTrue(landmark.isOpen)
+            assertNotNull(landmark.frame.value)
+            nav.openLeaderboard()
+            assertFalse(landmark.isOpen)
+            assertNull(landmark.frame.value)
+        }
 }

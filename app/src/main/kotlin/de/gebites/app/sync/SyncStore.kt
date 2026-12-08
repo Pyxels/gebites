@@ -43,6 +43,11 @@ data class SyncData(
     val serverVersion: VersionDto? = null,
     /** The approved landmarks and pending proposals as of the last sync; the approved ones count in the scores. */
     val landmarks: List<LandmarkDto> = emptyList(),
+    /**
+     * Proposals of others told about already (each at most once), as long as they are pending; null: no baseline yet,
+     * the next sync takes the pending ones as told without notifying.
+     */
+    val notifiedLandmarkIds: Set<String>? = null,
 )
 
 /** The runs not yet uploaded: neither a result nor rejected. */

@@ -79,23 +79,35 @@ class LandmarkProposeController(
     }
 
     /** "Propose a landmark": picking mode where the map is now (the open card closes). */
-    fun openHere() = start(null, null)
+    fun openHere() {
+        start(null, null)
+    }
 
+    /**
+     * Propose on the Landmarks screen, which closes to the map when this is true: picking mode where the map is. The
+     * screen check of [openHere] does not apply (the screen is still on top); with the most pending proposals already
+     * a message says so and this is false.
+     */
+    fun openFromList(): Boolean = start(null, null, fromList = true)
+
+    /** Picking mode at ([lon], [lat]), or where the map is; true when it started. */
     private fun start(
         lon: Double?,
         lat: Double?,
-    ) {
-        if (!canPick() || pick.value != null) return
-        val me = identity.value?.playerId ?: return
+        fromList: Boolean = false,
+    ): Boolean {
+        if ((!fromList && !canPick()) || pick.value != null) return false
+        val me = identity.value?.playerId ?: return false
         if (Landmarks.pendingOf(me, syncData.value.landmarks, clock()) >= Landmarks.MAX_PENDING) {
             messages.show(UiMessage.LandmarkLimit, LAND_MESSAGE_MS)
-            return
+            return false
         }
         land.close()
         player.close()
         landmark.close()
         sheet.value = null
         pick.value = Pick(lon, lat, if (lon != null && lat != null) PickTarget(++targets, lon, lat) else null)
+        return true
     }
 
     val isPicking: Boolean get() = pick.value != null

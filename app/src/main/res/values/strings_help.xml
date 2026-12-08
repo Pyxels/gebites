@@ -38,6 +38,9 @@
     <string name="help_history_title">History</string>
     <string name="help_history_text">History on the map shows the land and standings at any time since the start. Drag the slider or press Play.</string>
 
+    <string name="help_landmarks_title">Landmarks</string>
+    <string name="help_landmarks_text">Landmarks are spots on the map with a name and an icon. Whoever holds the land under one scores 20 extra hectares while they hold it. To add one, long-press the map, or tap Propose under Landmarks, and pick the spot. Two other players must approve it within 7 days; Landmarks on the map shows what waits for your vote.</string>
+
     <string name="help_delete_title">Deleting a run</string>
     <string name="help_delete_text">Recorded a bike ride by mistake? Open it in Settings, My runs, and tap Delete. That works for 7 days after the upload and until its month is final. The run then counts as if it never happened: its land goes back.</string>
 

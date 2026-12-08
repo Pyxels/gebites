@@ -88,6 +88,20 @@ sealed interface UiMessage {
     /** Picking a landmark did not open: I have the most pending proposals already. */
     data object LandmarkLimit : UiMessage
 
+    /** My vote was the deciding yes: the landmark is approved and counts from now on. */
+    data object LandmarkApproved : UiMessage
+
+    /** The server refused my vote: [code] is `not_pending`, `own_proposal` or `no_landmark`. */
+    data class LandmarkVoteRefused(
+        val code: String,
+    ) : UiMessage
+
+    /** My vote got no answer: it was not sent (nothing is queued). */
+    data object LandmarkVoteOffline : UiMessage
+
+    /** My vote did not go through for another reason (an older server, say). */
+    data object LandmarkVoteFailed : UiMessage
+
     /** The Garmin check imported [count] runs, the last [distanceM] long; they upload with the next sync. */
     data class GarminImported(
         val count: Int,
@@ -126,6 +140,9 @@ sealed interface Screen {
 
     /** "How it works": the rules in short and a legend of the map. */
     data object HowItWorks : Screen
+
+    /** The proposals to vote on, the approved landmarks, my proposals, and how to propose one. */
+    data object Landmarks : Screen
 
     /**
      * Picking a spot for a new landmark over the map: a pin at the centre, the landmarks with their circles, Cancel and
@@ -192,6 +209,12 @@ data class UiState(
     val playerView: PlayerViewUi? = null,
     /** The landmark card (a landmark tapped on the Map screen), null when none is open. */
     val landmarkView: LandmarkUi? = null,
+    /** Where the camera goes for the landmark card opened from the Landmarks screen; null leaves it. */
+    val landmarkFrame: MapFrame? = null,
+    /** The Landmarks screen is open (see [NavState.landmarks]). */
+    val landmarksOpen: Boolean = false,
+    /** How many landmark proposals need my vote: the badge on the Landmarks button. */
+    val landmarkVotes: Int = 0,
     /** Picking a spot for a new landmark, and the sheet after it (see [ProposeUi]). */
     val propose: ProposeUi = ProposeUi(),
     /** My land lost in the last [LOST_WINDOW_MS], as GeoJSON for its dashed outline. */
@@ -217,8 +240,8 @@ data class UiState(
     /**
      * Recording shows the Run screen; else First start until registered; else a pending summary; else "Update
      * required" while the server no longer serves this app; else "How it works"; else the open Import screen; else a
-     * run's detail; else "My runs"; else the settings; else the open leaderboard; else history; else picking a spot
-     * for a landmark; else the Map. Each
+     * run's detail; else "My runs"; else the settings; else the open leaderboard; else the Landmarks screen; else
+     * history; else picking a spot for a landmark; else the Map. Each
      * closes back to the next one open, so Back from "My runs" opened in the settings returns there, and Back from a
      * run's detail to "My runs" (or to history, when it was opened from a land story there). A run being recorded
      * comes before the block, and so does its summary: it is saved on the phone and uploads after the update.
@@ -236,6 +259,7 @@ data class UiState(
                 myRunsOpen -> Screen.MyRuns
                 settingsOpen -> Screen.Settings
                 leaderboardOpen -> Screen.Leaderboard
+                landmarksOpen -> Screen.Landmarks
                 history != null -> Screen.History
                 propose.picking != null -> Screen.PickLandmark
                 else -> Screen.Map

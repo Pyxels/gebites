@@ -91,6 +91,7 @@ class NavigationControllerTest {
             settingsOpen = nav.settings,
             howItWorksOpen = nav.howItWorks,
             myRunsOpen = nav.myRuns,
+            landmarksOpen = nav.landmarks,
             runDetail = nav.runDetailId?.let(::runDetailOf),
             history = if (history.open.value) HistoryUi(0, 0, 0, emptyList(), false, null, emptyList()) else null,
         ).screen
@@ -260,5 +261,48 @@ class NavigationControllerTest {
             nav.back(Screen.Map, landStory = true)
             assertEquals(listOf("closeLand"), calls.calls)
             assertFalse(NavigationController.handlesBack(Screen.Map, landStory = false))
+        }
+
+    @Test
+    fun theLandmarksScreenOpensFromTheMapAndBackReturnsThere() =
+        withNav { nav, history, calls ->
+            nav.openLandmarks()
+            assertEquals(Screen.Landmarks, screenOf(nav.state.value, history))
+            assertEquals(listOf("closeLand"), calls.calls)
+            assertTrue(NavigationController.handlesBack(Screen.Landmarks, landStory = false))
+            nav.back(Screen.Landmarks, landStory = false)
+            assertEquals(NavState(), nav.state.value)
+            assertEquals(Screen.Map, screenOf(nav.state.value, history))
+        }
+
+    @Test
+    fun aProposalsNotificationOpensTheLandmarksOverEverythingAndBackGoesToTheMap() =
+        withNav(history = { historyOf(1_000) }) { nav, history, calls ->
+            nav.openLeaderboard()
+            nav.openSettings()
+            nav.openMyRuns()
+            nav.openRunDetail("r1")
+            nav.openHistory()
+            calls.calls.clear()
+            nav.openLandmarksFromNotice()
+            assertEquals(NavState(landmarks = true), nav.state.value)
+            assertFalse(history.open.value)
+            assertEquals(Screen.Landmarks, screenOf(nav.state.value, history))
+            assertEquals(listOf("closeImport", "closeLand", "leftRunDetail", "leftMyRuns"), calls.calls)
+            nav.back(Screen.Landmarks, landStory = false)
+            assertEquals(Screen.Map, screenOf(nav.state.value, history))
+        }
+
+    @Test
+    fun aProposalsNotificationIsIgnoredBeforeJoining() =
+        runBlocking {
+            val scope = CoroutineScope(coroutineContext + Job())
+            val history = HistoryController(scope, { 0L }, { WorldHistory.EMPTY }, { true })
+            val calls = Calls()
+            val nav = NavigationController(history, { false }, calls, joined = { false })
+            nav.openLandmarksFromNotice()
+            assertEquals(NavState(), nav.state.value)
+            assertTrue(calls.calls.isEmpty())
+            scope.cancel()
         }
 }
