@@ -31,7 +31,8 @@ class ImportControllerTest {
     /** 2026-12-06 12:00 UTC */
     private val now = 1_796_558_400_000L
     private val store by lazy { RunStore(tmp.root) }
-    private val importer by lazy { RunImporter(store, Tombstones(tmp.root) { now }) { now } }
+    private val tombstones by lazy { Tombstones(tmp.root) { now } }
+    private val importer by lazy { RunImporter(store, tombstones) { now } }
 
     /** The test square, one point per second, ending a minute before now. */
     private val points =
@@ -123,6 +124,34 @@ class ImportControllerTest {
             )
             assertFalse(c.open.value)
             assertNull(c.ui.value.confirm)
+        }
+
+    @Test
+    fun aDeletedFileAsksFirstThenComesBackAsANewRun() =
+        runBlocking {
+            val hooks = Hooks()
+            val c = controller(hooks)
+            c.openImport()
+            c.importGpx { gpx.inputStream() }
+            c.awaitIdle()
+            val first = hooks.imported.single()
+            tombstones.add(first.id, first.sourceKey)
+            store.delete(first.id)
+            c.openImport()
+            c.importGpx { gpx.inputStream() }
+            assertEquals(ImportWarning.DeletedBefore, c.awaitQuestion())
+            // Cancel: nothing saved, still deleted
+            c.cancelImport()
+            assertTrue(store.runs.value.isEmpty())
+            assertTrue(tombstones.isDeleted(null, first.sourceKey))
+            c.importGpx { gpx.inputStream() }
+            assertEquals(ImportWarning.DeletedBefore, c.awaitQuestion())
+            c.confirmImport()
+            c.awaitIdle()
+            val second = hooks.imported.last()
+            assertTrue(second.id != first.id)
+            assertEquals(listOf(second.id), store.runs.value.map { it.id })
+            assertFalse(tombstones.isDeleted(null, first.sourceKey))
         }
 
     @Test

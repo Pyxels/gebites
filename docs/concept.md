@@ -106,8 +106,11 @@ with its own leaderboard.
     from the start, as if the run never existed: land it took goes back to
     whoever held it, points are counted again, and runs that shared land with
     it as the first of their group count as run alone. A deleted run is never
-    matched or joined, and the same run or import never comes back. A run
-    deleted on another phone is forgotten on this one with the next sync,
+    matched or joined, and the same run never comes back. An import (GPX
+    file, Health Connect session, Garmin activity) comes back only when the
+    player imports it again by hand and confirms that it was deleted before;
+    it is then a new run that claims as of its upload, within the usual 24
+    hours. A run deleted on another phone is forgotten on this one with the next sync,
     just as if it was deleted here. A run without a claim (no loop) leaves no
     trace in the log, so this phone keeps it.
 
@@ -281,7 +284,8 @@ with its own leaderboard.
   Garmin Connect for new activities in the background job before its sync,
   when it comes on screen (at most every 10 minutes) and on Check now.
   Each new activity is downloaded once as a FIT file, read by gebites' own
-  decoder, and saved like a GPX import; a deleted one never comes back. A
+  decoder, and saved like a GPX import; a deleted one comes back only with
+  Import again on the Import screen's Garmin card (rule 15). A
   background import posts "Garmin run imported" with the distance and the
   land once claimed; a tap opens the run. A refused key stops the checks
   until a new key is added; a rate limit or failures in a row wait longer.

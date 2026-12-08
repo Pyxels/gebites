@@ -63,7 +63,7 @@ data class ImportUi(
     val health: HealthUi = HealthUi.Checking,
     /** With [ImportError.NoRoute]: the label of the app that wrote the session, null when unknown. */
     val noRouteApp: String? = null,
-    /** The question before the run is saved (a ride? a run I have?): Import or Cancel. */
+    /** The question before the run is saved (deleted before? a ride? a run I have?): Import or Cancel. */
     val confirm: ImportWarning? = null,
 )
 
@@ -106,6 +106,9 @@ class ImportController(
     /** An import built but not saved, with the questions still to ask ([ImportUi.confirm] shows the first). */
     private var draft: Pair<RecordedRun, List<ImportWarning>>? = null
 
+    /** The Garmin activity whose Import again waits for the answer to [ImportWarning.DeletedBefore]. */
+    private var garminAgain: Long? = null
+
     val open: StateFlow<Boolean> = mutableOpen.asStateFlow()
 
     /** The Import screen's state. */
@@ -132,7 +135,7 @@ class ImportController(
         mutableOpen.value = false
         healthJob?.cancel()
         // A question left open: that import is cancelled
-        if (draft != null) cancelImport()
+        if (draft != null || garminAgain != null) cancelImport()
     }
 
     /** Imports the GPX file [open] gives (read on IO, at most [RunImporter.MAX_GPX_BYTES]). */
@@ -147,8 +150,11 @@ class ImportController(
                         val bytes = open()?.use { RunImporter.readCapped(it) ?: TOO_LARGE }
                         when {
                             bytes == null -> ImportResult.Failed(ImportError.ReadFailed)
+
                             bytes === TOO_LARGE -> ImportResult.Failed(ImportError.TooLarge)
-                            else -> importer.prepareGpx(bytes, me)
+
+                            // A file deleted before asks first (DeletedBefore)
+                            else -> importer.prepareGpx(bytes, me, again = true)
                         }
                     } catch (_: IOException) {
                         ImportResult.Failed(ImportError.ReadFailed)
@@ -206,14 +212,15 @@ class ImportController(
             }
     }
 
-    /** A tapped session: its run detail when imported already, else its route is read (asking consent if needed). */
+    /**
+     * A tapped session: its run detail when imported already, else its route is read (asking consent if needed). A
+     * session deleted before asks first ([ImportWarning.DeletedBefore]).
+     */
     fun importHealthSession(session: HealthSession) {
         val me = me() ?: return
         if (mutableUi.value.working) return
         mutableUi.update { it.copy(working = true, error = null, noRouteApp = null) }
         scope.launch {
-            val deleted = withContext(Dispatchers.IO) { importer.isDeletedHealth(session.id, me) }
-            if (deleted) return@launch finish(ImportResult.Failed(ImportError.Deleted))
             val already = withContext(Dispatchers.IO) { importer.importedHealthRun(session.id, me) }
             if (already != null) return@launch finish(ImportResult.AlreadyImported(already))
             val route =
@@ -268,7 +275,7 @@ class ImportController(
         val result =
             withContext(Dispatchers.IO) {
                 try {
-                    importer.prepareHealth(session.id, points, me)
+                    importer.prepareHealth(session.id, points, me, again = true)
                 } catch (_: RuntimeException) {
                     ImportResult.Failed(ImportError.HealthFailed)
                 }
@@ -281,24 +288,43 @@ class ImportController(
      * saved without asking, then shows like any import.
      */
     fun importGarmin(activityId: Long) {
-        val garmin = garmin ?: return
-        if (mutableUi.value.working) return
+        if (garmin == null || mutableUi.value.working) return
         mutableUi.update { it.copy(working = true, error = null, noRouteApp = null) }
-        scope.launch {
-            val result =
-                try {
-                    garmin.importAnyway(activityId)
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (_: RuntimeException) {
-                    ImportResult.Failed(ImportError.GarminFailed)
-                }
-            finish(result)
+        scope.launch { finish(garminResult { it.importAnyway(activityId) }) }
+    }
+
+    /** [call] on Garmin; an unexpected error is [ImportError.GarminFailed]. */
+    private suspend fun garminResult(call: suspend (GarminSync) -> ImportResult): ImportResult {
+        val garmin = garmin ?: return ImportResult.Failed(ImportError.GarminFailed)
+        return try {
+            call(garmin)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: RuntimeException) {
+            ImportResult.Failed(ImportError.GarminFailed)
+        }
+    }
+
+    /**
+     * Import again on a Garmin activity whose run was deleted: asks first ([ImportWarning.DeletedBefore]), then it is
+     * downloaded again and saved as a new run without the other checks, and shows like any import.
+     */
+    fun importGarminAgain(activityId: Long) {
+        if (garmin == null || mutableUi.value.working) return
+        garminAgain = activityId
+        mutableUi.update {
+            it.copy(working = true, error = null, noRouteApp = null, confirm = ImportWarning.DeletedBefore)
         }
     }
 
     /** Import on the question shown: the next question, or the run is saved. */
     fun confirmImport() {
+        garminAgain?.let { id ->
+            garminAgain = null
+            mutableUi.update { it.copy(confirm = null) }
+            scope.launch { finish(garminResult { it.importAgain(id) }) }
+            return
+        }
         val (run, warnings) = draft ?: return
         val rest = warnings.drop(1)
         if (rest.isNotEmpty()) {
@@ -314,6 +340,7 @@ class ImportController(
     /** Cancel on the question shown: the run is not saved. */
     fun cancelImport() {
         draft = null
+        garminAgain = null
         mutableUi.update { it.copy(working = false, confirm = null) }
     }
 
@@ -335,12 +362,13 @@ class ImportController(
         session: HealthSession? = null,
     ) {
         when (result) {
-            // Built: asks first when it looks like a ride or like a run on this phone, else saves
+            // Built: asks first when it was deleted before, looks like a ride or like a run on this phone, else saves
             is ImportResult.Ready -> {
-                val warnings =
+                val checks =
                     withContext(Dispatchers.Default) {
                         guarded("Import checks", emptyList()) { ImportChecks.warnings(result.run, runs.value) }
                     }
+                val warnings = listOfNotNull(ImportWarning.DeletedBefore.takeIf { result.again }) + checks
                 // Import was left meanwhile: nothing is saved behind the player's back
                 if (!mutableOpen.value) {
                     draft = null

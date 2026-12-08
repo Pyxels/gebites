@@ -154,6 +154,87 @@ class RunImporterTest {
     }
 
     @Test
+    fun aDeletedImportComesBackOnlyWhenAskedAgainAsANewRun() {
+        val first = assertIs<ImportResult.Imported>(importer.importGpx(gpx(), "p1")).run
+        tombstones.add(first.id, first.sourceKey)
+        store.delete(first.id)
+        // Asked again: a run with a new id, so the server takes it as a new run
+        val again = assertIs<ImportResult.Ready>(importer.prepareGpx(gpx(), "p1", again = true))
+        assertTrue(again.again)
+        val second = again.run
+        assertNotEquals(first.id, second.id)
+        assertEquals(first.sourceKey, second.sourceKey)
+        // Not saved yet: still deleted
+        assertEquals(ImportResult.Failed(ImportError.Deleted), importer.prepareGpx(gpx(), "p1"))
+        assertIs<ImportResult.Imported>(importer.save(second))
+        // Saved: found again like any import, also without again, and by a new importer (restart)
+        assertEquals(ImportResult.AlreadyImported(second), importer.prepareGpx(gpx(), "p1"))
+        assertEquals(ImportResult.AlreadyImported(second), importer.prepareGpx(gpx(), "p1", again = true))
+        val restarted = RunImporter(RunStore(tmp.root), Tombstones(tmp.root)) { now }
+        assertEquals(ImportResult.AlreadyImported(second), restarted.prepareGpx(gpx(), "p1"))
+        // The first run stays deleted
+        assertTrue(tombstones.isDeleted(first.id))
+        // Deleted once more: deleted again, and a third import gets a third id
+        tombstones.add(second.id, second.sourceKey)
+        store.delete(second.id)
+        assertEquals(ImportResult.Failed(ImportError.Deleted), importer.prepareGpx(gpx(), "p1"))
+        val third = assertIs<ImportResult.Ready>(importer.prepareGpx(gpx(), "p1", again = true)).run
+        assertEquals(3, setOf(first.id, second.id, third.id).size)
+        // A file never deleted is no import again
+        assertFalse(assertIs<ImportResult.Ready>(importer.prepareGpx(gpx(endedAgoMs = 120_000), "p1", true)).again)
+    }
+
+    @Test
+    fun importAgainWaitsForTheDeletionToSyncAndCopesWithoutASourceKey() {
+        val first = assertIs<ImportResult.Imported>(importer.importGpx(gpx(), "p1")).run
+        // Deleted offline: the server may still hold it
+        tombstones.add(first.id, first.sourceKey, serverConfirmed = false)
+        store.delete(first.id)
+        assertEquals(ImportResult.Failed(ImportError.DeletePending), importer.prepareGpx(gpx(), "p1", again = true))
+        tombstones.confirm(first.id)
+        assertIs<ImportResult.Ready>(importer.prepareGpx(gpx(), "p1", again = true))
+
+        // A deletion remembered without its source (deleted on another phone, the run file gone)
+        val points = squareLoop().mapIndexed { i, p -> RoutePoint(now - 600_000 + i * 1_000L, p.lat, p.lon, 5.0) }
+        val run = assertIs<ImportResult.Imported>(importer.importHealth("s9", points, "p1")).run
+        tombstones.add(run.id, null)
+        store.delete(run.id)
+        assertTrue(importer.isDeletedHealth("s9", "p1"))
+        val again = assertIs<ImportResult.Ready>(importer.prepareHealth("s9", points, "p1", again = true))
+        assertTrue(again.again)
+        assertNotEquals(run.id, again.run.id)
+        assertIs<ImportResult.Imported>(importer.save(again.run))
+        assertFalse(importer.isDeletedHealth("s9", "p1"))
+        assertEquals(again.run, importer.importedHealthRun("s9", "p1"))
+        assertEquals(ImportResult.AlreadyImported(again.run), importer.prepareHealth("s9", points, "p1"))
+    }
+
+    @Test
+    fun aDeletedHealthSessionOrGarminActivityComesBackWhenAskedAgain() {
+        val points = squareLoop().mapIndexed { i, p -> RoutePoint(now - 600_000 + i * 1_000L, p.lat, p.lon, 5.0) }
+        val run = assertIs<ImportResult.Imported>(importer.importHealth("s1", points, "p1")).run
+        tombstones.add(run.id, run.sourceKey)
+        store.delete(run.id)
+        assertNull(importer.importedHealthRun("s1", "p1"))
+        val again = assertIs<ImportResult.Ready>(importer.prepareHealth("s1", points, "p1", again = true)).run
+        assertIs<ImportResult.Imported>(importer.save(again))
+        assertFalse(importer.isDeletedHealth("s1", "p1"))
+        assertEquals(again, importer.importedHealthRun("s1", "p1"))
+
+        val fit = fitOf(endingAt(squareLoop(), now - 60_000))
+        val garmin = assertIs<ImportResult.Ready>(importer.prepareGarmin(9L, fit, "p1")).run
+        importer.save(garmin)
+        tombstones.add(garmin.id, garmin.sourceKey)
+        store.delete(garmin.id)
+        assertTrue(importer.isDeletedGarmin(9L, "p1"))
+        val garminAgain = assertIs<ImportResult.Ready>(importer.prepareGarmin(9L, fit, "p1", again = true))
+        assertTrue(garminAgain.again)
+        assertIs<ImportResult.Imported>(importer.save(garminAgain.run))
+        assertFalse(importer.isDeletedGarmin(9L, "p1"))
+        assertEquals(garminAgain.run, importer.importedGarminRun(9L, "p1"))
+    }
+
+    @Test
     fun aDeletedHealthSessionIsNeverImportedAgain() {
         val points = squareLoop().mapIndexed { i, p -> RoutePoint(now - 600_000 + i * 1_000L, p.lat, p.lon, 5.0) }
         val run = assertIs<ImportResult.Imported>(importer.importHealth("s1", points, "p1")).run

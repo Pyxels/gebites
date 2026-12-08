@@ -31,7 +31,10 @@ import java.util.Base64
 /** Who asks for a check: the app coming on screen, the background job, or Check now. */
 enum class GarminTrigger { Foreground, Background, Manual }
 
-/** An activity as the Import screen's Garmin card lists it; [canImportAnyway] for a skip still within 24 hours. */
+/**
+ * An activity as the Import screen's Garmin card lists it; [canImportAnyway] for a skip still within 24 hours,
+ * [canImportAgain] for one whose run the player deleted, still within 24 hours.
+ */
 @Immutable
 data class GarminRow(
     val id: Long,
@@ -44,6 +47,7 @@ data class GarminRow(
     val kmh: Int?,
     val overlapStartMs: Long?,
     val canImportAnyway: Boolean,
+    val canImportAgain: Boolean = false,
 )
 
 /** The Garmin section of the settings and the Import screen's card. */
@@ -87,7 +91,7 @@ enum class SetKeyResult {
  * each new run, walk or hike with GPS that ended less than 24 hours ago, like a GPX import. One that looks like a
  * ride or covers a run on the phone ([ImportChecks]) is not saved but listed, with Import anyway. Every activity is
  * downloaded at most once (the [store] remembers each for 7 days), except through Import anyway; one the player
- * deleted never comes back. No check while a run records, so the phone's own run is saved before its watch copy is
+ * deleted comes back only through Import again ([importAgain]). No check while a run records, so the phone's own run is saved before its watch copy is
  * looked at. Errors back off: a refused key stops the checks until a new one is saved, a rate limit waits, failures
  * in a row wait longer. One check at a time.
  */
@@ -348,12 +352,23 @@ class GarminSync(
      * Import anyway on a skipped activity [activityId]: downloaded again and saved without the checks, while it is
      * less than 24 hours old. [ImportError.Stale] past that.
      */
-    suspend fun importAnyway(activityId: Long): ImportResult =
+    suspend fun importAnyway(activityId: Long): ImportResult = importByHand(activityId, again = false)
+
+    /**
+     * Import again on an activity whose run the player deleted (asked to confirm first): downloaded again and saved as
+     * a new run without the checks, while it is less than 24 hours old. [ImportError.Stale] past that.
+     */
+    suspend fun importAgain(activityId: Long): ImportResult = importByHand(activityId, again = true)
+
+    private suspend fun importByHand(
+        activityId: Long,
+        again: Boolean,
+    ): ImportResult =
         mutex.withLock {
             withContext(io) {
                 mutableUi.update { it.copy(busy = true) }
                 try {
-                    importAnywayLocked(activityId)
+                    importByHandLocked(activityId, again)
                 } finally {
                     mutableUi.update { it.copy(busy = false) }
                     publish()
@@ -361,13 +376,17 @@ class GarminSync(
             }
         }
 
-    private fun importAnywayLocked(activityId: Long): ImportResult {
+    private fun importByHandLocked(
+        activityId: Long,
+        again: Boolean,
+    ): ImportResult {
         val me = me() ?: return ImportResult.Failed(ImportError.GarminFailed)
         val now = clock()
         var state = store.load()
         val seen =
-            state.seen(activityId)?.takeIf { it.outcome in SKIPPED }
-                ?: return ImportResult.Failed(ImportError.GarminFailed)
+            state.seen(activityId)?.takeIf {
+                if (again) importer.isDeletedGarmin(activityId, me) else it.outcome in SKIPPED
+            } ?: return ImportResult.Failed(ImportError.GarminFailed)
         if (!Imports.isFresh(seen.endMs, now)) return ImportResult.Failed(ImportError.Stale)
         val key =
             when (val stored = secrets.key()) {
@@ -406,7 +425,7 @@ class GarminSync(
                 return ImportResult.Failed(ImportError.GarminFailed)
             }
         val result =
-            when (val prepared = importer.prepareGarmin(activityId, bytes, me)) {
+            when (val prepared = importer.prepareGarmin(activityId, bytes, me, again)) {
                 is ImportResult.Ready -> importer.save(prepared.run)
                 else -> prepared
             }
@@ -566,6 +585,7 @@ class GarminSync(
             kmh = seen.kmh,
             overlapStartMs = seen.overlapStartMs,
             canImportAnyway = outcome in SKIPPED,
+            canImportAgain = outcome == GarminOutcome.Deleted && fresh,
         )
     }
 
@@ -783,7 +803,8 @@ class GarminSync(
         /** The outcome remembered for a failed import, null when it should be tried again. */
         fun outcomeOf(error: ImportError): GarminOutcome? =
             when (error) {
-                ImportError.Deleted -> GarminOutcome.Deleted
+                // Import again before the deletion synced: still deleted, Import again stays
+                ImportError.Deleted, ImportError.DeletePending -> GarminOutcome.Deleted
 
                 ImportError.Stale -> GarminOutcome.Stale
 

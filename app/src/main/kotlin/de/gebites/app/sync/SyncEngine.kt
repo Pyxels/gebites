@@ -153,7 +153,7 @@ class SyncEngine(
     private val runStore: RunStore,
     private val claimLog: ClaimLog,
     private val syncStore: SyncStore,
-    /** The runs this player deleted; a deleted run is never imported again. */
+    /** The runs this player deleted; a deleted run is imported again only by hand, as a new run. */
     private val tombstones: Tombstones,
     private val clock: () -> Long,
     private val scope: CoroutineScope,

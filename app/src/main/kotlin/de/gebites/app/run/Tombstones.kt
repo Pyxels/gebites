@@ -10,7 +10,8 @@ import java.io.IOException
 /**
  * A run the player deleted: its [runId] and, for an import, its [sourceKey] (see `RecordedRun.sourceKey`).
  * [serverConfirmed] is false while the server may still hold the run (deleted offline before its upload was
- * confirmed): the next sync deletes it there too.
+ * confirmed): the next sync deletes it there too. [reimported]: the player imported the source again by hand since,
+ * so the source no longer counts as deleted (the run [runId] still does).
  */
 @Serializable
 data class Tombstone(
@@ -18,13 +19,15 @@ data class Tombstone(
     val sourceKey: String? = null,
     val atMs: Long,
     val serverConfirmed: Boolean = true,
+    val reimported: Boolean = false,
 )
 
 private const val FILE_NAME = "deleted-runs.json"
 
 /**
  * The runs this player deleted, in `deleted-runs.json` under [filesDir], so neither a GPX file nor a Health Connect
- * session is ever imported again (deleting is final). Written atomically (`.tmp`, fsync, rename). It outlives
+ * session or Garmin activity is imported again unless the player asks for it ([markReimported]: as a new run, the
+ * deleted one stays deleted). Written atomically (`.tmp`, fsync, rename). It outlives
  * registering anew: the files it guards stay on the phone too. An unreadable file is renamed aside. Blocking; call it
  * off the main thread.
  */
@@ -37,14 +40,35 @@ class Tombstones(
     private var loaded = false
     private var entries: List<Tombstone> = emptyList()
 
-    /** Whether the run [runId], or an import of [sourceKey], was deleted. */
+    /** Whether the run [runId], or an import of [sourceKey] not imported again since, was deleted. */
     @Synchronized
     fun isDeleted(
         runId: String?,
         sourceKey: String? = null,
     ): Boolean {
         load()
-        return entries.any { (runId != null && it.runId == runId) || (sourceKey != null && it.sourceKey == sourceKey) }
+        return entries.any {
+            (runId != null && it.runId == runId) || (sourceKey != null && it.sourceKey == sourceKey && !it.reimported)
+        }
+    }
+
+    /** Whether the server may still hold a deleted run of [runIds] or of [sourceKey] (deleted offline). */
+    @Synchronized
+    fun anyUnconfirmed(
+        runIds: Collection<String>,
+        sourceKey: String,
+    ): Boolean {
+        load()
+        return entries.any { !it.serverConfirmed && (it.runId in runIds || it.sourceKey == sourceKey) }
+    }
+
+    /** The player imported [sourceKey] again: it no longer counts as deleted (until its new run is deleted). */
+    @Synchronized
+    @Throws(IOException::class)
+    fun markReimported(sourceKey: String) {
+        load()
+        if (entries.none { it.sourceKey == sourceKey && !it.reimported }) return
+        update(entries.map { if (it.sourceKey == sourceKey) it.copy(reimported = true) else it })
     }
 
     /**

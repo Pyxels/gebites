@@ -55,6 +55,7 @@
     <string name="garmin_outcome_not_importable">Can\'t be imported</string>
     <string name="garmin_outcome_deleted">Deleted</string>
     <string name="garmin_import_anyway">Import anyway</string>
+    <string name="garmin_import_again">Import again</string>
     <string name="garmin_imported_message">Garmin run imported: %1$s km</string>
     <plurals name="garmin_imported_many_message">
         <item quantity="one">%d Garmin run imported</item>

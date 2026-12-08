@@ -15,6 +15,9 @@ sealed interface ImportWarning {
     data class Duplicate(
         val startedAtMs: Long,
     ) : ImportWarning
+
+    /** The player deleted the run of this file, session or activity: imported again, it is a new run. */
+    data object DeletedBefore : ImportWarning
 }
 
 /** The checks before an import is saved (all pure). */

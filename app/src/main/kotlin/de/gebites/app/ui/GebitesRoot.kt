@@ -273,6 +273,7 @@ fun GebitesRoot(
                         onConfirm = imports.onConfirm,
                         onCancel = imports.onCancel,
                         onGarminAnyway = imports.onGarminAnyway,
+                        onGarminAgain = imports.onGarminAgain,
                         onOpenRun = imports.onOpenRun,
                     )
                 } else if (screen is Screen.RunDetail) {

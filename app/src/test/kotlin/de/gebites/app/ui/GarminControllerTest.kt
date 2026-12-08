@@ -44,7 +44,8 @@ class GarminControllerTest {
 
     private val now = Instant.parse("2026-12-07T12:00:00Z").toEpochMilli()
     private val runStore by lazy { RunStore(tmp.root) }
-    private val importer by lazy { RunImporter(runStore, Tombstones(tmp.root) { now }) { now } }
+    private val tombstones by lazy { Tombstones(tmp.root) { now } }
+    private val importer by lazy { RunImporter(runStore, tombstones) { now } }
     private val api = FakeGarminApi()
     private val garmin by lazy {
         GarminSync(
@@ -147,6 +148,53 @@ class GarminControllerTest {
                     .single()
                     .outcome,
             )
+        }
+
+    @Test
+    fun importAgainFromTheImportScreenAsksFirst() =
+        runBlocking {
+            val hooks =
+                object : ImportHooks {
+                    val shown = mutableListOf<RecordedRun>()
+
+                    override fun closeLand() = Unit
+
+                    override suspend fun showImported(run: RecordedRun) {
+                        shown += run
+                    }
+
+                    override fun openAlreadyImported(runId: String) = Unit
+                }
+            api.list = { listOf(activity(4)) }
+            garmin.setKey("k")
+            val first = garmin.check(de.gebites.app.imports.garmin.GarminTrigger.Manual).single()
+            tombstones.add(first.id, first.sourceKey)
+            runStore.delete(first.id)
+            garmin.refresh()
+            val row =
+                garmin.ui.value.rows
+                    .single()
+            assertEquals(GarminOutcome.Deleted, row.outcome)
+            assertTrue(row.canImportAgain)
+            assertFalse(row.canImportAnyway)
+            // The automatic check leaves it alone
+            assertEquals(emptyList(), garmin.check(de.gebites.app.imports.garmin.GarminTrigger.Manual))
+            val imports = ImportController(this, importer, NoHealth, runStore.runs, { "p1" }, { now }, hooks, garmin)
+            imports.openImport()
+            imports.importGarminAgain(4)
+            assertEquals(de.gebites.app.imports.ImportWarning.DeletedBefore, imports.ui.value.confirm)
+            assertEquals(1, api.fitCalls.size)
+            imports.confirmImport()
+            withTimeout(10_000) { imports.ui.first { !it.working } }
+            val second = hooks.shown.single()
+            assertTrue(second.id != first.id)
+            assertEquals(listOf(second.id), runStore.runs.value.map { it.id })
+            val after =
+                garmin.ui.value.rows
+                    .single()
+            assertEquals(GarminOutcome.Imported, after.outcome)
+            assertEquals(second.id, after.runId)
+            assertFalse(after.canImportAgain)
         }
 
     @Test

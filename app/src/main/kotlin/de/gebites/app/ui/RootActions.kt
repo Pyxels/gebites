@@ -55,6 +55,8 @@ class ImportActions(
     val onCancel: () -> Unit,
     /** Import anyway on a skipped Garmin activity. */
     val onGarminAnyway: (Long) -> Unit,
+    /** Import again on a Garmin activity whose run was deleted (asks first). */
+    val onGarminAgain: (Long) -> Unit,
     /** An imported Garmin activity: its run's detail. */
     val onOpenRun: (String) -> Unit,
 )
@@ -204,6 +206,7 @@ fun rootActions(
                 onConfirm = imports::confirmImport,
                 onCancel = imports::cancelImport,
                 onGarminAnyway = imports::importGarmin,
+                onGarminAgain = imports::importGarminAgain,
                 onOpenRun = {
                     imports.closeImport()
                     nav.openRunDetail(it)

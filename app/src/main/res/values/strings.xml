@@ -189,6 +189,7 @@
     <string name="import_error_no_route">The app that recorded this session didn\'t share its route with Health Connect. Export the activity as a GPX file in that app and import it under GPX file.</string>
     <string name="import_error_no_route_app">%1$s didn\'t share this session\'s route with Health Connect. Export the activity as GPX in %1$s and import it under GPX file.</string>
     <string name="import_fast_confirm">This looks like a ride (%1$d km/h). Import anyway?</string>
+    <string name="import_deleted_confirm">You deleted this run before. Import it again? It counts as a new run and claims its land as of now.</string>
     <string name="import_duplicate_confirm">You already recorded a run at this time (%1$s). Import anyway?</string>
     <string name="import_error_route_denied">Route access was not allowed</string>
     <string name="import_error_health">Health Connect did not answer. Try again.</string>
@@ -298,6 +299,7 @@
     <string name="run_deleted_message">Run deleted</string>
     <string name="delete_closed_message">Too late: runs can only be deleted for 7 days, until their month is final</string>
     <string name="delete_offline_message">Deleting a run needs a connection. Try again when you are online.</string>
+    <string name="import_error_delete_pending">Deleting this run has not reached the server yet. Import it again once the app has synced.</string>
     <string name="import_error_deleted">You deleted this run, so it can\'t be imported again</string>
     <string name="health_deleted">Deleted</string>
     <string name="land_since">Since %1$s</string>

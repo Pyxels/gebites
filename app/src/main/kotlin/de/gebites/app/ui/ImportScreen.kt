@@ -64,6 +64,7 @@ fun ImportScreen(
     onConfirm: () -> Unit,
     onCancel: () -> Unit,
     onGarminAnyway: (Long) -> Unit,
+    onGarminAgain: (Long) -> Unit,
     onOpenRun: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -94,7 +95,13 @@ fun ImportScreen(
             }
             if (garmin.hasKey) {
                 item(key = "garmin") {
-                    GarminCard(garmin, enabled = !state.working && !garmin.busy, onGarminAnyway, onOpenRun)
+                    GarminCard(
+                        garmin,
+                        enabled = !state.working && !garmin.busy,
+                        onGarminAnyway,
+                        onGarminAgain,
+                        onOpenRun,
+                    )
                 }
             }
         }
@@ -329,6 +336,7 @@ private fun GarminCard(
     garmin: GarminUi,
     enabled: Boolean,
     onAnyway: (Long) -> Unit,
+    onAgain: (Long) -> Unit,
     onOpenRun: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -348,6 +356,7 @@ private fun GarminCard(
                 row,
                 enabled,
                 onAnyway = { onAnyway(row.id) },
+                onAgain = { onAgain(row.id) },
                 onOpen = row.runId?.takeIf { row.outcome == GarminOutcome.Imported }?.let { { onOpenRun(it) } },
             )
         }
@@ -359,6 +368,7 @@ private fun GarminRowView(
     row: GarminRow,
     enabled: Boolean,
     onAnyway: () -> Unit,
+    onAgain: () -> Unit,
     onOpen: (() -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
@@ -406,6 +416,14 @@ private fun GarminRowView(
             PrimaryPillButton(
                 stringResource(R.string.garmin_import_anyway),
                 onAnyway,
+                enabled = enabled,
+                compact = true,
+            )
+        }
+        if (row.canImportAgain) {
+            PrimaryPillButton(
+                stringResource(R.string.garmin_import_again),
+                onAgain,
                 enabled = enabled,
                 compact = true,
             )
@@ -516,6 +534,10 @@ private fun ImportConfirmDialog(
                     formatRunTime(warning.startedAtMs),
                 )
             }
+
+            ImportWarning.DeletedBefore -> {
+                stringResource(R.string.import_deleted_confirm)
+            }
         }
     AlertDialog(
         onDismissRequest = onCancel,
@@ -557,6 +579,7 @@ private fun errorText(error: ImportError): Int =
         ImportError.RouteDenied -> R.string.import_error_route_denied
         ImportError.HealthFailed -> R.string.import_error_health
         ImportError.Deleted -> R.string.import_error_deleted
+        ImportError.DeletePending -> R.string.import_error_delete_pending
         ImportError.NotFit -> R.string.import_error_not_fit
         ImportError.GarminFailed -> R.string.import_error_garmin
     }

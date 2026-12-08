@@ -243,8 +243,10 @@ until its month is final (48 hours after the month ends). It is final and counts
 as if the run never happened: land it took goes back to whoever held it, the
 points are counted again, and runs that shared land with it as the first of
 their group count as run alone. Deleting an uploaded run needs a connection;
-a run not uploaded yet is just removed. The same GPX file or Health Connect
-session is never imported again, and uploading the run again does nothing. A
+a run not uploaded yet is just removed. Uploading the run again does nothing,
+and its GPX file, Health Connect session or Garmin activity comes back only
+when you import it again by hand: the app asks first, and it becomes a new
+run that claims its land as of now (within the 24 hours an import has). A
 run deleted on another phone of yours goes from this one too, with the next
 sync.
 
@@ -282,7 +284,8 @@ Connect does): the app says so, and to export the activity as GPX in that app
 and import the file instead.
 
 Importing the same file or session again does nothing new: it opens the run's
-detail, marked "Already imported". A deleted one is not imported again.
+detail, marked "Already imported". One you deleted asks first whether to
+import it again, as a new run.
 
 #### Garmin Connect
 
@@ -310,8 +313,9 @@ An activity that looks like a ride, or covers a run already on the phone (the
 watch and the phone recorded the same run), is not imported. The Import
 screen's Garmin card lists it with the reason and **Import anyway**, while it
 is less than 24 hours old. The card also lists the imported activities (a tap
-opens the run) and those without GPS or too old. A deleted Garmin run never
-comes back.
+opens the run) and those without GPS or too old. A deleted Garmin run is not
+imported by the checks; its row has **Import again** (asking first) while it
+is less than 24 hours old.
 
 The settings show when Garmin was last checked and how many activities were
 imported and skipped, or what is wrong: the key expired or was deleted (add a
