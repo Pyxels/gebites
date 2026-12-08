@@ -5,13 +5,23 @@ import de.gebites.app.run.squareLoop
 import de.gebites.app.ui.OwnerGroupUi
 import de.gebites.app.ui.OwnerUi
 import de.gebites.app.ui.Owners
+import de.gebites.core.PlayerPalette
 import de.gebites.core.api.PlayerDto
+import de.gebites.core.geo.Geo
+import de.gebites.core.geo.GeoCodec
+import de.gebites.core.geo.LocalProjection
+import de.gebites.core.territory.OwnerSet
 import de.gebites.core.territory.World
+import org.locationtech.jts.geom.Geometry
 import org.maplibre.geojson.Feature
+import org.maplibre.geojson.LineString
+import kotlin.math.abs
+import kotlin.math.hypot
 import kotlin.math.roundToInt
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotEquals
+import kotlin.test.assertTrue
 
 class MapGeoJsonTest {
     private fun group(name: String?) =
@@ -38,6 +48,46 @@ class MapGeoJsonTest {
         assertEquals(0 to 0, fitPadding(96, 396, 50, 64))
         // Not laid out yet: unchanged
         assertEquals(96 to 396, fitPadding(96, 396, 0, 64))
+    }
+
+    @Test
+    fun theLostOutlineLeavesOutWhatLiesOnABorder() {
+        // My 200 m square; Bob's square from (64, 100) takes its north-east part (64..200 x 100..200)
+        val mine = claimOf(1)
+        val p = LocalProjection(50.1, 8.6)
+        val bob = claimOf(2, squareLoop(p.lat(100.0), p.lon(64.0)), playerId = "p2")
+        val territory = World.replay(listOf(mine, bob)).territory
+        val lost =
+            Geo.difference(
+                GeoCodec.fromCoords(mine.coordinates),
+                territory.byOwner.getValue(OwnerSet.solo("p1")),
+            )
+        val outline = lostOutline(lost, territory)
+
+        // Its west and south sides are Bob's border: gone. Its north and east sides cross Bob's land: kept
+        fun metres(g: Geometry) = g.coordinates.map { p.x(it.x) to p.y(it.y) }
+        val all = metres(lost.boundary)
+        val kept = metres(outline)
+        assertTrue(kept.isNotEmpty())
+        assertTrue(all.any { (x, _) -> abs(x - 64) < 3 })
+        assertTrue(kept.all { (x, y) -> abs(x - 200) < 3 || abs(y - 200) < 3 }, "kept $kept")
+        val length = { g: Geometry ->
+            metres(g).zipWithNext().sumOf { (a, b) ->
+                hypot(
+                    b.first - a.first,
+                    b.second - a.second,
+                )
+            }
+        }
+        assertEquals(236.0, (0 until outline.numGeometries).sumOf { length(outline.getGeometryN(it)) }, 12.0)
+        // As features: one line per kept piece, in my colour
+        val features = lostFeatures(outline, PlayerPalette[0]).features().orEmpty()
+        assertTrue(features.isNotEmpty())
+        assertTrue(features.all { it.geometry() is LineString && it.hasProperty("base") })
+        // No other land around: the whole outline
+        val alone = World.replay(listOf(bob)).territory
+        assertEquals(lost.boundary.length, lostOutline(lost, World.replay(emptyList()).territory).length, 1e-9)
+        assertTrue(lostOutline(lost, alone).length < lost.boundary.length)
     }
 
     @Test

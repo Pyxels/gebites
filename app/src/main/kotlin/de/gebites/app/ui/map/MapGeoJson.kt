@@ -5,14 +5,17 @@ import de.gebites.app.ui.argbToHex
 import de.gebites.core.PlayerColor
 import de.gebites.core.RecordedRun
 import de.gebites.core.TrackPoint
+import de.gebites.core.geo.Geo
 import de.gebites.core.geo.GeoCodec
 import de.gebites.core.territory.OwnerSet
 import de.gebites.core.territory.Territory
+import org.locationtech.jts.geom.Geometry
 import org.maplibre.geojson.Feature
 import org.maplibre.geojson.FeatureCollection
 import org.maplibre.geojson.LineString
 import org.maplibre.geojson.MultiPolygon
 import org.maplibre.geojson.Point
+import org.locationtech.jts.geom.LineString as JtsLineString
 import org.locationtech.jts.geom.MultiPolygon as JtsMultiPolygon
 
 private fun TrackPoint.toPoint(): Point = Point.fromLngLat(lon, lat)
@@ -148,6 +151,46 @@ fun focusFeatures(
                 },
             )
         },
+    )
+
+/** How close to a land border (in degrees, about 1 m) a piece of the lost outline counts as on it. */
+private const val ON_BORDER_DEG = 1e-5
+
+/**
+ * The outline of the land I lost ([lost]) without the pieces on a border of [territory]'s land: those are drawn as
+ * that land's edge already (where the taker's claim ends, or where my land goes on). What is left runs through the
+ * taker's land: where my land used to end.
+ */
+fun lostOutline(
+    lost: JtsMultiPolygon,
+    territory: Territory,
+): Geometry {
+    val outline = lost.boundary
+    if (lost.isEmpty) return outline
+    val envelope = lost.envelopeInternal
+    val borders =
+        territory.byOwner.values
+            .filter { it.envelopeInternal.intersects(envelope) }
+            .map { it.boundary }
+    if (borders.isEmpty()) return outline
+    // One segment per quadrant: the band only has to cover the borders, its ends do not matter
+    return outline.difference(Geo.FACTORY.buildGeometry(borders).buffer(ON_BORDER_DEG, 1))
+}
+
+/** The lines of [outline] (see [lostOutline]) in [color] as `base`, one feature per line. */
+fun lostFeatures(
+    outline: Geometry,
+    color: PlayerColor,
+): FeatureCollection =
+    FeatureCollection.fromFeatures(
+        (0 until outline.numGeometries)
+            .mapNotNull { outline.getGeometryN(it) as? JtsLineString }
+            .filter { it.numPoints >= 2 }
+            .map { line ->
+                Feature
+                    .fromGeometry(LineString.fromLngLats(line.coordinates.map { Point.fromLngLat(it.x, it.y) }))
+                    .apply { addStringProperty("base", argbToHex(color.base)) }
+            },
     )
 
 /** An outline of [land] in [color] as `base`, one feature (none when empty): lost land, the land tapped. */

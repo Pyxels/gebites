@@ -8,7 +8,8 @@ import de.gebites.app.sync.SyncData
 import de.gebites.app.sync.pending
 import de.gebites.app.ui.map.EMPTY_COLLECTION
 import de.gebites.app.ui.map.TerritoryRender
-import de.gebites.app.ui.map.outlineFeatures
+import de.gebites.app.ui.map.lostFeatures
+import de.gebites.app.ui.map.lostOutline
 import de.gebites.core.RecordedRun
 import de.gebites.core.api.ClaimDto
 import de.gebites.core.api.PlayerDto
@@ -178,7 +179,7 @@ class BoardData(
                 } else {
                     val env = lost.envelopeInternal
                     LostLand(
-                        outlineFeatures(lost, owners.resolve(me).color).toJson(),
+                        lostFeatures(lostOutline(lost, claims.territory), owners.resolve(me).color).toJson(),
                         listOf(env.minX, env.minY, env.maxX, env.maxY),
                     )
                 }
