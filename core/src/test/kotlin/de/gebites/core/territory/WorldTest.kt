@@ -43,6 +43,19 @@ class WorldTest {
     }
 
     @Test
+    fun eachOwnerKnowsItsLatestClaim() {
+        // a, then b over part of a, then a far away: a's latest gain is seq 3, b's seq 2
+        val w = World.replay(claims)
+        assertEquals(3L, w.territory.lastGainSeq(OwnerSet.solo("a")))
+        assertEquals(2L, w.territory.lastGainSeq(OwnerSet.solo("b")))
+        assertEquals(-1L, w.territory.lastGainSeq(OwnerSet.solo("c")))
+        // Snapshots keep it, and a set that loses all its land forgets it
+        assertEquals(3L, w.territory.snapshot().lastGainSeq(OwnerSet.solo("a")))
+        val gone = World.replay(listOf(claim(1, "a", 100.0), claim(2, "b", 300.0, -100.0)))
+        assertEquals(-1L, gone.territory.lastGainSeq(OwnerSet.solo("a")))
+    }
+
+    @Test
     fun timelineHasOneEntryPerClaim() {
         val w = World.replay(claims)
         assertEquals(listOf(1_000L, 2_000L, 3_000L), w.timeline.map { it.tMs })

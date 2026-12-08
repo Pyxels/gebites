@@ -53,8 +53,12 @@ class Territory internal constructor(
     private val owners: TreeMap<OwnerSet, MultiPolygon> = TreeMap(),
     private val setAreas: TreeMap<OwnerSet, Double> = TreeMap(),
     private val areas: TreeMap<String, Double> = TreeMap(),
+    private val gainedAt: TreeMap<OwnerSet, Long> = TreeMap(),
 ) {
     val byOwner: Map<OwnerSet, MultiPolygon> get() = owners
+
+    /** The seq of the latest claim that gave [owners] land (higher is newer), or -1 for a set holding none. */
+    fun lastGainSeq(owners: OwnerSet): Long = gainedAt[owners] ?: -1
 
     /** The land area per player (co-owned land counts fully for each owner), players without land left out. */
     val areasM2: Map<String, Double> get() = areas
@@ -62,7 +66,7 @@ class Territory internal constructor(
     fun areaM2(playerId: String): Double = areas[playerId] ?: 0.0
 
     /** A copy that later claims do not change (geometries are shared; they are never mutated). */
-    fun snapshot(): Territory = Territory(TreeMap(owners), TreeMap(setAreas), TreeMap(areas))
+    fun snapshot(): Territory = Territory(TreeMap(owners), TreeMap(setAreas), TreeMap(areas), TreeMap(gainedAt))
 
     internal fun apply(
         seq: Long,
@@ -99,6 +103,7 @@ class Territory internal constructor(
                 set(other, Geo.difference(land, region))
             }
             set(target, Geo.union(owners[target] ?: Geo.EMPTY, region))
+            if (target in owners) gainedAt[target] = seq
         }
         val shared = if (joint == null) 0.0 else Areas.m2(parts[0].second)
         val sharedOwners = joint?.owners?.ids ?: solo.ids
@@ -121,6 +126,7 @@ class Territory internal constructor(
         if (land.isEmpty) {
             if (owners.remove(key) == null) return
             setAreas.remove(key)
+            gainedAt.remove(key)
         } else {
             owners[key] = land
             setAreas[key] = Areas.m2(land)

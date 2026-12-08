@@ -59,7 +59,8 @@ fun pendingFeatures(claims: List<JtsMultiPolygon>): FeatureCollection =
 
 /**
  * One feature per owner set with the (first) owner's colours as `pastel` and `base`; co-owned land also gets its
- * stripe image as `pattern` (the style draws it striped instead of plain).
+ * stripe image as `pattern` (the style draws it striped instead of plain). `gained` is the seq of the set's latest
+ * claim: where two lands meet, the newer one's coloured edge is drawn on top.
  */
 fun territoryFeatures(
     territory: Territory,
@@ -72,6 +73,7 @@ fun territoryFeatures(
             Feature.fromGeometry(land.toGeoJson()).apply {
                 addStringProperty("pastel", argbToHex(color.pastel))
                 addStringProperty("base", argbToHex(color.base))
+                addNumberProperty("gained", territory.lastGainSeq(owners))
                 if (!g.isSolo) addStringProperty("pattern", stripeImage(g))
             }
         },

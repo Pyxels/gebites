@@ -548,6 +548,26 @@
       }
     },
     {
+      "id": "territory-edge",
+      "type": "line",
+      "source": "territory",
+      "layout": {
+        "line-cap": "round",
+        "line-join": "round",
+        "line-sort-key": [
+          "get",
+          "gained"
+        ]
+      },
+      "paint": {
+        "line-color": [
+          "get",
+          "base"
+        ],
+        "line-width": 2
+      }
+    },
+    {
       "id": "street-names",
       "type": "symbol",
       "source": "openmaptiles",

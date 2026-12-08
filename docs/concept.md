@@ -311,8 +311,10 @@ Light theme only, direction "Board": the map reads like a friendly board game.
 - Base map: very pale blue-grey ground, thick white rounded streets, soft blue
   water, soft green parks. No label clutter; the land is the loudest thing.
 - Land: opaque pastel fill in the owner's color with a thick white rounded
-  border, and a round owner badge (initial, or "You") in the middle. The white
-  border and the initial keep owners in the same color apart.
+  border, a thin line in the owner's color along its middle (where two lands
+  meet, the newer claim's line is on top), and a round owner badge (initial,
+  or "You") in the middle. The white border and the initial keep owners in the
+  same color apart; the colored line keeps land apart from the white streets.
 - UI: white rounded cards and pills with a flat drop shadow straight down, no
   blur. Big round Run button in the primary blue with a white ring. Primary
   blue is for actions and links only; numbers and headlines are in ink, Delete
