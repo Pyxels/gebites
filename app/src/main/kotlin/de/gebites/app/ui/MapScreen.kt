@@ -62,7 +62,7 @@ private val StripCardShape = RoundedCornerShape(18.dp)
  * works") and the History pill (and [feedback], the Feedback button in feedback mode; in the first 48 hours of a
  * month last month's "provisional", which opens its standings through [onOpenSeason]), the sync chip, the notices
  * (the most important one, the rest behind "+N"; the first card for a new player last), and the bottom bar; while a
- * land story is open its card instead of the bottom bar.
+ * player view or a land story is open its card instead of the bottom bar.
  */
 @Composable
 fun MapScreen(
@@ -76,6 +76,7 @@ fun MapScreen(
     modifier: Modifier = Modifier,
     onOpenRun: (String) -> Unit = {},
     onCloseLand: () -> Unit = {},
+    player: PlayerViewActions = PlayerViewActions(),
     onOpenHistory: () -> Unit = {},
     onOpenSeason: (String) -> Unit = {},
     onHowItWorks: () -> Unit = {},
@@ -112,7 +113,18 @@ fun MapScreen(
             )
         }
         val story = ui.landStory
-        if (story != null) {
+        val playerView = ui.playerView
+        if (playerView != null) {
+            PlayerViewCard(
+                playerView,
+                standing = standingOf(score, playerView.player.id),
+                actions = player,
+                modifier =
+                    Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(start = 14.dp, end = 14.dp, bottom = 26.dp),
+            )
+        } else if (story != null) {
             LandStoryCard(
                 story,
                 onOpenRun = onOpenRun,

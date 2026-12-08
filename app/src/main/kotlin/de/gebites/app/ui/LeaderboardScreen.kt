@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -53,7 +54,7 @@ private val OwnRowShape = RoundedCornerShape(14.dp)
  * The standings: the current season with all rows, then completed seasons, collapsed until tapped (last month says
  * "provisional" for its first 48 hours). Opened at a past season ([focusSeason], from the season wrap-up), that one
  * starts expanded and scrolled to. The gear in the header opens the settings. Pulling down syncs ([refreshing] while
- * it runs).
+ * it runs). A row of the current season opens that player's view on the map ([onOpenPlayer]; my own row mine).
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -65,6 +66,7 @@ fun LeaderboardScreen(
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
     focusSeason: String? = null,
+    onOpenPlayer: (String) -> Unit = {},
 ) {
     val colors = LocalGebitesColors.current
     var expanded by rememberSaveable(focusSeason) { mutableStateOf(listOfNotNull(focusSeason)) }
@@ -87,7 +89,7 @@ fun LeaderboardScreen(
                 contentPadding = padding,
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                item(key = "current") { CurrentSeasonCard(score.current, score.nowMs) }
+                item(key = "current") { CurrentSeasonCard(score.current, score.nowMs, onOpenPlayer) }
                 item(key = "past") {
                     Text(
                         stringResource(R.string.past_seasons),
@@ -122,6 +124,7 @@ fun LeaderboardScreen(
 private fun CurrentSeasonCard(
     season: SeasonUi,
     nowMs: Long,
+    onOpenPlayer: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalGebitesColors.current
@@ -150,7 +153,7 @@ private fun CurrentSeasonCard(
                 color = colors.ink,
             )
         }
-        season.rows.forEach { StandingRow(it) }
+        season.rows.forEach { row -> StandingRow(row, onClick = { onOpenPlayer(row.owner.id) }) }
         Text(
             stringResource(R.string.scoring_rule),
             Modifier.padding(top = 4.dp),
@@ -223,11 +226,15 @@ private fun PastSeasonCard(
     }
 }
 
-/** A leaderboard row: rank, name over land, points; my own row is "You" with a border in my colour. */
+/**
+ * A leaderboard row: rank, name over land, points; my own row is "You" with a border in my colour. With [onClick] (the
+ * current season) a tap opens the player's view.
+ */
 @Composable
 private fun StandingRow(
     standing: StandingUi,
     modifier: Modifier = Modifier,
+    onClick: (() -> Unit)? = null,
 ) {
     val colors = LocalGebitesColors.current
     val me = standing.owner.isMe
@@ -236,7 +243,20 @@ private fun StandingRow(
         modifier
             .fillMaxWidth()
             .then(if (me) Modifier.border(2.dp, mine, OwnRowShape) else Modifier)
-            .padding(8.dp),
+            .then(
+                if (onClick != null) {
+                    Modifier
+                        .heightIn(min = 48.dp)
+                        .clip(OwnRowShape)
+                        .clickable(
+                            role = Role.Button,
+                            onClickLabel = stringResource(R.string.player_open),
+                            onClick = onClick,
+                        )
+                } else {
+                    Modifier
+                },
+            ).padding(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         RankCircle(standing.rank, standing.owner)

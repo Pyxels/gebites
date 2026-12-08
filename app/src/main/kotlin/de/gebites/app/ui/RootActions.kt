@@ -40,8 +40,14 @@ class NavActions(
     /** "How it works" (the settings, the season pill, the map's first card); Back returns there. */
     val onOpenHowItWorks: () -> Unit,
     val onCloseHowItWorks: () -> Unit,
-    val onTapLand: (lon: Double, lat: Double) -> Unit,
+    /** A tap on the map; [badge] is the owner set key of the badge tapped, null off the badges. */
+    val onTapMap: (lon: Double, lat: Double, badge: String?) -> Unit,
     val onCloseLand: () -> Unit,
+    /** A row of the leaderboard: that player's view over the map. */
+    val onOpenPlayer: (String) -> Unit,
+    /** A run in the player view's list: framed and outlined on the map. */
+    val onSelectPlayerRun: (Long) -> Unit,
+    val onClosePlayer: () -> Unit,
 )
 
 /** What the Import screen does. */
@@ -193,8 +199,11 @@ fun rootActions(
                 onOpenHistory = nav::openHistory,
                 onOpenHowItWorks = nav::openHowItWorks,
                 onCloseHowItWorks = nav::closeHowItWorks,
-                onTapLand = land::tap,
+                onTapMap = vm.player::tapMap,
                 onCloseLand = land::close,
+                onOpenPlayer = nav::openPlayer,
+                onSelectPlayerRun = vm.player::select,
+                onClosePlayer = vm.player::close,
             ),
         imports =
             ImportActions(

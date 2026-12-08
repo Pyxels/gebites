@@ -146,6 +146,15 @@ uploads close together) are not listed. Tapping empty map, the cross or Back
 closes it. Land you lost in the last 7 days shows as a dashed outline in your
 colour.
 
+Tap a player's badge on the map (or their row in the standings, yours too)
+for their player view: all the land they hold, shared land included, stays
+bright while the rest steps back, the map frames it, and a card shows their
+rank, points and land, and their runs that claimed land, newest first, with
+the land each claimed, whom it took land from and with whom it is shared. Tap
+a run to frame it and outline the part of its land they still hold. The badge
+of shared land opens the land story as before. The cross, tapping the map
+elsewhere or Back closes it.
+
 ### History
 
 **History** next to the season on the map shows the map as it was at any

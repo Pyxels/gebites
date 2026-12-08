@@ -120,5 +120,23 @@ class MapGeoJsonTest {
         assertEquals(listOf(true, false, false, false, false), sorted.map { it.hasProperty("keep") })
     }
 
+    @Test
+    fun landAndBadgesCarryTheirOwnerSetKey() {
+        val ann = PlayerDto("p1", "Ann", 0)
+        val owners = Owners(listOf(ann, PlayerDto("p2", "Bob", 1)), ann)
+        // Bob ran my loop with me: shared land; and his own loop further north
+        val claims =
+            listOf(
+                claimOf(1),
+                claimOf(2, playerId = "p2").copy(jointWith = 1),
+                claimOf(3, squareLoop(50.2, 8.6), playerId = "p2"),
+            )
+        val territory = World.replay(claims).territory
+        val land = territoryFeatures(territory, owners::resolveGroup).features().orEmpty()
+        assertEquals(setOf("p1+p2", "p2"), land.map { it.getStringProperty("key") }.toSet())
+        val badges = badgeFeatures(territory, owners::resolveGroup, "p1").features().orEmpty()
+        assertEquals(setOf("p1+p2", "p2"), badges.map { it.getStringProperty("key") }.toSet())
+    }
+
     private fun ownerOf(icon: String): String = icon.removePrefix("badge-").substringBefore("-")
 }

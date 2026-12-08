@@ -64,6 +64,7 @@ class ControllerWiringTest {
         val nav: NavigationController,
         val history: HistoryController,
         val land: LandStoryController,
+        val player: PlayerViewController,
         val join: JoinController,
         val session: RunSessionController,
         val runs: RunsController,
@@ -103,6 +104,7 @@ class ControllerWiringTest {
                 ) {
                     true
                 }
+            val player = PlayerViewController(claims, owners, { true }, { true }, land)
             val join = JoinController(scope, claims, syncData, owners, identity, { now }, NoJoins, messages)
             lateinit var session: RunSessionController
             lateinit var runs: RunsController
@@ -110,7 +112,14 @@ class ControllerWiringTest {
                 NavigationController(
                     history,
                     { claims.value.history.size > 0 },
-                    navigationHooks({ land }, { session }, { error("Import is not wired here") }, { runs }, { join }),
+                    navigationHooks(
+                        { land },
+                        { player },
+                        { session },
+                        { error("Import is not wired here") },
+                        { runs },
+                        { join },
+                    ),
                 )
             session =
                 RunSessionController(
@@ -123,7 +132,7 @@ class ControllerWiringTest {
                     { now },
                     cache,
                     messages,
-                    runSessionHooks({ nav }, { land }, { join }, sync = {}),
+                    runSessionHooks({ nav }, { land }, { player }, { join }, sync = {}),
                 )
             val deleted = mutableListOf<String>()
             runs =
@@ -143,7 +152,7 @@ class ControllerWiringTest {
                     },
                     onDeleted = session::runDeleted,
                 )
-            Wired(nav, history, land, join, session, runs, deleted).block()
+            Wired(nav, history, land, player, join, session, runs, deleted).block()
             scope.cancel()
         }
 
@@ -186,5 +195,25 @@ class ControllerWiringTest {
             session.startRun {}
             assertFalse(history.open.value)
             assertFalse(land.isOpen)
+        }
+
+    @Test
+    fun startingARunAndOpeningScreensCloseThePlayerView() =
+        wired {
+            player.open("p2")
+            assertTrue(player.isOpen)
+            session.startRun {}
+            assertFalse(player.isOpen)
+            player.open("p2")
+            nav.openHistory()
+            assertFalse(player.isOpen)
+            nav.closeHistory()
+            // From the leaderboard: it closes, the view opens
+            nav.openLeaderboard()
+            nav.openPlayer("p2")
+            assertTrue(player.isOpen)
+            assertFalse(nav.state.value.leaderboard)
+            nav.back(Screen.Map, landStory = true)
+            assertFalse(player.isOpen)
         }
 }

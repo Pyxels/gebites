@@ -25,8 +25,14 @@ data class NavState(
 
 /** What leaving or opening a screen does to the features that keep their own state. */
 interface NavigationHooks {
-    /** The land story closes (on the way to any screen but a run detail opened from it). */
+    /**
+     * The land story and the player view close (on the way to any screen but a run detail opened from the story; Back
+     * on the map).
+     */
     fun closeLand()
+
+    /** The player view of [playerId] opens over the map (from a row of the leaderboard). */
+    fun openPlayer(playerId: String)
 
     fun dismissSummary()
 
@@ -73,6 +79,15 @@ class NavigationController(
 
     fun closeLeaderboard() {
         mutableState.update { it.copy(leaderboard = false, standingsSeason = null) }
+    }
+
+    /**
+     * A row of the leaderboard: the leaderboard closes to the map with the player view of [playerId] (my own row too);
+     * Back then leaves the view on the map.
+     */
+    fun openPlayer(playerId: String) {
+        closeLeaderboard()
+        hooks.openPlayer(playerId)
     }
 
     /** The settings, opened from the leaderboard; Back returns there. */
@@ -145,7 +160,10 @@ class NavigationController(
         if (wasOpen) hooks.closeLand()
     }
 
-    /** Back on [screen] (with a land story open: [landStory]); only called where [handlesBack] says so. */
+    /**
+     * Back on [screen] (with a land story or, on the map, a player view open: [landStory]); only called where
+     * [handlesBack] says so.
+     */
     fun back(
         screen: Screen,
         landStory: Boolean,
@@ -167,7 +185,8 @@ class NavigationController(
     companion object {
         /**
          * Whether the app handles Back on [screen]: everywhere but on the Run screen, First start, "Update required"
-         * and the plain map (there the system's Back leaves the app); on the map while a land story is open it closes.
+         * and the plain map (there the system's Back leaves the app); on the map while a land story or a player view is
+         * open ([landStory]) it closes.
          */
         fun handlesBack(
             screen: Screen,

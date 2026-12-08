@@ -171,6 +171,8 @@ data class UiState(
     val update: Verdict = Verdict.Ok,
     /** The story of the land tapped on the map, null when none is open. */
     val landStory: LandStoryUi? = null,
+    /** The player view (a player's land and runs, over the Map screen), null when none is open. */
+    val playerView: PlayerViewUi? = null,
     /** My land lost in the last [LOST_WINDOW_MS], as GeoJSON for its dashed outline. */
     val lostJson: String = EMPTY_COLLECTION,
     /** Their bounds (west, south, east, north), for "X took land from you"; null without. */

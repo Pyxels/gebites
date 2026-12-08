@@ -169,7 +169,15 @@ with its own leaderboard.
   holds it and since when, the run that took it (with its land in hectares),
   earlier holders (holdings of under 10 minutes that only became a joint
   holding are left out); the outline marks the part of that run's land the
-  holders still hold. Land you lost in the last 7 days shows as a dashed
+  holders still hold. Tap a player's badge (solo land; a shared badge tells
+  the land's story) or their row in the leaderboard (mine too) for the player
+  view: their land now (shared land included) stays bright while other land
+  dims, the camera frames it, and a card shows their badge, name, rank,
+  points and land, and their runs that claimed land (newest first, deleted
+  ones left out; a run without a loop is not known): when, the land claimed,
+  from whom ("from you") and shared with whom. A tap on a run frames it and
+  outlines the part of its land they still hold; Close, Back or a tap
+  elsewhere on the map closes the view. Land you lost in the last 7 days shows as a dashed
   outline in your color. The tracks of your uploaded runs show too (not those
   waiting, refused or deleted). Your tracks, position and land not uploaded
   yet are drawn in your color. The camera frames your last run the first
@@ -192,7 +200,8 @@ with its own leaderboard.
 - Run summary: area claimed, from whom, shared with whom (each under its own
   heading; the first run of a group lists every partner, with a dispute per
   partner); the dispute names who keeps the overlap.
-- Leaderboard: this month's full standings, past months (last month marked
+- Leaderboard: this month's full standings (a tap on a row opens that
+  player's view on the map), past months (last month marked
   "provisional" until it is final), a button to the settings. Opened from the
   wrap-up or its notification, that month shows expanded.
 - Settings: your name, color (the only place to change it; the chips show who

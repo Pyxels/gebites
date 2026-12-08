@@ -1,0 +1,86 @@
+package de.gebites.app.ui
+
+import de.gebites.app.guarded
+import de.gebites.app.run.ClaimState
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.update
+
+/** The player shown, the run selected in their list and how often it was tapped. */
+private data class Shown(
+    val playerId: String,
+    val selectedSeq: Long? = null,
+    val taps: Int = 0,
+)
+
+/**
+ * The player view ([view]): another player's (or my own) land highlighted on the map and their runs that claimed land,
+ * over the Map screen like the land story, and never with it: opening one closes the other. It opens from a row of the
+ * leaderboard ([open]) and from a badge on the map ([tapMap]); it shows land now, so not in history.
+ */
+class PlayerViewController(
+    claimLog: StateFlow<ClaimState>,
+    owners: StateFlow<Owners>,
+    /** The view opens only on the Map screen and from the leaderboard (taps can reach the map under other screens). */
+    private val canOpen: () -> Boolean,
+    /** Badges count only on the Map screen: in history a tap tells the land's story at the time shown. */
+    private val canTapBadge: () -> Boolean,
+    private val land: LandStoryController,
+) {
+    private val shown = MutableStateFlow<Shown?>(null)
+
+    /** Opens the view of [playerId] (the land story closes); ignored where it cannot open. */
+    fun open(playerId: String) {
+        if (!canOpen()) return
+        land.close()
+        shown.value = Shown(playerId)
+    }
+
+    /**
+     * A tap on the map at ([lon], [lat]) on the badge of [badge] (its owner set's key; null off the badges): a solo
+     * owner's badge opens their view; anything else (co-owned badges, land, nothing) goes to the land story as before
+     * and closes the view.
+     */
+    fun tapMap(
+        lon: Double,
+        lat: Double,
+        badge: String?,
+    ) {
+        val player = badgePlayer(badge)
+        if (player != null && canTapBadge()) {
+            open(player)
+            return
+        }
+        if (canTapBadge()) close()
+        land.tap(lon, lat)
+    }
+
+    /** Selects the run [seq] in the list: the map frames it and outlines what the player still holds of it. */
+    fun select(seq: Long) {
+        shown.update { s -> s?.copy(selectedSeq = seq, taps = if (s.selectedSeq == seq) s.taps + 1 else 0) }
+    }
+
+    val isOpen: Boolean get() = shown.value != null
+
+    /** Close and Back; also on the way to any other screen. */
+    fun close() {
+        shown.value = null
+    }
+
+    /** The view of the player shown, as the claim log stands; null when none is open. */
+    val view: Flow<PlayerViewUi?> =
+        combine(shown, claimLog, owners) { s, claims, owners ->
+            s ?: return@combine null
+            val view =
+                guarded("Player view", null) { buildPlayerView(s.playerId, claims, owners, s.selectedSeq, s.taps) }
+            // A view that fails is closed, so it never shows up later on its own
+            if (view == null) shown.compareAndSet(s, null)
+            view
+        }.distinctUntilChanged()
+            .flowOn(Dispatchers.Default)
+}

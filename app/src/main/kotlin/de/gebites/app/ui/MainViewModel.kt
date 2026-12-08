@@ -104,6 +104,16 @@ class MainViewModel(
             canTap = { ui.value.screen.let { it == Screen.Map || it == Screen.History } },
         )
 
+    /** Another player's land and runs, from the leaderboard or a badge on the map. */
+    val player =
+        PlayerViewController(
+            claims,
+            board.owners,
+            canOpen = { ui.value.screen.let { it == Screen.Map || it == Screen.Leaderboard } },
+            canTapBadge = { ui.value.screen == Screen.Map },
+            land = land,
+        )
+
     val join =
         JoinController(scope, claims, syncData, board.owners, identity, clock, SyncJoinServer(sync), messages)
 
@@ -118,7 +128,7 @@ class MainViewModel(
             clock,
             board.claimCache,
             messages,
-            runSessionHooks({ nav }, { land }, { join }, sync = { sync.requestSync() }),
+            runSessionHooks({ nav }, { land }, { player }, { join }, sync = { sync.requestSync() }),
         )
 
     val imports: ImportController =
@@ -130,7 +140,10 @@ class MainViewModel(
             me = { identity.value?.playerId },
             clock,
             object : ImportHooks {
-                override fun closeLand() = land.close()
+                override fun closeLand() {
+                    land.close()
+                    player.close()
+                }
 
                 override suspend fun showImported(run: RecordedRun) = session.showImported(run, SummaryKind.Imported)
 
@@ -150,7 +163,7 @@ class MainViewModel(
         NavigationController(
             history,
             hasHistory = { claims.value.history.size > 0 },
-            navigationHooks({ land }, { session }, { imports }, { runs }, { join }),
+            navigationHooks({ land }, { player }, { session }, { imports }, { runs }, { join }),
         )
 
     val runs: RunsController =
@@ -225,7 +238,7 @@ class MainViewModel(
             combine(
                 update.verdict,
                 runs.runDetail,
-                land.story,
+                combine(land.story, player.view, ::MapCards),
                 board.lostLand,
                 combine(historyView.ui, historyView.available, wrapUp.ui, onboarding, ::HistoryPart),
                 ::DetailPart,
@@ -250,7 +263,8 @@ class MainViewModel(
                 joinSheet = syncPart.join.sheet,
                 update = detail.update,
                 runDetail = detail.runDetail,
-                landStory = detail.landStory,
+                landStory = detail.cards.landStory,
+                playerView = detail.cards.playerView,
                 lostJson = detail.lostLand.json,
                 lostBounds = detail.lostLand.bounds,
                 history = detail.history.shown,
@@ -343,13 +357,19 @@ class MainViewModel(
  */
 internal fun navigationHooks(
     land: () -> LandStoryController,
+    player: () -> PlayerViewController,
     session: () -> RunSessionController,
     imports: () -> ImportController,
     runs: () -> RunsController,
     join: () -> JoinController,
 ): NavigationHooks =
     object : NavigationHooks {
-        override fun closeLand() = land().close()
+        override fun closeLand() {
+            land().close()
+            player().close()
+        }
+
+        override fun openPlayer(playerId: String) = player().open(playerId)
 
         override fun dismissSummary() = session().dismissSummary()
 
@@ -367,13 +387,17 @@ internal fun navigationHooks(
 internal fun runSessionHooks(
     nav: () -> NavigationController,
     land: () -> LandStoryController,
+    player: () -> PlayerViewController,
     join: () -> JoinController,
     sync: () -> Unit,
 ): RunSessionHooks =
     object : RunSessionHooks {
         override fun closeHistory() = nav().closeHistory()
 
-        override fun closeLand() = land().close()
+        override fun closeLand() {
+            land().close()
+            player().close()
+        }
 
         override fun closeJoinCandidates() = join().closeJoinCandidates()
 
@@ -436,9 +460,15 @@ private class SyncPart(
 private class DetailPart(
     val update: Verdict,
     val runDetail: RunDetailUi?,
-    val landStory: LandStoryUi?,
+    val cards: MapCards,
     val lostLand: LostLand,
     val history: HistoryPart,
+)
+
+/** The cards over the map that come from a tap: the land story and the player view (never both). */
+private class MapCards(
+    val landStory: LandStoryUi?,
+    val playerView: PlayerViewUi?,
 )
 
 /**

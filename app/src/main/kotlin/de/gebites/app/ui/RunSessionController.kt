@@ -77,6 +77,7 @@ private class SummaryDraft(
 interface RunSessionHooks {
     fun closeHistory()
 
+    /** The land story and the player view close. */
     fun closeLand()
 
     fun closeJoinCandidates()

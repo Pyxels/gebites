@@ -61,7 +61,8 @@ fun pendingFeatures(claims: List<JtsMultiPolygon>): FeatureCollection =
     FeatureCollection.fromFeatures(claims.filterNot { it.isEmpty }.map { Feature.fromGeometry(it.toGeoJson()) })
 
 /**
- * One feature per owner set with the (first) owner's colours as `pastel` and `base`; co-owned land also gets its
+ * One feature per owner set with its [OwnerSet.key] as `key` (a player view keeps its player's land bright by it) and
+ * the (first) owner's colours as `pastel` and `base`; co-owned land also gets its
  * stripe image as `pattern` (the style draws it striped instead of plain). `gained` is the seq of the set's latest
  * claim: where two lands meet, the newer one's coloured edge is drawn on top.
  */
@@ -74,6 +75,7 @@ fun territoryFeatures(
             val g = group(owners)
             val color = g.members.first().color
             Feature.fromGeometry(land.toGeoJson()).apply {
+                addStringProperty("key", owners.key)
                 addStringProperty("pastel", argbToHex(color.pastel))
                 addStringProperty("base", argbToHex(color.base))
                 addNumberProperty("gained", territory.lastGainSeq(owners))
@@ -97,7 +99,8 @@ private fun lookOf(group: OwnerGroupUi): String = Integer.toHexString(group.memb
 private const val BADGE_SORT_STEP = 1e9
 
 /**
- * One point per badge, with its image as `icon` and its land's area as `area`. The map hides badges that collide,
+ * One point per badge, with its image as `icon`, its owner set's key as `key` (a tap on a solo owner's badge opens
+ * their player view) and its land's area as `area`. The map hides badges that collide,
  * placing them by `sort`: the `keep` ones first, then my other badges ([meId] among the owners), then the others,
  * each by area, largest first. `keep` marks the badge of my largest land of each owner set: the style shows it at
  * every zoom, where the others need more area the further out; collision still applies to it, so it can still give
@@ -115,6 +118,7 @@ fun badgeFeatures(
             val mine = meId != null && meId in b.owners
             Feature.fromGeometry(Point.fromLngLat(b.lon, b.lat)).apply {
                 addStringProperty("icon", badgeImage(group(b.owners)))
+                addStringProperty("key", b.owners.key)
                 addNumberProperty("area", b.areaM2)
                 val keep = mine && b.areaM2 == largest[b.owners]
                 val step =

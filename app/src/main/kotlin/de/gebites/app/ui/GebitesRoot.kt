@@ -82,6 +82,10 @@ fun GebitesRoot(
     // The room the run detail's card takes, so the map frames the run above it; measured anew for each detail
     val detailRunId = (screen as? Screen.RunDetail)?.detail?.runId
     var detailCardSpace by remember(detailRunId) { mutableStateOf<Dp?>(null) }
+    // The same for the player view's card, measured anew each time it opens (not per player: switching players
+    // keeps the card in place, which may not measure it again)
+    val playerViewOpen = ui.playerView != null
+    var playerCardSpace by remember(playerViewOpen) { mutableStateOf<Dp?>(null) }
     // Taps on "X took land from you": each one frames the land lost
     var showLost by remember { mutableIntStateOf(0) }
     val opaque =
@@ -113,6 +117,8 @@ fun GebitesRoot(
             ui.lostBounds,
             showLost,
             ui.landStory,
+            ui.playerView,
+            playerCardSpace,
             ui.history?.render,
             ui.identity?.colorIndex,
             ui.homeReady,
@@ -180,6 +186,7 @@ fun GebitesRoot(
                 Screen.UpdateRequired, Screen.HowItWorks,
                 -> {
                     val story = ui.landStory.takeIf { screen == Screen.Map }
+                    val player = ui.playerView.takeIf { screen == Screen.Map }
                     BoardMapState(
                         MapMode.Home,
                         savedRuns = ui.mapRuns,
@@ -189,13 +196,16 @@ fun GebitesRoot(
                         lostJson = ui.lostJson,
                         lostBounds = ui.lostBounds,
                         showLost = showLost,
-                        selectedLand = story?.selection ?: Geo.EMPTY,
+                        selectedLand = player?.selection ?: story?.selection ?: Geo.EMPTY,
                         selectedColorIndex =
-                            story
+                            player?.player?.colorIndex ?: story
                                 ?.owners
                                 ?.members
                                 ?.first()
                                 ?.colorIndex ?: 0,
+                        highlightKeys = player?.landKeys,
+                        frame = player?.frame,
+                        frameBottom = playerCardSpace,
                     )
                 }
             }.copy(myColorIndex = myColorIndex, cameraReady = ui.homeReady)
@@ -215,13 +225,14 @@ fun GebitesRoot(
             onGesture = { follow = false },
             mapModifier,
             capture = mapCapture,
-            onTap = nav.onTapLand,
+            onTap = nav.onTapMap,
         )
         // The screens only, so a feedback picture has them over the map's own picture; recorded while the mode is on
         Box(Modifier.fillMaxSize().then(if (feedbackOn) Modifier.captured(layer) else Modifier)) {
             // The Map, History and Run screens place the message themselves; the others in their own layout
             CompositionLocalProvider(LocalScreenMessage provides ui.message) {
-                val landStoryOpen = ui.landStory != null
+                // The land story, or on the map the player view: Back closes it first
+                val landStoryOpen = ui.landStory != null || (screen == Screen.Map && ui.playerView != null)
                 BackHandler(enabled = NavigationController.handlesBack(screen, landStoryOpen)) {
                     nav.onBack(screen, landStoryOpen)
                 }
@@ -325,6 +336,7 @@ fun GebitesRoot(
                         onBack = nav.onCloseLeaderboard,
                         onOpenSettings = nav.onOpenSettings,
                         focusSeason = ui.standingsSeason,
+                        onOpenPlayer = nav.onOpenPlayer,
                     )
                 } else if (screen == Screen.History && ui.history != null) {
                     HistoryScreen(ui.history, ui, actions.history, feedback = inlineFeedback)
@@ -351,6 +363,12 @@ fun GebitesRoot(
                         ),
                         onOpenRun = nav.onOpenRun,
                         onCloseLand = nav.onCloseLand,
+                        player =
+                            PlayerViewActions(
+                                onSelectRun = nav.onSelectPlayerRun,
+                                onClose = nav.onClosePlayer,
+                                onCardSpace = { playerCardSpace = it },
+                            ),
                         onOpenHistory = nav.onOpenHistory,
                         onOpenSeason = nav.onOpenSeason,
                         onHowItWorks = nav.onOpenHowItWorks,

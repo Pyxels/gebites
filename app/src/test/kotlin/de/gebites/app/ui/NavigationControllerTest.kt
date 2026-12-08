@@ -26,6 +26,10 @@ class NavigationControllerTest {
             calls += "closeLand"
         }
 
+        override fun openPlayer(playerId: String) {
+            calls += "openPlayer:$playerId"
+        }
+
         override fun dismissSummary() {
             calls += "dismissSummary"
         }
@@ -232,5 +236,22 @@ class NavigationControllerTest {
             nav.back(Screen.HowItWorks, landStory = false)
             assertEquals(Screen.Settings, screenOf(nav.state.value, history))
             assertEquals(listOf("closeLand", "closeLand", "closeLand"), calls.calls)
+        }
+
+    @Test
+    fun aLeaderboardRowOpensThePlayerOnTheMapAndBackLeavesIt() =
+        withNav { nav, history, calls ->
+            nav.openLeaderboard()
+            nav.openPlayer("p2")
+            // The leaderboard closed to the map, the view opened over it
+            assertEquals(NavState(), nav.state.value)
+            assertEquals(Screen.Map, screenOf(nav.state.value, history))
+            assertEquals(listOf("closeLand", "openPlayer:p2"), calls.calls)
+            calls.calls.clear()
+            // The view counts as a card on the map: Back closes it, then leaves the app
+            assertTrue(NavigationController.handlesBack(Screen.Map, landStory = true))
+            nav.back(Screen.Map, landStory = true)
+            assertEquals(listOf("closeLand"), calls.calls)
+            assertFalse(NavigationController.handlesBack(Screen.Map, landStory = false))
         }
 }

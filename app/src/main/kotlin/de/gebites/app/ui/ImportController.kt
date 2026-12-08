@@ -69,6 +69,7 @@ data class ImportUi(
 
 /** What an import leads to outside the Import screen. */
 interface ImportHooks {
+    /** The land story and the player view close. */
     fun closeLand()
 
     /** A run was imported: its summary shows. */

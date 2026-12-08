@@ -3,6 +3,7 @@ package de.gebites.app.ui.map
 import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
+import android.graphics.RectF
 import android.location.LocationManager
 import android.view.Gravity
 import androidx.compose.foundation.layout.WindowInsets
@@ -30,6 +31,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import de.gebites.app.feedback.MapCapture
+import de.gebites.app.ui.MapFrame
 import de.gebites.app.ui.argbToHex
 import de.gebites.core.PlayerPalette
 import de.gebites.core.RecordedRun
@@ -45,12 +47,15 @@ import org.maplibre.android.geometry.LatLngBounds
 import org.maplibre.android.maps.MapLibreMap
 import org.maplibre.android.maps.MapView
 import org.maplibre.android.maps.Style
+import org.maplibre.android.style.expressions.Expression
 import org.maplibre.android.style.layers.CircleLayer
 import org.maplibre.android.style.layers.FillLayer
 import org.maplibre.android.style.layers.LineLayer
 import org.maplibre.android.style.layers.PropertyFactory
 import org.maplibre.android.style.layers.SymbolLayer
 import org.maplibre.android.style.sources.GeoJsonSource
+import org.maplibre.geojson.Point
+import kotlin.math.hypot
 
 private const val STYLE_URI = "asset://board-style.json"
 private const val MAX_ZOOM = 19.0
@@ -86,6 +91,9 @@ private const val LAND_OPACITY = 0.88f
 private const val LAND_DIMMED_OPACITY = 0.30f
 private const val BADGE_DIMMED_OPACITY = 0.45f
 
+/** How far around a tap (beyond the badge itself) a badge counts as tapped. */
+private val BADGE_TAP_SLOP = 12.dp
+
 /** Which screen the map is under: it decides the camera and what is drawn. */
 enum class MapMode { Home, Recording, Summary, Detail }
 
@@ -94,8 +102,9 @@ enum class MapMode { Home, Recording, Summary, Detail }
  * summary the run's track; at home the [savedRuns] (uploaded ones only); at home and on the summary the [pending] land of runs not yet
  * synced. A run's detail ([focusId]) draws its track and its [focusLand] (dashed when [focusPreview]) in the colours
  * of [focusColorIndex] over the dimmed territory. At home the [lostJson] land shows dashed and the [selectedLand]
- * (the land whose story is open) outlined in the colours of [selectedColorIndex]. In history ([historic]) the
- * [territory] is the land at the time shown, and nothing of now (saved runs, pending and lost land) is drawn. My own
+ * (the land whose story is open, or the run picked in a player view) outlined in the colours of [selectedColorIndex].
+ * A player view keeps the land of [highlightKeys] bright and dims the rest, and the camera goes to its [frame] above
+ * its card ([frameBottom]). In history ([historic]) the [territory] is the land at the time shown, and nothing of now (saved runs, pending and lost land) is drawn. My own
  * lines and land (track, position, live loops, pending land, saved runs) take the colours of [myColorIndex].
  */
 @Immutable
@@ -121,6 +130,12 @@ data class BoardMapState(
     val showLost: Int = 0,
     val selectedLand: MultiPolygon = Geo.EMPTY,
     val selectedColorIndex: Int = 0,
+    /** At home: the owner set keys of the land a player view shows; the other land is dimmed. Null dims nothing. */
+    val highlightKeys: List<String>? = null,
+    /** At home: what the camera frames, each time its key changes, once [frameBottom] is measured. */
+    val frame: MapFrame? = null,
+    /** The room the player view's card takes at the bottom; null until it is measured. */
+    val frameBottom: Dp? = null,
     val historic: Boolean = false,
     /** The run the camera frames at home (never a deleted or refused one); null frames all land, else the default view. */
     val cameraRun: RecordedRun? = null,
@@ -134,7 +149,8 @@ data class BoardMapState(
 /**
  * The one map of the app, under both screens. Data goes into the GeoJSON sources declared (empty) by the bundled
  * Board style. While recording with [follow], the camera follows each new fix; a pan or zoom calls [onGesture], a
- * tap (not a pan) [onTap] with its position. [capture] holds the map while it is shown, for feedback pictures.
+ * tap (not a pan) [onTap] with its position and the key of the badge tapped (the nearest within [BADGE_TAP_SLOP];
+ * null off the badges). [capture] holds the map while it is shown, for feedback pictures.
  *
  * At home the camera follows [homeCameraAction]: it frames the [BoardMapState.cameraRun] (all land without one) when
  * the map first shows and for a newer run; else it stays where it was at home, also after another screen, a new map
@@ -147,7 +163,7 @@ fun BoardMap(
     onGesture: () -> Unit,
     modifier: Modifier = Modifier,
     capture: MapCapture? = null,
-    onTap: (lon: Double, lat: Double) -> Unit = { _, _ -> },
+    onTap: (lon: Double, lat: Double, badge: String?) -> Unit = { _, _, _ -> },
 ) {
     val context = LocalContext.current
     val density = LocalDensity.current
@@ -189,8 +205,9 @@ fun BoardMap(
                             homeCamera = saveCamera(p)
                         }
                     }
+                    val slop = with(density) { BADGE_TAP_SLOP.toPx() }
                     m.addOnMapClickListener { point ->
-                        currentOnTap(point.longitude, point.latitude)
+                        currentOnTap(point.longitude, point.latitude, badgeAt(m, point, slop))
                         false
                     }
                     m.setStyle(Style.Builder().fromUri(STYLE_URI)) { style = it }
@@ -285,18 +302,23 @@ fun BoardMap(
             s.getLayerAs<CircleLayer>(id)?.setProperties(PropertyFactory.circleColor(base))
         }
     }
-    // A run's detail: the other land steps back
+    // A run's detail: the other land steps back; a player view: all but the player's land
     val dimmed = state.mode == MapMode.Detail
-    LaunchedEffect(style, dimmed) {
+    val highlight = state.highlightKeys.takeIf { state.mode == MapMode.Home && !state.historic }
+    LaunchedEffect(style, dimmed, highlight) {
         val s = style ?: return@LaunchedEffect
-        val land = if (dimmed) LAND_DIMMED_OPACITY else LAND_OPACITY
+        val land = opacityOf(dimmed, highlight, LAND_OPACITY, LAND_DIMMED_OPACITY)
         for (id in listOf("territory-fill", "territory-stripes")) {
             s.getLayerAs<FillLayer>(id)?.setProperties(PropertyFactory.fillOpacity(land))
         }
         s
             .getLayerAs<SymbolLayer>(
                 "badges",
-            )?.setProperties(PropertyFactory.iconOpacity(if (dimmed) BADGE_DIMMED_OPACITY else 1f))
+            )?.setProperties(PropertyFactory.iconOpacity(opacityOf(dimmed, highlight, 1f, BADGE_DIMMED_OPACITY)))
+        s
+            .getLayerAs<LineLayer>(
+                "territory-edge",
+            )?.setProperties(PropertyFactory.lineOpacity(opacityOf(dimmed, highlight, 1f, LAND_DIMMED_OPACITY)))
     }
     // Badge and stripe images first (named by look, so only new looks are drawn; land without its image is
     // invisible), then the land and the badges. Images no longer used go one update later, when the map draws the
@@ -386,6 +408,22 @@ fun BoardMap(
             userMoved = true
         }
     }
+    // A player view: all their land, or the run selected in their list, between the strip and the card; the camera
+    // stays there when it closes
+    val frameKey = state.frame?.key
+    val frameMeasured = state.frameBottom != null
+    LaunchedEffect(style, frameKey, frameMeasured) {
+        val m = map ?: return@LaunchedEffect
+        val b = state.frame?.bounds
+        val cardSpace = state.frameBottom
+        if (style == null || b == null || cardSpace == null || !atHome) return@LaunchedEffect
+        val top = with(density) { systemTop.toDp() } + HOME_TOP_SPACE
+        val corners = listOf(LatLng(b[3], b[2]), LatLng(b[1], b[0]))
+        fitCamera(emptyList(), density, mapView, top, cardSpace + 16.dp, extra = corners)?.let {
+            m.animateCamera(it, FOLLOW_ANIMATION_MS)
+            userMoved = true
+        }
+    }
     // Summary: frame the run above the bottom card
     LaunchedEffect(style, state.mode, state.track) {
         val m = map
@@ -418,6 +456,57 @@ fun BoardMap(
 
     AndroidView(factory = { mapView }, modifier = modifier)
 }
+
+/**
+ * The fill or icon opacity of land: [dimmed] all of it (a run's detail), else with [highlight] (a player view) [bright]
+ * for the land of those owner set keys and [dim] for the rest, else [bright].
+ */
+private fun opacityOf(
+    dimmed: Boolean,
+    highlight: List<String>?,
+    bright: Float,
+    dim: Float,
+): Expression =
+    when {
+        dimmed -> {
+            Expression.literal(dim)
+        }
+
+        highlight == null -> {
+            Expression.literal(bright)
+        }
+
+        highlight.isEmpty() -> {
+            Expression.literal(dim)
+        }
+
+        else -> {
+            Expression.match(
+                Expression.get("key"),
+                Expression.literal(dim),
+                *highlight.map { Expression.stop(it, bright) }.toTypedArray(),
+            )
+        }
+    }
+
+/** The owner set key of the badge nearest to [point] within [slopPx] around it, or null. */
+private fun badgeAt(
+    map: MapLibreMap,
+    point: LatLng,
+    slopPx: Float,
+): String? =
+    runCatching {
+        val at = map.projection.toScreenLocation(point)
+        val box = RectF(at.x - slopPx, at.y - slopPx, at.x + slopPx, at.y + slopPx)
+        map
+            .queryRenderedFeatures(box, "badges")
+            .filter { it.hasNonNullValueForProperty("key") }
+            .minByOrNull { f ->
+                val p = f.geometry() as? Point ?: return@minByOrNull Float.MAX_VALUE
+                val s = map.projection.toScreenLocation(LatLng(p.latitude(), p.longitude()))
+                hypot(s.x - at.x, s.y - at.y)
+            }?.getStringProperty("key")
+    }.getOrNull()
 
 /**
  * Frames [points] and [extra] with 64 dp at the sides; null without any. The paddings shrink to leave at least 64 dp

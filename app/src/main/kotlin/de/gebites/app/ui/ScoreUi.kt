@@ -48,6 +48,12 @@ data class ScoreUi(
     val provisional: SeasonUi? get() = history.firstOrNull()?.takeIf { it.provisional }
 }
 
+/** The row of [playerId] in this season's standings, null when they have none. */
+fun standingOf(
+    score: ScoreUi,
+    playerId: String,
+): StandingUi? = score.current.rows.firstOrNull { it.owner.id == playerId }
+
 private const val STRIP_SIZE = 3
 
 /** The first three rows; when [meId] is not among them, the third slot is my row with my real rank. */
