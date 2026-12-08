@@ -312,11 +312,13 @@
     <string name="land_before">Before</string>
     <string name="land_pending">Not uploaded yet</string>
     <string name="player_stats">Rank %1$d · %2$s pts · %3$s ha</string>
-    <string name="player_runs">Runs that claimed land</string>
-    <string name="player_runs_empty">No runs with land yet</string>
+    <string name="player_runs">Land claimed and lost</string>
+    <string name="player_runs_empty">No land claimed or lost yet</string>
     <string name="player_run_land">+%1$s ha</string>
     <string name="player_run_from">From %1$s</string>
     <string name="player_run_from_shared">From %1$s · shared with %2$s</string>
+    <string name="player_loss_land">−%1$s ha</string>
+    <string name="player_loss_by">Taken by %1$s</string>
     <string name="player_run_show">Show on map</string>
     <string name="player_you">you</string>
     <string name="player_open">Show their land</string>

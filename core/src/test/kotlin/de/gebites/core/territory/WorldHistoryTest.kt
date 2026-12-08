@@ -111,6 +111,9 @@ class WorldHistoryTest {
         // The retracted claims are not applied
         assertEquals(10, h.size)
         assertEquals(listOf(1L, 2, 3, 4, 5, 7, 8, 9, 11, 12), (0 until h.size).map(h::seqAt))
+        assertEquals((0 until h.size).toList(), (0 until h.size).map { h.indexOf(h.seqAt(it)) })
+        // Retracted, before, between and after the applied ones
+        assertEquals(listOf(-1, -1, -1, -1), listOf(6L, 10, 0, 13).map(h::indexOf))
         assertTrue(w.isJoint(3))
         assertTrue(w.isJoint(9))
         assertTrue(!w.isJoint(8))

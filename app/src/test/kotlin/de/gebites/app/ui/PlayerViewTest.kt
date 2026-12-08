@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
+import org.locationtech.jts.geom.Coordinate
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -47,6 +48,15 @@ private fun stateOf(
         history = w.history(),
     )
 }
+
+/** The runs among the entries. */
+private val PlayerViewUi.runs get() = entries.filterIsInstance<PlayerRunUi>()
+
+/** The losses among the entries. */
+private val PlayerViewUi.losses get() = entries.filterIsInstance<PlayerLossUi>()
+
+/** 100 m east of the test square's origin, in degrees of longitude at 50.1. */
+private const val HUNDRED_M_LON = 0.0014
 
 class PlayerViewTest {
     @Test
@@ -139,11 +149,89 @@ class PlayerViewTest {
         assertEquals("run:1:0", mine.frame?.key)
         // Tapped again: framed again
         assertNotEquals(mine.frame, buildPlayerView("p1", state, owners, selectedSeq = 1, taps = 1).frame)
-        // A seq not among the player's runs selects nothing
-        val other = buildPlayerView("p1", state, owners, selectedSeq = 2)
+        // A seq not among the player's entries selects nothing
+        val other = buildPlayerView("p1", state, owners, selectedSeq = 9)
         assertNull(other.selectedSeq)
         assertTrue(other.selection.isEmpty)
         assertEquals("player:p1", other.frame?.key)
+    }
+
+    /**
+     * Ann's square; Bob takes its east half; Cat's square touches Ann's land by a sliver; Bob and Cat run the west
+     * half together; Ann runs her square again.
+     */
+    private val lossClaims =
+        listOf(
+            claimOf(1),
+            claimOf(2, squareLoop(lon0 = 8.6 + HUNDRED_M_LON), playerId = "p2"),
+            claimOf(3, squareLoop(lat0 = 50.1 + 199.7 / 111_320.0), playerId = "p3"),
+            claimOf(4, squareLoop(lon0 = 8.6 - HUNDRED_M_LON), playerId = "p2"),
+            claimOf(5, squareLoop(lon0 = 8.6 - HUNDRED_M_LON), playerId = "p3").copy(jointWith = 4),
+            claimOf(6),
+        )
+
+    @Test
+    fun theLandOthersTookShowsAmongTheRunsOncePerRunWithoutSlivers() {
+        val state = stateOf(lossClaims)
+        val mine = buildPlayerView("p1", state, owners)
+        assertEquals(listOf(6L, 4L, 2L, 1L), mine.entries.map { it.seq })
+        val (together, bobs) = mine.losses
+        // The run together counts once, at its first claim, with both runners
+        assertEquals(listOf("p2", "p3"), together.takers.map { it.id })
+        assertEquals(SQUARE_M2 / 2, together.takenM2, 1_000.0)
+        assertEquals(listOf("p2"), bobs.takers.map { it.id })
+        assertEquals(SQUARE_M2 / 2, bobs.takenM2, 1_000.0)
+        assertEquals(2_000L, bobs.atMs)
+        // Each co-owner of shared land lost it; my own runs and runs I am in are no loss of mine
+        val bobsView = buildPlayerView("p2", state, owners)
+        assertEquals(listOf(6L, 4L, 2L), bobsView.entries.map { it.seq })
+        assertEquals(
+            listOf(true),
+            bobsView.losses
+                .single()
+                .takers
+                .map { it.isMe },
+        )
+        assertEquals(SQUARE_M2, bobsView.losses.single().takenM2, 2_000.0)
+        assertEquals(listOf(6L, 5L, 3L), buildPlayerView("p3", state, owners).entries.map { it.seq })
+        // Deleted, the run took nothing
+        assertEquals(
+            listOf(
+                6L,
+                4L,
+                1L,
+            ),
+            buildPlayerView("p1", stateOf(lossClaims, retracted = setOf(2)), owners).entries.map {
+                it.seq
+            },
+        )
+    }
+
+    @Test
+    fun aSelectedLossOutlinesWhatItTookAndFramesTheTakingRun() {
+        val state = stateOf(lossClaims)
+        val east = buildPlayerView("p1", state, owners, selectedSeq = 2)
+        assertEquals(2L, east.selectedSeq)
+        assertEquals(SQUARE_M2 / 2, Areas.m2(east.selection), 1_000.0)
+        assertTrue(
+            east.selection.covers(east.selection.factory.createPoint(Coordinate(8.6 + HUNDRED_M_LON * 1.5, 50.1009))),
+        )
+        assertEquals("run:2:0", east.frame?.key)
+        val west = buildPlayerView("p1", state, owners, selectedSeq = 4)
+        assertEquals(SQUARE_M2 / 2, Areas.m2(west.selection), 1_000.0)
+        assertTrue(
+            west.selection.covers(west.selection.factory.createPoint(Coordinate(8.6 + HUNDRED_M_LON * 0.5, 50.1009))),
+        )
+        // Without the history the loss still frames its run
+        val bare =
+            buildPlayerView(
+                "p1",
+                ClaimState(lossClaims, state.territory, state.effects, state.timeline, 1, groups = state.groups),
+                owners,
+                selectedSeq = 2,
+            )
+        assertTrue(bare.selection.isEmpty)
+        assertEquals("run:2:0", bare.frame?.key)
     }
 
     @Test

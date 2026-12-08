@@ -1,7 +1,9 @@
 package de.gebites.app.ui
 
 import androidx.compose.runtime.Immutable
+import de.gebites.app.notify.TakenNotices
 import de.gebites.app.run.ClaimState
+import de.gebites.core.api.ClaimDto
 import de.gebites.core.geo.Geo
 import de.gebites.core.geo.GeoCodec
 import de.gebites.core.territory.OwnerSet
@@ -10,20 +12,27 @@ import org.locationtech.jts.geom.MultiPolygon
 
 /**
  * A player tapped on the map or in the leaderboard: their land now ([landKeys], the owner sets they are in, solo and
- * shared, as [OwnerSet.key]; [heldM2] in all), their runs that claimed land ([runs], newest first), and the run
- * selected in the list ([selectedSeq]) with [selection], the part of its land the player still holds. [frame] is what
- * the camera frames: the selected run's land, else all their land; null leaves the camera.
+ * shared, as [OwnerSet.key]; [heldM2] in all), their runs that claimed land and the land others took from them
+ * ([entries], newest first), and the entry selected in the list ([selectedSeq]) with [selection]: for a run the part of
+ * its land the player still holds, for a loss the land it took from them. [frame] is what the camera frames: the
+ * selected entry's claimed land, else all their land; null leaves the camera.
  */
 @Immutable
 data class PlayerViewUi(
     val player: OwnerUi,
     val heldM2: Double,
     val landKeys: List<String>,
-    val runs: List<PlayerRunUi>,
+    val entries: List<PlayerEntryUi>,
     val selectedSeq: Long? = null,
     val selection: MultiPolygon = Geo.EMPTY,
     val frame: MapFrame? = null,
 )
+
+/** A row of the player view's list: a claim, by [seq] (the list's key), accepted at [atMs]. */
+sealed interface PlayerEntryUi {
+    val seq: Long
+    val atMs: Long
+}
 
 /**
  * One run of the player that claimed land: when its claim was accepted, the claim's area, whom it took land from
@@ -31,12 +40,25 @@ data class PlayerViewUi(
  */
 @Immutable
 data class PlayerRunUi(
-    val seq: Long,
-    val atMs: Long,
+    override val seq: Long,
+    override val atMs: Long,
     val claimM2: Double,
     val takenFrom: List<OwnerUi>,
     val sharedWith: List<OwnerUi>,
-)
+) : PlayerEntryUi
+
+/**
+ * Land others took from the player: one run of [takers] (a run run together counts once, at its first claim [seq]),
+ * [takenM2] in all, taken by its claims [claimSeqs].
+ */
+@Immutable
+data class PlayerLossUi(
+    override val seq: Long,
+    override val atMs: Long,
+    val takenM2: Double,
+    val takers: List<OwnerUi>,
+    val claimSeqs: List<Long>,
+) : PlayerEntryUi
 
 /**
  * Where the camera goes: [bounds] (west, south, east, north). A new [key] frames again, the same key not (a sync
@@ -49,10 +71,11 @@ data class MapFrame(
 )
 
 /**
- * The player view of [playerId] from the claim log: the land they hold now (co-owned land included), and their own
- * claims that count (deleted runs left out), newest first. Each runner of a group run together has a claim of their
- * own, so a shared run shows in each partner's list once, with the others as partners. [selectedSeq] selects one of them ([taps] counts the
- * taps on it, so tapping it again frames it again); a seq not among them selects nothing.
+ * The player view of [playerId] from the claim log: the land they hold now (co-owned land included), their own claims
+ * that count (deleted runs left out) and the runs of others that took land from them, newest first. Each runner of a
+ * group run together has a claim of their own, so a shared run shows in each partner's list once, with the others as
+ * partners. [selectedSeq] selects one of them ([taps] counts the taps on it, so tapping it again frames it again); a
+ * seq not among them selects nothing.
  */
 fun buildPlayerView(
     playerId: String,
@@ -62,11 +85,11 @@ fun buildPlayerView(
     taps: Int = 0,
 ): PlayerViewUi {
     val held = claims.territory.byOwner.filterKeys { playerId in it }
+    val counted = claims.claims.filter { !it.retracted && it.seq !in claims.retracted }
     val runs =
-        claims.claims
-            .filter { it.playerId == playerId && !it.retracted && it.seq !in claims.retracted }
+        counted
+            .filter { it.playerId == playerId }
             .mapNotNull { c -> claims.effects[c.seq]?.let { c to it } }
-            .sortedByDescending { (c, _) -> c.seq }
             .map { (c, effect) ->
                 PlayerRunUi(
                     seq = c.seq,
@@ -80,23 +103,92 @@ fun buildPlayerView(
                     sharedWith = partnersOf(c.seq, playerId, claims).map(owners::resolve),
                 )
             }
-    val selected = selectedSeq?.takeIf { seq -> runs.any { it.seq == seq } }?.let(claims.claimsBySeq::get)
-    val claimLand = selected?.let { GeoCodec.fromCoords(it.coordinates) }
+    val entries = (runs + lossesOf(playerId, counted, claims, owners)).sortedByDescending { it.seq }
+    val selected = selectedSeq?.let { seq -> entries.firstOrNull { it.seq == seq } }
+    val seqs = if (selected is PlayerLossUi) selected.claimSeqs else listOfNotNull(selected?.seq)
+    val claimLands = seqs.mapNotNull { claims.claimsBySeq[it] }.map { it.seq to GeoCodec.fromCoords(it.coordinates) }
     val frame =
-        if (selected != null && claimLand != null) {
-            boundsOf(listOf(claimLand))?.let { MapFrame("run:${selected.seq}:$taps", it) }
+        if (selected != null && claimLands.isNotEmpty()) {
+            boundsOf(claimLands.map { it.second })?.let { MapFrame("run:${selected.seq}:$taps", it) }
         } else {
             boundsOf(held.values.toList())?.let { MapFrame("player:$playerId", it) }
+        }
+    val selection =
+        when (selected) {
+            null -> Geo.EMPTY
+            is PlayerRunUi -> claimLands.firstOrNull()?.let { heldPart(it.second, held.values) } ?: Geo.EMPTY
+            is PlayerLossUi -> takenPart(playerId, claimLands, claims)
         }
     return PlayerViewUi(
         player = owners.resolve(playerId),
         heldM2 = claims.territory.areaM2(playerId),
         landKeys = held.keys.map { it.key },
-        runs = runs,
+        entries = entries,
         selectedSeq = selected?.seq,
-        selection = if (claimLand != null) heldPart(claimLand, held.values) else Geo.EMPTY,
+        selection = selection,
         frame = frame,
     )
+}
+
+/**
+ * The runs of others among the [counted] claims that took land from [playerId], by group (a run run together once,
+ * with all its runners):
+ * claims [playerId] co-owns do not count, and a run's total under [TakenNotices.MIN_M2] (a sliver along a border) is
+ * left out, as for the notifications.
+ */
+private fun lossesOf(
+    playerId: String,
+    counted: List<ClaimDto>,
+    claims: ClaimState,
+    owners: Owners,
+): List<PlayerLossUi> =
+    counted
+        .mapNotNull { c ->
+            val effect = claims.effects[c.seq] ?: return@mapNotNull null
+            if (effect.playerId == playerId || playerId in effect.owners) return@mapNotNull null
+            val m2 = effect.takenFrom[playerId] ?: return@mapNotNull null
+            Triple(c, effect, m2)
+        }.groupBy { (c, _, _) -> claims.rootOf(c.seq) }
+        .mapNotNull { (root, members) ->
+            val total = members.sumOf { it.third }
+            if (total < TakenNotices.MIN_M2) return@mapNotNull null
+            val first = members.minBy { it.first.seq }.first
+            PlayerLossUi(
+                seq = first.seq,
+                atMs = first.acceptedAtMs,
+                takenM2 = total,
+                // Everyone who ran it, also those whose own claim of the group took nothing
+                takers =
+                    (members.flatMap { it.second.owners } + partnersOf(root, playerId, claims))
+                        .distinct()
+                        .sorted()
+                        .map(owners::resolve),
+                claimSeqs = members.map { it.first.seq }.sorted(),
+            )
+        }
+
+/**
+ * What the claims [claimLands] (seq to land) took from [playerId]: each claim's land within the player's land just
+ * before it (from the history); empty when the history does not have them or the overlay fails.
+ */
+private fun takenPart(
+    playerId: String,
+    claimLands: List<Pair<Long, MultiPolygon>>,
+    claims: ClaimState,
+): MultiPolygon {
+    val parts =
+        claimLands.flatMap { (seq, land) ->
+            val index = claims.history.indexOf(seq)
+            if (index < 0) return@flatMap emptyList()
+            val before =
+                claims.history
+                    .territoryAt(index)
+                    .byOwner
+                    .filterKeys { playerId in it }
+                    .values
+            listOf(heldPart(land, before))
+        }
+    return runCatching { Geo.unionAll(parts) }.getOrDefault(Geo.EMPTY)
 }
 
 /** The other players of the group [seq] belongs to (it run together with theirs), by id; none for a run run alone. */

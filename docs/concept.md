@@ -213,8 +213,12 @@ with its own leaderboard.
   dims, the camera frames it, and a card shows their badge, name, rank,
   points and land, and their runs that claimed land (newest first, deleted
   ones left out; a run without a loop is not known): when, the land claimed,
-  from whom ("from you") and shared with whom. A tap on a run frames it and
-  outlines the part of its land they still hold; Close, Back or a tap
+  from whom ("from you") and shared with whom. Among them, in time order, the
+  runs of others that took land from them (once per run run together, not
+  under 100 m², not runs they are part of): when, by whom ("Taken by you")
+  and how much ("−0.80 ha"). A tap on a run frames it and outlines the part
+  of its land they still hold, on a loss it frames the taking run and
+  outlines what it took; Close, Back or a tap
   elsewhere on the map closes the view. Each approved landmark shows as a
   round marker with its icon, filled in its holder's color (the first
   owner's for co-owned land, as the badge), grey while nobody holds it;

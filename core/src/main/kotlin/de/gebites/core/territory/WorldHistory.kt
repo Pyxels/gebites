@@ -85,6 +85,9 @@ class WorldHistory internal constructor(
     /** The seq of the claim applied as number [index] (from 0). */
     fun seqAt(index: Int): Long = applied[index].seq
 
+    /** The number (from 0) the claim [seq] was applied as, so [territoryAt] it is the land just before it; -1 if not applied. */
+    fun indexOf(seq: Long): Int = applied.binarySearch { it.seq.compareTo(seq) }.coerceAtLeast(-1)
+
     /** When the claim applied as number [index] (from 0) was accepted. */
     fun timeAt(index: Int): Long = applied[index].acceptedAtMs
 

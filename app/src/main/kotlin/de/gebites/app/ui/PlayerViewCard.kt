@@ -57,8 +57,8 @@ class PlayerViewActions(
 
 /**
  * The player view's card: the player's badge, name, rank, points and land now ([standing], their row of this season's
- * standings; without one the land alone), Close, and their runs that claimed land, newest first, in a list that
- * scrolls; a tap on a run frames it on the map.
+ * standings; without one the land alone), Close, and their runs that claimed land and the land others took from them,
+ * newest first, in a list that scrolls; a tap on an entry frames it on the map.
  */
 @Composable
 fun PlayerViewCard(
@@ -122,7 +122,7 @@ fun PlayerViewCard(
             style = MaterialTheme.typography.labelLarge,
             color = colors.inkSecondary,
         )
-        if (view.runs.isEmpty()) {
+        if (view.entries.isEmpty()) {
             Text(
                 stringResource(R.string.player_runs_empty),
                 Modifier.padding(end = 14.dp),
@@ -131,11 +131,11 @@ fun PlayerViewCard(
             )
         } else {
             LazyColumn(Modifier.fillMaxWidth().heightIn(max = RUN_LIST_MAX).padding(end = 10.dp)) {
-                items(view.runs, key = { it.seq }) { run ->
-                    PlayerRunRow(
-                        run,
-                        selected = run.seq == view.selectedSeq,
-                        onClick = { actions.onSelectRun(run.seq) },
+                items(view.entries, key = { it.seq }) { entry ->
+                    PlayerEntryRow(
+                        entry,
+                        selected = entry.seq == view.selectedSeq,
+                        onClick = { actions.onSelectRun(entry.seq) },
                     )
                 }
             }
@@ -143,10 +143,13 @@ fun PlayerViewCard(
     }
 }
 
-/** A run in the list: when, whom it took land from and with whom it is shared, and the land it claimed. */
+/**
+ * An entry in the list: when; for a run whom it took land from, with whom it is shared and the land it claimed; for a
+ * loss who took it and how much.
+ */
 @Composable
-private fun PlayerRunRow(
-    run: PlayerRunUi,
+private fun PlayerEntryRow(
+    entry: PlayerEntryUi,
     selected: Boolean,
     onClick: () -> Unit,
 ) {
@@ -164,15 +167,23 @@ private fun PlayerRunRow(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
-            Text(formatRunTime(run.atMs), style = MaterialTheme.typography.bodyLarge, color = colors.ink)
-            runFacts(run)?.let {
+            Text(formatRunTime(entry.atMs), style = MaterialTheme.typography.bodyLarge, color = colors.ink)
+            val facts =
+                when (entry) {
+                    is PlayerRunUi -> runFacts(entry)
+                    is PlayerLossUi -> stringResource(R.string.player_loss_by, namesOf(entry.takers))
+                }
+            facts?.let {
                 Text(it, style = MaterialTheme.typography.bodyMedium, color = colors.inkSecondary)
             }
         }
         Text(
-            stringResource(R.string.player_run_land, formatHa(run.claimM2)),
+            when (entry) {
+                is PlayerRunUi -> stringResource(R.string.player_run_land, formatHa(entry.claimM2))
+                is PlayerLossUi -> stringResource(R.string.player_loss_land, formatHa(entry.takenM2))
+            },
             style = boardText(16.sp, FontWeight.W900),
-            color = colors.ink,
+            color = if (entry is PlayerLossUi) colors.inkSecondary else colors.ink,
             maxLines = 1,
         )
     }

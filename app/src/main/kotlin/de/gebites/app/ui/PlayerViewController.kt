@@ -19,9 +19,10 @@ private data class Shown(
 )
 
 /**
- * The player view ([view]): another player's (or my own) land highlighted on the map and their runs that claimed land,
- * over the Map screen like the land story, and never with it: opening one closes the other. It opens from a row of the
- * leaderboard ([open]) and from a badge on the map ([tapMap]); it shows land now, so not in history.
+ * The player view ([view]): another player's (or my own) land highlighted on the map, their runs that claimed land and
+ * the land others took from them, over the Map screen like the land story, and never with it: opening one closes the
+ * other. It opens from a row of the leaderboard ([open]) and from a badge on the map ([tapMap]); it shows land now, so
+ * not in history.
  */
 class PlayerViewController(
     claimLog: StateFlow<ClaimState>,
@@ -60,7 +61,10 @@ class PlayerViewController(
         land.tap(lon, lat)
     }
 
-    /** Selects the run [seq] in the list: the map frames it and outlines what the player still holds of it. */
+    /**
+     * Selects the entry [seq] in the list: the map frames its run and outlines what the player still holds of it, or for
+     * a loss what it took from them.
+     */
     fun select(seq: Long) {
         shown.update { s -> s?.copy(selectedSeq = seq, taps = if (s.selectedSeq == seq) s.taps + 1 else 0) }
     }
