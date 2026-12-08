@@ -335,7 +335,7 @@
     <string name="landmark_my_location">My location</string>
     <string name="landmark_name">Name</string>
     <string name="landmark_icon">Icon</string>
-    <string name="landmark_note">Two other players must approve it within 7 days. Then whoever holds the land here scores +20 ha.</string>
+    <string name="landmark_note">Two other players must approve it within 7 days. Then whoever\'s land is nearest, within 25 m, scores +20 ha.</string>
     <string name="landmark_propose_send">Propose</string>
     <string name="landmark_proposing">Proposing…</string>
     <string name="landmark_error_too_close">Too close to another landmark or proposal by now. Cancel and pick a spot farther away.</string>
@@ -424,7 +424,7 @@
     <string name="landmark_show">Show on the map</string>
     <string name="landmark_snippet">Map of the spot</string>
     <string name="landmark_snippet_credit">© OpenStreetMap</string>
-    <string name="landmark_approved_message">Approved! It now counts for whoever holds the land there.</string>
+    <string name="landmark_approved_message">Approved! It now counts for whoever\'s land is nearest.</string>
     <string name="landmark_vote_not_pending">This proposal is no longer open: it was approved or expired meanwhile.</string>
     <string name="landmark_vote_own">You cannot vote on your own proposal.</string>
     <string name="landmark_vote_gone">This proposal is gone.</string>

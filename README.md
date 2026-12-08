@@ -159,12 +159,14 @@ of shared land opens the land story as before. The cross, tapping the map
 elsewhere or Back closes it.
 
 Landmarks (named places such as a church or a windmill) show as round markers
-with their icon, in the color of whoever holds the land under them (the first
-owner's for shared land, as on the badge), grey while nobody does. They always
+with their icon, in the color of whoever holds them: whoever's land is nearest,
+within 25 m (land around the point counts as 0 m; on a tie the newer land
+wins). The first owner's color for shared land, as on the badge; grey while
+nobody does. They always
 show, above the land and the badges, which make room for them; zoomed out they
 get smaller. Tap one for its card: its name, who proposed it, who holds it
-since when (since the run that took it, or since the landmark was approved if
-they held the land already) and the bonus: +20 ha while held. The cross,
+since when (since the run that made their land the nearest, or since the
+landmark was approved if they held it already) and the bonus: +20 ha while held. The cross,
 tapping the map elsewhere or Back closes it.
 
 To propose a landmark, long press the map where it should go (with no card
@@ -175,7 +177,7 @@ with a faint 300 m circle each: a new one must keep out of them. Where the
 spot is free the pin is blue; where not it is grey and says why ("Too close to
 Westertoren"). **Place here** opens a sheet for the name (1 to 40 characters)
 and the icon; **Propose** sends it. Two other players must approve it within 7
-days; then whoever holds the land there scores +20 ha. You can have 3
+days; then whoever's land is nearest, within 25 m, scores +20 ha. You can have 3
 proposals waiting at a time. Proposing needs a connection: without an answer
 the sheet stays open with the name and icon as sent, and **Retry** sends the
 same proposal again (it never counts twice).
@@ -186,7 +188,7 @@ number on it counts the proposals that wait for your vote. There, under
 proposed it, the days left and its approvals so far; tap **Approve** or
 **Reject**. Your vote shows at once and you can change it while the proposal
 waits. The second approval makes it a landmark right away ("Approved! It now
-counts for whoever holds the land there."). Below are all landmarks (yours
+counts for whoever's land is nearest."). Below are all landmarks (yours
 first, then the nearest; tap one to see it on the map with its card), your
 own proposals (waiting, then those expired in the last 30 days, greyed out),
 and **Propose**, which goes back to the map to pick a spot. Voting needs a

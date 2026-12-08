@@ -14,6 +14,12 @@ const val LANDMARK_HA = 20.0
 /** [LANDMARK_HA] in m², as the timeline counts land. */
 const val LANDMARK_M2 = LANDMARK_HA * 10_000
 
+/**
+ * How near land must come to a landmark's point to hold it: the owners of the nearest land within this many metres
+ * hold it (land covering the point is 0 m away).
+ */
+const val LANDMARK_REACH_M = 25.0
+
 /** An approved landmark as scoring sees it: its point, and from when it counts. */
 data class LandmarkPoint(
     val id: String,

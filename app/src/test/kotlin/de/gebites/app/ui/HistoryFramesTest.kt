@@ -5,6 +5,7 @@ import de.gebites.app.ui.map.LandmarkRender
 import de.gebites.core.api.LandmarkDto
 import de.gebites.core.api.PlayerDto
 import de.gebites.core.geo.LocalProjection
+import de.gebites.core.landmark.LandmarkPoint
 import de.gebites.core.territory.CheckpointPolicy
 import de.gebites.core.territory.LandmarkHolder
 import de.gebites.core.territory.OwnerSet
@@ -26,12 +27,15 @@ private suspend fun HistoryFrames.make(key: FrameKey) = make(key) { key }
 class HistoryFramesTest {
     private val owners = Owners(listOf(PlayerDto("p1", "Ann", 0), PlayerDto("p2", "Bob", 1)), null)
 
-    // The same square, taken in turns: Ann after odd counts, Bob after even ones
+    private val proj = LocalProjection(50.1, 8.6)
+
+    // The same square, taken in turns: Ann after odd counts, Bob after even ones; a landmark inside it
     private val history =
         World
             .replay(
                 (1L..10L).map { claimOf(it, playerId = if (it % 2 == 1L) "p1" else "p2") },
                 checkpoints = CheckpointPolicy(every = 4),
+                landmarks = listOf(LandmarkPoint("l1", proj.lon(100.0), proj.lat(100.0), 0)),
             ).history()
 
     private fun holder(frame: HistoryFrame?) =
@@ -115,17 +119,18 @@ class HistoryFramesTest {
     @Test
     fun eachFrameHasTheLandmarkHoldersOfItsOwnClaims() =
         runBlocking {
-            val p = LocalProjection(50.1, 8.6)
             val landmark =
-                LandmarkDto("l1", "L", "tower", p.lon(100.0), p.lat(100.0), "p3", 0, approvedAtMs = 0)
-            val pending = LandmarkDto("l2", "P", "tower", p.lon(900.0), p.lat(900.0), "p3", 0)
-            val landmarks = LandmarkHistory(history, listOf(landmark, pending))
+                LandmarkDto("l1", "L", "tower", proj.lon(100.0), proj.lat(100.0), "p3", 0, approvedAtMs = 0)
+            val pending = LandmarkDto("l2", "P", "tower", proj.lon(900.0), proj.lat(900.0), "p3", 0)
+            // Approved in the last sync, before the log was replayed with it: not shown rather than unheld
+            val unknown = LandmarkDto("l3", "U", "tower", proj.lon(50.0), proj.lat(50.0), "p3", 0, approvedAtMs = 0)
+            val landmarks = LandmarkHistory(history, listOf(landmark, pending, unknown))
             assertEquals(listOf("l1"), landmarks.shownAt(60_000))
             val frames = HistoryFrames { 0 }
             for (i in listOf(0, 3, 8, 1, 10)) {
                 val frame = frames.make(FrameKey(history, i, owners, landmarks, landmarks.shownAt(60_000)))!!
                 // The same holder the history up to the frame's claims gives, in the frame itself
-                val expected = LandmarkHolder.of(history.pointHistory(landmark.lon, landmark.lat, i), 0)
+                val expected = LandmarkHolder.of(history.landmarkHoldings(landmark.id, i), 0)
                 assertEquals(expected, landmarks.holderAt(landmark, i))
                 val key =
                     if (i == 0) {

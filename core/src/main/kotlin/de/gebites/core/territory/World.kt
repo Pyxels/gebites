@@ -4,12 +4,12 @@ import de.gebites.core.api.ClaimDto
 import de.gebites.core.api.LinkEventDto
 import de.gebites.core.geo.Geo
 import de.gebites.core.geo.GeoCodec
+import de.gebites.core.geo.NearPoint
 import de.gebites.core.joint.LinkEvents
 import de.gebites.core.landmark.LANDMARK_M2
+import de.gebites.core.landmark.LANDMARK_REACH_M
 import de.gebites.core.landmark.LandmarkPoint
-import org.locationtech.jts.geom.Coordinate
 import org.locationtech.jts.geom.MultiPolygon
-import org.locationtech.jts.geom.Point
 import org.locationtech.jts.geom.prep.PreparedGeometryFactory
 import java.util.TreeMap
 
@@ -26,7 +26,7 @@ data class TimelineEntry(
 
 /**
  * Who holds a landmark: [owners] (one player, or the co-owners of co-owned land) since [sinceMs], the later of the
- * claim that gave them its point and its approval.
+ * claim that made them its holder and its approval.
  */
 data class LandmarkHolder(
     val owners: OwnerSet,
@@ -34,8 +34,9 @@ data class LandmarkHolder(
 ) {
     companion object {
         /**
-         * The holder of a landmark approved at [approvedAtMs] from the [holdings] of its point (see
-         * [WorldHistory.pointHistory]): the last holding, the same holder [World] sets; null when nobody holds it.
+         * The holder of a landmark approved at [approvedAtMs] from its [holdings] (see
+         * [WorldHistory.landmarkHoldings]): the last holding while it lasts, the same holder [World] sets; null when
+         * nobody holds it.
          */
         fun of(
             holdings: List<Holding>,
@@ -47,9 +48,9 @@ data class LandmarkHolder(
 
         /**
          * The holder of a landmark approved at [approvedAtMs] once the claims up to seq [upToSeq] are applied (null:
-         * none), from the [holdings] of its point over a whole history (see [WorldHistory.pointHistory]): the last
-         * holding begun by then, found by binary search, so one history serves every time. The same as [of] on the
-         * holdings up to that claim.
+         * none), from its [holdings] over a whole history (see [WorldHistory.landmarkHoldings]): the last holding begun
+         * by then, found by binary search, unless it ended by then too, so one history serves every time. The same as
+         * [of] on the holdings up to that claim.
          */
         fun at(
             holdings: List<Holding>,
@@ -64,6 +65,7 @@ data class LandmarkHolder(
                 if (holdings[mid].fromSeq <= upToSeq) lo = mid + 1 else hi = mid
             }
             val h = holdings.getOrNull(lo - 1) ?: return null
+            if (h.untilSeq != null && h.untilSeq <= upToSeq) return null
             return LandmarkHolder(h.owners, maxOf(h.fromMs, approvedAtMs))
         }
     }
@@ -88,10 +90,13 @@ data class LandmarkHolder(
  * joint target, and a territory snapshot every few claims. Without one (the server) it keeps none of it.
  *
  * Approved [landmarks] earn their holder a bonus from their approval on (see [TimelineEntry.bonusM2]). The holder of a
- * landmark is who holds its point, as the land story tells it: the latest claim covering the point sets it, the
- * claimer or, for a joint claim, its owners when the point lies in the group's land. Each approval is an entry of the
- * timeline of its own, placed before the first claim accepted after it; approvals after the last claim end the
- * timeline. So replaying the same claims and landmarks gives the same timeline, at once or claim by claim.
+ * landmark follows the territory: the owners of the land nearest to its point, if within [LANDMARK_REACH_M] (land
+ * covering the point is 0 m away), measured by [NearPoint] in whole millimetres. Of lands equally near (the same
+ * millimetre), the one with the newer gain ([Territory.lastGainSeq]) holds it, then the first by key. With no land
+ * that near, nobody holds it. A claim looks again only at the landmarks near the claim itself, and at those held or
+ * tied for by owners whose land it rewrote. Each approval is an entry of the timeline
+ * of its own, placed before the first claim accepted after it; approvals after the last claim end the timeline. So
+ * replaying the same claims and landmarks gives the same timeline, at once or claim by claim.
  */
 class World(
     private val overrides: Map<Long, Long?> = emptyMap(),
@@ -114,13 +119,22 @@ class World(
 
     /** The landmarks by approval, oldest first (ties by id), and their points. */
     private val approvals = landmarks.sortedWith(compareBy<LandmarkPoint>({ it.approvedAtMs }, { it.id }))
-    private val landmarkPoints: List<Point> = approvals.map { Geo.FACTORY.createPoint(Coordinate(it.lon, it.lat)) }
+    private val landmarkPoints: List<NearPoint> = approvals.map { NearPoint(it.lon, it.lat, LANDMARK_REACH_M) }
 
-    /** Each landmark's holder (by index in [approvals]), from the start; absent while nobody holds its point. */
+    /** The box of each of [landmarkPoints] as a polygon, to test claims against. */
+    private val landmarkBoxes = landmarkPoints.map { Geo.FACTORY.toGeometry(it.envelope) }
+
+    /** Each landmark's holder (by index in [approvals]), from the start; absent while nobody holds it. */
     private val holders = HashMap<Int, OwnerSet>()
 
-    /** When each landmark's holder (by index in [approvals]) got its point: the claim that gave it to them. */
+    /** When each landmark's holder (by index in [approvals]) became its holder: the claim that made them. */
     private val heldFrom = HashMap<Int, Long>()
+
+    /** The owners tied for nearest to a landmark (by index in [approvals]) when its holder won by the newer gain. */
+    private val tied = HashMap<Int, List<OwnerSet>>()
+
+    /** The holdings of each landmark (by index in [approvals]) for [history]; null without a [CheckpointPolicy]. */
+    private val holdingLog: HashMap<Int, ArrayList<Holding>>? = checkpoints?.let { HashMap() }
 
     /** How many of [approvals] have their entry in the timeline. */
     private var approvalsIn = 0
@@ -199,6 +213,7 @@ class World(
         val root = target?.takeIf { it < c.seq && it in refs }?.let(::rootOf)
         val players = root?.let(::groupPlayers)
         var joint: JointTarget? = null
+        val landBefore = if (approvals.isEmpty()) null else HashMap(territory.byOwner)
         val effect =
             if (root == null || players == null || c.playerId in players) {
                 territory.apply(c.seq, c.playerId, g)
@@ -217,40 +232,53 @@ class World(
         refs[c.seq] = c
         lastSeq = c.seq
         mutableEffects[c.seq] = effect
-        updateHolders(c, g, joint)
+        landBefore?.let { updateHolders(c, g, it) }
         mutableTimeline += TimelineEntry(c.acceptedAtMs, territory.areasM2.toMap(), bonus(approvalsIn))
         keeper?.add(c, g, joint, territory)
         return effect
     }
 
-    /** Sets the holder of each landmark whose point claim [c] (parsed as [g], joint by [joint]) covers. */
+    /**
+     * Sets the holder of each landmark claim [c] (parsed as [g], just applied; the land per owner set before it in
+     * [landBefore]) may have changed: those whose box meets the claim (land changes hands only there), and those held
+     * or tied for by an owner set whose land the claim rewrote (a gain elsewhere turns a tie, and snap rounding may
+     * move a border far from the claim by a centimetre).
+     */
     private fun updateHolders(
         c: ClaimDto,
         g: MultiPolygon,
-        joint: JointTarget?,
+        landBefore: Map<OwnerSet, MultiPolygon>,
     ) {
-        if (approvals.isEmpty()) return
         val envelope = g.envelopeInternal
-        val candidates = approvals.indices.filter { envelope.covers(approvals[it].lon, approvals[it].lat) }
-        if (candidates.isEmpty()) return
-        // Prepared once per claim (and per group land), so each point test is an indexed lookup
-        val claim = PreparedGeometryFactory.prepare(g)
-        val union = lazy { joint?.let { PreparedGeometryFactory.prepare(it.union) } }
-        for (k in candidates) {
-            val pt = landmarkPoints[k]
-            if (!claim.covers(pt)) continue
-            val shared =
-                joint?.takeIf { j -> j.union.envelopeInternal.covers(pt.x, pt.y) && union.value?.covers(pt) == true }
-            val owners = shared?.owners ?: OwnerSet.solo(c.playerId)
-            // The same holder claiming it again keeps it since the first time
-            if (holders.put(k, owners) != owners) heldFrom[k] = c.acceptedAtMs
+        val changed = HashSet<OwnerSet>()
+        for ((owners, land) in territory.byOwner) if (landBefore[owners] !== land) changed += owners
+        for (owners in landBefore.keys) if (owners !in territory.byOwner) changed += owners
+        val claim = lazy { PreparedGeometryFactory.prepare(g) }
+        for (k in approvals.indices) {
+            val box = landmarkPoints[k].envelope
+            val near = box.intersects(envelope) && claim.value.intersects(landmarkBoxes[k])
+            val touched = holders[k]?.let { it in changed } == true || tied[k]?.any { it in changed } == true
+            if (!near && !touched) continue
+            val (owners, ties) = nearestOwners(territory, landmarkPoints[k])
+            if (ties.size > 1) tied[k] = ties else tied.remove(k)
+            val before = if (owners == null) holders.remove(k) else holders.put(k, owners)
+            // The same holder staying keeps it since the first time
+            if (before == owners) continue
+            if (owners != null) heldFrom[k] = c.acceptedAtMs else heldFrom.remove(k)
+            holdingLog?.getOrPut(k) { ArrayList() }?.let { log ->
+                val last = log.lastOrNull()
+                if (last != null && last.untilSeq == null) {
+                    log[log.size - 1] = last.copy(untilSeq = c.seq, untilMs = c.acceptedAtMs)
+                }
+                if (owners != null) log += Holding(owners, c.seq, c.acceptedAtMs, c.seq)
+            }
         }
     }
 
     /**
      * The holder of each landmark by id, as of the claims applied so far, by the same rule as the bonus (see [World]);
-     * a landmark nobody holds is absent. The holder holds it since the later of the claim that gave them its point and
-     * its approval.
+     * a landmark nobody holds is absent. The holder holds it since the later of the claim that made them its holder
+     * and its approval.
      */
     fun landmarkHolders(): Map<String, LandmarkHolder> =
         holders.entries.associate { (k, owners) ->
@@ -271,10 +299,44 @@ class World(
     /** The history of the claims applied so far, a copy later claims do not change. Needs a [CheckpointPolicy]. */
     fun history(): WorldHistory {
         val k = checkNotNull(keeper) { "a world without a checkpoint policy keeps no history" }
-        return k.history(HashMap(rootOfMember))
+        val holdings = HashMap<String, List<Holding>>()
+        for (i in approvals.indices) holdings[approvals[i].id] = holdingLog?.get(i)?.toList().orEmpty()
+        return k.history(HashMap(rootOfMember), holdings)
     }
 
     companion object {
+        /**
+         * Who holds the landmark at [point] in [territory]: the owners of the nearest land within its reach (see
+         * [World]), null for nobody, and all owners at that least distance (the holder among them).
+         */
+        internal fun nearestOwners(
+            territory: Territory,
+            point: NearPoint,
+        ): Pair<OwnerSet?, List<OwnerSet>> {
+            var best: OwnerSet? = null
+            var bestMm = Long.MAX_VALUE
+            var bestGain = Long.MIN_VALUE
+            val ties = ArrayList<OwnerSet>()
+            // In key order, so the first by key wins a tie of gains too
+            for ((owners, land) in territory.byOwner) {
+                val mm = point.distanceMm(land) ?: continue
+                val gain = territory.lastGainSeq(owners)
+                if (mm < bestMm) {
+                    ties.clear()
+                    best = owners
+                    bestMm = mm
+                    bestGain = gain
+                } else if (mm == bestMm && gain > bestGain) {
+                    best = owners
+                    bestGain = gain
+                } else if (mm > bestMm) {
+                    continue
+                }
+                ties += owners
+            }
+            return best to ties
+        }
+
         /**
          * Replays [claims] in seq order with the link events [links] (see [LinkEvents]) and the approved [landmarks],
          * keeping history by the [checkpoints] policy when given.

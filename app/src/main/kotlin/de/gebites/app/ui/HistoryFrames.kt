@@ -22,15 +22,17 @@ import kotlinx.coroutines.yield
 import java.util.concurrent.atomic.AtomicReference
 
 /**
- * The approved ones of [landmarks] with who held each one's point over all of [history]: worked out once, when a frame
- * first needs it (off the main thread), so each frame only looks its holder up by binary search (see
- * [LandmarkHolder.at]).
+ * The approved ones of [landmarks] with who held each one over all of [history] (as the world kept it when it
+ * replayed, see [WorldHistory.landmarkHoldings]): looked up once, when a frame first needs it, so each frame only
+ * looks its holder up by binary search (see [LandmarkHolder.at]).
  */
 internal class LandmarkHistory(
     val history: WorldHistory,
     landmarks: List<LandmarkDto>,
 ) {
-    val approved: List<LandmarkDto> = landmarks.filter { it.approvedAtMs != null }
+    /** Those approved, and known to [history] (a newer approval shows once the log is replayed with it). */
+    val approved: List<LandmarkDto> =
+        landmarks.filter { it.approvedAtMs != null && it.id in history.landmarkIds }
 
     /** How often the holdings were worked out (once at most), for the tests. */
     @Volatile
@@ -39,7 +41,7 @@ internal class LandmarkHistory(
 
     private val holdings: Map<String, List<Holding>> by lazy {
         builds++
-        approved.associate { it.id to history.pointHistory(it.lon, it.lat) }
+        approved.associate { it.id to history.landmarkHoldings(it.id) }
     }
 
     /** The ids of the landmarks approved by the minute [atMs] (a landmark shows from the minute of its approval). */

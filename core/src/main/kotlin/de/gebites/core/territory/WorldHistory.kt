@@ -45,8 +45,10 @@ data class CheckpointPolicy(
 }
 
 /**
- * Who held a point from claim [fromSeq] (accepted at [fromMs]) on; [lastSeq] is the latest claim of that holding
- * that covers the point. [untilSeq] and [untilMs] name the claim that ended it, null while it still holds.
+ * Who held a point or a landmark from claim [fromSeq] (accepted at [fromMs]) on. For a point, [lastSeq] is the latest
+ * claim of that holding that covers it; for a landmark it is [fromSeq]. [untilSeq] and [untilMs] name the claim that
+ * ended it, null while it still holds. A landmark's next holding may start later than the last one ended (nobody held
+ * it in between).
  */
 data class Holding(
     val owners: OwnerSet,
@@ -75,6 +77,7 @@ class WorldHistory internal constructor(
     private val jointTargets: Map<Long, JointTarget>,
     private val roots: Map<Long, Long>,
     private val checkpoints: List<Checkpoint>,
+    private val landmarks: Map<String, List<Holding>> = emptyMap(),
 ) {
     /** The number of applied claims. */
     val size: Int get() = applied.size
@@ -141,6 +144,27 @@ class WorldHistory internal constructor(
             }
         }
         return out
+    }
+
+    /** The ids of the landmarks the world was replayed with: only these have [landmarkHoldings]. */
+    val landmarkIds: Set<String> get() = landmarks.keys
+
+    /**
+     * Who held landmark [id] among the first [upTo] claims, oldest first, by the rule of [World] (the nearest land
+     * within reach): kept by the world as it replayed, so empty for a landmark it was not replayed with. A holding that
+     * ended after those claims is open.
+     */
+    fun landmarkHoldings(
+        id: String,
+        upTo: Int = size,
+    ): List<Holding> {
+        val all = landmarks[id].orEmpty()
+        if (upTo >= size) return all
+        if (upTo <= 0) return emptyList()
+        val last = seqAt(upTo - 1)
+        return all
+            .filter { it.fromSeq <= last }
+            .map { if (it.untilSeq != null && it.untilSeq > last) it.copy(untilSeq = null, untilMs = null) else it }
     }
 
     /**
@@ -336,7 +360,10 @@ internal class CheckpointKeeper(
         }
     }
 
-    fun history(roots: Map<Long, Long>): WorldHistory {
+    fun history(
+        roots: Map<Long, Long>,
+        landmarks: Map<String, List<Holding>>,
+    ): WorldHistory {
         val minutes = LongArray(applied.size)
         var last = Long.MIN_VALUE
         for (i in applied.indices) {
@@ -350,6 +377,7 @@ internal class CheckpointKeeper(
             HashMap(jointTargets),
             roots,
             checkpoints.toList(),
+            landmarks,
         )
     }
 }

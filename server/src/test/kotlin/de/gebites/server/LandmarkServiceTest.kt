@@ -7,6 +7,7 @@ import de.gebites.core.api.LandmarkState
 import de.gebites.core.api.LandmarkVoteDto
 import de.gebites.core.api.LinkEventDto
 import de.gebites.core.api.RegisterRequest
+import de.gebites.core.geo.GeoCodec
 import de.gebites.core.geo.LocalProjection
 import de.gebites.core.landmark.LandmarkPoint
 import de.gebites.core.landmark.Landmarks
@@ -313,6 +314,8 @@ class LandmarkServiceTest {
             }
         }
 
+        fun holder(id: String): String? = world.landmarkHolders()[id]?.owners?.key
+
         fun points(now: Long): Map<String, Long> =
             Scoring.standings(world.timeline, Season.of(now), now).rows.associate { it.playerId to it.points }
     }
@@ -356,5 +359,22 @@ class LandmarkServiceTest {
         s.deleteRun(bob, bobs.runId)
         agree("deleted")
         assertTrue(phone.points(now).getValue(ann.id) > 0)
+        // Cat's and Dan's land 30 m apart, and a landmark half way: equally near, Dan's land newer
+        val cats = assertNotNull(s.upload(cat, upload(square(1_000.0))).claim)
+        now += 60_000
+        val dans = assertNotNull(s.upload(dan, upload(square(1_230.0))).claim)
+        val catEast = GeoCodec.fromCoords(cats.coordinates).envelopeInternal.maxX
+        val danWest = GeoCodec.fromCoords(dans.coordinates).envelopeInternal.minX
+        val between =
+            LandmarkProposal(UUID.randomUUID().toString(), "Gap", "gate", (catEast + danWest) / 2, proj.lat(100.0))
+        val near = s.proposeLandmark(ann, between)
+        s.voteLandmark(bob, near.id, true)
+        s.voteLandmark(dan, near.id, true)
+        agree("equally near")
+        assertEquals(dan.id, phone.holder(near.id))
+        // Dan deletes his run: Cat's land is the nearest left
+        s.deleteRun(dan, dans.runId)
+        agree("the next nearest")
+        assertEquals(cat.id, phone.holder(near.id))
     }
 }

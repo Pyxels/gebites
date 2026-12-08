@@ -145,11 +145,11 @@ with its own leaderboard.
 
 18. A landmark is a point on the map with a name (1 to 40 characters) and an
     icon from a fixed set shipped with the app (an icon the app does not know
-    shows a fallback). Whoever holds the land at its point earns a bonus as if
-    they held 20 ha more: 20 points per day, accrued to the minute like land.
-    Every co-owner of co-owned land gets the full bonus, as with the land
-    itself; a point nobody holds earns nobody anything. A landmark is never
-    moved; changing one means a new proposal.
+    shows a fallback). Its holder earns a bonus as if they held 20 ha more:
+    20 points per day, accrued to the minute like land. Every co-owner of
+    co-owned land gets the full bonus, as with the land itself; a landmark
+    nobody holds earns nobody anything. A landmark is never moved; changing
+    one means a new proposal.
 19. Players propose landmarks. A proposal needs yes votes from 2 players
     other than the proposer, who cannot vote. Each player has one vote and may
     change it while the proposal is pending; a no vote does not end it. The
@@ -162,11 +162,21 @@ with its own leaderboard.
     server's clock steps back. The server enforces all of it. A player the
     admin removes loses their pending proposals and their votes on pending
     ones; approved landmarks stay.
-20. The landmark goes with the land at its point: a claim that takes that
-    land takes the landmark, and disputes, joins and deletions move it as they
-    move the land, from the start. An approval always falls in the current
-    season, so a final season never changes (rule 6). Phone and server score
-    it with the same code, so they show the same standings.
+20. At any moment a landmark's holder is whoever's land is nearest to its
+    point (a solo player, or the co-owners of co-owned land), if that land is
+    within 25 m; land covering the point is 0 m away, so it always wins.
+    Distances count in whole millimetres, rounded down. Of lands equally near
+    (such as two whose shared border runs through the point) the one that
+    gained land last wins. With no land within 25 m nobody
+    holds it. So a loop that passes by within 25 m takes it without enclosing
+    the point, and a pin on the edge of a loop does not hang on GPS jitter.
+    The holder follows the current land: a claim that brings land nearer than
+    the holder's takes the landmark, and losing land hands it to the next
+    nearest land within 25 m, or to nobody. Disputes, joins and deletions move
+    it as they move the land, from the start. The holder holds it since they
+    became its holder (or its approval, if later). An approval always falls
+    in the current season, so a final season never changes (rule 6). Phone
+    and server score it with the same code, so they show the same standings.
 
 ## Screens
 
@@ -211,8 +221,8 @@ with its own leaderboard.
   pending proposals do not show. Landmarks always show, above the land and
   its badges, which give way to them; zoomed out they shrink. A tap on one
   opens its card: icon, name, "Proposed by X", "Held by Y since" the time Y
-  got its point (the claim that gave it to them, or its approval when they
-  held it already) or "Nobody holds it yet", and "+20 ha while held". Close,
+  became its holder (the claim that made their land the nearest, or its
+  approval when they held it already) or "Nobody holds it yet", and "+20 ha while held". Close,
   Back or a tap elsewhere closes it; it never shows with the land story or
   the player view. A long press on the map (no card open) or "Propose a
   landmark" on a landmark's card opens picking mode, with a player who has 3
@@ -226,8 +236,8 @@ with its own leaderboard.
   location" (with location permission), Cancel (Back too) and "Place here"
   (only where allowed) are at the bottom. "Place here" opens a sheet: the
   name (1 to 40 characters, cleaned as the server does), a grid of the icons,
-  "Two other players must approve it within 7 days. Then whoever holds the
-  land here scores +20 ha.", Cancel and Propose. Propose sends it at once
+  "Two other players must approve it within 7 days. Then whoever's land is
+  nearest, within 25 m, scores +20 ha.", Cancel and Propose. Propose sends it at once
   (nothing is queued; Cancel works while it waits). Taken, the sheet and
   picking close with "Proposed <name>. Waiting for 2 approvals." (the name
   as stored) and a sync follows; refused (too close by now, too many
@@ -248,7 +258,7 @@ with its own leaderboard.
   Reject. A vote shows at once ("Sending your vote…", then the card moves
   below the open ones as "You approved" or "You rejected", with "Reject
   instead" or "Approve instead" while it is pending); the deciding second yes
-  says "Approved! It now counts for whoever holds the land there." and the
+  says "Approved! It now counts for whoever's land is nearest." and the
   landmark counts in the scores at once. A refusal (approved or expired
   meanwhile, gone) or no answer says so; nothing is queued. "All landmarks":
   the approved ones with icon, name and holder since when in the holder's
