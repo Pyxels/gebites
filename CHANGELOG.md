@@ -1,5 +1,28 @@
 # Changelog
 
+## [0.5.0](https://github.com/Pyxels/gebites/compare/v0.4.1...v0.5.0) (2026-12-08)
+
+
+### ⚠ BREAKING CHANGES
+
+* **api:** add landmarks that score a bonus for whoever holds them
+
+### Features
+
+* **api:** add landmarks that score a bonus for whoever holds them ([791a29f](https://github.com/Pyxels/gebites/commit/791a29fd27b333c3762927dfa61f8b25591976c8))
+* **history:** mark claims on the slider and step between them ([08f7c17](https://github.com/Pyxels/gebites/commit/08f7c176f5a67a98fc9d81541c66c4f2b2fddd22))
+* **landmarks:** give a landmark to the nearest land within 25 m ([10f6b5c](https://github.com/Pyxels/gebites/commit/10f6b5cbc7c31444136a87f4cb45aecad2b5e7bc))
+* **landmarks:** list landmarks and vote on proposals ([9e79186](https://github.com/Pyxels/gebites/commit/9e79186d0cc22f94489876d48b403e23e8a30cda))
+* **landmarks:** propose a landmark from the map ([d1a1b27](https://github.com/Pyxels/gebites/commit/d1a1b279bc8138ca986e04c415b6c6eab3f80706))
+* **map:** open a player's view from their badge or standings row ([d7875ba](https://github.com/Pyxels/gebites/commit/d7875bab3b3754e6edd638713a9b7c6979b3a716))
+* **map:** show landmarks in their holder's colour ([1c53f3d](https://github.com/Pyxels/gebites/commit/1c53f3de1105c6315535190847b03b25943ae774))
+* **standings:** graph each player's points over the month ([7d457d0](https://github.com/Pyxels/gebites/commit/7d457d0a27bbb78264d27b67e2dcef6b0dde5b88))
+
+
+### Bug Fixes
+
+* **map:** leave the lost-land dashes off land borders ([8c5a91d](https://github.com/Pyxels/gebites/commit/8c5a91d43564a6c434ea3232c3bea144d4a341a4))
+
 ## [0.4.1](https://github.com/Pyxels/gebites/compare/v0.4.0...v0.4.1) (2026-12-08)
 
 
