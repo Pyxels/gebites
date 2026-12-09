@@ -3,6 +3,7 @@ package de.gebites.server
 import de.gebites.core.GebitesJson
 import de.gebites.core.api.ApiLimits
 import de.gebites.core.api.ClaimDto
+import de.gebites.core.api.CloseRunResult
 import de.gebites.core.api.ColorChange
 import de.gebites.core.api.ColorUsageDto
 import de.gebites.core.api.DeleteRunResult
@@ -106,6 +107,13 @@ fun Application.module(
                     val player = call.requirePlayer(service)
                     val id = call.parameters["id"].orEmpty()
                     blocking { service.deleteRun(player, id) }
+                }
+            }
+            post("/runs/{id}/close") {
+                call.api(CloseRunResult.serializer()) {
+                    val player = call.requirePlayer(service)
+                    val id = call.parameters["id"].orEmpty()
+                    blocking { service.closeRun(player, id) }
                 }
             }
             get("/claims") {

@@ -138,6 +138,26 @@ class AdminTest {
     }
 
     @Test
+    fun removeRetractsBothClaimsOfAClosedRun() {
+        val s = service()
+        val ann = s.register(RegisterRequest("Ann", 0, "code"))
+        val a = assertNotNull(s.authenticate(ann.token))
+        val run = upload(lateStart())
+        s.upload(a, run)
+        val closing = s.closeRun(a, run.id).claim
+        s.upload(a, upload(square(1_000.0)))
+        val (status, out) = admin("remove", "Ann")
+        assertEquals(0, status, out)
+        assertTrue("2 runs deleted" in out, out)
+        val t = service()
+        assertEquals(setOf(closing.seq, closing.seq + 1), t.linksAfter(0).map { it.claimSeq }.toSet())
+        assertTrue(t.claimsAfter(0).all { it.retracted })
+        now += 60_000
+        val row = t.standings().rows.single()
+        assertEquals(0.0, row.areaM2)
+    }
+
+    @Test
     fun removeWithdrawsPendingLandmarksAndKeepsApprovedOnes() {
         val s = service()
         val p = LocalProjection(52.5, 13.4)

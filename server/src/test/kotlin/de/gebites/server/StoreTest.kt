@@ -384,6 +384,65 @@ class StoreTest {
     }
 
     @Test
+    fun version8IsMigrated() {
+        Store.open(path).use { store ->
+            store.insertPlayer(player, token("hash"))
+            store.insertPlayer(PlayerRow("p2", "Bob", 1, 2), token("h2", "p2"))
+            store.insertRun(run("r1"), ClaimInsert(5, "[]"))
+            store.insertRun(run("r2").copy(playerId = "p2"), ClaimInsert(6, "[]", 1, "together"))
+            store.insertLinkEvent("void", 2, null, "p2", 7)
+            store.insertJoinRequest(JoinRequestRow("q1", "p2", 2, "p1", 1, 8, "open"))
+            // Back to version 8: one claim per run (an inline UNIQUE), no closing marker; the counter ran ahead
+            store.execute("PRAGMA foreign_keys=OFF")
+            store.execute(
+                """
+                CREATE TABLE claims_v8(seq INTEGER PRIMARY KEY AUTOINCREMENT,
+                  player_id TEXT NOT NULL REFERENCES players(id), run_id TEXT NOT NULL UNIQUE REFERENCES runs(id),
+                  accepted_at INTEGER NOT NULL, geometry_json TEXT NOT NULL, joint_with INTEGER REFERENCES claims(seq),
+                  joint_kind TEXT)
+                """.trimIndent(),
+            )
+            store.execute(
+                "INSERT INTO claims_v8 SELECT seq, player_id, run_id, accepted_at, geometry_json, joint_with, " +
+                    "joint_kind FROM claims",
+            )
+            store.execute("DROP TABLE claims")
+            store.execute("ALTER TABLE claims_v8 RENAME TO claims")
+            store.execute("UPDATE sqlite_sequence SET seq = 10 WHERE name = 'claims'")
+            store.execute("PRAGMA foreign_keys=ON")
+            store.execute("PRAGMA user_version = 8")
+        }
+        Store.open(path).use { store ->
+            assertEquals("${Store.SCHEMA_VERSION}", store.scalar("PRAGMA user_version"))
+            assertEquals(
+                listOf(ClaimRow(1, "p1", "r1", 5, "[]"), ClaimRow(2, "p2", "r2", 6, "[]", 1, "together")),
+                store.loadClaims(),
+            )
+            assertEquals(listOf(LinkEventDto(1, "void", 2, null, "p2", 7)), store.loadLinkEvents())
+            assertEquals(listOf(JoinRequestRow("q1", "p2", 2, "p1", 1, 8, "open")), store.loadJoinRequests())
+            assertEquals("0", store.scalar("SELECT count(*) FROM pragma_foreign_key_check"))
+            assertEquals("0", store.scalar("SELECT count(*) FROM sqlite_master WHERE name = 'claims_new'"))
+            // References are live and point at the new table
+            assertFailsWith<SQLException> { store.insertLinkEvent("void", 99, null, "p1", 9) }
+            // The counter carried over: no seq is given twice
+            assertEquals(11L, store.insertRun(run("r3"), ClaimInsert(9, "[]")))
+            assertEquals(12L, store.insertClosingClaim("r1", "p1", 10, "[]"))
+            // One closing claim and one own claim per run
+            assertFailsWith<SQLException> { store.insertClosingClaim("r1", "p1", 11, "[]") }
+            assertFailsWith<SQLException> {
+                store.execute(
+                    "INSERT INTO claims(player_id, run_id, accepted_at, geometry_json) VALUES ('p1', 'r1', 11, '[]')",
+                )
+            }
+            assertEquals(ClaimRow(12, "p1", "r1", 10, "[]", closing = true), store.loadClaims().last())
+            assertEquals(listOf("r1" to listOf(1L, 12L), "r3" to listOf(11L)), store.liveRunsOf("p1"))
+            assertEquals(listOf(2L, 3L), store.deleteRun("r1", listOf(1, 12), "p1", 12))
+            assertEquals(listOf("r3" to listOf(11L)), store.liveRunsOf("p1"))
+        }
+        assertTrue(Store.migrationCopy(path, 8).isFile)
+    }
+
+    @Test
     fun landmarksKeepTheirLatestVoteAndApproval() {
         Store.open(path).use { store ->
             store.insertPlayer(player, token("hash"))
@@ -433,8 +492,8 @@ class StoreTest {
         Store.open(path).use { store ->
             assertEquals("${Store.SCHEMA_VERSION}", store.scalar("PRAGMA user_version"))
             assertEquals(RunRef("p1", 1, 3, null), store.findRunRef("r1"))
-            assertEquals(1L, store.deleteRun("r1", 1, "p1", 20))
-            assertNull(store.deleteRun("r2", null, "p1", 21))
+            assertEquals(listOf(1L), store.deleteRun("r1", listOf(1), "p1", 20))
+            assertEquals(emptyList(), store.deleteRun("r2", emptyList(), "p1", 21))
         }
         Store.open(path).use { store ->
             assertEquals(RunRef("p1", 1, 3, 20), store.findRunRef("r1"))
@@ -452,13 +511,13 @@ class StoreTest {
             store.insertRun(run("r1"), ClaimInsert(5, "[]"))
             store.insertJoinRequest(JoinRequestRow("q1", "p1", 1, "p1", 1, 10, "open"))
             // A second delete finds no undeleted run and writes nothing
-            store.deleteRun("r1", 1, "p1", 20, listOf("q1"))
-            assertFailsWith<IllegalStateException> { store.deleteRun("r1", 1, "p1", 21) }
+            store.deleteRun("r1", listOf(1), "p1", 20, listOf("q1"))
+            assertFailsWith<IllegalStateException> { store.deleteRun("r1", listOf(1), "p1", 21) }
             assertEquals(1, store.loadLinkEvents().size)
             assertEquals("expired", store.loadJoinRequests().single().status)
             // An unknown request rolls the whole delete back
             store.insertRun(run("r2"), ClaimInsert(6, "[]"))
-            assertFailsWith<IllegalStateException> { store.deleteRun("r2", 2, "p1", 22, listOf("nope")) }
+            assertFailsWith<IllegalStateException> { store.deleteRun("r2", listOf(2), "p1", 22, listOf("nope")) }
             assertNull(store.findRunRef("r2")?.deletedAtMs)
             assertEquals(1, store.loadLinkEvents().size)
         }

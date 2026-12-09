@@ -99,7 +99,8 @@ data class DeleteRunResult(
 )
 
 /**
- * `POST /api/v1/runs/{id}/close`: the loop of run [runId] closed by hand (rule 21); the same answer when asked again.
+ * `POST /api/v1/runs/{id}/close`: the loop of run [runId] closed by hand (rule 21). Asked again, the same [claim];
+ * the other values are worked out anew then.
  * [claim] is the closing claim ([ClaimDto.closing]), [loops] the loops the line back closed, [lineM] that line's
  * length; the rest is the claim's effect as in [UploadResult].
  */

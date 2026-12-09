@@ -21,11 +21,11 @@ import java.security.SecureRandom
  * - `handover <player> [hours]`: prints a one-time code. For the next [hours] (default 1), registering on a new phone
  *   with the player's name and that code in place of the invite code gets this player (with its land and points),
  *   once. Only the code's SHA-256 is stored.
- * - `remove <player>`: signs the player out and deletes all their runs, as if each was deleted in the app: their land
- *   goes back to whoever held it before, from the start. Their pending landmark proposals and their votes on pending
- *   proposals are withdrawn; approved landmarks they proposed stay. The player stays listed with 0 points. The world
- *   is replayed (with the approved landmarks) before the commit, so a removal the server could not replay at its next
- *   start is not stored.
+ * - `remove <player>`: signs the player out and deletes all their runs, as if each was deleted in the app (a run
+ *   closed by hand with both its claims): their land goes back to whoever held it before, from the start. Their
+ *   pending landmark proposals and their votes on pending proposals are withdrawn; approved landmarks they proposed
+ *   stay. The player stays listed with 0 points. The world is replayed (with the approved landmarks) before the
+ *   commit, so a removal the server could not replay at its next start is not stored.
  *
  * [replay] builds the world as the server does at start ([World.replay] with the approved landmarks; tests inject
  * failures).
@@ -127,9 +127,9 @@ class Admin(
         try {
             store.transaction {
                 store.deleteTokens(player.id)
-                for ((runId, seq) in runs) {
-                    val close = seq?.let(store::openJoinRequestsOf).orEmpty()
-                    store.deleteRun(runId, seq, player.id, now, close)
+                for ((runId, seqs) in runs) {
+                    val close = seqs.flatMap(store::openJoinRequestsOf).distinct()
+                    store.deleteRun(runId, seqs, player.id, now, close)
                 }
                 proposals = store.removePendingLandmarksOf(player.id, now - Landmarks.EXPIRES_AFTER_MS)
                 // What the server replays at its next start, checked before the commit

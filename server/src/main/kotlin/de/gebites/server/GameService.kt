@@ -6,6 +6,8 @@ import de.gebites.core.RunDeletion
 import de.gebites.core.TrackPoint
 import de.gebites.core.api.ApiLimits
 import de.gebites.core.api.ClaimDto
+import de.gebites.core.api.CloseRefusals
+import de.gebites.core.api.CloseRunResult
 import de.gebites.core.api.ColorUsageDto
 import de.gebites.core.api.DeleteRunResult
 import de.gebites.core.api.JoinRequestDto
@@ -25,6 +27,7 @@ import de.gebites.core.api.StandingsDto
 import de.gebites.core.api.UploadResult
 import de.gebites.core.api.nameKey
 import de.gebites.core.api.normalizeName
+import de.gebites.core.geo.Geo
 import de.gebites.core.geo.GeoCodec
 import de.gebites.core.geo.MultiPolygonCoords
 import de.gebites.core.imports.Imports
@@ -35,7 +38,9 @@ import de.gebites.core.joint.LinkEvents
 import de.gebites.core.joint.MatchTrack
 import de.gebites.core.landmark.LandmarkPoint
 import de.gebites.core.landmark.Landmarks
+import de.gebites.core.loop.LoopClosing
 import de.gebites.core.loop.LoopDetector
+import de.gebites.core.loop.RunClosing
 import de.gebites.core.score.Scoring
 import de.gebites.core.score.Season
 import de.gebites.core.territory.ClaimEffect
@@ -81,6 +86,9 @@ const val EXIT_DIVERGED = 70
  * (in production it halts the process, so the restart replays the database; tests inject their own). A link event is
  * replayed before it is committed instead ([appendLink]), so one that cannot be applied is never stored.
  *
+ * Closing a run by hand (rule 21, [closeRun]) adds a second claim to a run, marked [ClaimDto.closing]: [claimByRun]
+ * holds the runs' own claims, [closeByRun] their closing claims.
+ *
  * Landmarks: players propose them and vote on the proposals ([proposeLandmark], [voteLandmark]); an approval replays
  * the world with the approved landmarks before it is committed, as a link event does, since it changes the scores.
  *
@@ -106,7 +114,16 @@ class GameService(
     /** Players allowed to register again on another phone, until when (see [handOver]). */
     private val handovers = HashMap<String, Handover>()
     private val claims = ArrayList<ClaimDto>()
+
+    /** The run's own claim (the one its upload made) by run id. */
     private val claimByRun = HashMap<String, ClaimDto>()
+
+    /** The closing claim (rule 21) by run id, for runs closed by hand. */
+    private val closeByRun = HashMap<String, ClaimDto>()
+
+    /** For tests: runs in [closeRun] between its two lock sections, where another call may come in. */
+    internal var betweenCloseLocks: () -> Unit = {}
+
     private val links = ArrayList<LinkEventDto>()
 
     /** Join requests by id, oldest first. */
@@ -129,7 +146,7 @@ class GameService(
         store.loadHandovers().forEach { handovers[it.playerId] = it }
         store.loadClaims().map(::claimDto).forEach { dto ->
             claims += dto
-            claimByRun[dto.runId] = dto
+            byRun(dto)[dto.runId] = dto
         }
         links += store.loadLinkEvents()
         store.loadJoinRequests().forEach { requests[it.id] = it }
@@ -171,8 +188,12 @@ class GameService(
         val claim =
             claims.getOrNull(hi - 1)
                 ?: return "Replaying ${links.size} link events without claims fails: ${e.message}"
-        return "Replay fails at claim seq ${claim.seq} (run ${claim.runId}, player ${claim.playerId}): ${e.message}"
+        val what = if (claim.closing) "closing claim" else "claim"
+        return "Replay fails at $what seq ${claim.seq} (run ${claim.runId}, player ${claim.playerId}): ${e.message}"
     }
+
+    /** Where [claim] is kept by its run: [closeByRun] for a closing claim, else [claimByRun]. */
+    private fun byRun(claim: ClaimDto): HashMap<String, ClaimDto> = if (claim.closing) closeByRun else claimByRun
 
     /**
      * Registers a player. [remote] (the client address) counts wrong invite codes ([InviteLimits]): too many are 429
@@ -489,10 +510,11 @@ class GameService(
 
     /**
      * Deletes [player]'s run [runId] for good (rule 15): the run is marked deleted, so uploading it again returns
-     * `deleted`, and its claim, if it had one, is retracted by a `retract` link event. Its track and its claim's land
-     * are blanked: `/claims` serves the claim marked [ClaimDto.retracted] without coordinates. Replay then skips the claim from
-     * the start: the land goes back to whoever held it, points are recomputed, and a group it was the root of falls
-     * apart (its members count as solo). Open join requests for the claim are closed. Allowed within
+     * `deleted`, and its claim, if it had one, and its closing claim (rule 21), if it was closed by hand, are retracted
+     * by `retract` link events, in one transaction. Its track and its claims' land are blanked: `/claims` serves them
+     * marked [ClaimDto.retracted] without coordinates. Replay then skips them from the start: the land goes back to
+     * whoever held it, points are recomputed, and a group its claim was the root of falls apart (its members count as
+     * solo). Open join requests for its claim are closed (a closing claim has none). Allowed within
      * [ApiLimits.DELETE_WINDOW_MS] of the upload and until its season is final ([RunDeletion]). Idempotent: a run
      * deleted already returns the same answer. 404 `no_run` (unknown, or another player's), 409 `delete_closed`.
      */
@@ -503,8 +525,9 @@ class GameService(
         lock.withLock {
             val run = store.findRunRef(runId)
             if (run == null || run.playerId != player.id) throw ApiException(404, "no_run", "No such run of yours")
-            val claim = claimByRun[runId]
-            run.deletedAtMs?.let { return@withLock DeleteRunResult(runId, it, claim?.seq) }
+            val own = claimByRun[runId]
+            val closing = closeByRun[runId]
+            run.deletedAtMs?.let { return@withLock DeleteRunResult(runId, it, own?.seq, closing?.seq) }
             val now = clock()
             if (!RunDeletion.isOpen(run.uploadedAtMs, now)) {
                 throw ApiException(
@@ -515,72 +538,201 @@ class GameService(
             }
             expireRequests(now)
             val close =
-                if (claim == null) {
+                if (own == null) {
                     emptyList()
                 } else {
                     requests.values
                         .filter {
-                            it.status == JoinStatus.OPEN && (it.fromClaim == claim.seq || it.toClaim == claim.seq)
+                            it.status == JoinStatus.OPEN && (it.fromClaim == own.seq || it.toClaim == own.seq)
                         }.map { it.id }
                 }
-            if (claim == null) {
-                store.deleteRun(runId, null, player.id, now, close)
+            val retract = listOfNotNull(own, closing)
+            if (retract.isEmpty()) {
+                store.deleteRun(runId, emptyList(), player.id, now, close)
             } else {
-                // Nobody gets its land any more: served blank and marked, as after a restart
-                val blank = claim.copy(coordinates = emptyList(), retracted = true)
-                val index = claims.indexOfFirst { it.seq == claim.seq }
-                val next = ArrayList(claims).also { it[index] = blank }
-                appendLink(next) {
-                    val seq = checkNotNull(store.deleteRun(runId, claim.seq, player.id, now, close))
-                    LinkEventDto(seq, LinkEvents.RETRACT, claim.seq, null, player.id, now)
+                // Nobody gets their land any more: served blank and marked, as after a restart
+                val blanks = retract.map { it.copy(coordinates = emptyList(), retracted = true) }
+                val indices = retract.map { c -> claims.indexOfFirst { it.seq == c.seq } }
+                val next = ArrayList(claims).also { list -> indices.zip(blanks).forEach { (i, b) -> list[i] = b } }
+                appendLinks(next) {
+                    val seqs = store.deleteRun(runId, retract.map { it.seq }, player.id, now, close)
+                    retract.zip(seqs).map { (c, seq) ->
+                        LinkEventDto(seq, LinkEvents.RETRACT, c.seq, null, player.id, now)
+                    }
                 }
-                claims[index] = blank
-                claimByRun[runId] = blank
+                indices.zip(blanks).forEach { (i, b) ->
+                    claims[i] = b
+                    byRun(b)[runId] = b
+                }
             }
             close.forEach { id ->
                 requests[id] =
                     requests.getValue(id).copy(status = JoinStatus.EXPIRED, decidedAtMs = now)
             }
             tracks.remove(runId)
-            log.info("{} deleted run {} (claim {})", player.name, runId, claim?.seq)
-            DeleteRunResult(runId, now, claim?.seq)
+            log.info("{} deleted run {} (claim {}, closing claim {})", player.name, runId, own?.seq, closing?.seq)
+            DeleteRunResult(runId, now, own?.seq, closing?.seq)
         }
+
+    /**
+     * Closes the loop of [player]'s run [runId] by hand (rule 21): as if the run went on in a straight line from its
+     * last point back to the first point of its last part ([LoopClosing]). The land that line adds beyond the run's
+     * own stored claim becomes a new claim accepted now, marked [ClaimDto.closing] and never joint; the run's own claim
+     * stays as it was. Allowed in the window of deleting it ([RunDeletion]). Idempotent: a run closed already returns
+     * its closing claim again, also after the window; the rest of the answer is worked out anew (the loop count and the
+     * line from the stored track, the numbers from the claim's current effect), so it can differ from the first.
+     * 404 [CloseRefusals.NO_RUN] (unknown, or another player's), 409 [CloseRefusals.RUN_DELETED], 409
+     * [CloseRefusals.CLOSE_CLOSED] (window over), 422 [CloseRefusals.NOTHING_TO_CLOSE] (it ends at its start, or the
+     * line adds under 0.1 ha), 400 [CloseRefusals.BAD_RUN] (the added land is too complex to store).
+     *
+     * The replay and the geometry run outside the lock (CPU); the checks are repeated under the lock before the insert,
+     * so a deletion or another close meanwhile wins.
+     */
+    fun closeRun(
+        player: PlayerRow,
+        runId: String,
+    ): CloseRunResult {
+        val (run, ownCoords, closedAlready) =
+            lock.withLock {
+                val ref = closableRun(player, runId)
+                val done = closeByRun[runId]
+                if (done == null) checkCloseWindow(ref)
+                Triple(checkNotNull(store.findRun(runId)), claimByRun[runId]?.coordinates, done != null)
+            }
+        // CPU only, outside the lock
+        val points = GebitesJson.decodeFromString(pointsSerializer, run.trackJson)
+        val closing = LoopClosing.of(points, run.segmentStarts)
+        val coords =
+            if (closedAlready) {
+                null
+            } else {
+                val own = ownCoords?.let(GeoCodec::fromCoords) ?: Geo.EMPTY
+                // No line (it ends at its start): no closing loops, nothing added
+                val added = LoopClosing.addedLand(closing, own)
+                if (added.isEmpty) {
+                    throw ApiException(422, CloseRefusals.NOTHING_TO_CLOSE, "The line back adds no land")
+                }
+                GeoCodec.toCoords(added).also {
+                    // The same parse the world and the phones run, as for an upload
+                    try {
+                        GeoCodec.fromCoords(it)
+                    } catch (e: IllegalArgumentException) {
+                        throw ApiException(400, CloseRefusals.BAD_RUN, "The added land is too complex: ${e.message}")
+                    }
+                }
+            }
+        betweenCloseLocks()
+        return lock.withLock {
+            // Deleted or closed meanwhile
+            val ref = closableRun(player, runId)
+            closeByRun[runId]?.let { return@withLock closeResult(it, closing) }
+            checkCloseWindow(ref)
+            val geometry = checkNotNull(coords) { "run $runId lost its closing claim" }
+            val now = clock()
+            val seq = store.insertClosingClaim(runId, player.id, now, encode(geometry))
+            val dto = ClaimDto(seq, player.id, runId, now, geometry, closing = true)
+            try {
+                checkNotNull(world.apply(dto)) { "new closing claim $seq is retracted" }
+                claims += dto
+                closeByRun[runId] = dto
+            } catch (t: Throwable) {
+                // Committed but not in memory: only a restart (replay) brings the two together again
+                log.error("Closing claim {} is stored but could not be applied; stopping", seq, t)
+                onDiverged(t)
+                throw t
+            }
+            val result = closeResult(dto, closing)
+            log.info(
+                "{} closed run {} by hand: seq {}, line {} m, {} m²",
+                player.name,
+                runId,
+                seq,
+                result.lineM.toLong(),
+                result.claimM2.toLong(),
+            )
+            result
+        }
+    }
+
+    /** [player]'s run [runId], not deleted; else 404 `no_run` or 409 `run_deleted`. Call under the lock. */
+    private fun closableRun(
+        player: PlayerRow,
+        runId: String,
+    ): RunRef {
+        val run = store.findRunRef(runId)
+        if (run == null || run.playerId != player.id) {
+            throw ApiException(404, CloseRefusals.NO_RUN, "No such run of yours")
+        }
+        if (run.deletedAtMs != null) throw ApiException(409, CloseRefusals.RUN_DELETED, "The run was deleted")
+        return run
+    }
+
+    /** 409 `close_closed` once [run] can no longer be closed (the window of deleting it). */
+    private fun checkCloseWindow(run: RunRef) {
+        if (!RunDeletion.isOpen(run.uploadedAtMs, clock())) {
+            throw ApiException(
+                409,
+                CloseRefusals.CLOSE_CLOSED,
+                "Runs can only be closed for 7 days, until their season is final",
+            )
+        }
+    }
+
+    /** The answer for the closing claim [claim], with the loops and the line of [closing]. Call under the lock. */
+    private fun closeResult(
+        claim: ClaimDto,
+        closing: RunClosing,
+    ): CloseRunResult {
+        val effect = world.effects.getValue(claim.seq)
+        return CloseRunResult(
+            runId = claim.runId,
+            claim = claim,
+            loops = closing.closingLoops.size,
+            lineM = closing.line?.lengthM ?: 0.0,
+            claimM2 = effect.claimM2,
+            gainedM2 = effect.gainedM2,
+            takenFrom = effect.takenFrom,
+            acceptedAtMs = claim.acceptedAtMs,
+        )
+    }
 
     /** The claims deleted by their owners. */
     private fun retracted(): Set<Long> = LinkEvents.retracted(links)
 
+    /** Appends the one link event [write] stores, as [appendLinks]. Call under the lock. */
+    private fun appendLink(write: () -> LinkEventDto): LinkEventDto = appendLinks { listOf(write()) }.single()
+
     /**
-     * Appends a link event: [write] stores it (with whatever belongs to it) and returns it, in one transaction, and
-     * before the commit the world is replayed from [nextClaims] and the links with the new event. An event the replay
-     * refuses is rolled back and the call fails (500), so the database never holds an event that a restart would only
-     * refuse again. Memory (links and world) is swapped after the commit; the caller swaps its own state (claims,
-     * requests) after this returns. Call under the lock.
+     * Appends link events: [write] stores them (with whatever belongs to them) and returns them in seq order, in one
+     * transaction, and before the commit the world is replayed from [nextClaims] and the links with the new events.
+     * Events the replay refuses are rolled back and the call fails (500), so the database never holds an event that a
+     * restart would only refuse again. Memory (links and world) is swapped after the commit; the caller swaps its own
+     * state (claims, requests) after this returns. Call under the lock.
      */
-    private fun appendLink(
+    private fun appendLinks(
         nextClaims: List<ClaimDto> = claims,
-        write: () -> LinkEventDto,
-    ): LinkEventDto {
-        val (event, next) =
+        write: () -> List<LinkEventDto>,
+    ): List<LinkEventDto> {
+        val (events, next) =
             store.transaction {
-                val event = write()
+                val events = write()
                 val next =
                     try {
-                        replay(nextClaims, links + event, scored())
+                        replay(nextClaims, links + events, scored())
                     } catch (e: RuntimeException) {
                         log.error(
-                            "Link event {} ({} of claim {}) cannot be applied; not stored",
-                            event.seq,
-                            event.kind,
-                            event.claimSeq,
+                            "Link events {} ({}) cannot be applied; not stored",
+                            events.map { it.seq },
+                            events.joinToString { "${it.kind} of claim ${it.claimSeq}" },
                             e,
                         )
                         throw e
                     }
-                event to next
+                events to next
             }
-        links += event
+        links += events
         world = next
-        return event
+        return events
     }
 
     /**
@@ -897,9 +1049,9 @@ class GameService(
 
     /**
      * The group [player]'s new claim with [track] joins, if any: other players' claims accepted in the last
-     * [JointMatcher.CLAIM_WINDOW_MS] (newest first, at most [MAX_CANDIDATES]; deleted runs are skipped) are matched,
-     * groups that hold the player already are skipped. Of the groups with a match, the one with the most matched claims wins, then one
-     * with a "together" match, then the oldest. Call under the lock.
+     * [JointMatcher.CLAIM_WINDOW_MS] (newest first, at most [MAX_CANDIDATES]; deleted runs and closing claims are
+     * skipped) are matched, groups that hold the player already are skipped. Of the groups with a match, the one with
+     * the most matched claims wins, then one with a "together" match, then the oldest. Call under the lock.
      */
     private fun findJoint(
         player: PlayerRow,
@@ -912,7 +1064,8 @@ class GameService(
         for (k in claims.indices.reversed()) {
             val c = claims[k]
             if (now - c.acceptedAtMs > JointMatcher.CLAIM_WINDOW_MS) break
-            if (c.playerId == player.id || world.isRetracted(c.seq)) continue
+            // A closing claim (rule 21) is never matched; its run's own claim still is
+            if (c.playerId == player.id || c.closing || world.isRetracted(c.seq)) continue
             if (++looked > MAX_CANDIDATES) break
             val root = world.rootOf(c.seq)
             if (player.id in world.groupPlayers(root)) continue
@@ -1034,6 +1187,7 @@ internal fun claimDto(row: ClaimRow): ClaimDto {
         row.jointWith,
         row.jointKind,
         row.retracted,
+        row.closing,
     )
 }
 

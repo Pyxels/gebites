@@ -33,6 +33,13 @@ fun trackM(corners: List<Pair<Double, Double>>): List<TrackPoint> {
 fun square(dx: Double = 0.0): List<TrackPoint> =
     trackM(listOf(dx to 0.0, dx + 200.0 to 0.0, dx + 200.0 to 200.0, dx to 200.0, dx to 0.0))
 
+/**
+ * A 300 m square whose recording started 91 m into it, as when the watch started late: it closes no loop and ends
+ * 91 m from its start. Its south-west corner [dx] metres east of 52.5/13.4.
+ */
+fun lateStart(dx: Double = 0.0): List<TrackPoint> =
+    trackM(listOf(dx + 91.0 to 0.0, dx + 300.0 to 0.0, dx + 300.0 to 300.0, dx to 300.0, dx to 0.0))
+
 /** 300 m out and the same way back: no loop. */
 fun outAndBack(): List<TrackPoint> = trackM(listOf(0.0 to 0.0, 300.0 to 0.0, 0.0 to 0.0))
 

@@ -66,12 +66,15 @@ data class ClaimRow(
     val jointKind: String? = null,
     /** Its run was deleted: the claim is retracted and [geometryJson] is blanked ("[]"). */
     val retracted: Boolean = false,
+    /** It closes the loop of its run by hand (rule 21), besides the run's own claim; as in `ClaimDto`. */
+    val closing: Boolean = false,
 )
 
 /**
  * The SQLite database: one connection, plain JDBC, WAL. Blocking and not thread-safe: [GameService] serialises every
- * call. The claims table is append-only; a deleted run keeps its claim row, retracted by a link event, but its track
- * and its claim's geometry are blanked so nobody can read them any more.
+ * call. The claims table is append-only; a deleted run keeps its claim rows, retracted by link events, but its track
+ * and its claims' geometry are blanked so nobody can read them any more. A run has at most one claim of its own and
+ * one closing claim (rule 21).
  */
 class Store private constructor(
     private val connection: Connection,
@@ -152,17 +155,18 @@ class Store private constructor(
             }
 
     /**
-     * Deletes run [runId] at [atMs] in one transaction: marks the run and blanks its track, blanks the geometry of its
-     * claim [claimSeq] (when it had one) and appends a `retract` link event for it, and closes the open join requests
-     * [closeRequests] as expired. Returns the event's seq, null without a claim.
+     * Deletes run [runId] at [atMs] in one transaction: marks the run and blanks its track, blanks the geometry of each
+     * of its claims [claimSeqs] (its own first, then its closing claim) and appends a `retract` link event for each, in
+     * that order, and closes the open join requests [closeRequests] as expired. Returns the events' seqs, empty without
+     * claims.
      */
     fun deleteRun(
         runId: String,
-        claimSeq: Long?,
+        claimSeqs: List<Long>,
         playerId: String,
         atMs: Long,
         closeRequests: List<String> = emptyList(),
-    ): Long? =
+    ): List<Long> =
         transaction {
             val changed =
                 connection
@@ -176,7 +180,7 @@ class Store private constructor(
                     }
             check(changed == 1) { "no undeleted run $runId" }
             closeRequests.forEach { setJoinRequestStatus(it, "expired", atMs) }
-            claimSeq?.let { seq ->
+            claimSeqs.map { seq ->
                 val blanked =
                     connection
                         .prepareStatement(
@@ -246,11 +250,36 @@ class Store private constructor(
             }
         }
 
+    /**
+     * Inserts the closing claim (rule 21) of run [runId], which must exist; returns its seq. Fails on a run closed
+     * already (the unique index on run and marker).
+     */
+    fun insertClosingClaim(
+        runId: String,
+        playerId: String,
+        acceptedAtMs: Long,
+        geometryJson: String,
+    ): Long =
+        connection
+            .prepareStatement(
+                "INSERT INTO claims(player_id, run_id, accepted_at, geometry_json, closing) " +
+                    "VALUES (?, ?, ?, ?, 1) RETURNING seq",
+            ).use { st ->
+                st.setString(1, playerId)
+                st.setString(2, runId)
+                st.setLong(3, acceptedAtMs)
+                st.setString(4, geometryJson)
+                st.executeQuery().use { rs ->
+                    check(rs.next()) { "no seq returned" }
+                    rs.getLong(1)
+                }
+            }
+
     /** Every claim, in seq order; those of deleted runs marked retracted. */
     fun loadClaims(): List<ClaimRow> =
         query(
             "SELECT c.seq, c.player_id, c.run_id, c.accepted_at, c.geometry_json, c.joint_with, c.joint_kind, " +
-                "r.deleted_at IS NOT NULL FROM claims c JOIN runs r ON r.id = c.run_id ORDER BY c.seq",
+                "r.deleted_at IS NOT NULL, c.closing FROM claims c JOIN runs r ON r.id = c.run_id ORDER BY c.seq",
         ) {
             ClaimRow(
                 it.getLong(1),
@@ -261,6 +290,7 @@ class Store private constructor(
                 it.getLong(6).takeUnless { _ -> it.wasNull() },
                 it.getString(7),
                 it.getInt(8) != 0,
+                it.getInt(9) != 0,
             )
         }
 
@@ -498,18 +528,24 @@ class Store private constructor(
             st.executeUpdate()
         }
 
-    /** The runs of player [playerId] not deleted yet, with their claim's seq (null for a run without a loop). */
-    fun liveRunsOf(playerId: String): List<Pair<String, Long?>> =
+    /**
+     * The runs of player [playerId] not deleted yet, oldest first, with the seqs of their claims: none for a run without
+     * land, else its own claim first and its closing claim (rule 21) second.
+     */
+    fun liveRunsOf(playerId: String): List<Pair<String, List<Long>>> =
         connection
             .prepareStatement(
                 "SELECT r.id, c.seq FROM runs r LEFT JOIN claims c ON c.run_id = r.id " +
-                    "WHERE r.player_id = ? AND r.deleted_at IS NULL ORDER BY r.uploaded_at, r.id",
+                    "WHERE r.player_id = ? AND r.deleted_at IS NULL ORDER BY r.uploaded_at, r.id, c.closing",
             ).use { st ->
                 st.setString(1, playerId)
                 st.executeQuery().use { rs ->
-                    buildList {
-                        while (rs.next()) add(rs.getString(1) to rs.getLong(2).takeUnless { rs.wasNull() })
+                    val runs = LinkedHashMap<String, MutableList<Long>>()
+                    while (rs.next()) {
+                        val seqs = runs.getOrPut(rs.getString(1)) { ArrayList() }
+                        rs.getLong(2).takeUnless { rs.wasNull() }?.let(seqs::add)
                     }
+                    runs.map { (id, seqs) -> id to seqs.toList() }
                 }
             }
 
@@ -686,7 +722,7 @@ class Store private constructor(
     }
 
     companion object {
-        const val SCHEMA_VERSION = 8
+        const val SCHEMA_VERSION = 9
 
         private val log = LoggerFactory.getLogger(Store::class.java)
 
@@ -749,6 +785,22 @@ class Store private constructor(
                 """.trimIndent(),
             )
 
+        /**
+         * The claims table named [name] (the migration to version 9 builds it beside the old one): append-only, `seq`
+         * the order of the log. `joint_with` links a claim to its group's root; `closing` marks the claim that closes
+         * its run's loop by hand (rule 21), so a run has its own claim and at most one closing claim
+         * ([CLAIMS_ONE_PER_RUN]).
+         */
+        private fun claimsTable(name: String) =
+            """
+            CREATE TABLE $name(seq INTEGER PRIMARY KEY AUTOINCREMENT, player_id TEXT NOT NULL REFERENCES players(id),
+              run_id TEXT NOT NULL REFERENCES runs(id), accepted_at INTEGER NOT NULL, geometry_json TEXT NOT NULL,
+              joint_with INTEGER REFERENCES claims(seq), joint_kind TEXT, closing INTEGER NOT NULL DEFAULT 0)
+            """.trimIndent()
+
+        /** One own claim and one closing claim per run at most; also the backstop for two closes at once. */
+        private const val CLAIMS_ONE_PER_RUN = "CREATE UNIQUE INDEX claims_one_per_run ON claims(run_id, closing)"
+
         /** The statements that take the schema from version k to k + 1. */
         private val MIGRATIONS =
             mapOf(
@@ -782,6 +834,25 @@ class Store private constructor(
                 6 to listOf(HANDOVERS),
                 // Landmarks: proposed and voted on by the players, a bonus for whoever holds one
                 7 to LANDMARKS,
+                // Closing a run by hand: a run has its claim and at most one closing claim. The inline UNIQUE on
+                // run_id cannot be dropped, so the table is rebuilt with the same seqs; its AUTOINCREMENT counter
+                // carries over, so no seq is ever given twice. Link events, join requests and joint_with keep
+                // pointing at claims by name
+                8 to
+                    listOf(
+                        claimsTable("claims_new"),
+                        "INSERT INTO claims_new(seq, player_id, run_id, accepted_at, geometry_json, joint_with, " +
+                            "joint_kind) SELECT seq, player_id, run_id, accepted_at, geometry_json, joint_with, " +
+                            "joint_kind FROM claims",
+                        // The counter as it was, also when it ran ahead of the rows or the table is empty
+                        "DELETE FROM sqlite_sequence WHERE name = 'claims_new'",
+                        "INSERT INTO sqlite_sequence(name, seq) SELECT 'claims_new', max(" +
+                            "coalesce((SELECT max(seq) FROM claims_new), 0), " +
+                            "coalesce((SELECT seq FROM sqlite_sequence WHERE name = 'claims'), 0))",
+                        "DROP TABLE claims",
+                        "ALTER TABLE claims_new RENAME TO claims",
+                        CLAIMS_ONE_PER_RUN,
+                    ),
             )
 
         private val SCHEMA =
@@ -800,11 +871,8 @@ class Store private constructor(
                   imported INTEGER NOT NULL, loops INTEGER NOT NULL, track_json TEXT NOT NULL,
                   segment_starts TEXT NOT NULL DEFAULT '[]', deleted_at INTEGER)
                 """.trimIndent(),
-                """
-                CREATE TABLE claims(seq INTEGER PRIMARY KEY AUTOINCREMENT, player_id TEXT NOT NULL REFERENCES players(id),
-                  run_id TEXT NOT NULL UNIQUE REFERENCES runs(id), accepted_at INTEGER NOT NULL,
-                  geometry_json TEXT NOT NULL, joint_with INTEGER REFERENCES claims(seq), joint_kind TEXT)
-                """.trimIndent(),
+                claimsTable("claims"),
+                CLAIMS_ONE_PER_RUN,
                 LINK_EVENTS,
                 HANDOVERS,
             ) + JOIN_REQUESTS + LANDMARKS

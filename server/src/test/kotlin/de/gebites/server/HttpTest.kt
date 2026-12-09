@@ -1,6 +1,7 @@
 package de.gebites.server
 
 import de.gebites.core.GebitesJson
+import de.gebites.core.api.CloseRunResult
 import de.gebites.core.api.ColorUsageDto
 import de.gebites.core.api.DeleteRunResult
 import de.gebites.core.api.ErrorDto
@@ -23,6 +24,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
+import kotlin.test.assertTrue
 
 /** The routes over a real (CIO) server on a free port. */
 class HttpTest {
@@ -130,6 +132,23 @@ class HttpTest {
         assertEquals(200, status)
         val result = GebitesJson.decodeFromString(DeleteRunResult.serializer(), body)
         assertEquals(run.id to 1L, result.runId to result.claimSeq)
+    }
+
+    @Test
+    fun closingARunNeedsItsOwner() {
+        val ann = service.register(RegisterRequest("Ann", 0, "code"))
+        val run = upload(lateStart())
+        service.upload(assertNotNull(service.authenticate(ann.token)), run)
+        val port = start()
+        val path = "/runs/${run.id}/close"
+        assertEquals(401, get(port, path, method = "POST").first)
+        val (badStatus, bad) = get(port, "/runs/nope/close", ann.token, "POST")
+        assertEquals(404 to "no_run", badStatus to GebitesJson.decodeFromString(ErrorDto.serializer(), bad).code)
+        val (status, body) = get(port, path, ann.token, "POST")
+        assertEquals(200, status)
+        val result = GebitesJson.decodeFromString(CloseRunResult.serializer(), body)
+        assertEquals(run.id to true, result.runId to result.claim.closing)
+        assertTrue("\"closing\":true" in body, body)
     }
 
     @Test
