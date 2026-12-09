@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.8.0](https://github.com/Pyxels/gebites/compare/v0.7.0...v0.8.0) (2026-12-09)
+
+
+### Features
+
+* **api:** serve any player's run track ([3a12101](https://github.com/Pyxels/gebites/commit/3a12101e789a120e17fbb1398e89fceeb8ddbdd0))
+* **map:** draw the picked run's track in the player view ([54856e4](https://github.com/Pyxels/gebites/commit/54856e4ef4d8a27cefe8118805211faf0329b434))
+* **map:** highlight a run picked in a player view as in its detail ([56ebe56](https://github.com/Pyxels/gebites/commit/56ebe563221faebd03ce88e1ea53c8dbba9d3c84))
+
+
+### Bug Fixes
+
+* **map:** frame a picked run's whole land and hide own extras over it ([1cec9a4](https://github.com/Pyxels/gebites/commit/1cec9a4478f1cc9997eb087ebe91e49af279e796))
+
 ## [0.7.0](https://github.com/Pyxels/gebites/compare/v0.6.0...v0.7.0) (2026-12-09)
 
 
