@@ -19,6 +19,7 @@ import de.gebites.core.api.LinkEventDto
 import de.gebites.core.api.PlayerDto
 import de.gebites.core.api.RegisterRequest
 import de.gebites.core.api.RegisterResponse
+import de.gebites.core.api.RunTrackDto
 import de.gebites.core.api.RunUpload
 import de.gebites.core.api.UploadResult
 import de.gebites.core.api.VersionDto
@@ -86,6 +87,12 @@ interface GebitesApi {
      * asked again. An older server answers 404 (the default, so fakes need not have it).
      */
     fun closeRun(runId: String): CloseRunResult = throw ApiError.Http(404, "not_found")
+
+    /**
+     * The track of any player's run [runId], with the line back of a run closed by hand. 404 `no_run` for an unknown
+     * or deleted run; an older server answers 404 (the default, so fakes need not have it).
+     */
+    fun runTrack(runId: String): RunTrackDto = throw ApiError.Http(404, "not_found")
 
     /**
      * The server's version and the oldest app it serves (public); an older server answers 404 (the default, so fakes
@@ -216,6 +223,9 @@ class ApiClient(
 
     override fun closeRun(runId: String): CloseRunResult =
         call("POST", "/runs/${pathSegment(runId)}/close", ByteArray(0), CloseRunResult.serializer())
+
+    override fun runTrack(runId: String): RunTrackDto =
+        call("GET", "/runs/${pathSegment(runId)}/track", null, RunTrackDto.serializer())
 
     override fun sendFeedback(report: FeedbackUpload): FeedbackResult =
         call("POST", "/feedback", encode(FeedbackUpload.serializer(), report), FeedbackResult.serializer())

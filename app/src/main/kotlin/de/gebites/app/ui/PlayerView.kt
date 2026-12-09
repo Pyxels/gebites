@@ -15,7 +15,8 @@ import org.locationtech.jts.geom.MultiPolygon
  * shared, as [OwnerSet.key]; [heldM2] in all), their runs that claimed land and the land others took from them
  * ([entries], newest first), and the entry selected in the list ([selectedSeq]) with [selection]: for a run the part of
  * its land the player still holds, for a loss the land it took from them. [frame] is what the camera frames: the
- * selected entry's claimed land, else all their land; null leaves the camera.
+ * selected entry's claimed land, else all their land; null leaves the camera. [trackRun] is the run whose track the
+ * map draws for the selected entry (the run itself, or for a loss the taking run), [track] that track once loaded.
  */
 @Immutable
 data class PlayerViewUi(
@@ -26,6 +27,8 @@ data class PlayerViewUi(
     val selectedSeq: Long? = null,
     val selection: MultiPolygon = Geo.EMPTY,
     val frame: MapFrame? = null,
+    val trackRun: PlayerTrackRun? = null,
+    val track: PlayerTrackUi? = null,
 )
 
 /** A row of the player view's list: a claim, by [seq] (the list's key), accepted at [atMs]. */
@@ -130,7 +133,24 @@ fun buildPlayerView(
         selectedSeq = selected?.seq,
         selection = selection,
         frame = frame,
+        trackRun = selected?.let { trackRunOf(it.seq, claims, owners) },
     )
+}
+
+/**
+ * The run of claim [seq] (a run's row, or a loss's first taking claim) whose track the map draws, in its runner's
+ * colour; closed when a claim that counts closes its loop by hand. Joint runs: the tapped run's own track. Cheap: no
+ * geometry, so the track can load without waiting for the view.
+ */
+fun trackRunOf(
+    seq: Long,
+    claims: ClaimState,
+    owners: Owners,
+): PlayerTrackRun? {
+    val claim = claims.claimsBySeq[seq] ?: return null
+    val closed =
+        claims.claims.any { it.closing && it.runId == claim.runId && !it.retracted && it.seq !in claims.retracted }
+    return PlayerTrackRun(claim.runId, claim.playerId, owners.resolve(claim.playerId).colorIndex, closed)
 }
 
 /**

@@ -238,7 +238,11 @@ with its own leaderboard.
   under 100 m², not runs they are part of): when, by whom ("Taken by you")
   and how much ("−0.80 ha"). A tap on a run frames it and outlines the part
   of its land they still hold, on a loss it frames the taking run and
-  outlines what it took; Close, Back or a tap
+  outlines what it took. Either way the run's whole track shows over the
+  outline in its runner's color, as uploaded, even where others took that land
+  since (the line back of a run closed by hand dashed; of a run run together
+  only that runner's track); it is loaded from the server when tapped, kept
+  for the last few runs, and without an answer only the outline shows. Close, Back or a tap
   elsewhere on the map closes the view. Each approved landmark shows as a
   round marker with its icon, filled in its holder's color (the first
   owner's for co-owned land, as the badge), grey while nobody holds it;
@@ -269,7 +273,7 @@ with its own leaderboard.
   may have arrived: name and icon lock and only Retry (the same proposal,
   never counted twice) or Cancel remain. Land you lost in the last 7 days shows as a dashed
   outline in your color. The tracks of your uploaded runs show too (not those
-  waiting, refused or deleted). Your tracks, position and land not uploaded
+  waiting, refused or deleted); another player's only in their player view. Your tracks, position and land not uploaded
   yet are drawn in your color. The camera frames your last run the first
   time (without one all land, at most city-wide around the land nearest to
   you, else the last location or Germany) and again only for a newer run;

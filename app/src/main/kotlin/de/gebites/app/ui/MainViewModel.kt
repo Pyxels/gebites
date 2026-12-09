@@ -114,6 +114,20 @@ class MainViewModel(
             canOpen = { ui.value.screen.let { it == Screen.Map || it == Screen.Leaderboard } },
             canTapBadge = { ui.value.screen == Screen.Map },
             land = land,
+            tracks =
+                PlayerTracks(
+                    meId = { identity.value?.playerId },
+                    localRun = { id -> runStore.runs.value.firstOrNull { it.id == id } },
+                    serverServes = { serverServesTracks(syncData.value) },
+                    fetch = sync::fetchRunTrack,
+                    closeLineOf = { run ->
+                        board.claimCache
+                            .closingOf(run)
+                            .line
+                            ?.let { listOf(it.from, it.to) }
+                            .orEmpty()
+                    },
+                ),
         )
 
     /** A landmark's card, from its marker on the map. */

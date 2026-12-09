@@ -260,6 +260,7 @@ fun GebitesRoot(
                         highlightKeys = player?.landKeys,
                         frame = player?.frame ?: landmarkFrame,
                         frameBottom = if (player != null) playerCardSpace else landmarkCardSpace,
+                        playerTrack = player?.track,
                     )
                 }
             }.let { state ->

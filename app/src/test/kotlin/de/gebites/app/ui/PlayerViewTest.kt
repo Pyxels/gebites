@@ -7,6 +7,7 @@ import de.gebites.app.run.squareLoop
 import de.gebites.core.RecordedRun
 import de.gebites.core.api.ClaimDto
 import de.gebites.core.api.PlayerDto
+import de.gebites.core.api.RunTrackDto
 import de.gebites.core.geo.Areas
 import de.gebites.core.territory.CheckpointPolicy
 import de.gebites.core.territory.World
@@ -246,6 +247,25 @@ class PlayerViewTest {
     }
 
     @Test
+    fun theSelectedEntryNamesTheRunWhoseTrackShows() {
+        val state = stateOf(lossClaims)
+        assertNull(buildPlayerView("p2", state, owners).trackRun)
+        // A run of the player: its own run, in their colour
+        assertEquals(PlayerTrackRun("r2", "p2", 1), buildPlayerView("p2", state, owners, selectedSeq = 2).trackRun)
+        // A loss: the taking run (a run together: its first claim's), in its runner's colour
+        assertEquals(PlayerTrackRun("r2", "p2", 1), buildPlayerView("p1", state, owners, selectedSeq = 2).trackRun)
+        assertEquals(PlayerTrackRun("r4", "p2", 1), buildPlayerView("p1", state, owners, selectedSeq = 4).trackRun)
+        // Closed by hand: both of its rows show the run with its line back
+        val own = claimOf(1, playerId = "p2", runId = "b", acceptedAtMs = 10_000)
+        val closing = rectClaim(2, 300.0, 0.0, 500.0, 200.0, "p2", "b", 20_000, closing = true)
+        val closed = stateOf(listOf(own, closing))
+        assertEquals(PlayerTrackRun("b", "p2", 1, closed = true), trackRunOf(1, closed, owners))
+        assertEquals(PlayerTrackRun("b", "p2", 1, closed = true), trackRunOf(2, closed, owners))
+        // Deleted, the closing no longer counts
+        assertEquals(false, trackRunOf(1, stateOf(listOf(own, closing), retracted = setOf(2)), owners)?.closed)
+    }
+
+    @Test
     fun onlyASoloBadgeStandsForAPlayer() {
         assertEquals("p2", badgePlayer("p2"))
         assertNull(badgePlayer("p1+p2"))
@@ -260,24 +280,26 @@ class PlayerViewTest {
         var screenOpen: Boolean = true,
     )
 
-    private fun controllers(block: suspend Controllers.() -> Unit) =
-        runBlocking {
-            val claims = MutableStateFlow(stateOf(listOf(claimOf(1), claimOf(2, playerId = "p2").copy(jointWith = 1))))
-            val ownersFlow = MutableStateFlow(owners)
-            lateinit var c: Controllers
-            val land =
-                LandStoryController(
-                    claims,
-                    ownersFlow,
-                    MutableStateFlow(emptyList<RecordedRun>()),
-                    flowOf(emptyList()),
-                    MutableStateFlow(null),
-                    MutableStateFlow(false),
-                ) { c.onMap }
-            val player = PlayerViewController(claims, ownersFlow, { c.screenOpen }, { c.onMap }, land)
-            c = Controllers(player, land)
-            c.block()
-        }
+    private fun controllers(
+        tracks: PlayerTracks? = null,
+        block: suspend Controllers.() -> Unit,
+    ) = runBlocking {
+        val claims = MutableStateFlow(stateOf(listOf(claimOf(1), claimOf(2, playerId = "p2").copy(jointWith = 1))))
+        val ownersFlow = MutableStateFlow(owners)
+        lateinit var c: Controllers
+        val land =
+            LandStoryController(
+                claims,
+                ownersFlow,
+                MutableStateFlow(emptyList<RecordedRun>()),
+                flowOf(emptyList()),
+                MutableStateFlow(null),
+                MutableStateFlow(false),
+            ) { c.onMap }
+        val player = PlayerViewController(claims, ownersFlow, { c.screenOpen }, { c.onMap }, land, tracks)
+        c = Controllers(player, land)
+        c.block()
+    }
 
     @Test
     fun aSoloBadgeOpensItsPlayerAndAnythingElseTheLandStory() =
@@ -351,4 +373,41 @@ class PlayerViewTest {
             player.open("p1")
             assertNull(player.view.first()?.selectedSeq)
         }
+
+    @Test
+    fun theSelectedRunsTrackComesWithTheView() {
+        val points = squareLoop()
+        val fetched = ArrayList<String>()
+        val tracks =
+            PlayerTracks(
+                meId = { "p1" },
+                localRun = { null },
+                serverServes = { true },
+                fetch = { id ->
+                    fetched += id
+                    RunTrackDto(id, "p2", 0, 1, points)
+                },
+                closeLineOf = { emptyList() },
+            )
+        controllers(tracks) {
+            player.open("p2")
+            assertNull(player.view.first()?.track)
+            player.select(2)
+            val view = player.view.first { it?.track != null }
+            assertEquals(PlayerTrackUi("r2", 1, points), view?.track)
+            // Kept: the next tap does not ask again
+            player.select(2)
+            assertEquals(
+                points,
+                player.view
+                    .first { it?.track != null }
+                    ?.track
+                    ?.points,
+            )
+            assertEquals(listOf("r2"), fetched)
+            // Another player: no track until a run is picked
+            player.open("p1")
+            assertNull(player.view.first()?.track)
+        }
+    }
 }

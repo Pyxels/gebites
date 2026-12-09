@@ -3,12 +3,14 @@ package de.gebites.app.ui
 import de.gebites.app.guarded
 import de.gebites.app.run.ClaimState
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.transformLatest
 import kotlinx.coroutines.flow.update
 
 /** The player shown, the run selected in their list and how often it was tapped. */
@@ -22,7 +24,8 @@ private data class Shown(
  * The player view ([view]): another player's (or my own) land highlighted on the map, their runs that claimed land and
  * the land others took from them, over the Map screen like the land story, and never with it: opening one closes the
  * other. It opens from a row of the leaderboard ([open]) and from a badge on the map ([tapMap]); it shows land now, so
- * not in history.
+ * not in history. The selected entry's run track comes from [tracks] (none without), loaded when it is selected; the
+ * view shows at once and gets the track once it is there.
  */
 class PlayerViewController(
     claimLog: StateFlow<ClaimState>,
@@ -32,6 +35,7 @@ class PlayerViewController(
     /** Badges count only on the Map screen: in history a tap tells the land's story at the time shown. */
     private val canTapBadge: () -> Boolean,
     private val land: LandStoryController,
+    private val tracks: PlayerTracks? = null,
 ) {
     private val shown = MutableStateFlow<Shown?>(null)
 
@@ -77,7 +81,7 @@ class PlayerViewController(
     }
 
     /** The view of the player shown, as the claim log stands; null when none is open. */
-    val view: Flow<PlayerViewUi?> =
+    private val built: Flow<PlayerViewUi?> =
         combine(shown, claimLog, owners) { s, claims, owners ->
             s ?: return@combine null
             val view =
@@ -87,4 +91,37 @@ class PlayerViewController(
             view
         }.distinctUntilChanged()
             .flowOn(Dispatchers.Default)
+
+    /**
+     * The track of the selected entry's run, loaded when that run changes and again with each tap on it (a failed
+     * fetch is tried again); null while loading or none. The view keeps it only for its own [PlayerViewUi.trackRun]
+     * (a seq that is no entry draws nothing).
+     */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val track: Flow<PlayerTrackUi?> =
+        combine(shown, claimLog, owners) { s, claims, owners ->
+            s?.selectedSeq?.let { seq -> trackRunOf(seq, claims, owners)?.let { it to s.taps } }
+        }.distinctUntilChanged()
+            .transformLatest { selected ->
+                val loader = tracks
+                val run = selected?.first
+                if (run == null || loader == null) {
+                    emit(null)
+                    return@transformLatest
+                }
+                val known = guarded("Track of run ${run.runId}", null) { loader.known(run) }
+                if (known != null) {
+                    emit(known)
+                    return@transformLatest
+                }
+                // The previous run's track goes at once, not when the new one is there
+                emit(null)
+                emit(guarded("Track of run ${run.runId}", null) { loader.load(run) })
+            }.flowOn(Dispatchers.Default)
+
+    /** The view of the player shown with its selected run's track; null when none is open. */
+    val view: Flow<PlayerViewUi?> =
+        combine(built, track) { view, track ->
+            view?.copy(track = track?.takeIf { it.runId == view.trackRun?.runId })
+        }.distinctUntilChanged()
 }

@@ -153,8 +153,12 @@ Tap a player's badge on the map (or their row in the standings, yours too)
 for their player view: all the land they hold, shared land included, stays
 bright while the rest steps back, the map frames it, and a card shows their
 rank, points and land, and their runs that claimed land, newest first, with
-the land each claimed, whom it took land from and with whom it is shared. Tap
-a run to frame it and outline the part of its land they still hold. The badge
+the land each claimed, whom it took land from and with whom it is shared, and
+the runs of others that took land from them. Tap a run to frame it and outline
+the part of its land they still hold, or a loss to frame the run that took it
+and outline what it took. The run's whole track shows over the outline in its
+runner's colour, as it was run, even where others took that land since; it is
+loaded from the server when tapped (offline, only the outline shows). The badge
 of shared land opens the land story as before. The cross, tapping the map
 elsewhere or Back closes it.
 

@@ -52,6 +52,8 @@ class BoardStyleTest {
                 "landmarks",
                 "pick-circles",
                 "close-line",
+                "player-track",
+                "player-close-line",
             )
         filled.forEach { assertTrue(it in sources, "no source $it") }
         val restyled =
@@ -71,6 +73,8 @@ class BoardStyleTest {
                 "me-dot",
                 "reached-casing",
                 "reached-line",
+                "player-track-line",
+                "player-close-line",
             )
         val ids = layers.map { it.str("id") }.toSet()
         restyled.forEach { assertTrue(it in ids, "no layer $it") }

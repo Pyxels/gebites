@@ -2,6 +2,7 @@ package de.gebites.app.net
 
 import com.sun.net.httpserver.HttpServer
 import de.gebites.core.GebitesJson
+import de.gebites.core.TrackPoint
 import de.gebites.core.api.ClaimDto
 import de.gebites.core.api.CloseRunResult
 import de.gebites.core.api.ColorChange
@@ -11,6 +12,7 @@ import de.gebites.core.api.LinkEventDto
 import de.gebites.core.api.PlayerDto
 import de.gebites.core.api.RegisterRequest
 import de.gebites.core.api.RegisterResponse
+import de.gebites.core.api.RunTrackDto
 import org.junit.After
 import java.net.InetSocketAddress
 import java.net.ServerSocket
@@ -112,6 +114,15 @@ class ApiClientTest {
         assertEquals(JoinProposal(1, 2), GebitesJson.decodeFromString(JoinProposal.serializer(), body!!))
         assertEquals(LinkEventDto(3, "join", 2, 1, "b", 7), client.acceptJoin("j1"))
         assertEquals("", body)
+        assertEquals("Bearer tok", authorization)
+    }
+
+    @Test
+    fun runTrackGetsAnyRun() {
+        val track = RunTrackDto("r1", "p2", 1, 9, listOf(TrackPoint(50.1, 8.6, 1)), closingLine = emptyList())
+        respond("/runs/r1/track", 200, GebitesJson.encodeToString(RunTrackDto.serializer(), track))
+        server.start()
+        assertEquals(track, ApiClient(url, "tok").runTrack("r1"))
         assertEquals("Bearer tok", authorization)
     }
 

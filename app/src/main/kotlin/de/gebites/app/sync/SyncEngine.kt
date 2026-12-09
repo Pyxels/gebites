@@ -24,6 +24,7 @@ import de.gebites.core.api.LandmarkRefusals
 import de.gebites.core.api.PlayerDto
 import de.gebites.core.api.RegisterRequest
 import de.gebites.core.api.RunRefusals
+import de.gebites.core.api.RunTrackDto
 import de.gebites.core.api.toUpload
 import de.gebites.core.version.AppVersion
 import de.gebites.core.version.Verdict
@@ -721,6 +722,21 @@ class SyncEngine(
             // The same
         }
     }
+
+    /**
+     * The track of any player's run [runId] from the server, for the player view; null without an answer (offline, an
+     * older server, a deleted run, not joined). Outside the sync's mutex: a read that changes nothing here.
+     */
+    suspend fun fetchRunTrack(runId: String): RunTrackDto? =
+        withContext(io) {
+            val me = identity.identity.value ?: return@withContext null
+            try {
+                apiFor(me.serverUrl, me.token).runTrack(runId)
+            } catch (e: ApiError) {
+                if (e is ApiError.Http) warn("Track of run $runId: ${e.status} ${e.code}")
+                null
+            }
+        }
 
     private fun warn(
         message: String,

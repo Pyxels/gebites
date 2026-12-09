@@ -39,6 +39,7 @@ import de.gebites.app.feedback.MapCapture
 import de.gebites.app.ui.HistoryOutline
 import de.gebites.app.ui.MapFrame
 import de.gebites.app.ui.PickTarget
+import de.gebites.app.ui.PlayerTrackUi
 import de.gebites.app.ui.argbToHex
 import de.gebites.core.PlayerPalette
 import de.gebites.core.RecordedRun
@@ -178,6 +179,11 @@ data class BoardMapState(
      * point to its start, drawn dashed over the track (also while "Close the loop" asks, as a preview). Empty: none.
      */
     val closeLine: List<TrackPoint> = emptyList(),
+    /**
+     * At home, in a player view: the track of the run picked there, as uploaded (with its line back dashed when it was
+     * closed by hand), in its runner's colours over the outline. Null: none.
+     */
+    val playerTrack: PlayerTrackUi? = null,
 ) {
     val recording: Boolean get() = mode == MapMode.Recording
 }
@@ -365,6 +371,18 @@ fun BoardMap(
         val land = if (state.mode == MapMode.Home) state.selectedLand else Geo.EMPTY
         val color = PlayerPalette[state.selectedColorIndex.mod(PlayerPalette.size)]
         s.getSourceAs<GeoJsonSource>("selected")?.setGeoJson(outlineFeatures(land, color))
+    }
+    // A player view: the picked run's track, never my own track's layers (those stay for my runs)
+    val playerTrack = state.playerTrack.takeIf { state.mode == MapMode.Home && !state.historic }
+    LaunchedEffect(style, playerTrack) {
+        val s = style ?: return@LaunchedEffect
+        val track = playerTrack ?: PlayerTrackUi("", 0, emptyList())
+        val base = argbToHex(PlayerPalette[track.colorIndex.mod(PlayerPalette.size)].base)
+        for (id in listOf("player-track-line", "player-close-line")) {
+            s.getLayerAs<LineLayer>(id)?.setProperties(PropertyFactory.lineColor(base))
+        }
+        s.getSourceAs<GeoJsonSource>("player-track")?.setGeoJson(trackFeatures(track.points, track.segmentStarts))
+        s.getSourceAs<GeoJsonSource>("player-close-line")?.setGeoJson(trackFeatures(track.closeLine))
     }
     // In history: the claim reached outlined (white casing, claimer's colour), held, then faded out; a newer one
     // starts over, leaving history clears it. Each reach plays once: not again after another screen, the background,
