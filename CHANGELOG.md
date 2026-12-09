@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.7.0](https://github.com/Pyxels/gebites/compare/v0.6.0...v0.7.0) (2026-12-09)
+
+
+### Features
+
+* **api:** close a run's loop by hand ([ad4771b](https://github.com/Pyxels/gebites/commit/ad4771b97f131206b4524d8c5051a7bb628b08a6))
+* **loop:** close a run's loop with a straight line back to its start ([e0c5de8](https://github.com/Pyxels/gebites/commit/e0c5de82d7d54c75611aa1db562e891f0ba335bf))
+* **runs:** close a run's loop from its summary and detail ([daa7930](https://github.com/Pyxels/gebites/commit/daa79300cc43bd4b228223d44e4eaa2b04e70931))
+
+
+### Bug Fixes
+
+* **runs:** frame the summary above its card and name the closing only when closed ([69cf110](https://github.com/Pyxels/gebites/commit/69cf110239a48cbd7dcdaab97601e0de30406f81))
+* **runs:** offer closing a loop only from server 0.7.0 on ([c3bfc16](https://github.com/Pyxels/gebites/commit/c3bfc16d046a8f0f32cd0f8602f9e2d80553d451))
+
 ## [0.6.0](https://github.com/Pyxels/gebites/compare/v0.5.0...v0.6.0) (2026-12-08)
 
 
