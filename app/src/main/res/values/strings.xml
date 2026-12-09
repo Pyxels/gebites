@@ -295,7 +295,8 @@
     <string name="run_detail_held">Still yours: %1$s ha</string>
     <string name="delete_run">Delete</string>
     <string name="delete_run_title">Delete this run?</string>
-    <string name="delete_run_text">For a run that should not count, such as a bike ride imported by mistake. Land it claimed goes back to the players who held it, as if the run never happened. Runs can be deleted for 7 days after upload, until their month is final (two days after it ends). A loop closed by hand goes too. This can\'t be undone.</string>
+    <string name="delete_run_text">For a run that should not count, such as a bike ride imported by mistake. Land it claimed goes back to the players who held it, as if the run never happened. Runs can be deleted for 7 days after upload, until their month is final (two days after it ends). This can\'t be undone.</string>
+    <string name="delete_run_text_closed">For a run that should not count, such as a bike ride imported by mistake. Land it claimed goes back to the players who held it, as if the run never happened. Runs can be deleted for 7 days after upload, until their month is final (two days after it ends). A loop closed by hand goes too. This can\'t be undone.</string>
     <string name="delete_run_confirm">Delete</string>
     <string name="run_deleted_message">Run deleted</string>
     <string name="delete_closed_message">Too late: runs can only be deleted for 7 days, until their month is final</string>

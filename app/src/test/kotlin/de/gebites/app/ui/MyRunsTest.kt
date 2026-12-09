@@ -822,4 +822,15 @@ class MyRunsTest {
         val late = buildRunDetail(run, data, claims, annAndBob, now + 30 * DAY, false, 0, land, null, after, 0.0)
         assertNotNull(late.closed)
     }
+
+    @Test
+    fun theDeleteQuestionSaysTheClosingGoesTooOnlyForARunClosedByHand() {
+        val (claimList, data, closed) = closedRun()
+        val plain = run("plain", now - DAY)
+        val rows = buildMyRuns(listOf(closed, plain), data, state(claimList), now, owners = annAndBob)
+        assertTrue(MyRunsUi(rows, confirm = "mine").confirmClosed)
+        assertFalse(MyRunsUi(rows, confirm = "plain").confirmClosed)
+        assertFalse(MyRunsUi(rows, confirm = null).confirmClosed)
+        assertFalse(MyRunsUi(rows, confirm = "gone").confirmClosed)
+    }
 }

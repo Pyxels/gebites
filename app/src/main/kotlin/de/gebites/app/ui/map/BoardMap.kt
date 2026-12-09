@@ -83,9 +83,6 @@ private const val PICK_REPORT_MS = 150L
 private const val MIN_BOUNDS_DEG = 1e-4
 private val GERMANY = LatLng(51.16, 10.45)
 
-/** Room for the summary card under the framed run. */
-private val SUMMARY_CARD_SPACE = 320.dp
-
 /** Room above the run in a detail: the status bar and the Back button. */
 private val DETAIL_TOP_SPACE = 96.dp
 
@@ -145,6 +142,8 @@ data class BoardMapState(
     val focusId: String? = null,
     /** The room the detail's card takes at the bottom; null until it is measured (the map waits to frame the run). */
     val focusBottom: Dp? = null,
+    /** The room the summary's card takes at the bottom; null until it is measured (the map waits to frame the run). */
+    val summaryBottom: Dp? = null,
     val lostJson: String = EMPTY_COLLECTION,
     /** The bounds of the lost land (west, south, east, north), framed at home each time [showLost] goes up. */
     val lostBounds: List<Double>? = null,
@@ -589,11 +588,13 @@ fun BoardMap(
             userMoved = true
         }
     }
-    // Summary: frame the run above the bottom card
-    LaunchedEffect(style, state.mode, state.track) {
+    // Summary: frame the run above the card, once the card is measured and again when it changes height (an action
+    // row or the closed line added), so the end of the track and the line back stay clear of it
+    LaunchedEffect(style, state.mode, state.track, state.summaryBottom) {
         val m = map
-        if (style == null || m == null || state.mode != MapMode.Summary) return@LaunchedEffect
-        fitCamera(state.track, density, mapView, top = 64.dp, bottom = SUMMARY_CARD_SPACE)?.let(m::moveCamera)
+        val bottom = state.summaryBottom
+        if (style == null || m == null || state.mode != MapMode.Summary || bottom == null) return@LaunchedEffect
+        fitCamera(state.track, density, mapView, top = 64.dp, bottom = bottom + 16.dp)?.let(m::moveCamera)
     }
     // A run's detail: frame its track and land above the card, once the card is measured and again for another run
     // or other land (a preview replaced by the claim); not when the card changes height, which would undo a pan

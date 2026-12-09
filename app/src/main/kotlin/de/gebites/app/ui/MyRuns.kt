@@ -53,7 +53,10 @@ data class MyRunUi(
 data class MyRunsUi(
     val runs: List<MyRunUi> = emptyList(),
     val confirm: String? = null,
-)
+) {
+    /** The run whose delete waits for confirmation had its loop closed by hand: the question says that goes too. */
+    val confirmClosed: Boolean get() = confirm != null && runs.any { it.runId == confirm && it.closedByHand }
+}
 
 /**
  * The rows of "My runs" from the saved [runs], their upload status in [data] and the synced [claims] (the land a

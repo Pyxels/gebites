@@ -119,9 +119,13 @@ private fun RunCard(
     }
 }
 
-/** "Delete this run?": final, so it asks first, and says what it does; Delete in red. */
+/**
+ * "Delete this run?": final, so it asks first, and says what it does (for a run [closed] by hand, that its closing
+ * goes too); Delete in red.
+ */
 @Composable
 fun DeleteRunDialog(
+    closed: Boolean,
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -135,7 +139,7 @@ fun DeleteRunDialog(
         },
     ) {
         Text(
-            stringResource(R.string.delete_run_text),
+            stringResource(if (closed) R.string.delete_run_text_closed else R.string.delete_run_text),
             style = MaterialTheme.typography.bodyMedium,
             color = colors.ink,
         )

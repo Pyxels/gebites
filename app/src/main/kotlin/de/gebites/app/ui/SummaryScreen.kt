@@ -19,8 +19,13 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.findRootCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import de.gebites.app.R
@@ -33,7 +38,8 @@ private val SummaryCardShape = RoundedCornerShape(20.dp)
 /**
  * After a saved run: the land it gained, from whom, with whom it is shared, and Done. The map behind frames the run.
  * [onDispute] is "we didn't run together" for the shared run's link, [onAskJoin] "ran with someone?" for a solo one,
- * [onClose] "Close the loop" (rule 21) once the server took a run that does not end at its start.
+ * [onClose] "Close the loop" (rule 21) once the server took a run that does not end at its start. [onCardSpace] gets
+ * the room the card takes at the bottom of the screen.
  */
 @Composable
 fun SummaryScreen(
@@ -42,9 +48,11 @@ fun SummaryScreen(
     onDispute: (Long) -> Unit,
     onAskJoin: (Long) -> Unit,
     onClose: (RunCloseUi) -> Unit,
+    onCardSpace: (Dp) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalGebitesColors.current
+    val density = LocalDensity.current
     BoxWithConstraints(
         modifier
             .fillMaxSize()
@@ -63,7 +71,11 @@ fun SummaryScreen(
                 Modifier
                     .fillMaxWidth()
                     .heightIn(max = this@BoxWithConstraints.maxHeight * CARD_MAX_SHARE)
-                    .boardCard(colors, SummaryCardShape)
+                    .onGloballyPositioned { card ->
+                        // From the card's top to the bottom of the screen: the map frames the run above it
+                        val below = card.findRootCoordinates().size.height - card.positionInRoot().y
+                        onCardSpace(with(density) { below.toDp() })
+                    }.boardCard(colors, SummaryCardShape)
                     .padding(vertical = 20.dp),
             ) {
                 // The facts scroll (large fonts, many partners); Done stays in reach below them

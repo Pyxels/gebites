@@ -85,6 +85,9 @@ fun GebitesRoot(
     // The room the run detail's card takes, so the map frames the run above it; measured anew for each detail
     val detailRunId = (screen as? Screen.RunDetail)?.detail?.runId
     var detailCardSpace by remember(detailRunId) { mutableStateOf<Dp?>(null) }
+    // The same for the summary's card, measured anew for each run's summary
+    val summaryRunId = (screen as? Screen.Summary)?.summary?.runId
+    var summaryCardSpace by remember(summaryRunId) { mutableStateOf<Dp?>(null) }
     // The same for the player view's card, measured anew each time it opens (not per player: switching players
     // keeps the card in place, which may not measure it again)
     val playerViewOpen = ui.playerView != null
@@ -132,6 +135,7 @@ fun GebitesRoot(
             ui.landmarks,
             ui.pendingLand,
             detailCardSpace,
+            summaryCardSpace,
             ui.lostJson,
             ui.lostBounds,
             showLost,
@@ -171,6 +175,7 @@ fun GebitesRoot(
                         ui.mapRuns,
                         ui.territory,
                         pending = ui.pendingLand,
+                        summaryBottom = summaryCardSpace,
                         closeLine = closeConfirm?.line ?: screen.summary.closeLine,
                     )
                 }
@@ -314,6 +319,7 @@ fun GebitesRoot(
                         onDispute = join.onRequestDispute,
                         onAskJoin = join.onAskJoin,
                         onClose = actions.close.onRequest,
+                        onCardSpace = { summaryCardSpace = it },
                     )
                 } else if (run != null) {
                     RunScreen(
@@ -479,7 +485,11 @@ fun GebitesRoot(
                 }
                 // Deleting a run is final: asked first
                 if (myRuns.confirm != null && (screen == Screen.MyRuns || screen is Screen.RunDetail)) {
-                    DeleteRunDialog(onConfirm = actions.delete.onConfirm, onDismiss = actions.delete.onCancel)
+                    DeleteRunDialog(
+                        myRuns.confirmClosed,
+                        onConfirm = actions.delete.onConfirm,
+                        onDismiss = actions.delete.onCancel,
+                    )
                 }
                 // Closing a loop by hand cannot be undone: asked first, with the line and the land it adds
                 if (closeConfirm != null && !blocked) {
