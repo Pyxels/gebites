@@ -257,7 +257,10 @@ fun GebitesRoot(
                                 ?.members
                                 ?.first()
                                 ?.colorIndex ?: 0,
-                        highlightKeys = player?.landKeys,
+                        highlightKeys = player?.brightKeys,
+                        // A run picked in a player view stands out as in its detail
+                        focusLand = player?.focus ?: Geo.EMPTY,
+                        focusColorIndex = player?.player?.colorIndex ?: 0,
                         frame = player?.frame ?: landmarkFrame,
                         frameBottom = if (player != null) playerCardSpace else landmarkCardSpace,
                         playerTrack = player?.track,

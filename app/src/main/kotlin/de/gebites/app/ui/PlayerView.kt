@@ -13,10 +13,11 @@ import org.locationtech.jts.geom.MultiPolygon
 /**
  * A player tapped on the map or in the leaderboard: their land now ([landKeys], the owner sets they are in, solo and
  * shared, as [OwnerSet.key]; [heldM2] in all), their runs that claimed land and the land others took from them
- * ([entries], newest first), and the entry selected in the list ([selectedSeq]) with [selection]: for a run the part of
- * its land the player still holds, for a loss the land it took from them. [frame] is what the camera frames: the
- * selected entry's claimed land, else all their land; null leaves the camera. [trackRun] is the run whose track the
- * map draws for the selected entry (the run itself, or for a loss the taking run), [track] that track once loaded.
+ * ([entries], newest first), and the entry selected in the list ([selectedSeq]): for a run its whole land ([focus], its
+ * claim and that of its closing by hand, as its own detail shows it), for a loss the land it took from them
+ * ([selection]). [frame] is what the camera frames: the selected entry's claimed land, else all their land; null
+ * leaves the camera. [trackRun] is the run whose track the map draws for the selected entry (the run itself, or for a
+ * loss the taking run), [track] that track once loaded.
  */
 @Immutable
 data class PlayerViewUi(
@@ -26,10 +27,17 @@ data class PlayerViewUi(
     val entries: List<PlayerEntryUi>,
     val selectedSeq: Long? = null,
     val selection: MultiPolygon = Geo.EMPTY,
+    val focus: MultiPolygon = Geo.EMPTY,
     val frame: MapFrame? = null,
     val trackRun: PlayerTrackRun? = null,
     val track: PlayerTrackUi? = null,
-)
+) {
+    /**
+     * The owner set keys of the land the map keeps bright: the player's land, none while a run is selected (its
+     * [focus] stands out over all other land dimmed, as in a run's detail).
+     */
+    val brightKeys: List<String> get() = if (focus.isEmpty) landKeys else emptyList()
+}
 
 /** A row of the player view's list: a claim, by [seq] (the list's key), accepted at [atMs]. */
 sealed interface PlayerEntryUi {
@@ -119,12 +127,8 @@ fun buildPlayerView(
         } else {
             boundsOf(held.values.toList())?.let { MapFrame("player:$playerId", it) }
         }
-    val selection =
-        when (selected) {
-            null -> Geo.EMPTY
-            is PlayerRunUi -> claimLands.firstOrNull()?.let { heldPart(it.second, held.values) } ?: Geo.EMPTY
-            is PlayerLossUi -> takenPart(playerId, claimLands, claims)
-        }
+    val selection = if (selected is PlayerLossUi) takenPart(playerId, claimLands, claims) else Geo.EMPTY
+    val focus = if (selected is PlayerRunUi) runLandOf(selected.seq, claims) else Geo.EMPTY
     return PlayerViewUi(
         player = owners.resolve(playerId),
         heldM2 = claims.territory.areaM2(playerId),
@@ -132,6 +136,7 @@ fun buildPlayerView(
         entries = entries,
         selectedSeq = selected?.seq,
         selection = selection,
+        focus = focus,
         frame = frame,
         trackRun = selected?.let { trackRunOf(it.seq, claims, owners) },
     )
@@ -151,6 +156,23 @@ fun trackRunOf(
     val closed =
         claims.claims.any { it.closing && it.runId == claim.runId && !it.retracted && it.seq !in claims.retracted }
     return PlayerTrackRun(claim.runId, claim.playerId, owners.resolve(claim.playerId).colorIndex, closed)
+}
+
+/**
+ * The whole land of the run of claim [seq] (its claim row or its closing row): the runner's claims of that run that
+ * count, its claim and that of its closing by hand, as the run's own detail shows it; empty when the overlay fails.
+ */
+private fun runLandOf(
+    seq: Long,
+    claims: ClaimState,
+): MultiPolygon {
+    val claim = claims.claimsBySeq[seq] ?: return Geo.EMPTY
+    val lands =
+        claims.claims
+            .filter { it.runId == claim.runId && it.playerId == claim.playerId }
+            .filter { !it.retracted && it.seq !in claims.retracted }
+            .map { GeoCodec.fromCoords(it.coordinates) }
+    return runCatching { Geo.unionAll(lands) }.getOrDefault(Geo.EMPTY)
 }
 
 /**

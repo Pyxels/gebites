@@ -66,8 +66,8 @@ class PlayerViewController(
     }
 
     /**
-     * Selects the entry [seq] in the list: the map frames its run and outlines what the player still holds of it, or for
-     * a loss what it took from them.
+     * Selects the entry [seq] in the list: the map frames its run and shows its whole land over all other land dimmed,
+     * or for a loss outlines what it took from them.
      */
     fun select(seq: Long) {
         shown.update { s -> s?.copy(selectedSeq = seq, taps = if (s.selectedSeq == seq) s.taps + 1 else 0) }

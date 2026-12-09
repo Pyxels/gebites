@@ -720,6 +720,106 @@
       }
     },
     {
+      "id": "reached-casing",
+      "type": "line",
+      "source": "reached",
+      "layout": {
+        "line-cap": "round",
+        "line-join": "round"
+      },
+      "paint": {
+        "line-color": "#FFFFFF",
+        "line-width": 9
+      }
+    },
+    {
+      "id": "reached-line",
+      "type": "line",
+      "source": "reached",
+      "layout": {
+        "line-cap": "round",
+        "line-join": "round"
+      },
+      "paint": {
+        "line-color": [
+          "get",
+          "base"
+        ],
+        "line-width": 5
+      }
+    },
+    {
+      "id": "focus-fill",
+      "type": "fill",
+      "source": "focus",
+      "paint": {
+        "fill-color": [
+          "get",
+          "pastel"
+        ],
+        "fill-opacity": 0.45
+      }
+    },
+    {
+      "id": "focus-casing",
+      "type": "line",
+      "source": "focus",
+      "layout": {
+        "line-cap": "round",
+        "line-join": "round"
+      },
+      "paint": {
+        "line-color": "#FFFFFF",
+        "line-width": 7
+      }
+    },
+    {
+      "id": "focus-line",
+      "type": "line",
+      "source": "focus",
+      "filter": [
+        "!",
+        [
+          "has",
+          "preview"
+        ]
+      ],
+      "layout": {
+        "line-cap": "round",
+        "line-join": "round"
+      },
+      "paint": {
+        "line-color": [
+          "get",
+          "base"
+        ],
+        "line-width": 3
+      }
+    },
+    {
+      "id": "focus-line-preview",
+      "type": "line",
+      "source": "focus",
+      "filter": [
+        "has",
+        "preview"
+      ],
+      "layout": {
+        "line-join": "round"
+      },
+      "paint": {
+        "line-color": [
+          "get",
+          "base"
+        ],
+        "line-width": 3,
+        "line-dasharray": [
+          2,
+          1.5
+        ]
+      }
+    },
+    {
       "id": "player-track-casing",
       "type": "line",
       "source": "player-track",
@@ -828,106 +928,6 @@
         "line-dasharray": [
           1.5,
           1.2
-        ]
-      }
-    },
-    {
-      "id": "reached-casing",
-      "type": "line",
-      "source": "reached",
-      "layout": {
-        "line-cap": "round",
-        "line-join": "round"
-      },
-      "paint": {
-        "line-color": "#FFFFFF",
-        "line-width": 9
-      }
-    },
-    {
-      "id": "reached-line",
-      "type": "line",
-      "source": "reached",
-      "layout": {
-        "line-cap": "round",
-        "line-join": "round"
-      },
-      "paint": {
-        "line-color": [
-          "get",
-          "base"
-        ],
-        "line-width": 5
-      }
-    },
-    {
-      "id": "focus-fill",
-      "type": "fill",
-      "source": "focus",
-      "paint": {
-        "fill-color": [
-          "get",
-          "pastel"
-        ],
-        "fill-opacity": 0.45
-      }
-    },
-    {
-      "id": "focus-casing",
-      "type": "line",
-      "source": "focus",
-      "layout": {
-        "line-cap": "round",
-        "line-join": "round"
-      },
-      "paint": {
-        "line-color": "#FFFFFF",
-        "line-width": 7
-      }
-    },
-    {
-      "id": "focus-line",
-      "type": "line",
-      "source": "focus",
-      "filter": [
-        "!",
-        [
-          "has",
-          "preview"
-        ]
-      ],
-      "layout": {
-        "line-cap": "round",
-        "line-join": "round"
-      },
-      "paint": {
-        "line-color": [
-          "get",
-          "base"
-        ],
-        "line-width": 3
-      }
-    },
-    {
-      "id": "focus-line-preview",
-      "type": "line",
-      "source": "focus",
-      "filter": [
-        "has",
-        "preview"
-      ],
-      "layout": {
-        "line-join": "round"
-      },
-      "paint": {
-        "line-color": [
-          "get",
-          "base"
-        ],
-        "line-width": 3,
-        "line-dasharray": [
-          2,
-          1.5
         ]
       }
     },

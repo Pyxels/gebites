@@ -118,9 +118,11 @@ enum class MapMode { Home, Recording, Summary, Detail }
  * summary the run's track; at home the [savedRuns] (uploaded ones only); at home and on the summary the [pending] land of runs not yet
  * synced. A run's detail ([focusId]) draws its track and its [focusLand] (dashed when [focusPreview]) in the colours
  * of [focusColorIndex] over the dimmed territory. At home the [lostJson] land shows dashed and the [selectedLand]
- * (the land whose story is open, or the run picked in a player view) outlined in the colours of [selectedColorIndex].
- * A player view keeps the land of [highlightKeys] bright and dims the rest, and the camera goes to its [frame] above
- * its card ([frameBottom]). In history ([historic]) the [territory] is the land at the time shown, and nothing of now (saved runs, pending and lost land) is drawn;
+ * (the land whose story is open, or what the loss picked in a player view took) outlined in the colours of
+ * [selectedColorIndex].
+ * A player view keeps the land of [highlightKeys] bright and dims the rest (all of it while a run is picked there: that
+ * run's land shows as [focusLand], as in its detail), and the camera goes to its [frame] above its card
+ * ([frameBottom]). In history ([historic]) the [territory] is the land at the time shown, and nothing of now (saved runs, pending and lost land) is drawn;
  * the claim reached there ([reached]) shows outlined in its claimer's colours for a moment. The [landmarks] draw
  * above the land and its badges (those of then in history), dimmed like the badges. My own
  * lines and land (track, position, live loops, pending land, saved runs) take the colours of [myColorIndex]. While
@@ -151,7 +153,7 @@ data class BoardMapState(
     val showLost: Int = 0,
     val selectedLand: MultiPolygon = Geo.EMPTY,
     val selectedColorIndex: Int = 0,
-    /** At home: the owner set keys of the land a player view shows; the other land is dimmed. Null dims nothing. */
+    /** At home: the owner set keys of the land a player view keeps bright; the other land is dimmed. Null dims nothing. */
     val highlightKeys: List<String>? = null,
     /** At home: what the camera frames, each time its key changes, once [frameBottom] is measured. */
     val frame: MapFrame? = null,
@@ -181,7 +183,7 @@ data class BoardMapState(
     val closeLine: List<TrackPoint> = emptyList(),
     /**
      * At home, in a player view: the track of the run picked there, as uploaded (with its line back dashed when it was
-     * closed by hand), in its runner's colours over the outline. Null: none.
+     * closed by hand), in its runner's colours over its land. Null: none.
      */
     val playerTrack: PlayerTrackUi? = null,
 ) {
@@ -354,9 +356,11 @@ fun BoardMap(
                 "pending",
             )?.setGeoJson(pendingFeatures(if (state.recording) emptyList() else state.pending))
     }
-    LaunchedEffect(style, state.focusLand, state.focusPreview, state.focusColorIndex, state.mode) {
+    LaunchedEffect(style, state.focusLand, state.focusPreview, state.focusColorIndex, state.mode, state.historic) {
         val s = style ?: return@LaunchedEffect
-        val land = if (state.mode == MapMode.Detail) state.focusLand else Geo.EMPTY
+        // A run's detail, and at home the run picked in a player view
+        val shown = state.mode == MapMode.Detail || (state.mode == MapMode.Home && !state.historic)
+        val land = if (shown) state.focusLand else Geo.EMPTY
         val color = PlayerPalette[state.focusColorIndex.mod(PlayerPalette.size)]
         s.getSourceAs<GeoJsonSource>("focus")?.setGeoJson(focusFeatures(land, color, state.focusPreview))
     }

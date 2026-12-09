@@ -151,13 +151,18 @@ class PlayerViewTest {
     }
 
     @Test
-    fun aSelectedRunOutlinesWhatThePlayerStillHoldsOfItAndFramesIt() {
+    fun aSelectedRunShowsItsWholeLandOverAllOtherLandDimmedAndFramesIt() {
         // Bob's square, 100 m east, takes half of mine
         val claims = listOf(claimOf(1), claimOf(2, squareLoop(lon0 = 8.6014), playerId = "p2"))
         val state = stateOf(claims)
+        assertEquals(listOf("p1"), buildPlayerView("p1", state, owners).brightKeys)
         val mine = buildPlayerView("p1", state, owners, selectedSeq = 1)
         assertEquals(1L, mine.selectedSeq)
-        assertEquals(SQUARE_M2 / 2, Areas.m2(mine.selection), 2_000.0)
+        // All it claimed, also the half Bob took since; no outline, and no land stays bright
+        assertEquals(SQUARE_M2, Areas.m2(mine.focus), 2_000.0)
+        assertTrue(mine.selection.isEmpty)
+        assertTrue(mine.brightKeys.isEmpty())
+        assertEquals(listOf("p1"), mine.landKeys)
         assertEquals("run:1:0", mine.frame?.key)
         // Tapped again: framed again
         assertNotEquals(mine.frame, buildPlayerView("p1", state, owners, selectedSeq = 1, taps = 1).frame)
@@ -165,7 +170,27 @@ class PlayerViewTest {
         val other = buildPlayerView("p1", state, owners, selectedSeq = 9)
         assertNull(other.selectedSeq)
         assertTrue(other.selection.isEmpty)
+        assertTrue(other.focus.isEmpty)
+        assertEquals(listOf("p1"), other.brightKeys)
         assertEquals("player:p1", other.frame?.key)
+    }
+
+    @Test
+    fun aRunClosedByHandShowsItsClaimAndItsClosingOnEitherRow() {
+        val own = claimOf(1, playerId = "p2", runId = "b", acceptedAtMs = 10_000)
+        val closing = rectClaim(2, 300.0, 0.0, 500.0, 200.0, "p2", "b", 20_000, closing = true)
+        val other = claimOf(3, squareLoop(lon0 = 8.6 + HUNDRED_M_LON * 10), playerId = "p2", runId = "c")
+        val state = stateOf(listOf(own, closing, other))
+        for (seq in listOf(1L, 2L)) {
+            val view = buildPlayerView("p2", state, owners, selectedSeq = seq)
+            assertEquals(SQUARE_M2 * 2, Areas.m2(view.focus), 2_000.0)
+            // The frame stays the row's own claim
+            assertEquals("run:$seq:0", view.frame?.key)
+        }
+        // Deleted, the closing adds nothing
+        val deleted = stateOf(listOf(own, closing, other), retracted = setOf(2))
+        val bare = buildPlayerView("p2", deleted, owners, selectedSeq = 1)
+        assertEquals(SQUARE_M2, Areas.m2(bare.focus), 2_000.0)
     }
 
     /**
@@ -225,6 +250,9 @@ class PlayerViewTest {
         val east = buildPlayerView("p1", state, owners, selectedSeq = 2)
         assertEquals(2L, east.selectedSeq)
         assertEquals(SQUARE_M2 / 2, Areas.m2(east.selection), 1_000.0)
+        // A loss keeps the player's land bright, without the taking run's land
+        assertTrue(east.focus.isEmpty)
+        assertEquals(east.landKeys, east.brightKeys)
         assertTrue(
             east.selection.covers(east.selection.factory.createPoint(Coordinate(8.6 + HUNDRED_M_LON * 1.5, 50.1009))),
         )
@@ -360,7 +388,7 @@ class PlayerViewTest {
             val first = player.view.first()
             assertNotNull(first)
             assertEquals(2L, first.selectedSeq)
-            assertFalse(first.selection.isEmpty)
+            assertFalse(first.focus.isEmpty)
             player.select(2)
             assertNotEquals(
                 first.frame?.key,
