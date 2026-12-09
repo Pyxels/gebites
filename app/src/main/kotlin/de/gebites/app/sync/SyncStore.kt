@@ -2,6 +2,7 @@ package de.gebites.app.sync
 
 import de.gebites.core.GebitesJson
 import de.gebites.core.RecordedRun
+import de.gebites.core.api.CloseRunResult
 import de.gebites.core.api.JoinRequestDto
 import de.gebites.core.api.LandmarkDto
 import de.gebites.core.api.PlayerDto
@@ -48,6 +49,11 @@ data class SyncData(
      * the next sync takes the pending ones as told without notifying.
      */
     val notifiedLandmarkIds: Set<String>? = null,
+    /**
+     * The server's answers to closing runs by hand (rule 21), by run id, so a closed run's numbers show at once; the
+     * claim log is the truth once it holds the closing claim.
+     */
+    val closes: Map<String, CloseRunResult> = emptyMap(),
 )
 
 /** The runs not yet uploaded: neither a result nor rejected. */

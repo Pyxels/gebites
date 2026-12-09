@@ -89,6 +89,7 @@ fun HowItWorksScreen(
             HelpSection(R.string.help_history_title) { HelpText(R.string.help_history_text) }
             HelpSection(R.string.help_landmarks_title) { HelpText(R.string.help_landmarks_text) }
             HelpSection(R.string.help_delete_title) { HelpText(R.string.help_delete_text) }
+            HelpSection(R.string.help_close_title) { HelpText(R.string.help_close_text) }
             HelpSection(R.string.help_import_title) { HelpText(R.string.help_import_text) }
         }
     }

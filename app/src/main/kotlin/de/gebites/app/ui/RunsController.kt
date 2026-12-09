@@ -6,6 +6,7 @@ import de.gebites.app.run.ClaimState
 import de.gebites.app.sync.DeleteOutcome
 import de.gebites.app.sync.SyncData
 import de.gebites.core.RecordedRun
+import de.gebites.core.loop.RunClosing
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -29,6 +30,9 @@ private class DetailBase(
     val loops: Int,
     val land: MultiPolygon,
     val heldNowM2: Double?,
+    /** Closing it by hand (see [closingInputs]). */
+    val closing: RunClosing?,
+    val addedM2: Double,
 )
 
 /**
@@ -47,6 +51,8 @@ class RunsController(
     private val messages: MessageController,
     private val deleteRun: suspend (String) -> DeleteOutcome,
     private val onDeleted: (String) -> Unit,
+    /** Runs whose loop is being closed by hand (see [CloseLoopController.closing]). */
+    private val closingIds: StateFlow<Set<String>> = MutableStateFlow(emptySet()),
 ) {
     private val lastMyRuns = LastGood<List<MyRunUi>>()
     private val deleteConfirm = MutableStateFlow<String?>(null)
@@ -71,7 +77,8 @@ class RunsController(
             .stateIn(scope, SharingStarted.WhileSubscribed(5_000), MyRunsUi())
 
     /**
-     * The parts of the open run detail that do not change with the time: its run, loops, land and the part still mine.
+     * The parts of the open run detail that do not change with the time: its run, loops, land and the part still mine,
+     * and what closing it by hand would add (worked out here, off the main thread).
      * Null when none is open or its run file is gone (it was deleted); then the detail is forgotten too.
      */
     private val runDetailBase: Flow<DetailBase?> =
@@ -90,8 +97,22 @@ class RunsController(
             }
             guarded("Run detail of ${run.id}", null) {
                 val loops = data.results[run.id]?.loops ?: cache.loopsOf(run) { cache.localClaim(run).first }
-                val land = runLand(run, data, claims, synced = cache::landOf) { cache.localClaim(run).second }
-                DetailBase(run, data, claims, owners, loops, land, heldNowM2(run, data, claims, owners, land))
+                val land =
+                    runLand(run, data, claims, synced = cache::landOf, meId = owners.meId) {
+                        cache.localClaim(run).second
+                    }
+                val (closing, addedM2) = closingInputs(run, data, claims, owners.meId, cache, clock())
+                DetailBase(
+                    run,
+                    data,
+                    claims,
+                    owners,
+                    loops,
+                    land,
+                    heldNowM2(run, data, claims, owners, land),
+                    closing,
+                    addedM2,
+                )
             }
         }.flowOn(Dispatchers.Default)
 
@@ -100,9 +121,9 @@ class RunsController(
         combine(
             runDetailBase,
             minuteTicks(clock),
-            deleting.ids,
+            combine(deleting.ids, closingIds, ::Pair),
             nav.state.map { it.alreadyImportedId }.distinctUntilChanged(),
-        ) { base, now, busy, again ->
+        ) { base, now, (busy, closingNow), again ->
             base?.let {
                 val deleting = it.run.id in busy
                 guarded("Run detail of ${it.run.id}", null) {
@@ -116,6 +137,9 @@ class RunsController(
                         it.loops,
                         it.land,
                         it.heldNowM2,
+                        it.closing,
+                        it.addedM2,
+                        it.run.id in closingNow,
                     ).copy(alreadyImported = again == it.run.id)
                 }
             }

@@ -8,9 +8,16 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
 import java.util.Locale
+import kotlin.math.roundToInt
 
 /** Kilometres with two decimals, for example "3.27". */
 fun formatKm(metres: Double): String = String.format(Locale.ENGLISH, "%.2f", metres / 1000.0)
+
+/** A distance in whole metres below 1 km ("91 m"), else in kilometres ("1.25 km"). */
+fun formatDistance(metres: Double): String {
+    val m = metres.roundToInt()
+    return if (m < 1_000) "$m m" else "${formatKm(metres)} km"
+}
 
 /** Elapsed time as "m:ss" below an hour, else "h:mm:ss". */
 fun formatDuration(ms: Long): String {

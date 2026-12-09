@@ -17,7 +17,9 @@ import de.gebites.core.api.LandmarkDto
 import de.gebites.core.api.PlayerDto
 import de.gebites.core.geo.Geo
 import de.gebites.core.geo.GeoCodec
+import de.gebites.core.loop.LoopClosing
 import de.gebites.core.loop.LoopDetector
+import de.gebites.core.loop.RunClosing
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -56,6 +58,8 @@ class RunClaimCache {
     private val claims = ConcurrentHashMap<String, MultiPolygon>()
     private val loops = ConcurrentHashMap<String, Int>()
     private val lands = ConcurrentHashMap<Long, MultiPolygon>()
+    private val closings = ConcurrentHashMap<String, RunClosing>()
+    private val added = ConcurrentHashMap<Pair<String, Long?>, MultiPolygon>()
 
     /** The claim geometry of [run]; one whose geometry fails previews nothing (cached, so it is not tried again). */
     fun claimOf(run: RecordedRun): MultiPolygon =
@@ -85,6 +89,29 @@ class RunClaimCache {
     /** The geometry of a synced [claim], parsed once per seq. */
     fun landOf(claim: ClaimDto): MultiPolygon = lands.getOrPut(claim.seq) { GeoCodec.fromCoords(claim.coordinates) }
 
+    /**
+     * [run] replayed for closing by hand (rule 21): its line back and the loops that closes, once per run. One whose
+     * geometry fails has no line (cached, so it is not tried again): nothing is offered. Off the main thread.
+     */
+    fun closingOf(run: RecordedRun): RunClosing =
+        closings.getOrPut(run.id) {
+            guarded("Closing of run ${run.id}", NO_CLOSING) { LoopClosing.of(run.points, run.segmentStarts) }
+        }
+
+    /**
+     * The land closing [run] by hand adds beyond its stored [claim] (seq [claimSeq], null without one), as the server
+     * works it out ([LoopClosing.addedLand]); once per run and claim. Empty when the geometry fails. Off the main
+     * thread.
+     */
+    fun addedLandOf(
+        run: RecordedRun,
+        claimSeq: Long?,
+        claim: MultiPolygon,
+    ): MultiPolygon =
+        added.getOrPut(run.id to claimSeq) {
+            guarded("Land closing run ${run.id} adds", Geo.EMPTY) { LoopClosing.addedLand(closingOf(run), claim) }
+        }
+
     /** The loops of [run] and the land they claim, from the caches when known (the claim then without its loops). */
     fun localClaim(run: RecordedRun): Pair<Int, MultiPolygon> {
         val cachedLoops = loops[run.id]
@@ -96,6 +123,9 @@ class RunClaimCache {
         return detected.size to land
     }
 }
+
+/** A run whose closing could not be worked out: no line, nothing to offer. */
+private val NO_CLOSING = RunClosing(emptyList(), null, emptyList())
 
 /**
  * What the map shows of now, worked out from the claim log, the sync file and the runs: the [owners], the

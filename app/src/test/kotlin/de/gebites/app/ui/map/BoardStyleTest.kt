@@ -51,6 +51,7 @@ class BoardStyleTest {
                 "badges",
                 "landmarks",
                 "pick-circles",
+                "close-line",
             )
         filled.forEach { assertTrue(it in sources, "no source $it") }
         val restyled =
@@ -63,6 +64,7 @@ class BoardStyleTest {
                 "live-loops-line",
                 "pending-line",
                 "track-line",
+                "close-line",
                 "live-loops-fill",
                 "pending-fill",
                 "me-halo",

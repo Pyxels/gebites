@@ -2,6 +2,7 @@ package de.gebites.app.ui
 
 import de.gebites.app.run.ClaimState
 import de.gebites.app.run.claimOf
+import de.gebites.app.run.rectClaim
 import de.gebites.app.run.squareLoop
 import de.gebites.core.RecordedRun
 import de.gebites.core.api.ClaimDto
@@ -59,6 +60,16 @@ private val PlayerViewUi.losses get() = entries.filterIsInstance<PlayerLossUi>()
 private const val HUNDRED_M_LON = 0.0014
 
 class PlayerViewTest {
+    @Test
+    fun aClosingClaimIsItsOwnRowMarkedClosedByHand() {
+        val own = claimOf(1, playerId = "p2", runId = "b", acceptedAtMs = 10_000)
+        val closing = rectClaim(2, 300.0, 0.0, 500.0, 200.0, "p2", "b", 20_000, closing = true)
+        val bobs = buildPlayerView("p2", stateOf(listOf(own, closing)), owners)
+        assertEquals(listOf(2L, 1L), bobs.runs.map { it.seq })
+        assertEquals(listOf(true, false), bobs.runs.map { it.closedByHand })
+        assertEquals(SQUARE_M2, bobs.runs.first().claimM2, 400.0)
+    }
+
     @Test
     fun theRunsAreThePlayersOwnClaimsNewestFirstWithoutDeletedOnes() {
         val claims =

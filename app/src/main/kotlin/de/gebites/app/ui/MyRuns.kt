@@ -15,8 +15,12 @@ import de.gebites.core.geo.Geo
 import de.gebites.core.geo.GeoCodec
 import de.gebites.core.imports.Imports
 import de.gebites.core.joint.LinkEvents
+import de.gebites.core.loop.ClosingLine
+import de.gebites.core.loop.LoopTracker
+import de.gebites.core.loop.RunClosing
 import de.gebites.core.score.Season
 import de.gebites.core.territory.ClaimEffect
+import de.gebites.core.version.AppVersion
 import org.locationtech.jts.geom.MultiPolygon
 
 /** Where a saved run came from. */
@@ -40,6 +44,8 @@ data class MyRunUi(
     val deleting: Boolean = false,
     /** The partners of its group, as its detail lists them ("with Ann"); empty when run alone. */
     val sharedWith: List<OwnerUi> = emptyList(),
+    /** Its loop was closed by hand (rule 21): [claimM2] counts the land that added. */
+    val closedByHand: Boolean = false,
 )
 
 /** "My runs": the saved runs, newest first, and the run whose delete waits for confirmation. */
@@ -69,11 +75,14 @@ fun buildMyRuns(
             val result = data.results[run.id]
             val status = statusOf(run, data, claims)
             val claim = result?.claim
+            val closing =
+                if (status == RunStatus.Uploaded) closingClaim(run.id, data, claims, owners.meId) else null
+            val closingM2 = closing?.let { closingFactsOf(it, data, claims).claimM2 } ?: 0.0
             val claimM2 =
                 when {
                     status != RunStatus.Uploaded || result == null -> null
-                    claim == null -> 0.0
-                    else -> claims.effects[claim.seq]?.claimM2 ?: result.claimM2
+                    claim == null -> closingM2
+                    else -> (claims.effects[claim.seq]?.claimM2 ?: result.claimM2) + closingM2
                 }
             MyRunUi(
                 runId = run.id,
@@ -90,6 +99,7 @@ fun buildMyRuns(
                     } else {
                         emptyList()
                     },
+                closedByHand = closing != null,
             )
         }
 
@@ -121,7 +131,7 @@ private fun statusOf(
 ): RunStatus {
     val result = data.results[run.id]
     return when {
-        result != null && isGone(result, claims) -> RunStatus.Deleted
+        result != null && isGone(result, claims, data) -> RunStatus.Deleted
         result != null -> RunStatus.Uploaded
         run.id in data.rejected -> RunStatus.Rejected
         else -> RunStatus.Pending
@@ -131,16 +141,57 @@ private fun statusOf(
 /**
  * The run [result] is about was deleted: so its result says, or its claim is retracted in the synced log. The seq
  * counts only when the logged claim is this run's own (same run and player), so a seq reissued by another server
- * never deletes a run here.
+ * never deletes a run here. Deleting retracts a closing claim (rule 21) with it, so a retracted closing claim of the
+ * run counts too (a run whose only claim is its closing claim).
  */
 private fun isGone(
     result: UploadResult,
     claims: ClaimState,
+    data: SyncData,
 ): Boolean {
     if (result.deleted) return true
-    val claim = result.claim ?: return false
-    val logged = claims.claimsBySeq[claim.seq] ?: return false
-    return claim.seq in claims.retracted && logged.runId == result.runId && logged.playerId == claim.playerId
+    val claim = result.claim
+    val logged = claim?.let { claims.claimsBySeq[it.seq] }
+    if (logged != null &&
+        claim.seq in claims.retracted &&
+        logged.runId == result.runId &&
+        logged.playerId == claim.playerId
+    ) {
+        return true
+    }
+    val me = claim?.playerId ?: data.closes[result.runId]?.claim?.playerId ?: return false
+    val closing = claims.closingByRun[result.runId] ?: return false
+    return closing.playerId == me && (closing.retracted || closing.seq in claims.retracted)
+}
+
+/**
+ * The closing claim (rule 21) of my run [runId]: the one in the synced log, else the server's answer to closing it
+ * ([SyncData.closes]); null when the run is not closed or that claim is retracted (the run was deleted). Without
+ * [meId] the player of the run's own claim or of the answer counts as me.
+ */
+fun closingClaim(
+    runId: String,
+    data: SyncData,
+    claims: ClaimState,
+    meId: String?,
+): ClaimDto? {
+    val answered = data.closes[runId]?.claim
+    val me = meId ?: data.results[runId]?.claim?.playerId ?: answered?.playerId
+    val logged = claims.closingByRun[runId]?.takeIf { me != null && it.playerId == me }
+    val claim = logged ?: answered ?: return null
+    return claim.takeUnless { it.retracted || it.seq in claims.retracted }
+}
+
+/** What the closing [claim] did: its effect in the synced log, else the numbers of the server's answer. */
+private fun closingFactsOf(
+    claim: ClaimDto,
+    data: SyncData,
+    claims: ClaimState,
+): ClosingFactsUi {
+    val effect = claims.effects[claim.seq]
+    if (effect != null) return ClosingFactsUi(claim.seq, effect.claimM2, effect.gainedM2, effect.takenFrom)
+    val answer = data.closes[claim.runId]?.takeIf { it.claim.seq == claim.seq }
+    return ClosingFactsUi(claim.seq, answer?.claimM2 ?: 0.0, answer?.gainedM2 ?: 0.0, answer?.takenFrom.orEmpty())
 }
 
 private fun deletableOf(
@@ -163,6 +214,17 @@ private fun sourceOf(run: RecordedRun): RunSource =
         Imports.SOURCE_GARMIN -> RunSource.Garmin
         else -> RunSource.Recorded
     }
+
+/** What the closing claim [seq] of a run closed by hand (rule 21) did: [claimM2] is the land the line back added. */
+@Immutable
+data class ClosingFactsUi(
+    val seq: Long,
+    val claimM2: Double,
+    /** New land, land taken from others included. */
+    val gainedM2: Double,
+    /** Player id to the land taken from them. */
+    val takenFrom: Map<String, Double> = emptyMap(),
+)
 
 /**
  * "We didn't run together" with [partners]: it voids the link of claim [seq] (see [SharedNotices.disputeTarget]),
@@ -204,6 +266,11 @@ data class RunClaimFacts(
      */
     val askJoinSeq: Long? = null,
     val outgoingJoins: List<OutgoingJoinUi> = emptyList(),
+    /**
+     * The run's loop was closed by hand (rule 21): what its closing claim did. [claimM2], [gainedM2] and [takenFrom]
+     * count it in (it never overlaps the run's own claim, so the sums are exact).
+     */
+    val closing: ClosingFactsUi? = null,
 ) {
     /** The part of the claim that was yours already: land taken from others is part of the gain. */
     val alreadyOwnedM2: Double get() = (claimM2 - gainedM2).coerceAtLeast(0.0)
@@ -220,11 +287,24 @@ fun runClaimFacts(
 ): RunClaimFacts {
     val result = data.results[runId]
     val seq = result?.claim?.seq
-    if (result != null && isGone(result, claims)) return RunClaimFacts(seq = seq)
+    if (result != null && isGone(result, claims, data)) return RunClaimFacts(seq = seq)
     val effect = seq?.let { claims.effects[it] }
-    val claimM2 = effect?.claimM2 ?: result?.claimM2 ?: preview?.claimM2 ?: 0.0
-    val gainedM2 = effect?.gainedM2 ?: result?.gainedM2 ?: preview?.gainedM2 ?: 0.0
-    val takenFrom = effect?.takenFrom ?: result?.takenFrom ?: preview?.takenFrom.orEmpty()
+    val closing =
+        result?.let { closingClaim(runId, data, claims, owners.meId) }?.let { closingFactsOf(it, data, claims) }
+    val claimM2 = (effect?.claimM2 ?: result?.claimM2 ?: preview?.claimM2 ?: 0.0) + (closing?.claimM2 ?: 0.0)
+    val gainedM2 = (effect?.gainedM2 ?: result?.gainedM2 ?: preview?.gainedM2 ?: 0.0) + (closing?.gainedM2 ?: 0.0)
+    val ownTakenFrom = effect?.takenFrom ?: result?.takenFrom ?: preview?.takenFrom.orEmpty()
+    // Merged per owner, most first
+    val takenFrom =
+        if (closing == null) {
+            ownTakenFrom
+        } else {
+            closing.takenFrom.entries
+                .fold(ownTakenFrom) { sum, (id, m2) -> sum + (id to (sum[id] ?: 0.0) + m2) }
+                .entries
+                .sortedByDescending { it.value }
+                .associate { it.key to it.value }
+        }
     val group = if (effect != null && seq != null) groupOf(claims, seq) else null
     val joint = if (group != null) group.size > 1 else result?.jointWith != null
     val me = effect?.playerId ?: owners.meId
@@ -262,6 +342,7 @@ fun runClaimFacts(
         disputedKeeper = if (!joint && seq != null && effect != null) disputedKeeper(claims, owners, seq) else null,
         askJoinSeq = seq?.takeIf { !joint && effect != null && seasonOpen(claims, it, nowMs) },
         outgoingJoins = outgoing,
+        closing = closing,
     )
 }
 
@@ -283,7 +364,7 @@ fun sharedWithOf(
     claims: ClaimState,
 ): List<OwnerUi> {
     val result = data.results[runId] ?: return emptyList()
-    if (isGone(result, claims)) return emptyList()
+    if (isGone(result, claims, data)) return emptyList()
     val seq = result.claim?.seq
     val effect = seq?.let { claims.effects[it] }
     val group = if (effect != null && seq != null) groupOf(claims, seq) else null
@@ -478,11 +559,181 @@ data class RunDetailUi(
     val heldNowM2: Double?,
     /** Opened by importing the run again: nothing new happened. */
     val alreadyImported: Boolean = false,
+    /** Its loop was closed by hand (rule 21); [loops], [claimM2] and [land] count that in. */
+    val closed: ClosedByHandUi? = null,
+    /** "Close the loop" is offered (see [closeOffer]). */
+    val close: RunCloseUi? = null,
+    /** Closing it runs. */
+    val closing: Boolean = false,
+    /** The line back of a closed run, from its last point to its start, drawn dashed; empty when not closed. */
+    val closeLine: List<TrackPoint> = emptyList(),
+)
+
+/** A run whose loop was closed by hand (rule 21): the line back [lineM] long (null: not known here) added [addedM2]. */
+@Immutable
+data class ClosedByHandUi(
+    val lineM: Double?,
+    val addedM2: Double,
 )
 
 /**
- * The land to show for [run]: the claim's own geometry once the server took it, as [synced] makes it (nothing once it
- * is retracted, or for a deleted or refused run); while pending this phone's [local] claim geometry (a preview). Both
+ * "Close the loop" on run [runId] (rule 21): the straight [line] back from its last point to its start, [lineM] long,
+ * adds [addedM2] beyond the run's own claim, as this phone works it out the way the server does.
+ */
+@Immutable
+data class RunCloseUi(
+    val runId: String,
+    val lineM: Double,
+    val addedM2: Double,
+    val line: List<TrackPoint>,
+    /** The line goes to the run's start; false: to where its last part began, after a pause that resumed away. */
+    val toRunStart: Boolean = true,
+)
+
+/** The first server version with closing by hand (`POST /runs/{id}/close`, rule 21). */
+val CLOSE_SERVER_VERSION = AppVersion(0, 6, 0)
+
+/** The server, as last heard ([SyncData.serverVersion]), can close runs; unknown (not asked yet, older) cannot. */
+fun serverCanClose(data: SyncData): Boolean =
+    data.serverVersion
+        ?.version
+        ?.let(AppVersion::parse)
+        ?.let { it >= CLOSE_SERVER_VERSION } == true
+
+/**
+ * "Close the loop" for run [runId] when offered: the server can close runs ([serverCloses], see [serverCanClose]), it
+ * took this one ([status] Uploaded), it is not [closed] yet, it was accepted at a known time ([acceptedAtMs]; an older
+ * server does not say) and can still be deleted at [nowMs] (the same window, [RunDeletion]), it does not end at its
+ * start ([closing] has a line) and the line adds at least [LoopTracker.MIN_AREA_M2] ([addedM2]). Else null. So the
+ * server practically never refuses it. [toRunStart] as in [RunCloseUi].
+ */
+fun closeOffer(
+    runId: String,
+    status: RunStatus,
+    closed: Boolean,
+    acceptedAtMs: Long?,
+    nowMs: Long,
+    closing: RunClosing?,
+    addedM2: Double,
+    serverCloses: Boolean = true,
+    toRunStart: Boolean = true,
+): RunCloseUi? {
+    val line = closing?.line ?: return null
+    return when {
+        !serverCloses || status != RunStatus.Uploaded || closed || acceptedAtMs == null -> null
+        !RunDeletion.isOpen(acceptedAtMs, nowMs) -> null
+        addedM2 < LoopTracker.MIN_AREA_M2 -> null
+        else -> RunCloseUi(runId, line.lengthM, addedM2, listOf(line.from, line.to), toRunStart)
+    }
+}
+
+/**
+ * Whether [run]'s closing [line] goes to its start: its end point lies in the run's first part (a pause resumed in
+ * place keeps the start; one resumed away starts a new part, rule 2).
+ */
+fun closesToRunStart(
+    run: RecordedRun,
+    line: ClosingLine,
+): Boolean {
+    val firstBreak = run.segmentStarts.firstOrNull() ?: return true
+    // The tracker keeps the run's own points (the filter only drops some)
+    val at = run.points.indexOfFirst { it === line.to }.takeIf { it >= 0 } ?: run.points.indexOf(line.to)
+    return at in 0 until firstBreak
+}
+
+/** When [run] was accepted by the server: its claim's acceptance, else the result's (null from an older server). */
+private fun acceptedAtOf(
+    run: RecordedRun,
+    data: SyncData,
+): Long? {
+    val result = data.results[run.id]
+    return result?.claim?.acceptedAtMs ?: result?.acceptedAtMs
+}
+
+/**
+ * Closing [run] by hand as far as the server took it: its replay for closing ([RunClaimCache.closingOf]) and the land
+ * closing would add (m², 0 when it is closed already or ends at its start), for a run the server took only (null and
+ * 0 for the others). The replay is only made for a closed run (its line) or one that can be closed at [nowMs] (the
+ * server can, the window is open). Off the main thread: the first call per run replays it.
+ */
+fun closingInputs(
+    run: RecordedRun,
+    data: SyncData,
+    claims: ClaimState,
+    meId: String?,
+    cache: RunClaimCache,
+    nowMs: Long,
+): Pair<RunClosing?, Double> {
+    if (statusOf(run, data, claims) != RunStatus.Uploaded) return null to 0.0
+    val closed = closingClaim(run.id, data, claims, meId) != null
+    if (!closed) {
+        val acceptedAtMs = acceptedAtOf(run, data)
+        if (!serverCanClose(data) || acceptedAtMs == null || !RunDeletion.isOpen(acceptedAtMs, nowMs)) {
+            return null to 0.0
+        }
+    }
+    val closing = cache.closingOf(run)
+    if (closing.line == null || closed) return closing to 0.0
+    val claim = data.results[run.id]?.claim
+    val own = claim?.let(cache::landOf) ?: Geo.EMPTY
+    return closing to Areas.m2(cache.addedLandOf(run, claim?.seq, own))
+}
+
+/** The parts of closing by hand a run's detail and summary show; see [closeOffer]. */
+class RunCloseState(
+    val closed: ClosedByHandUi?,
+    val offer: RunCloseUi?,
+    /** The line back of a closed run, else empty. */
+    val line: List<TrackPoint>,
+    /** The loops the line closed, for a closed run. */
+    val loops: Int,
+)
+
+/**
+ * What closing by hand means for [run] with its claim [facts] at [nowMs], from its [closing] replay and the land it
+ * would add ([addedM2]; see [closingInputs]).
+ */
+fun runCloseState(
+    run: RecordedRun,
+    data: SyncData,
+    claims: ClaimState,
+    facts: RunClaimFacts,
+    nowMs: Long,
+    closing: RunClosing?,
+    addedM2: Double,
+): RunCloseState {
+    val status = statusOf(run, data, claims)
+    val done = facts.closing
+    val answer = data.closes[run.id]
+    val line = closing?.line
+    if (done != null) {
+        return RunCloseState(
+            closed = ClosedByHandUi(answer?.lineM ?: line?.lengthM, done.claimM2),
+            offer = null,
+            line = line?.let { listOf(it.from, it.to) }.orEmpty(),
+            loops = answer?.loops ?: closing?.closingLoops?.size ?: 0,
+        )
+    }
+    val toStart = line?.let { closesToRunStart(run, it) } ?: true
+    val offer =
+        closeOffer(
+            run.id,
+            status,
+            false,
+            acceptedAtOf(run, data),
+            nowMs,
+            closing,
+            addedM2,
+            serverCanClose(data),
+            toStart,
+        )
+    return RunCloseState(null, offer, emptyList(), 0)
+}
+
+/**
+ * The land to show for [run]: the claim's own geometry once the server took it, as [synced] makes it, with that of
+ * its closing claim when closed by hand ([closingClaim] of [meId]; nothing once it is retracted, or for a deleted or
+ * refused run); while pending this phone's [local] claim geometry (a preview). Both
  * are only called when needed, so a caller can cache them.
  */
 fun runLand(
@@ -490,6 +741,7 @@ fun runLand(
     data: SyncData,
     claims: ClaimState,
     synced: (ClaimDto) -> MultiPolygon = { GeoCodec.fromCoords(it.coordinates) },
+    meId: String? = null,
     local: () -> MultiPolygon,
 ): MultiPolygon =
     when (statusOf(run, data, claims)) {
@@ -498,7 +750,13 @@ fun runLand(
         }
 
         RunStatus.Uploaded -> {
-            data.results[run.id]?.claim?.let(synced) ?: Geo.EMPTY
+            val own = data.results[run.id]?.claim?.let(synced)
+            val closing = closingClaim(run.id, data, claims, meId)?.let(synced)
+            when {
+                closing == null -> own ?: Geo.EMPTY
+                own == null -> closing
+                else -> Geo.union(own, closing)
+            }
         }
 
         RunStatus.Rejected, RunStatus.Deleted -> {
@@ -508,8 +766,9 @@ fun runLand(
 
 /**
  * The detail of [run]: its times and numbers, upload status and Delete as in "My runs" ([deleting] when a delete runs),
- * the claim facts as in its summary, its [loops], its [land] (see [runLand]) and how much of it is [heldNowM2] (a
- * caller can pass it computed already: it does not change with the time).
+ * the claim facts as in its summary, its own [loops], its [land] (see [runLand]) and how much of it is [heldNowM2] (a
+ * caller can pass it computed already: it does not change with the time). Closing by hand (rule 21) comes from its
+ * [closing] replay and the land that would add ([addedM2], see [closingInputs]); [closingNow] while it runs.
  */
 fun buildRunDetail(
     run: RecordedRun,
@@ -521,9 +780,13 @@ fun buildRunDetail(
     loops: Int,
     land: MultiPolygon,
     heldNowM2: Double? = heldNowM2(run, data, claims, owners, land),
+    closing: RunClosing? = null,
+    addedM2: Double = 0.0,
+    closingNow: Boolean = false,
 ): RunDetailUi {
     val status = statusOf(run, data, claims)
     val facts = runClaimFacts(run.id, data, owners, claims, nowMs, preview = null)
+    val close = runCloseState(run, data, claims, facts, nowMs, closing, addedM2)
     val claimM2 =
         when (status) {
             RunStatus.Uploaded -> facts.claimM2
@@ -538,7 +801,7 @@ fun buildRunDetail(
         movingMs = run.movingMs,
         pausedMs = run.pausedMs,
         paceMsPerKm = if (run.distanceM < PACE_MIN_M) null else (run.movingMs / (run.distanceM / M_PER_KM)).toLong(),
-        loops = loops,
+        loops = loops + close.loops,
         claimM2 = claimM2,
         source = sourceOf(run),
         status = status,
@@ -551,6 +814,11 @@ fun buildRunDetail(
         land = land,
         landIsPreview = status == RunStatus.Pending,
         heldNowM2 = heldNowM2,
+        closed = close.closed,
+        // Not while it is deleted
+        close = close.offer.takeUnless { deleting },
+        closing = closingNow,
+        closeLine = close.line,
     )
 }
 

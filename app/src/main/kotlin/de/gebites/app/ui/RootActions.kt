@@ -135,6 +135,13 @@ class DeleteActions(
     val onCancel: () -> Unit,
 )
 
+/** "Close the loop" on a run's summary and detail, and its question (see [CloseLoopController]). */
+class CloseActions(
+    val onRequest: (RunCloseUi) -> Unit,
+    val onConfirm: () -> Unit,
+    val onCancel: () -> Unit,
+)
+
 /** The account, the sync, the update, the season wrap-up and the system settings the screens link to. */
 class AppActions(
     val onSync: () -> Unit,
@@ -160,6 +167,7 @@ class RootActions(
     val imports: ImportActions,
     val join: JoinActions,
     val delete: DeleteActions,
+    val close: CloseActions,
     val history: HistoryActions,
     val app: AppActions,
     val garmin: GarminActions,
@@ -274,6 +282,7 @@ fun rootActions(
                 onCloseCandidates = join::closeJoinCandidates,
             ),
         delete = DeleteActions(runs::requestDelete, runs::confirmDelete, runs::cancelDelete),
+        close = CloseActions(vm.closeLoop::request, vm.closeLoop::confirm, vm.closeLoop::cancel),
         history =
             HistoryActions(
                 onBackToNow = nav::closeHistory,

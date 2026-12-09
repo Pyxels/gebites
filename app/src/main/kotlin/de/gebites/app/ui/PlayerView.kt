@@ -45,6 +45,8 @@ data class PlayerRunUi(
     val claimM2: Double,
     val takenFrom: List<OwnerUi>,
     val sharedWith: List<OwnerUi>,
+    /** The claim closed a run's loop by hand (rule 21): its own row, with its own time and land. */
+    val closedByHand: Boolean = false,
 ) : PlayerEntryUi
 
 /**
@@ -101,6 +103,7 @@ fun buildPlayerView(
                             .sortedByDescending { it.value }
                             .map { owners.resolve(it.key) },
                     sharedWith = partnersOf(c.seq, playerId, claims).map(owners::resolve),
+                    closedByHand = c.closing,
                 )
             }
     val entries = (runs + lossesOf(playerId, counted, claims, owners)).sortedByDescending { it.seq }

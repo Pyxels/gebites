@@ -110,7 +110,7 @@ fun LandStoryCard(
 
 /**
  * "Your run · 4.0 ha" with "Open run" for a run on this phone, or "Bob's run · 2.1 ha": the land the run claimed
- * (left out when it is not known).
+ * (left out when it is not known), and "Loop closed by hand" under it for a closing claim.
  */
 @Composable
 private fun RunLine(
@@ -128,7 +128,16 @@ private fun RunLine(
             else -> stringResource(R.string.land_run_of_plain, name)
         }
     Row(Modifier.fillMaxWidth().padding(end = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(text, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge, color = colors.ink)
+        Column(Modifier.weight(1f)) {
+            Text(text, style = MaterialTheme.typography.bodyLarge, color = colors.ink)
+            if (run.closedByHand) {
+                Text(
+                    stringResource(R.string.story_closed_by_hand),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colors.inkSecondary,
+                )
+            }
+        }
         val id = run.myRunId
         if (id != null) {
             TextButton(onClick = { onOpenRun(id) }) {

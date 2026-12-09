@@ -2,6 +2,8 @@ package de.gebites.app.net
 
 import com.sun.net.httpserver.HttpServer
 import de.gebites.core.GebitesJson
+import de.gebites.core.api.ClaimDto
+import de.gebites.core.api.CloseRunResult
 import de.gebites.core.api.ColorChange
 import de.gebites.core.api.ColorUsageDto
 import de.gebites.core.api.JoinProposal
@@ -109,6 +111,17 @@ class ApiClientTest {
         assertEquals("j1", client.proposeJoin(1, 2).id)
         assertEquals(JoinProposal(1, 2), GebitesJson.decodeFromString(JoinProposal.serializer(), body!!))
         assertEquals(LinkEventDto(3, "join", 2, 1, "b", 7), client.acceptJoin("j1"))
+        assertEquals("", body)
+        assertEquals("Bearer tok", authorization)
+    }
+
+    @Test
+    fun closeRunPostsAnEmptyBody() {
+        val claim = ClaimDto(4, "a", "r1", 9, emptyList(), closing = true)
+        val result = CloseRunResult("r1", claim, 1, 91.0, 40_000.0, 30_000.0, mapOf("b" to 10_000.0), 9)
+        respond("/runs/r1/close", 200, GebitesJson.encodeToString(CloseRunResult.serializer(), result))
+        server.start()
+        assertEquals(result, ApiClient(url, "tok").closeRun("r1"))
         assertEquals("", body)
         assertEquals("Bearer tok", authorization)
     }

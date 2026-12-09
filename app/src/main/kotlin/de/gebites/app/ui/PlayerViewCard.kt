@@ -189,16 +189,25 @@ private fun PlayerEntryRow(
     }
 }
 
-/** "From you and Bob · shared with Cat", either part alone, or null when the run took from nobody and ran alone. */
+/**
+ * "From you and Bob · shared with Cat", either part alone, or null when the run took from nobody and ran alone; a
+ * loop closed by hand adds "· closed by hand" ("Closed by hand" alone).
+ */
 @Composable
 private fun runFacts(run: PlayerRunUi): String? {
     val from = run.takenFrom.takeIf { it.isNotEmpty() }?.let { namesOf(it) }
     val shared = run.sharedWith.takeIf { it.isNotEmpty() }?.let { namesOf(it) }
+    val facts =
+        when {
+            from != null && shared != null -> stringResource(R.string.player_run_from_shared, from, shared)
+            from != null -> stringResource(R.string.player_run_from, from)
+            shared != null -> stringResource(R.string.shared_with, shared)
+            else -> null
+        }
     return when {
-        from != null && shared != null -> stringResource(R.string.player_run_from_shared, from, shared)
-        from != null -> stringResource(R.string.player_run_from, from)
-        shared != null -> stringResource(R.string.shared_with, shared)
-        else -> null
+        !run.closedByHand -> facts
+        facts != null -> stringResource(R.string.player_run_closed_after, facts)
+        else -> stringResource(R.string.player_run_closed)
     }
 }
 

@@ -20,6 +20,7 @@ import de.gebites.app.run.squareLoop
 import de.gebites.core.RecordedRun
 import de.gebites.core.api.ApiLimits
 import de.gebites.core.api.ClaimDto
+import de.gebites.core.api.CloseRunResult
 import de.gebites.core.api.ColorUsageDto
 import de.gebites.core.api.DeleteRunResult
 import de.gebites.core.api.FeedbackResult
@@ -360,6 +361,24 @@ private class FakeApi : GebitesApi {
             links = links + LinkEventDto((links.lastOrNull()?.seq ?: 0) + 1, "retract", claim.seq, null, "p1", 0)
         }
         return DeleteRunResult(runId, 0, claim?.seq)
+    }
+
+    /** The error closing answers with; null closes the run as the server does (once, a repeat answers the same). */
+    var closeFail: ApiError? = null
+    val closed = ArrayList<String>()
+
+    override fun closeRun(runId: String): CloseRunResult {
+        closeFail?.let { throw it }
+        closed += runId
+        val claim =
+            claims.firstOrNull { it.runId == runId && it.closing }
+                ?: claimOf(
+                    (claims.maxOfOrNull { it.seq } ?: 0) + 1,
+                    squareLoop(lat0 = 50.11),
+                    runId = runId,
+                    acceptedAtMs = 9_000,
+                ).copy(closing = true).also { claims = claims + it }
+        return CloseRunResult(runId, claim, 1, 91.0, 40_000.0, 40_000.0, acceptedAtMs = claim.acceptedAtMs)
     }
 
     companion object {
@@ -1694,6 +1713,138 @@ class SyncEngineTest {
         assertEquals(setOf(1L), claimLog.state.value.retracted)
         assertTrue(runStore.has("mine"))
         assertFalse(tombstones.isDeleted("mine"))
+    }
+
+    @Test
+    fun closingARunKeepsTheAnswerAndPullsTheClosingClaim() {
+        myUploadedRun()
+        val outcome = runBlocking { engine.closeRun("mine") }
+        assertIs<CloseOutcome.Ok>(outcome)
+        assertEquals(listOf("mine"), api.closed)
+        val answer =
+            syncStore.state.value.closes
+                .getValue("mine")
+        assertEquals(outcome.result, answer)
+        assertEquals(3L, answer.claim.seq)
+        // Pulled at once, marked as closing
+        val logged =
+            claimLog.state.value.closingByRun
+                .getValue("mine")
+        assertEquals(3L, logged.seq)
+        assertTrue(logged.closing)
+        assertTrue(
+            claimLog.state.value.territory
+                .areaM2("p1") > 70_000,
+        )
+        // Asked again: the same claim, nothing new
+        assertEquals(outcome, runBlocking { engine.closeRun("mine") })
+        assertEquals(3, claimLog.state.value.claims.size)
+    }
+
+    @Test
+    fun closingARunIsRefusedOfflineOrFails() {
+        myUploadedRun()
+        val close = { error: ApiError ->
+            api.closeFail = error
+            runBlocking { engine.closeRun("mine") }
+        }
+        for (code in listOf("close_closed", "run_deleted")) {
+            assertEquals(CloseOutcome.Refused(code), close(ApiError.Http(409, code)))
+        }
+        assertEquals(CloseOutcome.Refused("nothing_to_close"), close(ApiError.Http(422, "nothing_to_close")))
+        assertEquals(CloseOutcome.Refused("no_run"), close(ApiError.Http(404, "no_run")))
+        assertEquals(CloseOutcome.Refused("bad_run"), close(ApiError.Http(400, "bad_run")))
+        assertEquals(CloseOutcome.Offline, close(ApiError.Network(IOException("gone"))))
+        assertEquals(CloseOutcome.Offline, close(ApiError.Http(503, "http_503")))
+        // An older server without closing
+        assertEquals(CloseOutcome.Failed, close(ApiError.Http(404, "not_found")))
+        // Nothing kept, nothing queued
+        assertTrue(
+            syncStore.state.value.closes
+                .isEmpty(),
+        )
+        assertTrue(
+            claimLog.state.value.closingByRun
+                .isEmpty(),
+        )
+        assertEquals(SyncStatus.Idle, engine.status.value)
+        assertEquals(CloseOutcome.Failed, close(ApiError.Http(401, "unauthorized")))
+        assertEquals(SyncStatus.Unauthorized, engine.status.value)
+    }
+
+    @Test
+    fun aClosedRunKeepsTheAnswerWhenTheClaimPullFails() {
+        myUploadedRun()
+        api.failClaims = { ApiError.Network(IOException("gone")) }
+        val outcome = runBlocking { engine.closeRun("mine") }
+        assertIs<CloseOutcome.Ok>(outcome)
+        assertEquals(outcome.result, syncStore.state.value.closes["mine"])
+        assertTrue(
+            claimLog.state.value.closingByRun
+                .isEmpty(),
+        )
+        // The next sync brings the closing claim
+        api.failClaims = { null }
+        engine.syncOnce()
+        assertEquals(
+            3L,
+            claimLog.state.value.closingByRun["mine"]
+                ?.seq,
+        )
+    }
+
+    @Test
+    fun aClosedRunWithoutItsOwnClaimDeletedElsewhereIsForgotten() {
+        // Uploaded without a loop, then closed: its only claim is the closing claim
+        saveRun("open", 1_000)
+        engine.syncOnce()
+        assertNull(
+            syncStore.state.value.results
+                .getValue("open")
+                .claim,
+        )
+        assertIs<CloseOutcome.Ok>(runBlocking { engine.closeRun("open") })
+        assertEquals(
+            1L,
+            claimLog.state.value.closingByRun["open"]
+                ?.seq,
+        )
+        // Deleted on another phone: the closing claim is retracted
+        api.links = listOf(LinkEventDto(1, "retract", 1, null, "p1", 5))
+        engine.syncOnce()
+        assertNull(runStore.load("open"))
+        assertTrue(tombstones.isDeleted("open"))
+        assertTrue(
+            syncStore.state.value.results
+                .getValue("open")
+                .deleted,
+        )
+        assertFalse("open" in syncStore.state.value.closes)
+    }
+
+    @Test
+    fun aRefusalForADeletedOrUnknownRunAsksForASync() {
+        myUploadedRun()
+        engine.start()
+        val syncs = { api.claimCalls.size }
+        val before = syncs()
+        api.closeFail = ApiError.Http(409, "close_closed")
+        assertEquals(CloseOutcome.Refused("close_closed"), runBlocking { engine.closeRun("mine") })
+        assertEquals(before, syncs())
+        api.closeFail = ApiError.Http(409, "run_deleted")
+        assertEquals(CloseOutcome.Refused("run_deleted"), runBlocking { engine.closeRun("mine") })
+        assertEquals(before + 1, syncs())
+        api.closeFail = ApiError.Http(404, "no_run")
+        assertEquals(CloseOutcome.Refused("no_run"), runBlocking { engine.closeRun("mine") })
+        assertEquals(before + 2, syncs())
+    }
+
+    @Test
+    fun deletingAClosedRunForgetsTheAnswer() {
+        myUploadedRun()
+        assertIs<CloseOutcome.Ok>(runBlocking { engine.closeRun("mine") })
+        assertEquals(DeleteOutcome.Ok, runBlocking { engine.deleteRun("mine") })
+        assertFalse("mine" in syncStore.state.value.closes)
     }
 
     @Test

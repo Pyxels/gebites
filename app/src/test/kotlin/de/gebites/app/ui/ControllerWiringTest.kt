@@ -8,6 +8,7 @@ import de.gebites.app.run.RunStore
 import de.gebites.app.run.claimOf
 import de.gebites.app.run.runOf
 import de.gebites.app.run.squareLoop
+import de.gebites.app.sync.CloseOutcome
 import de.gebites.app.sync.DeleteOutcome
 import de.gebites.app.sync.DisputeOutcome
 import de.gebites.app.sync.JoinOutcome
@@ -74,6 +75,7 @@ class ControllerWiringTest {
         val session: RunSessionController,
         val runs: RunsController,
         val deleted: MutableList<String>,
+        val closeLoop: CloseLoopController,
     )
 
     private fun wired(block: suspend Wired.() -> Unit) =
@@ -128,6 +130,7 @@ class ControllerWiringTest {
                     player = player,
                     landmark = landmark,
                 )
+            val closeLoop = CloseLoopController(scope, { CloseOutcome.Offline }, messages)
             lateinit var session: RunSessionController
             lateinit var runs: RunsController
             val nav =
@@ -143,6 +146,7 @@ class ControllerWiringTest {
                         { runs },
                         { join },
                         { propose },
+                        { closeLoop },
                     ),
                 )
             session =
@@ -156,7 +160,17 @@ class ControllerWiringTest {
                     { now },
                     cache,
                     messages,
-                    runSessionHooks({ nav }, { land }, { player }, { landmark }, { propose }, { join }, sync = {}),
+                    runSessionHooks(
+                        { nav },
+                        { land },
+                        { player },
+                        { landmark },
+                        { propose },
+                        { join },
+                        { closeLoop },
+                        sync = {},
+                    ),
+                    closeLoop.closing,
                 )
             val deleted = mutableListOf<String>()
             runs =
@@ -175,8 +189,10 @@ class ControllerWiringTest {
                         DeleteOutcome.Ok
                     },
                     onDeleted = session::runDeleted,
+                    closingIds = closeLoop.closing,
                 )
-            Wired(nav, history, land, player, landmark, propose, recorder, join, session, runs, deleted).block()
+            Wired(nav, history, land, player, landmark, propose, recorder, join, session, runs, deleted, closeLoop)
+                .block()
             scope.cancel()
         }
 
@@ -194,6 +210,26 @@ class ControllerWiringTest {
             // The question is gone: a confirm now deletes nothing
             runs.confirmDelete()
             assertTrue(deleted.isEmpty())
+        }
+
+    @Test
+    fun leavingARunDetailOrItsSummaryDropsTheCloseQuestion() =
+        wired {
+            val offer = RunCloseUi("r1", 91.0, 40_000.0, emptyList())
+            nav.openRunDetail("r1")
+            closeLoop.request(offer)
+            assertEquals(offer, closeLoop.confirm.value)
+            nav.closeRunDetail()
+            assertNull(closeLoop.confirm.value)
+            session.showImported(run(), SummaryKind.Imported)
+            closeLoop.request(offer)
+            session.dismissSummary()
+            assertNull(closeLoop.confirm.value)
+            // Confirmed: asked once, the question goes and nothing stays in flight
+            closeLoop.request(offer)
+            closeLoop.confirm()
+            assertNull(closeLoop.confirm.value)
+            withTimeout(10_000) { closeLoop.closing.first { it.isEmpty() } }
         }
 
     @Test

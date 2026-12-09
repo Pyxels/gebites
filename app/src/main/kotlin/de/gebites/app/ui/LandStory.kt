@@ -38,8 +38,8 @@ data class LandStoryUi(
 )
 
 /**
- * The run that took the land: its [claimer], when, the claim's area, and for a run saved on this phone its id (for
- * "Open run").
+ * The run that took the land: its [claimer], when, the claim's area, for a run saved on this phone its id (for
+ * "Open run"), and whether the claim was a run's loop closed by hand.
  */
 @Immutable
 data class StoryRunUi(
@@ -48,6 +48,8 @@ data class StoryRunUi(
     /** Null when the claim's effect is not known here (the amount is not shown). */
     val claimM2: Double?,
     val myRunId: String?,
+    /** The claim closed the run's loop by hand (rule 21): the land its line back added. */
+    val closedByHand: Boolean = false,
 )
 
 /** An earlier holder of the land, from [fromMs] until [untilMs] (null: still on the map, under my pending run). */
@@ -92,6 +94,7 @@ fun buildLandStory(
                 atMs = current.fromMs,
                 claimM2 = claims.effects[current.fromSeq]?.claimM2,
                 myRunId = run?.id,
+                closedByHand = claim?.closing == true,
             ),
         previous =
             earlier.take(STORY_PREVIOUS_MAX).map {

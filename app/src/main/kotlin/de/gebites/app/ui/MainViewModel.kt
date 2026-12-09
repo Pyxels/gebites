@@ -161,6 +161,9 @@ class MainViewModel(
             closeList = { nav.closeLandmarks() },
         )
 
+    /** "Close the loop" on a run's summary and detail. */
+    val closeLoop = CloseLoopController(scope, sync::closeRun, messages)
+
     val session =
         RunSessionController(
             scope,
@@ -179,8 +182,10 @@ class MainViewModel(
                 { landmark },
                 { propose },
                 { join },
+                { closeLoop },
                 sync = { sync.requestSync() },
             ),
+            closeLoop.closing,
         )
 
     val imports: ImportController =
@@ -226,6 +231,7 @@ class MainViewModel(
                 { runs },
                 { join },
                 { propose },
+                { closeLoop },
             ),
             joined = { identity.value != null },
         )
@@ -243,6 +249,7 @@ class MainViewModel(
             messages,
             deleteRun = sync::deleteRun,
             onDeleted = session::runDeleted,
+            closingIds = closeLoop.closing,
         )
 
     val firstStart = FirstStartController(scope, apiFor, SyncRegistration(sync), allowHttp)
@@ -315,7 +322,7 @@ class MainViewModel(
             ),
             combine(
                 update.verdict,
-                runs.runDetail,
+                combine(runs.runDetail, closeLoop.confirm, ::Pair),
                 combine(land.story, player.view, landmark.view, landmark.frame, propose.ui, ::MapCards),
                 board.lostLand,
                 combine(historyView.ui, historyView.available, wrapUp.ui, onboarding, ::HistoryPart),
@@ -344,6 +351,7 @@ class MainViewModel(
                 landmarkVotes = syncPart.landmarkVotes,
                 update = detail.update,
                 runDetail = detail.runDetail,
+                closeConfirm = detail.closeConfirm,
                 landStory = detail.cards.landStory,
                 playerView = detail.cards.playerView,
                 landmarkView = detail.cards.landmarkView,
@@ -448,6 +456,7 @@ internal fun navigationHooks(
     runs: () -> RunsController,
     join: () -> JoinController,
     propose: () -> LandmarkProposeController,
+    closeLoop: () -> CloseLoopController,
 ): NavigationHooks =
     object : NavigationHooks {
         override fun closeLand() {
@@ -468,6 +477,7 @@ internal fun navigationHooks(
         override fun leftRunDetail() {
             runs().cancelDelete()
             join().closeJoinCandidates()
+            closeLoop().cancel()
         }
 
         override fun leftMyRuns() = runs().cancelDelete()
@@ -481,6 +491,7 @@ internal fun runSessionHooks(
     landmark: () -> LandmarkViewController,
     propose: () -> LandmarkProposeController,
     join: () -> JoinController,
+    closeLoop: () -> CloseLoopController,
     sync: () -> Unit,
 ): RunSessionHooks =
     object : RunSessionHooks {
@@ -494,6 +505,8 @@ internal fun runSessionHooks(
         }
 
         override fun closeJoinCandidates() = join().closeJoinCandidates()
+
+        override fun cancelClose() = closeLoop().cancel()
 
         override fun requestSync() = sync()
     }
@@ -564,11 +577,16 @@ private class SyncPart(
 
 private class DetailPart(
     val update: Verdict,
-    val runDetail: RunDetailUi?,
+    detailAndClose: Pair<RunDetailUi?, RunCloseUi?>,
     val cards: MapCards,
     val lostLand: LostLand,
     val history: HistoryPart,
-)
+) {
+    val runDetail: RunDetailUi? = detailAndClose.first
+
+    /** "Close the loop" waits for confirmation. */
+    val closeConfirm: RunCloseUi? = detailAndClose.second
+}
 
 /**
  * The cards over the map that come from a tap: the land story, the player view and the landmark card (one at most),

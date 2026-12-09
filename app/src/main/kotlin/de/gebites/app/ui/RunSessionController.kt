@@ -62,6 +62,14 @@ data class RunSummary(
     val kind: SummaryKind = SummaryKind.Recorded,
     /** The phone could not count the loops (geometry it cannot handle): the upload tells. */
     val loopsUnknown: Boolean = false,
+    /** Its loop was closed by hand (rule 21); [loops] and [facts] count that in. */
+    val closed: ClosedByHandUi? = null,
+    /** "Close the loop" is offered (see [closeOffer]); only once the server took the run. */
+    val close: RunCloseUi? = null,
+    /** Closing it runs. */
+    val closing: Boolean = false,
+    /** The line back of a closed run, drawn dashed; empty when not closed. */
+    val closeLine: List<TrackPoint> = emptyList(),
 )
 
 /** A saved run as stopped, with the phone's preview of its claim (null without a loop). */
@@ -81,6 +89,9 @@ interface RunSessionHooks {
     fun closeLand()
 
     fun closeJoinCandidates()
+
+    /** The question before closing a run's loop by hand goes (the summary is gone). */
+    fun cancelClose()
 
     /** A run was saved: it uploads. */
     fun requestSync()
@@ -103,6 +114,8 @@ class RunSessionController(
     private val cache: RunClaimCache,
     private val messages: MessageController,
     private val hooks: RunSessionHooks,
+    /** Runs whose loop is being closed by hand (see [CloseLoopController.closing]). */
+    closingIds: StateFlow<Set<String>> = MutableStateFlow(emptySet()),
 ) {
     private val draft = MutableStateFlow<SummaryDraft?>(null)
     private val recorderOps = Channel<suspend () -> Unit>(Channel.UNLIMITED)
@@ -110,13 +123,15 @@ class RunSessionController(
 
     /** The summary of the saved run, as it stands; null when none shows. */
     val summary: Flow<RunSummary?> =
-        combine(draft, syncData, owners, claimLog) { draft, data, owners, claims ->
+        combine(draft, syncData, owners, claimLog, closingIds) { draft, data, owners, claims, closingNow ->
             // Deleted on another phone and forgotten by a sync: dismissed, as after a delete here
             if (draft != null && data.results[draft.run.id]?.deleted == true) {
                 this.draft.compareAndSet(draft, null)
                 return@combine null
             }
-            draft?.let { guarded("Summary", null) { it.toSummary(data, owners, claims, clock()) } }
+            draft?.let {
+                guarded("Summary", null) { it.toSummary(data, owners, claims, clock(), cache, it.run.id in closingNow) }
+            }
         }.flowOn(Dispatchers.Default)
 
     init {
@@ -245,6 +260,7 @@ class RunSessionController(
     fun dismissSummary() {
         draft.value = null
         hooks.closeJoinCandidates()
+        hooks.cancelClose()
     }
 
     /** Run [runId] was deleted: its summary, if it shows, goes too. */
@@ -253,12 +269,17 @@ class RunSessionController(
     }
 }
 
-/** The summary as it stands: the claim facts as in [runClaimFacts], the run's own numbers, and how it went up. */
+/**
+ * The summary as it stands: the claim facts as in [runClaimFacts], the run's own numbers, how it went up, and closing
+ * it by hand once the server took it (worked out through the [cache]; [closingNow] while it runs).
+ */
 private fun SummaryDraft.toSummary(
     data: SyncData,
     owners: Owners,
     claims: ClaimState,
     nowMs: Long,
+    cache: RunClaimCache,
+    closingNow: Boolean,
 ): RunSummary {
     val result = data.results[run.id]
     val rejected = data.rejected[run.id]
@@ -268,16 +289,23 @@ private fun SummaryDraft.toSummary(
             rejected != null -> SummaryStatus.Rejected(rejected)
             else -> SummaryStatus.Pending
         }
+    val facts = runClaimFacts(run.id, data, owners, claims, nowMs, preview)
+    val (closing, addedM2) = closingInputs(run, data, claims, owners.meId, cache, nowMs)
+    val close = runCloseState(run, data, claims, facts, nowMs, closing, addedM2)
     return RunSummary(
         runId = run.id,
         distanceM = run.distanceM,
         durationMs = run.movingMs,
-        loops = result?.loops ?: loops ?: 0,
+        loops = (result?.loops ?: loops ?: 0) + close.loops,
         loopsUnknown = result == null && loops == null,
-        facts = runClaimFacts(run.id, data, owners, claims, nowMs, preview),
+        facts = facts,
         track = run.points,
         trackSegmentStarts = run.segmentStarts,
         status = status,
         kind = kind,
+        closed = close.closed,
+        close = close.offer,
+        closing = closingNow,
+        closeLine = close.line,
     )
 }

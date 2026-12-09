@@ -390,6 +390,30 @@ private fun messageText(message: UiMessage): String =
             stringResource(R.string.delete_offline_message)
         }
 
+        is UiMessage.LoopClosedByHand -> {
+            stringResource(R.string.loop_closed_by_hand, formatHa(message.m2))
+        }
+
+        UiMessage.CloseNothing -> {
+            stringResource(R.string.close_nothing)
+        }
+
+        UiMessage.CloseClosed -> {
+            stringResource(R.string.close_closed)
+        }
+
+        UiMessage.CloseRunDeleted -> {
+            stringResource(R.string.close_run_deleted)
+        }
+
+        UiMessage.CloseOffline -> {
+            stringResource(R.string.close_offline)
+        }
+
+        UiMessage.CloseFailed -> {
+            stringResource(R.string.close_failed)
+        }
+
         UiMessage.DisputeFailed, UiMessage.JoinFailed, UiMessage.DeleteFailed -> {
             stringResource(R.string.dispute_failed_message)
         }

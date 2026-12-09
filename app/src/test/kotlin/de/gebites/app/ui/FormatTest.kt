@@ -14,6 +14,14 @@ class FormatTest {
     }
 
     @Test
+    fun distance() {
+        assertEquals("91 m", formatDistance(91.4))
+        assertEquals("999 m", formatDistance(999.4))
+        assertEquals("1.00 km", formatDistance(999.6))
+        assertEquals("5.20 km", formatDistance(5_200.0))
+    }
+
+    @Test
     fun duration() {
         assertEquals("0:59", formatDuration(59_000))
         assertEquals("12:04", formatDuration(724_000))

@@ -22,6 +22,13 @@
         "features": []
       }
     },
+    "close-line": {
+      "type": "geojson",
+      "data": {
+        "type": "FeatureCollection",
+        "features": []
+      }
+    },
     "me": {
       "type": "geojson",
       "data": {
@@ -900,6 +907,64 @@
           6,
           18,
           10
+        ]
+      }
+    },
+    {
+      "id": "close-line-casing",
+      "type": "line",
+      "source": "close-line",
+      "layout": {
+        "line-cap": "round",
+        "line-join": "round"
+      },
+      "paint": {
+        "line-color": "#FFFFFF",
+        "line-width": [
+          "interpolate",
+          [
+            "linear"
+          ],
+          [
+            "zoom"
+          ],
+          12,
+          5,
+          16,
+          9,
+          18,
+          14
+        ]
+      }
+    },
+    {
+      "id": "close-line",
+      "type": "line",
+      "source": "close-line",
+      "layout": {
+        "line-cap": "butt",
+        "line-join": "round"
+      },
+      "paint": {
+        "line-color": "#1E40AF",
+        "line-width": [
+          "interpolate",
+          [
+            "linear"
+          ],
+          [
+            "zoom"
+          ],
+          12,
+          3,
+          16,
+          6,
+          18,
+          10
+        ],
+        "line-dasharray": [
+          1.5,
+          1.2
         ]
       }
     },

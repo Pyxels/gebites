@@ -46,6 +46,18 @@ class ClaimLogTest {
     }
 
     @Test
+    fun closingClaimsAreKeptAndFoundByRun() {
+        val own = claimOf(1, runId = "a")
+        val closing = rectClaim(2, 300.0, 0.0, 500.0, 200.0, runId = "a", closing = true)
+        log().append(listOf(own, closing, claimOf(3, squareLoop(lat0 = 50.2), runId = "b")))
+        // Read back from the file, the marker included
+        val state = log().also { it.load() }.state.value
+        assertEquals(mapOf("a" to closing), state.closingByRun)
+        assertTrue(state.claimsBySeq.getValue(2).closing)
+        assertFalse(state.claimsBySeq.getValue(1).closing)
+    }
+
+    @Test
     fun approvedLandmarksReplayTheLog() {
         val p = LocalProjection(50.1, 8.6)
         var approved = emptyList<LandmarkPoint>()

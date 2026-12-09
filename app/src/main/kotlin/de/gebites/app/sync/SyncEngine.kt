@@ -16,6 +16,8 @@ import de.gebites.app.run.ClaimLog
 import de.gebites.app.run.RunStore
 import de.gebites.app.run.Tombstones
 import de.gebites.core.api.ApiLimits
+import de.gebites.core.api.CloseRefusals
+import de.gebites.core.api.CloseRunResult
 import de.gebites.core.api.LandmarkDto
 import de.gebites.core.api.LandmarkProposal
 import de.gebites.core.api.LandmarkRefusals
@@ -185,6 +187,25 @@ sealed interface DeleteOutcome {
     data object Failed : DeleteOutcome
 }
 
+/** How closing a run's loop by hand (rule 21) went. */
+sealed interface CloseOutcome {
+    /** Closed (now, or by an earlier try whose answer got lost): the server's [result]. */
+    data class Ok(
+        val result: CloseRunResult,
+    ) : CloseOutcome
+
+    /** The server refused it: [code] is one of [CloseRefusals] (too late, nothing to close, deleted...). */
+    data class Refused(
+        val code: String,
+    ) : CloseOutcome
+
+    /** No answer from the server (or a 5xx); nothing is queued, a retry is safe. */
+    data object Offline : CloseOutcome
+
+    /** Anything else (an older server, the account gone, an unexpected answer). */
+    data object Failed : CloseOutcome
+}
+
 /** Builds the API client for a server address and token. */
 typealias ApiFactory = (url: String, token: String?) -> GebitesApi
 
@@ -339,10 +360,7 @@ class SyncEngine(
         try {
             retryUnconfirmed(api)
             val uploadFailure = uploadPending(api)
-            do {
-                val page = api.claims(claimLog.lastSeq, ApiLimits.CLAIMS_PAGE)
-                claimLog.append(page)
-            } while (page.size >= ApiLimits.CLAIMS_PAGE)
+            pullClaims(api)
             // The landmarks before the links: a replay for new link events takes them along, so one sync that brings
             // both replays once
             pullLandmarks(api)
@@ -435,6 +453,28 @@ class SyncEngine(
     /** True while the server, as last heard, no longer serves this app: syncs wait for the update. */
     fun updateRequired(): Boolean =
         appVersion != null && versionVerdict(appVersion, syncStore.state.value.serverVersion) is Verdict.UpdateRequired
+
+    /** Pulls the claims after the last one held, page by page. */
+    private fun pullClaims(api: GebitesApi) {
+        do {
+            val page = api.claims(claimLog.lastSeq, ApiLimits.CLAIMS_PAGE)
+            claimLog.append(page)
+        } while (page.size >= ApiLimits.CLAIMS_PAGE)
+    }
+
+    /** The claims after closing a run, best effort: the next sync pulls them anyway. */
+    private fun pullClaimsQuietly(api: GebitesApi) {
+        try {
+            pullClaims(api)
+        } catch (_: ApiError) {
+            // The next sync
+        } catch (_: IOException) {
+            // The same
+        } catch (e: RuntimeException) {
+            // A claim the phone cannot replay: the sync that follows says so
+            warn("Claims after closing a run", e)
+        }
+    }
 
     /** Pulls the link events (disputes of joint runs) after the last one held; an older server has none (404). */
     private fun pullLinks(api: GebitesApi) {
@@ -842,6 +882,65 @@ class SyncEngine(
         return outcome
     }
 
+    /**
+     * Closes the loop of my run [runId] by hand (rule 21), under the mutex so it never races an upload or a claim
+     * pull. Online only, nothing queued; the server answers a repeat with the same claim, so a retry after no answer
+     * is safe. Once closed, the answer is kept in [SyncData.closes] (the numbers show at once) and the claims are
+     * pulled, the closing claim among them; a sync follows, also after `run_deleted` and `no_run` (this phone is
+     * behind). A 401 also sets [SyncStatus.Unauthorized].
+     */
+    suspend fun closeRun(runId: String): CloseOutcome {
+        val outcome =
+            withContext(io) {
+                mutex.withLock {
+                    val me = identity.identity.value ?: return@withLock CloseOutcome.Failed
+                    val api = apiFor(me.serverUrl, me.token)
+                    val result =
+                        try {
+                            api.closeRun(runId)
+                        } catch (e: ApiError) {
+                            return@withLock closeError(e)
+                        }
+                    try {
+                        syncStore.update { it.copy(closes = it.closes + (runId to result)) }
+                    } catch (_: IOException) {
+                        // The claim pull below brings the closing claim anyway
+                    }
+                    pullClaimsQuietly(api)
+                    CloseOutcome.Ok(result)
+                }
+            }
+        // Deleted or unknown there: the sync brings the retract (or forgets it here)
+        val refreshes =
+            outcome is CloseOutcome.Ok ||
+                (outcome as? CloseOutcome.Refused)?.code in setOf(CloseRefusals.RUN_DELETED, CloseRefusals.NO_RUN)
+        if (refreshes) requestSync()
+        return outcome
+    }
+
+    private fun closeError(e: ApiError): CloseOutcome =
+        when {
+            e !is ApiError.Http || e.status >= SERVER_ERROR -> {
+                warn("Closing a run: no answer", e)
+                CloseOutcome.Offline
+            }
+
+            e.status == UNAUTHORIZED -> {
+                mutableStatus.value = SyncStatus.Unauthorized
+                CloseOutcome.Failed
+            }
+
+            e.code in CLOSE_REFUSALS -> {
+                CloseOutcome.Refused(e.code)
+            }
+
+            else -> {
+                // An older server without closing (404 not_found), or anything unexpected
+                warn("Closing a run failed: ${e.status} ${e.code}")
+                CloseOutcome.Failed
+            }
+        }
+
     /** What to do after the server refused or did not answer a delete. */
     private sealed interface DeleteStep {
         data object Forget : DeleteStep
@@ -951,7 +1050,7 @@ class SyncEngine(
     /**
      * The run [runId] is deleted (on the server, or it never got there): tombstone first (with its import source;
      * [serverConfirmed] false while the server may still hold it), then its upload status (a result is marked
-     * deleted, a refusal dropped), then the file. Call under the mutex.
+     * deleted, a refusal dropped, a closing answer too), then the file. Call under the mutex.
      */
     @Throws(IOException::class)
     private fun forgetRun(
@@ -962,9 +1061,9 @@ class SyncEngine(
         syncStore.update { d ->
             val result = d.results[runId]
             if (result != null) {
-                d.copy(results = d.results + (runId to result.copy(deleted = true)))
+                d.copy(results = d.results + (runId to result.copy(deleted = true)), closes = d.closes - runId)
             } else {
-                d.copy(rejected = d.rejected - runId)
+                d.copy(rejected = d.rejected - runId, closes = d.closes - runId)
             }
         }
         runStore.delete(runId)
@@ -1200,6 +1299,16 @@ class SyncEngine(
                 LandmarkRefusals.TOO_CLOSE,
                 LandmarkRefusals.TOO_MANY_PENDING,
                 LandmarkRefusals.LANDMARK_CONFLICT,
+            )
+
+        /** The refusals of closing a run the app tells apart; any other error answer is a failure. */
+        val CLOSE_REFUSALS =
+            setOf(
+                CloseRefusals.NO_RUN,
+                CloseRefusals.RUN_DELETED,
+                CloseRefusals.CLOSE_CLOSED,
+                CloseRefusals.NOTHING_TO_CLOSE,
+                CloseRefusals.BAD_RUN,
             )
 
         /** The refusals of a landmark vote the app tells apart; any other error answer is a failure. */

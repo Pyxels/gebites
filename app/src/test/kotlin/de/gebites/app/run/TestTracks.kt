@@ -65,3 +65,48 @@ fun claimOf(
     acceptedAtMs,
     GeoCodec.toCoords(LoopDetector.claimGeometry(LoopDetector.detect(points))),
 )
+
+/**
+ * A 200 m square around ([lat0], [lon0]) at 1 Hz and 3 m per step whose last side stops [gapM] short of the start (the
+ * watch started late): it closes no loop, and closing it by hand (rule 21) adds the whole square, about 4 ha.
+ */
+fun openSquare(
+    gapM: Double = 91.0,
+    lat0: Double = 50.1,
+    lon0: Double = 8.6,
+): List<TrackPoint> {
+    val p = LocalProjection(lat0, lon0)
+    val corners = listOf(0.0 to 0.0, 200.0 to 0.0, 200.0 to 200.0, 0.0 to 200.0, 0.0 to gapM)
+    val out = ArrayList<TrackPoint>()
+    for (k in 0 until corners.lastIndex) {
+        val (x0, y0) = corners[k]
+        val (x1, y1) = corners[k + 1]
+        val steps = (kotlin.math.hypot(x1 - x0, y1 - y0) / 3).toInt()
+        for (s in 0..steps) {
+            if (s == 0 && k > 0) continue
+            val x = x0 + (x1 - x0) * s / steps
+            val y = y0 + (y1 - y0) * s / steps
+            out += TrackPoint(p.lat(y), p.lon(x), 1_000L * (out.size + 1))
+        }
+    }
+    return out
+}
+
+/** A server claim by [playerId] of the rectangle [x0]..[x1] east, [y0]..[y1] north of (50.1, 8.6), in metres. */
+fun rectClaim(
+    seq: Long,
+    x0: Double,
+    y0: Double,
+    x1: Double,
+    y1: Double,
+    playerId: String = "p1",
+    runId: String = "r$seq",
+    acceptedAtMs: Long = seq * 1_000,
+    closing: Boolean = false,
+): ClaimDto {
+    val p = LocalProjection(50.1, 8.6)
+    val ring =
+        listOf(x0 to y0, x1 to y0, x1 to y1, x0 to y1, x0 to y0).map { (x, y) -> listOf(p.lon(x), p.lat(y)) }
+    val coords = GeoCodec.toCoords(GeoCodec.fromCoords(listOf(listOf(ring))))
+    return ClaimDto(seq, playerId, runId, acceptedAtMs, coords, closing = closing)
+}

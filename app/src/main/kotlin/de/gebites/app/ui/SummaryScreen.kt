@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -31,7 +32,8 @@ private val SummaryCardShape = RoundedCornerShape(20.dp)
 
 /**
  * After a saved run: the land it gained, from whom, with whom it is shared, and Done. The map behind frames the run.
- * [onDispute] is "we didn't run together" for the shared run's link, [onAskJoin] "ran with someone?" for a solo one.
+ * [onDispute] is "we didn't run together" for the shared run's link, [onAskJoin] "ran with someone?" for a solo one,
+ * [onClose] "Close the loop" (rule 21) once the server took a run that does not end at its start.
  */
 @Composable
 fun SummaryScreen(
@@ -39,6 +41,7 @@ fun SummaryScreen(
     onDone: () -> Unit,
     onDispute: (Long) -> Unit,
     onAskJoin: (Long) -> Unit,
+    onClose: (RunCloseUi) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalGebitesColors.current
@@ -71,7 +74,7 @@ fun SummaryScreen(
                         .padding(horizontal = 20.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    SummaryBody(summary, onDispute, onAskJoin)
+                    SummaryBody(summary, onDispute, onAskJoin, onClose)
                 }
                 PrimaryPillButton(
                     stringResource(R.string.done),
@@ -91,6 +94,7 @@ private fun ColumnScope.SummaryBody(
     summary: RunSummary,
     onDispute: (Long) -> Unit,
     onAskJoin: (Long) -> Unit,
+    onClose: (RunCloseUi) -> Unit,
 ) {
     val colors = LocalGebitesColors.current
     Text(
@@ -119,7 +123,7 @@ private fun ColumnScope.SummaryBody(
             color = colors.ink,
         )
         if (status == SummaryStatus.Pending) WaitingPill()
-    } else if (summary.loops > 0 && allYours(facts)) {
+    } else if (claimed(summary) && allYours(facts)) {
         // A loop inside your own land: nothing new, nobody notified
         Text(
             stringResource(R.string.summary_all_yours),
@@ -127,7 +131,7 @@ private fun ColumnScope.SummaryBody(
             color = colors.ink,
         )
         if (status == SummaryStatus.Pending) WaitingPill()
-    } else if (summary.loops > 0) {
+    } else if (claimed(summary)) {
         val pending = status == SummaryStatus.Pending
         Text(
             stringResource(
@@ -164,13 +168,14 @@ private fun ColumnScope.SummaryBody(
         style = MaterialTheme.typography.bodyLarge,
         color = colors.ink,
     )
-    if (summary.loops == 0 && !summary.loopsUnknown && status !is SummaryStatus.Rejected) {
+    if (!claimed(summary) && !summary.loopsUnknown && status !is SummaryStatus.Rejected) {
         Text(
             stringResource(R.string.no_loop_hint),
             style = MaterialTheme.typography.bodyMedium,
             color = colors.inkSecondary,
         )
     }
+    summary.closed?.let { ClosedByHandLine(it) }
     if (facts.alreadyOwnedM2 >= ALREADY_OWNED_MIN_M2) {
         Text(
             stringResource(R.string.already_yours, formatHa(facts.alreadyOwnedM2)),
@@ -178,8 +183,17 @@ private fun ColumnScope.SummaryBody(
             color = colors.inkSecondary,
         )
     }
-    ClaimFactsBlock(facts, onDispute, onAskJoin)
+    val actions: (@Composable RowScope.() -> Unit)? =
+        if (summary.close != null || summary.closing) {
+            { CloseLoopAction(summary.close, summary.closing, onClose) }
+        } else {
+            null
+        }
+    ClaimFactsBlock(facts, onDispute, onAskJoin, actions)
 }
+
+/** The run closed a loop, or its loop was closed by hand. */
+private fun claimed(summary: RunSummary) = summary.loops > 0 || summary.closed != null
 
 /** Below this the "already yours" line would read 0.00 ha. */
 private const val ALREADY_OWNED_MIN_M2 = 50.0
@@ -187,6 +201,36 @@ private const val ALREADY_OWNED_MIN_M2 = 50.0
 /** The claim lay within your own land: below 0.01 ha new, the rest yours already. */
 private fun allYours(facts: RunClaimFacts) =
     facts.gainedM2 < ALREADY_OWNED_MIN_M2 && facts.alreadyOwnedM2 >= ALREADY_OWNED_MIN_M2
+
+/**
+ * "Close the loop?": what closing a run by hand does (rule 21), with the length of the line back and the land it adds
+ * as this phone works it out; Cancel or Close.
+ */
+@Composable
+fun CloseLoopDialog(
+    offer: RunCloseUi,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AppDialog(
+        stringResource(R.string.close_loop_title),
+        onDismiss,
+        buttons = {
+            DialogButton(stringResource(R.string.cancel), onDismiss)
+            DialogButton(stringResource(R.string.close_loop_confirm), onConfirm)
+        },
+    ) {
+        Text(
+            stringResource(
+                if (offer.toRunStart) R.string.close_loop_text else R.string.close_loop_text_part,
+                formatDistance(offer.lineM),
+                formatHa(offer.addedM2),
+            ),
+            style = MaterialTheme.typography.bodyMedium,
+            color = LocalGebitesColors.current.ink,
+        )
+    }
+}
 
 /** Confirms "we didn't run together" before the link is voided, saying who keeps the land in common then. */
 @Composable

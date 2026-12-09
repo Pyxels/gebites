@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -269,4 +270,38 @@ internal fun ownerNames(owners: List<OwnerUi>): String {
     val you = stringResource(R.string.you)
     val pairFormat = stringResource(R.string.names_pair)
     return joinNames(owners.map { it.name ?: you }) { a, b -> String.format(java.util.Locale.ROOT, pairFormat, a, b) }
+}
+
+/** "Loop closed by hand · 91 m back · +0.62 ha" under a closed run's numbers (rule 21). */
+@Composable
+internal fun ClosedByHandLine(closed: ClosedByHandUi) {
+    val added = formatHa(closed.addedM2)
+    Text(
+        closed.lineM?.let { stringResource(R.string.closed_by_hand_line, formatDistance(it), added) }
+            ?: stringResource(R.string.closed_by_hand_line_plain, added),
+        style = MaterialTheme.typography.bodyMedium,
+        color = LocalGebitesColors.current.inkSecondary,
+    )
+}
+
+/** "Close the loop" while [offer]ed, a spinner while [closing]; nothing else. */
+@Composable
+internal fun CloseLoopAction(
+    offer: RunCloseUi?,
+    closing: Boolean,
+    onClose: (RunCloseUi) -> Unit,
+) {
+    if (closing) {
+        CircularProgressIndicator(
+            Modifier
+                .padding(12.dp)
+                .size(22.dp),
+            color = LocalGebitesColors.current.ink,
+            strokeWidth = 3.dp,
+        )
+    } else if (offer != null) {
+        TextButton(onClick = { onClose(offer) }) {
+            Text(stringResource(R.string.close_loop), style = MaterialTheme.typography.labelLarge)
+        }
+    }
 }

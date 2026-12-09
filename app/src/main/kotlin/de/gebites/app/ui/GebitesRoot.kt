@@ -112,8 +112,17 @@ fun GebitesRoot(
     // Picking a landmark spot: the map draws its render and goes to its targets (not keyed on the pin's spot, which
     // changes with every move of the map)
     val pickSpot = ui.propose.picking.takeIf { screen == Screen.PickLandmark }
+    // "Close the loop" asks on the summary or the detail of its run; its line shows on the map meanwhile
+    val screenRunId =
+        when (screen) {
+            is Screen.Summary -> screen.summary.runId
+            is Screen.RunDetail -> screen.detail.runId
+            else -> null
+        }
+    val closeConfirm = ui.closeConfirm?.takeIf { it.runId == screenRunId }
     val mapState =
         remember(
+            closeConfirm,
             run?.points,
             run?.segmentStarts,
             ui.mapRuns,
@@ -162,6 +171,7 @@ fun GebitesRoot(
                         ui.mapRuns,
                         ui.territory,
                         pending = ui.pendingLand,
+                        closeLine = closeConfirm?.line ?: screen.summary.closeLine,
                     )
                 }
 
@@ -177,6 +187,7 @@ fun GebitesRoot(
                         focusColorIndex = myColorIndex,
                         focusId = screen.detail.runId,
                         focusBottom = detailCardSpace,
+                        closeLine = closeConfirm?.line ?: screen.detail.closeLine,
                     )
                 }
 
@@ -302,6 +313,7 @@ fun GebitesRoot(
                         onDone = actions.run.onDismissSummary,
                         onDispute = join.onRequestDispute,
                         onAskJoin = join.onAskJoin,
+                        onClose = actions.close.onRequest,
                     )
                 } else if (run != null) {
                     RunScreen(
@@ -346,6 +358,7 @@ fun GebitesRoot(
                         onDelete = actions.delete.onDelete,
                         onDispute = join.onRequestDispute,
                         onAskJoin = join.onAskJoin,
+                        onClose = actions.close.onRequest,
                         onCardSpace = { detailCardSpace = it },
                     )
                 } else if (screen == Screen.MyRuns) {
@@ -468,9 +481,19 @@ fun GebitesRoot(
                 if (myRuns.confirm != null && (screen == Screen.MyRuns || screen is Screen.RunDetail)) {
                     DeleteRunDialog(onConfirm = actions.delete.onConfirm, onDismiss = actions.delete.onCancel)
                 }
+                // Closing a loop by hand cannot be undone: asked first, with the line and the land it adds
+                if (closeConfirm != null && !blocked) {
+                    CloseLoopDialog(
+                        closeConfirm,
+                        onConfirm = actions.close.onConfirm,
+                        onDismiss = actions.close.onCancel,
+                    )
+                }
                 // From a join request notification
                 val prompt = ui.joinPrompt
-                if (prompt != null && ui.identity != null && ui.disputeConfirm == null && !blocked) {
+                // Never over another question
+                val asking = ui.disputeConfirm != null || closeConfirm != null
+                if (prompt != null && ui.identity != null && !asking && !blocked) {
                     JoinPromptDialog(
                         prompt,
                         onAccept = { join.onAccept(prompt.id) },

@@ -3,6 +3,7 @@ package de.gebites.app.net
 import de.gebites.core.GebitesJson
 import de.gebites.core.api.ApiLimits
 import de.gebites.core.api.ClaimDto
+import de.gebites.core.api.CloseRunResult
 import de.gebites.core.api.ColorChange
 import de.gebites.core.api.ColorUsageDto
 import de.gebites.core.api.DeleteRunResult
@@ -79,6 +80,12 @@ interface GebitesApi {
 
     /** Deletes my run [runId] for good; its claim, if any, is retracted (pull the link events to see it). */
     fun deleteRun(runId: String): DeleteRunResult
+
+    /**
+     * Closes the loop of my run [runId] by hand (rule 21): the answer holds the closing claim; the same claim when
+     * asked again. An older server answers 404 (the default, so fakes need not have it).
+     */
+    fun closeRun(runId: String): CloseRunResult = throw ApiError.Http(404, "not_found")
 
     /**
      * The server's version and the oldest app it serves (public); an older server answers 404 (the default, so fakes
@@ -206,6 +213,9 @@ class ApiClient(
 
     override fun deleteRun(runId: String): DeleteRunResult =
         call("POST", "/runs/${pathSegment(runId)}/delete", ByteArray(0), DeleteRunResult.serializer())
+
+    override fun closeRun(runId: String): CloseRunResult =
+        call("POST", "/runs/${pathSegment(runId)}/close", ByteArray(0), CloseRunResult.serializer())
 
     override fun sendFeedback(report: FeedbackUpload): FeedbackResult =
         call("POST", "/feedback", encode(FeedbackUpload.serializer(), report), FeedbackResult.serializer())

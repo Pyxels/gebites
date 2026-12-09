@@ -104,6 +104,7 @@ private fun RunCard(
                 if (run.sharedWith.isNotEmpty()) {
                     RunPill(stringResource(R.string.run_shared_with, ownerNames(run.sharedWith)))
                 }
+                if (run.closedByHand) RunPill(stringResource(R.string.closed_by_hand))
             }
         }
         if (run.deleting) {

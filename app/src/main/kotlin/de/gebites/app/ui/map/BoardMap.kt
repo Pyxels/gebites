@@ -174,6 +174,11 @@ data class BoardMapState(
     val pickCircles: String = EMPTY_COLLECTION,
     /** Raised while picking when the map should tell its centre again. */
     val pickRead: Int = 0,
+    /**
+     * On the summary and in a run's detail: the straight line back of a run closed by hand (rule 21), from its last
+     * point to its start, drawn dashed over the track (also while "Close the loop" asks, as a preview). Empty: none.
+     */
+    val closeLine: List<TrackPoint> = emptyList(),
 ) {
     val recording: Boolean get() = mode == MapMode.Recording
 }
@@ -319,6 +324,14 @@ fun BoardMap(
         s.getSourceAs<GeoJsonSource>("track")?.setGeoJson(trackFeatures(state.track, state.trackSegmentStarts))
         s.getSourceAs<GeoJsonSource>("me")?.setGeoJson(meFeatures(if (state.recording) state.track else emptyList()))
     }
+    LaunchedEffect(style, state.closeLine, state.mode) {
+        val s = style ?: return@LaunchedEffect
+        val shown = state.mode == MapMode.Summary || state.mode == MapMode.Detail
+        s
+            .getSourceAs<GeoJsonSource>(
+                "close-line",
+            )?.setGeoJson(trackFeatures(if (shown) state.closeLine else emptyList()))
+    }
     LaunchedEffect(style, state.savedRuns, state.mode, state.historic) {
         val s = style ?: return@LaunchedEffect
         val runs = if (state.mode == MapMode.Home && !state.historic) state.savedRuns else emptyList()
@@ -382,7 +395,7 @@ fun BoardMap(
         val color = PlayerPalette[state.myColorIndex.mod(PlayerPalette.size)]
         val base = argbToHex(color.base)
         val pastel = argbToHex(color.pastel)
-        for (id in listOf("runs-line", "live-loops-line", "pending-line", "track-line")) {
+        for (id in listOf("runs-line", "live-loops-line", "pending-line", "track-line", "close-line")) {
             s.getLayerAs<LineLayer>(id)?.setProperties(PropertyFactory.lineColor(base))
         }
         for (id in listOf("live-loops-fill", "pending-fill")) {

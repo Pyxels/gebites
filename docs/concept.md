@@ -221,8 +221,9 @@ with its own leaderboard.
   go first, then the largest land; zoomed out, small land has none. From
   street level (zoom 14) faint streets show over the land, and from zoom 15
   the names of main streets, below the badges. Tap land for its story: who
-  holds it and since when, the run that took it (with its land in hectares),
-  earlier holders (holdings of under 10 minutes that only became a joint
+  holds it and since when, the run that took it (with its land in hectares;
+  "Loop closed by hand" when that land came from closing a run's loop, rule
+  21), earlier holders (holdings of under 10 minutes that only became a joint
   holding are left out); the outline marks the part of that run's land the
   holders still hold. Tap a player's badge (solo land; a shared badge tells
   the land's story) or their row in the leaderboard (mine too) for the player
@@ -230,7 +231,9 @@ with its own leaderboard.
   dims, the camera frames it, and a card shows their badge, name, rank,
   points and land, and their runs that claimed land (newest first, deleted
   ones left out; a run without a loop is not known): when, the land claimed,
-  from whom ("from you") and shared with whom. Among them, in time order, the
+  from whom ("from you") and shared with whom, and "closed by hand" for the
+  land a run's loop closed by hand added (its own row, with its own time and
+  land). Among them, in time order, the
   runs of others that took land from them (once per run run together, not
   under 100 m², not runs they are part of): when, by whom ("Taken by you")
   and how much ("−0.80 ha"). A tap on a run frames it and outlines the part
@@ -312,7 +315,16 @@ with its own leaderboard.
   detection fails, the screen says so and the run records on.
 - Run summary: area claimed, from whom, shared with whom (each under its own
   heading; the first run of a group lists every partner, with a dispute per
-  partner); the dispute names who keeps the overlap.
+  partner); the dispute names who keeps the overlap. Once the server took a
+  run that does not end at its start, "Close the loop" (rule 21) is offered
+  above Done while it can still be deleted and the line back adds at least
+  0.1 ha as the phone works it out: "Close the loop?" says how long the line
+  back is and how much land it adds (the line shows dashed on the map
+  meanwhile); Close asks the server (online only, nothing queued) and says
+  how it went ("Loop closed: +0.62 ha", too late, no connection). A closed
+  run says "Loop closed by hand · 91 m back · +0.62 ha", shows its line back
+  dashed on the map, and its land, loops and "from whom" count the land the
+  line added.
 - Leaderboard: this month's full standings (a tap on a row opens that
   player's view on the map) under a graph of the month's points so far: one
   line per player in their color, named at its end ("You" for me, my line
@@ -330,11 +342,13 @@ with its own leaderboard.
   Check now and Remove key); whether Android lets a run
   record with the screen off, with links to fix it; feedback mode; version,
   licenses and map attribution.
-- My runs (from the settings): the runs on the phone with their status and
-  with whom they are shared; tap a run for its detail: its track and land on
-  the map, date, times, distance, duration, pace, loops, land, source, status
-  (with the reason when the server refused it), shared with, dispute, "Ran
-  with someone?", Delete (in red; the confirmation says what deleting does).
+- My runs (from the settings): the runs on the phone with their status, with
+  whom they are shared and "closed by hand"; tap a run for its detail: its
+  track and land on the map, date, times, distance, duration, pace, loops,
+  land, source, status (with the reason when the server refused it), shared
+  with, dispute, "Ran with someone?", "Close the loop" and the closed-by-hand
+  line and dashed line back as on the summary, Delete (in red; the
+  confirmation says what deleting does, a loop closed by hand going too).
   Importing a run again opens its detail, marked "Already imported".
 - Import (from the map): a GPX file, or a run, walk or hike from Health
   Connect. Before saving it asks "Import anyway?" when the run looks like a
@@ -360,7 +374,7 @@ with its own leaderboard.
   map (land with its badge, striped shared land, the dashed outline of land
   lost lately, the outline of tapped land, land waiting to upload), the land
   story, history, landmarks (the bonus, the long press, the two approvals),
-  deleting runs and imports.
+  deleting runs, closing a loop by hand and imports.
 - Notifications are asked for once, never right after joining: at the first
   Run (before the location question: the run's notification and a warning if
   recording stops), or for a player who imports first when land of mine

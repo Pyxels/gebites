@@ -77,6 +77,26 @@ sealed interface UiMessage {
 
     data object DeleteFailed : UiMessage
 
+    /** A run's loop was closed by hand (rule 21): it added [m2]. */
+    data class LoopClosedByHand(
+        val m2: Double,
+    ) : UiMessage
+
+    /** The server found that the line back adds no land (under 0.1 ha). */
+    data object CloseNothing : UiMessage
+
+    /** Too late to close (7 days, or its season is final). */
+    data object CloseClosed : UiMessage
+
+    /** The run was deleted meanwhile (on another phone): it cannot be closed. */
+    data object CloseRunDeleted : UiMessage
+
+    /** Closing needs the server: offline, nothing was closed (nothing is queued). */
+    data object CloseOffline : UiMessage
+
+    /** Closing did not go through for another reason (an older server, say). */
+    data object CloseFailed : UiMessage
+
     /** Notifications were refused for good earlier: they are turned on in Android's settings. */
     data object NotificationsOff : UiMessage
 
@@ -195,6 +215,8 @@ data class UiState(
     val players: List<PlayerDto> = emptyList(),
     /** "We didn't run together" waits for confirmation. */
     val disputeConfirm: DisputeConfirmUi? = null,
+    /** "Close the loop" waits for confirmation (see [CloseLoopController]). */
+    val closeConfirm: RunCloseUi? = null,
     /** Incoming open join requests, oldest first. */
     val joinRequests: List<JoinRequestUi> = emptyList(),
     /** The request a notification opened: accept or decline it. */

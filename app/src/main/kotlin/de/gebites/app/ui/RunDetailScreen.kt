@@ -47,8 +47,9 @@ private const val CARD_MAX_SHARE = 0.55f
 /**
  * One saved run over the map, which frames its track and land: Back, and a card with its date and times, the land it
  * claimed, distance, duration, pace and loops, source and upload status, from whom it took land, with whom it is
- * shared, and Delete while that is possible. [onDispute] is "we didn't run together", [onAskJoin] "ran with
- * someone?", as on the summary. [onCardSpace] gets the room the card takes at the bottom of the screen.
+ * shared, "Close the loop" while offered ([onClose], rule 21) and Delete while that is possible. [onDispute] is "we
+ * didn't run together", [onAskJoin] "ran with someone?", as on the summary. [onCardSpace] gets the room the card takes
+ * at the bottom of the screen.
  */
 @Composable
 fun RunDetailScreen(
@@ -57,6 +58,7 @@ fun RunDetailScreen(
     onDelete: (String) -> Unit,
     onDispute: (Long) -> Unit,
     onAskJoin: (Long) -> Unit,
+    onClose: (RunCloseUi) -> Unit,
     onCardSpace: (Dp) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -85,7 +87,7 @@ fun RunDetailScreen(
                 .padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            DetailBody(detail, onDelete, onDispute, onAskJoin)
+            DetailBody(detail, onDelete, onDispute, onAskJoin, onClose)
         }
     }
 }
@@ -96,6 +98,7 @@ private fun ColumnScope.DetailBody(
     onDelete: (String) -> Unit,
     onDispute: (Long) -> Unit,
     onAskJoin: (Long) -> Unit,
+    onClose: (RunCloseUi) -> Unit,
 ) {
     val colors = LocalGebitesColors.current
     val facts = detail.facts
@@ -137,6 +140,7 @@ private fun ColumnScope.DetailBody(
     listOfNotNull(pace, paused).takeIf { it.isNotEmpty() }?.let {
         Text(it.joinToString(" · "), style = MaterialTheme.typography.bodyMedium, color = colors.inkSecondary)
     }
+    detail.closed?.let { ClosedByHandLine(it) }
     detail.heldNowM2?.let {
         Text(
             stringResource(R.string.run_detail_held, formatHa(it)),
@@ -148,9 +152,11 @@ private fun ColumnScope.DetailBody(
         RunPill(sourceLabel(detail.source))
         RunPill(statusLabel(detail.status))
     }
+    val closes = detail.close != null || detail.closing
     val actions: (@Composable RowScope.() -> Unit)? =
-        if (detail.deleting || detail.deletable) {
+        if (detail.deleting || detail.deletable || closes) {
             {
+                CloseLoopAction(detail.close, detail.closing, onClose)
                 if (detail.deleting) {
                     CircularProgressIndicator(
                         Modifier
@@ -159,7 +165,7 @@ private fun ColumnScope.DetailBody(
                         color = colors.ink,
                         strokeWidth = 3.dp,
                     )
-                } else {
+                } else if (detail.deletable) {
                     // Red: it cannot be undone (the dialog says what it does)
                     TextButton(
                         onClick = { onDelete(detail.runId) },
@@ -197,7 +203,7 @@ private fun Headline(detail: RunDetailUi) {
             )
         }
 
-        detail.loops == 0 || claimM2 == null -> {
+        (detail.loops == 0 && detail.closed == null) || claimM2 == null -> {
             Text(
                 stringResource(R.string.no_loop),
                 style = MaterialTheme.typography.headlineMedium,

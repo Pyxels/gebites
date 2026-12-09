@@ -49,6 +49,12 @@ class ClaimState(
     /** The claims by seq. */
     val claimsBySeq: Map<Long, ClaimDto> by lazy { claims.associateBy { it.seq } }
 
+    /**
+     * The closing claims ([ClaimDto.closing], rule 21) by run id, retracted ones included: callers check the player
+     * and [retracted].
+     */
+    val closingByRun: Map<String, ClaimDto> by lazy { claims.filter { it.closing }.associateBy { it.runId } }
+
     private val roots: Map<Long, Long> by lazy {
         groups.entries.flatMap { (root, members) -> members.map { it to root } }.toMap()
     }

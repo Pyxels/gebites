@@ -43,6 +43,8 @@
 
     <string name="help_delete_title">Deleting a run</string>
     <string name="help_delete_text">Recorded a bike ride by mistake? Open it in Settings, My runs, and tap Delete. That works for 7 days after the upload and until its month is final. The run then counts as if it never happened: its land goes back.</string>
+    <string name="help_close_title">Closing a loop by hand</string>
+    <string name="help_close_text">Your watch started late and the run ended away from its start? Tap Close the loop on its summary, or in Settings, My runs. It then counts as if you had run straight back to the start, and the land this adds is claimed as of now (at least 0.1 ha). Land others took from the run meanwhile stays theirs. It works within the same 7 days as deleting, and everyone sees the run was closed by hand. Only for runs that really came back.</string>
 
     <string name="help_import_title">Importing runs</string>
     <string name="help_import_text">Import on the map takes a GPX file, or a run, walk or hike from Health Connect. An import claims land when you import it, so the run has to have ended less than 24 hours ago. With a Garmin key in the settings, runs, walks and hikes come in by themselves.</string>

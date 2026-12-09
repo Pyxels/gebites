@@ -30,7 +30,8 @@ fun garminImportNotice(
     run: RecordedRun,
     state: ClaimState,
 ): GarminImportNotice {
-    val claim = state.claims.lastOrNull { it.runId == run.id && it.seq !in state.retracted }
+    // The land of the import itself, not of closing its loop by hand later (rule 21)
+    val claim = state.claims.lastOrNull { it.runId == run.id && !it.closing && it.seq !in state.retracted }
     val m2 = claim?.let { state.effects[it.seq]?.claimM2 }?.takeIf { it > 0 }
     return GarminImportNotice(run.id, run.distanceM, m2)
 }

@@ -17,6 +17,7 @@ import org.locationtech.jts.geom.Coordinate
 import org.locationtech.jts.geom.MultiPolygon
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -68,6 +69,17 @@ class LandStoryTest {
         // The tapped component, alone
         assertEquals(1, s.selection.numGeometries)
         assertTrue(s.selection.covers(Geo.FACTORY.createPoint(Coordinate(LON, LAT))))
+    }
+
+    @Test
+    fun landFromClosingALoopByHandSaysSo() {
+        val closing = claimOf(2, playerId = "p2", runId = "b").copy(closing = true)
+        assertTrue(story(listOf(claimOf(1), closing))!!.run.closedByHand)
+        assertFalse(story(listOf(claimOf(1), claimOf(2, playerId = "p2")))!!.run.closedByHand)
+        // My own closed run still opens: same run id
+        val mine = story(listOf(claimOf(1, runId = "r1").copy(closing = true)), listOf(run("r1")))!!
+        assertTrue(mine.run.closedByHand)
+        assertEquals("r1", mine.run.myRunId)
     }
 
     @Test
