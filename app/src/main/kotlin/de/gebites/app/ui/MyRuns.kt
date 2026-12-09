@@ -591,7 +591,7 @@ data class RunCloseUi(
 )
 
 /** The first server version with closing by hand (`POST /runs/{id}/close`, rule 21). */
-val CLOSE_SERVER_VERSION = AppVersion(0, 6, 0)
+val CLOSE_SERVER_VERSION = AppVersion(0, 7, 0)
 
 /** The server, as last heard ([SyncData.serverVersion]), can close runs; unknown (not asked yet, older) cannot. */
 fun serverCanClose(data: SyncData): Boolean =

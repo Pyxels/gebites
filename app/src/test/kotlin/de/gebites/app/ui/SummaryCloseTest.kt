@@ -83,7 +83,7 @@ class SummaryCloseTest {
             assertEquals(0, pending.loops)
             // Synced, with a server that can close
             val result = UploadResult("open", 0, acceptedAtMs = now - 30_000)
-            syncData.value = SyncData(results = mapOf("open" to result), serverVersion = VersionDto("0.6.0", "0.1.0"))
+            syncData.value = SyncData(results = mapOf("open" to result), serverVersion = VersionDto("0.7.0", "0.1.0"))
             val offered = summary { it.close != null }
             assertEquals(SummaryStatus.Synced, offered.status)
             assertEquals(91.0, offered.close!!.lineM, 1.0)

@@ -783,9 +783,9 @@ class MyRunsTest {
         val cache = RunClaimCache()
         // A server that does not say its version, or an older one, cannot close: not even replayed
         assertEquals(null to 0.0, closingInputs(run, older, empty, "p1", cache, now))
-        val old = older.copy(serverVersion = VersionDto("0.5.0", "0.1.0"))
+        val old = older.copy(serverVersion = VersionDto("0.6.0", "0.1.0"))
         assertEquals(null to 0.0, closingInputs(run, old, empty, "p1", cache, now))
-        val data = older.copy(serverVersion = VersionDto("0.6.0", "0.1.0"))
+        val data = older.copy(serverVersion = VersionDto("0.7.0", "0.1.0"))
         // Nor after the window
         assertEquals(null to 0.0, closingInputs(run, data, empty, "p1", cache, now + 7 * DAY))
         val (closing, addedM2) = closingInputs(run, data, empty, "p1", cache, now)
