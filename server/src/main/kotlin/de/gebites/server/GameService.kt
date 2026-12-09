@@ -21,6 +21,7 @@ import de.gebites.core.api.LinkEventDto
 import de.gebites.core.api.PlayerDto
 import de.gebites.core.api.RegisterRequest
 import de.gebites.core.api.RegisterResponse
+import de.gebites.core.api.RunTrackDto
 import de.gebites.core.api.RunUpload
 import de.gebites.core.api.StandingDto
 import de.gebites.core.api.StandingsDto
@@ -693,6 +694,31 @@ class GameService(
             gainedM2 = effect.gainedM2,
             takenFrom = effect.takenFrom,
             acceptedAtMs = claim.acceptedAtMs,
+        )
+    }
+
+    /**
+     * The track of run [runId], any player's (everybody sees everything), with the line back when it was closed by
+     * hand (rule 21). 404 `no_run` for an unknown run and a deleted one: its track is blanked, as if never run. The
+     * line comes from a replay of the track ([LoopClosing], as when it was closed), outside the lock.
+     */
+    fun runTrack(runId: String): RunTrackDto {
+        val (run, closed) =
+            lock.withLock {
+                val ref = store.findRunRef(runId)
+                if (ref == null || ref.deletedAtMs != null) throw ApiException(404, "no_run", "No such run")
+                checkNotNull(store.findRun(runId)) to (closeByRun[runId]?.retracted == false)
+            }
+        val points = GebitesJson.decodeFromString(pointsSerializer, run.trackJson)
+        val line = if (closed) LoopClosing.of(points, run.segmentStarts).line else null
+        return RunTrackDto(
+            runId = run.id,
+            playerId = run.playerId,
+            startedAtMs = run.startedAtMs,
+            endedAtMs = run.endedAtMs,
+            points = points,
+            segmentStarts = run.segmentStarts,
+            closingLine = line?.let { listOf(it.from, it.to) }.orEmpty(),
         )
     }
 

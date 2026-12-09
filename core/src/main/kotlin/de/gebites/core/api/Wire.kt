@@ -117,6 +117,23 @@ data class CloseRunResult(
     val acceptedAtMs: Long,
 )
 
+/**
+ * `GET /api/v1/runs/{id}/track`: the track of run [runId] of player [playerId] as it was uploaded ([points],
+ * [segmentStarts]), for any player: everybody sees everything. [closingLine] is the straight line back of a run
+ * closed by hand (rule 21), from its last point to where its last part began; empty for the others. 404 `no_run` for
+ * an unknown run and a deleted one (its track is gone); an older server answers 404 `not_found` (no such route).
+ */
+@Serializable
+data class RunTrackDto(
+    val runId: String,
+    val playerId: String,
+    val startedAtMs: Long,
+    val endedAtMs: Long,
+    val points: List<TrackPoint>,
+    val segmentStarts: List<Int> = emptyList(),
+    val closingLine: List<TrackPoint> = emptyList(),
+)
+
 /** The codes with which the server refuses closing a run (rule 21). */
 object CloseRefusals {
     /** 404: an unknown run or another player's. */

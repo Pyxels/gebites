@@ -9,6 +9,7 @@ import de.gebites.core.api.LandmarkDto
 import de.gebites.core.api.LandmarkProposal
 import de.gebites.core.api.LandmarkState
 import de.gebites.core.api.RegisterRequest
+import de.gebites.core.api.RunTrackDto
 import de.gebites.core.api.VersionDto
 import de.gebites.core.version.AppVersion
 import io.ktor.server.cio.CIO
@@ -149,6 +150,23 @@ class HttpTest {
         val result = GebitesJson.decodeFromString(CloseRunResult.serializer(), body)
         assertEquals(run.id to true, result.runId to result.claim.closing)
         assertTrue("\"closing\":true" in body, body)
+    }
+
+    @Test
+    fun anyPlayerGetsARunsTrack() {
+        val ann = service.register(RegisterRequest("Ann", 0, "code"))
+        val bob = service.register(RegisterRequest("Bob", 1, "code"))
+        val run = upload(square())
+        service.upload(assertNotNull(service.authenticate(ann.token)), run)
+        val port = start()
+        val path = "/runs/${run.id}/track"
+        assertEquals(401, get(port, path).first)
+        val (badStatus, bad) = get(port, "/runs/nope/track", bob.token)
+        assertEquals(404 to "no_run", badStatus to GebitesJson.decodeFromString(ErrorDto.serializer(), bad).code)
+        val (status, body) = get(port, path, bob.token)
+        assertEquals(200, status)
+        val track = GebitesJson.decodeFromString(RunTrackDto.serializer(), body)
+        assertEquals(ann.player.id to run.points, track.playerId to track.points)
     }
 
     @Test

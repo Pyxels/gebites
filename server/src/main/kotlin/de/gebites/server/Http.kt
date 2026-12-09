@@ -19,6 +19,7 @@ import de.gebites.core.api.LinkEventDto
 import de.gebites.core.api.PlayerDto
 import de.gebites.core.api.RegisterRequest
 import de.gebites.core.api.RegisterResponse
+import de.gebites.core.api.RunTrackDto
 import de.gebites.core.api.RunUpload
 import de.gebites.core.api.StandingsDto
 import de.gebites.core.api.UploadResult
@@ -114,6 +115,14 @@ fun Application.module(
                     val player = call.requirePlayer(service)
                     val id = call.parameters["id"].orEmpty()
                     blocking { service.closeRun(player, id) }
+                }
+            }
+            // Any player's run: everybody sees everything
+            get("/runs/{id}/track") {
+                call.api(RunTrackDto.serializer()) {
+                    call.requirePlayer(service)
+                    val id = call.parameters["id"].orEmpty()
+                    blocking { service.runTrack(id) }
                 }
             }
             get("/claims") {
