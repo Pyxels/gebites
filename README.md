@@ -146,7 +146,7 @@ the land it claimed (**Open run** shows the detail of a run from this phone),
 and the earlier holders; the outline marks that run's land still held there.
 Holdings of a few minutes that only became a joint holding right after (two
 uploads close together) are not listed. Tapping empty map, the cross or Back
-closes it. Land you lost in the last 7 days shows as a dashed outline in your
+closes it. Land you lost in the last 7 days shows as a faint dashed outline in your
 colour.
 
 Tap a player's badge on the map (or their row in the standings, yours too)

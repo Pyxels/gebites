@@ -692,15 +692,15 @@
             "zoom"
           ],
           12,
-          1.5,
+          1,
           16,
-          3
+          2
         ],
         "line-dasharray": [
           1.2,
           1.2
         ],
-        "line-opacity": 0.9
+        "line-opacity": 0.35
       }
     },
     {

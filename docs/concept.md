@@ -271,7 +271,7 @@ with its own leaderboard.
   as stored) and a sync follows; refused (too close by now, too many
   pending, a bad name) the sheet stays with the reason. Without an answer it
   may have arrived: name and icon lock and only Retry (the same proposal,
-  never counted twice) or Cancel remain. Land you lost in the last 7 days shows as a dashed
+  never counted twice) or Cancel remain. Land you lost in the last 7 days shows as a faint dashed
   outline in your color. The tracks of your uploaded runs show too (not those
   waiting, refused or deleted); another player's only in their player view. Your tracks, position and land not uploaded
   yet are drawn in your color. The camera frames your last run the first
