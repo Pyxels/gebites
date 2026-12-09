@@ -236,11 +236,12 @@ with its own leaderboard.
   land). Among them, in time order, the
   runs of others that took land from them (once per run run together, not
   under 100 m², not runs they are part of): when, by whom ("Taken by you")
-  and how much ("−0.80 ha"). A tap on a run frames it and shows it as a
-  run's detail does: all the land it claimed (with its closing by hand, from
-  either row), even where others took it since, in their pastel color with a
-  white edge, while all other land dims, theirs too. On a loss it frames the
-  taking run and outlines what it took, their land staying bright. Either way
+  and how much ("−0.80 ha"). A tap on a run frames all its land and shows it
+  as a run's detail does: all the land it claimed (with its closing by hand,
+  from either row), even where others took it since, in their pastel color
+  with a white edge, while all other land dims, theirs too, and your own runs,
+  pending and lost land hide. On a loss it frames the taking run and
+  outlines what it took, their land staying bright. Either way
   the run's whole track shows over it in its runner's color, as uploaded
   (the line back of a run closed by hand dashed; of a run run together
   only that runner's track); it is loaded from the server when tapped, kept

@@ -184,8 +184,11 @@ class PlayerViewTest {
         for (seq in listOf(1L, 2L)) {
             val view = buildPlayerView("p2", state, owners, selectedSeq = seq)
             assertEquals(SQUARE_M2 * 2, Areas.m2(view.focus), 2_000.0)
-            // The frame stays the row's own claim
+            // Either row frames the whole land, claim and closing; tapped again, framed again
             assertEquals("run:$seq:0", view.frame?.key)
+            val env = view.focus.envelopeInternal
+            assertEquals(listOf(env.minX, env.minY, env.maxX, env.maxY), view.frame?.bounds)
+            assertNotEquals(view.frame, buildPlayerView("p2", state, owners, selectedSeq = seq, taps = 1).frame)
         }
         // Deleted, the closing adds nothing
         val deleted = stateOf(listOf(own, closing, other), retracted = setOf(2))

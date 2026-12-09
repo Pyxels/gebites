@@ -15,9 +15,9 @@ import org.locationtech.jts.geom.MultiPolygon
  * shared, as [OwnerSet.key]; [heldM2] in all), their runs that claimed land and the land others took from them
  * ([entries], newest first), and the entry selected in the list ([selectedSeq]): for a run its whole land ([focus], its
  * claim and that of its closing by hand, as its own detail shows it), for a loss the land it took from them
- * ([selection]). [frame] is what the camera frames: the selected entry's claimed land, else all their land; null
- * leaves the camera. [trackRun] is the run whose track the map draws for the selected entry (the run itself, or for a
- * loss the taking run), [track] that track once loaded.
+ * ([selection]). [frame] is what the camera frames: the selected entry's land (a run's whole [focus], a loss's taking
+ * claims), else all their land; null leaves the camera. [trackRun] is the run whose track the map draws for the
+ * selected entry (the run itself, or for a loss the taking run), [track] that track once loaded.
  */
 @Immutable
 data class PlayerViewUi(
@@ -121,14 +121,16 @@ fun buildPlayerView(
     val selected = selectedSeq?.let { seq -> entries.firstOrNull { it.seq == seq } }
     val seqs = if (selected is PlayerLossUi) selected.claimSeqs else listOfNotNull(selected?.seq)
     val claimLands = seqs.mapNotNull { claims.claimsBySeq[it] }.map { it.seq to GeoCodec.fromCoords(it.coordinates) }
+    val selection = if (selected is PlayerLossUi) takenPart(playerId, claimLands, claims) else Geo.EMPTY
+    val focus = if (selected is PlayerRunUi) runLandOf(selected.seq, claims) else Geo.EMPTY
+    // A run frames its whole land (with its closing by hand, from either row), a loss the claims that took it
+    val framed = if (focus.isEmpty) claimLands.map { it.second } else listOf(focus)
     val frame =
-        if (selected != null && claimLands.isNotEmpty()) {
-            boundsOf(claimLands.map { it.second })?.let { MapFrame("run:${selected.seq}:$taps", it) }
+        if (selected != null && framed.isNotEmpty()) {
+            boundsOf(framed)?.let { MapFrame("run:${selected.seq}:$taps", it) }
         } else {
             boundsOf(held.values.toList())?.let { MapFrame("player:$playerId", it) }
         }
-    val selection = if (selected is PlayerLossUi) takenPart(playerId, claimLands, claims) else Geo.EMPTY
-    val focus = if (selected is PlayerRunUi) runLandOf(selected.seq, claims) else Geo.EMPTY
     return PlayerViewUi(
         player = owners.resolve(playerId),
         heldM2 = claims.territory.areaM2(playerId),

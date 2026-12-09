@@ -121,8 +121,8 @@ enum class MapMode { Home, Recording, Summary, Detail }
  * (the land whose story is open, or what the loss picked in a player view took) outlined in the colours of
  * [selectedColorIndex].
  * A player view keeps the land of [highlightKeys] bright and dims the rest (all of it while a run is picked there: that
- * run's land shows as [focusLand], as in its detail), and the camera goes to its [frame] above its card
- * ([frameBottom]). In history ([historic]) the [territory] is the land at the time shown, and nothing of now (saved runs, pending and lost land) is drawn;
+ * run's land shows as [focusLand], as in its detail, without my saved runs, pending and lost land), and the camera
+ * goes to its [frame] above its card ([frameBottom]). In history ([historic]) the [territory] is the land at the time shown, and nothing of now (saved runs, pending and lost land) is drawn;
  * the claim reached there ([reached]) shows outlined in its claimer's colours for a moment. The [landmarks] draw
  * above the land and its badges (those of then in history), dimmed like the badges. My own
  * lines and land (track, position, live loops, pending land, saved runs) take the colours of [myColorIndex]. While
@@ -188,6 +188,12 @@ data class BoardMapState(
     val playerTrack: PlayerTrackUi? = null,
 ) {
     val recording: Boolean get() = mode == MapMode.Recording
+
+    /**
+     * At home, a run picked in a player view shows its [focusLand]: as in a run's detail, my saved runs, pending land
+     * and lost land stay hidden until it is unpicked.
+     */
+    val runFocusedAtHome: Boolean get() = mode == MapMode.Home && !historic && !focusLand.isEmpty
 }
 
 /**
@@ -339,9 +345,10 @@ fun BoardMap(
                 "close-line",
             )?.setGeoJson(trackFeatures(if (shown) state.closeLine else emptyList()))
     }
-    LaunchedEffect(style, state.savedRuns, state.mode, state.historic) {
+    LaunchedEffect(style, state.savedRuns, state.mode, state.historic, state.runFocusedAtHome) {
         val s = style ?: return@LaunchedEffect
-        val runs = if (state.mode == MapMode.Home && !state.historic) state.savedRuns else emptyList()
+        val shown = state.mode == MapMode.Home && !state.historic && !state.runFocusedAtHome
+        val runs = if (shown) state.savedRuns else emptyList()
         s.getSourceAs<GeoJsonSource>("runs")?.setGeoJson(runsFeatures(runs))
     }
     LaunchedEffect(style, state.liveLoops, state.recording) {
@@ -349,12 +356,10 @@ fun BoardMap(
         val loops = if (state.recording) state.liveLoops else Geo.EMPTY
         s.getSourceAs<GeoJsonSource>("live-loops")?.setGeoJson(liveLoopsFeatures(loops))
     }
-    LaunchedEffect(style, state.pending, state.recording) {
+    LaunchedEffect(style, state.pending, state.recording, state.runFocusedAtHome) {
         val s = style ?: return@LaunchedEffect
-        s
-            .getSourceAs<GeoJsonSource>(
-                "pending",
-            )?.setGeoJson(pendingFeatures(if (state.recording) emptyList() else state.pending))
+        val pending = if (state.recording || state.runFocusedAtHome) emptyList() else state.pending
+        s.getSourceAs<GeoJsonSource>("pending")?.setGeoJson(pendingFeatures(pending))
     }
     LaunchedEffect(style, state.focusLand, state.focusPreview, state.focusColorIndex, state.mode, state.historic) {
         val s = style ?: return@LaunchedEffect
@@ -364,10 +369,11 @@ fun BoardMap(
         val color = PlayerPalette[state.focusColorIndex.mod(PlayerPalette.size)]
         s.getSourceAs<GeoJsonSource>("focus")?.setGeoJson(focusFeatures(land, color, state.focusPreview))
     }
-    // At home only: lost land dashed, the land whose story is open outlined
-    LaunchedEffect(style, state.lostJson, state.mode) {
+    // At home only: lost land dashed (not while a run picked in a player view shows), the land whose story is open
+    // outlined
+    LaunchedEffect(style, state.lostJson, state.mode, state.runFocusedAtHome) {
         val s = style ?: return@LaunchedEffect
-        val json = if (state.mode == MapMode.Home) state.lostJson else EMPTY_COLLECTION
+        val json = if (state.mode == MapMode.Home && !state.runFocusedAtHome) state.lostJson else EMPTY_COLLECTION
         s.getSourceAs<GeoJsonSource>("lost")?.setGeoJson(json)
     }
     LaunchedEffect(style, state.selectedLand, state.selectedColorIndex, state.mode) {

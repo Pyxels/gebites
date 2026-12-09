@@ -154,13 +154,14 @@ for their player view: all the land they hold, shared land included, stays
 bright while the rest steps back, the map frames it, and a card shows their
 rank, points and land, and their runs that claimed land, newest first, with
 the land each claimed, whom it took land from and with whom it is shared, and
-the runs of others that took land from them. Tap a run to frame it and see it
-as in a run's detail: all the land it claimed (with its closing by hand), even
-where others took it since, stands out in their colour while all other land
-steps back. Tap a loss to frame the run that took it and outline what it took.
-The run's whole track shows over it in its runner's colour, as it was run; it
-is loaded from the server when tapped (offline, only the land shows). The badge
-of shared land opens the land story as before. The cross, tapping the map
+the runs of others that took land from them. Tap a run to frame all its land
+and see it as in a run's detail: all the land it claimed (with its closing by
+hand), even where others took it since, stands out in their colour while all
+other land steps back and your own runs, pending and lost land hide. Tap a loss
+to frame the run that took it and outline what it took. The run's whole track
+shows over it in its runner's colour, as it was run; it is loaded from the
+server when tapped (offline, only the land shows). The badge of shared land
+opens the land story as before. The cross, tapping the map
 elsewhere or Back closes it.
 
 Landmarks (named places such as a church or a windmill) show as round markers
