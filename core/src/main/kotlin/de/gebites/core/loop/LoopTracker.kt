@@ -8,14 +8,17 @@ import de.gebites.core.track.RunTrack
 import org.locationtech.jts.geom.Coordinate
 import org.locationtech.jts.geom.MultiPolygon
 import org.locationtech.jts.simplify.DouglasPeuckerSimplifier
+import kotlin.math.ceil
 import kotlin.math.floor
+import kotlin.math.hypot
 import kotlin.math.sqrt
 
 /**
  * One accepted loop of a run: the points [startIndex]..[endIndex] closed it at the point [endIndex] (fix time
  * [closedAtMs], informational only: fix times are not guaranteed to increase). [geometry] is the area enclosed by the
  * chain path from [startIndex] to [endIndex], so it can include earlier loops of the run, and index ranges can
- * overlap. Identity equality on purpose.
+ * overlap. Loops closed by hand ([LoopTracker.closeToStart]) end at virtual points of the line back, so their
+ * indices can lie beyond the run's real points. Identity equality on purpose.
  */
 class Loop(
     val startIndex: Int,
@@ -52,13 +55,19 @@ class Loop(
  *   and a new chain starts there: no earlier point is a closing target any more, so no loop closes across that
  *   pause. Accepted loops and the union stay.
  *
+ * Closing by hand ([closeToStart], rule 21): a run that does not end near its start is treated as if the runner had
+ * run straight back. Points along the straight line from the last point to the first point of the current segment
+ * are fed through [add] like real ones, so the usual arrival logic closes whatever loops that line closes, crossings
+ * of the track included, and its last point (the segment's start) always counts as an arrival. Those points get
+ * indices after the real ones. The tracker is terminal after it.
+ *
  * Cost: chain segments of rings are cut out, so ring lengths stay near the loop sizes; per fix a 3x3 grid scan.
  * Long rings remain where a path repeats inside the [closeM] band without closing (the near flag stays up, so nothing
  * is cut): the next arrival's ring then runs along all of it.
  */
 open class LoopTracker(
     val closeM: Double = CLOSE_M,
-    val minAreaM2: Double = 1000.0,
+    val minAreaM2: Double = MIN_AREA_M2,
     val minLoopPathM: Double = 100.0,
 ) {
     private var n = 0
@@ -101,6 +110,9 @@ open class LoopTracker(
 
     private val mutableLoops = ArrayList<Loop>()
 
+    /** Set by [closeToStart]: no more points. */
+    private var closed = false
+
     /** The accepted loops so far, in closing order. */
     val loops: List<Loop> get() = mutableLoops
 
@@ -113,6 +125,7 @@ open class LoopTracker(
 
     /** Adds the next point; the loop it closed and accepted, else null. Open for tests that make it fail. */
     open fun add(p: TrackPoint): Loop? {
+        check(!closed) { "closed to its start" }
         val proj = projection ?: LocalProjection(p.lat, p.lon).also { projection = it }
         val i = n
         grow(i + 1)
@@ -158,6 +171,62 @@ open class LoopTracker(
      */
     fun breakSegment() {
         newSegment = true
+    }
+
+    /**
+     * The straight line from the last point added back to the first point of the current segment, null when fewer
+     * than 2 points were added or the two lie within [closeM] of each other (the run ends at its start already).
+     */
+    fun closingLine(): ClosingLine? {
+        if (n < 2) return null
+        val last = n - 1
+        val lengthM = hypot(x[segmentFirst] - x[last], y[segmentFirst] - y[last])
+        if (lengthM <= closeM) return null
+        return ClosingLine(points[last], points[segmentFirst], lengthM)
+    }
+
+    /**
+     * Closes the run by hand (rule 21): feeds points every [stepM] metres along the [closingLine] through [add], the
+     * last one exactly the segment's first point, all with the fix time of the last real point. A pending
+     * [breakSegment] is dropped first, so the line continues the last segment. The last point always counts as an
+     * arrival (even when the line ran along the track within [closeM] up to there), so the ring from the segment's
+     * start closes; when an earlier arrival on the line closed it already, that ring is a sliver and is rejected.
+     * Returns the loops accepted on the line; empty when there is no line. These points are virtual: they get
+     * indices after the real points, so the returned loops' [Loop.endIndex] (and possibly [Loop.startIndex]) lie
+     * beyond them. Terminal: [add] throws afterwards.
+     */
+    fun closeToStart(stepM: Double = closeM / 5): List<Loop> {
+        check(!closed) { "closed to its start" }
+        val line = closingLine()
+        if (line == null) {
+            closed = true
+            return emptyList()
+        }
+        newSegment = false
+        val from = n - 1
+        val to = segmentFirst
+        val proj = projection!!
+        val k = ceil(line.lengthM / stepM).toInt()
+        val before = mutableLoops.size
+        for (m in 1..k) {
+            val p =
+                if (m == k) {
+                    TrackPoint(line.to.lat, line.to.lon, line.from.tMs)
+                } else {
+                    val f = m.toDouble() / k
+                    TrackPoint(
+                        proj.lat(y[from] + (y[to] - y[from]) * f),
+                        proj.lon(x[from] + (x[to] - x[from]) * f),
+                        line.from.tMs,
+                    )
+                }
+            // The line ends at the segment's start, so it closes there: an arrival even when the line ran within
+            // [closeM] of the track before (the near flag stayed up), else the loop it closes would claim nothing
+            if (m == k) near = false
+            add(p)
+        }
+        closed = true
+        return mutableLoops.subList(before, mutableLoops.size).toList()
     }
 
     private fun earliestNear(i: Int): Int {
@@ -369,6 +438,9 @@ open class LoopTracker(
         /** How close the track must come back to an earlier point to close a loop, in metres. */
         const val CLOSE_M = 50.0
 
+        /** Loops below this area are ignored (GPS jitter, rule 2), in m². */
+        const val MIN_AREA_M2 = 1000.0
+
         private const val INITIAL = 256
 
         /** Douglas-Peucker tolerance for rings: 2e-5 degrees, about 2 m north-south (1.4 m east-west at 50°). */
@@ -377,6 +449,16 @@ open class LoopTracker(
         private const val REMOVED = -1
     }
 }
+
+/**
+ * The straight line a run closed by hand gets ([LoopTracker.closeToStart]): from its last point [from] to the first
+ * point [to] of its current segment, [lengthM] metres long (projected, as the tracker measures).
+ */
+data class ClosingLine(
+    val from: TrackPoint,
+    val to: TrackPoint,
+    val lengthM: Double,
+)
 
 /**
  * Final detection: the points fed through a [RunTrack] ([de.gebites.core.track.TrackFilter] plus a [LoopTracker], with
@@ -390,7 +472,7 @@ object LoopDetector {
         points: List<TrackPoint>,
         segmentStarts: List<Int> = emptyList(),
         closeM: Double = LoopTracker.CLOSE_M,
-        minAreaM2: Double = 1000.0,
+        minAreaM2: Double = LoopTracker.MIN_AREA_M2,
         minLoopPathM: Double = 100.0,
     ): List<Loop> {
         val tracker = LoopTracker(closeM, minAreaM2, minLoopPathM)

@@ -24,6 +24,12 @@ data class ClaimDto(
      * ([coordinates] empty). Omitted when false.
      */
     val retracted: Boolean = false,
+    /**
+     * This claim closes the loop of run [runId] by hand (rule 21): the land a straight line from the run's end back to
+     * its start adds beyond the run's own claim, accepted when it was closed. Never joint. Omitted when false; an older
+     * app takes it as an ordinary claim of its player.
+     */
+    val closing: Boolean = false,
 )
 
 /** How a joint claim was matched. */

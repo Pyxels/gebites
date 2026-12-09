@@ -87,14 +87,52 @@ data class UploadResult(
 
 /**
  * `POST /api/v1/runs/{id}/delete`: the run [runId] is deleted (at [deletedAtMs]). Its claim [claimSeq], if it had one,
- * is retracted by a `retract` link event: replay skips it from the start. Pull the link events to see it.
+ * and its closing claim [closingSeq] (rule 21), if it was closed by hand, are retracted by `retract` link events:
+ * replay skips them from the start. Pull the link events to see it.
  */
 @Serializable
 data class DeleteRunResult(
     val runId: String,
     val deletedAtMs: Long,
     val claimSeq: Long? = null,
+    val closingSeq: Long? = null,
 )
+
+/**
+ * `POST /api/v1/runs/{id}/close`: the loop of run [runId] closed by hand (rule 21); the same answer when asked again.
+ * [claim] is the closing claim ([ClaimDto.closing]), [loops] the loops the line back closed, [lineM] that line's
+ * length; the rest is the claim's effect as in [UploadResult].
+ */
+@Serializable
+data class CloseRunResult(
+    val runId: String,
+    val claim: ClaimDto,
+    val loops: Int,
+    val lineM: Double,
+    val claimM2: Double,
+    /** New land, land taken from others included. */
+    val gainedM2: Double,
+    val takenFrom: Map<String, Double> = emptyMap(),
+    val acceptedAtMs: Long,
+)
+
+/** The codes with which the server refuses closing a run (rule 21). */
+object CloseRefusals {
+    /** 404: an unknown run or another player's. */
+    const val NO_RUN = "no_run"
+
+    /** 409: the run was deleted. */
+    const val RUN_DELETED = "run_deleted"
+
+    /** 409: more than 7 days after its sync, or its season is final (the window of rule 15). */
+    const val CLOSE_CLOSED = "close_closed"
+
+    /** 422: the run ends at its start, or the line back adds under 0.1 ha. */
+    const val NOTHING_TO_CLOSE = "nothing_to_close"
+
+    /** 400: the added land is too complex to store. */
+    const val BAD_RUN = "bad_run"
+}
 
 @Serializable
 data class StandingDto(

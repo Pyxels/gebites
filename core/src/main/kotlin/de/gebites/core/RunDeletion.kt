@@ -8,7 +8,8 @@ object RunDeletion {
     /**
      * Whether a run the server took at [acceptedAtMs] may still be deleted at [nowMs]: at most
      * [ApiLimits.DELETE_WINDOW_MS] later, and while its season is not final ([Season.isOpenFor]): a run of last
-     * month can still be deleted in the first 48 hours of the next.
+     * month can still be deleted in the first 48 hours of the next. Closing a run's loop by hand (rule 21) uses the
+     * same window.
      */
     fun isOpen(
         acceptedAtMs: Long,

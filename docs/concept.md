@@ -54,7 +54,7 @@ with its own leaderboard.
    If two runs overlap, the one saved later wins the overlap.
 8. Imported runs claim at import time and must have ended less than 24 hours
    before, including runs fetched from Garmin Connect with the player's own
-   key.
+   key. Closing an imported run's loop by hand (rule 21) has its own window.
 9. On foot only, by honor system. Nothing is enforced in v1.
 
 ## Running together
@@ -177,6 +177,23 @@ with its own leaderboard.
     became its holder (or its approval, if later). An approval always falls
     in the current season, so a final season never changes (rule 6). Phone
     and server score it with the same code, so they show the same standings.
+
+## Closing a loop by hand
+
+21. You can close a run of yours by hand that does not end within about 50 m of
+    its start, for example when the watch started late, within the window of
+    rule 15 (7 days from its sync, while its season is not final). This holds
+    for imported runs too: the 24 hours of rule 8 do not apply to closing. It
+    then counts as if you had run straight back from its last point to its
+    start (to where its last part began, after a pause that resumed more than
+    about 50 m away; rule 2), however long that line is. The land this adds
+    beyond the run's own land is claimed as of now, like a run synced now
+    (rule 7); pieces of it under 0.1 ha are dropped, and with none left there
+    is nothing to close. The run's own claim stays as it was: land others
+    took from it meanwhile stays theirs. The added land is never run together
+    (rules 10 and 14), a run is closed at most once, and deleting the run
+    removes the added land too. Everybody sees that the loop was closed by
+    hand. Honor system (rule 9).
 
 ## Screens
 

@@ -55,6 +55,21 @@ class JoinCandidatesTest {
     }
 
     @Test
+    fun closingClaimsAreNeverCandidates() {
+        // ann closed her run 2 by hand: the closing claim 3 overlaps mine but cannot be joined, either way
+        val claims = listOf(claim(1, "me"), claim(2, "ann", 5_000.0), claim(3, "ann", 50.0).copy(closing = true))
+        val w = World.replay(claims)
+        assertEquals(emptyList(), candidates(claims, 1))
+        assertEquals(emptyList(), candidates(claims, 3))
+        assertFalse(JoinCandidates.isCandidate(claims, w::rootOf, 1, 3, NOW))
+        assertFalse(JoinCandidates.isCandidate(claims, w::rootOf, 3, 1, NOW))
+        // The same claim without the marker would be one
+        val plain = claims.map { it.copy(closing = false) }
+        assertEquals(listOf(3L), candidates(plain, 1))
+        assertTrue(JoinCandidates.isCandidate(plain, World.replay(plain)::rootOf, 1, 3, NOW))
+    }
+
+    @Test
     fun notTheSameGroupAgainButAfterADispute() {
         val claims = listOf(claim(1, "me"), claim(2, "ann", 50.0, jointWith = 1))
         assertEquals(emptyList(), candidates(claims, 1))

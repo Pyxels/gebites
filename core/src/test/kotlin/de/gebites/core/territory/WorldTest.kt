@@ -6,6 +6,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 
 class WorldTest {
     private fun claim(
@@ -25,7 +26,7 @@ class WorldTest {
         assertEquals(stepwise.effects, replayed.effects)
         assertEquals(stepwise.timeline, replayed.timeline)
         for ((id, g) in stepwise.territory.byOwner) {
-            assert(g.equalsExact(replayed.territory.byOwner.getValue(id)))
+            assertTrue(g.equalsExact(replayed.territory.byOwner.getValue(id)))
         }
     }
 
@@ -66,6 +67,21 @@ class WorldTest {
         assertEquals(7_500.0, w.timeline[2].areas.getValue("a"), 50.0)
         assertEquals(listOf(1L, 2L, 3L), w.effects.keys.toList())
         assertEquals(3L, w.effects.getValue(3).seq)
+    }
+
+    @Test
+    fun aClosingClaimReplaysAsAnOrdinaryOne() {
+        // What an older app sees: the same log without the marker
+        val closing = claims + claim(4, "a", 100.0, 80.0).copy(runId = "run-1", closing = true)
+        val ordinary = closing.map { it.copy(closing = false) }
+        val a = World.replay(closing)
+        val b = World.replay(ordinary)
+        assertEquals(b.effects, a.effects)
+        assertEquals(b.timeline, a.timeline)
+        assertEquals(b.territory.byOwner.keys, a.territory.byOwner.keys)
+        for ((id, g) in b.territory.byOwner) {
+            assertTrue(g.equalsExact(a.territory.byOwner.getValue(id)))
+        }
     }
 
     @Test

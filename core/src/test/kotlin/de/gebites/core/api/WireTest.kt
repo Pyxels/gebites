@@ -8,6 +8,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 class WireTest {
     private fun <T> roundTrip(
@@ -128,6 +129,24 @@ class WireTest {
         val gone = claim.copy(coordinates = emptyList(), retracted = true)
         assertEquals(gone, GebitesJson.decodeFromString(ClaimDto.serializer(), roundTrip(ClaimDto.serializer(), gone)))
         assertFalse("deleted" in GebitesJson.encodeToString(UploadResult.serializer(), UploadResult("r1", 0)))
+    }
+
+    @Test
+    fun closingIsOmittedWhenFalse() {
+        val json = GebitesJson.encodeToString(ClaimDto.serializer(), claim)
+        assertFalse("closing" in json)
+        assertFalse(GebitesJson.decodeFromString(ClaimDto.serializer(), json).closing)
+        val closing = claim.copy(closing = true)
+        assertTrue("\"closing\":true" in roundTrip(ClaimDto.serializer(), closing))
+        roundTrip(
+            CloseRunResult.serializer(),
+            CloseRunResult("r1", closing, 1, 91.0, 90_000.0, 80_000.0, mapOf("p2" to 10.0), 5_000),
+        )
+        roundTrip(CloseRunResult.serializer(), CloseRunResult("r1", closing, 2, 91.0, 1.0, 1.0, acceptedAtMs = 5))
+        // A delete answer of an older server, without the closing claim
+        val older = """{"runId":"r1","deletedAtMs":7,"claimSeq":3}"""
+        assertEquals(DeleteRunResult("r1", 7, 3), GebitesJson.decodeFromString(DeleteRunResult.serializer(), older))
+        roundTrip(DeleteRunResult.serializer(), DeleteRunResult("r1", 7, 3, 4))
     }
 
     @Test

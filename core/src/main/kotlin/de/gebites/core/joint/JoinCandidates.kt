@@ -15,7 +15,8 @@ import de.gebites.core.score.Season
  * joint run would be pulled out of its group; a claim solo after a dispute qualifies), and no player of its group may
  * be in the earlier claim's group yet (else replay would keep it solo, and two joins of one later claim cannot both
  * apply). Claims deleted by their owner ([retracted], see [LinkEvents.retracted], or marked
- * [ClaimDto.retracted]) are never candidates and never qualify. Pure.
+ * [ClaimDto.retracted]) are never candidates and never qualify. Closing claims (rule 21, [ClaimDto.closing]) are never
+ * candidates either. Pure.
  */
 object JoinCandidates {
     const val WINDOW_MS = 24 * 60 * 60 * 1000L
@@ -42,7 +43,7 @@ object JoinCandidates {
         nowMs: Long,
         retracted: Set<Long> = emptySet(),
     ): List<Candidate> {
-        val live = claims.filter { it.seq !in retracted && !it.retracted }
+        val live = claims.filter { it.seq !in retracted && !it.retracted && !it.closing }
         val groups = Groups(live, rootOf)
         val mine = groups.claim(mySeq) ?: return emptyList()
         val g = GeoCodec.fromCoords(mine.coordinates)
@@ -65,7 +66,7 @@ object JoinCandidates {
         retracted: Set<Long> = emptySet(),
     ): Boolean {
         if (aSeq in retracted || bSeq in retracted) return false
-        val groups = Groups(claims.filter { it.seq !in retracted && !it.retracted }, rootOf)
+        val groups = Groups(claims.filter { it.seq !in retracted && !it.retracted && !it.closing }, rootOf)
         val a = groups.claim(aSeq) ?: return false
         val b = groups.claim(bSeq) ?: return false
         if (a.playerId == b.playerId || !within(a, b) || !fresh(a, b, nowMs) || !groups.joinable(a, b)) return false
