@@ -93,6 +93,12 @@ class LandmarksActions(
     val onPropose: () -> Unit,
     /** The map's camera came to rest at home with this centre (the list sorts by the distance from it). */
     val onMapIdle: (lon: Double, lat: Double) -> Unit,
+    /** The map preview or the row of a pending proposal: the map with the proposal on it, its card open. */
+    val onOpenProposal: (String) -> Unit,
+    /** Approve ([yes]) or Reject on the card of the proposal shown on the map: back to the list once it is taken. */
+    val onVoteProposal: (id: String, yes: Boolean) -> Unit,
+    /** Close on that card: back to the list. */
+    val onCloseProposal: () -> Unit,
 )
 
 /** What the Import screen does. */
@@ -356,6 +362,9 @@ fun rootActions(
                 onOpenLandmark = vm.landmarks::openLandmark,
                 onPropose = vm.landmarks::propose,
                 onMapIdle = vm.landmarks::mapMoved,
+                onOpenProposal = vm.proposal::show,
+                onVoteProposal = vm.proposal::vote,
+                onCloseProposal = vm.proposal::close,
             ),
     )
 }

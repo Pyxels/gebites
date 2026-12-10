@@ -90,6 +90,37 @@ class LandmarkMarkersTest {
     }
 
     @Test
+    fun aProposalShownIsAHollowMarkerAfterTheLandmarksWithoutAnId() {
+        val held = landmark("a", OwnerGroupUi("bob", listOf(bob)))
+        val render = LandmarkRender.withProposal(listOf(held), 4.89, 52.37, "church")
+        val hollow = pendingMarkerOf("church")
+        assertEquals(setOf(markerOf(held), hollow), render.markers)
+        // Its look is its own: a ring in the grey of an unheld landmark on white, never an approved marker's image
+        assertTrue(hollow.pending)
+        assertEquals(listOf(PENDING_LANDMARK_FILL), hollow.fills)
+        assertEquals(UNHELD_LANDMARK_FILL, hollow.ink)
+        assertNotEquals(landmarkImage(markerOf(landmark("b", icon = "church"))), landmarkImage(hollow))
+        val features = FeatureCollection.fromJson(render.json).features().orEmpty()
+        assertEquals(2, features.size)
+        assertEquals("a", features[0].getStringProperty("id"))
+        val spot = features[1]
+        assertEquals(landmarkImage(hollow), spot.getStringProperty("icon"))
+        // Neither an id nor a key: a tap on it opens nothing
+        assertFalse(spot.hasProperty("id"))
+        assertFalse(spot.hasProperty("key"))
+        val p = spot.geometry() as Point
+        assertEquals(4.89, p.longitude())
+        assertEquals(52.37, p.latitude())
+        // An icon the app does not know: the fallback, as in picking mode
+        assertEquals(
+            landmarkImage(pendingMarkerOf(FALLBACK_LANDMARK_ICON)),
+            pendingFeature(1.0, 2.0, "volcano").getStringProperty("icon"),
+        )
+        // With no landmark around it is still drawn
+        assertEquals(setOf(hollow), LandmarkRender.withProposal(emptyList(), 4.89, 52.37, "church").markers)
+    }
+
+    @Test
     fun everyIconNameHasADrawingAndOthersTheFallback() {
         assertEquals(LandmarkIcons.ALL.toSet(), LandmarkDrawables.BY_ICON.keys)
         assertEquals(

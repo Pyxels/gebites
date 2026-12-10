@@ -88,12 +88,19 @@ class LandmarkViewController(
 /** How far around a landmark the camera frames it from the Landmarks screen, metres to each side. */
 private const val FRAME_AROUND_M = 150.0
 
-/** The bounds (west, south, east, north) [FRAME_AROUND_M] around ([lon], [lat]). */
+/**
+ * How far around a pending proposal the camera frames it from the Landmarks screen, metres to each side: wider than
+ * around a landmark, since the player may not know the place and has to recognise the neighbourhood.
+ */
+internal const val PROPOSAL_FRAME_AROUND_M = 400.0
+
+/** The bounds (west, south, east, north) [aroundM] metres around ([lon], [lat]). */
 internal fun frameAround(
     lon: Double,
     lat: Double,
+    aroundM: Double = FRAME_AROUND_M,
 ): List<Double> {
-    val dLat = FRAME_AROUND_M / METRES_PER_DEGREE
+    val dLat = aroundM / METRES_PER_DEGREE
     val dLon = dLat / kotlin.math.cos(Math.toRadians(lat)).coerceAtLeast(MIN_COS)
     return listOf(lon - dLon, lat - dLat, lon + dLon, lat + dLat)
 }

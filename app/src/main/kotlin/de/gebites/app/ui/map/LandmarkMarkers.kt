@@ -89,19 +89,25 @@ fun landmarkFeatures(landmarks: List<LandmarkUi>): FeatureCollection =
     )
 
 /**
- * One point per pending proposal of [pending], with its hollow marker image as `icon` and neither `id` nor `key`: it
- * shows in picking mode only, where taps open nothing.
+ * The point of a pending proposal with [icon] at ([lon], [lat]), with its hollow marker image as `icon` and neither
+ * `id` nor `key`: it shows only where taps open nothing (picking mode, a proposal opened from the Landmarks screen).
  */
-fun pendingFeatures(pending: List<LandmarkDto>): List<Feature> =
-    pending.map { l ->
-        Feature.fromGeometry(Point.fromLngLat(l.lon, l.lat)).apply {
-            addStringProperty("icon", landmarkImage(pendingMarkerOf(l.icon)))
-        }
+fun pendingFeature(
+    lon: Double,
+    lat: Double,
+    icon: String,
+): Feature =
+    Feature.fromGeometry(Point.fromLngLat(lon, lat)).apply {
+        addStringProperty("icon", landmarkImage(pendingMarkerOf(icon)))
     }
 
+/** One point per pending proposal of [pending] (see [pendingFeature]), for picking mode. */
+fun pendingFeatures(pending: List<LandmarkDto>): List<Feature> = pending.map { pendingFeature(it.lon, it.lat, it.icon) }
+
 /**
- * The landmarks ready for the map: GeoJSON of their points ([landmarkFeatures], and in picking mode the pending
- * proposals of [pendingFeatures] under them) and the markers it draws.
+ * The landmarks ready for the map: GeoJSON of their points ([landmarkFeatures], in picking mode the pending
+ * proposals of [pendingFeatures] under them, for a proposal opened from the Landmarks screen that one after them) and
+ * the markers it draws.
  */
 @Immutable
 data class LandmarkRender(
@@ -126,6 +132,23 @@ data class LandmarkRender(
                     landmarks.map(::markerOf).toSet() + pending.map { pendingMarkerOf(it.icon) },
                 )
             }
+
+        /**
+         * The [landmarks] as at home and, after them, the pending proposal with [icon] at ([lon], [lat]) as a hollow
+         * marker: what the map draws for a proposal opened from the Landmarks screen.
+         */
+        fun withProposal(
+            landmarks: List<LandmarkUi>,
+            lon: Double,
+            lat: Double,
+            icon: String,
+        ): LandmarkRender =
+            LandmarkRender(
+                FeatureCollection
+                    .fromFeatures(landmarkFeatures(landmarks).features().orEmpty() + pendingFeature(lon, lat, icon))
+                    .toJson(),
+                landmarks.map(::markerOf).toSet() + pendingMarkerOf(icon),
+            )
     }
 }
 

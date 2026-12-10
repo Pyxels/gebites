@@ -445,6 +445,8 @@
     <string name="landmark_mine_line">%1$s · %2$s</string>
     <string name="landmark_you_approved">You approved · %1$s · %2$s</string>
     <string name="landmark_you_rejected">You rejected · %1$s · %2$s</string>
+    <string name="landmark_voted_yes">You approved</string>
+    <string name="landmark_voted_no">You rejected</string>
     <string name="landmark_change_to_reject">Reject instead</string>
     <string name="landmark_change_to_approve">Approve instead</string>
     <string name="landmark_approve">Approve</string>

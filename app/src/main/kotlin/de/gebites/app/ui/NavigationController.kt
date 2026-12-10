@@ -25,7 +25,8 @@ sealed interface RunTarget {
  * The screens opened on top of the map: the leaderboard, the settings (opened from it), "My runs" (from the
  * settings), the Landmarks screen and a run's detail ([runDetail], from "My runs", a land story or a tap on land while
  * a detail shows; [alreadyImportedId] when an import of a run imported already opened it). Import, history, the
- * summary and the land story keep their own state; see [UiState.screen] for which one shows.
+ * summary, the land story and a proposal shown on the map keep their own state; see [UiState.screen] for which one
+ * shows.
  */
 data class NavState(
     val leaderboard: Boolean = false,
@@ -51,7 +52,8 @@ data class NavState(
 interface NavigationHooks {
     /**
      * The land story, the player view and the landmark card close, and picking a landmark spot (on the way to any
-     * screen but a run detail opened from the story; Back on the map).
+     * screen but a run detail opened from the story; Back on the map). A proposal shown on the map from the Landmarks
+     * screen closes with them (Back there returns to the list under it).
      */
     fun closeLand()
 
@@ -275,7 +277,8 @@ class NavigationController(
 
     /**
      * Back on [screen] (with a land story or, on the map, a player view or landmark card open: [landStory]); only
-     * called where [handlesBack] says so.
+     * called where [handlesBack] says so. A proposal shown on the map closes to the Landmarks screen, which stays
+     * open under it.
      */
     fun back(
         screen: Screen,
@@ -290,6 +293,7 @@ class NavigationController(
             Screen.HowItWorks -> closeHowItWorks()
             Screen.Leaderboard -> closeLeaderboard()
             Screen.Landmarks -> closeLandmarks()
+            Screen.Proposal -> hooks.closeLand()
             Screen.History -> if (landStory) hooks.closeLand() else closeHistory()
             Screen.Map -> if (landStory) hooks.closeLand()
             Screen.PickLandmark -> hooks.backFromPicking()

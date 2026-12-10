@@ -350,6 +350,19 @@ class NavigationControllerTest {
         }
 
     @Test
+    fun backOnAProposalShownOnTheMapClosesItAndKeepsTheListOpen() =
+        withNav { nav, history, calls ->
+            nav.openLandmarks()
+            calls.calls.clear()
+            assertTrue(NavigationController.handlesBack(Screen.Proposal, landStory = false))
+            nav.back(Screen.Proposal, landStory = false)
+            // The view is one of the cards over the map: it closes with them, the list under it stays
+            assertEquals(listOf("closeLand"), calls.calls)
+            assertEquals(NavState(landmarks = true), nav.state.value)
+            assertEquals(Screen.Landmarks, screenOf(nav.state.value, history))
+        }
+
+    @Test
     fun aProposalsNotificationOpensTheLandmarksOverEverythingAndBackGoesToTheMap() =
         withNav(history = { historyOf(1_000) }) { nav, history, calls ->
             nav.openLeaderboard()

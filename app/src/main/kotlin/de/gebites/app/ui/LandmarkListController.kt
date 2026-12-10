@@ -28,7 +28,8 @@ fun interface VoteServer {
 /**
  * The Landmarks screen ([ui]) and the badge on the map's Landmarks button ([needsVote]): the proposals that need my
  * vote, with Approve and Reject ([vote]); the approved landmarks, where a tap returns to the map with the landmark
- * framed and its card open ([openLandmark]); my proposals; and Propose ([propose]: picking mode where the map is).
+ * framed and its card open ([openLandmark]); my proposals; and Propose ([propose]: picking mode where the map is). A
+ * pending proposal opens on the map through [ProposalViewController], which reads this screen's lists.
  *
  * A vote shows at once: the server's answer goes over the synced landmarks until a sync brings it ([withAnswers]). A
  * vote that approves says so; a refusal, no answer or a failure each say why, and nothing is queued. The approved
@@ -68,11 +69,13 @@ class LandmarkListController(
 
     /**
      * Approve ([yes]) or Reject on proposal [id]; a second tap while one is on its way does nothing. The answer goes
-     * over the synced landmarks at once; a vote that approves says so.
+     * over the synced landmarks at once; a vote that approves says so. [onTaken] runs once the server took the vote
+     * (the proposal shown on the map closes to the list then).
      */
     fun vote(
         id: String,
         yes: Boolean,
+        onTaken: () -> Unit = {},
     ) {
         if (id in votes.value.sending) return
         votes.update { it.copy(sending = it.sending + id) }
@@ -88,6 +91,7 @@ class LandmarkListController(
             when (outcome) {
                 is VoteOutcome.Ok -> {
                     if (outcome.approved) messages.show(UiMessage.LandmarkApproved, LAND_MESSAGE_MS)
+                    onTaken()
                 }
 
                 is VoteOutcome.Refused -> {

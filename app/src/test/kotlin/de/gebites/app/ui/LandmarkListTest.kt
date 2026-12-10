@@ -139,6 +139,27 @@ class LandmarkListTest {
     }
 
     @Test
+    fun aPendingProposalIsFoundByItsIdMineOrNot() {
+        val all =
+            listOf(
+                proposal("open"),
+                proposal("voted", votes = listOf(no("p1"))),
+                proposal("mine", by = "p1"),
+                proposal("mine-expired", by = "p1", at = now - Landmarks.EXPIRES_AFTER_MS - DAY),
+                proposal("approved").copy(approvedAtMs = DAY + 2),
+            )
+        val ui = buildLandmarksUi(all, listOf(shown("approved", 0.0)), listOwners, "p1", now)
+        assertEquals(false, ui.pending("open")?.mine)
+        assertEquals(false, ui.pending("voted")?.myVote)
+        assertEquals(true, ui.pending("mine")?.mine)
+        // Expired ones of mine are listed, but not pending; approved landmarks and unknown ids neither
+        assertTrue(ui.mine.any { it.id == "mine-expired" && it.expired && it.mine })
+        assertNull(ui.pending("mine-expired"))
+        assertNull(ui.pending("approved"))
+        assertNull(ui.pending("nope"))
+    }
+
+    @Test
     fun approvedLandmarksIHoldComeFirstThenTheNearest() {
         val far = shown("far", 5_000.0)
         val near = shown("near", 500.0, holder = "p2")

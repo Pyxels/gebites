@@ -76,6 +76,7 @@ class ControllerWiringTest {
         val runs: RunsController,
         val deleted: MutableList<String>,
         val closeLoop: CloseLoopController,
+        val proposal: ProposalViewController,
     )
 
     private fun wired(block: suspend Wired.() -> Unit) =
@@ -131,6 +132,19 @@ class ControllerWiringTest {
                     landmark = landmark,
                 )
             val closeLoop = CloseLoopController(scope, { CloseOutcome.Offline }, messages)
+            // The Landmarks screen's lists hold one pending proposal of another player
+            val pending =
+                ProposalUi("x1", "Landmark x1", "tower", 8.6, 50.1, OwnerUi("p2", "Lena", 1, false), 0, now + 60_000)
+            val proposal =
+                ProposalViewController(
+                    MutableStateFlow(LandmarksUi(toVote = listOf(pending), nowMs = now)),
+                    MutableStateFlow(emptyList()),
+                    canShow = { true },
+                    land = land,
+                    player = player,
+                    landmark = landmark,
+                    castVote = { _, _, _ -> },
+                )
             lateinit var session: RunSessionController
             lateinit var runs: RunsController
             val nav =
@@ -147,6 +161,7 @@ class ControllerWiringTest {
                         { join },
                         { propose },
                         { closeLoop },
+                        { proposal },
                     ),
                 )
             session =
@@ -168,6 +183,7 @@ class ControllerWiringTest {
                         { propose },
                         { join },
                         { closeLoop },
+                        { proposal },
                         sync = {},
                     ),
                     closeLoop.closing,
@@ -191,8 +207,21 @@ class ControllerWiringTest {
                     onDeleted = session::runDeleted,
                     closingIds = closeLoop.closing,
                 )
-            Wired(nav, history, land, player, landmark, propose, recorder, join, session, runs, deleted, closeLoop)
-                .block()
+            Wired(
+                nav,
+                history,
+                land,
+                player,
+                landmark,
+                propose,
+                recorder,
+                join,
+                session,
+                runs,
+                deleted,
+                closeLoop,
+                proposal,
+            ).block()
             scope.cancel()
         }
 
@@ -354,5 +383,47 @@ class ControllerWiringTest {
             nav.openLeaderboard()
             assertFalse(landmark.isOpen)
             assertNull(landmark.frame.value)
+        }
+
+    @Test
+    fun aProposalShownOnTheMapClosesBackToTheListAndWithTheCardsOverTheMap() =
+        wired {
+            nav.openLandmarks()
+            proposal.show("x1")
+            assertTrue(proposal.isOpen)
+            val view = withTimeout(10_000) { proposal.view.first { it != null } }
+            assertEquals("x1", view?.proposal?.id)
+            // Back: the view closes, the list under it stays open
+            nav.back(Screen.Proposal, landStory = false)
+            assertFalse(proposal.isOpen)
+            assertTrue(nav.state.value.landmarks)
+            // Any screen that closes the cards over the map on its way closes the view too (a proposal's
+            // notification, which opens the list anew, does the same)
+            proposal.show("x1")
+            nav.openLandmarks()
+            assertFalse(proposal.isOpen)
+            proposal.show("x1")
+            nav.openLeaderboard()
+            assertFalse(proposal.isOpen)
+            // The cards over the map close when it opens
+            nav.closeLeaderboard()
+            landmark.show("l1")
+            proposal.show("x1")
+            assertFalse(landmark.isOpen)
+            assertTrue(proposal.isOpen)
+        }
+
+    @Test
+    fun aRunThatStartsClosesTheProposalShownAndLeavesTheRecordingAlone() =
+        wired {
+            nav.openLandmarks()
+            proposal.show("x1")
+            assertTrue(proposal.isOpen)
+            session.startRun {}
+            withTimeout(10_000) { recorder.state.first { it is RecordingState.Recording } }
+            assertFalse(proposal.isOpen)
+            // Neither picking nor a card came with it
+            assertFalse(propose.isPicking)
+            assertFalse(landmark.isOpen)
         }
 }

@@ -200,6 +200,14 @@ own proposals (waiting, then those expired in the last 30 days, greyed out),
 and **Propose**, which goes back to the map to pick a spot. Voting needs a
 connection, like proposing.
 
+Not sure where a proposed spot is? Tap its small map (or the row of a proposal
+you voted on, or of one of yours that waits) to see it on the map itself: the
+spot shows under a hollow marker, about 400 m of the neighbourhood around it,
+and you can move and zoom the map as usual. The card at the bottom has the same
+facts and, for a proposal of somebody else, **Approve** and **Reject**; once
+your vote is taken you are back in the list. The cross or Back returns to the
+list too.
+
 ### History
 
 **History** next to the season on the map shows the map as it was at any

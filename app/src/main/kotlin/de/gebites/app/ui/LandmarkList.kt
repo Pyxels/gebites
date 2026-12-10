@@ -10,7 +10,8 @@ import java.util.Locale
 /**
  * A landmark proposal on the Landmarks screen: [name] and [icon] (a fallback for an icon the app does not know) at
  * [lon]/[lat], proposed by [proposer], with [approvals] yes votes so far; it expires at [expiresAtMs] unless approved.
- * [myVote] is my vote (null: none yet), [sending] while it is on its way; [expired] for my own expired ones.
+ * [myVote] is my vote (null: none yet), [sending] while it is on its way; [expired] for my own expired ones. [mine] is
+ * my own proposal, which I cannot vote on.
  */
 @Immutable
 data class ProposalUi(
@@ -25,6 +26,7 @@ data class ProposalUi(
     val myVote: Boolean? = null,
     val sending: Boolean = false,
     val expired: Boolean = false,
+    val mine: Boolean = false,
 )
 
 /**
@@ -45,6 +47,13 @@ data class LandmarksUi(
 
     /** The ones I voted on, still pending. */
     val voted: List<ProposalUi> get() = toVote.filter { it.myVote != null }
+
+    /**
+     * The pending proposal [id], of others or mine; null when there is none (approved, expired or gone): the map shows
+     * only a pending one (see [ProposalViewController]).
+     */
+    fun pending(id: String): ProposalUi? =
+        toVote.firstOrNull { it.id == id } ?: mine.firstOrNull { it.id == id && !it.expired }
 }
 
 /** How many proposals of [landmarks] need [meId]'s vote at [nowMs] (none without an identity). */
@@ -86,6 +95,7 @@ fun buildLandmarksUi(
         myVote = l.votes.firstOrNull { it.playerId == meId }?.yes,
         sending = l.id in sending,
         expired = expired,
+        mine = l.proposedBy == meId,
     )
     val pending = landmarks.filter { Landmarks.stateAt(it, nowMs) == LandmarkState.PENDING }
     val toVote =

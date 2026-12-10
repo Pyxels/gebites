@@ -249,7 +249,8 @@ with its own leaderboard.
   elsewhere on the map closes the view. Each approved landmark shows as a
   round marker with its icon, filled in its holder's color (co-owners in
   pie slices, one per owner as in their badge), grey while nobody holds it;
-  pending proposals do not show. Landmarks always show, above the land and
+  pending proposals do not show (one opened from the Landmarks screen shows
+  there). Landmarks always show, above the land and
   its badges, which give way to them; zoomed out they shrink. A tap on one
   opens its card: icon, name, "Proposed by X", "Held by Y since" the time Y
   became its holder (the claim that made their land the nearest, or its
@@ -260,7 +261,8 @@ with its own leaderboard.
   pending proposals told so instead: the cards and the strip go, a pin stands
   fixed at the centre of the map (on the spot pressed) and the map moves under
   it. The approved landmarks and the pending proposals (hollow markers, shown
-  only here) show with a faint 300 m circle each. The pin is blue where the
+  only here and for one opened from the Landmarks screen) show with a faint
+  300 m circle each. The pin is blue where the
   spot is allowed and grey with the reason where not ("Too close to
   Westertoren"), by rule 19 as the server applies it (own proposals that
   expired within 30 days included: the sync brings a player's own). "My
@@ -300,7 +302,22 @@ with its own leaderboard.
   out, "Expired". Last how to add one ("Long-press the map, or tap Propose,
   to add a landmark. Two other players must approve it within 7 days.") and
   Propose, which returns to the map in picking mode where it is (or says that
-  3 proposals wait already). Each section says when it is empty.
+  3 proposals wait already). Each section says when it is empty. The small
+  map cannot be moved or zoomed, so a spot I do not know cannot be found from
+  it: a tap on it (a small mark in its corner says that it opens), or on the
+  row of a proposal I voted on or of a pending one of mine, shows the proposal
+  on the map. The map comes up with the spot framed, about 400 m to each side
+  and above the card, under the proposal's hollow marker, with the land and
+  the approved landmarks as on the Map screen; it is free to pan and zoom,
+  and taps and long presses open nothing there. A card in the place of the
+  landmark card shows the hollow marker, the name, "Proposed by X · N days
+  left" and "1 of 2 approvals"; for a proposal of others also Approve and
+  Reject, or my vote ("You approved") with "Reject instead"; my own has no
+  vote. A vote the server took returns to the list, which shows what became
+  of it; a refusal or no answer says so over the map and the card stays.
+  Close and Back return to the list where it was. A proposal that is no
+  longer pending (approved, expired, gone) closes the view; expired ones do
+  not open.
 - History (from the map): a time slider over all seasons with month marks
   shows land, badges, landmarks (those approved by then, in their holder's
   color then) and standings at any past moment (players without land

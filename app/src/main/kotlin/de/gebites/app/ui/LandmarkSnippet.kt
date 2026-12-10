@@ -8,6 +8,7 @@ import android.util.LruCache
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
@@ -33,6 +34,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -63,7 +65,9 @@ private val SnippetShape = RoundedCornerShape(14.dp)
  * A small still map of the spot at [lon]/[lat], with the proposal's [icon] as a hollow pin at its centre: a picture of
  * the app's own map style, made once per landmark ([MapSnapshotter], off screen, kept for the process), so a list of
  * them costs no live map. One made while the phone is offline is not kept (its tiles may be missing), so the screen
- * makes it anew next time. Until it is there (or when it fails) the pin shows on the ground colour.
+ * makes it anew next time. Until it is there (or when it fails) the pin shows on the ground colour. With [onOpen] the
+ * snippet is a button that shows the spot on the map itself (the snippet cannot be moved or zoomed), and a small mark
+ * in its corner says so.
  */
 @Composable
 fun LandmarkSnippet(
@@ -72,16 +76,28 @@ fun LandmarkSnippet(
     lat: Double,
     icon: String,
     modifier: Modifier = Modifier,
+    onOpen: (() -> Unit)? = null,
 ) {
     val colors = LocalGebitesColors.current
     val context = LocalContext.current
     val density = LocalDensity.current
     val description = stringResource(R.string.landmark_snippet)
+    val opens =
+        if (onOpen == null) {
+            Modifier
+        } else {
+            Modifier.clickable(
+                role = Role.Button,
+                onClickLabel = stringResource(R.string.landmark_show),
+                onClick = onOpen,
+            )
+        }
     BoxWithConstraints(
         modifier
             .clip(SnippetShape)
             .background(colors.ground)
             .border(1.dp, colors.line, SnippetShape)
+            .then(opens)
             .semantics { contentDescription = description },
         contentAlignment = Alignment.Center,
     ) {
@@ -145,6 +161,25 @@ fun LandmarkSnippet(
                 modifier = Modifier.size(18.dp),
                 tint = Color(UNHELD_LANDMARK_FILL),
             )
+        }
+        if (onOpen != null) {
+            // In the action colour, on white so it shows on any ground: the snippet opens
+            Box(
+                Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(5.dp)
+                    .size(24.dp)
+                    .background(colors.surface, CircleShape)
+                    .border(1.dp, colors.line, CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    painterResource(R.drawable.ic_expand),
+                    contentDescription = null,
+                    modifier = Modifier.size(14.dp),
+                    tint = colors.primary,
+                )
+            }
         }
     }
 }

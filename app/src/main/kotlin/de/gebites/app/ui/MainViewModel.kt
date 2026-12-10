@@ -178,6 +178,18 @@ class MainViewModel(
             closeList = { nav.closeLandmarks() },
         )
 
+    /** A pending proposal shown on the map from the Landmarks screen, which stays open under it. */
+    val proposal =
+        ProposalViewController(
+            landmarks.ui,
+            board.landmarks,
+            canShow = { ui.value.screen == Screen.Landmarks },
+            land = land,
+            player = player,
+            landmark = landmark,
+            castVote = landmarks::vote,
+        )
+
     /** "Close the loop" on a run's summary and detail. */
     val closeLoop = CloseLoopController(scope, sync::closeRun, messages)
 
@@ -200,6 +212,7 @@ class MainViewModel(
                 { propose },
                 { join },
                 { closeLoop },
+                { proposal },
                 sync = { sync.requestSync() },
             ),
             closeLoop.closing,
@@ -249,6 +262,7 @@ class MainViewModel(
                 { join },
                 { propose },
                 { closeLoop },
+                { proposal },
             ),
             joined = { identity.value != null },
         )
@@ -377,7 +391,8 @@ class MainViewModel(
                 combine(historyView.ui, historyView.available, wrapUp.ui, onboarding, ::HistoryPart),
                 ::DetailPart,
             ),
-        ) { state, screens, syncPart, detail ->
+            proposal.view,
+        ) { state, screens, syncPart, detail, proposalView ->
             state.copy(
                 summary = screens.summary,
                 interruptedRun = screens.interruptedRun,
@@ -408,6 +423,7 @@ class MainViewModel(
                 landmarkView = detail.cards.landmarkView,
                 landmarkFrame = detail.cards.landmarkFrame,
                 propose = detail.cards.propose,
+                proposalView = proposalView,
                 lostJson = detail.lostLand.json,
                 lostBounds = detail.lostLand.bounds,
                 history = detail.history.shown,
@@ -508,6 +524,7 @@ internal fun navigationHooks(
     join: () -> JoinController,
     propose: () -> LandmarkProposeController,
     closeLoop: () -> CloseLoopController,
+    proposal: () -> ProposalViewController,
 ): NavigationHooks =
     object : NavigationHooks {
         override fun closeLand() {
@@ -515,6 +532,7 @@ internal fun navigationHooks(
             player().close()
             landmark().close()
             propose().cancel()
+            proposal().close()
         }
 
         override fun backFromPicking() = propose().back()
@@ -545,6 +563,7 @@ internal fun runSessionHooks(
     propose: () -> LandmarkProposeController,
     join: () -> JoinController,
     closeLoop: () -> CloseLoopController,
+    proposal: () -> ProposalViewController,
     sync: () -> Unit,
 ): RunSessionHooks =
     object : RunSessionHooks {
@@ -555,6 +574,7 @@ internal fun runSessionHooks(
             player().close()
             landmark().close()
             propose().cancel()
+            proposal().close()
         }
 
         override fun closeJoinCandidates() = join().closeJoinCandidates()

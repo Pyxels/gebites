@@ -4,6 +4,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -101,6 +102,11 @@ fun GebitesRoot(
     // The same for the landmark card opened from the Landmarks screen, which frames its landmark above it
     val landmarkCardOpen = ui.landmarkView != null
     var landmarkCardSpace by remember(landmarkCardOpen) { mutableStateOf<Dp?>(null) }
+    // A pending proposal shown on the map from the Landmarks screen: its card's room, measured anew each time it
+    // opens, and the list's place under it, so Back returns to where the list was (anew each time the list opens)
+    val proposal = ui.proposalView.takeIf { screen == Screen.Proposal }
+    var proposalCardSpace by remember(proposal != null) { mutableStateOf<Dp?>(null) }
+    val landmarksList = rememberSaveable(ui.landmarksOpen, saver = LazyListState.Saver) { LazyListState() }
     // Taps on "X took land from you": each one frames the land lost
     var showLost by remember { mutableIntStateOf(0) }
     val opaque =
@@ -159,6 +165,9 @@ fun GebitesRoot(
             pickSpot?.render,
             pickSpot?.target,
             pickSpot?.read,
+            proposal?.render,
+            proposal?.frame,
+            proposalCardSpace,
         ) {
             val myColorIndex = ui.identity?.colorIndex ?: 0
             when (screen) {
@@ -255,6 +264,22 @@ fun GebitesRoot(
                     )
                 }
 
+                // The map as at home, with the proposal's hollow marker among the landmarks and its spot framed above
+                // its card; the camera is the player's from there
+                Screen.Proposal -> {
+                    BoardMapState(
+                        MapMode.Home,
+                        savedRuns = ui.mapRuns,
+                        cameraRun = ui.cameraRun,
+                        territory = ui.territory,
+                        pending = ui.pendingLand,
+                        lostJson = ui.lostJson,
+                        landmarks = proposal?.render ?: ui.landmarks,
+                        frame = proposal?.frame,
+                        frameBottom = proposalCardSpace,
+                    )
+                }
+
                 Screen.Map, Screen.Leaderboard, Screen.FirstStart, Screen.Import, Screen.MyRuns, Screen.Settings,
                 Screen.UpdateRequired, Screen.HowItWorks, Screen.Landmarks,
                 -> {
@@ -288,8 +313,9 @@ fun GebitesRoot(
                     )
                 }
             }.let { state ->
-                // History draws the landmarks of then and picking its own (set above); everywhere else those of now
-                if (screen == Screen.History || screen == Screen.PickLandmark) {
+                // History draws the landmarks of then, picking and a proposal shown their own (set above); everywhere
+                // else those of now
+                if (screen == Screen.History || screen == Screen.PickLandmark || screen == Screen.Proposal) {
                     state
                 } else {
                     state.copy(landmarks = ui.landmarks)
@@ -455,6 +481,15 @@ fun GebitesRoot(
                         onVote = actions.landmarks.onVote,
                         onOpenLandmark = actions.landmarks.onOpenLandmark,
                         onPropose = actions.landmarks.onPropose,
+                        onOpenProposal = actions.landmarks.onOpenProposal,
+                        listState = landmarksList,
+                    )
+                } else if (screen == Screen.Proposal && proposal != null) {
+                    ProposalViewScreen(
+                        proposal,
+                        onVote = actions.landmarks.onVoteProposal,
+                        onClose = actions.landmarks.onCloseProposal,
+                        onCardSpace = { proposalCardSpace = it },
                     )
                 } else if (screen == Screen.History && ui.history != null) {
                     HistoryScreen(ui.history, ui, actions.history, feedback = inlineFeedback)
