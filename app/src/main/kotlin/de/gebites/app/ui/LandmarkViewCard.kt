@@ -1,6 +1,5 @@
 package de.gebites.app.ui
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -9,6 +8,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -21,6 +21,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.findRootCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -35,6 +36,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import de.gebites.app.R
+import de.gebites.app.ui.map.HALO_OFFSETS
+import de.gebites.app.ui.map.LANDMARK_HALO
 import de.gebites.app.ui.map.LandmarkDrawables
 import de.gebites.app.ui.theme.LocalGebitesColors
 import de.gebites.app.ui.theme.boardCard
@@ -125,7 +128,10 @@ fun LandmarkViewCard(
     }
 }
 
-/** A landmark's marker as the map draws it: its icon on the holder's colour (grey for nobody), white border. */
+/**
+ * A landmark's marker as the map draws it: its icon on the holder's colour (co-owners in pie slices, grey for nobody),
+ * white border.
+ */
 @Composable
 internal fun LandmarkMarkerView(
     landmark: LandmarkUi,
@@ -135,15 +141,30 @@ internal fun LandmarkMarkerView(
     Box(
         modifier
             .size(40.dp)
-            .background(Color(landmark.fill), CircleShape)
-            .border(3.dp, colors.surface, CircleShape),
+            .border(3.dp, colors.surface, CircleShape)
+            .padding(3.dp)
+            .pieSlices(landmark.fills),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(
-            painterResource(LandmarkDrawables.of(landmark.icon)),
-            contentDescription = null,
-            modifier = Modifier.size(22.dp),
-            tint = Color(landmark.ink),
-        )
+        val painter = painterResource(LandmarkDrawables.of(landmark.icon))
+        if (landmark.halo) {
+            // The icon in the halo colour nudged 1 dp all around, under the icon itself
+            for ((dx, dy) in HALO_OFFSETS) {
+                Icon(
+                    painter,
+                    contentDescription = null,
+                    modifier = Modifier.offset(dx.dp, dy.dp).size(22.dp),
+                    tint = Color(LANDMARK_HALO),
+                )
+            }
+        }
+        Icon(painter, contentDescription = null, modifier = Modifier.size(22.dp), tint = Color(landmark.ink))
     }
 }
+
+/** A circle filled with [fills] as pie slices, clockwise from the top (one fill is a plain circle). */
+internal fun Modifier.pieSlices(fills: List<Long>): Modifier =
+    drawBehind {
+        val sweep = 360f / fills.size
+        fills.forEachIndexed { i, c -> drawArc(Color(c), -90f + i * sweep, sweep, useCenter = true) }
+    }

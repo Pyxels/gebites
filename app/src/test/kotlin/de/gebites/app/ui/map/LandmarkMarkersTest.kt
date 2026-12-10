@@ -41,7 +41,7 @@ class LandmarkMarkersTest {
         assertEquals("a", a.getStringProperty("id"))
         assertEquals("bob", a.getStringProperty("key"))
         assertEquals(
-            landmarkImage(LandmarkMarker("tower", PlayerPalette[2].base, PlayerPalette[2].badgeText)),
+            landmarkImage(LandmarkMarker("tower", listOf(PlayerPalette[2].base), PlayerPalette[2].badgeText)),
             a.getStringProperty("icon"),
         )
         val p = a.geometry() as Point
@@ -54,16 +54,29 @@ class LandmarkMarkersTest {
     }
 
     @Test
-    fun aCoOwnedLandmarkTakesTheFirstOwnersColour() {
+    fun aCoOwnedLandmarkHasASlicePerOwner() {
         val shared = landmark("a", OwnerGroupUi("bob+me", listOf(me, bob)))
-        assertEquals(LandmarkMarker("tower", PlayerPalette[0].base, PlayerPalette[0].badgeText), markerOf(shared))
+        assertEquals(
+            LandmarkMarker("tower", listOf(PlayerPalette[0].base, PlayerPalette[2].base), PlayerPalette[0].badgeText),
+            markerOf(shared),
+        )
+    }
+
+    @Test
+    fun ownersWithDifferentInksGetAWhiteIconWithAHalo() {
+        val amber = OwnerUi("amy", "Amy", 1, false)
+        val shared = markerOf(landmark("a", OwnerGroupUi("amy+me", listOf(me, amber))))
+        assertEquals(listOf(PlayerPalette[0].base, PlayerPalette[1].base), shared.fills)
+        assertEquals(0xFFFFFFFFL, shared.ink)
+        assertTrue(shared.halo)
+        assertNotEquals(landmarkImage(shared), landmarkImage(shared.copy(halo = false)))
     }
 
     @Test
     fun imageNamesChangeWithTheLook() {
-        val a = LandmarkMarker("tower", PlayerPalette[0].base, PlayerPalette[0].badgeText)
+        val a = LandmarkMarker("tower", listOf(PlayerPalette[0].base), PlayerPalette[0].badgeText)
         assertEquals(landmarkImage(a), landmarkImage(a.copy()))
-        assertNotEquals(landmarkImage(a), landmarkImage(a.copy(fill = PlayerPalette[1].base)))
+        assertNotEquals(landmarkImage(a), landmarkImage(a.copy(fills = listOf(PlayerPalette[1].base))))
         assertNotEquals(landmarkImage(a), landmarkImage(a.copy(icon = "church")))
         assertNotEquals(landmarkImage(a), badgeImage(OwnerGroupUi("me", listOf(me))))
     }

@@ -304,18 +304,7 @@ private fun ApprovedRow(
             )
             if (holder != null && since != null) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(
-                        Modifier
-                            .size(10.dp)
-                            .background(
-                                Color(
-                                    holder.members
-                                        .first()
-                                        .color.base,
-                                ),
-                                CircleShape,
-                            ),
-                    )
+                    Box(Modifier.size(10.dp).pieSlices(l.fills))
                     Spacer(Modifier.size(6.dp))
                     Text(
                         stringResource(

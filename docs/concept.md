@@ -247,8 +247,8 @@ with its own leaderboard.
   only that runner's track); it is loaded from the server when tapped, kept
   for the last few runs, and without an answer only the land shows. Close, Back or a tap
   elsewhere on the map closes the view. Each approved landmark shows as a
-  round marker with its icon, filled in its holder's color (the first
-  owner's for co-owned land, as the badge), grey while nobody holds it;
+  round marker with its icon, filled in its holder's color (co-owners in
+  pie slices, one per owner as in their badge), grey while nobody holds it;
   pending proposals do not show. Landmarks always show, above the land and
   its badges, which give way to them; zoomed out they shrink. A tap on one
   opens its card: icon, name, "Proposed by X", "Held by Y since" the time Y

@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
+import android.graphics.RectF
 import android.util.TypedValue
 import androidx.annotation.DrawableRes
 import androidx.compose.runtime.Immutable
@@ -26,38 +27,51 @@ import kotlin.math.sin
 
 private const val WHITE = 0xFFFFFFFF.toInt()
 
+/** The 8 directions a halo is drawn in, in units of its width. */
+val HALO_OFFSETS: List<Pair<Int, Int>> =
+    listOf(-1 to -1, 0 to -1, 1 to -1, -1 to 0, 1 to 0, -1 to 1, 0 to 1, 1 to 1)
+
 /** rgba(27, 36, 64, 0.15): the flat shadow of the Board look, as under the badges. */
 private const val SHADOW = 0x261B2440
 
+/** The dark halo around a white icon on slices of differing lightness: the Board ink. */
+const val LANDMARK_HALO = 0xFF1B2440L
+
 /**
- * The look of a landmark marker: its [icon] (see [LandmarkUi.icon]) in [ink] on [fill]. A [pending] proposal is
- * hollow: a ring in [ink] instead of the white border.
+ * The look of a landmark marker: its [icon] (see [LandmarkUi.icon]) in [ink] on [fills], one pie slice each clockwise
+ * from the top (co-owners), with a dark [halo] around the icon when asked. A [pending] proposal is hollow: a ring in
+ * [ink] instead of the white border.
  */
 @Immutable
 data class LandmarkMarker(
     val icon: String,
-    val fill: Long,
+    val fills: List<Long>,
     val ink: Long,
+    val halo: Boolean = false,
     val pending: Boolean = false,
 )
 
 /** The marker of [landmark]. */
-fun markerOf(landmark: LandmarkUi): LandmarkMarker = LandmarkMarker(landmark.icon, landmark.fill, landmark.ink)
+fun markerOf(landmark: LandmarkUi): LandmarkMarker =
+    LandmarkMarker(landmark.icon, landmark.fills, landmark.ink, landmark.halo)
 
 /** The fill of a pending proposal's hollow marker. */
 const val PENDING_LANDMARK_FILL = 0xFFFFFFFFL
 
 /** The marker of a pending proposal with [icon]: hollow, its ring and icon in the grey of an unheld landmark. */
 fun pendingMarkerOf(icon: String): LandmarkMarker =
-    LandmarkMarker(landmarkIcon(icon), PENDING_LANDMARK_FILL, UNHELD_LANDMARK_FILL, pending = true)
+    LandmarkMarker(landmarkIcon(icon), listOf(PENDING_LANDMARK_FILL), UNHELD_LANDMARK_FILL, pending = true)
 
 /**
  * The image name of a landmark marker: its icon and colours, so each look is drawn once and a new holder's colour gets
  * a new name (as [badgeImage] does).
  */
 fun landmarkImage(marker: LandmarkMarker): String =
-    String.format(Locale.ROOT, "landmark-%s-%08X-%08X", marker.icon, marker.fill, marker.ink) +
+    "landmark-" + marker.icon + "-" + marker.fills.joinToString("-") { hex(it) } + "-" + hex(marker.ink) +
+        (if (marker.halo) "-halo" else "") +
         if (marker.pending) "-pending" else ""
+
+private fun hex(argb: Long): String = String.format(Locale.ROOT, "%08X", argb)
 
 /**
  * One point per landmark, with its marker image as `icon`, its `id` (a tap opens its card) and its holder's owner set
@@ -209,8 +223,8 @@ object LandmarkDrawables {
 
 /**
  * Landmark marker bitmaps for the map's icon-only symbol layer, drawn like the land badges: a circle in the holder's
- * colour with a white border (a pending proposal's in its ink) and the flat shadow 3 dp straight down, the icon in the
- * middle. The bitmap carries the
+ * colour (co-owners in pie slices) with a white border (a pending proposal's in its ink) and the flat shadow 3 dp
+ * straight down, the icon in the middle (with a dark halo when asked). The bitmap carries the
  * display density, so MapLibre draws it at its dp size.
  */
 object MarkerIcons {
@@ -236,12 +250,26 @@ object MarkerIcons {
         // A pending proposal: a ring in its ink, for the white border
         fill.color = if (marker.pending) marker.ink.toInt() else WHITE
         canvas.drawCircle(r, r, r, fill)
-        fill.color = marker.fill.toInt()
-        canvas.drawCircle(r, r, r - border, fill)
+        val inner = RectF(border, border, size - border, size - border)
+        val sweep = 360f / marker.fills.size
+        marker.fills.forEachIndexed { i, c ->
+            fill.color = c.toInt()
+            canvas.drawArc(inner, -90f + i * sweep, sweep, true, fill)
+        }
         ContextCompat.getDrawable(ctx, LandmarkDrawables.of(marker.icon))?.mutate()?.let { d ->
-            d.setTint(marker.ink.toInt())
             val inset = ((size - icon) / 2).toInt()
-            d.setBounds(inset, inset, ceil(size).toInt() - inset, ceil(size).toInt() - inset)
+            val end = ceil(size).toInt() - inset
+            if (marker.halo) {
+                // The icon in the halo colour, nudged 1 dp all around, under the icon itself
+                val o = ceil(dp(1f)).toInt()
+                d.setTint(LANDMARK_HALO.toInt())
+                for ((dx, dy) in HALO_OFFSETS) {
+                    d.setBounds(inset + dx * o, inset + dy * o, end + dx * o, end + dy * o)
+                    d.draw(canvas)
+                }
+            }
+            d.setTint(marker.ink.toInt())
+            d.setBounds(inset, inset, end, end)
             d.draw(canvas)
         }
         return bitmap

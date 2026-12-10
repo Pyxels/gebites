@@ -19,8 +19,8 @@ const val UNHELD_LANDMARK_INK = 0xFFFFFFFFL
 /**
  * An approved landmark as the map and its card show it: its [name], its [icon] (a name of [LandmarkIcons], else
  * [FALLBACK_LANDMARK_ICON]), who proposed it, and who holds it ([holder], null for nobody) since [sinceMs]. The marker
- * is filled with the holder's colour (the first member's for co-owned land, as its badge) with the icon in their badge
- * text colour; a landmark nobody holds is grey.
+ * is filled with the holder's colour, co-owners in slices of a pie, one per member in the badge's order, with the icon
+ * in their badge text colour; a landmark nobody holds is grey.
  */
 @Immutable
 data class LandmarkUi(
@@ -33,12 +33,20 @@ data class LandmarkUi(
     val holder: OwnerGroupUi? = null,
     val sinceMs: Long? = null,
 ) {
-    /** The colours of the holder (the first member of co-owners), null for nobody. */
-    private val color: PlayerColor? get() = holder?.members?.firstOrNull()?.color
+    /** The colours of the holders (co-owners in the badge's order), empty for nobody. */
+    private val holderColors: List<PlayerColor> get() = holder?.members?.map { it.color }.orEmpty()
 
-    val fill: Long get() = color?.base ?: UNHELD_LANDMARK_FILL
+    /** The marker's slices clockwise from the top, one per holder (a single one for a solo holder or nobody). */
+    val fills: List<Long> get() = holderColors.map { it.base }.ifEmpty { listOf(UNHELD_LANDMARK_FILL) }
 
-    val ink: Long get() = color?.badgeText ?: UNHELD_LANDMARK_INK
+    /**
+     * The icon colour: the holders' badge text colour, white when theirs differ (dark on lime, white on violet:
+     * neither reads on both), then with a [halo].
+     */
+    val ink: Long get() = holderColors.map { it.badgeText }.distinct().singleOrNull() ?: UNHELD_LANDMARK_INK
+
+    /** Whether the icon needs a dark halo to stand out on slices of differing lightness. */
+    val halo: Boolean get() = holderColors.map { it.badgeText }.distinct().size > 1
 }
 
 /** The icon shown for the icon name [name]: itself when the app knows it, else [FALLBACK_LANDMARK_ICON]. */

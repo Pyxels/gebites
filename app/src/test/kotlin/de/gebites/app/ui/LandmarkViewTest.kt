@@ -116,17 +116,22 @@ class LandmarkViewTest {
         val solo = shown.getValue("solo")
         assertEquals("p2", solo.holder?.key)
         assertEquals(7_000L, solo.sinceMs)
-        assertEquals(PlayerPalette[1].base, solo.fill)
+        assertEquals(listOf(PlayerPalette[1].base), solo.fills)
         assertEquals(PlayerPalette[1].badgeText, solo.ink)
-        // Co-owned: the first owner's colour, as the badge (me first)
+        assertFalse(solo.halo)
+        // Co-owned: a slice per owner in the badge's order (me first)
         val shared = shown.getValue("shared")
         assertEquals(listOf("p1", "p3"), shared.holder?.members?.map { it.id })
-        assertEquals(PlayerPalette[0].base, shared.fill)
+        assertEquals(listOf(PlayerPalette[0].base, PlayerPalette[2].base), shared.fills)
+        // Both white on their colour: no halo needed
+        assertEquals(PlayerPalette[0].badgeText, shared.ink)
+        assertFalse(shared.halo)
         val free = shown.getValue("free")
         assertNull(free.holder)
         assertNull(free.sinceMs)
-        assertEquals(UNHELD_LANDMARK_FILL, free.fill)
+        assertEquals(listOf(UNHELD_LANDMARK_FILL), free.fills)
         assertEquals(UNHELD_LANDMARK_INK, free.ink)
+        assertFalse(free.halo)
     }
 
     @Test
