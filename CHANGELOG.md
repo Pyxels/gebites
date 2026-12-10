@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.9.0](https://github.com/Pyxels/gebites/compare/v0.8.0...v0.9.0) (2026-12-10)
+
+
+### Features
+
+* **map:** show co-owned landmarks in slices of every holder's colour ([2ebdf83](https://github.com/Pyxels/gebites/commit/2ebdf83b545be1419a4d39b7fd55045be2cf4808))
+* **runs:** open other players' runs and hop between runs on the map ([835653b](https://github.com/Pyxels/gebites/commit/835653bf60af386ca8ab4b43556f2d6b148a7e37))
+* **standings:** show the landmark bonus held next to each row's land ([592058c](https://github.com/Pyxels/gebites/commit/592058c17d33dcc49185d7da77df8e8e24f8c32b))
+* **standings:** switch the season graph between points and land ([5fcff5e](https://github.com/Pyxels/gebites/commit/5fcff5e6fae76097e88c4655c9c0d8797dff0cf8))
+
 ## [0.8.0](https://github.com/Pyxels/gebites/compare/v0.7.0...v0.8.0) (2026-12-09)
 
 
