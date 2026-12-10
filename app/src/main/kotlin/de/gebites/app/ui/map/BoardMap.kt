@@ -183,7 +183,8 @@ data class BoardMapState(
     val closeLine: List<TrackPoint> = emptyList(),
     /**
      * At home, in a player view: the track of the run picked there, as uploaded (with its line back dashed when it was
-     * closed by hand), in its runner's colours over its land. Null: none.
+     * closed by hand), in its runner's colours over its land; the same in the detail of another player's run. Null:
+     * none.
      */
     val playerTrack: PlayerTrackUi? = null,
 ) {
@@ -382,8 +383,10 @@ fun BoardMap(
         val color = PlayerPalette[state.selectedColorIndex.mod(PlayerPalette.size)]
         s.getSourceAs<GeoJsonSource>("selected")?.setGeoJson(outlineFeatures(land, color))
     }
-    // A player view: the picked run's track, never my own track's layers (those stay for my runs)
-    val playerTrack = state.playerTrack.takeIf { state.mode == MapMode.Home && !state.historic }
+    // A player view, or another player's run's detail: that run's track, never my own track's layers (those stay for
+    // my runs)
+    val playerTrack =
+        state.playerTrack.takeIf { (state.mode == MapMode.Home && !state.historic) || state.mode == MapMode.Detail }
     LaunchedEffect(style, playerTrack) {
         val s = style ?: return@LaunchedEffect
         val track = playerTrack ?: PlayerTrackUi("", 0, emptyList())
@@ -624,11 +627,23 @@ fun BoardMap(
         if (style == null || m == null || state.mode != MapMode.Summary || bottom == null) return@LaunchedEffect
         fitCamera(state.track, density, mapView, top = 64.dp, bottom = bottom + 16.dp)?.let(m::moveCamera)
     }
-    // A run's detail: frame its track and land above the card, once the card is measured and again for another run
-    // or other land (a preview replaced by the claim); not when the card changes height, which would undo a pan
+    // A run's detail: frame its track and land above the card, once the card is measured and again for another run,
+    // other land (a preview replaced by the claim) or another player's track once loaded, and once more when the card
+    // grew with that track's numbers; not on other changes of the card's height, which would undo a pan
     val focusEnvelope = state.focusLand.envelopeInternal
     val cardMeasured = state.focusBottom != null
-    LaunchedEffect(style, state.mode, state.focusId, focusEnvelope, cardMeasured) {
+    val detailTrack = state.track.ifEmpty { state.playerTrack?.points.orEmpty() }
+    val trackRunId = state.playerTrack?.runId
+    // The card's room when the track came, and its first new room after that (measured after the track's numbers)
+    val bottomAtTrack = remember(state.focusId, trackRunId) { state.focusBottom }
+    var bottomAfterTrack by remember(state.focusId, trackRunId) { mutableStateOf<Dp?>(null) }
+    LaunchedEffect(state.focusId, trackRunId, state.focusBottom) {
+        val bottom = state.focusBottom
+        if (trackRunId != null && bottomAfterTrack == null && bottom != null && bottom != bottomAtTrack) {
+            bottomAfterTrack = bottom
+        }
+    }
+    LaunchedEffect(style, state.mode, state.focusId, focusEnvelope, cardMeasured, trackRunId, bottomAfterTrack) {
         val m = map
         val bottom = state.focusBottom
         if (style == null || m == null || state.mode != MapMode.Detail || bottom == null) return@LaunchedEffect
@@ -639,7 +654,7 @@ fun BoardMap(
                 listOf(LatLng(focusEnvelope.maxY, focusEnvelope.maxX), LatLng(focusEnvelope.minY, focusEnvelope.minX))
             }
         fitCamera(
-            state.track,
+            detailTrack,
             density,
             mapView,
             top = DETAIL_TOP_SPACE,

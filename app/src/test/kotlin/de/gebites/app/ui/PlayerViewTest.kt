@@ -425,7 +425,7 @@ class PlayerViewTest {
             assertNull(player.view.first()?.track)
             player.select(2)
             val view = player.view.first { it?.track != null }
-            assertEquals(PlayerTrackUi("r2", 1, points), view?.track)
+            assertEquals(PlayerTrackUi("r2", 1, points, endedAtMs = 1), view?.track)
             // Kept: the next tap does not ask again
             player.select(2)
             assertEquals(

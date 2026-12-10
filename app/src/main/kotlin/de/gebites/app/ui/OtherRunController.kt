@@ -1,0 +1,137 @@
+package de.gebites.app.ui
+
+import de.gebites.app.guarded
+import de.gebites.app.run.ClaimState
+import de.gebites.app.sync.SyncData
+import de.gebites.core.RecordedRun
+import de.gebites.core.geo.GeoCodec
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.transformLatest
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.locationtech.jts.geom.MultiPolygon
+
+/** The track of run [runId] as it stands. */
+private data class TrackOf(
+    val runId: String,
+    val track: OtherTrackUi,
+)
+
+/**
+ * The detail of another player's run open in [nav] ([detail], see [RunTarget.Other]) and a tap on land while any run's
+ * detail shows ([tap]). The run's facts come from the claim log; its track from [tracks] (none without), loaded when the
+ * detail opens: the detail shows at once and gets the track's numbers once it is there.
+ */
+class OtherRunController(
+    private val scope: CoroutineScope,
+    private val claimLog: StateFlow<ClaimState>,
+    private val owners: StateFlow<Owners>,
+    private val runs: StateFlow<List<RecordedRun>>,
+    /** My runs not uploaded yet, each with the land it would claim. */
+    pendingClaims: Flow<List<Pair<RecordedRun, MultiPolygon>>>,
+    private val syncData: StateFlow<SyncData>,
+    clock: () -> Long,
+    private val nav: NavigationController,
+    private val tracks: PlayerTracks? = null,
+) {
+    private val pending: StateFlow<List<Pair<RecordedRun, MultiPolygon>>> =
+        pendingClaims.stateIn(scope, SharingStarted.Eagerly, emptyList())
+
+    private val shownId: Flow<String?> = nav.state.map { it.otherRunId }.distinctUntilChanged()
+
+    /** The track of the run shown, loaded when another run shows; null when none shows. */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val track: Flow<TrackOf?> =
+        combine(shownId, claimLog, owners) { id, claims, owners ->
+            id?.let { guarded("Track of run $id", null) { otherTrackRunOf(it, claims, owners) } }
+        }.distinctUntilChanged()
+            .transformLatest { run ->
+                if (run == null) {
+                    emit(null)
+                    return@transformLatest
+                }
+                val loader = tracks
+                if (loader == null) {
+                    emit(TrackOf(run.runId, OtherTrackUi.Missing))
+                    return@transformLatest
+                }
+                val known = guarded("Track of run ${run.runId}", null) { loader.known(run) }
+                if (known == null) {
+                    emit(TrackOf(run.runId, OtherTrackUi.Loading))
+                }
+                val loaded = known ?: guarded("Track of run ${run.runId}", null) { loader.load(run) }
+                emit(TrackOf(run.runId, loaded?.let(::loadedOf) ?: OtherTrackUi.Missing))
+            }.flowOn(Dispatchers.Default)
+
+    /**
+     * The detail of the other player's run open, as it stands: null when none is open or no claim of its run counts
+     * any more (deleted); then the detail is forgotten too.
+     */
+    val detail: Flow<OtherRunUi?> =
+        combine(shownId, claimLog, owners, minuteTicks(clock), track) { id, claims, owners, now, track ->
+            id ?: return@combine null
+            val shown = track?.takeIf { it.runId == id }?.track ?: OtherTrackUi.Loading
+            val run = guarded("Run detail of $id", null) { buildOtherRun(id, claims, owners, now, shown) }
+            if (run == null) nav.forgetRunDetail(RunTarget.Other(id))
+            run
+        }.distinctUntilChanged()
+            .flowOn(Dispatchers.Default)
+
+    /**
+     * A tap on the map at ([lon], [lat]) while a run's detail shows: the run that took the land there for its holders
+     * now replaces it (see [runAt]); land nobody holds, or of the run shown, changes nothing.
+     */
+    fun tap(
+        lon: Double,
+        lat: Double,
+    ) {
+        scope.launch {
+            val target =
+                withContext(Dispatchers.Default) {
+                    guarded("Run at a tap", null) {
+                        val claims = claimLog.value
+                        val mine = runs.value
+                        runAt(
+                            claims.history.pointHistory(lon, lat),
+                            claims,
+                            mine,
+                            owners.value.meId,
+                            lon,
+                            lat,
+                            pending.value + unsyncedLand(mine, syncData.value, claims),
+                            nav.state.value.runDetail,
+                        )
+                    }
+                } ?: return@launch
+            nav.hopToRun(target)
+        }
+    }
+
+    /** My runs the server took whose claim the claim log does not have yet, each with that claim's land. */
+    private fun unsyncedLand(
+        runs: List<RecordedRun>,
+        data: SyncData,
+        claims: ClaimState,
+    ): List<Pair<RecordedRun, MultiPolygon>> =
+        runs.mapNotNull { run ->
+            val claim = data.results[run.id]?.claim ?: return@mapNotNull null
+            if (claim.seq in claims.claimsBySeq || claim.retracted) return@mapNotNull null
+            run to GeoCodec.fromCoords(claim.coordinates)
+        }
+
+    private fun loadedOf(track: PlayerTrackUi): OtherTrackUi.Loaded {
+        val start = track.startedAtMs.takeIf { it > 0 } ?: track.points.first().tMs
+        val end = track.endedAtMs.takeIf { it > 0 } ?: track.points.last().tMs
+        return OtherTrackUi.Loaded(track, trackStatsOf(track.points, track.segmentStarts, start, end))
+    }
+}

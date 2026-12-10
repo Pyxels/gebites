@@ -27,6 +27,7 @@ fun Screen.trailName(): String =
         Screen.Import -> "import"
         Screen.MyRuns -> "my-runs"
         is Screen.RunDetail -> "run-detail"
+        is Screen.OtherRunDetail -> "other-run-detail"
         Screen.Settings -> "settings"
         Screen.HowItWorks -> "how-it-works"
         Screen.Landmarks -> "landmarks"

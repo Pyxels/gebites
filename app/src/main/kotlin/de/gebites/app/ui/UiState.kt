@@ -156,6 +156,11 @@ sealed interface Screen {
         val detail: RunDetailUi,
     ) : Screen
 
+    /** Another player's run over the map (opened from a land story): its track and land, and its numbers. */
+    data class OtherRunDetail(
+        val run: OtherRunUi,
+    ) : Screen
+
     data object Settings : Screen
 
     /** "How it works": the rules in short and a legend of the map. */
@@ -204,6 +209,8 @@ data class UiState(
     val myRunsOpen: Boolean = false,
     /** The run detail open (from "My runs"), null when none or its run is gone. */
     val runDetail: RunDetailUi? = null,
+    /** The detail of another player's run open (see [RunTarget.Other]), null when none or its run is gone. */
+    val otherRun: OtherRunUi? = null,
     val importOpen: Boolean = false,
     val identity: Identity? = null,
     val syncStatus: SyncStatus = SyncStatus.Idle,
@@ -278,6 +285,7 @@ data class UiState(
                 howItWorksOpen -> Screen.HowItWorks
                 importOpen -> Screen.Import
                 runDetail != null -> Screen.RunDetail(runDetail)
+                otherRun != null -> Screen.OtherRunDetail(otherRun)
                 myRunsOpen -> Screen.MyRuns
                 settingsOpen -> Screen.Settings
                 leaderboardOpen -> Screen.Leaderboard

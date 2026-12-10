@@ -106,6 +106,22 @@ class MainViewModel(
             canTap = { ui.value.screen.let { it == Screen.Map || it == Screen.History } },
         )
 
+    /** The run tracks the player view and the detail of another player's run draw, loaded on demand. */
+    private val tracks =
+        PlayerTracks(
+            meId = { identity.value?.playerId },
+            localRun = { id -> runStore.runs.value.firstOrNull { it.id == id } },
+            serverServes = { serverServesTracks(syncData.value) },
+            fetch = sync::fetchRunTrack,
+            closeLineOf = { run ->
+                board.claimCache
+                    .closingOf(run)
+                    .line
+                    ?.let { listOf(it.from, it.to) }
+                    .orEmpty()
+            },
+        )
+
     /** Another player's land and runs, from the leaderboard or a badge on the map. */
     val player =
         PlayerViewController(
@@ -114,20 +130,7 @@ class MainViewModel(
             canOpen = { ui.value.screen.let { it == Screen.Map || it == Screen.Leaderboard } },
             canTapBadge = { ui.value.screen == Screen.Map },
             land = land,
-            tracks =
-                PlayerTracks(
-                    meId = { identity.value?.playerId },
-                    localRun = { id -> runStore.runs.value.firstOrNull { it.id == id } },
-                    serverServes = { serverServesTracks(syncData.value) },
-                    fetch = sync::fetchRunTrack,
-                    closeLineOf = { run ->
-                        board.claimCache
-                            .closingOf(run)
-                            .line
-                            ?.let { listOf(it.from, it.to) }
-                            .orEmpty()
-                    },
-                ),
+            tracks = tracks,
         )
 
     /** A landmark's card, from its marker on the map. */
@@ -266,6 +269,38 @@ class MainViewModel(
             closingIds = closeLoop.closing,
         )
 
+    /** The detail of another player's run, and a tap on land while a run's detail shows. */
+    val otherRun =
+        OtherRunController(
+            scope,
+            claims,
+            board.owners,
+            runStore.runs,
+            board.pendingClaims,
+            syncData,
+            clock,
+            nav,
+            tracks,
+        )
+
+    /**
+     * A tap on the map; [badge] and [landmark] as in [RootActions]: while a run's detail shows it opens the run of the
+     * land tapped (see [OtherRunController.tap]), else the landmark card, the player view or the land story.
+     */
+    fun tapMap(
+        lon: Double,
+        lat: Double,
+        badge: String?,
+        landmark: String?,
+    ) {
+        val screen = ui.value.screen
+        if (screen is Screen.RunDetail || screen is Screen.OtherRunDetail) {
+            otherRun.tap(lon, lat)
+        } else {
+            this.landmark.tapMap(lon, lat, badge, landmark)
+        }
+    }
+
     val firstStart = FirstStartController(scope, apiFor, SyncRegistration(sync), allowHttp)
 
     val update = UpdateCheck(syncData, appVersion, updateNotice.dismissed, updateNotice::dismiss)
@@ -336,7 +371,7 @@ class MainViewModel(
             ),
             combine(
                 update.verdict,
-                combine(runs.runDetail, closeLoop.confirm, ::Pair),
+                combine(runs.runDetail, otherRun.detail, closeLoop.confirm, ::Triple),
                 combine(land.story, player.view, landmark.view, landmark.frame, propose.ui, ::MapCards),
                 board.lostLand,
                 combine(historyView.ui, historyView.available, wrapUp.ui, onboarding, ::HistoryPart),
@@ -365,6 +400,7 @@ class MainViewModel(
                 landmarkVotes = syncPart.landmarkVotes,
                 update = detail.update,
                 runDetail = detail.runDetail,
+                otherRun = detail.otherRun,
                 closeConfirm = detail.closeConfirm,
                 landStory = detail.cards.landStory,
                 playerView = detail.cards.playerView,
@@ -591,15 +627,17 @@ private class SyncPart(
 
 private class DetailPart(
     val update: Verdict,
-    detailAndClose: Pair<RunDetailUi?, RunCloseUi?>,
+    detailAndClose: Triple<RunDetailUi?, OtherRunUi?, RunCloseUi?>,
     val cards: MapCards,
     val lostLand: LostLand,
     val history: HistoryPart,
 ) {
     val runDetail: RunDetailUi? = detailAndClose.first
 
+    val otherRun: OtherRunUi? = detailAndClose.second
+
     /** "Close the loop" waits for confirmation. */
-    val closeConfirm: RunCloseUi? = detailAndClose.second
+    val closeConfirm: RunCloseUi? = detailAndClose.third
 }
 
 /**

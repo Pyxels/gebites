@@ -144,7 +144,7 @@ class HistoryActions(
     /** To the claim before or after the time shown. */
     val onPreviousChange: () -> Unit,
     val onNextChange: () -> Unit,
-    val onOpenRun: (String) -> Unit,
+    val onOpenRun: (RunTarget) -> Unit,
     val onCloseLand: () -> Unit,
 )
 

@@ -80,6 +80,17 @@ class NavigationControllerTest {
             heldNowM2 = null,
         )
 
+    private fun otherRunOf(id: String): OtherRunUi =
+        OtherRunUi(
+            runId = id,
+            runner = OwnerUi("p2", "Bob", 1, isMe = false),
+            acceptedAtMs = 0,
+            claimM2 = 0.0,
+            facts = RunClaimFacts(),
+            closed = null,
+            land = de.gebites.core.geo.Geo.EMPTY,
+        )
+
     /** The screen [UiState.screen] picks from the navigation state (a detail shows while its run is there). */
     private fun screenOf(
         nav: NavState,
@@ -93,6 +104,7 @@ class NavigationControllerTest {
             myRunsOpen = nav.myRuns,
             landmarksOpen = nav.landmarks,
             runDetail = nav.runDetailId?.let(::runDetailOf),
+            otherRun = nav.otherRunId?.let(::otherRunOf),
             history = if (history.open.value) HistoryUi(0, 0, 0, emptyList(), false, null, emptyList()) else null,
         ).screen
 
@@ -157,6 +169,64 @@ class NavigationControllerTest {
             assertEquals("r2", nav.state.value.runDetailId)
             nav.forgetRunDetail("r2")
             assertNull(nav.state.value.runDetailId)
+        }
+
+    @Test
+    fun theXOnARunsDetailClosesStraightToTheMap() =
+        withNav(history = { historyOf(1_000) }) { nav, history, calls ->
+            nav.openLeaderboard()
+            nav.openSettings()
+            nav.openMyRuns()
+            nav.openRunDetail("r1")
+            calls.calls.clear()
+            nav.closeRunToMap()
+            assertEquals(NavState(), nav.state.value)
+            assertEquals(Screen.Map, screenOf(nav.state.value, history))
+            assertEquals(listOf("closeImport", "closeLand", "leftRunDetail", "leftMyRuns"), calls.calls)
+            // Another player's run opened from a land story in history: history closes too
+            nav.openHistory()
+            nav.openRun(RunTarget.Other("b1"))
+            assertEquals(Screen.OtherRunDetail(otherRunOf("b1")), screenOf(nav.state.value, history))
+            nav.closeRunToMap()
+            assertFalse(history.open.value)
+            assertEquals(Screen.Map, screenOf(nav.state.value, history))
+        }
+
+    @Test
+    fun tappingLandInARunsDetailReplacesItAndBackReturnsToWhereTheFirstOpened() =
+        withNav { nav, history, calls ->
+            nav.openLeaderboard()
+            nav.openSettings()
+            nav.openMyRuns()
+            nav.openRunDetail("r1", alreadyImported = true)
+            calls.calls.clear()
+            nav.hopToRun(RunTarget.Other("b1"))
+            assertEquals(RunTarget.Other("b1"), nav.state.value.runDetail)
+            assertNull(nav.state.value.alreadyImportedId)
+            assertEquals(Screen.OtherRunDetail(otherRunOf("b1")), screenOf(nav.state.value, history))
+            // The run shown again: nothing
+            nav.hopToRun(RunTarget.Other("b1"))
+            nav.hopToRun(RunTarget.Mine("r2"))
+            assertEquals(listOf("leftRunDetail", "leftRunDetail"), calls.calls)
+            assertTrue(NavigationController.handlesBack(Screen.OtherRunDetail(otherRunOf("b1")), landStory = false))
+            nav.back(screenOf(nav.state.value, history), landStory = false)
+            assertEquals(Screen.MyRuns, screenOf(nav.state.value, history))
+            // Without a detail open a tap opens none
+            nav.hopToRun(RunTarget.Other("b2"))
+            assertNull(nav.state.value.runDetail)
+        }
+
+    @Test
+    fun anotherPlayersRunIsForgottenByItsOwnTarget() =
+        withNav { nav, _, _ ->
+            nav.openRun(RunTarget.Other("b1"))
+            assertEquals("b1", nav.state.value.otherRunId)
+            assertNull(nav.state.value.runDetailId)
+            // My run of the same id is another run
+            nav.forgetRunDetail("b1")
+            assertEquals("b1", nav.state.value.otherRunId)
+            nav.forgetRunDetail(RunTarget.Other("b1"))
+            assertNull(nav.state.value.runDetail)
         }
 
     @Test

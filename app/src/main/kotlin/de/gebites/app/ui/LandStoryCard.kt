@@ -35,13 +35,13 @@ import java.util.Locale
 private val StoryCardShape = RoundedCornerShape(20.dp)
 
 /**
- * The story of the land tapped: who holds it and since when, the run that took it ("Open run" for a run on this
- * phone), the earlier holders, and Close.
+ * The story of the land tapped: who holds it and since when, the run that took it (with "Open run"), the earlier
+ * holders, and Close.
  */
 @Composable
 fun LandStoryCard(
     story: LandStoryUi,
-    onOpenRun: (String) -> Unit,
+    onOpenRun: (RunTarget) -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -109,13 +109,13 @@ fun LandStoryCard(
 }
 
 /**
- * "Your run · 4.0 ha" with "Open run" for a run on this phone, or "Bob's run · 2.1 ha": the land the run claimed
+ * "Your run · 4.0 ha" or "Bob's run · 2.1 ha", with "Open run": the land the run claimed
  * (left out when it is not known), and "Loop closed by hand" under it for a closing claim.
  */
 @Composable
 private fun RunLine(
     run: StoryRunUi,
-    onOpenRun: (String) -> Unit,
+    onOpenRun: (RunTarget) -> Unit,
 ) {
     val colors = LocalGebitesColors.current
     val amount = run.claimM2?.let { stringResource(R.string.ha_value, formatHa(it)) }
@@ -138,9 +138,9 @@ private fun RunLine(
                 )
             }
         }
-        val id = run.myRunId
-        if (id != null) {
-            TextButton(onClick = { onOpenRun(id) }) {
+        val target = run.target
+        if (target != null) {
+            TextButton(onClick = { onOpenRun(target) }) {
                 Text(stringResource(R.string.open_run), style = MaterialTheme.typography.labelLarge)
             }
         }

@@ -79,7 +79,7 @@ fun MapScreen(
     onSyncTap: () -> Unit,
     notices: NoticeActions,
     modifier: Modifier = Modifier,
-    onOpenRun: (String) -> Unit = {},
+    onOpenRun: (RunTarget) -> Unit = {},
     onCloseLand: () -> Unit = {},
     onCloseLandmark: () -> Unit = {},
     onProposeLandmark: () -> Unit = {},

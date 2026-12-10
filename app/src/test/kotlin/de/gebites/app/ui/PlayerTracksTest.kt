@@ -65,8 +65,8 @@ class PlayerTracksTest {
     fun aFetchedTrackIsKeptForTheLastRuns() =
         runBlocking {
             val t = tracks(capacity = 2)
-            assertEquals(PlayerTrackUi("r1", 3, points), t.load(run("r1")))
-            assertEquals(PlayerTrackUi("r1", 3, points), t.load(run("r1")))
+            assertEquals(PlayerTrackUi("r1", 3, points, endedAtMs = 1), t.load(run("r1")))
+            assertEquals(PlayerTrackUi("r1", 3, points, endedAtMs = 1), t.load(run("r1")))
             assertEquals(listOf("r1"), fetched)
             t.load(run("r2"))
             // r1 used last: r2 goes when r3 comes
@@ -96,7 +96,7 @@ class PlayerTracksTest {
             val mine = RecordedRun("m1", 0, 1, 800.0, points, segmentStarts = listOf(5))
             local["m1"] = mine
             val t = tracks()
-            assertEquals(PlayerTrackUi("m1", 3, points, listOf(5)), t.known(run("m1", "me")))
+            assertEquals(PlayerTrackUi("m1", 3, points, listOf(5), endedAtMs = 1), t.known(run("m1", "me")))
             // Closed by hand: its line back from the replay
             assertEquals(line, t.load(run("m1", "me", closed = true))?.closeLine)
             // Not on this phone (another phone of mine): from the server

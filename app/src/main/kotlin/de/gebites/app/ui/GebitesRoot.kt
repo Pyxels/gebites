@@ -8,6 +8,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -83,7 +84,12 @@ fun GebitesRoot(
     val mapCapture = remember { MapCapture() }
     val scope = rememberCoroutineScope()
     // The room the run detail's card takes, so the map frames the run above it; measured anew for each detail
-    val detailRunId = (screen as? Screen.RunDetail)?.detail?.runId
+    val detailRunId =
+        when (screen) {
+            is Screen.RunDetail -> screen.detail.runId
+            is Screen.OtherRunDetail -> screen.run.runId
+            else -> null
+        }
     var detailCardSpace by remember(detailRunId) { mutableStateOf<Dp?>(null) }
     // The same for the summary's card, measured anew for each run's summary
     val summaryRunId = (screen as? Screen.Summary)?.summary?.runId
@@ -193,6 +199,21 @@ fun GebitesRoot(
                         focusId = screen.detail.runId,
                         focusBottom = detailCardSpace,
                         closeLine = closeConfirm?.line ?: screen.detail.closeLine,
+                    )
+                }
+
+                // Another player's run: its land and, once loaded, its track in the runner's colours
+                is Screen.OtherRunDetail -> {
+                    val other = screen.run
+                    BoardMapState(
+                        MapMode.Detail,
+                        savedRuns = ui.mapRuns,
+                        territory = ui.territory,
+                        focusLand = other.land,
+                        focusColorIndex = other.runner.colorIndex,
+                        focusId = other.runId,
+                        focusBottom = detailCardSpace,
+                        playerTrack = other.trackUi,
                     )
                 }
 
@@ -361,16 +382,30 @@ fun GebitesRoot(
                         onGarminAgain = imports.onGarminAgain,
                         onOpenRun = imports.onOpenRun,
                     )
+                } else if (screen is Screen.OtherRunDetail) {
+                    // Anew for each run (a tap on land opens another in its place), so its card is measured again
+                    key(detailRunId) {
+                        OtherRunDetailScreen(
+                            screen.run,
+                            onBack = nav.onCloseRunDetail,
+                            onCloseToMap = nav.onCloseRunToMap,
+                            onDispute = join.onRequestDispute,
+                            onCardSpace = { detailCardSpace = it },
+                        )
+                    }
                 } else if (screen is Screen.RunDetail) {
-                    RunDetailScreen(
-                        screen.detail,
-                        onBack = nav.onCloseRunDetail,
-                        onDelete = actions.delete.onDelete,
-                        onDispute = join.onRequestDispute,
-                        onAskJoin = join.onAskJoin,
-                        onClose = actions.close.onRequest,
-                        onCardSpace = { detailCardSpace = it },
-                    )
+                    key(detailRunId) {
+                        RunDetailScreen(
+                            screen.detail,
+                            onBack = nav.onCloseRunDetail,
+                            onCloseToMap = nav.onCloseRunToMap,
+                            onDelete = actions.delete.onDelete,
+                            onDispute = join.onRequestDispute,
+                            onAskJoin = join.onAskJoin,
+                            onClose = actions.close.onRequest,
+                            onCardSpace = { detailCardSpace = it },
+                        )
+                    }
                 } else if (screen == Screen.MyRuns) {
                     MyRunsScreen(myRuns, onBack = nav.onCloseMyRuns, onOpen = nav.onOpenRun)
                 } else if (screen == Screen.Settings && ui.identity != null) {
@@ -447,7 +482,7 @@ fun GebitesRoot(
                             onWrapUpShown = app.onWrapUpShown,
                             onHowItWorks = nav.onOpenHowItWorks,
                         ),
-                        onOpenRun = nav.onOpenRun,
+                        onOpenRun = nav.onOpenStoryRun,
                         onCloseLand = nav.onCloseLand,
                         onCloseLandmark = nav.onCloseLandmark,
                         onProposeLandmark = actions.propose.onOpen,

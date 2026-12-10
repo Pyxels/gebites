@@ -38,8 +38,8 @@ data class LandStoryUi(
 )
 
 /**
- * The run that took the land: its [claimer], when, the claim's area, for a run saved on this phone its id (for
- * "Open run"), and whether the claim was a run's loop closed by hand.
+ * The run that took the land: its [claimer], when, the claim's area, the run "Open run" opens ([target]: my run saved
+ * on this phone, else the run as the server knows it), and whether the claim was a run's loop closed by hand.
  */
 @Immutable
 data class StoryRunUi(
@@ -47,10 +47,14 @@ data class StoryRunUi(
     val atMs: Long,
     /** Null when the claim's effect is not known here (the amount is not shown). */
     val claimM2: Double?,
-    val myRunId: String?,
+    /** Null when the claim is not known here. */
+    val target: RunTarget?,
     /** The claim closed the run's loop by hand (rule 21): the land its line back added. */
     val closedByHand: Boolean = false,
-)
+) {
+    /** The id of my run saved on this phone, else null. */
+    val myRunId: String? get() = (target as? RunTarget.Mine)?.id
+}
 
 /** An earlier holder of the land, from [fromMs] until [untilMs] (null: still on the map, under my pending run). */
 @Immutable
@@ -81,8 +85,6 @@ fun buildLandStory(
     val current = folded.lastOrNull() ?: return null
     val claim = claims.claimsBySeq[current.fromSeq]
     val claimer = claim?.playerId ?: current.owners.ids.first()
-    val mine = claim != null && claimer == owners.meId
-    val run = if (mine) runs.firstOrNull { it.id == claim.runId } else null
     val earlier = folded.dropLast(1).asReversed()
     val piece = componentAt(shown.byOwner[current.owners], lon, lat)
     return LandStoryUi(
@@ -93,7 +95,7 @@ fun buildLandStory(
                 claimer = owners.resolve(claimer),
                 atMs = current.fromMs,
                 claimM2 = claims.effects[current.fromSeq]?.claimM2,
-                myRunId = run?.id,
+                target = claim?.let { runTargetOf(it, runs, owners.meId) },
                 closedByHand = claim?.closing == true,
             ),
         previous =
@@ -104,6 +106,57 @@ fun buildLandStory(
         selection = claimPartOf(piece, claim, lon, lat),
     )
 }
+
+/**
+ * The run whose detail a tap on land opens while the detail of [open] shows: the run that took the land for its
+ * holders now ([holdings] of the point, see [buildLandStory]), as the land story names it. My land the claim log does
+ * not have yet ([pending]: my runs not uploaded, or uploaded but not synced, each with its land) comes first: the newest
+ * that covers the point. Null when nobody holds the point, its claim is not known, or the holding came from the open
+ * run's group with its runner among the holders (a partner's claim that made the open run's land shared): the open
+ * run's own land opens nothing.
+ */
+fun runAt(
+    holdings: List<Holding>,
+    claims: ClaimState,
+    runs: List<RecordedRun>,
+    meId: String?,
+    lon: Double,
+    lat: Double,
+    pending: List<Pair<RecordedRun, MultiPolygon>> = emptyList(),
+    open: RunTarget? = null,
+): RunTarget? {
+    pending
+        .sortedByDescending { it.first.startedAtMs }
+        .firstOrNull { (_, land) -> !componentAt(land, lon, lat).isEmpty }
+        ?.let { return RunTarget.Mine(it.first.id) }
+    val current = foldBriefHoldings(holdings).lastOrNull() ?: return null
+    val claim = claims.claimsBySeq[current.fromSeq] ?: return null
+    if (open != null && fromOpenGroup(claim, current.owners, claims, open.id)) return null
+    return runTargetOf(claim, runs, meId)
+}
+
+/** [claim] belongs to the group of a claim of run [runId], whose runner is among the [holders]. */
+private fun fromOpenGroup(
+    claim: ClaimDto,
+    holders: OwnerSet,
+    claims: ClaimState,
+    runId: String,
+): Boolean =
+    claims.claims
+        .filter { it.runId == runId && !it.closing && !it.retracted && it.seq !in claims.retracted }
+        .any { own -> own.playerId in holders && claim.seq in groupOf(claims, own.seq) }
+
+/** The run of [claim]: my run when this phone has it ([runs]), else the run as the server knows it. */
+private fun runTargetOf(
+    claim: ClaimDto,
+    runs: List<RecordedRun>,
+    meId: String?,
+): RunTarget =
+    if (claim.playerId == meId && runs.any { it.id == claim.runId }) {
+        RunTarget.Mine(claim.runId)
+    } else {
+        RunTarget.Other(claim.runId)
+    }
 
 /**
  * The part of [claim]'s land within the tapped [piece] of the holders' land, around the point; the whole piece when
@@ -165,7 +218,7 @@ private fun pendingStory(
     return LandStoryUi(
         owners = owners.resolveGroup(OwnerSet.solo(me)),
         sinceMs = run.endedAtMs,
-        run = StoryRunUi(owners.resolve(me), run.startedAtMs, Areas.m2(land), run.id),
+        run = StoryRunUi(owners.resolve(me), run.startedAtMs, Areas.m2(land), RunTarget.Mine(run.id)),
         previous =
             earlier.take(STORY_PREVIOUS_MAX).map {
                 StoryHolderUi(owners.resolveGroup(it.owners), it.fromMs, it.untilMs)

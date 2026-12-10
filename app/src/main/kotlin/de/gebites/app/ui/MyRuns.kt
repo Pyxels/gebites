@@ -296,18 +296,7 @@ fun runClaimFacts(
         result?.let { closingClaim(runId, data, claims, owners.meId) }?.let { closingFactsOf(it, data, claims) }
     val claimM2 = (effect?.claimM2 ?: result?.claimM2 ?: preview?.claimM2 ?: 0.0) + (closing?.claimM2 ?: 0.0)
     val gainedM2 = (effect?.gainedM2 ?: result?.gainedM2 ?: preview?.gainedM2 ?: 0.0) + (closing?.gainedM2 ?: 0.0)
-    val ownTakenFrom = effect?.takenFrom ?: result?.takenFrom ?: preview?.takenFrom.orEmpty()
-    // Merged per owner, most first
-    val takenFrom =
-        if (closing == null) {
-            ownTakenFrom
-        } else {
-            closing.takenFrom.entries
-                .fold(ownTakenFrom) { sum, (id, m2) -> sum + (id to (sum[id] ?: 0.0) + m2) }
-                .entries
-                .sortedByDescending { it.value }
-                .associate { it.key to it.value }
-        }
+    val takenFrom = withClosingTaken(effect?.takenFrom ?: result?.takenFrom ?: preview?.takenFrom.orEmpty(), closing)
     val group = if (effect != null && seq != null) groupOf(claims, seq) else null
     val joint = if (group != null) group.size > 1 else result?.jointWith != null
     val me = effect?.playerId ?: owners.meId
@@ -347,6 +336,19 @@ fun runClaimFacts(
         outgoingJoins = outgoing,
         closing = closing,
     )
+}
+
+/** What a run's own claim took ([own], by player id) with what its [closing] took, merged per owner, most first. */
+internal fun withClosingTaken(
+    own: Map<String, Double>,
+    closing: ClosingFactsUi?,
+): Map<String, Double> {
+    if (closing == null) return own
+    return closing.takenFrom.entries
+        .fold(own) { sum, (id, m2) -> sum + (id to (sum[id] ?: 0.0) + m2) }
+        .entries
+        .sortedByDescending { it.value }
+        .associate { it.key to it.value }
 }
 
 /** Whether claim [seq]'s season is not final at [nowMs] (a join or a dispute would change it then). */
@@ -394,7 +396,7 @@ private fun partnersOf(
 }
 
 /** The claims of [seq]'s group as replayed: its root first, then the members. */
-private fun groupOf(
+internal fun groupOf(
     claims: ClaimState,
     seq: Long,
 ): List<Long> {
@@ -403,7 +405,7 @@ private fun groupOf(
 }
 
 /** The land of the [group]'s root claim that its members ran around too. */
-private fun rootSharedM2(
+internal fun rootSharedM2(
     claims: ClaimState,
     group: List<Long>,
 ): Double {
@@ -418,7 +420,7 @@ private fun rootSharedM2(
  * member voids its own link, with all its [partners]; the root voids each member's link, one dispute per member.
  * Each is open while its link is younger than the dispute window.
  */
-private fun disputesOf(
+internal fun disputesOf(
     claims: ClaimState,
     owners: Owners,
     group: List<Long>,
@@ -441,7 +443,7 @@ private fun disputesOf(
  * when its own link was voided, else the partner whose link to it was. Null when none was (a partner's run deleted
  * since does not count).
  */
-private fun disputedKeeper(
+internal fun disputedKeeper(
     claims: ClaimState,
     owners: Owners,
     seq: Long,
@@ -531,6 +533,12 @@ fun disputedPartners(
 private const val PACE_MIN_M = 100.0
 
 private const val M_PER_KM = 1_000.0
+
+/** Moving time per kilometre over [distanceM] in [movingMs]; null below 100 m. */
+internal fun paceMsPerKm(
+    distanceM: Double,
+    movingMs: Long,
+): Long? = if (distanceM < PACE_MIN_M) null else (movingMs / (distanceM / M_PER_KM)).toLong()
 
 /** One saved run in detail, over the map that shows its [track] and its [land]. */
 @Immutable
@@ -803,7 +811,7 @@ fun buildRunDetail(
         distanceM = run.distanceM,
         movingMs = run.movingMs,
         pausedMs = run.pausedMs,
-        paceMsPerKm = if (run.distanceM < PACE_MIN_M) null else (run.movingMs / (run.distanceM / M_PER_KM)).toLong(),
+        paceMsPerKm = paceMsPerKm(run.distanceM, run.movingMs),
         loops = loops + close.loops,
         claimM2 = claimM2,
         source = sourceOf(run),

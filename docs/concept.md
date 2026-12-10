@@ -223,7 +223,7 @@ with its own leaderboard.
   the names of main streets, below the badges. Tap land for its story: who
   holds it and since when, the run that took it (with its land in hectares;
   "Loop closed by hand" when that land came from closing a run's loop, rule
-  21), earlier holders (holdings of under 10 minutes that only became a joint
+  21; "Open run" opens its detail, another player's too), earlier holders (holdings of under 10 minutes that only became a joint
   holding are left out); the outline marks the part of that run's land the
   holders still hold. Tap a player's badge (solo land; a shared badge tells
   the land's story) or their row in the leaderboard (mine too) for the player
@@ -361,6 +361,18 @@ with its own leaderboard.
   line and dashed line back as on the summary, Delete (in red; the
   confirmation says what deleting does, a loop closed by hand going too).
   Importing a run again opens its detail, marked "Already imported".
+  Another player's run (from a land story) shows the same over its land and
+  track in their color: runner, date, times, distance, duration and pace
+  worked out from its track (pauses as the gaps between its parts; loaded
+  from the server, without an answer "The route is not available" and the
+  rest still shows), land, from whom, shared with,
+  the closed-by-hand line and dashed line back; nothing to change but "we
+  didn't run together" when I ran it with them. On any run's detail a tap on
+  land opens instead the run that took it for its holders now, as the land
+  story names it (nothing on land nobody holds or of the run shown, its
+  partners' share of it included); Back returns to where the first
+  run was opened, the X on the card straight to the map. A run deleted
+  meanwhile closes its detail.
 - Import (from the map): a GPX file, or a run, walk or hike from Health
   Connect. Before saving it asks "Import anyway?" when the run looks like a
   ride (median moving speed above about 20 km/h, pauses left out) or covers

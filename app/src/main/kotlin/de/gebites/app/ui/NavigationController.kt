@@ -6,16 +6,32 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 
 /**
+ * The run a detail shows: my run saved on this phone ([Mine], by its id there) or any player's run the claim log
+ * knows ([Other], by the server's run id; mine too when this phone does not have it).
+ */
+sealed interface RunTarget {
+    val id: String
+
+    data class Mine(
+        override val id: String,
+    ) : RunTarget
+
+    data class Other(
+        override val id: String,
+    ) : RunTarget
+}
+
+/**
  * The screens opened on top of the map: the leaderboard, the settings (opened from it), "My runs" (from the
- * settings), the Landmarks screen and a run's detail ([runDetailId], from "My runs" or a land story;
- * [alreadyImportedId] when an import of a run imported already opened it). Import, history, the summary and the land story keep their own state; see
- * [UiState.screen] for which one shows.
+ * settings), the Landmarks screen and a run's detail ([runDetail], from "My runs", a land story or a tap on land while
+ * a detail shows; [alreadyImportedId] when an import of a run imported already opened it). Import, history, the
+ * summary and the land story keep their own state; see [UiState.screen] for which one shows.
  */
 data class NavState(
     val leaderboard: Boolean = false,
     val settings: Boolean = false,
     val myRuns: Boolean = false,
-    val runDetailId: String? = null,
+    val runDetail: RunTarget? = null,
     val alreadyImportedId: String? = null,
     /** The past season the leaderboard opened at (expanded and scrolled to), like "2026-11"; null for the top. */
     val standingsSeason: String? = null,
@@ -23,7 +39,13 @@ data class NavState(
     val howItWorks: Boolean = false,
     /** The Landmarks screen, from the map's Landmarks button or a proposal's notification; Back returns to the map. */
     val landmarks: Boolean = false,
-)
+) {
+    /** The id of my run whose detail shows, null when none or another player's. */
+    val runDetailId: String? get() = (runDetail as? RunTarget.Mine)?.id
+
+    /** The server's id of the other player's run whose detail shows, null when none or mine. */
+    val otherRunId: String? get() = (runDetail as? RunTarget.Other)?.id
+}
 
 /** What leaving or opening a screen does to the features that keep their own state. */
 interface NavigationHooks {
@@ -147,35 +169,79 @@ class NavigationController(
     }
 
     fun closeMyRuns() {
-        mutableState.update { it.copy(myRuns = false, runDetailId = null) }
+        mutableState.update { it.copy(myRuns = false, runDetail = null) }
         hooks.leftMyRuns()
     }
 
     /**
-     * A run's detail, from "My runs" or a land story: Back returns there. From an import of a run imported already it
-     * says so ([alreadyImported]).
+     * My run's detail, from "My runs", an import or a land story: Back returns there. From an import of a run imported
+     * already it says so ([alreadyImported]).
      */
     fun openRunDetail(
         runId: String,
         alreadyImported: Boolean = false,
     ) {
         history.stop()
-        mutableState.update { it.copy(runDetailId = runId, alreadyImportedId = runId.takeIf { alreadyImported }) }
+        mutableState.update {
+            it.copy(runDetail = RunTarget.Mine(runId), alreadyImportedId = runId.takeIf { alreadyImported })
+        }
     }
 
+    /** The detail of [target] (mine or another player's run), from a land story: Back returns there. */
+    fun openRun(target: RunTarget) {
+        when (target) {
+            is RunTarget.Mine -> {
+                openRunDetail(target.id)
+            }
+
+            is RunTarget.Other -> {
+                history.stop()
+                mutableState.update { it.copy(runDetail = target, alreadyImportedId = null) }
+            }
+        }
+    }
+
+    /**
+     * Land tapped while a run's detail shows: the detail of [target] replaces it, so Back still returns to where the
+     * first run was opened from. Nothing when no detail shows or [target] is the run shown.
+     */
+    fun hopToRun(target: RunTarget) {
+        val shown = mutableState.value.runDetail ?: return
+        if (shown.id == target.id) return
+        mutableState.update { it.copy(runDetail = target, alreadyImportedId = null) }
+        hooks.leftRunDetail()
+    }
+
+    /** Back on a run's detail: it closes to where it was opened from. */
     fun closeRunDetail() {
-        mutableState.update { it.copy(runDetailId = null, alreadyImportedId = null) }
+        mutableState.update { it.copy(runDetail = null, alreadyImportedId = null) }
         hooks.leftRunDetail()
     }
 
     /**
+     * The X on a run's detail: straight to the map, whatever it was opened from. Every other screen of [NavState],
+     * Import, history and the cards over the map close too.
+     */
+    fun closeRunToMap() {
+        history.close()
+        mutableState.value = NavState()
+        hooks.closeImport()
+        hooks.closeLand()
+        hooks.leftRunDetail()
+        hooks.leftMyRuns()
+    }
+
+    /**
      * The run of the open detail is gone (deleted): the detail is forgotten, unless another one opened meanwhile. Unlike
-     * the rest of this class it may be called from any thread (the run detail flow calls it on Dispatchers.Default), so
+     * the rest of this class it may be called from any thread (the run detail flows call it on Dispatchers.Default), so
      * it must stay a pure compare-and-set on [state]: no hooks, no other state.
      */
-    fun forgetRunDetail(runId: String) {
-        mutableState.update { if (it.runDetailId == runId) it.copy(runDetailId = null) else it }
+    fun forgetRunDetail(target: RunTarget) {
+        mutableState.update { if (it.runDetail == target) it.copy(runDetail = null) else it }
     }
+
+    /** [forgetRunDetail] of my run [runId]. */
+    fun forgetRunDetail(runId: String) = forgetRunDetail(RunTarget.Mine(runId))
 
     /** History from the map: it starts at now; nothing without a claim. */
     fun openHistory() {
@@ -202,7 +268,7 @@ class NavigationController(
         when (screen) {
             is Screen.Summary -> hooks.dismissSummary()
             Screen.Import -> hooks.closeImport()
-            is Screen.RunDetail -> closeRunDetail()
+            is Screen.RunDetail, is Screen.OtherRunDetail -> closeRunDetail()
             Screen.MyRuns -> closeMyRuns()
             Screen.Settings -> closeSettings()
             Screen.HowItWorks -> closeHowItWorks()

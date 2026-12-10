@@ -20,8 +20,8 @@ data class PlayerTrackRun(
 )
 
 /**
- * A run's track as the player view draws it: [points] split at [segmentStarts], with the [closeLine] of a run closed
- * by hand (empty otherwise), in the colour [colorIndex].
+ * A run's track as the player view and another player's run detail draw it: [points] split at [segmentStarts], with
+ * the [closeLine] of a run closed by hand (empty otherwise), in the colour [colorIndex].
  */
 @Immutable
 data class PlayerTrackUi(
@@ -30,6 +30,9 @@ data class PlayerTrackUi(
     val points: List<TrackPoint>,
     val segmentStarts: List<Int> = emptyList(),
     val closeLine: List<TrackPoint> = emptyList(),
+    /** When the run started and ended; 0 when not known. */
+    val startedAtMs: Long = 0,
+    val endedAtMs: Long = 0,
 )
 
 /** The first server version that serves any player's run track (`GET /runs/{id}/track`). */
@@ -70,7 +73,15 @@ class PlayerTracks(
         if (run.playerId == meId()) {
             localRun(run.runId)?.takeIf { it.points.isNotEmpty() }?.let { local ->
                 val line = if (run.closed) closeLineOf(local) else emptyList()
-                return PlayerTrackUi(run.runId, run.colorIndex, local.points, local.segmentStarts, line)
+                return PlayerTrackUi(
+                    run.runId,
+                    run.colorIndex,
+                    local.points,
+                    local.segmentStarts,
+                    line,
+                    local.startedAtMs,
+                    local.endedAtMs,
+                )
             }
         }
         // A run closed after it was kept: asked again for its line
@@ -90,7 +101,7 @@ class PlayerTracks(
     fun cached(runId: String): RunTrackDto? = synchronized(cache) { cache[runId] }
 
     private fun RunTrackDto.toUi(run: PlayerTrackRun) =
-        PlayerTrackUi(run.runId, run.colorIndex, points, segmentStarts, closingLine)
+        PlayerTrackUi(run.runId, run.colorIndex, points, segmentStarts, closingLine, startedAtMs, endedAtMs)
 
     companion object {
         /** Tracks kept in memory: a handful of taps back and forth through a list. */
