@@ -68,4 +68,32 @@ class RunStoreTest {
         store.refresh()
         assertEquals(listOf(early, late), store.runs.value)
     }
+
+    @Test
+    fun anImportSavedWithoutItsPausesIsReadWithThem() {
+        // As an import was written before imports kept their paused time: two segments 5 minutes apart, no pausedMs
+        val json =
+            """{"id":"old","startedAtMs":0,"endedAtMs":420000,"distanceM":140.0,"points":[""" +
+                """{"lat":50.1,"lon":8.6,"tMs":0},{"lat":50.1,"lon":8.601,"tMs":60000},""" +
+                """{"lat":50.11,"lon":8.601,"tMs":360000},{"lat":50.11,"lon":8.602,"tMs":420000}],""" +
+                """"version":2,"imported":true,"source":"garmin","segmentStarts":[2]}"""
+        File(tmp.root, "runs").mkdirs()
+        val file = File(tmp.root, "runs/old.json")
+        file.writeText(json)
+        // A recorded run keeps what its recorder counted, also when that is less than the gap in its track
+        val base = run("rec", 500_000)
+        val points = base.points + TrackPoint(50.002, 8.0, 530_000)
+        val recorded = base.copy(points = points, segmentStarts = listOf(2), pausedMs = 9_000)
+        val store = RunStore(tmp.root)
+        store.save(recorded)
+        store.refresh()
+        val old = store.runs.value.single { it.id == "old" }
+        assertEquals(300_000L, old.pausedMs)
+        assertEquals(120_000L, old.movingMs)
+        assertEquals(old, store.load("old"))
+        assertEquals(recorded, store.load("rec"))
+        assertEquals(listOf(old, recorded), store.loadAll())
+        // Run files are never rewritten
+        assertEquals(json, file.readText())
+    }
 }

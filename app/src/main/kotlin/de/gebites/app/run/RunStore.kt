@@ -70,11 +70,12 @@ class RunStore(
     /**
      * The run in [file], or null when it cannot be read. A file that does not parse is renamed aside
      * (`<id>.json.corrupt-<time>`, kept for a look) with a log line, so it is not tried at every start; one that cannot
-     * be read at all (a disk error) stays for the next try.
+     * be read at all (a disk error) stays for the next try. An import saved without its paused time is read with it
+     * (see [RecordedRun.withImportPauses]); its file stays as it is.
      */
     private fun read(file: File): RecordedRun? =
         try {
-            GebitesJson.decodeFromString(RecordedRun.serializer(), file.readText())
+            GebitesJson.decodeFromString(RecordedRun.serializer(), file.readText()).withImportPauses()
         } catch (e: IOException) {
             logWarn(TAG, "Run file unreadable: ${file.name}", e)
             null

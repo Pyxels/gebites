@@ -8,6 +8,7 @@ import de.gebites.core.geo.Geo
 import de.gebites.core.geo.GeoCodec
 import de.gebites.core.haversineM
 import de.gebites.core.pathLengthM
+import de.gebites.core.segmentGapsMs
 import org.locationtech.jts.geom.MultiPolygon
 
 /** The numbers of a run worked out from its track: its times, distance, moving and paused time and pace. */
@@ -205,7 +206,8 @@ private fun lineLengthM(line: List<TrackPoint>): Double? =
 
 /**
  * The numbers of a track of [points] split at [segmentStarts], run from [startedAtMs] to [endedAtMs]: its distance
- * without the jumps between its parts, the time paused (the gaps between the parts) and the time moving.
+ * without the jumps between its parts, the time paused (the gaps between the parts, [segmentGapsMs]) and the time
+ * moving.
  */
 fun trackStatsOf(
     points: List<TrackPoint>,
@@ -214,10 +216,7 @@ fun trackStatsOf(
     endedAtMs: Long,
 ): TrackStatsUi {
     val distanceM = pathLengthM(points, segmentStarts)
-    val pausedMs =
-        segmentStarts
-            .filter { it in 1 until points.size }
-            .sumOf { (points[it].tMs - points[it - 1].tMs).coerceAtLeast(0) }
+    val pausedMs = segmentGapsMs(points, segmentStarts)
     val movingMs = (endedAtMs - startedAtMs - pausedMs).coerceAtLeast(0)
     return TrackStatsUi(startedAtMs, endedAtMs, distanceM, movingMs, pausedMs, paceMsPerKm(distanceM, movingMs))
 }

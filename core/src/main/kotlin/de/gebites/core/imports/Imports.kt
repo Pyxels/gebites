@@ -4,6 +4,7 @@ import de.gebites.core.RecordedRun
 import de.gebites.core.TrackPoint
 import de.gebites.core.api.ApiLimits
 import de.gebites.core.pathLengthM
+import de.gebites.core.segmentGapsMs
 import de.gebites.core.track.TrackFilter
 import java.security.MessageDigest
 import java.util.UUID
@@ -120,8 +121,9 @@ object Imports {
     /**
      * A run from imported [segments] (in order, each a segment of its own), cleaned by the
      * [de.gebites.core.track.TrackFilter] and checked against the rules: enough points, not too many, within the
-     * server's range, and fresh at [nowMs]. Start and end are the earliest and latest time of the raw points. The run
-     * keeps [sourceKey] (see [RecordedRun.sourceKey]).
+     * server's range, and fresh at [nowMs]. Start and end are the earliest and latest time of the raw points; its
+     * paused time is the gaps between its segments ([segmentGapsMs], the pauses other players see in its track too).
+     * The run keeps [sourceKey] (see [RecordedRun.sourceKey]).
      */
     fun buildRun(
         id: String,
@@ -160,6 +162,7 @@ object Imports {
                 distanceM = pathLengthM(points, filtered.segmentStarts),
                 points = points,
                 segmentStarts = filtered.segmentStarts,
+                pausedMs = segmentGapsMs(points, filtered.segmentStarts),
                 version = RecordedRun.VERSION,
                 imported = true,
                 source = source,

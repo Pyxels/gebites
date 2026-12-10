@@ -37,6 +37,19 @@ data class RecordedRun(
     /** The time spent running: the duration without the pauses. */
     val movingMs: Long get() = (durationMs - pausedMs).coerceAtLeast(0)
 
+    /**
+     * This run with the pauses its file may lack. Imports once were saved without their paused time, and run files are
+     * never rewritten: such a run (imported, [pausedMs] 0, more than one segment) gets the gaps between its segments
+     * ([segmentGapsMs]), as [de.gebites.core.imports.Imports.buildRun] sets them now. Every other run comes back as it
+     * is: the [pausedMs] of a recorded run is its recorder's and is never worked out again.
+     */
+    fun withImportPauses(): RecordedRun =
+        if (imported && pausedMs == 0L && segmentStarts.isNotEmpty()) {
+            copy(pausedMs = segmentGapsMs(points, segmentStarts))
+        } else {
+            this
+        }
+
     companion object {
         const val VERSION = 2
     }
@@ -54,3 +67,18 @@ fun validSegmentStarts(
     }
     return true
 }
+
+/**
+ * The time a track spent paused as its [points] tell it: for every index in [segmentStarts] (where the run resumed)
+ * the time since the point before it (where it paused). Indices outside 1 until the point count count nothing, nor
+ * does a gap that runs backwards. The one definition for tracks that bring no paused time of their own, imports and
+ * other players' runs, so the owner of an import and everybody else see the same moving time; a recorded run's
+ * [RecordedRun.pausedMs] comes from its recorder instead.
+ */
+fun segmentGapsMs(
+    points: List<TrackPoint>,
+    segmentStarts: List<Int>,
+): Long =
+    segmentStarts
+        .filter { it in 1 until points.size }
+        .sumOf { (points[it].tMs - points[it - 1].tMs).coerceAtLeast(0) }

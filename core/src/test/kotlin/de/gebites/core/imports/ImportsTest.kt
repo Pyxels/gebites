@@ -6,6 +6,7 @@ import de.gebites.core.TrackPoint
 import de.gebites.core.api.ApiLimits
 import de.gebites.core.api.toUpload
 import de.gebites.core.pathLengthM
+import de.gebites.core.segmentGapsMs
 import java.util.UUID
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -102,6 +103,32 @@ class ImportsTest {
         assertEquals(ImportOutcome.OutOfRange, Imports.buildRun("id", listOf(far), Imports.SOURCE_GPX, now))
         val polar = listOf(TrackPoint(86.0, 8.0, now), TrackPoint(86.0, 8.001, now))
         assertEquals(ImportOutcome.OutOfRange, Imports.buildRun("id", listOf(polar), Imports.SOURCE_GPX, now))
+    }
+
+    @Test
+    fun pausesAreTheGapsBetweenTheSegments() {
+        fun built(segments: List<List<TrackPoint>>) =
+            assertIs<ImportOutcome.Ok>(Imports.buildRun("id", segments, Imports.SOURCE_GARMIN, now)).run
+
+        // One segment: no pause, all of it is moving time
+        val one = built(listOf(points(now - min)))
+        assertEquals(emptyList(), one.segmentStarts)
+        assertEquals(0, one.pausedMs)
+        assertEquals(2_000, one.movingMs)
+        // Three segments of 2 s each: 7 s between the first two, 4 minutes between the last two
+        val seg1 = points(now - 5 * min - 10_000)
+        val seg2 = points(now - 5 * min - 1_000)
+        val seg3 = points(now - min + 1_000)
+        val run = built(listOf(seg1, seg2, seg3))
+        assertEquals(listOf(3, 6), run.segmentStarts)
+        assertEquals(7_000 + 4 * min, run.pausedMs)
+        assertEquals(6_000, run.movingMs)
+        // By the definition other players' view of the track uses, over the points that are kept and uploaded
+        assertEquals(segmentGapsMs(run.points, run.segmentStarts), run.pausedMs)
+        assertEquals(run.points, run.toUpload().points)
+        // A point dropped at the end of a segment (standing still) leaves the gap at the last kept point
+        val still = seg1[2].copy(tMs = seg1[2].tMs + 3_000)
+        assertEquals(run, built(listOf(seg1 + still, seg2, seg3)))
     }
 
     @Test

@@ -12,6 +12,8 @@ import de.gebites.core.api.ClaimDto
 import de.gebites.core.api.LinkEventDto
 import de.gebites.core.api.PlayerDto
 import de.gebites.core.geo.GeoCodec
+import de.gebites.core.imports.ImportOutcome
+import de.gebites.core.imports.Imports
 import de.gebites.core.pathLengthM
 import org.junit.Rule
 import org.junit.rules.TemporaryFolder
@@ -194,6 +196,28 @@ class OtherRunTest {
         assertNotNull(stats.paceMsPerKm)
         // Too short for a pace
         assertNull(trackStatsOf(points.take(1), emptyList(), 0, 1_000).paceMsPerKm)
+    }
+
+    @Test
+    fun anImportShowsItsOwnerTheNumbersTheOthersSee() {
+        // A watch's run with two stops (auto-pause): three parts of a minute each, 5 and 2 minutes apart
+        val now = 1_796_558_400_000L
+
+        fun part(
+            startMs: Long,
+            lat: Double,
+        ) = (0..6).map { TrackPoint(lat, 8.6 + it * 0.0005, startMs + it * 10_000L) }
+        val parts = listOf(part(now - 600_000, 50.1), part(now - 240_000, 50.101), part(now - 60_000, 50.102))
+        val run = assertIs<ImportOutcome.Ok>(Imports.buildRun("r", parts, Imports.SOURCE_GARMIN, now)).run
+        assertEquals(listOf(7, 14), run.segmentStarts)
+        // What another player gets: the uploaded track with its start and end
+        val stats = trackStatsOf(run.points, run.segmentStarts, run.startedAtMs, run.endedAtMs)
+        assertEquals(300_000L + 120_000L, stats.pausedMs)
+        assertEquals(stats.pausedMs, run.pausedMs)
+        assertEquals(stats.movingMs, run.movingMs)
+        assertEquals(180_000L, run.movingMs)
+        assertEquals(stats.distanceM, run.distanceM, 1e-9)
+        assertEquals(stats.paceMsPerKm, paceMsPerKm(run.distanceM, run.movingMs))
     }
 
     @Test
