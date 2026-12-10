@@ -7,6 +7,10 @@
     <string name="standings_graph">Points this month per player. Touch to see everyone\'s points at that time.</string>
     <string name="back">Back</string>
     <string name="points_unit">pts</string>
+    <string name="ha_unit">ha</string>
+    <string name="standings_land_graph">Land this month per player, landmarks counted as 20 ha each. Touch to see everyone\'s land at that time.</string>
+    <string name="graph_points">Points</string>
+    <string name="graph_land">Land</string>
     <plurals name="season_ends_in_days">
         <item quantity="one">Ends in %d day</item>
         <item quantity="other">Ends in %d days</item>

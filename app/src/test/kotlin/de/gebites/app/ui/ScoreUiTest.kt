@@ -141,25 +141,25 @@ class ScoreUiTest {
             val standings = Scoring.standings(timeline, dec, t)
             for (line in graph.lines) {
                 val exact = standings.rows.firstOrNull { it.playerId == line.owner.id }?.exactPoints ?: 0.0
-                assertEquals(exact, line.points[i], 1e-9)
+                assertEquals(exact, line.values[i], 1e-9)
             }
         }
         // 2 ha for 2 days, and straight in between: 1 point after half a day
-        assertEquals(4.0, graph.lines[0].points[1], 1e-9)
-        assertEquals(1.0, graph.pointsAt(start + day / 2).first { it.first.id == "a" }.second, 1e-9)
+        assertEquals(4.0, graph.lines[0].values[1], 1e-9)
+        assertEquals(1.0, graph.valuesAt(start + day / 2).first { it.first.id == "a" }.second, 1e-9)
         // Within a straight piece every minute is exact too
         val mid = start + 7 * day + 11 * minute
         val then = Scoring.standings(timeline, dec, mid)
-        for ((owner, points) in graph.pointsAt(mid)) {
+        for ((owner, points) in graph.valuesAt(mid)) {
             assertEquals(then.rows.first { it.playerId == owner.id }.exactPoints, points, 1e-9)
         }
         // Most first
-        assertEquals(listOf("b", "a", "me"), graph.pointsAt(now).map { it.first.id })
+        assertEquals(listOf("b", "a", "me"), graph.valuesAt(now).map { it.first.id })
         // Days 1 to 10 so far, from midnight in Berlin
         assertEquals(10, graph.dayStartsMs.size)
         assertEquals(start, graph.dayStartsMs.first())
         assertEquals(Instant.parse("2026-12-09T23:00:00Z").toEpochMilli(), graph.dayStartsMs.last())
-        assertTrue(graph.yTicks.last() >= graph.lines.maxOf { it.points.last() })
+        assertTrue(graph.yTicks.last() >= graph.lines.maxOf { it.values.last() })
     }
 
     @Test
@@ -178,7 +178,7 @@ class ScoreUiTest {
         assertEquals(listOf(start, start + hour, start + 3 * day, start + 4 * day + 17 * minute), graph.timesMs)
         for (row in score.current.rows.filter { it.pointsTenths > 0 }) {
             val line = graph.lines.first { it.owner.id == row.owner.id }
-            assertEquals(row.pointsTenths, shownTenths(line.points.last()))
+            assertEquals(row.pointsTenths, shownTenths(line.values.last()))
         }
         assertEquals(setOf("me", "a"), graph.lines.map { it.owner.id }.toSet())
     }
@@ -215,12 +215,51 @@ class ScoreUiTest {
             val standings = Scoring.standings(timeline, dec, t)
             for (line in graph.lines) {
                 val exact = standings.rows.firstOrNull { it.playerId == line.owner.id }?.exactPoints ?: 0.0
-                assertEquals(exact, line.points[i], 1e-9)
+                assertEquals(exact, line.values[i], 1e-9)
             }
         }
         val me = graph.lines.first { it.owner.id == "me" }
-        assertEquals(2.0 + 2 * LANDMARK_HA, me.points[3] - me.points[2], 1e-9)
-        assertEquals(rows.getValue("me").pointsTenths, shownTenths(me.points.last()))
+        assertEquals(2.0 + 2 * LANDMARK_HA, me.values[3] - me.values[2], 1e-9)
+        assertEquals(rows.getValue("me").pointsTenths, shownTenths(me.values.last()))
+    }
+
+    @Test
+    fun theLandGraphStepsAtClaimsWithTheLandmarkBonus() {
+        val start = dec.startMs
+        val land = mapOf("me" to 10_000.0, "a" to 30_000.0)
+        val timeline =
+            listOf(
+                TimelineEntry(start + hour, land),
+                TimelineEntry(start + day + hour, land, mapOf("me" to LANDMARK_M2)),
+                TimelineEntry(
+                    start + 3 * day + hour,
+                    mapOf("me" to 5_000.0, "a" to 35_000.0),
+                    mapOf("a" to LANDMARK_M2),
+                ),
+                // c claims in the minute in progress: no points yet, but land now
+                TimelineEntry(
+                    start + 4 * day + hour + 20_000,
+                    mapOf("me" to 5_000.0, "a" to 35_000.0, "c" to 20_000.0),
+                    mapOf("a" to LANDMARK_M2),
+                ),
+            )
+        val now = start + 4 * day + hour + 30_000
+        val score = buildScoreUi(timeline, now, "me", ::owner, setOf("a", "c"))
+        val graph = assertNotNull(score.landGraph)
+        assertEquals(GraphKind.LAND, graph.kind)
+        assertTrue(graph.stepped)
+        assertEquals(assertNotNull(score.graph).timesMs, graph.timesMs)
+        val lines = graph.lines.associate { it.owner.id to it.values }
+        // Each value holds from its time on, in ha, the landmark counted as LANDMARK_HA
+        assertEquals(listOf(0.0, 1.0, 1.0 + LANDMARK_HA, 0.5, 0.5), lines.getValue("me"))
+        assertEquals(listOf(0.0, 3.0, 3.0, 3.5 + LANDMARK_HA, 3.5 + LANDMARK_HA), lines.getValue("a"))
+        // Land in the minute in progress shows at the end, as the standings rows show it
+        assertEquals(listOf(0.0, 0.0, 0.0, 0.0, 2.0), lines.getValue("c"))
+        // No interpolation: the value until the next step
+        assertEquals(1.0, graph.valuesAt(start + day).first { it.first.id == "me" }.second, 1e-9)
+        assertEquals(1.0 + LANDMARK_HA, graph.valuesAt(start + day + hour).first { it.first.id == "me" }.second, 1e-9)
+        assertEquals(listOf("a", "c", "me"), graph.valuesAt(now).map { it.first.id })
+        assertTrue(graph.yTicks.last() >= 3.5 + LANDMARK_HA)
     }
 
     @Test
@@ -230,6 +269,8 @@ class ScoreUiTest {
         // Nobody holds land
         assertNull(seasonGraph(emptyList(), dec, start + 5 * day, owners))
         assertNull(buildScoreUi(emptyList(), start + 5 * day, "me", ::owner).graph)
+        // Nobody to draw at all (no players, not joined): no graph either way, no crash
+        for (kind in GraphKind.entries) assertNull(seasonGraph(emptyList(), dec, start + 5 * day, emptyList(), kind))
         // Land only from later in the month on
         val later = listOf(TimelineEntry(start + 6 * day, mapOf("a" to 10_000.0)))
         assertNull(seasonGraph(later, dec, start + 6 * day, owners))

@@ -71,10 +71,10 @@ private val DaySteps = listOf(1, 2, 7, 14)
 private const val MS_PER_DAY = 24 * 60 * MS_PER_MINUTE
 
 /**
- * The season's points over time: one line per player in their colour (mine thicker), named at its end ("You" for
- * me, nudged apart when they collide), over a few light gridlines and the days of the month. Touching it shows a
- * crosshair at that time with each player's points then, most first; letting go hides it. A drag up or down scrolls
- * the screen instead.
+ * The season's points (or land, in steps) over time: one line per player in their colour (mine thicker), named at its
+ * end ("You" for me, nudged apart when they collide), over a few light gridlines and the days of the month. Touching
+ * it shows a crosshair at that time with each player's points (or land) then, most first; letting go hides it. A drag
+ * up or down scrolls the screen instead.
  */
 @Composable
 fun StandingsGraph(
@@ -90,8 +90,8 @@ fun StandingsGraph(
             points = boardText(12.sp, FontWeight.W900).copy(color = colors.ink),
         )
     val names = graph.lines.associate { it.owner.id to ownerName(it.owner) }
-    val unit = stringResource(R.string.points_unit)
-    val description = stringResource(R.string.standings_graph)
+    val unit = stringResource(if (graph.stepped) R.string.ha_unit else R.string.points_unit)
+    val description = stringResource(if (graph.stepped) R.string.standings_land_graph else R.string.standings_graph)
     val bounds = remember { PlotBounds() }
     val current by rememberUpdatedState(graph)
     var atMs by remember { mutableStateOf<Long?>(null) }
@@ -154,10 +154,10 @@ private class PlotBounds {
 
     fun y(
         graph: SeasonGraphUi,
-        points: Double,
-    ): Float = bottom - (bottom - top) * (points / graph.yTicks.last()).toFloat()
+        value: Double,
+    ): Float = bottom - (bottom - top) * (value / graph.yTicks.last()).toFloat()
 
-    /** The minute at [x], within the graph: the points are exact at whole minutes. */
+    /** The minute at [x], within the graph: the values are exact at whole minutes. */
     fun timeAt(
         x: Float,
         graph: SeasonGraphUi,
@@ -170,16 +170,16 @@ private class PlotBounds {
     }
 }
 
-/** A gridline's points: whole (compact from 10,000) for whole steps, else one decimal. */
+/** A gridline's value: whole (compact from 10,000) for whole steps, else one decimal. */
 private fun formatTick(
-    points: Double,
+    value: Double,
     step: Double,
 ): String =
     if (step >= 1) {
-        val whole = points.roundToLong()
+        val whole = value.roundToLong()
         if (whole < COMPACT_FROM) whole.toString() else formatPointsCompact(whole * 10)
     } else {
-        String.format(Locale.ENGLISH, "%.1f", points)
+        String.format(Locale.ENGLISH, "%.1f", value)
     }
 
 private fun TextMeasurer.name(
@@ -244,8 +244,22 @@ private fun DrawScope.drawGraph(
         val path = Path()
         graph.timesMs.forEachIndexed { i, t ->
             val x = bounds.x(graph, t)
-            val y = bounds.y(graph, line.points[i])
-            if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+            val y = bounds.y(graph, line.values[i])
+            when {
+                i == 0 -> {
+                    path.moveTo(x, y)
+                }
+
+                // Land holds until the next claim, then jumps
+                graph.stepped -> {
+                    path.lineTo(x, bounds.y(graph, line.values[i - 1]))
+                    path.lineTo(x, y)
+                }
+
+                else -> {
+                    path.lineTo(x, y)
+                }
+            }
         }
         val width = (if (line.owner.isMe) MyLineWidth else LineWidth).toPx()
         drawPath(
@@ -256,7 +270,7 @@ private fun DrawScope.drawGraph(
     }
     // Names at the line ends, nudged apart; a short hairline in the axis ink (not the line's colour, which would read
     // as the score jumping) ties a moved one to its line
-    val ends = graph.lines.map { bounds.y(graph, it.points.last()) }
+    val ends = graph.lines.map { bounds.y(graph, it.values.last()) }
     val placed = spreadLabels(ends, labelHeight.toFloat(), bounds.top, bounds.bottom)
     graph.lines.forEachIndexed { j, line ->
         val label = endLabels[j]
@@ -280,7 +294,7 @@ private fun lineColor(
     if (crowded && !line.owner.isMe) it.copy(alpha = CROWDED_ALPHA) else it
 }
 
-/** The crosshair at [atMs], a dot on each line, and the tooltip with everyone's points then, most first. */
+/** The crosshair at [atMs], a dot on each line, and the tooltip with everyone's points (or land) then, most first. */
 private fun DrawScope.drawCrosshair(
     graph: SeasonGraphUi,
     atMs: Long,
@@ -293,11 +307,11 @@ private fun DrawScope.drawCrosshair(
 ) {
     val x = bounds.x(graph, atMs)
     drawLine(colors.inkSecondary, Offset(x, bounds.top), Offset(x, bounds.bottom), 1.dp.toPx())
-    val rows = graph.pointsAt(atMs)
+    val rows = graph.valuesAt(atMs)
     val crowded = graph.lines.size > CROWDED_LINES
-    for ((owner, points) in rows) {
+    for ((owner, value) in rows) {
         val line = graph.lines.first { it.owner.id == owner.id }
-        val center = Offset(x, bounds.y(graph, points))
+        val center = Offset(x, bounds.y(graph, value))
         drawCircle(colors.surface, 5.dp.toPx(), center)
         drawCircle(lineColor(line, colors, crowded), 3.5.dp.toPx(), center)
     }
@@ -307,7 +321,11 @@ private fun DrawScope.drawCrosshair(
     val inner = 6.dp.toPx()
     val title = measurer.measure(formatDayClock(atMs), styles.axis)
     val nameLabels = rows.map { measurer.name(names.getValue(it.first.id), styles.name, NameMaxWidth.roundToPx()) }
-    val pointLabels = rows.map { measurer.measure("${formatPoints(shownTenths(it.second))} $unit", styles.points) }
+    val pointLabels =
+        rows.map {
+            val value = if (graph.stepped) formatHa(it.second * M2_PER_HA) else formatPoints(shownTenths(it.second))
+            measurer.measure("$value $unit", styles.points)
+        }
     val rowHeight = maxOf(nameLabels.maxOf { it.size.height }, pointLabels.maxOf { it.size.height }).toFloat()
     val nameWidth = nameLabels.maxOf { it.size.width }
     val pointsWidth = pointLabels.maxOf { it.size.width }

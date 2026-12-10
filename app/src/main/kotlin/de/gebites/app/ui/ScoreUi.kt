@@ -43,7 +43,7 @@ data class SeasonUi(
 
 /**
  * The score as of [nowMs]: the [current] season, its [strip] for the map, completed seasons newest first, and the
- * current season's [graph] (null while there is nothing to draw).
+ * current season's [graph] of points and [landGraph] of land (null while there is nothing to draw).
  */
 @Immutable
 data class ScoreUi(
@@ -52,6 +52,7 @@ data class ScoreUi(
     val strip: List<StandingUi>,
     val history: List<SeasonUi>,
     val graph: SeasonGraphUi? = null,
+    val landGraph: SeasonGraphUi? = null,
 ) {
     /** Last month while it is provisional (the first 48 hours of this one), else null. */
     val provisional: SeasonUi? get() = history.firstOrNull()?.takeIf { it.provisional }
@@ -102,21 +103,26 @@ fun buildScoreUi(
         strip = stripOf(current.rows, meId),
         history = Scoring.history(timeline, nowMs).map { it.toUi() },
         graph = seasonGraph(timeline, current.season, nowMs, current.rows.map { it.owner }),
+        landGraph = seasonGraph(timeline, current.season, nowMs, current.rows.map { it.owner }, GraphKind.LAND),
     )
 }
 
-/** One player's line in a [SeasonGraphUi]: their exact points at each of its [SeasonGraphUi.timesMs]. */
+/** What a [SeasonGraphUi] shows: the season's points, or the land held (with the landmark bonus) in hectares. */
+enum class GraphKind { POINTS, LAND }
+
+/** One player's line in a [SeasonGraphUi]: their exact value at each of its [SeasonGraphUi.timesMs]. */
 @Immutable
 data class GraphLineUi(
     val owner: OwnerUi,
-    val points: List<Double>,
+    val values: List<Double>,
 )
 
 /**
- * A season's points over time, from its start to the last scored minute. [timesMs] are the season start, each claim
- * or landmark approval minute after it and the last scored minute; in between, each line is straight (its slope the
- * land held then, with the landmark bonus), so the lines are exact at every minute. [lines] follow the standings; [dayStartsMs] are the starts of the days so far
- * in [SEASON_ZONE] (day 1 first), [yTicks] the gridlines in points from 0, the last one the top of the axis.
+ * A season over time, from its start to the last scored minute: points or land by [kind]. [timesMs] are the season
+ * start, each claim or landmark approval minute after it and the last scored minute. Points lines are straight in
+ * between (their slope the land held then, with the landmark bonus), so they are exact at every minute; land lines are
+ * [stepped]: each value holds from its time to the next. [lines] follow the standings; [dayStartsMs] are the starts of
+ * the days so far in [SEASON_ZONE] (day 1 first), [yTicks] the gridlines from 0, the last one the top of the axis.
  */
 @Immutable
 data class SeasonGraphUi(
@@ -124,15 +130,24 @@ data class SeasonGraphUi(
     val lines: List<GraphLineUi>,
     val dayStartsMs: List<Long>,
     val yTicks: List<Double>,
+    val kind: GraphKind = GraphKind.POINTS,
 ) {
-    /** Each player's points at [atMs] (clamped to the graph), most first; ties keep the standings order. */
-    fun pointsAt(atMs: Long): List<Pair<OwnerUi, Double>> {
+    val stepped: Boolean get() = kind == GraphKind.LAND
+
+    /** Each player's value at [atMs] (clamped to the graph), most first; ties keep the standings order. */
+    fun valuesAt(atMs: Long): List<Pair<OwnerUi, Double>> {
         val t = atMs.coerceIn(timesMs.first(), timesMs.last())
+        // The last time at or before t
+        val at = timesMs.binarySearch(t).let { if (it >= 0) it else -it - 2 }
+        if (stepped) {
+            val i = at.coerceIn(0, timesMs.lastIndex)
+            return lines.map { it.owner to it.values[i] }.sortedByDescending { it.second }
+        }
         // The segment [i, i + 1] holding t
-        val i = (timesMs.binarySearch(t).let { if (it >= 0) it else -it - 2 }).coerceIn(0, timesMs.size - 2)
+        val i = at.coerceIn(0, timesMs.size - 2)
         val f = (t - timesMs[i]).toDouble() / (timesMs[i + 1] - timesMs[i])
         return lines
-            .map { it.owner to it.points[i] + (it.points[i + 1] - it.points[i]) * f }
+            .map { it.owner to it.values[i] + (it.values[i + 1] - it.values[i]) * f }
             .sortedByDescending { it.second }
     }
 }
@@ -141,16 +156,20 @@ data class SeasonGraphUi(
 private const val GRAPH_MIN_MINUTES = 5L
 
 /**
- * The graph of [season] as of [nowMs], one line per player of [owners] (in standings order) with points, and mine
- * always; null while it is under [GRAPH_MIN_MINUTES] old or nobody has points. The points are summed as
- * [Scoring.standings] sums them, the landmark bonus included: a claim (or an approval) counts from the minute it
- * landed in, the minute in progress not yet.
+ * The graph of [season] as of [nowMs] by [kind], one line per player of [owners] (in standings order) with points (or,
+ * for land, with land at some time), and mine always; null while it is under [GRAPH_MIN_MINUTES] old or nobody has
+ * any. The points are summed as [Scoring.standings] sums them, the landmark bonus included: a claim (or an approval)
+ * counts from the minute it landed in, the minute in progress not yet. The land is the area held plus
+ * [de.gebites.core.landmark.LANDMARK_HA] per landmark held, in hectares, from the same minutes; its last value is the
+ * land after every claim so far, the minute in progress included (unlike the standings rows, which show the area
+ * alone as of the last whole minute).
  */
 fun seasonGraph(
     timeline: List<TimelineEntry>,
     season: Season,
     nowMs: Long,
     owners: List<OwnerUi>,
+    kind: GraphKind = GraphKind.POINTS,
 ): SeasonGraphUi? {
     val lo = Math.floorDiv(season.startMs, MS_PER_MINUTE)
     val hi = minOf(Math.floorDiv(season.endMs, MS_PER_MINUTE), Math.floorDiv(nowMs, MS_PER_MINUTE))
@@ -163,6 +182,7 @@ fun seasonGraph(
     minutes += hi
     val held = DoubleArray(owners.size)
     val points = Array(owners.size) { DoubleArray(minutes.size) }
+    val land = Array(owners.size) { DoubleArray(minutes.size) }
     var next = 0
     var areas: Map<String, Double> = emptyMap()
     var bonus: Map<String, Double> = emptyMap()
@@ -173,23 +193,32 @@ fun seasonGraph(
         }
         val span = (minutes[i + 1] - minutes[i]).toDouble()
         owners.forEachIndexed { j, owner ->
-            held[j] += ((areas[owner.id] ?: 0.0) + (bonus[owner.id] ?: 0.0)) * span
+            val m2 = (areas[owner.id] ?: 0.0) + (bonus[owner.id] ?: 0.0)
+            land[j][i] = m2 / M2_PER_HA
+            held[j] += m2 * span
             points[j][i + 1] = held[j] / M2_MINUTES_PER_POINT
         }
     }
-    val top = points.maxOfOrNull { it.last() } ?: 0.0
-    if (top <= 0.0) return null
+    // The land now: after every claim so far, the minute in progress too
+    val last = timeline.lastOrNull()
+    owners.forEachIndexed { j, owner ->
+        land[j][minutes.lastIndex] =
+            if (last == null) 0.0 else ((last.areas[owner.id] ?: 0.0) + (last.bonusM2[owner.id] ?: 0.0)) / M2_PER_HA
+    }
+    val values = if (kind == GraphKind.LAND) land else points
+    val top = values.maxOfOrNull { it.max() } ?: 0.0
+    if ((points.maxOfOrNull { it.last() } ?: 0.0) <= 0.0 || top <= 0.0) return null
     val lines =
         owners.indices
-            .filter { points[it].last() > 0.0 || owners[it].isMe }
-            .map { GraphLineUi(owners[it], points[it].toList()) }
+            .filter { values[it].any { v -> v > 0.0 } || owners[it].isMe }
+            .map { GraphLineUi(owners[it], values[it].toList()) }
     val endMs = hi * MS_PER_MINUTE
     val dayStarts =
         generateSequence(LocalDate.of(season.year, season.month, 1)) { it.plusDays(1) }
             .map { it.atStartOfDay(SEASON_ZONE).toInstant().toEpochMilli() }
             .takeWhile { it <= endMs }
             .toList()
-    return SeasonGraphUi(minutes.map { it * MS_PER_MINUTE }, lines, dayStarts, graphTicks(top))
+    return SeasonGraphUi(minutes.map { it * MS_PER_MINUTE }, lines, dayStarts, graphTicks(top), kind)
 }
 
 /** The smallest step of the y axis: one decimal, as points show below 10. */

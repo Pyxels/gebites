@@ -17,12 +17,15 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -90,7 +93,9 @@ fun LeaderboardScreen(
                 contentPadding = padding,
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                item(key = "current") { CurrentSeasonCard(score.current, score.nowMs, score.graph, onOpenPlayer) }
+                item(key = "current") {
+                    CurrentSeasonCard(score.current, score.nowMs, score.graph, score.landGraph, onOpenPlayer)
+                }
                 item(key = "past") {
                     Text(
                         stringResource(R.string.past_seasons),
@@ -121,17 +126,23 @@ fun LeaderboardScreen(
     }
 }
 
-/** The current season: its days left, the [graph] of points so far (when there is one), and all rows. */
+/**
+ * The current season: its days left, the [graph] of points so far (when there is one) with a switch to the
+ * [landGraph] of land, and all rows.
+ */
 @Composable
 private fun CurrentSeasonCard(
     season: SeasonUi,
     nowMs: Long,
     graph: SeasonGraphUi?,
+    landGraph: SeasonGraphUi?,
     onOpenPlayer: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalGebitesColors.current
     val daysLeft = daysLeft(season.season, nowMs)
+    var kind by rememberSaveable { mutableStateOf(GraphKind.POINTS) }
+    val shown = if (kind == GraphKind.LAND && landGraph != null) landGraph else graph
     Column(
         modifier
             .fillMaxWidth()
@@ -139,7 +150,15 @@ private fun CurrentSeasonCard(
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Text(formatSeason(season.season), style = MaterialTheme.typography.titleLarge, color = colors.ink)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                formatSeason(season.season),
+                Modifier.weight(1f),
+                style = MaterialTheme.typography.titleLarge,
+                color = colors.ink,
+            )
+            if (graph != null && landGraph != null) GraphSwitch(kind, onChange = { kind = it })
+        }
         Text(
             if (daysLeft > 0) {
                 pluralStringResource(R.plurals.season_ends_in_days, daysLeft, daysLeft)
@@ -149,7 +168,7 @@ private fun CurrentSeasonCard(
             style = MaterialTheme.typography.bodyMedium,
             color = colors.inkSecondary,
         )
-        if (graph != null) StandingsGraph(graph, Modifier.padding(vertical = 8.dp))
+        if (shown != null) StandingsGraph(shown, Modifier.padding(vertical = 8.dp))
         if (season.rows.isEmpty()) {
             Text(
                 stringResource(R.string.standings_empty),
@@ -164,6 +183,33 @@ private fun CurrentSeasonCard(
             style = boardText(12.sp, FontWeight.W700),
             color = colors.inkSecondary,
         )
+    }
+}
+
+/** Points or Land for the graph: two small pills side by side, the chosen one filled in ink. */
+@Composable
+private fun GraphSwitch(
+    kind: GraphKind,
+    onChange: (GraphKind) -> Unit,
+) {
+    val colors = LocalGebitesColors.current
+    Row(Modifier.selectableGroup(), verticalAlignment = Alignment.CenterVertically) {
+        for ((k, label) in listOf(GraphKind.POINTS to R.string.graph_points, GraphKind.LAND to R.string.graph_land)) {
+            val chosen = k == kind
+            Text(
+                stringResource(label),
+                Modifier
+                    // 48 dp to tap, the pill itself stays small
+                    .minimumInteractiveComponentSize()
+                    .clip(CircleShape)
+                    .background(if (chosen) colors.ink else colors.surface, CircleShape)
+                    .border(1.dp, if (chosen) colors.ink else colors.line, CircleShape)
+                    .selectable(selected = chosen, role = Role.Tab, onClick = { onChange(k) })
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                style = boardText(12.sp, FontWeight.W800),
+                color = if (chosen) colors.surface else colors.ink,
+            )
+        }
     }
 }
 
