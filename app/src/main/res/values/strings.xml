@@ -265,6 +265,9 @@
     <string name="interrupted_channel_description">Tells you when Android stopped a run that was recording</string>
     <string name="interrupted_title">Run interrupted</string>
     <string name="interrupted_text">Tap to resume</string>
+    <string name="interrupted_ask_text">Recording stopped at %1$s, %2$s ago. Still on this run? Continue records on, and the way since then counts as a straight line. If not, Finish run ends it where recording stopped.</string>
+    <string name="interrupted_continue">Continue</string>
+    <string name="interrupted_finish">Finish run</string>
     <string name="background_title">Keep recording with the screen off</string>
     <string name="background_text">To save battery, Android may stop gebites while the screen is off. The run then stops recording until you open the app again: the way in between is missing, and loops you close there do not count.</string>
     <string name="background_ok">gebites may run in the background.</string>

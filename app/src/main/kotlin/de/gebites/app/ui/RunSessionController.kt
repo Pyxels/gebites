@@ -4,6 +4,7 @@ import androidx.compose.runtime.Immutable
 import de.gebites.app.account.Identity
 import de.gebites.app.guarded
 import de.gebites.app.run.ClaimState
+import de.gebites.app.run.RecordingNotices
 import de.gebites.app.run.RecordingState
 import de.gebites.app.run.RunRecorder
 import de.gebites.app.run.StopResult
@@ -23,6 +24,7 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.launch
@@ -72,6 +74,21 @@ data class RunSummary(
     val closeLine: List<TrackPoint> = emptyList(),
 )
 
+/**
+ * "Run interrupted": the run on screen stopped recording when the process died, too long ago to record on unasked
+ * (see [RunSessionController.askOrRecordOn]); Continue or Finish run.
+ */
+data class InterruptedRunUi(
+    /** Up to when the run is recorded: its last fix, its start before the first. */
+    val stoppedAtMs: Long,
+)
+
+/** The location service was started for run [runId] at [atMs] (by the session's clock). */
+private class ServiceStart(
+    val runId: String,
+    val atMs: Long,
+)
+
 /** A saved run as stopped, with the phone's preview of its claim (null without a loop). */
 private class SummaryDraft(
     val run: RecordedRun,
@@ -101,7 +118,8 @@ interface RunSessionHooks {
  * The run being recorded and its summary: Start, Pause, Resume and Stop go to the [recorder] one after the other in
  * the order tapped (each writes the run log, so off the main thread), so a quick Pause then Resume can never arrive
  * the other way round. A saved run (recorded or imported) shows its [summary] with the phone's preview of its claim
- * until the server's numbers come. Main thread only.
+ * until the server's numbers come. A run found recording without its location service long after its last fix is not
+ * recorded on unasked: [interrupted] asks first. Main thread only.
  */
 class RunSessionController(
     private val scope: CoroutineScope,
@@ -120,6 +138,17 @@ class RunSessionController(
     private val draft = MutableStateFlow<SummaryDraft?>(null)
     private val recorderOps = Channel<suspend () -> Unit>(Channel.UNLIMITED)
     private var stopping = false
+    private val mutableInterrupted = MutableStateFlow<InterruptedRunUi?>(null)
+
+    /** The question before a stale interrupted run records on (see [askOrRecordOn]); null when none is open. */
+    val interrupted: StateFlow<InterruptedRunUi?> = mutableInterrupted.asStateFlow()
+
+    /**
+     * The start of the location service that [askOrRecordOn] (unasked, for a fresh run) or [continueInterrupted] last
+     * let happen. The service is up only a moment later, so its run counts as recording from then
+     * ([RecordingNotices.interruptedRunStale]) and is not asked about meanwhile.
+     */
+    private var serviceStart: ServiceStart? = null
 
     /** The summary of the saved run, as it stands; null when none shows. */
     val summary: Flow<RunSummary?> =
@@ -141,7 +170,11 @@ class RunSessionController(
             var before: RecordingState? = null
             recorder.state.collect { now ->
                 loopClosed(before, now)?.let { messages.show(it, LAND_MESSAGE_MS) }
-                if (now !is RecordingState.Recording) messages.clear { it is UiMessage.LoopClosed }
+                if (now !is RecordingState.Recording) {
+                    messages.clear { it is UiMessage.LoopClosed }
+                    // No run, nothing left to ask about
+                    mutableInterrupted.value = null
+                }
                 before = now
             }
         }
@@ -177,12 +210,73 @@ class RunSessionController(
         onRecorder { withContext(Dispatchers.IO) { recorder.resume() } }
     }
 
+    /**
+     * The app came on screen while a run records, with its location service running or not ([serviceRunning]; it is
+     * gone after the process died). Either the run records on: true, and the caller starts (or touches) the service.
+     * Or, for a stale run without one ([RecordingNotices.interruptedRunStale]), the question opens: false, and
+     * [interrupted] asks, since the next fix would join the run by a straight line from wherever the phone is by now.
+     * It is asked anew each time the app comes on screen until [continueInterrupted] or [finishInterrupted] answers;
+     * nothing records meanwhile. Also false, without a question, when there is no run or it is being saved.
+     */
+    fun askOrRecordOn(serviceRunning: Boolean): Boolean {
+        val run = recorder.state.value as? RecordingState.Recording ?: return false
+        // Being saved: neither recorded on nor asked about
+        if (stopping) return false
+        val now = clock()
+        val started = serviceStart?.takeIf { it.runId == run.id }
+        if (serviceRunning || !RecordingNotices.interruptedRunStale(run, now, started?.atMs)) {
+            mutableInterrupted.value = null
+            // Only the first unasked start of a run counts: a service that keeps failing to come up cannot put the
+            // question off for good
+            if (!serviceRunning && started == null) serviceStart = ServiceStart(run.id, now)
+            return true
+        }
+        mutableInterrupted.value = InterruptedRunUi(run.recordedUntilMs)
+        return false
+    }
+
+    /**
+     * Continue on the question: [onContinue] starts the location service and the run records on. The gap rule decides
+     * whether the way since its last fix splits the track.
+     */
+    fun continueInterrupted(onContinue: () -> Unit) {
+        if (mutableInterrupted.value == null) return
+        mutableInterrupted.value = null
+        val run = recorder.state.value as? RecordingState.Recording ?: return
+        // Answered: not asked again while the service comes up
+        serviceStart = ServiceStart(run.id, clock())
+        onContinue()
+    }
+
+    /**
+     * Finish run on the question: the run is stopped as by [stopRun], but ends at its last fix, not now; once it is
+     * over (saved, or too short and dropped) [onFinished] is called on the main thread. A run that could not be saved
+     * is still there and still not recording: the question comes back.
+     */
+    fun finishInterrupted(onFinished: () -> Unit) {
+        val question = mutableInterrupted.value ?: return
+        if (stopping) return
+        mutableInterrupted.value = null
+        stop(atLastFix = true) { over ->
+            if (over) onFinished() else mutableInterrupted.value = question
+        }
+    }
+
     fun stopRun() {
+        stop(atLastFix = false)
+    }
+
+    /** Stops the run ([RunRecorder.stop]) and shows what came of it; [onDone] is told whether the run is over. */
+    private fun stop(
+        atLastFix: Boolean,
+        onDone: (over: Boolean) -> Unit = {},
+    ) {
         if (stopping) return
         stopping = true
         onRecorder {
-            val result = withContext(Dispatchers.IO) { recorder.stop() }
+            val result = withContext(Dispatchers.IO) { recorder.stop(atLastFix) }
             stopping = false
+            onDone(result != StopResult.Failed)
             when (result) {
                 is StopResult.Saved -> {
                     if (result.loopsUnknown) {

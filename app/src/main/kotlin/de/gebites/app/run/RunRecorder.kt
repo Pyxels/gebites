@@ -68,6 +68,12 @@ sealed interface RecordingState {
     ) : RecordingState {
         val paused: Boolean get() = pausedAtMs != null
 
+        /**
+         * Up to when the run is recorded, by the wall clock: the time of its newest point, its start before the first
+         * one (and never before the start).
+         */
+        val recordedUntilMs: Long get() = maxOf(startedAtMs, points.maxOfOrNull { it.tMs } ?: startedAtMs)
+
         /** Time spent running at [nowMs]: the elapsed time without the pauses. */
         fun movingMs(nowMs: Long): Long = ((pausedAtMs ?: nowMs) - startedAtMs - pausedMs).coerceAtLeast(0)
     }
@@ -102,6 +108,15 @@ private const val LOG_NAME = "current-run.ndjson"
 
 /** A resumed run whose last fix is this far back ends at that fix, not at the Stop tap. */
 private const val RESUMED_GAP_MS = 60 * 60 * 1000L
+
+/**
+ * A run found recording without its location service (the process died) that is recorded up to longer ago than this
+ * is stale: the app asks before it records on ([RecordingNotices.interruptedRunStale]). Longer than the "Run
+ * interrupted" notification takes to arrive (its job runs every 15 minutes, give or take 5, see
+ * [de.gebites.app.sync.RunWatchJob]): a runner who taps it mid-run and pockets the phone records on unasked, instead
+ * of leaving a question open while the rest of the run goes unrecorded.
+ */
+const val STALE_RUN_MS = 30 * 60 * 1000L
 
 private const val NS_PER_MS = 1_000_000L
 
@@ -316,13 +331,17 @@ class RunRecorder(
     /**
      * The end time of a run being stopped: now, except for a run resumed after process death whose last fix lies more
      * than [RESUMED_GAP_MS] back (stopped long after the process died): then its last fix, so the stored duration is
-     * the run's, not the time the phone lay around. Never before [startedAtMs].
+     * the run's, not the time the phone lay around. With [atLastFix] (the player finished an interrupted run instead
+     * of recording on) its last fix whatever its age. Never before [startedAtMs].
      */
-    private fun endOf(startedAtMs: Long): Long {
+    private fun endOf(
+        startedAtMs: Long,
+        atLastFix: Boolean,
+    ): Long {
         val now = clock()
-        if (!resumed) return now
+        if (!resumed && !atLastFix) return now
         val lastFix = points.maxOf { it.tMs }
-        return if (lastFix < now - RESUMED_GAP_MS) maxOf(startedAtMs, lastFix) else now
+        return if (atLastFix || lastFix < now - RESUMED_GAP_MS) maxOf(startedAtMs, lastFix) else now
     }
 
     /** Starts a new run; false when one is recording already or the log cannot be written. */
@@ -465,9 +484,10 @@ class RunRecorder(
 
     /**
      * Ends the run: saved with 2 or more points, else dropped. Blocking (writes the run file). The log goes last, so a
-     * crash before the save brings the run back; the land is claimed later, when the sync uploads the run.
+     * crash before the save brings the run back; the land is claimed later, when the sync uploads the run. The run
+     * ends now, or at its last fix: see [endOf] for when, and [atLastFix] asks for it.
      */
-    fun stop(): StopResult =
+    fun stop(atLastFix: Boolean = false): StopResult =
         synchronized(stopLock) {
             // Under the lock only the snapshot; the files (with final detection) are written outside it
             val snapshot =
@@ -479,7 +499,7 @@ class RunRecorder(
                         return StopResult.Discarded
                     }
                     stopping = true
-                    val endedAtMs = endOf(current.startedAtMs)
+                    val endedAtMs = endOf(current.startedAtMs, atLastFix)
                     // Paused time up to the end only: a run resumed after process death may end at its last fix,
                     // before later pauses. Stopped while paused: that pause lasts up to the end
                     val trailingPauseMs = current.pausedAtMs?.let { Pause(it, endedAtMs).lengthMs } ?: 0

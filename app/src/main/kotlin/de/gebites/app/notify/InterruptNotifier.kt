@@ -19,8 +19,9 @@ import de.gebites.app.run.RecordingState
 
 /**
  * "Run interrupted: tap to resume": a run still records but its location service is gone (the process died). Tapping
- * opens the app, which restores the run and starts the service again. Once per interruption
- * ([RecordingNotices.interruptToNotify]); the key notified last is kept in SharedPreferences "recording_notices".
+ * opens the app, which restores the run and starts the service again (long after the run's last fix it asks first:
+ * Continue or Finish run). Once per interruption ([RecordingNotices.interruptToNotify]); the key notified last is kept
+ * in SharedPreferences "recording_notices".
  */
 class InterruptNotifier(
     context: Context,

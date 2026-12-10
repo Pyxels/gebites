@@ -538,10 +538,19 @@ fun GebitesRoot(
                         onDismiss = actions.close.onCancel,
                     )
                 }
+                // The run on screen stopped recording long ago (the process died): asked before it records on
+                val interrupted = ui.interruptedRun.takeIf { run != null }
+                if (interrupted != null) {
+                    InterruptedRunDialog(
+                        interrupted,
+                        onContinue = actions.run.onContinueInterrupted,
+                        onFinish = actions.run.onFinishInterrupted,
+                    )
+                }
                 // From a join request notification
                 val prompt = ui.joinPrompt
                 // Never over another question
-                val asking = ui.disputeConfirm != null || closeConfirm != null
+                val asking = ui.disputeConfirm != null || closeConfirm != null || interrupted != null
                 if (prompt != null && ui.identity != null && !asking && !blocked) {
                     JoinPromptDialog(
                         prompt,

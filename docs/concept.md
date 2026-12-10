@@ -319,7 +319,9 @@ with its own leaderboard.
   closed +4.99 ha"; after 10 s without a GPS fix the screen and the recording
   notification say "GPS lost", the screen with the time since the last fix.
   When the phone's storage will not take the run's points, or the live loop
-  detection fails, the screen says so and the run records on.
+  detection fails, the screen says so and the run records on. A run whose
+  recording was interrupted more than 30 minutes ago asks here before it
+  records on: Continue or Finish run.
 - Run summary: area claimed, from whom, shared with whom (each under its own
   heading; the first run of a group lists every partner, with a dispute per
   partner); the dispute names who keeps the overlap. Once the server took a
@@ -433,10 +435,12 @@ with its own leaderboard.
   optimisation, with the system's one-tap prompt and the battery settings as
   the fallback, and a background job that needs no network, scheduled only
   while a run records, reports a run whose recording was stopped by the
-  system ("Run interrupted"). No wake lock: the foreground location service
-  gets its fixes with the screen off. A run log write that fails or loop
-  geometry that throws never stops a recording, and a broken run or log file
-  is set aside instead of failing every start.
+  system ("Run interrupted"). Opened more than 30 minutes after the last fix
+  of such a run, the app asks before it records on: Continue, or Finish run,
+  which ends the run at its last fix. No wake lock: the foreground location
+  service gets its fixes with the screen off. A run log write that fails or
+  loop geometry that throws never stops a recording, and a broken run or log
+  file is set aside instead of failing every start.
   Notifications by polling the server (platform JobScheduler, only with an
   account) and posting local notifications; once a season is final the job
   also posts "November is final" with my rank and points, once per season:

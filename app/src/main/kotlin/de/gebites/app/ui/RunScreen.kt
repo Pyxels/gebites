@@ -135,6 +135,44 @@ fun RunScreen(
     }
 }
 
+/**
+ * "Run interrupted": the run stopped recording a while ago (the process died), so the app asks before it records on.
+ * Continue is for a run still going on: it records on, and the way since counts by the gap rule (a straight line when
+ * it could have been run). Finish run ends the run at its last fix. Back and a tap outside leave it open: nothing
+ * records until one of the two is chosen. How long ago recording stopped follows the clock while it is open.
+ */
+@Composable
+fun InterruptedRunDialog(
+    question: InterruptedRunUi,
+    onContinue: () -> Unit,
+    onFinish: () -> Unit,
+) {
+    val agoMs by produceState(System.currentTimeMillis() - question.stoppedAtMs, question.stoppedAtMs) {
+        while (true) {
+            value = System.currentTimeMillis() - question.stoppedAtMs
+            delay(TICK_MS)
+        }
+    }
+    AppDialog(
+        stringResource(R.string.interrupted_title),
+        onDismiss = {},
+        buttons = {
+            DialogButton(stringResource(R.string.interrupted_finish), onFinish)
+            DialogButton(stringResource(R.string.interrupted_continue), onContinue)
+        },
+    ) {
+        Text(
+            stringResource(
+                R.string.interrupted_ask_text,
+                formatClock(question.stoppedAtMs),
+                formatAge(agoMs),
+            ),
+            style = MaterialTheme.typography.bodyMedium,
+            color = LocalGebitesColors.current.ink,
+        )
+    }
+}
+
 @Composable
 private fun StatCard(
     run: RecordingState.Recording,

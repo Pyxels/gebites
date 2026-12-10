@@ -197,6 +197,8 @@ data class UiState(
     /** The runs on the phone are loaded (see [homeReady]). */
     val homeLoaded: Boolean = false,
     val summary: RunSummary? = null,
+    /** "Run interrupted" asks before the recording run records on (see [RunSessionController.askOrRecordOn]). */
+    val interruptedRun: InterruptedRunUi? = null,
     val territory: TerritoryRender = TerritoryRender.EMPTY,
     /** The approved landmarks for the map, with their holders now. */
     val landmarks: LandmarkRender = LandmarkRender.EMPTY,

@@ -354,7 +354,7 @@ class MainViewModel(
                 )
             },
             combine(
-                session.summary,
+                combine(session.summary, session.interrupted, ::Pair),
                 combine(board.territory, board.landmarkRender, ::BoardLand),
                 nav.state,
                 imports.open,
@@ -380,6 +380,7 @@ class MainViewModel(
         ) { state, screens, syncPart, detail ->
             state.copy(
                 summary = screens.summary,
+                interruptedRun = screens.interruptedRun,
                 territory = screens.land.territory,
                 landmarks = screens.land.landmarks,
                 leaderboardOpen = screens.nav.leaderboard,
@@ -603,14 +604,21 @@ private class BoardLand(
     val landmarks: LandmarkRender,
 )
 
-/** The screens' part of [UiState]: the summary, the land, which screens are open, and who I am. */
+/**
+ * The screens' part of [UiState]: the run session's summary and "Run interrupted" question (they share the slot), the
+ * land, which screens are open, and who I am.
+ */
 private class ScreensPart(
-    val summary: RunSummary?,
+    session: Pair<RunSummary?, InterruptedRunUi?>,
     val land: BoardLand,
     val nav: NavState,
     val importOpen: Boolean,
     val identity: Identity?,
-)
+) {
+    val summary: RunSummary? = session.first
+
+    val interruptedRun: InterruptedRunUi? = session.second
+}
 
 private class SyncPart(
     val status: SyncStatus,

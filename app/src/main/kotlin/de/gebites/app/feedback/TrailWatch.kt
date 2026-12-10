@@ -72,6 +72,7 @@ fun trailView(
             if (myRunsConfirm && (screen == Screen.MyRuns || screen is Screen.RunDetail)) add("delete-run")
             if (ui.landStory != null && (screen == Screen.Map || screen == Screen.History)) add("land")
             if (backgroundNotice) add("background")
+            if (ui.interruptedRun != null && screen == Screen.Run) add("run-interrupted")
         }
     return TrailView(
         screen = screen.trailName(),

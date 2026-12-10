@@ -78,4 +78,60 @@ class RecordingNoticesTest {
         assertNull(RecordingNotices.interruptToNotify(recording(paused = true), false, false, null))
         assertNull(RecordingNotices.interruptToNotify(RecordingState.Idle, false, false, null))
     }
+
+    /** A run started a day ago whose last fix came at [lastFixMs]. */
+    private fun dayOld(lastFixMs: Long) = recording(lastFixMs).copy(startedAtMs = now - 24 * 60 * 60_000L)
+
+    @Test
+    fun anInterruptedRunIsStaleMoreThanThirtyMinutesAfterItsLastFix() {
+        assertEquals(30 * 60_000L, STALE_RUN_MS)
+        // Exactly at the limit it still records on unasked; a millisecond later it asks
+        assertFalse(RecordingNotices.interruptedRunStale(dayOld(now - STALE_RUN_MS), now))
+        assertTrue(RecordingNotices.interruptedRunStale(dayOld(now - STALE_RUN_MS - 1), now))
+        assertFalse(RecordingNotices.interruptedRunStale(dayOld(now - 60_000), now))
+        assertTrue(RecordingNotices.interruptedRunStale(dayOld(now - 14 * 60 * 60_000L), now))
+        // The newest fix counts, wherever it stands in the list (a fix time can jump back)
+        val jumped = dayOld(now - 60_000).let { it.copy(points = it.points + TrackPoint(50.1, 8.6, now - 3_600_000)) }
+        assertEquals(now - 60_000, jumped.recordedUntilMs)
+        assertFalse(RecordingNotices.interruptedRunStale(jumped, now))
+        // A clock set back since: not stale
+        assertFalse(RecordingNotices.interruptedRunStale(dayOld(now - 60_000), now - 3_600_000))
+    }
+
+    @Test
+    fun anInterruptedRunWithoutAFixIsStaleByItsStart() {
+        val run = recording(lastFixMs = null).copy(startedAtMs = now - STALE_RUN_MS)
+        assertEquals(now - STALE_RUN_MS, run.recordedUntilMs)
+        assertFalse(RecordingNotices.interruptedRunStale(run, now))
+        assertTrue(RecordingNotices.interruptedRunStale(run, now + 1))
+        // A fix dated before the start (a GNSS time that is off) counts as the start
+        val early = recording(lastFixMs = now - 3 * STALE_RUN_MS).copy(startedAtMs = now - STALE_RUN_MS)
+        assertEquals(now - STALE_RUN_MS, early.recordedUntilMs)
+        assertFalse(RecordingNotices.interruptedRunStale(early, now))
+        assertTrue(RecordingNotices.interruptedRunStale(early, now + 1))
+    }
+
+    @Test
+    fun aRunWhoseServiceWasStartedCountsAsRecordingFromThen() {
+        // Last fix 14 hours ago, but the service was started for it a second ago and is not up yet: not asked about
+        val run = dayOld(now - 14 * 60 * 60_000L)
+        assertTrue(RecordingNotices.interruptedRunStale(run, now))
+        assertFalse(RecordingNotices.interruptedRunStale(run, now, serviceStartedAtMs = now - 1_000))
+        // A service that never came up: stale again by the same limit
+        assertFalse(RecordingNotices.interruptedRunStale(run, now, serviceStartedAtMs = now - STALE_RUN_MS))
+        assertTrue(RecordingNotices.interruptedRunStale(run, now, serviceStartedAtMs = now - STALE_RUN_MS - 1))
+        // A start before the last fix changes nothing
+        val fresh = dayOld(now - 60_000)
+        assertFalse(RecordingNotices.interruptedRunStale(fresh, now, serviceStartedAtMs = now - 3_600_000))
+        val old = dayOld(now - 3_600_000)
+        assertTrue(RecordingNotices.interruptedRunStale(old, now, serviceStartedAtMs = now - 2 * 3_600_000))
+    }
+
+    @Test
+    fun aPausedRunIsNeverStale() {
+        // It takes no fixes, and resuming it starts a new segment: nothing to ask
+        val paused = dayOld(now - 14 * 60 * 60_000L).copy(pausedAtMs = now - 13 * 60 * 60_000L)
+        assertFalse(RecordingNotices.interruptedRunStale(paused, now))
+        assertTrue(RecordingNotices.interruptedRunStale(paused.copy(pausedAtMs = null), now))
+    }
 }

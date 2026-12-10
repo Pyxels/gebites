@@ -32,6 +32,24 @@ fun formatDuration(ms: Long): String {
     }
 }
 
+private const val MS_PER_MINUTE = 60_000L
+private const val MINUTES_PER_HOUR = 60L
+private const val HOURS_PER_DAY = 24L
+
+/**
+ * How long ago something was, roughly, for a sentence like "14 h ago": whole minutes below an hour ("25 min"), whole
+ * hours below two days ("14 h", "30 h"), whole days from then on ("3 d").
+ */
+fun formatAge(ms: Long): String {
+    val minutes = ms.coerceAtLeast(0) / MS_PER_MINUTE
+    val hours = minutes / MINUTES_PER_HOUR
+    return when {
+        hours < 1 -> "$minutes min"
+        hours < 2 * HOURS_PER_DAY -> "$hours h"
+        else -> "${hours / HOURS_PER_DAY} d"
+    }
+}
+
 /** Square metres in a hectare. */
 internal const val M2_PER_HA = 10_000.0
 

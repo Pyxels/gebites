@@ -293,6 +293,8 @@ class MainActivity : ComponentActivity() {
     private fun systemActions() =
         SystemActions(
             onRun = ::onRun,
+            onContinueInterrupted = ::continueInterruptedRun,
+            onFinishInterrupted = ::finishInterruptedRun,
             onTurnOnLocation = ::openLocationSettings,
             onChooseGpx = ::chooseGpx,
             onInstallHealth = ::installHealthConnect,
@@ -452,8 +454,24 @@ class MainActivity : ComponentActivity() {
         }
         vm.messages.clearPermissionProblem()
         // After the process died during a run the recorder restored it; the service was not restarted (it removes
-        // the "Run interrupted" notification once it runs)
-        if (recording) LocationService.start(this)
+        // the "Run interrupted" notification once it runs). Long after the run's last fix it does not start unasked:
+        // the session asks first (Continue or Finish run), and nothing records until that is answered
+        if (recording && vm.session.askOrRecordOn(LocationService.running)) LocationService.start(this)
+    }
+
+    /** Continue on the "Run interrupted" question: the service starts again and the run records on. */
+    private fun continueInterruptedRun() {
+        val app = applicationContext
+        vm.session.continueInterrupted { LocationService.start(app) }
+    }
+
+    /**
+     * Finish run on the "Run interrupted" question: the run ends at its last fix. The service, which removes the
+     * notification when it starts, never ran for it, so the notification goes here once the run is over.
+     */
+    private fun finishInterruptedRun() {
+        val notifier = graph.interruptNotifier
+        vm.session.finishInterrupted(notifier::cancel)
     }
 
     /**

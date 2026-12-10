@@ -62,8 +62,9 @@ private const val GPS_CHECK_MS = 5_000L
  * Runs while a run records: a foreground service of type location with an ongoing notification of the distance,
  * so recording goes on with the screen off. Fixes come from the platform GPS provider once per second on a thread
  * of their own and go to the [RunRecorder]. It ends itself when the recording stops. Not sticky: after the process
- * died, [MainActivity] starts it again on resume, and the background job posts "Run interrupted" meanwhile. The
- * notification says "GPS lost" by the same rule as the Run screen ([gpsLostForMs]), checked every [GPS_CHECK_MS].
+ * died, [MainActivity] starts it again on resume (asking first when the run's last fix is long ago), and the
+ * background job posts "Run interrupted" meanwhile. The notification says "GPS lost" by the same rule as the Run
+ * screen ([gpsLostForMs]), checked every [GPS_CHECK_MS].
  */
 class LocationService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)

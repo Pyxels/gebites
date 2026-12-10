@@ -208,6 +208,104 @@ class RunRecorderTest {
     }
 
     @Test
+    fun resumedRunStoppedWithinTheHourEndsNow() {
+        val first = recorder()
+        first.start()
+        first.fix(a)
+        first.fix(b)
+        // The process dies; Stop is tapped up to an hour after the last fix: the end is the tap, as before
+        now = b.tMs + 60 * 60 * 1000L
+        val second = recorder()
+        second.restore()
+        assertEquals(now, assertIs<StopResult.Saved>(second.stop()).run.endedAtMs)
+    }
+
+    @Test
+    fun finishedAtItsLastFixWhateverItsAge() {
+        val first = recorder()
+        first.start()
+        first.fix(a)
+        first.fix(b)
+        // The process dies; 40 minutes later (a Stop would still end it now) the run is finished, not recorded on
+        now = b.tMs + 40 * 60 * 1000L
+        val second = recorder()
+        second.restore()
+        val run = assertIs<StopResult.Saved>(second.stop(atLastFix = true)).run
+        assertEquals(1_000L, run.startedAtMs)
+        assertEquals(b.tMs, run.endedAtMs)
+        assertEquals(2_000, run.movingMs)
+        assertEquals(listOf(a, b), run.points)
+        assertEquals(RecordingState.Idle, second.state.value)
+        assertFalse(File(tmp.root, "current-run.ndjson").exists())
+        // Days later too, and for a run of this process (its service died alone)
+        val third = recorder()
+        third.start()
+        val startedAt = now
+        third.fix(a.copy(tMs = now + 1_000))
+        third.fix(b.copy(tMs = now + 2_000))
+        now += 8 * 24 * 60 * 60 * 1000L
+        val later = assertIs<StopResult.Saved>(third.stop(atLastFix = true)).run
+        assertEquals(startedAt + 2_000, later.endedAtMs)
+    }
+
+    @Test
+    fun finishedAtItsLastFixNeverEndsBeforeItsStartAndDropsARunTooShort() {
+        // Fix times behind the phone's clock: the run ends at its start, not before it
+        now = 10_000
+        val r = recorder()
+        r.start()
+        r.fix(a)
+        r.fix(b)
+        now = 40 * 60 * 1000L
+        assertEquals(10_000L, assertIs<StopResult.Saved>(r.stop(atLastFix = true)).run.endedAtMs)
+        // One fix only: dropped as by Stop
+        val short = recorder()
+        short.start()
+        short.fix(a)
+        assertEquals(StopResult.Discarded, short.stop(atLastFix = true))
+        assertEquals(RecordingState.Idle, short.state.value)
+    }
+
+    @Test
+    fun finishedAtItsLastFixCountsThePausesUpToItOnly() {
+        val first = recorder()
+        first.start()
+        first.fix(a)
+        first.fix(b)
+        // Paused and resumed after the last fix; the process dies before the next one
+        now = 5_000
+        first.pause()
+        now = 65_000
+        first.resume()
+        now = b.tMs + 40 * 60 * 1000L
+        val second = recorder()
+        second.restore()
+        assertFalse(second.recording().paused)
+        val run = assertIs<StopResult.Saved>(second.stop(atLastFix = true)).run
+        assertEquals(b.tMs, run.endedAtMs)
+        assertEquals(0, run.pausedMs)
+        assertEquals(2_000, run.movingMs)
+        // A pause before the last fix counts in full, one left on after it not at all
+        val r = recorder()
+        r.start()
+        val startedAt = now
+        r.fix(a.copy(tMs = now + 1_000))
+        now += 5_000
+        r.pause()
+        now += 60_000
+        r.resume()
+        val last = b.copy(tMs = now + 1_000)
+        r.fix(last)
+        now += 4_000
+        r.pause()
+        now += 40 * 60 * 1000L
+        val paused = assertIs<StopResult.Saved>(r.stop(atLastFix = true)).run
+        assertEquals(last.tMs, paused.endedAtMs)
+        assertEquals(60_000, paused.pausedMs)
+        assertEquals(last.tMs - startedAt - 60_000, paused.movingMs)
+    }
+
+    @Test
     fun restoreSkipsTruncatedTail() {
         val first = recorder()
         first.start()

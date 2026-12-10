@@ -20,7 +20,10 @@ data class BackgroundNoticeMemo(
     val never: Boolean = false,
 )
 
-/** When to show the battery and background notice and the "Run interrupted" notification. Pure. */
+/**
+ * When to show the battery and background notice and the "Run interrupted" notification, and when to ask before an
+ * interrupted run records on. Pure.
+ */
 object RecordingNotices {
     /** The notice shows at most once in this time before runs. */
     const val NOTICE_INTERVAL_MS = 24 * 60 * 60 * 1000L
@@ -58,5 +61,27 @@ object RecordingNotices {
         if (run.paused || serviceRunning || foreground) return null
         val key = "${run.id}@${run.points.lastOrNull()?.tMs ?: run.startedAtMs}"
         return key.takeIf { it != lastNotified }
+    }
+
+    /**
+     * Whether [run], found recording without its location service (restored after the process died), is stale at
+     * [nowMs]: recorded up to more than [STALE_RUN_MS] ago ([RecordingState.Recording.recordedUntilMs]: its last fix,
+     * its start before the first). Recording on unasked would then join the next fix, wherever the phone is by now, to
+     * the run by a straight line (a gap as slow as that splits nothing), so the app asks first. Never a paused run:
+     * it takes no fixes, and resuming it starts a new segment.
+     *
+     * [serviceStartedAtMs] is when this process started the location service for the run (unasked while it was fresh,
+     * or on Continue), null when it did not. The run counts as recording from then: the service is up only a moment
+     * after it was started and its first fix may take longer, and the app coming on screen again meanwhile must not
+     * ask about a run that is starting to record.
+     */
+    fun interruptedRunStale(
+        run: RecordingState.Recording,
+        nowMs: Long,
+        serviceStartedAtMs: Long? = null,
+    ): Boolean {
+        if (run.paused) return false
+        val recordedUntilMs = maxOf(run.recordedUntilMs, serviceStartedAtMs ?: Long.MIN_VALUE)
+        return nowMs - recordedUntilMs > STALE_RUN_MS
     }
 }

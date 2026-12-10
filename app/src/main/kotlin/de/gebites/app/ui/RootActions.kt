@@ -19,6 +19,10 @@ class RunActions(
     val onStop: () -> Unit,
     val onDismissSummary: () -> Unit,
     val onTurnOnLocation: () -> Unit,
+    /** Continue on "Run interrupted": the run records on. */
+    val onContinueInterrupted: () -> Unit,
+    /** Finish run on "Run interrupted": the run is saved as it was at its last fix. */
+    val onFinishInterrupted: () -> Unit,
 )
 
 /** Opening and closing the screens over the map, and Back (see [NavigationController.back]). */
@@ -196,6 +200,10 @@ data class RootFeedback(
 class SystemActions(
     /** Run: the battery notice and the permissions first when due, then the run starts. */
     val onRun: () -> Unit,
+    /** Continue on "Run interrupted": the location service starts again. */
+    val onContinueInterrupted: () -> Unit,
+    /** Finish run on "Run interrupted": the run ends, and its notification goes. */
+    val onFinishInterrupted: () -> Unit,
     val onTurnOnLocation: () -> Unit,
     val onChooseGpx: () -> Unit,
     val onInstallHealth: () -> Unit,
@@ -229,6 +237,8 @@ fun rootActions(
                 onStop = session::stopRun,
                 onDismissSummary = session::dismissSummary,
                 onTurnOnLocation = system.onTurnOnLocation,
+                onContinueInterrupted = system.onContinueInterrupted,
+                onFinishInterrupted = system.onFinishInterrupted,
             ),
         nav =
             NavActions(

@@ -6,6 +6,7 @@ import de.gebites.app.sync.SyncFailure
 import de.gebites.app.sync.SyncStatus
 import de.gebites.app.ui.DisputeConfirmUi
 import de.gebites.app.ui.HistoryUi
+import de.gebites.app.ui.InterruptedRunUi
 import de.gebites.app.ui.UiMessage
 import de.gebites.app.ui.UiState
 import de.gebites.app.ui.emptyRunDetail
@@ -113,6 +114,12 @@ class TrailTest {
         )
         val paused = view(map.copy(recording = recording(paused = true)))
         assertEquals(listOf(TrailEvent.Run("paused")), trailEvents(run, paused))
+        // "Run interrupted" asks over the Run screen; left over without a run it is no dialog
+        val question = InterruptedRunUi(stoppedAtMs = 0)
+        val asking = view(map.copy(recording = recording(), interruptedRun = question))
+        assertEquals(listOf(TrailEvent.Dialog("run-interrupted", true)), trailEvents(run, asking))
+        assertEquals(listOf(TrailEvent.Dialog("run-interrupted", false)), trailEvents(asking, run))
+        assertEquals(setOf(), view(map.copy(interruptedRun = question)).dialogs)
 
         // The sync every minute does not show; going offline does
         val running = view(map.copy(syncStatus = SyncStatus.Running))

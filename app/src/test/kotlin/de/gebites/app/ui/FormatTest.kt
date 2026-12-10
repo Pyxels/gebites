@@ -29,6 +29,20 @@ class FormatTest {
     }
 
     @Test
+    fun age() {
+        val minute = 60_000L
+        val hour = 60 * minute
+        assertEquals("0 min", formatAge(-5))
+        assertEquals("10 min", formatAge(10 * minute + 59_999))
+        assertEquals("59 min", formatAge(hour - 1))
+        assertEquals("1 h", formatAge(hour))
+        assertEquals("14 h", formatAge(14 * hour + 59 * minute))
+        assertEquals("47 h", formatAge(48 * hour - 1))
+        assertEquals("2 d", formatAge(48 * hour))
+        assertEquals("8 d", formatAge(8 * 24 * hour + 23 * hour))
+    }
+
+    @Test
     fun hectares() {
         assertEquals("0.00", formatHa(0.0))
         assertEquals("0.42", formatHa(4_200.0))

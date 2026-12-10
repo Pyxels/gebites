@@ -235,6 +235,11 @@ deleted runs count from the start, as they do for points.
 - If Android stops the app anyway, the run is kept. Opening the app resumes
   it, and while a run records a background check every 15 minutes (it needs
   no network) posts "Run interrupted: tap to resume" when it finds such a run.
+  Opened more than 30 minutes after the run's last fix, the app asks first
+  instead of recording on from wherever you are by then: Continue, for a run
+  that is still going on (the way since then counts as a straight line), or
+  Finish run, which ends the run at its last fix. A finished run is saved like
+  a stopped one, so one with fewer than 2 points is dropped as too short.
   When the phone's storage will not take the run's points, the Run screen says
   so: the run records on and is saved on Stop, but closing the app before that
   loses the recent points. The Run screen says "GPS lost" with the time since the
