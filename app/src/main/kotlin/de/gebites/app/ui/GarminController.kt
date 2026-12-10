@@ -2,6 +2,7 @@ package de.gebites.app.ui
 
 import androidx.compose.runtime.Immutable
 import de.gebites.app.guarded
+import de.gebites.app.imports.garmin.GarminCheck
 import de.gebites.app.imports.garmin.GarminSync
 import de.gebites.app.imports.garmin.GarminTrigger
 import de.gebites.app.imports.garmin.GarminUi
@@ -75,7 +76,7 @@ class GarminController(
     fun checkNow() {
         if (garmin.ui.value.busy) return
         scope.launch {
-            val runs = guarded("Garmin check", emptyList()) { garmin.check(GarminTrigger.Manual) }
+            val runs = guarded("Garmin check", GarminCheck.NONE) { garmin.check(GarminTrigger.Manual) }.imported
             if (runs.isNotEmpty()) onImported(runs)
         }
     }

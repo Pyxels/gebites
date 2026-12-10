@@ -32,6 +32,21 @@ import java.util.Base64
 enum class GarminTrigger { Foreground, Background, Manual }
 
 /**
+ * What a check did: the runs it [imported] (saved, not uploaded yet: the caller syncs), and the activities skipped in
+ * the background that the player has not been told about yet ([skipsToTell]: each is handed out once, while Import
+ * anyway still works; always empty for a check on screen).
+ */
+data class GarminCheck(
+    val imported: List<RecordedRun> = emptyList(),
+    val skipsToTell: List<GarminSeen> = emptyList(),
+) {
+    companion object {
+        /** No check, or one that found nothing. */
+        val NONE = GarminCheck()
+    }
+}
+
+/**
  * An activity as the Import screen's Garmin card lists it; [canImportAnyway] for a skip still within 24 hours,
  * [canImportAgain] for one whose run the player deleted, still within 24 hours.
  */
@@ -89,11 +104,12 @@ enum class SetKeyResult {
 /**
  * The Garmin Connect import: with the player's own Personal API key it lists their recent activities and imports
  * each new run, walk or hike with GPS that ended less than 24 hours ago, like a GPX import. One that looks like a
- * ride or covers a run on the phone ([ImportChecks]) is not saved but listed, with Import anyway. Every activity is
- * downloaded at most once (the [store] remembers each for 7 days), except through Import anyway; one the player
- * deleted comes back only through Import again ([importAgain]). No check while a run records, so the phone's own run is saved before its watch copy is
- * looked at. Errors back off: a refused key stops the checks until a new one is saved, a rate limit waits, failures
- * in a row wait longer. One check at a time.
+ * ride, or that a run on the phone covers at least half of ([ImportChecks.skipReasons]), is not saved but listed,
+ * with Import anyway; a skip made in the background is handed back for a notification, once ([GarminCheck]). Every
+ * activity is downloaded at most once (the [store] remembers each for 7 days), except through Import anyway; one the
+ * player deleted comes back only through Import again ([importAgain]). No check while a run records, so the phone's
+ * own run is saved before its watch copy is looked at. Errors back off: a refused key stops the checks until a new one
+ * is saved, a rate limit waits, failures in a row wait longer. One check at a time.
  */
 class GarminSync(
     private val api: GarminApi,
@@ -137,9 +153,9 @@ class GarminSync(
 
     /**
      * Checks Garmin for new activities, when due for [trigger]; the runs it imported (saved, not uploaded yet: the
-     * caller syncs).
+     * caller syncs) and, in the background, the skips to tell the player about.
      */
-    suspend fun check(trigger: GarminTrigger): List<RecordedRun> =
+    suspend fun check(trigger: GarminTrigger): GarminCheck =
         mutex.withLock {
             withContext(io) {
                 try {
@@ -151,12 +167,13 @@ class GarminSync(
             }
         }
 
-    private fun checkLocked(trigger: GarminTrigger): List<RecordedRun> {
-        val me = me() ?: return emptyList()
-        if (!secrets.hasKey() || recording()) return emptyList()
+    private fun checkLocked(trigger: GarminTrigger): GarminCheck {
+        val me = me() ?: return GarminCheck.NONE
+        if (!secrets.hasKey() || recording()) return GarminCheck.NONE
         val now = clock()
         var state = store.load()
-        if (!due(state, trigger, now)) return emptyList()
+        if (!due(state, trigger, now)) return GarminCheck.NONE
+        val background = trigger == GarminTrigger.Background
         mutableUi.update { it.copy(busy = true) }
         // Saved however the check ends, so a failure is never retried without its backoff
         state = state.copy(lastCheckedMs = now)
@@ -165,12 +182,12 @@ class GarminSync(
             val key =
                 when (val stored = secrets.key()) {
                     StoredKey.None -> {
-                        return emptyList()
+                        return GarminCheck.NONE
                     }
 
                     StoredKey.Lost -> {
                         state = GarminStateData(keyLost = true)
-                        return emptyList()
+                        return GarminCheck.NONE
                     }
 
                     StoredKey.Unavailable -> {
@@ -186,7 +203,8 @@ class GarminSync(
                 // A run started meanwhile: its own copy is saved first, the watch copy waits for the next check
                 if (recording()) break
                 val (seen, run) = look(activity, state, session, me, now) ?: continue
-                state = state.with(seen)
+                // Nobody sees a skip made in the background: it is told by a notification, at the end of a check
+                state = state.with(if (background && seen.outcome in SKIPPED) seen.copy(skipUntold = true) else seen)
                 store.save(state)
                 run?.let(imported::add)
             }
@@ -213,8 +231,21 @@ class GarminSync(
         } finally {
             store.save(state.pruned(now - KEEP_MS))
         }
-        if (trigger == GarminTrigger.Background && imported.isNotEmpty()) mutableImports.tryEmit(imported)
-        return imported
+        if (!background) return GarminCheck(imported)
+        if (imported.isNotEmpty()) mutableImports.tryEmit(imported)
+        return GarminCheck(imported, takeUntoldSkips(now))
+    }
+
+    /**
+     * The skips of background checks the player has not been told about (of this check, or of an earlier one that was
+     * cut off before its end), marked as told before anything shows: each at most once.
+     */
+    private fun takeUntoldSkips(nowMs: Long): List<GarminSeen> {
+        val state = store.load()
+        val untold = state.untoldSkips(nowMs)
+        val told = state.withSkipsTold()
+        if (told !== state) store.save(told)
+        return untold
     }
 
     /** Whether a check for [trigger] may run at [nowMs] given [state]. */
@@ -313,7 +344,8 @@ class GarminSync(
         return when (val result = importer.prepareGarmin(id, bytes, me)) {
             is ImportResult.Ready -> {
                 val run = result.run
-                val warnings = ImportChecks.warnings(run, runs())
+                // Nobody is asked here, so the narrow duplicate rule: a run on the phone has to cover half of this one
+                val warnings = ImportChecks.skipReasons(run, runs())
                 when {
                     warnings.any { it is ImportWarning.Fast } -> {
                         seen(GarminOutcome.SkippedFast, run, warnings) to null

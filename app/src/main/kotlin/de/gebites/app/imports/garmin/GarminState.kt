@@ -1,6 +1,7 @@
 package de.gebites.app.imports.garmin
 
 import de.gebites.core.GebitesJson
+import de.gebites.core.imports.Imports
 import kotlinx.serialization.Serializable
 import java.io.File
 import java.io.FileOutputStream
@@ -38,7 +39,7 @@ enum class GarminOutcome {
     /** Faster than running: listed with Import anyway. */
     SkippedFast,
 
-    /** Covers a run on this phone: listed with Import anyway. */
+    /** A run on this phone covers at least half of it: listed with Import anyway. */
     SkippedDuplicate,
 
     /** No position (treadmill, or no GPS fix): no download. */
@@ -69,6 +70,11 @@ data class GarminSeen(
     val distanceM: Double? = null,
     val kmh: Int? = null,
     val overlapStartMs: Long? = null,
+    /**
+     * Skipped by a check in the background, and the player not told yet: the next background check hands it out for
+     * its notification, once ([GarminStateData.untoldSkips]). Never set by a check on screen.
+     */
+    val skipUntold: Boolean = false,
 )
 
 /** The Garmin check's memory: when it ran, how it went, the backoff, and every activity seen in the last 7 days. */
@@ -94,6 +100,21 @@ data class GarminStateData(
     /** [seen] added, or put in place of the entry with its id. */
     fun with(seen: GarminSeen): GarminStateData =
         copy(activities = activities.filter { it.id != seen.id } + seen, fitFailures = fitFailures - seen.id)
+
+    /**
+     * The skips the player has still to be told about at [nowMs]: made by a background check, not handed out yet, and
+     * less than 24 hours old, so Import anyway still works (rule 8).
+     */
+    fun untoldSkips(nowMs: Long): List<GarminSeen> =
+        activities.filter { it.skipUntold && it.outcome in GarminSync.SKIPPED && Imports.isFresh(it.endMs, nowMs) }
+
+    /** Every skip marked as told (those too old to tell as well: nothing is left to say about them). */
+    fun withSkipsTold(): GarminStateData =
+        if (activities.none { it.skipUntold }) {
+            this
+        } else {
+            copy(activities = activities.map { it.copy(skipUntold = false) })
+        }
 
     /** Without activities (and failed downloads) that ended before [beforeMs]. */
     fun pruned(beforeMs: Long): GarminStateData =

@@ -31,12 +31,19 @@ object ImportChecks {
     /** A step longer than this is a gap or a pause, not moving: it does not count. */
     const val MAX_STEP_MS = 60_000L
 
-    /** Runs overlap when their time windows share at least this part of the shorter one. */
+    /**
+     * The part of a time window two runs have to share to count as the same run: of the shorter of the two for the
+     * question asked by hand ([overlappingRun]), of the import's own for the automatic import ([coveringRun]).
+     */
     const val MIN_OVERLAP = 0.5
 
     private const val MPS_TO_KMH = 3.6
 
-    /** The warnings for [run] before it is saved, given the runs on this phone ([mine]): fast first, then duplicate. */
+    /**
+     * The questions an import made by hand (a GPX file, a Health Connect session) asks before [run] is saved, given
+     * the runs on this phone ([mine]): fast first, then duplicate. The duplicate rule is the wide one
+     * ([overlappingRun]): asking once too often costs a tap.
+     */
     fun warnings(
         run: RecordedRun,
         mine: List<RecordedRun>,
@@ -44,6 +51,20 @@ object ImportChecks {
         listOfNotNull(
             fastKmh(run)?.let { ImportWarning.Fast(it) },
             overlappingRun(run, mine)?.let { ImportWarning.Duplicate(it.startedAtMs) },
+        )
+
+    /**
+     * The reasons the automatic import (the Garmin check) does not save [run] by itself, given the runs on this phone
+     * ([mine]): fast first, then duplicate. Nobody is there to answer a question, so the duplicate rule is the narrow
+     * one ([coveringRun]): a skip can lose the run's land, the same run twice in My runs loses nothing.
+     */
+    fun skipReasons(
+        run: RecordedRun,
+        mine: List<RecordedRun>,
+    ): List<ImportWarning> =
+        listOfNotNull(
+            fastKmh(run)?.let { ImportWarning.Fast(it) },
+            coveringRun(run, mine)?.let { ImportWarning.Duplicate(it.startedAtMs) },
         )
 
     /** The median moving speed of [run] in km/h, rounded, when it is above [FAST_KMH]; else null. */
@@ -83,8 +104,9 @@ object ImportChecks {
     }
 
     /**
-     * The run of [mine] (another id) whose time window overlaps [run]'s by at least [MIN_OVERLAP] of the shorter of the
-     * two, the one with the most overlap; null when none does.
+     * The rule of the question asked by hand: the run of [mine] (another id) whose time window overlaps [run]'s by at
+     * least [MIN_OVERLAP] of the shorter of the two, the one with the most overlap; null when none does. A short run
+     * inside a long one counts, whichever of the two is the import.
      */
     fun overlappingRun(
         run: RecordedRun,
@@ -93,11 +115,39 @@ object ImportChecks {
         mine
             .filter { it.id != run.id }
             .mapNotNull { other ->
-                val overlap = minOf(run.endedAtMs, other.endedAtMs) - maxOf(run.startedAtMs, other.startedAtMs)
+                val overlap = overlapMs(run, other)
                 val shorter = minOf(run.endedAtMs - run.startedAtMs, other.endedAtMs - other.startedAtMs)
                 if (overlap > 0 && shorter > 0 && overlap >= MIN_OVERLAP * shorter) other to overlap else null
             }.maxByOrNull { it.second }
             ?.first
+
+    /**
+     * The rule of the automatic import: the run of [mine] (another id) whose time window covers at least [MIN_OVERLAP]
+     * of [run]'s own, so the phone really recorded that run; the one covering the most, null when none does. Unlike
+     * [overlappingRun], a short run on the phone inside a long import does not count (a recording started and stopped
+     * again, or one that died early, to rely on the watch); a run on the phone much longer than the import inside it
+     * does.
+     */
+    fun coveringRun(
+        run: RecordedRun,
+        mine: List<RecordedRun>,
+    ): RecordedRun? {
+        val own = run.endedAtMs - run.startedAtMs
+        if (own <= 0) return null
+        return mine
+            .filter { it.id != run.id }
+            .mapNotNull { other ->
+                val overlap = overlapMs(run, other)
+                if (overlap > 0 && overlap >= MIN_OVERLAP * own) other to overlap else null
+            }.maxByOrNull { it.second }
+            ?.first
+    }
+
+    /** How long the time windows of [a] and [b] overlap, in ms; zero or less when they do not. */
+    private fun overlapMs(
+        a: RecordedRun,
+        b: RecordedRun,
+    ): Long = minOf(a.endedAtMs, b.endedAtMs) - maxOf(a.startedAtMs, b.startedAtMs)
 
     private const val MS_PER_S = 1_000.0
 }

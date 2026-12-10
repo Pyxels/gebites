@@ -167,7 +167,7 @@ class GarminControllerTest {
                 }
             api.list = { listOf(activity(4)) }
             garmin.setKey("k")
-            val first = garmin.check(de.gebites.app.imports.garmin.GarminTrigger.Manual).single()
+            val first = garmin.check(de.gebites.app.imports.garmin.GarminTrigger.Manual).imported.single()
             tombstones.add(first.id, first.sourceKey)
             runStore.delete(first.id)
             garmin.refresh()
@@ -178,7 +178,7 @@ class GarminControllerTest {
             assertTrue(row.canImportAgain)
             assertFalse(row.canImportAnyway)
             // The automatic check leaves it alone
-            assertEquals(emptyList(), garmin.check(de.gebites.app.imports.garmin.GarminTrigger.Manual))
+            assertEquals(emptyList(), garmin.check(de.gebites.app.imports.garmin.GarminTrigger.Manual).imported)
             val imports = ImportController(this, importer, NoHealth, runStore.runs, { "p1" }, { now }, hooks, garmin)
             imports.openImport()
             imports.importGarminAgain(4)

@@ -49,7 +49,8 @@ class GarminSyncTest {
 
     /**
      * A Garmin activity [id] whose square loop ended [endAgoMs] ago; its FIT is served too. With [fast] only every
-     * fourth point is kept, one second apart: 12 m/s, a ride.
+     * fourth point is kept, one second apart: 12 m/s, a ride. [laps] times around makes it longer (one lap takes
+     * about four and a half minutes).
      */
     private fun activity(
         id: Long,
@@ -58,8 +59,10 @@ class GarminSyncTest {
         gps: Boolean = true,
         fast: Boolean = false,
         manual: Boolean = false,
+        laps: Int = 1,
     ): GarminActivity {
-        val loop = squareLoop().let { all -> if (fast) all.filterIndexed { i, _ -> i % 4 == 0 } else all }
+        val lap = squareLoop().let { all -> if (fast) all.filterIndexed { i, _ -> i % 4 == 0 } else all }
+        val loop = (1..laps).flatMap { lap }
         val points = endingAt(loop, now - endAgoMs)
         api.fits[id] = { fitOf(points) }
         val start = points.first().tMs
@@ -91,9 +94,21 @@ class GarminSyncTest {
             assertEquals(SetKeyResult.Saved, sync.setKey("  my-key\n"))
         }
 
-    private fun check(trigger: GarminTrigger = GarminTrigger.Manual) = runBlocking { sync.check(trigger) }
+    /** The runs a check imported. */
+    private fun check(trigger: GarminTrigger = GarminTrigger.Manual) = checkAll(trigger).imported
+
+    private fun checkAll(trigger: GarminTrigger) = runBlocking { sync.check(trigger) }
 
     private fun outcome(id: Long) = state.load().seen(id)?.outcome
+
+    /** A run recorded on the phone from [startMs] to [endMs] (only its time window matters here). */
+    private fun phoneRun(
+        id: String,
+        startMs: Long,
+        endMs: Long,
+    ) {
+        runStore.save(runOf(id, squareLoop(lat0 = 50.2)).copy(startedAtMs = startMs, endedAtMs = endMs))
+    }
 
     @Test
     fun aFreshRunIsImportedOnce() {
@@ -533,7 +548,7 @@ class GarminSyncTest {
                 Dispatchers.Unconfined,
             )
         now += GarminSync.MIN_GAP_MS
-        assertEquals(emptyList(), runBlocking { again.check(GarminTrigger.Manual) })
+        assertEquals(emptyList(), runBlocking { again.check(GarminTrigger.Manual) }.imported)
         assertEquals(listOf(81L), api.fitCalls)
         assertEquals(2, api.listCalls)
     }
@@ -711,5 +726,124 @@ class GarminSyncTest {
         now += GarminSync.KEEP_MS + 3_600_000L
         check()
         assertEquals(emptyMap(), state.load().fitFailures)
+    }
+
+    @Test
+    fun aShortPhoneRunInsideALongWatchRunDoesNotBlockTheImport() {
+        withKey()
+        // An hour on the watch; the phone recorded one minute of it (started and stopped again to rely on the watch)
+        val watch = activity(131, laps = 14)
+        val start = watch.startMs!!
+        assertTrue(watch.endMs!! - start >= 60 * 60_000L)
+        phoneRun("mine", start + 10 * 60_000L, start + 11 * 60_000L)
+        api.list = { listOf(watch) }
+        val result = checkAll(GarminTrigger.Background)
+        assertEquals(listOf(RunImporter.garminRunId(131, "p1")), result.imported.map { it.id })
+        assertEquals(emptyList(), result.skipsToTell)
+        assertEquals(GarminOutcome.Imported, outcome(131))
+        assertEquals(0, sync.ui.value.skipped)
+    }
+
+    @Test
+    fun aPhoneRunCoveringHalfOfTheWatchRunSkipsIt() {
+        withKey()
+        val half = activity(141)
+        val under = activity(142, endAgoMs = 2 * 3_600_000L)
+        val all = activity(143, endAgoMs = 4 * 3_600_000L)
+        val inside = activity(144, endAgoMs = 6 * 3_600_000L)
+
+        fun halfOf(a: GarminActivity) = (a.endMs!! - a.startMs!!) / 2
+        // Exactly half of the watch's run, and one millisecond less
+        phoneRun("half", half.startMs!!, half.startMs!! + halfOf(half))
+        phoneRun("under", under.startMs!!, under.startMs!! + halfOf(under) - 1)
+        // All of it, and a run much longer than the watch's that contains it
+        phoneRun("all", all.startMs!!, all.endMs!!)
+        phoneRun("long", inside.startMs!! - 3_600_000L, inside.endMs!! + 3_600_000L)
+        api.list = { listOf(half, under, all, inside) }
+        assertEquals(listOf(RunImporter.garminRunId(142, "p1")), check().map { it.id })
+        assertEquals(GarminOutcome.SkippedDuplicate, outcome(141))
+        assertEquals(GarminOutcome.Imported, outcome(142))
+        assertEquals(GarminOutcome.SkippedDuplicate, outcome(143))
+        assertEquals(GarminOutcome.SkippedDuplicate, outcome(144))
+        assertEquals(half.startMs, state.load().seen(141)!!.overlapStartMs)
+        assertEquals(inside.startMs!! - 3_600_000L, state.load().seen(144)!!.overlapStartMs)
+    }
+
+    @Test
+    fun aBackgroundSkipIsHandedOutOnceForItsNotification() {
+        withKey()
+        val ride = activity(151, endAgoMs = 3 * 3_600_000L, fast = true)
+        val same = activity(152)
+        phoneRun("mine", same.startMs!!, same.endMs!!)
+        api.list = { listOf(same, ride) }
+        val result = checkAll(GarminTrigger.Background)
+        assertEquals(emptyList(), result.imported)
+        assertEquals(listOf(152L, 151L), result.skipsToTell.map { it.id })
+        assertEquals(
+            listOf(GarminOutcome.SkippedDuplicate, GarminOutcome.SkippedFast),
+            result.skipsToTell.map { it.outcome },
+        )
+        assertEquals(same.startMs, result.skipsToTell.first().overlapStartMs)
+        assertTrue(result.skipsToTell.last().kmh!! > 20)
+        // Written down as told: the next background check does not hand them out again
+        assertTrue(state.load().activities.none { it.skipUntold })
+        now += GarminSync.MIN_GAP_MS
+        assertEquals(emptyList(), checkAll(GarminTrigger.Background).skipsToTell)
+        // Import anyway stays on the card
+        val ui = sync.ui.value
+        assertEquals(2, ui.skipped)
+        assertTrue(ui.rows.all { it.canImportAnyway })
+    }
+
+    @Test
+    fun aSkipMadeOnScreenIsNotToldLater() {
+        withKey()
+        val ride = activity(161, fast = true)
+        api.list = { listOf(ride) }
+        assertEquals(GarminCheck.NONE, checkAll(GarminTrigger.Foreground))
+        assertEquals(GarminOutcome.SkippedFast, outcome(161))
+        // Check now, the same
+        now += GarminSync.MIN_GAP_MS
+        val same = activity(162)
+        phoneRun("mine", same.startMs!!, same.endMs!!)
+        api.list = { listOf(same, ride) }
+        assertEquals(GarminCheck.NONE, checkAll(GarminTrigger.Manual))
+        assertEquals(GarminOutcome.SkippedDuplicate, outcome(162))
+        assertTrue(state.load().activities.none { it.skipUntold })
+        // The background job finds nothing to tell
+        now += GarminSync.MIN_GAP_MS
+        assertEquals(GarminCheck.NONE, checkAll(GarminTrigger.Background))
+    }
+
+    @Test
+    fun aSkipLeftUntoldIsHandedOutByTheNextBackgroundCheckUnlessTooOld() {
+        // What a background check that was cut off (the job stopped) leaves behind
+        val fresh =
+            GarminSeen(
+                id = 1,
+                startMs = now - 2 * 3_600_000L,
+                endMs = now - 3_600_000L,
+                typeKey = "running",
+                outcome = GarminOutcome.SkippedFast,
+                kmh = 25,
+                skipUntold = true,
+            )
+        val stale = fresh.copy(id = 2, endMs = now - Imports.MAX_AGE_MS)
+        val told = fresh.copy(id = 3, skipUntold = false)
+        // Imported anyway meanwhile
+        val imported = fresh.copy(id = 4, outcome = GarminOutcome.Imported)
+        val data = GarminStateData(activities = listOf(fresh, stale, told, imported))
+        assertEquals(listOf(fresh), data.untoldSkips(now))
+        assertTrue(data.withSkipsTold().activities.none { it.skipUntold })
+
+        withKey()
+        state.save(state.load().copy(activities = data.activities))
+        // A check on screen leaves them for the background job
+        assertEquals(emptyList(), checkAll(GarminTrigger.Foreground).skipsToTell)
+        now += GarminSync.MIN_GAP_MS
+        assertEquals(listOf(1L), checkAll(GarminTrigger.Background).skipsToTell.map { it.id })
+        assertTrue(state.load().activities.none { it.skipUntold })
+        now += GarminSync.MIN_GAP_MS
+        assertEquals(emptyList(), checkAll(GarminTrigger.Background).skipsToTell)
     }
 }

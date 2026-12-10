@@ -63,8 +63,10 @@
     </plurals>
     <string name="run_source_garmin">Garmin</string>
     <string name="garmin_channel_name">Garmin imports</string>
-    <string name="garmin_channel_description">Tells you when a run from Garmin Connect was imported</string>
+    <string name="garmin_channel_description">Tells you when a run from Garmin Connect was imported, or skipped</string>
     <string name="garmin_imported_title">Garmin run imported</string>
     <string name="garmin_imported_text">%1$s km</string>
     <string name="garmin_imported_text_land">%1$s km · +%2$s ha</string>
+    <string name="garmin_skipped_title">Garmin run skipped</string>
+    <string name="garmin_skipped_text">%1$s. You can still import it until %2$s.</string>
 </resources>

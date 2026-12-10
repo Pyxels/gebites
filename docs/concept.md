@@ -383,12 +383,15 @@ with its own leaderboard.
   session without its route (Garmin Connect writes none to Health Connect)
   says so and points to exporting a GPX file in that app. With a Garmin key
   a Garmin card lists the activities of the last two days: new runs, walks
-  and hikes with GPS come in by themselves, but one that looks like a ride
-  or covers a run on the phone is skipped and listed with the reason and
-  Import anyway (while under 24 hours old); others say "No GPS" or "Too old",
-  and an imported one opens its detail. Garmin is not checked while a run
-  records, so the phone's own run is saved first and the watch's copy
-  skipped.
+  and hikes with GPS come in by themselves, but one that looks like a ride,
+  or that a run on the phone covers at least half of (the phone recorded it
+  too), is skipped and listed with the reason and Import anyway (while under
+  24 hours old); others say "No GPS" or "Too old", and an imported one opens
+  its detail. A short run on the phone inside a long one on the watch (the
+  phone was started and stopped again, or its recording died early) does not
+  stop the import: nobody is asked there, and the same run twice costs no
+  land while a skip can. Garmin is not checked while a run records, so the
+  phone's own run is saved first and the watch's copy skipped.
 - Feedback sheet (feedback mode): kind, words, picture with marks, run.
 - First start: server address, name, color, invite code; the address and the
   code say what goes in them (from the group's host), and an error shows in
@@ -466,8 +469,13 @@ with its own leaderboard.
   decoder, and saved like a GPX import; a deleted one comes back only with
   Import again on the Import screen's Garmin card (rule 15). A
   background import posts "Garmin run imported" with the distance and the
-  land once claimed; a tap opens the run. A refused key stops the checks
-  until a new key is added; a rate limit or failures in a row wait longer.
+  land once claimed; a tap opens the run. An activity the background check
+  skips (a ride, or a run the phone recorded too) posts "Garmin run skipped"
+  with the reason and until when it can still be imported, once per
+  activity; a tap opens the Import screen, and the notification goes when
+  Import opens or the 24 hours are over. Neither is posted while the app is
+  on screen. A refused key stops the checks until a new key is added; a rate
+  limit or failures in a row wait longer.
   The key and token are sealed with a key in Android's keystore, kept from
   backups and feedback reports, and never sent to the gebites server.
 - Backend: small Kotlin server (Ktor) with a database. It is the one place that

@@ -525,6 +525,8 @@ internal fun navigationHooks(
 
         override fun closeImport() = imports().closeImport()
 
+        override fun openImport() = imports().openImport()
+
         override fun leftRunDetail() {
             runs().cancelDelete()
             join().closeJoinCandidates()

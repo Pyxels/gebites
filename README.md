@@ -374,13 +374,19 @@ Treadmill and other indoor activities, rides and all other types are left
 alone. In the background a notification says "Garmin run imported" with the
 distance (channel "Garmin imports"); a tap opens the run.
 
-An activity that looks like a ride, or covers a run already on the phone (the
-watch and the phone recorded the same run), is not imported. The Import
-screen's Garmin card lists it with the reason and **Import anyway**, while it
-is less than 24 hours old. The card also lists the imported activities (a tap
-opens the run) and those without GPS or too old. A deleted Garmin run is not
-imported by the checks; its row has **Import again** (asking first) while it
-is less than 24 hours old.
+An activity that looks like a ride, or that a run already on the phone covers
+at least half of (the watch and the phone recorded the same run), is not
+imported. A short run on the phone inside a long one on the watch (you
+started the phone and stopped it again, or its recording died early) does not
+count: the watch's run is imported, at worst next to the phone's. The Import
+screen's Garmin card lists a skipped activity with the reason and **Import
+anyway**, while it is less than 24 hours old. When the skip happens in the
+background, a notification on the same channel says "Garmin run skipped" with
+the reason and until when you can still import it; a tap opens the Import
+screen. The card also lists the imported activities (a tap opens the run) and
+those without GPS or too old. A deleted Garmin run is not imported by the
+checks; its row has **Import again** (asking first) while it is less than 24
+hours old.
 
 The settings show when Garmin was last checked and how many activities were
 imported and skipped, or what is wrong: the key expired or was deleted (add a

@@ -38,6 +38,10 @@ class NavigationControllerTest {
             calls += "closeImport"
         }
 
+        override fun openImport() {
+            calls += "openImport"
+        }
+
         override fun leftRunDetail() {
             calls += "leftRunDetail"
         }
@@ -371,6 +375,39 @@ class NavigationControllerTest {
             val calls = Calls()
             val nav = NavigationController(history, { false }, calls, joined = { false })
             nav.openLandmarksFromNotice()
+            assertEquals(NavState(), nav.state.value)
+            assertTrue(calls.calls.isEmpty())
+            scope.cancel()
+        }
+
+    @Test
+    fun aSkippedGarminRunsNotificationOpensImportOverEverythingAndBackGoesToTheMap() =
+        withNav(history = { historyOf(1_000) }) { nav, history, calls ->
+            nav.openLeaderboard()
+            nav.openSettings()
+            nav.openHowItWorks()
+            nav.openMyRuns()
+            nav.openRunDetail("r1")
+            nav.openHistory()
+            calls.calls.clear()
+            nav.openImportFromNotice()
+            // Nothing is left open under Import, "How it works" (which would show above it) included
+            assertEquals(NavState(), nav.state.value)
+            assertFalse(history.open.value)
+            assertEquals(listOf("leftRunDetail", "leftMyRuns", "openImport"), calls.calls)
+            nav.back(Screen.Import, landStory = false)
+            assertEquals("closeImport", calls.calls.last())
+            assertEquals(Screen.Map, screenOf(nav.state.value, history))
+        }
+
+    @Test
+    fun aSkippedGarminRunsNotificationIsIgnoredBeforeJoining() =
+        runBlocking {
+            val scope = CoroutineScope(coroutineContext + Job())
+            val history = HistoryController(scope, { 0L }, { WorldHistory.EMPTY }, { true })
+            val calls = Calls()
+            val nav = NavigationController(history, { false }, calls, joined = { false })
+            nav.openImportFromNotice()
             assertEquals(NavState(), nav.state.value)
             assertTrue(calls.calls.isEmpty())
             scope.cancel()

@@ -116,4 +116,72 @@ class ImportChecksTest {
             ImportChecks.warnings(ride, listOf(mine)),
         )
     }
+
+    @Test
+    fun aShortRunOnThePhoneInsideALongImportDoesNotCoverIt() {
+        // An hour on the watch; the phone recorded one minute of it (started and stopped again)
+        val watch = window("new", 0, 60 * MINUTE)
+        val short = window("phone", 10 * MINUTE, 11 * MINUTE)
+        assertNull(ImportChecks.coveringRun(watch, listOf(short)))
+        assertEquals(emptyList(), ImportChecks.skipReasons(watch, listOf(short)))
+        // The question asked by hand keeps its rule: all of the shorter one is inside
+        assertEquals(short, ImportChecks.overlappingRun(watch, listOf(short)))
+        assertEquals(listOf(ImportWarning.Duplicate(10 * MINUTE)), ImportChecks.warnings(watch, listOf(short)))
+    }
+
+    @Test
+    fun aRunOnThePhoneCoveringHalfOfTheImportCoversIt() {
+        val watch = window("new", 0, 60 * MINUTE)
+        // Exactly half of the import, at its start or reaching over its end
+        val firstHalf = window("a", 0, 30 * MINUTE)
+        assertEquals(firstHalf, ImportChecks.coveringRun(watch, listOf(firstHalf)))
+        val secondHalf = window("b", 30 * MINUTE, 3 * 60 * MINUTE)
+        assertEquals(secondHalf, ImportChecks.coveringRun(watch, listOf(secondHalf)))
+        // One millisecond less than half
+        assertNull(ImportChecks.coveringRun(watch, listOf(window("c", 0, 30 * MINUTE - 1))))
+        assertNull(ImportChecks.coveringRun(watch, listOf(window("d", 30 * MINUTE + 1, 3 * 60 * MINUTE))))
+        // All of it
+        val all = window("e", 0, 60 * MINUTE)
+        assertEquals(all, ImportChecks.coveringRun(watch, listOf(all)))
+        // Touching only, the same run, or an import without a duration
+        assertNull(ImportChecks.coveringRun(watch, listOf(window("f", 60 * MINUTE, 90 * MINUTE))))
+        assertNull(ImportChecks.coveringRun(watch, listOf(window("new", 0, 60 * MINUTE))))
+        assertNull(ImportChecks.coveringRun(window("g", 5 * MINUTE, 5 * MINUTE), listOf(all)))
+    }
+
+    @Test
+    fun aMuchLongerRunOnThePhoneThatContainsTheImportCoversIt() {
+        // Ten minutes on the watch inside four hours on the phone
+        val watch = window("new", 60 * MINUTE, 70 * MINUTE)
+        val long = window("phone", 0, 4 * 60 * MINUTE)
+        assertEquals(long, ImportChecks.coveringRun(watch, listOf(long)))
+        assertEquals(listOf(ImportWarning.Duplicate(0)), ImportChecks.skipReasons(watch, listOf(long)))
+    }
+
+    @Test
+    fun theRunCoveringTheMostIsNamed() {
+        val watch = window("new", 0, 60 * MINUTE)
+        val some = window("a", 30 * MINUTE, 90 * MINUTE)
+        val most = window("b", 0, 50 * MINUTE)
+        val short = window("c", 55 * MINUTE, 56 * MINUTE)
+        assertEquals(most, ImportChecks.coveringRun(watch, listOf(some, most, short)))
+    }
+
+    @Test
+    fun skipReasonsFastFirstThenDuplicate() {
+        // A ride of 599 seconds
+        val ride = run(east(6.4, 600))
+        val mine = window("mine", 60_000, 500_000)
+        assertEquals(
+            listOf(ImportWarning.Fast(23), ImportWarning.Duplicate(60_000)),
+            ImportChecks.skipReasons(ride, listOf(mine)),
+        )
+        // A minute on the phone inside it: only the speed is left
+        val short = window("short", 60_000, 120_000)
+        assertEquals(listOf(ImportWarning.Fast(23)), ImportChecks.skipReasons(ride, listOf(short)))
+    }
+
+    private companion object {
+        const val MINUTE = 60_000L
+    }
 }

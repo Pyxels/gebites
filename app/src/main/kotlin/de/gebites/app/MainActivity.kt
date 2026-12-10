@@ -39,6 +39,7 @@ import de.gebites.app.feedback.Picture
 import de.gebites.app.feedback.collectDiagnostics
 import de.gebites.app.feedback.trailView
 import de.gebites.app.imports.HealthConnectSource
+import de.gebites.app.imports.garmin.GarminCheck
 import de.gebites.app.imports.garmin.GarminTrigger
 import de.gebites.app.run.BackgroundStatus
 import de.gebites.app.run.LocationService
@@ -236,6 +237,13 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+        // The Import screen lists what the Garmin check skipped: its "Garmin run skipped" notifications go when it
+        // opens, and when the app comes back on screen with it open
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                vm.imports.open.collect { open -> if (open) graph.garminNotifier.clearSkipped() }
+            }
+        }
         // Sync while visible: now (coming on screen included), then every minute, backing off while syncs fail
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) { pollSync() }
@@ -353,8 +361,8 @@ class MainActivity : ComponentActivity() {
     /**
      * "We didn't run together" or a join request from a notification: the app asks to confirm first; the season
      * wrap-up opens the standings of its season, a landmark proposal the Landmarks screen, a Garmin import its run's
-     * detail. Handled once: not again when the task is relaunched from Recents (which
-     * redelivers the intent), and the action is cleared afterwards.
+     * detail, a skipped Garmin activity the Import screen. Handled once: not again when the task is relaunched from
+     * Recents (which redelivers the intent), and the action is cleared afterwards.
      */
     private fun handleIntent(intent: Intent?) {
         val action = intent?.action ?: return
@@ -373,6 +381,8 @@ class MainActivity : ComponentActivity() {
                 vm.imports.closeImport()
                 vm.nav.openRunDetail(it)
             }
+        } else if (action == ACTION_IMPORT) {
+            vm.nav.openImportFromNotice()
         } else {
             // Accept, Decline or a tap: the same prompt with both answers
             intent.getStringExtra(EXTRA_JOIN_REQUEST)?.let(vm.join::promptJoin)
@@ -394,7 +404,8 @@ class MainActivity : ComponentActivity() {
         // New Garmin runs (at most every 10 minutes): uploaded with the next sync, a line on the map says so
         lifecycleScope.launch {
             graph.ready.await()
-            val imported = guarded("Garmin check", emptyList()) { graph.garmin.check(GarminTrigger.Foreground) }
+            val imported =
+                guarded("Garmin check", GarminCheck.NONE) { graph.garmin.check(GarminTrigger.Foreground) }.imported
             if (imported.isNotEmpty()) {
                 graph.sync.requestSync()
                 vm.messages.show(UiMessage.GarminImported(imported.size, imported.last().distanceM))
@@ -624,6 +635,9 @@ class MainActivity : ComponentActivity() {
         const val ACTION_RUN = "de.gebites.app.action.RUN"
         const val EXTRA_RUN_ID = "de.gebites.app.extra.RUN_ID"
 
+        /** A skipped Garmin activity's notification: opens the Import screen, where its row has Import anyway. */
+        const val ACTION_IMPORT = "de.gebites.app.action.IMPORT"
+
         /** How long the line on turning notifications on in Android's settings shows. */
         private const val NOTIFICATIONS_OFF_MS = 8_000L
 
@@ -639,6 +653,7 @@ class MainActivity : ComponentActivity() {
                 ACTION_SEASON,
                 ACTION_LANDMARKS,
                 ACTION_RUN,
+                ACTION_IMPORT,
             )
     }
 }

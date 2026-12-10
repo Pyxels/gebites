@@ -8,8 +8,10 @@ import android.content.ComponentName
 import android.content.Context
 import de.gebites.app.graph
 import de.gebites.app.guarded
+import de.gebites.app.imports.garmin.GarminCheck
 import de.gebites.app.imports.garmin.GarminTrigger
 import de.gebites.app.notify.garminImportNotice
+import de.gebites.app.notify.garminSkipNotice
 import de.gebites.app.run.LocationService
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
@@ -83,8 +85,9 @@ object RunWatchJob {
 
 /**
  * Runs [SyncJob] and [RunWatchJob] in the app scope; a thin wrapper. Both first check for a run that still records
- * without its location service ("Run interrupted"); the sync job then checks Garmin (with a key), syncs, after the
- * start-up loading, tells about Garmin runs it imported and about last month once it is final.
+ * without its location service ("Run interrupted"); the sync job then, after the start-up loading, checks Garmin
+ * (with a key), tells about activities that check skipped, syncs, and tells about Garmin runs it imported and about
+ * last month once it is final.
  */
 class SyncJobService : JobService() {
     /** Both jobs can run at once: each by its id. */
@@ -99,13 +102,20 @@ class SyncJobService : JobService() {
                 if (params.jobId == SyncJob.ID) {
                     graph.ready.await()
                     // Garmin first, so a new run uploads with this sync
-                    val garminRuns =
-                        guarded("Garmin check", emptyList()) { graph.garmin.check(GarminTrigger.Background) }
+                    val garmin =
+                        guarded("Garmin check", GarminCheck.NONE) { graph.garmin.check(GarminTrigger.Background) }
+                    // "Garmin run skipped", before the sync: the check has them down as told, and a sync can be cut off
+                    guarded("Garmin skip notification", Unit) {
+                        val now = graph.clock()
+                        val skips = garmin.skipsToTell.mapNotNull { garminSkipNotice(it, now) }
+                        graph.garminNotifier.postSkipped(skips, graph.foreground, now)
+                    }
                     graph.sync.syncNow()
                     // "Garmin run imported", with its land once this sync brought the claim back
                     guarded("Garmin notification", Unit) {
                         val claims = graph.claimLog.state.value
-                        graph.garminNotifier.post(garminRuns.map { garminImportNotice(it, claims) }, graph.foreground)
+                        val notices = garmin.imported.map { garminImportNotice(it, claims) }
+                        graph.garminNotifier.post(notices, graph.foreground)
                     }
                     // Last month final: "November is final", once
                     val me = graph.identity.identity.value

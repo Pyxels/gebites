@@ -89,7 +89,7 @@ class AppGraph(
             clock = clock,
         )
 
-    /** "Garmin run imported", from the background job. */
+    /** "Garmin run imported" and "Garmin run skipped", from the background job. */
     val garminNotifier = GarminNotifier(context)
 
     /** Completed once the start-up loading of the claim log, sync file and runs is done; syncs wait for it. */

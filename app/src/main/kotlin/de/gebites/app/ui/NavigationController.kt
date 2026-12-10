@@ -65,6 +65,9 @@ interface NavigationHooks {
 
     fun closeImport()
 
+    /** The Import screen opens (from a notification; the land story and the cards over the map close with it). */
+    fun openImport()
+
     /** A run detail closed: its delete question and "Ran with someone?" go with it. */
     fun leftRunDetail()
 
@@ -141,6 +144,19 @@ class NavigationController(
 
     fun closeLandmarks() {
         mutableState.update { it.copy(landmarks = false) }
+    }
+
+    /**
+     * The Import screen from a skipped Garmin activity's notification: over everything, as [openLandmarksFromNotice]
+     * (every screen of [NavState] and history close), so Back returns to the map. Ignored before joining (First start).
+     */
+    fun openImportFromNotice() {
+        if (!joined()) return
+        history.close()
+        mutableState.value = NavState()
+        hooks.leftRunDetail()
+        hooks.leftMyRuns()
+        hooks.openImport()
     }
 
     /** The settings, opened from the leaderboard; Back returns there. */
