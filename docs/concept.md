@@ -356,7 +356,8 @@ with its own leaderboard.
 - My runs (from the settings): the runs on the phone with their status, with
   whom they are shared and "closed by hand"; tap a run for its detail: its
   track and land on the map, date, times, distance, duration, pace, loops,
-  land, source, status (with the reason when the server refused it), shared
+  land, source, status (with the reason when the server refused it, or
+  "Upload failed (500) · retrying later" while a failed upload waits), shared
   with, dispute, "Ran with someone?", "Close the loop" and the closed-by-hand
   line and dashed line back as on the summary, Delete (in red; the
   confirmation says what deleting does, a loop closed by hand going too).
@@ -449,7 +450,11 @@ with its own leaderboard.
   Firebase.
   On screen the app syncs every minute, backing off up to five minutes while
   syncs fail; the version and the players are pulled when due, not every
-  time.
+  time. A run whose upload the server answers with an error that is not a
+  final refusal (a 5xx, a proxy's 413) while the rest of the sync goes
+  through is sent again a minute later, then after twice as long each time
+  that happens, up to an hour, on screen and in the background; a sync asked
+  for by hand (the chip, a pull on the leaderboard) tries it at once.
 - Garmin import: with the player's own Garmin Personal API key the app asks
   Garmin Connect for new activities in the background job before its sync,
   when it comes on screen (at most every 10 minutes) and on Check now.

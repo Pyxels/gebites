@@ -44,6 +44,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.IOException
+import java.util.concurrent.atomic.AtomicBoolean
 
 /** Where the sync with the server stands. */
 sealed interface SyncStatus {
@@ -51,7 +52,10 @@ sealed interface SyncStatus {
 
     data object Running : SyncStatus
 
-    /** Syncs fail since [sinceMs], the last one for [reason]; the next sync tries again. */
+    /**
+     * Syncs fail since [sinceMs], the last one for [reason]; the next sync tries again, but for a run that waits after
+     * a failed upload ([UploadFailure]): that one a later sync, or the next one asked for by hand.
+     */
     data class Failed(
         val reason: SyncFailure,
         val sinceMs: Long,
@@ -78,12 +82,10 @@ enum class SyncFailure {
 
     companion object {
         /** The class of an [ApiError] (a 401 is [SyncStatus.Unauthorized], not a failure). */
-        fun of(e: ApiError): SyncFailure =
-            when {
-                e !is ApiError.Http -> Network
-                e.status >= SERVER_ERROR_MIN -> Server
-                else -> Refused
-            }
+        fun of(e: ApiError): SyncFailure = if (e is ApiError.Http) ofStatus(e.status) else Network
+
+        /** The class of an error answer with HTTP [status] (other than 401). */
+        fun ofStatus(status: Int): SyncFailure = if (status >= SERVER_ERROR_MIN) Server else Refused
 
         private const val SERVER_ERROR_MIN = 500
     }
@@ -314,15 +316,30 @@ class SyncEngine(
     private var failedSince: Long? = null
 
     /**
-     * Asks for a sync soon; requests while one is pending merge into one. [full] also asks for the server's version
-     * and the players, which a regular sync skips while they are fresh (see [syncOnce]).
+     * Asks for a sync soon; requests while one is pending merge into one. [full] is the sync the player asks for by
+     * hand (the chip, a pull on the leaderboard): it also asks for the server's version and the players, which a
+     * regular sync skips while they are fresh (see [syncOnce]), and it uploads every waiting run, also one that
+     * waits after a failed upload (see [uploadPending]).
      */
     fun requestSync(full: Boolean = false) {
-        if (full) wantFullSync()
+        if (full) {
+            wantFullSync()
+            uploadAllNow.set(true)
+        }
         signals.trySend(Unit)
     }
 
-    /** The next sync asks for everything (the app came on screen, Sync now). */
+    /**
+     * The player asked for a sync by hand: the next sync tries every pending run, whatever its [UploadFailure] says.
+     * Each sync takes the wish when its uploads start (see [uploadPending]), so one asked for while a sync runs holds
+     * for the sync after it.
+     */
+    private val uploadAllNow = AtomicBoolean(false)
+
+    /**
+     * The next sync asks for the version and the players too (the app came on screen, Sync now). Runs that wait after
+     * a failed upload keep waiting: only [requestSync] by hand ends that.
+     */
     fun wantFullSync() {
         versionAtMs = null
         playersAtMs = null
@@ -333,8 +350,10 @@ class SyncEngine(
      *
      * Runs upload oldest end first. A run the server refuses for good (its own codes `bad_run`, `run_conflict`,
      * `too_large`, `stale_import`) is marked rejected; any other error answer (a 5xx, or a proxy's page such as an
-     * HTML 413) keeps it pending for the next sync and the others still upload. The players and claims are pulled
-     * unless the server is unreachable or no longer knows this phone.
+     * HTML 413) keeps it pending and the others still upload. When the rest of the sync then gets through, such a
+     * run is uploaded again only after a wait that grows with each failure ([UploadFailure]), or when the player asks
+     * for a sync by hand. The players and claims are pulled unless the server is unreachable or no longer knows this
+     * phone.
      *
      * First the server's version is fetched ([checkVersion]) when due; while the server no longer serves this app
      * ([updateRequired]) nothing else happens: no uploads, no pulls. The check itself goes on (every sync then), so an
@@ -360,7 +379,7 @@ class SyncEngine(
         mutableStatus.value = SyncStatus.Running
         try {
             retryUnconfirmed(api)
-            val uploadFailure = uploadPending(api)
+            val uploads = uploadPending(api)
             pullClaims(api)
             // The landmarks before the links: a replay for new link events takes them along, so one sync that brings
             // both replays once
@@ -384,9 +403,12 @@ class SyncEngine(
             // Last, so a large report never holds up runs, claims or links; no answer only stops the sending
             feedback?.let { queue -> FeedbackSender.sendQueued(queue, clock()) { api.sendFeedback(it) } }
             mutableLastOk.value = clock()
-            // Runs still waiting on a server error: the chip says so, the next sync retries
+            // Runs still waiting on a server error: the chip says so, a later sync (or a tap on it) retries
             mutableStatus.value = SyncStatus.Idle
-            if (uploadFailure != null) failed(uploadFailure)
+            if (uploads.failure != null) {
+                keepUploadFailures(uploads.answered)
+                failed(uploads.failure)
+            }
         } catch (e: ApiError) {
             if (e is ApiError.Http && e.status == UNAUTHORIZED) {
                 mutableStatus.value = SyncStatus.Unauthorized
@@ -1066,7 +1088,8 @@ class SyncEngine(
     /**
      * The run [runId] is deleted (on the server, or it never got there): tombstone first (with its import source;
      * [serverConfirmed] false while the server may still hold it), then its upload status (a result is marked
-     * deleted, a refusal dropped, a closing answer too), then the file. Call under the mutex.
+     * deleted, a refusal dropped, a closing answer and the wait after a failed upload too), then the file. Call under
+     * the mutex.
      */
     @Throws(IOException::class)
     private fun forgetRun(
@@ -1076,10 +1099,11 @@ class SyncEngine(
         tombstones.add(runId, runStore.load(runId)?.sourceKey, serverConfirmed)
         syncStore.update { d ->
             val result = d.results[runId]
+            val rest = d.copy(closes = d.closes - runId, uploadFailures = d.uploadFailures - runId)
             if (result != null) {
-                d.copy(results = d.results + (runId to result.copy(deleted = true)), closes = d.closes - runId)
+                rest.copy(results = d.results + (runId to result.copy(deleted = true)))
             } else {
-                d.copy(rejected = d.rejected - runId, closes = d.closes - runId)
+                rest.copy(rejected = d.rejected - runId)
             }
         }
         runStore.delete(runId)
@@ -1187,55 +1211,118 @@ class SyncEngine(
     }
 
     /**
-     * Uploads every pending run; true when some stay pending on a server error. Throws [ApiError] for a network
-     * error or 401, which end the sync.
+     * What [uploadPending] left: the class of the [failure] when some runs stay pending on a server error, and the
+     * error answers of this sync by run id ([answered]), not written yet (see [keepUploadFailures]).
      */
-    private fun uploadPending(api: GebitesApi): SyncFailure? {
-        var failed: SyncFailure? = null
+    private class UploadsLeft(
+        val failure: SyncFailure?,
+        val answered: Map<String, UploadFailure>,
+    )
+
+    /**
+     * Uploads every pending run. Throws [ApiError] for a network error or 401, which end the sync.
+     *
+     * A run the server answered with an error that is not final is not sent again every minute (its whole track, up
+     * to a megabyte and more, for the same answer): it waits a minute after the first failure and twice as long after
+     * each more, up to an hour ([UploadFailure], kept in `sync.json` so the background job waits too). While it waits
+     * the sync still counts as failed, with the class of its last answer.
+     *
+     * A sync the player asked for by hand ([requestSync]) tries every run at once. The wish is taken here, so a run
+     * tried by hand is not owed another try, whatever happens to the runs after it; it is put back only when the sync
+     * ends (no answer, say) before any waiting run got its try.
+     */
+    private fun uploadPending(api: GebitesApi): UploadsLeft {
+        var failure: SyncFailure? = null
+        val answered = HashMap<String, UploadFailure>()
+        val byHand = uploadAllNow.getAndSet(false)
+        var owed = byHand
         val pending =
             syncStore.state.value
                 .pending(runStore.runs.value)
                 .sortedBy { it.endedAtMs }
-        for (run in pending) {
-            // Deleted, but the phone stopped half way (the file stayed): finish it, never upload it
-            if (tombstones.isDeleted(run.id)) {
-                try {
-                    forgetRun(run.id)
-                } catch (_: IOException) {
-                    // Not uploaded anyway; the next sync tries again
-                }
-                continue
-            }
-            try {
-                val result = api.uploadRun(run.toUpload())
-                syncStore.update { it.copy(results = it.results + (run.id to result)) }
-                // Deleted before (this phone lost its sync state, say): done, and it stays deleted here too
-                if (result.deleted) {
+        try {
+            for (run in pending) {
+                // Deleted, but the phone stopped half way (the file stayed): finish it, never upload it
+                if (tombstones.isDeleted(run.id)) {
                     try {
                         forgetRun(run.id)
                     } catch (_: IOException) {
-                        // It is done as far as uploads go; the list shows it as deleted
+                        // Not uploaded anyway; the next sync tries again
                     }
+                    continue
                 }
-            } catch (e: ApiError.Http) {
-                when {
-                    e.status == UNAUTHORIZED -> {
-                        throw e
+                val before = syncStore.state.value.uploadFailures[run.id]
+                val waiting = before?.takeIf { !it.isDue(clock()) }
+                if (waiting != null && !byHand) {
+                    // Not yet again; a run that failed in this sync says more about it than one that waits
+                    if (failure == null) failure = SyncFailure.ofStatus(waiting.status)
+                    continue
+                }
+                try {
+                    val result = api.uploadRun(run.toUpload())
+                    if (waiting != null) owed = false
+                    syncStore.update {
+                        it.copy(results = it.results + (run.id to result), uploadFailures = it.uploadFailures - run.id)
                     }
-
-                    // The server will never take this run: say so, and go on with the next
-                    e.code in REJECTED -> {
-                        syncStore.update { it.copy(rejected = it.rejected + (run.id to e.code)) }
+                    // Deleted before (this phone lost its sync state, say): done, and it stays deleted here too
+                    if (result.deleted) {
+                        try {
+                            forgetRun(run.id)
+                        } catch (_: IOException) {
+                            // It is done as far as uploads go; the list shows it as deleted
+                        }
                     }
-
-                    else -> {
-                        warn("Upload failed: ${e.status} ${e.code}")
-                        failed = SyncFailure.of(e)
-                    }
+                } catch (e: ApiError.Http) {
+                    if (waiting != null) owed = false
+                    val again = uploadRefused(run.id, e, before, early = waiting != null) ?: continue
+                    answered[run.id] = again
+                    failure = SyncFailure.of(e)
                 }
             }
+            owed = false
+        } finally {
+            if (owed) uploadAllNow.set(true)
         }
-        return failed
+        return UploadsLeft(failure, answered)
+    }
+
+    /**
+     * The server answered the upload of run [runId] with the error [e]. A 401 ends the sync (thrown on). A run the
+     * server will never take is marked rejected (null: nothing to wait for). Any other answer returns the
+     * [UploadFailure] to keep for it, after the one [before]: one more in a row, but a try by hand before the wait was
+     * over ([early]) only starts the same wait again, so impatient taps never push the next try further away.
+     */
+    private fun uploadRefused(
+        runId: String,
+        e: ApiError.Http,
+        before: UploadFailure?,
+        early: Boolean,
+    ): UploadFailure? {
+        if (e.status == UNAUTHORIZED) throw e
+        if (e.code in REJECTED) {
+            syncStore.update {
+                it.copy(rejected = it.rejected + (runId to e.code), uploadFailures = it.uploadFailures - runId)
+            }
+            return null
+        }
+        warn("Upload failed: ${e.status} ${e.code}")
+        val failures = if (early && before != null) before.failures else (before?.failures ?: 0) + 1
+        return UploadFailure(failures, clock(), e.status)
+    }
+
+    /**
+     * Keeps the error [answered] to this sync's uploads, now that the rest of the sync got through: the server is up,
+     * so the answers were about these runs, and each waits before its next upload. A sync whose pulls fail too (the
+     * whole server down behind its proxy) never gets here, and its runs upload again with the next sync, which
+     * [SyncPolling] spaces out. One write for all; when it fails the runs are only tried again sooner.
+     */
+    private fun keepUploadFailures(answered: Map<String, UploadFailure>) {
+        if (answered.isEmpty()) return
+        try {
+            syncStore.update { it.copy(uploadFailures = it.uploadFailures + answered) }
+        } catch (e: IOException) {
+            warn("Upload failures not kept", e)
+        }
     }
 
     /**

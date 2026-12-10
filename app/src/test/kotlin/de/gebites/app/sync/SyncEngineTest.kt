@@ -595,10 +595,12 @@ class SyncEngineTest {
         api.failUpload = { ApiError.Http(502, "http_502") }
         engine.syncOnce()
         assertEquals(SyncStatus.Failed(SyncFailure.Server, 10_000), engine.status.value)
-        now = 20_000
+        // Each try once the run's wait after the last error answer is over
+        now += UploadFailure.delayMs(1)
         api.failUpload = { ApiError.Http(403, "forbidden") }
         engine.syncOnce()
         assertEquals(SyncStatus.Failed(SyncFailure.Refused, 10_000), engine.status.value)
+        now += UploadFailure.delayMs(2)
         api.failUpload = { ApiError.Network(IOException("down")) }
         engine.syncOnce()
         assertEquals(SyncStatus.Failed(SyncFailure.Network, 10_000), engine.status.value)
@@ -646,6 +648,7 @@ class SyncEngineTest {
         engine.syncOnce()
         // Now the server's fault; still failing since the first one
         assertEquals(SyncStatus.Failed(SyncFailure.Server, 10_000), engine.status.value)
+        now += UploadFailure.FIRST_DELAY_MS
         api.failUpload = { null }
         engine.syncOnce()
         assertEquals(listOf("a", "b", "c"), api.uploaded)
@@ -708,6 +711,7 @@ class SyncEngineTest {
         // The pull still ran
         assertEquals(1, claimLog.lastSeq)
         assertEquals(api.players, syncStore.state.value.players)
+        now += UploadFailure.FIRST_DELAY_MS
         api.failUpload = { null }
         engine.syncOnce()
         assertEquals(listOf("b", "a"), api.uploaded)
@@ -729,6 +733,421 @@ class SyncEngineTest {
                 .pending(runStore.runs.value)
                 .map { it.id },
         )
+    }
+
+    private fun pendingIds() =
+        syncStore.state.value
+            .pending(runStore.runs.value)
+            .map { it.id }
+
+    /** Every upload fails with [error] from now on; counts the tries. */
+    private class Tries(
+        api: FakeApi,
+        error: ApiError = ApiError.Http(500, "internal"),
+    ) {
+        var count = 0
+
+        init {
+            api.failUpload = {
+                count++
+                error
+            }
+        }
+    }
+
+    @Test
+    fun aServerErrorIsNotUploadedAgainBeforeItsDelay() {
+        saveRun("a", 1_000)
+        val tries = Tries(api)
+        engine.syncOnce()
+        assertEquals(1, tries.count)
+        assertEquals(mapOf("a" to UploadFailure(1, 10_000, 500)), syncStore.state.value.uploadFailures)
+        // The regular syncs of the next minute leave it alone; the rest of the sync runs and it still counts as failed
+        now = 10_000 + UploadFailure.FIRST_DELAY_MS - 1
+        api.claims = listOf(claimOf(1))
+        engine.syncOnce()
+        assertEquals(1, tries.count)
+        assertEquals(1, claimLog.lastSeq)
+        assertEquals(now, engine.lastOkMs.value)
+        assertEquals(SyncStatus.Failed(SyncFailure.Server, 10_000), engine.status.value)
+        assertEquals(listOf("a"), pendingIds())
+        // A run saved meanwhile does not wait with it
+        saveRun("b", 2_000)
+        api.failUpload = { if (it == "a") ApiError.Http(500, "internal") else null }
+        engine.syncOnce()
+        assertEquals(listOf("b"), api.uploaded)
+        assertEquals(SyncStatus.Failed(SyncFailure.Server, 10_000), engine.status.value)
+        // A minute after the failure it is tried again
+        val later = Tries(api)
+        now = 10_000 + UploadFailure.FIRST_DELAY_MS
+        engine.syncOnce()
+        assertEquals(1, later.count)
+        assertEquals(UploadFailure(2, now, 500), syncStore.state.value.uploadFailures["a"])
+    }
+
+    @Test
+    fun theDelayDoublesWithEachFailureUpToAnHour() {
+        saveRun("a", 1_000)
+        val tries = Tries(api, ApiError.Http(413, "http_413"))
+        engine.syncOnce()
+        var failedAt = now
+        var failures = 1
+        for (minutes in listOf(1, 2, 4, 8, 16, 32, 60, 60)) {
+            now = failedAt + minutes * 60_000L - 1
+            engine.syncOnce()
+            assertEquals(failures, tries.count, "tried before $minutes min were over")
+            now = failedAt + minutes * 60_000L
+            engine.syncOnce()
+            failures++
+            assertEquals(failures, tries.count, "not tried after $minutes min")
+            failedAt = now
+        }
+        assertEquals(UploadFailure(9, failedAt, 413), syncStore.state.value.uploadFailures["a"])
+        assertEquals(SyncStatus.Failed(SyncFailure.Refused, 10_000), engine.status.value)
+        assertEquals(UploadFailure.FIRST_DELAY_MS, UploadFailure.delayMs(0))
+        assertEquals(UploadFailure.MAX_DELAY_MS, UploadFailure.delayMs(Int.MAX_VALUE))
+        // A clock set back to before the failure does not make it wait for that time to come again
+        now = failedAt - 1
+        engine.syncOnce()
+        assertEquals(failures + 1, tries.count)
+    }
+
+    @Test
+    fun aSyncByHandTriesEveryWaitingRunAtOnce() {
+        saveRun("a", 1_000)
+        saveRun("b", 2_000)
+        val tries = Tries(api, ApiError.Http(503, "http_503"))
+        engine.syncOnce()
+        assertEquals(2, tries.count)
+        now += 1_000
+        // Coming on screen asks for the version and the players, not for the uploads
+        engine.wantFullSync()
+        engine.syncOnce()
+        assertEquals(2, tries.count)
+        // The chip or a pull on the leaderboard: both again, whatever their delay. A failure then does not count as
+        // one more; the same wait starts again
+        engine.requestSync(full = true)
+        engine.syncOnce()
+        assertEquals(4, tries.count)
+        assertEquals(
+            mapOf("a" to UploadFailure(1, now, 503), "b" to UploadFailure(1, now, 503)),
+            syncStore.state.value.uploadFailures,
+        )
+        // Once: the regular sync after it waits again
+        engine.syncOnce()
+        assertEquals(4, tries.count)
+        api.failUpload = { null }
+        engine.requestSync(full = true)
+        engine.syncOnce()
+        assertEquals(listOf("a", "b"), api.uploaded)
+        assertEquals(SyncStatus.Idle, engine.status.value)
+    }
+
+    @Test
+    fun aSyncByHandWithoutAnAnswerTriesAgainOnceTheServerAnswers() {
+        saveRun("a", 1_000)
+        saveRun("b", 2_000)
+        Tries(api)
+        engine.syncOnce()
+        val waiting = syncStore.state.value.uploadFailures
+        assertEquals(setOf("a", "b"), waiting.keys)
+        now += 1_000
+        // No answer is not the server's error: nothing counts, and the sync ends as offline as before
+        api.failUpload = { ApiError.Network(IOException("down")) }
+        engine.requestSync(full = true)
+        engine.syncOnce()
+        assertEquals(SyncStatus.Failed(SyncFailure.Network, 10_000), engine.status.value)
+        assertEquals(waiting, syncStore.state.value.uploadFailures)
+        // "b" was never reached: the next sync still owes the player both
+        api.failUpload = { null }
+        engine.syncOnce()
+        assertEquals(listOf("a", "b"), api.uploaded)
+        assertEquals(SyncStatus.Idle, engine.status.value)
+    }
+
+    @Test
+    fun anUploadThatGoesThroughClearsItsFailures() {
+        saveRun("a", 1_000)
+        Tries(api)
+        engine.syncOnce()
+        now += UploadFailure.FIRST_DELAY_MS
+        api.failUpload = { null }
+        engine.syncOnce()
+        assertEquals(listOf("a"), api.uploaded)
+        assertEquals(SyncStatus.Idle, engine.status.value)
+        val stored = SyncStore(tmp.root).also { it.load() }.state.value
+        assertEquals(setOf("a"), stored.results.keys)
+        assertTrue(stored.uploadFailures.isEmpty())
+    }
+
+    @Test
+    fun aNewProcessWaitsToo() {
+        saveRun("a", 1_000)
+        val tries = Tries(api)
+        engine.syncOnce()
+        // The background job in a new process: nothing in memory, the sync data read from its file
+        val store = SyncStore(tmp.root) { now }.also { it.load() }
+        assertEquals(mapOf("a" to UploadFailure(1, 10_000, 500)), store.state.value.uploadFailures)
+        val cold =
+            SyncEngine(
+                identity,
+                { _, _ -> api },
+                runStore,
+                claimLog,
+                store,
+                tombstones,
+                { now },
+                CoroutineScope(Dispatchers.Unconfined),
+                Dispatchers.Unconfined,
+                notifier,
+            )
+        now = 10_000 + UploadFailure.FIRST_DELAY_MS - 1
+        cold.syncOnce()
+        assertEquals(1, tries.count)
+        assertEquals(SyncStatus.Failed(SyncFailure.Server, now), cold.status.value)
+        now = 10_000 + UploadFailure.FIRST_DELAY_MS
+        cold.syncOnce()
+        assertEquals(2, tries.count)
+        assertEquals(UploadFailure(2, now, 500), store.state.value.uploadFailures["a"])
+    }
+
+    @Test
+    fun syncDataFromBeforeUploadFailuresStillReads() {
+        File(tmp.root, "sync.json").writeText("""{"rejected":{"x":"bad_run"},"lastNotifiedSeq":7}""")
+        val data = SyncStore(tmp.root).also { it.load() }.state.value
+        assertEquals(mapOf("x" to "bad_run"), data.rejected)
+        assertEquals(7, data.lastNotifiedSeq)
+        assertTrue(data.uploadFailures.isEmpty())
+    }
+
+    @Test
+    fun aFinalRefusalRejectsAtOnceAlsoAfterAServerError() {
+        saveRun("a", 1_000)
+        saveRun("b", 2_000)
+        // "b" is refused for good at its first try, "a" after a 500
+        api.failUpload = { if (it == "a") ApiError.Http(500, "internal") else ApiError.Http(422, "bad_run") }
+        engine.syncOnce()
+        assertEquals(mapOf("b" to "bad_run"), syncStore.state.value.rejected)
+        assertEquals(setOf("a"), syncStore.state.value.uploadFailures.keys)
+        now += UploadFailure.FIRST_DELAY_MS
+        api.failUpload = { ApiError.Http(413, "too_large") }
+        engine.syncOnce()
+        assertEquals(mapOf("b" to "bad_run", "a" to "too_large"), syncStore.state.value.rejected)
+        assertTrue(
+            syncStore.state.value.uploadFailures
+                .isEmpty(),
+        )
+        assertTrue(pendingIds().isEmpty())
+        assertEquals(SyncStatus.Idle, engine.status.value)
+    }
+
+    @Test
+    fun deletingAWaitingRunForgetsItsFailures() {
+        saveRun("a", 1_000)
+        Tries(api)
+        engine.syncOnce()
+        assertEquals(setOf("a"), syncStore.state.value.uploadFailures.keys)
+        assertEquals(DeleteOutcome.Ok, runBlocking { engine.deleteRun("a") })
+        assertTrue(
+            syncStore.state.value.uploadFailures
+                .isEmpty(),
+        )
+        assertNull(runStore.load("a"))
+        engine.syncOnce()
+        assertEquals(SyncStatus.Idle, engine.status.value)
+    }
+
+    @Test
+    fun aServerErrorWhileThePullsFailTooCountsAgainstNoRun() {
+        saveRun("a", 1_000)
+        // The whole server is down behind its proxy: a 502 to the upload and to the pulls
+        val tries = Tries(api, ApiError.Http(502, "http_502"))
+        api.failClaims = { ApiError.Http(502, "http_502") }
+        engine.syncOnce()
+        assertEquals(1, tries.count)
+        assertEquals(SyncStatus.Failed(SyncFailure.Server, 10_000), engine.status.value)
+        assertTrue(
+            syncStore.state.value.uploadFailures
+                .isEmpty(),
+        )
+        // So the next sync tries the run again, and once the server is back it uploads at once
+        now += 1_000
+        engine.syncOnce()
+        assertEquals(2, tries.count)
+        assertTrue(
+            syncStore.state.value.uploadFailures
+                .isEmpty(),
+        )
+        now += 1_000
+        api.failClaims = { null }
+        api.failUpload = { null }
+        engine.syncOnce()
+        assertEquals(listOf("a"), api.uploaded)
+        assertEquals(SyncStatus.Idle, engine.status.value)
+    }
+
+    @Test
+    fun aServerErrorWhileThePullsGoThroughCountsAgainstTheRun() {
+        saveRun("a", 1_000)
+        saveRun("b", 2_000)
+        val tries = Tries(api, ApiError.Http(502, "http_502"))
+        api.failClaims = { ApiError.Http(502, "http_502") }
+        engine.syncOnce()
+        assertTrue(
+            syncStore.state.value.uploadFailures
+                .isEmpty(),
+        )
+        // The same answers, but the pulls work: the server is up, it is these runs it does not take
+        now += 1_000
+        api.failClaims = { null }
+        engine.syncOnce()
+        assertEquals(4, tries.count)
+        val kept = mapOf("a" to UploadFailure(1, now, 502), "b" to UploadFailure(1, now, 502))
+        assertEquals(kept, syncStore.state.value.uploadFailures)
+        assertEquals(
+            kept,
+            SyncStore(tmp.root)
+                .also { it.load() }
+                .state.value.uploadFailures,
+        )
+        now += 1_000
+        engine.syncOnce()
+        assertEquals(4, tries.count)
+        // A wait that is over and a try that fails while the pulls fail too: not one more, it stays due
+        now += UploadFailure.FIRST_DELAY_MS
+        api.failClaims = { ApiError.Http(502, "http_502") }
+        engine.syncOnce()
+        assertEquals(6, tries.count)
+        assertEquals(kept, syncStore.state.value.uploadFailures)
+        engine.syncOnce()
+        assertEquals(8, tries.count)
+    }
+
+    @Test
+    fun aRunTriedByHandIsNotSentAgainWhenALaterRunGetsNoAnswer() {
+        saveRun("a", 1_000)
+        Tries(api, ApiError.Http(413, "http_413"))
+        engine.syncOnce()
+        val waiting = mapOf("a" to UploadFailure(1, 10_000, 413))
+        assertEquals(waiting, syncStore.state.value.uploadFailures)
+        // One tap: "a" gets the proxy's 413 again, then "b" gets no answer, now and at every sync after it
+        saveRun("b", 2_000)
+        var triesOfA = 0
+        api.failUpload = {
+            if (it == "a") {
+                triesOfA++
+                ApiError.Http(413, "http_413")
+            } else {
+                ApiError.Network(IOException("timeout"))
+            }
+        }
+        now += 1_000
+        engine.requestSync(full = true)
+        engine.syncOnce()
+        assertEquals(1, triesOfA)
+        assertEquals(SyncStatus.Failed(SyncFailure.Network, 10_000), engine.status.value)
+        // "a" had its try by hand: the regular syncs after it leave its whole track alone again
+        repeat(3) {
+            now += 1_000
+            engine.syncOnce()
+        }
+        assertEquals(1, triesOfA)
+        assertEquals(waiting, syncStore.state.value.uploadFailures)
+    }
+
+    @Test
+    fun aFailedTryByHandKeepsTheLengthOfTheWait() {
+        saveRun("a", 1_000)
+        val tries = Tries(api)
+        engine.syncOnce()
+        now += UploadFailure.delayMs(1)
+        engine.syncOnce()
+        assertEquals(UploadFailure(2, now, 500), syncStore.state.value.uploadFailures["a"])
+        // Five impatient taps: each is a try, none makes the wait longer; it only starts again
+        repeat(5) {
+            now += 1_000
+            engine.requestSync(full = true)
+            engine.syncOnce()
+        }
+        assertEquals(7, tries.count)
+        assertEquals(UploadFailure(2, now, 500), syncStore.state.value.uploadFailures["a"])
+        val lastTap = now
+        now = lastTap + UploadFailure.delayMs(2) - 1
+        engine.syncOnce()
+        assertEquals(7, tries.count)
+        now = lastTap + UploadFailure.delayMs(2)
+        engine.syncOnce()
+        assertEquals(8, tries.count)
+        assertEquals(UploadFailure(3, now, 500), syncStore.state.value.uploadFailures["a"])
+    }
+
+    @Test
+    fun aTapWhileASyncRunsHoldsForTheSyncAfterIt() {
+        saveRun("a", 1_000)
+        Tries(api)
+        engine.syncOnce()
+        saveRun("b", 2_000)
+        var triesOfA = 0
+        api.failUpload = {
+            if (it == "a") {
+                triesOfA++
+                ApiError.Http(500, "internal")
+            } else {
+                // The player taps the chip while "b" uploads: this sync is past "a", which it left waiting
+                engine.requestSync(full = true)
+                null
+            }
+        }
+        now += 1_000
+        engine.syncOnce()
+        assertEquals(listOf("b"), api.uploaded)
+        assertEquals(0, triesOfA)
+        // The sync the tap asked for
+        engine.syncOnce()
+        assertEquals(1, triesOfA)
+        engine.syncOnce()
+        assertEquals(1, triesOfA)
+    }
+
+    @Test
+    fun aHalfDoneDeleteOfAWaitingRunForgetsItsFailures() {
+        saveRun("a", 1_000)
+        val tries = Tries(api)
+        engine.syncOnce()
+        assertEquals(setOf("a"), syncStore.state.value.uploadFailures.keys)
+        // The tombstone was written, then the app died before the sync data and the file followed
+        tombstones.add("a", null)
+        engine.syncOnce()
+        assertEquals(1, tries.count)
+        assertTrue(
+            syncStore.state.value.uploadFailures
+                .isEmpty(),
+        )
+        assertNull(runStore.load("a"))
+        assertEquals(SyncStatus.Idle, engine.status.value)
+    }
+
+    @Test
+    fun joiningAgainOrAnotherServerForgetsTheUploadFailures() {
+        saveRun("a", 1_000)
+        Tries(api)
+        engine.syncOnce()
+        assertEquals(setOf("a"), syncStore.state.value.uploadFailures.keys)
+        runBlocking { engine.rejoin() }
+        assertTrue(
+            syncStore.state.value.uploadFailures
+                .isEmpty(),
+        )
+        // Registering resets the sync data as well: the new server gets the run at once
+        syncStore.update { it.copy(uploadFailures = mapOf("a" to UploadFailure(5, now, 500))) }
+        api.failUpload = { null }
+        assertEquals(JoinResult.Joined, runBlocking { engine.register("http://server", "Ann", 0, "code") })
+        assertTrue(
+            syncStore.state.value.uploadFailures
+                .isEmpty(),
+        )
+        engine.syncOnce()
+        assertEquals(listOf("a"), api.uploaded)
     }
 
     @Test

@@ -8,6 +8,7 @@ import de.gebites.app.run.rectClaim
 import de.gebites.app.run.squareLoop
 import de.gebites.app.run.squareResumedAway
 import de.gebites.app.sync.SyncData
+import de.gebites.app.sync.UploadFailure
 import de.gebites.core.RecordedRun
 import de.gebites.core.api.ApiLimits
 import de.gebites.core.api.ClaimDto
@@ -239,6 +240,18 @@ class MyRunsTest {
         assertEquals(m2, taken.claimM2)
         // Too late to delete 8 days after the upload
         assertFalse(detail(run, data, claims, nowMs = now + 7 * DAY).deletable)
+    }
+
+    @Test
+    fun aRunWhoseUploadFailedSaysSoWhileItWaits() {
+        val data = SyncData(uploadFailures = mapOf("failed" to UploadFailure(2, now, 502)))
+        val runs = listOf(run("failed", now - DAY), run("new", now - DAY))
+        val rows = buildMyRuns(runs, data, state(emptyList()), now).associateBy { it.runId }
+        assertEquals(RunStatus.Pending, rows.getValue("failed").status)
+        assertEquals(502, rows.getValue("failed").uploadFailedStatus)
+        assertNull(rows.getValue("new").uploadFailedStatus)
+        assertEquals(502, detail(runs[0], data, state(emptyList())).uploadFailedStatus)
+        assertNull(detail(runs[1], data, state(emptyList())).uploadFailedStatus)
     }
 
     @Test

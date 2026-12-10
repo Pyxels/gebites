@@ -394,8 +394,12 @@ terms when you create the key, and do not share it.
 While the app is on screen it syncs every minute; when that fails (offline,
 the server down) the map's chip says "Sync failed · retrying" and the app
 waits longer between tries, up to five minutes, and tries again at once when
-the network comes back or the app comes on screen. Without an account there
-is no background sync.
+the network comes back or the app comes on screen. A run the server answers
+with an error (not a refusal for good) while the rest of the sync works shows
+as "Upload failed (500) · retrying later" in My runs: it is sent again a
+minute later, then after twice as long each time that happens, up to an hour.
+A tap on the chip or a pull on the leaderboard tries it at once. Without an
+account there is no background sync.
 
 The app asks whether it may send notifications once: at your first **Run**
 (before the location question; the run shows a notification and warns you if

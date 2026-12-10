@@ -100,7 +100,7 @@ private fun RunCard(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                RunPill(statusLabel(run.status))
+                RunPill(statusLabel(run.status, run.uploadFailedStatus))
                 if (run.sharedWith.isNotEmpty()) {
                     RunPill(stringResource(R.string.run_shared_with, ownerNames(run.sharedWith)))
                 }

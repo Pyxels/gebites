@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
@@ -298,9 +299,14 @@ private fun ColumnScope.DetailBody(
             color = colors.inkSecondary,
         )
     }
-    Row(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    // A FlowRow: the status of a failed upload is long, and next to "Health Connect" it needs a second line
+    FlowRow(
+        Modifier.padding(top = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
         RunPill(sourceLabel(detail.source))
-        RunPill(statusLabel(detail.status))
+        RunPill(statusLabel(detail.status, detail.uploadFailedStatus))
     }
     val closes = detail.close != null || detail.closing
     val actions: (@Composable RowScope.() -> Unit)? =

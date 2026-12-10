@@ -54,11 +54,50 @@ data class SyncData(
      * claim log is the truth once it holds the closing claim.
      */
     val closes: Map<String, CloseRunResult> = emptyMap(),
+    /**
+     * Pending runs whose upload the server answered with an error that is not final while the rest of the sync got
+     * through, by run id: each waits before it is uploaded again (see [UploadFailure]). Kept here so a background job
+     * in a new process waits too. A run leaves once it uploads, is refused for good or is deleted.
+     */
+    val uploadFailures: Map<String, UploadFailure> = emptyMap(),
 )
 
 /** The runs not yet uploaded: neither a result nor rejected. */
 fun SyncData.pending(runs: List<RecordedRun>): List<RecordedRun> =
     runs.filter { it.id !in results && it.id !in rejected }
+
+/**
+ * The server's last answer to a run's upload when it was an error that is not final (a 5xx, a proxy's page such as a
+ * 413 without a gebites code): its HTTP [status], when it came ([lastAtMs]) and how many count in a row ([failures];
+ * a try by hand before the wait was over does not count). The run stays pending, but its whole track is not sent
+ * again before [retryAtMs]; only a sync the player asks for by hand does not wait.
+ */
+@Serializable
+data class UploadFailure(
+    val failures: Int,
+    val lastAtMs: Long,
+    val status: Int,
+) {
+    /** When the run is uploaded again: [delayMs] after the last failure. */
+    val retryAtMs: Long get() = lastAtMs + delayMs(failures)
+
+    /** Whether the wait is over at [nowMs]; also when the clock was set back to before the failure. */
+    fun isDue(nowMs: Long): Boolean = nowMs >= retryAtMs || nowMs < lastAtMs
+
+    companion object {
+        const val FIRST_DELAY_MS = 60_000L
+        const val MAX_DELAY_MS = 60 * 60_000L
+
+        /** The wait after [failures] failures in a row: a minute after the first, twice as long after each more. */
+        fun delayMs(failures: Int): Long {
+            // 1, 2, 4 ... 32 minutes, then the cap; the shift is bounded so it cannot overflow
+            val factor = 1L shl (failures - 1).coerceIn(0, MAX_SHIFT)
+            return (FIRST_DELAY_MS * factor).coerceAtMost(MAX_DELAY_MS)
+        }
+
+        private const val MAX_SHIFT = 6
+    }
+}
 
 private const val FILE_NAME = "sync.json"
 

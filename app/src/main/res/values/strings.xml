@@ -287,6 +287,7 @@
     <string name="run_source_gpx">GPX file</string>
     <string name="run_source_health">Health Connect</string>
     <string name="run_status_pending">Waiting for upload</string>
+    <string name="run_status_upload_failed">Upload failed (%1$d) · retrying later</string>
     <string name="run_status_uploaded">Uploaded</string>
     <string name="run_status_rejected">Not accepted</string>
     <string name="run_status_deleted">Deleted</string>

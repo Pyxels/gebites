@@ -46,6 +46,8 @@ data class MyRunUi(
     val sharedWith: List<OwnerUi> = emptyList(),
     /** Its loop was closed by hand (rule 21): [claimM2] counts the land that added. */
     val closedByHand: Boolean = false,
+    /** The HTTP status of the server's error answer to its last upload while it waits for the next try; else null. */
+    val uploadFailedStatus: Int? = null,
 )
 
 /** "My runs": the saved runs, newest first, and the run whose delete waits for confirmation. */
@@ -103,6 +105,7 @@ fun buildMyRuns(
                         emptyList()
                     },
                 closedByHand = closing != null,
+                uploadFailedStatus = data.uploadFailures[run.id]?.status,
             )
         }
 
@@ -570,6 +573,8 @@ data class RunDetailUi(
     val heldNowM2: Double?,
     /** Opened by importing the run again: nothing new happened. */
     val alreadyImported: Boolean = false,
+    /** The HTTP status of the server's error answer to its last upload while it waits for the next try; else null. */
+    val uploadFailedStatus: Int? = null,
     /** Its loop was closed by hand (rule 21); [loops], [claimM2] and [land] count that in. */
     val closed: ClosedByHandUi? = null,
     /** "Close the loop" is offered (see [closeOffer]). */
@@ -817,6 +822,7 @@ fun buildRunDetail(
         source = sourceOf(run),
         status = status,
         rejectedCode = data.rejected[run.id],
+        uploadFailedStatus = data.uploadFailures[run.id]?.status,
         deletable = deletableOf(status, data.results[run.id], nowMs),
         deleting = deleting,
         facts = facts,

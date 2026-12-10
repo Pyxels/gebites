@@ -131,17 +131,27 @@ internal fun sourceLabel(source: RunSource): String =
         },
     )
 
-/** Where a run stands with the server, in words. */
+/**
+ * Where a run stands with the server, in words; a pending run whose last upload the server answered with an error
+ * ([uploadFailedStatus]) says so, with the HTTP status.
+ */
 @Composable
-internal fun statusLabel(status: RunStatus): String =
-    stringResource(
-        when (status) {
-            RunStatus.Pending -> R.string.run_status_pending
-            RunStatus.Uploaded -> R.string.run_status_uploaded
-            RunStatus.Rejected -> R.string.run_status_rejected
-            RunStatus.Deleted -> R.string.run_status_deleted
-        },
-    )
+internal fun statusLabel(
+    status: RunStatus,
+    uploadFailedStatus: Int?,
+): String =
+    if (status == RunStatus.Pending && uploadFailedStatus != null) {
+        stringResource(R.string.run_status_upload_failed, uploadFailedStatus)
+    } else {
+        stringResource(
+            when (status) {
+                RunStatus.Pending -> R.string.run_status_pending
+                RunStatus.Uploaded -> R.string.run_status_uploaded
+                RunStatus.Rejected -> R.string.run_status_rejected
+                RunStatus.Deleted -> R.string.run_status_deleted
+            },
+        )
+    }
 
 /** One owner land was taken from: badge, name and hectares. */
 @Composable
