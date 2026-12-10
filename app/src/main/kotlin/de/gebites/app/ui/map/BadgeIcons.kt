@@ -13,7 +13,7 @@ import de.gebites.app.ui.GROUP_COUNT_FROM
 import de.gebites.app.ui.OwnerGroupUi
 import de.gebites.app.ui.OwnerUi
 import de.gebites.app.ui.groupSegments
-import java.util.Locale
+import de.gebites.app.ui.initialOf
 
 private const val WHITE = 0xFFFFFFFF.toInt()
 
@@ -141,16 +141,8 @@ object BadgeIcons {
         fun sp(v: Float) = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, v, metrics)
 
         val color = owner.color
-        val text =
-            if (owner.isMe) {
-                ctx.getString(R.string.you)
-            } else {
-                owner.name
-                    ?.firstOrNull()
-                    ?.toString()
-                    ?.uppercase(Locale.getDefault())
-                    .orEmpty()
-            }
+        // The initial as everywhere else: a whole emoji or accented letter, never half of one
+        val text = if (owner.isMe) ctx.getString(R.string.you) else initialOf(owner.name.orEmpty())
         val textPaint =
             Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 typeface =

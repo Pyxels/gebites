@@ -2,6 +2,7 @@ package de.gebites.app.ui
 
 import de.gebites.core.PlayerPalette
 import de.gebites.core.api.PlayerDto
+import java.util.Locale
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -86,6 +87,23 @@ class OwnersTest {
         // An emoji of two UTF-16 units and a letter with a combining accent stay whole
         assertEquals("\uD83C\uDFC3", initialOf("\uD83C\uDFC3 runner"))
         assertEquals("E\u0301", initialOf("e\u0301lise"))
+        // So do a flag (two regional indicators, four units), an emoji with a skin tone, and emoji joined by a
+        // zero-width joiner, also right at the start of the name
+        assertEquals("\uD83C\uDDE9\uD83C\uDDEA", initialOf("\uD83C\uDDE9\uD83C\uDDEA Dora"))
+        assertEquals("\uD83D\uDC4B\uD83C\uDFFD", initialOf("\uD83D\uDC4B\uD83C\uDFFDhi"))
+        assertEquals("\uD83D\uDC69\u200D\uD83D\uDE80", initialOf("\uD83D\uDC69\u200D\uD83D\uDE80ada"))
+    }
+
+    @Test
+    fun initialsDoNotDependOnThePhonesLanguage() {
+        // Turkish upper-cases "i" to a dotted capital; an initial is the same on every phone
+        val before = Locale.getDefault()
+        try {
+            Locale.setDefault(Locale.forLanguageTag("tr-TR"))
+            assertEquals("I", initialOf("ines"))
+        } finally {
+            Locale.setDefault(before)
+        }
     }
 
     @Test

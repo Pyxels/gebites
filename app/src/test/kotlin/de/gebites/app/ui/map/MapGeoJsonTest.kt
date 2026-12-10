@@ -34,6 +34,8 @@ class MapGeoJsonTest {
         assertNotEquals(stripeImage(group("?")), stripeImage(group("Bob")))
         assertEquals(badgeImage(group("Bob")), badgeImage(group("Bob")))
         assertNotEquals(badgeImage(group("Bob")), stripeImage(group("Bob")))
+        // The look is the whole name, not the initial drawn: two emoji that share their first UTF-16 unit differ
+        assertNotEquals(badgeImage(group("\uD83C\uDFC3")), badgeImage(group("\uD83C\uDFC1")))
     }
 
     @Test

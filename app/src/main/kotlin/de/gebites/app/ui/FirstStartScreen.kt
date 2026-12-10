@@ -246,7 +246,7 @@ private fun BadgePreview(
         contentAlignment = Alignment.Center,
     ) {
         Text(
-            name.trim().take(1).uppercase(),
+            initialOf(name),
             style = boardText(18.sp, FontWeight.W900),
             color = player.badgeText,
         )
