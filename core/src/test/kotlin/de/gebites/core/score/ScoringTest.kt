@@ -209,6 +209,27 @@ class ScoringTest {
     }
 
     @Test
+    fun theBonusHeldIsTheLastScoredMinutes() {
+        val t =
+            listOf(
+                TimelineEntry(ms("2026-12-10T00:00:00Z"), mapOf("a" to HA), mapOf("a" to 20 * HA)),
+                // The minute in progress does not count yet
+                TimelineEntry(ms("2026-12-11T00:00:10Z"), mapOf("a" to HA)),
+            )
+        val row = Scoring.standings(t, dec, ms("2026-12-11T00:00:30Z")).rows.single()
+        assertEquals(HA, row.areaM2)
+        assertEquals(20 * HA, row.bonusM2)
+        assertEquals(
+            0.0,
+            Scoring
+                .standings(t, dec, ms("2026-12-11T00:01:00Z"))
+                .rows
+                .single()
+                .bonusM2,
+        )
+    }
+
+    @Test
     fun glueThroughWorldReplay() {
         val t1 = ms("2026-12-01T08:00:00Z")
         val t2 = ms("2026-12-02T17:30:00Z")

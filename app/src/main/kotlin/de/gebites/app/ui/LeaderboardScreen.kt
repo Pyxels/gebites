@@ -41,6 +41,8 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -49,6 +51,7 @@ import de.gebites.app.R
 import de.gebites.app.ui.theme.LocalGebitesColors
 import de.gebites.app.ui.theme.boardCard
 import de.gebites.app.ui.theme.boardText
+import kotlin.math.roundToLong
 
 private val SeasonCardShape = RoundedCornerShape(20.dp)
 private val OwnRowShape = RoundedCornerShape(14.dp)
@@ -319,13 +322,39 @@ private fun StandingRow(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            Text(
-                stringResource(R.string.ha_value, formatHa(standing.areaM2)),
-                style = boardText(12.sp, FontWeight.W700),
-                color = colors.inkSecondary,
-            )
+            LandLine(standing)
         }
         Points(standing.pointsTenths)
+    }
+}
+
+/**
+ * A row's land, "123 ha", and with landmarks held their bonus after it, "123 ha + 20" and a landmark icon (read out
+ * as "plus 20 ha from landmarks").
+ */
+@Composable
+private fun LandLine(standing: StandingUi) {
+    val colors = LocalGebitesColors.current
+    val style = boardText(12.sp, FontWeight.W700)
+    val land = stringResource(R.string.ha_value, formatHa(standing.areaM2))
+    if (standing.bonusM2 <= 0.0) {
+        Text(land, style = style, color = colors.inkSecondary)
+        return
+    }
+    val bonus = (standing.bonusM2 / M2_PER_HA).roundToLong().toString()
+    val spoken = stringResource(R.string.ha_with_landmarks_spoken, land, bonus)
+    Row(
+        Modifier.semantics(mergeDescendants = true) { contentDescription = spoken },
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(stringResource(R.string.ha_with_landmarks, land, bonus), style = style, color = colors.inkSecondary)
+        Spacer(Modifier.width(3.dp))
+        Icon(
+            painterResource(R.drawable.ic_landmark_tower),
+            contentDescription = null,
+            modifier = Modifier.size(12.dp),
+            tint = colors.inkSecondary,
+        )
     }
 }
 

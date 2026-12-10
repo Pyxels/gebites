@@ -19,7 +19,10 @@ import kotlin.math.floor
 import kotlin.math.log10
 import kotlin.math.pow
 
-/** One leaderboard row as shown; [areaM2] is the land now (current season) or at season end (past season). */
+/**
+ * One leaderboard row as shown; [areaM2] is the land now (current season) or at season end (past season), [bonusM2]
+ * the landmark bonus held then.
+ */
 @Immutable
 data class StandingUi(
     val rank: Int,
@@ -27,6 +30,7 @@ data class StandingUi(
     /** Points as shown, in tenths (see [formatPoints]). */
     val pointsTenths: Long,
     val areaM2: Double,
+    val bonusM2: Double = 0.0,
 )
 
 /**
@@ -91,7 +95,7 @@ fun buildScoreUi(
     fun Standings.toUi() =
         SeasonUi(
             season,
-            rows.map { StandingUi(it.rank, resolve(it.playerId), it.shownTenths, it.areaM2) },
+            rows.map { StandingUi(it.rank, resolve(it.playerId), it.shownTenths, it.areaM2, it.bonusM2) },
             final,
             provisional,
         )
@@ -160,9 +164,8 @@ private const val GRAPH_MIN_MINUTES = 5L
  * for land, with land at some time), and mine always; null while it is under [GRAPH_MIN_MINUTES] old or nobody has
  * any. The points are summed as [Scoring.standings] sums them, the landmark bonus included: a claim (or an approval)
  * counts from the minute it landed in, the minute in progress not yet. The land is the area held plus
- * [de.gebites.core.landmark.LANDMARK_HA] per landmark held, in hectares, from the same minutes; its last value is the
- * land after every claim so far, the minute in progress included (unlike the standings rows, which show the area
- * alone as of the last whole minute).
+ * [de.gebites.core.landmark.LANDMARK_HA] per landmark held, in hectares, from the same minutes; it ends at the land of
+ * the last scored minute, as the standings rows show it.
  */
 fun seasonGraph(
     timeline: List<TimelineEntry>,
@@ -199,12 +202,8 @@ fun seasonGraph(
             points[j][i + 1] = held[j] / M2_MINUTES_PER_POINT
         }
     }
-    // The land now: after every claim so far, the minute in progress too
-    val last = timeline.lastOrNull()
-    owners.forEachIndexed { j, owner ->
-        land[j][minutes.lastIndex] =
-            if (last == null) 0.0 else ((last.areas[owner.id] ?: 0.0) + (last.bonusM2[owner.id] ?: 0.0)) / M2_PER_HA
-    }
+    // The land of the last scored minute holds to the end, as the standings rows show it
+    for (row in land) row[minutes.lastIndex] = row[minutes.lastIndex - 1]
     val values = if (kind == GraphKind.LAND) land else points
     val top = values.maxOfOrNull { it.max() } ?: 0.0
     if ((points.maxOfOrNull { it.last() } ?: 0.0) <= 0.0 || top <= 0.0) return null

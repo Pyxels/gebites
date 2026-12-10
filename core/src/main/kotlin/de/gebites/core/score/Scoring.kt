@@ -13,7 +13,8 @@ private const val POINTS_EPSILON = 1e-6
 const val DECIMAL_POINTS_BELOW = 10
 
 /**
- * One player's place in a season: [areaM2] is the land held in the last scored minute (no landmark bonus).
+ * One player's place in a season: [areaM2] is the land held in the last scored minute (no landmark bonus), [bonusM2]
+ * the landmark bonus they held then (see [TimelineEntry.bonusM2]).
  * [shownTenths] is the score as shown, in tenths of a point: floored to 0.1 below [DECIMAL_POINTS_BELOW] points, else
  * to whole points.
  */
@@ -23,6 +24,7 @@ data class Standing(
     val points: Long,
     val exactPoints: Double,
     val areaM2: Double,
+    val bonusM2: Double = 0.0,
     val shownTenths: Long = shownTenths(exactPoints),
 )
 
@@ -65,12 +67,14 @@ object Scoring {
         val hi = minOf(seasonEnd, now)
         val acc = HashMap<String, Double>()
         var lastArea: Map<String, Double> = emptyMap()
+        var lastBonus: Map<String, Double> = emptyMap()
         if (hi > lo) {
             val minutes = effectiveMinutes(timeline)
             for (k in timeline.indices) {
                 val mk = minutes[k]
                 if (mk >= hi) break
                 lastArea = timeline[k].areas
+                lastBonus = timeline[k].bonusM2
                 val a = maxOf(mk, lo)
                 val b = if (k + 1 < timeline.size) minOf(minutes[k + 1], hi) else hi
                 if (b <= a) continue
@@ -85,7 +89,7 @@ object Scoring {
         val unranked =
             ids.map { p ->
                 val exact = (acc[p] ?: 0.0) / M2_MINUTES_PER_POINT
-                Standing(p, 0, floor(exact + POINTS_EPSILON).toLong(), exact, lastArea[p] ?: 0.0)
+                Standing(p, 0, floor(exact + POINTS_EPSILON).toLong(), exact, lastArea[p] ?: 0.0, lastBonus[p] ?: 0.0)
             }
         val sorted =
             unranked.sortedWith(

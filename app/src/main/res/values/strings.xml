@@ -8,6 +8,8 @@
     <string name="back">Back</string>
     <string name="points_unit">pts</string>
     <string name="ha_unit">ha</string>
+    <string name="ha_with_landmarks">%1$s + %2$s</string>
+    <string name="ha_with_landmarks_spoken">%1$s plus %2$s ha from landmarks</string>
     <string name="standings_land_graph">Land this month per player, landmarks counted as 20 ha each. Touch to see everyone\'s land at that time.</string>
     <string name="graph_points">Points</string>
     <string name="graph_land">Land</string>

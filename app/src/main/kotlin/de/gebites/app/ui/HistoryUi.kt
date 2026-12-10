@@ -113,5 +113,5 @@ fun historyStrip(
     val players = playerIds + listOfNotNull(meId)
     val standings = Scoring.standings(timeline, Season.of(atMs), atMs, players = players)
     val rows = standings.rows.filter { it.playerId == meId || it.exactPoints > 0 || it.areaM2 > 0 }
-    return stripOf(rows.map { StandingUi(it.rank, resolve(it.playerId), it.shownTenths, it.areaM2) }, meId)
+    return stripOf(rows.map { StandingUi(it.rank, resolve(it.playerId), it.shownTenths, it.areaM2, it.bonusM2) }, meId)
 }

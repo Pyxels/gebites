@@ -339,6 +339,8 @@ with its own leaderboard.
   month; touching or dragging shows everyone's points at that time, most
   first. A Points | Land switch shows instead everyone's land in hectares over
   the month (in steps, each landmark held counted as 20 ha), the same way.
+  Each row shows its land, with landmarks held as "123 ha + 20" and a
+  landmark icon.
   It is hidden while nobody has points yet or the month is minutes old.
   Past months (last month marked
   "provisional" until it is final), a button to the settings. Opened from the

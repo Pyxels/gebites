@@ -9,6 +9,7 @@ import de.gebites.core.territory.TimelineEntry
 import java.time.Instant
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -236,7 +237,7 @@ class ScoreUiTest {
                     mapOf("me" to 5_000.0, "a" to 35_000.0),
                     mapOf("a" to LANDMARK_M2),
                 ),
-                // c claims in the minute in progress: no points yet, but land now
+                // c claims in the minute in progress: not counted yet, in the graph as in the rows
                 TimelineEntry(
                     start + 4 * day + hour + 20_000,
                     mapOf("me" to 5_000.0, "a" to 35_000.0, "c" to 20_000.0),
@@ -253,12 +254,18 @@ class ScoreUiTest {
         // Each value holds from its time on, in ha, the landmark counted as LANDMARK_HA
         assertEquals(listOf(0.0, 1.0, 1.0 + LANDMARK_HA, 0.5, 0.5), lines.getValue("me"))
         assertEquals(listOf(0.0, 3.0, 3.0, 3.5 + LANDMARK_HA, 3.5 + LANDMARK_HA), lines.getValue("a"))
-        // Land in the minute in progress shows at the end, as the standings rows show it
-        assertEquals(listOf(0.0, 0.0, 0.0, 0.0, 2.0), lines.getValue("c"))
+        // The end is the land of the last scored minute, as the rows show it: c is not on it yet
+        assertFalse("c" in lines)
+        for (row in score.current.rows.filter { it.owner.id in lines }) {
+            assertEquals((row.areaM2 + row.bonusM2) / 10_000, lines.getValue(row.owner.id).last(), 1e-9)
+        }
+        val rows = score.current.rows.associateBy { it.owner.id }
+        assertEquals(LANDMARK_M2, rows.getValue("a").bonusM2)
+        assertEquals(0.0, rows.getValue("me").bonusM2)
         // No interpolation: the value until the next step
         assertEquals(1.0, graph.valuesAt(start + day).first { it.first.id == "me" }.second, 1e-9)
         assertEquals(1.0 + LANDMARK_HA, graph.valuesAt(start + day + hour).first { it.first.id == "me" }.second, 1e-9)
-        assertEquals(listOf("a", "c", "me"), graph.valuesAt(now).map { it.first.id })
+        assertEquals(listOf("a", "me"), graph.valuesAt(now).map { it.first.id })
         assertTrue(graph.yTicks.last() >= 3.5 + LANDMARK_HA)
     }
 
