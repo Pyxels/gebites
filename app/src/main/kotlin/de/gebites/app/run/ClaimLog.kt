@@ -64,12 +64,26 @@ class ClaimState(
 }
 
 /**
+ * A claim or link event of the server that the phone cannot replay ([cause] says why): the log took none of it, so
+ * the next sync asks for the same again. An [IOException], as a file that cannot be written is: either way the log
+ * did not take what the server sent, and whoever pulls into the log handles both the same.
+ */
+class ReplayFailedException(
+    message: String,
+    cause: RuntimeException,
+) : IOException(message, cause)
+
+/**
  * The phone's copy of the server's claim log in `claims.json` under [filesDir]: claims are only ever appended as the
  * server hands them out ([append]), in seq order, and replayed with core into the territory. The phone never claims
  * itself (rule 7). The link events (disputes and joins of joint runs, deleted runs) live in `links.json`
  * ([addLinkEvents]); they change the past, so a new one replays everything. The approved [landmarks] (kept with the
  * sync data) add to the scores: the log replays with them, and again when they change ([refreshLandmarks]; a replay
  * for link events takes them along). Blocking; call it off the main thread.
+ *
+ * The files only ever hold what the world took: a claim is applied before it is written, link events are replayed
+ * before they are written. So the world and the published state are always the replay of what is held, [lastSeq] and
+ * [lastLinkSeq] never pass a claim or event the phone could not replay, and the next sync asks for it again.
  */
 class ClaimLog(
     filesDir: File,
@@ -113,8 +127,9 @@ class ClaimLog(
         }
 
     /**
-     * Reads and replays the log, once. An unreadable file is renamed aside (the next sync fetches it all again); an
-     * unreadable `links.json` too, and the claims replay without it until the sync brings the events back.
+     * Reads and replays the log, once. An unreadable file, or one that does not replay, is renamed aside (the next
+     * sync fetches it all again); an unreadable `links.json` too, and the claims replay without it until the sync
+     * brings the events back.
      */
     @Synchronized
     fun load() {
@@ -131,43 +146,78 @@ class ClaimLog(
         }
         if (file.isFile) {
             try {
-                val read = GebitesJson.decodeFromString(serializer, file.readText())
-                val replayed = World.replay(read, links, CHECKPOINTS, scored)
-                claims = read.sortedBy { it.seq }
-                world = replayed
+                claims = GebitesJson.decodeFromString(serializer, file.readText()).sortedBy { it.seq }
             } catch (_: IOException) {
                 setAside()
             } catch (_: RuntimeException) {
-                // Broken JSON, a seq out of order, or geometry JTS cannot handle
+                // Broken JSON
                 setAside()
             }
         }
-        // Without claims the world still needs the events, for the claims appended later
-        if (claims.isEmpty()) world = World.replay(emptyList(), links, CHECKPOINTS, scored)
+        replayHeld()
         if (claims.isNotEmpty() || links.isNotEmpty() || scored.isNotEmpty()) publish()
         loaded = true
     }
 
+    /**
+     * The world anew from exactly what is held: the claims, the link events and the landmarks it was last built with.
+     * Claims that do not replay (a seq twice, geometry JTS cannot handle) are set aside as an unreadable file is, and
+     * the world starts without them. Not published.
+     */
+    private fun replayHeld() {
+        if (claims.isNotEmpty()) {
+            try {
+                world = World.replay(claims, links, CHECKPOINTS, scored)
+                return
+            } catch (_: RuntimeException) {
+                setAside()
+                claims = emptyList()
+            }
+        }
+        // Without claims the world still needs the events, for the claims appended later
+        world = World.replay(emptyList(), links, CHECKPOINTS, scored)
+    }
+
     private fun setAside() {
-        broken = !file.renameTo(File(file.parentFile, "$FILE_NAME.corrupt-${clock()}"))
+        broken = !moveAside(file)
     }
 
     private fun setLinksAside() {
         links = emptyList()
-        if (!linksFile.renameTo(File(linksFile.parentFile, "$LINKS_FILE_NAME.corrupt-${clock()}"))) linksFile.delete()
+        if (!moveAside(linksFile)) linksFile.delete()
+    }
+
+    /**
+     * Renames [target] to `<name>.corrupt-<ms>`; false when that failed. Only this newest copy is kept: older ones of
+     * the same file are deleted, so a file set aside again and again never fills the phone.
+     */
+    private fun moveAside(target: File): Boolean {
+        val prefix = "${target.name}.corrupt-"
+        val copy = File(target.parentFile, prefix + clock())
+        if (!target.renameTo(copy)) return false
+        target.parentFile
+            ?.listFiles { _, name -> name.startsWith(prefix) && name != copy.name }
+            ?.forEach { it.delete() }
+        return true
     }
 
     /**
      * Appends a page of the server's claims: those at or below [lastSeq] are dropped (already held), the rest are
-     * written to the file once (without the land of those retracted by an event held already), then replayed and
-     * published.
+     * applied to the world one by one (without the land of those retracted by an event held already), then written to
+     * the file once and published.
+     *
+     * A claim that does not apply ends the page with a [ReplayFailedException]: the claims before it are kept, it and
+     * those after it are not, so [lastSeq] stays before it and the next sync asks for it again. When the file cannot
+     * be written nothing of the page is kept. Either way the world is replayed from what is held, so it is never left
+     * partly applied or ahead of the file.
      */
     @Synchronized
     @Throws(IOException::class)
     fun append(page: List<ClaimDto>) {
         load()
         if (broken) throw IOException("$file is unreadable and could not be moved aside")
-        val last = claims.lastOrNull()?.seq ?: 0
+        val held = claims
+        val last = held.lastOrNull()?.seq ?: 0
         val gone = LinkEvents.retracted(links)
         val fresh =
             page
@@ -176,16 +226,45 @@ class ClaimLog(
                 .distinctBy { it.seq }
                 .map { blankIf(it, gone) }
         if (fresh.isEmpty()) return
-        write(file, serializer, claims + fresh)
-        claims = claims + fresh
-        fresh.forEach(world::apply)
+        // Applied before anything is written: a claim in the file is one the next sync no longer asks for
+        val applied = ArrayList<ClaimDto>(fresh.size)
+        var failure: IOException? = null
+        try {
+            for (c in fresh) {
+                world.apply(c)
+                applied += c
+            }
+        } catch (e: RuntimeException) {
+            // Geometry JTS cannot handle, a claim over the size limits, a replay this app version gets wrong
+            failure = ReplayFailedException("claim ${fresh[applied.size].seq} does not apply", e)
+        }
+        if (applied.isNotEmpty()) {
+            try {
+                write(file, serializer, held + applied)
+                claims = held + applied
+            } catch (e: IOException) {
+                failure = e
+            }
+        }
+        if (failure != null) {
+            // The world is partly applied (the claim that threw) or ahead of the file (the write): anew from what is
+            // held. Published only when claims were kept: otherwise the published state is that replay already, and
+            // a claim that fails at every sync would have every reader of the state work again each time
+            replayHeld()
+            if (claims !== held) publish()
+            throw failure
+        }
         publish()
     }
 
     /**
-     * Adds the server's link events: those already held (by seq) are dropped, the rest are written, then the whole
-     * log is replayed from the start (an event changes the past) and published. An event for a claim not held yet
-     * is kept and applies when the claim arrives. A retracted claim's land is dropped from the file (see [append]).
+     * Adds the server's link events: those already held (by seq) are dropped, with the rest the whole log is replayed
+     * from the start (an event changes the past), then they are written and the replay is published. An event for a
+     * claim not held yet is kept and applies when the claim arrives. A retracted claim's land is dropped from the
+     * file (see [append]).
+     *
+     * A replay that throws ends in a [ReplayFailedException] and leaves the files, the log and the published state as
+     * they were: [lastLinkSeq] stays, and the next sync asks for the same events again.
      */
     @Synchronized
     @Throws(IOException::class)
@@ -195,20 +274,36 @@ class ClaimLog(
         val fresh = events.filter { it.seq !in known }.distinctBy { it.seq }
         if (fresh.isEmpty()) return
         val all = (links + fresh).sortedBy { it.seq }
-        // A deleted run's land is nobody's business any more: kept here without it, as the server serves it. First,
-        // so a failure in between leaves the claim marked (skipped) rather than readable
+        val held = claims
         val gone = LinkEvents.retracted(all)
-        val blanked = claims.map { blankIf(it, gone) }
-        if (blanked != claims) {
-            write(file, serializer, blanked)
-            claims = blanked
-        }
-        write(linksFile, linksSerializer, all)
-        links = all
-        // The landmarks as they are now, so a sync that brings both replays once; taken only once the replay went
-        // through, so a replay that throws is tried again by the next refresh
+        val blanked = held.map { blankIf(it, gone) }
+        // Replayed before anything is written: events in the file are events the next sync no longer asks for. With
+        // the landmarks as they are now, so a sync that brings both replays once; they are taken with the replay
         val next = landmarks()
-        world = replay(claims, links, next)
+        val replayed =
+            try {
+                replay(blanked, all, next)
+            } catch (e: RuntimeException) {
+                throw ReplayFailedException("the log does not replay with link events ${fresh.map { it.seq }}", e)
+            }
+        try {
+            // A deleted run's land is nobody's business any more: kept here without it, as the server serves it.
+            // First, so a failure in between leaves the claim marked (skipped) rather than readable
+            if (blanked != held) {
+                write(file, serializer, blanked)
+                claims = blanked
+            }
+            write(linksFile, linksSerializer, all)
+        } catch (e: IOException) {
+            // In between: the claims are held without the land, the events are not. The world as that replays
+            if (claims !== held) {
+                replayHeld()
+                publish()
+            }
+            throw e
+        }
+        links = all
+        world = replayed
         scored = next
         publish()
     }

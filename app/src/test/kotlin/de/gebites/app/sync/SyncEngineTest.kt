@@ -39,8 +39,11 @@ import de.gebites.core.api.RunUpload
 import de.gebites.core.api.UploadResult
 import de.gebites.core.api.VersionDto
 import de.gebites.core.geo.LocalProjection
+import de.gebites.core.geo.MAX_CLAIM_POLYGONS
 import de.gebites.core.landmark.LANDMARK_M2
 import de.gebites.core.landmark.Landmarks
+import de.gebites.core.territory.CheckpointPolicy
+import de.gebites.core.territory.World
 import de.gebites.core.version.AppVersion
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -395,11 +398,21 @@ class SyncEngineTest {
     private val me = Identity("http://server", "p1", "tok", "Ann", 0)
     private val identity = FakeIdentity(me)
     private val runStore by lazy { RunStore(tmp.root) }
+
+    /** True makes every replay of the whole log fail, as link events the phone cannot replay do. */
+    private var failReplay = false
     private val claimLog by lazy {
-        ClaimLog(tmp.root, {
-            syncStore.load()
-            Landmarks.scored(syncStore.state.value.landmarks)
-        }) { now }
+        ClaimLog(
+            tmp.root,
+            {
+                syncStore.load()
+                Landmarks.scored(syncStore.state.value.landmarks)
+            },
+            { c, l, points ->
+                check(!failReplay) { "cannot replay" }
+                World.replay(c, l, CheckpointPolicy(), points)
+            },
+        ) { now }
     }
     private val syncStore by lazy { SyncStore(tmp.root) { now } }
     private val tombstones by lazy { Tombstones(tmp.root) { now } }
@@ -623,6 +636,70 @@ class SyncEngineTest {
         assertTrue(
             claimLog.state.value.territory
                 .areaM2("p2") > 0,
+        )
+    }
+
+    @Test
+    fun aClaimThePhoneCannotReplayFailsEverySyncAndIsAskedForAgain() {
+        // Claim 2 has more polygons than core takes
+        val bad = ClaimDto(2, "p2", "r2", 2_000, List(MAX_CLAIM_POLYGONS + 1) { emptyList() })
+        val third = claimOf(3, squareLoop(50.2))
+        api.claims = listOf(claimOf(1), bad, third)
+        engine.syncOnce()
+        assertEquals(SyncStatus.Failed(SyncFailure.Unexpected, 10_000), engine.status.value)
+        assertNull(engine.lastOkMs.value)
+        // The claim before it is kept, none after it
+        assertEquals(1L, claimLog.lastSeq)
+        // Not once: every sync asks for the claims after the last one that applied, and fails on the same one
+        now = 20_000
+        engine.syncOnce()
+        engine.syncOnce()
+        assertEquals(listOf(0L, 1L, 1L), api.claimCalls)
+        assertEquals(SyncStatus.Failed(SyncFailure.Unexpected, 10_000), engine.status.value)
+        assertEquals(1L, claimLog.lastSeq)
+        // A new log on the same files starts where this one stands: nothing is set aside, nothing fetched twice
+        val restarted = ClaimLog(tmp.root).also { it.load() }
+        assertEquals(1L, restarted.lastSeq)
+        assertTrue(
+            tmp.root
+                .list()
+                .orEmpty()
+                .none { ".corrupt-" in it },
+        )
+        // Once it applies (an app update that can replay it), the sync goes through from there
+        api.claims = listOf(claimOf(1), claimOf(2, squareLoop(50.3), playerId = "p2"), third)
+        engine.syncOnce()
+        assertEquals(listOf(0L, 1L, 1L, 1L), api.claimCalls)
+        assertEquals(SyncStatus.Idle, engine.status.value)
+        assertEquals(3L, claimLog.lastSeq)
+    }
+
+    @Test
+    fun linkEventsThePhoneCannotReplayFailEverySyncButNotTheCallThatBroughtThem() {
+        api.claims = listOf(claimOf(1))
+        bobRunsWithMe()
+        engine.syncOnce()
+        assertEquals(SyncStatus.Idle, engine.status.value)
+        // The server voids the link, but the log does not replay with the event
+        failReplay = true
+        assertEquals(DisputeOutcome.Ok, runBlocking { engine.dispute(2) })
+        assertEquals(0L, claimLog.lastLinkSeq)
+        assertEquals(1, claimLog.state.value.groups.size)
+        // The sync that follows asks for the event again and says so, every time
+        engine.syncOnce()
+        engine.syncOnce()
+        assertEquals(listOf(0L, 0L, 0L, 0L), api.linkCalls)
+        assertEquals(SyncStatus.Failed(SyncFailure.Unexpected, 10_000), engine.status.value)
+        assertEquals(0L, claimLog.lastLinkSeq)
+        assertFalse(File(tmp.root, "links.json").exists())
+        // Once it replays, the event is taken
+        failReplay = false
+        engine.syncOnce()
+        assertEquals(SyncStatus.Idle, engine.status.value)
+        assertEquals(1L, claimLog.lastLinkSeq)
+        assertTrue(
+            claimLog.state.value.groups
+                .isEmpty(),
         )
     }
 

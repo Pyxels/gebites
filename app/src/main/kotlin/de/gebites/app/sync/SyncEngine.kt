@@ -299,7 +299,8 @@ class SyncEngine(
         } catch (e: CancellationException) {
             throw e
         } catch (e: RuntimeException) {
-            // A bug or a claim the phone cannot replay: said in the chip, the next signal tries again
+            // A bug, or the log does not replay with a newly approved landmark (the claim log takes it only once it
+            // does): said in the chip, the next sync tries again
             warn("Sync failed", e)
             failed(SyncFailure.Unexpected)
         }
@@ -417,7 +418,8 @@ class SyncEngine(
                 failed(SyncFailure.of(e))
             }
         } catch (e: IOException) {
-            // The phone's own files: nothing the server can help with, try again next time
+            // The phone's own files, or a claim or link event the phone cannot replay: the claim log kept nothing of
+            // what failed, so the next sync asks for the same again, and fails again for as long as it does not apply
             warn("Sync failed on the phone's files", e)
             failed(SyncFailure.Unexpected)
         } finally {
@@ -477,7 +479,10 @@ class SyncEngine(
     fun updateRequired(): Boolean =
         appVersion != null && versionVerdict(appVersion, syncStore.state.value.serverVersion) is Verdict.UpdateRequired
 
-    /** Pulls the claims after the last one held, page by page. */
+    /**
+     * Pulls the claims after the last one held, page by page. A claim the phone cannot replay ends the pull with an
+     * [IOException]: the log keeps the claims before it and stays there, so every pull asks for it again.
+     */
     private fun pullClaims(api: GebitesApi) {
         do {
             val page = api.claims(claimLog.lastSeq, ApiLimits.CLAIMS_PAGE)
@@ -492,14 +497,17 @@ class SyncEngine(
         } catch (_: ApiError) {
             // The next sync
         } catch (_: IOException) {
-            // The same
+            // The same, also for a claim the phone cannot replay: the sync that follows asks for it again and says so
         } catch (e: RuntimeException) {
-            // A claim the phone cannot replay: the sync that follows says so
+            // A bug: the sync that follows says so
             warn("Claims after closing a run", e)
         }
     }
 
-    /** Pulls the link events (disputes of joint runs) after the last one held; an older server has none (404). */
+    /**
+     * Pulls the link events (disputes of joint runs) after the last one held; an older server has none (404). Events
+     * the log does not replay with end the pull with an [IOException] and are not kept: every pull asks for them again.
+     */
     private fun pullLinks(api: GebitesApi) {
         do {
             val page =
@@ -741,7 +749,7 @@ class SyncEngine(
         } catch (_: ApiError) {
             // The next sync
         } catch (_: IOException) {
-            // The same
+            // The same; events the log does not replay with are asked for again there, and it says so
         }
     }
 
@@ -859,7 +867,7 @@ class SyncEngine(
                     } catch (_: ApiError) {
                         // The next sync pulls them
                     } catch (_: IOException) {
-                        // The same
+                        // The same; events the log does not replay with are asked for again there, and it says so
                     }
                     notifier.cancelShared(noticeSeq ?: claimSeq)
                     DisputeOutcome.Ok
@@ -1039,7 +1047,7 @@ class SyncEngine(
         } catch (_: ApiError) {
             // The next sync
         } catch (_: IOException) {
-            // The same
+            // The same; events the log does not replay with are asked for again there, and it says so
         }
     }
 
