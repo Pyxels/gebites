@@ -4,10 +4,12 @@ import de.gebites.app.LastGood
 import de.gebites.app.account.Identity
 import de.gebites.app.guarded
 import de.gebites.app.run.ClaimState
+import de.gebites.app.run.DisplayLine
 import de.gebites.app.sync.SyncData
 import de.gebites.app.sync.pending
 import de.gebites.app.ui.map.EMPTY_COLLECTION
 import de.gebites.app.ui.map.LandmarkRender
+import de.gebites.app.ui.map.RunsRender
 import de.gebites.app.ui.map.TerritoryRender
 import de.gebites.app.ui.map.lostFeatures
 import de.gebites.app.ui.map.lostOutline
@@ -43,9 +45,8 @@ data class LostLand(
     val bounds: List<Double>? = null,
 )
 
-/** The runs the home map draws ([mapRuns]), the one its camera frames, and whether they are [loaded]. */
+/** The run the home map's camera frames, and whether the runs are [loaded]. */
 data class HomeRuns(
-    val mapRuns: List<RecordedRun>,
     val cameraRun: RecordedRun?,
     val loaded: Boolean,
 )
@@ -124,12 +125,19 @@ class RunClaimCache {
     }
 }
 
+/** Whether [a] and [b] draw the same lines on the map: the same runs in the same order (see [DisplayLine.same]). */
+internal fun sameLines(
+    a: List<RecordedRun>,
+    b: List<RecordedRun>,
+): Boolean = a.size == b.size && a.indices.all { DisplayLine.same(a[it], b[it]) }
+
 /** A run whose closing could not be worked out: no line, nothing to offer. */
 private val NO_CLOSING = RunClosing(emptyList(), null, emptyList())
 
 /**
  * What the map shows of now, worked out from the claim log, the sync file and the runs: the [owners], the
- * [territory], the [landmarks], the runs not uploaded yet with their land, the home runs, my land lost lately and the live [score].
+ * [territory], the [landmarks], the runs not uploaded yet with their land, the home runs and their lines
+ * ([runsRender]), my land lost lately and the live [score].
  * Each falls back to the last value made well when making it fails (see [LastGood]).
  */
 class BoardData(
@@ -147,6 +155,8 @@ class BoardData(
     private val lastScore = LastGood<ScoreUi>()
     private val lastLandmarks = LastGood<List<LandmarkUi>>()
     private val lastHomeRuns = LastGood<HomeRuns>()
+    private val lastMapRuns = LastGood<List<RecordedRun>>()
+    private val lastRunsRender = LastGood<RunsRender>()
     private val renderVersion = AtomicLong()
 
     /** The next version of a render (the map redraws a new one). */
@@ -208,14 +218,30 @@ class BoardData(
     /** Their land, as a preview. */
     val pendingLand: Flow<List<MultiPolygon>> = pendingClaims.map { claims -> claims.map { it.second } }
 
-    /** The runs the home map draws, the one its camera frames, and whether they are loaded. */
+    /** The run the home map's camera frames, and whether the runs are loaded. */
     val homeRuns: Flow<HomeRuns> =
         combine(runs, syncData, claimLog, loaded) { runs, data, claims, ready ->
-            lastHomeRuns.of("Home runs", { HomeRuns(emptyList(), null, ready) }) {
-                HomeRuns(mapRuns(runs, data, claims), cameraRun(runs, data, claims), ready)
+            lastHomeRuns.of("Home runs", { HomeRuns(null, ready) }) {
+                HomeRuns(cameraRun(runs, data, claims), ready)
             }
         }.distinctUntilChanged()
             .flowOn(Dispatchers.Default)
+
+    /**
+     * The lines of the runs the home map draws (see [mapRuns]), simplified ([DisplayLine]) and ready for the map. Made
+     * anew, with a new version, only when the runs drawn or their lines change: not with every sync or claim, which
+     * leave them as they are. All of it off the main thread: the work grows with every run made.
+     */
+    val runsRender: StateFlow<RunsRender> =
+        combine(runs, syncData, claimLog) { runs, data, claims ->
+            lastMapRuns.of("Runs on the map", { emptyList() }) { mapRuns(runs, data, claims) }
+        }.distinctUntilChanged(::sameLines)
+            .map { shown ->
+                lastRunsRender.of("Run lines", { RunsRender.EMPTY }) {
+                    RunsRender.of(shown.map(DisplayLine::of), nextVersion())
+                }
+            }.flowOn(Dispatchers.Default)
+            .stateIn(scope, SharingStarted.Eagerly, RunsRender.EMPTY)
 
     /**
      * My land lost lately (land my runs not uploaded yet cover again is not lost), recomputed on each change of the

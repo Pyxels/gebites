@@ -216,7 +216,7 @@ fun GebitesRoot(
                     val other = screen.run
                     BoardMapState(
                         MapMode.Detail,
-                        savedRuns = ui.mapRuns,
+                        runs = ui.mapRuns,
                         territory = ui.territory,
                         focusLand = other.land,
                         focusColorIndex = other.runner.colorIndex,
@@ -232,7 +232,7 @@ fun GebitesRoot(
                     val story = ui.landStory
                     BoardMapState(
                         MapMode.Home,
-                        savedRuns = ui.mapRuns,
+                        runs = ui.mapRuns,
                         cameraRun = ui.cameraRun,
                         territory = ui.history?.render ?: ui.territory,
                         // None until history has its own (never today's on the land of then)
@@ -252,7 +252,7 @@ fun GebitesRoot(
                 Screen.PickLandmark -> {
                     BoardMapState(
                         MapMode.Home,
-                        savedRuns = ui.mapRuns,
+                        runs = ui.mapRuns,
                         cameraRun = ui.cameraRun,
                         territory = ui.territory,
                         pending = ui.pendingLand,
@@ -269,7 +269,7 @@ fun GebitesRoot(
                 Screen.Proposal -> {
                     BoardMapState(
                         MapMode.Home,
-                        savedRuns = ui.mapRuns,
+                        runs = ui.mapRuns,
                         cameraRun = ui.cameraRun,
                         territory = ui.territory,
                         pending = ui.pendingLand,
@@ -289,7 +289,7 @@ fun GebitesRoot(
                     val landmarkFrame = ui.landmarkFrame.takeIf { screen == Screen.Map && ui.landmarkView != null }
                     BoardMapState(
                         MapMode.Home,
-                        savedRuns = ui.mapRuns,
+                        runs = ui.mapRuns,
                         cameraRun = ui.cameraRun,
                         territory = ui.territory,
                         pending = ui.pendingLand,

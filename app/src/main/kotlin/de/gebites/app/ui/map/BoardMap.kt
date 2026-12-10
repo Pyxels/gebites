@@ -60,6 +60,7 @@ import org.maplibre.android.style.expressions.Expression
 import org.maplibre.android.style.layers.CircleLayer
 import org.maplibre.android.style.layers.FillLayer
 import org.maplibre.android.style.layers.LineLayer
+import org.maplibre.android.style.layers.Property
 import org.maplibre.android.style.layers.PropertyFactory
 import org.maplibre.android.style.layers.SymbolLayer
 import org.maplibre.android.style.sources.GeoJsonSource
@@ -115,7 +116,7 @@ enum class MapMode { Home, Recording, Summary, Detail }
 
 /**
  * What the map draws: the territory always; while recording the live track, position and pending loops; on the
- * summary the run's track; at home the [savedRuns] (uploaded ones only); at home and on the summary the [pending] land of runs not yet
+ * summary the run's track; at home the [runs] (uploaded ones only); at home and on the summary the [pending] land of runs not yet
  * synced. A run's detail ([focusId]) draws its track and its [focusLand] (dashed when [focusPreview]) in the colours
  * of [focusColorIndex] over the dimmed territory. At home the [lostJson] land shows dashed and the [selectedLand]
  * (the land whose story is open, or what the loss picked in a player view took) outlined in the colours of
@@ -134,7 +135,7 @@ data class BoardMapState(
     val track: List<TrackPoint> = emptyList(),
     /** Where [track] resumed after a pause. */
     val trackSegmentStarts: List<Int> = emptyList(),
-    val savedRuns: List<RecordedRun> = emptyList(),
+    val runs: RunsRender = RunsRender.EMPTY,
     val territory: TerritoryRender = TerritoryRender.EMPTY,
     val liveLoops: MultiPolygon = Geo.EMPTY,
     val pending: List<MultiPolygon> = emptyList(),
@@ -195,6 +196,9 @@ data class BoardMapState(
      * and lost land stay hidden until it is unpicked.
      */
     val runFocusedAtHome: Boolean get() = mode == MapMode.Home && !historic && !focusLand.isEmpty
+
+    /** The lines of my [runs] show at home only: not in history, and not while a run picked in a player view shows. */
+    val runsShown: Boolean get() = mode == MapMode.Home && !historic && !runFocusedAtHome
 }
 
 /**
@@ -346,11 +350,16 @@ fun BoardMap(
                 "close-line",
             )?.setGeoJson(trackFeatures(if (shown) state.closeLine else emptyList()))
     }
-    LaunchedEffect(style, state.savedRuns, state.mode, state.historic, state.runFocusedAtHome) {
+    // The lines of my runs come ready made (see RunsRender): the map takes them once per render, and hiding them only
+    // switches their one layer off, with no data sent
+    LaunchedEffect(style, state.runs.version) {
         val s = style ?: return@LaunchedEffect
-        val shown = state.mode == MapMode.Home && !state.historic && !state.runFocusedAtHome
-        val runs = if (shown) state.savedRuns else emptyList()
-        s.getSourceAs<GeoJsonSource>("runs")?.setGeoJson(runsFeatures(runs))
+        s.getSourceAs<GeoJsonSource>("runs")?.setGeoJson(state.runs.json)
+    }
+    LaunchedEffect(style, state.runsShown) {
+        val s = style ?: return@LaunchedEffect
+        val visibility = if (state.runsShown) Property.VISIBLE else Property.NONE
+        s.getLayerAs<LineLayer>("runs-line")?.setProperties(PropertyFactory.visibility(visibility))
     }
     LaunchedEffect(style, state.liveLoops, state.recording) {
         val s = style ?: return@LaunchedEffect

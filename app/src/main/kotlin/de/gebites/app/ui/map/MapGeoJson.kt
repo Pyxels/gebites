@@ -1,9 +1,9 @@
 package de.gebites.app.ui.map
 
+import de.gebites.app.run.DisplayLine
 import de.gebites.app.ui.OwnerGroupUi
 import de.gebites.app.ui.argbToHex
 import de.gebites.core.PlayerColor
-import de.gebites.core.RecordedRun
 import de.gebites.core.TrackPoint
 import de.gebites.core.geo.Geo
 import de.gebites.core.geo.GeoCodec
@@ -13,6 +13,7 @@ import org.locationtech.jts.geom.Geometry
 import org.maplibre.geojson.Feature
 import org.maplibre.geojson.FeatureCollection
 import org.maplibre.geojson.LineString
+import org.maplibre.geojson.MultiLineString
 import org.maplibre.geojson.MultiPolygon
 import org.maplibre.geojson.Point
 import org.locationtech.jts.geom.LineString as JtsLineString
@@ -39,9 +40,18 @@ fun trackFeatures(
 fun meFeatures(points: List<TrackPoint>): FeatureCollection =
     FeatureCollection.fromFeatures(listOfNotNull(points.lastOrNull()?.let { Feature.fromGeometry(it.toPoint()) }))
 
-/** The lines of the saved runs, one per segment. */
-fun runsFeatures(runs: List<RecordedRun>): FeatureCollection =
-    FeatureCollection.fromFeatures(runs.flatMap { it.points.toLineFeatures(it.segmentStarts) })
+/**
+ * The [lines] of the saved runs, one feature per run with the run's id as `id` and one line per segment (the way
+ * between a pause and the resume is not drawn). A run without a line to draw has no feature.
+ */
+fun runsFeatures(lines: List<DisplayLine>): FeatureCollection =
+    FeatureCollection.fromFeatures(
+        lines.filter { it.segments.isNotEmpty() }.map { line ->
+            Feature
+                .fromGeometry(MultiLineString.fromLngLats(line.segments.map { s -> s.map { it.toPoint() } }))
+                .apply { addStringProperty("id", line.runId) }
+        },
+    )
 
 private fun JtsMultiPolygon.toGeoJson(): MultiPolygon =
     MultiPolygon.fromLngLats(

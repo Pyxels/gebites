@@ -81,6 +81,13 @@ class BoardStyleTest {
     }
 
     @Test
+    fun theRunsAreDrawnByOneLayer() {
+        // BoardMap hides the lines of my runs by switching this one layer off: no other layer may draw them
+        val drawing = layers.filter { it["source"]?.jsonPrimitive?.content == "runs" }.map { it.str("id") }
+        assertEquals(listOf("runs-line"), drawing)
+    }
+
+    @Test
     fun expressionsUseKnownOperators() {
         for (layer in layers) {
             val id = layer.str("id")

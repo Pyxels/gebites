@@ -23,6 +23,7 @@ import de.gebites.app.sync.SyncEngine
 import de.gebites.app.sync.SyncStatus
 import de.gebites.app.sync.SyncStore
 import de.gebites.app.ui.map.LandmarkRender
+import de.gebites.app.ui.map.RunsRender
 import de.gebites.app.ui.map.TerritoryRender
 import de.gebites.app.update.UpdateNotice
 import de.gebites.core.RecordedRun
@@ -362,14 +363,13 @@ class MainViewModel(
                     runs,
                     msg,
                     perm,
-                    mapRuns = home.mapRuns,
                     cameraRun = home.cameraRun,
                     homeLoaded = home.loaded,
                 )
             },
             combine(
                 combine(session.summary, session.interrupted, ::Pair),
-                combine(board.territory, board.landmarkRender, ::BoardLand),
+                combine(board.territory, board.landmarkRender, board.runsRender, ::BoardLand),
                 nav.state,
                 imports.open,
                 identity,
@@ -398,6 +398,7 @@ class MainViewModel(
                 interruptedRun = screens.interruptedRun,
                 territory = screens.land.territory,
                 landmarks = screens.land.landmarks,
+                mapRuns = screens.land.runs,
                 leaderboardOpen = screens.nav.leaderboard,
                 landmarksOpen = screens.nav.landmarks,
                 settingsOpen = screens.nav.settings,
@@ -620,10 +621,11 @@ private class SyncRegistration(
     override suspend fun rejoin() = sync.rejoin()
 }
 
-/** The land and the landmarks for the map. */
+/** The land, the landmarks and the lines of my runs for the map. */
 private class BoardLand(
     val territory: TerritoryRender,
     val landmarks: LandmarkRender,
+    val runs: RunsRender,
 )
 
 /**
