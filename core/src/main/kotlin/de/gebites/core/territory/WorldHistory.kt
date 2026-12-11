@@ -363,6 +363,49 @@ internal class CheckpointKeeper(
         }
     }
 
+    /**
+     * Writes what replay built here and the claims do not give again: each claim's envelope, the joint targets and the
+     * checkpoints. The claims themselves stay with the log.
+     */
+    fun write(out: SnapshotWriter) {
+        out.count(envelopes.size)
+        envelopes.forEach(out::envelope)
+        out.sorted(jointTargets) { seq, target ->
+            out.long(seq)
+            out.owners(target.owners)
+            out.geometry(target.union)
+        }
+        out.count(checkpoints.size)
+        for (cp in checkpoints) {
+            out.count(cp.index)
+            cp.territory.write(out)
+        }
+    }
+
+    /**
+     * Takes what [write] wrote, for the applied claims [claims] in order; only for a keeper that is still empty. The
+     * coordinates the checkpoints hold are counted again as [add] counts them, each geometry once.
+     */
+    fun read(
+        input: SnapshotReader,
+        claims: List<ClaimDto>,
+    ) {
+        check(applied.isEmpty() && checkpoints.isEmpty()) { "only an empty keeper is read into" }
+        applied += claims
+        input.expect(input.count() == applied.size) { "envelopes for other claims" }
+        repeat(applied.size) { envelopes += input.envelope() }
+        repeat(input.count()) { jointTargets[input.long()] = JointTarget(input.owners(), input.geometry()) }
+        repeat(input.count()) {
+            val cp = Checkpoint(input.number(), Territory().also { it.read(input) })
+            val after = checkpoints.lastOrNull()?.index ?: 0
+            input.expect(cp.index > after && cp.index <= applied.size && cp.index % policy.every == 0) {
+                "a checkpoint after ${cp.index} claims"
+            }
+            checkpoints += cp
+            count(cp, +1)
+        }
+    }
+
     fun history(
         roots: Map<Long, Long>,
         landmarks: Map<String, List<Holding>>,

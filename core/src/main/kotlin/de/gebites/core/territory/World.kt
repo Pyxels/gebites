@@ -97,6 +97,9 @@ data class LandmarkHolder(
  * tied for by owners whose land it rewrote. Each approval is an entry of the timeline
  * of its own, placed before the first claim accepted after it; approvals after the last claim end the timeline. So
  * replaying the same claims and landmarks gives the same timeline, at once or claim by claim.
+ *
+ * A replayed world can be kept as bytes and taken back as it was, to go on from there instead of replaying again (see
+ * [WorldSnapshot]).
  */
 class World(
     private val overrides: Map<Long, Long?> = emptyMap(),
@@ -115,10 +118,11 @@ class World(
     private val unions = HashMap<Long, MultiPolygon>()
     private val linkTimes = HashMap<Long, Long>()
     private val markedRetracted = HashSet<Long>()
+    private val policy = checkpoints
     private val keeper = checkpoints?.let(::CheckpointKeeper)
 
     /** The landmarks by approval, oldest first (ties by id), and their points. */
-    private val approvals = landmarks.sortedWith(compareBy<LandmarkPoint>({ it.approvedAtMs }, { it.id }))
+    private val approvals = approvalOrder(landmarks)
     private val landmarkPoints: List<NearPoint> = approvals.map { NearPoint(it.lon, it.lat, LANDMARK_REACH_M) }
 
     /** The box of each of [landmarkPoints] as a polygon, to test claims against. */
@@ -197,8 +201,7 @@ class World(
      */
     fun apply(c: ClaimDto): ClaimEffect? {
         require(c.seq > lastSeq) { "claim seq ${c.seq} not after $lastSeq" }
-        if (c.seq in retracted || c.retracted) {
-            if (c.retracted) markedRetracted += c.seq
+        if (skips(c)) {
             lastSeq = c.seq
             return null
         }
@@ -236,6 +239,12 @@ class World(
         mutableTimeline += TimelineEntry(c.acceptedAtMs, territory.areasM2.toMap(), bonus(approvalsIn))
         keeper?.add(c, g, joint, territory)
         return effect
+    }
+
+    /** Whether replay skips claim [c] (see [World]); one marked retracted is noted as such. */
+    private fun skips(c: ClaimDto): Boolean {
+        if (c.retracted) markedRetracted += c.seq
+        return c.retracted || c.seq in retracted
     }
 
     /**
@@ -278,12 +287,16 @@ class World(
     /**
      * The holder of each landmark by id, as of the claims applied so far, by the same rule as the bonus (see [World]);
      * a landmark nobody holds is absent. The holder holds it since the later of the claim that made them its holder
-     * and its approval.
+     * and its approval. In the order of the approvals, so the order never depends on how the world came to be.
      */
-    fun landmarkHolders(): Map<String, LandmarkHolder> =
-        holders.entries.associate { (k, owners) ->
-            approvals[k].id to LandmarkHolder(owners, maxOf(heldFrom.getValue(k), approvals[k].approvedAtMs))
+    fun landmarkHolders(): Map<String, LandmarkHolder> {
+        val out = LinkedHashMap<String, LandmarkHolder>()
+        for (k in approvals.indices) {
+            val owners = holders[k] ?: continue
+            out[approvals[k].id] = LandmarkHolder(owners, maxOf(heldFrom.getValue(k), approvals[k].approvedAtMs))
         }
+        return out
+    }
 
     /** The bonus per player of the first [approved] landmarks by approval, by their holders now. */
     private fun bonus(approved: Int): Map<String, Double> {
@@ -304,7 +317,202 @@ class World(
         return k.history(HashMap(rootOfMember), holdings)
     }
 
+    /**
+     * Whether this world was made with these arguments: link events settled to [overrides], [joinedAtMs] and
+     * [retracted], the [checkpoints] policy and the [landmarks] in [approvalOrder].
+     */
+    internal fun isMadeWith(
+        overrides: Map<Long, Long?>,
+        joinedAtMs: Map<Long, Long>,
+        retracted: Set<Long>,
+        checkpoints: CheckpointPolicy?,
+        landmarks: List<LandmarkPoint>,
+    ): Boolean =
+        overrides == this.overrides && joinedAtMs == this.joinedAtMs && retracted == this.retracted &&
+            checkpoints == policy && landmarks == approvals
+
+    /** Whether the claims this world took are exactly [claims] (in seq order), the skipped ones among them. */
+    internal fun hasTaken(claims: List<ClaimDto>): Boolean {
+        var applied = 0
+        var marked = 0
+        for (c in claims) {
+            if (c.retracted) {
+                if (c.seq !in markedRetracted) return false
+                marked++
+            }
+            if (c.retracted || c.seq in retracted) continue
+            val held = refs[c.seq]
+            if (held !== c && held != c) return false
+            applied++
+        }
+        return applied == refs.size && marked == markedRetracted.size && lastSeq == (claims.lastOrNull()?.seq ?: 0L)
+    }
+
+    /**
+     * Writes what replaying built, for [WorldSnapshot]. Not written is what the arguments and the claims give again
+     * without replaying: the settled link events, the landmarks with their points and boxes, the claims by seq, those
+     * marked retracted, and the claims the history keeps (see [readState]).
+     *
+     * Hash maps are written in the order of their keys. They are only ever looked up by key, so their own order (which
+     * depends on what was put and removed before) is nothing a world shows.
+     */
+    internal fun writeState(out: SnapshotWriter) {
+        out.long(lastSeq)
+        territory.write(out)
+        out.count(mutableTimeline.size)
+        for (e in mutableTimeline) {
+            out.long(e.tMs)
+            out.doubles(e.areas)
+            out.doubles(e.bonusM2)
+        }
+        out.count(mutableEffects.size)
+        for (e in mutableEffects.values) {
+            out.long(e.seq)
+            out.string(e.playerId)
+            out.double(e.claimM2)
+            out.double(e.gainedM2)
+            out.doubles(e.takenFrom)
+            out.count(e.owners.size)
+            e.owners.forEach(out::string)
+            out.double(e.sharedM2)
+            out.optionalLong(e.jointWith)
+        }
+        out.sorted(rootOfMember) { seq, root ->
+            out.long(seq)
+            out.long(root)
+        }
+        // In its own order, the order of the groups
+        out.count(members.size)
+        for ((root, seqs) in members) {
+            out.long(root)
+            out.count(seqs.size)
+            seqs.forEach(out::long)
+        }
+        out.sorted(unions) { root, union ->
+            out.long(root)
+            out.geometry(union)
+        }
+        out.sorted(linkTimes) { seq, ms ->
+            out.long(seq)
+            out.long(ms)
+        }
+        out.sorted(holders) { k, owners ->
+            out.count(k)
+            out.owners(owners)
+        }
+        out.sorted(heldFrom) { k, ms ->
+            out.count(k)
+            out.long(ms)
+        }
+        out.sorted(tied) { k, ties ->
+            out.count(k)
+            out.count(ties.size)
+            ties.forEach(out::owners)
+        }
+        out.bool(holdingLog != null)
+        holdingLog?.let { log ->
+            out.sorted(log) { k, holdings ->
+                out.count(k)
+                out.count(holdings.size)
+                for (h in holdings) {
+                    out.owners(h.owners)
+                    out.long(h.fromSeq)
+                    out.long(h.fromMs)
+                    out.long(h.lastSeq)
+                    out.optionalLong(h.untilSeq)
+                    out.optionalLong(h.untilMs)
+                }
+            }
+        }
+        out.count(approvalsIn)
+        out.bool(keeper != null)
+        keeper?.write(out)
+    }
+
+    /**
+     * Takes what [writeState] wrote for a world made with the same arguments as this one, which took the claims
+     * [taken] (in seq order). Only for a world that took no claim yet. What is not written is built from [taken] as
+     * [apply] builds it. A state that does not fit the claims or the arguments ends in an exception, and the world is
+     * then of no use.
+     */
+    internal fun readState(
+        input: SnapshotReader,
+        taken: List<ClaimDto>,
+    ) {
+        check(lastSeq == 0L && refs.isEmpty() && mutableTimeline.isEmpty()) { "only a new world is read into" }
+        val applied = ArrayList<ClaimDto>(taken.size)
+        var before = 0L
+        for (c in taken) {
+            input.expect(c.seq > before) { "claim seq ${c.seq} not after $before" }
+            before = c.seq
+            if (skips(c)) continue
+            refs[c.seq] = c
+            applied += c
+        }
+        lastSeq = input.long()
+        input.expect(lastSeq == before) { "a state up to claim $lastSeq for claims up to $before" }
+        territory.read(input)
+        repeat(input.count()) {
+            // As apply makes them: a copy of the areas, and no map of its own for no bonus
+            val entry = TimelineEntry(input.long(), input.doubles().toMap(), input.doubles().ifEmpty { emptyMap() })
+            mutableTimeline += entry
+        }
+        input.expect(input.count() == applied.size) { "effects for other claims" }
+        for (c in applied) {
+            val effect =
+                ClaimEffect(
+                    seq = input.long(),
+                    playerId = input.string(),
+                    claimM2 = input.double(),
+                    gainedM2 = input.double(),
+                    takenFrom = input.doubles(),
+                    owners = List(input.count()) { input.string() },
+                    sharedM2 = input.double(),
+                    jointWith = input.optionalLong(),
+                )
+            input.expect(effect.seq == c.seq) { "the effect of claim ${effect.seq} for claim ${c.seq}" }
+            mutableEffects[effect.seq] = effect
+        }
+        repeat(input.count()) { rootOfMember[input.long()] = input.long() }
+        repeat(input.count()) { members[input.long()] = MutableList(input.count()) { input.long() } }
+        repeat(input.count()) { unions[input.long()] = input.geometry() }
+        repeat(input.count()) { linkTimes[input.long()] = input.long() }
+        repeat(input.count()) { holders[landmarkIndex(input)] = input.owners() }
+        repeat(input.count()) { heldFrom[landmarkIndex(input)] = input.long() }
+        repeat(input.count()) { tied[landmarkIndex(input)] = List(input.count()) { input.owners() } }
+        input.expect(input.bool() == (holdingLog != null)) { "holdings kept by another policy" }
+        if (holdingLog != null) {
+            repeat(input.count()) {
+                val holdings = holdingLog.getOrPut(landmarkIndex(input)) { ArrayList() }
+                repeat(input.count()) {
+                    holdings +=
+                        Holding(
+                            owners = input.owners(),
+                            fromSeq = input.long(),
+                            fromMs = input.long(),
+                            lastSeq = input.long(),
+                            untilSeq = input.optionalLong(),
+                            untilMs = input.optionalLong(),
+                        )
+                }
+            }
+        }
+        approvalsIn = input.number()
+        input.expect(approvalsIn <= approvals.size) { "$approvalsIn approvals of ${approvals.size} in the timeline" }
+        input.expect(mutableTimeline.size == applied.size + approvalsIn) { "a timeline for other claims" }
+        input.expect(input.bool() == (keeper != null)) { "a history kept by another policy" }
+        keeper?.read(input, applied)
+    }
+
+    /** The index of a landmark in [approvals], read from [input]. */
+    private fun landmarkIndex(input: SnapshotReader): Int =
+        input.number().also { input.expect(it < approvals.size) { "landmark $it of ${approvals.size}" } }
+
     companion object {
+        /** [landmarks] by approval, oldest first (ties by id): the order replay goes through them. */
+        internal fun approvalOrder(landmarks: List<LandmarkPoint>): List<LandmarkPoint> =
+            landmarks.sortedWith(compareBy<LandmarkPoint>({ it.approvedAtMs }, { it.id }))
+
         /**
          * Who holds the landmark at [point] in [territory]: the owners of the nearest land within its reach (see
          * [World]), null for nobody, and all owners at that least distance (the holder among them).

@@ -119,6 +119,37 @@ class Territory internal constructor(
         )
     }
 
+    /** Writes the four maps as they are: the land, and the areas and gains replay worked out for it. */
+    internal fun write(out: SnapshotWriter) {
+        out.count(owners.size)
+        for ((key, land) in owners) {
+            out.owners(key)
+            out.geometry(land)
+        }
+        out.count(setAreas.size)
+        for ((key, area) in setAreas) {
+            out.owners(key)
+            out.double(area)
+        }
+        out.doubles(areas)
+        out.count(gainedAt.size)
+        for ((key, seq) in gainedAt) {
+            out.owners(key)
+            out.long(seq)
+        }
+    }
+
+    /** Takes what [write] wrote; only for a territory that is still empty. */
+    internal fun read(input: SnapshotReader) {
+        check(owners.isEmpty() && setAreas.isEmpty() && areas.isEmpty() && gainedAt.isEmpty()) {
+            "only an empty territory is read into"
+        }
+        repeat(input.count()) { owners[input.owners()] = input.geometry() }
+        repeat(input.count()) { setAreas[input.owners()] = input.double() }
+        areas.putAll(input.doubles())
+        repeat(input.count()) { gainedAt[input.owners()] = input.long() }
+    }
+
     private fun set(
         key: OwnerSet,
         land: MultiPolygon,
