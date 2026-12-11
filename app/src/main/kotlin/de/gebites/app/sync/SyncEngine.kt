@@ -237,6 +237,8 @@ class SyncEngine(
     private val feedback: FeedbackQueue? = null,
     /** This app's version, for the version check; null never blocks (tests). */
     private val appVersion: AppVersion? = null,
+    /** Gives up the points of old runs the server holds, after each sync that got through; null never (tests). */
+    private val oldRuns: OldRunPoints? = null,
     /** True while the app is on screen: land taken then shows in the app ([takenWhileOpen]), not as a notification. */
     private val isForeground: () -> Boolean = { false },
 ) {
@@ -411,6 +413,8 @@ class SyncEngine(
                 keepUploadFailures(uploads.answered)
                 failed(uploads.failure)
             }
+            // Last: what is fetched here is never what the sync is for
+            dropOldPoints(api, me.playerId)
         } catch (e: ApiError) {
             if (e is ApiError.Http && e.status == UNAUTHORIZED) {
                 mutableStatus.value = SyncStatus.Unauthorized
@@ -430,6 +434,31 @@ class SyncEngine(
             if (mutableStatus.value == SyncStatus.Running) mutableStatus.value = SyncStatus.Idle
             // What this sync brought, also when it failed half way, is kept for the next start (it never throws)
             claimLog.saveSnapshot()
+        }
+    }
+
+    /**
+     * One pass of [oldRuns] with what this sync brought: old runs the server holds give up their points on the phone.
+     * Whatever fails here is logged and never fails the sync; a 401 is left to the next sync to find.
+     */
+    private fun dropOldPoints(
+        api: GebitesApi,
+        meId: String,
+    ) {
+        val pass = oldRuns ?: return
+        try {
+            pass.pass(syncStore.state.value, meId) { runId ->
+                try {
+                    api.runTrack(runId)
+                } catch (e: ApiError) {
+                    warn("Track of run $runId not fetched", e)
+                    null
+                }
+            }
+        } catch (e: IOException) {
+            warn("Old runs kept their points", e)
+        } catch (e: RuntimeException) {
+            warn("Old runs kept their points", e)
         }
     }
 
@@ -1126,7 +1155,9 @@ class SyncEngine(
         runId: String,
         serverConfirmed: Boolean = true,
     ) {
-        tombstones.add(runId, runStore.load(runId)?.sourceKey, serverConfirmed)
+        // From the meta first: a run without its points on the phone has one too
+        val sourceKey = runStore.meta(runId)?.sourceKey ?: runStore.load(runId)?.sourceKey
+        tombstones.add(runId, sourceKey, serverConfirmed)
         syncStore.update { d ->
             val result = d.results[runId]
             val rest = d.copy(closes = d.closes - runId, uploadFailures = d.uploadFailures - runId)
@@ -1295,8 +1326,10 @@ class SyncEngine(
                 }
                 val run = runStore.load(meta.id)
                 if (run == null) {
-                    // Nothing was sent, so nothing failed: the run waits as it did, and the next sync reads it again
-                    warn("Run ${meta.id} cannot be read, not uploaded")
+                    // Nothing was sent, so nothing failed: the run waits as it did, and the next sync reads it again. A
+                    // run without its points (see [OldRunPoints]) is never sent from here, whatever the sync data says
+                    val why = if (runStore.pointsDropped(meta.id)) "has no points on the phone" else "cannot be read"
+                    warn("Run ${meta.id} $why, not uploaded")
                     continue
                 }
                 try {

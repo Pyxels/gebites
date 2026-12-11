@@ -29,8 +29,10 @@ import de.gebites.app.run.RunRecorder
 import de.gebites.app.run.RunStore
 import de.gebites.app.run.Tombstones
 import de.gebites.app.run.WorldSnapshotFile
+import de.gebites.app.sync.OldRunPoints
 import de.gebites.app.sync.SyncEngine
 import de.gebites.app.sync.SyncStore
+import de.gebites.app.ui.serverServesTracks
 import de.gebites.app.update.UpdateNotice
 import de.gebites.core.landmark.Landmarks
 import de.gebites.core.version.AppVersion
@@ -149,6 +151,14 @@ class AppGraph(
             isForeground = { foreground },
             feedback = feedbackQueue,
             appVersion = appVersion,
+            oldRuns =
+                OldRunPoints(
+                    runStore,
+                    tombstones,
+                    clock,
+                    recording = { recorder.state.value !is RecordingState.Idle },
+                    serverServes = ::serverServesTracks,
+                ),
         )
 }
 

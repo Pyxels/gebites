@@ -312,7 +312,7 @@ class GarminSync(
 
         fun seen(
             outcome: GarminOutcome,
-            run: RecordedRun? = null,
+            run: RunInfo? = null,
             warnings: List<ImportWarning> = emptyList(),
         ) = GarminSeen(
             id = id,

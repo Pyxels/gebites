@@ -284,6 +284,7 @@ class MainViewModel(
             deleteRun = sync::deleteRun,
             onDeleted = session::runDeleted,
             closingIds = closeLoop.closing,
+            serverRoute = { run -> if (runStore.pointsDropped(run.id)) tracks.serverRoute(run) else null },
         )
 
     /** The detail of another player's run, and a tap on land while a run's detail shows. */

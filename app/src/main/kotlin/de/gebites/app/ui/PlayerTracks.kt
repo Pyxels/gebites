@@ -3,6 +3,7 @@ package de.gebites.app.ui
 import androidx.compose.runtime.Immutable
 import de.gebites.app.sync.SyncData
 import de.gebites.core.RecordedRun
+import de.gebites.core.RunInfo
 import de.gebites.core.TrackPoint
 import de.gebites.core.api.RunTrackDto
 import de.gebites.core.version.AppVersion
@@ -96,6 +97,28 @@ class PlayerTracks(
         val dto = fetch(run.runId)?.takeIf { it.runId == run.runId && it.points.isNotEmpty() } ?: return null
         synchronized(cache) { cache[run.runId] = dto }
         return dto.toUi(run)
+    }
+
+    /**
+     * My run [run] with its points from the server: for a run whose points this phone gave up (see
+     * `OldRunPoints`), fetched and kept as any track. Null when the server does not serve tracks, gives none or no
+     * answer (offline), or gives the track of another run. Off the main thread.
+     */
+    suspend fun serverRoute(run: RunInfo): RecordedRun? {
+        val track = load(PlayerTrackRun(run.id, meId().orEmpty(), 0)) ?: return null
+        return RecordedRun(
+            id = run.id,
+            startedAtMs = run.startedAtMs,
+            endedAtMs = run.endedAtMs,
+            distanceM = run.distanceM,
+            points = track.points,
+            version = RecordedRun.VERSION,
+            imported = run.imported,
+            source = run.source,
+            segmentStarts = track.segmentStarts,
+            pausedMs = run.pausedMs,
+            sourceKey = run.sourceKey,
+        )
     }
 
     /** The track of [runId] when it is kept. */

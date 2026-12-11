@@ -19,6 +19,7 @@ import de.gebites.app.run.WorldSnapshotFile
 import de.gebites.app.run.claimOf
 import de.gebites.app.run.squareLoop
 import de.gebites.app.run.squareResumedAway
+import de.gebites.app.ui.serverServesTracks
 import de.gebites.core.RecordedRun
 import de.gebites.core.api.ApiLimits
 import de.gebites.core.api.ClaimDto
@@ -37,6 +38,7 @@ import de.gebites.core.api.LinkEventDto
 import de.gebites.core.api.PlayerDto
 import de.gebites.core.api.RegisterRequest
 import de.gebites.core.api.RegisterResponse
+import de.gebites.core.api.RunTrackDto
 import de.gebites.core.api.RunUpload
 import de.gebites.core.api.UploadResult
 import de.gebites.core.api.VersionDto
@@ -359,6 +361,15 @@ private class FakeApi : GebitesApi {
         return requests.first { it.id == id }
     }
 
+    /** The tracks the server gives, by run id; asked for in [trackCalls]. */
+    var track: (String) -> RunTrackDto = { throw ApiError.Http(404, "no_run") }
+    val trackCalls = ArrayList<String>()
+
+    override fun runTrack(runId: String): RunTrackDto {
+        trackCalls += runId
+        return track(runId)
+    }
+
     /** Run id to the claim the server holds for it, for [deleteRun]. */
     var deleteFail: ApiError? = null
     val deleted = ArrayList<String>()
@@ -482,6 +493,114 @@ class SyncEngineTest {
         id: String,
         endedAtMs: Long,
     ) = RecordedRun(id, endedAtMs - 1_000, endedAtMs, 600.0, squareLoop()).also(runStore::save)
+
+    /** [engine] with old runs giving up their points ([OldRunPoints]); [recording] while a run records. */
+    private fun engineWithOldRuns(recording: () -> Boolean = { false }) =
+        SyncEngine(
+            identity,
+            { _, _ -> api },
+            runStore,
+            claimLog,
+            syncStore,
+            tombstones,
+            { now },
+            CoroutineScope(Dispatchers.Unconfined),
+            Dispatchers.Unconfined,
+            notifier,
+            oldRuns = OldRunPoints(runStore, tombstones, { now }, recording, ::serverServesTracks),
+        )
+
+    /** Run [id] saved, uploaded and taken by the server at [now], which then serves its track; 60 days pass. */
+    private fun oldTakenRun(
+        engine: SyncEngine,
+        id: String,
+    ): RecordedRun {
+        val run = saveRun(id, now - 1_000)
+        api.version = Result.success(VersionDto("0.9.0", "0.1.0"))
+        api.track = { RunTrackDto(it, "p1", run.startedAtMs, run.endedAtMs, run.points, run.segmentStarts) }
+        engine.syncOnce()
+        assertEquals(listOf(id), api.uploaded)
+        // The fake's answer has no time; the server's has
+        syncStore.update { it.copy(results = it.results + (id to UploadResult(id, 1, acceptedAtMs = now))) }
+        // Young still: kept
+        assertTrue(runStore.hasPoints(id))
+        assertEquals(emptyList(), api.trackCalls)
+        now += 60 * FakeApi.DAY
+        return run
+    }
+
+    @Test
+    fun anOldRunGivesUpItsPointsAfterASyncAndIsNeverSentAgain() {
+        val withOld = engineWithOldRuns()
+        val run = oldTakenRun(withOld, "a")
+        withOld.syncOnce()
+        assertEquals(listOf("a"), api.trackCalls)
+        assertTrue(runStore.pointsDropped("a"))
+        assertNull(runStore.load("a"))
+        assertEquals(listOf(run.id), runStore.runs.value.map { it.id })
+        assertEquals(SyncStatus.Idle, withOld.status.value)
+        // The sync data lost (a rejoin, a broken file): the run looks pending, but it has no points to send
+        syncStore.update { SyncData(serverVersion = it.serverVersion) }
+        withOld.syncOnce()
+        withOld.syncOnce()
+        assertEquals(listOf("a"), api.uploaded)
+        assertEquals(SyncStatus.Idle, withOld.status.value)
+        assertEquals(listOf(run.id), runStore.runs.value.map { it.id })
+    }
+
+    @Test
+    fun aTrackThatCannotBeFetchedNeverFailsTheSync() {
+        val withOld = engineWithOldRuns()
+        oldTakenRun(withOld, "a")
+        api.track = { throw ApiError.Network(IOException("down")) }
+        withOld.syncOnce()
+        assertEquals(listOf("a"), api.trackCalls)
+        assertTrue(runStore.hasPoints("a"))
+        assertEquals(SyncStatus.Idle, withOld.status.value)
+        assertEquals(now, withOld.lastOkMs.value)
+        // Not asked again at the next sync
+        withOld.syncOnce()
+        assertEquals(listOf("a"), api.trackCalls)
+    }
+
+    @Test
+    fun noTrackIsFetchedWhileARunRecords() {
+        var recording = true
+        val withOld = engineWithOldRuns { recording }
+        oldTakenRun(withOld, "a")
+        withOld.syncOnce()
+        assertEquals(emptyList(), api.trackCalls)
+        assertTrue(runStore.hasPoints("a"))
+        recording = false
+        withOld.syncOnce()
+        assertTrue(runStore.pointsDropped("a"))
+    }
+
+    @Test
+    fun deletingARunWithoutPointsDeletesItOnTheServerAndOnThePhone() {
+        val withOld = engineWithOldRuns()
+        oldTakenRun(withOld, "a")
+        withOld.syncOnce()
+        assertTrue(runStore.pointsDropped("a"))
+        assertEquals(DeleteOutcome.Ok, runBlocking { withOld.deleteRun("a") })
+        assertEquals(listOf("a"), api.deleted)
+        assertFalse(runStore.has("a"))
+        assertTrue(runStore.runs.value.isEmpty())
+        assertTrue(tombstones.isDeleted("a"))
+        assertTrue(File(tmp.root, "runs").listFiles().orEmpty().isEmpty())
+    }
+
+    @Test
+    fun aDeletedImportWithoutPointsKeepsItsSourceDeleted() {
+        val withOld = engineWithOldRuns()
+        val run = oldTakenRun(withOld, "a")
+        // As an import: its source on the phone
+        runStore.save(run.copy(imported = true, source = "gpx", sourceKey = "gpx:abc"))
+        withOld.syncOnce()
+        assertTrue(runStore.pointsDropped("a"))
+        assertEquals(DeleteOutcome.Ok, runBlocking { withOld.deleteRun("a") })
+        assertTrue(tombstones.isDeleted(null, "gpx:abc"))
+    }
 
     @Test
     fun uploadsPendingInEndOrderAndPersists() {

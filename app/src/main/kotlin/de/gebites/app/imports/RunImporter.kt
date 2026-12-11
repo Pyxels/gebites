@@ -3,6 +3,7 @@ package de.gebites.app.imports
 import de.gebites.app.run.RunStore
 import de.gebites.app.run.Tombstones
 import de.gebites.core.RecordedRun
+import de.gebites.core.RunInfo
 import de.gebites.core.TrackPoint
 import de.gebites.core.fit.Fit
 import de.gebites.core.fit.FitException
@@ -70,9 +71,12 @@ sealed interface ImportResult {
         val again: Boolean = false,
     ) : ImportResult
 
-    /** The same file or session was imported before (same id). */
+    /**
+     * The same file or session was imported before (same id): that [run] as the phone has it, with its points or,
+     * for an old run that gave them up, without.
+     */
     data class AlreadyImported(
-        val run: RecordedRun,
+        val run: RunInfo,
     ) : ImportResult
 
     data class Failed(
@@ -169,7 +173,7 @@ class RunImporter(
         sourceKey: String,
     ): Boolean {
         val n = deletedImports(kind, playerId, source)
-        if (runStore.load(importId(kind, playerId, source, n)) != null) return false
+        if (runStore.loadInfo(importId(kind, playerId, source, n)) != null) return false
         return n > 0 || tombstones.isDeleted(null, sourceKey)
     }
 
@@ -216,7 +220,7 @@ class RunImporter(
             idFor(Imports.KIND_GPX, playerId, hash, sourceKey, again).getOrElse {
                 return ImportResult.Failed((it as Refused).error)
             }
-        runStore.load(id)?.let { return ImportResult.AlreadyImported(it) }
+        runStore.loadInfo(id)?.let { return ImportResult.AlreadyImported(it) }
         val track =
             try {
                 Gpx.parse(bytes.inputStream())
@@ -249,7 +253,7 @@ class RunImporter(
             idFor(Imports.KIND_HEALTH_CONNECT, playerId, sessionId, sourceKey, again).getOrElse {
                 return ImportResult.Failed((it as Refused).error)
             }
-        runStore.load(id)?.let { return ImportResult.AlreadyImported(it) }
+        runStore.loadInfo(id)?.let { return ImportResult.AlreadyImported(it) }
         if (points.isEmpty()) return ImportResult.Failed(ImportError.NoRoute)
         val track = points.filter { it.lat.isFinite() && it.lon.isFinite() }.map(::toTrackPoint)
         // A route has no segments: a long gap between two points is taken as a pause
@@ -280,7 +284,7 @@ class RunImporter(
             idFor(Imports.KIND_GARMIN, playerId, activityId.toString(), garminSourceKey(activityId), again).getOrElse {
                 return ImportResult.Failed((it as Refused).error)
             }
-        runStore.load(id)?.let { return ImportResult.AlreadyImported(it) }
+        runStore.loadInfo(id)?.let { return ImportResult.AlreadyImported(it) }
         val fit =
             try {
                 Fit.decode(fitBytes)
@@ -300,11 +304,11 @@ class RunImporter(
         playerId: String,
     ): Boolean = isDeleted(Imports.KIND_GARMIN, playerId, activityId.toString(), garminSourceKey(activityId))
 
-    /** The saved (latest) run of Garmin activity [activityId], if it was imported. */
+    /** The saved (latest) run of Garmin activity [activityId], if it was imported (with its points or without). */
     fun importedGarminRun(
         activityId: Long,
         playerId: String,
-    ): RecordedRun? = runStore.load(currentId(Imports.KIND_GARMIN, playerId, activityId.toString()))
+    ): RunInfo? = runStore.loadInfo(currentId(Imports.KIND_GARMIN, playerId, activityId.toString()))
 
     /** Whether the player deleted the (latest) run of the Health Connect session [sessionId]. */
     fun isDeletedHealth(
@@ -312,11 +316,14 @@ class RunImporter(
         playerId: String,
     ): Boolean = isDeleted(Imports.KIND_HEALTH_CONNECT, playerId, sessionId, healthSourceKey(sessionId))
 
-    /** The saved (latest) run of the Health Connect session [sessionId], if it was imported. */
+    /**
+     * The saved (latest) run of the Health Connect session [sessionId], if it was imported (with its points or
+     * without).
+     */
     fun importedHealthRun(
         sessionId: String,
         playerId: String,
-    ): RecordedRun? = runStore.load(currentId(Imports.KIND_HEALTH_CONNECT, playerId, sessionId))
+    ): RunInfo? = runStore.loadInfo(currentId(Imports.KIND_HEALTH_CONNECT, playerId, sessionId))
 
     private fun garminSourceKey(activityId: Long) = Imports.sourceKey(Imports.KIND_GARMIN, activityId.toString())
 

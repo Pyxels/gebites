@@ -493,7 +493,16 @@ with its own leaderboard.
   after an update that brings it reads every run once), and deleting it loses
   nothing. A run whose file cannot be read is never uploaded empty or in
   part: it waits for the next sync, and its detail shows what is known with
-  "The route is not available".
+  "The route is not available". Old runs keep their facts and line on the
+  phone, their route comes from the server: after a sync that got through
+  and not while a run records, a run the server took, that ended and was
+  synced more than 30 days ago and whose season is final (every window to
+  close, delete or dispute it has passed) gives up its points, a few runs
+  per sync, once the server has shown it holds the very same track. Its file
+  is then replaced by a small one with only what the index keeps of it, so
+  it stays in the lists and on the map when the index is made anew, and it
+  can never be uploaded again. Its detail fetches the route; offline it
+  shows "The route is not available".
 - Garmin import: with the player's own Garmin Personal API key the app asks
   Garmin Connect for new activities in the background job before its sync,
   when it comes on screen (at most every 10 minutes) and on Check now.

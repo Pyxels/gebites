@@ -55,7 +55,8 @@ private class OpenRun(
  * through calls [onDeleted] (a summary of the run goes too); a notice says how it went.
  *
  * The list works on what the runs say without their points ([runs]). Only the open detail has a run's points: they
- * are read from its file ([loadRun], blocking, on [io]) when the detail opens, and let go of when it closes.
+ * are read from its file ([loadRun], blocking, on [io]) when the detail opens, and let go of when it closes. An old
+ * run whose points the phone gave up has them from the server instead ([serverRoute]).
  */
 class RunsController(
     private val scope: CoroutineScope,
@@ -74,6 +75,11 @@ class RunsController(
     /** Runs whose loop is being closed by hand (see [CloseLoopController.closing]). */
     private val closingIds: StateFlow<Set<String>> = MutableStateFlow(emptySet()),
     private val io: CoroutineDispatcher = Dispatchers.IO,
+    /**
+     * The route of a run [loadRun] has none for, from the server: for a run whose points the phone gave up (see
+     * `OldRunPoints`); null for any other, and when there is no answer (offline).
+     */
+    private val serverRoute: suspend (RunInfo) -> RecordedRun? = { null },
 ) {
     private val lastMyRuns = LastGood<List<MyRunUi>>()
     private val deleteConfirm = MutableStateFlow<String?>(null)
@@ -100,15 +106,18 @@ class RunsController(
     /**
      * The run of the open detail with its points: read from its file once when the detail opens, and again only when
      * the run itself changes (saved anew under its id), never with a sync or a claim. While another run's detail
-     * opens, the one before stays until the new one is read. Null when no detail is open.
+     * opens, the one before stays until the new one is read. A run without its points on the phone is asked from the
+     * server ([serverRoute]); without an answer it shows like a run whose file cannot be read. Null when no detail is
+     * open.
      */
     @OptIn(ExperimentalCoroutinesApi::class)
     private val openRun: Flow<OpenRun?> =
         combine(nav.state.map { it.runDetailId }.distinctUntilChanged(), runs) { id, runs ->
             id?.let { it to runs.firstOrNull { run -> run.id == it } }
         }.distinctUntilChanged()
-            .mapLatest { open -> open?.let { (id, meta) -> OpenRun(id, meta, meta?.let { loadRun(id) }) } }
-            .flowOn(io)
+            .mapLatest { open ->
+                open?.let { (id, meta) -> OpenRun(id, meta, meta?.let { loadRun(id) ?: serverRoute(it) }) }
+            }.flowOn(io)
 
     /**
      * The parts of the open run detail that do not change with the time: its run, loops, land and the part still mine,

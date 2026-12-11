@@ -95,6 +95,27 @@ private class Draft(
 }
 
 /**
+ * The saved run of [meta] for a report, its points read now with [loadRun] (blocking); null when it has none: its file
+ * cannot be read, or it is an old run whose points the phone gave up (they are on the server). The report then goes
+ * without it and says so.
+ */
+internal fun savedFeedbackRun(
+    meta: RunMeta,
+    loadRun: (String) -> RecordedRun?,
+): FeedbackRun? {
+    val run = loadRun(meta.id) ?: return null
+    return FeedbackRun(
+        source = "saved",
+        runId = run.id,
+        startedAtMs = run.startedAtMs,
+        endedAtMs = run.endedAtMs,
+        imported = run.imported,
+        points = run.points,
+        segmentStarts = run.segmentStarts,
+    )
+}
+
+/**
  * Feedback mode and the Feedback sheet: [open] takes the report's details at the tap, [send] fits it to the size
  * limit and puts it in the [queue], which the next sync sends. Switching the mode off closes the sheet and empties
  * the [trail]; reports already waiting still go.
@@ -342,19 +363,9 @@ class FeedbackViewModel(
         )
     }
 
-    /** The saved run of [meta] for a report, read from its file now; null when it cannot be read. */
-    private suspend fun savedRun(meta: RunMeta): FeedbackRun? {
-        val run = withContext(Dispatchers.IO) { loadRun(meta.id) } ?: return null
-        return FeedbackRun(
-            source = "saved",
-            runId = run.id,
-            startedAtMs = run.startedAtMs,
-            endedAtMs = run.endedAtMs,
-            imported = run.imported,
-            points = run.points,
-            segmentStarts = run.segmentStarts,
-        )
-    }
+    /** The saved run of [meta] for a report, read from its file now (see [savedFeedbackRun]). */
+    private suspend fun savedRun(meta: RunMeta): FeedbackRun? =
+        withContext(Dispatchers.IO) { savedFeedbackRun(meta, loadRun) }
 
     private suspend fun decode(png: ByteArray): ImageBitmap? =
         withContext(Dispatchers.Default) {

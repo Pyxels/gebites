@@ -15,7 +15,9 @@ import de.gebites.app.sync.JoinOutcome
 import de.gebites.app.sync.ProposeOutcome
 import de.gebites.app.sync.SyncData
 import de.gebites.core.RecordedRun
+import de.gebites.core.api.RunTrackDto
 import de.gebites.core.api.UploadResult
+import de.gebites.core.api.VersionDto
 import de.gebites.core.territory.CheckpointPolicy
 import de.gebites.core.territory.World
 import kotlinx.coroutines.CoroutineScope
@@ -93,6 +95,10 @@ class ControllerWiringTest {
         val loads: List<String>,
         /** Run files (by name) that cannot be read: a disk error. */
         val unreadable: MutableSet<String>,
+        /** The tracks the server gives, by run id (none: no answer, as offline). */
+        val serverTracks: MutableMap<String, RunTrackDto>,
+        /** The tracks asked of the server, in order. */
+        val fetched: List<String>,
     ) {
         suspend fun detail(match: (RunDetailUi?) -> Boolean): RunDetailUi? =
             withTimeout(10_000) { details.first(match) }
@@ -138,6 +144,20 @@ class ControllerWiringTest {
                 ) {
                     true
                 }
+            val serverTracks = java.util.concurrent.ConcurrentHashMap<String, RunTrackDto>()
+            val fetched = CopyOnWriteArrayList<String>()
+            // As MainViewModel has them
+            val tracks =
+                PlayerTracks(
+                    meId = { me.playerId },
+                    localRun = store::load,
+                    serverServes = { serverServesTracks(syncData.value) },
+                    fetch = { id ->
+                        fetched += id
+                        serverTracks[id]
+                    },
+                    closeLineOf = { emptyList() },
+                )
             val player = PlayerViewController(claims, owners, { true }, { true }, land)
             val landmark = LandmarkViewController(MutableStateFlow(listOf(landmarkUi("l1"))), { true }, land, player)
             val join = JoinController(scope, claims, syncData, owners, identity, { now }, NoJoins, messages)
@@ -236,6 +256,7 @@ class ControllerWiringTest {
                     },
                     onDeleted = session::runDeleted,
                     closingIds = closeLoop.closing,
+                    serverRoute = { run -> if (store.pointsDropped(run.id)) tracks.serverRoute(run) else null },
                 )
             Wired(
                 nav,
@@ -256,6 +277,8 @@ class ControllerWiringTest {
                 runs.runDetail.stateIn(scope, SharingStarted.Lazily, null),
                 loads,
                 unreadable,
+                serverTracks,
+                fetched,
             ).block()
             scope.cancel()
         }
@@ -382,6 +405,49 @@ class ControllerWiringTest {
             assertFalse(back.routeMissing)
             assertEquals(waiting.points, back.track)
             assertEquals(1, back.loops)
+        }
+
+    @Test
+    fun theDetailOfARunWithoutPointsTakesTheServersTrackOrShowsItIsNotAvailable() =
+        wired {
+            val run = run()
+            store.save(run)
+            store.dropPoints(run)
+            syncData.value =
+                SyncData(
+                    results = mapOf("r1" to UploadResult("r1", 1, claimM2 = 40_000.0)),
+                    serverVersion = VersionDto("0.9.0", "0.1.0"),
+                )
+            // Offline: the facts without a route
+            nav.openRunDetail("r1")
+            val offline = assertNotNull(detail { it?.runId == "r1" })
+            assertTrue(offline.routeMissing)
+            assertTrue(offline.track.isEmpty())
+            assertEquals(run.distanceM, offline.distanceM)
+            assertEquals(RunStatus.Uploaded, offline.status)
+            assertEquals(1, offline.loops)
+            assertEquals(listOf("r1"), fetched)
+            nav.closeRunDetail()
+            detail { it == null }
+            // The server answers: its track is the route
+            serverTracks["r1"] = RunTrackDto("r1", "p1", run.startedAtMs, run.endedAtMs, run.points, run.segmentStarts)
+            nav.openRunDetail("r1")
+            val online = assertNotNull(detail { it?.runId == "r1" })
+            assertFalse(online.routeMissing)
+            assertEquals(run.points, online.track)
+            assertEquals(listOf("r1", "r1"), fetched)
+            // Kept: opened again, it is not fetched again
+            nav.closeRunDetail()
+            detail { it == null }
+            nav.openRunDetail("r1")
+            assertEquals(run.points, detail { it?.runId == "r1" }?.track)
+            assertEquals(listOf("r1", "r1"), fetched)
+            // A run whose file cannot be read is not asked of the server
+            store.save(runOf("r2", squareLoop()).copy(startedAtMs = 5_000))
+            unreadable += "r2.json"
+            nav.hopToRun(RunTarget.Mine("r2"))
+            assertTrue(assertNotNull(detail { it?.runId == "r2" }).routeMissing)
+            assertEquals(listOf("r1", "r1"), fetched)
         }
 
     @Test

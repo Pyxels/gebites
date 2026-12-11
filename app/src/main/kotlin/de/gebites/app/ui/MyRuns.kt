@@ -588,7 +588,10 @@ data class RunDetailUi(
     val closing: Boolean = false,
     /** The line back of a closed run, from its last point to its start, drawn dashed; empty when not closed. */
     val closeLine: List<TrackPoint> = emptyList(),
-    /** The run's file could not be read: no [track] to draw, and the card says so. */
+    /**
+     * No route to draw: the run's file could not be read, or its points are only on the server (an old run) and it
+     * gave none. No [track], and the card says so.
+     */
     val routeMissing: Boolean = false,
 )
 
@@ -795,8 +798,9 @@ fun runLand(
  * caller can pass it computed already: it does not change with the time). Closing by hand (rule 21) comes from its
  * [closing] replay and the land that would add ([addedM2], see [closingInputs]); [closingNow] while it runs.
  *
- * [route] is the run with its points ([run] itself when it has them), for the track on the map. Null when the run's
- * file could not be read: the detail then has everything but the track ([RunDetailUi.routeMissing]).
+ * [route] is the run with its points ([run] itself when it has them), for the track on the map: from its file, or from
+ * the server for an old run whose points the phone gave up. Null when there is none: the detail then has everything
+ * but the track ([RunDetailUi.routeMissing]).
  */
 fun buildRunDetail(
     run: RunInfo,
