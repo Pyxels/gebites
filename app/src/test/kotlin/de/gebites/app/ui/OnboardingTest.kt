@@ -2,6 +2,7 @@ package de.gebites.app.ui
 
 import de.gebites.app.account.Identity
 import de.gebites.app.run.ClaimState
+import de.gebites.app.run.RunMeta
 import de.gebites.app.ui.map.TerritoryRender
 import de.gebites.core.RecordedRun
 import de.gebites.core.api.ClaimDto
@@ -36,7 +37,7 @@ class OnboardingTest {
         synced: Boolean = true,
         everClaimed: Boolean = false,
     ) = UiState(
-        runs = runs,
+        runs = runs.map(RunMeta::of),
         homeLoaded = loaded,
         territory = TerritoryRender("", "", emptyList(), myAreaM2, version = if (loaded) 1 else -1),
         pendingLand = pending,

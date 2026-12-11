@@ -6,6 +6,7 @@ import de.gebites.app.run.ClaimState
 import de.gebites.app.sync.SyncData
 import de.gebites.core.RecordedRun
 import de.gebites.core.RunDeletion
+import de.gebites.core.RunInfo
 import de.gebites.core.TrackPoint
 import de.gebites.core.api.ClaimDto
 import de.gebites.core.api.JoinStatus
@@ -67,7 +68,7 @@ data class MyRunsUi(
  * Its partners are those of [runClaimFacts], named by [owners].
  */
 fun buildMyRuns(
-    runs: List<RecordedRun>,
+    runs: List<RunInfo>,
     data: SyncData,
     claims: ClaimState,
     nowMs: Long,
@@ -75,7 +76,7 @@ fun buildMyRuns(
     owners: Owners = Owners.EMPTY,
 ): List<MyRunUi> =
     runs
-        .sortedWith(compareByDescending<RecordedRun> { it.startedAtMs }.thenBy { it.id })
+        .sortedWith(compareByDescending<RunInfo> { it.startedAtMs }.thenBy { it.id })
         .map { run ->
             val result = data.results[run.id]
             val status = statusOf(run, data, claims)
@@ -113,25 +114,25 @@ fun buildMyRuns(
  * The saved [runs] the home map draws as tracks, in their order: those the server took and still holds. Runs not
  * uploaded yet show their land as a preview instead; refused and deleted runs are not drawn at all.
  */
-fun mapRuns(
-    runs: List<RecordedRun>,
+fun <T : RunInfo> mapRuns(
+    runs: List<T>,
     data: SyncData,
     claims: ClaimState,
-): List<RecordedRun> = runs.filter { statusOf(it, data, claims) == RunStatus.Uploaded }
+): List<T> = runs.filter { statusOf(it, data, claims) == RunStatus.Uploaded }
 
 /**
  * The run the home camera frames: the last of [runs] that is not deleted (a run refused during a sync stays framed,
  * so the camera does not jump to an older one).
  */
-fun cameraRun(
-    runs: List<RecordedRun>,
+fun <T : RunInfo> cameraRun(
+    runs: List<T>,
     data: SyncData,
     claims: ClaimState,
-): RecordedRun? = runs.lastOrNull { statusOf(it, data, claims) != RunStatus.Deleted }
+): T? = runs.lastOrNull { statusOf(it, data, claims) != RunStatus.Deleted }
 
 /** A run whose claim is retracted counts as deleted, also before its result says so (deleted on another phone). */
 private fun statusOf(
-    run: RecordedRun,
+    run: RunInfo,
     data: SyncData,
     claims: ClaimState,
 ): RunStatus {
@@ -213,7 +214,7 @@ private fun deletableOf(
     }
 }
 
-private fun sourceOf(run: RecordedRun): RunSource =
+private fun sourceOf(run: RunInfo): RunSource =
     when (run.source) {
         Imports.SOURCE_GPX -> RunSource.Gpx
         Imports.SOURCE_HEALTH_CONNECT -> RunSource.HealthConnect
@@ -543,7 +544,11 @@ internal fun paceMsPerKm(
     movingMs: Long,
 ): Long? = if (distanceM < PACE_MIN_M) null else (movingMs / (distanceM / M_PER_KM)).toLong()
 
-/** One saved run in detail, over the map that shows its [track] and its [land]. */
+/**
+ * One saved run in detail, over the map that shows its [track] and its [land]. The track is read from the run's file
+ * when the detail opens; when it cannot be read the detail still shows the run's facts, without a track
+ * ([routeMissing]).
+ */
 @Immutable
 data class RunDetailUi(
     val runId: String,
@@ -583,6 +588,8 @@ data class RunDetailUi(
     val closing: Boolean = false,
     /** The line back of a closed run, from its last point to its start, drawn dashed; empty when not closed. */
     val closeLine: List<TrackPoint> = emptyList(),
+    /** The run's file could not be read: no [track] to draw, and the card says so. */
+    val routeMissing: Boolean = false,
 )
 
 /** A run whose loop was closed by hand (rule 21): the line back [lineM] long (null: not known here) added [addedM2]. */
@@ -659,7 +666,7 @@ fun closesToRunStart(
 
 /** When [run] was accepted by the server: its claim's acceptance, else the result's (null from an older server). */
 private fun acceptedAtOf(
-    run: RecordedRun,
+    run: RunInfo,
     data: SyncData,
 ): Long? {
     val result = data.results[run.id]
@@ -707,16 +714,18 @@ class RunCloseState(
 
 /**
  * What closing by hand means for [run] with its claim [facts] at [nowMs], from its [closing] replay and the land it
- * would add ([addedM2]; see [closingInputs]).
+ * would add ([addedM2]; see [closingInputs]). [route] is the run with its points ([run] itself when it has them),
+ * which tell where the line back goes; without them it counts as going to the run's start.
  */
 fun runCloseState(
-    run: RecordedRun,
+    run: RunInfo,
     data: SyncData,
     claims: ClaimState,
     facts: RunClaimFacts,
     nowMs: Long,
     closing: RunClosing?,
     addedM2: Double,
+    route: RecordedRun? = run as? RecordedRun,
 ): RunCloseState {
     val status = statusOf(run, data, claims)
     val done = facts.closing
@@ -730,7 +739,7 @@ fun runCloseState(
             loops = answer?.loops ?: closing?.closingLoops?.size ?: 0,
         )
     }
-    val toStart = line?.let { closesToRunStart(run, it) } ?: true
+    val toStart = if (line != null && route != null) closesToRunStart(route, line) else true
     val offer =
         closeOffer(
             run.id,
@@ -753,7 +762,7 @@ fun runCloseState(
  * are only called when needed, so a caller can cache them.
  */
 fun runLand(
-    run: RecordedRun,
+    run: RunInfo,
     data: SyncData,
     claims: ClaimState,
     synced: (ClaimDto) -> MultiPolygon = { GeoCodec.fromCoords(it.coordinates) },
@@ -785,9 +794,12 @@ fun runLand(
  * the claim facts as in its summary, its own [loops], its [land] (see [runLand]) and how much of it is [heldNowM2] (a
  * caller can pass it computed already: it does not change with the time). Closing by hand (rule 21) comes from its
  * [closing] replay and the land that would add ([addedM2], see [closingInputs]); [closingNow] while it runs.
+ *
+ * [route] is the run with its points ([run] itself when it has them), for the track on the map. Null when the run's
+ * file could not be read: the detail then has everything but the track ([RunDetailUi.routeMissing]).
  */
 fun buildRunDetail(
-    run: RecordedRun,
+    run: RunInfo,
     data: SyncData,
     claims: ClaimState,
     owners: Owners,
@@ -799,10 +811,11 @@ fun buildRunDetail(
     closing: RunClosing? = null,
     addedM2: Double = 0.0,
     closingNow: Boolean = false,
+    route: RecordedRun? = run as? RecordedRun,
 ): RunDetailUi {
     val status = statusOf(run, data, claims)
     val facts = runClaimFacts(run.id, data, owners, claims, nowMs, preview = null)
-    val close = runCloseState(run, data, claims, facts, nowMs, closing, addedM2)
+    val close = runCloseState(run, data, claims, facts, nowMs, closing, addedM2, route)
     val claimM2 =
         when (status) {
             RunStatus.Uploaded -> facts.claimM2
@@ -826,8 +839,8 @@ fun buildRunDetail(
         deletable = deletableOf(status, data.results[run.id], nowMs),
         deleting = deleting,
         facts = facts,
-        track = run.points,
-        segmentStarts = run.segmentStarts,
+        track = route?.points.orEmpty(),
+        segmentStarts = route?.segmentStarts.orEmpty(),
         land = land,
         landIsPreview = status == RunStatus.Pending,
         heldNowM2 = heldNowM2,
@@ -836,12 +849,13 @@ fun buildRunDetail(
         close = close.offer.takeUnless { deleting },
         closing = closingNow,
         closeLine = close.line,
+        routeMissing = route == null,
     )
 }
 
 /** The part of [run]'s [land] that is still mine (alone or shared) once uploaded, else null. */
 fun heldNowM2(
-    run: RecordedRun,
+    run: RunInfo,
     data: SyncData,
     claims: ClaimState,
     owners: Owners,

@@ -14,6 +14,7 @@ import de.gebites.app.imports.RouteRead
 import de.gebites.app.imports.RunImporter
 import de.gebites.app.imports.garmin.GarminSync
 import de.gebites.core.RecordedRun
+import de.gebites.core.RunInfo
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -88,7 +89,7 @@ class ImportController(
     private val scope: CoroutineScope,
     private val importer: RunImporter,
     private val health: HealthReader,
-    private val runs: StateFlow<List<RecordedRun>>,
+    private val runs: StateFlow<List<RunInfo>>,
     /** My player id; nothing is imported without one. */
     private val me: () -> String?,
     private val clock: () -> Long,

@@ -2,6 +2,9 @@ package de.gebites.app.ui
 
 import de.gebites.app.account.Identity
 import de.gebites.app.run.ClaimState
+import de.gebites.app.run.RunMeta
+import de.gebites.app.run.runOf
+import de.gebites.app.run.squareLoop
 import de.gebites.app.sync.ProposeOutcome
 import de.gebites.app.sync.SyncData
 import de.gebites.app.sync.VoteOutcome
@@ -157,6 +160,20 @@ class LandmarkListTest {
         assertNull(ui.pending("mine-expired"))
         assertNull(ui.pending("approved"))
         assertNull(ui.pending("nope"))
+    }
+
+    @Test
+    fun withoutTheMapsCentreTheNearestAreCountedFromWhereMyNewestRunEnded() {
+        val old = RunMeta("old", 0, 9_000, 100.0, pointCount = 2, endLon = 8.1, endLat = 50.1)
+        val newest = RunMeta("newest", 5_000, 20_000, 100.0, pointCount = 2, endLon = 8.7, endLat = 50.7)
+        assertEquals(8.7 to 50.7, newestRunEnd(listOf(newest, old)))
+        assertEquals(8.1 to 50.1, newestRunEnd(listOf(old)))
+        assertNull(newestRunEnd(emptyList()))
+        // The newest run has no points: nowhere to count from (not from an older run)
+        assertNull(newestRunEnd(listOf(old, RunMeta("empty", 30_000, 40_000, 0.0))))
+        // As the store makes the meta: the run's last point
+        val run = runOf("r", squareLoop())
+        assertEquals(run.points.last().lon to run.points.last().lat, newestRunEnd(listOf(RunMeta.of(run))))
     }
 
     @Test

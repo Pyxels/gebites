@@ -122,6 +122,72 @@ class DisplayLineTest {
         assertEquals(points, line(points).single())
     }
 
+    @Test
+    fun aLineComesBackFromItsEncodedFormToTheMillionthOfADegree() {
+        // East and west of Greenwich, north and south of the equator, steps small and across half the world
+        val points =
+            listOf(
+                TrackPoint(50.1234564, 8.6543216, 5),
+                TrackPoint(50.1234566, 8.6543214, 6),
+                TrackPoint(-33.8688197, 151.2092955, 7),
+                TrackPoint(0.0, 0.0, 8),
+                TrackPoint(-0.0000004, -0.0000006, 9),
+                TrackPoint(89.999999, -179.999999, 10),
+            )
+        val decoded = decodeLine(encodeLine(points))
+        assertEquals(points.size, decoded.size)
+        for ((p, q) in points.zip(decoded)) {
+            assertEquals(p.lat, q.lat, 0.51e-6)
+            assertEquals(p.lon, q.lon, 0.51e-6)
+            // A line has no times
+            assertEquals(0L, q.tMs)
+        }
+        // On the grid already: back exactly, however often
+        assertEquals(encodeLine(points), encodeLine(decoded))
+        assertEquals(decoded, decodeLine(encodeLine(decoded)))
+        assertEquals("", encodeLine(emptyList()))
+        assertEquals(emptyList(), decodeLine(""))
+        // The format is the well-known one, here at six decimals: (38.5, -120.2), then (40.7, -120.95)
+        assertEquals(
+            "_izlhA~rlgdF_{geC~ywl@",
+            encodeLine(listOf(TrackPoint(38.5, -120.2, 0), TrackPoint(40.7, -120.95, 0))),
+        )
+    }
+
+    @Test
+    fun aRunsLineIsKeptPerSegmentAndComesBackAsItWas() {
+        val (resumed, start) = squareResumedAway()
+        val made = DisplayLine.of("r", resumed, listOf(start))
+        val kept = made.encoded()
+        assertEquals(2, kept.size)
+        val back = DisplayLine.ofEncoded("r", kept)
+        assertEquals("r", back.runId)
+        assertEquals(made.segments.map { it.size }, back.segments.map { it.size })
+        for ((segment, backSegment) in made.segments.zip(back.segments)) {
+            for ((p, q) in segment.zip(backSegment)) {
+                assertEquals(p.lat, q.lat, 0.51e-6)
+                assertEquals(p.lon, q.lon, 0.51e-6)
+            }
+        }
+        assertEquals(kept, back.encoded())
+        // A run without a line keeps none
+        assertTrue(DisplayLine.of("r", east(1)).encoded().isEmpty())
+    }
+
+    @Test
+    fun textThatIsNoLineDrawsWhatItCanAndNeverFails() {
+        val good = encodeLine(east(3))
+        assertEquals(3, decodeLine(good).size)
+        // Cut off in the middle of a point, a character outside the format, a number that never ends
+        assertEquals(2, decodeLine(good.dropLast(1)).size)
+        assertEquals(3, decodeLine("$good \"").size)
+        assertEquals(emptyList(), decodeLine("\u0001\u0002"))
+        assertEquals(emptyList(), decodeLine("~".repeat(40)))
+        // A stretch that decodes to less than a line is left out
+        val line = DisplayLine.ofEncoded("r", listOf(good, "", encodeLine(east(1)), "\u0001"))
+        assertEquals(1, line.segments.size)
+    }
+
     /** Fails unless every one of [points] is at most [toleranceM] from the stretch of [simplified] it lies on. */
     private fun assertWithin(
         points: List<TrackPoint>,

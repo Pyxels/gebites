@@ -15,18 +15,26 @@ import de.gebites.app.sync.JoinOutcome
 import de.gebites.app.sync.ProposeOutcome
 import de.gebites.app.sync.SyncData
 import de.gebites.core.RecordedRun
+import de.gebites.core.api.UploadResult
 import de.gebites.core.territory.CheckpointPolicy
 import de.gebites.core.territory.World
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.Rule
 import org.junit.rules.TemporaryFolder
+import java.io.File
+import java.io.IOException
+import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -77,7 +85,18 @@ class ControllerWiringTest {
         val deleted: MutableList<String>,
         val closeLoop: CloseLoopController,
         val proposal: ProposalViewController,
-    )
+        val store: RunStore,
+        val syncData: MutableStateFlow<SyncData>,
+        /** The run details as they come, collected once (as the screens do) from the first look at them on. */
+        val details: StateFlow<RunDetailUi?>,
+        /** The runs read for a detail, in order. */
+        val loads: List<String>,
+        /** Run files (by name) that cannot be read: a disk error. */
+        val unreadable: MutableSet<String>,
+    ) {
+        suspend fun detail(match: (RunDetailUi?) -> Boolean): RunDetailUi? =
+            withTimeout(10_000) { details.first(match) }
+    }
 
     private fun wired(block: suspend Wired.() -> Unit) =
         runBlocking {
@@ -97,7 +116,14 @@ class ControllerWiringTest {
             val syncData = MutableStateFlow(SyncData())
             val identity = MutableStateFlow<Identity?>(me)
             val owners = MutableStateFlow(Owners(emptyList(), null))
-            val store = RunStore(tmp.root)
+            val unreadable = mutableSetOf<String>()
+            val store =
+                RunStore(tmp.root, { file ->
+                    if (file.name in unreadable) throw IOException("unreadable")
+                    file.readText()
+                })
+            store.refresh()
+            val loads = CopyOnWriteArrayList<String>()
             val messages = MessageController(scope)
             val cache = RunClaimCache()
             val history = HistoryController(scope, { now }, { claims.value.history }, { true })
@@ -193,6 +219,10 @@ class ControllerWiringTest {
                 RunsController(
                     scope,
                     store.runs,
+                    { id ->
+                        loads += id
+                        store.load(id)
+                    },
                     syncData,
                     claims,
                     owners,
@@ -221,6 +251,11 @@ class ControllerWiringTest {
                 deleted,
                 closeLoop,
                 proposal,
+                store,
+                syncData,
+                runs.runDetail.stateIn(scope, SharingStarted.Lazily, null),
+                loads,
+                unreadable,
             ).block()
             scope.cancel()
         }
@@ -272,6 +307,95 @@ class ControllerWiringTest {
             withTimeout(10_000) { nav.state.first { it.runDetailId == null } }
             assertEquals(listOf("r1"), deleted)
             assertNull(session.summary.first())
+        }
+
+    @Test
+    fun aRunDetailReadsItsRouteOncePerOpenedRun() =
+        wired {
+            val first = run()
+            val second = runOf("r2", squareLoop().take(150)).copy(startedAtMs = 5_000)
+            store.save(first)
+            store.save(second)
+            nav.openRunDetail("r1")
+            val shown = detail { it?.runId == "r1" }
+            assertEquals(first.points, shown?.track)
+            assertEquals(false, shown?.routeMissing)
+            assertEquals(1, shown?.loops)
+            // What changes the detail but not the run (a sync: the server took it) reads nothing again
+            syncData.value = SyncData(results = mapOf("r1" to UploadResult("r1", 1, claimM2 = 40_000.0)))
+            assertEquals(first.points, detail { it?.status == RunStatus.Uploaded }?.track)
+            // Another run saved neither
+            store.save(runOf("r3", squareLoop()).copy(startedAtMs = 9_000))
+            assertNull(withTimeoutOrNull(300) { details.first { it?.runId != "r1" } })
+            assertEquals(listOf("r1"), loads)
+            // The detail of another run: that one is read, once
+            nav.hopToRun(RunTarget.Mine("r2"))
+            assertEquals(second.points, detail { it?.runId == "r2" }?.track)
+            assertEquals(listOf("r1", "r2"), loads)
+            // Closed and opened again: read again, nothing was kept
+            nav.closeRunDetail()
+            detail { it == null }
+            nav.openRunDetail("r1")
+            assertEquals(first.points, detail { it?.runId == "r1" }?.track)
+            assertEquals(listOf("r1", "r2", "r1"), loads)
+        }
+
+    @Test
+    fun aRunWhoseFileCannotBeReadShowsItsFactsWithoutARoute() =
+        wired {
+            val taken = run()
+            val waiting = runOf("r2", squareLoop()).copy(startedAtMs = 5_000)
+            store.save(taken)
+            store.save(waiting)
+            syncData.value = SyncData(results = mapOf("r1" to UploadResult("r1", 1, claimM2 = 40_000.0)))
+            unreadable += listOf("r1.json", "r2.json")
+            // A run the server took: its numbers are all there, only the track is not
+            nav.openRunDetail("r1")
+            val shown = assertNotNull(detail { it?.runId == "r1" })
+            assertTrue(shown.routeMissing)
+            assertTrue(shown.track.isEmpty())
+            assertEquals(taken.startedAtMs, shown.startedAtMs)
+            assertEquals(taken.endedAtMs, shown.endedAtMs)
+            assertEquals(taken.distanceM, shown.distanceM)
+            assertEquals(taken.movingMs, shown.movingMs)
+            assertEquals(RunStatus.Uploaded, shown.status)
+            assertEquals(1, shown.loops)
+            assertEquals(40_000.0, shown.claimM2)
+            // The detail stays open, and the run stays in the list
+            assertEquals("r1", nav.state.value.runDetailId)
+            assertEquals(listOf("r1", "r2"), store.runs.value.map { it.id })
+            // A run still waiting: no loops and no preview without its points, but its times, and it can be deleted
+            nav.hopToRun(RunTarget.Mine("r2"))
+            val pending = assertNotNull(detail { it?.runId == "r2" })
+            assertTrue(pending.routeMissing)
+            assertEquals(RunStatus.Pending, pending.status)
+            assertEquals(0, pending.loops)
+            assertTrue(pending.land.isEmpty)
+            assertEquals(waiting.distanceM, pending.distanceM)
+            assertTrue(pending.deletable)
+            // Readable again and opened again: the route is back
+            unreadable.clear()
+            nav.closeRunDetail()
+            detail { it == null }
+            nav.openRunDetail("r2")
+            val back = assertNotNull(detail { it?.runId == "r2" })
+            assertFalse(back.routeMissing)
+            assertEquals(waiting.points, back.track)
+            assertEquals(1, back.loops)
+        }
+
+    @Test
+    fun aRunDetailWhoseFileIsGoneClosesWithItsRun() =
+        wired {
+            store.save(run())
+            assertTrue(File(tmp.root, "runs/r1.json").delete())
+            assertEquals(listOf("r1"), store.runs.value.map { it.id })
+            // The screens look at the details from here on
+            detail { it == null }
+            nav.openRunDetail("r1")
+            withTimeout(10_000) { nav.state.first { it.runDetailId == null } }
+            detail { it == null }
+            assertTrue(store.runs.value.isEmpty())
         }
 
     @Test

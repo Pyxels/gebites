@@ -479,6 +479,21 @@ with its own leaderboard.
   through is sent again a minute later, then after twice as long each time
   that happens, up to an hour, on screen and in the background; a sync asked
   for by hand (the chip, a pull on the leaderboard) tries it at once.
+- Runs on the phone: every saved run is one file with all its points, and
+  these files are all the phone knows for sure about my runs. In memory the
+  app keeps of each run only what the lists and the home map need: its times,
+  distance and source, where it ended, the box around it and its line as the
+  home map draws it (simplified). They come from an index file next to the
+  runs, so starting the app does not get slower with every run made. A run's
+  points are read from its file only when something needs them: its upload,
+  its detail, the land a run not uploaded yet would claim, a feedback report
+  sent with the run. The index is a copy and nothing more: an entry counts
+  only while its run file still has the size and time it was made from, a
+  missing or broken index is made anew from the run files (the first start
+  after an update that brings it reads every run once), and deleting it loses
+  nothing. A run whose file cannot be read is never uploaded empty or in
+  part: it waits for the next sync, and its detail shows what is known with
+  "The route is not available".
 - Garmin import: with the player's own Garmin Personal API key the app asks
   Garmin Connect for new activities in the background job before its sync,
   when it comes on screen (at most every 10 minutes) and on Check now.

@@ -2,7 +2,7 @@ package de.gebites.app.ui
 
 import de.gebites.app.guarded
 import de.gebites.app.run.ClaimState
-import de.gebites.core.RecordedRun
+import de.gebites.core.RunInfo
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -25,8 +25,8 @@ private data class LngLat(
 class LandStoryController(
     claimLog: StateFlow<ClaimState>,
     owners: StateFlow<Owners>,
-    runs: StateFlow<List<RecordedRun>>,
-    pendingClaims: Flow<List<Pair<RecordedRun, MultiPolygon>>>,
+    runs: StateFlow<List<RunInfo>>,
+    pendingClaims: Flow<List<Pair<RunInfo, MultiPolygon>>>,
     historyFrame: StateFlow<HistoryFrame?>,
     historyShown: StateFlow<Boolean>,
     /** Taps count only on the Map and History screens (taps can reach the map under other screens). */

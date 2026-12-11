@@ -291,6 +291,14 @@ private fun ColumnScope.DetailBody(
     listOfNotNull(pace, paused).takeIf { it.isNotEmpty() }?.let {
         Text(it.joinToString(" · "), style = MaterialTheme.typography.bodyMedium, color = colors.inkSecondary)
     }
+    // The run's file could not be read: its facts stand, the map has no track to show
+    if (detail.routeMissing) {
+        Text(
+            stringResource(R.string.run_route_missing),
+            style = MaterialTheme.typography.bodyMedium,
+            color = colors.inkSecondary,
+        )
+    }
     detail.closed?.let { ClosedByHandLine(it) }
     detail.heldNowM2?.let {
         Text(

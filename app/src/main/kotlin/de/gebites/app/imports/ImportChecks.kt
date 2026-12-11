@@ -1,6 +1,7 @@
 package de.gebites.app.imports
 
 import de.gebites.core.RecordedRun
+import de.gebites.core.RunInfo
 import de.gebites.core.haversineM
 import kotlin.math.roundToInt
 
@@ -46,7 +47,7 @@ object ImportChecks {
      */
     fun warnings(
         run: RecordedRun,
-        mine: List<RecordedRun>,
+        mine: List<RunInfo>,
     ): List<ImportWarning> =
         listOfNotNull(
             fastKmh(run)?.let { ImportWarning.Fast(it) },
@@ -60,7 +61,7 @@ object ImportChecks {
      */
     fun skipReasons(
         run: RecordedRun,
-        mine: List<RecordedRun>,
+        mine: List<RunInfo>,
     ): List<ImportWarning> =
         listOfNotNull(
             fastKmh(run)?.let { ImportWarning.Fast(it) },
@@ -108,10 +109,10 @@ object ImportChecks {
      * least [MIN_OVERLAP] of the shorter of the two, the one with the most overlap; null when none does. A short run
      * inside a long one counts, whichever of the two is the import.
      */
-    fun overlappingRun(
-        run: RecordedRun,
-        mine: List<RecordedRun>,
-    ): RecordedRun? =
+    fun <T : RunInfo> overlappingRun(
+        run: RunInfo,
+        mine: List<T>,
+    ): T? =
         mine
             .filter { it.id != run.id }
             .mapNotNull { other ->
@@ -128,10 +129,10 @@ object ImportChecks {
      * again, or one that died early, to rely on the watch); a run on the phone much longer than the import inside it
      * does.
      */
-    fun coveringRun(
-        run: RecordedRun,
-        mine: List<RecordedRun>,
-    ): RecordedRun? {
+    fun <T : RunInfo> coveringRun(
+        run: RunInfo,
+        mine: List<T>,
+    ): T? {
         val own = run.endedAtMs - run.startedAtMs
         if (own <= 0) return null
         return mine
@@ -145,8 +146,8 @@ object ImportChecks {
 
     /** How long the time windows of [a] and [b] overlap, in ms; zero or less when they do not. */
     private fun overlapMs(
-        a: RecordedRun,
-        b: RecordedRun,
+        a: RunInfo,
+        b: RunInfo,
     ): Long = minOf(a.endedAtMs, b.endedAtMs) - maxOf(a.startedAtMs, b.startedAtMs)
 
     private const val MS_PER_S = 1_000.0

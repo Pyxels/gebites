@@ -3,7 +3,7 @@ package de.gebites.app.ui
 import de.gebites.app.guarded
 import de.gebites.app.run.ClaimState
 import de.gebites.app.sync.SyncData
-import de.gebites.core.RecordedRun
+import de.gebites.core.RunInfo
 import de.gebites.core.geo.GeoCodec
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -36,15 +36,15 @@ class OtherRunController(
     private val scope: CoroutineScope,
     private val claimLog: StateFlow<ClaimState>,
     private val owners: StateFlow<Owners>,
-    private val runs: StateFlow<List<RecordedRun>>,
+    private val runs: StateFlow<List<RunInfo>>,
     /** My runs not uploaded yet, each with the land it would claim. */
-    pendingClaims: Flow<List<Pair<RecordedRun, MultiPolygon>>>,
+    pendingClaims: Flow<List<Pair<RunInfo, MultiPolygon>>>,
     private val syncData: StateFlow<SyncData>,
     clock: () -> Long,
     private val nav: NavigationController,
     private val tracks: PlayerTracks? = null,
 ) {
-    private val pending: StateFlow<List<Pair<RecordedRun, MultiPolygon>>> =
+    private val pending: StateFlow<List<Pair<RunInfo, MultiPolygon>>> =
         pendingClaims.stateIn(scope, SharingStarted.Eagerly, emptyList())
 
     private val shownId: Flow<String?> = nav.state.map { it.otherRunId }.distinctUntilChanged()
@@ -119,10 +119,10 @@ class OtherRunController(
 
     /** My runs the server took whose claim the claim log does not have yet, each with that claim's land. */
     private fun unsyncedLand(
-        runs: List<RecordedRun>,
+        runs: List<RunInfo>,
         data: SyncData,
         claims: ClaimState,
-    ): List<Pair<RecordedRun, MultiPolygon>> =
+    ): List<Pair<RunInfo, MultiPolygon>> =
         runs.mapNotNull { run ->
             val claim = data.results[run.id]?.claim ?: return@mapNotNull null
             if (claim.seq in claims.claimsBySeq || claim.retracted) return@mapNotNull null

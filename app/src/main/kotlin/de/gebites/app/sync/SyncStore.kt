@@ -1,7 +1,7 @@
 package de.gebites.app.sync
 
 import de.gebites.core.GebitesJson
-import de.gebites.core.RecordedRun
+import de.gebites.core.RunInfo
 import de.gebites.core.api.CloseRunResult
 import de.gebites.core.api.JoinRequestDto
 import de.gebites.core.api.LandmarkDto
@@ -63,8 +63,7 @@ data class SyncData(
 )
 
 /** The runs not yet uploaded: neither a result nor rejected. */
-fun SyncData.pending(runs: List<RecordedRun>): List<RecordedRun> =
-    runs.filter { it.id !in results && it.id !in rejected }
+fun <T : RunInfo> SyncData.pending(runs: List<T>): List<T> = runs.filter { it.id !in results && it.id !in rejected }
 
 /**
  * The server's last answer to a run's upload when it was an error that is not final (a 5xx, a proxy's page such as a

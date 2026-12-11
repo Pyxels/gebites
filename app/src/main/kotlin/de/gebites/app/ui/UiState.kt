@@ -3,12 +3,12 @@ package de.gebites.app.ui
 import androidx.compose.runtime.Immutable
 import de.gebites.app.account.Identity
 import de.gebites.app.run.RecordingState
+import de.gebites.app.run.RunMeta
 import de.gebites.app.sync.SyncStatus
 import de.gebites.app.ui.map.EMPTY_COLLECTION
 import de.gebites.app.ui.map.LandmarkRender
 import de.gebites.app.ui.map.RunsRender
 import de.gebites.app.ui.map.TerritoryRender
-import de.gebites.core.RecordedRun
 import de.gebites.core.api.PlayerDto
 import de.gebites.core.geo.Geo
 import de.gebites.core.version.Verdict
@@ -194,13 +194,13 @@ sealed interface Screen {
 @Immutable
 data class UiState(
     val recording: RecordingState = RecordingState.Idle,
-    val runs: List<RecordedRun> = emptyList(),
+    val runs: List<RunMeta> = emptyList(),
     val message: UiMessage? = null,
     val permissionProblem: PermissionProblem? = null,
     /** The lines of the runs the home map draws (see [mapRuns]), ready for the map. */
     val mapRuns: RunsRender = RunsRender.EMPTY,
     /** The run the home camera frames (see [cameraRun]). */
-    val cameraRun: RecordedRun? = null,
+    val cameraRun: RunMeta? = null,
     /** The runs on the phone are loaded (see [homeReady]). */
     val homeLoaded: Boolean = false,
     val summary: RunSummary? = null,

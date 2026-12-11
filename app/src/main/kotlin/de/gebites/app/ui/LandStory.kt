@@ -2,7 +2,7 @@ package de.gebites.app.ui
 
 import androidx.compose.runtime.Immutable
 import de.gebites.app.run.ClaimState
-import de.gebites.core.RecordedRun
+import de.gebites.core.RunInfo
 import de.gebites.core.api.ClaimDto
 import de.gebites.core.geo.Areas
 import de.gebites.core.geo.Geo
@@ -72,12 +72,12 @@ data class StoryHolderUi(
 fun buildLandStory(
     holdings: List<Holding>,
     claims: ClaimState,
-    runs: List<RecordedRun>,
+    runs: List<RunInfo>,
     owners: Owners,
     shown: Territory,
     lon: Double,
     lat: Double,
-    pending: List<Pair<RecordedRun, MultiPolygon>> = emptyList(),
+    pending: List<Pair<RunInfo, MultiPolygon>> = emptyList(),
 ): LandStoryUi? {
     pendingStory(holdings, owners, pending, lon, lat)?.let { return it }
     // Folded first, so "since", the run and the earlier holders all tell the same story
@@ -118,11 +118,11 @@ fun buildLandStory(
 fun runAt(
     holdings: List<Holding>,
     claims: ClaimState,
-    runs: List<RecordedRun>,
+    runs: List<RunInfo>,
     meId: String?,
     lon: Double,
     lat: Double,
-    pending: List<Pair<RecordedRun, MultiPolygon>> = emptyList(),
+    pending: List<Pair<RunInfo, MultiPolygon>> = emptyList(),
     open: RunTarget? = null,
 ): RunTarget? {
     pending
@@ -149,7 +149,7 @@ private fun fromOpenGroup(
 /** The run of [claim]: my run when this phone has it ([runs]), else the run as the server knows it. */
 private fun runTargetOf(
     claim: ClaimDto,
-    runs: List<RecordedRun>,
+    runs: List<RunInfo>,
     meId: String?,
 ): RunTarget =
     if (claim.playerId == meId && runs.any { it.id == claim.runId }) {
@@ -203,7 +203,7 @@ fun foldBriefHoldings(holdings: List<Holding>): List<Holding> {
 private fun pendingStory(
     holdings: List<Holding>,
     owners: Owners,
-    pending: List<Pair<RecordedRun, MultiPolygon>>,
+    pending: List<Pair<RunInfo, MultiPolygon>>,
     lon: Double,
     lat: Double,
 ): LandStoryUi? {

@@ -8,6 +8,8 @@ import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class RunStoreTest {
@@ -31,7 +33,9 @@ class RunStoreTest {
         val r = run("a", 1_000)
         store.save(r)
         assertEquals(listOf(r), RunStore(tmp.root).loadAll())
-        assertEquals(listOf(r), store.runs.value)
+        assertEquals(listOf(RunMeta.of(r)), store.runs.value)
+        assertEquals(RunMeta.of(r), store.meta("a"))
+        assertNull(store.meta("b"))
     }
 
     @Test
@@ -64,9 +68,9 @@ class RunStoreTest {
         store.save(late)
         store.save(early)
         assertEquals(listOf(early, late), store.loadAll())
-        assertEquals(listOf(early, late), store.runs.value)
+        assertEquals(listOf(early, late).map(RunMeta::of), store.runs.value)
         store.refresh()
-        assertEquals(listOf(early, late), store.runs.value)
+        assertEquals(listOf(early, late).map(RunMeta::of), store.runs.value)
     }
 
     @Test
@@ -87,11 +91,16 @@ class RunStoreTest {
         val store = RunStore(tmp.root)
         store.save(recorded)
         store.refresh()
-        val old = store.runs.value.single { it.id == "old" }
+        val old = assertNotNull(store.load("old"))
         assertEquals(300_000L, old.pausedMs)
         assertEquals(120_000L, old.movingMs)
-        assertEquals(old, store.load("old"))
+        // The list says what the run itself says
+        val listed = store.runs.value.single { it.id == "old" }
+        assertEquals(300_000L, listed.pausedMs)
+        assertEquals(120_000L, listed.movingMs)
+        assertEquals(RunMeta.of(old), listed)
         assertEquals(recorded, store.load("rec"))
+        assertEquals(9_000L, store.meta("rec")?.pausedMs)
         assertEquals(listOf(old, recorded), store.loadAll())
         // Run files are never rewritten
         assertEquals(json, file.readText())

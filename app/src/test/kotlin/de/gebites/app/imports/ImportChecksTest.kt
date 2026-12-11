@@ -1,5 +1,6 @@
 package de.gebites.app.imports
 
+import de.gebites.app.run.RunMeta
 import de.gebites.core.RecordedRun
 import de.gebites.core.TrackPoint
 import de.gebites.core.geo.LocalProjection
@@ -97,6 +98,21 @@ class ImportChecksTest {
         // Touching only, or the same run
         assertNull(ImportChecks.overlappingRun(new, listOf(window("d", 3_600_000, 4_000_000))))
         assertNull(ImportChecks.overlappingRun(new, listOf(window("new", 0, 3_600_000))))
+    }
+
+    @Test
+    fun theDuplicateChecksGoByTheTimesAloneSoAMetaDoes() {
+        val new = run(east(3.0, 3_600), id = "new")
+        // What the list keeps of a run on this phone: its times, none of its points
+        val mine = RunMeta.of(window("mine", 600_000, 3_000_000))
+        val short = RunMeta.of(window("short", 0, 600_000))
+        assertEquals(0, mine.pointCount)
+        assertEquals(mine, ImportChecks.overlappingRun(new, listOf(short, mine)))
+        assertEquals(mine, ImportChecks.coveringRun(new, listOf(short, mine)))
+        assertNull(ImportChecks.coveringRun(new, listOf(short)))
+        assertEquals(listOf(ImportWarning.Duplicate(600_000)), ImportChecks.warnings(new, listOf(short, mine)))
+        assertEquals(listOf(ImportWarning.Duplicate(600_000)), ImportChecks.skipReasons(new, listOf(short, mine)))
+        assertEquals(emptyList(), ImportChecks.skipReasons(new, listOf(short)))
     }
 
     @Test

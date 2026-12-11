@@ -3,6 +3,27 @@ package de.gebites.core
 import kotlinx.serialization.Serializable
 
 /**
+ * What a run says about itself without its track: who it is ([id]), when it was run, how far, how long it paused and
+ * where it came from (see [RecordedRun] for each). Lists, statuses and checks that only need these take a [RunInfo],
+ * so they work on a run whose points are not in memory.
+ */
+interface RunInfo {
+    val id: String
+    val startedAtMs: Long
+    val endedAtMs: Long
+    val distanceM: Double
+    val pausedMs: Long
+    val imported: Boolean
+    val source: String?
+    val sourceKey: String?
+
+    val durationMs: Long get() = endedAtMs - startedAtMs
+
+    /** The time spent running: the duration without the pauses. */
+    val movingMs: Long get() = (durationMs - pausedMs).coerceAtLeast(0)
+}
+
+/**
  * A finished run as stored on the device (and later sent to the server). [id] is a UUID string. [imported] runs came
  * from a GPX file, Health Connect or Garmin Connect ([source] "gpx", "health_connect" or "garmin"); they claim only
  * when they ended in the last 24 hours (rule 8).
@@ -14,29 +35,24 @@ import kotlinx.serialization.Serializable
  */
 @Serializable
 data class RecordedRun(
-    val id: String,
-    val startedAtMs: Long,
-    val endedAtMs: Long,
-    val distanceM: Double,
+    override val id: String,
+    override val startedAtMs: Long,
+    override val endedAtMs: Long,
+    override val distanceM: Double,
     val points: List<TrackPoint>,
     /** 1 when absent (files from before pauses); new runs are written as [VERSION]. */
     val version: Int = 1,
-    val imported: Boolean = false,
-    val source: String? = null,
+    override val imported: Boolean = false,
+    override val source: String? = null,
     val segmentStarts: List<Int> = emptyList(),
-    val pausedMs: Long = 0,
+    override val pausedMs: Long = 0,
     /**
      * What an import came from, independent of the player: "gpx:<sha-256 of the file>", "hc:<session id>" or
      * "garmin:<activity id>" (see [de.gebites.core.imports.Imports.sourceKey]). Kept so a deleted import is never
      * imported again. Null for recorded runs and imports saved before it existed.
      */
-    val sourceKey: String? = null,
-) {
-    val durationMs: Long get() = endedAtMs - startedAtMs
-
-    /** The time spent running: the duration without the pauses. */
-    val movingMs: Long get() = (durationMs - pausedMs).coerceAtLeast(0)
-
+    override val sourceKey: String? = null,
+) : RunInfo {
     /**
      * This run with the pauses its file may lack. Imports once were saved without their paused time, and run files are
      * never rewritten: such a run (imported, [pausedMs] 0, more than one segment) gets the gaps between its segments

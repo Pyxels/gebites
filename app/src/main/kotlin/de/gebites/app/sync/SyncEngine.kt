@@ -1240,6 +1240,11 @@ class SyncEngine(
      * A sync the player asked for by hand ([requestSync]) tries every run at once. The wish is taken here, so a run
      * tried by hand is not owed another try, whatever happens to the runs after it; it is put back only when the sync
      * ends (no answer, say) before any waiting run got its try.
+     *
+     * The runs waiting are known by their metas; each one's points are read from its file right before it is sent,
+     * one run at a time. A run whose file cannot be read is not sent at all, never as an empty or partial run (the
+     * server would refuse that for good, or take it): the read is no try at an upload, counts as no failure, and the
+     * run stays waiting for the next sync.
      */
     private fun uploadPending(api: GebitesApi): UploadsLeft {
         var failure: SyncFailure? = null
@@ -1251,21 +1256,27 @@ class SyncEngine(
                 .pending(runStore.runs.value)
                 .sortedBy { it.endedAtMs }
         try {
-            for (run in pending) {
+            for (meta in pending) {
                 // Deleted, but the phone stopped half way (the file stayed): finish it, never upload it
-                if (tombstones.isDeleted(run.id)) {
+                if (tombstones.isDeleted(meta.id)) {
                     try {
-                        forgetRun(run.id)
+                        forgetRun(meta.id)
                     } catch (_: IOException) {
                         // Not uploaded anyway; the next sync tries again
                     }
                     continue
                 }
-                val before = syncStore.state.value.uploadFailures[run.id]
+                val before = syncStore.state.value.uploadFailures[meta.id]
                 val waiting = before?.takeIf { !it.isDue(clock()) }
                 if (waiting != null && !byHand) {
                     // Not yet again; a run that failed in this sync says more about it than one that waits
                     if (failure == null) failure = SyncFailure.ofStatus(waiting.status)
+                    continue
+                }
+                val run = runStore.load(meta.id)
+                if (run == null) {
+                    // Nothing was sent, so nothing failed: the run waits as it did, and the next sync reads it again
+                    warn("Run ${meta.id} cannot be read, not uploaded")
                     continue
                 }
                 try {

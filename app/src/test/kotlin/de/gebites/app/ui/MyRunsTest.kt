@@ -2,6 +2,7 @@ package de.gebites.app.ui
 
 import de.gebites.app.run.ClaimLog
 import de.gebites.app.run.ClaimState
+import de.gebites.app.run.RunMeta
 import de.gebites.app.run.claimOf
 import de.gebites.app.run.openSquare
 import de.gebites.app.run.rectClaim
@@ -9,6 +10,7 @@ import de.gebites.app.run.squareLoop
 import de.gebites.app.run.squareResumedAway
 import de.gebites.app.sync.SyncData
 import de.gebites.app.sync.UploadFailure
+import de.gebites.app.sync.pending
 import de.gebites.core.RecordedRun
 import de.gebites.core.api.ApiLimits
 import de.gebites.core.api.ClaimDto
@@ -575,6 +577,61 @@ class MyRunsTest {
         assertEquals("pending", cameraRun(runs - runs[2], data, claims)?.id)
         assertEquals("up", cameraRun(runs.take(1), data, claims)?.id)
         assertNull(cameraRun(runs.drop(3), data, claims))
+    }
+
+    @Test
+    fun theListsSayTheSameFromTheMetasAsFromTheRunsWithTheirPoints() {
+        val up = claimOf(1, playerId = "me", runId = "up", acceptedAtMs = now - DAY)
+        val gone = claimOf(2, playerId = "me", runId = "gone", acceptedAtMs = now - DAY)
+        val claims = state(listOf(up, gone), listOf(LinkEventDto(1, "retract", 2, null, "me", now)))
+        val data =
+            SyncData(
+                results =
+                    mapOf(
+                        "up" to UploadResult("up", 1, up),
+                        "gone" to UploadResult("gone", 1, gone),
+                        "deleted" to UploadResult("deleted", 0, deleted = true),
+                    ),
+                rejected = mapOf("bad" to "bad_run"),
+                uploadFailures = mapOf("pending" to UploadFailure(1, now, 500)),
+            )
+        val runs =
+            listOf("up", "pending", "bad", "deleted", "gone").mapIndexed { i, id ->
+                run(id, now - 5 * DAY + i, source = if (i % 2 == 0) "garmin" else null)
+            }
+        val metas = runs.map(RunMeta::of)
+        assertEquals(buildMyRuns(runs, data, claims, now), buildMyRuns(metas, data, claims, now))
+        assertEquals(5, buildMyRuns(metas, data, claims, now).size)
+        // What comes back is the meta itself: the map draws its line, the camera frames its box
+        assertEquals(listOf(metas[0]), mapRuns(metas, data, claims))
+        assertEquals(metas[2], cameraRun(metas, data, claims))
+        assertEquals(listOf(metas[1]), data.pending(metas))
+        assertEquals(data.pending(runs).map { it.id }, data.pending(metas).map { it.id })
+    }
+
+    @Test
+    fun aRunDetailFromTheMetaAndTheRouteIsTheOneOfTheFullRunAndWithoutTheRouteOnlyTheTrackIsMissing() {
+        val (resumed, start) = squareResumedAway()
+        val run =
+            RecordedRun("r", now - DAY, now - DAY + 900_000, 1_500.0, resumed, 2, segmentStarts = listOf(start))
+                .copy(pausedMs = 60_000, imported = true, source = "gpx")
+        val claims = ClaimState(emptyList(), World().territory.snapshot(), emptyMap(), emptyList(), 0)
+        val land = LoopDetector.claimGeometry(LoopDetector.detect(run.points, run.segmentStarts))
+        for (data in listOf(SyncData(), SyncData(results = mapOf("r" to UploadResult("r", 1, claimM2 = 9.0))))) {
+            val full = buildRunDetail(run, data, claims, owners, now, deleting = false, loops = 1, land = land)
+            assertEquals(run.points, full.track)
+            assertFalse(full.routeMissing)
+            val meta = RunMeta.of(run)
+            val read =
+                buildRunDetail(meta, data, claims, owners, now, deleting = false, loops = 1, land = land, route = run)
+            assertEquals(full, read)
+            // The file could not be read: the same facts, no track, and the detail says so
+            val bare = buildRunDetail(meta, data, claims, owners, now, deleting = false, loops = 1, land = land)
+            assertEquals(full.copy(track = emptyList(), segmentStarts = emptyList(), routeMissing = true), bare)
+            assertEquals(run.movingMs, bare.movingMs)
+            assertEquals(60_000L, bare.pausedMs)
+            assertEquals(RunSource.Gpx, bare.source)
+        }
     }
 
     @Test

@@ -14,6 +14,12 @@ class DisplayLine(
     val runId: String,
     val segments: List<List<TrackPoint>>,
 ) {
+    /**
+     * The line as the run index keeps it: one short string per stretch (see [encodeLine]), so the map draws a run
+     * without its file being read. Positions are kept to a millionth of a degree, about a hand's width.
+     */
+    fun encoded(): List<String> = segments.map(::encodeLine)
+
     companion object {
         /**
          * How far the simplified line may leave the recorded one, in metres: about the line's own width at street
@@ -46,14 +52,108 @@ class DisplayLine(
         }
 
         /**
-         * Whether [a] and [b] draw the same line: the same run with the same points and pauses. What else a run
-         * carries (its distance, where it came from) does not show in its line.
+         * The line of [meta], from the run index: the one [of] made of the run when its file was read, without its
+         * points. Its fixes carry no time (a line has none).
+         */
+        fun of(meta: RunMeta): DisplayLine = ofEncoded(meta.id, meta.line)
+
+        /** The line of run [runId] from its [encoded] form; a stretch that does not decode to a line is left out. */
+        fun ofEncoded(
+            runId: String,
+            encoded: List<String>,
+        ): DisplayLine = DisplayLine(runId, encoded.map(::decodeLine).filter { it.size >= 2 })
+
+        /**
+         * Whether [a] and [b] draw the same line: the same run with the same line in the index (so the same points
+         * and pauses, as far as the map shows them). What else a run carries (its distance, where it came from) does
+         * not show in its line.
          */
         fun same(
-            a: RecordedRun,
-            b: RecordedRun,
-        ): Boolean = a.id == b.id && a.segmentStarts == b.segmentStarts && a.points == b.points
+            a: RunMeta,
+            b: RunMeta,
+        ): Boolean = a.id == b.id && a.line == b.line
     }
+}
+
+/** Positions in an encoded line are whole steps of a millionth of a degree. */
+private const val LINE_PRECISION = 1e6
+
+private const val CHUNK_BITS = 5
+private const val CHUNK_MASK = 0x1f
+private const val MORE_CHUNKS = 0x20
+private const val FIRST_CHAR = 63
+
+/** More bits than any position on earth needs: text that goes on beyond them is no line. */
+private const val MAX_SHIFT = 40
+
+/**
+ * [points] as one string in the encoded polyline format: latitude then longitude, each as the difference to the point
+ * before in millionths of a degree, a few characters each. About a fifth of the same line as JSON numbers.
+ */
+internal fun encodeLine(points: List<TrackPoint>): String {
+    val out = StringBuilder(points.size * 8)
+    var lastLat = 0L
+    var lastLon = 0L
+    for (p in points) {
+        val lat = Math.round(p.lat * LINE_PRECISION)
+        val lon = Math.round(p.lon * LINE_PRECISION)
+        appendSigned(out, lat - lastLat)
+        appendSigned(out, lon - lastLon)
+        lastLat = lat
+        lastLon = lon
+    }
+    return out.toString()
+}
+
+private fun appendSigned(
+    out: StringBuilder,
+    value: Long,
+) {
+    // The sign goes to the lowest bit, so small differences either way stay short
+    var rest = if (value < 0) (value shl 1).inv() else value shl 1
+    while (rest >= MORE_CHUNKS) {
+        out.append((((rest and CHUNK_MASK.toLong()).toInt() or MORE_CHUNKS) + FIRST_CHAR).toChar())
+        rest = rest shr CHUNK_BITS
+    }
+    out.append((rest.toInt() + FIRST_CHAR).toChar())
+}
+
+/**
+ * The points of an [encoded] line (see [encodeLine]), without times. Text that is no such line gives the points up to
+ * where it stops making sense, never an error: the index is a cache, and a line drawn short beats no map.
+ */
+internal fun decodeLine(encoded: String): List<TrackPoint> {
+    val out = ArrayList<TrackPoint>(encoded.length / 4)
+    var at = 0
+    var lat = 0L
+    var lon = 0L
+    while (at < encoded.length) {
+        val (dLat, afterLat) = readSigned(encoded, at) ?: break
+        val (dLon, afterLon) = readSigned(encoded, afterLat) ?: break
+        lat += dLat
+        lon += dLon
+        at = afterLon
+        out += TrackPoint(lat / LINE_PRECISION, lon / LINE_PRECISION, 0)
+    }
+    return out
+}
+
+/** The number that starts at [from] in [encoded] and the index after it; null when the text ends or is no number. */
+private fun readSigned(
+    encoded: String,
+    from: Int,
+): Pair<Long, Int>? {
+    var at = from
+    var shift = 0
+    var bits = 0L
+    while (at < encoded.length && shift <= MAX_SHIFT) {
+        val chunk = encoded[at++].code - FIRST_CHAR
+        if (chunk < 0 || chunk >= 2 * MORE_CHUNKS) return null
+        bits = bits or ((chunk and CHUNK_MASK).toLong() shl shift)
+        shift += CHUNK_BITS
+        if (chunk < MORE_CHUNKS) return (if (bits and 1L == 1L) (bits shr 1).inv() else bits shr 1) to at
+    }
+    return null
 }
 
 /**

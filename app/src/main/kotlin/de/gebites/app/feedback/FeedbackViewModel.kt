@@ -11,6 +11,7 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import de.gebites.app.AppGraph
 import de.gebites.app.run.RecordingState
+import de.gebites.app.run.RunMeta
 import de.gebites.core.RecordedRun
 import de.gebites.core.api.ApiLimits
 import de.gebites.core.api.FeedbackDiagnostics
@@ -84,7 +85,10 @@ private class Draft(
     val createdAtMs: Long,
     val diagnostics: FeedbackDiagnostics,
     val trail: List<FeedbackTrailLine>,
-    val run: FeedbackRun?,
+    /** The run being recorded (or paused) at the tap, with its points as they were then. */
+    val liveRun: FeedbackRun?,
+    /** Without one, the newest saved run: its points are read from its file only when the report goes with it. */
+    val savedRun: RunMeta?,
 ) {
     var picture: Picture? = null
     var capture: Job? = null
@@ -100,7 +104,9 @@ class FeedbackViewModel(
     private val trail: FeedbackTrail,
     private val queue: FeedbackQueue,
     private val recording: StateFlow<RecordingState>,
-    private val runs: StateFlow<List<RecordedRun>>,
+    private val runs: StateFlow<List<RunMeta>>,
+    /** The saved run of an id with its points, read from its file (blocking); null when it cannot be read. */
+    private val loadRun: (String) -> RecordedRun?,
     private val requestSync: () -> Unit,
     private val clock: () -> Long,
 ) : ViewModel() {
@@ -157,21 +163,25 @@ class FeedbackViewModel(
     ) {
         if (mutableUi.value.open) return
         trail.record(TrailEvent.Feedback("opened"))
-        val run = runSnapshot()
+        val live = liveRun()
+        val saved = if (live == null) runs.value.maxByOrNull { it.endedAtMs } else null
         val d =
             Draft(
                 id = UUID.randomUUID().toString(),
                 createdAtMs = clock(),
                 diagnostics = diagnostics,
                 trail = trail.snapshot(),
-                run = run,
+                liveRun = live,
+                savedRun = saved,
             )
         draft = d
         mutableUi.value =
             FeedbackUi(
                 open = true,
                 capturing = true,
-                runOffer = run?.let { RunOffer(it.source != "saved", it.points.size, it.startedAtMs) },
+                runOffer =
+                    live?.let { RunOffer(true, it.points.size, it.startedAtMs) }
+                        ?: saved?.let { RunOffer(false, it.pointCount, it.startedAtMs) },
                 justSaved = mutableUi.value.justSaved,
             )
         d.capture =
@@ -257,6 +267,10 @@ class FeedbackViewModel(
         viewModelScope.launch {
             d.capture?.join()
             val picture = d.picture?.takeIf { ui.includePicture }
+            // A saved run's points are read only now that a report goes with it
+            val run = if (ui.includeRun) d.liveRun ?: d.savedRun?.let { savedRun(it) } else null
+            // The run was asked for and its file cannot be read: the report goes without it and says so
+            val runLeftOut = ui.includeRun && run == null && d.savedRun != null
             val report =
                 withContext(Dispatchers.Default) {
                     val marked = picture?.takeIf { ui.strokes.isNotEmpty() }?.let { markPng(it.png, ui.strokes) }
@@ -271,7 +285,8 @@ class FeedbackViewModel(
                             trail = d.trail,
                             screenPng = picture?.png?.let(base64::encodeToString),
                             markedPng = marked?.let(base64::encodeToString),
-                            run = d.run?.takeIf { ui.includeRun },
+                            run = run,
+                            dropped = if (runLeftOut) listOf("run") else emptyList(),
                         ),
                     )
                 }
@@ -314,27 +329,30 @@ class FeedbackViewModel(
         }
     }
 
-    /** The run being recorded (or paused), else the newest saved run; null when there is none. */
-    private fun runSnapshot(): FeedbackRun? {
+    /** The run being recorded (or paused) as it is now; null when there is none with a point. */
+    private fun liveRun(): FeedbackRun? {
         val live = recording.value as? RecordingState.Recording
-        if (live != null && live.points.isNotEmpty()) {
-            return FeedbackRun(
-                source = if (live.paused) "paused" else "recording",
-                runId = live.id,
-                startedAtMs = live.startedAtMs,
-                points = live.points,
-                segmentStarts = live.segmentStarts,
-            )
-        }
-        val last = runs.value.maxByOrNull { it.endedAtMs } ?: return null
+        if (live == null || live.points.isEmpty()) return null
+        return FeedbackRun(
+            source = if (live.paused) "paused" else "recording",
+            runId = live.id,
+            startedAtMs = live.startedAtMs,
+            points = live.points,
+            segmentStarts = live.segmentStarts,
+        )
+    }
+
+    /** The saved run of [meta] for a report, read from its file now; null when it cannot be read. */
+    private suspend fun savedRun(meta: RunMeta): FeedbackRun? {
+        val run = withContext(Dispatchers.IO) { loadRun(meta.id) } ?: return null
         return FeedbackRun(
             source = "saved",
-            runId = last.id,
-            startedAtMs = last.startedAtMs,
-            endedAtMs = last.endedAtMs,
-            imported = last.imported,
-            points = last.points,
-            segmentStarts = last.segmentStarts,
+            runId = run.id,
+            startedAtMs = run.startedAtMs,
+            endedAtMs = run.endedAtMs,
+            imported = run.imported,
+            points = run.points,
+            segmentStarts = run.segmentStarts,
         )
     }
 
@@ -357,6 +375,7 @@ class FeedbackViewModel(
                         graph.feedbackQueue,
                         graph.recorder.state,
                         graph.runStore.runs,
+                        graph.runStore::load,
                         graph.sync::requestSync,
                         graph.clock,
                     )

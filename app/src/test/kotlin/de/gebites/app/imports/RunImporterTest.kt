@@ -2,6 +2,7 @@ package de.gebites.app.imports
 
 import de.gebites.app.imports.garmin.endingAt
 import de.gebites.app.imports.garmin.fitOf
+import de.gebites.app.run.RunMeta
 import de.gebites.app.run.RunStore
 import de.gebites.app.run.Tombstones
 import de.gebites.app.run.squareLoop
@@ -53,7 +54,7 @@ class RunImporterTest {
         assertEquals(now - 60_000, run.endedAtMs)
         assertEquals(1, LoopDetector.detect(run.points).size)
         assertEquals(run, store.load(run.id))
-        assertEquals(listOf(run), store.runs.value)
+        assertEquals(listOf(RunMeta.of(run)), store.runs.value)
         // Again: found by its id, nothing new saved
         assertEquals(ImportResult.AlreadyImported(run), importer.importGpx(gpx(), "p1"))
         assertEquals(1, store.loadAll().size)

@@ -1,9 +1,9 @@
 package de.gebites.app.ui
 
 import de.gebites.app.account.Identity
+import de.gebites.app.run.RunMeta
 import de.gebites.app.sync.SyncData
 import de.gebites.app.sync.VoteOutcome
-import de.gebites.core.RecordedRun
 import de.gebites.core.api.LandmarkDto
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -16,6 +16,17 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+
+/**
+ * Where the newest of [runs] ended, as (lon, lat): from its meta, so no run's points are read for it. Null without a
+ * run, or when that run has no points.
+ */
+internal fun newestRunEnd(runs: List<RunMeta>): Pair<Double, Double>? {
+    val run = runs.maxByOrNull { it.endedAtMs } ?: return null
+    val lon = run.endLon ?: return null
+    val lat = run.endLat ?: return null
+    return lon to lat
+}
 
 /** Voting on a landmark proposal (the sync engine's). */
 fun interface VoteServer {
@@ -43,7 +54,7 @@ class LandmarkListController(
     approved: StateFlow<List<LandmarkUi>>,
     owners: StateFlow<Owners>,
     private val identity: StateFlow<Identity?>,
-    runs: StateFlow<List<RecordedRun>>,
+    runs: StateFlow<List<RunMeta>>,
     private val clock: () -> Long,
     private val server: VoteServer,
     private val messages: MessageController,
@@ -140,11 +151,7 @@ class LandmarkListController(
     /** Where the approved landmarks are sorted from: the map's centre, else the end of my newest run. */
     private val near =
         combine(centre, runs) { c, all ->
-            c ?: all
-                .maxByOrNull { it.endedAtMs }
-                ?.points
-                ?.lastOrNull()
-                ?.let { it.lon to it.lat }
+            c ?: newestRunEnd(all)
         }.distinctUntilChanged()
 
     /** How many proposals need my vote: the badge on the map. */

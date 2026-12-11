@@ -9,6 +9,7 @@ import de.gebites.app.imports.RunImporter
 import de.gebites.app.logWarn
 import de.gebites.core.GebitesJson
 import de.gebites.core.RecordedRun
+import de.gebites.core.RunInfo
 import de.gebites.core.imports.Imports
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
@@ -117,7 +118,7 @@ class GarminSync(
     private val store: GarminStateStore,
     private val importer: RunImporter,
     /** The runs on this phone, for the duplicate check. */
-    private val runs: () -> List<RecordedRun>,
+    private val runs: () -> List<RunInfo>,
     /** Whether a run records (or is paused). */
     private val recording: () -> Boolean,
     /** My player id; nothing happens without an account. */

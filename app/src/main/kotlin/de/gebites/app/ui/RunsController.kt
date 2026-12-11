@@ -6,9 +6,13 @@ import de.gebites.app.run.ClaimState
 import de.gebites.app.sync.DeleteOutcome
 import de.gebites.app.sync.SyncData
 import de.gebites.core.RecordedRun
+import de.gebites.core.RunInfo
+import de.gebites.core.geo.Geo
 import de.gebites.core.loop.RunClosing
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -17,13 +21,16 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import org.locationtech.jts.geom.MultiPolygon
 
 /** What a run detail shows apart from the time and a running delete (see [buildRunDetail]). */
 private class DetailBase(
-    val run: RecordedRun,
+    val run: RunInfo,
+    /** The run with its points; null when its file could not be read. */
+    val route: RecordedRun?,
     val data: SyncData,
     val claims: ClaimState,
     val owners: Owners,
@@ -35,13 +42,26 @@ private class DetailBase(
     val addedM2: Double,
 )
 
+/** The run whose detail is open: what the list knows of it ([meta], null when it is gone) and its [route]. */
+private class OpenRun(
+    val id: String,
+    val meta: RunInfo?,
+    /** The run with its points as read for this detail; null when its file could not be read. */
+    val route: RecordedRun?,
+)
+
 /**
  * "My runs" ([myRuns]), the run detail open in [nav] ([runDetail]) and Delete with its question. A delete that went
  * through calls [onDeleted] (a summary of the run goes too); a notice says how it went.
+ *
+ * The list works on what the runs say without their points ([runs]). Only the open detail has a run's points: they
+ * are read from its file ([loadRun], blocking, on [io]) when the detail opens, and let go of when it closes.
  */
 class RunsController(
     private val scope: CoroutineScope,
-    runs: StateFlow<List<RecordedRun>>,
+    runs: StateFlow<List<RunInfo>>,
+    /** The saved run of an id with its points, read from its file; null when it cannot be read. */
+    private val loadRun: (String) -> RecordedRun?,
     syncData: StateFlow<SyncData>,
     claimLog: StateFlow<ClaimState>,
     owners: StateFlow<Owners>,
@@ -53,6 +73,7 @@ class RunsController(
     private val onDeleted: (String) -> Unit,
     /** Runs whose loop is being closed by hand (see [CloseLoopController.closing]). */
     private val closingIds: StateFlow<Set<String>> = MutableStateFlow(emptySet()),
+    private val io: CoroutineDispatcher = Dispatchers.IO,
 ) {
     private val lastMyRuns = LastGood<List<MyRunUi>>()
     private val deleteConfirm = MutableStateFlow<String?>(null)
@@ -77,33 +98,49 @@ class RunsController(
             .stateIn(scope, SharingStarted.WhileSubscribed(5_000), MyRunsUi())
 
     /**
+     * The run of the open detail with its points: read from its file once when the detail opens, and again only when
+     * the run itself changes (saved anew under its id), never with a sync or a claim. While another run's detail
+     * opens, the one before stays until the new one is read. Null when no detail is open.
+     */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val openRun: Flow<OpenRun?> =
+        combine(nav.state.map { it.runDetailId }.distinctUntilChanged(), runs) { id, runs ->
+            id?.let { it to runs.firstOrNull { run -> run.id == it } }
+        }.distinctUntilChanged()
+            .mapLatest { open -> open?.let { (id, meta) -> OpenRun(id, meta, meta?.let { loadRun(id) }) } }
+            .flowOn(io)
+
+    /**
      * The parts of the open run detail that do not change with the time: its run, loops, land and the part still mine,
      * and what closing it by hand would add (worked out here, off the main thread).
-     * Null when none is open or its run file is gone (it was deleted); then the detail is forgotten too.
+     * Null when none is open or its run file is gone (it was deleted); then the detail is forgotten too. A run whose
+     * file is there but cannot be read keeps its detail, with what is known without its points: the server's numbers
+     * and land once it took the run, no loops and no preview before.
      */
     private val runDetailBase: Flow<DetailBase?> =
-        combine(
-            nav.state.map { it.runDetailId }.distinctUntilChanged(),
-            runs,
-            syncData,
-            claimLog,
-            owners,
-        ) { id, runs, data, claims, owners ->
-            id ?: return@combine null
-            val run = runs.firstOrNull { it.id == id }
+        combine(openRun, syncData, claimLog, owners) { open, data, claims, owners ->
+            open ?: return@combine null
+            val run = open.meta
             if (run == null) {
-                nav.forgetRunDetail(id)
+                nav.forgetRunDetail(open.id)
                 return@combine null
             }
+            val route = open.route
             guarded("Run detail of ${run.id}", null) {
-                val loops = data.results[run.id]?.loops ?: cache.loopsOf(run) { cache.localClaim(run).first }
+                val loops =
+                    data.results[run.id]?.loops
+                        ?: route?.let { cache.loopsOf(it) { cache.localClaim(it).first } }
+                        ?: cache.cachedLoops(run.id)
+                        ?: 0
                 val land =
                     runLand(run, data, claims, synced = cache::landOf, meId = owners.meId) {
-                        cache.localClaim(run).second
+                        route?.let { cache.localClaim(it).second } ?: cache.cachedClaim(run.id) ?: Geo.EMPTY
                     }
-                val (closing, addedM2) = closingInputs(run, data, claims, owners.meId, cache, clock())
+                val (closing, addedM2) =
+                    route?.let { closingInputs(it, data, claims, owners.meId, cache, clock()) } ?: (null to 0.0)
                 DetailBase(
                     run,
+                    route,
                     data,
                     claims,
                     owners,
@@ -140,6 +177,7 @@ class RunsController(
                         it.closing,
                         it.addedM2,
                         it.run.id in closingNow,
+                        it.route,
                     ).copy(alreadyImported = again == it.run.id)
                 }
             }

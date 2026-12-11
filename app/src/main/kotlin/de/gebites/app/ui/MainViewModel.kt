@@ -27,6 +27,7 @@ import de.gebites.app.ui.map.RunsRender
 import de.gebites.app.ui.map.TerritoryRender
 import de.gebites.app.update.UpdateNotice
 import de.gebites.core.RecordedRun
+import de.gebites.core.RunInfo
 import de.gebites.core.api.PlayerDto
 import de.gebites.core.version.AppVersion
 import de.gebites.core.version.Verdict
@@ -82,7 +83,7 @@ class MainViewModel(
     val messages = MessageController(scope)
 
     private val board =
-        BoardData(scope, claims, syncData, runStore.runs, identity, loaded, clock, RunClaimCache())
+        BoardData(scope, claims, syncData, runStore.runs, identity, loaded, clock, RunClaimCache(), runStore::load)
 
     /** History's time and Play; Play runs only while history is on screen. */
     val history =
@@ -111,7 +112,7 @@ class MainViewModel(
     private val tracks =
         PlayerTracks(
             meId = { identity.value?.playerId },
-            localRun = { id -> runStore.runs.value.firstOrNull { it.id == id } },
+            localRun = runStore::load,
             serverServes = { serverServesTracks(syncData.value) },
             fetch = sync::fetchRunTrack,
             closeLineOf = { run ->
@@ -272,6 +273,7 @@ class MainViewModel(
         RunsController(
             scope,
             runStore.runs,
+            runStore::load,
             syncData,
             claims,
             board.owners,
@@ -646,7 +648,7 @@ private class ScreensPart(
 
 private class SyncPart(
     val status: SyncStatus,
-    val pending: List<RecordedRun>,
+    val pending: List<RunInfo>,
     val land: List<MultiPolygon>,
     val players: List<PlayerDto>,
     joinAndVotes: Pair<JoinUi, Int>,

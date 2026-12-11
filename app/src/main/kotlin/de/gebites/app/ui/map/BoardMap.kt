@@ -36,13 +36,13 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import de.gebites.app.feedback.MapCapture
+import de.gebites.app.run.RunMeta
 import de.gebites.app.ui.HistoryOutline
 import de.gebites.app.ui.MapFrame
 import de.gebites.app.ui.PickTarget
 import de.gebites.app.ui.PlayerTrackUi
 import de.gebites.app.ui.argbToHex
 import de.gebites.core.PlayerPalette
-import de.gebites.core.RecordedRun
 import de.gebites.core.TrackPoint
 import de.gebites.core.geo.Geo
 import kotlinx.coroutines.delay
@@ -164,7 +164,7 @@ data class BoardMapState(
     /** In history: the claim the time shown last passed or landed on, outlined and faded out; each one anew. */
     val reached: HistoryOutline? = null,
     /** The run the camera frames at home (never a deleted or refused one); null frames all land, else the default view. */
-    val cameraRun: RecordedRun? = null,
+    val cameraRun: RunMeta? = null,
     val myColorIndex: Int = 0,
     /** The runs and the land are loaded: the home camera waits for it (see [homeCameraAction]). */
     val cameraReady: Boolean = true,
@@ -588,8 +588,10 @@ fun BoardMap(
                 // Clear of the system bars, the title card at the top and the bottom bar
                 val top = with(density) { systemTop.toDp() } + HOME_TOP_SPACE
                 val bottom = with(density) { navigationBottom.toDp() } + HOME_BOTTOM_SPACE
+                // The box around the run, from its meta: its points are not in memory
+                val run = lastRun?.bounds?.let { listOf(LatLng(it.north, it.east), LatLng(it.south, it.west)) }
                 val camera =
-                    fitCamera(lastRun?.points.orEmpty(), density, mapView, top, bottom)
+                    fitCamera(emptyList(), density, mapView, top, bottom, extra = run.orEmpty())
                         ?: landCamera(m, state.territory, context, density, mapView, top, bottom)
                 m.moveCamera(camera ?: fallbackCamera(context))
                 homeFramed = framedAfter(homeFramed, runStart, hasLand)

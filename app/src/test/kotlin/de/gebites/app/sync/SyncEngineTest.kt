@@ -18,6 +18,7 @@ import de.gebites.app.run.Tombstones
 import de.gebites.app.run.WorldSnapshotFile
 import de.gebites.app.run.claimOf
 import de.gebites.app.run.squareLoop
+import de.gebites.app.run.squareResumedAway
 import de.gebites.core.RecordedRun
 import de.gebites.core.api.ApiLimits
 import de.gebites.core.api.ClaimDto
@@ -39,6 +40,7 @@ import de.gebites.core.api.RegisterResponse
 import de.gebites.core.api.RunUpload
 import de.gebites.core.api.UploadResult
 import de.gebites.core.api.VersionDto
+import de.gebites.core.api.toUpload
 import de.gebites.core.geo.LocalProjection
 import de.gebites.core.geo.MAX_CLAIM_POLYGONS
 import de.gebites.core.landmark.LANDMARK_M2
@@ -402,7 +404,19 @@ class SyncEngineTest {
     private val api = FakeApi()
     private val me = Identity("http://server", "p1", "tok", "Ann", 0)
     private val identity = FakeIdentity(me)
-    private val runStore by lazy { RunStore(tmp.root) }
+
+    /** Run files (by name) that cannot be read: a disk error. */
+    private val unreadable = HashSet<String>()
+
+    /** The run files read, by name, in order. */
+    private val filesRead = ArrayList<String>()
+    private val runStore by lazy {
+        RunStore(tmp.root, { file ->
+            filesRead += file.name
+            if (file.name in unreadable) throw IOException("unreadable")
+            file.readText()
+        })
+    }
 
     /** True makes every replay of the whole log fail, as link events the phone cannot replay do. */
     private var failReplay = false
@@ -936,6 +950,106 @@ class SyncEngineTest {
         engine.syncOnce()
         assertEquals(1, later.count)
         assertEquals(UploadFailure(2, now, 500), syncStore.state.value.uploadFailures["a"])
+    }
+
+    @Test
+    fun aRunIsUploadedWholeFromItsFileAndOnlyTheRunsWaitingAreRead() {
+        val (resumed, start) = squareResumedAway()
+        val paused =
+            RecordedRun("a", 0, 1_000, 600.0, resumed, 2, segmentStarts = listOf(start), pausedMs = 60_000)
+                .also(runStore::save)
+        val imported = RecordedRun("b", 1_000, 2_000, 600.0, squareLoop(), 2, imported = true).also(runStore::save)
+        // The list has no points to send: they come from the files
+        assertEquals(listOf("a", "b"), runStore.runs.value.map { it.id })
+        engine.syncOnce()
+        assertEquals(listOf(paused.toUpload(), imported.toUpload()), api.uploads)
+        assertEquals(resumed, api.uploads[0].points)
+        assertEquals(listOf(start), api.uploads[0].segmentStarts)
+        assertEquals(listOf("a.json", "b.json"), filesRead)
+        // Uploaded runs are not read again, sync after sync; one more waiting is the only file read
+        saveRun("c", 3_000)
+        engine.syncOnce()
+        engine.syncOnce()
+        assertEquals(listOf("a.json", "b.json", "c.json"), filesRead)
+        assertEquals(listOf("a", "b", "c"), api.uploaded)
+    }
+
+    @Test
+    fun aRunWhoseFileCannotBeReadIsNotUploadedAndWaitsForTheNextSync() {
+        saveRun("a", 1_000)
+        saveRun("b", 2_000)
+        unreadable += "a.json"
+        api.claims = listOf(claimOf(1))
+        engine.syncOnce()
+        // Nothing of "a" went to the server, least of all a run without points; the rest of the sync went through
+        assertEquals(listOf("b"), api.uploaded)
+        assertTrue(api.uploads.all { it.points.isNotEmpty() })
+        assertEquals(1, claimLog.lastSeq)
+        // It is no failed upload: nothing to wait for, nothing refused, the sync is fine and the run still waits
+        assertEquals(emptyMap(), syncStore.state.value.uploadFailures)
+        assertEquals(emptyMap(), syncStore.state.value.rejected)
+        assertEquals(SyncStatus.Idle, engine.status.value)
+        assertEquals(now, engine.lastOkMs.value)
+        assertEquals(listOf("a"), pendingIds())
+        assertTrue(File(tmp.root, "runs/a.json").isFile)
+        // Every sync tries the file again, with no wait in between
+        now += 1_000
+        engine.syncOnce()
+        assertEquals(listOf("b"), api.uploaded)
+        assertEquals(listOf("a"), pendingIds())
+        // Readable again: it goes up whole
+        unreadable.clear()
+        now += 1_000
+        engine.syncOnce()
+        assertEquals(listOf("b", "a"), api.uploaded)
+        assertEquals(squareLoop(), api.uploads.last().points)
+        assertTrue(pendingIds().isEmpty())
+    }
+
+    @Test
+    fun aReadThatFailsIsNoFailedUploadAndMakesNoWaitLonger() {
+        saveRun("a", 1_000)
+        val tries = Tries(api)
+        engine.syncOnce()
+        val waiting = mapOf("a" to UploadFailure(1, 10_000, 500))
+        assertEquals(waiting, syncStore.state.value.uploadFailures)
+        // Its wait is over, but the file cannot be read: the server is not asked, and the wait is not made longer
+        unreadable += "a.json"
+        now = 10_000 + UploadFailure.FIRST_DELAY_MS
+        engine.syncOnce()
+        assertEquals(1, tries.count)
+        assertEquals(waiting, syncStore.state.value.uploadFailures)
+        // By hand neither
+        now += 1_000
+        engine.requestSync(full = true)
+        engine.syncOnce()
+        assertEquals(1, tries.count)
+        assertEquals(waiting, syncStore.state.value.uploadFailures)
+        // Readable again: the next sync tries it at once, as the second failure it is
+        unreadable.clear()
+        now += 1_000
+        engine.syncOnce()
+        assertEquals(2, tries.count)
+        assertEquals(UploadFailure(2, now, 500), syncStore.state.value.uploadFailures["a"])
+    }
+
+    @Test
+    fun aRunWhoseFileIsGoneOrBrokenIsNeverUploadedAndLeavesTheRunsWaiting() {
+        saveRun("gone", 1_000)
+        saveRun("broken", 2_000)
+        saveRun("fine", 3_000)
+        assertTrue(File(tmp.root, "runs/gone.json").delete())
+        File(tmp.root, "runs/broken.json").writeText("{\"id\":\"broken\",\"points\":[")
+        assertEquals(listOf("gone", "broken", "fine"), pendingIds())
+        engine.syncOnce()
+        assertEquals(listOf("fine"), api.uploaded)
+        assertEquals(SyncStatus.Idle, engine.status.value)
+        // With no file to read there is no run: both are out of the list, the broken file set aside for a look
+        assertTrue(pendingIds().isEmpty())
+        assertEquals(listOf("fine"), runStore.runs.value.map { it.id })
+        assertTrue(File(tmp.root, "runs").list().orEmpty().any { it.startsWith("broken.json.corrupt-") })
+        assertEquals(emptyMap(), syncStore.state.value.uploadFailures)
+        assertEquals(emptyMap(), syncStore.state.value.rejected)
     }
 
     @Test

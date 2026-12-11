@@ -47,7 +47,8 @@ fun serverServesTracks(data: SyncData): Boolean =
 
 /**
  * The tracks the player view draws, one run at a time and only on demand (never during a sync). My own runs come from
- * this phone ([localRun]) when it has them; the others from the server ([fetch]), only when it serves them
+ * this phone ([localRun], read from the run's file each time: only the track shown is in memory) when it has them; the
+ * others from the server ([fetch]), only when it serves them
  * ([serverServes]), kept in memory for the last [capacity] runs. A failed fetch (offline, a deleted run) is not kept,
  * so the next tap asks again, and draws nothing: the outline still shows.
  */
@@ -67,7 +68,7 @@ class PlayerTracks(
 
     /**
      * The track of [run] when it needs no network: my own run on this phone, or one kept from the server. Blocking
-     * (the line back of my closed run is a replay): call it off the main thread.
+     * (my run is read from its file, and the line back of my closed run is a replay): call it off the main thread.
      */
     fun known(run: PlayerTrackRun): PlayerTrackUi? {
         if (run.playerId == meId()) {
