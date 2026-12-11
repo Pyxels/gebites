@@ -1,5 +1,33 @@
 # Changelog
 
+## [0.10.0](https://github.com/Pyxels/gebites/compare/v0.9.0...v0.10.0) (2026-12-11)
+
+
+### Features
+
+* **core:** snapshot a replayed world ([6e288e9](https://github.com/Pyxels/gebites/commit/6e288e948bd061319df36238bea0a978467bca25))
+* **landmarks:** show a proposal on the map from its preview ([6ed79d2](https://github.com/Pyxels/gebites/commit/6ed79d23a29ba7224488f1462725ff4df6735414))
+
+
+### Bug Fixes
+
+* **import:** count the gaps between an import's segments as pauses ([7b3db07](https://github.com/Pyxels/gebites/commit/7b3db07e76ac541af1c7ca3f9c343ccc5360ae00))
+* **import:** skip a Garmin activity only when the phone recorded it too ([795e917](https://github.com/Pyxels/gebites/commit/795e917310d9ddd3c462d58cd1c7472b8a9b7daf))
+* **map:** take a badge's initial as one whole character ([375db8f](https://github.com/Pyxels/gebites/commit/375db8fd5141987c2be2ac812d9b17682723e771))
+* **run:** ask before a run interrupted long ago records on ([294117e](https://github.com/Pyxels/gebites/commit/294117e28dfd222cfd2ae16ce7279deea3c538dd))
+* **sync:** back off a run the server keeps answering with an error ([4e8abb4](https://github.com/Pyxels/gebites/commit/4e8abb4d3b97ba325436d488109e488c901225da))
+* **sync:** keep only claims and link events the phone could replay ([7bf07fd](https://github.com/Pyxels/gebites/commit/7bf07fd05c9584eb804068206383ce90fa1598c4))
+* **sync:** send feedback while a claim the phone cannot replay fails the sync ([153fb46](https://github.com/Pyxels/gebites/commit/153fb46ea38989f04a9ef266950d08eaf3fad301))
+
+
+### Performance Improvements
+
+* **app:** keep the world snapshot across updates that replay the same ([ff73c01](https://github.com/Pyxels/gebites/commit/ff73c0124aa6faff695164348b737bad7d94d63f))
+* **app:** start from the world snapshot ([7425b75](https://github.com/Pyxels/gebites/commit/7425b75edc1e771e32986d169b48368cd52fa5e9))
+* **map:** build the lines of my runs off the main thread ([5b5c427](https://github.com/Pyxels/gebites/commit/5b5c427f384d4b1c8d81ccec4b76022547f17d28))
+* **runs:** drop the points of old runs the server holds ([630c779](https://github.com/Pyxels/gebites/commit/630c77912ea1d35bff06ab9b51f9081cc03d71c3))
+* **runs:** keep the runs without their points and read a route when needed ([724bd03](https://github.com/Pyxels/gebites/commit/724bd03eee06670f4f9b74d80293548c4596390b))
+
 ## [0.9.0](https://github.com/Pyxels/gebites/compare/v0.8.0...v0.9.0) (2026-12-10)
 
 
