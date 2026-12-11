@@ -32,9 +32,9 @@ class ReplayInputs(
  * A snapshot holds only what replaying built. What the inputs give again without replaying (the claims themselves,
  * the settled link events, the landmarks) is taken from the inputs, and the snapshot is bound to them: it carries a
  * digest of every claim it covers, of the link events as replay settles them, of the landmarks in the order replay
- * goes through them, and of the checkpoint policy and the constants results depend on, a [FORMAT] number, and a build
- * string of the caller's (a newer build may replay differently, so its snapshots are not this build's). Unless all of
- * them match, [restore] is a [Miss] and the caller replays in full. A checksum over the whole snapshot catches a file
+ * goes through them, and of the checkpoint policy, the constants results depend on and the [REPLAY] version, a
+ * [FORMAT] number, and a build string of the caller's. Unless all of them match, [restore] is a [Miss] and the caller
+ * replays in full. A checksum over the whole snapshot catches a file
  * cut short or damaged.
  *
  * Layout: the magic, [FORMAT] and the length of the body (ints); the body (the build string, the digests, the number
@@ -43,6 +43,13 @@ class ReplayInputs(
 object WorldSnapshot {
     /** The layout of the bytes; raised whenever it changes. */
     const val FORMAT = 1
+
+    /**
+     * How claims replay: raised with every change to core (or to JTS) that makes a replay come out differently, so a
+     * snapshot made before is not taken for what replaying gives now. A snapshot outlives app updates that leave it as
+     * it is; that is all it is for. `ReplayVersionTest` fails when the replay of its fixed logs changes, as a reminder.
+     */
+    const val REPLAY = 1
 
     /** Why a snapshot was not taken; in the order [restore] checks. */
     enum class MissReason {
@@ -61,7 +68,7 @@ object WorldSnapshot {
         /** Made by another build. */
         BUILD,
 
-        /** Made with another checkpoint policy, or other constants. */
+        /** Made with another checkpoint policy, other constants, or by another [WorldSnapshot.REPLAY]. */
         POLICY,
 
         /** Made with link events that settle differently. */
@@ -263,8 +270,8 @@ object WorldSnapshot {
         }
 
     /**
-     * The checkpoint policy (it decides which checkpoints a world keeps) and the constants a written number depends
-     * on. A build with other constants has another build string too; this is for callers with several policies.
+     * The checkpoint policy (it decides which checkpoints a world keeps), the constants a written number depends on,
+     * and the [REPLAY] version.
      */
     private fun policyDigest(policy: CheckpointPolicy?): ByteArray =
         digest { out, _ ->
@@ -279,5 +286,6 @@ object WorldSnapshot {
             out.double(LANDMARK_M2)
             out.double(LANDMARK_REACH_M)
             out.double(Geo.PRECISION.scale)
+            out.int(REPLAY)
         }
 }

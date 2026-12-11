@@ -12,7 +12,8 @@ private const val TAG = "WorldSnapshot"
 
 /**
  * The replayed world of the claim log in [file], so a start need not replay the whole log (see [WorldSnapshot]).
- * [build] names this installed build: a snapshot of another one is not taken, as an update may replay differently.
+ * [build] is the app's own part of what a snapshot is bound to (core binds it to its replay version, see
+ * [WorldSnapshot.REPLAY]): a snapshot made under another one is not taken.
  *
  * The file only saves time. So nothing here throws: a snapshot that cannot be read, saved or deleted is logged, and
  * the log is replayed in full as it would be without one. A file that is not the snapshot of what is asked for is

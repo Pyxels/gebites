@@ -1,8 +1,6 @@
 package de.gebites.app
 
 import android.content.Context
-import android.content.pm.PackageManager
-import android.os.Build
 import de.gebites.app.account.IdentityStore
 import de.gebites.app.account.PrefsIdentityStore
 import de.gebites.app.feedback.FeedbackQueue
@@ -60,7 +58,7 @@ class AppGraph(
 
     /**
      * The claims, replayed with the approved landmarks of the sync data (loaded first when need be). Their world is
-     * kept in `world.snapshot` for the next start of this installed build.
+     * kept in `world.snapshot` for the next start, also across app updates that replay as before.
      */
     val claimLog =
         ClaimLog(
@@ -69,7 +67,7 @@ class AppGraph(
                 syncStore.load()
                 Landmarks.scored(syncStore.state.value.landmarks)
             },
-            snapshot = WorldSnapshotFile(File(filesDir, WORLD_SNAPSHOT_FILE), installedBuild(context, clock)),
+            snapshot = WorldSnapshotFile(File(filesDir, WORLD_SNAPSHOT_FILE), WORLD_SNAPSHOT_BUILD),
             clock = clock,
         )
     val tombstones = Tombstones(filesDir, clock)
@@ -157,26 +155,9 @@ class AppGraph(
 private const val WORLD_SNAPSHOT_FILE = "world.snapshot"
 
 /**
- * Names this installed build: its version code and when the package was last installed or updated. So every update
- * is another build, also a debug build installed over one of the same version, and the world snapshot of the build
- * before is not taken (the new one may replay differently).
+ * The app's part of what the world snapshot is bound to. Core binds it to how claims replay
+ * ([de.gebites.core.territory.WorldSnapshot.REPLAY]), so an update keeps the snapshot unless it replays differently.
+ * Raise this only for an app change that makes the same claims, link events and landmarks replay differently without
+ * a change to core (none is known).
  */
-private fun installedBuild(
-    context: Context,
-    clock: () -> Long,
-): String {
-    val updatedAt =
-        try {
-            val packages = context.packageManager
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                packages.getPackageInfo(context.packageName, PackageManager.PackageInfoFlags.of(0)).lastUpdateTime
-            } else {
-                @Suppress("DEPRECATION")
-                packages.getPackageInfo(context.packageName, 0).lastUpdateTime
-            }
-        } catch (_: PackageManager.NameNotFoundException) {
-            // Not known for once: a name no other start has, so this start replays and the next one too
-            return "${BuildConfig.VERSION_CODE}:unknown-${clock()}"
-        }
-    return "${BuildConfig.VERSION_CODE}:$updatedAt"
-}
+private const val WORLD_SNAPSHOT_BUILD = "app-1"

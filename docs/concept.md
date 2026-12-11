@@ -520,11 +520,14 @@ with its own leaderboard.
   the same map and scores the server has. The log only grows, so the phone
   also keeps the replayed state in a snapshot file: a start takes it and
   applies only the claims that came after it. The snapshot is taken only when
-  this installed build made it from exactly the claims, link events and
-  landmarks the phone holds. Anything else (an app update, a damaged file)
-  replays the whole log as before and saves a new snapshot; so does a dispute,
-  a join, a deleted run or a new landmark, which change the past. The snapshot
-  only saves time: with or without it the phone shows the same.
+  it was made from exactly the claims, link events and landmarks the phone
+  holds, by a version that replays the same way: it outlives app updates
+  unless one changes how claims replay (the shared module carries a replay
+  version for that, and a test fails when the replay of fixed logs changes
+  without it). Anything else (such an update, a damaged file) replays the
+  whole log as before and saves a new snapshot; so does a dispute, a join, a
+  deleted run or a new landmark, which change the past. The snapshot only
+  saves time: with or without it the phone shows the same.
 - Hosting: the flake exports the server package and a NixOS module (systemd
   service, state directory, port). Reverse proxy and TLS are the host's job.
 - Access: APK from GitHub releases. First start: pick a name (unique) and a
