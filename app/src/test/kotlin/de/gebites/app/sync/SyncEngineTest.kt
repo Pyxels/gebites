@@ -535,6 +535,40 @@ class SyncEngineTest {
         assertEquals(emptyList(), queue.ids())
     }
 
+    @Test
+    fun feedbackStillGoesWhileAClaimThePhoneCannotReplayFailsEverySync() {
+        val queue = FeedbackQueue(tmp.newFolder())
+        val withFeedback =
+            SyncEngine(
+                identity,
+                { _, _ -> api },
+                runStore,
+                claimLog,
+                syncStore,
+                tombstones,
+                { now },
+                CoroutineScope(Dispatchers.Unconfined),
+                Dispatchers.Unconfined,
+                notifier,
+                feedback = queue,
+            )
+        api.claims = listOf(claimOf(1), ClaimDto(2, "p2", "r2", 2_000, List(MAX_CLAIM_POLYGONS + 1) { emptyList() }))
+        val first = report()
+        queue.add(first)
+        withFeedback.syncOnce()
+        // The sync fails as before, but the report went
+        assertEquals(SyncStatus.Failed(SyncFailure.Unexpected, 10_000), withFeedback.status.value)
+        assertEquals(listOf(first.id), api.feedbackSent)
+        assertEquals(emptyList(), queue.ids())
+        // No answer to the next report changes nothing about the failure, and keeps the report
+        val second = report()
+        queue.add(second)
+        api.feedbackError = ApiError.Network(IOException("down"))
+        withFeedback.syncOnce()
+        assertEquals(SyncStatus.Failed(SyncFailure.Unexpected, 10_000), withFeedback.status.value)
+        assertEquals(listOf(second.id), queue.ids())
+    }
+
     private fun engineAt(app: String) =
         SyncEngine(
             identity,

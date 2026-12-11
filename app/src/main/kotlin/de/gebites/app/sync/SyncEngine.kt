@@ -13,6 +13,7 @@ import de.gebites.app.notify.LandmarkNotices
 import de.gebites.app.notify.SharedNotices
 import de.gebites.app.notify.TakenNotices
 import de.gebites.app.run.ClaimLog
+import de.gebites.app.run.ReplayFailedException
 import de.gebites.app.run.RunStore
 import de.gebites.app.run.Tombstones
 import de.gebites.core.api.ApiLimits
@@ -402,7 +403,7 @@ class SyncEngine(
             notifyJoins(me.playerId)
             notifyLandmarks(me.playerId)
             // Last, so a large report never holds up runs, claims or links; no answer only stops the sending
-            feedback?.let { queue -> FeedbackSender.sendQueued(queue, clock()) { api.sendFeedback(it) } }
+            sendFeedback(api)
             mutableLastOk.value = clock()
             // Runs still waiting on a server error: the chip says so, a later sync (or a tap on it) retries
             mutableStatus.value = SyncStatus.Idle
@@ -421,11 +422,30 @@ class SyncEngine(
             // The phone's own files, or a claim or link event the phone cannot replay: the claim log kept nothing of
             // what failed, so the next sync asks for the same again, and fails again for as long as it does not apply
             warn("Sync failed on the phone's files", e)
+            // A phone stuck on what it cannot replay fails every sync before the reports go: they are its one way to
+            // tell about it, and the server answered, so they still go
+            if (e is ReplayFailedException) sendFeedbackQuietly(api)
             failed(SyncFailure.Unexpected)
         } finally {
             if (mutableStatus.value == SyncStatus.Running) mutableStatus.value = SyncStatus.Idle
             // What this sync brought, also when it failed half way, is kept for the next start (it never throws)
             claimLog.saveSnapshot()
+        }
+    }
+
+    /** Sends the waiting feedback reports (see [FeedbackSender.sendQueued]); a 401 is thrown on. */
+    private fun sendFeedback(api: GebitesApi) {
+        feedback?.let { queue -> FeedbackSender.sendQueued(queue, clock()) { api.sendFeedback(it) } }
+    }
+
+    /** [sendFeedback] in a sync that failed already: whatever goes wrong here changes nothing about that. */
+    private fun sendFeedbackQuietly(api: GebitesApi) {
+        try {
+            sendFeedback(api)
+        } catch (e: ApiError) {
+            warn("Feedback not sent", e)
+        } catch (e: IOException) {
+            warn("Feedback not sent", e)
         }
     }
 
