@@ -500,6 +500,16 @@ with its own leaderboard.
 - Shared logic: loop detection, territory and scoring live in one Kotlin module
   used by both app and server, so offline preview and server truth cannot
   drift apart.
+- The phone's copy of the log: the phone keeps the claims, link events and
+  landmarks the server hands out and replays them with the shared module into
+  the same map and scores the server has. The log only grows, so the phone
+  also keeps the replayed state in a snapshot file: a start takes it and
+  applies only the claims that came after it. The snapshot is taken only when
+  this installed build made it from exactly the claims, link events and
+  landmarks the phone holds. Anything else (an app update, a damaged file)
+  replays the whole log as before and saves a new snapshot; so does a dispute,
+  a join, a deleted run or a new landmark, which change the past. The snapshot
+  only saves time: with or without it the phone shows the same.
 - Hosting: the flake exports the server package and a NixOS module (systemd
   service, state directory, port). Reverse proxy and TLS are the host's job.
 - Access: APK from GitHub releases. First start: pick a name (unique) and a

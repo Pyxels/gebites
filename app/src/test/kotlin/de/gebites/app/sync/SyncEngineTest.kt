@@ -15,6 +15,7 @@ import de.gebites.app.notify.SharedNotice
 import de.gebites.app.run.ClaimLog
 import de.gebites.app.run.RunStore
 import de.gebites.app.run.Tombstones
+import de.gebites.app.run.WorldSnapshotFile
 import de.gebites.app.run.claimOf
 import de.gebites.app.run.squareLoop
 import de.gebites.core.RecordedRun
@@ -43,6 +44,7 @@ import de.gebites.core.geo.MAX_CLAIM_POLYGONS
 import de.gebites.core.landmark.LANDMARK_M2
 import de.gebites.core.landmark.Landmarks
 import de.gebites.core.territory.CheckpointPolicy
+import de.gebites.core.territory.ReplayInputs
 import de.gebites.core.territory.World
 import de.gebites.core.version.AppVersion
 import kotlinx.coroutines.CoroutineScope
@@ -56,6 +58,8 @@ import org.junit.Rule
 import org.junit.rules.TemporaryFolder
 import java.io.File
 import java.io.IOException
+import java.nio.file.Files
+import java.nio.file.attribute.BasicFileAttributes
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
@@ -63,6 +67,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -401,6 +406,7 @@ class SyncEngineTest {
 
     /** True makes every replay of the whole log fail, as link events the phone cannot replay do. */
     private var failReplay = false
+    private val snapshotFile by lazy { File(tmp.root, "world.snapshot") }
     private val claimLog by lazy {
         ClaimLog(
             tmp.root,
@@ -412,8 +418,23 @@ class SyncEngineTest {
                 check(!failReplay) { "cannot replay" }
                 World.replay(c, l, CheckpointPolicy(), points)
             },
+            WorldSnapshotFile(snapshotFile, "test-build"),
         ) { now }
     }
+
+    /** How many claims the snapshot file covers, as the world of what the log holds now; null when it is not. */
+    private fun snapshotCovers(): Int? {
+        if (!snapshotFile.isFile) return null
+        val state = claimLog.state.value
+        val copy = File(tmp.root, "world.snapshot.copy").also { snapshotFile.copyTo(it, overwrite = true) }
+        val landmarks = Landmarks.scored(syncStore.state.value.landmarks)
+        val inputs = ReplayInputs(state.claims, state.links, CheckpointPolicy(), landmarks)
+        return WorldSnapshotFile(copy, "test-build").restore(inputs)?.covered.also { copy.delete() }
+    }
+
+    /** Which file the snapshot is: another one after each save, as a save puts a new file in its place. */
+    private fun snapshotKey() = Files.readAttributes(snapshotFile.toPath(), BasicFileAttributes::class.java).fileKey()
+
     private val syncStore by lazy { SyncStore(tmp.root) { now } }
     private val tombstones by lazy { Tombstones(tmp.root) { now } }
     private var apiArgs: Pair<String, String?>? = null
@@ -672,6 +693,61 @@ class SyncEngineTest {
         assertEquals(listOf(0L, 1L, 1L, 1L), api.claimCalls)
         assertEquals(SyncStatus.Idle, engine.status.value)
         assertEquals(3L, claimLog.lastSeq)
+    }
+
+    @Test
+    fun aSyncSavesTheWorldForTheNextStart() {
+        api.claims = listOf(claimOf(1), claimOf(2, squareLoop(50.2), playerId = "p2"))
+        engine.syncOnce()
+        assertEquals(SyncStatus.Idle, engine.status.value)
+        assertEquals(2, snapshotCovers())
+        // A sync that brings nothing saves nothing
+        val saved = assertNotNull(snapshotKey())
+        engine.syncOnce()
+        assertEquals(saved, snapshotKey())
+        // One that brings a claim does
+        api.claims = api.claims + claimOf(3, squareLoop(50.3))
+        engine.syncOnce()
+        assertEquals(3, snapshotCovers())
+        // And link events: the log replays with them, and that is what the next start takes
+        api.links = listOf(LinkEventDto(1, "retract", 2, null, "p2", 5))
+        engine.syncOnce()
+        assertEquals(SyncStatus.Idle, engine.status.value)
+        assertEquals(3, snapshotCovers())
+        val state = claimLog.state.value
+        assertEquals(setOf(2L), state.retracted)
+        val restarted =
+            ClaimLog(
+                tmp.root,
+                { Landmarks.scored(syncStore.state.value.landmarks) },
+                snapshot = WorldSnapshotFile(snapshotFile, "test-build"),
+            )
+        val taken = snapshotKey()
+        restarted.load()
+        // Taken as it is: a start that had to replay the log would have saved another
+        assertEquals(taken, snapshotKey())
+        assertEquals(state.timeline, restarted.state.value.timeline)
+        assertEquals(state.effects, restarted.state.value.effects)
+        assertEquals(state.groups, restarted.state.value.groups)
+    }
+
+    @Test
+    fun aSyncThatFailsStillSavesWhatItKept() {
+        // Claim 2 has more polygons than core takes
+        val bad = ClaimDto(2, "p2", "r2", 2_000, List(MAX_CLAIM_POLYGONS + 1) { emptyList() })
+        api.claims = listOf(claimOf(1), bad, claimOf(3, squareLoop(50.2)))
+        engine.syncOnce()
+        assertEquals(SyncStatus.Failed(SyncFailure.Unexpected, 10_000), engine.status.value)
+        assertEquals(1L, claimLog.lastSeq)
+        assertEquals(1, snapshotCovers())
+        // A snapshot that cannot be saved fails no sync
+        File(tmp.root, "world.snapshot.tmp/x").mkdirs()
+        api.claims = listOf(claimOf(1), claimOf(2, squareLoop(50.3), playerId = "p2"))
+        engine.syncOnce()
+        assertEquals(SyncStatus.Idle, engine.status.value)
+        assertEquals(2L, claimLog.lastSeq)
+        // The file still holds the world of one claim: the next start takes it and applies the second
+        assertEquals(1, snapshotCovers())
     }
 
     @Test

@@ -8,6 +8,7 @@ import de.gebites.core.landmark.LandmarkPoint
 import de.gebites.core.territory.CheckpointPolicy
 import de.gebites.core.territory.ClaimEffect
 import de.gebites.core.territory.LandmarkHolder
+import de.gebites.core.territory.ReplayInputs
 import de.gebites.core.territory.Territory
 import de.gebites.core.territory.TimelineEntry
 import de.gebites.core.territory.World
@@ -22,6 +23,9 @@ import java.io.IOException
 
 private const val FILE_NAME = "claims.json"
 private const val LINKS_FILE_NAME = "links.json"
+
+/** The most claims the world takes before its snapshot is saved again, whatever else saves it. */
+private const val SNAPSHOT_EVERY = 256
 
 /**
  * The claim log as published: the claims, a [territory] snapshot that later claims do not change, the effect of each
@@ -84,6 +88,13 @@ class ReplayFailedException(
  * The files only ever hold what the world took: a claim is applied before it is written, link events are replayed
  * before they are written. So the world and the published state are always the replay of what is held, [lastSeq] and
  * [lastLinkSeq] never pass a claim or event the phone could not replay, and the next sync asks for it again.
+ *
+ * Replaying a long log takes long, and the log only grows. So the world is kept in the [snapshot] file too, and a
+ * start takes it from there and applies only the claims that came after ([WorldSnapshotFile]). The file is saved
+ * when a start or new link events or landmarks built a world it does not hold, at the latest every [SNAPSHOT_EVERY]
+ * claims, and when asked ([saveSnapshot], at the end of each sync). It never decides anything: it is taken only when
+ * it is the snapshot of exactly the claims, link events and landmarks held (anything else replays in full), and
+ * whether it can be saved or deleted changes nothing here.
  */
 class ClaimLog(
     filesDir: File,
@@ -92,6 +103,8 @@ class ClaimLog(
     private val replay: (List<ClaimDto>, List<LinkEventDto>, List<LandmarkPoint>) -> World = { c, l, p ->
         World.replay(c, l, CHECKPOINTS, p)
     },
+    /** Where the world is kept between starts; null: nowhere, and every start replays the whole log. */
+    private val snapshot: WorldSnapshotFile? = null,
     private val clock: () -> Long = System::currentTimeMillis,
 ) {
     private val file = File(filesDir, FILE_NAME)
@@ -108,6 +121,9 @@ class ClaimLog(
     /** The approved landmarks the world was built with. */
     private var scored: List<LandmarkPoint> = emptyList()
     private var world = newWorld()
+
+    /** How many of the claims the world took the [snapshot] file lacks: all of them after a replay of the whole log. */
+    private var unsaved = 0
     private val mutableState =
         MutableStateFlow(ClaimState(emptyList(), world.territory.snapshot(), emptyMap(), emptyList(), 0))
     val state: StateFlow<ClaimState> = mutableState.asStateFlow()
@@ -127,9 +143,10 @@ class ClaimLog(
         }
 
     /**
-     * Reads and replays the log, once. An unreadable file, or one that does not replay, is renamed aside (the next
-     * sync fetches it all again); an unreadable `links.json` too, and the claims replay without it until the sync
-     * brings the events back.
+     * Reads the log and builds its world, once: from the snapshot and the claims after it, or by replaying it all;
+     * a world the snapshot file does not hold is saved to it, so the next start has less to do. An unreadable file, or
+     * one that does not replay, is renamed aside (the next sync fetches it all again); an unreadable `links.json` too,
+     * and the claims replay without it until the sync brings the events back.
      */
     @Synchronized
     fun load() {
@@ -157,17 +174,22 @@ class ClaimLog(
         replayHeld()
         if (claims.isNotEmpty() || links.isNotEmpty() || scored.isNotEmpty()) publish()
         loaded = true
+        save()
     }
 
     /**
      * The world anew from exactly what is held: the claims, the link events and the landmarks it was last built with.
-     * Claims that do not replay (a seq twice, geometry JTS cannot handle) are set aside as an unreadable file is, and
-     * the world starts without them. Not published.
+     * From the snapshot when it is one of these (see [restoreHeld]), else replayed from the first claim. Claims that
+     * do not replay (a seq twice, geometry JTS cannot handle) are set aside as an unreadable file is, and the world
+     * starts without them. Not published, and not saved as the next snapshot: that is the caller's or the next
+     * [saveSnapshot]'s.
      */
     private fun replayHeld() {
         if (claims.isNotEmpty()) {
+            if (restoreHeld()) return
             try {
                 world = World.replay(claims, links, CHECKPOINTS, scored)
+                unsaved = claims.size
                 return
             } catch (_: RuntimeException) {
                 setAside()
@@ -176,6 +198,45 @@ class ClaimLog(
         }
         // Without claims the world still needs the events, for the claims appended later
         world = World.replay(emptyList(), links, CHECKPOINTS, scored)
+        // And no snapshot: one left behind is of claims set aside, or of a claims file that is gone
+        unsaved = 0
+        snapshot?.delete()
+    }
+
+    /**
+     * Takes the world from the snapshot file and applies the held claims after it; false when there is no snapshot of
+     * what is held (the file then deletes it), or one of those claims does not apply (the replay of the whole log
+     * then says what becomes of the log). The result is the replay of what is held, as [WorldSnapshotFile] holds a
+     * world only for exactly the claims, link events and landmarks it was replayed from.
+     */
+    private fun restoreHeld(): Boolean {
+        val hit = snapshot?.restore(inputs()) ?: return false
+        try {
+            hit.tail.forEach(hit.world::apply)
+        } catch (_: RuntimeException) {
+            return false
+        }
+        world = hit.world
+        unsaved = hit.tail.size
+        return true
+    }
+
+    /** What [world] is the replay of. */
+    private fun inputs() = ReplayInputs(claims, links, CHECKPOINTS, scored)
+
+    /**
+     * Saves the world as the snapshot for the next start, unless the file holds it already. For whoever knows a good
+     * moment (the end of a sync): the log itself saves only at its start, after a replay for new link events or
+     * landmarks, and every [SNAPSHOT_EVERY] claims. Never throws; a save that fails is tried again the next time.
+     */
+    @Synchronized
+    fun saveSnapshot() {
+        if (loaded) save()
+    }
+
+    private fun save() {
+        if (snapshot == null || unsaved == 0 || claims.isEmpty()) return
+        if (snapshot.save(world, inputs())) unsaved = 0
     }
 
     private fun setAside() {
@@ -254,14 +315,17 @@ class ClaimLog(
             if (claims !== held) publish()
             throw failure
         }
+        unsaved += applied.size
         publish()
+        // A long catch-up (a new phone, weeks away) is not all replayed again when the app dies in the middle of it
+        if (unsaved >= SNAPSHOT_EVERY) save()
     }
 
     /**
      * Adds the server's link events: those already held (by seq) are dropped, with the rest the whole log is replayed
-     * from the start (an event changes the past), then they are written and the replay is published. An event for a
-     * claim not held yet is kept and applies when the claim arrives. A retracted claim's land is dropped from the
-     * file (see [append]).
+     * from the start (an event changes the past, so no snapshot helps), then they are written and the replay is
+     * published. An event for a claim not held yet is kept and applies when the claim arrives. A retracted claim's
+     * land is dropped from the file (see [append]).
      *
      * A replay that throws ends in a [ReplayFailedException] and leaves the files, the log and the published state as
      * they were: [lastLinkSeq] stays, and the next sync asks for the same events again.
@@ -305,7 +369,9 @@ class ClaimLog(
         links = all
         world = replayed
         scored = next
+        unsaved = claims.size
         publish()
+        save()
     }
 
     /**
@@ -321,7 +387,9 @@ class ClaimLog(
         // Taken only once the replay went through: one that throws is tried again next time
         world = replay(claims, links, next)
         scored = next
+        unsaved = claims.size
         publish()
+        save()
     }
 
     /**
@@ -347,6 +415,8 @@ class ClaimLog(
         links = emptyList()
         scored = landmarks()
         world = newWorld()
+        unsaved = 0
+        snapshot?.delete()
         publish()
     }
 

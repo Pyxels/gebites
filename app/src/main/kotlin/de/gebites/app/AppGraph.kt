@@ -1,6 +1,8 @@
 package de.gebites.app
 
 import android.content.Context
+import android.content.pm.PackageManager
+import android.os.Build
 import de.gebites.app.account.IdentityStore
 import de.gebites.app.account.PrefsIdentityStore
 import de.gebites.app.feedback.FeedbackQueue
@@ -28,6 +30,7 @@ import de.gebites.app.run.RecordingState
 import de.gebites.app.run.RunRecorder
 import de.gebites.app.run.RunStore
 import de.gebites.app.run.Tombstones
+import de.gebites.app.run.WorldSnapshotFile
 import de.gebites.app.sync.SyncEngine
 import de.gebites.app.sync.SyncStore
 import de.gebites.app.update.UpdateNotice
@@ -37,6 +40,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import java.io.File
 
 /** The app's long-lived objects, wired by hand. */
 class AppGraph(
@@ -54,7 +58,10 @@ class AppGraph(
     val runStore = RunStore(filesDir)
     val syncStore = SyncStore(filesDir, clock)
 
-    /** The claims, replayed with the approved landmarks of the sync data (loaded first when need be). */
+    /**
+     * The claims, replayed with the approved landmarks of the sync data (loaded first when need be). Their world is
+     * kept in `world.snapshot` for the next start of this installed build.
+     */
     val claimLog =
         ClaimLog(
             filesDir,
@@ -62,6 +69,7 @@ class AppGraph(
                 syncStore.load()
                 Landmarks.scored(syncStore.state.value.landmarks)
             },
+            snapshot = WorldSnapshotFile(File(filesDir, WORLD_SNAPSHOT_FILE), installedBuild(context, clock)),
             clock = clock,
         )
     val tombstones = Tombstones(filesDir, clock)
@@ -144,4 +152,31 @@ class AppGraph(
             feedback = feedbackQueue,
             appVersion = appVersion,
         )
+}
+
+private const val WORLD_SNAPSHOT_FILE = "world.snapshot"
+
+/**
+ * Names this installed build: its version code and when the package was last installed or updated. So every update
+ * is another build, also a debug build installed over one of the same version, and the world snapshot of the build
+ * before is not taken (the new one may replay differently).
+ */
+private fun installedBuild(
+    context: Context,
+    clock: () -> Long,
+): String {
+    val updatedAt =
+        try {
+            val packages = context.packageManager
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                packages.getPackageInfo(context.packageName, PackageManager.PackageInfoFlags.of(0)).lastUpdateTime
+            } else {
+                @Suppress("DEPRECATION")
+                packages.getPackageInfo(context.packageName, 0).lastUpdateTime
+            }
+        } catch (_: PackageManager.NameNotFoundException) {
+            // Not known for once: a name no other start has, so this start replays and the next one too
+            return "${BuildConfig.VERSION_CODE}:unknown-${clock()}"
+        }
+    return "${BuildConfig.VERSION_CODE}:$updatedAt"
 }

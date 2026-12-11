@@ -424,6 +424,8 @@ class SyncEngine(
             failed(SyncFailure.Unexpected)
         } finally {
             if (mutableStatus.value == SyncStatus.Running) mutableStatus.value = SyncStatus.Idle
+            // What this sync brought, also when it failed half way, is kept for the next start (it never throws)
+            claimLog.saveSnapshot()
         }
     }
 
