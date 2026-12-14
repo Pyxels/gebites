@@ -2,6 +2,7 @@ package de.gebites.server
 
 import de.gebites.core.GebitesJson
 import de.gebites.core.RecordedRun
+import de.gebites.core.TrackPoint
 import de.gebites.core.api.GarminActivityDto
 import de.gebites.core.api.GarminCheckStatus
 import de.gebites.core.api.GarminErrors
@@ -13,7 +14,6 @@ import de.gebites.core.api.GarminPhoneRequest
 import de.gebites.core.api.GarminPlace
 import de.gebites.core.api.GarminStateDto
 import de.gebites.core.api.UploadResult
-import de.gebites.core.api.toUpload
 import de.gebites.core.fit.Fit
 import de.gebites.core.fit.FitException
 import de.gebites.core.garmin.GarminActivity
@@ -25,16 +25,12 @@ import de.gebites.core.garmin.GarminSession
 import de.gebites.core.garmin.GarminSession.FileError
 import de.gebites.core.garmin.GarminToken
 import de.gebites.core.garmin.HttpGarminApi
-import de.gebites.core.imports.ImportOutcome
+import de.gebites.core.imports.FetchOutcomes
 import de.gebites.core.imports.Imports
-import de.gebites.core.imports.RunChecks
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
 import org.slf4j.LoggerFactory
 import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.TimeUnit
-import java.util.concurrent.locks.ReentrantLock
-import kotlin.concurrent.withLock
 
 private val log = LoggerFactory.getLogger(GarminService::class.java)
 
@@ -125,13 +121,13 @@ private data class GarminRecord(
  * a deleted one comes back only through Import again. Errors back off as on the phone; a refused key, or one that no
  * longer opens with the secret (the host changed it), stops the checks (`key_rejected`) until a new key is added.
  *
- * [start] runs the checks in the background: one player at a time, the most overdue first, [gapMs] apart, looking
- * again every [idleMs] when nobody is due, and at once when a request asks for a check (a new key, Check now): the
- * requests themselves never wait for a check, only for one token exchange or one download. Every player's checks and
- * changes are serialised by a lock of its own, taken before [GameService]'s (never the other way round); a request
- * waits for it at most [LOCK_WAIT_MS] (else 409 `garmin_busy`), the background checks skip a busy player; answering
- * the state takes none. Closing stops every call to Garmin before it is made. [api] is Garmin ([HttpGarminApi]; tests
- * pass a local server).
+ * [start] runs the checks in the background ([CheckLoop]): one player at a time, the most overdue first, [gapMs]
+ * apart, looking again every [idleMs] when nobody is due, and at once when a request asks for a check (a new key,
+ * Check now): the requests themselves never wait for a check, only for one token exchange or one download. Every
+ * player's checks and changes are serialised by a lock of its own, taken before [GameService]'s (never the other way
+ * round); a request waits for it at most [CheckLoop.LOCK_WAIT_MS] (else 409 `garmin_busy`), the background checks skip
+ * a busy player; answering the state takes none. Closing stops every call to Garmin before it is made. [api] is Garmin
+ * ([HttpGarminApi]; tests pass a local server).
  */
 class GarminService(
     private val game: GameService,
@@ -148,7 +144,7 @@ class GarminService(
     private val garmin =
         object : GarminApi {
             override fun token(key: GarminKey): GarminToken {
-                running()
+                loop.running()
                 return api.token(key)
             }
 
@@ -157,7 +153,7 @@ class GarminService(
                 start: Int,
                 limit: Int,
             ): List<GarminActivity> {
-                running()
+                loop.running()
                 return api.activities(token, start, limit)
             }
 
@@ -165,30 +161,22 @@ class GarminService(
                 token: GarminToken,
                 activityId: Long,
             ): ByteArray {
-                running()
+                loop.running()
                 return api.fit(token, activityId)
             }
         }
 
-    /** Checks asked for by a request (a new key, Check now), by player: due from then on. */
-    private val requested = ConcurrentHashMap<String, Long>()
-
-    /** The players being checked now. */
-    private val checking: MutableSet<String> = ConcurrentHashMap.newKeySet()
+    private val loop =
+        CheckLoop("gebites-garmin", clock, idleMs, gapMs, {
+            ApiException(409, GarminErrors.BUSY, "Garmin is being checked for you: try again in a moment")
+        })
+    private val fetched = FetchedImport(game)
 
     /** The last key check (token exchange) of `POST /me/garmin/key` by player, for its throttle. */
     private val keyExchanges = ConcurrentHashMap<String, Long>()
 
     /** Tokens by player, in memory only (a restart exchanges the keys anew). */
     private val tokens = ConcurrentHashMap<String, GarminToken>()
-    private val locks = ConcurrentHashMap<String, ReentrantLock>()
-    private val wakeLock = ReentrantLock()
-    private val wake = wakeLock.newCondition()
-    private var woken = false
-
-    @Volatile
-    private var stopping = false
-    private var thread: Thread? = null
 
     /** Whether the host offers it (a secret is configured). */
     val offered: Boolean get() = vault != null
@@ -236,7 +224,7 @@ class GarminService(
         if (!req.acceptedTerms) throw ApiException(400, GarminErrors.TERMS, "The notices have to be accepted first")
         if (req.intervalMinutes !in GarminIntervals.ALLOWED) throw badInterval()
         val key = GarminRules.key(req.key) ?: throw ApiException(400, GarminErrors.BAD_KEY, "That is no Garmin key")
-        return serving(player.id) {
+        return loop.serving(player.id) {
             if (phoneHolds(player.id)) {
                 throw ApiException(409, GarminErrors.ON_PHONE, "Your Garmin key is on your phone")
             }
@@ -292,7 +280,7 @@ class GarminService(
             log.info("{} put their Garmin key on the server", player.name)
             // The first check runs in the background: at once, or once the gap since the last key check is over
             val at = if (recent && lastExchange != null) lastExchange + GarminIntervals.CHECK_NOW_MIN_GAP_MS else now
-            request(player.id, at)
+            loop.request(player.id, at)
             stateOf(player.id, now)
         }
     }
@@ -304,7 +292,7 @@ class GarminService(
     ): GarminStateDto {
         if (vault == null) throw off()
         if (req.intervalMinutes !in GarminIntervals.ALLOWED) throw badInterval()
-        return serving(player.id) {
+        return loop.serving(player.id) {
             val record = records[player.id] ?: throw noKey()
             save(record.copy(intervalMinutes = req.intervalMinutes))
             stateOf(player.id, clock())
@@ -318,7 +306,7 @@ class GarminService(
      */
     fun checkNow(player: PlayerRow): GarminStateDto {
         if (vault == null) throw off()
-        tryLocked(player.id) {
+        loop.tryLocked(player.id) {
             val record = records[player.id] ?: throw noKey()
             val now = clock()
             val state = record.state
@@ -327,8 +315,8 @@ class GarminService(
                 throw ApiException(429, GarminErrors.TOO_SOON, "Garmin was checked a moment ago")
             }
             val waiting = state.status == GarminCheckStatus.RATE_LIMITED && (state.retryAtMs ?: 0) > now
-            if (state.status != GarminCheckStatus.KEY_REJECTED && !waiting && !requested.containsKey(player.id)) {
-                request(player.id, now)
+            if (state.status != GarminCheckStatus.KEY_REJECTED && !waiting && !loop.requested.containsKey(player.id)) {
+                loop.request(player.id, now)
             }
         }
         // Busy (a check under way): the state says so
@@ -338,9 +326,9 @@ class GarminService(
 
     /** `POST /me/garmin/remove`: the key and the state go (also when the host no longer offers it). */
     fun remove(player: PlayerRow): GarminStateDto =
-        serving(player.id) {
+        loop.serving(player.id) {
             tokens.remove(player.id)
-            requested.remove(player.id)
+            loop.requested.remove(player.id)
             keyExchanges.remove(player.id)
             if (records.remove(player.id) != null) {
                 game.withStore { it.deleteGarminKey(player.id) }
@@ -355,7 +343,7 @@ class GarminService(
         req: GarminPhoneRequest,
     ): GarminStateDto {
         val id = caller.player.id
-        return serving(id) {
+        return loop.serving(id) {
             if (req.holds && records.containsKey(id)) {
                 throw ApiException(409, GarminErrors.ON_SERVER, "Your Garmin key is on the server")
             }
@@ -378,7 +366,7 @@ class GarminService(
         again: Boolean,
     ): UploadResult {
         val vault = vault ?: throw off()
-        return serving(player.id) {
+        return loop.serving(player.id) {
             val record = records[player.id] ?: throw noKey()
             val now = clock()
             val state = record.state
@@ -416,37 +404,35 @@ class GarminService(
                     save(record.copy(state = failed(player.id, state, e, now)))
                     throw garminFailed("Garmin did not answer")
                 }
-            val run =
-                when (val built = build(activityId, bytes, slot.id, now)) {
-                    is Built.Ok -> {
-                        built.run
+            val segments =
+                when (val decoded = decode(bytes)) {
+                    is Decoded.Ok -> {
+                        decoded.segments
                     }
 
-                    is Built.No -> {
-                        built.outcome?.let(::settle)
-                        throw if (built.outcome == GarminOutcomes.STALE) tooOld() else notImportable()
-                    }
-                }
-            val result =
-                try {
-                    game.upload(player, run.toUpload())
-                } catch (e: ApiException) {
-                    when (e.code) {
-                        STALE_IMPORT -> {
-                            settle(GarminOutcomes.STALE)
-                            throw tooOld()
-                        }
-
-                        BAD_RUN -> {
-                            settle(GarminOutcomes.NOT_IMPORTABLE)
-                            throw notImportable()
-                        }
-
-                        else -> {
-                            throw e
-                        }
+                    is Decoded.No -> {
+                        settle(decoded.outcome)
+                        throw notImportable()
                     }
                 }
+            val done =
+                fetched.importFetched(
+                    player,
+                    Imports.KIND_GARMIN,
+                    activityId.toString(),
+                    Imports.SOURCE_GARMIN,
+                    segments,
+                    slot.id,
+                    now,
+                    checks = false,
+                )
+            if (done !is FetchResult.Imported) {
+                val outcome = (done as? FetchResult.No)?.outcome
+                outcome?.let(::settle)
+                throw if (outcome == GarminOutcomes.STALE) tooOld() else notImportable()
+            }
+            val run = done.run
+            val result = done.result
             val outcome = if (result.deleted) GarminOutcomes.DELETED else GarminOutcomes.IMPORTED
             val imported =
                 seen.copy(
@@ -464,50 +450,8 @@ class GarminService(
 
     /** Starts the checks in the background; nothing when the host does not offer Garmin. */
     fun start() {
-        if (vault == null || thread != null) return
-        thread =
-            Thread(::loop, "gebites-garmin").apply {
-                isDaemon = true
-                start()
-            }
-    }
-
-    private fun loop() {
-        // A first wait, so a restart does not hit Garmin at once (unless a request asks)
-        var pause = idleMs
-        while (true) {
-            wakeLock.withLock {
-                if (!woken && !stopping) wake.await(pause, TimeUnit.MILLISECONDS)
-                woken = false
-            }
-            if (stopping) return
-            val checked =
-                try {
-                    runDue()
-                } catch (t: Throwable) {
-                    // Never the key: Garmin errors name the call and the status only
-                    log.error("Garmin checks failed: {}", t.javaClass.name, t)
-                    false
-                }
-            pause = if (checked) gapMs else idleMs
-        }
-    }
-
-    /** Wakes the background checks: a check was asked for. */
-    private fun wakeUp() {
-        wakeLock.withLock {
-            woken = true
-            wake.signalAll()
-        }
-    }
-
-    /** Asks for a check of player [playerId] at [atMs] (now or later) and wakes the background checks. */
-    private fun request(
-        playerId: String,
-        atMs: Long,
-    ) {
-        requested[playerId] = atMs
-        wakeUp()
+        if (vault == null) return
+        loop.start(::runDue)
     }
 
     /**
@@ -516,53 +460,38 @@ class GarminService(
      * call it directly.
      */
     fun runDue(): Boolean {
-        if (vault == null || stopping) return false
-        val now = clock()
-        val due =
-            records.values
-                .mapNotNull { r -> dueAt(r)?.takeIf { it <= now }?.let { r to it } }
-                .sortedBy { it.second }
-                .map { it.first }
-        for (next in due) {
-            if (stopping) return false
-            val player = game.player(next.playerId)
+        if (vault == null) return false
+        return loop.runDue(records.keys.toList(), { id -> records[id]?.let(::dueAt) }) { id ->
+            val player = game.player(id)
             if (player == null) {
                 // Not in the game (any more): never due again
-                records.remove(next.playerId)
-                requested.remove(next.playerId)
-                log.warn("Dropped the Garmin checks of unknown player {}", next.playerId)
-                continue
+                records.remove(id)
+                loop.requested.remove(id)
+                log.warn("Dropped the Garmin checks of unknown player {}", id)
+                return@runDue false
             }
             val ran =
-                tryLocked(player.id, waitMs = 0) {
+                loop.tryLocked(player.id, waitMs = 0) {
                     // Changed meanwhile (removed, checked)?
                     val record = records[player.id] ?: return@tryLocked false
                     val at = clock()
                     if ((dueAt(record) ?: return@tryLocked false) > at) return@tryLocked false
-                    checking += player.id
-                    try {
-                        check(player, record, null, at)
-                    } finally {
-                        checking -= player.id
-                    }
+                    loop.marking(player.id) { check(player, record, null, at) }
                     true
                 }
-            if (ran == true) return true
+            ran == true
         }
-        return false
     }
 
     /** Stops the checks: no call to Garmin starts any more, and the check under way ends with its next one. */
     override fun close() {
-        stopping = true
-        wakeUp()
-        thread?.join(JOIN_MS)
+        loop.close()
     }
 
     /** When [record]'s next check is due: its interval after the last one, not before the backoff; null: never. */
     private fun dueAt(record: GarminRecord): Long? {
         val state = record.state
-        val asked = requested[record.playerId]
+        val asked = loop.requested[record.playerId]
         if (state.status == GarminCheckStatus.KEY_REJECTED && asked == null) return null
         val limitedUntil = state.retryAtMs.takeIf { state.status == GarminCheckStatus.RATE_LIMITED } ?: 0L
         // Asked for: no wait for failures, but for a rate limit
@@ -582,7 +511,7 @@ class GarminService(
         nowMs: Long,
     ) {
         val vault = vault ?: return
-        requested.remove(player.id)
+        loop.requested.remove(player.id)
         val opened = key ?: vault.open(player.id, record.sealedKey)
         if (opened == null) {
             log.warn("The Garmin key of {} does not open with this secret: it has to be added again", player.name)
@@ -626,13 +555,6 @@ class GarminService(
                 log.info("Garmin check for {} not saved: the server is stopping", player.name)
             }
         }
-    }
-
-    /** Thrown instead of a call to Garmin once closing. */
-    private class Stopping : RuntimeException()
-
-    private fun running() {
-        if (stopping) throw Stopping()
     }
 
     /** A download of [id] that Garmin failed to serve, its [tries] so far: ends the check with [error]. */
@@ -692,68 +614,66 @@ class GarminService(
                 if (tries >= GarminRules.FIT_TRIES) return seen(GarminOutcomes.UNREADABLE)
                 throw FitFailed(id, GarminFitTries(tries, end), e)
             }
-        val run =
-            when (val built = build(id, bytes, slot.id, nowMs)) {
-                is Built.Ok -> built.run
-                is Built.No -> return built.outcome?.let { seen(it) }
+        val segments =
+            when (val decoded = decode(bytes)) {
+                is Decoded.Ok -> decoded.segments
+                is Decoded.No -> return seen(decoded.outcome)
             }
-        // Nobody is asked here, so the narrow duplicate rule: one of the player's runs has to cover half of this one
-        val kmh = RunChecks.fastKmh(run)
-        val covering = RunChecks.coveringRun(run, game.liveRuns(player.id))?.id
-        if (kmh != null || covering != null) {
-            log.info("Skipped a Garmin activity of {} ({})", player.name, if (kmh != null) "fast" else "duplicate")
-            val outcome = if (kmh != null) GarminOutcomes.SKIPPED_FAST else GarminOutcomes.SKIPPED_DUPLICATE
-            return seen(outcome, run = run, kmh = kmh, overlapRunId = covering)
-        }
-        val result =
-            try {
-                game.upload(player, run.toUpload())
-            } catch (e: ApiException) {
-                return when (e.code) {
-                    STALE_IMPORT -> seen(GarminOutcomes.STALE)
-                    BAD_RUN -> seen(GarminOutcomes.NOT_IMPORTABLE)
-                    else -> throw e
+        return when (
+            val done =
+                fetched.importFetched(
+                    player,
+                    Imports.KIND_GARMIN,
+                    id.toString(),
+                    Imports.SOURCE_GARMIN,
+                    segments,
+                    slot.id,
+                    nowMs,
+                    checks = true,
+                )
+        ) {
+            is FetchResult.No -> {
+                done.outcome?.let { seen(it) }
+            }
+
+            is FetchResult.Skipped -> {
+                val fast = done.outcome == GarminOutcomes.SKIPPED_FAST
+                log.info("Skipped a Garmin activity of {} ({})", player.name, if (fast) "fast" else "duplicate")
+                seen(done.outcome, run = done.run, kmh = done.kmh, overlapRunId = done.overlapRunId)
+            }
+
+            is FetchResult.Imported -> {
+                if (done.result.deleted) {
+                    seen(GarminOutcomes.DELETED)
+                } else {
+                    log.info("Imported a Garmin run of {}", player.name)
+                    seen(GarminOutcomes.IMPORTED, done.result.runId, done.run)
                 }
             }
-        if (result.deleted) return seen(GarminOutcomes.DELETED)
-        log.info("Imported a Garmin run of {}", player.name)
-        return seen(GarminOutcomes.IMPORTED, result.runId, run)
+        }
     }
 
-    /** The run of a FIT file, or why there is none. */
-    private sealed interface Built {
+    /** The track of a FIT file, or why there is none. */
+    private sealed interface Decoded {
         data class Ok(
-            val run: RecordedRun,
-        ) : Built
+            val segments: List<List<TrackPoint>>,
+        ) : Decoded
 
-        /** No run: the [outcome] to remember, null to try again later (a clock that is off for now). */
         data class No(
-            val outcome: String?,
-        ) : Built
+            val outcome: String,
+        ) : Decoded
     }
 
-    /** The run [runId] of Garmin activity [activityId] from its FIT file [bytes], as the app builds it. */
-    private fun build(
-        activityId: Long,
-        bytes: ByteArray,
-        runId: String,
-        nowMs: Long,
-    ): Built {
+    /** The segments of the FIT file [bytes], as the app reads them. */
+    private fun decode(bytes: ByteArray): Decoded {
         val fit =
             try {
                 Fit.decode(bytes)
             } catch (_: FitException) {
-                return Built.No(GarminOutcomes.UNREADABLE)
+                return Decoded.No(GarminOutcomes.UNREADABLE)
             }
-        if (fit.points.isEmpty()) return Built.No(GarminOutcomes.NO_GPS)
-        val sourceKey = Imports.sourceKey(Imports.KIND_GARMIN, activityId.toString())
-        return when (val outcome = Imports.buildRun(runId, fit.segments, Imports.SOURCE_GARMIN, nowMs, sourceKey)) {
-            is ImportOutcome.Ok -> Built.Ok(outcome.run)
-            is ImportOutcome.Stale -> Built.No(GarminOutcomes.STALE)
-            is ImportOutcome.FromFuture -> Built.No(null)
-            ImportOutcome.TooFewPoints -> Built.No(GarminOutcomes.NO_GPS)
-            else -> Built.No(GarminOutcomes.NOT_IMPORTABLE)
-        }
+        if (fit.points.isEmpty()) return Decoded.No(GarminOutcomes.NO_GPS)
+        return Decoded.Ok(fit.segments)
     }
 
     /** [state] after the error [e] at [nowMs]: the status, and when to try again. */
@@ -823,7 +743,7 @@ class GarminService(
         return GarminStateDto(
             offered = offered,
             place = GarminPlace.SERVER,
-            checking = requested.containsKey(playerId) || playerId in checking,
+            checking = loop.requested.containsKey(playerId) || playerId in loop.checking,
             intervalMinutes = record.intervalMinutes,
             status = state.status,
             lastCheckedMs = state.lastCheckedMs,
@@ -842,23 +762,9 @@ class GarminService(
         seen: GarminSeen,
         nowMs: Long,
     ): GarminActivityDto {
-        val fresh = Imports.isFresh(seen.endMs, nowMs)
-        val outcome =
-            when {
-                seen.outcome in SKIPPED && !fresh -> {
-                    GarminOutcomes.STALE
-                }
-
-                seen.outcome == GarminOutcomes.IMPORTED &&
-                    game.importSlot(playerId, Imports.KIND_GARMIN, seen.id.toString()).deletedBefore -> {
-                    GarminOutcomes.DELETED
-                }
-
-                else -> {
-                    seen.outcome
-                }
-            }
-        val canImport = fresh && (outcome in SKIPPED || outcome == GarminOutcomes.DELETED)
+        val listed =
+            fetched.listRow(playerId, Imports.KIND_GARMIN, seen.id.toString(), seen.outcome, seen.endMs, nowMs)
+        val outcome = listed.outcome
         return GarminActivityDto(
             id = seen.id,
             startMs = seen.startMs,
@@ -869,47 +775,9 @@ class GarminService(
             distanceM = seen.distanceM,
             kmh = seen.kmh,
             overlapRunId = seen.overlapRunId,
-            importUntilMs = if (canImport) seen.endMs + Imports.MAX_AGE_MS else null,
+            importUntilMs = listed.importUntilMs,
         )
     }
-
-    /**
-     * [block] under player [playerId]'s lock, waiting for it at most [waitMs]; null when it stays busy.
-     */
-    private inline fun <T> tryLocked(
-        playerId: String,
-        waitMs: Long = LOCK_WAIT_MS,
-        block: () -> T,
-    ): T? {
-        val lock = locks.computeIfAbsent(playerId) { ReentrantLock() }
-        if (!lock.tryLock(waitMs, TimeUnit.MILLISECONDS)) return null
-        try {
-            return block()
-        } finally {
-            lock.unlock()
-        }
-    }
-
-    /**
-     * A request's [block] under player [playerId]'s lock: 409 `garmin_busy` when it stays busy (a check or another
-     * request under way), 503 once the server is stopping.
-     */
-    private inline fun <T> serving(
-        playerId: String,
-        block: () -> T,
-    ): T {
-        if (stopping) throw stoppingError()
-        val busy = ApiException(409, GarminErrors.BUSY, "Garmin is being checked for you: try again in a moment")
-        try {
-            return tryLocked(playerId, block = block) ?: throw busy
-        } catch (_: Stopping) {
-            throw stoppingError()
-        } catch (_: ClosedException) {
-            throw stoppingError()
-        }
-    }
-
-    private fun stoppingError() = ApiException(503, "unavailable", "The server is stopping")
 
     private fun off() = ApiException(403, GarminErrors.OFF, "This server does not fetch Garmin runs")
 
@@ -933,16 +801,8 @@ class GarminService(
         /** Between two checks in a row (several players due at once): spread out. */
         const val GAP_MS = 10_000L
 
-        /** How long a request waits for its player's lock. */
-        const val LOCK_WAIT_MS = 2_000L
-
-        /** How long closing waits for a check under way. */
-        const val JOIN_MS = 30_000L
-
         private const val MINUTE_MS = 60_000L
-        private const val STALE_IMPORT = "stale_import"
-        private const val BAD_RUN = "bad_run"
 
-        val SKIPPED = setOf(GarminOutcomes.SKIPPED_FAST, GarminOutcomes.SKIPPED_DUPLICATE)
+        val SKIPPED = FetchOutcomes.SKIPPED
     }
 }

@@ -31,6 +31,12 @@ class GarminVaultTest {
     }
 
     @Test
+    fun aKeySealedBeforeTheSharedVaultStillOpens() {
+        val sealed = "v1.RTev9rnsONF3sUrXxxeBiUIilrMrv7F-GzhcWhPXLp1K9hb1rfkbtwlHwEcNTID5E4N-SgJVOw"
+        assertEquals(key, vault.open("p1", sealed))
+    }
+
+    @Test
     fun everySealingDrawsANewNonce() {
         assertNotEquals(vault.seal("p1", key), vault.seal("p1", key))
     }
