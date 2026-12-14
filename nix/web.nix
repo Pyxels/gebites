@@ -38,7 +38,7 @@ in
     };
     sourceRoot = "source/web";
 
-    npmDepsHash = "sha256-XxtEuh8RBE15w5M78Ws6sJHi7ezzxRzGA22CWneYMXY=";
+    npmDepsHash = "sha256-BhTgTrM7ZX3h6PlUtPhRdUC0Ha2i8RMIqTBuJbNQX1s=";
 
     # `npm run build`: type check, then Vite; the unit tests run as the check
     doCheck = true;

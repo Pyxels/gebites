@@ -11,6 +11,7 @@ import {
   formatRowPoints,
   formatRunTime,
   formatSeason,
+  formatShortDay,
   formatWholePoints,
   initialOf,
   joinNames,
@@ -73,6 +74,11 @@ describe("dates", () => {
     expect(formatRunTime(at, Date.UTC(2027, 0, 2), BERLIN)).toBe("Dec 6, 2026, 21:47");
     expect(formatRunTime(Date.UTC(2026, 6, 1, 0, 5), at, BERLIN)).toBe("Jul 1, 02:05");
     expect(formatRunTime(at, at, "UTC")).toBe("Dec 6, 20:47");
+  });
+
+  it("writes days for lists", () => {
+    expect(formatShortDay(at, at, BERLIN)).toBe("Dec 6");
+    expect(formatShortDay(at, Date.UTC(2027, 0, 2), BERLIN)).toBe("Dec 6, 2026");
   });
 
   it("writes days for headers", () => {

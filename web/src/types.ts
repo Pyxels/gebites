@@ -19,11 +19,41 @@ export interface RegisterRequest {
   colorIndex: number;
   inviteCode: string;
   registrationId?: string;
+  /** The name of the joining device ("Firefox on Linux"), for the list of my devices. */
+  deviceLabel?: string;
 }
 
 export interface RegisterResponse {
   player: PlayerDto;
   token: string;
+}
+
+/**
+ * One of my devices (`GET /api/v1/me/devices`): [id] names it in the API, [current] is the device asking.
+ * [lastSeenAtMs] is updated at most hourly; missing for a device not seen since devices were introduced.
+ */
+export interface DeviceDto {
+  id: string;
+  label: string;
+  createdAtMs: number;
+  lastSeenAtMs?: number;
+  current?: boolean;
+}
+
+/** `POST /api/v1/me/pairing`: a one-time [code] for another device to join as me, valid until [untilMs]. */
+export interface PairingCodeDto {
+  code: string;
+  untilMs: number;
+}
+
+/**
+ * `POST /api/v1/pair` (public): join as the player of the pairing [code] as a new device named [label].
+ * [pairingId] is kept across retries, so a lost answer does not burn the code. The answer is a [RegisterResponse].
+ */
+export interface PairRequest {
+  code: string;
+  label?: string;
+  pairingId?: string;
 }
 
 export interface TrackPoint {

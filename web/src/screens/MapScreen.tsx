@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Icon, LandmarkBadge, RankCircle } from "../components";
+import { useEscape } from "../keys";
 import { formatHa, formatPointsCompact, formatRowPoints, formatRunTime, joinNames } from "../format";
 import { myPending, needsMyVote, pickRefusal, tooManyText, LANDMARK_HA, MAX_PENDING } from "../landmarks";
 import { BoardMap, PICK_ZOOM, type Tap } from "../map/board";
@@ -29,6 +30,7 @@ type Card = { kind: "land"; key: string } | { kind: "landmark"; id: string } | n
 export function MapScreen({
   world,
   visible,
+  panel,
   intent,
   onIntentDone,
   onOpenLeaderboard,
@@ -38,6 +40,8 @@ export function MapScreen({
 }: {
   world: World;
   visible: boolean;
+  /** Width of a panel over the map's left side (a wide window), 0 without. */
+  panel: number;
   intent: MapIntent;
   onIntentDone: () => void;
   onOpenLeaderboard: () => void;
@@ -101,6 +105,12 @@ export function MapScreen({
   useEffect(() => {
     if (visible) board.current?.resize();
   }, [visible]);
+
+  // A panel beside the map: framing and flights keep out from under it
+  useEffect(() => board.current?.setPanel(panel), [panel]);
+
+  useEscape(card && !picking ? () => setCard(null) : null);
+  useEscape(picking && !placing ? () => setPicking(null) : null);
 
   const render = useMemo(() => (view ? renderView(view, owners) : null), [view, owners]);
 

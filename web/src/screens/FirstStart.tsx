@@ -1,7 +1,8 @@
 import { useEffect, useState } from "preact/hooks";
 import { api, ApiError } from "../api";
 import { ColorChips } from "../components";
-import { loadRegistration, saveAccount, saveRegistration } from "../storage";
+import { groupCode, normalizeCode, PAIRING_CODE_LENGTH, thisDeviceLabel } from "../device";
+import { loadPairing, loadRegistration, saveAccount, savePairing, saveRegistration } from "../storage";
 import type { PlayerDto } from "../types";
 import { uuid } from "../uuid";
 
@@ -33,6 +34,24 @@ export function registerError(e: unknown): FieldError {
   }
 }
 
+/** The texts for the codes of `POST /api/v1/pair`. */
+export function pairError(e: unknown): FieldError {
+  if (!(e instanceof ApiError) || e.network || e.status >= 500) {
+    return { field: "form", text: "Can't reach the server. Check that you are online." };
+  }
+  switch (e.code) {
+    case "bad_code":
+      return {
+        field: "code",
+        text: "That code is wrong, used or older than 10 minutes. Ask your other device for a new one.",
+      };
+    case "rate_limited":
+      return { field: "code", text: "Too many wrong codes. Wait a minute, then try again." };
+    default:
+      return { field: "form", text: "Joining didn't work. Try again." };
+  }
+}
+
 /** The least used colour (the first of those on a tie). */
 export function suggestColor(counts: number[]): number {
   let best = 0;
@@ -40,8 +59,51 @@ export function suggestColor(counts: number[]): number {
   return best;
 }
 
-/** Join: name, colour and the invite code. [signedOut] says the server forgot this device's account. */
-export function FirstStart({ signedOut, onJoined }: { signedOut: boolean; onJoined: (p: PlayerDto) => void }) {
+interface FirstStartProps {
+  /** The server forgot this device's account. */
+  signedOut: boolean;
+  /** The code of a pairing link the app was opened with: "I already play" shows with it filled in. */
+  pairCode: string | null;
+  onJoined: (p: PlayerDto) => void;
+}
+
+/** Join as a new player, or "I already play" with a code from another device of mine (concept rule 23). */
+export function FirstStart({ signedOut, pairCode, onJoined }: FirstStartProps) {
+  const [pairing, setPairing] = useState(pairCode !== null);
+  return pairing ? (
+    <PairForm
+      signedOut={signedOut}
+      initialCode={pairCode ?? loadPairing()?.code ?? ""}
+      onJoined={onJoined}
+      onNew={() => setPairing(false)}
+    />
+  ) : (
+    <JoinForm signedOut={signedOut} onJoined={onJoined} onAlreadyPlay={() => setPairing(true)} />
+  );
+}
+
+function fieldErrorOf(error: FieldError | null, f: Field) {
+  return error?.field === f ? (
+    <p class="field-error" role="alert">
+      {error.text}
+    </p>
+  ) : null;
+}
+
+function SignedOutNotice({ shown }: { shown: boolean }) {
+  return shown ? <p class="card notice">This device is no longer known to the server. Join again to play.</p> : null;
+}
+
+/** Join: name, colour and the invite code. */
+function JoinForm({
+  signedOut,
+  onJoined,
+  onAlreadyPlay,
+}: {
+  signedOut: boolean;
+  onJoined: (p: PlayerDto) => void;
+  onAlreadyPlay: () => void;
+}) {
   const attempt = loadRegistration();
   const [name, setName] = useState(attempt?.name ?? "");
   const [color, setColor] = useState<number | null>(attempt?.colorIndex ?? null);
@@ -74,7 +136,13 @@ export function FirstStart({ signedOut, onJoined }: { signedOut: boolean; onJoin
     setBusy(true);
     setError(null);
     try {
-      const res = await api.register({ name: trimmed, colorIndex, inviteCode: code.trim(), registrationId: id });
+      const res = await api.register({
+        name: trimmed,
+        colorIndex,
+        inviteCode: code.trim(),
+        registrationId: id,
+        deviceLabel: thisDeviceLabel(),
+      });
       saveAccount(res.token, res.player);
       onJoined(res.player);
     } catch (err) {
@@ -86,17 +154,12 @@ export function FirstStart({ signedOut, onJoined }: { signedOut: boolean; onJoin
     }
   };
 
-  const fieldError = (f: Field) =>
-    error?.field === f ? (
-      <p class="field-error" role="alert">
-        {error.text}
-      </p>
-    ) : null;
+  const fieldError = (f: Field) => fieldErrorOf(error, f);
 
   return (
     <form class="page first-start" onSubmit={submit} noValidate>
       <h1>Join gebites</h1>
-      {signedOut ? <p class="card notice">This device is no longer known to the server. Join again to play.</p> : null}
+      <SignedOutNotice shown={signedOut} />
       <p class="secondary">Pick a name and a colour. Everybody on the server sees your land.</p>
       <label class="field">
         <span>Name</span>
@@ -134,6 +197,100 @@ export function FirstStart({ signedOut, onJoined }: { signedOut: boolean; onJoin
       <button class="primary-button" type="submit" disabled={busy}>
         {busy ? "Joining…" : "Join"}
       </button>
+      <div class="first-start-switch">
+        <span class="secondary">Playing on another device already?</span>
+        <button class="link" type="button" onClick={onAlreadyPlay} disabled={busy}>
+          I already play
+        </button>
+      </div>
+    </form>
+  );
+}
+
+/** "I already play": the code another device of mine shows under Settings, Devices, Add a device. */
+function PairForm({
+  signedOut,
+  initialCode,
+  onJoined,
+  onNew,
+}: {
+  signedOut: boolean;
+  initialCode: string;
+  onJoined: (p: PlayerDto) => void;
+  onNew: () => void;
+}) {
+  const [code, setCode] = useState(() => groupCode(initialCode));
+  const [error, setError] = useState<FieldError | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const submit = async (e: Event) => {
+    e.preventDefault();
+    if (busy) return;
+    const normalized = normalizeCode(code);
+    if (normalized.length !== PAIRING_CODE_LENGTH) {
+      setError({ field: "code", text: "A code has 8 characters." });
+      return;
+    }
+    // The same id for the same code: a lost answer does not burn the code
+    const last = loadPairing();
+    const id = last && last.code === normalized ? last.id : uuid();
+    savePairing({ id, code: normalized });
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await api.pair({ code: normalized, label: thisDeviceLabel(), pairingId: id });
+      saveAccount(res.token, res.player);
+      onJoined(res.player);
+    } catch (err) {
+      setError(pairError(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <form class="page first-start" onSubmit={submit} noValidate>
+      <h1>I already play</h1>
+      <SignedOutNotice shown={signedOut} />
+      <p class="secondary">
+        On a device where you play gebites, open Settings and choose Add a device. Type the code it shows here, or scan
+        its QR code with this device.
+      </p>
+      <label class="field">
+        <span>Code</span>
+        <input
+          class="code-input"
+          value={code}
+          onInput={(e) => {
+            // A pasted link of "Add a device" holds the code after "pair="
+            const typed = e.currentTarget.value;
+            const link = /[#?&]pair=([^&\s]*)/i.exec(typed);
+            const grouped = groupCode(link ? link[1]! : typed);
+            // Set on the field too: Preact skips the update when the grouped code stays the same
+            e.currentTarget.value = grouped;
+            setCode(grouped);
+          }}
+          autoComplete="one-time-code"
+          autoCapitalize="off"
+          autoCorrect="off"
+          spellcheck={false}
+          enterKeyHint="go"
+          placeholder="abcd efgh"
+          aria-invalid={error?.field === "code"}
+        />
+        <small class="hint">8 characters. A code works once, for 10 minutes.</small>
+        {fieldErrorOf(error, "code")}
+      </label>
+      {fieldErrorOf(error, "form")}
+      <button class="primary-button" type="submit" disabled={busy}>
+        {busy ? "Joining…" : "Join"}
+      </button>
+      <div class="first-start-switch">
+        <span class="secondary">New to gebites?</span>
+        <button class="link" type="button" onClick={onNew} disabled={busy}>
+          Join as a new player
+        </button>
+      </div>
     </form>
   );
 }

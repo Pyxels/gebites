@@ -1,6 +1,7 @@
 // A small made-up world for `npm run dev -- --mode mock`: the screens can be looked at without a server. Never part of
 // the build.
 import type {
+  DeviceDto,
   LandDto,
   LandmarkDto,
   LonLat,
@@ -161,4 +162,21 @@ export function uploadResult(): UploadResult {
     takenFrom: { "p-tom": 9_800, "p-lena": 1_200 },
     acceptedAtMs: Date.now(),
   };
+}
+
+/** My devices: this browser (named from its user agent), a phone used lately and a tablet never seen since. */
+export function initialDevices(now: number, thisLabel: string): DeviceDto[] {
+  return [
+    { id: "d-pixel", label: "Pixel 8", createdAtMs: now - 40 * DAY, lastSeenAtMs: now - 2 * HOUR },
+    { id: "d-this", label: thisLabel, createdAtMs: now - 3 * DAY, lastSeenAtMs: now - 5 * 60_000, current: true },
+    { id: "d-ipad", label: "iPad", createdAtMs: now - 9 * DAY },
+  ];
+}
+
+/** A pairing code from the handover alphabet (base32 without 0, 1, l, o). */
+export function pairingCode(): string {
+  const alphabet = "abcdefghjkmnpqrstuvwxyz23456789";
+  let code = "";
+  for (let i = 0; i < 8; i++) code += alphabet[Math.floor(Math.random() * alphabet.length)];
+  return code;
 }

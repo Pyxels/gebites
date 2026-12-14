@@ -1,11 +1,13 @@
 import { useEffect, useState } from "preact/hooks";
-import { api } from "../api";
+import { api, ApiError } from "../api";
 import { ColorChips, Screen } from "../components";
+import { useEscape } from "../keys";
 import { clearAccount, savePlayer } from "../storage";
-import type { PlayerDto } from "../types";
+import type { DeviceDto, PlayerDto } from "../types";
 import type { World } from "../world";
+import { AddDeviceSheet, DevicesCard, SignOutDeviceSheet, type DevicesState } from "./Devices";
 
-/** Your name and colour, How it works, version and map data, and Leave. */
+/** Your name and colour, your devices, How it works, version and map data, and signing this device out. */
 export function Settings({
   world,
   onBack,
@@ -25,7 +27,20 @@ export function Settings({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [version, setVersion] = useState<string | null>(null);
+  const [devices, setDevices] = useState<DevicesState>({ kind: "loading" });
+  const [adding, setAdding] = useState(false);
+  const [revoking, setRevoking] = useState<DeviceDto | null>(null);
   const [leaving, setLeaving] = useState(false);
+
+  const loadDevices = () => {
+    setDevices({ kind: "loading" });
+    api
+      .devices()
+      .then((list) => setDevices({ kind: "loaded", devices: list }))
+      .catch(() => setDevices({ kind: "failed" }));
+  };
+
+  useEffect(loadDevices, []);
 
   useEffect(() => {
     api
@@ -73,6 +88,9 @@ export function Settings({
           </p>
         ) : null}
       </section>
+
+      <h2 class="section-heading">Devices</h2>
+      <DevicesCard state={devices} onRetry={loadDevices} onSignOut={setRevoking} onAdd={() => setAdding(true)} />
 
       <h2 class="section-heading">Help</h2>
       <section class="card list">
@@ -134,37 +152,147 @@ export function Settings({
 
       <h2 class="section-heading">Account</h2>
       <section class="card">
-        <p class="secondary small">Leaving forgets your account on this device.</p>
+        <p class="secondary small">Signing out forgets your account on this device.</p>
         <button class="danger-button" onClick={() => setLeaving(true)}>
-          Leave
+          Sign out this device
         </button>
       </section>
 
+      {adding ? (
+        <AddDeviceSheet
+          onClose={() => {
+            setAdding(false);
+            // A device may have joined with the code
+            loadDevices();
+          }}
+        />
+      ) : null}
+      {revoking ? (
+        <SignOutDeviceSheet
+          device={revoking}
+          onCancel={() => setRevoking(null)}
+          onDone={(left) => {
+            setRevoking(null);
+            if (left) setDevices({ kind: "loaded", devices: left });
+            else loadDevices();
+          }}
+        />
+      ) : null}
       {leaving ? (
-        <div class="sheet-backdrop">
-          <div class="sheet" role="alertdialog" aria-label="Leave gebites?">
-            <h2>Leave gebites?</h2>
-            <p>
-              This device forgets your account. It can't be recovered: there is no password or email to get it back.
-              Joining again makes a new player, and your land and points stay with the old one.
-            </p>
-            <div class="sheet-actions">
-              <button class="secondary-button" onClick={() => setLeaving(false)}>
-                Cancel
-              </button>
-              <button
-                class="danger-button"
-                onClick={() => {
-                  clearAccount(false);
-                  onLeft();
-                }}
-              >
-                Leave
-              </button>
-            </div>
-          </div>
-        </div>
+        <SignOutSheet
+          devices={devices.kind === "loaded" ? devices.devices : null}
+          onCancel={() => setLeaving(false)}
+          onSignedOut={() => {
+            clearAccount(false);
+            onLeft();
+          }}
+        />
       ) : null}
     </Screen>
+  );
+}
+
+/**
+ * "Sign out this device": the server forgets this device's token, then this device forgets the account. Without an
+ * answer it asks whether to forget it anyway; the server then still knows the device until another one signs it out.
+ */
+function SignOutSheet({
+  devices,
+  onCancel,
+  onSignedOut,
+}: {
+  devices: DeviceDto[] | null;
+  onCancel: () => void;
+  onSignedOut: () => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [offline, setOffline] = useState(false);
+  // The list as this sheet knows it: Settings' own, or asked for here, so "only device" is never missed
+  const [known, setKnown] = useState(devices);
+  useEffect(() => {
+    if (known !== null) return;
+    let gone = false;
+    api.devices().then(
+      (list) => !gone && setKnown(list),
+      () => undefined,
+    );
+    return () => {
+      gone = true;
+    };
+  }, [known]);
+  // Once the request is out, it goes through: no cancelling half way
+  useEscape(!busy && onCancel);
+  const only = known !== null && known.length === 1;
+
+  const signOut = async () => {
+    setBusy(true);
+    try {
+      const list = known ?? (await api.devices());
+      if (known === null && list.length === 1) {
+        // Learned only now that this is the only device: say so before going on
+        setKnown(list);
+        setBusy(false);
+        return;
+      }
+      const me = list.find((d) => d.current);
+      if (me) await api.revokeDevice(me.id);
+      onSignedOut();
+    } catch (e) {
+      if (!(e instanceof ApiError) || e.network || e.status >= 500) {
+        setOffline(true);
+        setBusy(false);
+      } else {
+        // The server does not know this device (any more): nothing left to sign out there
+        onSignedOut();
+      }
+    }
+  };
+
+  if (offline) {
+    return (
+      <div class="sheet-backdrop">
+        <div class="sheet" role="alertdialog" aria-label="Forget the account anyway?">
+          <h2>Forget the account anyway?</h2>
+          <p>
+            The server can't be reached. This device can forget your account anyway, but the server still knows the
+            device: another of your devices can sign it out under Settings, Devices.
+          </p>
+          <div class="sheet-actions">
+            <button class="secondary-button" onClick={onCancel}>
+              Cancel
+            </button>
+            <button class="danger-button" onClick={onSignedOut}>
+              Forget it
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div class="sheet-backdrop">
+      <div class="sheet" role="alertdialog" aria-label="Sign out this device?">
+        <h2>Sign out this device?</h2>
+        <p>
+          This device forgets your account and shows First start. To play here again, add it from another of your
+          devices with a code.
+        </p>
+        {only ? (
+          <p>
+            <strong>This is your only device.</strong> There is no password or email: without another device only your
+            host can get you back in.
+          </p>
+        ) : null}
+        <div class="sheet-actions">
+          <button class="secondary-button" disabled={busy} onClick={onCancel}>
+            Cancel
+          </button>
+          <button class="danger-button" disabled={busy} onClick={() => void signOut()}>
+            {busy ? "Signing out…" : "Sign out"}
+          </button>
+        </div>
+      </div>
+    </div>
   );
 }

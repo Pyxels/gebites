@@ -1,16 +1,21 @@
 // `npm run dev -- --mode mock`: answers /api/v1 from the made-up world in src/dev/fixtures.ts instead of a server.
+// Joining takes the invite code "dev-invite"; "I already play" any code "Add a device" made, or "devpair2" ("zzzzzzzz"
+// answers rate_limited).
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { Plugin } from "vite";
 import {
   currentSeasonKey,
   gpxPreview,
+  initialDevices,
   initialLandmarks,
   ME,
+  pairingCode,
   mapView,
   standings,
   uploadResult,
 } from "./src/dev/fixtures.ts";
-import type { LandmarkDto, LandmarkProposal } from "./src/types";
+import { deviceLabel, normalizeCode } from "./src/device.ts";
+import type { DeviceDto, LandmarkDto, LandmarkProposal, PairRequest } from "./src/types";
 
 function body(req: IncomingMessage): Promise<string> {
   return new Promise((resolve) => {
@@ -24,6 +29,8 @@ export function mockApi(): Plugin {
   const now = Date.now();
   let landmarks: LandmarkDto[] = initialLandmarks(now);
   let version = 1;
+  let devices: DeviceDto[] | null = null;
+  const codes = new Map<string, number>([["devpair2", Number.MAX_SAFE_INTEGER]]);
   return {
     name: "gebites-mock-api",
     configureServer(server) {
@@ -47,6 +54,14 @@ export function mockApi(): Plugin {
           if (req2.inviteCode !== "dev-invite") return send(403, { code: "bad_invite", message: "Wrong invite code" });
           if (req2.name.toLowerCase() === "lena") return send(409, { code: "name_taken", message: "Taken" });
           return send(200, { player: { ...ME, name: req2.name }, token: "mock-token" });
+        }
+        if (path === "/pair") {
+          const p = JSON.parse(await body(req)) as PairRequest;
+          const code = normalizeCode(p.code);
+          if (code === "zzzzzzzz") return send(429, { code: "rate_limited", message: "Too many wrong codes" });
+          if ((codes.get(code) ?? 0) < Date.now()) return send(403, { code: "bad_code", message: "Wrong code" });
+          if (code !== "devpair2") codes.delete(code);
+          return send(200, { player: ME, token: "mock-token" });
         }
         if (!req.headers.authorization) return send(401, { code: "unauthorized", message: "Bearer token required" });
         if (path === "/view/map") {
@@ -78,6 +93,29 @@ export function mockApi(): Plugin {
           ME.colorIndex = colorIndex;
           version++;
           return send(200, ME);
+        }
+        if (path === "/me/devices" || path === "/me/pairing" || path.startsWith("/me/devices/")) {
+          devices ??= initialDevices(now, deviceLabel(req.headers["user-agent"] ?? ""));
+        }
+        if (path === "/me/devices") return send(200, devices);
+        const revoke = /^\/me\/devices\/([^/]+)\/revoke$/.exec(path);
+        if (revoke && req.method === "POST") {
+          const id = decodeURIComponent(revoke[1]!);
+          if (!devices!.some((d) => d.id === id)) return send(404, { code: "no_device", message: "No such device" });
+          devices = devices!.filter((d) => d.id !== id);
+          const answer = devices;
+          // Signed out here: the next start shows a fresh list again
+          if (id === "d-this") devices = null;
+          return send(200, answer);
+        }
+        if (path === "/me/pairing" && req.method === "POST") {
+          // At most 5 open codes: a 6th drops the oldest
+          const open = [...codes.keys()].filter((c) => c !== "devpair2");
+          if (open.length >= 5) codes.delete(open[0]!);
+          const code = pairingCode();
+          const untilMs = Date.now() + 10 * 60_000;
+          codes.set(code, untilMs);
+          return send(200, { code, untilMs });
         }
         if (path === "/import/gpx") {
           return send(200, gpxPreview(Date.now(), await body(req), url.searchParams.get("again") === "true"));

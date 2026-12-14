@@ -1,11 +1,12 @@
-// What the web app keeps: its token and player, the registration attempt across retries, where the map was, and
-// small flags. Nothing of the world: that comes from the server every time.
+// What the web app keeps: its token and player, the registration or pairing attempt across retries, where the map
+// was, and small flags. Nothing of the world: that comes from the server every time.
 import type { PlayerDto } from "./types";
 
 const KEY = {
   token: "gebites.token",
   player: "gebites.player",
   registration: "gebites.registration",
+  pairing: "gebites.pairing",
   camera: "gebites.camera",
   browserOk: "gebites.browserOk",
   signedOut: "gebites.signedOut",
@@ -45,6 +46,7 @@ export function saveAccount(token: string, player: PlayerDto) {
   set(KEY.token, token);
   set(KEY.player, JSON.stringify(player));
   set(KEY.registration, null);
+  set(KEY.pairing, null);
   set(KEY.signedOut, null);
 }
 
@@ -72,6 +74,15 @@ export interface RegistrationAttempt {
 
 export const loadRegistration = (): RegistrationAttempt | null => getJson<RegistrationAttempt>(KEY.registration);
 export const saveRegistration = (a: RegistrationAttempt | null) => set(KEY.registration, a ? JSON.stringify(a) : null);
+
+/** A pairing attempt: a repeat with the same id and code gets the same player, so a lost answer keeps the code. */
+export interface PairingAttempt {
+  id: string;
+  code: string;
+}
+
+export const loadPairing = (): PairingAttempt | null => getJson<PairingAttempt>(KEY.pairing);
+export const savePairing = (a: PairingAttempt | null) => set(KEY.pairing, a ? JSON.stringify(a) : null);
 
 export interface SavedCamera {
   lon: number;

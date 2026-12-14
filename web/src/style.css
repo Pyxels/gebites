@@ -839,3 +839,232 @@ button:disabled {
 .tag.already {
   align-self: flex-start;
 }
+
+/* Devices: joining with a code, the code another device shows, the list in the settings */
+
+.first-start-switch {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 0 4px;
+  font-size: 15px;
+}
+
+.field input.code-input {
+  font-size: 26px;
+  font-weight: 900;
+  letter-spacing: 0.12em;
+  text-align: center;
+  min-height: 60px;
+}
+
+.code-input::placeholder {
+  color: var(--line);
+}
+
+.pair-code-inline {
+  white-space: nowrap;
+  letter-spacing: 0.08em;
+}
+
+.add-device {
+  align-items: center;
+  text-align: center;
+}
+
+.add-device .sheet-actions {
+  align-self: stretch;
+}
+
+.pair-code {
+  font-size: 42px;
+  font-weight: 900;
+  letter-spacing: 0.1em;
+  white-space: nowrap;
+}
+
+.pair-code-expired {
+  color: var(--ink-secondary);
+  text-decoration: line-through;
+}
+
+.pair-countdown {
+  font-variant-numeric: tabular-nums;
+}
+
+.qr {
+  border-radius: 12px;
+  box-shadow: inset 0 0 0 2px var(--line);
+  max-width: 100%;
+  height: auto;
+}
+
+.origin {
+  overflow-wrap: anywhere;
+}
+
+.device-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.action-text {
+  color: var(--primary);
+}
+
+/* A GPX file dragged over the window */
+
+.drop-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  background: rgba(30, 64, 175, 0.16);
+  border: 4px dashed var(--primary);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.drop-card {
+  background: var(--surface);
+  border-radius: var(--card-radius);
+  box-shadow: 0 3px 0 var(--shadow);
+  padding: 24px 28px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  color: var(--primary);
+  font-size: 18px;
+  font-weight: 900;
+}
+
+.drop-card strong {
+  color: var(--ink);
+}
+
+/* With a mouse: hover states, a visible focus for the keyboard; the drop hint only where files can be dropped */
+
+.drop-hint {
+  display: none;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .drop-hint {
+    display: block;
+  }
+
+  .primary-button:hover:not(:disabled),
+  .danger-button:hover:not(:disabled),
+  .round-button:hover {
+    filter: brightness(1.12);
+  }
+
+  .secondary-button:hover:not(:disabled) {
+    background: #f3f6fd;
+  }
+
+  .text-button:hover:not(:disabled),
+  .link:hover:not(:disabled) {
+    text-decoration: underline;
+  }
+
+  .icon-button:hover:not(:disabled),
+  button.list-row:hover:not(:disabled),
+  .season-row:hover {
+    background: rgba(27, 36, 64, 0.06);
+  }
+
+  .strip-card:hover,
+  .pill-button:hover,
+  .standings-button:hover,
+  .sync-chip:hover,
+  .chip:hover:not(:disabled),
+  .icon-choice:hover:not(:disabled) {
+    box-shadow: 0 3px 0 rgba(27, 36, 64, 0.22);
+  }
+
+  .strip-card:hover,
+  .pill-button:hover,
+  .standings-button:hover {
+    background: #f8fafd;
+  }
+}
+
+button:focus-visible,
+a:focus-visible {
+  outline: 3px solid var(--primary);
+  outline-offset: 2px;
+}
+
+/* A wide window (concept, Web app): the map fills it and the screens open as a panel of 400 px on the left, the map
+   still in use beside it (layout.ts has the same query and width) */
+
+@media (min-width: 900px) and (orientation: landscape) {
+  .game {
+    --panel: 0px;
+  }
+
+  .game.panel-open {
+    --panel: 400px;
+  }
+
+  .screen {
+    right: auto;
+    width: 400px;
+    box-shadow: 4px 0 0 var(--shadow);
+  }
+
+  /* What floats on the map keeps to the part beside the panel */
+  .top-area,
+  .bottom-bar,
+  .card-area,
+  .bottom-actions {
+    left: var(--panel);
+  }
+
+  .pin {
+    left: calc(50% + var(--panel) / 2);
+  }
+
+  .strip {
+    max-width: 560px;
+  }
+
+  .bottom-bar {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+  }
+
+  .bottom-pills,
+  .bottom-row {
+    width: 100%;
+    max-width: 440px;
+  }
+
+  .card-area {
+    right: auto;
+    width: 432px;
+    padding-left: 16px;
+    padding-right: 16px;
+  }
+
+  .toast {
+    left: calc(50% + var(--panel) / 2);
+  }
+
+  /* Sheets are dialogs in the middle */
+  .sheet-backdrop {
+    align-items: center;
+  }
+
+  .sheet {
+    border-radius: 24px;
+    max-width: 480px;
+    padding-bottom: 22px;
+  }
+}

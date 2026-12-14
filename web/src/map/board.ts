@@ -32,6 +32,7 @@ export type Tap =
 
 export interface BoardHandlers {
   onTap: (tap: Tap) => void;
+  /** A long press, or a right click with the mouse. */
   onLongPress: (at: LonLat) => void;
 }
 
@@ -176,7 +177,8 @@ export class BoardMap {
     const [[w, s], [e, n]] = bounds;
     const padding = { top: insets.top, bottom: insets.bottom, left: 48, right: 48 };
     const size = this.map.getContainer().getBoundingClientRect();
-    const roomy = size.height - insets.top - insets.bottom > 64 && size.width > 160;
+    // cameraForBounds adds the map's own padding (the panel beside it) to this one
+    const roomy = size.height - insets.top - insets.bottom > 64 && size.width - (this.map.getPadding().left ?? 0) > 160;
     if (w === e && s === n) {
       this.map.jumpTo({ center: [w, s], zoom: SINGLE_SPOT_ZOOM });
       return;
@@ -198,6 +200,17 @@ export class BoardMap {
 
   resize() {
     this.map.resize();
+  }
+
+  /**
+   * Room a panel of [left] px over the map's left side takes: the map's centre, framing and flights move into the
+   * part still seen. What is shown stays where it is on screen.
+   */
+  setPanel(left: number) {
+    if ((this.map.getPadding().left ?? 0) === left) return;
+    const box = this.map.getContainer().getBoundingClientRect();
+    const center = this.map.unproject([(left + box.width) / 2, box.height / 2]);
+    this.map.jumpTo({ center, padding: { top: 0, bottom: 0, right: 0, left } });
   }
 
   private tapAt(point: { x: number; y: number }): Tap {
@@ -235,12 +248,14 @@ export class BoardMap {
     let start: { x: number; y: number } | null = null;
     let pointers = 0;
     let fired = false;
+    let lastPointer = "touch";
     const cancel = () => {
       if (timer !== null) clearTimeout(timer);
       timer = null;
       start = null;
     };
     el.addEventListener("pointerdown", (e) => {
+      lastPointer = e.pointerType;
       pointers++;
       if (pointers > 1 || (e.pointerType === "mouse" && e.button !== 0)) return cancel();
       const rect = el.getBoundingClientRect();
@@ -268,7 +283,15 @@ export class BoardMap {
     };
     el.addEventListener("pointerup", up);
     el.addEventListener("pointercancel", up);
-    // iOS shows its callout on a long press otherwise
-    el.addEventListener("contextmenu", (e) => e.preventDefault());
+    // iOS shows its callout on a long press otherwise. With the mouse a right click does what a long press does (a
+    // touch long press may bring a context menu too, but that one is timed above)
+    el.addEventListener("contextmenu", (e) => {
+      e.preventDefault();
+      if (lastPointer !== "mouse") return;
+      cancel();
+      const rect = el.getBoundingClientRect();
+      const ll = this.map.unproject([e.clientX - rect.left, e.clientY - rect.top]);
+      this.handlers.onLongPress([ll.lng, ll.lat]);
+    });
   }
 }

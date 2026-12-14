@@ -2,6 +2,7 @@ import { useRef, useState } from "preact/hooks";
 import { api } from "../api";
 import { LandmarkBadge } from "../components";
 import { LANDMARK_ICON_NAMES } from "../icons.gen";
+import { useEscape } from "../keys";
 import { cleanLandmarkName, MAX_NAME_CHARS, proposeError } from "../landmarks";
 import type { LonLat } from "../types";
 import { uuid } from "../uuid";
@@ -30,6 +31,12 @@ export function ProposeSheet({
   const [error, setError] = useState<string | null>(null);
   const id = useRef(uuid());
   const cancelled = useRef(false);
+
+  const cancel = () => {
+    cancelled.current = true;
+    onCancel();
+  };
+  useEscape(cancel);
 
   const send = async () => {
     const clean = cleanLandmarkName(name);
@@ -105,13 +112,7 @@ export function ProposeSheet({
           </p>
         ) : null}
         <div class="sheet-actions">
-          <button
-            class="secondary-button"
-            onClick={() => {
-              cancelled.current = true;
-              onCancel();
-            }}
-          >
+          <button class="secondary-button" onClick={cancel}>
             Cancel
           </button>
           <button class="primary-button" disabled={sending} onClick={() => void send()}>

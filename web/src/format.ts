@@ -132,6 +132,13 @@ export function formatRunTime(ms: number, nowMs: number = Date.now(), timeZone?:
   return `${shortMonth(at.month)} ${at.day}${year}, ${pad2(at.hour)}:${pad2(at.minute)}`;
 }
 
+/** A day in lists, for example "Dec 6"; outside the year of [nowMs] "Dec 6, 2025". */
+export function formatShortDay(ms: number, nowMs: number = Date.now(), timeZone?: string): string {
+  const at = partsOf(ms, timeZone);
+  const year = at.year === partsOf(nowMs, timeZone).year ? "" : `, ${at.year}`;
+  return `${shortMonth(at.month)} ${at.day}${year}`;
+}
+
 /** A day for headers, for example "Sun, Dec 6, 2026". */
 export function formatDay(ms: number, timeZone?: string): string {
   const at = partsOf(ms, timeZone);

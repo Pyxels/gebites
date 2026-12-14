@@ -3,12 +3,15 @@
 import { clearAccount, loadToken } from "./storage";
 import type {
   ColorUsageDto,
+  DeviceDto,
   ErrorDto,
   GpxPreviewDto,
   LandmarkDto,
   LandmarkProposal,
   MapViewDto,
   MyViewDto,
+  PairingCodeDto,
+  PairRequest,
   PlayerDto,
   RegisterRequest,
   RegisterResponse,
@@ -110,6 +113,13 @@ export const api = {
   colors: () => json<ColorUsageDto>("/colors", { anonymous: true }),
   version: () => json<VersionDto>("/version", { anonymous: true }),
   register: (req: RegisterRequest) => json<RegisterResponse>("/register", { json: req, anonymous: true }),
+  /** Joins as the player of another device's pairing code. */
+  pair: (req: PairRequest) => json<RegisterResponse>("/pair", { json: req, anonymous: true }),
+  devices: () => json<DeviceDto[]>("/me/devices"),
+  /** Signs a device of mine out (this one too); the answer is the devices left. */
+  revokeDevice: (id: string) => json<DeviceDto[]>(`/me/devices/${encodeURIComponent(id)}/revoke`, { method: "POST" }),
+  /** A new one-time code for another device to join as me. */
+  newPairingCode: () => json<PairingCodeDto>("/me/pairing", { method: "POST" }),
   changeColor: (colorIndex: number) => json<PlayerDto>("/me/color", { json: { colorIndex } }),
   mapView: (etag: string | null) => fresh<MapViewDto>("/view/map", etag),
   myView: () => json<MyViewDto>("/view/me"),

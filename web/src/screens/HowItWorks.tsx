@@ -33,14 +33,21 @@ const SECTIONS: [string, string[]][] = [
   [
     "Landmarks",
     [
-      "Landmarks are spots on the map with a name and an icon. Whoever's land is nearest to one, within 25 m, scores 20 extra hectares while it stays nearest (land around it counts as 0 m; on a tie the newer land wins). To add one, long-press the map, or tap Propose under Landmarks, and pick the spot. Two other players must approve it within 7 days; Landmarks on the map shows what waits for your vote.",
+      "Landmarks are spots on the map with a name and an icon. Whoever's land is nearest to one, within 25 m, scores 20 extra hectares while it stays nearest (land around it counts as 0 m; on a tie the newer land wins). To add one, long-press the map (on a computer also right-click it), or tap Propose under Landmarks, and pick the spot. Two other players must approve it within 7 days; Landmarks on the map shows what waits for your vote.",
     ],
   ],
   [
     "Importing runs",
     [
-      "This web app records nothing itself: a web app on the iPhone gets no location once the screen is off. Record your run with a watch or another running app, export it as a GPX file and tap Import on the map.",
+      "This web app records nothing itself: a web app on the iPhone gets no location once the screen is off. Record your run with a watch or another running app, export it as a GPX file and tap Import on the map. On a computer you can also drop the file on the window.",
       "An import claims land when you import it, so the run has to have ended less than 24 hours ago. The server reads the file just as the Android app does, so it counts the same.",
+    ],
+  ],
+  [
+    "Several devices",
+    [
+      "Play on your phone and your computer as the same player: under Settings, Devices, Add a device shows a code. On the other device choose I already play and type it, or scan its QR code. The code works once, for 10 minutes.",
+      "Your land, points and landmarks are the same on every device. Any of your devices can sign out another one.",
     ],
   ],
   [

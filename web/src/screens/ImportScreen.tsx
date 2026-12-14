@@ -1,4 +1,4 @@
-import { useRef, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import { api, ApiError } from "../api";
 import { Icon, Screen } from "../components";
 import { formatDuration, formatHa, formatKm, formatRunTime, joinNames } from "../format";
@@ -53,6 +53,12 @@ export function importErrorText(e: unknown, reading = false): string {
   }
 }
 
+/** A GPX file dropped on the window, for the import; [n] tells two drops of the same file apart. */
+export interface DroppedFile {
+  file: File;
+  n: number;
+}
+
 interface Summary {
   preview: GpxPreviewDto;
   result: UploadResult;
@@ -69,13 +75,20 @@ type Step =
   | { kind: "confirm"; preview: GpxPreviewDto; questions: string[]; again?: File }
   | { kind: "summary"; summary: Summary };
 
-/** Import a GPX file: the server reads it, asks "Import anyway?" when it looks like a ride or a run I have, saves it. */
+/**
+ * Import a GPX file: the server reads it, asks "Import anyway?" when it looks like a ride or a run I have, saves it.
+ * A file [dropped] on the window is read at once ([onDroppedTaken] then forgets it).
+ */
 export function ImportScreen({
   owners,
+  dropped = null,
+  onDroppedTaken = () => {},
   onBack,
   onImported,
 }: {
   owners: Owners;
+  dropped?: DroppedFile | null;
+  onDroppedTaken?: () => void;
   onBack: () => void;
   onImported: () => void;
 }) {
@@ -137,6 +150,13 @@ export function ImportScreen({
     else await upload(preview);
   };
 
+  useEffect(() => {
+    if (!dropped) return;
+    onDroppedTaken();
+    // One file at a time: a drop while one is read is left out
+    if (step.kind !== "working") void read(dropped.file);
+  }, [dropped?.n]);
+
   if (step.kind === "summary") {
     return <RunSummary summary={step.summary} owners={owners} onDone={onBack} />;
   }
@@ -151,6 +171,7 @@ export function ImportScreen({
         <p class="secondary">
           Export the run as a GPX file from your watch or running app, then pick it here (from Files, for example).
         </p>
+        <p class="secondary drop-hint">On a computer you can also drop the file anywhere on this window.</p>
         <input
           ref={input}
           type="file"
