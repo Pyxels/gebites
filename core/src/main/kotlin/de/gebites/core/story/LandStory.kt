@@ -8,6 +8,7 @@ import de.gebites.core.score.AgingState
 import de.gebites.core.score.GroupBonus
 import de.gebites.core.score.StealBonus
 import de.gebites.core.territory.Holding
+import de.gebites.core.territory.LandPiece
 import de.gebites.core.territory.OwnerSet
 import de.gebites.core.territory.Territory
 import org.locationtech.jts.geom.Coordinate
@@ -62,8 +63,7 @@ data class LandStory(
  * with the claims of [claims] and the land [shown] on the map; null when nobody holds the point. The holdings are
  * folded first ([foldBriefHoldings]). The claim, "since" and what the land earns are those of the claim of the piece
  * under the finger ([Territory.pieceAt]; the claim that began the holding when none is known), the earlier holders
- * those of the holdings. Its aging is that at [atMs] (none without), and so is its group bonus (none before the rules
- * apply); a claim before them paid no steal bonus.
+ * those of the holdings. Its aging is that at [atMs] (none without).
  */
 fun landStoryOf(
     holdings: List<Holding>,
@@ -95,13 +95,11 @@ fun landStoryOf(
                 StoryHolder(it.owners, it.fromMs, it.untilMs ?: current.fromMs)
             },
         moreEarlier = (earlier.size - STORY_PREVIOUS_MAX).coerceAtLeast(0),
-        selection = claimPartOf(piece, claim, lon, lat),
+        selection = claimPartOf(piece, landPiece, claim, lon, lat),
         aging = if (atMs != null && landPiece != null) Aging.stateOf(landPiece.fromMs, atMs) else null,
-        groupBonusPercent =
-            atMs?.let { GroupBonus.paidPercent(current.owners.ids.size, it) }
-                ?: GroupBonus.percent(current.owners.ids.size),
+        groupBonusPercent = GroupBonus.percent(current.owners.ids.size),
         runners = current.owners.ids.size,
-        stealPoints = claim?.let { StealBonus.paidPoints(stolen, it.acceptedAtMs) } ?: 0.0,
+        stealPoints = if (claim != null) StealBonus.points(stolen) else 0.0,
         stealFrom =
             effect
                 ?.stolenFrom
@@ -113,19 +111,24 @@ fun landStoryOf(
 }
 
 /**
- * The part of [claim]'s land within the tapped [piece] of the holders' land, around the point; the whole piece when
- * there is no claim, the overlay fails, or the point falls just outside the claim's part (rounding at its border).
+ * The part of [claim]'s land within the tapped [piece] of the holders' land, around the point: its loop, and the
+ * strips it took by rule 33 when [landPiece] is the claim's; the whole piece when there is no claim, the overlay
+ * fails, or the point falls just outside the claim's part (rounding at its border).
  */
 private fun claimPartOf(
     piece: MultiPolygon,
+    landPiece: LandPiece?,
     claim: ClaimDto?,
     lon: Double,
     lat: Double,
 ): MultiPolygon {
     if (piece.isEmpty || claim == null) return piece
     val part =
-        runCatching { componentAt(Geo.intersection(GeoCodec.fromCoords(claim.coordinates), piece), lon, lat) }
-            .getOrNull()
+        runCatching {
+            val loop = GeoCodec.fromCoords(claim.coordinates)
+            val land = if (landPiece != null && landPiece.seq == claim.seq) Geo.union(loop, landPiece.land) else loop
+            componentAt(Geo.intersection(land, piece), lon, lat)
+        }.getOrNull()
     return part?.takeUnless { it.isEmpty } ?: piece
 }
 

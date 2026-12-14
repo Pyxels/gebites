@@ -3,6 +3,10 @@ package de.gebites.core.territory
 import de.gebites.core.api.ClaimDto
 import de.gebites.core.api.LinkEventDto
 import de.gebites.core.geo.Geo
+import de.gebites.core.geo.OWN_STRIP_HALF_WIDTH_M
+import de.gebites.core.geo.RIVAL_STRIP_HALF_WIDTH_M
+import de.gebites.core.geo.STRIP_NEAR_M
+import de.gebites.core.geo.ThinStrips
 import de.gebites.core.joint.LinkEvents
 import de.gebites.core.landmark.LANDMARK_M2
 import de.gebites.core.landmark.LANDMARK_REACH_M
@@ -42,14 +46,14 @@ class ReplayInputs(
  */
 object WorldSnapshot {
     /** The layout of the bytes; raised whenever it changes. */
-    const val FORMAT = 2
+    const val FORMAT = 3
 
     /**
      * How claims replay: raised with every change to core (or to JTS) that makes a replay come out differently, so a
      * snapshot made before is not taken for what replaying gives now. A snapshot outlives app updates that leave it as
      * it is; that is all it is for. `ReplayVersionTest` fails when the replay of its fixed logs changes, as a reminder.
      */
-    const val REPLAY = 2
+    const val REPLAY = 3
 
     /** Why a snapshot was not taken; in the order [restore] checks. */
     enum class MissReason {
@@ -286,6 +290,10 @@ object WorldSnapshot {
             out.double(LANDMARK_M2)
             out.double(LANDMARK_REACH_M)
             out.double(Geo.PRECISION.scale)
+            out.double(OWN_STRIP_HALF_WIDTH_M)
+            out.double(RIVAL_STRIP_HALF_WIDTH_M)
+            out.double(STRIP_NEAR_M)
+            out.double(ThinStrips.PRECISION.scale)
             out.int(REPLAY)
         }
 }

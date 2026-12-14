@@ -1441,7 +1441,7 @@ class GameService(
                         closedM2 = closing?.let { world.effects[it.seq]?.claimM2 } ?: 0.0,
                         stealPoints =
                             listOfNotNull(own, closing).sumOf {
-                                StealBonus.paidPoints(world.effects[it.seq]?.stolenM2 ?: 0.0, it.acceptedAtMs)
+                                StealBonus.points(world.effects[it.seq]?.stolenM2 ?: 0.0)
                             },
                     )
                 }
@@ -1611,7 +1611,7 @@ class GameService(
         val state = storyState()
         val story = runStoryOf(runId, state, viewer.id, now) { pre.names[it].orEmpty() }
         if (story == null && !pre.mine) throw ApiException(404, "no_run", "No such run")
-        val land = story?.let { runLandOf(it.claims) } ?: Geo.EMPTY
+        val land = story?.let { runLandOf(it.claims, state.history) } ?: Geo.EMPTY
         val closing = story?.closing
         val runner = story?.runner ?: pre.owner
         val seq = story?.seq

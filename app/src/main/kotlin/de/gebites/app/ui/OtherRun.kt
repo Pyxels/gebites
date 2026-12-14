@@ -115,7 +115,7 @@ fun buildOtherRun(
         claimM2 = facts.claimM2,
         facts = facts,
         closed = story.closing?.let { ClosedByHandUi(lineLengthM(closeLine), it.claimM2) },
-        land = runLandOf(story.claims),
+        land = runLandOf(story.claims, claims.history),
         track = track,
     )
 }

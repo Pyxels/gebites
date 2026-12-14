@@ -12,7 +12,6 @@ import de.gebites.core.api.JoinStatus
 import de.gebites.core.api.UploadResult
 import de.gebites.core.geo.Areas
 import de.gebites.core.geo.Geo
-import de.gebites.core.geo.GeoCodec
 import de.gebites.core.imports.Imports
 import de.gebites.core.loop.ClosingLine
 import de.gebites.core.loop.LoopClosing
@@ -308,9 +307,9 @@ fun runClaimFacts(
     val stealPoints =
         listOfNotNull(seq, closing?.seq)
             .takeIf { it.isNotEmpty() }
-            ?.map { s -> claims.effects[s]?.let { e -> claims.claimsBySeq[s]?.let { c -> e to c } } }
+            ?.map { s -> claims.effects[s]?.takeIf { claims.claimsBySeq[s] != null } }
             ?.takeIf { parts -> parts.all { it != null } }
-            ?.sumOf { part -> part!!.let { (e, c) -> StealBonus.paidPoints(e.stolenM2, c.acceptedAtMs) } }
+            ?.sumOf { e -> StealBonus.points(e!!.stolenM2) }
     val group = if (effect != null && seq != null) groupOf(claims, seq) else null
     val joint = if (group != null) group.size > 1 else result?.jointWith != null
     val me = effect?.playerId ?: owners.meId
@@ -641,7 +640,8 @@ fun runCloseState(
 }
 
 /**
- * The land to show for [run]: the claim's own geometry once the server took it, as [synced] makes it, with that of
+ * The land to show for [run]: the claim's own land once the server took it (its loop with what it moved by rule 33),
+ * as [synced] makes it, with that of
  * its closing claim when closed by hand ([closingClaim] of [meId]; nothing once it is retracted, or for a deleted or
  * refused run); while pending this phone's [local] claim geometry (a preview). Both
  * are only called when needed, so a caller can cache them.
@@ -650,7 +650,7 @@ fun runLand(
     run: RunInfo,
     data: SyncData,
     claims: ClaimState,
-    synced: (ClaimDto) -> MultiPolygon = { GeoCodec.fromCoords(it.coordinates) },
+    synced: (ClaimDto) -> MultiPolygon = { claims.history.claimLand(it) },
     meId: String? = null,
     local: () -> MultiPolygon,
 ): MultiPolygon =

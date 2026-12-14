@@ -108,9 +108,10 @@ class WorldJointTest {
         assertEquals(listOf("a", "b", "c"), e.owners)
         assertEquals(mapOf(1L to listOf(2L, 3L)), w.groups)
         assertEquals(listOf(1L, 2L, 3L), w.group(1))
-        // c's square lies within the union of a and b: all of it is shared by the three
-        near(10_000.0, w.area("a", "b", "c"))
-        near(10_000.0, e.sharedM2)
+        // c's square lies within the union of a and b: all of it is shared by the three, and so are the 25 m strips of
+        // a's and b's land it leaves on either side (rule 33)
+        near(15_000.0, w.area("a", "b", "c"))
+        near(15_000.0, e.sharedM2)
     }
 
     @Test

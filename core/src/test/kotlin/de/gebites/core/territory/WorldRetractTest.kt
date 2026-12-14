@@ -56,8 +56,9 @@ class WorldRetractTest {
         assertNull(retracted.claim(2))
         assertTrue(retracted.isRetracted(2))
         assertFalse(retracted.isRetracted(3))
-        // b's half goes back to a, except the corner c took (0.12 ha), now taken from a, not from b
-        assertTrue(retracted.territory.areaM2("a") > 8_500.0, "${retracted.territory.areaM2("a")}")
+        // b's half goes back to a, except the corner c took (0.12 ha) and the 10 m strip below it that went with it
+        // (0.03 ha, rule 33), now taken from a, not from b
+        assertEquals(8_500.0, retracted.territory.areaM2("a"), 5.0)
         assertEquals(0.0, retracted.territory.areaM2("b"))
         assertEquals(
             setOf("a"),

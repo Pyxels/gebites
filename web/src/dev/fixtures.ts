@@ -121,9 +121,6 @@ interface Parts {
   landmarks: number;
 }
 
-/** From when aging and both bonuses count (core's `AGING_AND_BONUSES_FROM_MS`): December 1, 2026 in German time. */
-const AGING_AND_BONUSES_FROM_MS = 1_796_079_600_000;
-
 /** The slices points are summed in: fine enough for made-up standings. */
 const SLICE_MS = 30 * 60_000;
 
@@ -146,8 +143,7 @@ function heldM2At(w: MockWorld, r: MockRun, t: number): number {
 
 /**
  * Everyone's points from [startMs] to [endMs], as the server counts them: 1 point per hectare per day, aged (rule 30)
- * with the group bonus on top (rule 31), the steal bonus of the claims in it (rule 32) and 20 ha per landmark held;
- * aging and both bonuses only from December 2026.
+ * with the group bonus on top (rule 31), the steal bonus of the claims in it (rule 32) and 20 ha per landmark held.
  */
 function partsIn(w: MockWorld, startMs: number, endMs: number): Map<string, Parts> {
   const parts = new Map<string, Parts>(
@@ -158,12 +154,11 @@ function partsIn(w: MockWorld, startMs: number, endMs: number): Map<string, Part
     const dt = Math.min(SLICE_MS, endMs - t);
     const mid = t + dt / 2;
     const days = dt / DAY;
-    const aged = mid >= AGING_AND_BONUSES_FROM_MS;
     for (const h of holdings) {
       if (mid < h.fromMs || mid >= h.untilMs) continue;
       const fresh = (heldM2At(w, h.r, mid) / 10_000) * days;
-      const share = aged ? agingOf(h.fromMs, mid).agingPercent / 100 : 1;
-      const group = aged ? groupBonusOf(h.r.owners.length) / 100 : 0;
+      const share = agingOf(h.fromMs, mid).agingPercent / 100;
+      const group = groupBonusOf(h.r.owners.length) / 100;
       for (const id of h.r.owners) {
         const p = parts.get(id)!;
         p.land += fresh * share;
@@ -174,7 +169,7 @@ function partsIn(w: MockWorld, startMs: number, endMs: number): Map<string, Part
   }
   for (const r of alive(w)) {
     const t = timeOf(w, r);
-    if (t < startMs || t >= endMs || t < AGING_AND_BONUSES_FROM_MS) continue;
+    if (t < startMs || t >= endMs) continue;
     for (const id of r.owners) parts.get(id)!.stealBonus += stealOf(w, r);
   }
   for (const l of LANDMARK_HOLDS) {

@@ -407,37 +407,6 @@ class AgingBonusTest {
     }
 
     @Test
-    fun seasonsBeforeTheRulesStayAsTheyWere() {
-        // November 2026: land claimed in June earns in full, co-owned land without a bonus, taking land pays nothing
-        val claims =
-            listOf(
-                claim(1, "a", ms("2026-06-01T00:00:00Z"), xM = 1_000.0),
-                claim(2, "x", ms("2026-11-10T08:00:00Z")),
-                claim(3, "a", ms("2026-11-11T08:00:00Z")),
-                claim(4, "b", ms("2026-11-11T08:01:00Z"), jointWith = 3),
-            )
-        val w = World.replay(claims)
-        val handMade =
-            w.timeline.map { TimelineEntry(it.tMs, it.areas, it.bonusM2) }
-        val now = berlin("2026-12-01T00:00")
-        val ruled = Scoring.standings(w.timeline, nov, now).rows
-        val plain = Scoring.standings(handMade, nov, now).rows
-        // The same up to how the land is summed (by owners, or by claim)
-        assertEquals(plain.map { it.playerId }, ruled.map { it.playerId })
-        for ((p, r) in plain.zip(ruled)) near(p.exactPoints, r.exactPoints, p.playerId)
-        for (r in ruled) {
-            assertEquals(0.0, r.breakdown.agingCost, r.playerId)
-            assertEquals(0.0, r.breakdown.groupBonus, r.playerId)
-            assertEquals(0.0, r.breakdown.stealBonus, r.playerId)
-        }
-        // From December 1 on they count: a's June land is at the floor
-        val a = rows(w, dec, berlin("2026-12-02T00:00")).getValue("a")
-        assertTrue(a.breakdown.agingCost > 0 && a.breakdown.groupBonus > 0)
-        assertEquals(100, Aging.stateOf(ms("2026-06-01T00:00:00Z"), now - 1).percent)
-        assertEquals(10, Aging.stateOf(ms("2026-06-01T00:00:00Z"), now).percent)
-    }
-
-    @Test
     fun theGraphEndsExactlyWhereTheStandingsAre() {
         val claims =
             listOf(

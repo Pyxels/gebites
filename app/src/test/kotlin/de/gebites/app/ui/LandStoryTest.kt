@@ -10,7 +10,6 @@ import de.gebites.core.geo.Areas
 import de.gebites.core.geo.Geo
 import de.gebites.core.geo.GeoCodec
 import de.gebites.core.geo.LocalProjection
-import de.gebites.core.score.AGING_AND_BONUSES_FROM_MS
 import de.gebites.core.score.Aging
 import de.gebites.core.score.MS_PER_MINUTE
 import de.gebites.core.story.STORY_PREVIOUS_MAX
@@ -200,13 +199,13 @@ class LandStoryTest {
     @Test
     fun theStoryTellsWhatTheLandEarns() {
         val berlin = ZoneId.of("Europe/Berlin")
-        val start = AGING_AND_BONUSES_FROM_MS
+        val start = 1_800_000_000_000L
         val step = Aging.STEP_MINUTES * MS_PER_MINUTE
         // Bob takes my square a step after I claimed it: his land is fresh, and he took it from me
         val claims = listOf(claimOf(1, acceptedAtMs = start), claimOf(2, playerId = "p2", acceptedAtMs = start + step))
         val now = start + step + MS_PER_MINUTE
         val bobs = story(claims, atMs = now)!!
-        assertEquals("Aging: 100 % since Dec 31 · 75 % from Jan 30, 2027", agingText(texts, bobs.aging!!, now, berlin))
+        assertEquals("Aging: 100 % since Feb 14 · 75 % from Mar 16", agingText(texts, bobs.aging!!, now, berlin))
         assertNull(groupBonusText(texts, bobs.groupBonusPercent, bobs.runners))
         // Ann is me
         assertEquals(listOf(true), bobs.stealFrom.map { it.isMe })
@@ -216,7 +215,7 @@ class LandStoryTest {
         assertTrue(steal.matches(Regex("""Steal bonus \+[12]\.\d from You""")), steal)
         // My own land a step old, not taken from anybody
         val mine = story(claims.take(1), atMs = now)!!
-        assertEquals("Aging: 75 % since Dec 31 · 50 % from Jan 30, 2027", agingText(texts, mine.aging!!, now, berlin))
+        assertEquals("Aging: 75 % since Feb 14 · 50 % from Mar 16", agingText(texts, mine.aging!!, now, berlin))
         assertNull(stealBonusText(texts, mine.stealPoints))
         // Without a time nothing is said about its age
         assertNull(story(claims.take(1))!!.aging)
@@ -224,7 +223,7 @@ class LandStoryTest {
 
     @Test
     fun theStoryIsThatOfThePieceUnderTheFinger() {
-        val start = AGING_AND_BONUSES_FROM_MS
+        val start = 1_800_000_000_000L
         val step = Aging.STEP_MINUTES * MS_PER_MINUTE
         val p = LocalProjection(50.1, 8.6)
         // My old square, and a fresh loop of mine in its north-east corner (from 100 m east and north)
@@ -244,7 +243,7 @@ class LandStoryTest {
 
     @Test
     fun sharedLandEarnsTheGroupBonus() {
-        val start = AGING_AND_BONUSES_FROM_MS
+        val start = 1_800_000_000_000L
         val claims =
             listOf(
                 claimOf(1, acceptedAtMs = start),
@@ -252,46 +251,5 @@ class LandStoryTest {
             )
         val s = story(claims, atMs = start + 2 * MS_PER_MINUTE)!!
         assertEquals("Group bonus +5 % · 2 runners", groupBonusText(texts, s.groupBonusPercent, s.runners))
-    }
-
-    @Test
-    fun beforeTheRulesApplyNoBonusIsTold() {
-        // Claims of November 2026: Bob took my land and shares other land with me, before December 1
-        val start = AGING_AND_BONUSES_FROM_MS
-        val nov = start - 10 * Aging.STEP_MINUTES * MS_PER_MINUTE / 30
-        val taken =
-            story(
-                listOf(claimOf(1, acceptedAtMs = nov), claimOf(2, playerId = "p2", acceptedAtMs = nov + 60_000)),
-                atMs =
-                    nov + 120_000,
-            )!!
-        assertNull(stealBonusText(texts, taken.stealPoints, taken.stealFrom))
-        val shared =
-            story(
-                listOf(
-                    claimOf(1, acceptedAtMs = nov),
-                    claimOf(2, playerId = "p2", acceptedAtMs = nov + 60_000).copy(jointWith = 1),
-                ),
-                atMs = nov + 120_000,
-            )!!
-        assertNull(groupBonusText(texts, shared.groupBonusPercent, shared.runners))
-        // The same land after the start earns it, but a claim from before still paid no steal bonus
-        assertNull(
-            stealBonusText(
-                texts,
-                story(
-                    listOf(
-                        claimOf(1, acceptedAtMs = nov),
-                        claimOf(
-                            2,
-                            playerId = "p2",
-                            acceptedAtMs =
-                                nov + 60_000,
-                        ),
-                    ),
-                    atMs = start + 60_000,
-                )!!.stealPoints,
-            ),
-        )
     }
 }

@@ -73,12 +73,6 @@ fun seasonGraph(
             agingSteps(timeline[k], maxOf(m, lo), until, playerIds, samples)
         }
     }
-    // Aged land earns less from when aging counts: the lines bend there
-    if (kind == GraphKind.POINTS &&
-        AGING_AND_BONUSES_FROM_MINUTE in (lo + 1) until hi
-    ) {
-        samples += AGING_AND_BONUSES_FROM_MINUTE
-    }
     val minutes = arrayListOf(lo)
     minutes.addAll(samples)
     minutes += hi
@@ -90,7 +84,7 @@ fun seasonGraph(
     for (i in 0 until minutes.lastIndex) {
         while (next < timeline.size && claimMinutes[next] <= minutes[i]) {
             entry = timeline[next]
-            if (claimMinutes[next] >= lo) acc.steal(timeline[next], claimMinutes[next])
+            if (claimMinutes[next] >= lo) acc.steal(timeline[next])
             next++
         }
         val e = entry

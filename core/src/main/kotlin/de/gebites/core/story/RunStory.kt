@@ -7,6 +7,7 @@ import de.gebites.core.geo.GeoCodec
 import de.gebites.core.joint.DisputeWindow
 import de.gebites.core.joint.LinkEvents
 import de.gebites.core.score.StealBonus
+import de.gebites.core.territory.WorldHistory
 import org.locationtech.jts.geom.MultiPolygon
 
 /** What the closing claim [seq] of a run closed by hand (rule 21) did: [claimM2] is the land the line back added. */
@@ -128,7 +129,7 @@ fun runStoryOf(
         closing = closing,
         claims = counted,
         group = group,
-        stealPoints = counted.sumOf { StealBonus.paidPoints(claims.effects[it.seq]?.stolenM2 ?: 0.0, it.acceptedAtMs) },
+        stealPoints = counted.sumOf { StealBonus.points(claims.effects[it.seq]?.stolenM2 ?: 0.0) },
     )
 }
 
@@ -168,9 +169,14 @@ private fun myDisputes(
     }
 }
 
-/** The whole land of a run's [counted] claims (its own and its closing by hand) together; empty when the overlay fails. */
-fun runLandOf(counted: List<ClaimDto>): MultiPolygon =
-    runCatching { Geo.unionAll(counted.map { GeoCodec.fromCoords(it.coordinates) }) }.getOrDefault(Geo.EMPTY)
+/**
+ * The whole land of a run's [counted] claims (its own and its closing by hand) together, with the land they moved by
+ * rule 33 as [history] keeps it; empty when the overlay fails.
+ */
+fun runLandOf(
+    counted: List<ClaimDto>,
+    history: WorldHistory = WorldHistory.EMPTY,
+): MultiPolygon = runCatching { Geo.unionAll(counted.map { history.claimLand(it) }) }.getOrDefault(Geo.EMPTY)
 
 /** What a run's own claim took ([own], by player id) with what its [closing] took, merged per owner, most first. */
 fun withClosingTaken(

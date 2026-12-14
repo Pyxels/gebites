@@ -1,7 +1,6 @@
 package de.gebites.core.territory
 
 import de.gebites.core.geo.Geo
-import de.gebites.core.score.AGING_AND_BONUSES_FROM_MS
 import de.gebites.core.score.Aging
 import org.locationtech.jts.geom.Envelope
 import org.locationtech.jts.geom.MultiPolygon
@@ -90,8 +89,5 @@ fun nextAgingStepMs(
     atMs: Long,
 ): Long? =
     territory.pieces
-        .mapNotNull { piece ->
-            val next = Aging.stateOf(piece.fromMs, atMs).nextAtMs
-            // Before the rules apply, land older by then steps down when they start
-            if (next == null || next > atMs) next else AGING_AND_BONUSES_FROM_MS.takeIf { it > atMs }
-        }.minOrNull()
+        .mapNotNull { piece -> Aging.stateOf(piece.fromMs, atMs).nextAtMs?.takeIf { it > atMs } }
+        .minOrNull()

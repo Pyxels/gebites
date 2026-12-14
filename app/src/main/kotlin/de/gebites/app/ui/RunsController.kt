@@ -142,7 +142,13 @@ class RunsController(
                         ?: cache.cachedLoops(run.id)
                         ?: 0
                 val land =
-                    runLand(run, data, claims, synced = cache::landOf, meId = owners.meId) {
+                    runLand(
+                        run,
+                        data,
+                        claims,
+                        synced = { claims.history.claimLand(it, cache.landOf(it)) },
+                        meId = owners.meId,
+                    ) {
                         route?.let { cache.localClaim(it).second } ?: cache.cachedClaim(run.id) ?: Geo.EMPTY
                     }
                 val (closing, addedM2) =

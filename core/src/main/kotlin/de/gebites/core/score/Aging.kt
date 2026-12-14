@@ -7,16 +7,6 @@ private const val MINUTES_PER_DAY = 1_440L
 private const val M2_PER_HECTARE = 10_000.0
 
 /**
- * From when aging, the group bonus and the steal bonus count (rules 30 to 32): December 1, 2026, 00:00 in German time.
- * Minutes before it earn in full, and claims before it pay no steal bonus, so the seasons before stay as they were
- * (rule 6).
- */
-const val AGING_AND_BONUSES_FROM_MS = 1_796_079_600_000L
-
-/** The minute of [AGING_AND_BONUSES_FROM_MS]. */
-const val AGING_AND_BONUSES_FROM_MINUTE = AGING_AND_BONUSES_FROM_MS / MS_PER_MINUTE
-
-/**
  * Aging (rule 30): land earns [STEP_PERCENTS] of its points for [STEP_DAYS] days each from its claim's minute, then
  * [FLOOR_PERCENT] from then on. A step changes to the minute, like the points themselves.
  */
@@ -43,22 +33,12 @@ object Aging {
     /** What land [ageMinutes] old earns, in percent. */
     fun percent(ageMinutes: Long): Int = percentOfStep(step(ageMinutes))
 
-    /**
-     * The age of land claimed at [fromMs] as of [atMs] (see [AgingState]). Before [AGING_AND_BONUSES_FROM_MS] land
-     * earns in full, its next step at that time when it is older by then.
-     */
+    /** The age of land claimed at [fromMs] as of [atMs] (see [AgingState]). */
     fun stateOf(
         fromMs: Long,
         atMs: Long,
     ): AgingState {
         val claimMinute = Math.floorDiv(fromMs, MS_PER_MINUTE)
-        if (atMs < AGING_AND_BONUSES_FROM_MS) {
-            val then = stateOf(fromMs, AGING_AND_BONUSES_FROM_MS)
-            if (then.percent < STEP_PERCENTS[0]) {
-                return AgingState(STEP_PERCENTS[0], claimMinute * MS_PER_MINUTE, then.percent, then.sinceMs)
-            }
-            return then
-        }
         val step = step(Math.floorDiv(atMs, MS_PER_MINUTE) - claimMinute)
         val since = (claimMinute + step * STEP_MINUTES) * MS_PER_MINUTE
         val last = step >= STEP_PERCENTS.size
@@ -105,12 +85,6 @@ object GroupBonus {
 
     /** The bonus in percent for land with [coOwners] owners: 0 for solo land. */
     fun percent(coOwners: Int): Int = ((coOwners - 1) * PERCENT_PER_CO_OWNER).coerceIn(0, MAX_PERCENT)
-
-    /** The bonus land with [coOwners] owners earns at [atMs]: none before [AGING_AND_BONUSES_FROM_MS]. */
-    fun paidPercent(
-        coOwners: Int,
-        atMs: Long,
-    ): Int = if (atMs < AGING_AND_BONUSES_FROM_MS) 0 else percent(coOwners)
 }
 
 /**
@@ -122,12 +96,6 @@ object StealBonus {
 
     /** The points taking [m2] pays. */
     fun points(m2: Double): Double = m2 / M2_PER_HECTARE * POINTS_PER_HECTARE
-
-    /** The points a claim accepted at [acceptedAtMs] that took [m2] paid: none before [AGING_AND_BONUSES_FROM_MS]. */
-    fun paidPoints(
-        m2: Double,
-        acceptedAtMs: Long,
-    ): Double = if (acceptedAtMs < AGING_AND_BONUSES_FROM_MS) 0.0 else points(m2)
 }
 
 /**

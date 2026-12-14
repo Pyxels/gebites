@@ -2,6 +2,12 @@ package de.gebites.core.territory
 
 import de.gebites.core.geo.Areas
 import de.gebites.core.geo.Geo
+import de.gebites.core.geo.Metric
+import de.gebites.core.geo.OWN_STRIP_HALF_WIDTH_M
+import de.gebites.core.geo.RIVAL_STRIP_HALF_WIDTH_M
+import de.gebites.core.geo.STRIP_NEAR_M
+import de.gebites.core.geo.STRIP_REACH_M
+import de.gebites.core.geo.ThinStrips
 import de.gebites.core.score.MS_PER_MINUTE
 import org.locationtech.jts.algorithm.InteriorPointArea
 import org.locationtech.jts.geom.Coordinate
@@ -18,7 +24,8 @@ const val BADGE_MIN_M2 = 5_000.0
 
 /**
  * What one claim did: the claim's area, the area new to the claimer (land of others included), and the area taken
- * from each other player (entries of at least [TAKEN_EPSILON_M2] only).
+ * from each other player (entries of at least [TAKEN_EPSILON_M2] only). The thin strips the claim took beside it
+ * (rule 33) are part of it: they count in its area, as new and as taken.
  *
  * A joint claim (see [World]) also has the group's root seq as [jointWith], the players who now own its shared part
  * as [owners] (sorted, the claimer included; just the claimer when solo) and that part's area as [sharedM2].
@@ -150,6 +157,15 @@ internal class JointTarget(
  * The same land is also kept as [pieces], one per claim and owner set: each claim's land as it survives, with its
  * time, so it ages from its own claim (rule 30) and draws as its own piece. A player's [earnings] group them by claim
  * minute and co-owners, for scoring.
+ *
+ * After each claim, thin strips it leaves next to older land go to it (rule 33, see [ThinStrips]): of each piece of
+ * the claimer's (or for a joint claim, the group's) own land it cut, the parts now narrower than 30 m that were not
+ * before; of each other owner set's land it cut, judged on that set's whole land, the parts now narrower than 20 m
+ * that were not before. A joint claim shares the parts of its own extra land under 30 m wide within 30 m of its
+ * shared land too. Own and group strips of a joint claim go to its shared land, other players' strips to the part of
+ * the claim they border most (the runner's own on a tie); never to an empty part. Moved land joins the claim's piece,
+ * so it ages from the claim, and counts as taken like the claim's own land. A solo claim over land its runner co-owns
+ * with others judges that land as other players' land (rules 12 and 32).
  */
 class Territory internal constructor(
     private val owners: TreeMap<OwnerSet, MultiPolygon> = TreeMap(),
@@ -209,6 +225,13 @@ class Territory internal constructor(
             },
         )
 
+    /**
+     * The land the last [apply] moved by rule 33, by the owners it went to: the strips of older land it left, and for
+     * a joint claim the thin parts of its own extra land it shared. Empty when it moved none.
+     */
+    internal var lastMoved: List<Pair<OwnerSet, MultiPolygon>> = emptyList()
+        private set
+
     internal fun apply(
         seq: Long,
         playerId: String,
@@ -220,48 +243,90 @@ class Territory internal constructor(
     ): ClaimEffect {
         val solo = OwnerSet.solo(playerId)
         val envelope = g.envelopeInternal
+        val metric = lazy { Metric(envelope) }
+        val moved = ArrayList<Pair<OwnerSet, MultiPolygon>>()
         val parts =
             if (joint == null) {
                 listOf(solo to g)
             } else {
-                listOf(joint.owners to Geo.intersection(g, joint.union), solo to Geo.difference(g, joint.union))
+                var shared = Geo.intersection(g, joint.union)
+                var own = Geo.difference(g, joint.union)
+                // Rule 33: the runner's own extra land under 30 m wide is shared too, next to the shared land
+                val thin = ownThin(own, shared, metric)
+                if (!thin.isEmpty) {
+                    shared = Geo.union(shared, thin)
+                    own = Geo.difference(own, thin)
+                    moved += joint.owners to thin
+                }
+                listOf(joint.owners to shared, solo to own)
             }
         val held =
             owners.entries
                 .filter { (k, land) -> playerId in k && land.envelopeInternal.intersects(envelope) }
                 .map { it.value }
         val heldBefore = held.singleOrNull() ?: Geo.unionAll(held)
-        val gained = Areas.m2(Geo.difference(g, heldBefore))
+        var gained = Areas.m2(Geo.difference(g, heldBefore))
         val taken = TreeMap<String, Double>()
         var stolen = 0.0
         val touched = HashSet<String>()
         // What the group took from others before (not from its own runners), all of them at once
         val groupTaken = steal?.groupTaken?.takeIf { joint != null && it.isNotEmpty() }
         val groupTakenAll = groupTaken?.let { lazy { Geo.unionAll(it.values.toList()) } }
-        for ((target, region) in parts) {
-            if (region.isEmpty) continue
+        // The land of the owner sets and pieces the claim changed by a square metre or more, as it was before (rule 33)
+        val setsBefore = TreeMap<OwnerSet, MultiPolygon>()
+        val piecesBefore = TreeMap<PieceKey, MultiPolygon>()
+
+        /**
+         * Gives [region] to [target]: takes it from every other owner set and piece, into the claim's piece. A strip
+         * (rule 33) comes [from] one owner set only, which alone gives land, along with the crumbs under
+         * [TAKEN_EPSILON_M2] it would leave of it. The land given.
+         */
+        fun give(
+            target: OwnerSet,
+            given: MultiPolygon,
+            from: OwnerSet? = null,
+        ): MultiPolygon {
+            var region = given
+            var fromRest: MultiPolygon? = null
+            if (from != null && from != target) {
+                val land = owners[from] ?: return Geo.EMPTY
+                val rest = near(land, region.envelopeInternal) { Geo.difference(it, region) }
+                val (crumbs, kept) =
+                    (0 until rest.numGeometries)
+                        .map { rest.getGeometryN(it) as Polygon }
+                        .partition { Areas.m2(it) < TAKEN_EPSILON_M2 && it.intersects(region) }
+                if (crumbs.isNotEmpty()) {
+                    region = Geo.union(region, Geo.FACTORY.createMultiPolygon(crumbs.toTypedArray()))
+                    fromRest = Geo.FACTORY.createMultiPolygon(kept.toTypedArray())
+                } else {
+                    fromRest = rest
+                }
+            }
             val regionEnvelope = region.envelopeInternal
             val shared = joint != null && target == joint.owners
-            if (shared) steal?.shared = region
+            if (shared && steal != null) steal.shared = steal.shared?.let { Geo.union(it, region) } ?: region
             for ((other, land) in owners.entries.toList()) {
-                if (other == target || !land.envelopeInternal.intersects(regionEnvelope)) continue
+                if (other == target || (from != null && other != from)) continue
+                if (!land.envelopeInternal.intersects(regionEnvelope)) continue
+                // A strip lies within the land it comes from
+                val part = lazy { if (from != null) region else Geo.intersection(land, region) }
                 val losers = other.ids.filter { it !in target }
                 if (losers.isNotEmpty()) {
-                    val part = Geo.intersection(land, region)
-                    val piece = Areas.m2(part)
+                    val piece = Areas.m2(part.value)
                     for (id in losers) taken[id] = (taken[id] ?: 0.0) + piece
                     // Owner sets do not overlap: land of several owners counts once
                     stolen += piece
-                    if (steal != null && piece > 0.0) for (id in losers) steal.paid.getOrPut(id) { ArrayList() } += part
+                    if (steal != null && piece > 0.0) {
+                        for (id in losers) steal.paid.getOrPut(id) { ArrayList() } += part.value
+                    }
                 } else if (shared && steal != null && groupTaken != null && groupTakenAll != null) {
                     // The group's land the claim now co-owns: what the group took from others counts for it too
-                    val part = Geo.intersection(land, region)
-                    if (!part.isEmpty) {
-                        val all = Areas.m2(Geo.intersection(part, groupTakenAll.value))
+                    if (!part.value.isEmpty) {
+                        val all = Areas.m2(Geo.intersection(part.value, groupTakenAll.value))
                         if (all > 0.0) {
                             stolen += all
-                            for ((id, from) in groupTaken) {
-                                val got = Geo.intersection(part, from)
+                            for ((id, took) in groupTaken) {
+                                val got = Geo.intersection(part.value, took)
                                 if (got.isEmpty) continue
                                 steal.paid.getOrPut(id) { ArrayList() } += got
                                 steal.groupFrom[id] = (steal.groupFrom[id] ?: 0.0) + Areas.m2(got)
@@ -269,14 +334,98 @@ class Territory internal constructor(
                         }
                     }
                 }
-                set(other, Geo.difference(land, region))
+                val areaBefore = setAreas[other] ?: 0.0
+                set(other, fromRest ?: Geo.difference(land, region))
+                if (areaBefore - (setAreas[other] ?: 0.0) >= TAKEN_EPSILON_M2) setsBefore.putIfAbsent(other, land)
             }
-            set(target, Geo.union(owners[target] ?: Geo.EMPTY, region))
+            val targetLand = owners[target] ?: Geo.EMPTY
+            set(
+                target,
+                if (from ==
+                    null
+                ) {
+                    Geo.union(targetLand, region)
+                } else {
+                    near(targetLand, regionEnvelope) { Geo.union(it, region) }
+                },
+            )
             if (target in owners) gainedAt[target] = seq
-            cutPieces(region, regionEnvelope, touched)
-            setPiece(LandPiece(seq, target, atMs, region, Areas.m2(region)))
+            cutPieces(region, regionEnvelope, touched, piecesBefore, from)
+            val key = PieceKey(seq, target)
+            val land = pieceMap[key]?.let { Geo.union(it.land, region) } ?: region
+            setPiece(LandPiece(seq, target, atMs, land, Areas.m2(land)))
             touched += target.ids
+            return region
         }
+
+        for ((target, region) in parts) if (!region.isEmpty) give(target, region)
+        // Rule 33: strips of older land the claim left go to it
+        val group = joint?.owners ?: solo
+        val strips = strips(seq, g, group, setsBefore, piecesBefore, metric)
+        var movedOutM2 = 0.0
+        if (strips.isNotEmpty()) {
+            // By target, then by the owner set they come from; never into a part of the claim that is empty
+            val byTarget = TreeMap<OwnerSet, TreeMap<OwnerSet, MutableList<MultiPolygon>>>()
+            val filled = parts.filter { !it.second.isEmpty }
+            val filledM = lazy { filled.map { (target, region) -> target to metric.value.toMetres(region) } }
+            for ((from, strip) in strips) {
+                if (from.ids.all { it in group }) {
+                    // The own land of a runner or group goes to the claim's shared land for a joint run; without
+                    // any, only the runner's own land moves, to their own part
+                    val target =
+                        when {
+                            filled.any { it.first == group } -> group
+                            from == solo && filled.any { it.first == solo } -> solo
+                            else -> continue
+                        }
+                    byTarget.getOrPut(target) { TreeMap() }.getOrPut(from) { ArrayList() } += strip
+                    continue
+                }
+                // Other players' land: each strip to the part of the claim it borders most, the runner's own part on
+                // a tie; one bordering neither stays
+                for (n in 0 until strip.numGeometries) {
+                    val p = Geo.FACTORY.createMultiPolygon(arrayOf(strip.getGeometryN(n) as Polygon))
+                    val best =
+                        if (filled.size == 1) {
+                            filled[0].first
+                        } else {
+                            val pm = metric.value.toMetres(p)
+                            var best: OwnerSet? = null
+                            var bestM2 = 0.0
+                            for ((target, regionM) in filledM.value) {
+                                val m2 =
+                                    try {
+                                        ThinStrips.borderM2(pm, regionM)
+                                    } catch (e: RuntimeException) {
+                                        0.0
+                                    }
+                                if (m2 > 0.0 && m2 >= bestM2) {
+                                    best = target
+                                    bestM2 = m2
+                                }
+                            }
+                            best ?: continue
+                        }
+                    byTarget.getOrPut(best) { TreeMap() }.getOrPut(from) { ArrayList() } += p
+                }
+            }
+            for ((target, _) in parts) {
+                val bySource = byTarget[target] ?: continue
+                val gave = ArrayList<MultiPolygon>()
+                for ((from, list) in bySource) {
+                    val region = list.singleOrNull() ?: Geo.unionAll(list)
+                    if (region.isEmpty) continue
+                    val given = give(target, region, from)
+                    if (given.isEmpty) continue
+                    val m2 = Areas.m2(given)
+                    if (playerId !in from) gained += m2
+                    movedOutM2 += m2
+                    gave += given
+                }
+                if (gave.isNotEmpty()) moved += target to (gave.singleOrNull() ?: Geo.unionAll(gave))
+            }
+        }
+        lastMoved = moved
         earningsChanged = false
         for (id in touched) {
             val earning = playerPieces[id]?.let { LandEarning.of(id, it.values) }
@@ -285,7 +434,7 @@ class Territory internal constructor(
             earningsChanged = true
             if (earning == null) earningMap.remove(id) else earningMap[id] = earning
         }
-        val shared = if (joint == null) 0.0 else Areas.m2(parts[0].second)
+        val shared = if (joint == null) 0.0 else pieceMap[PieceKey(seq, joint.owners)]?.areaM2 ?: 0.0
         val sharedOwners = joint?.owners?.ids ?: solo.ids
         val stolenFrom = TreeMap<String, Double>()
         if (stolen >= TAKEN_EPSILON_M2) {
@@ -295,7 +444,7 @@ class Territory internal constructor(
         return ClaimEffect(
             seq,
             playerId,
-            Areas.m2(g),
+            Areas.m2(g) + movedOutM2,
             gained,
             taken.filterValues { it >= TAKEN_EPSILON_M2 },
             sharedOwners,
@@ -307,15 +456,134 @@ class Territory internal constructor(
     }
 
     /**
+     * [op] done on the polygons of [land] whose box meets [box] only, the others kept as they are: for a small region
+     * (a strip) taken from or added to large land, which then costs as much as the land near it.
+     */
+    private inline fun near(
+        land: MultiPolygon,
+        box: Envelope,
+        op: (MultiPolygon) -> MultiPolygon,
+    ): MultiPolygon {
+        val near = ArrayList<Polygon>()
+        val far = ArrayList<Polygon>()
+        for (n in 0 until land.numGeometries) {
+            val p = land.getGeometryN(n) as Polygon
+            if (p.envelopeInternal.intersects(box)) near += p else far += p
+        }
+        if (far.isEmpty()) return op(land)
+        val done = op(Geo.FACTORY.createMultiPolygon(near.toTypedArray()))
+        for (n in 0 until done.numGeometries) far += done.getGeometryN(n) as Polygon
+        return Geo.FACTORY.createMultiPolygon(far.toTypedArray())
+    }
+
+    /**
+     * The parts of [own] (a joint claim's own extra land) narrower than 30 m and within [STRIP_NEAR_M] of its [shared]
+     * part, on the grid (pieces under 1 m² stay): a thin far appendix is no GPS strip. Empty without shared land, and
+     * when the opening fails (the same everywhere).
+     */
+    private fun ownThin(
+        own: MultiPolygon,
+        shared: MultiPolygon,
+        metric: Lazy<Metric>,
+    ): MultiPolygon {
+        if (own.isEmpty || shared.isEmpty) return Geo.EMPTY
+        return try {
+            val m = metric.value
+            val thin = ThinStrips.thin(m.toMetres(own), OWN_STRIP_HALF_WIDTH_M) ?: return Geo.EMPTY
+            if (thin.isEmpty) return Geo.EMPTY
+            val beside = ThinStrips.intersection(thin, ThinStrips.grow(m.toMetres(shared), STRIP_NEAR_M))
+            if (beside.isEmpty) return Geo.EMPTY
+            // Grown a little, so that cut from the land in degrees it takes the land up to its edge
+            withoutSlivers(Geo.intersection(own, m.toDegrees(ThinStrips.grow(beside, ThinStrips.SLACK_M))))
+        } catch (e: RuntimeException) {
+            Geo.EMPTY
+        }
+    }
+
+    /**
+     * The strips of older land claim [seq] (its land [g], owned by [group]) made (rule 33), by the owner set they are
+     * taken from, in key order: of each piece of the group's own land it changed ([piecesBefore]), the parts now
+     * narrower than 30 m that were not before; of the land of each other owner set it changed ([setsBefore]), judged
+     * on that set's whole land, those narrower than 20 m. Only within [STRIP_NEAR_M] of the claim, pieces under
+     * [TAKEN_EPSILON_M2] left out.
+     */
+    private fun strips(
+        seq: Long,
+        g: MultiPolygon,
+        group: OwnerSet,
+        setsBefore: Map<OwnerSet, MultiPolygon>,
+        piecesBefore: Map<PieceKey, MultiPolygon>,
+        metric: Lazy<Metric>,
+    ): List<Pair<OwnerSet, MultiPolygon>> {
+        if (setsBefore.isEmpty() && piecesBefore.isEmpty()) return emptyList()
+        val m = lazy { metric.value }
+        val gM = lazy { m.value.toMetres(g) }
+        val near = lazy { ThinStrips.grow(gM.value, STRIP_NEAR_M) }
+        // What an opening looks at to tell what is thin near the claim, in metres and in degrees
+        val reach = lazy { Envelope(gM.value.envelopeInternal).apply { expandBy(STRIP_REACH_M) } }
+        val reachDegrees = lazy { m.value.toDegrees(reach.value) }
+        val out = ArrayList<Pair<OwnerSet, MultiPolygon>>()
+
+        fun strip(
+            owners: OwnerSet,
+            before: MultiPolygon,
+            after: MultiPolygon,
+            halfWidthM: Double,
+        ) {
+            // Should a buffer or overlay ever fail, no strip moves: the same input fails the same on every device
+            val strip =
+                try {
+                    val made =
+                        ThinStrips.created(
+                            { m.value.toMetres(before, reachDegrees.value) },
+                            m.value.toMetres(after, reachDegrees.value),
+                            halfWidthM,
+                            near.value,
+                            reach.value,
+                        )
+                    if (made.isEmpty) return
+                    withoutSlivers(Geo.intersection(after, m.value.toDegrees(made)))
+                } catch (e: RuntimeException) {
+                    return
+                }
+            if (!strip.isEmpty) out += owners to strip
+        }
+        for ((key, before) in piecesBefore) {
+            if (key.seq == seq || !key.owners.ids.all { it in group }) continue
+            val after = pieceMap[key]?.land ?: continue
+            strip(key.owners, before, after, OWN_STRIP_HALF_WIDTH_M)
+        }
+        for ((set, before) in setsBefore) {
+            if (set.ids.all { it in group }) continue
+            val after = owners[set] ?: continue
+            strip(set, before, after, RIVAL_STRIP_HALF_WIDTH_M)
+        }
+        return out
+    }
+
+    private fun withoutSlivers(g: MultiPolygon): MultiPolygon {
+        if (g.isEmpty) return g
+        val kept =
+            (0 until g.numGeometries)
+                .map { g.getGeometryN(it) as Polygon }
+                .filter { Areas.m2(it) >= TAKEN_EPSILON_M2 }
+        return if (kept.size == g.numGeometries) g else Geo.FACTORY.createMultiPolygon(kept.toTypedArray())
+    }
+
+    /**
      * Takes [region] out of every piece (the new claim's piece goes in next); a rest under [TAKEN_EPSILON_M2] (a sliver
-     * along the border) goes too. Notes the owners of the pieces it changed.
+     * along the border) goes too. Notes the owners of the pieces it changed, and in [before] the land of a piece it
+     * cut as it was (the first time only). Only the pieces of [from] when given.
      */
     private fun cutPieces(
         region: MultiPolygon,
         regionEnvelope: Envelope,
         touched: MutableSet<String>,
+        before: MutableMap<PieceKey, MultiPolygon>,
+        from: OwnerSet? = null,
     ) {
         for (p in pieceMap.values.toList()) {
+            if (from != null && p.owners != from) continue
             if (!p.land.envelopeInternal.intersects(regionEnvelope)) continue
             val rest = Geo.difference(p.land, region)
             val area = if (rest.isEmpty) 0.0 else Areas.m2(rest)
@@ -324,6 +592,7 @@ class Territory internal constructor(
             } else {
                 // Unchanged (it only touches the region): kept as it is
                 if (area == p.areaM2) continue
+                if (p.areaM2 - area >= TAKEN_EPSILON_M2) before.putIfAbsent(p.key, p.land)
                 setPiece(LandPiece(p.seq, p.owners, p.fromMs, rest, area))
             }
             touched += p.owners.ids

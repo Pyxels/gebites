@@ -84,6 +84,7 @@ class SnapshotInventoryTest {
                     "playerPieces" to How.WORKED_OUT,
                     // Only what the claim being applied did
                     "earningsChanged" to How.WORKED_OUT,
+                    "lastMoved" to How.WORKED_OUT,
                 ),
             StealRecord::class.java to mapOf("entry" to How.WRITTEN, "paid" to How.WRITTEN),
             LandPiece::class.java to
@@ -103,6 +104,7 @@ class SnapshotInventoryTest {
                     "applied" to How.FROM_INPUTS,
                     "envelopes" to How.WRITTEN,
                     "jointTargets" to How.WRITTEN,
+                    "moved" to How.WRITTEN,
                     "checkpoints" to How.WRITTEN,
                     // How often each geometry of the checkpoints is held and their coordinates: counted in the reading
                     "refs" to How.WORKED_OUT,

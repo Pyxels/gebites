@@ -38,7 +38,7 @@ class WorldSnapshotTest {
         listOf(
             CheckpointPolicy(),
             CheckpointPolicy(every = 2, maxCount = 7),
-            CheckpointPolicy(every = 1, maxCoords = 2_500),
+            CheckpointPolicy(every = 1, maxCoords = 5_000),
             null,
         )
 
@@ -470,6 +470,7 @@ class WorldSnapshotTest {
             "a time that goes back" to (1 until h.size).any { h.timeAt(it) < h.timeAt(it - 1) },
             "checkpoints dropped for their number" to byCount.zipWithNext().any { (a, b) -> b - a > 2 },
             "checkpoints dropped for their coordinates" to (byCoords.size in 5 until h.size),
+            "thin strips moved" to (0 until h.size).any { !h.movedLand(h.seqAt(it)).isEmpty },
         )
     }
 

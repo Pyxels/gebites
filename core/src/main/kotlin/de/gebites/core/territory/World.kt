@@ -270,7 +270,10 @@ class World(
                 trace = StealTrace(groupTaken(root, owners))
                 territory.apply(c.seq, c.playerId, g, joint, root, c.acceptedAtMs, trace).also {
                     trace.shared?.let { shared -> untake(root, owners, shared) }
-                    unions[root] = Geo.union(union, g)
+                    // The land rule 33 moved into the group's shared land counts as the group's loops for joiners
+                    val shared = territory.lastMoved.filter { (to, _) -> to == owners }.map { it.second }
+                    unions[root] =
+                        if (shared.isEmpty()) Geo.union(union, g) else Geo.unionAll(listOf(union, g) + shared)
                     rootOfMember[c.seq] = root
                     members.getOrPut(root) { ArrayList() } += c.seq
                     val joined = if (overrides[c.seq] != null) joinedAtMs[c.seq] else null
@@ -290,7 +293,19 @@ class World(
         refs[c.seq] = c
         lastSeq = c.seq
         mutableEffects[c.seq] = effect
-        landBefore?.let { updateHolders(c, g, it) }
+        // Rule 33 may have moved land next to the claim: landmarks there may change hands too
+        val moved = territory.lastMoved
+        landBefore?.let {
+            updateHolders(
+                c,
+                if (moved.isEmpty()) {
+                    g
+                } else {
+                    Geo.unionAll(listOf(g) + moved.map { m -> m.second })
+                },
+                it,
+            )
+        }
         mutableTimeline +=
             TimelineEntry(
                 c.acceptedAtMs,
@@ -299,7 +314,7 @@ class World(
                 landNow(),
                 if (effect.stolenM2 > 0.0) mapOf(c.playerId to effect.stolenM2) else emptyMap(),
             )
-        keeper?.add(c, g, joint, territory)
+        keeper?.add(c, g, joint, territory, moved)
         return effect
     }
 

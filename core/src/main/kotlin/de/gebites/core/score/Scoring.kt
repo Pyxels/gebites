@@ -134,7 +134,7 @@ object Scoring {
                 val e = timeline[k]
                 lastArea = e.areas
                 lastBonus = e.bonusM2
-                if (mk >= lo) acc.steal(e, mk)
+                if (mk >= lo) acc.steal(e)
                 val a = maxOf(mk, lo)
                 val b = if (k + 1 < timeline.size) minOf(minutes[k + 1], hi) else hi
                 if (b <= a) continue
@@ -215,8 +215,6 @@ private const val GROUP_BUCKETS = GroupBonus.MAX_PERCENT / GroupBonus.PERCENT_PE
  * gives the same to the bit (the standings and the season graph sum it in different parts): land in cm², time in
  * minutes, aging in percent. Per player: the land fresh ([FRESH], cm² minutes), the land aged by group bonus step
  * ([AGED] on, cm² percent minutes), the landmark bonus ([LANDMARK], cm² minutes) and the land stolen ([STEAL], cm²).
- * Minutes before [AGING_AND_BONUSES_FROM_MINUTE] earn in full, without a group bonus, and claims before it steal
- * nothing.
  */
 internal class Accrual {
     val players = HashMap<String, LongArray>()
@@ -242,30 +240,21 @@ internal class Accrual {
                 v[AGED] += c * span * FULL_PERCENT
             }
         } else {
-            val ruled = maxOf(a, AGING_AND_BONUSES_FROM_MINUTE)
-            val full = minOf(b, AGING_AND_BONUSES_FROM_MINUTE) - a
             for ((p, earning) in land) {
                 val v = of(p)
                 for (i in 0 until earning.size) {
                     val c = cm2(earning.areasM2[i])
                     v[FRESH] += c * span
-                    if (full > 0) v[AGED] += c * full * FULL_PERCENT
-                    if (ruled < b) {
-                        val bucket = GroupBonus.percent(earning.coOwners[i]) / GroupBonus.PERCENT_PER_CO_OWNER
-                        v[AGED + bucket] += c * Aging.percentMinutes(earning.fromMinutes[i], ruled, b)
-                    }
+                    val bucket = GroupBonus.percent(earning.coOwners[i]) / GroupBonus.PERCENT_PER_CO_OWNER
+                    v[AGED + bucket] += c * Aging.percentMinutes(earning.fromMinutes[i], a, b)
                 }
             }
         }
         for ((p, bonus) in e.bonusM2) of(p)[LANDMARK] += cm2(bonus) * span
     }
 
-    /** Adds the steal bonus of [e]'s claim, counted in [minute]. */
-    fun steal(
-        e: TimelineEntry,
-        minute: Long,
-    ) {
-        if (minute < AGING_AND_BONUSES_FROM_MINUTE) return
+    /** Adds the steal bonus of [e]'s claim. */
+    fun steal(e: TimelineEntry) {
         for ((p, m2) in e.stealM2) of(p)[STEAL] += cm2(m2)
     }
 

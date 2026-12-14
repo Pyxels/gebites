@@ -78,6 +78,7 @@ class WorldHistory internal constructor(
     private val roots: Map<Long, Long>,
     private val checkpoints: List<Checkpoint>,
     private val landmarks: Map<String, List<Holding>> = emptyMap(),
+    private val moved: Map<Long, List<Pair<OwnerSet, MultiPolygon>>> = emptyMap(),
 ) {
     /** The number of applied claims. */
     val size: Int get() = applied.size
@@ -118,13 +119,32 @@ class WorldHistory internal constructor(
         return t
     }
 
+    /**
+     * The land claim [seq] moved by rule 33 (strips beside it, a joint claim's thin extra land), together; empty for
+     * none. With the claim's own land it is the land the claim took.
+     */
+    fun movedLand(seq: Long): MultiPolygon {
+        val list = moved[seq] ?: return Geo.EMPTY
+        return list.singleOrNull()?.second ?: Geo.unionAll(list.map { it.second })
+    }
+
+    /** [own], the land of [claim]'s loop, with the land it moved by rule 33 ([movedLand]). */
+    fun claimLand(
+        claim: ClaimDto,
+        own: MultiPolygon = GeoCodec.fromCoords(claim.coordinates),
+    ): MultiPolygon {
+        val extra = movedLand(claim.seq)
+        return if (extra.isEmpty) own else Geo.union(own, extra)
+    }
+
     /** A cursor to move a territory through the history step by step. */
     fun cursor(): TerritoryCursor = TerritoryCursor(this)
 
     /**
      * Who held the point ([lon], [lat]) among the first [upTo] claims, oldest first, consecutive equal owners merged.
      * The latest claim covering a point sets its owners: the claimer, or for a joint claim its owners when the point
-     * lies in the group's land at the time.
+     * lies in the group's land at the time. Land a claim moved by rule 33 (strips next to it, a joint claim's thin
+     * extra land) counts as covered by it, with the owners it went to.
      */
     fun pointHistory(
         lon: Double,
@@ -136,8 +156,10 @@ class WorldHistory internal constructor(
         for (i in 0 until minOf(upTo, size)) {
             if (!envelopes[i].covers(lon, lat)) continue
             val c = applied[i]
-            if (!parse(c).covers(pt)) continue
-            val owners = ownersAt(c, pt)
+            // Land rule 33 moved goes to whom it moved to, in the claim or next to it
+            val owners =
+                moved[c.seq]?.firstOrNull { it.second.covers(pt) }?.first
+                    ?: if (parse(c).covers(pt)) ownersAt(c, pt) else continue
             val last = out.lastOrNull()
             if (last != null && last.owners == owners) {
                 out[out.size - 1] = last.copy(lastSeq = c.seq)
@@ -194,6 +216,7 @@ class WorldHistory internal constructor(
                 c.playerId == me -> held += parse(c)
                 joint != null && me in joint.owners -> held += Geo.intersection(parse(c), joint.union)
             }
+            moved[c.seq]?.forEach { (owners, land) -> if (me in owners) held += land }
         }
         if (held.isEmpty()) return Geo.EMPTY
         val mine =
@@ -308,20 +331,28 @@ internal class CheckpointKeeper(
     private val applied = ArrayList<ClaimDto>()
     private val envelopes = ArrayList<Envelope>()
     private val jointTargets = HashMap<Long, JointTarget>()
+    private val moved = HashMap<Long, List<Pair<OwnerSet, MultiPolygon>>>()
     private val checkpoints = ArrayList<Checkpoint>()
     private val refs = IdentityHashMap<MultiPolygon, Int>()
     private var coords = 0L
 
-    /** Records claim [c] (parsed as [g], joint by [joint]) just applied to [territory]. */
+    /**
+     * Records claim [c] (parsed as [g], joint by [joint]) just applied to [territory], which moved [moved] by rule 33
+     * (see [Territory.lastMoved]).
+     */
     fun add(
         c: ClaimDto,
         g: MultiPolygon,
         joint: JointTarget?,
         territory: Territory,
+        moved: List<Pair<OwnerSet, MultiPolygon>> = emptyList(),
     ) {
         applied += c
-        envelopes += g.envelopeInternal
+        val envelope = Envelope(g.envelopeInternal)
+        for ((_, land) in moved) envelope.expandToInclude(land.envelopeInternal)
+        envelopes += envelope
         if (joint != null) jointTargets[c.seq] = joint
+        if (moved.isNotEmpty()) this.moved[c.seq] = moved
         if (applied.size % policy.every != 0) return
         val cp = Checkpoint(applied.size, territory.snapshot())
         checkpoints += cp
@@ -371,8 +402,8 @@ internal class CheckpointKeeper(
     }
 
     /**
-     * Writes what replay built here and the claims do not give again: each claim's envelope, the joint targets and the
-     * checkpoints. The claims themselves stay with the log.
+     * Writes what replay built here and the claims do not give again: each claim's envelope, the joint targets, the
+     * land rule 33 moved and the checkpoints. The claims themselves stay with the log.
      */
     fun write(out: SnapshotWriter) {
         out.count(envelopes.size)
@@ -381,6 +412,14 @@ internal class CheckpointKeeper(
             out.long(seq)
             out.owners(target.owners)
             out.geometry(target.union)
+        }
+        out.sorted(moved) { seq, list ->
+            out.long(seq)
+            out.count(list.size)
+            for ((owners, land) in list) {
+                out.owners(owners)
+                out.geometry(land)
+            }
         }
         out.count(checkpoints.size)
         for (cp in checkpoints) {
@@ -402,6 +441,10 @@ internal class CheckpointKeeper(
         input.expect(input.count() == applied.size) { "envelopes for other claims" }
         repeat(applied.size) { envelopes += input.envelope() }
         repeat(input.count()) { jointTargets[input.long()] = JointTarget(input.owners(), input.geometry()) }
+        repeat(input.count()) {
+            val seq = input.long()
+            moved[seq] = List(input.count()) { input.owners() to input.geometry() }
+        }
         repeat(input.count()) {
             val cp = Checkpoint(input.number(), Territory().also { it.read(input) })
             val after = checkpoints.lastOrNull()?.index ?: 0
@@ -431,6 +474,7 @@ internal class CheckpointKeeper(
             roots,
             checkpoints.toList(),
             landmarks,
+            HashMap(moved),
         )
     }
 }

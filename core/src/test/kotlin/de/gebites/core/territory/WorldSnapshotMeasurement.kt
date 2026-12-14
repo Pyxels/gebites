@@ -24,12 +24,16 @@ class WorldSnapshotMeasurement {
         block: () -> T,
     ): Triple<T, Double, Double> {
         val times = ArrayList<Long>()
-        val results =
-            List(runs) {
-                val start = System.nanoTime()
-                block().also { times += System.nanoTime() - start }
-            }
-        return Triple(results.last(), times.first() / 1e6, times.sorted()[times.size / 2] / 1e6)
+        // Only the last result is kept: worlds of a thousand claims held all at once would not fit the test's heap
+        var result: T? = null
+        repeat(runs) {
+            result = null
+            val start = System.nanoTime()
+            result = block()
+            times += System.nanoTime() - start
+        }
+        @Suppress("UNCHECKED_CAST")
+        return Triple(result as T, times.first() / 1e6, times.sorted()[times.size / 2] / 1e6)
     }
 
     private fun ms(v: Double) = "%.1f".format(v)

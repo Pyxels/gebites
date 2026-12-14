@@ -10,7 +10,6 @@ import de.gebites.core.api.PlayerDto
 import de.gebites.core.geo.Geo
 import de.gebites.core.geo.GeoCodec
 import de.gebites.core.geo.LocalProjection
-import de.gebites.core.score.AGING_AND_BONUSES_FROM_MS
 import de.gebites.core.score.Aging
 import de.gebites.core.score.MS_PER_MINUTE
 import de.gebites.core.territory.OwnerSet
@@ -152,7 +151,7 @@ class MapGeoJsonTest {
     fun landIsOnePiecePerOwnersAndAgingStep() {
         val ann = PlayerDto("p1", "Ann", 0)
         val owners = Owners(listOf(ann), ann)
-        val start = AGING_AND_BONUSES_FROM_MS
+        val start = 1_800_000_000_000L
         val step = Aging.STEP_MINUTES * MS_PER_MINUTE
         // Two loops of mine far apart, the second a step later
         val claims =
@@ -171,7 +170,7 @@ class MapGeoJsonTest {
 
     @Test
     fun theMemoUnionsAgainOnlyWhenTheLandOrItsStepsChange() {
-        val start = AGING_AND_BONUSES_FROM_MS
+        val start = 1_800_000_000_000L
         val step = Aging.STEP_MINUTES * MS_PER_MINUTE
         val claims = listOf(claimOf(1, acceptedAtMs = start), claimOf(2, squareLoop(50.2, 8.6), acceptedAtMs = start))
         val territory = World.replay(claims).territory

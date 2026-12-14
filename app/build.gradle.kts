@@ -56,6 +56,8 @@ android {
         // The server prefilled on First start: -Pgebites.serverUrl=https://... (empty: the player types it)
         val serverUrl = providers.gradleProperty("gebites.serverUrl").orNull.orEmpty()
         buildConfigField("String", "SERVER_URL", "\"$serverUrl\"")
+        // Instrumented tests (app/src/androidTest), run by hand on a device or emulator: not part of `just check`
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
     signingConfigs {
@@ -159,4 +161,8 @@ dependencies {
 
     testImplementation(libs.junit)
     testImplementation(libs.kotlin.test.junit)
+
+    androidTestImplementation(libs.androidx.test.runner)
+    androidTestImplementation(libs.androidx.test.ext.junit)
+    androidTestImplementation(libs.kotlin.test.junit)
 }

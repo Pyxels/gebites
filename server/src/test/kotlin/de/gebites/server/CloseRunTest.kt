@@ -202,20 +202,21 @@ class CloseRunTest {
         val own = assertNotNull(s.upload(ann, run).claim)
         assertEquals(10_000.0, s.area(ann.id), 200.0)
         now += 10 * MINUTE
-        // Bob takes most of Ann's block (x 100 to 191) and more of the square
+        // Bob takes most of Ann's block (x 100 to 191) and more of the square, and the 9 m strip of it he leaves
+        // (rule 33): all of it
         val bobs = s.upload(bob, upload(later(square(100.0))))
         assertNull(bobs.jointWith)
-        assertEquals(9_100.0, bobs.takenFrom.getValue(ann.id), 200.0)
+        assertEquals(10_000.0, bobs.takenFrom.getValue(ann.id), 200.0)
         now += 10 * MINUTE
         val result = s.closeRun(ann, run.id)
-        // The square minus Ann's stored block: the block's land Bob took stays his, the rest of his he loses
+        // The square minus Ann's stored block: the block's land Bob took (with the strip) stays his, the rest of his he loses
         val predicted = LoopClosing.addedLand(LoopClosing.of(points), GeoCodec.fromCoords(own.coordinates))
         assertEquals(GeoCodec.toCoords(predicted), result.claim.coordinates)
         assertEquals(80_000.0, result.claimM2, 900.0)
         assertEquals(setOf(bob.id), result.takenFrom.keys)
         assertEquals(40_000.0 - 9_100.0, result.takenFrom.getValue(bob.id), 600.0)
-        assertEquals(9_100.0, s.area(bob.id), 200.0)
-        assertEquals(900.0 + 80_000.0, s.area(ann.id), 900.0)
+        assertEquals(10_000.0, s.area(bob.id), 200.0)
+        assertEquals(80_000.0, s.area(ann.id), 900.0)
         // Ann's own claim is as it was
         assertEquals(own, s.claimsAfter(0).first())
         assertEquals(own.seq + 2, result.claim.seq)

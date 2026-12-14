@@ -1,7 +1,6 @@
 package de.gebites.app.ui
 
 import de.gebites.app.run.claimOf
-import de.gebites.core.score.AGING_AND_BONUSES_FROM_MS
 import de.gebites.core.score.Aging
 import de.gebites.core.score.MS_PER_MINUTE
 import de.gebites.core.territory.Territory
@@ -13,7 +12,7 @@ import kotlin.test.assertTrue
 
 /** The live land drawn again when a piece of it steps down (rule 30), with a clock the test moves. */
 class AgingRendersTest {
-    private val start = AGING_AND_BONUSES_FROM_MS
+    private val start = 1_800_000_000_000L
     private val step = Aging.STEP_MINUTES * MS_PER_MINUTE
     private val hour = 60 * MS_PER_MINUTE
 

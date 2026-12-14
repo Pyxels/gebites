@@ -38,8 +38,9 @@ data class ServerConfig(
         /**
          * The oldest app version this server code still serves, the default of [minAppVersion]. Raise it to the first
          * app release that speaks the new wire format whenever a change breaks older apps (a request or response
-         * they cannot handle); additive changes that older apps ignore leave it as it is. 0.12.0: land ages and the
-         * group and steal bonuses count (rules 30 to 32), and older apps would replay the standings without them.
+         * they cannot handle); additive changes that older apps ignore leave it as it is. 0.12.0: land ages, the group
+         * and steal bonuses count (rules 30 to 32) and thin GPS strips go to the claim beside them (rule 33), and older
+         * apps would replay the land and the standings without them.
          */
         const val OLDEST_SUPPORTED_APP = "0.12.0"
 

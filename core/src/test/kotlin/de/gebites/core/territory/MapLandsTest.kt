@@ -1,6 +1,5 @@
 package de.gebites.core.territory
 
-import de.gebites.core.score.AGING_AND_BONUSES_FROM_MS
 import de.gebites.core.score.Aging
 import de.gebites.core.score.MS_PER_MINUTE
 import kotlin.test.Test
@@ -11,7 +10,7 @@ import kotlin.test.assertSame
 /** The land as the map draws it (Look > Land): one piece per owners and aging step, small pieces merged. */
 class MapLandsTest {
     private val step = Aging.STEP_MINUTES * MS_PER_MINUTE
-    private val start = AGING_AND_BONUSES_FROM_MS
+    private val start = 1_800_000_000_000L
 
     @Test
     fun claimsOfOneOwnerInOneStepAreOnePiece() {
@@ -76,38 +75,6 @@ class MapLandsTest {
         assertEquals(start + 10 * MS_PER_MINUTE + step, nextAgingStepMs(t, start + step))
         // At the floor nothing changes any more
         assertNull(nextAgingStepMs(t, start + 10 * step))
-    }
-
-    @Test
-    fun bonusesArePaidOnlyFromTheStart() {
-        // December 1, 2026, 00:00 in German time
-        assertEquals(
-            java.time.ZonedDateTime
-                .of(2026, 12, 1, 0, 0, 0, 0, java.time.ZoneId.of("Europe/Berlin"))
-                .toInstant()
-                .toEpochMilli(),
-            start,
-        )
-        assertEquals(
-            0.0,
-            de.gebites.core.score.StealBonus
-                .paidPoints(20_000.0, start - 1),
-        )
-        assertEquals(
-            1.0,
-            de.gebites.core.score.StealBonus
-                .paidPoints(20_000.0, start),
-        )
-        assertEquals(
-            0,
-            de.gebites.core.score.GroupBonus
-                .paidPercent(3, start - 1),
-        )
-        assertEquals(
-            10,
-            de.gebites.core.score.GroupBonus
-                .paidPercent(3, start),
-        )
     }
 
     @Test

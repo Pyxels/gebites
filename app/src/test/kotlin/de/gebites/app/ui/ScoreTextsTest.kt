@@ -87,7 +87,6 @@ class ScoreTextsTest {
     fun groupBonusOnlyForSharedLand() {
         assertEquals("Group bonus +10 % · 3 runners", groupBonusText(s, 10, 3))
         assertNull(groupBonusText(s, 0, 1))
-        assertNull(groupBonusText(s, 0, 3), "before the rules apply")
     }
 
     @Test
