@@ -212,7 +212,8 @@ private fun FactsHeading(text: String) {
 }
 
 /**
- * A run's claim facts, the same on its summary and its detail: from whom it took land, with whom it is shared, who
+ * A run's claim facts, the same on its summary and its detail: from whom it took land (with the steal bonus it paid,
+ * "Steal bonus +12"), with whom it is shared, who
  * keeps the land in common after a dispute, the requests sent, and a last row of buttons: "We didn't run together"
  * while possible, "Ran with someone?" when offered, then the screen's own [actions]. The buttons wrap when they do
  * not fit on one line.
@@ -225,9 +226,13 @@ internal fun ColumnScope.ClaimFactsBlock(
     actions: (@Composable RowScope.() -> Unit)? = null,
 ) {
     val colors = LocalGebitesColors.current
-    if (facts.takenFrom.isNotEmpty()) {
+    val strings = scoreStrings()
+    val steal = facts.stealPoints?.let { stealBonusText(strings, it) }
+    if (facts.takenFrom.isNotEmpty() || steal != null) {
         FactsHeading(stringResource(R.string.taken_from))
         facts.takenFrom.forEach { (owner, m2) -> TakenRow(owner, m2) }
+        // The steal bonus it paid for that land (rule 32)
+        if (steal != null) Text(steal, style = MaterialTheme.typography.bodyMedium, color = colors.inkSecondary)
     }
     if (facts.sharedWith.isNotEmpty()) {
         FactsHeading(stringResource(R.string.shared_heading))

@@ -5,6 +5,7 @@ import de.gebites.app.run.ClaimState
 import de.gebites.core.RunInfo
 import de.gebites.core.api.ClaimDto
 import de.gebites.core.geo.Areas
+import de.gebites.core.score.AgingState
 import de.gebites.core.story.STORY_PREVIOUS_MAX
 import de.gebites.core.story.componentAt
 import de.gebites.core.story.foldBriefHoldings
@@ -20,6 +21,10 @@ import org.locationtech.jts.geom.MultiPolygon
  * holders ([previous], newest first, and [moreEarlier] beyond them), and the [selection]: the part of that run's land
  * the holders still hold, around the point tapped.
  * [pending]: the land of my run not uploaded yet (a preview); the holders on the map then count as earlier ones.
+ *
+ * What the land earns, by the claim of the piece under the finger: its [aging] (rule 30; null when not known; in
+ * history as of the minute the frame's claim shows from, with no next step told before [shownMs], the time shown), the [groupBonusPercent] of its [runners] (rule 31; 0 for solo land), and the steal bonus that claim paid
+ * ([stealPoints], rule 32) for the land it took from [stealFrom] (most first).
  */
 @Immutable
 data class LandStoryUi(
@@ -30,6 +35,12 @@ data class LandStoryUi(
     val moreEarlier: Int,
     val selection: MultiPolygon,
     val pending: Boolean = false,
+    val aging: AgingState? = null,
+    val shownMs: Long? = null,
+    val groupBonusPercent: Int = 0,
+    val runners: Int = 1,
+    val stealPoints: Double = 0.0,
+    val stealFrom: List<OwnerUi> = emptyList(),
 )
 
 /**
@@ -63,6 +74,7 @@ data class StoryHolderUi(
  * The story of the point ([lon], [lat]) from its [holdings] (see [de.gebites.core.territory.WorldHistory.pointHistory]),
  * with the claims of [claims], this phone's [runs] and the land [shown] on the map; null when nobody holds the point.
  * The land of my runs not uploaded yet ([pending], each with its claim) comes first: the newest that covers the point.
+ * The claim told of is that of the piece under the finger, and the land's age is that at [atMs] (none without).
  */
 fun buildLandStory(
     holdings: List<Holding>,
@@ -73,9 +85,10 @@ fun buildLandStory(
     lon: Double,
     lat: Double,
     pending: List<Pair<RunInfo, MultiPolygon>> = emptyList(),
+    atMs: Long? = null,
 ): LandStoryUi? {
     pendingStory(holdings, owners, pending, lon, lat)?.let { return it }
-    val story = landStoryOf(holdings, claims, shown, lon, lat) ?: return null
+    val story = landStoryOf(holdings, claims, shown, lon, lat, atMs) ?: return null
     val claim = story.claim
     return LandStoryUi(
         owners = owners.resolveGroup(story.owners),
@@ -91,6 +104,11 @@ fun buildLandStory(
         previous = story.previous.map { StoryHolderUi(owners.resolveGroup(it.owners), it.fromMs, it.untilMs) },
         moreEarlier = story.moreEarlier,
         selection = story.selection,
+        aging = story.aging,
+        groupBonusPercent = story.groupBonusPercent,
+        runners = story.runners,
+        stealPoints = story.stealPoints,
+        stealFrom = story.stealFrom.map(owners::resolve),
     )
 }
 

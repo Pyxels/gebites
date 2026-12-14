@@ -85,6 +85,11 @@ data class GarminUi(
     val rows: List<GarminRow> = emptyList(),
     /** A check, a key check or Import anyway is under way. */
     val busy: Boolean = false,
+    /**
+     * The server holds my key (rule 27), as the settings' caller sets it: without a key here the phone offers none of
+     * its own; with one too the phone checks Garmin no more until one of them is removed.
+     */
+    val keyOnServer: Boolean = false,
 )
 
 /** What saving a key did. */
@@ -128,6 +133,8 @@ class GarminSync(
     private val me: () -> String?,
     private val clock: () -> Long,
     private val io: CoroutineDispatcher = Dispatchers.IO,
+    /** The server holds my key too (rule 27): no checks and no imports until one of the keys is removed. */
+    private val blocked: () -> Boolean = { false },
 ) {
     private val mutex = Mutex()
     private val mutableUi = MutableStateFlow(GarminUi())
@@ -168,7 +175,7 @@ class GarminSync(
 
     private fun checkLocked(trigger: GarminTrigger): GarminCheck {
         val me = me() ?: return GarminCheck.NONE
-        if (!secrets.hasKey() || recording()) return GarminCheck.NONE
+        if (!secrets.hasKey() || recording() || blocked()) return GarminCheck.NONE
         val now = clock()
         var state = store.load()
         if (!due(state, trigger, now)) return GarminCheck.NONE
@@ -390,6 +397,7 @@ class GarminSync(
         again: Boolean,
     ): ImportResult {
         val me = me() ?: return ImportResult.Failed(ImportError.GarminFailed)
+        if (blocked()) return ImportResult.Failed(ImportError.GarminFailed)
         val now = clock()
         var state = store.load()
         val seen =

@@ -10,6 +10,7 @@ import de.gebites.app.feedback.FeedbackSettings
 import de.gebites.app.feedback.FeedbackTrail
 import de.gebites.app.imports.HealthConnectSource
 import de.gebites.app.imports.RunImporter
+import de.gebites.app.imports.garmin.GarminKeyPlace
 import de.gebites.app.imports.garmin.GarminSecrets
 import de.gebites.app.imports.garmin.GarminStateStore
 import de.gebites.app.imports.garmin.GarminSync
@@ -90,16 +91,32 @@ class AppGraph(
      * The Garmin Connect import with the player's own Personal API key: checked in the background job and when the
      * app comes on screen. The key and token are sealed with a Keystore key and go only to Garmin.
      */
+    private val garminSecrets = GarminSecrets(PrefsStringStore(context, GarminSecrets.PREFS), KeystoreSecretBox())
+
+    /**
+     * Where my Garmin key is (rule 27): the server hears whether this phone holds one, and says when it holds my key
+     * itself; then this phone checks Garmin no more.
+     */
+    val garminPlace =
+        GarminKeyPlace(
+            PrefsStringStore(context, GarminKeyPlace.PREFS),
+            server = { identity.identity.value?.let { apiFor(it.serverUrl, it.token) } },
+            hasKey = garminSecrets::hasKey,
+            account = { identity.identity.value?.let { "${it.serverUrl} ${it.playerId} ${it.token.hashCode()}" } },
+            clock = clock,
+        )
+
     val garmin =
         GarminSync(
             HttpGarminApi(),
-            GarminSecrets(PrefsStringStore(context, GarminSecrets.PREFS), KeystoreSecretBox()),
+            garminSecrets,
             GarminStateStore(filesDir),
             importer,
             runs = { runStore.runs.value },
             recording = { recorder.state.value is RecordingState.Recording },
             me = { identity.identity.value?.playerId },
             clock = clock,
+            blocked = { garminPlace.onServer.value },
         )
 
     /** "Garmin run imported" and "Garmin run skipped", from the background job. */
@@ -154,6 +171,7 @@ class AppGraph(
             appScope,
             notifier = notifier,
             isForeground = { foreground },
+            afterSync = garminPlace::syncBlocking,
             feedback = feedbackQueue,
             appVersion = appVersion,
             oldRuns =

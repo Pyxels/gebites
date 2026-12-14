@@ -187,6 +187,9 @@ class HistoryView(
     version: () -> Long,
     clock: () -> Long,
 ) {
+    /** The time history shows. */
+    val at: StateFlow<Long> = controller.at
+
     /** History is open and has claims to show. */
     val shown: StateFlow<Boolean> =
         combine(controller.open, claimLog) { open, state -> open && state.history.size > 0 }

@@ -447,11 +447,17 @@ fun BoardMap(
     // A run's detail: the other land steps back; a player view: all but the player's land
     val dimmed = state.mode == MapMode.Detail
     val highlight = state.highlightKeys.takeIf { state.mode == MapMode.Home && !state.historic }
+    // The style's lighter fill of aged land, by step; dimmed land is not lightened on top
+    val agingOpacity = remember(style) { style?.getLayerAs<FillLayer>("territory-aging")?.fillOpacity?.expression }
     LaunchedEffect(style, dimmed, highlight) {
         val s = style ?: return@LaunchedEffect
         val land = opacityOf(dimmed, highlight, LAND_OPACITY, LAND_DIMMED_OPACITY)
         for (id in listOf("territory-fill", "territory-stripes")) {
             s.getLayerAs<FillLayer>(id)?.setProperties(PropertyFactory.fillOpacity(land))
+        }
+        agingOpacity?.let { aging ->
+            val lit = Expression.product(aging, opacityOf(dimmed, highlight, 1f, 0f))
+            s.getLayerAs<FillLayer>("territory-aging")?.setProperties(PropertyFactory.fillOpacity(lit))
         }
         for (id in listOf("badges", "landmarks")) {
             s

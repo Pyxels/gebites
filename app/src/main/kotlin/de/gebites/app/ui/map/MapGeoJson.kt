@@ -7,8 +7,11 @@ import de.gebites.core.PlayerColor
 import de.gebites.core.TrackPoint
 import de.gebites.core.geo.Geo
 import de.gebites.core.geo.GeoCodec
+import de.gebites.core.territory.MapLand
 import de.gebites.core.territory.OwnerSet
 import de.gebites.core.territory.Territory
+import de.gebites.core.territory.agingStepsOf
+import de.gebites.core.territory.mapLandsOf
 import org.locationtech.jts.geom.Geometry
 import org.maplibre.geojson.Feature
 import org.maplibre.geojson.FeatureCollection
@@ -71,24 +74,50 @@ fun pendingFeatures(claims: List<JtsMultiPolygon>): FeatureCollection =
     FeatureCollection.fromFeatures(claims.filterNot { it.isEmpty }.map { Feature.fromGeometry(it.toGeoJson()) })
 
 /**
- * One feature per owner set with its [OwnerSet.key] as `key` (a player view keeps its player's land bright by it) and
- * the (first) owner's colours as `pastel` and `base`; co-owned land also gets its
- * stripe image as `pattern` (the style draws it striped instead of plain). `gained` is the seq of the set's latest
- * claim: where two lands meet, the newer one's coloured edge is drawn on top.
+ * The land of a territory as the map draws it at a time ([mapLandsOf]), kept for the last territory and aging steps
+ * asked for: a redraw for new names or colours, or at a time when no piece stepped down, unions nothing again.
+ */
+class MapLandsMemo {
+    private var territory: Territory? = null
+    private var steps: List<Int>? = null
+    private var lands: List<MapLand> = emptyList()
+
+    @Synchronized
+    fun of(
+        territory: Territory,
+        atMs: Long,
+    ): List<MapLand> {
+        val steps = agingStepsOf(territory, atMs)
+        if (territory !== this.territory || steps != this.steps) {
+            lands = mapLandsOf(territory, atMs)
+            this.territory = territory
+            this.steps = steps
+        }
+        return lands
+    }
+}
+
+/**
+ * One feature per piece of [lands] ([mapLandsOf]: the land of one owner set in one aging step), with its [OwnerSet.key] as `key` (a player view keeps its player's land bright by it), the (first) owner's
+ * colours as `pastel` and `base`, and what it earns ([de.gebites.core.score.Aging], 100 to 10) as `aging`: the style
+ * draws aged land slightly lighter at each step. Co-owned land also gets its stripe image as `pattern` (the style
+ * draws it striped instead of plain). `gained` is the seq of the piece's newest claim: where two lands meet, the newer
+ * one's coloured edge is drawn on top.
  */
 fun territoryFeatures(
-    territory: Territory,
+    lands: List<MapLand>,
     group: (OwnerSet) -> OwnerGroupUi,
 ): FeatureCollection =
     FeatureCollection.fromFeatures(
-        territory.byOwner.map { (owners, land) ->
-            val g = group(owners)
+        lands.map { piece ->
+            val g = group(piece.owners)
             val color = g.members.first().color
-            Feature.fromGeometry(land.toGeoJson()).apply {
-                addStringProperty("key", owners.key)
+            Feature.fromGeometry(piece.land.toGeoJson()).apply {
+                addStringProperty("key", piece.owners.key)
                 addStringProperty("pastel", argbToHex(color.pastel))
                 addStringProperty("base", argbToHex(color.base))
-                addNumberProperty("gained", territory.lastGainSeq(owners))
+                addNumberProperty("gained", piece.lastGainSeq)
+                addNumberProperty("aging", piece.agingPercent)
                 if (!g.isSolo) addStringProperty("pattern", stripeImage(g))
             }
         },

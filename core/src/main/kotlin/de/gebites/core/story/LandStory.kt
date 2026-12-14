@@ -62,7 +62,8 @@ data class LandStory(
  * with the claims of [claims] and the land [shown] on the map; null when nobody holds the point. The holdings are
  * folded first ([foldBriefHoldings]). The claim, "since" and what the land earns are those of the claim of the piece
  * under the finger ([Territory.pieceAt]; the claim that began the holding when none is known), the earlier holders
- * those of the holdings. Its aging is that at [atMs] (none without).
+ * those of the holdings. Its aging is that at [atMs] (none without), and so is its group bonus (none before the rules
+ * apply); a claim before them paid no steal bonus.
  */
 fun landStoryOf(
     holdings: List<Holding>,
@@ -96,9 +97,11 @@ fun landStoryOf(
         moreEarlier = (earlier.size - STORY_PREVIOUS_MAX).coerceAtLeast(0),
         selection = claimPartOf(piece, claim, lon, lat),
         aging = if (atMs != null && landPiece != null) Aging.stateOf(landPiece.fromMs, atMs) else null,
-        groupBonusPercent = GroupBonus.percent(current.owners.ids.size),
+        groupBonusPercent =
+            atMs?.let { GroupBonus.paidPercent(current.owners.ids.size, it) }
+                ?: GroupBonus.percent(current.owners.ids.size),
         runners = current.owners.ids.size,
-        stealPoints = StealBonus.points(stolen),
+        stealPoints = claim?.let { StealBonus.paidPoints(stolen, it.acceptedAtMs) } ?: 0.0,
         stealFrom =
             effect
                 ?.stolenFrom

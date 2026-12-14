@@ -140,7 +140,9 @@ class MainActivity : ComponentActivity() {
                 val score by vm.score.collectAsStateWithLifecycle()
                 val firstStart by vm.firstStart.state.collectAsStateWithLifecycle()
                 val importUi by vm.imports.ui.collectAsStateWithLifecycle()
-                val garminUi by vm.garmin.ui.collectAsStateWithLifecycle()
+                val garminState by vm.garmin.ui.collectAsStateWithLifecycle()
+                val garminOnServer by vm.garmin.keyOnServer.collectAsStateWithLifecycle()
+                val garminUi = remember(garminState, garminOnServer) { garminState.copy(keyOnServer = garminOnServer) }
                 val garminKey by vm.garmin.keyDialog.collectAsStateWithLifecycle()
                 val myRuns by vm.runs.myRuns.collectAsStateWithLifecycle()
                 val landmarks by vm.landmarks.ui.collectAsStateWithLifecycle()

@@ -43,6 +43,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -60,8 +61,8 @@ private val OwnRowShape = RoundedCornerShape(14.dp)
  * The standings: the current season with all rows, then completed seasons, collapsed until tapped (last month says
  * "provisional" for its first 48 hours). Opened at a past season ([focusSeason], from the season wrap-up), that one
  * starts expanded and scrolled to. The gear in the header opens the settings. Pulling down syncs ([refreshing] while
- * it runs). The current season shows its points over the month as a graph; a row of it opens that player's view on
- * the map ([onOpenPlayer]; my own row mine).
+ * it runs). The current season shows its points over the month as a graph; a tap on a name of it opens that player's
+ * view on the map ([onOpenPlayer]; my own name mine), a tap elsewhere on a row folds it open.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -179,7 +180,17 @@ private fun CurrentSeasonCard(
                 color = colors.ink,
             )
         }
-        season.rows.forEach { row -> StandingRow(row, onClick = { onOpenPlayer(row.owner.id) }) }
+        // Rows start folded; a tap folds one open to show where its points come from
+        var unfolded by rememberSaveable(season.season.key) { mutableStateOf(listOf<String>()) }
+        season.rows.forEach { row ->
+            val id = row.owner.id
+            StandingRow(
+                row,
+                onOpen = { onOpenPlayer(id) },
+                unfolded = id in unfolded,
+                onToggle = { unfolded = if (id in unfolded) unfolded - id else unfolded + id },
+            )
+        }
         Text(
             stringResource(R.string.scoring_rule),
             Modifier.padding(top = 4.dp),
@@ -260,7 +271,16 @@ private fun PastSeasonCard(
             )
         }
         if (expanded) {
-            season.rows.forEach { StandingRow(it) }
+            // Its rows fold open as this month's do
+            var unfolded by rememberSaveable(season.season.key) { mutableStateOf(listOf<String>()) }
+            season.rows.forEach { row ->
+                val id = row.owner.id
+                StandingRow(
+                    row,
+                    unfolded = id in unfolded,
+                    onToggle = { unfolded = if (id in unfolded) unfolded - id else unfolded + id },
+                )
+            }
         } else if (winner != null) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 RankCircle(winner.rank, winner.owner)
@@ -280,51 +300,80 @@ private fun PastSeasonCard(
 }
 
 /**
- * A leaderboard row: rank, name over land, points; my own row is "You" with a border in my colour. With [onClick] (the
- * current season) a tap opens the player's view.
+ * A leaderboard row: rank, name over land, points; my own row is "You" with a border in my colour. With [onOpen] (the
+ * current season) a tap on the name (with its land, at least 48 dp tall) opens the player's view; a tap elsewhere on
+ * the row ([onToggle]) folds it open ([unfolded]) to show where its points come from.
  */
 @Composable
 private fun StandingRow(
     standing: StandingUi,
     modifier: Modifier = Modifier,
-    onClick: (() -> Unit)? = null,
+    onOpen: (() -> Unit)? = null,
+    unfolded: Boolean = false,
+    onToggle: (() -> Unit)? = null,
 ) {
     val colors = LocalGebitesColors.current
     val me = standing.owner.isMe
     val mine = colors.players[standing.owner.colorIndex.mod(colors.players.size)].base
-    Row(
+    val foldState = stringResource(if (unfolded) R.string.standing_unfolded else R.string.standing_folded)
+    Column(
         modifier
             .fillMaxWidth()
             .then(if (me) Modifier.border(2.dp, mine, OwnRowShape) else Modifier)
             .then(
-                if (onClick != null) {
+                if (onToggle != null) {
                     Modifier
                         .heightIn(min = 48.dp)
                         .clip(OwnRowShape)
                         .clickable(
                             role = Role.Button,
-                            onClickLabel = stringResource(R.string.player_open),
-                            onClick = onClick,
-                        )
+                            onClickLabel = stringResource(if (unfolded) R.string.collapse else R.string.expand),
+                            onClick = onToggle,
+                        ).semantics { stateDescription = foldState }
                 } else {
                     Modifier
                 },
             ).padding(8.dp),
-        verticalAlignment = Alignment.CenterVertically,
     ) {
-        RankCircle(standing.rank, standing.owner)
-        Spacer(Modifier.width(10.dp))
-        Column(Modifier.weight(1f)) {
-            Text(
-                ownerName(standing.owner),
-                style = boardText(16.sp, FontWeight.W800),
-                color = colors.ink,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            LandLine(standing)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            RankCircle(standing.rank, standing.owner)
+            Spacer(Modifier.width(10.dp))
+            Column(
+                Modifier.weight(1f).then(
+                    if (onOpen != null) {
+                        Modifier
+                            .heightIn(min = 48.dp)
+                            .clip(RoundedCornerShape(6.dp))
+                            .clickable(
+                                role = Role.Button,
+                                onClickLabel = stringResource(R.string.player_open),
+                                onClick = onOpen,
+                            )
+                    } else {
+                        Modifier
+                    },
+                ),
+                verticalArrangement = Arrangement.Center,
+            ) {
+                Text(
+                    ownerName(standing.owner),
+                    style = boardText(16.sp, FontWeight.W800),
+                    color = colors.ink,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                LandLine(standing)
+            }
+            Points(standing.pointsTenths)
         }
-        Points(standing.pointsTenths)
+        val breakdown = standing.breakdown
+        if (unfolded && breakdown != null) {
+            Column(Modifier.padding(start = 40.dp, top = 4.dp)) {
+                breakdownLines(scoreStrings(), breakdown, standing.pointsTenths).forEach {
+                    Text(it, style = boardText(12.sp, FontWeight.W700), color = colors.inkSecondary)
+                }
+            }
+        }
     }
 }
 

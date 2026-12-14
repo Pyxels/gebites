@@ -18,7 +18,7 @@
         <item quantity="other">Ends in %d days</item>
     </plurals>
     <string name="season_ends_today">Ends today</string>
-    <string name="scoring_rule">1 point per hectare per day, counted every minute. Points reset each month, land stays.</string>
+    <string name="scoring_rule">1 point per hectare per day, less as land ages, counted every minute. Points reset each month, land stays.</string>
     <string name="past_seasons">Past seasons</string>
     <string name="past_seasons_empty">Finished months show up here.</string>
     <string name="season_provisional">Provisional until %1$s: disputes, joins and deleted runs can still change it.</string>
@@ -490,4 +490,21 @@
     <string name="history_slider">Time shown</string>
     <string name="history_previous_change">Previous change</string>
     <string name="history_next_change">Next change</string>
+
+    <!-- Aging and the bonuses (rules 30 to 32): the land story, a run's facts and a leaderboard row folded open -->
+    <string name="aging_since">Aging: %1$d %% since %2$s</string>
+    <string name="aging_next">%1$s · %2$d %% from %3$s</string>
+    <plurals name="group_bonus_runners">
+        <item quantity="one">Group bonus +%1$d %% · %2$d runner</item>
+        <item quantity="other">Group bonus +%1$d %% · %2$d runners</item>
+    </plurals>
+    <string name="steal_bonus">Steal bonus +%1$s</string>
+    <string name="steal_bonus_from">Steal bonus +%1$s from %2$s</string>
+    <string name="breakdown_land">Land %1$s</string>
+    <string name="breakdown_land_aged">Land %1$s · aging −%2$s</string>
+    <string name="breakdown_group">Group bonus %1$s</string>
+    <string name="breakdown_steal">Steal bonus %1$s</string>
+    <string name="breakdown_landmarks">Landmarks %1$s</string>
+    <string name="standing_folded">Folded</string>
+    <string name="standing_unfolded">Unfolded</string>
 </resources>

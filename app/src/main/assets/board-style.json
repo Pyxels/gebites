@@ -466,6 +466,45 @@
       }
     },
     {
+      "id": "territory-aging",
+      "type": "fill",
+      "source": "territory",
+      "filter": [
+        "<",
+        [
+          "to-number",
+          [
+            "get",
+            "aging"
+          ],
+          100
+        ],
+        100
+      ],
+      "paint": {
+        "fill-color": "#FFFFFF",
+        "fill-opacity": [
+          "match",
+          [
+            "to-number",
+            [
+              "get",
+              "aging"
+            ],
+            100
+          ],
+          75,
+          0.08,
+          50,
+          0.16,
+          25,
+          0.24,
+          0.32
+        ],
+        "fill-antialias": false
+      }
+    },
+    {
       "id": "territory-line",
       "type": "line",
       "source": "territory",

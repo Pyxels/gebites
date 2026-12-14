@@ -10,6 +10,7 @@ import de.gebites.app.sync.SyncData
 import de.gebites.app.sync.pending
 import de.gebites.app.ui.map.EMPTY_COLLECTION
 import de.gebites.app.ui.map.LandmarkRender
+import de.gebites.app.ui.map.MapLandsMemo
 import de.gebites.app.ui.map.RunsRender
 import de.gebites.app.ui.map.TerritoryRender
 import de.gebites.app.ui.map.lostFeatures
@@ -23,18 +24,26 @@ import de.gebites.core.geo.GeoCodec
 import de.gebites.core.loop.LoopClosing
 import de.gebites.core.loop.LoopDetector
 import de.gebites.core.loop.RunClosing
+import de.gebites.core.territory.Territory
+import de.gebites.core.territory.agingStepsOf
+import de.gebites.core.territory.nextAgingStepMs
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.transformLatest
 import kotlinx.coroutines.withContext
 import org.locationtech.jts.geom.MultiPolygon
 import java.util.concurrent.ConcurrentHashMap
@@ -138,6 +147,38 @@ internal fun sameLines(
     b: List<RunMeta>,
 ): Boolean = a.size == b.size && a.indices.all { DisplayLine.same(a[it], b[it]) }
 
+/** The land is drawn again this long after a piece of it stepped down, so the new minute has begun. */
+private const val AGING_SLACK_MS = 1_000L
+
+/** The land's age is looked at again after at most this long, so a clock put forward or back shows within it. */
+private const val AGING_MAX_WAIT_MS = 60 * 60_000L
+
+/**
+ * [render] of [territory] aged as of now, and again whenever a piece of it steps down (rule 30): only when what a piece
+ * earns changed, so a clock put back by a minute draws nothing new. It waits for the next step, but at most
+ * [AGING_MAX_WAIT_MS] at a time ([wait]: `delay`, or a test's), so a step missed while the phone slept or a clock put
+ * back shows within that.
+ */
+internal fun <T> agingRenders(
+    territory: Territory,
+    clock: () -> Long,
+    wait: suspend (Long) -> Unit = { delay(it) },
+    render: (Long) -> T,
+): Flow<T> =
+    flow {
+        var drawn: List<Int>? = null
+        while (true) {
+            val now = clock()
+            val steps = agingStepsOf(territory, now)
+            if (steps != drawn) {
+                emit(render(now))
+                drawn = steps
+            }
+            val next = nextAgingStepMs(territory, now)
+            wait(if (next == null) AGING_MAX_WAIT_MS else (next - now + AGING_SLACK_MS).coerceIn(1, AGING_MAX_WAIT_MS))
+        }
+    }
+
 /** A run whose closing could not be worked out: no line, nothing to offer. */
 private val NO_CLOSING = RunClosing(emptyList(), null, emptyList())
 
@@ -171,6 +212,7 @@ class BoardData(
     private val lastMapRuns = LastGood<List<RunMeta>>()
     private val lastRunsRender = LastGood<RunsRender>()
     private val renderVersion = AtomicLong()
+    private val landsMemo = MapLandsMemo()
 
     /** The next version of a render (the map redraws a new one). */
     fun nextVersion(): Long = renderVersion.incrementAndGet()
@@ -183,17 +225,26 @@ class BoardData(
             Owners(players, me?.let { PlayerDto(it.playerId, it.name, it.colorIndex) })
         }.stateIn(scope, SharingStarted.Eagerly, Owners.EMPTY)
 
-    /** The land for the map; the empty render (version below 1) until the claim log is loaded. */
+    /**
+     * The land for the map, aged as of now and drawn again whenever a piece of it steps down (rule 30); the empty
+     * render (version below 1) until the claim log is loaded.
+     */
+    @OptIn(ExperimentalCoroutinesApi::class)
     val territory: StateFlow<TerritoryRender> =
-        combine(claimLog, owners, loaded) { state, owners, ready ->
-            if (ready) {
-                lastTerritory.of("Territory", { TerritoryRender.EMPTY }) {
-                    TerritoryRender.of(state.territory, owners, nextVersion())
+        combine(claimLog, owners, loaded) { state, owners, ready -> Triple(state, owners, ready) }
+            .transformLatest { (state, owners, ready) ->
+                if (!ready) {
+                    emit(TerritoryRender.EMPTY)
+                    return@transformLatest
                 }
-            } else {
-                TerritoryRender.EMPTY
-            }
-        }.flowOn(Dispatchers.Default)
+                emitAll(
+                    agingRenders(state.territory, clock) { now ->
+                        lastTerritory.of("Territory", { TerritoryRender.EMPTY }) {
+                            TerritoryRender.of(state.territory, owners, nextVersion(), now, landsMemo)
+                        }
+                    },
+                )
+            }.flowOn(Dispatchers.Default)
             .stateIn(scope, SharingStarted.Eagerly, TerritoryRender.EMPTY)
 
     /** The landmarks as of the last sync, for history (pending and expired proposals among them). */

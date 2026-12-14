@@ -89,6 +89,7 @@ fun LandStoryCard(
             )
         }
         RunLine(story.run, onOpenRun)
+        EarningLines(story)
         if (story.previous.isNotEmpty()) {
             Text(
                 stringResource(R.string.land_before),
@@ -144,6 +145,26 @@ private fun RunLine(
                 Text(stringResource(R.string.open_run), style = MaterialTheme.typography.labelLarge)
             }
         }
+    }
+}
+
+/**
+ * What the land earns (rules 30 to 32): "Aging: 75 % since Jan 6 · 50 % from Feb 5", "Group bonus +10 % · 3 runners"
+ * and "Steal bonus +12 from Ann", each when there is something to say.
+ */
+@Composable
+private fun EarningLines(story: LandStoryUi) {
+    val colors = LocalGebitesColors.current
+    val s = scoreStrings()
+    val lines =
+        listOfNotNull(
+            story.aging?.let { agingText(s, it, System.currentTimeMillis(), shownMs = story.shownMs) },
+            groupBonusText(s, story.groupBonusPercent, story.runners),
+            stealBonusText(s, story.stealPoints, story.stealFrom),
+        )
+    if (lines.isEmpty()) return
+    Column(Modifier.padding(end = 10.dp)) {
+        lines.forEach { Text(it, style = MaterialTheme.typography.bodyMedium, color = colors.inkSecondary) }
     }
 }
 

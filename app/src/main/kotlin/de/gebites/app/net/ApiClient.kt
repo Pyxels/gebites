@@ -11,6 +11,8 @@ import de.gebites.core.api.DeviceDto
 import de.gebites.core.api.ErrorDto
 import de.gebites.core.api.FeedbackResult
 import de.gebites.core.api.FeedbackUpload
+import de.gebites.core.api.GarminPhoneRequest
+import de.gebites.core.api.GarminStateDto
 import de.gebites.core.api.JoinProposal
 import de.gebites.core.api.JoinRequestDto
 import de.gebites.core.api.LandmarkDto
@@ -148,6 +150,19 @@ interface GebitesApi {
      * not have it).
      */
     fun pairingCode(): PairingCodeDto = throw ApiError.Http(404, "not_found")
+
+    /**
+     * Garmin on the server (rules 26 to 29): where my key is. A server without it answers 404 (the default, so fakes
+     * need not have it).
+     */
+    fun garminState(): GarminStateDto = throw ApiError.Http(404, "not_found")
+
+    /**
+     * Tells the server whether this phone [holds] a Garmin key (rule 27): 409 `garmin_on_server` for `true` while the
+     * server holds my key, 409 `garmin_busy` while my Garmin is busy (try again). A server without Garmin answers 404
+     * (the default, so fakes need not have it).
+     */
+    fun garminPhone(holds: Boolean): GarminStateDto = throw ApiError.Http(404, "not_found")
 }
 
 /** Why a call failed: no answer ([Network]), or an error answer with its HTTP [Http.status] and API [Http.code]. */
@@ -219,6 +234,16 @@ class ApiClient(
         )
 
     override fun pairingCode(): PairingCodeDto = call("POST", "/me/pairing", ByteArray(0), PairingCodeDto.serializer())
+
+    override fun garminState(): GarminStateDto = call("GET", "/me/garmin", null, GarminStateDto.serializer())
+
+    override fun garminPhone(holds: Boolean): GarminStateDto =
+        call(
+            "POST",
+            "/me/garmin/phone",
+            encode(GarminPhoneRequest.serializer(), GarminPhoneRequest(holds)),
+            GarminStateDto.serializer(),
+        )
 
     override fun uploadRun(u: RunUpload): UploadResult =
         call("POST", "/runs", encode(RunUpload.serializer(), u), UploadResult.serializer())

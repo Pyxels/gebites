@@ -22,6 +22,8 @@
 
     <string name="help_points_title">Points and seasons</string>
     <string name="help_points_text">Every hectare you hold scores 1 point per day, counted to the minute.</string>
+    <string name="help_aging_text" formatted="false">Land earns less as it ages: 100 % of its points for 30 days after the run that claimed it, then 75 %, 50 % and 25 % for 30 days each, and 10 % from then on. Run a loop around it again to make it fresh. Aged land is drawn a little lighter at each step.</string>
+    <string name="help_bonus_text" formatted="false">Shared land earns each runner a group bonus: +5 % with 2 runners, +10 % with 3, +15 % with 4 and +20 % with 5 or more. Taking land from other players pays a steal bonus once, 0.5 points per hectare taken. Tap a row in the standings to see where its points come from.</string>
     <string name="help_seasons_text">Each month is a season. On the 1st everyone starts again at 0 points and the land stays as it is. For 48 hours after a month ends, deleting a run or settling a run together can still change its standings. Then they are final.</string>
 
     <string name="help_together_title">Running together</string>
@@ -32,7 +34,7 @@
     <string name="help_legend_land">Your land is pastel in your colour with a \"You\" badge. Others show their initial.</string>
     <string name="help_legend_shared">Shared land is striped in the owners\' colours.</string>
     <string name="help_legend_lost">A dashed outline in your colour is land you lost in the last 7 days.</string>
-    <string name="help_legend_selected">Tap land and its outline shows in the owner\'s colour, with its story: who holds it, since when, the run that took it and who held it before.</string>
+    <string name="help_legend_selected">Tap land and its outline shows in the owner\'s colour, with its story: who holds it, since when, the run that took it, what it earns and who held it before.</string>
     <string name="help_legend_pending">Pale land with a dashed edge is waiting to upload. It is yours once the run is uploaded.</string>
 
     <string name="help_history_title">History</string>

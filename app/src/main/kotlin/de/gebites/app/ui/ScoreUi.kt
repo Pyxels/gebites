@@ -5,6 +5,7 @@ import de.gebites.core.score.MS_PER_MINUTE
 import de.gebites.core.score.SEASON_ZONE
 import de.gebites.core.score.Scoring
 import de.gebites.core.score.Season
+import de.gebites.core.score.ShownBreakdown
 import de.gebites.core.score.Standings
 import de.gebites.core.score.seasonGraph
 import de.gebites.core.territory.TimelineEntry
@@ -17,7 +18,7 @@ import java.time.temporal.ChronoUnit
 
 /**
  * One leaderboard row as shown; [areaM2] is the land now (current season) or at season end (past season), [bonusM2]
- * the landmark bonus held then.
+ * the landmark bonus held then, and [breakdown] where its points come from, adding up to them (null when not known).
  */
 @Immutable
 data class StandingUi(
@@ -27,6 +28,7 @@ data class StandingUi(
     val pointsTenths: Long,
     val areaM2: Double,
     val bonusM2: Double = 0.0,
+    val breakdown: ShownBreakdown? = null,
 )
 
 /**
@@ -91,7 +93,16 @@ fun buildScoreUi(
     fun Standings.toUi() =
         SeasonUi(
             season,
-            rows.map { StandingUi(it.rank, resolve(it.playerId), it.shownTenths, it.areaM2, it.bonusM2) },
+            rows.map {
+                StandingUi(
+                    it.rank,
+                    resolve(it.playerId),
+                    it.shownTenths,
+                    it.areaM2,
+                    it.bonusM2,
+                    it.breakdown.shown(it.shownTenths),
+                )
+            },
             final,
             provisional,
         )

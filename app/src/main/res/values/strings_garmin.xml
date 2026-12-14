@@ -5,6 +5,9 @@
     <string name="import_error_garmin">Garmin did not answer. Try again later.</string>
     <string name="garmin_title">Garmin Connect</string>
     <string name="garmin_intro">Import runs, walks and hikes from Garmin Connect by themselves, with your own Garmin key.</string>
+    <string name="garmin_on_server">Your Garmin key is on the server</string>
+    <string name="garmin_on_server_note">The server imports your Garmin runs. To keep the key on this phone instead, remove it in the web app\'s settings first.</string>
+    <string name="garmin_on_both">Your Garmin key is on the server and on this phone. Remove one of them.</string>
     <string name="garmin_add_key">Add key</string>
     <string name="garmin_add_new_key">Add a new key</string>
     <string name="garmin_check_now">Check now</string>

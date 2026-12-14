@@ -10,8 +10,12 @@ import de.gebites.core.api.PlayerDto
 import de.gebites.core.geo.Geo
 import de.gebites.core.geo.GeoCodec
 import de.gebites.core.geo.LocalProjection
+import de.gebites.core.score.AGING_AND_BONUSES_FROM_MS
+import de.gebites.core.score.Aging
+import de.gebites.core.score.MS_PER_MINUTE
 import de.gebites.core.territory.OwnerSet
 import de.gebites.core.territory.World
+import de.gebites.core.territory.mapLandsOf
 import org.locationtech.jts.geom.Geometry
 import org.maplibre.geojson.Feature
 import org.maplibre.geojson.LineString
@@ -21,6 +25,8 @@ import kotlin.math.roundToInt
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotEquals
+import kotlin.test.assertNotSame
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class MapGeoJsonTest {
@@ -134,11 +140,47 @@ class MapGeoJsonTest {
                 claimOf(3, squareLoop(50.2, 8.6), playerId = "p2"),
             )
         val territory = World.replay(claims).territory
-        val land = territoryFeatures(territory, owners::resolveGroup).features().orEmpty()
+        val land = territoryFeatures(mapLandsOf(territory, 0L), owners::resolveGroup).features().orEmpty()
         assertEquals(setOf("p1+p2", "p2"), land.map { it.getStringProperty("key") }.toSet())
         val badges = badgeFeatures(territory, owners::resolveGroup, "p1").features().orEmpty()
         assertEquals(setOf("p1+p2", "p2"), badges.map { it.getStringProperty("key") }.toSet())
     }
 
     private fun ownerOf(icon: String): String = icon.removePrefix("badge-").substringBefore("-")
+
+    @Test
+    fun landIsOnePiecePerOwnersAndAgingStep() {
+        val ann = PlayerDto("p1", "Ann", 0)
+        val owners = Owners(listOf(ann), ann)
+        val start = AGING_AND_BONUSES_FROM_MS
+        val step = Aging.STEP_MINUTES * MS_PER_MINUTE
+        // Two loops of mine far apart, the second a step later
+        val claims =
+            listOf(
+                claimOf(1, acceptedAtMs = start),
+                claimOf(2, squareLoop(50.2, 8.6), acceptedAtMs = start + step),
+            )
+        val territory = World.replay(claims).territory
+        val aged = territoryFeatures(mapLandsOf(territory, start + step), owners::resolveGroup).features().orEmpty()
+        assertEquals(listOf(75, 100), aged.map { it.getNumberProperty("aging").toInt() })
+        assertEquals(listOf(1L, 2L), aged.map { it.getNumberProperty("gained").toLong() })
+        // Both at the floor: one piece
+        val old = territoryFeatures(mapLandsOf(territory, start + 10 * step), owners::resolveGroup).features().orEmpty()
+        assertEquals(listOf(10), old.map { it.getNumberProperty("aging").toInt() })
+    }
+
+    @Test
+    fun theMemoUnionsAgainOnlyWhenTheLandOrItsStepsChange() {
+        val start = AGING_AND_BONUSES_FROM_MS
+        val step = Aging.STEP_MINUTES * MS_PER_MINUTE
+        val claims = listOf(claimOf(1, acceptedAtMs = start), claimOf(2, squareLoop(50.2, 8.6), acceptedAtMs = start))
+        val territory = World.replay(claims).territory
+        val memo = MapLandsMemo()
+        val first = memo.of(territory, start + 1)
+        assertSame(first, memo.of(territory, start + 2), "no step changed")
+        assertNotSame(first, memo.of(territory, start + step + 1), "a step changed")
+        val again = memo.of(territory, start + step + 2)
+        val other = World.replay(claims).territory
+        assertNotSame(again, memo.of(other, start + step + 2), "another territory")
+    }
 }

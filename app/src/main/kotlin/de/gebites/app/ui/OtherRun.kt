@@ -105,6 +105,7 @@ fun buildOtherRun(
                 },
             disputedKeeper = story.disputedKeeper?.let(owners::resolve),
             closing = story.closing,
+            stealPoints = story.stealPoints,
         )
     val closeLine = (track as? OtherTrackUi.Loaded)?.track?.closeLine.orEmpty()
     return OtherRunUi(

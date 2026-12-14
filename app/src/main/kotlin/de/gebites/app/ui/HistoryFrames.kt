@@ -128,7 +128,9 @@ internal class HistoryFrames(
             yield()
         }
         last = target
-        val render = TerritoryRender.of(c.snapshot(), target.owners, version())
+        // Aged as of the minute the frame's last claim shows from, as the server's frames are
+        val agedAt = if (target.index > 0) history.shownFrom(target.index - 1) else 0L
+        val render = TerritoryRender.of(c.snapshot(), target.owners, version(), agedAt)
         val lm = target.landmarks
         val shown = target.shown.toSet()
         val landmarks =

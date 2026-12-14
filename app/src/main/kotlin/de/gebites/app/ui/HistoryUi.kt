@@ -111,5 +111,16 @@ fun historyStrip(
     playerIds: Set<String> = emptySet(),
 ): List<StandingUi> {
     val rows = historyStandings(timeline, atMs, meId, playerIds)
-    return stripOf(rows.map { StandingUi(it.rank, resolve(it.playerId), it.shownTenths, it.areaM2, it.bonusM2) }, meId)
+    val standings =
+        rows.map {
+            StandingUi(
+                it.rank,
+                resolve(it.playerId),
+                it.shownTenths,
+                it.areaM2,
+                it.bonusM2,
+                it.breakdown.shown(it.shownTenths),
+            )
+        }
+    return stripOf(standings, meId)
 }

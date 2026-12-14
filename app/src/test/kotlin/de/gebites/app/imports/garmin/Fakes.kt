@@ -1,5 +1,20 @@
 package de.gebites.app.imports.garmin
 
+import de.gebites.app.net.ApiError
+import de.gebites.app.net.GebitesApi
+import de.gebites.core.api.ClaimDto
+import de.gebites.core.api.ColorUsageDto
+import de.gebites.core.api.DeleteRunResult
+import de.gebites.core.api.GarminErrors
+import de.gebites.core.api.GarminPlace
+import de.gebites.core.api.GarminStateDto
+import de.gebites.core.api.JoinRequestDto
+import de.gebites.core.api.LinkEventDto
+import de.gebites.core.api.PlayerDto
+import de.gebites.core.api.RegisterRequest
+import de.gebites.core.api.RegisterResponse
+import de.gebites.core.api.RunUpload
+import de.gebites.core.api.UploadResult
 import de.gebites.core.garmin.GarminActivity
 import de.gebites.core.garmin.GarminApi
 import de.gebites.core.garmin.GarminError
@@ -95,4 +110,76 @@ class FakeGarminApi : GarminApi {
         }
         return fits[activityId]?.invoke() ?: throw GarminError.Server(404)
     }
+}
+
+/**
+ * A [GebitesApi] that knows only Garmin on the server: where my key is ([place]) and what the phone said ([reports]).
+ * [answers] are thrown (an error) or taken (null) by the next reports, one each, before the place answers.
+ */
+class FakeGarminServer : GebitesApi {
+    var place = GarminPlace.NONE
+    val reports = ArrayList<Boolean>()
+    val answers = ArrayDeque<ApiError?>()
+    var stateCalls = 0
+    var stateError: ApiError? = null
+
+    override fun garminPhone(holds: Boolean): GarminStateDto {
+        reports += holds
+        answers.removeFirstOrNull()?.let { throw it }
+        if (holds && place == GarminPlace.SERVER) throw ApiError.Http(409, GarminErrors.ON_SERVER)
+        place =
+            if (holds) {
+                GarminPlace.PHONE
+            } else if (place == GarminPlace.PHONE) {
+                GarminPlace.NONE
+            } else {
+                place
+            }
+        return GarminStateDto(offered = true, place = place)
+    }
+
+    override fun garminState(): GarminStateDto {
+        stateCalls++
+        stateError?.let { throw it }
+        return GarminStateDto(offered = true, place = place)
+    }
+
+    override fun health() = unused()
+
+    override fun colors(): ColorUsageDto = unused()
+
+    override fun players(): List<PlayerDto> = unused()
+
+    override fun register(r: RegisterRequest): RegisterResponse = unused()
+
+    override fun uploadRun(u: RunUpload): UploadResult = unused()
+
+    override fun setColor(colorIndex: Int): PlayerDto = unused()
+
+    override fun claims(
+        after: Long,
+        limit: Int,
+    ): List<ClaimDto> = unused()
+
+    override fun links(
+        after: Long,
+        limit: Int,
+    ): List<LinkEventDto> = unused()
+
+    override fun voidLink(claimSeq: Long): LinkEventDto = unused()
+
+    override fun joinRequests(): List<JoinRequestDto> = unused()
+
+    override fun proposeJoin(
+        fromClaimSeq: Long,
+        toClaimSeq: Long,
+    ): JoinRequestDto = unused()
+
+    override fun acceptJoin(id: String): LinkEventDto = unused()
+
+    override fun declineJoin(id: String): JoinRequestDto = unused()
+
+    override fun deleteRun(runId: String): DeleteRunResult = unused()
+
+    private fun unused(): Nothing = throw UnsupportedOperationException("not a Garmin call")
 }

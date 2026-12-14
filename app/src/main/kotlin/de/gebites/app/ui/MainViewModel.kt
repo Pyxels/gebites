@@ -11,6 +11,7 @@ import de.gebites.app.account.Identity
 import de.gebites.app.account.IdentityStore
 import de.gebites.app.imports.HealthReader
 import de.gebites.app.imports.RunImporter
+import de.gebites.app.imports.garmin.GarminKeyPlace
 import de.gebites.app.imports.garmin.GarminSync
 import de.gebites.app.net.GebitesApi
 import de.gebites.app.run.ClaimLog
@@ -79,6 +80,8 @@ class MainViewModel(
     deviceLabel: String = DeviceLimits.DEFAULT_LABEL,
     /** Whether the claim log, the sync file and the runs are loaded from disk (false at first after a cold start). */
     loaded: Flow<Boolean> = flowOf(true),
+    /** Where my Garmin key is (rule 27); null tells the server nothing (tests). */
+    garminPlace: GarminKeyPlace? = null,
 ) : ViewModel() {
     private val scope = viewModelScope
     private val claims = claimLog.state
@@ -111,6 +114,8 @@ class MainViewModel(
             historyView.frame,
             historyView.shown,
             canTap = { ui.value.screen.let { it == Screen.Map || it == Screen.History } },
+            clock = clock,
+            historyAt = historyView.at,
         )
 
     /** The run tracks the player view and the detail of another player's run draw, loaded on demand. */
@@ -250,7 +255,7 @@ class MainViewModel(
 
     /** The Garmin section of the settings; runs Check now imported upload with the next sync. */
     val garmin =
-        GarminController(scope, garminSync) { imported ->
+        GarminController(scope, garminSync, garminPlace) { imported ->
             sync.requestSync()
             messages.show(UiMessage.GarminImported(imported.size, imported.last().distanceM))
         }
@@ -512,6 +517,7 @@ class MainViewModel(
                         notificationsDecided = { graph.notificationAsk.decided.value },
                         decideNotifications = graph.notificationAsk::decide,
                         deviceLabel = graph.deviceLabel,
+                        garminPlace = graph.garminPlace,
                         loaded =
                             flow {
                                 emit(false)

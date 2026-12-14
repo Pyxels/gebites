@@ -105,6 +105,12 @@ object GroupBonus {
 
     /** The bonus in percent for land with [coOwners] owners: 0 for solo land. */
     fun percent(coOwners: Int): Int = ((coOwners - 1) * PERCENT_PER_CO_OWNER).coerceIn(0, MAX_PERCENT)
+
+    /** The bonus land with [coOwners] owners earns at [atMs]: none before [AGING_AND_BONUSES_FROM_MS]. */
+    fun paidPercent(
+        coOwners: Int,
+        atMs: Long,
+    ): Int = if (atMs < AGING_AND_BONUSES_FROM_MS) 0 else percent(coOwners)
 }
 
 /**
@@ -116,6 +122,12 @@ object StealBonus {
 
     /** The points taking [m2] pays. */
     fun points(m2: Double): Double = m2 / M2_PER_HECTARE * POINTS_PER_HECTARE
+
+    /** The points a claim accepted at [acceptedAtMs] that took [m2] paid: none before [AGING_AND_BONUSES_FROM_MS]. */
+    fun paidPoints(
+        m2: Double,
+        acceptedAtMs: Long,
+    ): Double = if (acceptedAtMs < AGING_AND_BONUSES_FROM_MS) 0.0 else points(m2)
 }
 
 /**

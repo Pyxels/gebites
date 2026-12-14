@@ -4,6 +4,7 @@ import de.gebites.core.landmark.LANDMARK_HA
 import de.gebites.core.landmark.LANDMARK_M2
 import de.gebites.core.score.Scoring
 import de.gebites.core.score.Season
+import de.gebites.core.score.ShownBreakdown
 import de.gebites.core.score.shownTenths
 import de.gebites.core.territory.TimelineEntry
 import java.time.Instant
@@ -37,7 +38,10 @@ class ScoreUiTest {
     @Test
     fun emptyTimelineShowsMeWithZero() {
         val score = buildScoreUi(emptyList(), 1_796_000_000_000, "me", ::owner)
-        assertEquals(listOf(StandingUi(1, owner("me"), 0, 0.0)), score.current.rows)
+        assertEquals(
+            listOf(StandingUi(1, owner("me"), 0, 0.0, breakdown = ShownBreakdown(0, 0, 0, 0, 0))),
+            score.current.rows,
+        )
         assertEquals(score.current.rows, score.strip)
         assertTrue(score.history.isEmpty())
     }

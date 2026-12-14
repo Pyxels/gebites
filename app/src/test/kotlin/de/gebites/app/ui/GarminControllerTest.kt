@@ -4,10 +4,13 @@ import de.gebites.app.imports.ImportResult
 import de.gebites.app.imports.RunImporter
 import de.gebites.app.imports.garmin.FakeBox
 import de.gebites.app.imports.garmin.FakeGarminApi
+import de.gebites.app.imports.garmin.FakeGarminServer
+import de.gebites.app.imports.garmin.GarminKeyPlace
 import de.gebites.app.imports.garmin.GarminOutcome
 import de.gebites.app.imports.garmin.GarminSecrets
 import de.gebites.app.imports.garmin.GarminStateStore
 import de.gebites.app.imports.garmin.GarminSync
+import de.gebites.app.imports.garmin.GarminTrigger
 import de.gebites.app.imports.garmin.MapStore
 import de.gebites.app.imports.garmin.SetKeyResult
 import de.gebites.app.imports.garmin.endingAt
@@ -19,6 +22,7 @@ import de.gebites.app.run.Tombstones
 import de.gebites.app.run.claimOf
 import de.gebites.app.run.squareLoop
 import de.gebites.core.RecordedRun
+import de.gebites.core.api.GarminPlace
 import de.gebites.core.garmin.GarminActivity
 import de.gebites.core.garmin.GarminActivityType
 import de.gebites.core.garmin.GarminError
@@ -28,6 +32,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.yield
 import org.junit.Rule
 import org.junit.rules.TemporaryFolder
 import java.time.Instant
@@ -78,8 +83,101 @@ class GarminControllerTest {
         )
     }
 
-    private fun CoroutineScope.controller(imported: MutableList<RecordedRun>) =
-        GarminController(this, garmin) { imported += it }
+    private fun CoroutineScope.controller(
+        imported: MutableList<RecordedRun>,
+        place: GarminKeyPlace? = null,
+    ) = GarminController(this, garmin, place) { imported += it }
+
+    private val server = FakeGarminServer()
+
+    private val place by lazy {
+        GarminKeyPlace(
+            MapStore(),
+            server = { server },
+            hasKey = { garmin.ui.value.hasKey },
+            account = { "me" },
+            clock = { now },
+            io = Dispatchers.Unconfined,
+            wait = {},
+        )
+    }
+
+    @Test
+    fun aSavedKeyAndItsRemovalAreToldToTheServer() =
+        runBlocking {
+            val c = controller(mutableListOf(), place)
+            c.openKeyDialog()
+            c.saveKey("good")
+            withTimeout(10_000) { c.ui.first { it.hasKey } }
+            withTimeout(10_000) { c.keyDialog.first { it == null } }
+            assertEquals(listOf(true), server.reports)
+            c.removeKey()
+            withTimeout(10_000) { c.ui.first { !it.hasKey } }
+            withTimeout(10_000) { while (server.reports.size < 2) yield() }
+            assertEquals(listOf(true, false), server.reports)
+            assertFalse(c.keyOnServer.value)
+        }
+
+    @Test
+    fun aRefusedKeyIsTakenBackOnTheServer() =
+        runBlocking {
+            val c = controller(mutableListOf(), place)
+            c.openKeyDialog()
+            api.tokens.addLast { throw GarminError.KeyRejected(401) }
+            c.saveKey("bad")
+            withTimeout(10_000) { c.keyDialog.first { it?.error != null } }
+            assertEquals(listOf(true, false), server.reports)
+            // Not even a key: the server hears nothing
+            c.saveKey("")
+            withTimeout(10_000) { c.keyDialog.first { it?.error == SetKeyResult.Invalid } }
+            assertEquals(2, server.reports.size)
+        }
+
+    @Test
+    fun aKeyOnBothStopsThePhonesChecks() =
+        runBlocking {
+            var onBoth = false
+            val g =
+                GarminSync(
+                    api,
+                    GarminSecrets(MapStore(), FakeBox()),
+                    GarminStateStore(tmp.newFolder()),
+                    importer,
+                    { runStore.runs.value },
+                    { false },
+                    { "p1" },
+                    { now },
+                    Dispatchers.Unconfined,
+                    blocked = { onBoth },
+                )
+            api.list = { listOf(activity(1)) }
+            assertEquals(SetKeyResult.Saved, g.setKey("good"))
+            onBoth = true
+            assertTrue(g.check(GarminTrigger.Manual).imported.isEmpty())
+            assertEquals(0, api.listCalls)
+            // The server's key went: the phone checks again
+            onBoth = false
+            assertEquals(1, g.check(GarminTrigger.Manual).imported.size)
+        }
+
+    @Test
+    fun noKeyOnThePhoneWhileTheServerHoldsMine() =
+        runBlocking {
+            server.place = GarminPlace.SERVER
+            val c = controller(mutableListOf(), place)
+            c.openKeyDialog()
+            c.saveKey("good")
+            withTimeout(10_000) { c.keyOnServer.first { it } }
+            withTimeout(10_000) { c.keyDialog.first { it == null } }
+            // Nothing stored, Garmin never asked
+            assertFalse(c.ui.value.hasKey)
+            assertEquals(0, api.tokenCalls)
+            // The key went from the server: opening the settings finds out
+            server.place = GarminPlace.NONE
+            c.refresh()
+            withTimeout(10_000) { c.keyOnServer.first { !it } }
+            Unit
+        }
 
     @Test
     fun aRefusedKeyStaysInTheDialog() =

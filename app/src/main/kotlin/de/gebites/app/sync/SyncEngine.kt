@@ -241,6 +241,8 @@ class SyncEngine(
     private val appVersion: AppVersion? = null,
     /** Gives up the points of old runs the server holds, after each sync that got through; null never (tests). */
     private val oldRuns: OldRunPoints? = null,
+    /** Last in each sync that got through, on its thread: what else the server should hear (the Garmin key's place). */
+    private val afterSync: (() -> Unit)? = null,
     /** True while the app is on screen: land taken then shows in the app ([takenWhileOpen]), not as a notification. */
     private val isForeground: () -> Boolean = { false },
 ) {
@@ -417,6 +419,7 @@ class SyncEngine(
             }
             // Last: what is fetched here is never what the sync is for
             dropOldPoints(api, me.playerId)
+            afterSyncQuietly()
         } catch (e: ApiError) {
             if (e is ApiError.Http && e.status == UNAUTHORIZED) {
                 mutableStatus.value = SyncStatus.Unauthorized
@@ -436,6 +439,17 @@ class SyncEngine(
             if (mutableStatus.value == SyncStatus.Running) mutableStatus.value = SyncStatus.Idle
             // What this sync brought, also when it failed half way, is kept for the next start (it never throws)
             claimLog.saveSnapshot()
+        }
+    }
+
+    /** [afterSync]; its failures are its own and never fail the sync. */
+    private fun afterSyncQuietly() {
+        try {
+            afterSync?.invoke()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: RuntimeException) {
+            warn("After the sync", e)
         }
     }
 

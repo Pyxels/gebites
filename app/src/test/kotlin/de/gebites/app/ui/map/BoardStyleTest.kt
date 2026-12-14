@@ -60,6 +60,7 @@ class BoardStyleTest {
             listOf(
                 "territory-fill",
                 "territory-stripes",
+                "territory-aging",
                 "badges",
                 "landmarks",
                 "runs-line",
@@ -172,6 +173,7 @@ class BoardStyleTest {
                 "zoom",
                 "literal",
                 "to-string",
+                "to-number",
                 "to-boolean",
                 "concat",
                 "geometry-type",

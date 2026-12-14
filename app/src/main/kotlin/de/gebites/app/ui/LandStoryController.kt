@@ -12,6 +12,14 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOn
 import org.locationtech.jts.geom.MultiPolygon
 
+/** What the land story takes from history and the runs waiting: see [LandStoryController.story]. */
+private data class StorySources(
+    val pending: List<Pair<RunInfo, MultiPolygon>>,
+    val frame: HistoryFrame?,
+    val open: Boolean,
+    val at: Long,
+)
+
 /** A tapped point on the map. */
 private data class LngLat(
     val lon: Double,
@@ -29,6 +37,10 @@ class LandStoryController(
     pendingClaims: Flow<List<Pair<RunInfo, MultiPolygon>>>,
     historyFrame: StateFlow<HistoryFrame?>,
     historyShown: StateFlow<Boolean>,
+    /** Now, for the age of the land tapped (rule 30). */
+    private val clock: () -> Long = System::currentTimeMillis,
+    /** The time history shows (its land story tells no next aging step before it). */
+    historyAt: StateFlow<Long> = MutableStateFlow(0L),
     /** Taps count only on the Map and History screens (taps can reach the map under other screens). */
     private val canTap: () -> Boolean,
 ) {
@@ -64,8 +76,8 @@ class LandStoryController(
             claimLog,
             owners,
             runs,
-            combine(pendingClaims, historyFrame, historyShown, ::Triple),
-        ) { tap, claims, owners, runs, (pending, shownFrame, open) ->
+            combine(pendingClaims, historyFrame, historyShown, historyAt) { p, f, o, at -> StorySources(p, f, o, at) },
+        ) { tap, claims, owners, runs, (pending, shownFrame, open, shownAt) ->
             tap ?: return@combine null
             // A frame is used only while history shows; its claims may briefly be older than [claims] after a sync
             // (the next frame follows within a frame gap), which only shows in names and areas looked up by seq
@@ -75,10 +87,14 @@ class LandStoryController(
                     if (frame != null) {
                         // In history: the story up to the time shown, on the land shown
                         val holdings = frame.history.pointHistory(tap.lon, tap.lat, frame.index)
-                        buildLandStory(holdings, claims, runs, owners, frame.render.territory, tap.lon, tap.lat)
+                        val territory = frame.render.territory
+                        val agedAt = frame.render.agedAtMs
+                        buildLandStory(holdings, claims, runs, owners, territory, tap.lon, tap.lat, atMs = agedAt)
+                            ?.copy(shownMs = shownAt)
                     } else {
                         val holdings = claims.history.pointHistory(tap.lon, tap.lat)
-                        buildLandStory(holdings, claims, runs, owners, claims.territory, tap.lon, tap.lat, pending)
+                        val territory = claims.territory
+                        buildLandStory(holdings, claims, runs, owners, territory, tap.lon, tap.lat, pending, clock())
                     }
                 }
             if (story == null) tapped.compareAndSet(tap, null)

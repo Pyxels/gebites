@@ -1440,9 +1440,9 @@ class GameService(
                             },
                         closedM2 = closing?.let { world.effects[it.seq]?.claimM2 } ?: 0.0,
                         stealPoints =
-                            StealBonus.points(
-                                listOfNotNull(own, closing).sumOf { world.effects[it.seq]?.stolenM2 ?: 0.0 },
-                            ),
+                            listOfNotNull(own, closing).sumOf {
+                                StealBonus.paidPoints(world.effects[it.seq]?.stolenM2 ?: 0.0, it.acceptedAtMs)
+                            },
                     )
                 }
             tag to MyViewDto(runs.sortedByDescending { it.seq })

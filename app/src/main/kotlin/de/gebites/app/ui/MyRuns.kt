@@ -19,6 +19,7 @@ import de.gebites.core.loop.LoopClosing
 import de.gebites.core.loop.LoopTracker
 import de.gebites.core.loop.RunClosing
 import de.gebites.core.score.Season
+import de.gebites.core.score.StealBonus
 import de.gebites.core.story.ClosingFacts
 import de.gebites.core.story.disputedKeeper
 import de.gebites.core.story.disputesOf
@@ -275,6 +276,11 @@ data class RunClaimFacts(
      * count it in (it never overlaps the run's own claim, so the sums are exact).
      */
     val closing: ClosingFactsUi? = null,
+    /**
+     * The steal bonus the run paid (rule 32), its closing by hand included: points for the land it took. Null while
+     * the claim log does not have its claims (not shown then).
+     */
+    val stealPoints: Double? = null,
 ) {
     /** The part of the claim that was yours already: land taken from others is part of the gain. */
     val alreadyOwnedM2: Double get() = (claimM2 - gainedM2).coerceAtLeast(0.0)
@@ -298,6 +304,13 @@ fun runClaimFacts(
     val claimM2 = (effect?.claimM2 ?: result?.claimM2 ?: preview?.claimM2 ?: 0.0) + (closing?.claimM2 ?: 0.0)
     val gainedM2 = (effect?.gainedM2 ?: result?.gainedM2 ?: preview?.gainedM2 ?: 0.0) + (closing?.gainedM2 ?: 0.0)
     val takenFrom = withClosingTaken(effect?.takenFrom ?: result?.takenFrom ?: preview?.takenFrom.orEmpty(), closing)
+    // The steal bonus as the log counts it, its claims' alone (a preview cannot know the run's partners)
+    val stealPoints =
+        listOfNotNull(seq, closing?.seq)
+            .takeIf { it.isNotEmpty() }
+            ?.map { s -> claims.effects[s]?.let { e -> claims.claimsBySeq[s]?.let { c -> e to c } } }
+            ?.takeIf { parts -> parts.all { it != null } }
+            ?.sumOf { part -> part!!.let { (e, c) -> StealBonus.paidPoints(e.stolenM2, c.acceptedAtMs) } }
     val group = if (effect != null && seq != null) groupOf(claims, seq) else null
     val joint = if (group != null) group.size > 1 else result?.jointWith != null
     val me = effect?.playerId ?: owners.meId
@@ -336,6 +349,7 @@ fun runClaimFacts(
         askJoinSeq = seq?.takeIf { !joint && effect != null && seasonOpen(claims, it, nowMs) },
         outgoingJoins = outgoing,
         closing = closing,
+        stealPoints = stealPoints,
     )
 }
 

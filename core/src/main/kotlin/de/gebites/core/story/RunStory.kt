@@ -128,7 +128,7 @@ fun runStoryOf(
         closing = closing,
         claims = counted,
         group = group,
-        stealPoints = StealBonus.points(counted.sumOf { claims.effects[it.seq]?.stolenM2 ?: 0.0 }),
+        stealPoints = counted.sumOf { StealBonus.paidPoints(claims.effects[it.seq]?.stolenM2 ?: 0.0, it.acceptedAtMs) },
     )
 }
 

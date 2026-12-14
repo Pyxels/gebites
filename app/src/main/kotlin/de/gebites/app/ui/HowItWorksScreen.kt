@@ -79,6 +79,8 @@ fun HowItWorksScreen(
             }
             HelpSection(R.string.help_points_title) {
                 HelpText(R.string.help_points_text)
+                HelpText(R.string.help_aging_text)
+                HelpText(R.string.help_bonus_text)
                 HelpText(R.string.help_seasons_text)
             }
             HelpSection(R.string.help_together_title) {

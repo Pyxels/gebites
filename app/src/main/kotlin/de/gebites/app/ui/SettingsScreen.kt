@@ -156,13 +156,38 @@ fun SettingsScreen(
                     }
                 }
                 SettingsSection(stringResource(R.string.garmin_title)) {
-                    Text(
-                        garminStatusText(garmin),
-                        Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 8.dp),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = if (garmin.hasKey) colors.ink else colors.inkSecondary,
-                    )
-                    if (!garmin.hasKey || garmin.status == GarminStatus.KeyRejected) {
+                    // The server holds my key (rule 27): the phone keeps none of its own
+                    val onServer = garmin.keyOnServer && !garmin.hasKey
+                    if (onServer) {
+                        Text(
+                            stringResource(R.string.garmin_on_server),
+                            Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = colors.ink,
+                        )
+                        Text(
+                            stringResource(R.string.garmin_on_server_note),
+                            Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 14.dp),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = colors.inkSecondary,
+                        )
+                    } else if (garmin.keyOnServer) {
+                        // On both: no checks here until one of them goes
+                        Text(
+                            stringResource(R.string.garmin_on_both),
+                            Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 8.dp),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = colors.ink,
+                        )
+                    } else {
+                        Text(
+                            garminStatusText(garmin),
+                            Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 8.dp),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = if (garmin.hasKey) colors.ink else colors.inkSecondary,
+                        )
+                    }
+                    if (!garmin.keyOnServer && (!garmin.hasKey || garmin.status == GarminStatus.KeyRejected)) {
                         PrimaryPillButton(
                             stringResource(if (garmin.hasKey) R.string.garmin_add_new_key else R.string.garmin_add_key),
                             onClick = actions.onAddGarminKey,
@@ -171,7 +196,7 @@ fun SettingsScreen(
                         )
                     }
                     if (garmin.hasKey) {
-                        if (garmin.status != GarminStatus.KeyRejected) {
+                        if (garmin.status != GarminStatus.KeyRejected && !garmin.keyOnServer) {
                             SettingsDivider()
                             SettingsActionRow(
                                 stringResource(R.string.garmin_check_now),
