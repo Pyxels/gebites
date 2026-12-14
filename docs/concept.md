@@ -696,11 +696,14 @@ Light theme only, direction "Board": the map reads like a friendly board game.
 - Land: opaque pastel fill in the owner's color with a thick white rounded
   border, a thin line in the owner's color along its middle (where two lands
   meet, the newer claim's line is on top), and a round owner badge (initial,
-  or "You") in the middle. Each claim's land is its own piece with its own
-  border, also where it meets older land of the same owner, so fresh land
-  inside an aged loop stands apart; a piece under 0.1 ha (a strip left by
-  re-running the same loop) draws as part of the owner's land next to it,
-  and scores with its own age all the same. Badges stay one per connected
+  or "You") in the middle. Land of the same owner (or the same co-owners)
+  shows as one piece, except where its claims are in different aging steps
+  (rule 30): there a border keeps them apart, so a fresh loop inside an aged
+  one stands out, and the border comes and goes as the steps change. A tap
+  still opens the story of the claim under the finger, its outline showing
+  that claim's land. A piece under 0.1 ha (a strip left by re-running the
+  same loop) draws as part of the owner's land next to it, and scores with
+  its own age all the same. Badges stay one per connected
   land of an owner. Aged land is drawn slightly lighter at each step, so it
   shows which land wants a run. The white border and the initial keep owners in the
   same color apart; the colored line keeps land apart from the white streets.
