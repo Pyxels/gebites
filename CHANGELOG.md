@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.11.0](https://github.com/Pyxels/gebites/compare/v0.10.0...v0.11.0) (2026-12-14)
+
+
+### Features
+
+* **api:** add a view of the world and a GPX preview for the web app ([f42fb2a](https://github.com/Pyxels/gebites/commit/f42fb2a2da7d3b686bad593706f30e8abd9cfe63))
+* **api:** let a player add and sign out devices ([3d313fd](https://github.com/Pyxels/gebites/commit/3d313fd682bb238961351948863f563f8254bb0d))
+* **app:** add devices and joining with a code from another device ([f5de36b](https://github.com/Pyxels/gebites/commit/f5de36bf947b597ed2c566df529b323a9a65e24a))
+* **web:** add the web app for iPhone players ([f273c21](https://github.com/Pyxels/gebites/commit/f273c21447414eb820adb7e804c07479c51b6224))
+* **web:** play from a computer and join with a code from another device ([647c194](https://github.com/Pyxels/gebites/commit/647c194a5dc2cc8a9b9738fa4143487527b0b1e5))
+* **web:** show points with tenths and the landmark bonus in the standings ([574c06f](https://github.com/Pyxels/gebites/commit/574c06fc29ed89be6c282c86127fcfe9b7d15e49))
+
 ## [0.10.0](https://github.com/Pyxels/gebites/compare/v0.9.0...v0.10.0) (2026-12-11)
 
 
