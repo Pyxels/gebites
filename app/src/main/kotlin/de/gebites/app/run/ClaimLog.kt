@@ -6,13 +6,8 @@ import de.gebites.core.api.LinkEventDto
 import de.gebites.core.joint.LinkEvents
 import de.gebites.core.landmark.LandmarkPoint
 import de.gebites.core.territory.CheckpointPolicy
-import de.gebites.core.territory.ClaimEffect
-import de.gebites.core.territory.LandmarkHolder
 import de.gebites.core.territory.ReplayInputs
-import de.gebites.core.territory.Territory
-import de.gebites.core.territory.TimelineEntry
 import de.gebites.core.territory.World
-import de.gebites.core.territory.WorldHistory
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -27,45 +22,8 @@ private const val LINKS_FILE_NAME = "links.json"
 /** The most claims the world takes before its snapshot is saved again, whatever else saves it. */
 private const val SNAPSHOT_EVERY = 256
 
-/**
- * The claim log as published: the claims, a [territory] snapshot that later claims do not change, the effect of each
- * claim by seq, the area [timeline] (a copy, one entry per claim and per landmark approval, the landmark bonus
- * included) for scoring, and a [version] that grows with each change. Joint runs: the [links] events held, the
- * [groups] (root seq to member seqs) and when each member was [linkedAt]. Deleted runs: their [retracted] claims.
- * The [history] rebuilds any past state and a point's owners. [landmarkHolders] holds who holds each approved landmark
- * (by id) now, as scoring counts it, of the approved landmarks the log was replayed with ([landmarkIds]).
- */
-class ClaimState(
-    val claims: List<ClaimDto>,
-    val territory: Territory,
-    val effects: Map<Long, ClaimEffect>,
-    val timeline: List<TimelineEntry>,
-    val version: Long,
-    val links: List<LinkEventDto> = emptyList(),
-    val groups: Map<Long, List<Long>> = emptyMap(),
-    val linkedAt: Map<Long, Long> = emptyMap(),
-    /** The claims of runs their owner deleted: still in [claims], but replay skips them. */
-    val retracted: Set<Long> = emptySet(),
-    val history: WorldHistory = WorldHistory.EMPTY,
-    val landmarkHolders: Map<String, LandmarkHolder> = emptyMap(),
-    val landmarkIds: Set<String> = emptySet(),
-) {
-    /** The claims by seq. */
-    val claimsBySeq: Map<Long, ClaimDto> by lazy { claims.associateBy { it.seq } }
-
-    /**
-     * The closing claims ([ClaimDto.closing], rule 21) by run id, retracted ones included: callers check the player
-     * and [retracted].
-     */
-    val closingByRun: Map<String, ClaimDto> by lazy { claims.filter { it.closing }.associateBy { it.runId } }
-
-    private val roots: Map<Long, Long> by lazy {
-        groups.entries.flatMap { (root, members) -> members.map { it to root } }.toMap()
-    }
-
-    /** The group root of claim [seq] as replayed: [seq] itself unless it is a joint member. */
-    fun rootOf(seq: Long): Long = roots[seq] ?: seq
-}
+/** The claim log as published: now in core, so the server tells the same stories (see [de.gebites.core.story]). */
+typealias ClaimState = de.gebites.core.story.ClaimState
 
 /**
  * A claim or link event of the server that the phone cannot replay ([cause] says why): the log took none of it, so
@@ -445,23 +403,7 @@ class ClaimLog(
 
     private fun publish() {
         mutableState.value =
-            ClaimState(
-                claims,
-                world.territory.snapshot(),
-                world.effects.toMap(),
-                world.timeline.toList(),
-                mutableState.value.version + 1,
-                links,
-                world.groups.mapValues { it.value.toList() },
-                world.groups.values
-                    .flatten()
-                    .mapNotNull { seq -> world.linkedAt(seq)?.let { seq to it } }
-                    .toMap(),
-                LinkEvents.retracted(links) + claims.filter { it.retracted }.map { it.seq },
-                world.history(),
-                world.landmarkHolders(),
-                scored.mapTo(HashSet()) { it.id },
-            )
+            ClaimState.of(world, claims, links, scored.mapTo(HashSet()) { it.id }, mutableState.value.version + 1)
     }
 
     private fun newWorld() = World(checkpoints = CHECKPOINTS, landmarks = scored)

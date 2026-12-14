@@ -27,6 +27,7 @@ import de.gebites.core.geo.GeoCodec
 import de.gebites.core.loop.LoopClosing
 import de.gebites.core.loop.LoopDetector
 import de.gebites.core.score.Season
+import de.gebites.core.story.disputedPartners
 import de.gebites.core.territory.ClaimEffect
 import de.gebites.core.territory.World
 import org.junit.Rule

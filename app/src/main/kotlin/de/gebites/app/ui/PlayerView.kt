@@ -1,13 +1,12 @@
 package de.gebites.app.ui
 
 import androidx.compose.runtime.Immutable
-import de.gebites.app.notify.TakenNotices
 import de.gebites.app.run.ClaimState
-import de.gebites.core.api.ClaimDto
 import de.gebites.core.geo.Geo
-import de.gebites.core.geo.GeoCodec
+import de.gebites.core.story.PlayerLoss
+import de.gebites.core.story.PlayerRun
+import de.gebites.core.story.playerStoryOf
 import de.gebites.core.territory.OwnerSet
-import org.locationtech.jts.geom.Envelope
 import org.locationtech.jts.geom.MultiPolygon
 
 /**
@@ -97,48 +96,39 @@ fun buildPlayerView(
     selectedSeq: Long? = null,
     taps: Int = 0,
 ): PlayerViewUi {
-    val held = claims.territory.byOwner.filterKeys { playerId in it }
-    val counted = claims.claims.filter { !it.retracted && it.seq !in claims.retracted }
-    val runs =
-        counted
-            .filter { it.playerId == playerId }
-            .mapNotNull { c -> claims.effects[c.seq]?.let { c to it } }
-            .map { (c, effect) ->
-                PlayerRunUi(
-                    seq = c.seq,
-                    atMs = c.acceptedAtMs,
-                    claimM2 = effect.claimM2,
-                    takenFrom =
-                        effect.takenFrom.entries
-                            .filter { it.key != playerId }
-                            .sortedByDescending { it.value }
-                            .map { owners.resolve(it.key) },
-                    sharedWith = partnersOf(c.seq, playerId, claims).map(owners::resolve),
-                    closedByHand = c.closing,
-                )
+    val story = playerStoryOf(playerId, claims, selectedSeq)
+    val entries =
+        story.entries.map { e ->
+            when (e) {
+                is PlayerRun -> {
+                    PlayerRunUi(
+                        seq = e.seq,
+                        atMs = e.atMs,
+                        claimM2 = e.claimM2,
+                        takenFrom = e.takenFrom.map(owners::resolve),
+                        sharedWith = e.sharedWith.map(owners::resolve),
+                        closedByHand = e.closedByHand,
+                    )
+                }
+
+                is PlayerLoss -> {
+                    PlayerLossUi(e.seq, e.atMs, e.takenM2, e.takers.map(owners::resolve), e.claimSeqs)
+                }
             }
-    val entries = (runs + lossesOf(playerId, counted, claims, owners)).sortedByDescending { it.seq }
-    val selected = selectedSeq?.let { seq -> entries.firstOrNull { it.seq == seq } }
-    val seqs = if (selected is PlayerLossUi) selected.claimSeqs else listOfNotNull(selected?.seq)
-    val claimLands = seqs.mapNotNull { claims.claimsBySeq[it] }.map { it.seq to GeoCodec.fromCoords(it.coordinates) }
-    val selection = if (selected is PlayerLossUi) takenPart(playerId, claimLands, claims) else Geo.EMPTY
-    val focus = if (selected is PlayerRunUi) runLandOf(selected.seq, claims) else Geo.EMPTY
-    // A run frames its whole land (with its closing by hand, from either row), a loss the claims that took it
-    val framed = if (focus.isEmpty) claimLands.map { it.second } else listOf(focus)
+        }
+    val selected = story.selected
     val frame =
-        if (selected != null && framed.isNotEmpty()) {
-            boundsOf(framed)?.let { MapFrame("run:${selected.seq}:$taps", it) }
-        } else {
-            boundsOf(held.values.toList())?.let { MapFrame("player:$playerId", it) }
+        story.frame?.let {
+            if (story.frameSelected) MapFrame("run:${selected?.seq}:$taps", it) else MapFrame("player:$playerId", it)
         }
     return PlayerViewUi(
         player = owners.resolve(playerId),
-        heldM2 = claims.territory.areaM2(playerId),
-        landKeys = held.keys.map { it.key },
+        heldM2 = story.heldM2,
+        landKeys = story.land.map { it.key },
         entries = entries,
         selectedSeq = selected?.seq,
-        selection = selection,
-        focus = focus,
+        selection = story.selection,
+        focus = story.focus,
         frame = frame,
         trackRun = selected?.let { trackRunOf(it.seq, claims, owners) },
     )
@@ -158,120 +148,6 @@ fun trackRunOf(
     val closed =
         claims.claims.any { it.closing && it.runId == claim.runId && !it.retracted && it.seq !in claims.retracted }
     return PlayerTrackRun(claim.runId, claim.playerId, owners.resolve(claim.playerId).colorIndex, closed)
-}
-
-/**
- * The whole land of the run of claim [seq] (its claim row or its closing row): the runner's claims of that run that
- * count, its claim and that of its closing by hand, as the run's own detail shows it; empty when the overlay fails.
- */
-private fun runLandOf(
-    seq: Long,
-    claims: ClaimState,
-): MultiPolygon {
-    val claim = claims.claimsBySeq[seq] ?: return Geo.EMPTY
-    val lands =
-        claims.claims
-            .filter { it.runId == claim.runId && it.playerId == claim.playerId }
-            .filter { !it.retracted && it.seq !in claims.retracted }
-            .map { GeoCodec.fromCoords(it.coordinates) }
-    return runCatching { Geo.unionAll(lands) }.getOrDefault(Geo.EMPTY)
-}
-
-/**
- * The runs of others among the [counted] claims that took land from [playerId], by group (a run run together once,
- * with all its runners):
- * claims [playerId] co-owns do not count, and a run's total under [TakenNotices.MIN_M2] (a sliver along a border) is
- * left out, as for the notifications.
- */
-private fun lossesOf(
-    playerId: String,
-    counted: List<ClaimDto>,
-    claims: ClaimState,
-    owners: Owners,
-): List<PlayerLossUi> =
-    counted
-        .mapNotNull { c ->
-            val effect = claims.effects[c.seq] ?: return@mapNotNull null
-            if (effect.playerId == playerId || playerId in effect.owners) return@mapNotNull null
-            val m2 = effect.takenFrom[playerId] ?: return@mapNotNull null
-            Triple(c, effect, m2)
-        }.groupBy { (c, _, _) -> claims.rootOf(c.seq) }
-        .mapNotNull { (root, members) ->
-            val total = members.sumOf { it.third }
-            if (total < TakenNotices.MIN_M2) return@mapNotNull null
-            val first = members.minBy { it.first.seq }.first
-            PlayerLossUi(
-                seq = first.seq,
-                atMs = first.acceptedAtMs,
-                takenM2 = total,
-                // Everyone who ran it, also those whose own claim of the group took nothing
-                takers =
-                    (members.flatMap { it.second.owners } + partnersOf(root, playerId, claims))
-                        .distinct()
-                        .sorted()
-                        .map(owners::resolve),
-                claimSeqs = members.map { it.first.seq }.sorted(),
-            )
-        }
-
-/**
- * What the claims [claimLands] (seq to land) took from [playerId]: each claim's land within the player's land just
- * before it (from the history); empty when the history does not have them or the overlay fails.
- */
-private fun takenPart(
-    playerId: String,
-    claimLands: List<Pair<Long, MultiPolygon>>,
-    claims: ClaimState,
-): MultiPolygon {
-    val parts =
-        claimLands.flatMap { (seq, land) ->
-            val index = claims.history.indexOf(seq)
-            if (index < 0) return@flatMap emptyList()
-            val before =
-                claims.history
-                    .territoryAt(index)
-                    .byOwner
-                    .filterKeys { playerId in it }
-                    .values
-            listOf(heldPart(land, before))
-        }
-    return runCatching { Geo.unionAll(parts) }.getOrDefault(Geo.EMPTY)
-}
-
-/** The other players of the group [seq] belongs to (it run together with theirs), by id; none for a run run alone. */
-private fun partnersOf(
-    seq: Long,
-    playerId: String,
-    claims: ClaimState,
-): List<String> {
-    val root = claims.rootOf(seq)
-    val group = listOf(root) + claims.groups[root].orEmpty()
-    if (group.size < 2) return emptyList()
-    return group
-        .mapNotNull { claims.claimsBySeq[it]?.playerId }
-        .filter { it != playerId }
-        .distinct()
-        .sorted()
-}
-
-/** The part of [claimLand] within the player's [held] land (solo and shared); empty when the overlay fails. */
-private fun heldPart(
-    claimLand: MultiPolygon,
-    held: Collection<MultiPolygon>,
-): MultiPolygon {
-    val envelope = claimLand.envelopeInternal
-    val parts =
-        held
-            .filter { it.envelopeInternal.intersects(envelope) }
-            .mapNotNull { land -> runCatching { Geo.intersection(claimLand, land) }.getOrNull() }
-    return runCatching { Geo.unionAll(parts) }.getOrDefault(Geo.EMPTY)
-}
-
-/** The bounds (west, south, east, north) of [lands], null when all are empty. */
-private fun boundsOf(lands: List<MultiPolygon>): List<Double>? {
-    val env = Envelope()
-    lands.forEach { env.expandToInclude(it.envelopeInternal) }
-    return if (env.isNull) null else listOf(env.minX, env.minY, env.maxX, env.maxY)
 }
 
 /**

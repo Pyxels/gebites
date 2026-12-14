@@ -3,10 +3,13 @@ package de.gebites.server
 import de.gebites.core.GebitesJson
 import de.gebites.core.api.ErrorDto
 import de.gebites.core.api.GpxPreviewDto
+import de.gebites.core.api.HistoryFrameDto
+import de.gebites.core.api.LandStoryDto
 import de.gebites.core.api.MapViewDto
 import de.gebites.core.api.MyViewDto
 import de.gebites.core.api.RegisterRequest
 import de.gebites.core.api.VersionDto
+import de.gebites.core.geo.LocalProjection
 import io.ktor.server.cio.CIO
 import io.ktor.server.engine.EmbeddedServer
 import io.ktor.server.engine.embeddedServer
@@ -117,6 +120,52 @@ class WebHttpTest {
         assertEquals(listOf(player.id), map.lands.single().owners)
         val me = GebitesJson.decodeFromString(MyViewDto.serializer(), call(port, "/api/v1/view/me", ann.token).body)
         assertEquals(1L, me.runs.single().seq)
+    }
+
+    @Test
+    fun theStoriesNeedATokenAnswer304AndSayWhatIsMissing() {
+        val ann = service.register(RegisterRequest("Ann", 0, "code"))
+        val player = assertNotNull(service.authenticate(ann.token))
+        val run = upload(square())
+        service.upload(player, run)
+        val port = start()
+        val p = LocalProjection(52.5, 13.4)
+        val inside = "lon=${p.lon(100.0)}&lat=${p.lat(100.0)}"
+        val paths =
+            listOf(
+                "/api/v1/view/land-story?$inside",
+                "/api/v1/view/player/${player.id}",
+                "/api/v1/view/runs/${run.id}",
+                "/api/v1/view/history",
+                "/api/v1/view/history/at?seq=1",
+                "/api/v1/view/standings/graph",
+            )
+        for (path in paths) {
+            assertEquals(401, call(port, path).status, path)
+            val first = call(port, path, ann.token)
+            assertEquals(200, first.status, path)
+            val tag = assertNotNull(first.header("ETag"))
+            assertEquals("no-cache", first.header("Cache-Control"))
+            val again = call(port, path, ann.token, headers = mapOf("If-None-Match" to tag))
+            assertEquals(304, again.status, path)
+            assertEquals("", again.body)
+        }
+        val story =
+            GebitesJson.decodeFromString(LandStoryDto.serializer(), call(port, paths[0], ann.token).body)
+        assertEquals(run.id, story.runId)
+        val frame = GebitesJson.decodeFromString(HistoryFrameDto.serializer(), call(port, paths[4], ann.token).body)
+        assertEquals(listOf(player.id), frame.lands.single().owners)
+        // Nobody's land: no story; unknown players, runs and claims; bad parameters
+        val nowhere = call(port, "/api/v1/view/land-story?lon=13.0&lat=52.0", ann.token)
+        assertEquals(204, nowhere.status)
+        assertNotNull(nowhere.header("ETag"))
+        assertEquals(404, call(port, "/api/v1/view/player/nobody", ann.token).status)
+        assertEquals(404, call(port, "/api/v1/view/runs/nothing", ann.token).status)
+        assertEquals(404, call(port, "/api/v1/view/history/at?seq=7", ann.token).status)
+        assertEquals(400, call(port, "/api/v1/view/land-story?lon=200&lat=52", ann.token).status)
+        assertEquals(400, call(port, "/api/v1/view/land-story?lat=52", ann.token).status)
+        assertEquals(400, call(port, "/api/v1/view/history/at", ann.token).status)
+        assertEquals(400, call(port, "/api/v1/view/standings/graph?season=soon", ann.token).status)
     }
 
     @Test

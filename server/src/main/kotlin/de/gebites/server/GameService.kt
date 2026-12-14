@@ -6,7 +6,9 @@ import de.gebites.core.RunDeletion
 import de.gebites.core.RunInfo
 import de.gebites.core.TrackPoint
 import de.gebites.core.api.ApiLimits
+import de.gebites.core.api.AskJoinDto
 import de.gebites.core.api.ClaimDto
+import de.gebites.core.api.CloseOfferDto
 import de.gebites.core.api.CloseRefusals
 import de.gebites.core.api.CloseRunResult
 import de.gebites.core.api.ColorUsageDto
@@ -14,12 +16,17 @@ import de.gebites.core.api.DeleteRunResult
 import de.gebites.core.api.DeviceDto
 import de.gebites.core.api.DeviceErrors
 import de.gebites.core.api.DeviceLimits
+import de.gebites.core.api.DisputeDto
 import de.gebites.core.api.GpxPreviewDto
 import de.gebites.core.api.GpxRefusals
+import de.gebites.core.api.HistoryDto
+import de.gebites.core.api.JoinCandidateDto
 import de.gebites.core.api.JoinRequestDto
 import de.gebites.core.api.JoinStatus
 import de.gebites.core.api.JointKind
+import de.gebites.core.api.LandStoryDto
 import de.gebites.core.api.LandmarkDto
+import de.gebites.core.api.LandmarkHolderDto
 import de.gebites.core.api.LandmarkProposal
 import de.gebites.core.api.LandmarkRefusals
 import de.gebites.core.api.LandmarkState
@@ -29,13 +36,18 @@ import de.gebites.core.api.MyRunDto
 import de.gebites.core.api.MyViewDto
 import de.gebites.core.api.PairRequest
 import de.gebites.core.api.PairingCodeDto
+import de.gebites.core.api.PlayerAreaDto
 import de.gebites.core.api.PlayerDto
+import de.gebites.core.api.PlayerViewDto
 import de.gebites.core.api.RegisterRequest
 import de.gebites.core.api.RegisterResponse
+import de.gebites.core.api.RunDetailDto
 import de.gebites.core.api.RunTrackDto
 import de.gebites.core.api.RunUpload
 import de.gebites.core.api.StandingDto
 import de.gebites.core.api.StandingsDto
+import de.gebites.core.api.StandingsGraphDto
+import de.gebites.core.api.StoryTrackDto
 import de.gebites.core.api.UploadResult
 import de.gebites.core.api.nameKey
 import de.gebites.core.api.normalizeName
@@ -58,10 +70,25 @@ import de.gebites.core.landmark.LandmarkPoint
 import de.gebites.core.landmark.Landmarks
 import de.gebites.core.loop.LoopClosing
 import de.gebites.core.loop.LoopDetector
+import de.gebites.core.loop.LoopTracker
 import de.gebites.core.loop.RunClosing
+import de.gebites.core.score.GraphKind
+import de.gebites.core.score.MS_PER_MINUTE
 import de.gebites.core.score.Scoring
 import de.gebites.core.score.Season
+import de.gebites.core.score.seasonGraph
+import de.gebites.core.story.ClaimState
+import de.gebites.core.story.RunStory
+import de.gebites.core.story.disputeClosesAt
+import de.gebites.core.story.disputedPartners
+import de.gebites.core.story.historyStandings
+import de.gebites.core.story.landStoryOf
+import de.gebites.core.story.playerStoryOf
+import de.gebites.core.story.runLandOf
+import de.gebites.core.story.runStoryOf
+import de.gebites.core.territory.CheckpointPolicy
 import de.gebites.core.territory.ClaimEffect
+import de.gebites.core.territory.LandmarkHolder
 import de.gebites.core.territory.World
 import de.gebites.core.validSegmentStarts
 import kotlinx.serialization.builtins.ListSerializer
@@ -118,7 +145,10 @@ const val EXIT_DIVERGED = 70
  * ([revokeDevice]).
  *
  * The web app does not replay the log: [mapView] and [myView] hand it the world worked out here, tagged with an ETag
- * from [viewVersion] (bumped by every change those answers show), so an unchanged answer is not computed again.
+ * from [viewVersion] (bumped by every change those answers show), so an unchanged answer is not computed again. The
+ * stories the phone tells from its replay ([landStoryView], [playerView], [runView], [historyView], [historyFrame],
+ * [standingsGraph]) come from core's `story` package, over the log replayed once more with history ([storyState]):
+ * outside the lock, when first asked after the log changed.
  */
 class GameService(
     private val store: Store,
@@ -179,6 +209,27 @@ class GameService(
         object : LinkedHashMap<String, List<List<List<Double>>>>(TRACK_LINES_CACHE, 0.75f, true) {
             override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, List<List<List<Double>>>>) =
                 size > TRACK_LINES_CACHE
+        }
+
+    /**
+     * Serializes making the stories' state ([storyState]), so a changed log is replayed with history once; guards
+     * [story], [frames] and [frameChars]. Never taken under [lock] (the other way round is fine).
+     */
+    private val storyLock = Any()
+
+    /** The log replayed with history for the stories ([storyState]), by the key of the log it was replayed from. */
+    private var story: Pair<String, ClaimState>? = null
+
+    /** The land of history frames as JSON ([frameLand]) by claim count, of [story]: the [FRAME_CACHE] used last. */
+    private val frames = LinkedHashMap<Int, String>(FRAME_CACHE, 0.75f, true)
+
+    /** The characters [frames] hold, at most [FRAME_CHARS] (about as many bytes). */
+    private var frameChars = 0L
+
+    /** What stored runs and their tracks tell ([RunFacts]) by run id, the [RUN_FACTS_CACHE] used last. */
+    private val runFacts =
+        object : LinkedHashMap<String, RunFacts>(RUN_FACTS_CACHE, 0.75f, true) {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, RunFacts>) = size > RUN_FACTS_CACHE
         }
 
     /** Match tracks of recent claims by run id, so matching rarely reads tracks from the database. */
@@ -1377,6 +1428,450 @@ class GameService(
     }
 
     /**
+     * `GET /view/land-story` for [player]: the story of the land at ([lon], [lat]) as the phone tells it
+     * ([landStoryOf]), or with [seq] as history tells it up to that claim (404 `no_claim` when the history does not
+     * have it). No body when nobody holds the point. ETag and [known] as for [mapView]; the replay runs outside the
+     * lock ([storyState]).
+     */
+    fun landStoryView(
+        player: PlayerRow,
+        lon: Double,
+        lat: Double,
+        seq: Long? = null,
+        known: Set<String> = emptySet(),
+    ): TaggedView<LandStoryDto> {
+        val tag = lock.withLock { viewTag("land-story:$lon:$lat:${seq ?: ""}", player, 0) }
+        if (tag in known) return TaggedView.notModified(tag)
+        val state = storyState()
+        val h = state.history
+        val story =
+            if (seq == null) {
+                landStoryOf(h.pointHistory(lon, lat), state, state.territory, lon, lat)
+            } else {
+                val upTo = historyIndexAfter(state, seq)
+                landStoryOf(h.pointHistory(lon, lat, upTo), state, h.territoryAt(upTo), lon, lat)
+            }
+        return TaggedView(tag, story?.let(::landStoryDto))
+    }
+
+    /**
+     * `GET /view/player/{id}` for [viewer]: the player view of [playerId] ([playerStoryOf]) with their place in this
+     * season's standings, the row [selected] selected (a seq none of their rows has selects nothing). 404 `no_player`.
+     * The tag changes every minute too: points count on.
+     */
+    fun playerView(
+        viewer: PlayerRow,
+        playerId: String,
+        selected: Long? = null,
+        known: Set<String> = emptySet(),
+    ): TaggedView<PlayerViewDto> {
+        val now = clock()
+        val (tag, row, playerIds) =
+            lock.withLock {
+                val row = players[playerId] ?: throw ApiException(404, "no_player", "No such player")
+                val tag = viewTag("player:$playerId:${selected ?: ""}:${minuteOf(now)}", viewer, 0)
+                if (tag in known) return TaggedView.notModified(tag)
+                Triple(tag, row, players.keys.toList())
+            }
+        val state = storyState()
+        val story = playerStoryOf(playerId, state, selected)
+        val standing =
+            Scoring
+                .standings(state.timeline, Season.of(now), now, playerIds)
+                .rows
+                .firstOrNull { it.playerId == playerId }
+        val view =
+            PlayerViewDto(
+                playerId = playerId,
+                name = row.name,
+                colorIndex = row.colorIndex,
+                rank = standing?.rank,
+                points = standing?.points ?: 0,
+                shownTenths = standing?.shownTenths ?: 0,
+                heldM2 = story.heldM2,
+                bonusM2 = standing?.bonusM2 ?: 0.0,
+                land = story.land.map { it.ids },
+                entries = story.entries.map { playerEntryDto(it, state) },
+                selectedSeq = story.selected?.seq,
+                selection = polygonsOf(story.selection),
+                focus = polygonsOf(story.focus),
+                frame = story.frame,
+                track = story.selected?.let { storyTrackOf(it.seq, state) },
+            )
+        return TaggedView(tag, view)
+    }
+
+    /**
+     * `GET /view/runs/{id}` for [viewer]: run [runId] as its detail shows it on the phone ([runStoryOf]), any player's;
+     * for [viewer]'s own run also what they may do now: delete it, close its loop by hand (with the phone's preview of
+     * the line back), dispute its links, ask "Ran with someone?" and their join requests about it. 404 `no_run` for an
+     * unknown run, a deleted one, and another player's run without a claim that counts. The track's facts are worked
+     * out outside the lock, once per run ([RunFacts]). The tag changes every minute too: the windows close with time.
+     */
+    fun runView(
+        viewer: PlayerRow,
+        runId: String,
+        known: Set<String> = emptySet(),
+    ): TaggedView<RunDetailDto> {
+        val now = clock()
+        val pre =
+            lock.withLock {
+                val ref = store.findRunRef(runId)
+                if (ref == null || ref.deletedAtMs != null) throw ApiException(404, "no_run", "No such run")
+                val mine = ref.playerId == viewer.id
+                val own = claimByRun[runId]?.takeUnless { world.isRetracted(it.seq) }
+                val asked =
+                    if (mine && own != null) {
+                        expireRequests(now)
+                        // The requests I sent for this run, as the app lists them: accepted ones show as shared
+                        requests.values
+                            .filter {
+                                it.fromClaim == own.seq && it.fromPlayer == viewer.id &&
+                                    it.status != JoinStatus.ACCEPTED
+                            }.map { it.toDto() }
+                    } else {
+                        emptyList()
+                    }
+                // Join requests change without a new view version
+                val tag = viewTag("run:$runId:${minuteOf(now)}", viewer, asked.hashCode())
+                if (tag in known) return TaggedView.notModified(tag)
+                val facts = runFacts[runId]
+                RunViewInputs(
+                    tag = tag,
+                    mine = mine,
+                    owner = ref.playerId,
+                    facts = facts,
+                    stored = if (facts == null) store.findRun(runId) else null,
+                    ownCoords = own?.coordinates,
+                    requests = asked,
+                    names = players.mapValues { it.value.name },
+                )
+            }
+        // CPU only, outside the lock
+        val facts =
+            pre.facts ?: checkNotNull(pre.stored) { "run $runId without a row" }.let { run ->
+                val points = GebitesJson.decodeFromString(pointsSerializer, run.trackJson)
+                val own = pre.ownCoords?.let(GeoCodec::fromCoords) ?: Geo.EMPTY
+                runFactsOf(run, points, own).also { lock.withLock { runFacts[runId] = it } }
+            }
+        val state = storyState()
+        val story = runStoryOf(runId, state, viewer.id, now) { pre.names[it].orEmpty() }
+        if (story == null && !pre.mine) throw ApiException(404, "no_run", "No such run")
+        val land = story?.let { runLandOf(it.claims) } ?: Geo.EMPTY
+        val closing = story?.closing
+        val runner = story?.runner ?: pre.owner
+        val seq = story?.seq
+        val view =
+            RunDetailDto(
+                runId = runId,
+                runner = runner,
+                mine = pre.mine,
+                startedAtMs = facts.startedAtMs,
+                endedAtMs = facts.endedAtMs,
+                uploadedAtMs = facts.uploadedAtMs,
+                acceptedAtMs = story?.acceptedAtMs,
+                imported = facts.imported,
+                distanceM = facts.distanceM,
+                movingMs = facts.movingMs,
+                pausedMs = facts.pausedMs,
+                paceMsPerKm = facts.paceMsPerKm,
+                loops = facts.loops + if (closing != null) facts.closingLoops else 0,
+                claimSeq = seq,
+                claimM2 = story?.claimM2 ?: 0.0,
+                gainedM2 = story?.gainedM2 ?: 0.0,
+                takenFrom =
+                    story
+                        ?.takenFrom
+                        ?.entries
+                        ?.sortedByDescending { it.value }
+                        ?.map { PlayerAreaDto(it.key, it.value) }
+                        .orEmpty(),
+                sharedWith = story?.sharedWith.orEmpty(),
+                sharedM2 = story?.sharedM2 ?: 0.0,
+                disputedKeeper = story?.disputedKeeper,
+                closed = closing?.let { closedDto(it.seq, it.claimM2, facts) },
+                land = polygonsOf(land),
+                heldNowM2 = heldM2(land, state.territory, runner),
+                deleteUntilMs =
+                    if (pre.mine && RunDeletion.isOpen(facts.uploadedAtMs, now)) {
+                        RunDeletion.closesAt(facts.uploadedAtMs)
+                    } else {
+                        null
+                    },
+                close = if (pre.mine && closing == null) closeOfferOf(facts, now) else null,
+                disputes =
+                    story?.disputes.orEmpty().map {
+                        DisputeDto(it.seq, it.partners, it.keeper, it.disputable, disputeClosesAt(state, it.seq))
+                    },
+                askJoin = if (pre.mine && story != null) askJoinOf(story, state, viewer.id, now) else null,
+                joinRequests = pre.requests,
+            )
+        return TaggedView(tag = pre.tag, body = view)
+    }
+
+    /** What [runView] reads under the lock. */
+    private class RunViewInputs(
+        val tag: String,
+        val mine: Boolean,
+        val owner: String,
+        val facts: RunFacts?,
+        val stored: RunRow?,
+        val ownCoords: MultiPolygonCoords?,
+        val requests: List<JoinRequestDto>,
+        val names: Map<String, String>,
+    )
+
+    /**
+     * "Close the loop" on a run of [facts] at [nowMs], as the phone offers it and [closeRun] decides: within the window
+     * of deleting the run, with a line back that adds at least [LoopTracker.MIN_AREA_M2].
+     */
+    private fun closeOfferOf(
+        facts: RunFacts,
+        nowMs: Long,
+    ): CloseOfferDto {
+        val until = RunDeletion.closesAt(facts.uploadedAtMs)
+        val line = facts.line
+        return when {
+            !RunDeletion.isOpen(facts.uploadedAtMs, nowMs) -> {
+                CloseOfferDto(possible = false, refusal = CloseRefusals.CLOSE_CLOSED, untilMs = until)
+            }
+
+            else -> {
+                val possible = line != null && facts.addedM2 >= LoopTracker.MIN_AREA_M2
+                CloseOfferDto(
+                    possible = possible,
+                    refusal = if (possible) null else CloseRefusals.NOTHING_TO_CLOSE,
+                    lineM = line?.lengthM ?: 0.0,
+                    addedM2 = facts.addedM2,
+                    line = facts.lineCoords,
+                    toRunStart = facts.toRunStart,
+                    untilMs = until,
+                )
+            }
+        }
+    }
+
+    /**
+     * "Ran with someone?" for [meId]'s run [story] at [nowMs]: its claim synced, in no group and its season not final,
+     * with the candidates of [JoinCandidates] but the players they said "we didn't run together" to about it. Null
+     * when it is not offered.
+     */
+    private fun askJoinOf(
+        story: RunStory,
+        state: ClaimState,
+        meId: String,
+        nowMs: Long,
+    ): AskJoinDto? {
+        val seq = story.seq ?: return null
+        val claim = state.claimsBySeq[seq] ?: return null
+        if (story.group != null || state.effects[seq] == null || !Season.isOpenFor(claim.acceptedAtMs, nowMs)) {
+            return null
+        }
+        val disputed = disputedPartners(state, seq, meId)
+        val candidates =
+            JoinCandidates
+                .of(state.claims, state::rootOf, seq, nowMs, state.retracted)
+                .filter { it.playerId !in disputed }
+                .map { JoinCandidateDto(it.seq, it.playerId, it.acceptedAtMs, it.overlapM2) }
+        return AskJoinDto(seq, candidates)
+    }
+
+    /**
+     * The run of claim [seq] whose track a story draws, in its runner's colour; closed when a claim that counts closes
+     * its loop by hand. Joint runs: that runner's own track.
+     */
+    private fun storyTrackOf(
+        seq: Long,
+        state: ClaimState,
+    ): StoryTrackDto? {
+        val claim = state.claimsBySeq[seq] ?: return null
+        val closed = state.claims.any { it.closing && it.runId == claim.runId && state.counts(it) }
+        return StoryTrackDto(claim.runId, claim.playerId, closed)
+    }
+
+    /** `GET /view/history` for [player]: the slider ([historyDto]). The tag changes with the season too. */
+    fun historyView(
+        player: PlayerRow,
+        known: Set<String> = emptySet(),
+    ): TaggedView<HistoryDto> {
+        val now = clock()
+        val tag = lock.withLock { viewTag("history:${Season.of(now).key}", player, 0) }
+        if (tag in known) return TaggedView.notModified(tag)
+        return TaggedView(tag, historyDto(storyState(), player.id, now))
+    }
+
+    /**
+     * `GET /view/history/at` for [player]: the world right after claim [seq] (0: before the first; 404 `no_claim` when
+     * the history does not have it), with the landmarks approved by [atMs] (default: the minute that claim shows from)
+     * and their holders then, and the standings at [atMs]. As JSON ([frameJson]): the land of a frame is kept as text
+     * in a small cache ([frameLand]).
+     */
+    fun historyFrame(
+        player: PlayerRow,
+        seq: Long,
+        atMs: Long? = null,
+        known: Set<String> = emptySet(),
+    ): TaggedView<String> {
+        val (tag, approved, rows) =
+            lock.withLock {
+                val tag = viewTag("history-at:$seq:${atMs ?: ""}", player, 0)
+                if (tag in known) return TaggedView.notModified(tag)
+                val approved =
+                    landmarks.values
+                        .mapNotNull { l -> l.approvedAtMs?.let { l.id to it } }
+                        .sortedWith(compareBy({ it.second }, { it.first }))
+                Triple(tag, approved, players.values.toList())
+            }
+        val state = storyState()
+        val h = state.history
+        val index = if (seq == 0L) 0 else historyIndexAfter(state, seq)
+        // Never later than now, as the phone's slider: points for minutes still to come are not counted
+        val at =
+            atMs?.coerceAtMost(clock()) ?: when {
+                index > 0 -> h.shownFrom(index - 1)
+                h.size > 0 -> Season.of(h.timeAt(0)).startMs
+                else -> minuteOf(clock()) * MS_PER_MINUTE
+            }
+        val upToSeq = if (index > 0) h.seqAt(index - 1) else null
+        val holders =
+            approved
+                .filter { (id, approvedAt) -> id in h.landmarkIds && minuteOf(approvedAt) * MS_PER_MINUTE <= at }
+                .mapNotNull { (id, approvedAt) ->
+                    LandmarkHolder.at(h.landmarkHoldings(id), upToSeq, approvedAt)?.let {
+                        LandmarkHolderDto(id, it.owners.ids, it.sinceMs)
+                    }
+                }
+        val byId = rows.associateBy { it.id }
+        val standings =
+            historyStandings(state.timeline, at, player.id, byId.keys).map { s ->
+                val p = byId[s.playerId]
+                StandingDto(
+                    s.rank,
+                    s.playerId,
+                    p?.name ?: "?",
+                    p?.colorIndex ?: -1,
+                    s.points,
+                    s.areaM2,
+                    shownTenths = s.shownTenths,
+                    bonusM2 = s.bonusM2,
+                )
+            }
+        return TaggedView(tag, frameJson(seq, at, frameLand(state, index), holders, standings))
+    }
+
+    /** The number of claims the history of [state] shows right after claim [seq]; 404 `no_claim` when it lacks it. */
+    private fun historyIndexAfter(
+        state: ClaimState,
+        seq: Long,
+    ): Int {
+        val index = state.history.indexOf(seq)
+        if (index < 0) throw ApiException(404, "no_claim", "No such claim in the history")
+        return index + 1
+    }
+
+    /**
+     * The lands and badges of [state]'s history after its first [index] claims as JSON ([frameLandJson]): from the
+     * cache when there, else worked out outside both locks and kept, while [state] is still the stories' state.
+     */
+    private fun frameLand(
+        state: ClaimState,
+        index: Int,
+    ): String {
+        synchronized(storyLock) {
+            if (story?.second === state) frames[index]?.let { return it }
+        }
+        val json = frameLandJson(state.history.territoryAt(index))
+        synchronized(storyLock) {
+            if (story?.second === state) {
+                frames.remove(index)?.let { frameChars -= it.length }
+                frames[index] = json
+                frameChars += json.length
+                val eldest = frames.entries.iterator()
+                while (frames.size > 1 && (frames.size > FRAME_CACHE || frameChars > FRAME_CHARS)) {
+                    frameChars -= eldest.next().value.length
+                    eldest.remove()
+                }
+            }
+        }
+        return json
+    }
+
+    /**
+     * `GET /view/standings/graph` for [player]: the leaderboard's graph of [season] (default: the current one), points
+     * and land, a line per player in standings order, [player]'s always ([seasonGraph]). The tag changes every minute
+     * too.
+     */
+    fun standingsGraph(
+        player: PlayerRow,
+        season: Season? = null,
+        known: Set<String> = emptySet(),
+    ): TaggedView<StandingsGraphDto> {
+        val now = clock()
+        val s = season ?: Season.of(now)
+        val (tag, timeline, playerIds) =
+            lock.withLock {
+                val tag = viewTag("graph:${s.key}:${minuteOf(now)}", player, 0)
+                if (tag in known) return TaggedView.notModified(tag)
+                Triple(tag, world.timeline.toList(), players.keys.toList())
+            }
+        // CPU only, outside the lock
+        val order = Scoring.standings(timeline, s, now, playerIds + player.id).rows.map { it.playerId }
+        val view =
+            StandingsGraphDto(
+                season = s.key,
+                points = graphDto(seasonGraph(timeline, s, now, order, player.id)),
+                land = graphDto(seasonGraph(timeline, s, now, order, player.id, GraphKind.LAND)),
+            )
+        return TaggedView(tag, view)
+    }
+
+    /**
+     * The log replayed with history ([STORY_CHECKPOINTS]) for the stories, made when first needed after the log
+     * changed: the claims, link events and approved landmarks are copied under the lock and replayed outside it, one
+     * caller at a time (the others wait for that replay). The one before is dropped first, with its frames, so two such
+     * replays never take memory at once.
+     */
+    private fun storyState(): ClaimState {
+        synchronized(storyLock) {
+            // The log is copied only when it changed since the last replay
+            val current = story
+            val inputs =
+                lock.withLock {
+                    val key = storyKey()
+                    if (current != null && current.first == key) {
+                        null
+                    } else {
+                        StoryInputs(key, ArrayList(claims), ArrayList(links), scored())
+                    }
+                }
+            if (inputs == null) return current!!.second
+            val (key, logged, events, marks) = inputs
+            story = null
+            frames.clear()
+            frameChars = 0
+            val replayed = World.replay(logged, events, STORY_CHECKPOINTS, marks)
+            val state = ClaimState.of(replayed, logged, events, marks.mapTo(HashSet()) { it.id }, 0)
+            story = key to state
+            return state
+        }
+    }
+
+    /** What [storyState] replays. */
+    private data class StoryInputs(
+        val key: String,
+        val claims: List<ClaimDto>,
+        val links: List<LinkEventDto>,
+        val landmarks: List<LandmarkPoint>,
+    )
+
+    /**
+     * Tells the log apart from every other: a claim or link event added, or an approval, changes it (a deletion adds
+     * link events). Call under the lock.
+     */
+    private fun storyKey(): String =
+        "${claims.size}:${claims.lastOrNull()?.seq}:${links.size}:${links.lastOrNull()?.seq}:${scored().hashCode()}"
+
+    /**
      * The ETag of [view] for [player]: changes with [viewVersion], with this start of the server and with [extra]
      * (what changes without a call). Call under the lock.
      */
@@ -1616,6 +2111,20 @@ class GameService(
         /** How many runs' simplified lines stay in memory. */
         private const val TRACK_LINES_CACHE = 2_000
 
+        /** How many history frames' land ([frameLand]) stays in memory, and at most how many characters of it. */
+        private const val FRAME_CACHE = 48
+        private const val FRAME_CHARS = 48_000_000L
+
+        /** How many runs' [RunFacts] stay in memory. */
+        private const val RUN_FACTS_CACHE = 512
+
+        /**
+         * The checkpoints of the stories' history ([storyState]): fewer than the phone keeps (a frame then replays up
+         * to 16 claims, a few milliseconds each), so the history stays far below the heap whatever the log's length.
+         * The live world keeps none.
+         */
+        private val STORY_CHECKPOINTS = CheckpointPolicy(every = 16, maxCount = 64, maxCoords = 150_000)
+
         /** How many match tracks stay in memory. */
         private const val TRACK_CACHE = 64
 
@@ -1662,6 +2171,23 @@ internal fun claimDto(row: ClaimRow): ClaimDto {
         row.closing,
     )
 }
+
+/**
+ * A view's answer: its ETag [tag] and its [body]; [notModified] when the tag was one the request knew (`304`, no
+ * body). A null [body] otherwise is an answer without one (`204`).
+ */
+class TaggedView<out T : Any>(
+    val tag: String,
+    val body: T?,
+    val notModified: Boolean = false,
+) {
+    companion object {
+        fun notModified(tag: String): TaggedView<Nothing> = TaggedView(tag, null, true)
+    }
+}
+
+/** The minute of [ms]. */
+private fun minuteOf(ms: Long): Long = Math.floorDiv(ms, MS_PER_MINUTE)
 
 /** The player and device (its token's [TokenRow.id]) of an authenticated request. */
 data class Caller(

@@ -55,4 +55,19 @@ object LoopClosing {
         if (parts.isEmpty()) return Geo.EMPTY
         return Geo.FACTORY.createMultiPolygon(parts.toTypedArray())
     }
+
+    /**
+     * Whether a run's closing [line] goes to its start: its end point lies in the run's first part (a pause resumed in
+     * place keeps the start; one resumed away starts a new part, rule 2). [points] and [segmentStarts] are the run's,
+     * as [of] replayed them (the tracker keeps the run's own points, the filter only drops some).
+     */
+    fun toRunStart(
+        points: List<TrackPoint>,
+        segmentStarts: List<Int>,
+        line: ClosingLine,
+    ): Boolean {
+        val firstBreak = segmentStarts.firstOrNull() ?: return true
+        val at = points.indexOfFirst { it === line.to }.takeIf { it >= 0 } ?: points.indexOf(line.to)
+        return at in 0 until firstBreak
+    }
 }

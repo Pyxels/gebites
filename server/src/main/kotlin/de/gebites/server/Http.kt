@@ -12,8 +12,10 @@ import de.gebites.core.api.ErrorDto
 import de.gebites.core.api.FeedbackResult
 import de.gebites.core.api.FeedbackUpload
 import de.gebites.core.api.GpxPreviewDto
+import de.gebites.core.api.HistoryDto
 import de.gebites.core.api.JoinProposal
 import de.gebites.core.api.JoinRequestDto
+import de.gebites.core.api.LandStoryDto
 import de.gebites.core.api.LandmarkDto
 import de.gebites.core.api.LandmarkProposal
 import de.gebites.core.api.LandmarkVote
@@ -23,11 +25,14 @@ import de.gebites.core.api.MyViewDto
 import de.gebites.core.api.PairRequest
 import de.gebites.core.api.PairingCodeDto
 import de.gebites.core.api.PlayerDto
+import de.gebites.core.api.PlayerViewDto
 import de.gebites.core.api.RegisterRequest
 import de.gebites.core.api.RegisterResponse
+import de.gebites.core.api.RunDetailDto
 import de.gebites.core.api.RunTrackDto
 import de.gebites.core.api.RunUpload
 import de.gebites.core.api.StandingsDto
+import de.gebites.core.api.StandingsGraphDto
 import de.gebites.core.api.UploadResult
 import de.gebites.core.api.VersionDto
 import de.gebites.core.api.VoidLinkRequest
@@ -267,6 +272,59 @@ fun Application.module(
                         blocking { service.myView(player, known) }
                     }
                 }
+                // The stories the phone tells from its replay; see GameService.landStoryView and the ones after it
+                get("/land-story") {
+                    call.view(LandStoryDto.serializer()) { known ->
+                        val player = call.requirePlayer(service)
+                        val params = call.request.queryParameters
+                        val lon = params["lon"]?.toDoubleOrNull()?.takeIf { it in -180.0..180.0 } ?: badQuery("lon")
+                        val lat = params["lat"]?.toDoubleOrNull()?.takeIf { it in -90.0..90.0 } ?: badQuery("lat")
+                        val seq = params["seq"]?.let { it.toLongOrNull() ?: badQuery("seq") }
+                        blocking { service.landStoryView(player, lon, lat, seq, known) }
+                    }
+                }
+                get("/player/{id}") {
+                    call.view(PlayerViewDto.serializer()) { known ->
+                        val player = call.requirePlayer(service)
+                        val id = call.parameters["id"].orEmpty()
+                        val selected =
+                            call.request.queryParameters["selected"]?.let { it.toLongOrNull() ?: badQuery("selected") }
+                        blocking { service.playerView(player, id, selected, known) }
+                    }
+                }
+                get("/runs/{id}") {
+                    call.view(RunDetailDto.serializer()) { known ->
+                        val player = call.requirePlayer(service)
+                        val id = call.parameters["id"].orEmpty()
+                        blocking { service.runView(player, id, known) }
+                    }
+                }
+                get("/history") {
+                    call.view(HistoryDto.serializer()) { known ->
+                        val player = call.requirePlayer(service)
+                        blocking { service.historyView(player, known) }
+                    }
+                }
+                get("/history/at") {
+                    call.rawView { known ->
+                        val player = call.requirePlayer(service)
+                        val params = call.request.queryParameters
+                        val seq = params["seq"]?.toLongOrNull()?.takeIf { it >= 0 } ?: badQuery("seq")
+                        val at = params["at"]?.let { it.toLongOrNull() ?: badQuery("at") }
+                        blocking { service.historyFrame(player, seq, at, known) }
+                    }
+                }
+                get("/standings/graph") {
+                    call.view(StandingsGraphDto.serializer()) { known ->
+                        val player = call.requirePlayer(service)
+                        val season =
+                            call.request.queryParameters["season"]?.let {
+                                Season.parse(it)
+                                    ?: badQuery("season")
+                            }
+                        blocking { service.standingsGraph(player, season, known) }
+                    }
+                }
             }
             // The GPX file as the body, of any content type; `?again=true` imports a deleted file again
             post("/import/gpx") {
@@ -341,16 +399,8 @@ private suspend fun <T : Any> ApplicationCall.tagged(
     serializer: KSerializer<T>,
     block: suspend (Set<String>) -> Pair<String, T?>,
 ) {
-    val known =
-        request.headers
-            .getAll(HttpHeaders.IfNoneMatch)
-            .orEmpty()
-            .flatMap { it.split(',') }
-            .map { it.trim() }
-            .filter { it.isNotEmpty() }
-            .toSet()
     answer {
-        val (tag, value) = block(known)
+        val (tag, value) = block(knownTags())
         response.header(HttpHeaders.ETag, tag)
         response.header(HttpHeaders.CacheControl, "no-cache")
         if (value == null) {
@@ -360,6 +410,43 @@ private suspend fun <T : Any> ApplicationCall.tagged(
         }
     }
 }
+
+/**
+ * As [tagged], for a [TaggedView]: `304` when not modified, `204` without a body, else the body as JSON. The request's
+ * `If-None-Match` tags go to [block].
+ */
+private suspend fun <T : Any> ApplicationCall.view(
+    serializer: KSerializer<T>,
+    block: suspend (Set<String>) -> TaggedView<T>,
+) = respondView { known ->
+    val view = block(known)
+    TaggedView(view.tag, view.body?.let { GebitesJson.encodeToString(serializer, it) }, view.notModified)
+}
+
+/** As [view], for a body that is JSON already. */
+private suspend fun ApplicationCall.rawView(block: suspend (Set<String>) -> TaggedView<String>) = respondView(block)
+
+private suspend fun ApplicationCall.respondView(block: suspend (Set<String>) -> TaggedView<String>) =
+    answer {
+        val view = block(knownTags())
+        response.header(HttpHeaders.ETag, view.tag)
+        response.header(HttpHeaders.CacheControl, "no-cache")
+        when {
+            view.notModified -> HttpStatusCode.NotModified to null
+            view.body == null -> HttpStatusCode.NoContent to null
+            else -> HttpStatusCode.OK to view.body
+        }
+    }
+
+/** The tags of the request's `If-None-Match`. */
+private fun ApplicationCall.knownTags(): Set<String> =
+    request.headers
+        .getAll(HttpHeaders.IfNoneMatch)
+        .orEmpty()
+        .flatMap { it.split(',') }
+        .map { it.trim() }
+        .filter { it.isNotEmpty() }
+        .toSet()
 
 /**
  * Runs [block] and answers with the status and JSON body it returns (no body when null); an [ApiException] becomes its

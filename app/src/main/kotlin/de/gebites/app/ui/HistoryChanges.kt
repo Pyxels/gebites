@@ -1,9 +1,8 @@
 package de.gebites.app.ui
 
 import androidx.compose.runtime.Immutable
-import de.gebites.app.notify.TakenNotices
 import de.gebites.app.run.ClaimState
-import de.gebites.core.territory.ClaimEffect
+import de.gebites.core.story.historyMarksOf
 import de.gebites.core.territory.WorldHistory
 
 /**
@@ -56,37 +55,14 @@ class HistoryOutline(
     override fun hashCode(): Int = id.hashCode()
 }
 
-/**
- * Whether claim [effect] took land from [meId]: land of mine went to it (at least [min], as for the notifications,
- * so a sliver along a border does not count), and it is not a claim of mine nor one I co-own (see [TakenNotices]).
- */
-fun takesFromMe(
-    effect: ClaimEffect?,
-    meId: String?,
-    min: Double = TakenNotices.MIN_M2,
-): Boolean {
-    if (effect == null || meId == null) return false
-    if (effect.playerId == meId || meId in effect.owners) return false
-    return (effect.takenFrom[meId] ?: 0.0) >= min
-}
-
 /** Every claim of the history of [state] in order as a [ClaimMark], drawn by [owners]. Off the main thread. */
 fun historyChanges(
     state: ClaimState,
     owners: Owners,
-): List<ClaimMark> {
-    val h = state.history
-    return List(h.size) { i ->
-        val seq = h.seqAt(i)
-        val playerId = state.claimsBySeq[seq]?.playerId ?: state.effects[seq]?.playerId ?: ""
-        ClaimMark(
-            h.shownFrom(i),
-            playerId,
-            owners.resolve(playerId).colorIndex,
-            takesFromMe(state.effects[seq], owners.meId),
-        )
+): List<ClaimMark> =
+    historyMarksOf(state, owners.meId).map {
+        ClaimMark(it.ms, it.playerId, owners.resolve(it.playerId).colorIndex, it.takenFromMe)
     }
-}
 
 /**
  * The dots for [changes] (in time order) on a track [widthPx] wide from [startMs] to [endMs]: a dot sits midway

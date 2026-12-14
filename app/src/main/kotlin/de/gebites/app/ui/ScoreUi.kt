@@ -1,12 +1,12 @@
 package de.gebites.app.ui
 
 import androidx.compose.runtime.Immutable
-import de.gebites.core.score.M2_MINUTES_PER_POINT
 import de.gebites.core.score.MS_PER_MINUTE
 import de.gebites.core.score.SEASON_ZONE
 import de.gebites.core.score.Scoring
 import de.gebites.core.score.Season
 import de.gebites.core.score.Standings
+import de.gebites.core.score.seasonGraph
 import de.gebites.core.territory.TimelineEntry
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -14,10 +14,6 @@ import kotlinx.coroutines.flow.flow
 import java.time.Instant
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
-import kotlin.math.ceil
-import kotlin.math.floor
-import kotlin.math.log10
-import kotlin.math.pow
 
 /**
  * One leaderboard row as shown; [areaM2] is the land now (current season) or at season end (past season), [bonusM2]
@@ -156,16 +152,10 @@ data class SeasonGraphUi(
     }
 }
 
-/** A season shorter than this (in minutes) has no graph yet: its lines would be a dot. */
-private const val GRAPH_MIN_MINUTES = 5L
-
 /**
  * The graph of [season] as of [nowMs] by [kind], one line per player of [owners] (in standings order) with points (or,
- * for land, with land at some time), and mine always; null while it is under [GRAPH_MIN_MINUTES] old or nobody has
- * any. The points are summed as [Scoring.standings] sums them, the landmark bonus included: a claim (or an approval)
- * counts from the minute it landed in, the minute in progress not yet. The land is the area held plus
- * [de.gebites.core.landmark.LANDMARK_HA] per landmark held, in hectares, from the same minutes; it ends at the land of
- * the last scored minute, as the standings rows show it.
+ * for land, with land at some time), and mine always; null while it is too young or nobody has any (see
+ * [de.gebites.core.score.seasonGraph]).
  */
 fun seasonGraph(
     timeline: List<TimelineEntry>,
@@ -174,71 +164,24 @@ fun seasonGraph(
     owners: List<OwnerUi>,
     kind: GraphKind = GraphKind.POINTS,
 ): SeasonGraphUi? {
-    val lo = Math.floorDiv(season.startMs, MS_PER_MINUTE)
-    val hi = minOf(Math.floorDiv(season.endMs, MS_PER_MINUTE), Math.floorDiv(nowMs, MS_PER_MINUTE))
-    if (hi - lo < GRAPH_MIN_MINUTES) return null
-    // Claim minutes clamped to be monotonic, as Scoring does (a clock that went backwards)
-    var latest = Long.MIN_VALUE
-    val claimMinutes = timeline.map { e -> maxOf(latest, Math.floorDiv(e.tMs, MS_PER_MINUTE)).also { latest = it } }
-    val minutes = arrayListOf(lo)
-    for (m in claimMinutes) if (m > minutes.last() && m < hi) minutes += m
-    minutes += hi
-    val held = DoubleArray(owners.size)
-    val points = Array(owners.size) { DoubleArray(minutes.size) }
-    val land = Array(owners.size) { DoubleArray(minutes.size) }
-    var next = 0
-    var areas: Map<String, Double> = emptyMap()
-    var bonus: Map<String, Double> = emptyMap()
-    for (i in 0 until minutes.lastIndex) {
-        while (next < timeline.size && claimMinutes[next] <= minutes[i]) {
-            areas = timeline[next].areas
-            bonus = timeline[next++].bonusM2
-        }
-        val span = (minutes[i + 1] - minutes[i]).toDouble()
-        owners.forEachIndexed { j, owner ->
-            val m2 = (areas[owner.id] ?: 0.0) + (bonus[owner.id] ?: 0.0)
-            land[j][i] = m2 / M2_PER_HA
-            held[j] += m2 * span
-            points[j][i + 1] = held[j] / M2_MINUTES_PER_POINT
-        }
-    }
-    // The land of the last scored minute holds to the end, as the standings rows show it
-    for (row in land) row[minutes.lastIndex] = row[minutes.lastIndex - 1]
-    val values = if (kind == GraphKind.LAND) land else points
-    val top = values.maxOfOrNull { it.max() } ?: 0.0
-    if ((points.maxOfOrNull { it.last() } ?: 0.0) <= 0.0 || top <= 0.0) return null
-    val lines =
-        owners.indices
-            .filter { values[it].any { v -> v > 0.0 } || owners[it].isMe }
-            .map { GraphLineUi(owners[it], values[it].toList()) }
-    val endMs = hi * MS_PER_MINUTE
-    val dayStarts =
-        generateSequence(LocalDate.of(season.year, season.month, 1)) { it.plusDays(1) }
-            .map { it.atStartOfDay(SEASON_ZONE).toInstant().toEpochMilli() }
-            .takeWhile { it <= endMs }
-            .toList()
-    return SeasonGraphUi(minutes.map { it * MS_PER_MINUTE }, lines, dayStarts, graphTicks(top), kind)
-}
-
-/** The smallest step of the y axis: one decimal, as points show below 10. */
-private const val MIN_TICK_STEP = 0.1
-
-/** Guards a [top] that is a step multiple from rounding up one more step. */
-private const val TICK_EPSILON = 1e-9
-
-/**
- * Gridlines from 0 for values up to [top]: about [count] steps of 1, 2 or 5 times a power of ten (at least 0.1), the
- * last tick at or above [top].
- */
-fun graphTicks(
-    top: Double,
-    count: Int = 3,
-): List<Double> {
-    val raw = (top / count).coerceAtLeast(MIN_TICK_STEP)
-    val magnitude = 10.0.pow(floor(log10(raw)))
-    val step = listOf(1.0, 2.0, 5.0, 10.0).first { it * magnitude >= raw - TICK_EPSILON } * magnitude
-    val steps = ceil(top / step - TICK_EPSILON).toInt().coerceAtLeast(1)
-    return (0..steps).map { it * step }
+    val graph =
+        seasonGraph(
+            timeline,
+            season,
+            nowMs,
+            owners.map { it.id },
+            owners.firstOrNull { it.isMe }?.id,
+            de.gebites.core.score.GraphKind
+                .valueOf(kind.name),
+        ) ?: return null
+    val byId = owners.associateBy { it.id }
+    return SeasonGraphUi(
+        graph.timesMs,
+        graph.lines.map { GraphLineUi(byId.getValue(it.playerId), it.values) },
+        graph.dayStartsMs,
+        graph.yTicks,
+        kind,
+    )
 }
 
 /**

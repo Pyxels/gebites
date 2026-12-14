@@ -1,12 +1,13 @@
 package de.gebites.app.notify
 
+import de.gebites.core.story.MIN_TAKEN_M2
 import de.gebites.core.territory.ClaimEffect
 import de.gebites.core.territory.OwnerSet
 
 /** Which land other players took from this one, for the notifications. Pure. */
 object TakenNotices {
     /** Below this a total is noise (a sliver along a shared border) and would show as "0.00 ha". */
-    const val MIN_M2 = 100.0
+    const val MIN_M2 = MIN_TAKEN_M2
 
     /**
      * The land taken from [meId] per taker (m²) by the [effects] after [lastNotifiedSeq]: claims [meId] co-owns do not

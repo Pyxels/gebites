@@ -17,4 +17,8 @@ object RunDeletion {
     ): Boolean =
         nowMs - acceptedAtMs <= ApiLimits.DELETE_WINDOW_MS &&
             Season.isOpenFor(acceptedAtMs, nowMs)
+
+    /** The last moment a run the server took at [acceptedAtMs] may be deleted (or closed by hand): see [isOpen]. */
+    fun closesAt(acceptedAtMs: Long): Long =
+        minOf(acceptedAtMs + ApiLimits.DELETE_WINDOW_MS, Season.of(acceptedAtMs).finalAtMs - 1)
 }

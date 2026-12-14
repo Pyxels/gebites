@@ -15,6 +15,7 @@ import de.gebites.core.geo.GeoCodec
 import de.gebites.core.imports.ImportOutcome
 import de.gebites.core.imports.Imports
 import de.gebites.core.pathLengthM
+import de.gebites.core.story.BRIEF_HOLDING_MS
 import org.junit.Rule
 import org.junit.rules.TemporaryFolder
 import kotlin.test.Test

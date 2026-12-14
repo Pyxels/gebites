@@ -3,12 +3,12 @@ package de.gebites.app.ui
 import androidx.compose.runtime.Immutable
 import de.gebites.app.run.ClaimState
 import de.gebites.core.TrackPoint
-import de.gebites.core.api.ClaimDto
-import de.gebites.core.geo.Geo
-import de.gebites.core.geo.GeoCodec
 import de.gebites.core.haversineM
 import de.gebites.core.pathLengthM
 import de.gebites.core.segmentGapsMs
+import de.gebites.core.story.countedClaimsOf
+import de.gebites.core.story.runLandOf
+import de.gebites.core.story.runStoryOf
 import org.locationtech.jts.geom.MultiPolygon
 
 /** The numbers of a run worked out from its track: its times, distance, moving and paused time and pace. */
@@ -62,16 +62,6 @@ data class OtherRunUi(
     val stats: TrackStatsUi? get() = (track as? OtherTrackUi.Loaded)?.stats
 }
 
-/** The claims of run [runId] that count (not deleted), all of one runner: its own claim and its closing by hand. */
-private fun countedClaimsOf(
-    runId: String,
-    claims: ClaimState,
-): List<ClaimDto> {
-    val counted = claims.claims.filter { it.runId == runId && !it.retracted && it.seq !in claims.retracted }
-    val runner = counted.firstOrNull()?.playerId ?: return emptyList()
-    return counted.filter { it.playerId == runner }
-}
-
 /**
  * The run whose track the detail of run [runId] draws, in its runner's colour, closed when its loop was closed by hand;
  * null when the run is not (or no longer) in the claim log. Cheap: no geometry.
@@ -100,105 +90,34 @@ fun buildOtherRun(
     nowMs: Long,
     track: OtherTrackUi = OtherTrackUi.Loading,
 ): OtherRunUi? {
-    val counted = countedClaimsOf(runId, claims)
-    val first = counted.firstOrNull() ?: return null
-    val runner = first.playerId
-    val own = counted.firstOrNull { !it.closing }
-    val closingClaim = counted.firstOrNull { it.closing }
-    val seq = own?.seq
-    val effect = seq?.let { claims.effects[it] }
-    val closing =
-        closingClaim?.let { c ->
-            val e = claims.effects[c.seq]
-            ClosingFactsUi(c.seq, e?.claimM2 ?: 0.0, e?.gainedM2 ?: 0.0, e?.takenFrom.orEmpty())
-        }
-    val takenFrom = withClosingTaken(effect?.takenFrom.orEmpty(), closing).filterKeys { it != runner }
-    // The run's group when it was run together
-    val group = if (effect != null && seq != null) groupOf(claims, seq).takeIf { it.size > 1 } else null
-    val sharedWith = group?.let { playersOf(it, claims, owners, without = runner) }.orEmpty()
-    val sharedM2 =
-        when {
-            group == null || effect == null -> 0.0
-            group.first() == seq -> rootSharedM2(claims, group)
-            else -> effect.sharedM2
-        }
+    val story = runStoryOf(runId, claims, owners.meId, nowMs) { owners.resolve(it).name.orEmpty() } ?: return null
     val facts =
         RunClaimFacts(
-            seq = seq,
-            claimM2 = (effect?.claimM2 ?: 0.0) + (closing?.claimM2 ?: 0.0),
-            gainedM2 = (effect?.gainedM2 ?: 0.0) + (closing?.gainedM2 ?: 0.0),
-            takenFrom = takenFrom.map { (id, m2) -> owners.resolve(id) to m2 },
-            sharedWith = sharedWith,
-            sharedM2 = sharedM2,
+            seq = story.seq,
+            claimM2 = story.claimM2,
+            gainedM2 = story.gainedM2,
+            takenFrom = story.takenFrom.map { (id, m2) -> owners.resolve(id) to m2 },
+            sharedWith = story.sharedWith.map(owners::resolve),
+            sharedM2 = story.sharedM2,
             disputes =
-                if (group != null &&
-                    seq != null
-                ) {
-                    myDisputes(claims, owners, group, seq, runner, nowMs)
-                } else {
-                    emptyList()
+                story.disputes.map {
+                    DisputeUi(it.seq, it.partners.map(owners::resolve), it.keeper?.let(owners::resolve), it.disputable)
                 },
-            disputedKeeper =
-                if (group == null && seq != null &&
-                    effect != null
-                ) {
-                    disputedKeeper(claims, owners, seq)
-                } else {
-                    null
-                },
-            closing = closing,
+            disputedKeeper = story.disputedKeeper?.let(owners::resolve),
+            closing = story.closing,
         )
     val closeLine = (track as? OtherTrackUi.Loaded)?.track?.closeLine.orEmpty()
     return OtherRunUi(
         runId = runId,
-        runner = owners.resolve(runner),
-        acceptedAtMs = counted.minOf { it.acceptedAtMs },
+        runner = owners.resolve(story.runner),
+        acceptedAtMs = story.acceptedAtMs,
         claimM2 = facts.claimM2,
         facts = facts,
-        closed = closing?.let { ClosedByHandUi(lineLengthM(closeLine), it.claimM2) },
-        land = landOf(counted),
+        closed = story.closing?.let { ClosedByHandUi(lineLengthM(closeLine), it.claimM2) },
+        land = runLandOf(story.claims),
         track = track,
     )
 }
-
-/** The players of [group] but [without], by name ("You" for me), as [runClaimFacts] lists partners. */
-private fun playersOf(
-    group: List<Long>,
-    claims: ClaimState,
-    owners: Owners,
-    without: String?,
-): List<OwnerUi> =
-    group
-        .mapNotNull { claims.claimsBySeq[it]?.playerId }
-        .distinct()
-        .filter { it != without }
-        .map(owners::resolve)
-        .sortedBy { it.name.orEmpty().lowercase() }
-
-/**
- * The disputes of run claim [seq] of [runner] in [group] I can start: those of my own claim in the group (as its
- * detail offers them) that concern [runner]; all of them when the run is mine. None when I did not run with them.
- */
-private fun myDisputes(
-    claims: ClaimState,
-    owners: Owners,
-    group: List<Long>,
-    seq: Long,
-    runner: String,
-    nowMs: Long,
-): List<DisputeUi> {
-    val me = owners.meId ?: return emptyList()
-    val mySeq = if (runner == me) seq else group.firstOrNull { claims.claimsBySeq[it]?.playerId == me }
-    mySeq ?: return emptyList()
-    val myPartners = playersOf(group, claims, owners, without = me)
-    return disputesOf(claims, owners, group, mySeq, myPartners, nowMs).filter { dispute ->
-        runner == me || dispute.partners.any { it.id == runner }
-    }
-}
-
-/** The whole land of the run: its claims (its own and its closing by hand) together; empty when the overlay fails. */
-private fun landOf(counted: List<ClaimDto>): MultiPolygon =
-    runCatching { Geo.unionAll(counted.map { GeoCodec.fromCoords(it.coordinates) }) }.getOrDefault(Geo.EMPTY)
 
 /** The length of a closing [line] (from the run's end back to its start), null when there is none. */
 private fun lineLengthM(line: List<TrackPoint>): Double? =

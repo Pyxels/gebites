@@ -1,8 +1,6 @@
 package de.gebites.app.notify
 
 import de.gebites.app.run.ClaimState
-import de.gebites.core.api.ApiLimits
-import de.gebites.core.joint.DisputeWindow
 
 /**
  * Another player's run was matched as run together with this player's: [partnerIds] now share [m2] with this player
@@ -49,27 +47,21 @@ object SharedNotices {
                 )
             }
 
-    /**
-     * Which link "we didn't run together" voids between my claim [mySeq] and their claim [theirSeq] of the group
-     * [root]: mine (I leave the group), unless mine is the root; then theirs (they leave).
-     */
+    /** See [de.gebites.core.story.disputeTarget]. */
     fun disputeTarget(
         mySeq: Long,
         theirSeq: Long,
         root: Long,
-    ): Long = if (mySeq == root) theirSeq else mySeq
+    ): Long =
+        de.gebites.core.story
+            .disputeTarget(mySeq, theirSeq, root)
 
-    /**
-     * Whether the joint member [seq]'s link can still be voided: less than [ApiLimits.DISPUTE_WINDOW_MS] old, and its
-     * season not final ([DisputeWindow]).
-     */
+    /** See [de.gebites.core.story.isDisputable]. */
     fun isDisputable(
         state: ClaimState,
         seq: Long,
         nowMs: Long,
-    ): Boolean {
-        val linkedAt = state.linkedAt[seq] ?: return false
-        val claimAt = state.claimsBySeq[seq]?.acceptedAtMs ?: linkedAt
-        return DisputeWindow.isOpen(linkedAt, claimAt, nowMs)
-    }
+    ): Boolean =
+        de.gebites.core.story
+            .isDisputable(state, seq, nowMs)
 }

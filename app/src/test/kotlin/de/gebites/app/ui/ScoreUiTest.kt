@@ -289,16 +289,6 @@ class ScoreUiTest {
     }
 
     @Test
-    fun ticksAreRoundSteps() {
-        assertEquals(listOf(0.0, 50.0, 100.0), graphTicks(100.0))
-        assertEquals(listOf(0.0, 50.0, 100.0, 150.0), graphTicks(101.0))
-        assertEquals(listOf(0.0, 2.0, 4.0, 6.0), graphTicks(5.5))
-        assertEquals(listOf(0.0, 500.0, 1_000.0, 1_500.0), graphTicks(1_284.0))
-        // Never finer than one decimal
-        assertEquals(listOf(0.0, 0.1), graphTicks(0.04))
-    }
-
-    @Test
     fun labelsSpreadApart() {
         // Far enough apart: unmoved
         assertEquals(listOf(10f, 50f, 90f), spreadLabels(listOf(10f, 50f, 90f), 12f, 0f, 100f))

@@ -6,7 +6,6 @@ import de.gebites.app.run.squareLoop
 import de.gebites.core.api.ClaimDto
 import de.gebites.core.api.PlayerDto
 import de.gebites.core.territory.CheckpointPolicy
-import de.gebites.core.territory.ClaimEffect
 import de.gebites.core.territory.World
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -17,7 +16,6 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -63,24 +61,6 @@ private class Minutes(
 }
 
 class HistoryChangesTest {
-    @Test
-    fun landTakenFromMeByAnotherPlayerCountsButNotSliversOrMyOwnClaims() {
-        fun effect(
-            by: String,
-            takenFrom: Map<String, Double>,
-            owners: List<String> = listOf(by),
-        ) = ClaimEffect(1, by, 50_000.0, 50_000.0, takenFrom, owners)
-        assertTrue(takesFromMe(effect("p2", mapOf("p1" to 5_000.0)), "p1"))
-        assertFalse(takesFromMe(effect("p2", mapOf("p3" to 5_000.0)), "p1"))
-        // A sliver along a border, as for the notifications
-        assertFalse(takesFromMe(effect("p2", mapOf("p1" to 20.0)), "p1"))
-        // A joint run I am in takes nothing from me
-        assertFalse(takesFromMe(effect("p2", mapOf("p1" to 5_000.0), listOf("p1", "p2")), "p1"))
-        assertFalse(takesFromMe(effect("p1", mapOf("p2" to 5_000.0)), "p1"))
-        assertFalse(takesFromMe(null, "p1"))
-        assertFalse(takesFromMe(effect("p2", mapOf("p1" to 5_000.0)), null))
-    }
-
     @Test
     fun theChangesAreTheClaimsInOrderWithTheirClaimerAndWhatTheyTookFromMe() {
         val t0 = 1_000 * MINUTE

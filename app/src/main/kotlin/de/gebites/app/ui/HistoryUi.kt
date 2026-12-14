@@ -4,8 +4,8 @@ import androidx.compose.runtime.Immutable
 import de.gebites.app.ui.map.LandmarkRender
 import de.gebites.app.ui.map.TerritoryRender
 import de.gebites.core.score.MS_PER_MINUTE
-import de.gebites.core.score.Scoring
 import de.gebites.core.score.Season
+import de.gebites.core.story.historyStandings
 import de.gebites.core.territory.TimelineEntry
 
 /** Play moves this much history time per frame ([PLAY_FRAME_MS]): one day per second. */
@@ -110,8 +110,6 @@ fun historyStrip(
     resolve: (String) -> OwnerUi,
     playerIds: Set<String> = emptySet(),
 ): List<StandingUi> {
-    val players = playerIds + listOfNotNull(meId)
-    val standings = Scoring.standings(timeline, Season.of(atMs), atMs, players = players)
-    val rows = standings.rows.filter { it.playerId == meId || it.exactPoints > 0 || it.areaM2 > 0 }
+    val rows = historyStandings(timeline, atMs, meId, playerIds)
     return stripOf(rows.map { StandingUi(it.rank, resolve(it.playerId), it.shownTenths, it.areaM2, it.bonusM2) }, meId)
 }

@@ -9,8 +9,8 @@ import de.gebites.core.api.PlayerDto
 import de.gebites.core.geo.Areas
 import de.gebites.core.geo.Geo
 import de.gebites.core.geo.GeoCodec
+import de.gebites.core.story.STORY_PREVIOUS_MAX
 import de.gebites.core.territory.CheckpointPolicy
-import de.gebites.core.territory.Holding
 import de.gebites.core.territory.OwnerSet
 import de.gebites.core.territory.World
 import org.locationtech.jts.geom.Coordinate
@@ -147,30 +147,6 @@ class LandStoryTest {
         // Bob takes the second square: the first run's part I still hold is what is left of it
         val taken = story(listOf(claimOf(1), claimOf(2, squareLoop(50.1, 8.6014), playerId = "p2")))!!
         assertEquals(20_000.0, Areas.m2(taken.selection), 1_000.0)
-    }
-
-    @Test
-    fun briefHoldingsFoldIntoTheNext() {
-        val min = 60_000L
-        val a = OwnerSet.solo("a")
-        val b = OwnerSet.solo("b")
-        val ab = OwnerSet.of("a", "b")
-
-        fun h(
-            owners: OwnerSet,
-            from: Long,
-            until: Long?,
-        ) = Holding(owners, from, from, from, until, until)
-        // Two uploads two minutes apart that made a joint group: Ann alone was no real holding
-        assertEquals(listOf(h(ab, 2 * min, null)), foldBriefHoldings(listOf(h(a, 0, 2 * min), h(ab, 2 * min, null))))
-        // Taken by someone else, or held for longer: kept
-        val takenSoon = listOf(h(a, 0, 2 * min), h(b, 2 * min, null))
-        assertEquals(takenSoon, foldBriefHoldings(takenSoon))
-        val heldLonger = listOf(h(a, 0, 20 * min), h(ab, 20 * min, null))
-        assertEquals(heldLonger, foldBriefHoldings(heldLonger))
-        // The neighbours of a folded holding become one when they are the same holders
-        val folded = foldBriefHoldings(listOf(h(ab, 0, 60 * min), h(a, 60 * min, 63 * min), h(ab, 63 * min, null)))
-        assertEquals(listOf(Holding(ab, 0, 0, 63 * min, null, null)), folded)
     }
 
     @Test

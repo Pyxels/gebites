@@ -5,20 +5,15 @@ import de.gebites.app.run.ClaimState
 import de.gebites.core.RunInfo
 import de.gebites.core.api.ClaimDto
 import de.gebites.core.geo.Areas
-import de.gebites.core.geo.Geo
-import de.gebites.core.geo.GeoCodec
+import de.gebites.core.story.STORY_PREVIOUS_MAX
+import de.gebites.core.story.componentAt
+import de.gebites.core.story.foldBriefHoldings
+import de.gebites.core.story.groupOf
+import de.gebites.core.story.landStoryOf
 import de.gebites.core.territory.Holding
 import de.gebites.core.territory.OwnerSet
 import de.gebites.core.territory.Territory
-import org.locationtech.jts.geom.Coordinate
 import org.locationtech.jts.geom.MultiPolygon
-import org.locationtech.jts.geom.Polygon
-
-/** The story card lists at most this many earlier holders. */
-const val STORY_PREVIOUS_MAX = 5
-
-/** Earlier holdings shorter than this are folded into the next when it includes their owners (see [foldBriefHoldings]). */
-const val BRIEF_HOLDING_MS = 10 * 60_000L
 
 /**
  * The story of a tapped piece of land: its [owners] since [sinceMs], the [run] that began their holding, the earlier
@@ -80,30 +75,22 @@ fun buildLandStory(
     pending: List<Pair<RunInfo, MultiPolygon>> = emptyList(),
 ): LandStoryUi? {
     pendingStory(holdings, owners, pending, lon, lat)?.let { return it }
-    // Folded first, so "since", the run and the earlier holders all tell the same story
-    val folded = foldBriefHoldings(holdings)
-    val current = folded.lastOrNull() ?: return null
-    val claim = claims.claimsBySeq[current.fromSeq]
-    val claimer = claim?.playerId ?: current.owners.ids.first()
-    val earlier = folded.dropLast(1).asReversed()
-    val piece = componentAt(shown.byOwner[current.owners], lon, lat)
+    val story = landStoryOf(holdings, claims, shown, lon, lat) ?: return null
+    val claim = story.claim
     return LandStoryUi(
-        owners = owners.resolveGroup(current.owners),
-        sinceMs = current.fromMs,
+        owners = owners.resolveGroup(story.owners),
+        sinceMs = story.sinceMs,
         run =
             StoryRunUi(
-                claimer = owners.resolve(claimer),
-                atMs = current.fromMs,
-                claimM2 = claims.effects[current.fromSeq]?.claimM2,
+                claimer = owners.resolve(story.claimer),
+                atMs = story.sinceMs,
+                claimM2 = story.claimM2,
                 target = claim?.let { runTargetOf(it, runs, owners.meId) },
-                closedByHand = claim?.closing == true,
+                closedByHand = story.closedByHand,
             ),
-        previous =
-            earlier.take(STORY_PREVIOUS_MAX).map {
-                StoryHolderUi(owners.resolveGroup(it.owners), it.fromMs, it.untilMs ?: current.fromMs)
-            },
-        moreEarlier = (earlier.size - STORY_PREVIOUS_MAX).coerceAtLeast(0),
-        selection = claimPartOf(piece, claim, lon, lat),
+        previous = story.previous.map { StoryHolderUi(owners.resolveGroup(it.owners), it.fromMs, it.untilMs) },
+        moreEarlier = story.moreEarlier,
+        selection = story.selection,
     )
 }
 
@@ -158,47 +145,6 @@ private fun runTargetOf(
         RunTarget.Other(claim.runId)
     }
 
-/**
- * The part of [claim]'s land within the tapped [piece] of the holders' land, around the point; the whole piece when
- * there is no claim, the overlay fails, or the point falls just outside the claim's part (rounding at its border).
- */
-private fun claimPartOf(
-    piece: MultiPolygon,
-    claim: ClaimDto?,
-    lon: Double,
-    lat: Double,
-): MultiPolygon {
-    if (piece.isEmpty || claim == null) return piece
-    val part =
-        runCatching { componentAt(Geo.intersection(GeoCodec.fromCoords(claim.coordinates), piece), lon, lat) }
-            .getOrNull()
-    return part?.takeUnless { it.isEmpty } ?: piece
-}
-
-/**
- * [holdings] without the brief ones: an earlier holding shorter than [BRIEF_HOLDING_MS] whose next holders include
- * all its owners (the same runner with partners, or a joint group) is no real change of hands but two uploads close
- * together, so it goes. The last holding always stays; equal holders that end up next to each other become one.
- */
-fun foldBriefHoldings(holdings: List<Holding>): List<Holding> {
-    val kept =
-        holdings.filterIndexed { i, h ->
-            val next = holdings.getOrNull(i + 1) ?: return@filterIndexed true
-            val until = h.untilMs ?: next.fromMs
-            !(until - h.fromMs < BRIEF_HOLDING_MS && h.owners.ids.all { it in next.owners })
-        }
-    val out = ArrayList<Holding>()
-    for (h in kept) {
-        val last = out.lastOrNull()
-        if (last != null && last.owners == h.owners) {
-            out[out.size - 1] = last.copy(lastSeq = h.lastSeq, untilSeq = h.untilSeq, untilMs = h.untilMs)
-        } else {
-            out += h
-        }
-    }
-    return out
-}
-
 /** The story of my newest pending run whose land covers the point, or null. */
 private fun pendingStory(
     holdings: List<Holding>,
@@ -227,19 +173,4 @@ private fun pendingStory(
         selection = selection,
         pending = true,
     )
-}
-
-/** The polygon of [land] that covers the point, alone; empty when none does. */
-private fun componentAt(
-    land: MultiPolygon?,
-    lon: Double,
-    lat: Double,
-): MultiPolygon {
-    if (land == null) return Geo.EMPTY
-    val pt = Geo.FACTORY.createPoint(Coordinate(lon, lat))
-    val hit =
-        (0 until land.numGeometries)
-            .map { land.getGeometryN(it) as Polygon }
-            .firstOrNull { it.envelopeInternal.covers(lon, lat) && it.covers(pt) } ?: return Geo.EMPTY
-    return Geo.FACTORY.createMultiPolygon(arrayOf(hit))
 }

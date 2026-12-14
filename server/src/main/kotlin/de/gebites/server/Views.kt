@@ -4,7 +4,6 @@ import de.gebites.core.TrackPoint
 import de.gebites.core.api.BadgeDto
 import de.gebites.core.api.LandDto
 import de.gebites.core.api.LandmarkHolderDto
-import de.gebites.core.geo.Areas
 import de.gebites.core.geo.LocalProjection
 import de.gebites.core.territory.World
 import org.locationtech.jts.geom.Coordinate
@@ -33,16 +32,10 @@ private const val COORD_SCALE = 1_000_000.0
 internal fun round6(v: Double): Double = (v * COORD_SCALE).roundToLong() / COORD_SCALE
 
 /** The land of [world], one entry per owner set that holds any, in owner set order. */
-internal fun landsOf(world: World): List<LandDto> =
-    world.territory.byOwner
-        .filter { (_, land) -> !land.isEmpty }
-        .map { (owners, land) ->
-            LandDto(owners.ids, polygonsOf(land), Areas.m2(land), world.territory.lastGainSeq(owners))
-        }
+internal fun landsOf(world: World): List<LandDto> = landsOf(world.territory)
 
 /** The badges of [world] ([de.gebites.core.territory.Territory.badgePoints]). */
-internal fun badgesOf(world: World): List<BadgeDto> =
-    world.territory.badgePoints().map { BadgeDto(it.owners.ids, round6(it.lon), round6(it.lat), it.areaM2) }
+internal fun badgesOf(world: World): List<BadgeDto> = badgesOf(world.territory)
 
 /** Who holds which approved landmark in [world], in the order of the approvals. */
 internal fun holdersOf(world: World): List<LandmarkHolderDto> =
