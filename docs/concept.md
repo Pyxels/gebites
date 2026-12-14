@@ -227,9 +227,8 @@ with its own leaderboard.
   street level (zoom 14) faint streets show over the land, and from zoom 15
   the names of main streets, below the badges. Tap land for its story: who
   holds it and since when, the run that took it (with its land in hectares;
-  its age step and when the next one starts, "Aging: 75 % since Jan 6 ·
-  50 % from Feb 5"; the group bonus, "Group bonus +10 % · 3 runners"; the
-  steal bonus, "Steal bonus +12 from Ann";
+  its effects as one row of chips (Look): "−25 % aged" with "−50 % from
+  Feb 5", "+10 % group" with "3 runners", and "+12 steal";
   "Loop closed by hand" when that land came from closing a run's loop, rule
   21; "Open run" opens its detail, another player's too), earlier holders (holdings of under 10 minutes that only became a joint
   holding are left out); the outline marks the part of that run's land the
@@ -347,7 +346,8 @@ with its own leaderboard.
   detection fails, the screen says so and the run records on. A run whose
   recording was interrupted more than 30 minutes ago asks here before it
   records on: Continue or Finish run.
-- Run summary: area claimed, from whom (with the steal bonus it paid),
+- Run summary: area claimed, from whom (with a "+12 steal" chip for the
+  steal bonus it paid),
   shared with whom (each under its own
   heading; the first run of a group lists every partner, with a dispute per
   partner); the dispute names who keeps the overlap. Once the server took a
@@ -372,7 +372,8 @@ with its own leaderboard.
   A tap elsewhere on a row folds it open (all start folded) to show where
   its points come from: land, the group bonus, the steal bonus and
   landmarks, each in points and adding up to the row's points, with what
-  aging cost next to land ("Land 120 · aging −34").
+  aging cost next to land ("Land 120 · −34 aged"), bonuses in green and
+  aging in amber as in the chips (Look).
   It is hidden while nobody has points yet or the month is minutes old.
   Past months (last month marked
   "provisional" until it is final), a button to the settings. Opened from the
@@ -563,7 +564,9 @@ Web milestones:
     owner. Land counts as taken only from players who are not among
     its new owners: a group running over a member's land shares it and pays
     nobody a bonus for it, also when that member's run joins the group after
-    a partner's run synced first. Each runner of a group gets it in full for the land their claim
+    a partner's run synced first. Nor does a run together pay for land
+    taken from a partner of that run, in its shared part or its runner's
+    own part. Each runner of a group gets it in full for the land their claim
     took. Disputes, joins and deletions change it from the start as they
     change the land: a deleted run's bonus goes, and so does the bonus for
     land taken from a run that is deleted later. Land added by closing a
@@ -728,6 +731,13 @@ Light theme only, direction "Board": the map reads like a friendly board game.
   blue is for actions and links only; numbers and headlines are in ink, Delete
   is red, and nothing that cannot be tapped looks like a button. Everything
   tappable is at least 48 dp; text grows with the system font size.
+- Effects (aging and bonuses) show as small rounded chips: bonuses with
+  dark green text on a pale green tint ("+10 % group", "+12 steal"),
+  aging with dark amber text on a pale amber tint ("−25 % aged"), both
+  passing 4.5:1 contrast and kept apart from the player colors and from
+  Delete's red. The sign and the word always say what a chip means, so
+  color is never the only cue. Detail such as the runners or the next
+  aging step follows in small grey text.
 - Dates: "Dec 6, 21:47" in lists and cards, "Sun, Dec 6, 2026" in headers.
 - Type: Nunito, heavy weights (800 to 900) for numbers and buttons.
 - Player colors differ in lightness as well as hue, so they stay apart for
