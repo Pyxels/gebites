@@ -492,6 +492,40 @@ Web milestones:
     phone; runs from other devices show as land, and on the web app's run
     list.
 
+## Garmin on the server
+
+26. For players without the Android app (the web app on an iPhone or a
+    computer), the server can fetch their Garmin runs itself, with their own
+    Garmin Personal API key. The host switches this on; it is off unless the
+    host does. A web app cannot ask Garmin itself (Garmin does not allow
+    it), so the key has to go to the server.
+27. A player keeps their key in one place only: on their Android phone (as
+    before) or on the server. Choosing the server first shows a notice to
+    accept: Garmin's terms say the key is for the player's own use and may
+    not be shared; giving it to the gebites server shares it with the host
+    and lets the server use it, and Garmin may revoke the key or suspend the
+    player's API access. A second notice says that the Android app keeps the
+    key on the phone, shares it with nobody, and is the better choice where
+    it can be used. While the server holds a player's key, the app offers no
+    key of its own ("Your Garmin key is on the server"), and while a phone
+    holds one, the server is not offered ("Your Garmin key is on your
+    phone"). Removing the key in either place frees the choice.
+28. The server checks Garmin for each such player at the interval the player
+    picks: every 30 minutes, every hour (the default) or every 3 hours, and
+    on "Check now" (at most every few minutes). It imports as the phone
+    does: new runs, walks and hikes with GPS that ended less than 24 hours
+    before, the same run for the same activity, rides and runs another
+    device recorded skipped with the reason and "Import anyway" while under
+    24 hours old, deleted activities not again unless imported again by
+    hand (rule 15). The web app's Import screen shows the Garmin card as
+    the app does, and its settings show the status ("Checked Dec 7, 21:47 ·
+    3 imported, 1 skipped" or what is wrong), the interval, Check now and
+    Remove key.
+29. On the server the key is kept sealed with a secret of the host's, never
+    sent back to any device, logged or written to a backup unsealed, and
+    deleted when the player removes it or is removed. A refused key stops
+    the checks until a new one is added.
+
 ## Milestones
 
 - M0 Skeleton: Android project builds in the flake dev shell and in CI.
@@ -566,7 +600,8 @@ Web milestones:
   it stays in the lists and on the map when the index is made anew, and it
   can never be uploaded again. Its detail fetches the route; offline it
   shows "The route is not available".
-- Garmin import: with the player's own Garmin Personal API key the app asks
+- Garmin import: with the player's own Garmin Personal API key (on the
+  phone; for the server see rules 26 to 29) the app asks
   Garmin Connect for new activities in the background job before its sync,
   when it comes on screen (at most every 10 minutes) and on Check now.
   Each new activity is downloaded once as a FIT file, read by gebites' own
