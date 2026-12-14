@@ -34,7 +34,8 @@ with its own leaderboard.
    jitter (below about 0.1 ha) are ignored. No loop closes across a pause that
    resumes more than about 50 m from where it stopped.
 3. Closing a loop gives you the whole enclosed area. Whatever others held
-   inside it is now yours. There is no difference between new and old land.
+   inside it is now yours, and so are thin strips its edge leaves next to
+   it (rule 33). There is no difference between new and old land.
 4. Land stays yours until someone else encircles it, but it earns less as it
    ages unless you run it again (rule 30).
 5. Score is land held over time, counted continuously: 1 point per hectare
@@ -73,7 +74,8 @@ with its own leaderboard.
     decides, with no tagging. A third runner joins an existing group. Both
     runs must have closed a loop.
 11. Where the partners' loops overlap the land is co-owned, and every
-    co-owner scores it fully. Each runner's own extra land stays solo.
+    co-owner scores it fully. Each runner's own extra land stays solo,
+    except strips of it narrower than 30 m, which are shared (rule 33).
     Co-ownership starts when the later run syncs.
 12. Outsiders take shared land as usual. A partner's later solo run takes it
     from the others.
@@ -564,7 +566,18 @@ Web milestones:
     land taken from a run that is deleted later. Land added by closing a
     loop by hand pays it too.
 
-Phone and server count aging and both bonuses with the same code (rule 20).
+33. GPS puts two runs of the same path a few metres apart, so a claim's edge
+    leaves thin strips next to older land. After each claim, land left
+    narrower than 30 m between its edge and older land of the same runner
+    or group goes to the claim (for a joint run, to its shared land, as do
+    strips of a runner's own extra land under 30 m), and land of other
+    players left narrower than 20 m goes to the claim too. Only strips the
+    claim makes move: land that was already that narrow before stays with
+    its holder. Moved land counts as taken (rule 32) and is fresh for aging
+    (rule 30), and it is shown and scored like the rest of the claim.
+
+Phone and server count aging, both bonuses and the strips with the same code
+(rule 20).
 Since older apps would count differently, the app version that brings them
 is the oldest one the server serves (rule 17).
 
