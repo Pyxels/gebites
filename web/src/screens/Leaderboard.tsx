@@ -230,8 +230,15 @@ function Breakdown({ row, breakdown }: { row: StandingDto; breakdown: BreakdownD
       {breakdownLines(breakdown, rowTenths).map((l) => (
         <div key={l.label} class="breakdown-line">
           <dt>{l.label}</dt>
-          <dd class="breakdown-points">{l.points}</dd>
-          <dd class="breakdown-note secondary small">{l.note ? `· ${l.note}` : ""}</dd>
+          <dd class={`breakdown-points${l.bonus ? " bonus" : ""}`}>{l.points}</dd>
+          <dd class="breakdown-note small">
+            {l.note ? (
+              <>
+                <span class="secondary">· </span>
+                <span class="aging">{l.note}</span>
+              </>
+            ) : null}
+          </dd>
         </div>
       ))}
     </dl>

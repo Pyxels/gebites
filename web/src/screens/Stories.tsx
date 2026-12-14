@@ -2,16 +2,16 @@
 // PlayerViewCard, over the map: at the bottom on a phone, as a panel on a wide window.
 import { useEffect, useMemo, useRef } from "preact/hooks";
 import { paths } from "../api";
-import { MapPanel, OverlappingBadges, OwnerBadge } from "../components";
+import { EffectChips, MapPanel, OverlappingBadges, OwnerBadge } from "../components";
 import {
-  agingText,
+  agingEffect,
   formatHa,
   formatHoldRange,
   formatPoints,
   formatRunTime,
-  groupBonusText,
+  groupEffect,
   joinNames,
-  stealBonusText,
+  stealEffect,
 } from "../format";
 import { boxBounds, NO_OVERLAY, trackLines, type Overlay } from "../map/features";
 import { groupKey, type Owner } from "../owners";
@@ -19,11 +19,8 @@ import type { LandStoryDto, LonLat, PlayerEntryDto, PlayerViewDto } from "../typ
 import { useView } from "../view";
 import { ownerOf, useOverlay, useTrack, type MapContext } from "./mapContext";
 
-/** "You", "Lena", "You and Lena". */
+/** "You", "Lena", "You and Lena": "You" also in the middle of a sentence, as everywhere. */
 const namesOf = (owners: Owner[]) => joinNames(owners.map((o) => o.name));
-
-/** "you", "Lena", "you and Lena": in the middle of a sentence. */
-const sentenceNames = (owners: Owner[]) => joinNames(owners.map((o) => (o.isMe ? "you" : o.name)));
 
 /**
  * The story of the land tapped at [at] ([seq]: up to that claim, in history): who holds it and since when, the run
@@ -73,7 +70,13 @@ export function LandStoryCard({
       ) : (
         <>
           <RunLine story={data} claimer={world.owners.resolve(data.claimer)} onOpenRun={onOpenRun} />
-          <EarnLines story={data} owners={world.owners} />
+          <EffectChips
+            effects={[
+              agingEffect(data),
+              groupEffect(data.groupBonusPercent, data.runners),
+              stealEffect(data.stealPoints),
+            ]}
+          />
           {data.previous.length ? (
             <>
               <h3 class="facts-heading">Before</h3>
@@ -120,32 +123,6 @@ function RunLine({
         </button>
       ) : null}
     </div>
-  );
-}
-
-/**
- * What the land earns: its aging step and the next ("Aging: 75 % since Jan 6 · 50 % from Feb 5"), the group bonus
- * ("Group bonus +10 % · 3 runners") and the steal bonus its claim paid ("Steal bonus +12 from Ann").
- */
-function EarnLines({ story, owners }: { story: LandStoryDto; owners: MapContext["world"]["owners"] }) {
-  const lines = [
-    agingText(story),
-    groupBonusText(story.groupBonusPercent, story.runners),
-    stealBonusText(
-      story.stealPoints,
-      (story.stealFrom ?? []).map((id) => {
-        const o = owners.resolve(id);
-        return o.isMe ? "you" : o.name;
-      }),
-    ),
-  ].filter((l): l is string => l != null);
-  if (!lines.length) return null;
-  return (
-    <p class="earn-lines secondary small">
-      {lines.map((l) => (
-        <span key={l}>{l}</span>
-      ))}
-    </p>
   );
 }
 
@@ -261,7 +238,7 @@ function EntryRow({
 }) {
   const loss = entry.kind === "loss";
   const facts = loss
-    ? `Taken by ${sentenceNames((entry.takers ?? []).map((t) => owners.resolve(t)))}`
+    ? `Taken by ${namesOf((entry.takers ?? []).map((t) => owners.resolve(t)))}`
     : runFacts(entry, owners);
   return (
     <button class={`entry-row${selected ? " entry-selected" : ""}`} aria-pressed={selected} onClick={onClick}>
@@ -277,9 +254,9 @@ function EntryRow({
   );
 }
 
-/** "From you and Bob · shared with Cat", either part alone; a loop closed by hand adds "· closed by hand". */
+/** "From You and Bob · shared with Cat", either part alone; a loop closed by hand adds "· closed by hand". */
 function runFacts(entry: PlayerEntryDto, owners: MapContext["world"]["owners"]): string | null {
-  const names = (ids: string[] | undefined) => (ids?.length ? sentenceNames(ids.map((i) => owners.resolve(i))) : null);
+  const names = (ids: string[] | undefined) => (ids?.length ? namesOf(ids.map((i) => owners.resolve(i))) : null);
   const from = names(entry.takenFrom);
   const shared = names(entry.sharedWith);
   const facts =

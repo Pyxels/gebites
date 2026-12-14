@@ -1,72 +1,59 @@
 import { describe, expect, it } from "vitest";
-import {
-  agingText,
-  breakdownLines,
-  formatBonusPoints,
-  formatPart,
-  groupBonusText,
-  runStealText,
-  stealBonusText,
-} from "./format";
+import { agingEffect, breakdownLines, formatBonusPoints, formatPart, groupEffect, stealEffect } from "./format";
 import { agedPastel, agedWhite, lighten, playerColor } from "./palette";
 
 const UTC = "UTC";
 const NOW = Date.UTC(2027, 0, 20, 12);
 const day = (m: number, d: number, y = 2027) => Date.UTC(y, m - 1, d, 9, 30);
 
-describe("aging text", () => {
-  it("names the step, since when and the next one", () => {
-    const text = agingText(
+describe("aging chip", () => {
+  it("shows the reduction and the next step", () => {
+    const effect = agingEffect(
       { agingPercent: 75, agingSinceMs: day(1, 6), nextAgingPercent: 50, nextAgingAtMs: day(2, 5) },
       NOW,
       UTC,
     );
-    expect(text).toBe("Aging: 75 % since Jan 6 · 50 % from Feb 5");
+    expect(effect).toEqual({ kind: "aging", text: "−25 % aged", detail: "−50 % from Feb 5" });
   });
 
-  it("names fresh land's first step", () => {
-    const text = agingText(
+  it("shows only fresh land's first step, without a chip", () => {
+    const effect = agingEffect(
       { agingPercent: 100, agingSinceMs: day(1, 18), nextAgingPercent: 75, nextAgingAtMs: day(2, 17) },
       NOW,
       UTC,
     );
-    expect(text).toBe("Aging: 100 % since Jan 18 · 75 % from Feb 17");
+    expect(effect).toEqual({ kind: "aging", detail: "−25 % from Feb 17" });
   });
 
   it("has no next step at the floor", () => {
-    expect(agingText({ agingPercent: 10, agingSinceMs: day(12, 3, 2026) }, NOW, UTC)).toBe(
-      "Aging: 10 % since Dec 3, 2026",
-    );
+    expect(agingEffect({ agingPercent: 10, agingSinceMs: day(12, 3, 2026) }, NOW, UTC)).toEqual({
+      kind: "aging",
+      text: "−90 % aged",
+    });
   });
 
   it("is left out when an older server sends no aging", () => {
-    expect(agingText({}, NOW, UTC)).toBeNull();
+    expect(agingEffect({}, NOW, UTC)).toBeNull();
   });
 });
 
-describe("bonus texts", () => {
+describe("bonus chips", () => {
   it("shows the group bonus with its runners", () => {
-    expect(groupBonusText(10, 3)).toBe("Group bonus +10 % · 3 runners");
-    expect(groupBonusText(20, 6)).toBe("Group bonus +20 % · 6 runners");
+    expect(groupEffect(10, 3)).toEqual({ kind: "bonus", text: "+10 % group", detail: "3 runners" });
+    expect(groupEffect(20, 6)).toEqual({ kind: "bonus", text: "+20 % group", detail: "6 runners" });
   });
 
   it("shows no group bonus for solo land", () => {
-    expect(groupBonusText(0, 1)).toBeNull();
-    expect(groupBonusText(undefined, undefined)).toBeNull();
+    expect(groupEffect(0, 1)).toBeNull();
+    expect(groupEffect(undefined, undefined)).toBeNull();
   });
 
-  it("shows the steal bonus as points are shown, with whom it came from", () => {
-    expect(stealBonusText(12.37, ["Ann"])).toBe("Steal bonus +12 from Ann");
-    expect(stealBonusText(0.45, ["you", "Bob"])).toBe("Steal bonus +0.4 from you and Bob");
-    expect(stealBonusText(3, [])).toBe("Steal bonus +3.0");
-    expect(stealBonusText(0, ["Ann"])).toBeNull();
-    expect(stealBonusText(undefined)).toBeNull();
-  });
-
-  it("shows a run's steal bonus in points", () => {
-    expect(runStealText(6.2)).toBe("Steal bonus +6.2 pts");
-    expect(runStealText(1234.5)).toBe("Steal bonus +1,234 pts");
-    expect(runStealText(0)).toBeNull();
+  it("shows the steal bonus as points are shown", () => {
+    expect(stealEffect(12.37)).toEqual({ kind: "bonus", text: "+12 steal" });
+    expect(stealEffect(0.45)).toEqual({ kind: "bonus", text: "+0.4 steal" });
+    expect(stealEffect(1234.5)).toEqual({ kind: "bonus", text: "+1,234 steal" });
+    expect(stealEffect(0)).toBeNull();
+    expect(stealEffect(undefined)).toBeNull();
   });
 
   it("floors bonus points like the score", () => {
@@ -84,9 +71,9 @@ describe("breakdown", () => {
       1750,
     );
     expect(lines).toEqual([
-      { label: "Land", points: "120", note: "aging −34" },
-      { label: "Group bonus", points: "9" },
-      { label: "Steal bonus", points: "6" },
+      { label: "Land", points: "120", note: "−34 aged" },
+      { label: "Group bonus", points: "+9", bonus: true },
+      { label: "Steal bonus", points: "+6", bonus: true },
       { label: "Landmarks", points: "40" },
     ]);
   });
@@ -94,8 +81,8 @@ describe("breakdown", () => {
   it("shows one decimal next to a score below 10", () => {
     const lines = breakdownLines({ ...zero, landTenths: 42, agingCostTenths: 5, stealBonusTenths: 13 }, 55);
     expect(lines).toEqual([
-      { label: "Land", points: "4.2", note: "aging −0.5" },
-      { label: "Steal bonus", points: "1.3" },
+      { label: "Land", points: "4.2", note: "−0.5 aged" },
+      { label: "Steal bonus", points: "+1.3", bonus: true },
     ]);
   });
 

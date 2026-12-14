@@ -2,7 +2,7 @@
 import type { ComponentChildren, Ref } from "preact";
 import { useEscape } from "./keys";
 import { LANDMARK_ICONS, UI_ICONS, type IconPath } from "./icons.gen";
-import { chipInitials, initialOf } from "./format";
+import { chipInitials, initialOf, type Effect } from "./format";
 import { PLAYER_COLORS, playerColor, UNHELD_LANDMARK_FILL } from "./palette";
 import type { Owner } from "./owners";
 
@@ -183,6 +183,32 @@ export function OverlappingBadges({ owners }: { owners: Owner[] }) {
 /** A small grey pill with [text], such as a run's source. */
 export function RunPill({ text }: { text: string }) {
   return <span class="tag">{text}</span>;
+}
+
+/**
+ * An effect (Look, "Effects"): a small rounded chip, a bonus in green ("+10 % group") and aging in amber ("−25 % aged"),
+ * with its detail in small grey text after it ("3 runners").
+ */
+export function EffectChip({ effect }: { effect: Effect }) {
+  return (
+    <span class="effect">
+      {effect.text ? <span class={`effect-chip effect-${effect.kind}`}>{effect.text}</span> : null}
+      {effect.detail ? <span class="effect-detail">{effect.detail}</span> : null}
+    </span>
+  );
+}
+
+/** [effects] in one wrapping row of chips; nothing when there are none. */
+export function EffectChips({ effects }: { effects: (Effect | null)[] }) {
+  const shown = effects.filter((e): e is Effect => e != null);
+  if (!shown.length) return null;
+  return (
+    <div class="effects">
+      {shown.map((e) => (
+        <EffectChip key={`${e.kind}-${e.text ?? ""}-${e.detail ?? ""}`} effect={e} />
+      ))}
+    </div>
+  );
 }
 
 /** A question before something that cannot be undone or that asks the server: Cancel and [confirm]. */

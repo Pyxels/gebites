@@ -4,7 +4,7 @@
 // "we didn't run together" when I ran it with them.
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { api, ApiError, paths } from "../api";
-import { ConfirmSheet, MapPanel, OverlappingBadges, OwnerBadge, RunPill } from "../components";
+import { ConfirmSheet, EffectChip, MapPanel, OverlappingBadges, OwnerBadge, RunPill } from "../components";
 import {
   formatClock,
   formatDay,
@@ -15,7 +15,7 @@ import {
   formatPace,
   formatRunTime,
   joinNames,
-  runStealText,
+  stealEffect,
 } from "../format";
 import { useEscape } from "../keys";
 import { boundsOf, NO_OVERLAY, outerPoints, trackLines, type Overlay } from "../map/features";
@@ -318,6 +318,7 @@ function DetailBody({
   const pace = run.paceMsPerKm != null ? `Pace ${formatPace(run.paceMsPerKm)}` : null;
   const paused = (run.pausedMs ?? 0) > 0 ? `paused ${formatDuration(run.pausedMs!)}` : null;
   const taken = run.takenFrom ?? [];
+  const steal = stealEffect(run.stealPoints);
   const shared = (run.sharedWith ?? []).map((id) => owners.resolve(id));
   const disputes = shared.length
     ? (run.disputes ?? []).filter((d) => d.disputable && (d.untilMs == null || now < d.untilMs))
@@ -375,7 +376,10 @@ function DetailBody({
       ) : null}
       {taken.length ? (
         <>
-          <h3 class="facts-heading">Taken from</h3>
+          <h3 class="facts-heading facts-heading-row">
+            Taken from
+            {steal ? <EffectChip effect={steal} /> : null}
+          </h3>
           {taken.map((t) => {
             const o = owners.resolve(t.playerId);
             return (
@@ -386,7 +390,6 @@ function DetailBody({
               </div>
             );
           })}
-          {runStealText(run.stealPoints) ? <p class="secondary small">{runStealText(run.stealPoints)}</p> : null}
         </>
       ) : null}
       {shared.length ? (

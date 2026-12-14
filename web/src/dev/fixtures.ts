@@ -348,6 +348,8 @@ const RUNS: MockRun[] = (
     { id: "run-o2", player: ME.id, spot: "B", c: at(-900, 400), r: 300, owners: [ME.id], agoMs: 62 * DAY },
     { id: "run-2", player: ME.id, spot: "D", c: at(1500, 900), r: 300, owners: [ME.id], agoMs: 50 * DAY },
     { id: "run-m1", player: "p-mia", spot: "C", c: at(-300, -1100), r: 300, owners: ["p-mia"], agoMs: 40 * DAY },
+    // A group run over Ole's land, aged a step: its land story shows aging, the group bonus and the steal bonus
+    { id: "run-e1", player: "p-ole", spot: "F", c: at(-1300, -600), r: 260, owners: ["p-ole"], agoMs: 90 * DAY },
     {
       id: "run-g1",
       player: "p-tom",
@@ -355,7 +357,7 @@ const RUNS: MockRun[] = (
       c: at(-1300, -600),
       r: 260,
       owners: ["p-lena", "p-mia", "p-tom"],
-      agoMs: 14 * DAY,
+      agoMs: 34 * DAY,
     },
     { id: "run-t1", player: "p-tom", spot: "B", c: at(-900, 400), r: 500, owners: ["p-tom"], agoMs: 12 * DAY },
     { id: "run-o3", player: "p-ole", spot: "E", c: at(700, -300), r: 200, owners: ["p-ole"], agoMs: 6 * DAY },

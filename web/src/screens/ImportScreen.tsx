@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { api, ApiError, paths } from "../api";
-import { Icon, Screen } from "../components";
-import { formatDuration, formatHa, formatKm, formatRunTime, joinNames, runStealText } from "../format";
+import { EffectChip, Icon, Screen } from "../components";
+import { formatDuration, formatHa, formatKm, formatRunTime, joinNames, stealEffect } from "../format";
 import type { Owners } from "../owners";
 import { GpxRefusals, type GpxPreviewDto, type RunDetailDto, type UploadResult } from "../types";
 import { useView } from "../view";
@@ -250,7 +250,7 @@ export function ImportScreen({
 const ALREADY_OWNED_MIN_M2 = 50;
 
 /**
- * "Run imported": the land claimed, from whom (with the steal bonus it paid), shared with whom, the loops; or that no
+ * "Run imported": the land claimed, from whom (with a "+12 steal" chip for the steal bonus it paid), shared with whom, the loops; or that no
  * loop closed.
  */
 function RunSummary({
@@ -276,7 +276,7 @@ function RunSummary({
   const shared = result.sharedWith ?? [];
   // The upload's answer carries no steal bonus: the run's detail does
   const { data: detail } = useView<RunDetailDto>(claimed && taken.length ? paths.run(result.runId) : null, version);
-  const steal = runStealText(detail?.stealPoints);
+  const steal = stealEffect(detail?.stealPoints);
   const stats = [
     preview.distanceM != null ? `${formatKm(preview.distanceM)} km` : null,
     formatDuration(preview.durationMs ?? 0),
@@ -302,7 +302,10 @@ function RunSummary({
         ) : null}
         {taken.length ? (
           <>
-            <h3 class="facts-heading">Taken from</h3>
+            <h3 class="facts-heading facts-heading-row">
+              Taken from
+              {steal ? <EffectChip effect={steal} /> : null}
+            </h3>
             {taken.map(([id, m2]) => {
               const o = owners.resolve(id);
               return (
@@ -313,7 +316,6 @@ function RunSummary({
                 </p>
               );
             })}
-            {steal ? <p class="secondary small">{steal}</p> : null}
           </>
         ) : null}
         {shared.length ? (

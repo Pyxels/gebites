@@ -34,6 +34,12 @@
   --primary: #1e40af;
   --danger: #b91c1c;
   --line: #d5dce6;
+  /* Effects (Look): bonuses in dark green on a pale green tint, aging in dark amber on a pale amber tint; both pass
+     4.5:1 (effects.test.ts) and stay apart from the player colours and Delete's red. */
+  --bonus-ink: #166534;
+  --bonus-tint: #dcfce7;
+  --aging-ink: #854d0e;
+  --aging-tint: #fef3c7;
   --shadow: rgba(27, 36, 64, 0.1);
   --card-radius: 18px;
   --safe-top: env(safe-area-inset-top, 0px);
@@ -576,11 +582,58 @@ button:disabled {
   font-size: 28px;
 }
 
-.earn-lines {
+/* Effects: aging and bonuses as small rounded chips, their detail in small grey text */
+
+.effects {
   display: flex;
-  flex-direction: column;
-  gap: 2px;
-  margin: -6px 0 4px;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+}
+
+.effect {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.effect-chip {
+  border-radius: 999px;
+  padding: 2px 9px;
+  font-size: 13px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.effect-bonus {
+  color: var(--bonus-ink);
+  background: var(--bonus-tint);
+}
+
+.effect-aging {
+  color: var(--aging-ink);
+  background: var(--aging-tint);
+}
+
+.effect-detail {
+  color: var(--ink-secondary);
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.breakdown-points.bonus {
+  color: var(--bonus-ink);
+}
+
+.breakdown-note .aging {
+  color: var(--aging-ink);
+  font-weight: 800;
+}
+
+.facts-heading-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
 
 .facts-heading {

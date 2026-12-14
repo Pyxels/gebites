@@ -1,6 +1,6 @@
 import { paths } from "../api";
-import { RunPill, Screen } from "../components";
-import { formatBonusPoints, formatHa, formatRunTime, joinNames } from "../format";
+import { EffectChip, RunPill, Screen } from "../components";
+import { formatHa, formatRunTime, joinNames, stealEffect } from "../format";
 import type { Owners } from "../owners";
 import type { MyViewDto } from "../types";
 import { useView } from "../view";
@@ -31,6 +31,7 @@ export function MyRuns({
       ) : (
         runs.map((r) => {
           const land = r.claimM2 + (r.closedM2 ?? 0);
+          const steal = stealEffect(r.stealPoints);
           return (
             <button
               key={r.runId}
@@ -42,13 +43,13 @@ export function MyRuns({
               <span class="secondary small">
                 {formatHa(land)} ha · {r.imported ? "Imported" : "Recorded"}
               </span>
-              {r.sharedWith.length || r.closedM2 || r.stealPoints ? (
+              {r.sharedWith.length || r.closedM2 || steal ? (
                 <span class="pills">
                   {r.sharedWith.length ? (
                     <RunPill text={`with ${joinNames(r.sharedWith.map((id) => owners.resolve(id).name))}`} />
                   ) : null}
                   {r.closedM2 ? <RunPill text="closed by hand" /> : null}
-                  {r.stealPoints ? <RunPill text={`steal bonus ${formatBonusPoints(r.stealPoints)}`} /> : null}
+                  {steal ? <EffectChip effect={steal} /> : null}
                 </span>
               ) : null}
             </button>
