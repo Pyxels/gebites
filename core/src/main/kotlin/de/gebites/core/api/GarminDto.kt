@@ -1,5 +1,7 @@
 package de.gebites.core.api
 
+import de.gebites.core.imports.FetchOutcomes
+import de.gebites.core.imports.FetchStatus
 import kotlinx.serialization.Serializable
 
 /*
@@ -26,33 +28,33 @@ object GarminIntervals {
 
 /** How the last server check went, as the app's GarminStatus names it (lower case). */
 object GarminCheckStatus {
-    const val NOT_CHECKED = "not_checked"
-    const val OK = "ok"
+    const val NOT_CHECKED = FetchStatus.NOT_CHECKED
+    const val OK = FetchStatus.OK
 
     /** Garmin refused the key: no checks until a new key is added. */
     const val KEY_REJECTED = "key_rejected"
-    const val RATE_LIMITED = "rate_limited"
+    const val RATE_LIMITED = FetchStatus.RATE_LIMITED
 
     /** Garmin could not be reached or answered with an error. */
-    const val FAILING = "failing"
+    const val FAILING = FetchStatus.FAILING
 }
 
-/** What became of an activity, as the app's GarminOutcome names it (lower case). */
+/** What became of an activity, as the app's GarminOutcome names it (lower case); see [FetchOutcomes]. */
 object GarminOutcomes {
-    const val IMPORTED = "imported"
+    const val IMPORTED = FetchOutcomes.IMPORTED
 
     /** Faster than running: listed with Import anyway. */
-    const val SKIPPED_FAST = "skipped_fast"
+    const val SKIPPED_FAST = FetchOutcomes.SKIPPED_FAST
 
     /** One of the player's runs covers at least half of it: listed with Import anyway. */
-    const val SKIPPED_DUPLICATE = "skipped_duplicate"
-    const val NO_GPS = "no_gps"
-    const val STALE = "stale"
-    const val UNREADABLE = "unreadable"
-    const val NOT_IMPORTABLE = "not_importable"
+    const val SKIPPED_DUPLICATE = FetchOutcomes.SKIPPED_DUPLICATE
+    const val NO_GPS = FetchOutcomes.NO_GPS
+    const val STALE = FetchOutcomes.STALE
+    const val UNREADABLE = FetchOutcomes.UNREADABLE
+    const val NOT_IMPORTABLE = FetchOutcomes.NOT_IMPORTABLE
 
     /** The player deleted its run: only imported again by hand (Import again). */
-    const val DELETED = "deleted"
+    const val DELETED = FetchOutcomes.DELETED
 }
 
 /** An activity of the last two days the server looked at: [runId] once imported; [kmh] and [overlapRunId] when skipped. */

@@ -1,5 +1,6 @@
 package de.gebites.core.garmin
 
+import de.gebites.core.imports.FetchRules
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -70,15 +71,12 @@ class GarminRulesTest {
     }
 
     @Test
-    fun waits() {
-        assertEquals(GarminRules.RATE_LIMIT_WAIT_MS, GarminRules.rateLimitWaitMs(null, 0))
-        assertEquals(2 * GarminRules.RATE_LIMIT_WAIT_MS, GarminRules.rateLimitWaitMs(null, 1))
-        assertEquals(120_000L, GarminRules.rateLimitWaitMs(120_000, 3))
-        assertEquals(GarminRules.MAX_WAIT_MS, GarminRules.rateLimitWaitMs(Long.MAX_VALUE, 0))
-        assertEquals(GarminRules.MAX_WAIT_MS, GarminRules.rateLimitWaitMs(null, 40))
-        assertNull(GarminRules.failureWaitMs(GarminRules.FAILURES_BEFORE_WAIT - 1))
-        assertEquals(GarminRules.FAILURE_WAIT_MS, GarminRules.failureWaitMs(GarminRules.FAILURES_BEFORE_WAIT))
-        assertEquals(2 * GarminRules.FAILURE_WAIT_MS, GarminRules.failureWaitMs(GarminRules.FAILURES_BEFORE_WAIT + 1))
+    fun waitsAreTheSharedOnes() {
+        assertEquals(FetchRules.rateLimitWaitMs(null, 1), GarminRules.rateLimitWaitMs(null, 1))
+        assertEquals(FetchRules.failureWaitMs(4), GarminRules.failureWaitMs(4))
+        assertEquals(FetchRules.backoff(1000, 2), GarminRules.backoff(1000, 2))
+        assertEquals(FetchRules.LIST_WINDOW_MS, GarminRules.LIST_WINDOW_MS)
+        assertEquals(FetchRules.FILE_TRIES, GarminRules.FIT_TRIES)
     }
 
     @Test

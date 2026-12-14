@@ -1,6 +1,7 @@
 package de.gebites.core.garmin
 
 import de.gebites.core.GebitesJson
+import de.gebites.core.imports.FetchRules
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
@@ -20,21 +21,21 @@ data class GarminListed(
  */
 object GarminRules {
     /** Activities ending this long ago are still listed ("Too old" after 24 hours). */
-    const val LIST_WINDOW_MS = 48 * 60 * 60_000L
+    const val LIST_WINDOW_MS = FetchRules.LIST_WINDOW_MS
 
     /** Seen activities are remembered this long. */
-    const val KEEP_MS = 7 * 24 * 60 * 60_000L
+    const val KEEP_MS = FetchRules.KEEP_MS
 
     const val PAGE = 20
     const val MAX_PAGES = 3
 
     /** A 429 without Retry-After waits this long, doubling up to [MAX_WAIT_MS]. */
-    const val RATE_LIMIT_WAIT_MS = 30 * 60_000L
+    const val RATE_LIMIT_WAIT_MS = FetchRules.RATE_LIMIT_WAIT_MS
 
     /** After [FAILURES_BEFORE_WAIT] failures in a row the checks wait this long, doubling up to [MAX_WAIT_MS]. */
-    const val FAILURE_WAIT_MS = 60 * 60_000L
-    const val FAILURES_BEFORE_WAIT = 3
-    const val MAX_WAIT_MS = 6 * 60 * 60_000L
+    const val FAILURE_WAIT_MS = FetchRules.FAILURE_WAIT_MS
+    const val FAILURES_BEFORE_WAIT = FetchRules.FAILURES_BEFORE_WAIT
+    const val MAX_WAIT_MS = FetchRules.MAX_WAIT_MS
 
     /** A token is used until an hour before it expires; without a readable expiry, 23 hours. */
     const val TOKEN_MARGIN_MS = 60 * 60_000L
@@ -44,7 +45,7 @@ object GarminRules {
     const val MAX_KEY_CHARS = 4096
 
     /** A file Garmin fails to serve (5xx) is given up after this many checks. */
-    const val FIT_TRIES = 3
+    const val FIT_TRIES = FetchRules.FILE_TRIES
 
     /** Garmin activity types imported: running, walking and hiking. */
     val TYPES =
@@ -105,24 +106,20 @@ object GarminRules {
         return out
     }
 
-    /** [base] doubled [times] times, at most [MAX_WAIT_MS]. */
+    /** [base] doubled [times] times, at most [MAX_WAIT_MS] (see [FetchRules.backoff]). */
     fun backoff(
         base: Long,
         times: Int,
-    ): Long = if (times >= 10) MAX_WAIT_MS else (base shl times.coerceAtLeast(0)).coerceAtMost(MAX_WAIT_MS)
+    ): Long = FetchRules.backoff(base, times)
 
-    /**
-     * How long to wait after a rate limit, the [rateLimits]-th in a row (0 for the first): Garmin's [retryAfterMs] when
-     * it said, else [RATE_LIMIT_WAIT_MS] doubled per earlier one; at most [MAX_WAIT_MS].
-     */
+    /** See [FetchRules.rateLimitWaitMs]: Garmin's [retryAfterMs] when it said, else the doubling wait. */
     fun rateLimitWaitMs(
         retryAfterMs: Long?,
         rateLimits: Int,
-    ): Long = (retryAfterMs ?: backoff(RATE_LIMIT_WAIT_MS, rateLimits)).coerceIn(0, MAX_WAIT_MS)
+    ): Long = FetchRules.rateLimitWaitMs(retryAfterMs, rateLimits)
 
-    /** How long to wait after [failures] failures in a row (this one counted): null before [FAILURES_BEFORE_WAIT]. */
-    fun failureWaitMs(failures: Int): Long? =
-        if (failures >= FAILURES_BEFORE_WAIT) backoff(FAILURE_WAIT_MS, failures - FAILURES_BEFORE_WAIT) else null
+    /** See [FetchRules.failureWaitMs]. */
+    fun failureWaitMs(failures: Int): Long? = FetchRules.failureWaitMs(failures)
 
     /** Until when [token] (a JWT) is used, issued at [nowMs]: its `exp` less an hour, else 23 hours. */
     fun validUntil(
