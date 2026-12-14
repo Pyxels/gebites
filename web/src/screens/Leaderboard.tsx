@@ -6,7 +6,7 @@ import {
   formatHa,
   formatRunTime,
   formatSeason,
-  formatWholePoints,
+  formatRowPoints,
   parseSeason,
   previousSeason,
   seasonEndMs,
@@ -125,14 +125,26 @@ function Rows({ standings, owners }: { standings: StandingsDto; owners: Owners }
             <RankCircle rank={r.rank} owner={owner} />
             <span class="grow">
               <span class="standing-name">{owner.name}</span>
-              <span class="secondary small">{formatHa(r.areaM2)} ha</span>
+              <LandLine areaM2={r.areaM2} bonusM2={r.bonusM2 ?? 0} />
             </span>
             <span class="standing-points">
-              {formatWholePoints(r.points)} <small>pts</small>
+              {formatRowPoints(r)} <small>pts</small>
             </span>
           </li>
         );
       })}
     </ol>
+  );
+}
+
+/** A row's land, "123 ha", and with landmarks held their bonus after it, "123 ha + 20" and a landmark icon. */
+function LandLine({ areaM2, bonusM2 }: { areaM2: number; bonusM2: number }) {
+  const land = `${formatHa(areaM2)} ha`;
+  if (bonusM2 <= 0) return <span class="secondary small">{land}</span>;
+  const bonus = Math.round(bonusM2 / 10_000);
+  return (
+    <span class="secondary small" aria-label={`${land} plus ${bonus} ha from landmarks`}>
+      {land} + {bonus} <Icon name="tower" size={12} />
+    </span>
   );
 }

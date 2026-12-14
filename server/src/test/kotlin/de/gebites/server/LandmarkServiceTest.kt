@@ -152,6 +152,9 @@ class LandmarkServiceTest {
                 .single { it.playerId == ann.id }
         assertEquals(withoutBonus.points + 20, ann1.points)
         assertEquals(withoutBonus.areaM2, ann1.areaM2)
+        // The row carries the bonus as land and the score in tenths, for the web app
+        assertEquals(200_000.0, ann1.bonusM2)
+        assertEquals(ann1.points * 10, ann1.shownTenths)
         // The same after a restart: approval and votes are stored
         s.close()
         open.clear()

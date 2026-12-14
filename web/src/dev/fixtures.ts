@@ -108,7 +108,7 @@ export function standings(season: string, now: number): StandingsDto {
   const current = season === currentSeasonKey(now);
   const factor = current ? 1 : 3;
   const rows = [
-    { playerId: "p-tom", name: "Tom", colorIndex: 2, points: 612 * factor, areaM2: area(500) },
+    { playerId: "p-tom", name: "Tom", colorIndex: 2, points: 612 * factor, areaM2: area(500), bonusM2: 200_000 },
     { playerId: "p-lena", name: "Lena", colorIndex: 1, points: 498 * factor, areaM2: area(380) + area(220) },
     { playerId: "p-mia", name: "Mia", colorIndex: 3, points: 251 * factor, areaM2: area(300) },
     { playerId: ME.id, name: ME.name, colorIndex: 0, points: 7 * factor, areaM2: area(420) + area(200) },

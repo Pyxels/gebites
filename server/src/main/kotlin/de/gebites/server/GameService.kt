@@ -1065,7 +1065,16 @@ class GameService(
                 s.final,
                 s.rows.map { row ->
                     val p = players[row.playerId]
-                    StandingDto(row.rank, row.playerId, p?.name ?: "?", p?.colorIndex ?: -1, row.points, row.areaM2)
+                    StandingDto(
+                        row.rank,
+                        row.playerId,
+                        p?.name ?: "?",
+                        p?.colorIndex ?: -1,
+                        row.points,
+                        row.areaM2,
+                        shownTenths = row.shownTenths,
+                        bonusM2 = row.bonusM2,
+                    )
                 },
                 ended = s.ended,
             )

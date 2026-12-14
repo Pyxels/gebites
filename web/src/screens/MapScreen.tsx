@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Icon, LandmarkBadge, RankCircle } from "../components";
-import { formatHa, formatPointsCompact, formatRunTime, joinNames } from "../format";
+import { formatHa, formatPointsCompact, formatRowPoints, formatRunTime, joinNames } from "../format";
 import { myPending, needsMyVote, pickRefusal, tooManyText, LANDMARK_HA, MAX_PENDING } from "../landmarks";
 import { BoardMap, PICK_ZOOM, type Tap } from "../map/board";
 import {
@@ -255,7 +255,9 @@ function StandingsStrip({
             <RankCircle rank={row.rank} owner={named} />
             <span class="strip-text">
               <span class="strip-name">{named.name}</span>
-              <span class="strip-points">{formatPointsCompact(row.points)}</span>
+              <span class="strip-points">
+                {row.points < 10 ? formatRowPoints(row) : formatPointsCompact(row.points)}
+              </span>
             </span>
           </button>
         );

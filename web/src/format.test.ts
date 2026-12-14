@@ -8,6 +8,7 @@ import {
   formatKm,
   formatPoints,
   formatPointsCompact,
+  formatRowPoints,
   formatRunTime,
   formatSeason,
   formatWholePoints,
@@ -40,6 +41,12 @@ describe("numbers", () => {
     expect(formatPoints(99)).toBe("9.9");
     expect(formatPoints(100)).toBe("10");
     expect(formatPoints(12_840)).toBe("1,284");
+  });
+
+  it("shows a standings row's tenths when the server sends them", () => {
+    expect(formatRowPoints({ points: 4, shownTenths: 47 })).toBe("4.7");
+    expect(formatRowPoints({ points: 1284, shownTenths: 12_840 })).toBe("1,284");
+    expect(formatRowPoints({ points: 4 })).toBe("4");
   });
 
   it("formats whole points and compacts large ones", () => {

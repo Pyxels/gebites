@@ -70,6 +70,10 @@ export interface StandingDto {
   colorIndex: number;
   points: number;
   areaM2: number;
+  /** The score as shown, in tenths; absent from an older server. */
+  shownTenths?: number;
+  /** The landmark bonus as land, 20 ha per landmark held. */
+  bonusM2?: number;
 }
 
 export interface StandingsDto {

@@ -152,6 +152,11 @@ object CloseRefusals {
     const val BAD_RUN = "bad_run"
 }
 
+/**
+ * A row of the standings. [shownTenths] is the score as the phone shows it, in tenths (one decimal below 10 points,
+ * see `shownTenths`), [bonusM2] the landmark bonus counted as land (20 ha per landmark held); an older server sends
+ * neither. The app works both out itself; the web app takes them from here.
+ */
 @Serializable
 data class StandingDto(
     val rank: Int,
@@ -160,6 +165,8 @@ data class StandingDto(
     val colorIndex: Int,
     val points: Long,
     val areaM2: Double,
+    val shownTenths: Long? = null,
+    val bonusM2: Double = 0.0,
 )
 
 /**

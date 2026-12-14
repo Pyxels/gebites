@@ -50,6 +50,11 @@ export function formatWholePoints(points: number): string {
   return Math.floor(points).toLocaleString("en-US");
 }
 
+/** A standings row's score as the app shows it: one decimal below 10 points when the server sends tenths. */
+export function formatRowPoints(row: { points: number; shownTenths?: number }): string {
+  return row.shownTenths == null ? formatWholePoints(row.points) : formatPoints(row.shownTenths);
+}
+
 /** Whole points for the narrow strip: as [formatWholePoints] below 10,000, else floored to 0.1k ("12.3k") or 0.1M. */
 export function formatPointsCompact(points: number): string {
   const p = Math.floor(points);
