@@ -423,3 +423,13 @@ export function breakdownLines(b: BreakdownTenths, rowTenths: number): Breakdown
   if (shows(b.landmarksTenths)) lines.push({ label: "Landmarks", points: part(b.landmarksTenths) });
   return lines;
 }
+
+/**
+ * Where a run of mine came from, as My runs and its detail say it: "Imported from Polar" or "Imported from Garmin"
+ * for a run the server fetched ([source]), else "Imported" or "Recorded".
+ */
+export function runSourceText(imported: boolean | undefined, source?: string): string {
+  if (source === "polar") return "Imported from Polar";
+  if (source === "garmin") return "Imported from Garmin";
+  return imported ? "Imported" : "Recorded";
+}

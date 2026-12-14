@@ -25,6 +25,8 @@ import type {
   PairRequest,
   PlayerDto,
   PlayerViewDto,
+  PolarConnectDto,
+  PolarStateDto,
   RegisterRequest,
   RegisterResponse,
   RunDetailDto,
@@ -264,4 +266,16 @@ export const api = {
   /** Import anyway on a skipped activity, or with [again] Import again on one whose run I deleted. */
   garminImport: (activityId: number, again = false) =>
     json<UploadResult>(`/me/garmin/import/${activityId}${again ? "?again=true" : ""}`, { method: "POST" }),
+  /** Polar on the server: whether the host offers it and, once connected, its state. Polar's access never comes back. */
+  polar: () => json<PolarStateDto>("/me/polar"),
+  /** Polar's page to allow the access on; [acceptedConsent] after what it means was shown. */
+  polarConnect: (acceptedConsent: boolean) => json<PolarConnectDto>("/me/polar/connect", { json: { acceptedConsent } }),
+  /** Check now: answers at once, the check runs in the background. */
+  polarCheck: () => json<PolarStateDto>("/me/polar/check", { method: "POST" }),
+  polarDisconnect: () => json<PolarStateDto>("/me/polar/disconnect", { method: "POST" }),
+  /** Import anyway on a skipped exercise, or with [again] Import again on one whose run I deleted. */
+  polarImport: (exerciseId: string, again = false) =>
+    json<UploadResult>(`/me/polar/import/${q(exerciseId)}${again ? "?again=true" : ""}`, {
+      method: "POST",
+    }),
 };

@@ -6,6 +6,7 @@ import type { Owners } from "../owners";
 import { GpxRefusals, type GpxPreviewDto, type RunDetailDto, type UploadResult } from "../types";
 import { useView } from "../view";
 import { GarminCard, useGarmin } from "./Garmin";
+import { PolarCard, usePolar } from "./Polar";
 
 /** The app's texts (strings.xml, import_error_* and stale_import) for the server's GPX refusals. */
 export function gpxRefusalText(code: string): string {
@@ -97,11 +98,11 @@ export function ImportScreen({
   version?: unknown;
   dropped?: DroppedFile | null;
   onDroppedTaken?: () => void;
-  /** The screen shows (not hidden under a run's detail): the Garmin card asks the server only then. */
+  /** The screen shows (not hidden under a run's detail): the Garmin and Polar cards ask the server only then. */
   active?: boolean;
   onBack: () => void;
   onImported: () => void;
-  /** Runs came in by Garmin (by hand, or a check that ended): the map and the story views follow. */
+  /** Runs came in by Garmin or Polar (by hand, or a check that ended): the map and the story views follow. */
   onChanged?: () => void;
   /** The run's detail, from its summary. */
   onOpenRun: (runId: string) => void;
@@ -109,6 +110,7 @@ export function ImportScreen({
   const [step, setStep] = useState<Step>({ kind: "choose", error: null });
   const input = useRef<HTMLInputElement>(null);
   const garmin = useGarmin(active && step.kind !== "summary", onChanged);
+  const polar = usePolar(active && step.kind !== "summary", onChanged);
 
   const upload = async (preview: GpxPreviewDto) => {
     setStep({ kind: "working" });
@@ -239,6 +241,18 @@ export function ImportScreen({
           setStep({
             kind: "summary",
             summary: { preview: { distanceM: a.distanceM, durationMs: Math.max(0, a.endMs - a.startMs) }, result },
+          });
+        }}
+      />
+      <PolarCard
+        polar={polar}
+        disabled={step.kind === "working"}
+        onOpenRun={onOpenRun}
+        onImported={(e, result) => {
+          onChanged();
+          setStep({
+            kind: "summary",
+            summary: { preview: { distanceM: e.distanceM, durationMs: Math.max(0, e.endMs - e.startMs) }, result },
           });
         }}
       />

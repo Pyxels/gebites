@@ -6,12 +6,17 @@
 // Garmin: any key goes on the server and its first check finds a few activities a few seconds later. Keys "rejected"
 // (Garmin refuses it), "phone" (a phone holds a key: signing out the Pixel 8 frees it), and "expired", "busy" or
 // "failing" (the first check ends so) show the other states.
+// Polar: "Continue to Polar" opens a made-up Polar page whose links come back as Polar's would (allowed, allowed with
+// a first check that finds the access withdrawn or Polar busy, denied, too late, consents missing, failed). Allowed,
+// the first check finds a few exercises a few seconds later. `GEBITES_MOCK_POLAR=connected` starts connected with
+// them, `=off` as a server that does not offer Polar.
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { Plugin } from "vite";
 import {
   claimOf,
   CLOSING_SEQ,
   garminActivities,
+  polarExercises,
   currentSeasonKey,
   history,
   historyFrame,
@@ -34,6 +39,7 @@ import {
 } from "./src/dev/fixtures.ts";
 import { deviceLabel, normalizeCode } from "./src/device.ts";
 import type { GarminActivityDto, GarminKeyRequest, GarminStateDto } from "./src/types";
+import type { PolarConnectRequest, PolarExerciseDto, PolarStateDto } from "./src/types";
 import type { DeviceDto, JoinProposal, JoinRequestDto, LandmarkDto, LandmarkProposal, PairRequest } from "./src/types";
 
 function body(req: IncomingMessage): Promise<string> {
@@ -91,6 +97,49 @@ export function mockApi(): Plugin {
     garmin.checkingUntil = Date.now() + 4_000;
     garmin.ends = ends;
   };
+  // Polar on the server: connected or not, and what the server's checks found
+  const polarMode = process.env.GEBITES_MOCK_POLAR ?? "";
+  const polar = {
+    offered: polarMode !== "off",
+    connected: polarMode === "connected",
+    connectedAtMs: polarMode === "connected" ? now - 3 * 24 * 3_600_000 : (undefined as number | undefined),
+    status: polarMode === "connected" ? "ok" : "not_checked",
+    lastCheckedMs: polarMode === "connected" ? now - 20 * 60_000 : (undefined as number | undefined),
+    checkingUntil: 0,
+    ends: "ok",
+    activities: polarMode === "connected" ? polarExercises(now) : ([] as PolarExerciseDto[]),
+  };
+  // The states of "Continue to Polar" not yet back
+  const polarStates = new Set<string>();
+  const polarState = (): PolarStateDto => {
+    const t = Date.now();
+    if (polar.checkingUntil && polar.checkingUntil <= t) {
+      polar.checkingUntil = 0;
+      polar.status = polar.ends;
+      polar.lastCheckedMs = t;
+      if (polar.ends === "ok" && !polar.activities.length) {
+        polar.activities = polarExercises(t);
+        version++;
+      }
+    }
+    if (!polar.connected) return { offered: polar.offered, connected: false, status: "not_checked", activities: [] };
+    const last = polar.lastCheckedMs;
+    const stopped = polar.status === "revoked" || polar.status === "consents";
+    return {
+      offered: polar.offered,
+      connected: true,
+      connectedAtMs: polar.connectedAtMs,
+      status: polar.status,
+      lastCheckedMs: last,
+      nextCheckMs: stopped ? undefined : (last ?? t) + 60 * 60_000,
+      checking: polar.checkingUntil > 0,
+      activities: polar.activities,
+    };
+  };
+  const polarCheck = (ends = "ok") => {
+    polar.checkingUntil = Date.now() + 4_000;
+    polar.ends = ends;
+  };
   return {
     name: "gebites-mock-api",
     configureServer(server) {
@@ -122,6 +171,50 @@ export function mockApi(): Plugin {
           if ((codes.get(code) ?? 0) < Date.now()) return send(403, { code: "bad_code", message: "Wrong code" });
           if (code !== "devpair2") codes.delete(code);
           return send(200, { player: ME, token: "mock-token" });
+        }
+        if (path === "/polar/mock-authorize" && polar.offered) {
+          // Polar's own page, made up: each link comes back to the callback as Polar would
+          const st = encodeURIComponent(url.searchParams.get("state") ?? "");
+          const cb = (query: string) => `/api/v1/polar/callback?${query}`;
+          const links: [string, string][] = [
+            ["Allow", cb(`code=ok&state=${st}`)],
+            ["Allow (the first check finds the access withdrawn)", cb(`code=revoked&state=${st}`)],
+            ["Allow (the first check finds Polar busy)", cb(`code=busy&state=${st}`)],
+            ["Allow without Polar's consents", cb(`code=consents&state=${st}`)],
+            ["Allow, but Polar fails", cb(`code=failed&state=${st}`)],
+            ["Deny", cb(`error=access_denied&state=${st}`)],
+            ["Come back too late", cb("code=ok&state=stale")],
+          ];
+          res.statusCode = 200;
+          res.setHeader("Content-Type", "text/html; charset=utf-8");
+          return res.end(
+            `<!DOCTYPE html><meta name="viewport" content="width=device-width"><title>Polar (mock)</title>` +
+              `<h1>Polar (mock)</h1><p>Allow gebites to read your exercises?</p><ul>` +
+              links.map(([text, href]) => `<li><a href="${href}">${text}</a></li>`).join("") +
+              `</ul>`,
+          );
+        }
+        if (path === "/polar/callback" && polar.offered) {
+          const st = url.searchParams.get("state") ?? "";
+          const known = polarStates.delete(st);
+          const code = url.searchParams.get("code");
+          let value = "connected";
+          if (!known) value = "expired";
+          else if (url.searchParams.get("error"))
+            value = url.searchParams.get("error") === "access_denied" ? "denied" : "failed";
+          else if (code === "consents" || code === "failed") value = code;
+          else {
+            polar.connected = true;
+            polar.connectedAtMs = Date.now();
+            polar.status = "not_checked";
+            polar.lastCheckedMs = undefined;
+            polar.activities = [];
+            polarCheck({ revoked: "revoked", busy: "rate_limited" }[code ?? ""] ?? "ok");
+          }
+          res.statusCode = 302;
+          res.setHeader("Location", `/#polar=${value}`);
+          res.setHeader("Cache-Control", "no-store");
+          return res.end();
         }
         if (!req.headers.authorization) return send(401, { code: "unauthorized", message: "Bearer token required" });
         if (path === "/view/map") {
@@ -297,6 +390,57 @@ export function mockApi(): Plugin {
           const result = { ...uploadResult(), runId: `run-garmin-${a.id}` };
           garmin.activities = garmin.activities.map((x) =>
             x.id === a.id ? { ...x, outcome: "imported", runId: result.runId, importUntilMs: undefined } : x,
+          );
+          version++;
+          return send(200, result);
+        }
+        if (path === "/me/polar") return send(200, polarState());
+        if (path.startsWith("/me/polar/") && !polar.offered) {
+          return send(403, { code: "polar_off", message: "This server does not fetch Polar runs" });
+        }
+        if (path === "/me/polar/connect" && req.method === "POST") {
+          const r = JSON.parse(await body(req)) as PolarConnectRequest;
+          if (!r.acceptedConsent) return send(400, { code: "consent_not_accepted", message: "Accept first" });
+          // Connect again is taken while Polar stopped the checks
+          const stopped = polar.status === "revoked" || polar.status === "consents";
+          if (polar.connected && !stopped) return send(409, { code: "polar_connected", message: "Polar is connected" });
+          const st = Math.random().toString(36).slice(2);
+          polarStates.clear();
+          polarStates.add(st);
+          return send(200, { authorizationUrl: `/api/v1/polar/mock-authorize?state=${st}` });
+        }
+        if (path === "/me/polar/disconnect" && req.method === "POST") {
+          polar.connected = false;
+          polar.activities = [];
+          polar.checkingUntil = 0;
+          polar.status = "not_checked";
+          polar.lastCheckedMs = undefined;
+          return send(200, polarState());
+        }
+        if (path.startsWith("/me/polar/") && !polar.connected) {
+          return send(409, { code: "not_connected", message: "Polar is not connected" });
+        }
+        if (path === "/me/polar/check" && req.method === "POST") {
+          const state = polarState();
+          const last = polar.lastCheckedMs;
+          if (last != null && Date.now() - last < 5 * 60_000) {
+            return send(429, { code: "too_soon", message: "Polar was checked a moment ago" });
+          }
+          if (!state.checking && polar.status !== "revoked" && polar.status !== "consents") polarCheck();
+          return send(200, polarState());
+        }
+        const polarImport = /^\/me\/polar\/import\/([A-Za-z0-9_-]{1,64})$/.exec(path);
+        if (polarImport && req.method === "POST") {
+          const again = url.searchParams.get("again") === "true";
+          const e = polar.activities.find((x) => x.id === polarImport[1]);
+          const allowed = again ? e?.outcome === "deleted" : e?.outcome.startsWith("skipped_");
+          if (!e || !allowed) return send(404, { code: "no_activity", message: "No such exercise to import" });
+          if ((e.importUntilMs ?? 0) <= Date.now()) {
+            return send(409, { code: "too_old", message: "Imported runs must have ended in the last 24 hours" });
+          }
+          const result = { ...uploadResult(), runId: `run-polar-${e.id}` };
+          polar.activities = polar.activities.map((x) =>
+            x.id === e.id ? { ...x, outcome: "imported", runId: result.runId, importUntilMs: undefined } : x,
           );
           version++;
           return send(200, result);

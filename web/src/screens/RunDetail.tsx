@@ -15,6 +15,7 @@ import {
   formatPace,
   formatRunTime,
   joinNames,
+  runSourceText,
   stealEffect,
 } from "../format";
 import { useEscape } from "../keys";
@@ -370,7 +371,7 @@ function DetailBody({
       ) : null}
       {mine ? (
         <div class="pills">
-          <RunPill text={run.imported ? "Imported" : "Recorded"} />
+          <RunPill text={runSourceText(run.imported, run.source)} />
           <RunPill text="Uploaded" />
         </div>
       ) : null}

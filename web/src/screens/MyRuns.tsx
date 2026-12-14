@@ -1,6 +1,6 @@
 import { paths } from "../api";
 import { EffectChip, RunPill, Screen } from "../components";
-import { formatHa, formatRunTime, joinNames, stealEffect } from "../format";
+import { formatHa, formatRunTime, joinNames, runSourceText, stealEffect } from "../format";
 import type { Owners } from "../owners";
 import type { MyViewDto } from "../types";
 import { useView } from "../view";
@@ -41,7 +41,7 @@ export function MyRuns({
             >
               <strong>{formatRunTime(r.startedAtMs)}</strong>
               <span class="secondary small">
-                {formatHa(land)} ha · {r.imported ? "Imported" : "Recorded"}
+                {formatHa(land)} ha · {runSourceText(r.imported, r.source)}
               </span>
               {r.sharedWith.length || r.closedM2 || steal ? (
                 <span class="pills">

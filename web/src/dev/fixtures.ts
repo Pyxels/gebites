@@ -26,6 +26,7 @@ import type {
   UploadResult,
   GpxPreviewDto,
   GarminActivityDto,
+  PolarExerciseDto,
 } from "../types";
 
 const HOUR = 3_600_000;
@@ -304,6 +305,34 @@ export function garminActivities(now: number): GarminActivityDto[] {
   ].sort((x, y) => y.startMs - x.startMs);
 }
 
+/**
+ * What a Polar check on the server found in the last two days: an imported run (opens a run just imported), a ride
+ * (Import anyway), a walk I deleted (Import again), a treadmill run without GPS and a hike grown too old.
+ */
+export function polarExercises(now: number): PolarExerciseDto[] {
+  const until = (endMs: number) => (now - endMs < DAY ? endMs + DAY : undefined);
+  const e = (
+    id: string,
+    agoMs: number,
+    minutes: number,
+    sport: string,
+    outcome: string,
+    more: Partial<PolarExerciseDto> = {},
+  ): PolarExerciseDto => {
+    const startMs = now - agoMs;
+    const endMs = startMs + minutes * 60_000;
+    const canImport = outcome === "skipped_fast" || outcome === "skipped_duplicate" || outcome === "deleted";
+    return { id, startMs, endMs, sport, outcome, importUntilMs: canImport ? until(endMs) : undefined, ...more };
+  };
+  return [
+    e("aQlC83", 2 * HOUR, 38, "TRAIL_RUNNING", "imported", { runId: "run-polar-aQlC83", distanceM: 7_200 }),
+    e("bX9kP2", 5 * HOUR, 52, "RUNNING", "skipped_fast", { kmh: 27, distanceM: 23_400 }),
+    e("c7Hq1Z", 11 * HOUR, 40, "NORDIC_WALKING", "deleted", { distanceM: 3_900 }),
+    e("dM4tR8", 18 * HOUR, 30, "TREADMILL_RUNNING", "no_gps"),
+    e("eP0wL5", 34 * HOUR, 140, "HIKING", "stale", { distanceM: 12_600 }),
+  ].sort((x, y) => y.startMs - x.startMs);
+}
+
 /** My devices: this browser (named from its user agent), a phone used lately and a tablet never seen since. */
 export function initialDevices(now: number, thisLabel: string): DeviceDto[] {
   return [
@@ -335,6 +364,8 @@ interface MockRun {
   owners: string[];
   agoMs: number;
   imported?: boolean;
+  /** Where the server fetched it from (run-1: Garmin). */
+  source?: string;
   /** The spot of older land of the same owners it lies in: that land has a hole there (Look > Land). */
   within?: string;
 }
@@ -365,7 +396,17 @@ const RUNS: MockRun[] = (
     // Ida joined lately: one small loop
     { id: "run-i1", player: "p-ida", spot: "K", c: at(-250, 1350), r: 45, owners: ["p-ida"], agoMs: 3 * DAY },
     { id: "run-l1", player: "p-lena", spot: "E", c: at(700, -300), r: 380, owners: ["p-lena"], agoMs: 2 * DAY },
-    { id: "run-1", player: ME.id, spot: "A", c: at(0, 0), r: 420, owners: [ME.id], agoMs: 3 * HOUR, imported: true },
+    {
+      id: "run-1",
+      player: ME.id,
+      spot: "A",
+      c: at(0, 0),
+      r: 420,
+      owners: [ME.id],
+      agoMs: 3 * HOUR,
+      imported: true,
+      source: "garmin",
+    },
     {
       id: "run-s1",
       player: "p-lena",
@@ -651,6 +692,7 @@ function importedDetail(id: string, now: number): RunDetailDto {
     uploadedAtMs: now - 60_000,
     acceptedAtMs: now - 60_000,
     imported: true,
+    source: id.startsWith("run-polar-") ? "polar" : id.startsWith("run-garmin-") ? "garmin" : undefined,
     distanceM: 2_140,
     movingMs: 80 * 20_000,
     paceMsPerKm: 342_000,
@@ -667,7 +709,9 @@ function importedDetail(id: string, now: number): RunDetailDto {
 }
 
 export function runDetail(w: MockWorld, id: string, now: number): RunDetailDto | null {
-  if (id.startsWith("run-gpx-") || id.startsWith("run-garmin-")) return importedDetail(id, now);
+  if (id.startsWith("run-gpx-") || id.startsWith("run-garmin-") || id.startsWith("run-polar-")) {
+    return importedDetail(id, now);
+  }
   const r = runById(id);
   if (!r || w.deleted.has(id)) return null;
   const mine = r.player === ME.id;
@@ -690,6 +734,7 @@ export function runDetail(w: MockWorld, id: string, now: number): RunDetailDto |
     uploadedAtMs: t,
     acceptedAtMs: t,
     imported: r.imported,
+    source: r.source,
     distanceM: 2 * Math.PI * r.r * 1.1,
     movingMs: track.at(-1)!.tMs - track[0]!.tMs - (r.id === "run-1" ? 120_000 : 0),
     pausedMs: r.id === "run-1" ? 120_000 : 0,
@@ -749,6 +794,7 @@ export function myRuns(w: MockWorld): MyRunDto[] {
       endedAtMs: timeOf(w, r) + 40 * 60_000,
       acceptedAtMs: timeOf(w, r),
       imported: r.imported ?? false,
+      source: r.source,
       claimM2: area(r.r),
       gainedM2: area(r.r),
       takenFrom: {},

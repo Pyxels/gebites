@@ -7,9 +7,10 @@ import type { DeviceDto, PlayerDto } from "../types";
 import type { World } from "../world";
 import { AddDeviceSheet, DevicesCard, SignOutDeviceSheet, type DevicesState } from "./Devices";
 import { GarminSettings, useGarmin } from "./Garmin";
+import { PolarSettings, usePolar } from "./Polar";
 
 /**
- * Your name and colour, your devices, Garmin on the server, How it works, version and map data, and signing this
+ * Your name and colour, your devices, Garmin and Polar on the server, How it works, version and map data, and signing this
  * device out.
  */
 export function Settings({
@@ -22,7 +23,7 @@ export function Settings({
   onLeft,
 }: {
   world: World;
-  /** The screen shows (not hidden under one opened from it): the Garmin section asks the server only then. */
+  /** The screen shows (not hidden under one opened from it): the Garmin and Polar sections ask the server only then. */
   active?: boolean;
   onBack: () => void;
   onHowItWorks: () => void;
@@ -41,6 +42,7 @@ export function Settings({
   const [revoking, setRevoking] = useState<DeviceDto | null>(null);
   const [leaving, setLeaving] = useState(false);
   const garmin = useGarmin(active, world.changed);
+  const polar = usePolar(active, world.changed);
 
   const loadDevices = () => {
     setDevices({ kind: "loading" });
@@ -103,6 +105,8 @@ export function Settings({
       <DevicesCard state={devices} onRetry={loadDevices} onSignOut={setRevoking} onAdd={() => setAdding(true)} />
 
       <GarminSettings garmin={garmin} />
+
+      <PolarSettings polar={polar} />
 
       <h2 class="section-heading">Runs</h2>
       <section class="card list">

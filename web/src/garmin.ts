@@ -12,6 +12,19 @@ import {
   type GarminStateDto,
 } from "./types";
 
+/**
+ * A row of what the server fetched (a Garmin activity, a Polar exercise): both list the same outcomes, so the words
+ * for them are shared.
+ */
+export interface FetchedRow {
+  startMs: number;
+  endMs: number;
+  outcome: string;
+  distanceM?: number;
+  kmh?: number;
+  importUntilMs?: number;
+}
+
 const SKIPPED: readonly string[] = [GarminOutcomes.SKIPPED_FAST, GarminOutcomes.SKIPPED_DUPLICATE];
 
 /** The intervals to choose from, as the settings name them. */
@@ -30,7 +43,7 @@ export const GARMIN_TERMS_URL = "https://developer.garmin.com/gc-developer-progr
 export const garminPlace = (s: GarminStateDto | null): string => s?.place ?? GarminPlace.NONE;
 
 /** "3 imported, 1 skipped" of the activities listed. */
-export function garminCounts(activities: GarminActivityDto[]): { imported: number; skipped: number } {
+export function garminCounts(activities: FetchedRow[]): { imported: number; skipped: number } {
   return {
     imported: activities.filter((a) => a.outcome === GarminOutcomes.IMPORTED).length,
     skipped: activities.filter((a) => SKIPPED.includes(a.outcome)).length,
@@ -97,15 +110,20 @@ export function garminTypeLabel(typeKey: string): string {
   return "Run";
 }
 
+/** "[label] · Dec 7, 18:30–19:10 · 5.2 km" */
+export function fetchedRowTitle(label: string, a: FetchedRow, nowMs: number = Date.now(), timeZone?: string): string {
+  const base = `${label} · ${formatRunTime(a.startMs, nowMs, timeZone)}–${formatClock(a.endMs, timeZone)}`;
+  return a.distanceM != null ? `${base} · ${formatKm(a.distanceM)} km` : base;
+}
+
 /** "Run · Dec 7, 18:30–19:10 · 5.2 km" */
 export function garminRowTitle(a: GarminActivityDto, nowMs: number = Date.now(), timeZone?: string): string {
-  const base = `${garminTypeLabel(a.typeKey)} · ${formatRunTime(a.startMs, nowMs, timeZone)}–${formatClock(a.endMs, timeZone)}`;
-  return a.distanceM != null ? `${base} · ${formatKm(a.distanceM)} km` : base;
+  return fetchedRowTitle(garminTypeLabel(a.typeKey), a, nowMs, timeZone);
 }
 
 /** What became of [a]; [overlapStartMs] the start of my run a skipped duplicate covers, when known. */
 export function garminOutcomeText(
-  a: GarminActivityDto,
+  a: FetchedRow,
   overlapStartMs?: number | null,
   nowMs: number = Date.now(),
   timeZone?: string,
@@ -133,12 +151,12 @@ export function garminOutcomeText(
 }
 
 /** Import anyway: a skipped activity while it can still claim. */
-export function canImportAnyway(a: GarminActivityDto, nowMs: number = Date.now()): boolean {
+export function canImportAnyway(a: FetchedRow, nowMs: number = Date.now()): boolean {
   return SKIPPED.includes(a.outcome) && a.importUntilMs != null && a.importUntilMs > nowMs;
 }
 
 /** Import again: an activity whose run I deleted, while it can still claim. */
-export function canImportAgain(a: GarminActivityDto, nowMs: number = Date.now()): boolean {
+export function canImportAgain(a: FetchedRow, nowMs: number = Date.now()): boolean {
   return a.outcome === GarminOutcomes.DELETED && a.importUntilMs != null && a.importUntilMs > nowMs;
 }
 

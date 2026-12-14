@@ -17,6 +17,7 @@ import {
   joinNames,
   parseSeason,
   previousSeason,
+  runSourceText,
   seasonEndMs,
   seasonEndsIn,
   seasonKey,
@@ -157,5 +158,19 @@ describe("story formats", () => {
     );
     expect(shownTenths(9.96)).toBe(99);
     expect(shownTenths(12.7)).toBe(120);
+  });
+});
+
+describe("where a run came from", () => {
+  it("names Polar and Garmin for runs the server fetched", () => {
+    expect(runSourceText(true, "polar")).toBe("Imported from Polar");
+    expect(runSourceText(true, "garmin")).toBe("Imported from Garmin");
+  });
+
+  it("says Imported or Recorded otherwise, also for a source it does not know", () => {
+    expect(runSourceText(true)).toBe("Imported");
+    expect(runSourceText(true, "strava")).toBe("Imported");
+    expect(runSourceText(false)).toBe("Recorded");
+    expect(runSourceText(undefined)).toBe("Recorded");
   });
 });

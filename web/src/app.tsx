@@ -8,6 +8,7 @@ import { PANEL_WIDTH, useWide } from "./layout";
 import { loadBrowserOk, loadPlayer, loadToken, wasSignedOut } from "./storage";
 import type { PlayerDto } from "./types";
 import { useWorld } from "./world";
+import { polarReturnText, takePolarReturn } from "./polar";
 import { FirstStart } from "./screens/FirstStart";
 import { HowItWorks } from "./screens/HowItWorks";
 import { ImportScreen, type DroppedFile } from "./screens/ImportScreen";
@@ -22,11 +23,15 @@ export function App() {
   const [player, setPlayer] = useState<PlayerDto | null>(() => (loadToken() ? loadPlayer() : null));
   const [signedOut, setSignedOut] = useState(wasSignedOut);
   const [browserOk, setBrowserOk] = useState(() => !needsInstallPage() || loadBrowserOk());
+  // Back from Polar's page (`#polar=connected`): taken out of the address before anything else reads it
+  const [polarReturn, setPolarReturn] = useState(takePolarReturn);
   // Opened from another device's pairing link: "I already play" with its code
   const [pairCode, setPairCode] = useState(takePairLink);
   // A pairing link opened in a tab that shows the app already: only the address' hash changes
   useEffect(() => {
     const onHash = () => {
+      const polar = takePolarReturn();
+      if (polar) setPolarReturn(polar);
       const code = takePairLink();
       if (code) setPairCode(code);
     };
@@ -42,6 +47,9 @@ export function App() {
   }, []);
 
   if (!player) {
+    // Polar's page sent the browser back where this device has not joined (on an iPhone often Safari, not the app on
+    // the home screen): the server has done its part, this only says how it went
+    if (polarReturn) return <PolarReturnPage value={polarReturn} onDone={() => setPolarReturn(null)} />;
     if (!browserOk) return <InstallPage pairCode={pairCode} onContinue={() => setBrowserOk(true)} />;
     return (
       <FirstStart
@@ -59,6 +67,8 @@ export function App() {
     <Game
       key={player.id}
       me={player}
+      polarReturn={polarReturn}
+      onPolarReturnShown={() => setPolarReturn(null)}
       onPlayerChanged={setPlayer}
       onLeft={() => {
         // A deliberate sign out: a poll's 401 in the meantime must not say the server forgot this device
@@ -66,6 +76,25 @@ export function App() {
         setPlayer(null);
       }}
     />
+  );
+}
+
+/** Back from Polar's page in a browser that does not play here: how it went, and where to go on. */
+function PolarReturnPage({ value, onDone }: { value: string; onDone: () => void }) {
+  return (
+    <div class="page center-page">
+      <img class="app-icon" src="/apple-touch-icon.png" alt="" width={88} height={88} />
+      <h1>Back from Polar</h1>
+      <div class="card install-steps">
+        <p>
+          <strong>{polarReturnText(value)}</strong>
+        </p>
+        <p class="secondary">Go back to gebites on your home screen, or wherever you play.</p>
+      </div>
+      <button class="link small" onClick={onDone}>
+        Open gebites here
+      </button>
+    </div>
   );
 }
 
@@ -127,10 +156,15 @@ function useFileDrop(onDrop: (file: File) => void): boolean {
 
 function Game({
   me,
+  polarReturn,
+  onPolarReturnShown,
   onPlayerChanged,
   onLeft,
 }: {
   me: PlayerDto;
+  /** Back from Polar's page: the settings open with how it went. */
+  polarReturn: string | null;
+  onPolarReturnShown: () => void;
   onPlayerChanged: (p: PlayerDto) => void;
   onLeft: () => void;
 }) {
@@ -157,6 +191,13 @@ function Game({
   };
 
   useEscape(screen.kind !== "map" && back);
+
+  useEffect(() => {
+    if (!polarReturn) return;
+    setStack([MAP, { kind: "settings" }]);
+    toast(polarReturnText(polarReturn));
+    onPolarReturnShown();
+  }, [polarReturn]);
 
   const dragging = useFileDrop((file) => {
     setDropped({ file, n: Date.now() });

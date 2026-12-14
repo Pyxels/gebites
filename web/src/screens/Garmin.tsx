@@ -1,6 +1,7 @@
 // Garmin on the server (concept rules 26 to 29): the settings section (where my key is, the key screen with its two
 // notices, the status, the interval, Check now and Remove key) and the Garmin card of the Import screen. The key
 // lives only in the key screen's state while it is typed: never stored, logged or shown again.
+import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { api, ApiError } from "../api";
 import { ConfirmSheet, Icon } from "../components";
@@ -20,6 +21,7 @@ import {
   garminPlace,
   garminRowTitle,
   garminStatusText,
+  type FetchedRow,
 } from "../garmin";
 import { formatClock } from "../format";
 import { useEscape } from "../keys";
@@ -34,26 +36,36 @@ import {
   type UploadResult,
 } from "../types";
 
-export interface Garmin {
+/** A state the server keeps of runs it fetches for me (Garmin, Polar): asked for while a screen shows it. */
+export interface Fetched<S> {
   /** null until the first answer. */
-  state: GarminStateDto | null;
+  state: S | null;
   /** The last ask failed (no answer, or the server failing): with no state yet, the screens offer Retry. */
   failed: boolean;
   /** Now, ticking while the screen shows (Check now and Import anyway come and go with time). */
   nowMs: number;
   /** Asks the server again: the state it answered, or null when it failed or a newer load or action came first. */
-  load: () => Promise<GarminStateDto | null>;
+  load: () => Promise<S | null>;
   /** An answer of an action: newer than any load still under way. */
-  set: (s: GarminStateDto) => void;
+  set: (s: S) => void;
 }
 
+export type Garmin = Fetched<GarminStateDto>;
+
 /**
- * My Garmin state while [active] (the screen shows): asked for when it comes into view (and the page with it, and when
- * back online), while a check runs every few seconds and then less often, and around the next check the server
- * planned. [onCheckDone] follows a check that ended (it may have imported runs).
+ * The state [ask] answers while [active] (the screen shows): asked for when it comes into view (and the page with it,
+ * and when back online), again after [pollDelay] (while a check runs, around the next check the server planned).
+ * [onCheckDone] follows a check that ended (it may have imported runs); the clock ticks while [ticking]. A 404 (a
+ * server without it) reads as not offered.
  */
-export function useGarmin(active: boolean, onCheckDone: () => void): Garmin {
-  const [state, setState] = useState<GarminStateDto | null>(null);
+export function useFetched<S extends { offered: boolean; checking?: boolean }>(
+  active: boolean,
+  onCheckDone: () => void,
+  ask: () => Promise<S>,
+  pollDelay: (s: S, polls: number, nowMs: number) => number | null,
+  ticking: (s: S | null) => boolean,
+): Fetched<S> {
+  const [state, setState] = useState<S | null>(null);
   const [failed, setFailed] = useState(false);
   const [nowMs, setNowMs] = useState(() => Date.now());
   // Loads since the check under way was seen, for the backoff; a new answer schedules the next poll
@@ -61,25 +73,25 @@ export function useGarmin(active: boolean, onCheckDone: () => void): Garmin {
   const [answers, setAnswers] = useState(0);
   // Every answer counts up: a load answered after an action's answer is dropped
   const seq = useRef(0);
-  const set = (s: GarminStateDto) => {
+  const set = (s: S) => {
     seq.current++;
     setState(s);
     setFailed(false);
     setAnswers((n) => n + 1);
   };
-  const load = async (): Promise<GarminStateDto | null> => {
+  const load = async (): Promise<S | null> => {
     const asked = ++seq.current;
-    let answer: GarminStateDto | null = null;
+    let answer: S | null = null;
     try {
-      const s = await api.garmin();
+      const s = await ask();
       if (asked !== seq.current) return null;
       answer = s;
       setState(s);
       setFailed(false);
     } catch (e) {
       if (asked !== seq.current) return null;
-      // A server without Garmin at all
-      if (e instanceof ApiError && e.status === 404) setState({ offered: false });
+      // A server without it at all
+      if (e instanceof ApiError && e.status === 404) setState({ offered: false } as S);
       else setFailed(true);
     }
     setAnswers((n) => n + 1);
@@ -103,7 +115,7 @@ export function useGarmin(active: boolean, onCheckDone: () => void): Garmin {
   if (!checking) polls.current = 0;
   useEffect(() => {
     if (!active || !state) return;
-    const delay = garminPollDelay(state, polls.current, Date.now());
+    const delay = pollDelay(state, polls.current, Date.now());
     if (delay == null) return;
     const timer = setTimeout(() => {
       if (document.visibilityState !== "visible") return;
@@ -119,15 +131,24 @@ export function useGarmin(active: boolean, onCheckDone: () => void): Garmin {
     wasChecking.current = checking;
   }, [checking]);
 
-  const onServer = garminPlace(state) === GarminPlace.SERVER;
+  const ticks = ticking(state);
   useEffect(() => {
-    if (!active || !onServer) return;
+    if (!active || !ticks) return;
     setNowMs(Date.now());
     const timer = setInterval(() => setNowMs(Date.now()), 15_000);
     return () => clearInterval(timer);
-  }, [active, onServer]);
+  }, [active, ticks]);
 
   return { state, failed, nowMs, load, set };
+}
+
+/**
+ * My Garmin state while [active] (the screen shows): asked for when it comes into view (and the page with it, and when
+ * back online), while a check runs every few seconds and then less often, and around the next check the server
+ * planned. [onCheckDone] follows a check that ended (it may have imported runs).
+ */
+export function useGarmin(active: boolean, onCheckDone: () => void): Garmin {
+  return useFetched(active, onCheckDone, api.garmin, garminPollDelay, (s) => garminPlace(s) === GarminPlace.SERVER);
 }
 
 /** "Could not load Garmin settings" with Retry: the first ask failed. */
@@ -472,34 +493,60 @@ function GarminKeySheet({
   );
 }
 
+/** A row the server fetched, as the Import screen lists it. */
+export type FetchedListRow = FetchedRow & { id: string | number; runId?: string; overlapRunId?: string };
+
 /**
- * The Garmin card of the Import screen, as the app shows it: the status line, and what the server found in the last
- * two days, imported (opens the run), skipped with Import anyway, deleted with Import again, or why not imported.
+ * A card of the Import screen with what the server fetched in the last two days (Garmin, Polar), as the app shows it:
+ * the status line, and the rows, imported (opens the run), skipped with Import anyway, deleted with Import again, or
+ * why not imported.
  */
-export function GarminCard({
-  garmin,
+export function FetchedCard<R extends FetchedListRow>({
+  heading,
+  status,
+  note,
+  empty,
+  rows,
+  rowTitle,
+  importsOpen,
+  checking,
   disabled,
+  nowMs,
+  importRow,
+  reload,
+  errorText,
   onImported,
   onOpenRun,
 }: {
-  garmin: Garmin;
+  heading: ComponentChildren;
+  status: string;
+  note?: ComponentChildren;
+  /** Said without rows. */
+  empty: string;
+  rows: R[];
+  rowTitle: (r: R, nowMs: number) => string;
+  importsOpen: boolean;
+  checking: boolean;
   disabled: boolean;
-  /** An activity imported by hand: its summary is shown and the world follows. */
-  onImported: (a: GarminActivityDto, result: UploadResult) => void;
+  nowMs: number;
+  importRow: (r: R, again: boolean) => Promise<UploadResult>;
+  /** The rows asked for again, or null when that failed. */
+  reload: () => Promise<R[] | null>;
+  errorText: (e: unknown) => string;
+  /** A row imported by hand: its summary is shown and the world follows. */
+  onImported: (r: R, result: UploadResult) => void;
   onOpenRun: (runId: string) => void;
 }) {
-  const { state, nowMs } = garmin;
-  const [busy, setBusy] = useState<number | null>(null);
+  const [busy, setBusy] = useState<string | number | null>(null);
   // Set at once (the state only on the next render), so a second tap never imports twice
   const importing = useRef(false);
-  const [again, setAgain] = useState<GarminActivityDto | null>(null);
+  const [again, setAgain] = useState<R | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [overlaps, setOverlaps] = useState<Record<string, number>>({});
 
-  const activities = state?.activities ?? [];
-  const overlapIds = activities.map((a) => a.overlapRunId).filter((id): id is string => !!id);
+  const overlapIds = rows.map((a) => a.overlapRunId).filter((id): id is string => !!id);
   const wanted = overlapIds.filter((id) => !(id in overlaps)).join(",");
-  // When my runs a skipped activity covers started: from my runs, if the server lists them
+  // When my runs a skipped row covers started: from my runs, if the server lists them
   useEffect(() => {
     if (!wanted) return;
     let gone = false;
@@ -520,22 +567,20 @@ export function GarminCard({
     };
   }, [wanted]);
 
-  if (!state || garminPlace(state) !== GarminPlace.SERVER) return null;
-
-  const importIt = async (a: GarminActivityDto, isAgain: boolean) => {
+  const importIt = async (a: R, isAgain: boolean) => {
     if (importing.current) return;
     importing.current = true;
     setBusy(a.id);
     setError(null);
     try {
-      const result = await api.garminImport(a.id, isAgain);
+      const result = await importRow(a, isAgain);
       // The row as imported, with the run's distance (without it when the state does not come)
-      const s = await garmin.load();
-      onImported(s?.activities?.find((x) => x.id === a.id) ?? a, result);
+      const now = await reload();
+      onImported(now?.find((x) => x.id === a.id) ?? a, result);
     } catch (e) {
-      setError(garminErrorText(e));
-      // The activity's outcome may say why now
-      void garmin.load();
+      setError(errorText(e));
+      // The row's outcome may say why now
+      void reload();
     } finally {
       importing.current = false;
       setBusy(null);
@@ -543,31 +588,24 @@ export function GarminCard({
     }
   };
 
-  const importsOpen = garminImportsOpen(state, nowMs);
-  const locked = disabled || busy !== null || !!state.checking;
+  const locked = disabled || busy !== null || checking;
   return (
     <section class="card import-card">
-      <h2>
-        <Icon name="import" size={22} /> Garmin Connect
-      </h2>
+      <h2>{heading}</h2>
       <p class="secondary" role="status">
-        {garminStatusText(state, nowMs)}
+        {status}
       </p>
-      {!state.offered ? (
-        <p class="secondary small">
-          This server no longer fetches Garmin runs. You can remove the key in the settings.
-        </p>
-      ) : null}
-      {activities.length === 0 ? (
-        <p class="secondary">No runs, walks or hikes from Garmin in the last 2 days</p>
+      {note}
+      {rows.length === 0 ? (
+        <p class="secondary">{empty}</p>
       ) : (
         <ul class="garmin-rows">
-          {activities.map((a) => {
+          {rows.map((a) => {
             const open = a.outcome === GarminOutcomes.IMPORTED && a.runId ? a.runId : null;
             const overlap = a.overlapRunId ? overlaps[a.overlapRunId] : undefined;
             const text = (
               <span class="grow">
-                <strong>{garminRowTitle(a, nowMs)}</strong>
+                <strong>{rowTitle(a, nowMs)}</strong>
                 <span class="secondary small garmin-outcome">
                   {garminOutcomeText(a, overlap != null && !Number.isNaN(overlap) ? overlap : null, nowMs)}
                 </span>
@@ -616,5 +654,54 @@ export function GarminCard({
         </ConfirmSheet>
       ) : null}
     </section>
+  );
+}
+
+/**
+ * The Garmin card of the Import screen, as the app shows it: the status line, and what the server found in the last
+ * two days, imported (opens the run), skipped with Import anyway, deleted with Import again, or why not imported.
+ */
+export function GarminCard({
+  garmin,
+  disabled,
+  onImported,
+  onOpenRun,
+}: {
+  garmin: Garmin;
+  disabled: boolean;
+  /** An activity imported by hand: its summary is shown and the world follows. */
+  onImported: (a: GarminActivityDto, result: UploadResult) => void;
+  onOpenRun: (runId: string) => void;
+}) {
+  const { state, nowMs } = garmin;
+  if (!state || garminPlace(state) !== GarminPlace.SERVER) return null;
+  return (
+    <FetchedCard
+      heading={
+        <>
+          <Icon name="import" size={22} /> Garmin Connect
+        </>
+      }
+      status={garminStatusText(state, nowMs)}
+      note={
+        !state.offered ? (
+          <p class="secondary small">
+            This server no longer fetches Garmin runs. You can remove the key in the settings.
+          </p>
+        ) : null
+      }
+      empty="No runs, walks or hikes from Garmin in the last 2 days"
+      rows={state.activities ?? []}
+      rowTitle={(a, now) => garminRowTitle(a, now)}
+      importsOpen={garminImportsOpen(state, nowMs)}
+      checking={!!state.checking}
+      disabled={disabled}
+      nowMs={nowMs}
+      importRow={(a, again) => api.garminImport(a.id, again)}
+      reload={async () => (await garmin.load())?.activities ?? null}
+      errorText={garminErrorText}
+      onImported={onImported}
+      onOpenRun={onOpenRun}
+    />
   );
 }

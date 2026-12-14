@@ -219,6 +219,8 @@ export interface MyRunDto {
   endedAtMs: number;
   acceptedAtMs: number;
   imported: boolean;
+  /** Where the server fetched an imported run from (`polar`, `garmin`); absent for others and older servers. */
+  source?: string;
   /** The run's own claim, without what closing its loop by hand added ([closedM2]). */
   claimM2: number;
   gainedM2: number;
@@ -437,6 +439,8 @@ export interface RunDetailDto {
   uploadedAtMs: number;
   acceptedAtMs?: number;
   imported?: boolean;
+  /** Where the server fetched an imported run from (`polar`, `garmin`); absent for others and older servers. */
+  source?: string;
   distanceM?: number;
   movingMs?: number;
   pausedMs?: number;
@@ -658,4 +662,90 @@ export const GarminErrors = {
   NOT_IMPORTABLE: "not_importable",
   FAILED: "garmin_failed",
   BUSY: "garmin_busy",
+} as const;
+
+/** Where the server fetched an imported run from (`Imports.SOURCE_*`). */
+export const RunSources = {
+  POLAR: "polar",
+  GARMIN: "garmin",
+} as const;
+
+/*
+ * Polar on the server (concept rules 34 to 37, `PolarDto`): the server fetches the runs of a player who connected their
+ * Polar account, if the host registered the server with Polar. The access Polar grants never leaves the server.
+ */
+
+/** How the last check went (`PolarStatus`). */
+export const PolarStatus = {
+  NOT_CHECKED: "not_checked",
+  OK: "ok",
+  RATE_LIMITED: "rate_limited",
+  /** Polar could not be reached or answered with an error. */
+  FAILING: "failing",
+  /** Polar withdrew the access (disconnected in Polar Flow): no checks until connected again. */
+  REVOKED: "revoked",
+  /** The player has not accepted Polar's consents: no checks until connected again. */
+  CONSENTS: "consents",
+} as const;
+
+/** An exercise of the last two days the server looked at; [outcome] as `GarminOutcomes`. */
+export interface PolarExerciseDto {
+  id: string;
+  startMs: number;
+  endMs: number;
+  sport: string;
+  outcome: string;
+  runId?: string;
+  distanceM?: number;
+  kmh?: number;
+  overlapRunId?: string;
+  /** Until when Import anyway (skipped) or Import again (deleted) can still claim. */
+  importUntilMs?: number;
+}
+
+/** `GET /api/v1/me/polar`: whether the host offers it and, once connected, the state of the checks. */
+export interface PolarStateDto {
+  offered: boolean;
+  connected?: boolean;
+  connectedAtMs?: number;
+  status?: string;
+  lastCheckedMs?: number;
+  nextCheckMs?: number;
+  /** A check was asked for or is under way: ask again shortly for its outcome. */
+  checking?: boolean;
+  activities?: PolarExerciseDto[];
+}
+
+/** `POST /api/v1/me/polar/connect`: [acceptedConsent] after what connecting means was shown. */
+export interface PolarConnectRequest {
+  acceptedConsent: boolean;
+}
+
+/** The answer to connect: Polar's own page, where the player allows it. */
+export interface PolarConnectDto {
+  authorizationUrl: string;
+}
+
+/** The error codes of the Polar routes (`PolarErrors`); 503 `unavailable` while the server stops. */
+export const PolarErrors = {
+  OFF: "polar_off",
+  CONSENT: "consent_not_accepted",
+  CONNECTED: "polar_connected",
+  NOT_CONNECTED: "not_connected",
+  TOO_SOON: "too_soon",
+  NO_ACTIVITY: "no_activity",
+  TOO_OLD: "too_old",
+  NOT_IMPORTABLE: "not_importable",
+  FAILED: "polar_failed",
+  BUSY: "polar_busy",
+  BAD_SIGNATURE: "bad_signature",
+} as const;
+
+/** How coming back from Polar's page went: the server's redirect to `/#polar=<value>` (`PolarReturn`). */
+export const PolarReturn = {
+  CONNECTED: "connected",
+  DENIED: "denied",
+  EXPIRED: "expired",
+  CONSENTS: "consents",
+  FAILED: "failed",
 } as const;
