@@ -133,6 +133,8 @@ services.gebites = {
 | `web.package` | the flake's `web` | The web app's static files |
 | `package` | the flake's `server` | The server package |
 | `garmin.secretFile` | `null` | Switches on [Garmin on the server](#garmin-on-the-server) |
+| `publicUrl` | `null` | The address players reach the server at; needed for Polar |
+| `polar.*` | off | See [Polar on the server](#polar-on-the-server) |
 | `minAppVersion` | `null` | Oldest app version served, see [App updates](#app-updates) |
 | `maxHeap` | `"512m"` | JVM heap (`-Xmx`) |
 | `memoryMax` | `"1G"` | systemd `MemoryMax`; keep it about 512 MiB above `maxHeap` |
@@ -238,6 +240,38 @@ services.gebites.garmin.secretFile = "/run/secrets/gebites-garmin";
 - Keys kept on Android phones never reach the server.
 - Logs: `journalctl -u gebites | grep Garmin`.
 
+### Polar on the server
+
+Players can connect their Polar account in the web app, and the server then
+fetches their runs ([rules 34 to 37](docs/concept.md#polar-on-the-server)).
+Register one client per gebites server at <https://admin.polaraccesslink.com>
+with the redirect URL `https://gebites.example.org/api/v1/polar/callback`,
+then give the server its id, its secret and a secret that seals the access
+Polar grants:
+
+```sh
+openssl rand -base64 32 > /run/secrets/gebites-polar # or an agenix or sops secret
+```
+
+```nix
+services.gebites = {
+  publicUrl = "https://gebites.example.org";
+  polar = {
+    clientId = "...";
+    clientSecretFile = "/run/secrets/gebites-polar-client";
+    secretFile = "/run/secrets/gebites-polar";
+    webhook = true; # default: Polar announces new exercises at once
+  };
+};
+```
+
+- The reverse proxy must pass `/api/v1/polar/webhook` through. When Polar
+  cannot reach the server, set `webhook = false`: it then checks every hour
+  and on "Check now" only.
+- The secrets are read through systemd credentials and never logged. Keep the
+  seal secret, and apart from the backups, as for Garmin.
+- Logs: `journalctl -u gebites | grep Polar`.
+
 ### State and backups
 
 Everything lives in `/var/lib/gebites/gebites.db` (SQLite, WAL mode). With the
@@ -272,8 +306,8 @@ The `gebites-backup` timer (`systemctl start gebites-backup` for one now)
 writes `gebites-<time>.db`, a consistent copy made with `VACUUM INTO` while
 the server runs. It also copies new feedback reports to `feedback/`, where
 they stay after removal on the server. Copy the directory off the machine
-with your usual backup tool. Garmin keys in the copies are sealed and useless
-without the Garmin secret.
+with your usual backup tool. Garmin keys and Polar access in the copies are
+sealed and useless without their secrets.
 
 Without the module, run `sqlite3 gebites.db "VACUUM INTO '/path/to/copy.db'"`
 as the server's user, so SQLite leaves no files the server cannot open.
@@ -371,6 +405,11 @@ the web app. The server reads its settings from the environment:
 | `GEBITES_TRUSTED_PROXIES` | `127.0.0.1,::1` | Comma or space separated IP addresses; empty trusts none |
 | `GEBITES_WEB_DIR` | | Built web app (`index.html`, `assets`), served at `/`; unset serves the API only |
 | `GEBITES_GARMIN_SECRET_FILE` | | Garmin secret file; else the systemd credential `garmin-secret`; neither keeps Garmin off |
+| `GEBITES_PUBLIC_URL` | | The server's public address (https; http only for 127.0.0.1 or localhost) |
+| `GEBITES_POLAR_CLIENT_ID` | | Polar client id; with both Polar secret files and `GEBITES_PUBLIC_URL` switches Polar on |
+| `GEBITES_POLAR_CLIENT_SECRET_FILE` | | Polar client secret file; else the systemd credential `polar-client-secret` |
+| `GEBITES_POLAR_SECRET_FILE` | | Polar seal secret file (32 characters or more); else the systemd credential `polar-secret` |
+| `GEBITES_POLAR_WEBHOOK` | `true` | Whether the server sets up Polar's webhook |
 | `GEBITES_FEEDBACK_DIR` | `feedback` beside the database | Feedback reports |
 | `GEBITES_MIN_APP_VERSION` | the server's own | Oldest app version served, `major.minor.patch` |
 | `GEBITES_MAX_HEAP` | `512m` | JVM heap (`-Xmx`) |

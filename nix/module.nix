@@ -1,6 +1,6 @@
 # NixOS module: the gebites server as a systemd service. Reverse proxy and TLS are the host's job; the proxy must
 # accept bodies of up to 20 MiB (nginx: client_max_body_size 20m) for run uploads and the web app's GPX files; its
-# default 1 MB cuts long runs off.
+# default 1 MB cuts long runs off. With Polar it must also pass /api/v1/polar/webhook and /api/v1/polar/callback.
 self: {
   config,
   lib,
@@ -9,6 +9,10 @@ self: {
 }: let
   cfg = config.services.gebites;
   db = "/var/lib/gebites/gebites.db";
+
+  # Polar's three settings, then the public address it needs
+  polarSettings = [cfg.polar.clientId cfg.polar.clientSecretFile cfg.polar.secretFile cfg.publicUrl];
+  polarOn = cfg.polar.clientId != null;
 
   # The server's sandbox; the JVM runs within all of it
   hardening = {
@@ -150,6 +154,62 @@ in {
       '';
     };
 
+    publicUrl = lib.mkOption {
+      type = lib.types.nullOr lib.types.str;
+      default = null;
+      example = "https://gebites.example.org";
+      description = ''
+        The address players reach the server at, without a trailing slash: https (http only for 127.0.0.1 or
+        localhost). Polar sends players back to it; required with {option}`services.gebites.polar.clientId`.
+      '';
+    };
+
+    polar = {
+      clientId = lib.mkOption {
+        type = lib.types.nullOr lib.types.str;
+        default = null;
+        description = ''
+          The client id of this server's Polar AccessLink client. Set, together with
+          {option}`services.gebites.polar.clientSecretFile`, {option}`services.gebites.polar.secretFile` and
+          {option}`services.gebites.publicUrl`, players can connect their Polar account and the server fetches their
+          runs (concept rules 34 to 37); null, the default, keeps that off. Register one client per gebites server at
+          <https://admin.polaraccesslink.com> with the redirect URL `<publicUrl>/api/v1/polar/callback`. The reverse
+          proxy must pass `/api/v1/polar/webhook` through, where Polar announces new exercises.
+        '';
+      };
+
+      clientSecretFile = lib.mkOption {
+        type = lib.types.nullOr lib.types.externalPath;
+        default = null;
+        example = "/run/secrets/gebites-polar-client";
+        description = ''
+          File holding the client secret of the Polar AccessLink client. It is read through systemd credentials
+          (LoadCredential), so it may be readable by root only.
+        '';
+      };
+
+      secretFile = lib.mkOption {
+        type = lib.types.nullOr lib.types.externalPath;
+        default = null;
+        example = "/run/secrets/gebites-polar";
+        description = ''
+          File holding the secret that seals the access Polar grants in the database (make one with
+          `openssl rand -base64 32`, at least 32 characters). It is read through systemd credentials (LoadCredential),
+          so it may be readable by root only. Keep it, and apart from the backups: with it lost or changed the stored
+          access no longer opens and players have to connect Polar again.
+        '';
+      };
+
+      webhook = lib.mkOption {
+        type = lib.types.bool;
+        default = true;
+        description = ''
+          Whether the server registers a webhook at Polar, which then announces new exercises at once. Turn it off when
+          Polar cannot reach the server (no public address); the server then only checks every hour and on "Check now".
+        '';
+      };
+    };
+
     trustedProxies = lib.mkOption {
       type = lib.types.listOf lib.types.str;
       default = ["127.0.0.1" "::1"];
@@ -225,6 +285,13 @@ in {
   };
 
   config = lib.mkIf cfg.enable {
+    assertions = [
+      {
+        assertion = lib.length (lib.filter (v: v == null) polarSettings) == 0 || lib.all (v: v == null) (lib.take 3 polarSettings);
+        message = "services.gebites: polar.clientId, polar.clientSecretFile, polar.secretFile and publicUrl are set together, or none of the three polar options";
+      }
+    ];
+
     # `sudo gebites-admin <command>` with the server stopped: account chores as the service's own user
     environment.systemPackages = [admin];
 
@@ -270,6 +337,9 @@ in {
           GEBITES_TRUSTED_PROXIES = lib.concatStringsSep "," cfg.trustedProxies;
           GEBITES_MIN_APP_VERSION = lib.mkIf (cfg.minAppVersion != null) cfg.minAppVersion;
           GEBITES_WEB_DIR = lib.mkIf cfg.web.enable "${cfg.web.package}";
+          GEBITES_PUBLIC_URL = lib.mkIf (cfg.publicUrl != null) cfg.publicUrl;
+          GEBITES_POLAR_CLIENT_ID = lib.mkIf polarOn cfg.polar.clientId;
+          GEBITES_POLAR_WEBHOOK = lib.mkIf polarOn (lib.boolToString cfg.polar.webhook);
         };
         serviceConfig =
           hardening
@@ -280,10 +350,14 @@ in {
             User = "gebites";
             Group = "gebites";
             StateDirectory = "gebites";
-            # The server reads $CREDENTIALS_DIRECTORY/invite-code (and garmin-secret)
+            # The server reads $CREDENTIALS_DIRECTORY/invite-code (and garmin-secret, polar-client-secret, polar-secret)
             LoadCredential =
               ["invite-code:${cfg.inviteCodeFile}"]
-              ++ lib.optional (cfg.garmin.secretFile != null) "garmin-secret:${cfg.garmin.secretFile}";
+              ++ lib.optional (cfg.garmin.secretFile != null) "garmin-secret:${cfg.garmin.secretFile}"
+              ++ lib.optionals polarOn [
+                "polar-client-secret:${cfg.polar.clientSecretFile}"
+                "polar-secret:${cfg.polar.secretFile}"
+              ];
             Restart = "on-failure";
             RestartSec = "5s";
             # A refused configuration (78) or a database row it cannot read (65, named in the log) stays refused;
