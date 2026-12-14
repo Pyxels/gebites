@@ -25,7 +25,7 @@ enum class HealthStatus {
 enum class SessionType { Run, Walk, Hike }
 
 /**
- * An exercise session of the last 24 hours. [source] is the writing app's label, or its package name; [appLabel] the
+ * An exercise session of the last 7 days. [source] is the writing app's label, or its package name; [appLabel] the
  * label only, null when the app is not visible to gebites (then texts about the app stay generic).
  */
 data class HealthSession(
@@ -55,7 +55,7 @@ interface HealthReader {
 
     suspend fun hasPermission(): Boolean
 
-    /** On-foot sessions that ended in the last 24 hours before [nowMs], newest first. */
+    /** On-foot sessions that ended in the last 7 days ([Imports.MAX_AGE_MS]) before [nowMs], newest first. */
     suspend fun recentSessions(nowMs: Long): List<HealthSession>
 
     /** The route of session [id]. */
@@ -63,8 +63,8 @@ interface HealthReader {
 }
 
 /**
- * The one class that touches the Health Connect SDK. Reads happen only in the foreground and only for the last 24
- * hours (so no history permission). Routes come through Health Connect's per-session consent: 1.1.0 has no constant
+ * The one class that touches the Health Connect SDK. Reads happen only in the foreground and only for the last 8
+ * days (so no history permission). Routes come through Health Connect's per-session consent: 1.1.0 has no constant
  * for the "always allow" route permission.
  */
 class HealthConnectSource(
@@ -83,7 +83,7 @@ class HealthConnectSource(
     override suspend fun hasPermission(): Boolean =
         READ_PERMISSION in client.permissionController.getGrantedPermissions()
 
-    /** On-foot sessions that ended in the last 24 hours before [nowMs], newest first. */
+    /** On-foot sessions that ended in the last 7 days ([Imports.MAX_AGE_MS]) before [nowMs], newest first. */
     override suspend fun recentSessions(nowMs: Long): List<HealthSession> {
         val now = Instant.ofEpochMilli(nowMs)
         val request =
@@ -133,8 +133,8 @@ class HealthConnectSource(
     companion object {
         val READ_PERMISSION = HealthPermission.getReadPermission(ExerciseSessionRecord::class)
 
-        /** Sessions are read from 48 hours back, so one that started before the 24 hours but ended within is found. */
-        private const val LOOKBACK_MS = 48 * 60 * 60 * 1000L
+        /** Sessions are read from a day before the 7 days, so one that started before them but ended within is found. */
+        private const val LOOKBACK_MS = Imports.MAX_AGE_MS + 24 * 60 * 60 * 1000L
 
         /** The Health Connect app (API 29 to 33). */
         const val PROVIDER_PACKAGE = "com.google.android.apps.healthdata"

@@ -87,7 +87,7 @@ sealed interface ImportResult {
 
 /**
  * Turns GPX files, Health Connect routes and Garmin activities into saved runs. Ids are deterministic (per player and
- * file, session or activity), so a second import finds the first. A run that may not claim (ended 24 hours ago or
+ * file, session or activity), so a second import finds the first. A run that may not claim (ended 7 days ago or
  * more) is not saved, and neither is one the player deleted ([tombstones], by run id or by source), unless the player
  * asks to import it again (`again`): then it gets the id of the source's n-th import again (n deleted runs of it so
  * far), a run of its own on the server too, and the source no longer counts as deleted once it is saved. Blocking;

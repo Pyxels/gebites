@@ -325,16 +325,21 @@ class GameServiceTest {
         val fresh = imported(60_000)
         val accepted = s.upload(a, fresh)
         assertEquals(1L, accepted.claim?.seq)
+        // Up to 7 days late: three days is fresh, 7 days and a minute is not
+        val day = 24 * 60 * 60 * 1000L
+        assertEquals(7 * day, Imports.MAX_AGE_MS)
+        assertEquals(2L, s.upload(a, imported(3 * day, dx = 900.0)).claim?.seq)
+        assertApi(422, "stale_import") { s.upload(a, imported(7 * day + 60_000L, dx = 300.0)) }
         assertApi(422, "stale_import") { s.upload(a, imported(Imports.MAX_AGE_MS, dx = 300.0)) }
         assertApi(422, "stale_import") { s.upload(a, imported(-10 * 60_000L, dx = 300.0)) }
         // A retry long after the accepted import still gets the stored result
-        now += 25 * 60 * 60 * 1000L
+        now += Imports.MAX_AGE_MS + 60 * 60 * 1000L
         assertEquals(accepted, s.upload(a, fresh))
         // A recorded (not imported) run may be old
         val old = upload(square(600.0))
         assertTrue(now - old.endedAtMs > Imports.MAX_AGE_MS)
-        assertEquals(2L, s.upload(a, old).claim?.seq)
-        assertEquals(2, s.claimsAfter(0).size)
+        assertEquals(3L, s.upload(a, old).claim?.seq)
+        assertEquals(3, s.claimsAfter(0).size)
     }
 
     @Test

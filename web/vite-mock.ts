@@ -385,7 +385,7 @@ export function mockApi(): Plugin {
           const allowed = again ? a?.outcome === "deleted" : a?.outcome.startsWith("skipped_");
           if (!a || !allowed) return send(404, { code: "no_activity", message: "No such activity to import" });
           if ((a.importUntilMs ?? 0) <= Date.now()) {
-            return send(409, { code: "too_old", message: "Imported runs must have ended in the last 24 hours" });
+            return send(409, { code: "too_old", message: "Imported runs must have ended in the last 7 days" });
           }
           const result = { ...uploadResult(), runId: `run-garmin-${a.id}` };
           garmin.activities = garmin.activities.map((x) =>
@@ -436,7 +436,7 @@ export function mockApi(): Plugin {
           const allowed = again ? e?.outcome === "deleted" : e?.outcome.startsWith("skipped_");
           if (!e || !allowed) return send(404, { code: "no_activity", message: "No such exercise to import" });
           if ((e.importUntilMs ?? 0) <= Date.now()) {
-            return send(409, { code: "too_old", message: "Imported runs must have ended in the last 24 hours" });
+            return send(409, { code: "too_old", message: "Imported runs must have ended in the last 7 days" });
           }
           const result = { ...uploadResult(), runId: `run-polar-${e.id}` };
           polar.activities = polar.activities.map((x) =>

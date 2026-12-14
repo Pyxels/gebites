@@ -96,7 +96,7 @@ class FetchedImport(
     /**
      * How an activity [key] of [kind] seen with [outcome], ending at [endMs], is listed for player [playerId] at
      * [nowMs]: a skip too old is stale, an imported run deleted since is deleted; a skipped or deleted one can be
-     * imported by hand until 24 hours after its end.
+     * imported by hand until 7 days after its end.
      */
     fun listRow(
         playerId: String,

@@ -101,7 +101,7 @@ export function polarErrorText(e: unknown): string {
     case PolarErrors.NO_ACTIVITY:
       return "This exercise can no longer be imported.";
     case PolarErrors.TOO_OLD:
-      return "This run ended more than 24 hours ago, so it can't claim land.";
+      return "This run ended more than 7 days ago, so it can't claim land.";
     case PolarErrors.NOT_IMPORTABLE:
       return "This exercise holds no run that can be imported.";
     case PolarErrors.FAILED:

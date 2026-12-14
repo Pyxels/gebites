@@ -115,7 +115,7 @@ private data class GarminRecord(
  * (`POST /me/garmin/phone`) keeps the server from taking one, and the other way round.
  *
  * The checks import as the app does (the rules shared through core's `garmin` package): new runs, walks and hikes
- * with GPS of the last two days, each activity downloaded once and imported through [GameService.upload] (so claims,
+ * with GPS of the last 8 days, each activity downloaded once and imported through [GameService.upload] (so claims,
  * joins and the web app's views behave as for an upload), under the run id the app would give it; a ride, or an
  * activity one of the player's runs on the server covers at least half of, is skipped and listed with Import anyway;
  * a deleted one comes back only through Import again. Errors back off as on the phone; a refused key, or one that no
@@ -356,7 +356,7 @@ class GarminService(
     /**
      * `POST /me/garmin/import/{activityId}`: Import anyway on a skipped activity, or with [again] Import again on one
      * whose run the player deleted (a new run). Downloaded again and imported without the checks while it is less
-     * than 24 hours old; answers the upload's result. 404 `no_activity` (not listed, or not skipped or deleted), 409
+     * than 7 days old; answers the upload's result. 404 `no_activity` (not listed, or not skipped or deleted), 409
      * `too_old`, 422 `not_importable` (the file gives no run), 502 `garmin_failed` (Garmin unreachable, busy or
      * refusing the key).
      */
@@ -788,7 +788,7 @@ class GarminService(
 
     private fun noActivity() = ApiException(404, GarminErrors.NO_ACTIVITY, "No such activity to import")
 
-    private fun tooOld() = ApiException(409, GarminErrors.TOO_OLD, "Imported runs must have ended in the last 24 hours")
+    private fun tooOld() = ApiException(409, GarminErrors.TOO_OLD, "Imported runs must have ended in the last 7 days")
 
     private fun notImportable() = ApiException(422, GarminErrors.NOT_IMPORTABLE, "The activity gives no run")
 

@@ -134,7 +134,7 @@ private class PendingConnect(
  * is offered, `polar_off`). The access token is kept sealed ([SecretVault] with the host's Polar secret, for its
  * player) in the database, never logged or sent back; nor are codes, states or the client secret.
  *
- * The checks import as for Garmin ([FetchedImport]): new exercises of the last two days with a route, FIT first and GPX
+ * The checks import as for Garmin ([FetchedImport]): new exercises of the last 8 days with a route, FIT first and GPX
  * when there is no FIT track, under the run id `Imports.runId("polar", playerId, exerciseId)` with source `polar`;
  * rides and duplicates are skipped and listed with Import anyway, deleted runs come back only through Import again.
  * Polar's webhook asks for a check of its player; besides, every player is checked every [PolarChecks.POLL_MINUTES]
@@ -402,7 +402,7 @@ class PolarService(
 
     /**
      * `POST /me/polar/import/{exerciseId}`: Import anyway on a skipped exercise, or with [again] Import again on one
-     * whose run the player deleted. Downloaded again and imported without the checks while it is less than 24 hours
+     * whose run the player deleted. Downloaded again and imported without the checks while it is less than 7 days
      * old; answers the upload's result. 404 `no_activity`, 409 `too_old`, 422 `not_importable`, 502 `polar_failed`.
      */
     fun importExercise(
@@ -686,7 +686,7 @@ class PolarService(
     }
 
     /**
-     * One check of [player]'s [link] at [nowMs]: the exercises of the last two days, each new one looked at, the state
+     * One check of [player]'s [link] at [nowMs]: the exercises of the last 8 days, each new one looked at, the state
      * saved after each and at the end. Call under the player's lock.
      */
     private fun check(
@@ -1018,7 +1018,7 @@ class PolarService(
 
     private fun noActivity() = ApiException(404, PolarErrors.NO_ACTIVITY, "No such exercise to import")
 
-    private fun tooOld() = ApiException(409, PolarErrors.TOO_OLD, "Imported runs must have ended in the last 24 hours")
+    private fun tooOld() = ApiException(409, PolarErrors.TOO_OLD, "Imported runs must have ended in the last 7 days")
 
     private fun notImportable() = ApiException(422, PolarErrors.NOT_IMPORTABLE, "The exercise gives no run")
 

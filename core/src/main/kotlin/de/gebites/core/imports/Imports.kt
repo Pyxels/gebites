@@ -15,7 +15,7 @@ sealed interface ImportOutcome {
         val run: RecordedRun,
     ) : ImportOutcome
 
-    /** It ended 24 hours ago or earlier: it may not claim (rule 8). */
+    /** It ended 7 days ago or earlier: it may not claim (rule 8). */
     data class Stale(
         val endedAtMs: Long,
     ) : ImportOutcome
@@ -43,7 +43,7 @@ sealed interface ImportOutcome {
 /** Rules for imported runs (rule 8), shared by the app (before saving) and the server (on upload). */
 object Imports {
     /** An import must have ended less than this before it is uploaded. */
-    const val MAX_AGE_MS = 24 * 60 * 60 * 1000L
+    const val MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000L
 
     /** How far in the future an end time may lie (clocks of watches and phones drift). */
     const val FUTURE_SKEW_MS = 5 * 60 * 1000L
@@ -64,7 +64,7 @@ object Imports {
     const val KIND_POLAR = "polar"
 
     /**
-     * Whether a run ending at [endedAtMs] may still claim at [nowMs]. Exactly 24 hours is stale. No subtraction of
+     * Whether a run ending at [endedAtMs] may still claim at [nowMs]. Exactly [MAX_AGE_MS] (7 days) is stale. No subtraction of
      * [endedAtMs]: a time near [Long.MIN_VALUE] would wrap around.
      */
     fun isFresh(

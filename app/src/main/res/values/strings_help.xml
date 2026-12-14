@@ -6,7 +6,7 @@
     <string name="settings_how_it_works_hint">Loops, points, running together and the map</string>
 
     <string name="welcome_title">Claim your first land</string>
-    <string name="welcome_text">Run a closed loop and the land inside it is yours. Every hectare you hold scores one point per day. Or import a run from the last 24 hours.</string>
+    <string name="welcome_text">Run a closed loop and the land inside it is yours. Every hectare you hold scores one point per day. Or import a run from the last 7 days.</string>
 
     <string name="notify_ask_title">Want to hear about your land?</string>
     <string name="notify_ask_text">gebites can tell you when someone takes your land, when a friend asks to share a run, when a month\'s results are in, and when a run stopped recording by itself.</string>
@@ -49,5 +49,5 @@
     <string name="help_close_text">Your watch started late and the run ended away from its start? Tap Close the loop on its summary, or in Settings, My runs. It then counts as if you had run straight back to the start, and the land this adds is claimed as of now (at least 0.1 ha). Land others took from the run meanwhile stays theirs. It works within the same 7 days as deleting, and everyone sees the run was closed by hand. Only for runs that really came back.</string>
 
     <string name="help_import_title">Importing runs</string>
-    <string name="help_import_text">Import on the map takes a GPX file, or a run, walk or hike from Health Connect. An import claims land when you import it, so the run has to have ended less than 24 hours ago. With a Garmin key in the settings, runs, walks and hikes come in by themselves.</string>
+    <string name="help_import_text">Import on the map takes a GPX file, or a run, walk or hike from Health Connect. An import claims land when you import it, so the run has to have ended less than 7 days ago. With a Garmin key in the settings, runs, walks and hikes come in by themselves.</string>
 </resources>

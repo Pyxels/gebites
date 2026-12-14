@@ -185,7 +185,7 @@ export function garminErrorText(e: unknown): string {
     case GarminErrors.NO_ACTIVITY:
       return "This activity can no longer be imported.";
     case GarminErrors.TOO_OLD:
-      return "This run ended more than 24 hours ago, so it can't claim land.";
+      return "This run ended more than 7 days ago, so it can't claim land.";
     case GarminErrors.NOT_IMPORTABLE:
       return "This activity holds no run that can be imported.";
     case GarminErrors.FAILED:

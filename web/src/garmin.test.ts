@@ -158,7 +158,7 @@ describe("the Garmin errors", () => {
     expect(text(400, "bad_key")).toBe("That doesn't look like a key");
     expect(text(429, "too_soon")).toBe("Garmin was checked a moment ago. Try again in a few minutes.");
     expect(text(409, "garmin_on_phone")).toBe("Your Garmin key is on your phone. Remove it in the app first.");
-    expect(text(409, "too_old")).toBe("This run ended more than 24 hours ago, so it can't claim land.");
+    expect(text(409, "too_old")).toBe("This run ended more than 7 days ago, so it can't claim land.");
     expect(text(503, "unavailable")).toBe("The server is restarting. Try again in a moment.");
     expect(text(502, "http_502")).toBe("No answer from the server. Try again when you are online.");
     expect(garminErrorText(new ApiError(0, "network", "Failed to fetch"))).toBe(

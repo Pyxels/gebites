@@ -169,7 +169,7 @@ class ImportController(
         }
     }
 
-    /** Reads Health Connect's state and, with access, the sessions of the last 24 hours. */
+    /** Reads Health Connect's state and, with access, the sessions of the last 7 days. */
     fun refreshHealth() {
         healthJob?.cancel()
         healthJob =

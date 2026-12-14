@@ -50,7 +50,7 @@ data class GarminSkipNotice(
     val ride: Boolean,
     val kmh: Int?,
     val overlapStartMs: Long?,
-    /** 24 hours after the activity ended (rule 8): Import anyway is gone then, and so is the notification. */
+    /** 7 days after the activity ended (rule 8): Import anyway is gone then, and so is the notification. */
     val untilMs: Long,
 )
 

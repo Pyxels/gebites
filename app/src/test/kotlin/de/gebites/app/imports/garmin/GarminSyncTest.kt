@@ -171,8 +171,9 @@ class GarminSyncTest {
     @Test
     fun staleIgnoredAndNoGps() {
         withKey()
-        val stale = activity(1, endAgoMs = 25 * 3_600_000L)
-        val ancient = activity(2, endAgoMs = 72 * 3_600_000L)
+        // Past the 7 days but still listed, and past the list window
+        val stale = activity(1, endAgoMs = Imports.MAX_AGE_MS + 3_600_000L)
+        val ancient = activity(2, endAgoMs = GarminSync.LIST_WINDOW_MS + 3_600_000L)
         val treadmill = activity(3, type = "treadmill_running")
         val ride = activity(4, type = "cycling")
         val manual = activity(5, manual = true)
@@ -220,7 +221,7 @@ class GarminSyncTest {
     }
 
     @Test
-    fun importAnywayAfter24HoursRefuses() {
+    fun importAnywayAfter7DaysRefuses() {
         withKey()
         val fast = activity(31, fast = true)
         api.list = { listOf(fast) }
@@ -471,7 +472,13 @@ class GarminSyncTest {
         check()
         assertEquals(3, api.listCalls)
         assertEquals(45, state.load().activities.size)
-        val few = (1..25L).map { activity(2000 + it, endAgoMs = if (it <= 10) 3_600_000L else 60 * 3_600_000L) }
+        val few =
+            (1..25L).map {
+                activity(
+                    2000 + it,
+                    endAgoMs = if (it <= 10) 3_600_000L else GarminSync.LIST_WINDOW_MS + 3_600_000L,
+                )
+            }
         api.list = { few }
         now += GarminSync.MIN_GAP_MS
         check()

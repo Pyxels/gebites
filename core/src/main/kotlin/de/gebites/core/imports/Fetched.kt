@@ -6,11 +6,11 @@ package de.gebites.core.imports
  * after errors.
  */
 object FetchRules {
-    /** Activities ending this long ago are still listed ("Too old" after 24 hours). */
-    const val LIST_WINDOW_MS = 48 * 60 * 60_000L
+    /** Activities ending this long ago are still listed ("Too old" after [Imports.MAX_AGE_MS], 7 days). */
+    const val LIST_WINDOW_MS = 8 * 24 * 60 * 60_000L
 
-    /** Seen activities are remembered this long. */
-    const val KEEP_MS = 7 * 24 * 60 * 60_000L
+    /** Seen activities are remembered this long, longer than [LIST_WINDOW_MS] so none is taken up twice. */
+    const val KEEP_MS = 9 * 24 * 60 * 60_000L
 
     /** A 429 without a wait of its own waits this long, doubling up to [MAX_WAIT_MS]. */
     const val RATE_LIMIT_WAIT_MS = 30 * 60_000L

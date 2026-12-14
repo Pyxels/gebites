@@ -26,7 +26,7 @@ interface RunInfo {
 /**
  * A finished run as stored on the device (and later sent to the server). [id] is a UUID string. [imported] runs came
  * from a GPX file, Health Connect or Garmin Connect ([source] "gpx", "health_connect" or "garmin"); they claim only
- * when they ended in the last 24 hours (rule 8).
+ * when they ended in the last 7 days (rule 8).
  *
  * Version 2 added pauses: [segmentStarts] are the indices into [points] where segments 2..n start (the run resumed
  * there; strictly increasing, within 1 until the point count), and [pausedMs] is the time spent paused. Version 1

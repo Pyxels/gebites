@@ -45,7 +45,7 @@ enum class GarminOutcome {
     /** No position (treadmill, or no GPS fix): no download. */
     NoGps,
 
-    /** Ended 24 hours ago or earlier: it may not claim. */
+    /** Ended 7 days ago or earlier: it may not claim. */
     Stale,
 
     /** The download was no readable FIT file. */
@@ -103,7 +103,7 @@ data class GarminStateData(
 
     /**
      * The skips the player has still to be told about at [nowMs]: made by a background check, not handed out yet, and
-     * less than 24 hours old, so Import anyway still works (rule 8).
+     * less than 7 days old, so Import anyway still works (rule 8).
      */
     fun untoldSkips(nowMs: Long): List<GarminSeen> =
         activities.filter { it.skipUntold && it.outcome in GarminSync.SKIPPED && Imports.isFresh(it.endMs, nowMs) }

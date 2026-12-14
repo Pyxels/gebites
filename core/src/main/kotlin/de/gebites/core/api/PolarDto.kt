@@ -26,7 +26,7 @@ object PolarStatus {
 }
 
 /**
- * An exercise of the last two days the server looked at: [sport] is Polar's (detailed) sport, [outcome] one of
+ * An exercise of the last 8 days the server looked at: [sport] is Polar's (detailed) sport, [outcome] one of
  * `FetchOutcomes`; [runId] once imported; [kmh] and [overlapRunId] when skipped.
  */
 @Serializable
@@ -40,14 +40,14 @@ data class PolarExerciseDto(
     val distanceM: Double? = null,
     val kmh: Int? = null,
     val overlapRunId: String? = null,
-    /** Until when Import anyway (skipped) or Import again (deleted) can still claim: 24 hours after its end. */
+    /** Until when Import anyway (skipped) or Import again (deleted) can still claim: 7 days after its end. */
     val importUntilMs: Long? = null,
 )
 
 /**
  * `GET /api/v1/me/polar`: whether the host offers Polar ([offered]), whether my account is [connected] (also while its
  * [status] is `revoked` or `consents`, so Disconnect shows; Connect then works again), the last check and the
- * exercises of the last two days. [checking] while a check was asked for or is under way.
+ * exercises of the last 8 days. [checking] while a check was asked for or is under way.
  */
 @OptIn(ExperimentalSerializationApi::class)
 @Serializable

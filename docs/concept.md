@@ -56,7 +56,7 @@ with its own leaderboard.
 7. Claims take effect when the run is saved and synced, not at the moment the
    loop closes. During the run, loops are shown live on your own screen only.
    If two runs overlap, the one saved later wins the overlap.
-8. Imported runs claim at import time and must have ended less than 24 hours
+8. Imported runs claim at import time and must have ended less than 7 days
    before, including runs fetched from Garmin Connect with the player's own
    key or from Polar. Closing an imported run's loop by hand (rule 21) has its own window.
 9. On foot only, by honor system. Nothing is enforced in v1.
@@ -115,8 +115,8 @@ with its own leaderboard.
     file, Health Connect session, Garmin activity, Polar exercise) comes back
     only when the
     player imports it again by hand and confirms that it was deleted before;
-    it is then a new run that claims as of its upload, within the usual 24
-    hours. A run deleted on another phone is forgotten on this one with the next sync,
+    it is then a new run that claims as of its upload, within the usual 7
+    days after its end (rule 8). A run deleted on another phone is forgotten on this one with the next sync,
     just as if it was deleted here. A run without a claim (no loop) leaves no
     trace in the log, so this phone keeps it.
 
@@ -189,8 +189,9 @@ with its own leaderboard.
 21. You can close a run of yours by hand that does not end within about 50 m of
     its start, for example when the watch started late, within the window of
     rule 15 (7 days from its sync, while its season is not final). This holds
-    for imported runs too: the 24 hours of rule 8 do not apply to closing. It
-    then counts as if you had run straight back from its last point to its
+    for imported runs too: the window counts from the sync, not from the end of
+    the run as the 7 days of rule 8 do. It then counts as if you had run
+    straight back from its last point to its
     start (to where its last part began, after a pause that resumed more than
     about 50 m away; rule 2), however long that line is. The land this adds
     beyond the run's own land is claimed as of now, like a run synced now
@@ -418,18 +419,18 @@ with its own leaderboard.
   the same time as a run on the phone (at least half of the shorter one). A
   session without its route (Garmin Connect writes none to Health Connect)
   says so and points to exporting a GPX file in that app. With a Garmin key
-  a Garmin card lists the activities of the last two days: new runs, walks
+  a Garmin card lists the activities of the last week: new runs, walks
   and hikes with GPS come in by themselves, but one that looks like a ride,
   or that a run on the phone covers at least half of (the phone recorded it
   too), is skipped and listed with the reason and Import anyway (while under
-  24 hours old); others say "No GPS" or "Too old", and an imported one opens
+  7 days old); others say "No GPS" or "Too old", and an imported one opens
   its detail. A short run on the phone inside a long one on the watch (the
   phone was started and stopped again, or its recording died early) does not
   stop the import: nobody is asked there, and the same run twice costs no
   land while a skip can. Garmin is not checked while a run records, so the
   phone's own run is saved first and the watch's copy skipped.
   With Polar connected (web app) a Polar card, headed "From Polar", lists
-  Polar's exercises of the last two days in the same way.
+  Polar's exercises of the last week in the same way.
 - Feedback sheet (feedback mode): kind, words, picture with marks, run.
 - First start: server address, name, color, invite code; the address and the
   code say what goes in them (from the group's host), and an error shows in
@@ -461,7 +462,7 @@ The rules are the same; what differs:
 
 - Runs come in as GPX files, exported from a watch or another running app,
   or the server fetches them from Garmin (rules 26 to 29) or Polar (rules 34
-  to 37), and claim at import like every import (rule 8: ended less than 24 hours
+  to 37), and claim at import like every import (rule 8: ended less than 7 days
   before). A web app on the iPhone cannot follow the location once the screen
   is off, so it records nothing itself. The server reads the file with the
   same code as the phone, so an import counts the same from either.
@@ -534,10 +535,10 @@ Web milestones:
 28. The server checks Garmin for each such player at the interval the player
     picks: every 30 minutes, every hour (the default) or every 3 hours, and
     on "Check now" (at most every few minutes). It imports as the phone
-    does: new runs, walks and hikes with GPS that ended less than 24 hours
+    does: new runs, walks and hikes with GPS that ended less than 7 days
     before, the same run for the same activity, rides and runs another
     device recorded skipped with the reason and "Import anyway" while under
-    24 hours old, deleted activities not again unless imported again by
+    7 days old, deleted activities not again unless imported again by
     hand (rule 15). The web app's Import screen shows the Garmin card as
     the app does, and its settings show the status ("Checked Dec 7, 21:47 ·
     3 imported, 1 skipped" or what is wrong), the interval, Check now and
@@ -617,9 +618,9 @@ is the oldest one the server serves (rule 17).
 36. Polar tells the server when a new exercise arrives; the server also
     checks every hour and on "Check now" (at most every few minutes). It
     imports as for Garmin (rule 28): new runs, walks and hikes with GPS that
-    ended less than 24 hours before, the same run for the same exercise,
+    ended less than 7 days before, the same run for the same exercise,
     rides and runs another device recorded skipped with the reason and
-    "Import anyway" while under 24 hours old, deleted exercises not again
+    "Import anyway" while under 7 days old, deleted exercises not again
     unless imported again by hand (rule 15). The settings show the status
     ("Checked Dec 7, 21:47 · 3 imported, 1 skipped" or what is wrong), Check
     now and Disconnect. A run from Polar says "from Polar" wherever its
@@ -718,7 +719,7 @@ is the oldest one the server serves (rule 17).
   skips (a ride, or a run the phone recorded too) posts "Garmin run skipped"
   with the reason and until when it can still be imported, once per
   activity; a tap opens the Import screen, and the notification goes when
-  Import opens or the 24 hours are over. Neither is posted while the app is
+  Import opens or the 7 days are over. Neither is posted while the app is
   on screen. A refused key stops the checks until a new key is added; a rate
   limit or failures in a row wait longer.
   The key and token are sealed with a key in Android's keystore, kept from

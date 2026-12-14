@@ -254,7 +254,7 @@ class PolarServiceTest {
         assertEquals(FetchOutcomes.IMPORTED, rows().getValue("a").outcome)
         // Too late
         game.deleteRun(annRow, again.runId)
-        now += 25 * HOUR_MS
+        now += Imports.MAX_AGE_MS
         assertApi(409, PolarErrors.TOO_OLD) { polar.importExercise(annRow, "a", again = true) }
     }
 

@@ -611,7 +611,7 @@ export const GarminOutcomes = {
   DELETED: "deleted",
 } as const;
 
-/** An activity of the last two days the server looked at: [runId] once imported; [kmh] and [overlapRunId] when skipped. */
+/** An activity of the last 8 days the server looked at: [runId] once imported; [kmh] and [overlapRunId] when skipped. */
 export interface GarminActivityDto {
   id: number;
   startMs: number;
@@ -688,7 +688,7 @@ export const PolarStatus = {
   CONSENTS: "consents",
 } as const;
 
-/** An exercise of the last two days the server looked at; [outcome] as `GarminOutcomes`. */
+/** An exercise of the last 8 days the server looked at; [outcome] as `GarminOutcomes`. */
 export interface PolarExerciseDto {
   id: string;
   startMs: number;

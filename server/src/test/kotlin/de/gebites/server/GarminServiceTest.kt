@@ -266,7 +266,7 @@ class GarminServiceTest {
         assertEquals(GarminOutcomes.SKIPPED_FAST, after.getValue(1).outcome)
         assertApi(404, GarminErrors.NO_ACTIVITY) { garmin.importActivity(annRow, 2, again = false) }
         assertApi(404, GarminErrors.NO_ACTIVITY) { garmin.importActivity(annRow, 99, again = false) }
-        // 24 hours after its end the skip is stale
+        // 7 days after its end the skip is stale
         now = fast.endMs + Imports.MAX_AGE_MS
         val stale = garmin.state(annRow).activities.single { it.id == 1L }
         assertEquals(GarminOutcomes.STALE, stale.outcome)
@@ -302,10 +302,10 @@ class GarminServiceTest {
     @Test
     fun staleNoGpsAndOtherKindsAreNotDownloaded() {
         fake.keys += KEY
-        walk(1, agoMs = 25 * HOUR_MS)
+        walk(1, agoMs = Imports.MAX_AGE_MS + HOUR_MS)
         fake.add(2, endingAt(square(), now - HOUR_MS), noGps = true)
         fake.add(3, endingAt(square(), now - HOUR_MS), type = "cycling")
-        fake.add(4, endingAt(square(), now - 50 * HOUR_MS))
+        fake.add(4, endingAt(square(), now - GarminRules.LIST_WINDOW_MS - HOUR_MS))
         val rows = addKeyAndCheck().activities.associateBy { it.id }
         assertEquals(setOf(1L, 2L), rows.keys)
         assertEquals(GarminOutcomes.STALE, rows.getValue(1).outcome)

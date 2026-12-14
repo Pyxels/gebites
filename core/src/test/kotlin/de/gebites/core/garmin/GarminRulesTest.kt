@@ -46,7 +46,7 @@ class GarminRulesTest {
 
     @Test
     fun pagesAreFetchedWhileWholePagesAreRecent() {
-        val recent = List(GarminRules.PAGE * 5) { activity() }
+        val recent = List(GarminRules.PAGE * (GarminRules.MAX_PAGES + 2)) { activity() }
         val pages = ArrayList<Int>()
         val all =
             GarminRules.recentActivities(now) { start, limit ->
@@ -54,7 +54,7 @@ class GarminRulesTest {
                 recent.drop(start).take(limit)
             }
         assertEquals(GarminRules.PAGE * GarminRules.MAX_PAGES, all.size)
-        assertEquals(listOf(0, GarminRules.PAGE, 2 * GarminRules.PAGE), pages)
+        assertEquals(List(GarminRules.MAX_PAGES) { it * GarminRules.PAGE }, pages)
         val old =
             List(GarminRules.PAGE) {
                 if (it <

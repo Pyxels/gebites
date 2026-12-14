@@ -276,12 +276,15 @@ export function uploadResult(): UploadResult {
   };
 }
 
+/** An import claims while it ended less than this ago (rule 8), as core's `Imports.MAX_AGE_MS`. */
+const IMPORT_AGE = 7 * DAY;
+
 /**
- * What a Garmin check on the server found in the last two days: an imported run (run-1, 3 hours ago), a ride and a
+ * What a Garmin check on the server found in the last 8 days: an imported run (run-1, 3 hours ago), a ride and a
  * walk my run-1 covers (Import anyway), a run I deleted (Import again), one without GPS and a skip grown too old.
  */
 export function garminActivities(now: number): GarminActivityDto[] {
-  const until = (endMs: number) => (now - endMs < DAY ? endMs + DAY : undefined);
+  const until = (endMs: number) => (now - endMs < IMPORT_AGE ? endMs + IMPORT_AGE : undefined);
   const a = (
     id: number,
     agoMs: number,
@@ -301,16 +304,16 @@ export function garminActivities(now: number): GarminActivityDto[] {
     a(1003, 3 * HOUR + 5 * 60_000, 30, "walking", "skipped_duplicate", { overlapRunId: "run-1", distanceM: 2_300 }),
     a(1002, 9 * HOUR, 55, "trail_running", "deleted", { distanceM: 8_100 }),
     a(1001, 20 * HOUR, 35, "treadmill_running", "no_gps"),
-    a(1000, 30 * HOUR, 90, "hiking", "stale", { distanceM: 11_300 }),
+    a(1000, 7 * DAY + 6 * HOUR, 90, "hiking", "stale", { distanceM: 11_300 }),
   ].sort((x, y) => y.startMs - x.startMs);
 }
 
 /**
- * What a Polar check on the server found in the last two days: an imported run (opens a run just imported), a ride
+ * What a Polar check on the server found in the last 8 days: an imported run (opens a run just imported), a ride
  * (Import anyway), a walk I deleted (Import again), a treadmill run without GPS and a hike grown too old.
  */
 export function polarExercises(now: number): PolarExerciseDto[] {
-  const until = (endMs: number) => (now - endMs < DAY ? endMs + DAY : undefined);
+  const until = (endMs: number) => (now - endMs < IMPORT_AGE ? endMs + IMPORT_AGE : undefined);
   const e = (
     id: string,
     agoMs: number,
@@ -329,7 +332,7 @@ export function polarExercises(now: number): PolarExerciseDto[] {
     e("bX9kP2", 5 * HOUR, 52, "RUNNING", "skipped_fast", { kmh: 27, distanceM: 23_400 }),
     e("c7Hq1Z", 11 * HOUR, 40, "NORDIC_WALKING", "deleted", { distanceM: 3_900 }),
     e("dM4tR8", 18 * HOUR, 30, "TREADMILL_RUNNING", "no_gps"),
-    e("eP0wL5", 34 * HOUR, 140, "HIKING", "stale", { distanceM: 12_600 }),
+    e("eP0wL5", 7 * DAY + 10 * HOUR, 140, "HIKING", "stale", { distanceM: 12_600 }),
   ].sort((x, y) => y.startMs - x.startMs);
 }
 

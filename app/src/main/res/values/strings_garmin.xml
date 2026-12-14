@@ -44,7 +44,7 @@
     <string name="garmin_remove_title">Remove the Garmin key?</string>
     <string name="garmin_remove_text">gebites stops importing from Garmin. Runs imported so far stay.</string>
     <string name="garmin_remove_confirm">Remove</string>
-    <string name="garmin_card_empty">No runs, walks or hikes from Garmin in the last 2 days</string>
+    <string name="garmin_card_empty">No runs, walks or hikes from Garmin in the last 8 days</string>
     <string name="garmin_row">%1$s · %2$s–%3$s</string>
     <string name="garmin_row_distance">%1$s · %2$s–%3$s · %4$s km</string>
     <string name="garmin_outcome_imported">Imported</string>

@@ -57,7 +57,7 @@ object GarminOutcomes {
     const val DELETED = FetchOutcomes.DELETED
 }
 
-/** An activity of the last two days the server looked at: [runId] once imported; [kmh] and [overlapRunId] when skipped. */
+/** An activity of the last 8 days the server looked at: [runId] once imported; [kmh] and [overlapRunId] when skipped. */
 @Serializable
 data class GarminActivityDto(
     val id: Long,
@@ -69,13 +69,13 @@ data class GarminActivityDto(
     val distanceM: Double? = null,
     val kmh: Int? = null,
     val overlapRunId: String? = null,
-    /** Until when Import anyway (skipped) or Import again (deleted) can still claim: 24 hours after its end. */
+    /** Until when Import anyway (skipped) or Import again (deleted) can still claim: 7 days after its end. */
     val importUntilMs: Long? = null,
 )
 
 /**
  * `GET /api/v1/me/garmin`: whether the host offers the server ([offered]), where my key is ([place], one of
- * [GarminPlace]), and with the key on the server its interval, the last check and the activities of the last two days.
+ * [GarminPlace]), and with the key on the server its interval, the last check and the activities of the last 8 days.
  * The key itself is never sent back.
  */
 @Serializable

@@ -51,8 +51,8 @@ data class GarminCheck(
 }
 
 /**
- * An activity as the Import screen's Garmin card lists it; [canImportAnyway] for a skip still within 24 hours,
- * [canImportAgain] for one whose run the player deleted, still within 24 hours.
+ * An activity as the Import screen's Garmin card lists it; [canImportAnyway] for a skip still within 7 days,
+ * [canImportAgain] for one whose run the player deleted, still within 7 days.
  */
 @Immutable
 data class GarminRow(
@@ -81,7 +81,7 @@ data class GarminUi(
     /** Imported and skipped among [rows]. */
     val imported: Int = 0,
     val skipped: Int = 0,
-    /** Activities of the last two days, newest first. */
+    /** Activities of the last 8 days, newest first. */
     val rows: List<GarminRow> = emptyList(),
     /** A check, a key check or Import anyway is under way. */
     val busy: Boolean = false,
@@ -112,7 +112,7 @@ enum class SetKeyResult {
 
 /**
  * The Garmin Connect import: with the player's own Personal API key it lists their recent activities and imports
- * each new run, walk or hike with GPS that ended less than 24 hours ago, like a GPX import. One that looks like a
+ * each new run, walk or hike with GPS that ended less than 7 days ago, like a GPX import. One that looks like a
  * ride, or that a run on the phone covers at least half of ([ImportChecks.skipReasons]), is not saved but listed,
  * with Import anyway; a skip made in the background is handed back for a notification, once ([GarminCheck]). Every
  * activity is downloaded at most once (the [store] remembers each for 7 days), except through Import anyway; one the
@@ -366,13 +366,13 @@ class GarminSync(
 
     /**
      * Import anyway on a skipped activity [activityId]: downloaded again and saved without the checks, while it is
-     * less than 24 hours old. [ImportError.Stale] past that.
+     * less than 7 days old. [ImportError.Stale] past that.
      */
     suspend fun importAnyway(activityId: Long): ImportResult = importByHand(activityId, again = false)
 
     /**
      * Import again on an activity whose run the player deleted (asked to confirm first): downloaded again and saved as
-     * a new run without the checks, while it is less than 24 hours old. [ImportError.Stale] past that.
+     * a new run without the checks, while it is less than 7 days old. [ImportError.Stale] past that.
      */
     suspend fun importAgain(activityId: Long): ImportResult = importByHand(activityId, again = true)
 
@@ -655,7 +655,7 @@ class GarminSync(
         /** The background job does not repeat a check younger than this (the app just did one). */
         const val MIN_GAP_MS = 60_000L
 
-        /** Activities ending this long ago are still listed ("Too old" after 24 hours). */
+        /** Activities ending this long ago are still listed ("Too old" after 7 days). */
         const val LIST_WINDOW_MS = GarminRules.LIST_WINDOW_MS
 
         /** The Import card shows activities that ended this recently. */

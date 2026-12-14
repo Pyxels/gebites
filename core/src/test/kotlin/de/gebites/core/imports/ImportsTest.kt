@@ -18,8 +18,9 @@ import kotlin.test.assertTrue
 
 class ImportsTest {
     private val now = 1_796_558_400_000L
-    private val day = Imports.MAX_AGE_MS
     private val min = 60_000L
+    private val day = 24 * 60 * min
+    private val window = Imports.MAX_AGE_MS
 
     private fun points(
         endedAtMs: Long,
@@ -28,8 +29,12 @@ class ImportsTest {
 
     @Test
     fun freshness() {
-        assertTrue(Imports.isFresh(now - day + 1, now))
-        assertFalse(Imports.isFresh(now - day, now))
+        assertTrue(Imports.isFresh(now - window + 1, now))
+        assertFalse(Imports.isFresh(now - window, now))
+        // A week: three days late is fresh, a minute past seven days is not
+        assertEquals(7 * day, window)
+        assertTrue(Imports.isFresh(now - 3 * day, now))
+        assertFalse(Imports.isFresh(now - 7 * day - min, now))
         assertTrue(Imports.isFresh(now, now))
         assertTrue(Imports.isFresh(now + 4 * min, now))
         assertFalse(Imports.isFresh(now + 6 * min, now))
@@ -80,8 +85,8 @@ class ImportsTest {
         assertTrue(ok.toUpload().imported)
 
         assertEquals(
-            ImportOutcome.Stale(now - day),
-            Imports.buildRun("id", listOf(points(now - day)), Imports.SOURCE_GPX, now),
+            ImportOutcome.Stale(now - window),
+            Imports.buildRun("id", listOf(points(now - window)), Imports.SOURCE_GPX, now),
         )
         assertEquals(
             ImportOutcome.FromFuture(now + 10 * min),

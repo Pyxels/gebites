@@ -236,7 +236,7 @@ object RunRefusals {
     /** The upload is above the server's size limit. */
     const val TOO_LARGE = "too_large"
 
-    /** An import that ended 24 hours ago or earlier. */
+    /** An import that ended 7 days ago or earlier. */
     const val STALE_IMPORT = "stale_import"
 
     val ALL = setOf(BAD_RUN, RUN_CONFLICT, TOO_LARGE, STALE_IMPORT)

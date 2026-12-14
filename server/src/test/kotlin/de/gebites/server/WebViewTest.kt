@@ -306,7 +306,7 @@ class WebViewTest {
     fun filesThatGiveNoRunAreRefused() {
         val ann = player("Ann")
         assertEquals(GpxRefusals.UNREADABLE, preview(ann, "not a gpx file").refusal)
-        assertEquals(GpxRefusals.TOO_OLD, preview(ann, gpx(timed(square(), now - 30 * HOUR))).refusal)
+        assertEquals(GpxRefusals.TOO_OLD, preview(ann, gpx(timed(square(), now - Imports.MAX_AGE_MS - HOUR))).refusal)
         assertEquals(GpxRefusals.FROM_FUTURE, preview(ann, gpx(timed(square(), now + HOUR))).refusal)
         val untimed = gpx(square()).replace(Regex("<time>[^<]*</time>"), "")
         assertEquals(GpxRefusals.NO_TIMES, preview(ann, untimed).refusal)

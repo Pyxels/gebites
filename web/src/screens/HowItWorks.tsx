@@ -44,7 +44,7 @@ const SECTIONS: [string, string[]][] = [
     "Importing runs",
     [
       "This web app records nothing itself: a web app on the iPhone gets no location once the screen is off. Record your run with a watch or another running app, export it as a GPX file and tap Import on the map. On a computer you can also drop the file on the window.",
-      "An import claims land when you import it, so the run has to have ended less than 24 hours ago. The server reads the file just as the Android app does, so it counts the same.",
+      "An import claims land when you import it, so the run has to have ended less than 7 days ago. The server reads the file just as the Android app does, so it counts the same.",
     ],
   ],
   [

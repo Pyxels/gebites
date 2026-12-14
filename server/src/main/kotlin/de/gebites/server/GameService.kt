@@ -643,7 +643,7 @@ class GameService(
     /**
      * Stores [req] as [player]'s run and claims the land of its loops. Idempotent on the run id: a repeated upload
      * returns the stored result (marked `deleted` once the player deleted it); another player's run with that id is a
-     * conflict. An imported run must have ended less than 24 hours before, by the server's clock (rule 8), else 422
+     * conflict. An imported run must have ended less than 7 days before, by the server's clock (rule 8), else 422
      * `stale_import`; this is checked after the idempotency branch, so a retry of an import accepted earlier still gets
      * its stored result. [source] is kept with the run when the server fetched it itself (`garmin`, `polar`), never
      * taken from the wire.
@@ -2141,7 +2141,7 @@ class GameService(
 
     private fun checkFresh(req: RunUpload) {
         if (req.imported && !Imports.isFresh(req.endedAtMs, clock())) {
-            throw ApiException(422, "stale_import", "Imported runs must have ended in the last 24 hours")
+            throw ApiException(422, "stale_import", "Imported runs must have ended in the last 7 days")
         }
     }
 

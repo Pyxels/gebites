@@ -50,7 +50,7 @@ class GarminNoticeTest {
     fun noSkipNoticeOnceTooOldOrNoLongerSkipped() {
         val end = 10 * Imports.MAX_AGE_MS
         val ride = GarminSeen(7, end - 600_000, end, "running", GarminOutcome.SkippedFast, kmh = 24)
-        // Up to the last millisecond of the 24 hours (rule 8), not at them: Import anyway is gone
+        // Up to the last millisecond of the 7 days (rule 8), not at them: Import anyway is gone
         assertEquals(7, garminSkipNotice(ride, end + Imports.MAX_AGE_MS - 1)?.activityId)
         assertNull(garminSkipNotice(ride, end + Imports.MAX_AGE_MS))
         // Imported anyway meanwhile, or never a skip

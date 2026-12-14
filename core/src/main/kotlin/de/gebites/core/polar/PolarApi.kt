@@ -57,7 +57,7 @@ data class PolarExercise(
 ) {
     /**
      * The start in epoch ms, null when unreadable. A start without a zone or an offset is taken as UTC: off by at most
-     * the offset, which the listing window and the 24 hours of the import (taken from the file's own times) allow for.
+     * the offset, which the listing window and the 7 days of the import (taken from the file's own times) allow for.
      */
     val startMs: Long?
         get() {

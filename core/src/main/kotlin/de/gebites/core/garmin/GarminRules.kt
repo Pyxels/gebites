@@ -20,14 +20,14 @@ data class GarminListed(
  * which activities are taken up, how a key is read, how long a token is used, and how long to wait after errors.
  */
 object GarminRules {
-    /** Activities ending this long ago are still listed ("Too old" after 24 hours). */
+    /** Activities ending this long ago are still listed ("Too old" after 7 days). */
     const val LIST_WINDOW_MS = FetchRules.LIST_WINDOW_MS
 
     /** Seen activities are remembered this long. */
     const val KEEP_MS = FetchRules.KEEP_MS
 
     const val PAGE = 20
-    const val MAX_PAGES = 3
+    const val MAX_PAGES = 6
 
     /** A 429 without Retry-After waits this long, doubling up to [MAX_WAIT_MS]. */
     const val RATE_LIMIT_WAIT_MS = FetchRules.RATE_LIMIT_WAIT_MS

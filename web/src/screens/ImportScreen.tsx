@@ -18,7 +18,7 @@ export function gpxRefusalText(code: string): string {
     case GpxRefusals.NO_TIMES:
       return "The track has no times, so its date can't be checked";
     case GpxRefusals.TOO_OLD:
-      return "This run ended more than 24 hours ago, so it can't claim land.";
+      return "This run ended more than 7 days ago, so it can't claim land.";
     case GpxRefusals.FROM_FUTURE:
       return "The track's times lie in the future";
     case GpxRefusals.TOO_FEW_POINTS:
@@ -44,7 +44,7 @@ export function importErrorText(e: unknown, reading = false): string {
   if (reading && e.status === 413) return "That file is too large";
   switch (e.code) {
     case "stale_import":
-      return "This run ended more than 24 hours ago, so it can't claim land.";
+      return "This run ended more than 7 days ago, so it can't claim land.";
     case "bad_run":
       return "The server found this run implausible (odd times or places, more than about 100 km across, or land too complex), so it can't claim land.";
     case "too_large":
@@ -182,7 +182,7 @@ export function ImportScreen({
 
   return (
     <Screen title="Import a run" onBack={onBack}>
-      <p class="secondary">Runs that ended in the last 24 hours claim land once uploaded.</p>
+      <p class="secondary">Runs that ended in the last 7 days claim land once uploaded.</p>
       <section class="card import-card">
         <h2>
           <Icon name="file" size={22} /> GPX file

@@ -261,7 +261,7 @@ function PolarConnectSheet({
   );
 }
 
-/** The "From Polar" card of the Import screen: as Garmin's, with Polar's exercises of the last two days. */
+/** The "From Polar" card of the Import screen: as Garmin's, with Polar's exercises of the last 8 days. */
 export function PolarCard({
   polar,
   disabled,
@@ -289,7 +289,7 @@ export function PolarCard({
           <p class="secondary small">This server no longer fetches Polar runs. You can disconnect in the settings.</p>
         ) : null
       }
-      empty="No runs, walks or hikes from Polar in the last 2 days"
+      empty="No runs, walks or hikes from Polar in the last 8 days"
       rows={state.activities ?? []}
       rowTitle={(e, now) => polarRowTitle(e, now)}
       importsOpen={polarImportsOpen(state, nowMs)}

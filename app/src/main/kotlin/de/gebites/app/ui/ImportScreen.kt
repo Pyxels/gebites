@@ -328,7 +328,7 @@ private fun SessionRow(
 private const val MS_PER_MINUTE = 60_000L
 
 /**
- * What the Garmin check found in the last two days: imported (a tap opens the run), skipped with Import anyway, or
+ * What the Garmin check found in the last 8 days: imported (a tap opens the run), skipped with Import anyway, or
  * why it was not imported. The status line on top as in the settings.
  */
 @Composable

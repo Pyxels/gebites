@@ -128,7 +128,7 @@ object GpxRefusals {
     const val NO_TRACK = "no_track"
     const val NO_TIMES = "no_times"
 
-    /** It ended 24 hours ago or earlier (rule 8). */
+    /** It ended 7 days ago or earlier (rule 8). */
     const val TOO_OLD = "too_old"
     const val FROM_FUTURE = "from_future"
     const val TOO_FEW_POINTS = "too_few_points"

@@ -497,7 +497,7 @@ function GarminKeySheet({
 export type FetchedListRow = FetchedRow & { id: string | number; runId?: string; overlapRunId?: string };
 
 /**
- * A card of the Import screen with what the server fetched in the last two days (Garmin, Polar), as the app shows it:
+ * A card of the Import screen with what the server fetched in the last 8 days (Garmin, Polar), as the app shows it:
  * the status line, and the rows, imported (opens the run), skipped with Import anyway, deleted with Import again, or
  * why not imported.
  */
@@ -659,7 +659,7 @@ export function FetchedCard<R extends FetchedListRow>({
 
 /**
  * The Garmin card of the Import screen, as the app shows it: the status line, and what the server found in the last
- * two days, imported (opens the run), skipped with Import anyway, deleted with Import again, or why not imported.
+ * 8 days, imported (opens the run), skipped with Import anyway, deleted with Import again, or why not imported.
  */
 export function GarminCard({
   garmin,
@@ -690,7 +690,7 @@ export function GarminCard({
           </p>
         ) : null
       }
-      empty="No runs, walks or hikes from Garmin in the last 2 days"
+      empty="No runs, walks or hikes from Garmin in the last 8 days"
       rows={state.activities ?? []}
       rowTitle={(a, now) => garminRowTitle(a, now)}
       importsOpen={garminImportsOpen(state, nowMs)}
