@@ -366,7 +366,8 @@ with its own leaderboard.
   "provisional" until it is final), a button to the settings. Opened from the
   wrap-up or its notification, that month shows expanded.
 - Settings: your name, color (the only place to change it; the chips show who
-  uses which color by initials) and server; How it works; My runs; Garmin
+  uses which color by initials) and server; Devices (rule 24) with "Add a
+  device"; How it works; My runs; Garmin
   Connect (Add key, off by default: where to create a key, that it stays on
   the phone and goes only to Garmin, Garmin's terms; with a key a status
   line, "Checked Dec 7, 21:47 · 3 imported, 1 skipped" or what is wrong,
@@ -413,7 +414,8 @@ with its own leaderboard.
 - Feedback sheet (feedback mode): kind, words, picture with marks, run.
 - First start: server address, name, color, invite code; the address and the
   code say what goes in them (from the group's host), and an error shows in
-  plain words under its field.
+  plain words under its field. "I already play" takes the server address and
+  a code from another device of mine instead (rule 23).
 - How it works (from the settings, the season pill and the first card): in
   short, loops and taking land (the later run wins the overlap), points and
   monthly seasons with the 48 hour grace, running together (shared land,
@@ -432,9 +434,10 @@ with its own leaderboard.
 
 ## Web app
 
-For friends with an iPhone: the same world, played from a web app that the
-gebites server itself serves (the host's address, HTTPS) and that is added to
-the home screen. The rules are the same; what differs:
+For friends with an iPhone, and for anyone at a computer, where the map is
+bigger: the same world, played from a web app that the gebites server itself
+serves (the host's address, HTTPS), on the iPhone added to the home screen.
+The rules are the same; what differs:
 
 - Runs come in as GPX files only, exported from a watch or another running app,
   and claim at import like every import (rule 8: ended less than 24 hours
@@ -445,8 +448,11 @@ the home screen. The rules are the same; what differs:
   standings) and hands out the result. The web app shows it and keeps nothing
   but its token, so it needs a connection and has no offline map.
 - A web app added to the home screen keeps its own storage apart from Safari,
-  so joining happens there: opened in Safari, the page first says how to add
-  it ("Share, Add to Home Screen").
+  so joining happens there: opened in Safari on an iPhone or iPad, the page
+  first says how to add it ("Share, Add to Home Screen"). Other browsers join
+  right away.
+- On a wide window the map fills the window and the other screens open as a
+  panel beside it. A GPX file dropped on the window imports it.
 - No notifications. The map shows what happened when the app is opened.
 - The web app always comes from the server it talks to, so it never needs an
   update card or "Update required".
@@ -460,6 +466,31 @@ Web milestones:
   runs, disputes and "Ran with someone?", deleting a run, closing a loop by
   hand.
 - W3 Polish: feedback mode, season wrap-up, first card and notices.
+
+## Devices
+
+22. A player can play on several devices at once (phones and web apps), all
+    signed in as the same player: every device is a token of its own on the
+    server, with a name ("Pixel 8", "Firefox on Linux") and when it was last
+    used.
+23. A signed-in device adds another: "Add a device" in the settings shows a
+    one-time code (8 characters, valid 10 minutes) and a QR code of a link that
+    holds it. On the new device First start has "I already play", where the
+    code goes (opening the link fills it in); the new device is then that
+    player, without the invite code. Nobody confirms it: whoever has the code
+    within the 10 minutes is the player. Wrong codes count as wrong invite
+    codes.
+24. The settings list my devices ("This device" first) with their name and
+    when they were last used; any of them signs out any other ("Sign out"),
+    which then shows First start. The host's handover (a code for a player
+    without a signed-in device, such as after losing the phone) stays.
+25. What is decided on the server is the same on every device: land, points,
+    joins, disputes, deletions, landmarks. A file or Garmin activity imported
+    on two devices is the same run and claims once. What a device keeps for
+    itself stays there: runs recorded but not uploaded yet, the Garmin key,
+    notifications, feedback mode. The phone's My runs lists the runs on that
+    phone; runs from other devices show as land, and on the web app's run
+    list.
 
 ## Milestones
 
@@ -574,7 +605,8 @@ Web milestones:
 - Access: APK from GitHub releases, or the web app at the server's address
   (see Web app). First start: pick a name (unique) and a
   color (colors may repeat), enter the shared invite code. No email, no
-  password. Losing the phone loses the account in v1. Before joining, the app
+  password. More devices join with a code from a signed-in one (rule 23);
+  losing every device loses the account unless the host hands it over. Before joining, the app
   sees only a health check and per-color usage counts (for the suggested
   color); players, claims and standings need the account's token.
 
