@@ -358,7 +358,7 @@ class HttpGarminApi(
         }
 
         /** [input] read whole, or null when it holds more than [max] bytes. */
-        private fun readCapped(
+        internal fun readCapped(
             input: InputStream,
             max: Int,
         ): ByteArray? {

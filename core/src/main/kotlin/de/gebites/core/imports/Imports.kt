@@ -54,10 +54,14 @@ object Imports {
     /** Fetched from Garmin Connect with the player's own Personal API key. */
     const val SOURCE_GARMIN = "garmin"
 
+    /** Fetched by the server from Polar AccessLink for a player who connected their account. */
+    const val SOURCE_POLAR = "polar"
+
     /** Run id kinds for [runId]. */
     const val KIND_GPX = "gpx"
     const val KIND_HEALTH_CONNECT = "hc"
     const val KIND_GARMIN = "garmin"
+    const val KIND_POLAR = "polar"
 
     /**
      * Whether a run ending at [endedAtMs] may still claim at [nowMs]. Exactly 24 hours is stale. No subtraction of
