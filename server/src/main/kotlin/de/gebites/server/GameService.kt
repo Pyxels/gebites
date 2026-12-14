@@ -3,6 +3,7 @@ package de.gebites.server
 import de.gebites.core.GebitesJson
 import de.gebites.core.PlayerPalette
 import de.gebites.core.RunDeletion
+import de.gebites.core.RunInfo
 import de.gebites.core.TrackPoint
 import de.gebites.core.api.ApiLimits
 import de.gebites.core.api.ClaimDto
@@ -10,6 +11,8 @@ import de.gebites.core.api.CloseRefusals
 import de.gebites.core.api.CloseRunResult
 import de.gebites.core.api.ColorUsageDto
 import de.gebites.core.api.DeleteRunResult
+import de.gebites.core.api.GpxPreviewDto
+import de.gebites.core.api.GpxRefusals
 import de.gebites.core.api.JoinRequestDto
 import de.gebites.core.api.JoinStatus
 import de.gebites.core.api.JointKind
@@ -18,6 +21,9 @@ import de.gebites.core.api.LandmarkProposal
 import de.gebites.core.api.LandmarkRefusals
 import de.gebites.core.api.LandmarkState
 import de.gebites.core.api.LinkEventDto
+import de.gebites.core.api.MapViewDto
+import de.gebites.core.api.MyRunDto
+import de.gebites.core.api.MyViewDto
 import de.gebites.core.api.PlayerDto
 import de.gebites.core.api.RegisterRequest
 import de.gebites.core.api.RegisterResponse
@@ -28,10 +34,16 @@ import de.gebites.core.api.StandingsDto
 import de.gebites.core.api.UploadResult
 import de.gebites.core.api.nameKey
 import de.gebites.core.api.normalizeName
+import de.gebites.core.api.toUpload
+import de.gebites.core.geo.Areas
 import de.gebites.core.geo.Geo
 import de.gebites.core.geo.GeoCodec
 import de.gebites.core.geo.MultiPolygonCoords
+import de.gebites.core.gpx.Gpx
+import de.gebites.core.gpx.GpxException
+import de.gebites.core.imports.ImportOutcome
 import de.gebites.core.imports.Imports
+import de.gebites.core.imports.RunChecks
 import de.gebites.core.joint.DisputeWindow
 import de.gebites.core.joint.JoinCandidates
 import de.gebites.core.joint.JointMatcher
@@ -50,6 +62,7 @@ import de.gebites.core.validSegmentStarts
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.builtins.serializer
 import org.slf4j.LoggerFactory
+import java.io.IOException
 import java.net.InetAddress
 import java.security.MessageDigest
 import java.security.SecureRandom
@@ -94,6 +107,9 @@ const val EXIT_DIVERGED = 70
  * the world with the approved landmarks before it is committed, as a link event does, since it changes the scores.
  *
  * [replay] builds the world from claims, link events and approved landmarks ([World.replay]; tests inject failures).
+ *
+ * The web app does not replay the log: [mapView] and [myView] hand it the world worked out here, tagged with an ETag
+ * from [viewVersion] (bumped by every change those answers show), so an unchanged answer is not computed again.
  */
 class GameService(
     private val store: Store,
@@ -133,6 +149,22 @@ class GameService(
     /** Landmarks by id, oldest proposal first, expired ones included. */
     private val landmarks = LinkedHashMap<String, LandmarkDto>()
     private var world: World
+
+    /** Bumped by every change the web app's views show ([mapView], [myView]); part of their ETags. */
+    private var viewVersion = 0L
+
+    /** Tells this start of the server from earlier ones, so an ETag from before a restart never matches. */
+    private val bootId = newToken()
+
+    /**
+     * The simplified lines of stored runs by run id ([trackLines]), for [mapView], the [TRACK_LINES_CACHE] used last;
+     * a run's track never changes.
+     */
+    private val trackLinesByRun =
+        object : LinkedHashMap<String, List<List<List<Double>>>>(TRACK_LINES_CACHE, 0.75f, true) {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, List<List<List<Double>>>>) =
+                size > TRACK_LINES_CACHE
+        }
 
     /** Match tracks of recent claims by run id, so matching rarely reads tracks from the database. */
     private val tracks =
@@ -265,6 +297,7 @@ class GameService(
             }
             players[row.id] = row
             byTokenHash[tokenRow.tokenHash] = row.id
+            viewVersion++
             log.info("Registered {} with colour {}", row.name, row.colorIndex)
             RegisterResponse(row.toDto(), token)
         }
@@ -333,6 +366,7 @@ class GameService(
             if (current.colorIndex != colorIndex) {
                 store.updateColor(current.id, colorIndex)
                 players[current.id] = current.copy(colorIndex = colorIndex)
+                viewVersion++
                 log.info("{} changed colour to {}", current.name, colorIndex)
             }
             players.getValue(current.id).toDto()
@@ -403,6 +437,7 @@ class GameService(
                 )
             val claimInsert = coords?.let { ClaimInsert(now, encode(it), joint?.root, joint?.kind) }
             val seq = store.insertRun(run, claimInsert)
+            viewVersion++
             if (seq != null) tracks[req.id] = track
             val result =
                 if (seq == null || coords == null) {
@@ -571,6 +606,8 @@ class GameService(
                     requests.getValue(id).copy(status = JoinStatus.EXPIRED, decidedAtMs = now)
             }
             tracks.remove(runId)
+            trackLinesByRun.remove(runId)
+            viewVersion++
             log.info("{} deleted run {} (claim {}, closing claim {})", player.name, runId, own?.seq, closing?.seq)
             DeleteRunResult(runId, now, own?.seq, closing?.seq)
         }
@@ -636,6 +673,7 @@ class GameService(
                 checkNotNull(world.apply(dto)) { "new closing claim $seq is retracted" }
                 claims += dto
                 closeByRun[runId] = dto
+                viewVersion++
             } catch (t: Throwable) {
                 // Committed but not in memory: only a restart (replay) brings the two together again
                 log.error("Closing claim {} is stored but could not be applied; stopping", seq, t)
@@ -758,6 +796,7 @@ class GameService(
             }
         links += events
         world = next
+        viewVersion++
         return events
     }
 
@@ -945,6 +984,7 @@ class GameService(
             val row = LandmarkDto(req.id, name, req.icon, req.lon, req.lat, player.id, now)
             store.insertLandmark(row)
             landmarks[row.id] = row
+            viewVersion++
             log.info("{} proposed landmark {} ({})", player.name, row.id, row.icon)
             row.stateAt(now)
         }
@@ -997,6 +1037,7 @@ class GameService(
                 log.info("Landmark {} approved by {}'s vote", id, player.name)
             }
             landmarks[id] = next
+            viewVersion++
             next.stateAt(now)
         }
 
@@ -1029,6 +1070,201 @@ class GameService(
                 ended = s.ended,
             )
         }
+
+    /**
+     * `GET /view/map` for [player]: the world as a phone draws it after a sync, with the players, the landmarks as
+     * [landmarks] answers them for [player], and [player]'s own runs as simplified lines. Returns the answer's ETag
+     * and the answer, or null instead of it when the tag is one of [known] (the request's `If-None-Match`): then
+     * nothing is computed. Tracks not simplified yet are read under the lock and simplified outside it.
+     */
+    fun mapView(
+        player: PlayerRow,
+        known: Set<String> = emptySet(),
+    ): Pair<String, MapViewDto?> {
+        val (tag, view, missing) =
+            lock.withLock {
+                val marks = landmarks(player.id)
+                // Landmark states change with the clock (a proposal expires) without any call
+                val tag = viewTag("map", player, marks.hashCode())
+                if (tag in known) return tag to null
+                val runIds = store.liveRunInfosOf(player.id).map { it.id }
+                val cached = runIds.associateWith { trackLinesByRun[it] }
+                val view =
+                    MapViewDto(
+                        lastSeq = claims.lastOrNull()?.seq ?: 0,
+                        lands = landsOf(world),
+                        badges = badgesOf(world),
+                        holders = holdersOf(world),
+                        players = players(),
+                        landmarks = marks,
+                        tracks = emptyMap(),
+                    )
+                val missing = cached.filterValues { it == null }.keys.mapNotNull { store.findRun(it) }
+                Triple(tag, view to cached, missing)
+            }
+        // CPU only, outside the lock
+        val simplified =
+            missing.associate { run ->
+                run.id to trackLines(GebitesJson.decodeFromString(pointsSerializer, run.trackJson), run.segmentStarts)
+            }
+        if (simplified.isNotEmpty()) lock.withLock { trackLinesByRun.putAll(simplified) }
+        val (dto, cached) = view
+        val tracks = cached.mapValues { (id, lines) -> lines ?: simplified[id].orEmpty() }
+        return tag to dto.copy(tracks = tracks)
+    }
+
+    /**
+     * `GET /view/me` for [player]: one row per run of theirs that claimed land (its own claim, its closing by hand or
+     * both), newest first; deleted runs are left out. The numbers are those of the run's own claim, [MyRunDto.closedM2]
+     * the land its closing by hand added. The sharing is that of the replayed group, as the phone shows it: the root
+     * run lists every other player of its group with the land of its own claim that they ran around too; a member lists
+     * every other player of the group (those who joined later included) with the shared part of its own claim; a run
+     * whose link was voided counts as solo. ETag and [known] as for [mapView].
+     */
+    fun myView(
+        player: PlayerRow,
+        known: Set<String> = emptySet(),
+    ): Pair<String, MyViewDto?> =
+        lock.withLock {
+            val tag = viewTag("me", player, 0)
+            if (tag in known) return@withLock tag to null
+            val runs =
+                store.liveRunInfosOf(player.id).mapNotNull { info ->
+                    val own = claimByRun[info.id]?.takeUnless { world.isRetracted(it.seq) }
+                    val closing = closeByRun[info.id]?.takeUnless { world.isRetracted(it.seq) }
+                    val first = own ?: closing ?: return@mapNotNull null
+                    val effect = own?.let { world.effects[it.seq] }
+                    val group = if (own != null && effect != null) world.group(world.rootOf(own.seq)) else emptyList()
+                    val joint = group.size > 1
+                    MyRunDto(
+                        runId = info.id,
+                        seq = first.seq,
+                        startedAtMs = info.startedAtMs,
+                        endedAtMs = info.endedAtMs,
+                        acceptedAtMs = first.acceptedAtMs,
+                        imported = info.imported,
+                        claimM2 = effect?.claimM2 ?: 0.0,
+                        gainedM2 = effect?.gainedM2 ?: 0.0,
+                        takenFrom = effect?.takenFrom.orEmpty(),
+                        sharedWith = if (joint) partnersIn(group, player.id) else emptyList(),
+                        sharedM2 =
+                            when {
+                                !joint || effect == null -> 0.0
+                                group.first() == own?.seq -> rootSharedM2(group)
+                                else -> effect.sharedM2
+                            },
+                        closedM2 = closing?.let { world.effects[it.seq]?.claimM2 } ?: 0.0,
+                    )
+                }
+            tag to MyViewDto(runs.sortedByDescending { it.seq })
+        }
+
+    /** The players of the claims [group] other than [me], by name. Call under the lock. */
+    private fun partnersIn(
+        group: List<Long>,
+        me: String,
+    ): List<String> =
+        group
+            .mapNotNull { world.claim(it)?.playerId }
+            .distinct()
+            .filter { it != me }
+            .sortedBy { players[it]?.name.orEmpty().lowercase() }
+
+    /** The land of [group]'s root claim (its first) that its members ran around too. Call under the lock. */
+    private fun rootSharedM2(group: List<Long>): Double {
+        val root = world.claim(group.first()) ?: return 0.0
+        val members = group.drop(1).mapNotNull { world.claim(it) }.map { GeoCodec.fromCoords(it.coordinates) }
+        if (members.isEmpty()) return 0.0
+        return Areas.m2(Geo.intersection(GeoCodec.fromCoords(root.coordinates), Geo.unionAll(members)))
+    }
+
+    /**
+     * The ETag of [view] for [player]: changes with [viewVersion], with this start of the server and with [extra]
+     * (what changes without a call). Call under the lock.
+     */
+    private fun viewTag(
+        view: String,
+        player: PlayerRow,
+        extra: Int,
+    ): String = "\"" + sha256("$view:$bootId:$viewVersion:$extra:${player.id}").take(ETAG_CHARS) + "\""
+
+    /**
+     * `POST /import/gpx`: the GPX file [bytes] read and checked as the phone imports it ([Imports.buildRun]), for
+     * [player], not saved. The run id is the one the app gives the file ([Imports.runId] of its hash, `#n` after the
+     * n-th deletion), so the same file gives the same run: [GpxPreviewDto.alreadyImported] when that run is live on the
+     * server (its upload answers what it did). When [player] deleted the run of the file, [GpxPreviewDto.deletedBefore]
+     * is set and there is no run unless [again]: then the next id, a new run that claims as of its upload. A file that
+     * gives no run is answered with its [GpxRefusals] reason. [GpxPreviewDto.overlapsRunId] is another run of
+     * [player]'s on the server (not deleted) overlapping it by at least half of the shorter of the two
+     * ([RunChecks.overlappingRun]).
+     */
+    fun gpxPreview(
+        player: PlayerRow,
+        bytes: ByteArray,
+        again: Boolean = false,
+    ): GpxPreviewDto {
+        val hash = Imports.sha256Hex(bytes)
+        val sourceKey = Imports.sourceKey(Imports.KIND_GPX, hash)
+        val (id, deletedBefore, live) =
+            lock.withLock {
+                // The first import not deleted, as the app counts them
+                var n = 0
+                while (true) {
+                    val ref = store.findRunRef(gpxImportId(player, hash, n))
+                    if (ref == null || ref.playerId != player.id || ref.deletedAtMs == null) break
+                    n++
+                }
+                val id = gpxImportId(player, hash, n)
+                val live = store.findRunRef(id)?.let { it.playerId == player.id && it.deletedAtMs == null } == true
+                Triple(id, n > 0 && !live, live)
+            }
+        if (deletedBefore && !again) return GpxPreviewDto(deletedBefore = true)
+
+        fun refused(reason: String) = GpxPreviewDto(refusal = reason, deletedBefore = deletedBefore)
+        // CPU only, outside the lock
+        val track =
+            try {
+                Gpx.parse(bytes.inputStream())
+            } catch (e: GpxException) {
+                return refused(
+                    when (e.reason) {
+                        GpxException.Reason.NoTrack -> GpxRefusals.NO_TRACK
+                        GpxException.Reason.NoTimes -> GpxRefusals.NO_TIMES
+                        GpxException.Reason.Malformed -> GpxRefusals.UNREADABLE
+                    },
+                )
+            } catch (_: IOException) {
+                return refused(GpxRefusals.UNREADABLE)
+            }
+        val run =
+            when (val outcome = Imports.buildRun(id, track.segments, Imports.SOURCE_GPX, clock(), sourceKey)) {
+                is ImportOutcome.Ok -> outcome.run
+                is ImportOutcome.Stale -> return refused(GpxRefusals.TOO_OLD)
+                is ImportOutcome.FromFuture -> return refused(GpxRefusals.FROM_FUTURE)
+                ImportOutcome.TooFewPoints -> return refused(GpxRefusals.TOO_FEW_POINTS)
+                ImportOutcome.TooManyPoints -> return refused(GpxRefusals.TOO_MANY_POINTS)
+                ImportOutcome.TooManySegments -> return refused(GpxRefusals.TOO_MANY_SEGMENTS)
+                ImportOutcome.OutOfRange -> return refused(GpxRefusals.OUT_OF_RANGE)
+                ImportOutcome.TooLong -> return refused(GpxRefusals.TOO_LONG)
+            }
+        val mine = lock.withLock { store.liveRunInfosOf(player.id) }.map(::StoredRunInfo)
+        return GpxPreviewDto(
+            run = run.toUpload(),
+            distanceM = run.distanceM,
+            durationMs = run.durationMs,
+            rideKmh = RunChecks.fastKmh(run),
+            overlapsRunId = RunChecks.overlappingRun(run, mine)?.id,
+            alreadyImported = live,
+            deletedBefore = deletedBefore,
+        )
+    }
+
+    /** The id of the [n]-th import again of the GPX file [hash] by [player] (0: the first), as the app derives it. */
+    private fun gpxImportId(
+        player: PlayerRow,
+        hash: String,
+        n: Int,
+    ): String = Imports.runId(Imports.KIND_GPX, player.id, if (n == 0) hash else "$hash#$n")
 
     /** Closes the store once no call is running. */
     override fun close() {
@@ -1176,6 +1412,12 @@ class GameService(
         /** The most open join requests one player may have proposed. */
         const val MAX_OPEN_REQUESTS = 20
 
+        /** Hex characters of a view's ETag (128 bits). */
+        private const val ETAG_CHARS = 32
+
+        /** How many runs' simplified lines stay in memory. */
+        private const val TRACK_LINES_CACHE = 2_000
+
         /** How many match tracks stay in memory. */
         private const val TRACK_CACHE = 64
 
@@ -1232,6 +1474,20 @@ class UnreadableDataException(
 ) : Exception(message, cause)
 
 private fun PlayerRow.toDto() = PlayerDto(id, name, colorIndex)
+
+/** A stored run's times as a [RunInfo], for [RunChecks]. */
+private class StoredRunInfo(
+    row: RunInfoRow,
+) : RunInfo {
+    override val id = row.id
+    override val startedAtMs = row.startedAtMs
+    override val endedAtMs = row.endedAtMs
+    override val distanceM = 0.0
+    override val pausedMs = 0L
+    override val imported = row.imported
+    override val source: String? = null
+    override val sourceKey: String? = null
+}
 
 /** This landmark with its [LandmarkDto.state] as of [nowMs]. */
 private fun LandmarkDto.stateAt(nowMs: Long) = copy(state = Landmarks.stateAt(this, nowMs))

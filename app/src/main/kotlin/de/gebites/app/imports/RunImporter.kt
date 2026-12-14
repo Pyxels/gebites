@@ -5,6 +5,7 @@ import de.gebites.app.run.Tombstones
 import de.gebites.core.RecordedRun
 import de.gebites.core.RunInfo
 import de.gebites.core.TrackPoint
+import de.gebites.core.api.ApiLimits
 import de.gebites.core.fit.Fit
 import de.gebites.core.fit.FitException
 import de.gebites.core.gpx.Gpx
@@ -374,8 +375,8 @@ class RunImporter(
             playerId: String,
         ): String = Imports.runId(Imports.KIND_GARMIN, playerId, activityId.toString())
 
-        /** GPX files above this are refused (100k points at about 150 bytes each, with room). */
-        const val MAX_GPX_BYTES = 20 * 1024 * 1024
+        /** GPX files above this are refused ([ApiLimits.MAX_GPX_BYTES]). */
+        const val MAX_GPX_BYTES = ApiLimits.MAX_GPX_BYTES
 
         /** [input] read whole, or null when it holds more than [max] bytes. */
         @Throws(IOException::class)

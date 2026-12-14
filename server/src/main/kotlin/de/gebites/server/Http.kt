@@ -10,12 +10,15 @@ import de.gebites.core.api.DeleteRunResult
 import de.gebites.core.api.ErrorDto
 import de.gebites.core.api.FeedbackResult
 import de.gebites.core.api.FeedbackUpload
+import de.gebites.core.api.GpxPreviewDto
 import de.gebites.core.api.JoinProposal
 import de.gebites.core.api.JoinRequestDto
 import de.gebites.core.api.LandmarkDto
 import de.gebites.core.api.LandmarkProposal
 import de.gebites.core.api.LandmarkVote
 import de.gebites.core.api.LinkEventDto
+import de.gebites.core.api.MapViewDto
+import de.gebites.core.api.MyViewDto
 import de.gebites.core.api.PlayerDto
 import de.gebites.core.api.RegisterRequest
 import de.gebites.core.api.RegisterResponse
@@ -26,14 +29,20 @@ import de.gebites.core.api.UploadResult
 import de.gebites.core.api.VersionDto
 import de.gebites.core.api.VoidLinkRequest
 import de.gebites.core.score.Season
+import io.ktor.http.CacheControl
 import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.server.application.Application
 import io.ktor.server.application.ApplicationCall
+import io.ktor.server.http.content.staticFiles
+import io.ktor.server.request.path
 import io.ktor.server.request.receiveChannel
 import io.ktor.server.response.header
+import io.ktor.server.response.respond
+import io.ktor.server.response.respondFile
 import io.ktor.server.response.respondText
+import io.ktor.server.routing.Route
 import io.ktor.server.routing.get
 import io.ktor.server.routing.post
 import io.ktor.server.routing.route
@@ -47,6 +56,7 @@ import kotlinx.serialization.KSerializer
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.builtins.ListSerializer
 import org.slf4j.LoggerFactory
+import java.io.File
 
 private val log = LoggerFactory.getLogger("de.gebites.server.Http")
 
@@ -54,14 +64,17 @@ private val log = LoggerFactory.getLogger("de.gebites.server.Http")
  * The HTTP API on top of [service]: JSON under `/api/v1`, plus `/health`. Wrong invite codes are counted per client,
  * taken from X-Forwarded-For when the request comes from one of the [trustedProxies] (see [clientAddress]).
  * `POST /api/v1/feedback` exists only with a [feedback] store. `GET /api/v1/version` (public) answers [version].
+ * With a [webDir], the web app's files are served at `/` too (see [webApp]).
  */
 fun Application.module(
     service: GameService,
     trustedProxies: Set<String> = ServerConfig.DEFAULT_TRUSTED_PROXIES,
     feedback: FeedbackStore? = null,
     version: VersionDto = VersionDto(SERVER_VERSION, ServerConfig.OLDEST_SUPPORTED_APP),
+    webDir: File? = null,
 ) {
     routing {
+        webDir?.let { webApp(it) }
         get("/health") { call.respondText("ok") }
         route("/api/v1") {
             get("/health") { call.respondText("ok") }
@@ -215,6 +228,31 @@ fun Application.module(
                     }
                 }
             }
+            // For the web app, which does not replay the log; see GameService.mapView
+            route("/view") {
+                get("/map") {
+                    call.tagged(MapViewDto.serializer()) { known ->
+                        val player = call.requirePlayer(service)
+                        blocking { service.mapView(player, known) }
+                    }
+                }
+                get("/me") {
+                    call.tagged(MyViewDto.serializer()) { known ->
+                        val player = call.requirePlayer(service)
+                        blocking { service.myView(player, known) }
+                    }
+                }
+            }
+            // The GPX file as the body, of any content type; `?again=true` imports a deleted file again
+            post("/import/gpx") {
+                call.api(GpxPreviewDto.serializer()) {
+                    val player = call.requirePlayer(service)
+                    val again =
+                        call.request.queryParameters["again"]?.let { it.toBooleanStrictOrNull() ?: badQuery("again") }
+                    val bytes = call.readLimited(ApiLimits.MAX_GPX_BYTES)
+                    blocking { service.gpxPreview(player, bytes, again == true) }
+                }
+            }
             get("/standings") {
                 call.api(StandingsDto.serializer()) {
                     call.requirePlayer(service)
@@ -228,14 +266,84 @@ fun Application.module(
 
 private fun badQuery(name: String): Nothing = throw ApiException(400, "bad_query", "Bad query parameter $name")
 
+/**
+ * The web app (a Vite build) in [dir] at `/`: `index.html` for `/` and for any other path that is no file, except under
+ * `/api` (whose routes win anyway, being more specific, and whose unknown paths stay 404). `index.html`, `sw.js` and
+ * `manifest.webmanifest` are checked with every load (`no-cache`), so an update shows at once; `/assets` holds files
+ * named by their hash, kept a year.
+ */
+private fun Route.webApp(dir: File) {
+    val assets = dir.resolve("assets").absoluteFile.normalize()
+    val index = dir.resolve("index.html")
+    staticFiles("/", dir) {
+        // Not a file: `/` or one of the app's own addresses (it routes in the browser), unless under /api
+        fallback { _, call ->
+            val path = call.request.path()
+            if (index.isFile && path != "/api" && !path.startsWith("/api/")) {
+                call.response.header(HttpHeaders.CacheControl, CacheControl.NoCache(null).toString())
+                call.respondFile(index)
+            }
+        }
+        cacheControl { file ->
+            when {
+                file.name in NO_CACHE_FILES -> listOf(CacheControl.NoCache(null))
+                file.absoluteFile.normalize().startsWith(assets) -> listOf(ASSET_CACHE)
+                else -> emptyList()
+            }
+        }
+    }
+}
+
+/** The web app's files a browser must check with every load. */
+private val NO_CACHE_FILES = setOf("index.html", "sw.js", "manifest.webmanifest")
+
+/** Hashed assets never change under their name. */
+private val ASSET_CACHE =
+    CacheControl.MaxAge(maxAgeSeconds = 365 * 24 * 60 * 60, visibility = CacheControl.Visibility.Public)
+
 /** Runs [block] and answers with its result as JSON; an [ApiException] becomes its error, anything else a 500. */
 private suspend fun <T> ApplicationCall.api(
     serializer: KSerializer<T>,
     block: suspend () -> T,
+) = answer { HttpStatusCode.OK to GebitesJson.encodeToString(serializer, block()) }
+
+/**
+ * As [api], for an answer with an ETag: [block] gets the tags of the request's `If-None-Match` and returns the
+ * answer's tag with the answer, or with null when the tag is one of them (`304`, no body). Browsers are told to check
+ * every time (`no-cache`).
+ */
+private suspend fun <T : Any> ApplicationCall.tagged(
+    serializer: KSerializer<T>,
+    block: suspend (Set<String>) -> Pair<String, T?>,
 ) {
+    val known =
+        request.headers
+            .getAll(HttpHeaders.IfNoneMatch)
+            .orEmpty()
+            .flatMap { it.split(',') }
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .toSet()
+    answer {
+        val (tag, value) = block(known)
+        response.header(HttpHeaders.ETag, tag)
+        response.header(HttpHeaders.CacheControl, "no-cache")
+        if (value == null) {
+            HttpStatusCode.NotModified to null
+        } else {
+            HttpStatusCode.OK to GebitesJson.encodeToString(serializer, value)
+        }
+    }
+}
+
+/**
+ * Runs [block] and answers with the status and JSON body it returns (no body when null); an [ApiException] becomes its
+ * error, anything else a 500.
+ */
+private suspend fun ApplicationCall.answer(block: suspend () -> Pair<HttpStatusCode, String?>) {
     val (status, body) =
         try {
-            HttpStatusCode.OK to GebitesJson.encodeToString(serializer, block())
+            block()
         } catch (e: ApiException) {
             if (e.status == HttpStatusCode.Unauthorized.value) response.header(HttpHeaders.WWWAuthenticate, "Bearer")
             HttpStatusCode.fromValue(e.status) to error(e.code, e.message.orEmpty())
@@ -245,7 +353,7 @@ private suspend fun <T> ApplicationCall.api(
             log.error("Request {} {} failed", request.local.method.value, request.local.uri, e)
             HttpStatusCode.InternalServerError to error("internal", "Internal error")
         }
-    respondText(body, ContentType.Application.Json, status)
+    if (body == null) respond(status) else respondText(body, ContentType.Application.Json, status)
 }
 
 private fun error(

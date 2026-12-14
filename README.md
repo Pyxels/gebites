@@ -534,8 +534,9 @@ lib.mkForce [];` and `SystemCallLog = "~@system-service";`) and check
 ### Reverse proxy and TLS
 
 Release builds of the app only talk https, so the server needs a reverse proxy
-with TLS. Run uploads can be up to 16 MiB: raise the proxy's body limit (nginx
-defaults to 1 MB, which cuts long runs off).
+with TLS. Run uploads can be up to 16 MiB and the web app's GPX files up to
+20 MiB: raise the proxy's body limit (nginx defaults to 1 MB, which cuts long
+runs off).
 
 Either way the proxy needs ports 80 (certificates) and 443 open:
 
@@ -573,7 +574,7 @@ services.nginx = {
   virtualHosts."gebites.example.org" = {
     enableACME = true;
     forceSSL = true;
-    extraConfig = "client_max_body_size 16m;";
+    extraConfig = "client_max_body_size 20m;";
     locations."/" = {
       proxyPass = "http://127.0.0.1:8473";
       # Sends X-Forwarded-For $proxy_add_x_forwarded_for, among others

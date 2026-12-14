@@ -1,0 +1,125 @@
+package de.gebites.core.api
+
+import kotlinx.serialization.Serializable
+
+/*
+ * What the server works out from the log for a client that does not replay it (the web app): the phone replays the
+ * claims with the shared module, the web app takes these answers instead. Coordinates are [lon, lat] pairs as in
+ * GeoJSON, rounded to 6 decimals (about 0.1 m); a polygon is its rings (the outer ring first, then its holes), each
+ * closed (the last pair equal to the first).
+ */
+
+/** One piece of land: the polygons held by [owners] (player ids, sorted; one id for solo land). */
+@Serializable
+data class LandDto(
+    val owners: List<String>,
+    /** Polygons, each a list of rings, each a list of [lon, lat]. */
+    val polygons: List<List<List<List<Double>>>>,
+    val areaM2: Double,
+    /** The seq of the latest claim that gave [owners] land; the higher draws on top where lands meet. */
+    val lastGainSeq: Long,
+)
+
+/** Where a badge of [owners] goes, inside a land component of [areaM2]. */
+@Serializable
+data class BadgeDto(
+    val owners: List<String>,
+    val lon: Double,
+    val lat: Double,
+    val areaM2: Double,
+)
+
+/** Who holds an approved landmark ([LandmarkDto.id]) and since when; absent from the map while nobody does. */
+@Serializable
+data class LandmarkHolderDto(
+    val landmarkId: String,
+    val owners: List<String>,
+    val sinceMs: Long,
+)
+
+/**
+ * `GET /api/v1/view/map`: the world as the phone would draw it after a sync. [players] and [landmarks] (the answer of
+ * `GET /api/v1/landmarks` for this player) come along so one poll is enough for the map. [tracks] are the player's
+ * own uploaded runs as lines (simplified, [lon, lat] pairs per segment), by run id. The answer carries an `ETag`; a
+ * request with a matching `If-None-Match` gets `304` without a body.
+ */
+@Serializable
+data class MapViewDto(
+    /** The seq of the last claim applied, 0 with none. */
+    val lastSeq: Long,
+    val lands: List<LandDto>,
+    val badges: List<BadgeDto>,
+    val holders: List<LandmarkHolderDto>,
+    val players: List<PlayerDto>,
+    val landmarks: List<LandmarkDto>,
+    val tracks: Map<String, List<List<List<Double>>>>,
+)
+
+/** One of my runs that claimed land, as the summary and "My runs" show it. */
+@Serializable
+data class MyRunDto(
+    val runId: String,
+    val seq: Long,
+    val startedAtMs: Long,
+    val endedAtMs: Long,
+    val acceptedAtMs: Long,
+    val imported: Boolean,
+    /** The run's own claim ([gainedM2], [takenFrom] and the sharing too); its closing by hand is [closedM2]. */
+    val claimM2: Double,
+    val gainedM2: Double,
+    val takenFrom: Map<String, Double>,
+    val sharedWith: List<String>,
+    val sharedM2: Double,
+    /** The land a loop closed by hand added, 0 when the run was not closed. */
+    val closedM2: Double = 0.0,
+)
+
+/** `GET /api/v1/view/me`: my runs that claimed land, newest first (deleted ones left out). Carries an `ETag`. */
+@Serializable
+data class MyViewDto(
+    val runs: List<MyRunDto>,
+)
+
+/**
+ * `POST /api/v1/import/gpx` (the GPX file as the body, `application/gpx+xml` or any type): the file read as the phone
+ * reads it, not saved. [run] is null when the file cannot be imported, with [refusal] saying why (one of
+ * [GpxRefusals]); otherwise [run] is ready for `POST /api/v1/runs`, its id the same for the same file, so importing a
+ * file twice cannot claim twice. [rideKmh] is set when the run looks like a ride (its median moving speed, rounded),
+ * [overlapsRunId] when another of my runs on the server covers at least half of the shorter of the two: both ask
+ * "Import anyway?".
+ *
+ * [alreadyImported]: my run with this id is on the server (not deleted); [run] is still set, and uploading it again
+ * only answers what it did. [deletedBefore]: I deleted the run of this file (rule 15); [run] is then null, without a
+ * [refusal], unless the request asked again (`?again=true`, after "It was deleted before. Import it again?"): then
+ * [run] has a new id (as the phone derives it), a new run that claims as of its upload.
+ */
+@Serializable
+data class GpxPreviewDto(
+    val run: RunUpload? = null,
+    val refusal: String? = null,
+    val distanceM: Double = 0.0,
+    val durationMs: Long = 0,
+    val rideKmh: Int? = null,
+    val overlapsRunId: String? = null,
+    val alreadyImported: Boolean = false,
+    val deletedBefore: Boolean = false,
+)
+
+/** Why a GPX file cannot be imported. */
+object GpxRefusals {
+    /** Not a GPX file the reader understands. */
+    const val UNREADABLE = "unreadable"
+
+    /** No track point at all (routes and waypoints do not count). */
+    const val NO_TRACK = "no_track"
+    const val NO_TIMES = "no_times"
+
+    /** It ended 24 hours ago or earlier (rule 8). */
+    const val TOO_OLD = "too_old"
+    const val FROM_FUTURE = "from_future"
+    const val TOO_FEW_POINTS = "too_few_points"
+    const val TOO_MANY_POINTS = "too_many_points"
+    const val TOO_MANY_SEGMENTS = "too_many_segments"
+    const val OUT_OF_RANGE = "out_of_range"
+    const val TOO_LONG = "too_long"
+}

@@ -93,4 +93,23 @@ class ServerConfigTest {
         assertTrue("3 characters" in e.message.orEmpty(), e.message)
         assertEquals("12345678", ServerConfig.fromEnv(mapOf("GEBITES_INVITE_CODE" to "12345678\n")).inviteCode)
     }
+
+    @Test
+    fun webDir() {
+        fun web(value: String?) =
+            ServerConfig
+                .fromEnv(
+                    listOfNotNull(
+                        "GEBITES_INVITE_CODE" to "dev-invite",
+                        value?.let { "GEBITES_WEB_DIR" to it },
+                    ).toMap(),
+                ).webDir
+        val dir = Files.createTempDirectory("web").toString()
+        assertEquals(null, web(null))
+        assertEquals(null, web(" "))
+        assertEquals(dir, web(dir))
+        assertFailsWith<IllegalStateException> { web("$dir/missing") }
+        val config = ServerConfig.fromEnv(mapOf("GEBITES_INVITE_CODE" to "dev-invite", "GEBITES_WEB_DIR" to dir))
+        assertTrue("webDir=$dir" in config.toString())
+    }
 }

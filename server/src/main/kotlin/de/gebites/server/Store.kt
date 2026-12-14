@@ -39,6 +39,15 @@ data class RunRef(
     val deletedAtMs: Long? = null,
 )
 
+/** A stored run's times, without its track: what the web app's views and the GPX preview need. */
+data class RunInfoRow(
+    val id: String,
+    val startedAtMs: Long,
+    val endedAtMs: Long,
+    val uploadedAtMs: Long,
+    val imported: Boolean,
+)
+
 /**
  * A stored run; [trackJson] is the uploaded points as JSON and [segmentStarts] where it resumed after a pause, so the
  * raw input can be detected again.
@@ -546,6 +555,24 @@ class Store private constructor(
                         rs.getLong(2).takeUnless { rs.wasNull() }?.let(seqs::add)
                     }
                     runs.map { (id, seqs) -> id to seqs.toList() }
+                }
+            }
+
+    /** The runs of player [playerId] not deleted, oldest upload first, without their tracks. */
+    fun liveRunInfosOf(playerId: String): List<RunInfoRow> =
+        connection
+            .prepareStatement(
+                "SELECT id, started_at, ended_at, uploaded_at, imported FROM runs " +
+                    "WHERE player_id = ? AND deleted_at IS NULL ORDER BY uploaded_at, id",
+            ).use { st ->
+                st.setString(1, playerId)
+                st.executeQuery().use { rs ->
+                    buildList {
+                        while (rs.next()) {
+                            val imported = rs.getInt(5) != 0
+                            add(RunInfoRow(rs.getString(1), rs.getLong(2), rs.getLong(3), rs.getLong(4), imported))
+                        }
+                    }
                 }
             }
 

@@ -15,11 +15,13 @@ data class ServerConfig(
     val feedbackDir: String = defaultFeedbackDir(db),
     /** The oldest app version served, "major.minor.patch"; an older app asks its player to update. */
     val minAppVersion: String = OLDEST_SUPPORTED_APP,
+    /** The built web app, served at `/` when set; null serves the API only. */
+    val webDir: String? = null,
 ) {
     // The invite code never shows up in logs
     override fun toString(): String =
         "ServerConfig(host=$host, port=$port, db=$db, inviteCode=<set>, trustedProxies=$trustedProxies, " +
-            "feedbackDir=$feedbackDir, minAppVersion=$minAppVersion)"
+            "feedbackDir=$feedbackDir, minAppVersion=$minAppVersion, webDir=$webDir)"
 
     companion object {
         const val DEFAULT_HOST = "127.0.0.1"
@@ -60,6 +62,9 @@ data class ServerConfig(
          *
          * GEBITES_MIN_APP_VERSION raises (or lowers) the oldest app version served; unset or blank means
          * [OLDEST_SUPPORTED_APP]. A value that is no "major.minor.patch" throws [IllegalStateException].
+         *
+         * GEBITES_WEB_DIR is the directory of the built web app (its `index.html` and `assets`), served at `/`; unset
+         * or blank serves the API only. One that is no directory throws [IllegalStateException].
          */
         fun fromEnv(env: Map<String, String> = System.getenv()): ServerConfig {
             val port = env["GEBITES_PORT"]?.let { it.toIntOrNull() ?: error("GEBITES_PORT is no number: $it") }
@@ -81,6 +86,10 @@ data class ServerConfig(
                     AppVersion.parse(it)?.toString()
                         ?: error("GEBITES_MIN_APP_VERSION is no major.minor.patch version: $it")
                 } ?: OLDEST_SUPPORTED_APP
+            val webDir =
+                env["GEBITES_WEB_DIR"]?.takeIf { it.isNotBlank() }?.also {
+                    check(File(it).isDirectory) { "GEBITES_WEB_DIR is no directory: $it" }
+                }
             val code =
                 inviteCode?.trim()?.takeIf { it.isNotEmpty() }
                     ?: throw IllegalStateException(
@@ -100,6 +109,7 @@ data class ServerConfig(
                 trustedProxies = trustedProxies,
                 feedbackDir = env["GEBITES_FEEDBACK_DIR"]?.takeIf { it.isNotBlank() } ?: defaultFeedbackDir(db),
                 minAppVersion = minAppVersion,
+                webDir = webDir,
             )
         }
     }

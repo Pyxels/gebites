@@ -52,7 +52,13 @@ fun main(args: Array<String>) {
     val feedback = FeedbackStore(File(config.feedbackDir))
     val server =
         embeddedServer(CIO, host = config.host, port = config.port) {
-            module(service, config.trustedProxies, feedback, VersionDto(SERVER_VERSION, config.minAppVersion))
+            module(
+                service,
+                config.trustedProxies,
+                feedback,
+                VersionDto(SERVER_VERSION, config.minAppVersion),
+                config.webDir?.let(::File),
+            )
         }
     // Stop serving first, then close the database (SQLite checkpoints the WAL on close)
     Runtime.getRuntime().addShutdownHook(

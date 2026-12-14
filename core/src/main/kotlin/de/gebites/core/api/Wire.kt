@@ -221,6 +221,9 @@ object ApiLimits {
     /** A run upload body: 100k points at about 60 bytes each, with room. */
     const val MAX_RUN_BYTES = 16 * 1024 * 1024
 
+    /** A GPX file to import (100k points at about 150 bytes each, with room): the app's limit and the server's. */
+    const val MAX_GPX_BYTES = 20 * 1024 * 1024
+
     /** Every other request body. */
     const val MAX_SMALL_BYTES = 4 * 1024
     const val CLAIMS_PAGE = 500

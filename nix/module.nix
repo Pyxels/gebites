@@ -1,5 +1,6 @@
 # NixOS module: the gebites server as a systemd service. Reverse proxy and TLS are the host's job; the proxy must
-# accept run uploads of up to 16 MiB (nginx: client_max_body_size 16m), its default 1 MB cuts long runs off.
+# accept bodies of up to 20 MiB (nginx: client_max_body_size 20m) for run uploads and the web app's GPX files; its
+# default 1 MB cuts long runs off.
 self: {
   config,
   lib,
@@ -102,8 +103,8 @@ in {
       type = lib.types.str;
       default = "127.0.0.1";
       description = ''
-        Address the server listens on. Put it behind a TLS reverse proxy that accepts request bodies of 16 MiB
-        (nginx: `client_max_body_size 16m;`): run uploads can be that large.
+        Address the server listens on. Put it behind a TLS reverse proxy that accepts request bodies of 20 MiB
+        (nginx: `client_max_body_size 20m;`): run uploads and the web app's GPX files can be that large.
       '';
     };
 
