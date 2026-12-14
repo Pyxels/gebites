@@ -1,0 +1,50 @@
+import preact from "@preact/preset-vite";
+import { VitePWA } from "vite-plugin-pwa";
+import { defineConfig } from "vite";
+import { appAssets } from "./vite-app-assets.ts";
+import { mockApi } from "./vite-mock.ts";
+
+// Served by the gebites server at `/`, the API at `/api/v1` on the same origin. In development `/api` goes to
+// `just run-server` (http://127.0.0.1:8473); `--mode mock` answers it from made-up data instead.
+export default defineConfig(({ mode }) => ({
+  plugins: [
+    preact(),
+    appAssets(),
+    mode === "mock" ? mockApi() : null,
+    VitePWA({
+      registerType: "prompt",
+      injectRegister: false,
+      manifest: {
+        name: "gebites",
+        short_name: "gebites",
+        description: "A running game for friends: run loops, claim land.",
+        start_url: "/",
+        scope: "/",
+        display: "standalone",
+        orientation: "portrait",
+        background_color: "#EEF3F8",
+        theme_color: "#EEF3F8",
+        icons: [
+          { src: "/icon-192.png", sizes: "192x192", type: "image/png" },
+          { src: "/icon-512.png", sizes: "512x512", type: "image/png" },
+          { src: "/icon-maskable-512.png", sizes: "512x512", type: "image/png", purpose: "maskable" },
+        ],
+      },
+      workbox: {
+        // Only the app shell; the API is network only (never cached), tiles and glyphs come from the network too
+        globPatterns: ["**/*.{js,mjs,css,html,svg,png,ttf,json,webmanifest}"],
+        navigateFallback: "/index.html",
+        navigateFallbackDenylist: [/^\/api\//, /^\/health$/, /^\/licenses\//],
+        runtimeCaching: [],
+        maximumFileSizeToCacheInBytes: 4 * 1024 * 1024,
+      },
+    }),
+  ],
+  server: {
+    proxy: mode === "mock" ? undefined : { "/api": "http://127.0.0.1:8473" },
+  },
+  build: {
+    target: "es2022",
+    chunkSizeWarningLimit: 1500,
+  },
+}));

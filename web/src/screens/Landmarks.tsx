@@ -1,0 +1,215 @@
+import { useState } from "preact/hooks";
+import { api } from "../api";
+import { LandmarkBadge, Screen } from "../components";
+import { approvals, formatRunTime, joinNames, timeLeft } from "../format";
+import {
+  expiresAtMs,
+  myPending,
+  myVote,
+  needsMyVote,
+  stateOf,
+  tooManyText,
+  voteError,
+  votedByMe,
+  yesVotes,
+  MAX_PENDING,
+  YES_VOTES,
+} from "../landmarks";
+import { approvedLandmarks, distanceM } from "../map/features";
+import { loadCamera } from "../storage";
+import type { LandmarkDto } from "../types";
+import type { World } from "../world";
+
+/** Needs your vote, All landmarks, Your proposals, and how to add one. */
+export function Landmarks({
+  world,
+  onBack,
+  onShow,
+  onPropose,
+  toast,
+}: {
+  world: World;
+  onBack: () => void;
+  onShow: (id: string) => void;
+  onPropose: () => void;
+  toast: (text: string) => void;
+}) {
+  const me = world.owners.me!;
+  // Votes the server took, until the next poll brings them
+  const [taken, setTaken] = useState<Record<string, LandmarkDto>>({});
+  const [sending, setSending] = useState<string | null>(null);
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  // A vote the server took shows until the poll has it too (or the proposal moved on), then the poll wins
+  const landmarks = (world.view?.landmarks ?? []).map((l) => {
+    const t = taken[l.id];
+    if (!t) return l;
+    const polled = l.votes?.find((v) => v.playerId === me.id);
+    const sent = t.votes?.find((v) => v.playerId === me.id);
+    const caughtUp = (polled && polled.yes === sent?.yes) || (l.state ?? "pending") !== "pending";
+    return caughtUp ? l : t;
+  });
+  const now = Date.now();
+  const name = (id: string) => world.owners.resolve(id).name;
+
+  const vote = async (l: LandmarkDto, yes: boolean) => {
+    setSending(l.id);
+    setErrors((e) => ({ ...e, [l.id]: "" }));
+    try {
+      const after = await api.vote(l.id, yes);
+      setTaken((t) => ({ ...t, [l.id]: after }));
+      if (stateOf(after) === "approved") toast("Approved! It now counts for whoever's land is nearest.");
+      void world.refresh();
+    } catch (e) {
+      setErrors((x) => ({ ...x, [l.id]: voteError(e) }));
+    } finally {
+      setSending(null);
+    }
+  };
+
+  const open = needsMyVote(landmarks, me.id);
+  const voted = votedByMe(landmarks, me.id);
+  const holders = new Map((world.view?.holders ?? []).map((h) => [h.landmarkId, h]));
+  const camera = loadCamera();
+  const approved = approvedLandmarks(landmarks)
+    .map((l) => {
+      const holder = holders.get(l.id);
+      const mine = !!holder && holder.owners.includes(me.id);
+      const d = camera ? distanceM([camera.lon, camera.lat], [l.lon, l.lat]) : 0;
+      return { l, holder, mine, d };
+    })
+    .sort((a, b) => Number(b.mine) - Number(a.mine) || a.d - b.d);
+  const mine = myPending(landmarks, me.id).sort((a, b) => expiresAtMs(a) - expiresAtMs(b));
+  const expired = landmarks.filter((l) => stateOf(l) === "expired" && l.proposedBy === me.id);
+
+  const proposalLine = (l: LandmarkDto) => `Proposed by ${name(l.proposedBy)} · ${timeLeft(expiresAtMs(l), now)}`;
+
+  return (
+    <Screen title="Landmarks" onBack={onBack}>
+      <h2 class="section-heading">Needs your vote</h2>
+      {open.length === 0 && voted.length === 0 ? <p class="secondary">Nothing waits for your vote.</p> : null}
+      {[...open, ...voted].map((l) => {
+        const mineVote = myVote(l, me.id);
+        const busy = sending === l.id;
+        return (
+          <section key={l.id} class="card landmark-row">
+            <div class="row">
+              <LandmarkBadge icon={l.icon} pending size={40} />
+              <div class="grow">
+                <strong>{l.name}</strong>
+                <p class="secondary small">
+                  {mineVote ? `${mineVote.yes ? "You approved" : "You rejected"} · ` : ""}
+                  {proposalLine(l)}
+                </p>
+                <p class="secondary small">{approvals(yesVotes(l), YES_VOTES)}</p>
+              </div>
+            </div>
+            {busy ? <p class="secondary small">Sending your vote…</p> : null}
+            {errors[l.id] ? (
+              <p class="field-error" role="alert">
+                {errors[l.id]}
+              </p>
+            ) : null}
+            <div class="card-actions">
+              {mineVote ? (
+                <button class="text-button" disabled={busy} onClick={() => void vote(l, !mineVote.yes)}>
+                  {mineVote.yes ? "Reject instead" : "Approve instead"}
+                </button>
+              ) : (
+                <>
+                  <button class="secondary-button" disabled={busy} onClick={() => void vote(l, false)}>
+                    Reject
+                  </button>
+                  <button class="primary-button" disabled={busy} onClick={() => void vote(l, true)}>
+                    Approve
+                  </button>
+                </>
+              )}
+            </div>
+          </section>
+        );
+      })}
+
+      <h2 class="section-heading">All landmarks</h2>
+      {approved.length === 0 ? <p class="secondary">No landmarks yet. Propose the first one.</p> : null}
+      {approved.length ? (
+        <section class="card list">
+          {approved.map(({ l, holder }) => {
+            const group = holder ? world.owners.group(holder.owners) : null;
+            const color = group?.members[0]?.color;
+            return (
+              <button
+                key={l.id}
+                class="list-row"
+                onClick={() => onShow(l.id)}
+                aria-label={`${l.name}. Show on the map`}
+              >
+                <LandmarkBadge icon={l.icon} holders={group?.members ?? []} size={36} />
+                <span class="grow">
+                  <strong>{l.name}</strong>
+                  <span class="small holder-line" style={color ? { color: readableOn(color.base) } : undefined}>
+                    {group && holder
+                      ? `${joinNames(group.members.map((m) => m.name))} since ${formatRunTime(holder.sinceMs, now)}`
+                      : "Nobody yet"}
+                  </span>
+                </span>
+              </button>
+            );
+          })}
+        </section>
+      ) : null}
+
+      <h2 class="section-heading">Your proposals</h2>
+      {mine.length === 0 && expired.length === 0 ? <p class="secondary">You have no proposals waiting.</p> : null}
+      {mine.length || expired.length ? (
+        <section class="card list">
+          {mine.map((l) => (
+            <div key={l.id} class="list-row">
+              <LandmarkBadge icon={l.icon} pending size={36} />
+              <span class="grow">
+                <strong>{l.name}</strong>
+                <span class="secondary small">
+                  {approvals(yesVotes(l), YES_VOTES)} · {timeLeft(expiresAtMs(l), now)}
+                </span>
+              </span>
+            </div>
+          ))}
+          {expired.map((l) => (
+            <div key={l.id} class="list-row expired">
+              <LandmarkBadge icon={l.icon} pending size={36} />
+              <span class="grow">
+                <strong>{l.name}</strong>
+                <span class="secondary small">Expired</span>
+              </span>
+            </div>
+          ))}
+        </section>
+      ) : null}
+
+      <p class="secondary howto">
+        Long-press the map, or tap Propose, to add a landmark. Two other players must approve it within 7 days.
+      </p>
+      <button
+        class="primary-button"
+        onClick={() => {
+          if (mine.length >= MAX_PENDING) toast(tooManyText(mine.length));
+          else onPropose();
+        }}
+      >
+        Propose
+      </button>
+    </Screen>
+  );
+}
+
+/**
+ * A player colour as text on white only where it passes 4.5:1 (concept, Look); the light ones (amber, lime, cyan)
+ * show in ink instead.
+ */
+function readableOn(base: string): string {
+  const lum = (hex: string) => {
+    const c = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
+    const l = c.map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
+    return 0.2126 * l[0]! + 0.7152 * l[1]! + 0.0722 * l[2]!;
+  };
+  return 1.05 / (lum(base) + 0.05) >= 4.5 ? base : "#1B2440";
+}

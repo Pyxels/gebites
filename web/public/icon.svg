@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="18 18 72 72">
+  <!-- The app's launcher icon (app/src/main/res/drawable/ic_launcher_foreground.xml on the ground colour) -->
+  <rect x="18" y="18" width="72" height="72" fill="#EEF3F8"/>
+  <path fill="#FFFFFF" d="M54,24a30,30 0,1 1,0 60a30,30 0,1 1,0 -60z"/>
+  <path fill="#1E40AF" d="M54,29a25,25 0,1 1,0 50a25,25 0,1 1,0 -50z"/>
+</svg>

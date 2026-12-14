@@ -99,6 +99,19 @@ in {
       description = "The gebites server package.";
     };
 
+    web = {
+      enable =
+        lib.mkEnableOption "the web app for iPhone players, served by the server at `/`"
+        // {default = true;};
+
+      package = lib.mkOption {
+        type = lib.types.package;
+        default = self.packages.${pkgs.stdenv.hostPlatform.system}.web;
+        defaultText = lib.literalExpression "gebites.packages.\${pkgs.stdenv.hostPlatform.system}.web";
+        description = "The gebites web app package: static files with index.html at the top.";
+      };
+    };
+
     host = lib.mkOption {
       type = lib.types.str;
       default = "127.0.0.1";
@@ -242,6 +255,7 @@ in {
           GEBITES_DB = db;
           GEBITES_TRUSTED_PROXIES = lib.concatStringsSep "," cfg.trustedProxies;
           GEBITES_MIN_APP_VERSION = lib.mkIf (cfg.minAppVersion != null) cfg.minAppVersion;
+          GEBITES_WEB_DIR = lib.mkIf cfg.web.enable "${cfg.web.package}";
         };
         serviceConfig =
           hardening

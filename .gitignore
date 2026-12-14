@@ -25,3 +25,8 @@ captures/
 # just run-server
 .state/
 result-*
+
+# the web app
+web/node_modules/
+web/dist/
+web/dev-dist/

@@ -1,0 +1,42 @@
+// The player colours, copied from core/src/main/kotlin/de/gebites/core/PlayerPalette.kt (keep in step), and the
+// Board look's colours from app/src/main/kotlin/de/gebites/app/ui/theme/Theme.kt.
+
+export interface PlayerColor {
+  index: number;
+  name: string;
+  /** Badges and strong accents. */
+  base: string;
+  /** The land fill. */
+  pastel: string;
+  /** Text on [base]. */
+  badgeText: string;
+}
+
+const WHITE = "#FFFFFF";
+
+export const PLAYER_COLORS: readonly PlayerColor[] = [
+  { index: 0, name: "Blue", base: "#1E40AF", pastel: "#A9C0FF", badgeText: WHITE },
+  { index: 1, name: "Amber", base: "#F59E0B", pastel: "#FFD48A", badgeText: "#3B2A00" },
+  { index: 2, name: "Teal", base: "#0F766E", pastel: "#9FDCD0", badgeText: WHITE },
+  { index: 3, name: "Rose", base: "#BE185D", pastel: "#F9A8D4", badgeText: WHITE },
+  { index: 4, name: "Lime", base: "#84CC16", pastel: "#D9F99D", badgeText: "#1A2E05" },
+  { index: 5, name: "Violet", base: "#6D28D9", pastel: "#C4B5FD", badgeText: WHITE },
+  { index: 6, name: "Cyan", base: "#22D3EE", pastel: "#A5F3FC", badgeText: "#083344" },
+  { index: 7, name: "Slate", base: "#334155", pastel: "#CBD5E1", badgeText: WHITE },
+];
+
+/** The colour of palette index [index]; any index wraps into the palette (an unknown player is the last colour). */
+export function playerColor(index: number): PlayerColor {
+  const n = PLAYER_COLORS.length;
+  return PLAYER_COLORS[((index % n) + n) % n]!;
+}
+
+export const INK = "#1B2440";
+export const INK_SECONDARY = "#55607A";
+export const PRIMARY = "#1E40AF";
+export const DANGER = "#B91C1C";
+export const GROUND = "#EEF3F8";
+export const LINE = "#D5DCE6";
+
+/** A landmark nobody holds (app/.../ui/LandmarkView.kt): grey, with a white icon. */
+export const UNHELD_LANDMARK_FILL = "#7B8499";

@@ -28,8 +28,8 @@
         git-hooks = import ./nix/git-hooks.nix {inherit git-hooks system pkgs;};
       }
       // nixpkgs.lib.optionalAttrs (builtins.elem system linux) {
-        # Gradle build plus the core and server tests in the sandbox
-        inherit (self.packages.${system}) server;
+        # Gradle build plus the core and server tests in the sandbox; the web app's type check, build and unit tests
+        inherit (self.packages.${system}) server web;
         nixos-module = import ./nix/module-check.nix {inherit self nixpkgs system pkgs;};
         # Boots the module in a VM: sandbox, invite limit log, backup, admin command
         nixos-vm = import ./nix/vm-test.nix {inherit self pkgs;};
@@ -39,6 +39,8 @@
       nixpkgs.lib.recursiveUpdate
       (forSystems linux (_: pkgs: rec {
         server = pkgs.callPackage ./nix/server.nix {gradle = gradleFor pkgs;};
+        # The web app's static files (web/), for iPhone players
+        web = pkgs.callPackage ./nix/web.nix {};
         default = server;
       }))
       {

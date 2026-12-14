@@ -6,8 +6,9 @@ set positional-arguments
 _default:
     @{{ just_executable() }} --list
 
-# The commit gate: every flake check (the hooks, the server package and the NixOS module among them), then Gradle
-check: && gradle-check
+# The commit gate: every flake check (the hooks, the server and web packages and the NixOS module among them), then
+# Gradle and the web app's checks
+check: && gradle-check web-check
     nix flake check --keep-going
 
 # The Gradle part of the gate: unit tests, Android lint and the debug APK
@@ -65,3 +66,19 @@ run-server:
 # Regenerates nix/server-deps.json, the dependency lock of the server package; run after changing a core or server dependency
 server-deps:
     "$(nix build .#server.mitmCache.updateScript --no-link --print-out-paths)"
+
+# Installs the web app's npm dependencies (web/node_modules) as web/package-lock.json pins them, when missing
+web-install:
+    cd web && if [ ! -d node_modules ] || [ package-lock.json -nt node_modules/.package-lock.json ]; then npm ci; fi
+
+# The web app's dev server; /api goes to `just run-server`. `just web-dev --mode mock` answers it from made-up data
+web-dev *args: web-install
+    cd web && npx vite "$@"
+
+# The web app's static files in web/dist (the Nix package is `nix build .#web`)
+web-build: web-install
+    cd web && npm run build
+
+# The web app's checks: types, ESLint, Prettier and the unit tests
+web-check: web-install
+    cd web && npx tsc --noEmit && npx eslint . && prettier --check . && npx vitest run

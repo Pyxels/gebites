@@ -1,0 +1,255 @@
+// How numbers, dates and names read, as the app writes them (app/src/main/kotlin/de/gebites/app/ui/Format.kt and
+// Owners.kt). English with a 24-hour clock; moments in the device's time zone like the app, seasons in German time
+// (Europe/Berlin, rule 6).
+
+const M2_PER_HA = 10_000;
+
+/** Below this many points the score shows one decimal (`DECIMAL_POINTS_BELOW` in core's Scoring.kt). */
+export const DECIMAL_POINTS_BELOW = 10;
+
+const fixed = (v: number, digits: number) => v.toFixed(digits);
+
+/** Hectares: two decimals below 10 ha ("0.42"), one below 100 ("12.4"), none above ("186"). */
+export function formatHa(m2: number): string {
+  const ha = m2 / M2_PER_HA;
+  if (ha < 10) return fixed(ha, 2);
+  if (ha < 100) return fixed(ha, 1);
+  return fixed(ha, 0);
+}
+
+/** Kilometres with two decimals, for example "3.27". */
+export function formatKm(metres: number): string {
+  return fixed(metres / 1000, 2);
+}
+
+/** Elapsed time as "m:ss" below an hour, else "h:mm:ss". */
+export function formatDuration(ms: number): string {
+  const total = Math.floor(Math.max(0, ms) / 1000);
+  const h = Math.floor(total / 3600);
+  const m = Math.floor((total % 3600) / 60);
+  const s = total % 60;
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return h > 0 ? `${h}:${pad(m)}:${pad(s)}` : `${m}:${pad(s)}`;
+}
+
+/**
+ * Points from tenths (core's `shownTenths`): one decimal below 10 points ("0.3", "9.9"), else whole with thousands
+ * separators ("1,284").
+ */
+export function formatPoints(tenths: number): string {
+  const t = Math.floor(tenths);
+  if (t < DECIMAL_POINTS_BELOW * 10) return `${Math.floor(t / 10)}.${t % 10}`;
+  return Math.floor(t / 10).toLocaleString("en-US");
+}
+
+/**
+ * Whole points as the server's standings carry them (`StandingDto.points`, floored): "0", "7", "1,284". The tenths
+ * below 10 points are not on the wire, so no decimal shows.
+ */
+export function formatWholePoints(points: number): string {
+  return Math.floor(points).toLocaleString("en-US");
+}
+
+/** Whole points for the narrow strip: as [formatWholePoints] below 10,000, else floored to 0.1k ("12.3k") or 0.1M. */
+export function formatPointsCompact(points: number): string {
+  const p = Math.floor(points);
+  if (p < 10_000) return formatWholePoints(p);
+  const [unit, suffix] = p < 1_000_000 ? [1_000, "k"] : [1_000_000, "M"];
+  const tenths = Math.floor(p / (unit / 10));
+  return `${Math.floor(tenths / 10)}.${tenths % 10}${suffix}`;
+}
+
+const MONTHS = [
+  "January",
+  "February",
+  "March",
+  "April",
+  "May",
+  "June",
+  "July",
+  "August",
+  "September",
+  "October",
+  "November",
+  "December",
+];
+
+interface Parts {
+  year: number;
+  month: number;
+  day: number;
+  hour: number;
+  minute: number;
+  second: number;
+  weekday: string;
+}
+
+const partFormats = new Map<string, Intl.DateTimeFormat>();
+
+/** The calendar parts of [ms] in [timeZone] (undefined: the device's). */
+function partsOf(ms: number, timeZone?: string): Parts {
+  const key = timeZone ?? "";
+  let f = partFormats.get(key);
+  if (!f) {
+    f = new Intl.DateTimeFormat("en-US", {
+      timeZone,
+      year: "numeric",
+      month: "numeric",
+      day: "numeric",
+      hour: "numeric",
+      minute: "numeric",
+      second: "numeric",
+      weekday: "short",
+      hourCycle: "h23",
+    });
+    partFormats.set(key, f);
+  }
+  const p: Record<string, string> = {};
+  for (const part of f.formatToParts(new Date(ms))) p[part.type] = part.value;
+  return {
+    year: Number(p.year),
+    month: Number(p.month),
+    day: Number(p.day),
+    hour: Number(p.hour) % 24,
+    minute: Number(p.minute),
+    second: Number(p.second),
+    weekday: p.weekday ?? "",
+  };
+}
+
+const pad2 = (n: number) => String(n).padStart(2, "0");
+const shortMonth = (m: number) => MONTHS[m - 1]!.slice(0, 3);
+
+/** A moment, for example "Dec 5, 18:30"; outside the year of [nowMs] "Dec 5, 2025, 18:30". */
+export function formatRunTime(ms: number, nowMs: number = Date.now(), timeZone?: string): string {
+  const at = partsOf(ms, timeZone);
+  const year = at.year === partsOf(nowMs, timeZone).year ? "" : `, ${at.year}`;
+  return `${shortMonth(at.month)} ${at.day}${year}, ${pad2(at.hour)}:${pad2(at.minute)}`;
+}
+
+/** A day for headers, for example "Sun, Dec 6, 2026". */
+export function formatDay(ms: number, timeZone?: string): string {
+  const at = partsOf(ms, timeZone);
+  return `${at.weekday}, ${shortMonth(at.month)} ${at.day}, ${at.year}`;
+}
+
+const DAY_MS = 86_400_000;
+
+// Seasons: a month in German time, keyed "2026-12" as the server's StandingsDto.season
+
+const BERLIN = "Europe/Berlin";
+
+/** How far Berlin's wall clock is ahead of UTC at [utcMs]. */
+function berlinOffsetMs(utcMs: number): number {
+  const p = partsOf(utcMs, BERLIN);
+  const wall = Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second);
+  return wall - Math.floor(utcMs / 1000) * 1000;
+}
+
+/** The moment Berlin's clock shows midnight starting day [day] of [month] (1-based) in [year]. */
+function berlinMidnight(year: number, month: number, day = 1): number {
+  const wall = Date.UTC(year, month - 1, day);
+  const first = wall - berlinOffsetMs(wall);
+  return wall - berlinOffsetMs(first);
+}
+
+export interface Season {
+  year: number;
+  /** 1 to 12 */
+  month: number;
+}
+
+export function parseSeason(key: string): Season | null {
+  const m = /^(\d{4})-(\d{2})$/.exec(key);
+  if (!m) return null;
+  const month = Number(m[2]);
+  return month >= 1 && month <= 12 ? { year: Number(m[1]), month } : null;
+}
+
+export function seasonKey(s: Season): string {
+  return `${s.year}-${pad2(s.month)}`;
+}
+
+/** The season [ms] falls in. */
+export function seasonOf(ms: number): Season {
+  const p = partsOf(ms, BERLIN);
+  return { year: p.year, month: p.month };
+}
+
+export function previousSeason(s: Season): Season {
+  return s.month === 1 ? { year: s.year - 1, month: 12 } : { year: s.year, month: s.month - 1 };
+}
+
+export function nextSeason(s: Season): Season {
+  return s.month === 12 ? { year: s.year + 1, month: 1 } : { year: s.year, month: s.month + 1 };
+}
+
+export function seasonStartMs(s: Season): number {
+  return berlinMidnight(s.year, s.month);
+}
+
+export function seasonEndMs(s: Season): number {
+  return seasonStartMs(nextSeason(s));
+}
+
+/** A season is final 48 hours after its end (rule 6). */
+export const FINAL_AFTER_MS = 48 * 60 * 60 * 1000;
+
+/** "December" */
+export function formatMonth(s: Season): string {
+  return MONTHS[s.month - 1]!;
+}
+
+/** "December 2026" */
+export function formatSeason(s: Season): string {
+  return `${formatMonth(s)} ${s.year}`;
+}
+
+/** "Ends in 3 days" / "Ends today": the days from today to the season's last day, in German time. */
+export function seasonEndsIn(s: Season, nowMs: number): string {
+  const today = partsOf(nowMs, BERLIN);
+  const lastDay = new Date(Date.UTC(s.year, s.month, 0)).getUTCDate();
+  const days = (Date.UTC(s.year, s.month - 1, lastDay) - Date.UTC(today.year, today.month - 1, today.day)) / DAY_MS;
+  if (days <= 0) return "Ends today";
+  return days === 1 ? "Ends in 1 day" : `Ends in ${days} days`;
+}
+
+const HOUR_MS = 3_600_000;
+
+/** "4 days left", "5 hours left": whole days from a day on, else whole hours (at least 1), rounded up. */
+export function timeLeft(expiresAtMs: number, nowMs: number): string {
+  const left = Math.max(0, expiresAtMs - nowMs);
+  if (left >= DAY_MS) {
+    const days = Math.ceil(left / DAY_MS);
+    return days === 1 ? "1 day left" : `${days} days left`;
+  }
+  const hours = Math.max(1, Math.ceil(left / HOUR_MS));
+  return hours === 1 ? "1 hour left" : `${hours} hours left`;
+}
+
+/** "1 of 2 approvals" */
+export function approvals(yes: number, needed: number): string {
+  return `${yes} of ${needed} ${needed === 1 ? "approval" : "approvals"}`;
+}
+
+const segmenter = typeof Intl.Segmenter === "function" ? new Intl.Segmenter("en", { granularity: "grapheme" }) : null;
+
+/** The first character of [name] as the eye sees it (a whole emoji or accented letter), upper case; "" for none. */
+export function initialOf(name: string): string {
+  const text = name.trim();
+  if (!text) return "";
+  const first = segmenter ? (segmenter.segment(text)[Symbol.iterator]().next().value?.segment ?? "") : [...text][0]!;
+  return first.toUpperCase();
+}
+
+/** Who uses a colour, as short as a chip holds: "A", "AB", else the first and how many more ("A+2"). */
+export function chipInitials(names: string[]): string {
+  const initials = names.map(initialOf).filter((s) => s);
+  return initials.length <= 2 ? initials.join("") : `${initials[0]}+${initials.length - 1}`;
+}
+
+/** "Ann", "Ann and Bob", "Ann, Bob and Cat". */
+export function joinNames(names: string[]): string {
+  if (names.length <= 1) return names[0] ?? "";
+  return `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+}

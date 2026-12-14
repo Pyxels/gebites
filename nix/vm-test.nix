@@ -1,4 +1,4 @@
-# A NixOS VM with the module: the server starts within its sandbox, registers a player, logs a wrong invite code
+# A NixOS VM with the module: the server starts within its sandbox and serves the web app, registers a player, logs a wrong invite code
 # without the code, makes a backup, and the admin command renames a player while the server is stopped
 {
   self,
@@ -33,6 +33,15 @@ pkgs.testers.runNixOSTest {
         return machine.succeed(
             f"curl -s -o /tmp/out -w '%{{http_code}}' -H 'Content-Type: application/json' -d '{body}' {api}/register"
         )
+
+    with subtest("web app"):
+        page = machine.succeed("curl -sf http://127.0.0.1:8473/")
+        assert "<html" in page.lower(), page[:200]
+        # Glyphs of the map style lie under a folder with spaces in its name
+        machine.succeed("curl -sf -o /dev/null 'http://127.0.0.1:8473/glyphs/Noto%20Sans%20Bold/0-255.pbf'")
+        # Unknown paths outside /api get the app, unknown API paths stay 404
+        machine.succeed("curl -sf http://127.0.0.1:8473/leaderboard | grep -qi '<html'")
+        assert machine.succeed(f"curl -s -o /dev/null -w '%{{http_code}}' {api}/nope") == "404"
 
     with subtest("registering"):
         assert register("Ann", "vm-test-invite") == "200"

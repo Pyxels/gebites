@@ -14,6 +14,7 @@ pkgs.mkShell {
     ]
     ++ (with pkgs; [
       just # the JUSTFILE at the repo root
+      nodejs # the web app in web/ (npm comes with it)
       jdk21 # JAVA_HOME for Gradle and AGP
       sqlite # inspect the server database
     ]);

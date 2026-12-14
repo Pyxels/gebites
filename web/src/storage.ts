@@ -1,0 +1,87 @@
+// What the web app keeps: its token and player, the registration attempt across retries, where the map was, and
+// small flags. Nothing of the world: that comes from the server every time.
+import type { PlayerDto } from "./types";
+
+const KEY = {
+  token: "gebites.token",
+  player: "gebites.player",
+  registration: "gebites.registration",
+  camera: "gebites.camera",
+  browserOk: "gebites.browserOk",
+  signedOut: "gebites.signedOut",
+} as const;
+
+function get(key: string): string | null {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+function set(key: string, value: string | null) {
+  try {
+    if (value === null) localStorage.removeItem(key);
+    else localStorage.setItem(key, value);
+  } catch {
+    // Private mode or full: the app still works for this visit
+  }
+}
+
+function getJson<T>(key: string): T | null {
+  const raw = get(key);
+  if (!raw) return null;
+  try {
+    return JSON.parse(raw) as T;
+  } catch {
+    return null;
+  }
+}
+
+export const loadToken = (): string | null => get(KEY.token);
+export const loadPlayer = (): PlayerDto | null => getJson<PlayerDto>(KEY.player);
+
+export function saveAccount(token: string, player: PlayerDto) {
+  set(KEY.token, token);
+  set(KEY.player, JSON.stringify(player));
+  set(KEY.registration, null);
+  set(KEY.signedOut, null);
+}
+
+export function savePlayer(player: PlayerDto) {
+  set(KEY.player, JSON.stringify(player));
+}
+
+/** Forgets the account; [unknown] when the server no longer knew the token (First start then says so). */
+export function clearAccount(unknown = true) {
+  set(KEY.token, null);
+  set(KEY.player, null);
+  set(KEY.camera, null);
+  set(KEY.signedOut, unknown ? "unknown" : null);
+}
+
+/** The server forgot this device's token: First start says so once. */
+export const wasSignedOut = (): boolean => get(KEY.signedOut) === "unknown";
+
+/** A registration attempt: a repeat with the same id, name and colour within an hour returns the same player. */
+export interface RegistrationAttempt {
+  id: string;
+  name: string;
+  colorIndex: number;
+}
+
+export const loadRegistration = (): RegistrationAttempt | null => getJson<RegistrationAttempt>(KEY.registration);
+export const saveRegistration = (a: RegistrationAttempt | null) => set(KEY.registration, a ? JSON.stringify(a) : null);
+
+export interface SavedCamera {
+  lon: number;
+  lat: number;
+  zoom: number;
+}
+
+export const loadCamera = (): SavedCamera | null => getJson<SavedCamera>(KEY.camera);
+export const saveCamera = (c: SavedCamera) => set(KEY.camera, JSON.stringify(c));
+
+/** "Continue in the browser" was chosen on the install page. */
+export const loadBrowserOk = (): boolean => get(KEY.browserOk) === "1";
+export const saveBrowserOk = () => set(KEY.browserOk, "1");

@@ -35,6 +35,15 @@ in
         entry = "${pkgs.ktlint}/bin/ktlint --format --relative --ruleset=${compose-rules}";
         files = "\\.kts?$";
       };
+      # The web app's format, configured in web/.prettierrc.json; the same Prettier as `just web-check` (the dev
+      # shell's), since web/node_modules is not there in the sandbox. ESLint runs in `just web-check` only: it needs
+      # the TypeScript plugins from web/node_modules.
+      prettier = {
+        enable = true;
+        package = pkgs.prettier;
+        files = "^web/";
+        excludes = ["^web/package-lock\\.json$" "^web/src/icons\\.gen\\.ts$"];
+      };
       taplo.enable = true;
       check-xml.enable = true;
       trim-trailing-whitespace = {

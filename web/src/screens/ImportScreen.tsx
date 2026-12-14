@@ -1,0 +1,265 @@
+import { useRef, useState } from "preact/hooks";
+import { api, ApiError } from "../api";
+import { Icon, Screen } from "../components";
+import { formatDuration, formatHa, formatKm, formatRunTime, joinNames } from "../format";
+import type { Owners } from "../owners";
+import { GpxRefusals, type GpxPreviewDto, type UploadResult } from "../types";
+
+/** The app's texts (strings.xml, import_error_* and stale_import) for the server's GPX refusals. */
+export function gpxRefusalText(code: string): string {
+  switch (code) {
+    case GpxRefusals.UNREADABLE:
+      return "That is not a GPX file";
+    case GpxRefusals.NO_TRACK:
+      return "The file holds no track";
+    case GpxRefusals.NO_TIMES:
+      return "The track has no times, so its date can't be checked";
+    case GpxRefusals.TOO_OLD:
+      return "This run ended more than 24 hours ago, so it can't claim land.";
+    case GpxRefusals.FROM_FUTURE:
+      return "The track's times lie in the future";
+    case GpxRefusals.TOO_FEW_POINTS:
+      return "The track has too few points";
+    case GpxRefusals.TOO_MANY_POINTS:
+      return "The track has too many points (over 100,000)";
+    case GpxRefusals.TOO_MANY_SEGMENTS:
+      return "The track has too many segments (over 1,000)";
+    case GpxRefusals.OUT_OF_RANGE:
+      return "The track spans more than about 100 km, or lies too close to a pole";
+    case GpxRefusals.TOO_LONG:
+      return "The track lasts more than 7 days";
+    default:
+      return "The file could not be read";
+  }
+}
+
+/** The text for a failed call of the import: a refused upload (RunRefusals), too large, or no answer. */
+export function importErrorText(e: unknown, reading = false): string {
+  if (!(e instanceof ApiError) || e.network || e.status >= 500) {
+    return "No answer from the server. Try again when you are online.";
+  }
+  if (reading && e.status === 413) return "That file is too large";
+  switch (e.code) {
+    case "stale_import":
+      return "This run ended more than 24 hours ago, so it can't claim land.";
+    case "bad_run":
+      return "The server found this run implausible (odd times or places, more than about 100 km across, or land too complex), so it can't claim land.";
+    case "too_large":
+      return "This run is too large for the server, so it can't claim land.";
+    case "run_conflict":
+      return "Another player uploaded a run with the same id, so this one can't claim land.";
+    default:
+      return e.message || "The run could not be imported";
+  }
+}
+
+interface Summary {
+  preview: GpxPreviewDto;
+  result: UploadResult;
+}
+
+/** Asked before importing a run deleted before (the app's import_deleted_confirm). */
+const DELETED_CONFIRM =
+  "You deleted this run before. Import it again? It counts as a new run and claims its land as of now.";
+
+type Step =
+  | { kind: "choose"; error: string | null }
+  | { kind: "working" }
+  /** "Import anyway?"; with [again] set, confirming reads [again] anew as a run deleted before. */
+  | { kind: "confirm"; preview: GpxPreviewDto; questions: string[]; again?: File }
+  | { kind: "summary"; summary: Summary };
+
+/** Import a GPX file: the server reads it, asks "Import anyway?" when it looks like a ride or a run I have, saves it. */
+export function ImportScreen({
+  owners,
+  onBack,
+  onImported,
+}: {
+  owners: Owners;
+  onBack: () => void;
+  onImported: () => void;
+}) {
+  const [step, setStep] = useState<Step>({ kind: "choose", error: null });
+  const input = useRef<HTMLInputElement>(null);
+
+  const upload = async (preview: GpxPreviewDto) => {
+    setStep({ kind: "working" });
+    try {
+      const result = await api.uploadRun(preview.run!);
+      if (result.deleted) {
+        setStep({ kind: "choose", error: "You deleted this run, so it can't be imported again" });
+        return;
+      }
+      onImported();
+      setStep({ kind: "summary", summary: { preview, result } });
+    } catch (e) {
+      setStep({ kind: "choose", error: importErrorText(e) });
+    }
+  };
+
+  const read = async (file: File, again = false) => {
+    setStep({ kind: "working" });
+    let preview: GpxPreviewDto;
+    try {
+      preview = await api.importGpx(file, again);
+    } catch (e) {
+      setStep({ kind: "choose", error: importErrorText(e, true) });
+      return;
+    }
+    if (preview.deletedBefore && !again) {
+      setStep({ kind: "confirm", preview, questions: [DELETED_CONFIRM], again: file });
+      return;
+    }
+    if (!preview.run) {
+      setStep({ kind: "choose", error: gpxRefusalText(preview.refusal ?? "") });
+      return;
+    }
+    // On the server already: sending it again is harmless and brings its summary back
+    if (preview.alreadyImported) {
+      await upload(preview);
+      return;
+    }
+    const questions: string[] = [];
+    if (preview.rideKmh != null) questions.push(`This looks like a ride (${preview.rideKmh} km/h). Import anyway?`);
+    if (preview.overlapsRunId) {
+      // When the run I have started: from my runs, if the server lists it
+      const mine = await api
+        .myView()
+        .then((v) => v.runs.find((r) => r.runId === preview.overlapsRunId))
+        .catch(() => undefined);
+      questions.push(
+        mine
+          ? `You already have a run at this time (${formatRunTime(mine.startedAtMs)}). Import anyway?`
+          : "You already have a run at this time. Import anyway?",
+      );
+    }
+    if (questions.length) setStep({ kind: "confirm", preview, questions });
+    else await upload(preview);
+  };
+
+  if (step.kind === "summary") {
+    return <RunSummary summary={step.summary} owners={owners} onDone={onBack} />;
+  }
+
+  return (
+    <Screen title="Import a run" onBack={onBack}>
+      <p class="secondary">Runs that ended in the last 24 hours claim land once uploaded.</p>
+      <section class="card import-card">
+        <h2>
+          <Icon name="file" size={22} /> GPX file
+        </h2>
+        <p class="secondary">
+          Export the run as a GPX file from your watch or running app, then pick it here (from Files, for example).
+        </p>
+        <input
+          ref={input}
+          type="file"
+          accept=".gpx,application/gpx+xml,application/octet-stream,*/*"
+          class="hidden-input"
+          onChange={(e) => {
+            const file = e.currentTarget.files?.[0];
+            e.currentTarget.value = "";
+            if (file) void read(file);
+          }}
+        />
+        {step.kind === "confirm" ? (
+          <div class="confirm">
+            {step.questions.map((q) => (
+              <p key={q}>
+                <strong>{q}</strong>
+              </p>
+            ))}
+            <div class="card-actions">
+              <button class="secondary-button" onClick={() => setStep({ kind: "choose", error: null })}>
+                Cancel
+              </button>
+              <button
+                class="primary-button"
+                onClick={() => void (step.again ? read(step.again, true) : upload(step.preview))}
+              >
+                Import
+              </button>
+            </div>
+          </div>
+        ) : (
+          <button class="primary-button" disabled={step.kind === "working"} onClick={() => input.current?.click()}>
+            {step.kind === "working" ? "Importing…" : "Choose a GPX file"}
+          </button>
+        )}
+        {step.kind === "choose" && step.error ? (
+          <p class="field-error" role="alert">
+            {step.error}
+          </p>
+        ) : null}
+      </section>
+    </Screen>
+  );
+}
+
+/** Below this the "already yours" line would read 0.00 ha. */
+const ALREADY_OWNED_MIN_M2 = 50;
+
+/** "Run imported": the land claimed, from whom, shared with whom, the loops; or that no loop closed. */
+function RunSummary({ summary, owners, onDone }: { summary: Summary; owners: Owners; onDone: () => void }) {
+  const { preview, result } = summary;
+  const loops = result.loops;
+  const gained = result.gainedM2 ?? 0;
+  const already = Math.max(0, (result.claimM2 ?? 0) - gained);
+  const claimed = loops > 0;
+  const allYours = claimed && gained < ALREADY_OWNED_MIN_M2 && already >= ALREADY_OWNED_MIN_M2;
+  const taken = Object.entries(result.takenFrom ?? {}).sort((a, b) => b[1] - a[1]);
+  const shared = result.sharedWith ?? [];
+  const stats = `${formatKm(preview.distanceM ?? 0)} km · ${formatDuration(preview.durationMs ?? 0)} · ${loops} ${
+    loops === 1 ? "loop" : "loops"
+  }`;
+  return (
+    <Screen title="Run imported" onBack={onDone}>
+      <section class="summary">
+        {preview.alreadyImported ? <span class="tag already">Already imported</span> : null}
+        {!claimed ? (
+          <h2 class="summary-headline">No loop closed</h2>
+        ) : allYours ? (
+          <h2 class="summary-big">All yours already</h2>
+        ) : (
+          <h2 class="summary-big">+{formatHa(gained)} ha</h2>
+        )}
+        <p>{stats}</p>
+        {!claimed ? <p class="secondary">Come back within 50 m of your track to claim the land inside.</p> : null}
+        {claimed && already >= ALREADY_OWNED_MIN_M2 && !allYours ? (
+          <p class="secondary">Already yours: {formatHa(already)} ha</p>
+        ) : null}
+        {taken.length ? (
+          <>
+            <h3 class="facts-heading">Taken from</h3>
+            {taken.map(([id, m2]) => {
+              const o = owners.resolve(id);
+              return (
+                <p key={id} class="fact-row">
+                  <span class="dot" style={{ background: o.color.base }} />
+                  <span class="grow">{o.name}</span>
+                  <strong>{formatHa(m2)} ha</strong>
+                </p>
+              );
+            })}
+          </>
+        ) : null}
+        {shared.length ? (
+          <>
+            <h3 class="facts-heading">Shared with</h3>
+            <p class="fact-row">
+              {shared.map((id) => (
+                <span key={id} class="dot" style={{ background: owners.resolve(id).color.base }} />
+              ))}
+              <span class="grow">{joinNames(shared.map((id) => owners.resolve(id).name))}</span>
+              <strong>{formatHa(result.sharedM2 ?? 0)} ha</strong>
+            </p>
+            <p class="secondary">{formatHa(result.sharedM2 ?? 0)} ha is yours together</p>
+          </>
+        ) : null}
+        <button class="primary-button" onClick={onDone}>
+          Done
+        </button>
+      </section>
+    </Screen>
+  );
+}
