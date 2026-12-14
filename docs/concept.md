@@ -560,7 +560,10 @@ Web milestones:
 32. Taking land from other players pays a one-time steal bonus of 0.5 points
     per hectare taken, counted at the claim in its season, whatever the age
     of the land taken. Land taken from co-owners counts once, not once per
-    owner. Each runner of a group gets it in full for the land their claim
+    owner. Land counts as taken only from players who are not among
+    its new owners: a group running over a member's land shares it and pays
+    nobody a bonus for it, also when that member's run joins the group after
+    a partner's run synced first. Each runner of a group gets it in full for the land their claim
     took. Disputes, joins and deletions change it from the start as they
     change the land: a deleted run's bonus goes, and so does the bonus for
     land taken from a run that is deleted later. Land added by closing a
