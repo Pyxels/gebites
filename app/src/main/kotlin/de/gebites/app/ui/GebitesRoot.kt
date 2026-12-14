@@ -476,6 +476,7 @@ fun GebitesRoot(
                         onOpenSettings = nav.onOpenSettings,
                         focusSeason = ui.standingsSeason,
                         onOpenPlayer = nav.onOpenPlayer,
+                        loading = ui.scoresLoading(score),
                     )
                 } else if (screen == Screen.Landmarks) {
                     LandmarksScreen(

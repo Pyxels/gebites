@@ -10,7 +10,8 @@ import de.gebites.core.territory.WorldHistory
 /**
  * The territory ready for the map: GeoJSON of the land and the badges, and the owner groups (solo and co-owners)
  * whose badge and stripe images it uses; [territory] is the land it was made from (live or at a time in history), its
- * land aged as of [agedAtMs] (rule 30: the pieces and their lighter fills).
+ * land aged as of [agedAtMs] (rule 30: the pieces and their lighter fills). [fromClaims]: made from a claim log that
+ * held claims (an empty log's render says nothing yet about my land when claims are on their way).
  */
 @Immutable
 class TerritoryRender(
@@ -21,6 +22,7 @@ class TerritoryRender(
     val version: Long,
     val territory: Territory = NO_LAND,
     val agedAtMs: Long = 0,
+    val fromClaims: Boolean = false,
 ) {
     companion object {
         val EMPTY = TerritoryRender(EMPTY_COLLECTION, EMPTY_COLLECTION, emptyList(), 0.0, -1)
@@ -35,6 +37,7 @@ class TerritoryRender(
             version: Long,
             agedAtMs: Long,
             memo: MapLandsMemo = MapLandsMemo(),
+            fromClaims: Boolean = false,
         ): TerritoryRender {
             val groups = territory.byOwner.keys.associateWith(owners::resolveGroup)
             val group = { set: OwnerSet -> groups[set] ?: owners.resolveGroup(set) }
@@ -46,6 +49,7 @@ class TerritoryRender(
                 version = version,
                 territory = territory,
                 agedAtMs = agedAtMs,
+                fromClaims = fromClaims,
             )
         }
     }

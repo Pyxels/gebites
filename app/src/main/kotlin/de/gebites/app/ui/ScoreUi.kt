@@ -45,7 +45,8 @@ data class SeasonUi(
 
 /**
  * The score as of [nowMs]: the [current] season, its [strip] for the map, completed seasons newest first, and the
- * current season's [graph] of points and [landGraph] of land (null while there is nothing to draw).
+ * current season's [graph] of points and [landGraph] of land (null while there is nothing to draw). [fromClaims]:
+ * scored from a claim log that held claims (an empty log's zeros say nothing yet when claims are on their way).
  */
 @Immutable
 data class ScoreUi(
@@ -55,6 +56,7 @@ data class ScoreUi(
     val history: List<SeasonUi>,
     val graph: SeasonGraphUi? = null,
     val landGraph: SeasonGraphUi? = null,
+    val fromClaims: Boolean = false,
 ) {
     /** Last month while it is provisional (the first 48 hours of this one), else null. */
     val provisional: SeasonUi? get() = history.firstOrNull()?.takeIf { it.provisional }
@@ -81,7 +83,7 @@ fun stripOf(
 
 /**
  * Scores [timeline] as of [nowMs]; every id in [playerIds] and [meId] has a row in the current season, with 0 points
- * if need be.
+ * if need be. [fromClaims]: the timeline comes from a claim log that held claims (see [ScoreUi.fromClaims]).
  */
 fun buildScoreUi(
     timeline: List<TimelineEntry>,
@@ -89,6 +91,7 @@ fun buildScoreUi(
     meId: String?,
     resolve: (String) -> OwnerUi,
     playerIds: Set<String> = emptySet(),
+    fromClaims: Boolean = false,
 ): ScoreUi {
     fun Standings.toUi() =
         SeasonUi(
@@ -115,6 +118,7 @@ fun buildScoreUi(
         history = Scoring.history(timeline, nowMs).map { it.toUi() },
         graph = seasonGraph(timeline, current.season, nowMs, current.rows.map { it.owner }),
         landGraph = seasonGraph(timeline, current.season, nowMs, current.rows.map { it.owner }, GraphKind.LAND),
+        fromClaims = fromClaims,
     )
 }
 

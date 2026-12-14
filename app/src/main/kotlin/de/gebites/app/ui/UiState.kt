@@ -285,6 +285,19 @@ data class UiState(
     val homeReady: Boolean get() = homeLoaded && territory.version > 0
 
     /**
+     * Points, ranks and my land are not known yet, so the map and the standings show placeholders instead of zeros:
+     * before the claim log is loaded from the phone; with claims in the log ([historyAvailable]) until the territory and
+     * [score] are made from them; and with none while a new phone pulls its first claims ([loadingMap]) or before any
+     * sync went through ([synced]; an offline new phone). After a sync that found no claims, 0 is the truth.
+     */
+    fun scoresLoading(score: ScoreUi): Boolean =
+        when {
+            territory.version <= 0 -> true
+            historyAvailable -> !territory.fromClaims || !score.fromClaims
+            else -> loadingMap || !synced
+        }
+
+    /**
      * Recording shows the Run screen; else First start until registered; else a pending summary; else "Update
      * required" while the server no longer serves this app; else "How it works"; else the open Import screen; else a
      * run's detail; else "My runs"; else my devices (over the settings); else the settings; else the open

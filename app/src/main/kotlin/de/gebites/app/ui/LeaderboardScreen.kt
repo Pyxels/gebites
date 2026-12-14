@@ -37,10 +37,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -66,7 +68,8 @@ private val OwnRowShape = RoundedCornerShape(14.dp)
  * "provisional" for its first 48 hours). Opened at a past season ([focusSeason], from the season wrap-up), that one
  * starts expanded and scrolled to. The gear in the header opens the settings. Pulling down syncs ([refreshing] while
  * it runs). The current season shows its points over the month as a graph; a tap on a name of it opens that player's
- * view on the map ([onOpenPlayer]; my own name mine), a tap elsewhere on a row folds it open.
+ * view on the map ([onOpenPlayer]; my own name mine), a tap elsewhere on a row folds it open. While [loading] (see
+ * [UiState.scoresLoading]) the current season's rows show names only, with "…" for rank, land and points, and no graph.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -79,6 +82,7 @@ fun LeaderboardScreen(
     modifier: Modifier = Modifier,
     focusSeason: String? = null,
     onOpenPlayer: (String) -> Unit = {},
+    loading: Boolean = false,
 ) {
     val colors = LocalGebitesColors.current
     var expanded by rememberSaveable(focusSeason) { mutableStateOf(listOfNotNull(focusSeason)) }
@@ -102,7 +106,14 @@ fun LeaderboardScreen(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 item(key = "current") {
-                    CurrentSeasonCard(score.current, score.nowMs, score.graph, score.landGraph, onOpenPlayer)
+                    CurrentSeasonCard(
+                        score.current,
+                        score.nowMs,
+                        score.graph.takeUnless { loading },
+                        score.landGraph.takeUnless { loading },
+                        onOpenPlayer,
+                        loading = loading,
+                    )
                 }
                 item(key = "past") {
                     Text(
@@ -146,6 +157,7 @@ private fun CurrentSeasonCard(
     landGraph: SeasonGraphUi?,
     onOpenPlayer: (String) -> Unit,
     modifier: Modifier = Modifier,
+    loading: Boolean = false,
 ) {
     val colors = LocalGebitesColors.current
     val daysLeft = daysLeft(season.season, nowMs)
@@ -193,6 +205,7 @@ private fun CurrentSeasonCard(
                 onOpen = { onOpenPlayer(id) },
                 unfolded = id in unfolded,
                 onToggle = { unfolded = if (id in unfolded) unfolded - id else unfolded + id },
+                loading = loading,
             )
         }
         Text(
@@ -306,7 +319,8 @@ private fun PastSeasonCard(
 /**
  * A leaderboard row: rank, name over land, points; my own row is "You" with a border in my colour. With [onOpen] (the
  * current season) a tap on the name (with its land, at least 48 dp tall) opens the player's view; a tap elsewhere on
- * the row ([onToggle]) folds it open ([unfolded]) to show where its points come from.
+ * the row ([onToggle]) folds it open ([unfolded]) to show where its points come from. While [loading] it shows the
+ * name only, with "…" for the numbers, and does not fold open.
  */
 @Composable
 private fun StandingRow(
@@ -315,6 +329,7 @@ private fun StandingRow(
     onOpen: (() -> Unit)? = null,
     unfolded: Boolean = false,
     onToggle: (() -> Unit)? = null,
+    loading: Boolean = false,
 ) {
     val colors = LocalGebitesColors.current
     val me = standing.owner.isMe
@@ -340,7 +355,7 @@ private fun StandingRow(
             ).padding(8.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            RankCircle(standing.rank, standing.owner)
+            RankCircle(standing.rank.takeUnless { loading }, standing.owner)
             Spacer(Modifier.width(10.dp))
             Column(
                 Modifier.weight(1f).then(
@@ -366,12 +381,16 @@ private fun StandingRow(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                LandLine(standing)
+                if (loading) {
+                    Text(UNKNOWN_NUMBER, style = boardText(12.sp, FontWeight.W700), color = colors.inkSecondary)
+                } else {
+                    LandLine(standing)
+                }
             }
-            Points(standing.pointsTenths)
+            Points(standing.pointsTenths.takeUnless { loading })
         }
         val breakdown = standing.breakdown
-        if (unfolded && breakdown != null) {
+        if (unfolded && breakdown != null && !loading) {
             Column(Modifier.padding(start = 40.dp, top = 4.dp)) {
                 breakdownLines(scoreStrings(), breakdown, standing.pointsTenths).forEach { parts ->
                     // Bonuses in green and aging in amber, as in the chips; the rest grey
@@ -423,16 +442,19 @@ private fun LandLine(standing: StandingUi) {
     }
 }
 
-/** Full points, for example "1,284 pts". */
+/** Stands for a number not known yet. */
+internal const val UNKNOWN_NUMBER = "…"
+
+/** Full points, for example "1,284 pts"; "… pts" while not known yet (null). */
 @Composable
 private fun Points(
-    points: Long,
+    points: Long?,
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalGebitesColors.current
     Row(modifier) {
         Text(
-            formatPoints(points),
+            points?.let(::formatPoints) ?: UNKNOWN_NUMBER,
             Modifier.alignByBaseline(),
             style = boardText(20.sp, FontWeight.W900),
             color = colors.ink,
@@ -447,21 +469,34 @@ private fun Points(
     }
 }
 
-/** The 30 dp rank circle in the player's colour. */
+/** The rank circle's size at the least; it grows with large fonts so its number is never cut. */
+internal val RANK_CIRCLE = 30.dp
+
+internal val RankTextStyle = boardText(14.sp, FontWeight.W900)
+
+/** A rank the circle makes room for while its rank is not known, so it keeps its size when the rank comes in. */
+internal const val RANK_SAMPLE = "0"
+
+/** The rank circle in the player's colour (see [RANK_CIRCLE]); empty for a [rank] not known yet (null). */
 @Composable
 fun RankCircle(
-    rank: Int,
+    rank: Int?,
     owner: OwnerUi,
     modifier: Modifier = Modifier,
 ) {
     val player = LocalGebitesColors.current.players.let { it[owner.colorIndex.mod(it.size)] }
     Box(
         modifier
-            .size(30.dp)
+            .circleAround(RANK_CIRCLE)
             .background(player.base, CircleShape),
         contentAlignment = Alignment.Center,
     ) {
-        Text(rank.toString(), style = boardText(14.sp, FontWeight.W900), color = player.badgeText)
+        Text(
+            rank?.toString() ?: RANK_SAMPLE,
+            Modifier.padding(horizontal = 2.dp).then(if (rank == null) Modifier.clearAndSetSemantics {} else Modifier),
+            style = RankTextStyle,
+            color = if (rank == null) Color.Transparent else player.badgeText,
+        )
     }
 }
 

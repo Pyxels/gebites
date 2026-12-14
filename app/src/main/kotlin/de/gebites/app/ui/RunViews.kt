@@ -21,8 +21,19 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.IntrinsicMeasurable
+import androidx.compose.ui.layout.IntrinsicMeasureScope
+import androidx.compose.ui.layout.Measurable
+import androidx.compose.ui.layout.MeasureResult
+import androidx.compose.ui.layout.MeasureScope
+import androidx.compose.ui.node.LayoutModifierNode
+import androidx.compose.ui.node.ModifierNodeElement
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.constrainHeight
+import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
@@ -45,7 +56,7 @@ internal fun rejectedReason(code: String?): Int =
 
 /**
  * A player's round badge in their colour: their initial, or "You" for the own player, as on the map's badges (the one
- * way the app marks me).
+ * way the app marks me). 30 dp, and larger when large fonts need it, so the text is never cut.
  */
 @Composable
 internal fun OwnerBadge(
@@ -55,7 +66,7 @@ internal fun OwnerBadge(
     val colors = LocalGebitesColors.current
     Box(
         modifier
-            .size(30.dp)
+            .circleAround(30.dp)
             .background(Color(owner.color.base), CircleShape)
             .border(2.dp, colors.surface, CircleShape),
         contentAlignment = Alignment.Center,
@@ -63,6 +74,8 @@ internal fun OwnerBadge(
         if (owner.isMe) {
             Text(
                 stringResource(R.string.you),
+                // Clear of the round edge
+                Modifier.padding(horizontal = 4.dp),
                 style = boardText(9.sp, FontWeight.W900),
                 color = Color(owner.color.badgeText),
                 maxLines = 1,
@@ -76,6 +89,72 @@ internal fun OwnerBadge(
             )
         }
     }
+}
+
+/**
+ * A circle of at least [min] around its content: as large as the content's wider side when that is more, so text in
+ * it grows with the system font size instead of being cut.
+ */
+internal fun Modifier.circleAround(min: Dp): Modifier = this then CircleAroundElement(min)
+
+private data class CircleAroundElement(
+    val min: Dp,
+) : ModifierNodeElement<CircleAroundNode>() {
+    override fun create() = CircleAroundNode(min)
+
+    override fun update(node: CircleAroundNode) {
+        node.min = min
+    }
+}
+
+/**
+ * As wide as high, in layout and in intrinsics alike: the side is [min] or the content's wider side (from its
+ * intrinsics, as text measures them), so whatever is drawn under it stays round.
+ */
+private class CircleAroundNode(
+    var min: Dp,
+) : Modifier.Node(),
+    LayoutModifierNode {
+    override fun MeasureScope.measure(
+        measurable: Measurable,
+        constraints: Constraints,
+    ): MeasureResult {
+        // The content (background and text) gets a square, the largest the constraints allow on both sides, so its
+        // background stays round even when only one side is bounded; centred where a minimum asks for more
+        val wanted = side(measurable)
+        val side = minOf(constraints.constrainWidth(wanted), constraints.constrainHeight(wanted))
+        val placeable = measurable.measure(Constraints.fixed(side, side))
+        val width = constraints.constrainWidth(side)
+        val height = constraints.constrainHeight(side)
+        return layout(width, height) { placeable.place((width - side) / 2, (height - side) / 2) }
+    }
+
+    private fun IntrinsicMeasureScope.side(measurable: IntrinsicMeasurable): Int =
+        maxOf(
+            min.roundToPx(),
+            measurable.maxIntrinsicWidth(Constraints.Infinity),
+            measurable.maxIntrinsicHeight(Constraints.Infinity),
+        )
+
+    override fun IntrinsicMeasureScope.minIntrinsicWidth(
+        measurable: IntrinsicMeasurable,
+        height: Int,
+    ) = side(measurable)
+
+    override fun IntrinsicMeasureScope.maxIntrinsicWidth(
+        measurable: IntrinsicMeasurable,
+        height: Int,
+    ) = side(measurable)
+
+    override fun IntrinsicMeasureScope.minIntrinsicHeight(
+        measurable: IntrinsicMeasurable,
+        width: Int,
+    ) = side(measurable)
+
+    override fun IntrinsicMeasureScope.maxIntrinsicHeight(
+        measurable: IntrinsicMeasurable,
+        width: Int,
+    ) = side(measurable)
 }
 
 /** [owners]' badges side by side, overlapping, each over the next, so the first ("You") reads whole. */

@@ -6,6 +6,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
@@ -29,10 +30,12 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -41,7 +44,9 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -91,6 +96,7 @@ fun MapScreen(
     onHowItWorks: () -> Unit = {},
     feedback: (@Composable () -> Unit)? = null,
 ) {
+    val scoresLoading = ui.scoresLoading(score)
     Box(
         modifier
             .fillMaxSize()
@@ -100,7 +106,7 @@ fun MapScreen(
             Modifier.padding(start = 14.dp, end = 14.dp, top = 16.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            StandingsStrip(score.strip, onOpenLeaderboard)
+            StandingsStrip(score.strip, onOpenLeaderboard, loading = scoresLoading)
             PillRow(Modifier.align(Alignment.CenterHorizontally)) {
                 SeasonPill(score.current.season, onClick = onHowItWorks)
                 score.provisional?.let { past -> ProvisionalPill(past.season, { onOpenSeason(past.season.key) }) }
@@ -163,7 +169,14 @@ fun MapScreen(
                         .padding(start = 14.dp, end = 14.dp, bottom = 26.dp),
             )
         } else {
-            BottomBar(ui.territory.myAreaM2, ui.landmarkVotes, onRun, onOpenLeaderboard, onOpenImport, onOpenLandmarks)
+            BottomBar(
+                myAreaM2 = ui.territory.myAreaM2.takeUnless { scoresLoading },
+                votes = ui.landmarkVotes,
+                onRun = onRun,
+                onOpenLeaderboard = onOpenLeaderboard,
+                onOpenImport = onOpenImport,
+                onOpenLandmarks = onOpenLandmarks,
+            )
         }
     }
 }
@@ -186,11 +199,12 @@ fun PillRow(
 
 /**
  * Land, Run and Standings, with Import stacked above Standings and Landmarks (its badge counting the proposals that
- * need my vote, [votes]) above the land.
+ * need my vote, [votes]) above the land; [myAreaM2] null while the land is not known yet. Each side is a column, so
+ * with large fonts the cards grow upwards and push their pill up instead of running into it.
  */
 @Composable
 private fun BoxScope.BottomBar(
-    myAreaM2: Double,
+    myAreaM2: Double?,
     votes: Int,
     onRun: () -> Unit,
     onOpenLeaderboard: () -> Unit,
@@ -202,29 +216,38 @@ private fun BoxScope.BottomBar(
             .align(Alignment.BottomCenter)
             .fillMaxWidth()
             .padding(start = 18.dp, end = 18.dp, bottom = 26.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
+        verticalAlignment = Alignment.Bottom,
     ) {
-        LandCard(myAreaM2)
+        BarSide(Alignment.Start, Modifier.weight(1f).padding(end = BAR_GAP)) {
+            LandmarksPill(votes, onOpenLandmarks)
+            LandCard(myAreaM2)
+        }
         RunButton(onRun)
-        StandingsButton(onOpenLeaderboard)
+        BarSide(Alignment.End, Modifier.weight(1f).padding(start = BAR_GAP)) {
+            ImportPill(onOpenImport)
+            StandingsButton(onOpenLeaderboard)
+        }
     }
-    // Stacked 10 dp above the Standings button (centred in the 96 dp row 26 dp up, so its top is 106 dp up); the
-    // pill is 40 dp high in a 48 dp touch target
-    ImportPill(
-        onOpenImport,
-        Modifier
-            .align(Alignment.BottomEnd)
-            .padding(end = 18.dp, bottom = 112.dp),
-    )
-    // The same above the land, on the left
-    LandmarksPill(
-        votes,
-        onOpenLandmarks,
-        Modifier
-            .align(Alignment.BottomStart)
-            .padding(start = 18.dp, bottom = 112.dp),
-    )
+}
+
+/** Between a side of the bottom bar and the Run button, so a card grown with large fonts keeps clear of it. */
+private val BAR_GAP = 8.dp
+
+/**
+ * One side of the bottom bar: a pill (48 dp to tap, 40 dp seen) 6 dp above a card. The card's bottom is 16 dp above
+ * the Run button's, so at 64 dp it is centred on the 96 dp button.
+ */
+@Composable
+private fun BarSide(
+    alignment: Alignment.Horizontal,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
+) {
+    Column(
+        modifier.padding(bottom = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+        horizontalAlignment = alignment,
+    ) { content() }
 }
 
 private val ImportPillShape = RoundedCornerShape(20.dp)
@@ -248,24 +271,12 @@ private fun LandmarksPill(
         if (votes > 0) pluralStringResource(R.plurals.landmarks_button_votes, votes, votes) else label
     // 48 dp to tap like Import; the badge sits on the pill's corner
     Box(modifier.minimumInteractiveComponentSize(), contentAlignment = Alignment.Center) {
-        Row(
-            Modifier
-                .size(width = 104.dp, height = 40.dp)
-                .boardCard(colors, ImportPillShape)
-                .clip(ImportPillShape)
-                .clickable(role = Role.Button, onClick = onClick)
-                .semantics { contentDescription = description },
-            horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(
-                painterResource(R.drawable.ic_landmark_tower),
-                contentDescription = null,
-                modifier = Modifier.size(18.dp),
-                tint = colors.ink,
-            )
-            Text(label, style = boardText(12.sp, FontWeight.W800), color = colors.ink)
-        }
+        BarPill(
+            R.drawable.ic_landmark_tower,
+            label,
+            onClick,
+            Modifier.semantics { contentDescription = description },
+        )
         if (votes > 0) {
             Text(
                 if (votes > MAX_BADGE_COUNT) "$MAX_BADGE_COUNT+" else votes.toString(),
@@ -291,56 +302,171 @@ private fun ImportPill(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    BarPill(
+        R.drawable.ic_import,
+        stringResource(R.string.import_button),
+        onClick,
+        modifier.minimumInteractiveComponentSize(),
+    )
+}
+
+/**
+ * A pill of the bottom bar: 104 by 40 dp with an icon and [label]. With large fonts it grows, and where the label
+ * no longer fits beside the icon it moves below it.
+ */
+@Composable
+private fun BarPill(
+    icon: Int,
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     val colors = LocalGebitesColors.current
-    Row(
+    Box(
         modifier
-            .minimumInteractiveComponentSize()
-            .size(width = 104.dp, height = 40.dp)
+            .widthIn(min = BAR_ITEM_WIDTH)
+            .heightIn(min = 40.dp)
             .boardCard(colors, ImportPillShape)
             .clip(ImportPillShape)
-            .clickable(role = Role.Button, onClick = onClick),
-        horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
-        verticalAlignment = Alignment.CenterVertically,
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 8.dp, vertical = 4.dp),
+        contentAlignment = Alignment.Center,
     ) {
-        Icon(
-            painterResource(R.drawable.ic_import),
-            contentDescription = null,
-            modifier = Modifier.size(18.dp),
-            tint = colors.ink,
-        )
-        Text(stringResource(R.string.import_button), style = boardText(12.sp, FontWeight.W800), color = colors.ink)
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+            itemVerticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(painterResource(icon), contentDescription = null, modifier = Modifier.size(18.dp), tint = colors.ink)
+            FitText(label, boardText(12.sp, FontWeight.W800).copy(color = colors.ink))
+        }
     }
+}
+
+/** The width of the cards and pills of the bottom bar; with large fonts they grow. */
+private val BAR_ITEM_WIDTH = 104.dp
+
+/**
+ * One line of [text] in [style], smaller only where even the whole width given does not hold it (a word is never
+ * broken), so it grows with the system font size as far as there is room.
+ */
+@Composable
+private fun FitText(
+    text: String,
+    style: TextStyle,
+    modifier: Modifier = Modifier,
+) {
+    BasicText(
+        text,
+        modifier,
+        style = style.copy(textAlign = TextAlign.Center),
+        maxLines = 1,
+        autoSize = TextAutoSize.StepBased(minFontSize = 8.sp, maxFontSize = style.fontSize),
+    )
 }
 
 private const val STRIP_SLOTS = 3
 
-/** The standings strip: three cards; a tap on any of them opens the standings when [onOpen] is given. */
+/** Between the cards of the strip. */
+private val STRIP_GAP = 8.dp
+
+/**
+ * A strip card around its rank and points: padding, the space between them, the rank's own padding in its circle,
+ * and a little to spare.
+ */
+private val STRIP_CARD_CHROME = 10.dp + 8.dp + 10.dp + 4.dp + 4.dp
+
+/**
+ * The points a card makes room for at the least, also while [StandingsStrip]'s loading shows "…", so the number of
+ * cards does not change when the points come in.
+ */
+private const val POINTS_SAMPLE = "0,000"
+
+private val StripPointsStyle = boardText(17.sp, FontWeight.W900)
+
+/**
+ * The standings strip: three cards; a tap on any of them opens the standings when [onOpen] is given. When large fonts
+ * leave a card too little room for its whole points, it shows fewer cards (see [stripCards]). While [loading] (a new
+ * phone's first claims) the cards show names only, as their numbers would all read 0.
+ */
 @Composable
 fun StandingsStrip(
     strip: List<StandingUi>,
     onOpen: (() -> Unit)?,
     modifier: Modifier = Modifier,
+    loading: Boolean = false,
 ) {
-    Row(modifier, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        repeat(STRIP_SLOTS) { i ->
-            val standing = strip.getOrNull(i)
-            if (standing != null) {
-                StandingCard(standing, onOpen, Modifier.weight(1f))
-            } else {
-                Spacer(Modifier.weight(1f))
+    BoxWithConstraints(modifier) {
+        val measurer = rememberTextMeasurer()
+        val density = LocalDensity.current
+        // What a card needs beside its name: the widest points (real ones even while loading) and rank circle
+        val neededPx =
+            remember(strip, density, measurer) {
+                val points =
+                    (strip.map { formatPointsCompact(it.pointsTenths) } + POINTS_SAMPLE)
+                        .maxOf { measurer.measure(it, StripPointsStyle, maxLines = 1).size.width }
+                val rank =
+                    (strip.map { it.rank.toString() } + RANK_SAMPLE).maxOf {
+                        measurer.measure(it, RankTextStyle, maxLines = 1).size.let { size ->
+                            maxOf(size.width, size.height)
+                        }
+                    }
+                points + maxOf(rank, with(density) { RANK_CIRCLE.roundToPx() })
+            }
+        val needed = with(density) { neededPx.toDp() } + STRIP_CARD_CHROME
+        val slots = if (constraints.hasBoundedWidth) stripSlots(maxWidth, needed) else STRIP_SLOTS
+        val cards = stripCards(strip, slots)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(STRIP_GAP)) {
+            repeat(slots) { i ->
+                val standing = cards.getOrNull(i)
+                if (standing != null) {
+                    StandingCard(standing, onOpen, loading, Modifier.weight(1f))
+                } else {
+                    Spacer(Modifier.weight(1f))
+                }
             }
         }
     }
 }
 
 /**
- * One player in the strip: rank, name and compact points. My own card is "You" with a border in my colour, the one
- * way the app marks me (as the badges on the map do).
+ * How many strip cards fit [width] when each needs [needed]: as many as [STRIP_SLOTS], at least 1 (which then shows
+ * as much as it can).
+ */
+internal fun stripSlots(
+    width: Dp,
+    needed: Dp,
+): Int = (STRIP_SLOTS downTo 1).firstOrNull { n -> (width - STRIP_GAP * (n - 1)) / n >= needed } ?: 1
+
+/** A strip card's points: compact, or "…" while [loading]. */
+private fun stripPoints(
+    standing: StandingUi,
+    loading: Boolean,
+): String = if (loading) UNKNOWN_NUMBER else formatPointsCompact(standing.pointsTenths)
+
+/**
+ * The cards of [strip] for [slots] places: all when they fit, else mine and as many of the best before me as there is
+ * room for, in strip order.
+ */
+internal fun stripCards(
+    strip: List<StandingUi>,
+    slots: Int,
+): List<StandingUi> {
+    if (strip.size <= slots) return strip
+    val mine = strip.filter { it.owner.isMe }.take(slots)
+    val others = strip.filterNot { it.owner.isMe }.take(slots - mine.size)
+    return strip.filter { it in mine || it in others }
+}
+
+/**
+ * One player in the strip: rank, name and compact points (the name gives way, the points always show whole). My own
+ * card is "You" with a border in my colour, the one way the app marks me (as the badges on the map do). While
+ * [loading] the rank circle is empty and the points read "…".
  */
 @Composable
 private fun StandingCard(
     standing: StandingUi,
     onOpen: (() -> Unit)?,
+    loading: Boolean,
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalGebitesColors.current
@@ -368,7 +494,7 @@ private fun StandingCard(
             ).padding(horizontal = 10.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        RankCircle(standing.rank, standing.owner)
+        RankCircle(standing.rank.takeUnless { loading }, standing.owner)
         Spacer(Modifier.width(8.dp))
         Column {
             Text(
@@ -379,10 +505,11 @@ private fun StandingCard(
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
-                formatPointsCompact(standing.pointsTenths),
-                style = boardText(17.sp, FontWeight.W900),
+                stripPoints(standing, loading),
+                style = StripPointsStyle,
                 color = colors.ink,
                 maxLines = 1,
+                softWrap = false,
             )
         }
     }
@@ -544,30 +671,33 @@ internal fun UnauthorizedCard(
     }
 }
 
-/** My land now, for example "186 ha / your land". */
+/** My land now, for example "186 ha / your land"; "…" while it is not known yet ([areaM2] null). */
 @Composable
 private fun LandCard(
-    areaM2: Double,
+    areaM2: Double?,
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalGebitesColors.current
     Column(
         modifier
             // Grows with large fonts instead of clipping
-            .width(104.dp)
+            .widthIn(min = BAR_ITEM_WIDTH)
             .heightIn(min = 64.dp)
             .boardCard(colors, LandCardShape)
-            .padding(vertical = 6.dp),
+            .padding(horizontal = 6.dp, vertical = 6.dp),
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Text(
-            stringResource(R.string.ha_value, formatHa(areaM2)),
-            style = boardText(19.sp, FontWeight.W900),
-            color = colors.ink,
-            maxLines = 1,
+        FitText(
+            if (areaM2 == null) UNKNOWN_NUMBER else stringResource(R.string.ha_value, formatHa(areaM2)),
+            boardText(19.sp, FontWeight.W900).copy(color = colors.ink),
         )
-        Text(stringResource(R.string.your_land), style = boardText(12.sp, FontWeight.W700), color = colors.inkSecondary)
+        Text(
+            stringResource(R.string.your_land),
+            style = boardText(12.sp, FontWeight.W700),
+            color = colors.inkSecondary,
+            textAlign = TextAlign.Center,
+        )
     }
 }
 
@@ -579,12 +709,12 @@ private fun StandingsButton(
     val colors = LocalGebitesColors.current
     Column(
         modifier
-            .width(104.dp)
+            .widthIn(min = BAR_ITEM_WIDTH)
             .heightIn(min = 64.dp)
             .boardCard(colors, LandCardShape)
             .clip(LandCardShape)
             .clickable(role = Role.Button, onClick = onClick)
-            .padding(vertical = 6.dp),
+            .padding(horizontal = 6.dp, vertical = 6.dp),
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
@@ -594,7 +724,7 @@ private fun StandingsButton(
             modifier = Modifier.size(22.dp),
             tint = colors.ink,
         )
-        Text(stringResource(R.string.standings), style = boardText(12.sp, FontWeight.W800), color = colors.ink)
+        FitText(stringResource(R.string.standings), boardText(12.sp, FontWeight.W800).copy(color = colors.ink))
     }
 }
 

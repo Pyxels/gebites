@@ -240,7 +240,14 @@ class BoardData(
                 emitAll(
                     agingRenders(state.territory, clock) { now ->
                         lastTerritory.of("Territory", { TerritoryRender.EMPTY }) {
-                            TerritoryRender.of(state.territory, owners, nextVersion(), now, landsMemo)
+                            TerritoryRender.of(
+                                state.territory,
+                                owners,
+                                nextVersion(),
+                                now,
+                                landsMemo,
+                                fromClaims = state.claims.isNotEmpty(),
+                            )
                         }
                     },
                 )
@@ -344,7 +351,14 @@ class BoardData(
     val score: StateFlow<ScoreUi> =
         combine(claimLog, owners, minuteTicks(clock)) { state, owners, now ->
             lastScore.of("Score", { buildScoreUi(emptyList(), now, owners.meId, owners::resolve) }) {
-                buildScoreUi(state.timeline, now, owners.meId, owners::resolve, owners.ids)
+                buildScoreUi(
+                    state.timeline,
+                    now,
+                    owners.meId,
+                    owners::resolve,
+                    owners.ids,
+                    fromClaims = state.claims.isNotEmpty(),
+                )
             }
         }.flowOn(Dispatchers.Default)
             .stateIn(
