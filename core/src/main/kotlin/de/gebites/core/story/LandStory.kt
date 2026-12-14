@@ -3,6 +3,10 @@ package de.gebites.core.story
 import de.gebites.core.api.ClaimDto
 import de.gebites.core.geo.Geo
 import de.gebites.core.geo.GeoCodec
+import de.gebites.core.score.Aging
+import de.gebites.core.score.AgingState
+import de.gebites.core.score.GroupBonus
+import de.gebites.core.score.StealBonus
 import de.gebites.core.territory.Holding
 import de.gebites.core.territory.OwnerSet
 import de.gebites.core.territory.Territory
@@ -24,11 +28,17 @@ data class StoryHolder(
 )
 
 /**
- * The story of a tapped piece of land as the claim log tells it: its [owners] since [sinceMs], the [claim] that began
- * their holding (null when the log does not have it; [claimer] then is the first owner) with the land it claimed
+ * The story of a tapped piece of land as the claim log tells it: its [owners] since [sinceMs], the [claim] of the
+ * piece under the finger, the newest claim of theirs there (null when the log does not have it; [claimer] then is the
+ * first owner), with the land it claimed
  * ([claimM2], null when its effect is not known) and whether it closed a run's loop by hand ([closedByHand], rule
  * 21), the earlier holders ([previous], newest first, at most [STORY_PREVIOUS_MAX], and [moreEarlier] beyond them),
  * and the [selection]: the part of that claim's land the holders still hold, around the point tapped.
+ *
+ * What the land earns: its [aging] (rule 30) by that claim (null when not asked for at a time, or no piece covers the
+ * point), the [groupBonusPercent] (rule 31) of its [runners] (the co-owners, 1 for solo
+ * land), and the steal bonus that claim paid ([stealPoints], rule 32) for the land it took from [stealFrom] (player
+ * ids, most first).
  */
 data class LandStory(
     val owners: OwnerSet,
@@ -40,12 +50,19 @@ data class LandStory(
     val previous: List<StoryHolder>,
     val moreEarlier: Int,
     val selection: MultiPolygon,
+    val aging: AgingState? = null,
+    val groupBonusPercent: Int = 0,
+    val runners: Int = owners.ids.size,
+    val stealPoints: Double = 0.0,
+    val stealFrom: List<String> = emptyList(),
 )
 
 /**
  * The story of the point ([lon], [lat]) from its [holdings] (see [de.gebites.core.territory.WorldHistory.pointHistory]),
  * with the claims of [claims] and the land [shown] on the map; null when nobody holds the point. The holdings are
- * folded first ([foldBriefHoldings]), so "since", the claim and the earlier holders all tell the same story.
+ * folded first ([foldBriefHoldings]). The claim, "since" and what the land earns are those of the claim of the piece
+ * under the finger ([Territory.pieceAt]; the claim that began the holding when none is known), the earlier holders
+ * those of the holdings. Its aging is that at [atMs] (none without).
  */
 fun landStoryOf(
     holdings: List<Holding>,
@@ -53,18 +70,24 @@ fun landStoryOf(
     shown: Territory,
     lon: Double,
     lat: Double,
+    atMs: Long? = null,
 ): LandStory? {
     val folded = foldBriefHoldings(holdings)
     val current = folded.lastOrNull() ?: return null
-    val claim = claims.claimsBySeq[current.fromSeq]
+    // The claim of the piece under the finger, else the one that began the holding
+    val landPiece = shown.pieceAt(lon, lat, current.owners)
+    val seq = landPiece?.seq ?: current.fromSeq
+    val claim = claims.claimsBySeq[seq]
     val earlier = folded.dropLast(1).asReversed()
     val piece = componentAt(shown.byOwner[current.owners], lon, lat)
+    val effect = claims.effects[seq]
+    val stolen = effect?.stolenM2 ?: 0.0
     return LandStory(
         owners = current.owners,
-        sinceMs = current.fromMs,
+        sinceMs = landPiece?.fromMs ?: current.fromMs,
         claim = claim,
         claimer = claim?.playerId ?: current.owners.ids.first(),
-        claimM2 = claims.effects[current.fromSeq]?.claimM2,
+        claimM2 = effect?.claimM2,
         closedByHand = claim?.closing == true,
         previous =
             earlier.take(STORY_PREVIOUS_MAX).map {
@@ -72,6 +95,17 @@ fun landStoryOf(
             },
         moreEarlier = (earlier.size - STORY_PREVIOUS_MAX).coerceAtLeast(0),
         selection = claimPartOf(piece, claim, lon, lat),
+        aging = if (atMs != null && landPiece != null) Aging.stateOf(landPiece.fromMs, atMs) else null,
+        groupBonusPercent = GroupBonus.percent(current.owners.ids.size),
+        runners = current.owners.ids.size,
+        stealPoints = StealBonus.points(stolen),
+        stealFrom =
+            effect
+                ?.stolenFrom
+                ?.entries
+                ?.sortedByDescending { it.value }
+                ?.map { it.key }
+                .orEmpty(),
     )
 }
 

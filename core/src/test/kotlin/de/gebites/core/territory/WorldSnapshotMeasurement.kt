@@ -2,6 +2,9 @@ package de.gebites.core.territory
 
 import de.gebites.core.GebitesJson
 import de.gebites.core.api.ClaimDto
+import de.gebites.core.score.Scoring
+import de.gebites.core.score.Season
+import de.gebites.core.score.seasonGraph
 import kotlinx.serialization.builtins.ListSerializer
 import org.junit.Assume.assumeTrue
 import kotlin.test.Test
@@ -63,6 +66,17 @@ class WorldSnapshotMeasurement {
                     val start = assertIs<WorldSnapshot.Hit>(WorldSnapshot.restore(behind, inputs, "build"))
                     start.tail.forEach(start.world::apply)
                 }
+            val timeline = world.timeline
+            val season = Season.of(timeline.last().tMs)
+            val nowMs = season.endMs
+            val players =
+                world.territory.areasM2.keys
+                    .toList()
+            val (_, firstScoreMs, scoreMs) =
+                timed(9) {
+                    Scoring.standings(timeline, season, nowMs, players)
+                    seasonGraph(timeline, season, nowMs, players, null)
+                }
             val lands = world.territory.byOwner.values
             val land = lands.sumOf { it.numPoints }
             val lines =
@@ -73,6 +87,7 @@ class WorldSnapshotMeasurement {
                     "encode: ${ms(encodeMs)} ms (the first one ${ms(firstEncodeMs)} ms), snapshot: ${bytes.size} bytes",
                     "restore: ${ms(restoreMs)} ms (the first one ${ms(firstRestoreMs)} ms)",
                     "restore and apply 10 claims: ${ms(tailMs)} ms",
+                    "standings and graph of the last season: ${ms(scoreMs)} ms (the first ${ms(firstScoreMs)} ms)",
                 )
             println(lines.joinToString("\n  "))
         }

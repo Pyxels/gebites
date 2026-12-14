@@ -6,6 +6,7 @@ import de.gebites.core.geo.Geo
 import de.gebites.core.geo.GeoCodec
 import de.gebites.core.joint.DisputeWindow
 import de.gebites.core.joint.LinkEvents
+import de.gebites.core.score.StealBonus
 import org.locationtech.jts.geom.MultiPolygon
 
 /** What the closing claim [seq] of a run closed by hand (rule 21) did: [claimM2] is the land the line back added. */
@@ -55,6 +56,8 @@ data class RunStory(
     val claims: List<ClaimDto>,
     /** The run's group as replayed (its root first) when it was run together, else null. */
     val group: List<Long>?,
+    /** The steal bonus its claims paid (rule 32): for the land they took from other players. */
+    val stealPoints: Double = 0.0,
 )
 
 /** The claims of run [runId] that count (not deleted), all of one runner: its own claim and its closing by hand. */
@@ -125,6 +128,7 @@ fun runStoryOf(
         closing = closing,
         claims = counted,
         group = group,
+        stealPoints = StealBonus.points(counted.sumOf { claims.effects[it.seq]?.stolenM2 ?: 0.0 }),
     )
 }
 

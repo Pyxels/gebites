@@ -161,11 +161,12 @@ class LandStoryTest {
                 claimOf(4, playerId = "p2", acceptedAtMs = 63 * min).copy(jointWith = 3, jointKind = "course"),
             )
         val s = story(claims)!!
-        // Both brief holdings of Ann fold away: Ann and Bob since Bob's first run, with nobody before
+        // Both brief holdings of Ann fold away: nobody before Ann and Bob. The land under the finger is that of
+        // Bob's second run, the newest claim there: its run and since when
         assertEquals("p1+p2", s.owners.key)
-        assertEquals(2 * min, s.sinceMs)
+        assertEquals(63 * min, s.sinceMs)
         assertEquals("Bob", s.run.claimer.name)
-        assertEquals(2 * min, s.run.atMs)
+        assertEquals(63 * min, s.run.atMs)
         assertTrue(s.previous.isEmpty())
     }
 

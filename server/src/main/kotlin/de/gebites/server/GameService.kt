@@ -7,6 +7,7 @@ import de.gebites.core.RunInfo
 import de.gebites.core.TrackPoint
 import de.gebites.core.api.ApiLimits
 import de.gebites.core.api.AskJoinDto
+import de.gebites.core.api.BreakdownDto
 import de.gebites.core.api.ClaimDto
 import de.gebites.core.api.CloseOfferDto
 import de.gebites.core.api.CloseRefusals
@@ -72,10 +73,13 @@ import de.gebites.core.loop.LoopClosing
 import de.gebites.core.loop.LoopDetector
 import de.gebites.core.loop.LoopTracker
 import de.gebites.core.loop.RunClosing
+import de.gebites.core.score.Aging
 import de.gebites.core.score.GraphKind
 import de.gebites.core.score.MS_PER_MINUTE
 import de.gebites.core.score.Scoring
 import de.gebites.core.score.Season
+import de.gebites.core.score.Standing
+import de.gebites.core.score.StealBonus
 import de.gebites.core.score.seasonGraph
 import de.gebites.core.story.ClaimState
 import de.gebites.core.story.RunStory
@@ -1306,6 +1310,38 @@ class GameService(
             }
         }
 
+    /** [row] as the standings answer it, with [player]'s name and colour ("?" and -1 for none). */
+    private fun standingDto(
+        row: Standing,
+        player: PlayerRow?,
+    ): StandingDto {
+        val b = row.breakdown
+        val shown = b.shown(row.shownTenths)
+        return StandingDto(
+            row.rank,
+            row.playerId,
+            player?.name ?: "?",
+            player?.colorIndex ?: -1,
+            row.points,
+            row.areaM2,
+            shownTenths = row.shownTenths,
+            bonusM2 = row.bonusM2,
+            breakdown =
+                BreakdownDto(
+                    land = b.land,
+                    agingCost = b.agingCost,
+                    groupBonus = b.groupBonus,
+                    stealBonus = b.stealBonus,
+                    landmarks = b.landmarks,
+                    landTenths = shown.land,
+                    agingCostTenths = shown.agingCost,
+                    groupBonusTenths = shown.groupBonus,
+                    stealBonusTenths = shown.stealBonus,
+                    landmarksTenths = shown.landmarks,
+                ),
+        )
+    }
+
     /** The standings of [season] (default: the current one), every player included. */
     fun standings(season: Season? = null): StandingsDto =
         lock.withLock {
@@ -1314,19 +1350,7 @@ class GameService(
             StandingsDto(
                 s.season.key,
                 s.final,
-                s.rows.map { row ->
-                    val p = players[row.playerId]
-                    StandingDto(
-                        row.rank,
-                        row.playerId,
-                        p?.name ?: "?",
-                        p?.colorIndex ?: -1,
-                        row.points,
-                        row.areaM2,
-                        shownTenths = row.shownTenths,
-                        bonusM2 = row.bonusM2,
-                    )
-                },
+                s.rows.map { row -> standingDto(row, players[row.playerId]) },
                 ended = s.ended,
             )
         }
@@ -1344,15 +1368,16 @@ class GameService(
         val (tag, view, missing) =
             lock.withLock {
                 val marks = landmarks(player.id)
-                // Landmark states change with the clock (a proposal expires) without any call
-                val tag = viewTag("map", player, marks.hashCode())
+                val now = clock()
+                // Landmark states change with the clock (a proposal expires) without any call, and so does land's age
+                val tag = viewTag("map", player, marks.hashCode() * 31 + agingOf(world.territory, now))
                 if (tag in known) return tag to null
                 val runIds = store.liveRunInfosOf(player.id).map { it.id }
                 val cached = runIds.associateWith { trackLinesByRun[it] }
                 val view =
                     MapViewDto(
                         lastSeq = claims.lastOrNull()?.seq ?: 0,
-                        lands = landsOf(world),
+                        lands = landsOf(world, now),
                         badges = badgesOf(world),
                         holders = holdersOf(world),
                         players = players(),
@@ -1414,6 +1439,10 @@ class GameService(
                                 else -> effect.sharedM2
                             },
                         closedM2 = closing?.let { world.effects[it.seq]?.claimM2 } ?: 0.0,
+                        stealPoints =
+                            StealBonus.points(
+                                listOfNotNull(own, closing).sumOf { world.effects[it.seq]?.stolenM2 ?: 0.0 },
+                            ),
                     )
                 }
             tag to MyViewDto(runs.sortedByDescending { it.seq })
@@ -1451,16 +1480,30 @@ class GameService(
         seq: Long? = null,
         known: Set<String> = emptySet(),
     ): TaggedView<LandStoryDto> {
-        val tag = lock.withLock { viewTag("land-story:$lon:$lat:${seq ?: ""}", player, 0) }
+        val now = clock()
+        val tag =
+            lock.withLock {
+                // Land ages with the clock: the live story changes when the tapped piece steps down
+                val step =
+                    if (seq == null) {
+                        world.territory
+                            .pieceAt(lon, lat)
+                            ?.let { Aging.stateOf(it.fromMs, now).sinceMs }
+                            ?.toString()
+                    } else {
+                        null
+                    }
+                viewTag("land-story:$lon:$lat:${seq ?: ""}:${step ?: ""}", player, 0)
+            }
         if (tag in known) return TaggedView.notModified(tag)
         val state = storyState()
         val h = state.history
         val story =
             if (seq == null) {
-                landStoryOf(h.pointHistory(lon, lat), state, state.territory, lon, lat)
+                landStoryOf(h.pointHistory(lon, lat), state, state.territory, lon, lat, now)
             } else {
                 val upTo = historyIndexAfter(state, seq)
-                landStoryOf(h.pointHistory(lon, lat, upTo), state, h.territoryAt(upTo), lon, lat)
+                landStoryOf(h.pointHistory(lon, lat, upTo), state, h.territoryAt(upTo), lon, lat, h.shownFrom(upTo - 1))
             }
         return TaggedView(tag, story?.let(::landStoryDto))
     }
@@ -1616,6 +1659,7 @@ class GameService(
                     },
                 askJoin = if (pre.mine && story != null) askJoinOf(story, state, viewer.id, now) else null,
                 joinRequests = pre.requests,
+                stealPoints = story?.stealPoints ?: 0.0,
             )
         return TaggedView(tag = pre.tag, body = view)
     }
@@ -1754,19 +1798,7 @@ class GameService(
                 }
         val byId = rows.associateBy { it.id }
         val standings =
-            historyStandings(state.timeline, at, player.id, byId.keys).map { s ->
-                val p = byId[s.playerId]
-                StandingDto(
-                    s.rank,
-                    s.playerId,
-                    p?.name ?: "?",
-                    p?.colorIndex ?: -1,
-                    s.points,
-                    s.areaM2,
-                    shownTenths = s.shownTenths,
-                    bonusM2 = s.bonusM2,
-                )
-            }
+            historyStandings(state.timeline, at, player.id, byId.keys).map { s -> standingDto(s, byId[s.playerId]) }
         return TaggedView(tag, frameJson(seq, at, frameLand(state, index), holders, standings))
     }
 
@@ -1791,7 +1823,9 @@ class GameService(
         synchronized(storyLock) {
             if (story?.second === state) frames[index]?.let { return it }
         }
-        val json = frameLandJson(state.history.territoryAt(index))
+        val h = state.history
+        val agedAt = if (index > 0) h.shownFrom(index - 1) else 0L
+        val json = frameLandJson(h.territoryAt(index), agedAt)
         synchronized(storyLock) {
             if (story?.second === state) {
                 frames.remove(index)?.let { frameChars -= it.length }

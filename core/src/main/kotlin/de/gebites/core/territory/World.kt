@@ -2,6 +2,7 @@ package de.gebites.core.territory
 
 import de.gebites.core.api.ClaimDto
 import de.gebites.core.api.LinkEventDto
+import de.gebites.core.geo.Areas
 import de.gebites.core.geo.Geo
 import de.gebites.core.geo.GeoCodec
 import de.gebites.core.geo.NearPoint
@@ -14,14 +15,36 @@ import org.locationtech.jts.geom.prep.PreparedGeometryFactory
 import java.util.TreeMap
 
 /**
+ * How long a claim's takings are kept for a group it may become the root of (rule 32): a claim joins another synced
+ * within 24 hours of it (rules 10 and 14), with room to spare.
+ */
+const val GROUP_STEAL_WINDOW_MS = 48 * 60 * 60_000L
+
+/**
+ * What a recent claim was paid the steal bonus for (rule 32): the land by the player it was taken from ([paid]), and
+ * the index of its [entry] in the timeline, which changes with it.
+ */
+internal class StealRecord(
+    val entry: Int,
+    val paid: Map<String, MultiPolygon>,
+)
+
+/**
  * The land areas per player from [tMs] on: right after a claim accepted then, or at a landmark's approval. [bonusM2]
  * is the landmark bonus per player, in m² of land it scores like: [LANDMARK_M2] for each approved landmark the player
  * holds (each co-owner of co-owned land gets it in full). [areas] is land only.
+ *
+ * [land] is the same land by the claim minute it ages from and its co-owners ([Territory.earnings]), which scoring
+ * ages (rule 30) and gives the group bonus (rule 31); null for a timeline made by hand, whose [areas] then earn in full.
+ * [stealM2] is the land the claim of this entry took from other players, by its claimer (rule 32): the steal bonus,
+ * paid once at this entry's minute.
  */
 data class TimelineEntry(
     val tMs: Long,
     val areas: Map<String, Double>,
     val bonusM2: Map<String, Double> = emptyMap(),
+    val land: Map<String, LandEarning>? = null,
+    val stealM2: Map<String, Double> = emptyMap(),
 )
 
 /**
@@ -118,6 +141,16 @@ class World(
     private val unions = HashMap<Long, MultiPolygon>()
     private val linkTimes = HashMap<Long, Long>()
     private val markedRetracted = HashSet<Long>()
+
+    /**
+     * The land recent claims were paid the steal bonus for (rule 32), by seq: kept while their group may still grow,
+     * until [GROUP_STEAL_WINDOW_MS] after its newest claim. A later member co-owns what its group took (and is paid for
+     * it too), and what was taken from a player who joins the group later is no longer taken (see [StealRecord]).
+     */
+    private val stealRecords = TreeMap<Long, StealRecord>()
+
+    /** The land of the last timeline entry, shared by the next while no claim changes it. */
+    private var currentLand: Map<String, LandEarning> = emptyMap()
     private val policy = checkpoints
     private val keeper = checkpoints?.let(::CheckpointKeeper)
 
@@ -154,12 +187,14 @@ class World(
             if (approvalsIn == approvals.size) return mutableTimeline
             withTrailing?.let { return it }
             val areas = territory.areasM2.toMap()
+            val land = currentLand
             val trailing =
                 (approvalsIn until approvals.size).map {
                     TimelineEntry(
                         approvals[it].approvedAtMs,
                         areas,
                         bonus(it + 1),
+                        land,
                     )
                 }
             return (mutableTimeline + trailing).also { withTrailing = it }
@@ -210,21 +245,31 @@ class World(
         while (approvalsIn < approvals.size && approvals[approvalsIn].approvedAtMs < c.acceptedAtMs) {
             approvalsIn++
             mutableTimeline +=
-                TimelineEntry(approvals[approvalsIn - 1].approvedAtMs, territory.areasM2.toMap(), bonus(approvalsIn))
+                TimelineEntry(
+                    approvals[approvalsIn - 1].approvedAtMs,
+                    territory.areasM2.toMap(),
+                    bonus(approvalsIn),
+                    currentLand,
+                )
         }
         val target = if (c.seq in overrides) overrides[c.seq] else c.jointWith
         val root = target?.takeIf { it < c.seq && it in refs }?.let(::rootOf)
         val players = root?.let(::groupPlayers)
         var joint: JointTarget? = null
         val landBefore = if (approvals.isEmpty()) null else HashMap(territory.byOwner)
+        evictStealRecords(c.acceptedAtMs)
+        val trace: StealTrace
         val effect =
             if (root == null || players == null || c.playerId in players) {
-                territory.apply(c.seq, c.playerId, g)
+                trace = StealTrace(null)
+                territory.apply(c.seq, c.playerId, g, atMs = c.acceptedAtMs, steal = trace)
             } else {
                 val union = unions[root] ?: GeoCodec.fromCoords(refs.getValue(root).coordinates)
                 val owners = OwnerSet.of(players + c.playerId)
                 joint = JointTarget(owners, union)
-                territory.apply(c.seq, c.playerId, g, joint, root).also {
+                trace = StealTrace(groupTaken(root, owners))
+                territory.apply(c.seq, c.playerId, g, joint, root, c.acceptedAtMs, trace).also {
+                    trace.shared?.let { shared -> untake(root, owners, shared) }
                     unions[root] = Geo.union(union, g)
                     rootOfMember[c.seq] = root
                     members.getOrPut(root) { ArrayList() } += c.seq
@@ -232,13 +277,101 @@ class World(
                     linkTimes[c.seq] = joined ?: c.acceptedAtMs
                 }
             }
+        if (trace.paid.isNotEmpty()) {
+            stealRecords[c.seq] =
+                StealRecord(
+                    mutableTimeline.size,
+                    trace.paid
+                        .mapValues { (_, parts) ->
+                            Geo.unionAll(parts)
+                        }.toSortedMap(),
+                )
+        }
         refs[c.seq] = c
         lastSeq = c.seq
         mutableEffects[c.seq] = effect
         landBefore?.let { updateHolders(c, g, it) }
-        mutableTimeline += TimelineEntry(c.acceptedAtMs, territory.areasM2.toMap(), bonus(approvalsIn))
+        mutableTimeline +=
+            TimelineEntry(
+                c.acceptedAtMs,
+                territory.areasM2.toMap(),
+                bonus(approvalsIn),
+                landNow(),
+                if (effect.stolenM2 > 0.0) mapOf(c.playerId to effect.stolenM2) else emptyMap(),
+            )
         keeper?.add(c, g, joint, territory)
         return effect
+    }
+
+    /** The land per player now: the last entry's while the last claim left it as it was. */
+    private fun landNow(): Map<String, LandEarning> {
+        if (territory.earningsChanged) currentLand = territory.earnings.toMap()
+        return currentLand
+    }
+
+    /**
+     * Drops the steal records of groups whose newest claim is more than [GROUP_STEAL_WINDOW_MS] before [nowMs]: no
+     * claim joins them any more.
+     */
+    private fun evictStealRecords(nowMs: Long) {
+        val newest = HashMap<Long, Long>()
+        stealRecords.keys.removeIf { seq ->
+            val root = rootOf(seq)
+            val last = newest.getOrPut(root) { group(root).maxOf { refs.getValue(it).acceptedAtMs } }
+            last < nowMs - GROUP_STEAL_WINDOW_MS
+        }
+    }
+
+    /** What the claims of [root]'s group were paid for, by player, without the players of [owners]. */
+    private fun groupTaken(
+        root: Long,
+        owners: OwnerSet,
+    ): Map<String, MultiPolygon> {
+        val parts = TreeMap<String, MutableList<MultiPolygon>>()
+        for (seq in group(root)) {
+            val record = stealRecords[seq] ?: continue
+            for ((id, land) in record.paid) if (id !in owners) parts.getOrPut(id) { ArrayList() } += land
+        }
+        return parts.mapValues { (_, list) -> list.singleOrNull() ?: Geo.unionAll(list) }
+    }
+
+    /**
+     * Land of [shared] the claims of [root]'s group took from players of [owners], who now co-own it, is no longer
+     * taken: their steal bonus for it goes, from the start (their effects and timeline entries change).
+     */
+    private fun untake(
+        root: Long,
+        owners: OwnerSet,
+        shared: MultiPolygon,
+    ) {
+        val box = shared.envelopeInternal
+        for (seq in group(root)) {
+            val record = stealRecords[seq] ?: continue
+            if (record.paid.keys.none { it in owners }) continue
+            val paid = TreeMap(record.paid)
+            var changed = false
+            for (id in record.paid.keys.filter { it in owners }) {
+                val land = paid.getValue(id)
+                if (!land.envelopeInternal.intersects(box)) continue
+                val rest = Geo.difference(land, shared)
+                if (Areas.m2(rest) == Areas.m2(land)) continue
+                changed = true
+                if (rest.isEmpty) paid.remove(id) else paid[id] = rest
+            }
+            if (!changed) continue
+            if (paid.isEmpty()) stealRecords.remove(seq) else stealRecords[seq] = StealRecord(record.entry, paid)
+            val stolen = if (paid.isEmpty()) 0.0 else Areas.m2(Geo.unionAll(paid.values.toList()))
+            val kept = if (stolen >= TAKEN_EPSILON_M2) stolen else 0.0
+            val from = TreeMap<String, Double>()
+            if (kept > 0.0) {
+                for ((id, land) in paid) Areas.m2(land).takeIf { it >= TAKEN_EPSILON_M2 }?.let { from[id] = it }
+            }
+            val effect = mutableEffects.getValue(seq)
+            mutableEffects[seq] = effect.copy(stolenM2 = kept, stolenFrom = from)
+            val entry = mutableTimeline[record.entry]
+            mutableTimeline[record.entry] =
+                entry.copy(stealM2 = if (kept > 0.0) mapOf(effect.playerId to kept) else emptyMap())
+        }
     }
 
     /** Whether replay skips claim [c] (see [World]); one marked retracted is noted as such. */
@@ -360,10 +493,34 @@ class World(
         out.long(lastSeq)
         territory.write(out)
         out.count(mutableTimeline.size)
+        // Each entry's land as the change from the entry before: whether it changed, then the players without land
+        // now and the earnings that changed (most claims change those of a few players, approvals none)
+        var before: Map<String, LandEarning> = emptyMap()
         for (e in mutableTimeline) {
             out.long(e.tMs)
             out.doubles(e.areas)
             out.doubles(e.bonusM2)
+            val land = checkNotNull(e.land) { "a replayed timeline has its land" }
+            val same = land === before || land == before
+            out.bool(!same)
+            if (!same) {
+                val gone = before.keys.filter { it !in land }
+                out.count(gone.size)
+                gone.forEach(out::string)
+                val changed = land.filter { (id, earning) -> before[id].let { it !== earning && it != earning } }
+                out.count(changed.size)
+                for ((id, earning) in changed) {
+                    out.string(id)
+                    out.count(earning.size)
+                    for (i in 0 until earning.size) {
+                        out.long(earning.fromMinutes[i])
+                        out.count(earning.coOwners[i])
+                        out.double(earning.areasM2[i])
+                    }
+                }
+                before = land
+            }
+            out.doubles(e.stealM2)
         }
         out.count(mutableEffects.size)
         for (e in mutableEffects.values) {
@@ -376,6 +533,8 @@ class World(
             e.owners.forEach(out::string)
             out.double(e.sharedM2)
             out.optionalLong(e.jointWith)
+            out.double(e.stolenM2)
+            out.doubles(e.stolenFrom)
         }
         out.sorted(rootOfMember) { seq, root ->
             out.long(seq)
@@ -395,6 +554,12 @@ class World(
         out.sorted(linkTimes) { seq, ms ->
             out.long(seq)
             out.long(ms)
+        }
+        out.count(stealRecords.size)
+        for ((seq, record) in stealRecords) {
+            out.long(seq)
+            out.count(record.entry)
+            writeTaken(out, record.paid)
         }
         out.sorted(holders) { k, owners ->
             out.count(k)
@@ -452,11 +617,35 @@ class World(
         lastSeq = input.long()
         input.expect(lastSeq == before) { "a state up to claim $lastSeq for claims up to $before" }
         territory.read(input)
+        var land: Map<String, LandEarning> = emptyMap()
         repeat(input.count()) {
-            // As apply makes them: a copy of the areas, and no map of its own for no bonus
-            val entry = TimelineEntry(input.long(), input.doubles().toMap(), input.doubles().ifEmpty { emptyMap() })
-            mutableTimeline += entry
+            // As apply makes them: a copy of the areas, no map of its own for no bonus or steal, and the land of the
+            // entry before while it is the same
+            val tMs = input.long()
+            val areas = input.doubles().toMap()
+            val bonus = input.doubles().ifEmpty { emptyMap() }
+            if (input.bool()) {
+                val next = TreeMap(land)
+                repeat(input.count()) { next.remove(input.string()) }
+                repeat(input.count()) {
+                    val id = input.string()
+                    val n = input.count()
+                    val minutes = LongArray(n)
+                    val coOwners = IntArray(n)
+                    val m2 = DoubleArray(n)
+                    for (i in 0 until n) {
+                        minutes[i] = input.long()
+                        coOwners[i] = input.number()
+                        m2[i] = input.double()
+                    }
+                    next[id] = LandEarning(minutes, coOwners, m2)
+                }
+                land = next.toMap()
+            }
+            val steal = input.doubles().ifEmpty { emptyMap() }
+            mutableTimeline += TimelineEntry(tMs, areas, bonus, land, steal)
         }
+        currentLand = land
         input.expect(input.count() == applied.size) { "effects for other claims" }
         for (c in applied) {
             val effect =
@@ -469,6 +658,8 @@ class World(
                     owners = List(input.count()) { input.string() },
                     sharedM2 = input.double(),
                     jointWith = input.optionalLong(),
+                    stolenM2 = input.double(),
+                    stolenFrom = input.doubles(),
                 )
             input.expect(effect.seq == c.seq) { "the effect of claim ${effect.seq} for claim ${c.seq}" }
             mutableEffects[effect.seq] = effect
@@ -477,6 +668,12 @@ class World(
         repeat(input.count()) { members[input.long()] = MutableList(input.count()) { input.long() } }
         repeat(input.count()) { unions[input.long()] = input.geometry() }
         repeat(input.count()) { linkTimes[input.long()] = input.long() }
+        repeat(input.count()) {
+            val seq = input.long()
+            val entry = input.number()
+            input.expect(entry < mutableTimeline.size) { "a steal record of entry $entry" }
+            stealRecords[seq] = StealRecord(entry, readTaken(input))
+        }
         repeat(input.count()) { holders[landmarkIndex(input)] = input.owners() }
         repeat(input.count()) { heldFrom[landmarkIndex(input)] = input.long() }
         repeat(input.count()) { tied[landmarkIndex(input)] = List(input.count()) { input.owners() } }
@@ -502,6 +699,23 @@ class World(
         input.expect(mutableTimeline.size == applied.size + approvalsIn) { "a timeline for other claims" }
         input.expect(input.bool() == (keeper != null)) { "a history kept by another policy" }
         keeper?.read(input, applied)
+    }
+
+    private fun writeTaken(
+        out: SnapshotWriter,
+        taken: Map<String, MultiPolygon>,
+    ) {
+        out.count(taken.size)
+        for ((id, land) in taken) {
+            out.string(id)
+            out.geometry(land)
+        }
+    }
+
+    private fun readTaken(input: SnapshotReader): Map<String, MultiPolygon> {
+        val out = TreeMap<String, MultiPolygon>()
+        repeat(input.count()) { out[input.string()] = input.geometry() }
+        return out
     }
 
     /** The index of a landmark in [approvals], read from [input]. */

@@ -2,6 +2,7 @@ package de.gebites.core.score
 
 import de.gebites.core.territory.TimelineEntry
 import java.time.LocalDate
+import java.util.TreeSet
 import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.log10
@@ -21,9 +22,10 @@ data class GraphLine(
 
 /**
  * A season over time, from its start to the last scored minute: points or land by [kind]. [timesMs] are the season
- * start, each claim or landmark approval minute after it and the last scored minute. Points lines are straight in
- * between (their slope the land held then, with the landmark bonus), so they are exact at every minute; land lines are
- * stepped: each value holds from its time to the next. [lines] follow the order of the players asked for;
+ * start, each claim or landmark approval minute after it and the last scored minute, and for points also each minute
+ * a steal bonus is added in (the minute after its claim's) and each minute land steps down in age. Points lines are
+ * straight in between (their slope what the land held then earns, with the landmark bonus), so they are exact at every
+ * minute; land lines are stepped: each value holds from its time to the next. [lines] follow the order of the players asked for;
  * [dayStartsMs] are the starts of the days so far in [SEASON_ZONE] (day 1 first), [yTicks] the gridlines from 0, the
  * last one the top of the axis.
  */
@@ -41,8 +43,8 @@ private const val GRAPH_MIN_MINUTES = 5L
 /**
  * The graph of [season] as of [nowMs] by [kind], one line per player of [playerIds] (in standings order) with points
  * (or, for land, with land at some time), and [meId]'s always; null while it is under [GRAPH_MIN_MINUTES] old or
- * nobody has any. The points are summed as [Scoring.standings] sums them, the landmark bonus included: a claim (or an
- * approval) counts from the minute it landed in, the minute in progress not yet. The land is the area held plus
+ * nobody has any. The points are summed as [Scoring.standings] sums them, aging and the bonuses included: a claim (or
+ * an approval) counts from the minute it landed in, the minute in progress not yet. The land is the area held plus
  * [de.gebites.core.landmark.LANDMARK_HA] per landmark held, in hectares, from the same minutes; it ends at the land of
  * the last scored minute, as the standings rows show it.
  */
@@ -58,28 +60,45 @@ fun seasonGraph(
     val hi = minOf(Math.floorDiv(season.endMs, MS_PER_MINUTE), Math.floorDiv(nowMs, MS_PER_MINUTE))
     if (hi - lo < GRAPH_MIN_MINUTES) return null
     // Claim minutes clamped to be monotonic, as Scoring does (a clock that went backwards)
-    var latest = Long.MIN_VALUE
-    val claimMinutes = timeline.map { e -> maxOf(latest, Math.floorDiv(e.tMs, MS_PER_MINUTE)).also { latest = it } }
+    val claimMinutes = Scoring.effectiveMinutes(timeline)
+    val samples = TreeSet<Long>()
+    for (k in timeline.indices) {
+        val m = claimMinutes[k]
+        if (m >= hi) break
+        if (m > lo) samples += m
+        if (kind == GraphKind.POINTS) {
+            // A steal bonus counts from the minute after its claim's: the line jumps there
+            if (timeline[k].stealM2.isNotEmpty() && m >= lo && m + 1 < hi) samples += m + 1
+            val until = if (k + 1 < timeline.size) minOf(claimMinutes[k + 1], hi) else hi
+            agingSteps(timeline[k], maxOf(m, lo), until, playerIds, samples)
+        }
+    }
+    // Aged land earns less from when aging counts: the lines bend there
+    if (kind == GraphKind.POINTS &&
+        AGING_AND_BONUSES_FROM_MINUTE in (lo + 1) until hi
+    ) {
+        samples += AGING_AND_BONUSES_FROM_MINUTE
+    }
     val minutes = arrayListOf(lo)
-    for (m in claimMinutes) if (m > minutes.last() && m < hi) minutes += m
+    minutes.addAll(samples)
     minutes += hi
-    val held = DoubleArray(playerIds.size)
     val points = Array(playerIds.size) { DoubleArray(minutes.size) }
     val land = Array(playerIds.size) { DoubleArray(minutes.size) }
+    val acc = Accrual()
     var next = 0
-    var areas: Map<String, Double> = emptyMap()
-    var bonus: Map<String, Double> = emptyMap()
+    var entry: TimelineEntry? = null
     for (i in 0 until minutes.lastIndex) {
         while (next < timeline.size && claimMinutes[next] <= minutes[i]) {
-            areas = timeline[next].areas
-            bonus = timeline[next++].bonusM2
+            entry = timeline[next]
+            if (claimMinutes[next] >= lo) acc.steal(timeline[next], claimMinutes[next])
+            next++
         }
-        val span = (minutes[i + 1] - minutes[i]).toDouble()
+        val e = entry
+        if (e != null) acc.hold(e, minutes[i], minutes[i + 1])
         playerIds.forEachIndexed { j, id ->
-            val m2 = (areas[id] ?: 0.0) + (bonus[id] ?: 0.0)
+            val m2 = if (e == null) 0.0 else (e.areas[id] ?: 0.0) + (e.bonusM2[id] ?: 0.0)
             land[j][i] = m2 / M2_PER_HA
-            held[j] += m2 * span
-            points[j][i + 1] = held[j] / M2_MINUTES_PER_POINT
+            points[j][i + 1] = acc.total(id)
         }
     }
     // The land of the last scored minute holds to the end, as the standings rows show it
@@ -98,6 +117,30 @@ fun seasonGraph(
             .takeWhile { it <= endMs }
             .toList()
     return SeasonGraph(minutes.map { it * MS_PER_MINUTE }, lines, dayStarts, graphTicks(top), kind)
+}
+
+/**
+ * Adds to [into] the minutes from [from] to [until] (both exclusive) at which land of [entry] held by [playerIds] steps
+ * down in age (rule 30): the points lines bend there.
+ */
+private fun agingSteps(
+    entry: TimelineEntry,
+    from: Long,
+    until: Long,
+    playerIds: List<String>,
+    into: MutableSet<Long>,
+) {
+    val land = entry.land ?: return
+    for (id in playerIds) {
+        val earning = land[id] ?: continue
+        for (start in earning.fromMinutes) {
+            for (step in 1..Aging.STEP_PERCENTS.size) {
+                val m = start + step * Aging.STEP_MINUTES
+                if (m >= until) break
+                if (m > from) into += m
+            }
+        }
+    }
 }
 
 /** The smallest step of the y axis: one decimal, as points show below 10. */

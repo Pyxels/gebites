@@ -31,8 +31,11 @@ private const val COORD_SCALE = 1_000_000.0
 /** [v] rounded to 6 decimals. */
 internal fun round6(v: Double): Double = (v * COORD_SCALE).roundToLong() / COORD_SCALE
 
-/** The land of [world], one entry per owner set that holds any, in owner set order. */
-internal fun landsOf(world: World): List<LandDto> = landsOf(world.territory)
+/** The land of [world], one entry per piece, aged as of [atMs] (see [landsOf]). */
+internal fun landsOf(
+    world: World,
+    atMs: Long,
+): List<LandDto> = landsOf(world.territory, atMs)
 
 /** The badges of [world] ([de.gebites.core.territory.Territory.badgePoints]). */
 internal fun badgesOf(world: World): List<BadgeDto> = badgesOf(world.territory)

@@ -248,7 +248,7 @@ class WorldHistory internal constructor(
     ) {
         val c = applied[i]
         val joint = jointTargets[c.seq]
-        t.apply(c.seq, c.playerId, parse(c), joint, joint?.let { roots[c.seq] })
+        t.apply(c.seq, c.playerId, parse(c), joint, joint?.let { roots[c.seq] }, c.acceptedAtMs)
     }
 
     private fun parse(c: ClaimDto): MultiPolygon = GeoCodec.fromCoords(c.coordinates)
@@ -354,7 +354,14 @@ internal class CheckpointKeeper(
         cp: Checkpoint,
         by: Int,
     ) {
-        for (land in cp.territory.byOwner.values) {
+        // The land by owner set, and the same land again by claim (the pieces)
+        val lands =
+            cp.territory.byOwner.values
+                .asSequence() +
+                cp.territory.pieces
+                    .asSequence()
+                    .map { it.land }
+        for (land in lands) {
             val before = refs[land] ?: 0
             val after = before + by
             if (after == 0) refs.remove(land) else refs[land] = after

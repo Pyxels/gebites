@@ -21,6 +21,7 @@ import de.gebites.core.geo.Geo
 import de.gebites.core.loop.ClosingLine
 import de.gebites.core.loop.LoopClosing
 import de.gebites.core.pathLengthM
+import de.gebites.core.score.Aging
 import de.gebites.core.score.MS_PER_MINUTE
 import de.gebites.core.score.Season
 import de.gebites.core.score.SeasonGraph
@@ -31,8 +32,10 @@ import de.gebites.core.story.PlayerEntry
 import de.gebites.core.story.PlayerLoss
 import de.gebites.core.story.PlayerRun
 import de.gebites.core.story.historyMarksOf
+import de.gebites.core.territory.LandPiece
 import de.gebites.core.territory.Territory
 import kotlinx.serialization.builtins.ListSerializer
+import org.locationtech.jts.geom.Envelope
 import org.locationtech.jts.geom.MultiPolygon
 
 /*
@@ -45,11 +48,57 @@ private const val PACE_MIN_M = 100.0
 
 private const val M_PER_KM = 1_000.0
 
-/** The land of [territory], one entry per owner set that holds any, in owner set order. */
-internal fun landsOf(territory: Territory): List<LandDto> =
-    territory.byOwner
-        .filter { (_, land) -> !land.isEmpty }
-        .map { (owners, land) -> LandDto(owners.ids, polygonsOf(land), Areas.m2(land), territory.lastGainSeq(owners)) }
+/** A piece of land under this draws as part of the same owners' land next to it (Look > Land): 0.1 ha. */
+internal const val SMALL_PIECE_M2 = 1_000.0
+
+/** Land this near (in degrees, about 1 cm) counts as touching: the pieces of a territory share their borders. */
+private const val TOUCH_DEGREES = 1e-7
+
+/**
+ * The land of [territory] as the map draws it at [atMs] (Look > Land): one entry per owner set and aging step, the
+ * claims' pieces ([Territory.pieces]) of the same owners in the same step together, so a border shows only where
+ * claims are in different steps. A piece under [SMALL_PIECE_M2] (a strip left by re-running a loop) draws as part of
+ * the largest piece of the same owners it touches, in that one's step; with none it goes by its own. In the order of
+ * their newest claims.
+ */
+internal fun landsOf(
+    territory: Territory,
+    atMs: Long,
+): List<LandDto> {
+    val pieces = territory.pieces.filter { !it.land.isEmpty }
+    val large = pieces.filter { it.areaM2 >= SMALL_PIECE_M2 }
+    val percentOf = HashMap<LandPiece, Int>()
+    for (p in large) percentOf[p] = Aging.stateOf(p.fromMs, atMs).percent
+    for (p in pieces) {
+        if (p.areaM2 >= SMALL_PIECE_M2) continue
+        val near = Envelope(p.land.envelopeInternal).apply { expandBy(TOUCH_DEGREES) }
+        val host =
+            large
+                .filter {
+                    it.owners == p.owners && it.land.envelopeInternal.intersects(near) &&
+                        it.land.isWithinDistance(p.land, TOUCH_DEGREES)
+                }.maxByOrNull { it.areaM2 }
+        percentOf[p] = host?.let(percentOf::getValue) ?: Aging.stateOf(p.fromMs, atMs).percent
+    }
+    return pieces
+        .groupBy { it.owners to percentOf.getValue(it) }
+        .map { (key, group) ->
+            val land = group.singleOrNull()?.land ?: Geo.unionAll(group.map { it.land })
+            LandDto(
+                owners = key.first.ids,
+                polygons = polygonsOf(land),
+                areaM2 = group.sumOf { it.areaM2 },
+                lastGainSeq = group.maxOf { it.seq },
+                agingPercent = key.second,
+            )
+        }.sortedBy { it.lastGainSeq }
+}
+
+/** What the land of [territory] earns at [atMs], one percent per piece: it changes the map's lands. */
+internal fun agingOf(
+    territory: Territory,
+    atMs: Long,
+): Int = territory.pieces.map { Aging.stateOf(it.fromMs, atMs).percent }.hashCode()
 
 /** The badges of [territory] ([Territory.badgePoints]). */
 internal fun badgesOf(territory: Territory): List<BadgeDto> =
@@ -68,6 +117,14 @@ internal fun landStoryDto(story: LandStory): LandStoryDto =
         previous = story.previous.map { StoryHolderDto(it.owners.ids, it.fromMs, it.untilMs) },
         moreEarlier = story.moreEarlier,
         outline = polygonsOf(story.selection),
+        agingPercent = story.aging?.percent,
+        agingSinceMs = story.aging?.sinceMs,
+        nextAgingPercent = story.aging?.nextPercent,
+        nextAgingAtMs = story.aging?.nextAtMs,
+        groupBonusPercent = story.groupBonusPercent,
+        runners = story.runners,
+        stealPoints = story.stealPoints,
+        stealFrom = story.stealFrom,
     )
 
 /** A row of a player's story as the web app gets it; the run is that of the row's claim in [state]. */
@@ -232,12 +289,15 @@ private val holdersSerializer = ListSerializer(LandmarkHolderDto.serializer())
 private val standingsSerializer = ListSerializer(StandingDto.serializer())
 
 /**
- * The part of a [de.gebites.core.api.HistoryFrameDto] that is the same whatever the time shown: its lands and badges
- * after the first claims of [territory], as JSON members (`"lands":[…],"badges":[…]`), so a frame is kept as text,
- * far smaller than its objects.
+ * The part of a [de.gebites.core.api.HistoryFrameDto] that is the same whatever the time shown: its lands (aged as of
+ * [agedAtMs], the minute the frame's claim shows from) and badges after the first claims of [territory], as JSON
+ * members (`"lands":[…],"badges":[…]`), so a frame is kept as text, far smaller than its objects.
  */
-internal fun frameLandJson(territory: Territory): String =
-    "\"lands\":" + GebitesJson.encodeToString(landsSerializer, landsOf(territory)) +
+internal fun frameLandJson(
+    territory: Territory,
+    agedAtMs: Long,
+): String =
+    "\"lands\":" + GebitesJson.encodeToString(landsSerializer, landsOf(territory, agedAtMs)) +
         ",\"badges\":" + GebitesJson.encodeToString(badgesSerializer, badgesOf(territory))
 
 /** A whole [de.gebites.core.api.HistoryFrameDto] as JSON, from its [landJson] (see [frameLandJson]) and the rest. */

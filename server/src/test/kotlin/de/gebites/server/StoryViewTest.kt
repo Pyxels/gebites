@@ -341,7 +341,7 @@ class StoryViewTest {
             val frame = GebitesJson.decodeFromString(HistoryFrameDto.serializer(), json)
             val fresh = World.replay(claims.filter { it.seq <= seq }, links, landmarks = marks)
             assertEquals(seq, frame.seq)
-            assertEquals(landsOf(fresh), frame.lands, "lands after $seq")
+            assertEquals(landsOf(fresh, now), frame.lands, "lands after $seq")
             assertEquals(badgesOf(fresh), frame.badges, "badges after $seq")
             assertEquals(holdersOf(fresh), frame.holders, "holders after $seq")
             // Everyone with land then, me always

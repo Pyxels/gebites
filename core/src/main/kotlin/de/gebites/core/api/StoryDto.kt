@@ -27,6 +27,12 @@ data class StoryHolderDto(
  * most five, and [moreEarlier] how many more there were; holdings of under 10 minutes that only became a joint
  * holding are left out (folded into the next). [outline] is the part of that run's land the holders still hold,
  * around the point.
+ *
+ * What the land earns (absent from an older server): it ages from the claim of the piece the point lies in (rule 30),
+ * earning [agingPercent] since [agingSinceMs] and [nextAgingPercent] from [nextAgingAtMs] ("Aging: 75 % since Jan 6 ·
+ * 50 % from Feb 5"; the next pair null at the floor of 10 %), now or, in history, as of the minute that claim shows
+ * from. [groupBonusPercent] is its group bonus with [runners] co-owners (rule 31; 0 and 1 for solo land), and the
+ * claim that took it paid [stealPoints] (rule 32) for land taken from [stealFrom] (player ids, most first).
  */
 @Serializable
 data class LandStoryDto(
@@ -41,6 +47,14 @@ data class LandStoryDto(
     val previous: List<StoryHolderDto>,
     val moreEarlier: Int = 0,
     val outline: List<List<List<List<Double>>>>,
+    val agingPercent: Int? = null,
+    val agingSinceMs: Long? = null,
+    val nextAgingPercent: Int? = null,
+    val nextAgingAtMs: Long? = null,
+    val groupBonusPercent: Int = 0,
+    val runners: Int = 1,
+    val stealPoints: Double = 0.0,
+    val stealFrom: List<String> = emptyList(),
 )
 
 /** The kinds of a [PlayerEntryDto]. */
@@ -212,6 +226,8 @@ data class AskJoinDto(
  * ([close], null once it is closed), the [disputes] of its group, "Ran with someone?" ([askJoin], null when it is
  * shared or its season is final) and my [joinRequests] about its claim (open, declined, expired; accepted ones show
  * as shared). On another player's run only [disputes], when I ran it with them.
+ *
+ * [stealPoints] is the steal bonus the run paid (rule 32), its closing by hand included; absent from an older server.
  */
 @Serializable
 data class RunDetailDto(
@@ -243,6 +259,7 @@ data class RunDetailDto(
     val disputes: List<DisputeDto> = emptyList(),
     val askJoin: AskJoinDto? = null,
     val joinRequests: List<JoinRequestDto> = emptyList(),
+    val stealPoints: Double = 0.0,
 )
 
 /** A claim on the history slider: claim [seq] of [playerId] shows from the minute [ms]; [takesFromMe] rings it. */

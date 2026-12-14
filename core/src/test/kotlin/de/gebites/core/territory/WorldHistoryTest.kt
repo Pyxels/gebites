@@ -421,7 +421,8 @@ class WorldHistoryTest {
     @Test
     fun aLargeLogKeepsRecentStatesCheapAndExact() {
         val claims = bigLog(400)
-        val policy = CheckpointPolicy(every = 4, maxCount = 16, maxCoords = 150_000)
+        // The cap counts the land twice, by owners and by claim (the pieces)
+        val policy = CheckpointPolicy(every = 4, maxCount = 16, maxCoords = 300_000)
         val w = World.replay(claims, checkpoints = policy)
         val h = w.history()
         val costs = (0..h.size).map(h::replayCost)

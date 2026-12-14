@@ -245,7 +245,10 @@ class ScoringTest {
         val min1 = (t2 - t1) / MS_PER_MINUTE
         val min2 = (now - t2) / MS_PER_MINUTE
         val expectA = (e1.areas.getValue("a") * min1 + e2.areas.getValue("a") * min2) / M2_MINUTES_PER_POINT
-        val expectB = e2.areas.getValue("b") * min2 / M2_MINUTES_PER_POINT
+        // b took half of a's land: the steal bonus (rule 32)
+        val stolen = e2.stealM2.getValue("b")
+        assertEquals(e1.areas.getValue("a") - e2.areas.getValue("a"), stolen, 1.0)
+        val expectB = e2.areas.getValue("b") * min2 / M2_MINUTES_PER_POINT + StealBonus.points(stolen)
         val rows = Scoring.standings(w.timeline, dec, now).rows.associateBy { it.playerId }
         assertEquals(expectA, rows.getValue("a").exactPoints, expectA * 1e-9)
         assertEquals(expectB, rows.getValue("b").exactPoints, expectB * 1e-9)

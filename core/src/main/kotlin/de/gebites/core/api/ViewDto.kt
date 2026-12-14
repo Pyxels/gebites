@@ -9,15 +9,25 @@ import kotlinx.serialization.Serializable
  * closed (the last pair equal to the first).
  */
 
-/** One piece of land: the polygons held by [owners] (player ids, sorted; one id for solo land). */
+/**
+ * One piece of land as the map draws it: the polygons held by [owners] (player ids, sorted; one id for solo land)
+ * whose claims are in the same aging step, [agingPercent] (Look > Land: land of the same owners is one piece, split
+ * only where its claims are in different steps). Pieces under 0.1 ha draw as part of the same owners' land they touch.
+ * An older server sent one entry per owner set.
+ */
 @Serializable
 data class LandDto(
     val owners: List<String>,
     /** Polygons, each a list of rings, each a list of [lon, lat]. */
     val polygons: List<List<List<List<Double>>>>,
     val areaM2: Double,
-    /** The seq of the latest claim that gave [owners] land; the higher draws on top where lands meet. */
+    /** The seq of the newest claim in this piece; the higher draws on top where lands meet. */
     val lastGainSeq: Long,
+    /**
+     * What its claims earn (on the map now; in history as of the minute its frame's claim shows from), in percent:
+     * 100, 75, 50, 25 or 10 (rule 30). Aged land draws slightly lighter at each step.
+     */
+    val agingPercent: Int = 100,
 )
 
 /** Where a badge of [owners] goes, inside a land component of [areaM2]. */
@@ -72,6 +82,8 @@ data class MyRunDto(
     val sharedM2: Double,
     /** The land a loop closed by hand added, 0 when the run was not closed. */
     val closedM2: Double = 0.0,
+    /** The steal bonus the run paid (rule 32), its closing by hand included: points for the land it took. */
+    val stealPoints: Double = 0.0,
 )
 
 /** `GET /api/v1/view/me`: my runs that claimed land, newest first (deleted ones left out). Carries an `ETag`. */

@@ -53,6 +53,9 @@ class SnapshotInventoryTest {
                     "members" to How.WRITTEN,
                     "unions" to How.WRITTEN,
                     "linkTimes" to How.WRITTEN,
+                    "stealRecords" to How.WRITTEN,
+                    // The last entry's land
+                    "currentLand" to How.WORKED_OUT,
                     // The claims that say so themselves
                     "markedRetracted" to How.FROM_INPUTS,
                     "policy" to How.FROM_INPUTS,
@@ -75,7 +78,24 @@ class SnapshotInventoryTest {
                     "setAreas" to How.WRITTEN,
                     "areas" to How.WRITTEN,
                     "gainedAt" to How.WRITTEN,
+                    "pieceMap" to How.WRITTEN,
+                    // Summed from the pieces in the reading
+                    "earningMap" to How.WORKED_OUT,
+                    "playerPieces" to How.WORKED_OUT,
+                    // Only what the claim being applied did
+                    "earningsChanged" to How.WORKED_OUT,
                 ),
+            StealRecord::class.java to mapOf("entry" to How.WRITTEN, "paid" to How.WRITTEN),
+            LandPiece::class.java to
+                mapOf(
+                    "seq" to How.WRITTEN,
+                    "owners" to How.WRITTEN,
+                    "fromMs" to How.WRITTEN,
+                    "land" to How.WRITTEN,
+                    "areaM2" to How.WRITTEN,
+                ),
+            LandEarning::class.java to
+                mapOf("fromMinutes" to How.WRITTEN, "coOwners" to How.WRITTEN, "areasM2" to How.WRITTEN),
             CheckpointKeeper::class.java to
                 mapOf(
                     "policy" to How.FROM_INPUTS,
@@ -92,7 +112,14 @@ class SnapshotInventoryTest {
             JointTarget::class.java to mapOf("owners" to How.WRITTEN, "union" to How.WRITTEN),
             // The key is the ids joined
             OwnerSet::class.java to mapOf("ids" to How.WRITTEN, "key" to How.WORKED_OUT),
-            TimelineEntry::class.java to mapOf("tMs" to How.WRITTEN, "areas" to How.WRITTEN, "bonusM2" to How.WRITTEN),
+            TimelineEntry::class.java to
+                mapOf(
+                    "tMs" to How.WRITTEN,
+                    "areas" to How.WRITTEN,
+                    "bonusM2" to How.WRITTEN,
+                    "land" to How.WRITTEN,
+                    "stealM2" to How.WRITTEN,
+                ),
             ClaimEffect::class.java to
                 mapOf(
                     "seq" to How.WRITTEN,
@@ -103,6 +130,8 @@ class SnapshotInventoryTest {
                     "owners" to How.WRITTEN,
                     "sharedM2" to How.WRITTEN,
                     "jointWith" to How.WRITTEN,
+                    "stolenM2" to How.WRITTEN,
+                    "stolenFrom" to How.WRITTEN,
                 ),
             Holding::class.java to
                 mapOf(

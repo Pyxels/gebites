@@ -157,7 +157,8 @@ object CloseRefusals {
 /**
  * A row of the standings. [shownTenths] is the score as the phone shows it, in tenths (one decimal below 10 points,
  * see `shownTenths`), [bonusM2] the landmark bonus counted as land (20 ha per landmark held); an older server sends
- * neither. The app works both out itself; the web app takes them from here.
+ * neither. The app works both out itself; the web app takes them from here. [breakdown] is where the points come
+ * from (the folded open row); an older server sends none.
  */
 @Serializable
 data class StandingDto(
@@ -169,6 +170,28 @@ data class StandingDto(
     val areaM2: Double,
     val shownTenths: Long? = null,
     val bonusM2: Double = 0.0,
+    val breakdown: BreakdownDto? = null,
+)
+
+/**
+ * Where a row's points come from, in exact points: [land] after aging (rule 30), what aging cost it ([agingCost], not
+ * part of the sum), the [groupBonus] (rule 31), the [stealBonus] (rule 32) and the [landmarks] (rule 18); land and the
+ * bonuses add up to the row's points. The `…Tenths` are the same as shown, in tenths of a point in the unit of the
+ * row's [StandingDto.shownTenths] (tenths below 10 points, whole points above), and add up to it (see
+ * `PointsBreakdown.shown`).
+ */
+@Serializable
+data class BreakdownDto(
+    val land: Double,
+    val agingCost: Double,
+    val groupBonus: Double,
+    val stealBonus: Double,
+    val landmarks: Double,
+    val landTenths: Long,
+    val agingCostTenths: Long,
+    val groupBonusTenths: Long,
+    val stealBonusTenths: Long,
+    val landmarksTenths: Long,
 )
 
 /**
