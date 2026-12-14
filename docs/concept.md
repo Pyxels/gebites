@@ -23,7 +23,8 @@ with its own leaderboard.
 - No anti-cheat and no privacy features (home zones and the like). Friends trust
   each other.
 - No training plans, pace coaching, heart rate, or other fitness tracker features.
-- No iOS, no web client, no purchases, no ads.
+- No iOS app, no purchases, no ads. iPhone players use the web app (see Web
+  app), which records nothing itself.
 
 ## Core rules
 
@@ -429,6 +430,37 @@ with its own leaderboard.
 - Update required: covers everything but a run being recorded and its
   summary; Download.
 
+## Web app
+
+For friends with an iPhone: the same world, played from a web app that the
+gebites server itself serves (the host's address, HTTPS) and that is added to
+the home screen. The rules are the same; what differs:
+
+- Runs come in as GPX files only, exported from a watch or another running app,
+  and claim at import like every import (rule 8: ended less than 24 hours
+  before). A web app on the iPhone cannot follow the location once the screen
+  is off, so it records nothing itself. The server reads the file with the
+  same code as the phone, so an import counts the same from either.
+- The server works out what the phone replays (land, badges, landmark holders,
+  standings) and hands out the result. The web app shows it and keeps nothing
+  but its token, so it needs a connection and has no offline map.
+- A web app added to the home screen keeps its own storage apart from Safari,
+  so joining happens there: opened in Safari, the page first says how to add
+  it ("Share, Add to Home Screen").
+- No notifications. The map shows what happened when the app is opened.
+- The web app always comes from the server it talks to, so it never needs an
+  update card or "Update required".
+
+Web milestones:
+
+- W1 Play: join, the map (land, badges, landmarks, standings strip, holder of
+  tapped land), GPX import with its summary, leaderboard, landmarks (vote,
+  propose), settings (color, How it works).
+- W2 Stories: land story, player view, run detail with track, history, my
+  runs, disputes and "Ran with someone?", deleting a run, closing a loop by
+  hand.
+- W3 Polish: feedback mode, season wrap-up, first card and notices.
+
 ## Milestones
 
 - M0 Skeleton: Android project builds in the flake dev shell and in CI.
@@ -539,7 +571,8 @@ with its own leaderboard.
   saves time: with or without it the phone shows the same.
 - Hosting: the flake exports the server package and a NixOS module (systemd
   service, state directory, port). Reverse proxy and TLS are the host's job.
-- Access: APK from GitHub releases. First start: pick a name (unique) and a
+- Access: APK from GitHub releases, or the web app at the server's address
+  (see Web app). First start: pick a name (unique) and a
   color (colors may repeat), enter the shared invite code. No email, no
   password. Losing the phone loses the account in v1. Before joining, the app
   sees only a health check and per-color usage counts (for the suggested
