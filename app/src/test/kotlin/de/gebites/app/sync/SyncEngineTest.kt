@@ -71,6 +71,7 @@ import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
@@ -1940,6 +1941,153 @@ class SyncEngineTest {
     }
 
     @Test
+    fun aNewPhoneShowsTheClaimsOnlyWithTheirNamesAndLandmarksAndAllAtOnce() {
+        // A backlog of two pages: my square, then Bob's claims over it; a landmark approved in it; Bob on the list
+        api.players = listOf(PlayerDto("p1", "Ann", 0), bob)
+        val p = LocalProjection(50.1, 8.6)
+        api.landmarks =
+            Result.success(
+                listOf(
+                    LandmarkDto(
+                        "l1",
+                        "Mill",
+                        "windmill",
+                        p.lon(100.0),
+                        p.lat(100.0),
+                        "p2",
+                        1_000,
+                        approvedAtMs = 2_000,
+                    ),
+                ),
+            )
+        api.claims = listOf(claimOf(1))
+        bobTakes(*(2L..ApiLimits.CLAIMS_PAGE + 2L).toList().toLongArray())
+        val published = ArrayList<Int>()
+        val loading = ArrayList<Boolean>()
+        api.failClaims = { _ ->
+            // Whenever claims are asked for, the names and landmarks are in, and no page of claims is published yet
+            assertEquals(
+                listOf("p1", "p2"),
+                syncStore.state.value.players
+                    .map { it.id },
+            )
+            assertEquals(setOf("l1"), claimLog.state.value.landmarkIds)
+            published += claimLog.state.value.claims.size
+            loading += engine.loadingMap.value
+            null
+        }
+        engine.syncOnce()
+        assertEquals(listOf(0, 0), published)
+        // The map says it is loading once the first page brought claims, until all are in
+        assertEquals(listOf(false, true), loading)
+        assertFalse(engine.loadingMap.value)
+        // Then all of it at once, scored with the landmark
+        val state = claimLog.state.value
+        assertEquals(ApiLimits.CLAIMS_PAGE + 2, state.claims.size)
+        assertEquals(setOf("l1"), state.landmarkIds)
+        assertTrue("l1" in state.landmarkHolders)
+    }
+
+    @Test
+    fun playersThatFailBeforeTheClaimsHoldThemNotUp() {
+        api.claims = listOf(claimOf(1))
+        api.failPlayers = ApiError.Http(500, "http_500")
+        engine.syncOnce()
+        // The claims came; the players were tried again after them, and the sync failed on them
+        assertEquals(1L, claimLog.lastSeq)
+        assertEquals(1, claimLog.state.value.claims.size)
+        assertEquals(2, api.playersCalls)
+        assertEquals(SyncStatus.Failed(SyncFailure.Server, 10_000), engine.status.value)
+        // Once they answer, one pull a sync
+        api.failPlayers = null
+        now += 60_000
+        engine.syncOnce()
+        assertEquals(SyncStatus.Idle, engine.status.value)
+        assertEquals(3, api.playersCalls)
+        // A 401 before the claims ends the sync at once
+        api.failPlayers = ApiError.Http(401, "unauthorized")
+        engine.wantFullSync()
+        api.claims = api.claims + claimOf(2, squareLoop(50.2), playerId = "p2")
+        engine.syncOnce()
+        assertEquals(SyncStatus.Unauthorized, engine.status.value)
+        assertEquals(1L, claimLog.lastSeq)
+    }
+
+    @Test
+    fun aLinkEventThatDoesNotReplayHoldsTheClaimsNotUp() {
+        api.claims = listOf(claimOf(1))
+        bobRunsWithMe()
+        engine.syncOnce()
+        // The server voids the link and has a new claim; the log does not replay with the event
+        failReplay = true
+        api.links = listOf(LinkEventDto(1, "void", 2, null, "p2", 5))
+        api.claims = api.claims + claimOf(3, squareLoop(50.2), playerId = "p2")
+        engine.syncOnce()
+        assertEquals(3L, claimLog.lastSeq)
+        assertEquals(0L, claimLog.lastLinkSeq)
+        assertEquals(SyncStatus.Failed(SyncFailure.Unexpected, 10_000), engine.status.value)
+        // Once it replays, the event is taken
+        failReplay = false
+        engine.syncOnce()
+        assertEquals(1L, claimLog.lastLinkSeq)
+        assertEquals(SyncStatus.Idle, engine.status.value)
+    }
+
+    @Test
+    fun aLandmarkTheLogDoesNotReplayWithHoldsTheClaimsNotUp() {
+        api.claims = listOf(claimOf(1))
+        api.landmarks = Result.success(emptyList())
+        engine.syncOnce()
+        val p = LocalProjection(50.1, 8.6)
+        api.landmarks =
+            Result.success(
+                listOf(
+                    LandmarkDto("l1", "Mill", "windmill", p.lon(100.0), p.lat(100.0), "p2", 1_000, approvedAtMs = 2),
+                ),
+            )
+        api.claims = api.claims + claimOf(2, squareLoop(50.2), playerId = "p2")
+        failReplay = true
+        // The sync fails as before (a bug or a landmark it cannot take), but after the claims
+        assertFailsWith<IllegalStateException> { engine.syncOnce() }
+        assertEquals(2L, claimLog.lastSeq)
+        assertEquals(2, claimLog.state.value.claims.size)
+        assertTrue(
+            claimLog.state.value.landmarkIds
+                .isEmpty(),
+        )
+        failReplay = false
+        engine.syncOnce()
+        assertEquals(setOf("l1"), claimLog.state.value.landmarkIds)
+    }
+
+    @Test
+    fun linkEventsBeforeTheirClaimsGiveWhatAFullReplayGives() {
+        api.claims = listOf(claimOf(1))
+        engine.syncOnce()
+        // Bob runs with me, and runs alone further north; the server voids our link and Bob deletes the other run,
+        // all before this phone syncs again: the events come before their claims
+        bobRunsWithMe()
+        api.claims = api.claims + claimOf(3, squareLoop(50.2), playerId = "p2", runId = "r3")
+        api.links = listOf(LinkEventDto(1, "void", 2, null, "p2", 5), LinkEventDto(2, "retract", 3, null, "p2", 6))
+        engine.syncOnce()
+        assertEquals(SyncStatus.Idle, engine.status.value)
+        // The same as a log that took the claims first and then replayed with the events
+        val full = ClaimLog(tmp.newFolder("full"))
+        full.append(api.claims)
+        full.addLinkEvents(api.links)
+        val held = claimLog.state.value
+        val expected = full.state.value
+        assertEquals(expected.retracted, held.retracted)
+        assertEquals(expected.groups, held.groups)
+        assertEquals(setOf(3L), held.retracted)
+        assertTrue(held.groups.isEmpty())
+        for (player in listOf("p1", "p2")) {
+            assertEquals(expected.territory.areaM2(player), held.territory.areaM2(player), 1e-6)
+        }
+        assertEquals(expected.timeline, held.timeline)
+    }
+
+    @Test
     fun claimsFromAFailedSyncNotifyOnceLater() {
         api.claims = listOf(claimOf(1))
         engine.syncOnce()
@@ -1974,7 +2122,7 @@ class SyncEngineTest {
     }
 
     @Test
-    fun linkEventsArePulledAfterTheClaims() {
+    fun aVoidLinkEventSplitsAJointRunHeldAlready() {
         api.claims = listOf(claimOf(1))
         bobRunsWithMe()
         engine.syncOnce()
@@ -2642,6 +2790,14 @@ class SyncEngineTest {
         // Asked again: the same claim, nothing new
         assertEquals(outcome, runBlocking { engine.closeRun("mine") })
         assertEquals(3, claimLog.state.value.claims.size)
+    }
+
+    @Test
+    fun theClaimsAfterClosingARunArePublishedOnce() {
+        myUploadedRun()
+        val version = claimLog.state.value.version
+        assertIs<CloseOutcome.Ok>(runBlocking { engine.closeRun("mine") })
+        assertEquals(version + 1, claimLog.state.value.version)
     }
 
     @Test

@@ -1,8 +1,10 @@
 package de.gebites.app.ui.theme
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.material3.Typography
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
@@ -41,10 +43,56 @@ data class GebitesColors(
     val danger: Color = Color(0xFFB91C1C),
     /** Quiet fills and lines: chips, tracks of switches, dividers. */
     val line: Color = Color(0xFFD5DCE6),
+    /** Bonuses (Look, "Effects"): dark green on [bonusTint], 6.5:1 (7.1:1 on white). */
+    val bonus: Color = Color(0xFF166534),
+    val bonusTint: Color = Color(0xFFDCFCE7),
+    /** Aging (Look, "Effects"): dark amber on [agingTint], 6.2:1 (6.9:1 on white); apart from [danger]'s red. */
+    val aging: Color = Color(0xFF854D0E),
+    val agingTint: Color = Color(0xFFFEF3C7),
     val park: Color = Color(0xFFCFEFCB),
     val water: Color = Color(0xFFBFE2FF),
     val players: List<PlayerColors> = PlayerPalette.colors.map(::PlayerColors),
 )
+
+/** What changes what land earns: a bonus (green) or aging (amber). The sign and the word say which, not the colour. */
+enum class Effect { BONUS, AGING }
+
+/** The text colour of [effect]: on its [tintOf] in a chip, or on white. */
+fun GebitesColors.textOf(effect: Effect): Color =
+    when (effect) {
+        Effect.BONUS -> bonus
+        Effect.AGING -> aging
+    }
+
+/** The pale fill of an [EffectChip] of [effect]. */
+fun GebitesColors.tintOf(effect: Effect): Color =
+    when (effect) {
+        Effect.BONUS -> bonusTint
+        Effect.AGING -> agingTint
+    }
+
+private val EffectChipShape = RoundedCornerShape(8.dp)
+
+/**
+ * A small rounded chip for an effect, "+10 % group" or "−25 % aged": the effect's colour on its tint. Not tappable.
+ * Its text wraps rather than being cut, so the word that says what it is always shows.
+ */
+@Composable
+fun EffectChip(
+    text: String,
+    effect: Effect,
+    modifier: Modifier = Modifier,
+) {
+    val colors = LocalGebitesColors.current
+    Text(
+        text,
+        modifier
+            .background(colors.tintOf(effect), EffectChipShape)
+            .padding(horizontal = 8.dp, vertical = 2.dp),
+        style = boardText(13.sp, FontWeight.W800),
+        color = colors.textOf(effect),
+    )
+}
 
 @Immutable
 data class PlayerColors(

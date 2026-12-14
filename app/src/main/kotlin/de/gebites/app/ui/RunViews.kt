@@ -27,6 +27,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import de.gebites.app.R
+import de.gebites.app.ui.theme.EffectChip
 import de.gebites.app.ui.theme.LocalGebitesColors
 import de.gebites.app.ui.theme.boardText
 import de.gebites.core.api.RunRefusals
@@ -200,20 +201,27 @@ internal fun SharedRow(
     }
 }
 
-/** A small grey heading over a group of rows in [ClaimFactsBlock]. */
+/** A small grey heading over a group of rows in [ClaimFactsBlock], with an [effect]'s chip after it when given. */
 @Composable
-private fun FactsHeading(text: String) {
-    Text(
-        text,
+private fun FactsHeading(
+    text: String,
+    effect: EffectUi? = null,
+) {
+    // The chip goes under the heading when both do not fit on one line (large fonts)
+    FlowRow(
         Modifier.padding(top = 6.dp),
-        style = MaterialTheme.typography.labelLarge,
-        color = LocalGebitesColors.current.inkSecondary,
-    )
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+        itemVerticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(text, style = MaterialTheme.typography.labelLarge, color = LocalGebitesColors.current.inkSecondary)
+        effect?.label?.let { EffectChip(it, effect.effect) }
+    }
 }
 
 /**
  * A run's claim facts, the same on its summary and its detail: from whom it took land (with the steal bonus it paid,
- * "Steal bonus +12"), with whom it is shared, who
+ * a "+12 steal" chip), with whom it is shared, who
  * keeps the land in common after a dispute, the requests sent, and a last row of buttons: "We didn't run together"
  * while possible, "Ran with someone?" when offered, then the screen's own [actions]. The buttons wrap when they do
  * not fit on one line.
@@ -226,13 +234,11 @@ internal fun ColumnScope.ClaimFactsBlock(
     actions: (@Composable RowScope.() -> Unit)? = null,
 ) {
     val colors = LocalGebitesColors.current
-    val strings = scoreStrings()
-    val steal = facts.stealPoints?.let { stealBonusText(strings, it) }
+    val steal = facts.stealPoints?.let { stealEffect(scoreStrings(), it) }
     if (facts.takenFrom.isNotEmpty() || steal != null) {
-        FactsHeading(stringResource(R.string.taken_from))
+        // With the steal bonus it paid for that land (rule 32) as a chip
+        FactsHeading(stringResource(R.string.taken_from), steal)
         facts.takenFrom.forEach { (owner, m2) -> TakenRow(owner, m2) }
-        // The steal bonus it paid for that land (rule 32)
-        if (steal != null) Text(steal, style = MaterialTheme.typography.bodyMedium, color = colors.inkSecondary)
     }
     if (facts.sharedWith.isNotEmpty()) {
         FactsHeading(stringResource(R.string.shared_heading))

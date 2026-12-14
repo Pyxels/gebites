@@ -401,7 +401,52 @@ class ClaimLog(
         }
     }
 
+    /** How many [publishingOnce] blocks run; while any does, [publish] only notes that there is something new. */
+    private var holds = 0
+    private var unpublished = false
+
+    /**
+     * Runs [block] (pulling several pages, say) with the state published once at its end, when it changed, rather than
+     * after each step: readers never see a log half caught up. Also when [block] throws, what the log took by then is
+     * published (a publish that fails then is added to that error, which stays the one thrown). Blocks may nest; only
+     * the outermost publishes. Not holding the lock in between, so a call from another thread goes through meanwhile
+     * (its state comes with that one publish).
+     */
+    fun <T> publishingOnce(block: () -> T): T {
+        synchronized(this) { holds++ }
+        var failure: Throwable? = null
+        try {
+            return block()
+        } catch (e: Throwable) {
+            failure = e
+            throw e
+        } finally {
+            synchronized(this) {
+                holds--
+                if (holds == 0 && unpublished) {
+                    try {
+                        publishNow()
+                        // Only once it went out: a publish that fails is tried again by the next one
+                        unpublished = false
+                    } catch (e: RuntimeException) {
+                        if (failure == null) throw e
+                        failure.addSuppressed(e)
+                    }
+                }
+            }
+        }
+    }
+
     private fun publish() {
+        if (holds > 0) {
+            unpublished = true
+            return
+        }
+        publishNow()
+        unpublished = false
+    }
+
+    private fun publishNow() {
         mutableState.value =
             ClaimState.of(world, claims, links, scored.mapTo(HashSet()) { it.id }, mutableState.value.version + 1)
     }

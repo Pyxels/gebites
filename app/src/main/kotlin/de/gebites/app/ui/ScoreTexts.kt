@@ -5,6 +5,7 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import de.gebites.app.R
+import de.gebites.app.ui.theme.Effect
 import de.gebites.core.score.AgingState
 import de.gebites.core.score.DECIMAL_POINTS_BELOW
 import de.gebites.core.score.ShownBreakdown
@@ -13,29 +14,29 @@ import java.time.ZoneId
 import java.util.Locale
 
 /*
- * The texts of aging and the bonuses (rules 30 to 32) on the land story, the run's facts and the leaderboard: the
- * patterns come from the string resources ([ScoreStrings]), the logic stays here, so it can be checked without
- * Android.
+ * The texts of aging and the bonuses (rules 30 to 32) on the land story, the run's facts and the leaderboard: chips
+ * ([EffectUi], Look "Effects") and the leaderboard's lines with their numbers coloured. The patterns come from the
+ * string resources ([ScoreStrings]), the logic stays here, so it can be checked without Android.
  */
 
 /**
  * The patterns of the texts below as the string resources hold them (`%1$s` and the like, `%%` for a percent sign);
- * [groupBonus] picks the plural for a number of runners. [you] names me, [namesPair] joins the last two names.
+ * [runners] picks the plural for a number of runners.
  */
 @Immutable
 class ScoreStrings(
-    val agingSince: String,
-    val agingNext: String,
-    val groupBonus: (Int) -> String,
-    val stealBonus: String,
-    val stealBonusFrom: String,
+    val aged: String,
+    val agedNext: String,
+    val group: String,
+    val runners: (Int) -> String,
+    val steal: String,
     val land: String,
     val landAged: String,
-    val group: String,
-    val steal: String,
+    val agedPart: String,
+    val bonusPart: String,
+    val groupLine: String,
+    val stealLine: String,
     val landmarks: String,
-    val you: String,
-    val namesPair: String,
 )
 
 /** The [ScoreStrings] of the app's resources. */
@@ -43,67 +44,111 @@ class ScoreStrings(
 fun scoreStrings(): ScoreStrings {
     val resources = LocalResources.current
     return ScoreStrings(
-        agingSince = stringResource(R.string.aging_since),
-        agingNext = stringResource(R.string.aging_next),
-        groupBonus = { runners -> resources.getQuantityString(R.plurals.group_bonus_runners, runners) },
-        stealBonus = stringResource(R.string.steal_bonus),
-        stealBonusFrom = stringResource(R.string.steal_bonus_from),
+        aged = stringResource(R.string.effect_aged),
+        agedNext = stringResource(R.string.effect_aged_next),
+        group = stringResource(R.string.effect_group),
+        runners = { runners -> resources.getQuantityString(R.plurals.effect_runners, runners) },
+        steal = stringResource(R.string.effect_steal),
         land = stringResource(R.string.breakdown_land),
         landAged = stringResource(R.string.breakdown_land_aged),
-        group = stringResource(R.string.breakdown_group),
-        steal = stringResource(R.string.breakdown_steal),
+        agedPart = stringResource(R.string.breakdown_aged),
+        bonusPart = stringResource(R.string.breakdown_bonus),
+        groupLine = stringResource(R.string.breakdown_group),
+        stealLine = stringResource(R.string.breakdown_steal),
         landmarks = stringResource(R.string.breakdown_landmarks),
-        you = stringResource(R.string.you),
-        namesPair = stringResource(R.string.names_pair),
     )
 }
 
 private fun String.fill(vararg args: Any): String = String.format(Locale.ROOT, this, *args)
 
 /**
- * Land's age as the land story says it (rule 30): "Aging: 75 % since Jan 6 · 50 % from Feb 5", at the floor
- * "Aging: 10 % since Mar 7". In history ([shownMs], the time shown) a next step before that time is left out.
+ * An effect as a chip ([de.gebites.app.ui.theme.EffectChip]): its [label], and [detail] after it in small grey; without
+ * a label the detail alone (fresh land, when its aging begins).
  */
-fun agingText(
+@Immutable
+data class EffectUi(
+    val effect: Effect,
+    val label: String?,
+    val detail: String? = null,
+)
+
+/**
+ * Land's age as a chip (rule 30): what aging takes, "−25 % aged" (it earns 75 %), with the next step, "−50 % from
+ * Feb 5"; at the floor no next step. Fresh land, earning in full, has no chip, only the first step in grey,
+ * "−25 % from Feb 5". In history ([shownMs], the time shown) a next step before that time is left out; null when
+ * there is then nothing to say.
+ */
+fun agingEffect(
     s: ScoreStrings,
     aging: AgingState,
     nowMs: Long,
     zone: ZoneId = ZoneId.systemDefault(),
     shownMs: Long? = null,
-): String {
-    val since = s.agingSince.fill(aging.percent, formatShortDay(aging.sinceMs, nowMs, zone))
+): EffectUi? {
     val nextPercent = aging.nextPercent
     val nextAt = aging.nextAtMs
-    return if (nextPercent == null || nextAt == null || (shownMs != null && nextAt <= shownMs)) {
-        since
-    } else {
-        s.agingNext.fill(since, nextPercent, formatShortDay(nextAt, nowMs, zone))
-    }
+    val next =
+        if (nextPercent == null || nextAt == null || (shownMs != null && nextAt <= shownMs)) {
+            null
+        } else {
+            s.agedNext.fill(FULL_PERCENT - nextPercent, formatShortDay(nextAt, nowMs, zone))
+        }
+    if (aging.percent >= FULL_PERCENT) return next?.let { EffectUi(Effect.AGING, null, it) }
+    return EffectUi(Effect.AGING, s.aged.fill(FULL_PERCENT - aging.percent), next)
 }
 
-/** The group bonus of co-owned land (rule 31): "Group bonus +10 % · 3 runners"; null when it earns none. */
-fun groupBonusText(
+private const val FULL_PERCENT = 100
+
+/** The group bonus of co-owned land as a chip (rule 31): "+10 % group" with "3 runners"; null when it earns none. */
+fun groupEffect(
     s: ScoreStrings,
     percent: Int,
     runners: Int,
-): String? = if (percent <= 0) null else s.groupBonus(runners).fill(percent, runners)
+): EffectUi? =
+    if (percent <=
+        0
+    ) {
+        null
+    } else {
+        EffectUi(Effect.BONUS, s.group.fill(percent), s.runners(runners).fill(runners))
+    }
 
-/**
- * The steal bonus a claim paid (rule 32): "Steal bonus +12 from Ann" ([from]: the owners it was taken from, me as
- * "You", joined: "from Ann and Bob"), "Steal bonus +12" without them; null when it paid none as shown.
- */
-fun stealBonusText(
+/** The steal bonus a claim paid as a chip (rule 32): "+12 steal"; null when it paid none as shown. */
+fun stealEffect(
     s: ScoreStrings,
     points: Double,
-    from: List<OwnerUi> = emptyList(),
-): String? {
+): EffectUi? {
     val tenths = shownTenths(points)
-    if (tenths <= 0) return null
-    val amount = formatPoints(tenths)
-    if (from.isEmpty()) return s.stealBonus.fill(amount)
-    val names = joinNames(from.map { it.name ?: s.you }) { a, b -> s.namesPair.fill(a, b) }
-    return s.stealBonusFrom.fill(amount, names)
+    return if (tenths <= 0) null else EffectUi(Effect.BONUS, s.steal.fill(formatPoints(tenths)))
 }
+
+/** A piece of a line, coloured as its [effect] when it has one. */
+@Immutable
+data class TextPart(
+    val text: String,
+    val effect: Effect? = null,
+)
+
+private val ARG = Regex("%(\\d+)\\\$s")
+
+/** [pattern] with its `%1$s` and the like as [args], cut into parts there so each can keep its colour. */
+internal fun partsOf(
+    pattern: String,
+    vararg args: TextPart,
+): List<TextPart> =
+    buildList {
+        var at = 0
+
+        fun text(until: Int) {
+            if (until > at) add(TextPart(pattern.substring(at, until).replace("%%", "%")))
+        }
+        ARG.findAll(pattern).forEach { m ->
+            text(m.range.first)
+            add(args[m.groupValues[1].toInt() - 1])
+            at = m.range.last + 1
+        }
+        text(pattern.length)
+    }
 
 /**
  * A breakdown's part of [tenths] in the unit of its row's points ([rowTenths], see [ShownBreakdown]): one decimal
@@ -121,24 +166,32 @@ fun formatPart(
 
 /**
  * The lines of a leaderboard row folded open: where its [rowTenths] points come from, adding up to them. Land always,
- * with what aging cost next to it ("Land 120 · aging −34"), then "Group bonus 12", "Steal bonus 3" and
- * "Landmarks 40" when they gave any.
+ * with what aging cost next to it in amber ("Land 120 · −34 aged"), then "Group bonus +12" and "Steal bonus +3" with
+ * their numbers in green, and "Landmarks 40", when they gave any.
  */
 fun breakdownLines(
     s: ScoreStrings,
     breakdown: ShownBreakdown,
     rowTenths: Long,
-): List<String> =
+): List<List<TextPart>> =
     buildList {
-        val land = formatPart(breakdown.land, rowTenths)
+        val land = TextPart(formatPart(breakdown.land, rowTenths))
         add(
             if (breakdown.agingCost > 0) {
-                s.landAged.fill(land, formatPart(breakdown.agingCost, rowTenths))
+                val cost = s.agedPart.fill(formatPart(breakdown.agingCost, rowTenths))
+                partsOf(s.landAged, land, TextPart(cost, Effect.AGING))
             } else {
-                s.land.fill(land)
+                partsOf(s.land, land)
             },
         )
-        if (breakdown.groupBonus > 0) add(s.group.fill(formatPart(breakdown.groupBonus, rowTenths)))
-        if (breakdown.stealBonus > 0) add(s.steal.fill(formatPart(breakdown.stealBonus, rowTenths)))
-        if (breakdown.landmarks > 0) add(s.landmarks.fill(formatPart(breakdown.landmarks, rowTenths)))
+
+        fun bonus(
+            line: String,
+            tenths: Long,
+        ) {
+            if (tenths > 0) add(partsOf(line, TextPart(s.bonusPart.fill(formatPart(tenths, rowTenths)), Effect.BONUS)))
+        }
+        bonus(s.groupLine, breakdown.groupBonus)
+        bonus(s.stealLine, breakdown.stealBonus)
+        if (breakdown.landmarks > 0) add(partsOf(s.landmarks, TextPart(formatPart(breakdown.landmarks, rowTenths))))
     }

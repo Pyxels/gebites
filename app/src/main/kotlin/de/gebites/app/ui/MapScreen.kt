@@ -107,7 +107,13 @@ fun MapScreen(
                 HistoryPill(enabled = ui.historyAvailable, onClick = onOpenHistory)
                 feedback?.invoke()
             }
-            SyncChip(ui.syncStatus, ui.pendingCount, onSyncTap, Modifier.align(Alignment.CenterHorizontally))
+            SyncChip(
+                ui.syncStatus,
+                ui.pendingCount,
+                onSyncTap,
+                Modifier.align(Alignment.CenterHorizontally),
+                loadingMap = ui.loadingMap,
+            )
             NoticeStack(
                 mapNotices(
                     unauthorized = ui.syncStatus == SyncStatus.Unauthorized,
@@ -464,17 +470,25 @@ fun HistoryPill(
     }
 }
 
-/** The sync state, only when there is something to say; a tap syncs now. */
+/**
+ * The sync state, only when there is something to say; a tap syncs now. "Loading the map…" while a new phone pulls
+ * its first claims ([loadingMap]), which show only once all are in.
+ */
 @Composable
 private fun SyncChip(
     status: SyncStatus,
     pending: Int,
     onTap: () -> Unit,
     modifier: Modifier = Modifier,
+    loadingMap: Boolean = false,
 ) {
     val colors = LocalGebitesColors.current
     val text =
         when {
+            status == SyncStatus.Running && loadingMap -> {
+                stringResource(R.string.sync_loading_map)
+            }
+
             status == SyncStatus.Running -> {
                 stringResource(R.string.sync_running)
             }

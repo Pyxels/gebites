@@ -24,7 +24,7 @@ import org.locationtech.jts.geom.MultiPolygon
  *
  * What the land earns, by the claim of the piece under the finger: its [aging] (rule 30; null when not known; in
  * history as of the minute the frame's claim shows from, with no next step told before [shownMs], the time shown), the [groupBonusPercent] of its [runners] (rule 31; 0 for solo land), and the steal bonus that claim paid
- * ([stealPoints], rule 32) for the land it took from [stealFrom] (most first).
+ * ([stealPoints], rule 32; the card does not say from whom).
  */
 @Immutable
 data class LandStoryUi(
@@ -40,7 +40,6 @@ data class LandStoryUi(
     val groupBonusPercent: Int = 0,
     val runners: Int = 1,
     val stealPoints: Double = 0.0,
-    val stealFrom: List<OwnerUi> = emptyList(),
 )
 
 /**
@@ -108,7 +107,6 @@ fun buildLandStory(
         groupBonusPercent = story.groupBonusPercent,
         runners = story.runners,
         stealPoints = story.stealPoints,
-        stealFrom = story.stealFrom.map(owners::resolve),
     )
 }
 

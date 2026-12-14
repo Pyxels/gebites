@@ -44,14 +44,18 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import de.gebites.app.R
 import de.gebites.app.ui.theme.LocalGebitesColors
 import de.gebites.app.ui.theme.boardCard
 import de.gebites.app.ui.theme.boardText
+import de.gebites.app.ui.theme.textOf
 import kotlin.math.roundToLong
 
 private val SeasonCardShape = RoundedCornerShape(20.dp)
@@ -369,8 +373,20 @@ private fun StandingRow(
         val breakdown = standing.breakdown
         if (unfolded && breakdown != null) {
             Column(Modifier.padding(start = 40.dp, top = 4.dp)) {
-                breakdownLines(scoreStrings(), breakdown, standing.pointsTenths).forEach {
-                    Text(it, style = boardText(12.sp, FontWeight.W700), color = colors.inkSecondary)
+                breakdownLines(scoreStrings(), breakdown, standing.pointsTenths).forEach { parts ->
+                    // Bonuses in green and aging in amber, as in the chips; the rest grey
+                    val line =
+                        buildAnnotatedString {
+                            parts.forEach { part ->
+                                val effect = part.effect
+                                if (effect == null) {
+                                    append(part.text)
+                                } else {
+                                    withStyle(SpanStyle(color = colors.textOf(effect))) { append(part.text) }
+                                }
+                            }
+                        }
+                    Text(line, style = boardText(12.sp, FontWeight.W700), color = colors.inkSecondary)
                 }
             }
         }

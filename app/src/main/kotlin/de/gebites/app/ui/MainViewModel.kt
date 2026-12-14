@@ -392,7 +392,7 @@ class MainViewModel(
                 ::ScreensPart,
             ),
             combine(
-                sync.status,
+                combine(sync.status, sync.loadingMap, ::Pair),
                 board.pendingRuns,
                 board.pendingLand,
                 board.players,
@@ -424,6 +424,7 @@ class MainViewModel(
                 importOpen = screens.importOpen,
                 identity = screens.identity,
                 syncStatus = syncPart.status,
+                loadingMap = syncPart.loadingMap,
                 pendingCount = syncPart.pending.size,
                 pendingLand = syncPart.land,
                 players = syncPart.players,
@@ -683,12 +684,17 @@ private class ScreensPart(
 }
 
 private class SyncPart(
-    val status: SyncStatus,
+    statusAndLoading: Pair<SyncStatus, Boolean>,
     val pending: List<RunInfo>,
     val land: List<MultiPolygon>,
     val players: List<PlayerDto>,
     joinAndVotes: Pair<JoinUi, Int>,
 ) {
+    val status: SyncStatus = statusAndLoading.first
+
+    /** A new phone pulls its first claims (see [SyncEngine.loadingMap]). */
+    val loadingMap: Boolean = statusAndLoading.second
+
     val join: JoinUi = joinAndVotes.first
 
     /** How many landmark proposals need my vote. */

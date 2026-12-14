@@ -161,6 +161,62 @@ class ClaimLogTest {
     }
 
     @Test
+    fun pagesPublishedOnceShowOnlyWhenAllAreIn() {
+        val log = log()
+        val version = log.state.value.version
+        log.publishingOnce {
+            log.append(listOf(claimOf(1)))
+            log.append(listOf(claimOf(2, squareLoop(50.2))))
+            // Held, though the log has them
+            assertEquals(2, log.lastSeq)
+            assertTrue(
+                log.state.value.claims
+                    .isEmpty(),
+            )
+        }
+        assertEquals(
+            listOf(1L, 2L),
+            log.state.value.claims
+                .map { it.seq },
+        )
+        assertEquals(version + 1, log.state.value.version)
+        // Nothing new: nothing published
+        log.publishingOnce { log.append(listOf(claimOf(2, squareLoop(50.2)))) }
+        assertEquals(version + 1, log.state.value.version)
+        // A page that fails still publishes what came before it
+        assertFailsWith<IOException> {
+            log.publishingOnce {
+                log.append(listOf(claimOf(3, squareLoop(50.3))))
+                throw IOException("network")
+            }
+        }
+        assertEquals(
+            3L,
+            log.state.value.claims
+                .last()
+                .seq,
+        )
+    }
+
+    @Test
+    fun nestedBlocksPublishOnlyAtTheOutermostEnd() {
+        val log = log()
+        val version = log.state.value.version
+        log.publishingOnce {
+            log.publishingOnce { log.append(listOf(claimOf(1))) }
+            // The inner end published nothing
+            assertEquals(version, log.state.value.version)
+            log.append(listOf(claimOf(2, squareLoop(50.2))))
+        }
+        assertEquals(version + 1, log.state.value.version)
+        assertEquals(
+            listOf(1L, 2L),
+            log.state.value.claims
+                .map { it.seq },
+        )
+    }
+
+    @Test
     fun emptyPageWritesNothing() {
         val log = log()
         log.append(emptyList())

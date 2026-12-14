@@ -3,6 +3,7 @@ package de.gebites.app.ui
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -22,11 +23,13 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import de.gebites.app.R
+import de.gebites.app.ui.theme.EffectChip
 import de.gebites.app.ui.theme.LocalGebitesColors
 import de.gebites.app.ui.theme.boardCard
 import de.gebites.app.ui.theme.boardText
@@ -35,8 +38,8 @@ import java.util.Locale
 private val StoryCardShape = RoundedCornerShape(20.dp)
 
 /**
- * The story of the land tapped: who holds it and since when, the run that took it (with "Open run"), the earlier
- * holders, and Close.
+ * The story of the land tapped: who holds it and since when, the run that took it (with "Open run"), what the land
+ * earns, the earlier holders, and Close.
  */
 @Composable
 fun LandStoryCard(
@@ -149,22 +152,45 @@ private fun RunLine(
 }
 
 /**
- * What the land earns (rules 30 to 32): "Aging: 75 % since Jan 6 · 50 % from Feb 5", "Group bonus +10 % · 3 runners"
- * and "Steal bonus +12 from Ann", each when there is something to say.
+ * What the land earns (rules 30 to 32), as one row of chips with their detail in small grey: "−25 % aged" with
+ * "−50 % from Feb 5", "+10 % group" with "3 runners", and "+12 steal"; nothing when there is nothing to say.
  */
 @Composable
 private fun EarningLines(story: LandStoryUi) {
-    val colors = LocalGebitesColors.current
     val s = scoreStrings()
-    val lines =
+    val effects =
         listOfNotNull(
-            story.aging?.let { agingText(s, it, System.currentTimeMillis(), shownMs = story.shownMs) },
-            groupBonusText(s, story.groupBonusPercent, story.runners),
-            stealBonusText(s, story.stealPoints, story.stealFrom),
+            story.aging?.let { agingEffect(s, it, System.currentTimeMillis(), shownMs = story.shownMs) },
+            groupEffect(s, story.groupBonusPercent, story.runners),
+            stealEffect(s, story.stealPoints),
         )
-    if (lines.isEmpty()) return
-    Column(Modifier.padding(end = 10.dp)) {
-        lines.forEach { Text(it, style = MaterialTheme.typography.bodyMedium, color = colors.inkSecondary) }
+    if (effects.isNotEmpty()) EffectRow(effects, Modifier.padding(end = 10.dp))
+}
+
+/** [effects] side by side, each chip with its detail after it, wrapping when they do not fit on one line. */
+@Composable
+private fun EffectRow(
+    effects: List<EffectUi>,
+    modifier: Modifier = Modifier,
+) {
+    val colors = LocalGebitesColors.current
+    FlowRow(
+        modifier.fillMaxWidth().padding(vertical = 2.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+        itemVerticalAlignment = Alignment.CenterVertically,
+    ) {
+        effects.forEach { effect ->
+            // Chip and detail read as one; the detail goes under its chip when both do not fit (large fonts)
+            FlowRow(
+                Modifier.semantics(mergeDescendants = true) {},
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                itemVerticalAlignment = Alignment.CenterVertically,
+            ) {
+                effect.label?.let { EffectChip(it, effect.effect) }
+                effect.detail?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = colors.inkSecondary) }
+            }
+        }
     }
 }
 

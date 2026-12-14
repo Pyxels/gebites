@@ -1,5 +1,6 @@
 package de.gebites.app.ui
 
+import de.gebites.app.ui.theme.Effect
 import de.gebites.core.score.AgingState
 import de.gebites.core.score.PointsBreakdown
 import de.gebites.core.score.ShownBreakdown
@@ -30,7 +31,7 @@ fun testScoreStrings(): ScoreStrings {
     val runners =
         (0 until plurals.length)
             .map { plurals.item(it) as Element }
-            .first { it.getAttribute("name") == "group_bonus_runners" }
+            .first { it.getAttribute("name") == "effect_runners" }
             .getElementsByTagName("item")
             .let { items ->
                 (0 until items.length).associate {
@@ -41,20 +42,30 @@ fun testScoreStrings(): ScoreStrings {
                 }
             }
     return ScoreStrings(
-        agingSince = byName.getValue("aging_since"),
-        agingNext = byName.getValue("aging_next"),
-        groupBonus = { n -> runners.getValue(if (n == 1) "one" else "other") },
-        stealBonus = byName.getValue("steal_bonus"),
-        stealBonusFrom = byName.getValue("steal_bonus_from"),
+        aged = byName.getValue("effect_aged"),
+        agedNext = byName.getValue("effect_aged_next"),
+        group = byName.getValue("effect_group"),
+        runners = { n -> runners.getValue(if (n == 1) "one" else "other") },
+        steal = byName.getValue("effect_steal"),
         land = byName.getValue("breakdown_land"),
         landAged = byName.getValue("breakdown_land_aged"),
-        group = byName.getValue("breakdown_group"),
-        steal = byName.getValue("breakdown_steal"),
+        agedPart = byName.getValue("breakdown_aged"),
+        bonusPart = byName.getValue("breakdown_bonus"),
+        groupLine = byName.getValue("breakdown_group"),
+        stealLine = byName.getValue("breakdown_steal"),
         landmarks = byName.getValue("breakdown_landmarks"),
-        you = byName.getValue("you"),
-        namesPair = byName.getValue("names_pair"),
     )
 }
+
+/** A line's text, with what aging took in [brackets] and bonuses in {braces}, so a test sees the colours too. */
+fun List<TextPart>.marked(): String =
+    joinToString("") {
+        when (it.effect) {
+            null -> it.text
+            Effect.AGING -> "[${it.text}]"
+            Effect.BONUS -> "{${it.text}}"
+        }
+    }
 
 /** The texts of aging and the bonuses (rules 30 to 32). */
 class ScoreTextsTest {
@@ -69,35 +80,50 @@ class ScoreTextsTest {
             .toEpochMilli()
 
     @Test
-    fun agingSaysTheStepAndTheNext() {
+    fun agingSaysWhatItTakesAndTheNextStep() {
         val now = at("2027-01-20T12:00")
         val aged = AgingState(75, at("2027-01-06T09:30"), 50, at("2027-02-05T09:30"))
-        assertEquals("Aging: 75 % since Jan 6 · 50 % from Feb 5", agingText(s, aged, now, berlin))
+        assertEquals(EffectUi(Effect.AGING, "−25 % aged", "−50 % from Feb 5"), agingEffect(s, aged, now, berlin))
         // At the floor there is no next step
         val floor = AgingState(10, at("2027-03-07T09:30"), null, null)
-        assertEquals("Aging: 10 % since Mar 7", agingText(s, floor, now, berlin))
+        assertEquals(EffectUi(Effect.AGING, "−90 % aged"), agingEffect(s, floor, now, berlin))
         // In history a next step before the time shown is not told
         val shown = at("2027-02-10T12:00")
-        assertEquals("Aging: 75 % since Jan 6", agingText(s, aged, now, berlin, shownMs = shown))
+        assertEquals(EffectUi(Effect.AGING, "−25 % aged"), agingEffect(s, aged, now, berlin, shownMs = shown))
         val before = at("2027-02-01T12:00")
-        assertEquals("Aging: 75 % since Jan 6 · 50 % from Feb 5", agingText(s, aged, now, berlin, shownMs = before))
+        assertEquals("−50 % from Feb 5", agingEffect(s, aged, now, berlin, shownMs = before)?.detail)
+        // Fresh land earns in full: no chip, only when aging begins
+        val fresh = AgingState(100, at("2027-01-18T09:30"), 75, at("2027-02-17T09:30"))
+        assertEquals(EffectUi(Effect.AGING, null, "−25 % from Feb 17"), agingEffect(s, fresh, now, berlin))
+        // In history past that: nothing to say
+        assertNull(agingEffect(s, fresh, now, berlin, shownMs = at("2027-02-20T12:00")))
     }
 
     @Test
     fun groupBonusOnlyForSharedLand() {
-        assertEquals("Group bonus +10 % · 3 runners", groupBonusText(s, 10, 3))
-        assertNull(groupBonusText(s, 0, 1))
+        assertEquals(EffectUi(Effect.BONUS, "+10 % group", "3 runners"), groupEffect(s, 10, 3))
+        assertEquals("1 runner", groupEffect(s, 5, 1)?.detail)
+        assertNull(groupEffect(s, 0, 1))
     }
 
     @Test
-    fun stealBonusNamesWhomItWasTakenFrom() {
-        val ann = OwnerUi("p2", "Ann", 1, false)
-        val me = OwnerUi("p1", null, 0, true)
-        assertEquals("Steal bonus +12 from Ann", stealBonusText(s, 12.3, listOf(ann)))
-        assertEquals("Steal bonus +0.4 from Ann and You", stealBonusText(s, 0.45, listOf(ann, me)))
-        assertEquals("Steal bonus +3.5", stealBonusText(s, 3.5))
+    fun stealBonusInThePointsShown() {
+        assertEquals(EffectUi(Effect.BONUS, "+12 steal"), stealEffect(s, 12.3))
+        assertEquals("+0.4 steal", stealEffect(s, 0.45)?.label)
+        assertEquals("+3.5 steal", stealEffect(s, 3.5)?.label)
         // Below a tenth it shows as nothing
-        assertNull(stealBonusText(s, 0.04, listOf(ann)))
+        assertNull(stealEffect(s, 0.04))
+    }
+
+    @Test
+    fun patternsAreCutAtTheirArguments() {
+        val a = TextPart("A", Effect.AGING)
+        val b = TextPart("B", Effect.BONUS)
+        assertEquals(
+            listOf(TextPart("x "), b, TextPart(" 5 % "), a),
+            partsOf("x %2\$s 5 %% %1\$s", a, b),
+        )
+        assertEquals(listOf(a), partsOf("%1\$s", a))
     }
 
     @Test
@@ -108,11 +134,17 @@ class ScoreTextsTest {
                 ShownBreakdown(land = 1_200, agingCost = 340, groupBonus = 120, stealBonus = 30, landmarks = 1_800),
                 3_150,
             )
-        assertEquals(listOf("Land 120 · aging −34", "Group bonus 12", "Steal bonus 3", "Landmarks 180"), lines)
+        assertEquals(
+            listOf("Land 120 · [−34 aged]", "Group bonus {+12}", "Steal bonus {+3}", "Landmarks 180"),
+            lines.map { it.marked() },
+        )
         // Below 10 points with a decimal; nothing aged and no bonuses: land alone
-        assertEquals(listOf("Land 4.2"), breakdownLines(s, ShownBreakdown(42, 0, 0, 0, 0), 42))
+        assertEquals(listOf("Land 4.2"), breakdownLines(s, ShownBreakdown(42, 0, 0, 0, 0), 42).map { it.marked() })
         // Thousands get separators
-        assertEquals(listOf("Land 1,284"), breakdownLines(s, ShownBreakdown(12_840, 0, 0, 0, 0), 12_840))
+        assertEquals(
+            listOf("Land 1,284"),
+            breakdownLines(s, ShownBreakdown(12_840, 0, 0, 0, 0), 12_840).map { it.marked() },
+        )
     }
 
     @Test
@@ -122,8 +154,8 @@ class ScoreTextsTest {
         val shown = b.shown(row)
         assertEquals(row, shown.land + shown.groupBonus + shown.stealBonus + shown.landmarks)
         assertEquals(
-            listOf("Land 120 · aging −34", "Group bonus 12", "Steal bonus 3", "Landmarks 40"),
-            breakdownLines(s, shown, row),
+            listOf("Land 120 · [−34 aged]", "Group bonus {+12}", "Steal bonus {+3}", "Landmarks 40"),
+            breakdownLines(s, shown, row).map { it.marked() },
         )
     }
 }

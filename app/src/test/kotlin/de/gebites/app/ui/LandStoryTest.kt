@@ -3,6 +3,7 @@ package de.gebites.app.ui
 import de.gebites.app.run.ClaimState
 import de.gebites.app.run.claimOf
 import de.gebites.app.run.squareLoop
+import de.gebites.app.ui.theme.Effect
 import de.gebites.core.RecordedRun
 import de.gebites.core.api.ClaimDto
 import de.gebites.core.api.PlayerDto
@@ -205,18 +206,20 @@ class LandStoryTest {
         val claims = listOf(claimOf(1, acceptedAtMs = start), claimOf(2, playerId = "p2", acceptedAtMs = start + step))
         val now = start + step + MS_PER_MINUTE
         val bobs = story(claims, atMs = now)!!
-        assertEquals("Aging: 100 % since Feb 14 · 75 % from Mar 16", agingText(texts, bobs.aging!!, now, berlin))
-        assertNull(groupBonusText(texts, bobs.groupBonusPercent, bobs.runners))
-        // Ann is me
-        assertEquals(listOf(true), bobs.stealFrom.map { it.isMe })
+        // Fresh: it earns in full, no chip, only when aging begins
+        assertEquals(EffectUi(Effect.AGING, null, "−25 % from Mar 16"), agingEffect(texts, bobs.aging!!, now, berlin))
+        assertNull(groupEffect(texts, bobs.groupBonusPercent, bobs.runners))
         // 0.5 points per hectare of my 4 ha square
         assertEquals(2.0, bobs.stealPoints, 0.05)
-        val steal = stealBonusText(texts, bobs.stealPoints, bobs.stealFrom)!!
-        assertTrue(steal.matches(Regex("""Steal bonus \+[12]\.\d from You""")), steal)
+        val steal = stealEffect(texts, bobs.stealPoints)!!.label!!
+        assertTrue(steal.matches(Regex("""\+[12]\.\d steal""")), steal)
         // My own land a step old, not taken from anybody
         val mine = story(claims.take(1), atMs = now)!!
-        assertEquals("Aging: 75 % since Feb 14 · 50 % from Mar 16", agingText(texts, mine.aging!!, now, berlin))
-        assertNull(stealBonusText(texts, mine.stealPoints))
+        assertEquals(
+            EffectUi(Effect.AGING, "−25 % aged", "−50 % from Mar 16"),
+            agingEffect(texts, mine.aging!!, now, berlin),
+        )
+        assertNull(stealEffect(texts, mine.stealPoints))
         // Without a time nothing is said about its age
         assertNull(story(claims.take(1))!!.aging)
     }
@@ -250,6 +253,9 @@ class LandStoryTest {
                 claimOf(2, playerId = "p2", acceptedAtMs = start + MS_PER_MINUTE).copy(jointWith = 1),
             )
         val s = story(claims, atMs = start + 2 * MS_PER_MINUTE)!!
-        assertEquals("Group bonus +5 % · 2 runners", groupBonusText(texts, s.groupBonusPercent, s.runners))
+        assertEquals(
+            EffectUi(Effect.BONUS, "+5 % group", "2 runners"),
+            groupEffect(texts, s.groupBonusPercent, s.runners),
+        )
     }
 }

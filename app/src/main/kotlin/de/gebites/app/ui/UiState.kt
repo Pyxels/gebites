@@ -228,6 +228,8 @@ data class UiState(
     val importOpen: Boolean = false,
     val identity: Identity? = null,
     val syncStatus: SyncStatus = SyncStatus.Idle,
+    /** A new phone pulls its first claims: nothing of them shows until all are in, so the sync chip says so. */
+    val loadingMap: Boolean = false,
     /** Saved runs not yet uploaded. */
     val pendingCount: Int = 0,
     /** Their land, as a preview. */

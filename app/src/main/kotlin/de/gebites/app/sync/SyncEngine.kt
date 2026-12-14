@@ -216,8 +216,8 @@ sealed interface CloseOutcome {
 typealias ApiFactory = (url: String, token: String?) -> GebitesApi
 
 /**
- * Uploads saved runs the server has not seen, then pulls the players and the claims after the last one held, then
- * tells the player about land others took (see [syncOnce]). One sync at a time: [requestSync] signals a conflated
+ * Uploads saved runs the server has not seen, then pulls the players, the landmarks, the link events and the claims
+ * after the last one held, then tells the player about land others took (see [syncOnce]). One sync at a time: [requestSync] signals a conflated
  * channel that one coroutine in [scope] drains, and [syncNow] (the background job) waits its turn. Every result is
  * persisted run by run, so a network error never loses anything.
  */
@@ -255,6 +255,14 @@ class SyncEngine(
 
     /** When the last sync went through. */
     val lastOkMs: StateFlow<Long?> = mutableLastOk.asStateFlow()
+
+    private val mutableLoadingMap = MutableStateFlow(false)
+
+    /**
+     * True while a phone without claims pulls its first ones (a new phone): none of them show until all are in, so
+     * the map says it is loading.
+     */
+    val loadingMap: StateFlow<Boolean> = mutableLoadingMap.asStateFlow()
 
     private val takenSignals = Channel<Map<String, Double>>(Channel.CONFLATED)
 
@@ -388,21 +396,28 @@ class SyncEngine(
         try {
             retryUnconfirmed(api)
             val uploads = uploadPending(api)
-            pullClaims(api)
+            // What the claims are scored and named with comes before them, and the claims come in one publish: the
+            // standings never show a log half caught up (the first sync of a new phone), without names or landmarks.
+            // None of it holds the claims up: what fails here fails the sync once the claims are in.
+            // The players first when due (at the first sync after a start); one that fails is pulled again below
+            val playersPulled = due(playersAtMs, now, PLAYERS_EVERY_MS) && pullPlayersBeforeClaims(api, me, now)
             // The landmarks before the links: a replay for new link events takes them along, so one sync that brings
-            // both replays once
-            pullLandmarks(api)
-            pullLinks(api)
-            claimLog.refreshLandmarks()
+            // both replays once. Events for claims not held yet apply when the claims come
+            val failures = ArrayList<Exception>()
+            deferFailure(failures) { pullLandmarks(api) }
+            deferFailure(failures) { pullLinks(api) }
+            deferFailure(failures) { claimLog.refreshLandmarks() }
+            pullClaims(api)
+            failures.firstOrNull()?.let { first ->
+                failures.drop(1).forEach(first::addSuppressed)
+                throw first
+            }
             pullJoinRequests(api)
-            val unknown = unknownPlayers()
-            // Unknown ids pull the players once; ids the list still lacks then wait for the regular pull
-            if (due(playersAtMs, now, PLAYERS_EVERY_MS) || !pulledFor.containsAll(unknown)) {
-                val players = api.players()
-                syncStore.update { it.copy(players = players) }
-                reconcileIdentity(me, players)
-                playersAtMs = now
-                pulledFor = unknown
+            // Players still due (their pull above failed), or ids the list lacks (a player who joined since): once
+            // more, unless they were pulled in this sync; ids the list still lacks then wait for the next sync
+            val playersDue = due(playersAtMs, now, PLAYERS_EVERY_MS)
+            if (!playersPulled && (playersDue || !pulledFor.containsAll(unknownPlayers()))) {
+                pullPlayers(api, me, now)
             }
             forgetDeletedElsewhere(me.playerId)
             notifyTaken(me.playerId)
@@ -516,6 +531,60 @@ class SyncEngine(
         return named.filterTo(HashSet()) { it !in known }
     }
 
+    /**
+     * [pullPlayers] before the claims: true when it went through. An error answer or no answer is left to the pull
+     * after the claims (which then fails the sync); a 401 ends the sync at once.
+     */
+    private fun pullPlayersBeforeClaims(
+        api: GebitesApi,
+        me: Identity,
+        now: Long,
+    ): Boolean =
+        try {
+            pullPlayers(api, me, now)
+            true
+        } catch (e: ApiError) {
+            if (e is ApiError.Http && e.status == UNAUTHORIZED) throw e
+            false
+        }
+
+    /**
+     * Runs [step] (landmarks or link events before the claims); what fails in it goes to [failures] for after the
+     * claims: an error answer (not a 401), a replay that throws. No answer at all, a 401 and the phone's own files
+     * end the sync at once, as the claims would fail the same way.
+     */
+    private fun deferFailure(
+        failures: MutableList<Exception>,
+        step: () -> Unit,
+    ) {
+        try {
+            step()
+        } catch (e: ApiError.Http) {
+            if (e.status == UNAUTHORIZED) throw e
+            failures += e
+        } catch (e: ReplayFailedException) {
+            failures += e
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: RuntimeException) {
+            // A landmark the log does not replay with: taken only once it does
+            failures += e
+        }
+    }
+
+    /** Pulls the players into [SyncData.players], and takes my name and colour from them. */
+    private fun pullPlayers(
+        api: GebitesApi,
+        me: Identity,
+        now: Long,
+    ) {
+        val players = api.players()
+        syncStore.update { it.copy(players = players) }
+        reconcileIdentity(me, players)
+        playersAtMs = now
+        pulledFor = unknownPlayers()
+    }
+
     /** The unknown players the last pull was for; only new unknown ones pull again before the regular time. */
     @Volatile
     private var pulledFor: Set<String> = emptySet()
@@ -551,10 +620,20 @@ class SyncEngine(
      * [IOException]: the log keeps the claims before it and stays there, so every pull asks for it again.
      */
     private fun pullClaims(api: GebitesApi) {
-        do {
-            val page = api.claims(claimLog.lastSeq, ApiLimits.CLAIMS_PAGE)
-            claimLog.append(page)
-        } while (page.size >= ApiLimits.CLAIMS_PAGE)
+        // A phone without claims yet: once the server has some, the map says it is loading until all are in
+        val first = claimLog.lastSeq == 0L
+        try {
+            // Published once, not page by page: a long catch-up never shows as a part of the land and scores
+            claimLog.publishingOnce {
+                do {
+                    val page = api.claims(claimLog.lastSeq, ApiLimits.CLAIMS_PAGE)
+                    if (first && page.isNotEmpty()) mutableLoadingMap.value = true
+                    claimLog.append(page)
+                } while (page.size >= ApiLimits.CLAIMS_PAGE)
+            }
+        } finally {
+            mutableLoadingMap.value = false
+        }
     }
 
     /** The claims after closing a run, best effort: the next sync pulls them anyway. */

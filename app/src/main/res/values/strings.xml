@@ -140,6 +140,7 @@
     <string name="rejected_too_large">This run is too large for the server, so it can\'t claim land.</string>
     <string name="rejected_run_conflict">Another player uploaded a run with the same id, so this one can\'t claim land.</string>
     <string name="sync_running">Syncing…</string>
+    <string name="sync_loading_map">Loading the map…</string>
     <plurals name="sync_failed_pending">
         <item quantity="one">Sync failed · %d run waiting</item>
         <item quantity="other">Sync failed · %d runs waiting</item>
@@ -492,16 +493,18 @@
     <string name="history_next_change">Next change</string>
 
     <!-- Aging and the bonuses (rules 30 to 32): the land story, a run's facts and a leaderboard row folded open -->
-    <string name="aging_since">Aging: %1$d %% since %2$s</string>
-    <string name="aging_next">%1$s · %2$d %% from %3$s</string>
-    <plurals name="group_bonus_runners">
-        <item quantity="one">Group bonus +%1$d %% · %2$d runner</item>
-        <item quantity="other">Group bonus +%1$d %% · %2$d runners</item>
+    <string name="effect_aged">−%1$d %% aged</string>
+    <string name="effect_aged_next">−%1$d %% from %2$s</string>
+    <string name="effect_group">+%1$d %% group</string>
+    <plurals name="effect_runners">
+        <item quantity="one">%1$d runner</item>
+        <item quantity="other">%1$d runners</item>
     </plurals>
-    <string name="steal_bonus">Steal bonus +%1$s</string>
-    <string name="steal_bonus_from">Steal bonus +%1$s from %2$s</string>
+    <string name="effect_steal">+%1$s steal</string>
     <string name="breakdown_land">Land %1$s</string>
-    <string name="breakdown_land_aged">Land %1$s · aging −%2$s</string>
+    <string name="breakdown_land_aged">Land %1$s · %2$s</string>
+    <string name="breakdown_aged">−%1$s aged</string>
+    <string name="breakdown_bonus">+%1$s</string>
     <string name="breakdown_group">Group bonus %1$s</string>
     <string name="breakdown_steal">Steal bonus %1$s</string>
     <string name="breakdown_landmarks">Landmarks %1$s</string>
