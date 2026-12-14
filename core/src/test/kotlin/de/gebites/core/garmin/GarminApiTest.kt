@@ -1,8 +1,8 @@
-package de.gebites.app.imports.garmin
+package de.gebites.core.garmin
 
 import com.sun.net.httpserver.HttpExchange
 import com.sun.net.httpserver.HttpServer
-import de.gebites.app.run.squareLoop
+import de.gebites.core.TrackPoint
 import org.junit.After
 import java.net.InetSocketAddress
 import java.net.ServerSocket
@@ -219,7 +219,6 @@ class GarminApiTest {
         assertEquals("GarminKey(redacted)", key.toString())
         assertFalse(token.toString().contains(token.value))
         assertFalse("$token".contains("sig-token"))
-        assertFalse(GarminSecrets(MapStore(), FakeBox()).toString().contains("secret"))
         respond(HttpGarminApi.TOKEN_PATH, 401, "secret-key-123".toByteArray())
         respond("${HttpGarminApi.DOWNLOAD_PATH}/1", 500, "eyJ secret-key-123".toByteArray())
         respond(HttpGarminApi.LIST_PATH, 401, ByteArray(0))
@@ -242,6 +241,10 @@ class GarminApiTest {
         assertEquals("Garmin token refused: HTTP 401", errors[2].message)
         assertEquals("Garmin unreachable: ${HttpGarminApi.TOKEN_PATH}", errors[3].message)
     }
+
+    /** A few points of a walk, one second apart. */
+    private fun squareLoop(): List<TrackPoint> =
+        (0 until 10).map { TrackPoint(50.1 + it * 1e-5, 8.6, 1_000L * (it + 1)) }
 
     @Test
     fun retryAfter() {

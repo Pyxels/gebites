@@ -5,6 +5,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class ServerConfigTest {
@@ -111,5 +112,44 @@ class ServerConfigTest {
         assertFailsWith<IllegalStateException> { web("$dir/missing") }
         val config = ServerConfig.fromEnv(mapOf("GEBITES_INVITE_CODE" to "dev-invite", "GEBITES_WEB_DIR" to dir))
         assertTrue("webDir=$dir" in config.toString())
+    }
+
+    @Test
+    fun garminSecret() {
+        val dir = Files.createTempDirectory("credentials").toFile()
+        val secret = "s3cr3t".repeat(6)
+        dir.resolve("garmin-secret").writeText("$secret\n")
+        val file = Files.createTempFile("garmin", "").toFile().apply { writeText("f1le".repeat(8)) }
+        val base = mapOf("GEBITES_INVITE_CODE" to "dev-invite")
+        assertNull(ServerConfig.fromEnv(base).garminSecret)
+        assertTrue("garmin=off" in ServerConfig.fromEnv(base).toString())
+        val credentials = ServerConfig.fromEnv(base + ("CREDENTIALS_DIRECTORY" to dir.path))
+        assertEquals(secret, credentials.garminSecret)
+        assertFalse("s3cr3t" in credentials.toString())
+        assertTrue("garmin=on" in credentials.toString())
+        val fromFile =
+            ServerConfig.fromEnv(
+                base + ("CREDENTIALS_DIRECTORY" to dir.path) + ("GEBITES_GARMIN_SECRET_FILE" to file.path),
+            )
+        assertEquals("f1le".repeat(8), fromFile.garminSecret)
+        file.writeText("short\n")
+        assertFailsWith<IllegalStateException> {
+            ServerConfig.fromEnv(
+                base + ("GEBITES_GARMIN_SECRET_FILE" to file.path),
+            )
+        }
+        assertFailsWith<IllegalStateException> {
+            ServerConfig.fromEnv(base + ("GEBITES_GARMIN_SECRET_FILE" to "${dir.path}/missing"))
+        }
+        // There, but not readable: a refused setting too
+        file.writeText("f1le".repeat(8))
+        file.setReadable(false, false)
+        if (!file.canRead()) {
+            assertFailsWith<IllegalStateException> {
+                ServerConfig.fromEnv(base + ("GEBITES_GARMIN_SECRET_FILE" to file.path))
+            }
+        }
+        file.delete()
+        dir.deleteRecursively()
     }
 }

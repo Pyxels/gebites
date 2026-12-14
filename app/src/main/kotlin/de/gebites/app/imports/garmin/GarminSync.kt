@@ -7,9 +7,16 @@ import de.gebites.app.imports.ImportResult
 import de.gebites.app.imports.ImportWarning
 import de.gebites.app.imports.RunImporter
 import de.gebites.app.logWarn
-import de.gebites.core.GebitesJson
 import de.gebites.core.RecordedRun
 import de.gebites.core.RunInfo
+import de.gebites.core.garmin.GarminActivity
+import de.gebites.core.garmin.GarminApi
+import de.gebites.core.garmin.GarminError
+import de.gebites.core.garmin.GarminKey
+import de.gebites.core.garmin.GarminRules
+import de.gebites.core.garmin.GarminSession
+import de.gebites.core.garmin.GarminSession.FileError
+import de.gebites.core.garmin.GarminToken
 import de.gebites.core.imports.Imports
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
@@ -24,10 +31,6 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.jsonPrimitive
-import kotlinx.serialization.json.longOrNull
-import java.util.Base64
 
 /** Who asks for a check: the app coming on screen, the background job, or Check now. */
 enum class GarminTrigger { Foreground, Background, Manual }
@@ -142,11 +145,6 @@ class GarminSync(
         val error: GarminError.Server,
     ) : RuntimeException()
 
-    /** An error of the download itself (not of the token for it): it concerns this file. */
-    private class FileError(
-        val error: GarminError,
-    ) : RuntimeException()
-
     /** Reads the state from disk into [ui] (at start-up, and when the Import screen or the settings open). */
     suspend fun refresh() {
         withContext(io) { publish() }
@@ -199,8 +197,8 @@ class GarminSync(
                         stored.key
                     }
                 }
-            val session = TokenSession(key, now)
-            for (activity in recentActivities(session, now)) {
+            val session = session(key, now)
+            for (activity in session.recentActivities()) {
                 // A run started meanwhile: its own copy is saved first, the watch copy waits for the next check
                 if (recording()) break
                 val (seen, run) = look(activity, state, session, me, now) ?: continue
@@ -274,41 +272,19 @@ class GarminSync(
     }
 
     /**
-     * The activities ending in the last [LIST_WINDOW_MS], newest first: pages of [PAGE] (the list is newest first),
-     * a further one only while a whole page is recent.
-     */
-    private fun recentActivities(
-        session: TokenSession,
-        nowMs: Long,
-    ): List<GarminActivity> {
-        val out = ArrayList<GarminActivity>()
-        for (page in 0 until MAX_PAGES) {
-            val list = session.call { api.activities(it, page * PAGE, PAGE) }
-            val recent = list.filter { a -> a.endMs.let { it == null || it >= nowMs - LIST_WINDOW_MS } }
-            out += recent
-            if (list.size < PAGE || recent.size < list.size) break
-        }
-        return out
-    }
-
-    /**
      * What becomes of [activity]: null when it is ignored (seen before, not a run, walk or hike, manual, or older),
      * else what was seen and the run when one was saved. Garmin errors other than an unreadable file go up.
      */
     private fun look(
         activity: GarminActivity,
         state: GarminStateData,
-        session: TokenSession,
+        session: GarminSession,
         me: String,
         nowMs: Long,
     ): Pair<GarminSeen, RecordedRun?>? {
         val id = activity.activityId
         if (state.seen(id) != null) return null
-        val type = activity.typeKey ?: return null
-        if (type !in TYPES || activity.isManualActivity == true) return null
-        val start = activity.startMs ?: return null
-        val end = activity.endMs ?: return null
-        if (end < nowMs - LIST_WINDOW_MS) return null
+        val (_, type, start, end) = GarminRules.listed(activity, nowMs) ?: return null
 
         fun seen(
             outcome: GarminOutcome,
@@ -441,7 +417,7 @@ class GarminSync(
         }
         val bytes =
             try {
-                TokenSession(key, now).fit(activityId)
+                session(key, now).fit(activityId)
             } catch (f: FileError) {
                 val e = f.error
                 logWarn(TAG, e.message.orEmpty())
@@ -508,11 +484,7 @@ class GarminSync(
         }
 
     private fun setKeyLocked(raw: String): SetKeyResult {
-        val text = raw.filterNot { it.isWhitespace() }
-        if (text.isEmpty() || text.length > MAX_KEY_CHARS || text.any { it.code !in 0x21..0x7E }) {
-            return SetKeyResult.Invalid
-        }
-        val key = GarminKey(text)
+        val key = GarminRules.key(raw) ?: return SetKeyResult.Invalid
         val now = clock()
         var error: GarminError? = null
         val token =
@@ -635,24 +607,16 @@ class GarminSync(
             }
 
             is GarminError.RateLimited -> {
-                val wait = e.retryAfterMs ?: backoff(RATE_LIMIT_WAIT_MS, state.rateLimits)
                 state.copy(
                     status = GarminStatus.RateLimited,
-                    retryAtMs = nowMs + wait.coerceIn(0, MAX_WAIT_MS),
+                    retryAtMs = nowMs + GarminRules.rateLimitWaitMs(e.retryAfterMs, state.rateLimits),
                     rateLimits = state.rateLimits + 1,
                 )
             }
 
             else -> {
                 val failures = state.failures + 1
-                val wait =
-                    if (failures >=
-                        FAILURES_BEFORE_WAIT
-                    ) {
-                        backoff(FAILURE_WAIT_MS, failures - FAILURES_BEFORE_WAIT)
-                    } else {
-                        null
-                    }
+                val wait = GarminRules.failureWaitMs(failures)
                 state.copy(
                     status =
                         when (e) {
@@ -666,86 +630,12 @@ class GarminSync(
             }
         }
 
-    /**
-     * The token for one check: the cached one while valid, else a new exchange. A data call refused with 401 or 403
-     * gets one new exchange and one retry, at most once per session; refused with a token Garmin has just issued, the
-     * call fails as [GarminError.Server] (only the token endpoint says whether the key is good). [fit] wraps errors of
-     * the download itself in [FileError], so a token error is never taken for a bad file, and only the first download
-     * refused with a fresh token counts as a refused file: a second one fails the check.
-     */
-    private inner class TokenSession(
-        private val key: GarminKey,
-        private val nowMs: Long,
-    ) {
-        private var token: GarminToken? = null
-
-        /** A token was exchanged in this session: a refusal now is not about an old token. */
-        private var issued = false
-
-        /** A download was refused with a fresh token already. */
-        private var refusedFile = false
-
-        /** The last call refused with a fresh token (not an error of the token endpoint). */
-        private var refusal: GarminError.Server? = null
-
-        private fun refused(status: Int): GarminError.Server = GarminError.Server(status).also { refusal = it }
-
-        private fun current(): GarminToken {
-            token?.let { return it }
-            val cached = secrets.token()?.takeIf { nowMs < it.validUntilMs }
-            return cached ?: exchange()
-        }
-
-        private fun exchange(): GarminToken {
-            val raw = api.token(key)
-            val fresh = GarminToken(raw.value, validUntil(raw.value, nowMs))
-            secrets.setToken(fresh)
-            token = fresh
-            issued = true
-            return fresh
-        }
-
-        fun <T> call(block: (GarminToken) -> T): T {
-            val first = current()
-            token = first
-            return try {
-                block(first)
-            } catch (e: GarminError.Unauthorized) {
-                // The token endpoint just took the key: this call is refused, not the key
-                if (issued) throw refused(e.status)
-                secrets.clearToken()
-                token = null
-                val second = exchange()
-                try {
-                    block(second)
-                } catch (again: GarminError.Unauthorized) {
-                    throw refused(again.status)
-                }
-            }
-        }
-
-        /** The FIT file of [id]; errors of the download itself come as [FileError], token errors as they are. */
-        fun fit(id: Long): ByteArray {
-            try {
-                return call { t ->
-                    try {
-                        api.fit(t, id)
-                    } catch (e: GarminError.Unauthorized) {
-                        throw e
-                    } catch (e: GarminError.Server) {
-                        throw FileError(e)
-                    } catch (e: GarminError.Malformed) {
-                        throw FileError(e)
-                    }
-                }
-            } catch (e: GarminError.Server) {
-                // Refused with a fresh token: this file once, then the service, so a check cannot spend an exchange
-                // and two downloads on every activity
-                if (e !== refusal || refusedFile) throw e
-                refusedFile = true
-                throw FileError(e)
-            }
-        }
+    /** The token session of one check with [key] at [nowMs], its token cached in [secrets]. */
+    private fun session(
+        key: GarminKey,
+        nowMs: Long,
+    ) = GarminSession(api, key, nowMs, secrets::token) { token ->
+        if (token == null) secrets.clearToken() else secrets.setToken(token)
     }
 
     companion object {
@@ -758,48 +648,33 @@ class GarminSync(
         const val MIN_GAP_MS = 60_000L
 
         /** Activities ending this long ago are still listed ("Too old" after 24 hours). */
-        const val LIST_WINDOW_MS = 48 * 60 * 60_000L
+        const val LIST_WINDOW_MS = GarminRules.LIST_WINDOW_MS
 
         /** The Import card shows activities that ended this recently. */
         const val ROWS_WINDOW_MS = LIST_WINDOW_MS
 
         /** Seen activities are remembered this long. */
-        const val KEEP_MS = 7 * 24 * 60 * 60_000L
+        const val KEEP_MS = GarminRules.KEEP_MS
 
-        const val PAGE = 20
-        private const val MAX_PAGES = 3
+        const val PAGE = GarminRules.PAGE
 
         /** A 429 without Retry-After waits this long, doubling up to [MAX_WAIT_MS]. */
-        const val RATE_LIMIT_WAIT_MS = 30 * 60_000L
+        const val RATE_LIMIT_WAIT_MS = GarminRules.RATE_LIMIT_WAIT_MS
 
         /** After [FAILURES_BEFORE_WAIT] failures in a row the checks wait this long, doubling up to [MAX_WAIT_MS]. */
-        const val FAILURE_WAIT_MS = 60 * 60_000L
-        const val FAILURES_BEFORE_WAIT = 3
-        const val MAX_WAIT_MS = 6 * 60 * 60_000L
+        const val FAILURE_WAIT_MS = GarminRules.FAILURE_WAIT_MS
+        const val FAILURES_BEFORE_WAIT = GarminRules.FAILURES_BEFORE_WAIT
+        const val MAX_WAIT_MS = GarminRules.MAX_WAIT_MS
 
         /** A token is used until an hour before it expires; without a readable expiry, 23 hours. */
-        const val TOKEN_MARGIN_MS = 60 * 60_000L
-        const val TOKEN_FALLBACK_MS = 23 * 60 * 60_000L
-
-        private const val MAX_KEY_CHARS = 4096
+        const val TOKEN_MARGIN_MS = GarminRules.TOKEN_MARGIN_MS
+        const val TOKEN_FALLBACK_MS = GarminRules.TOKEN_FALLBACK_MS
 
         /** A file Garmin fails to serve (5xx) is given up after this many checks. */
-        const val FIT_TRIES = 3
+        const val FIT_TRIES = GarminRules.FIT_TRIES
 
         /** Garmin activity types imported: running, walking and hiking. */
-        val TYPES =
-            setOf(
-                "running",
-                "trail_running",
-                "street_running",
-                "track_running",
-                "ultra_run",
-                "walking",
-                "casual_walking",
-                "speed_walking",
-                "hiking",
-                "mountaineering",
-            )
+        val TYPES = GarminRules.TYPES
 
         val SKIPPED = setOf(GarminOutcome.SkippedFast, GarminOutcome.SkippedDuplicate)
 
@@ -807,31 +682,16 @@ class GarminSync(
         fun backoff(
             base: Long,
             times: Int,
-        ): Long = if (times >= 10) MAX_WAIT_MS else (base shl times.coerceAtLeast(0)).coerceAtMost(MAX_WAIT_MS)
+        ): Long = GarminRules.backoff(base, times)
 
         /** Until when [token] (a JWT) is used, issued at [nowMs]: its `exp` less an hour, else 23 hours. */
         fun validUntil(
             token: String,
             nowMs: Long,
-        ): Long {
-            val exp = jwtExpiryMs(token) ?: return nowMs + TOKEN_FALLBACK_MS
-            return exp - TOKEN_MARGIN_MS
-        }
+        ): Long = GarminRules.validUntil(token, nowMs)
 
         /** The `exp` claim of a JWT in ms (read without checking the signature: only a hint), null when unreadable. */
-        fun jwtExpiryMs(token: String): Long? =
-            try {
-                val payload = token.split('.').getOrNull(1) ?: return null
-                val json = Base64.getUrlDecoder().decode(payload.trimEnd('=')).decodeToString()
-                val exp = (GebitesJson.parseToJsonElement(json) as? JsonObject)?.get("exp")?.jsonPrimitive?.longOrNull
-                exp?.takeIf { it in 1..MAX_EXP_S }?.times(1000)
-            } catch (_: IllegalArgumentException) {
-                // Bad base64 or JSON (SerializationException included), or exp not a primitive
-                null
-            }
-
-        /** Year 9999 in seconds: a larger exp is nonsense. */
-        private const val MAX_EXP_S = 253_402_300_799L
+        fun jwtExpiryMs(token: String): Long? = GarminRules.jwtExpiryMs(token)
 
         /** The outcome remembered for a failed import, null when it should be tried again. */
         fun outcomeOf(error: ImportError): GarminOutcome? =

@@ -1,5 +1,10 @@
 package de.gebites.app.imports.garmin
 
+import de.gebites.core.garmin.GarminActivity
+import de.gebites.core.garmin.GarminApi
+import de.gebites.core.garmin.GarminError
+import de.gebites.core.garmin.GarminKey
+import de.gebites.core.garmin.GarminToken
 import java.security.ProviderException
 import java.util.Base64
 

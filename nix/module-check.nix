@@ -16,6 +16,7 @@
           enable = true;
           inviteCodeFile = "/run/secrets/gebites-invite";
           minAppVersion = "0.1.0";
+          garmin.secretFile = "/run/secrets/gebites-garmin";
         };
       }
     ];

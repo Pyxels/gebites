@@ -4,9 +4,6 @@ import de.gebites.app.imports.ImportResult
 import de.gebites.app.imports.RunImporter
 import de.gebites.app.imports.garmin.FakeBox
 import de.gebites.app.imports.garmin.FakeGarminApi
-import de.gebites.app.imports.garmin.GarminActivity
-import de.gebites.app.imports.garmin.GarminActivityType
-import de.gebites.app.imports.garmin.GarminError
 import de.gebites.app.imports.garmin.GarminOutcome
 import de.gebites.app.imports.garmin.GarminSecrets
 import de.gebites.app.imports.garmin.GarminStateStore
@@ -22,6 +19,9 @@ import de.gebites.app.run.Tombstones
 import de.gebites.app.run.claimOf
 import de.gebites.app.run.squareLoop
 import de.gebites.core.RecordedRun
+import de.gebites.core.garmin.GarminActivity
+import de.gebites.core.garmin.GarminActivityType
+import de.gebites.core.garmin.GarminError
 import de.gebites.core.territory.World
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers

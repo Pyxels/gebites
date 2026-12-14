@@ -20,7 +20,7 @@ import java.time.Instant
  * - `rename <player> <new name>`: the name as the app would accept it (unique, 1 to 16 characters).
  * - `devices <player>`: the player's devices (tokens): id, name, when it joined and when it was last used.
  * - `revoke-tokens <player>`: every device of the player is signed out (it answers 401 from then on) and its open
- *   pairing codes are deleted.
+ *   pairing codes are deleted. A Garmin key on the server stays.
  * - `handover <player> [hours]`: for a player without a signed-in device (one with a device adds another itself, with
  *   a pairing code from the app's settings), prints a one-time code. For the next [hours] (default 1), registering on a new phone
  *   with the player's name and that code in place of the invite code gets this player (with its land and points),
@@ -28,7 +28,7 @@ import java.time.Instant
  * - `remove <player>`: signs the player out (deleting their pairing codes too) and deletes all their runs, as if each was deleted in the app (a run
  *   closed by hand with both its claims): their land goes back to whoever held it before, from the start. Their
  *   pending landmark proposals and their votes on pending proposals are withdrawn; approved landmarks they proposed
- *   stay. The player stays listed with 0 points. The world is replayed (with the approved landmarks) before the
+ *   stay. Their Garmin key on the server and its state are deleted. The player stays listed with 0 points. The world is replayed (with the approved landmarks) before the
  *   commit, so a removal the server could not replay at its next start is not stored.
  *
  * [replay] builds the world as the server does at start ([World.replay] with the approved landmarks; tests inject
@@ -74,7 +74,7 @@ class Admin(
               rename <player> <name>          rename a player
               revoke-tokens <player>          sign every device of a player out
               handover <player> [hours]       a one-time code to join as the player on a new phone (default 1 hour)
-              remove <player>                 sign a player out and delete all their runs
+              remove <player>                 sign a player out, delete all their runs and their Garmin key
             <player> is a player id or name.
             """.trimIndent(),
         )
@@ -143,6 +143,7 @@ class Admin(
         try {
             store.transaction {
                 store.deleteTokens(player.id)
+                store.deleteGarminOf(player.id)
                 for ((runId, seqs) in runs) {
                     val close = seqs.flatMap(store::openJoinRequestsOf).distinct()
                     store.deleteRun(runId, seqs, player.id, now, close)

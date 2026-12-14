@@ -11,6 +11,11 @@ import de.gebites.core.api.DeviceDto
 import de.gebites.core.api.ErrorDto
 import de.gebites.core.api.FeedbackResult
 import de.gebites.core.api.FeedbackUpload
+import de.gebites.core.api.GarminErrors
+import de.gebites.core.api.GarminIntervalRequest
+import de.gebites.core.api.GarminKeyRequest
+import de.gebites.core.api.GarminPhoneRequest
+import de.gebites.core.api.GarminStateDto
 import de.gebites.core.api.GpxPreviewDto
 import de.gebites.core.api.HistoryDto
 import de.gebites.core.api.JoinProposal
@@ -72,7 +77,8 @@ private val log = LoggerFactory.getLogger("de.gebites.server.Http")
  * The HTTP API on top of [service]: JSON under `/api/v1`, plus `/health`. Wrong invite codes are counted per client,
  * taken from X-Forwarded-For when the request comes from one of the [trustedProxies] (see [clientAddress]).
  * `POST /api/v1/feedback` exists only with a [feedback] store. `GET /api/v1/version` (public) answers [version].
- * With a [webDir], the web app's files are served at `/` too (see [webApp]).
+ * With a [webDir], the web app's files are served at `/` too (see [webApp]). `/api/v1/me/garmin` exists only with
+ * [garmin] (which says itself whether the host offers it).
  */
 fun Application.module(
     service: GameService,
@@ -80,6 +86,7 @@ fun Application.module(
     feedback: FeedbackStore? = null,
     version: VersionDto = VersionDto(SERVER_VERSION, ServerConfig.OLDEST_SUPPORTED_APP),
     webDir: File? = null,
+    garmin: GarminService? = null,
 ) {
     routing {
         webDir?.let { webApp(it) }
@@ -326,6 +333,7 @@ fun Application.module(
                     }
                 }
             }
+            if (garmin != null) garmin(service, garmin)
             // The GPX file as the body, of any content type; `?again=true` imports a deleted file again
             post("/import/gpx") {
                 call.api(GpxPreviewDto.serializer()) {
@@ -346,6 +354,69 @@ fun Application.module(
         }
     }
 }
+
+/** Garmin on the server (concept rules 26 to 29), see [GarminService] and `GarminDto`. */
+private fun Route.garmin(
+    service: GameService,
+    garmin: GarminService,
+) {
+    route("/me/garmin") {
+        get {
+            call.api(GarminStateDto.serializer()) {
+                val player = call.requirePlayer(service)
+                blocking { garmin.state(player) }
+            }
+        }
+        post("/key") {
+            call.api(GarminStateDto.serializer()) {
+                val player = call.requirePlayer(service)
+                // Never echoed: a body that does not decode says no more than that
+                val req = call.decodeQuietly(GarminKeyRequest.serializer(), MAX_GARMIN_KEY_BYTES)
+                blocking { garmin.addKey(player, req) }
+            }
+        }
+        post("/interval") {
+            call.api(GarminStateDto.serializer()) {
+                val player = call.requirePlayer(service)
+                val req = call.decode(GarminIntervalRequest.serializer(), ApiLimits.MAX_SMALL_BYTES)
+                blocking { garmin.setInterval(player, req) }
+            }
+        }
+        post("/check") {
+            call.api(GarminStateDto.serializer()) {
+                val player = call.requirePlayer(service)
+                blocking { garmin.checkNow(player) }
+            }
+        }
+        post("/remove") {
+            call.api(GarminStateDto.serializer()) {
+                val player = call.requirePlayer(service)
+                blocking { garmin.remove(player) }
+            }
+        }
+        post("/phone") {
+            call.api(GarminStateDto.serializer()) {
+                val caller = call.requireCaller(service)
+                val req = call.decode(GarminPhoneRequest.serializer(), ApiLimits.MAX_SMALL_BYTES)
+                blocking { garmin.phone(caller, req) }
+            }
+        }
+        post("/import/{activityId}") {
+            call.api(UploadResult.serializer()) {
+                val player = call.requirePlayer(service)
+                val id =
+                    call.parameters["activityId"]?.toLongOrNull()
+                        ?: throw ApiException(404, GarminErrors.NO_ACTIVITY, "No such activity to import")
+                val again =
+                    call.request.queryParameters["again"]?.let { it.toBooleanStrictOrNull() ?: badQuery("again") }
+                blocking { garmin.importActivity(player, id, again == true) }
+            }
+        }
+    }
+}
+
+/** The largest body of `POST /me/garmin/key`: a key of up to 4096 characters, escaped, and the rest. */
+private const val MAX_GARMIN_KEY_BYTES = 32 * 1024
 
 private fun badQuery(name: String): Nothing = throw ApiException(400, "bad_query", "Bad query parameter $name")
 
@@ -502,6 +573,21 @@ private suspend fun <T> ApplicationCall.decode(
         throw ApiException(400, "bad_json", "Body does not decode: ${e.message}")
     } catch (e: IllegalArgumentException) {
         throw ApiException(400, "bad_json", "Body does not decode: ${e.message}")
+    }
+}
+
+/** As [decode], but a body that does not decode is answered without the decoder's message (which quotes the body). */
+private suspend fun <T> ApplicationCall.decodeQuietly(
+    serializer: KSerializer<T>,
+    max: Int,
+): T {
+    val bytes = readLimited(max)
+    return try {
+        GebitesJson.decodeFromString(serializer, bytes.decodeToString())
+    } catch (_: SerializationException) {
+        throw ApiException(400, "bad_json", "Body does not decode")
+    } catch (_: IllegalArgumentException) {
+        throw ApiException(400, "bad_json", "Body does not decode")
     }
 }
 

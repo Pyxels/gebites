@@ -13,7 +13,6 @@ import de.gebites.app.imports.RunImporter
 import de.gebites.app.imports.garmin.GarminSecrets
 import de.gebites.app.imports.garmin.GarminStateStore
 import de.gebites.app.imports.garmin.GarminSync
-import de.gebites.app.imports.garmin.HttpGarminApi
 import de.gebites.app.imports.garmin.KeystoreSecretBox
 import de.gebites.app.imports.garmin.PrefsStringStore
 import de.gebites.app.net.ApiClient
@@ -36,6 +35,7 @@ import de.gebites.app.sync.SyncEngine
 import de.gebites.app.sync.SyncStore
 import de.gebites.app.ui.serverServesTracks
 import de.gebites.app.update.UpdateNotice
+import de.gebites.core.garmin.HttpGarminApi
 import de.gebites.core.landmark.Landmarks
 import de.gebites.core.version.AppVersion
 import kotlinx.coroutines.CompletableDeferred

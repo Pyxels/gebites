@@ -1,4 +1,4 @@
-package de.gebites.app.imports.garmin
+package de.gebites.core.garmin
 
 import de.gebites.core.GebitesJson
 import de.gebites.core.fit.Fit
@@ -28,7 +28,7 @@ class GarminKey(
     override fun hashCode(): Int = value.hashCode()
 }
 
-/** A bearer token from the key exchange, valid until [validUntilMs] (see [GarminSync]); [toString] hides it. */
+/** A bearer token from the key exchange, valid until [validUntilMs] ([GarminRules.validUntil]); [toString] hides it. */
 class GarminToken(
     val value: String,
     val validUntilMs: Long = Long.MAX_VALUE,
@@ -130,7 +130,7 @@ sealed class GarminError(
         what: String,
     ) : GarminError("Garmin unreachable: $what")
 
-    /** Something on this phone failed (the keystore, a bug): counted as a failure, with its backoff. */
+    /** Something on this side failed (the phone's keystore, a bug): counted as a failure, with its backoff. */
     class Local(
         what: String,
     ) : GarminError("Garmin check failed on this phone: $what")
@@ -141,7 +141,10 @@ sealed class GarminError(
     ) : GarminError("Garmin answer unreadable: $what")
 }
 
-/** The Garmin Connect Personal API as gebites uses it. Blocking: call it off the main thread. Errors are [GarminError]s. */
+/**
+ * The Garmin Connect Personal API as gebites uses it, on the phone and on the server. Blocking: call it off the main
+ * thread. Errors are [GarminError]s.
+ */
 interface GarminApi {
     /** Exchanges [key] for a bearer token (its validity is worked out by the caller). */
     fun token(key: GarminKey): GarminToken
@@ -161,7 +164,8 @@ interface GarminApi {
 }
 
 /**
- * [GarminApi] over `HttpURLConnection`. [baseUrl] is [BASE_URL] in the app (HTTPS); tests pass a local server.
+ * [GarminApi] over `HttpURLConnection`. [baseUrl] is [BASE_URL] in the app and the server (HTTPS); tests pass a local
+ * server.
  * Responses are capped: the token at [MAX_TOKEN_BYTES], the list at [MAX_LIST_BYTES], a download at
  * [MAX_DOWNLOAD_BYTES] and its unzipped FIT at [MAX_FIT_BYTES] (counted while inflating).
  */

@@ -136,6 +136,20 @@ in {
       '';
     };
 
+    garmin.secretFile = lib.mkOption {
+      type = lib.types.nullOr lib.types.externalPath;
+      default = null;
+      example = "/run/secrets/gebites-garmin";
+      description = ''
+        File holding the secret that seals players' Garmin keys in the database (make one with
+        `openssl rand -base64 32`, at least 32 characters). Set, the server fetches the Garmin runs of players
+        without the Android app with their own Garmin Personal API key (concept rules 26 to 29); null, the default,
+        keeps that off. It is read through systemd credentials (LoadCredential), so it may be readable by root only.
+        Keep it, and apart from the backups: the database and its backups hold the keys only sealed with it, and
+        with it lost or changed the stored keys no longer open and their players have to add them again.
+      '';
+    };
+
     trustedProxies = lib.mkOption {
       type = lib.types.listOf lib.types.str;
       default = ["127.0.0.1" "::1"];
@@ -266,8 +280,10 @@ in {
             User = "gebites";
             Group = "gebites";
             StateDirectory = "gebites";
-            # The server reads $CREDENTIALS_DIRECTORY/invite-code
-            LoadCredential = "invite-code:${cfg.inviteCodeFile}";
+            # The server reads $CREDENTIALS_DIRECTORY/invite-code (and garmin-secret)
+            LoadCredential =
+              ["invite-code:${cfg.inviteCodeFile}"]
+              ++ lib.optional (cfg.garmin.secretFile != null) "garmin-secret:${cfg.garmin.secretFile}";
             Restart = "on-failure";
             RestartSec = "5s";
             # A refused configuration (78) or a database row it cannot read (65, named in the log) stays refused;

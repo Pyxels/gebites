@@ -2,6 +2,7 @@ package de.gebites.server
 
 import de.gebites.core.version.AppVersion
 import java.io.File
+import java.io.IOException
 
 /** Server settings, read from the environment (no HOCON). */
 data class ServerConfig(
@@ -17,11 +18,14 @@ data class ServerConfig(
     val minAppVersion: String = OLDEST_SUPPORTED_APP,
     /** The built web app, served at `/` when set; null serves the API only. */
     val webDir: String? = null,
+    /** The secret Garmin keys are sealed with (concept rule 29); null: the server does not fetch Garmin runs. */
+    val garminSecret: String? = null,
 ) {
-    // The invite code never shows up in logs
+    // The invite code and the Garmin secret never show up in logs
     override fun toString(): String =
         "ServerConfig(host=$host, port=$port, db=$db, inviteCode=<set>, trustedProxies=$trustedProxies, " +
-            "feedbackDir=$feedbackDir, minAppVersion=$minAppVersion, webDir=$webDir)"
+            "feedbackDir=$feedbackDir, minAppVersion=$minAppVersion, webDir=$webDir, " +
+            "garmin=${if (garminSecret == null) "off" else "on"})"
 
     companion object {
         const val DEFAULT_HOST = "127.0.0.1"
@@ -38,6 +42,17 @@ data class ServerConfig(
          * scores, and older apps would replay the standings without them.
          */
         const val OLDEST_SUPPORTED_APP = "0.5.0"
+
+        /** The shortest Garmin secret accepted: it guards every player's key. */
+        const val MIN_GARMIN_SECRET_LENGTH = 32
+
+        /** The trimmed text of the secret [file]; [IllegalStateException] (a refused setting) when it cannot be read. */
+        private fun readSecret(file: File): String =
+            try {
+                file.readText().trim()
+            } catch (_: IOException) {
+                error("The Garmin secret ${file.path} cannot be read")
+            }
 
         /** A proxy on the same host. */
         val DEFAULT_TRUSTED_PROXIES: Set<String> = setOf("127.0.0.1", "::1").mapNotNull(::canonicalIp).toSet()
@@ -65,6 +80,11 @@ data class ServerConfig(
          *
          * GEBITES_WEB_DIR is the directory of the built web app (its `index.html` and `assets`), served at `/`; unset
          * or blank serves the API only. One that is no directory throws [IllegalStateException].
+         *
+         * The Garmin secret (concept rules 26 to 29) comes from GEBITES_GARMIN_SECRET_FILE, else
+         * $CREDENTIALS_DIRECTORY/garmin-secret (systemd LoadCredential); without one the server does not fetch Garmin
+         * runs. One shorter than [MIN_GARMIN_SECRET_LENGTH] characters (after trimming), or a file that cannot be read,
+         * throws [IllegalStateException].
          */
         fun fromEnv(env: Map<String, String> = System.getenv()): ServerConfig {
             val port = env["GEBITES_PORT"]?.let { it.toIntOrNull() ?: error("GEBITES_PORT is no number: $it") }
@@ -101,6 +121,20 @@ data class ServerConfig(
                 "The invite code has $length characters, at least $MIN_INVITE_CODE_LENGTH are needed so it cannot " +
                     "be guessed; pick a long random one, e.g. `openssl rand -base64 24`"
             }
+            val garminSecret =
+                env["GEBITES_GARMIN_SECRET_FILE"]?.takeIf { it.isNotBlank() }?.let { path ->
+                    File(path).takeIf { it.isFile }?.let(::readSecret)
+                        ?: error("GEBITES_GARMIN_SECRET_FILE is no readable file: $path")
+                } ?: env["CREDENTIALS_DIRECTORY"]
+                    ?.let { File(it, "garmin-secret") }
+                    ?.takeIf { it.isFile }
+                    ?.let(::readSecret)
+            garminSecret?.let {
+                check(it.length >= MIN_GARMIN_SECRET_LENGTH) {
+                    "The Garmin secret has ${it.length} characters, at least $MIN_GARMIN_SECRET_LENGTH are needed; " +
+                        "make one with `openssl rand -base64 32`"
+                }
+            }
             return ServerConfig(
                 host = env["GEBITES_HOST"] ?: DEFAULT_HOST,
                 port = port ?: DEFAULT_PORT,
@@ -110,6 +144,7 @@ data class ServerConfig(
                 feedbackDir = env["GEBITES_FEEDBACK_DIR"]?.takeIf { it.isNotBlank() } ?: defaultFeedbackDir(db),
                 minAppVersion = minAppVersion,
                 webDir = webDir,
+                garminSecret = garminSecret,
             )
         }
     }

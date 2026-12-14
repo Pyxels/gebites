@@ -5,6 +5,8 @@ import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyPermanentlyInvalidatedException
 import android.security.keystore.KeyProperties
 import androidx.core.content.edit
+import de.gebites.core.garmin.GarminKey
+import de.gebites.core.garmin.GarminToken
 import java.security.GeneralSecurityException
 import java.security.KeyStore
 import java.util.Base64

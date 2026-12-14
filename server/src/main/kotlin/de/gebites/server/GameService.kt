@@ -104,6 +104,16 @@ import java.util.UUID
 import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.withLock
 
+/** A call after [GameService.close]: the server is stopping. */
+class ClosedException : IllegalStateException("The game is closed")
+
+/** See [GameService.importSlot]. */
+data class ImportSlot(
+    val id: String,
+    val deletedBefore: Boolean,
+    val live: Boolean,
+)
+
 /** An error the API answers with: HTTP [status] and a stable [code]. */
 class ApiException(
     val status: Int,
@@ -656,6 +666,7 @@ class GameService(
         val trackJson = GebitesJson.encodeToString(pointsSerializer, req.points)
         val track = coords?.let { MatchTrack.of(req.points, req.segmentStarts) }
         return lock.withLock {
+            ensureOpen()
             // The same id may have arrived meanwhile
             existing(player, req.id)?.let { return it }
             checkFresh(req)
@@ -1898,19 +1909,7 @@ class GameService(
     ): GpxPreviewDto {
         val hash = Imports.sha256Hex(bytes)
         val sourceKey = Imports.sourceKey(Imports.KIND_GPX, hash)
-        val (id, deletedBefore, live) =
-            lock.withLock {
-                // The first import not deleted, as the app counts them
-                var n = 0
-                while (true) {
-                    val ref = store.findRunRef(gpxImportId(player, hash, n))
-                    if (ref == null || ref.playerId != player.id || ref.deletedAtMs == null) break
-                    n++
-                }
-                val id = gpxImportId(player, hash, n)
-                val live = store.findRunRef(id)?.let { it.playerId == player.id && it.deletedAtMs == null } == true
-                Triple(id, n > 0 && !live, live)
-            }
+        val (id, deletedBefore, live) = importSlot(player.id, Imports.KIND_GPX, hash)
         if (deletedBefore && !again) return GpxPreviewDto(deletedBefore = true)
 
         fun refused(reason: String) = GpxPreviewDto(refusal = reason, deletedBefore = deletedBefore)
@@ -1952,16 +1951,71 @@ class GameService(
         )
     }
 
-    /** The id of the [n]-th import again of the GPX file [hash] by [player] (0: the first), as the app derives it. */
-    private fun gpxImportId(
-        player: PlayerRow,
-        hash: String,
+    /**
+     * The run id the next import of [source] (of [kind]: a GPX file's hash, a Garmin activity id) by player [playerId]
+     * gets, as the app derives it ([Imports.runId], `#n` after the n-th deletion): the first import not deleted.
+     * [ImportSlot.live] when that run is on the server and not deleted; [ImportSlot.deletedBefore] when an earlier
+     * import was deleted and this one is not live (importing it is importing it again).
+     */
+    fun importSlot(
+        playerId: String,
+        kind: String,
+        source: String,
+    ): ImportSlot =
+        lock.withLock {
+            ensureOpen()
+            var n = 0
+            while (true) {
+                val ref = store.findRunRef(importId(kind, playerId, source, n))
+                if (ref == null || ref.playerId != playerId || ref.deletedAtMs == null) break
+                n++
+            }
+            val id = importId(kind, playerId, source, n)
+            val live = store.findRunRef(id)?.let { it.playerId == playerId && it.deletedAtMs == null } == true
+            ImportSlot(id, n > 0 && !live, live)
+        }
+
+    /** The id of the [n]-th import again of [source] ([kind]) by [playerId] (0: the first), as the app derives it. */
+    private fun importId(
+        kind: String,
+        playerId: String,
+        source: String,
         n: Int,
-    ): String = Imports.runId(Imports.KIND_GPX, player.id, if (n == 0) hash else "$hash#$n")
+    ): String = Imports.runId(kind, playerId, if (n == 0) source else "$source#$n")
+
+    /** The player [id], null when unknown. */
+    fun player(id: String): PlayerRow? = lock.withLock { players[id] }
+
+    /** Player [playerId]'s runs on the server, not deleted, without their tracks (for the duplicate check). */
+    fun liveRuns(playerId: String): List<RunInfo> =
+        lock
+            .withLock {
+                ensureOpen()
+                store.liveRunInfosOf(playerId)
+            }.map(::StoredRunInfo)
+
+    /** [block] on the store, under the lock that serialises every call to it (for the Garmin tables). */
+    fun <T> withStore(block: (Store) -> T): T =
+        lock.withLock {
+            ensureOpen()
+            block(store)
+        }
+
+    /** Set by [close]: later calls on the store fail with [ClosedException], not with SQL errors. */
+    @Volatile
+    private var closed = false
+
+    /** Throws [ClosedException] once [close]d. Call under the lock. */
+    private fun ensureOpen() {
+        if (closed) throw ClosedException()
+    }
 
     /** Closes the store once no call is running. */
     override fun close() {
-        lock.withLock { store.close() }
+        lock.withLock {
+            closed = true
+            store.close()
+        }
     }
 
     private fun existing(

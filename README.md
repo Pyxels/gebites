@@ -408,6 +408,17 @@ feedback report. The tracks go to your gebites server like any import.
 Garmin's Personal API is for your own use with your own data: read Garmin's
 terms when you create the key, and do not share it.
 
+Without the Android app (the web app on an iPhone or a computer), the server
+can fetch your Garmin runs instead, if your host switched that on (see
+Garmin on the server under Hosting). The key then goes to the server: that
+shares it with your host, which Garmin's terms do not allow, and Garmin may
+revoke the key or suspend your API access; the web app says so before it takes
+the key. The server checks every 30 minutes, every hour (the default) or every
+3 hours, and on Check now, and imports as the app does. Your key is in one
+place only: while the server holds it, the app offers no key of its own, and
+while a phone holds one, the server takes none. Removing it in either place
+frees the choice.
+
 ### Notifications
 
 While the app is on screen it syncs every minute; when that fails (offline,
@@ -587,6 +598,35 @@ services.nginx = {
 Players then enter `https://gebites.example.org` on first start. Check the
 server with `curl https://gebites.example.org/health`.
 
+### Garmin on the server
+
+For players without the Android app the server can fetch their Garmin runs
+with their own Garmin Personal API key (concept rules 26 to 29). It is off
+unless you give the server a secret, which seals the keys in the database:
+
+```sh
+openssl rand -base64 32 > /run/secrets/gebites-garmin # or an agenix or sops secret
+```
+
+```nix
+services.gebites.garmin.secretFile = "/run/secrets/gebites-garmin";
+```
+
+The secret (at least 32 characters) is read through systemd credentials, like
+the invite code, so it may be readable by root only. Each key is sealed with
+AES-256-GCM under a key derived from the secret and bound to its player; the
+token Garmin gives for it lives only in memory. Neither is ever logged or sent
+back to a device. Keep the secret: without it (or with another one) the
+stored keys no longer open, their players see that Garmin refused the key and
+have to add it again. A player's key and its state go when they remove it or
+are removed (`gebites-admin remove`). Players who keep their key on their
+Android phone are not affected: that key never reaches the server.
+
+The server checks one player at a time, at each player's interval, and backs
+off on Garmin's rate limits and errors as the app does
+(`journalctl -u gebites | grep Garmin`). Without the module, set
+`GEBITES_GARMIN_SECRET_FILE` (or the systemd credential `garmin-secret`).
+
 ### State and backups
 
 Everything lives in `/var/lib/gebites/gebites.db` (SQLite in WAL mode; the
@@ -625,7 +665,9 @@ Each run (the `gebites-backup` timer; `systemctl start gebites-backup` for one
 now) writes `gebites-<time>.db`, a consistent copy taken with SQLite's
 `VACUUM INTO` while the server runs, and copies new feedback reports to
 `feedback/` (reports removed on the server stay there). Copy the backup
-directory off the machine with your usual backup tool.
+directory off the machine with your usual backup tool. With Garmin on the
+server, the copies hold the players' Garmin keys only sealed: they are of no
+use without the Garmin secret, so keep that apart from the backups.
 
 Without the module, `sqlite3 gebites.db "VACUUM INTO '/path/to/copy.db'"` (or
 `.backup`) is safe while the server runs; run it as the server's user, so
@@ -746,8 +788,10 @@ from the environment: `GEBITES_HOST` (default `127.0.0.1`), `GEBITES_PORT`
 `GEBITES_INVITE_CODE_FILE`, the systemd credential `invite-code` or
 `GEBITES_INVITE_CODE`. `GEBITES_TRUSTED_PROXIES` lists the reverse proxies
 whose X-Forwarded-For is believed (comma-separated, default `127.0.0.1,::1`,
-empty to trust none). `GEBITES_FEEDBACK_DIR` is where feedback reports go
-(default: `feedback` beside the database). `GEBITES_MIN_APP_VERSION` is the
+empty to trust none). `GEBITES_GARMIN_SECRET_FILE` (or the systemd credential
+`garmin-secret`) switches Garmin on the server on (see there).
+`GEBITES_FEEDBACK_DIR` is where feedback reports go (default: `feedback`
+beside the database). `GEBITES_MIN_APP_VERSION` is the
 oldest app version served (`major.minor.patch`, default: the server's own, see
 App updates); another format stops the server at start. `GEBITES_MAX_HEAP`
 is the JVM's largest heap (an `-Xmx` size, default `512m`); out of memory the

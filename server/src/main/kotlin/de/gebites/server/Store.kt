@@ -167,6 +167,11 @@ class Store private constructor(
                 st.setString(1, id)
                 st.executeUpdate()
             }
+            // A signed-out phone can no longer say it gave its Garmin key up
+            connection.prepareStatement("DELETE FROM garmin_phones WHERE device_id = ?").use { st ->
+                st.setString(1, id)
+                st.executeUpdate()
+            }
             connection.prepareStatement("DELETE FROM tokens WHERE token_hash = ?").use { st ->
                 st.setString(1, tokenHash)
                 st.executeUpdate() == 1
@@ -586,10 +591,17 @@ class Store private constructor(
         check(changed == 1) { "no player $id" }
     }
 
-    /** Deletes every token and pairing code of player [playerId]; returns how many tokens there were. */
+    /**
+     * Deletes every token and pairing code of player [playerId], and what their phones said about a Garmin key; returns
+     * how many tokens there were.
+     */
     fun deleteTokens(playerId: String): Int =
         transaction {
             connection.prepareStatement("DELETE FROM pairings WHERE player_id = ?").use { st ->
+                st.setString(1, playerId)
+                st.executeUpdate()
+            }
+            connection.prepareStatement("DELETE FROM garmin_phones WHERE player_id = ?").use { st ->
                 st.setString(1, playerId)
                 st.executeUpdate()
             }
@@ -776,6 +788,89 @@ class Store private constructor(
             insertTokenRow(token)
         }
 
+    /** Every Garmin key on the server, sealed, with its interval and check state. */
+    fun loadGarminKeys(): List<GarminKeyRow> =
+        query("SELECT player_id, sealed_key, interval_minutes, added_at, state_json FROM garmin_keys") {
+            GarminKeyRow(it.getString(1), it.getString(2), it.getInt(3), it.getLong(4), it.getString(5))
+        }
+
+    /** Stores [row], in place of the player's earlier key. */
+    fun putGarminKey(row: GarminKeyRow) {
+        connection
+            .prepareStatement(
+                "INSERT OR REPLACE INTO garmin_keys(player_id, sealed_key, interval_minutes, added_at, state_json) " +
+                    "VALUES (?, ?, ?, ?, ?)",
+            ).use { st ->
+                st.setString(1, row.playerId)
+                st.setString(2, row.sealedKey)
+                st.setInt(3, row.intervalMinutes)
+                st.setLong(4, row.addedAtMs)
+                st.setString(5, row.stateJson)
+                st.executeUpdate()
+            }
+    }
+
+    /** Sets the interval and the check state of player [playerId]'s key; nothing without a key. */
+    fun updateGarminKey(
+        playerId: String,
+        intervalMinutes: Int,
+        stateJson: String,
+    ) {
+        connection
+            .prepareStatement("UPDATE garmin_keys SET interval_minutes = ?, state_json = ? WHERE player_id = ?")
+            .use { st ->
+                st.setInt(1, intervalMinutes)
+                st.setString(2, stateJson)
+                st.setString(3, playerId)
+                st.executeUpdate()
+            }
+    }
+
+    /** Deletes player [playerId]'s key and its check state; returns whether there was one. */
+    fun deleteGarminKey(playerId: String): Boolean =
+        connection.prepareStatement("DELETE FROM garmin_keys WHERE player_id = ?").use { st ->
+            st.setString(1, playerId)
+            st.executeUpdate() == 1
+        }
+
+    /** The devices of player [playerId] that said they hold a Garmin key of their own. */
+    fun garminPhones(playerId: String): Set<String> =
+        connection.prepareStatement("SELECT device_id FROM garmin_phones WHERE player_id = ?").use { st ->
+            st.setString(1, playerId)
+            st.executeQuery().use { rs -> buildSet { while (rs.next()) add(rs.getString(1)) } }
+        }
+
+    /** Notes whether device [deviceId] of player [playerId] holds a Garmin key, as it said at [atMs]. */
+    fun setGarminPhone(
+        playerId: String,
+        deviceId: String,
+        holds: Boolean,
+        atMs: Long,
+    ) {
+        val sql =
+            if (holds) {
+                "INSERT OR REPLACE INTO garmin_phones(player_id, device_id, at) VALUES (?, ?, ?)"
+            } else {
+                "DELETE FROM garmin_phones WHERE player_id = ? AND device_id = ?"
+            }
+        connection.prepareStatement(sql).use { st ->
+            st.setString(1, playerId)
+            st.setString(2, deviceId)
+            if (holds) st.setLong(3, atMs)
+            st.executeUpdate()
+        }
+    }
+
+    /** Deletes all Garmin data of player [playerId]: the key on the server, its state, what their phones said. */
+    fun deleteGarminOf(playerId: String): Unit =
+        transaction {
+            deleteGarminKey(playerId)
+            connection.prepareStatement("DELETE FROM garmin_phones WHERE player_id = ?").use { st ->
+                st.setString(1, playerId)
+                st.executeUpdate()
+            }
+        }
+
     /** For tests and checks: one integer PRAGMA or query value. */
     internal fun scalar(sql: String): String =
         connection.createStatement().use { st ->
@@ -893,7 +988,7 @@ class Store private constructor(
     }
 
     companion object {
-        const val SCHEMA_VERSION = 10
+        const val SCHEMA_VERSION = 11
 
         private val log = LoggerFactory.getLogger(Store::class.java)
 
@@ -990,6 +1085,24 @@ class Store private constructor(
         /** One own claim and one closing claim per run at most; also the backstop for two closes at once. */
         private const val CLAIMS_ONE_PER_RUN = "CREATE UNIQUE INDEX claims_one_per_run ON claims(run_id, closing)"
 
+        /**
+         * Garmin on the server (concept rules 26 to 29): a player's Garmin key sealed with the host's secret
+         * (`GarminVault`; never in the clear), the interval of the checks and their state as JSON (`GarminCheckState`:
+         * last check, status, backoff, the activities of the last 7 days); and the devices that said they hold a key
+         * of their own, which keeps the server from taking one.
+         */
+        private val GARMIN =
+            listOf(
+                """
+                CREATE TABLE garmin_keys(player_id TEXT PRIMARY KEY REFERENCES players(id), sealed_key TEXT NOT NULL,
+                  interval_minutes INTEGER NOT NULL, added_at INTEGER NOT NULL, state_json TEXT NOT NULL)
+                """.trimIndent(),
+                """
+                CREATE TABLE garmin_phones(player_id TEXT NOT NULL REFERENCES players(id), device_id TEXT NOT NULL,
+                  at INTEGER NOT NULL, PRIMARY KEY(player_id, device_id))
+                """.trimIndent(),
+            )
+
         /** The statements that take the schema from version k to k + 1. */
         private val MIGRATIONS =
             mapOf(
@@ -1051,6 +1164,8 @@ class Store private constructor(
                         "ALTER TABLE tokens ADD COLUMN last_seen_at INTEGER",
                         "UPDATE tokens SET id = lower(hex(randomblob($DEVICE_ID_BYTES)))",
                     ) + DEVICES,
+                // Garmin on the server: keys sealed with the host's secret, and the phones that hold one
+                10 to GARMIN,
             )
 
         private val SCHEMA =
@@ -1074,7 +1189,7 @@ class Store private constructor(
                 CLAIMS_ONE_PER_RUN,
                 LINK_EVENTS,
                 HANDOVERS,
-            ) + JOIN_REQUESTS + LANDMARKS + DEVICES
+            ) + JOIN_REQUESTS + LANDMARKS + DEVICES + GARMIN
 
         /** Opens (or creates) the database at [path] in WAL mode and brings its schema up to date. */
         fun open(path: String): Store {
@@ -1099,6 +1214,20 @@ class Store private constructor(
             }
         }
     }
+}
+
+/**
+ * A player's Garmin key on the server: [sealedKey] as `GarminVault` sealed it, the interval of the checks and their
+ * state ([stateJson], a `GarminCheckState`).
+ */
+data class GarminKeyRow(
+    val playerId: String,
+    val sealedKey: String,
+    val intervalMinutes: Int,
+    val addedAtMs: Long,
+    val stateJson: String,
+) {
+    override fun toString(): String = "GarminKeyRow(playerId=$playerId, sealedKey=<sealed>, interval=$intervalMinutes)"
 }
 
 /** A join request as stored (see `JoinRequestDto`); [decidedAtMs] once it is no longer open. */

@@ -43,6 +43,7 @@ class StoreTest {
             store.insertPlayer(player, token("hash"))
             store.execute("DROP TABLE handovers")
             dropLandmarks(store)
+            dropGarmin(store)
             dropDevices(store)
             store.execute("PRAGMA user_version = 6")
         }
@@ -358,6 +359,7 @@ class StoreTest {
             store.execute("ALTER TABLE runs DROP COLUMN deleted_at")
             store.execute("DROP TABLE handovers")
             dropLandmarks(store)
+            dropGarmin(store)
             dropDevices(store)
             store.execute("PRAGMA user_version = 4")
         }
@@ -367,6 +369,56 @@ class StoreTest {
             assertEquals(1, store.loadClaims().size)
             store.insertJoinRequest(JoinRequestRow("q1", "p1", 1, "p1", 1, 10, "open"))
             assertEquals("1", store.scalar("SELECT count(*) FROM join_requests"))
+        }
+    }
+
+    /** Back before version 11: no Garmin keys on the server. */
+    private fun dropGarmin(store: Store) {
+        store.execute("DROP TABLE garmin_keys")
+        store.execute("DROP TABLE garmin_phones")
+    }
+
+    @Test
+    fun version10IsMigrated() {
+        Store.open(path).use { store ->
+            store.insertPlayer(player, token("hash"))
+            dropGarmin(store)
+            store.execute("PRAGMA user_version = 10")
+        }
+        Store.open(path).use { store ->
+            assertEquals("${Store.SCHEMA_VERSION}", store.scalar("PRAGMA user_version"))
+            assertEquals(emptyList(), store.loadGarminKeys())
+            store.putGarminKey(GarminKeyRow("p1", "sealed", 60, 5, "{}"))
+            assertEquals(listOf(GarminKeyRow("p1", "sealed", 60, 5, "{}")), store.loadGarminKeys())
+        }
+        assertTrue(Store.migrationCopy(path, 10).isFile)
+    }
+
+    @Test
+    fun garminKeysAndPhonesAreStoredAndGoWithThePlayer() {
+        Store.open(path).use { store ->
+            store.insertPlayer(player, token("hash"))
+            store.insertToken(token("hash2"))
+            store.insertPlayer(PlayerRow("p2", "Bob", 1, 2), token("hash3", "p2"))
+            store.putGarminKey(GarminKeyRow("p1", "sealed", 60, 5, "{}"))
+            store.putGarminKey(GarminKeyRow("p1", "sealed2", 30, 6, "{}"))
+            store.updateGarminKey("p1", 180, """{"failures":1}""")
+            assertEquals(listOf(GarminKeyRow("p1", "sealed2", 180, 6, """{"failures":1}""")), store.loadGarminKeys())
+            assertFalse("sealed2" in store.loadGarminKeys().single().toString())
+            store.setGarminPhone("p2", "d-hash3", holds = true, atMs = 7)
+            store.setGarminPhone("p1", "d-hash", holds = true, atMs = 7)
+            store.setGarminPhone("p1", "d-hash2", holds = true, atMs = 7)
+            store.setGarminPhone("p1", "d-hash", holds = false, atMs = 8)
+            assertEquals(setOf("d-hash2"), store.garminPhones("p1"))
+            // A device signed out says nothing any more
+            store.deleteToken("hash2")
+            assertEquals(emptySet(), store.garminPhones("p1"))
+            store.deleteTokens("p2")
+            assertEquals(emptySet(), store.garminPhones("p2"))
+            store.setGarminPhone("p1", "d-hash", holds = true, atMs = 9)
+            store.deleteGarminOf("p1")
+            assertEquals(emptyList(), store.loadGarminKeys())
+            assertEquals(emptySet(), store.garminPhones("p1"))
         }
     }
 
@@ -385,6 +437,7 @@ class StoreTest {
             store.insertPlayer(player, token("hash"))
             store.insertToken(token("hash2"))
             store.insertPlayer(PlayerRow("p2", "Bob", 1, 2), token("hash3", "p2"))
+            dropGarmin(store)
             dropDevices(store)
             store.execute("PRAGMA user_version = 9")
         }
@@ -462,6 +515,7 @@ class StoreTest {
         Store.open(path).use { store ->
             store.insertPlayer(player, token("hash"))
             dropLandmarks(store)
+            dropGarmin(store)
             dropDevices(store)
             store.execute("PRAGMA user_version = 7")
         }
@@ -500,6 +554,7 @@ class StoreTest {
             store.execute("ALTER TABLE claims_v8 RENAME TO claims")
             store.execute("UPDATE sqlite_sequence SET seq = 10 WHERE name = 'claims'")
             store.execute("PRAGMA foreign_keys=ON")
+            dropGarmin(store)
             dropDevices(store)
             store.execute("PRAGMA user_version = 8")
         }
@@ -578,6 +633,7 @@ class StoreTest {
             store.execute("ALTER TABLE runs DROP COLUMN deleted_at")
             store.execute("DROP TABLE handovers")
             dropLandmarks(store)
+            dropGarmin(store)
             dropDevices(store)
             store.execute("PRAGMA user_version = 5")
         }
