@@ -573,14 +573,14 @@ Web milestones:
     leaves thin strips next to older land. After each claim, land left
     narrower than 30 m between its edge and older land of the same runner
     or group goes to the claim (for a joint run, to its shared land, as do
-    strips of a runner's own extra land under 30 m), and land of other
+    strips of a runner's own extra land under 30 m next to it), and land of other
     players left narrower than 20 m goes to the claim too. Only strips the
     claim makes move: land that was already that narrow before stays with
     its holder. Moved land counts as taken (rule 32) and is fresh for aging
     (rule 30), and it is shown and scored like the rest of the claim.
 
-Phone and server count aging, both bonuses and the strips with the same code
-(rule 20).
+Phone and server count aging, both bonuses and the strips with
+the same code (rule 20).
 Since older apps would count differently, the app version that brings them
 is the oldest one the server serves (rule 17).
 
