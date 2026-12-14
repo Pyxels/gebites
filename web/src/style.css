@@ -1388,6 +1388,125 @@ button:disabled {
   box-shadow: 0 2px 0 var(--shadow);
 }
 
+/* Garmin on the server: the settings section, the key sheet and the Import card's rows */
+
+.garmin-status {
+  font-weight: 700;
+}
+
+.field-label {
+  font-weight: 800;
+  font-size: 14px;
+}
+
+.switch-wrap {
+  flex-wrap: wrap;
+  border-radius: 22px;
+}
+
+.notice-box {
+  border-left: 4px solid var(--primary);
+  background: var(--ground);
+  border-radius: 14px;
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+}
+
+.notice-box p {
+  margin: 0;
+}
+
+.check-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 48px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.check-row input {
+  width: 22px;
+  height: 22px;
+  flex: none;
+  accent-color: var(--primary);
+}
+
+.garmin-key p {
+  margin: 0;
+}
+
+.garmin-form {
+  display: contents;
+}
+
+.field > .key-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: inherit;
+  font-size: inherit;
+}
+
+.field .key-row input {
+  flex: 1;
+  min-width: 0;
+}
+
+/* The key shows as dots without being a password field (which browsers offer to save) */
+.key-hidden {
+  -webkit-text-security: disc;
+}
+
+.garmin-actions {
+  justify-content: flex-start;
+}
+
+.garmin-rows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.garmin-row {
+  background: var(--ground);
+  border-radius: 14px;
+  padding: 10px 14px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+}
+
+.garmin-row-main {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 36px;
+  background: none;
+  border: none;
+  padding: 0;
+  text-align: left;
+  color: var(--ink);
+}
+
+.garmin-outcome {
+  font-weight: 700;
+}
+
+.compact-button {
+  min-height: 40px;
+  padding: 0 18px;
+  font-size: 15px;
+}
+
 /* With a mouse: hover states, a visible focus for the keyboard; the drop hint only where files can be dropped */
 
 .drop-hint {

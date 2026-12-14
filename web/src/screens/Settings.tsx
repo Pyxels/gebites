@@ -6,10 +6,15 @@ import { clearAccount, savePlayer } from "../storage";
 import type { DeviceDto, PlayerDto } from "../types";
 import type { World } from "../world";
 import { AddDeviceSheet, DevicesCard, SignOutDeviceSheet, type DevicesState } from "./Devices";
+import { GarminSettings, useGarmin } from "./Garmin";
 
-/** Your name and colour, your devices, How it works, version and map data, and signing this device out. */
+/**
+ * Your name and colour, your devices, Garmin on the server, How it works, version and map data, and signing this
+ * device out.
+ */
 export function Settings({
   world,
+  active = true,
   onBack,
   onHowItWorks,
   onMyRuns,
@@ -17,6 +22,8 @@ export function Settings({
   onLeft,
 }: {
   world: World;
+  /** The screen shows (not hidden under one opened from it): the Garmin section asks the server only then. */
+  active?: boolean;
   onBack: () => void;
   onHowItWorks: () => void;
   onMyRuns: () => void;
@@ -33,6 +40,7 @@ export function Settings({
   const [adding, setAdding] = useState(false);
   const [revoking, setRevoking] = useState<DeviceDto | null>(null);
   const [leaving, setLeaving] = useState(false);
+  const garmin = useGarmin(active, world.changed);
 
   const loadDevices = () => {
     setDevices({ kind: "loading" });
@@ -93,6 +101,8 @@ export function Settings({
 
       <h2 class="section-heading">Devices</h2>
       <DevicesCard state={devices} onRetry={loadDevices} onSignOut={setRevoking} onAdd={() => setAdding(true)} />
+
+      <GarminSettings garmin={garmin} />
 
       <h2 class="section-heading">Runs</h2>
       <section class="card list">
@@ -187,6 +197,8 @@ export function Settings({
             setRevoking(null);
             if (left) setDevices({ kind: "loaded", devices: left });
             else loadDevices();
+            // A phone signed out takes its Garmin key's place with it
+            void garmin.load();
           }}
         />
       ) : null}

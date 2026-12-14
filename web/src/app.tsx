@@ -183,6 +183,7 @@ function Game({
         return (
           <Settings
             world={world}
+            active={s === screen}
             onBack={back}
             onHowItWorks={() => open("howto")}
             onMyRuns={() => open("myruns")}
@@ -201,7 +202,9 @@ function Game({
             dropped={dropped}
             onDroppedTaken={() => setDropped(null)}
             onBack={home}
+            active={s === screen}
             onImported={() => void world.refresh()}
+            onChanged={world.changed}
             onOpenRun={openRun}
           />
         );

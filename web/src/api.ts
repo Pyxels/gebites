@@ -7,6 +7,8 @@ import type {
   DeleteRunResult,
   DeviceDto,
   ErrorDto,
+  GarminKeyRequest,
+  GarminStateDto,
   GpxPreviewDto,
   HistoryDto,
   HistoryFrameDto,
@@ -250,4 +252,16 @@ export const api = {
   landmarks: () => json<LandmarkDto[]>("/landmarks"),
   propose: (p: LandmarkProposal) => json<LandmarkDto>("/landmarks", { json: p }),
   vote: (id: string, yes: boolean) => json<LandmarkDto>(`/landmarks/${encodeURIComponent(id)}/vote`, { json: { yes } }),
+  /** Garmin on the server: whether the host offers it, where my key is, and its state. The key never comes back. */
+  garmin: () => json<GarminStateDto>("/me/garmin"),
+  /** Puts my key on the server; the first check runs in the background (the answer says `checking`). */
+  garminAddKey: (req: GarminKeyRequest) => json<GarminStateDto>("/me/garmin/key", { json: req }),
+  garminInterval: (intervalMinutes: number) =>
+    json<GarminStateDto>("/me/garmin/interval", { json: { intervalMinutes } }),
+  /** Check now: answers at once, the check runs in the background. */
+  garminCheck: () => json<GarminStateDto>("/me/garmin/check", { method: "POST" }),
+  garminRemove: () => json<GarminStateDto>("/me/garmin/remove", { method: "POST" }),
+  /** Import anyway on a skipped activity, or with [again] Import again on one whose run I deleted. */
+  garminImport: (activityId: number, again = false) =>
+    json<UploadResult>(`/me/garmin/import/${activityId}${again ? "?again=true" : ""}`, { method: "POST" }),
 };

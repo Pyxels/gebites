@@ -519,3 +519,102 @@ export interface StandingsGraphDto {
   points?: SeasonGraphDto;
   land?: SeasonGraphDto;
 }
+
+/*
+ * Garmin on the server (concept rules 26 to 29, `GarminDto`): the server fetches the runs of a player who hands it
+ * their Garmin Personal API key, if the host switched it on. The key is in one place only: on a phone or the server.
+ */
+
+/** Where my Garmin key is (`GarminPlace`). */
+export const GarminPlace = {
+  NONE: "none",
+  PHONE: "phone",
+  SERVER: "server",
+} as const;
+
+/** How often the server checks Garmin, in minutes (`GarminIntervals`). */
+export const GarminIntervals = {
+  ALLOWED: [30, 60, 180] as readonly number[],
+  DEFAULT: 60,
+  /** Check now is taken at most this often (ms); more often is 429 `too_soon`. */
+  CHECK_NOW_MIN_GAP_MS: 5 * 60_000,
+} as const;
+
+/** How the last server check went (`GarminCheckStatus`). */
+export const GarminCheckStatus = {
+  NOT_CHECKED: "not_checked",
+  OK: "ok",
+  /** Garmin refused the key: no checks until a new key is added. */
+  KEY_REJECTED: "key_rejected",
+  RATE_LIMITED: "rate_limited",
+  /** Garmin could not be reached or answered with an error. */
+  FAILING: "failing",
+} as const;
+
+/** What became of an activity (`GarminOutcomes`). */
+export const GarminOutcomes = {
+  IMPORTED: "imported",
+  /** Faster than running: listed with Import anyway. */
+  SKIPPED_FAST: "skipped_fast",
+  /** One of my runs covers at least half of it: listed with Import anyway. */
+  SKIPPED_DUPLICATE: "skipped_duplicate",
+  NO_GPS: "no_gps",
+  STALE: "stale",
+  UNREADABLE: "unreadable",
+  NOT_IMPORTABLE: "not_importable",
+  /** I deleted its run: only imported again by hand (Import again). */
+  DELETED: "deleted",
+} as const;
+
+/** An activity of the last two days the server looked at: [runId] once imported; [kmh] and [overlapRunId] when skipped. */
+export interface GarminActivityDto {
+  id: number;
+  startMs: number;
+  endMs: number;
+  typeKey: string;
+  outcome: string;
+  runId?: string;
+  distanceM?: number;
+  kmh?: number;
+  overlapRunId?: string;
+  /** Until when Import anyway (skipped) or Import again (deleted) can still claim. */
+  importUntilMs?: number;
+}
+
+/** `GET /api/v1/me/garmin`: whether the host offers it, where my key is, and with the key on the server its state. */
+export interface GarminStateDto {
+  offered: boolean;
+  place?: string;
+  intervalMinutes?: number;
+  status?: string;
+  lastCheckedMs?: number;
+  nextCheckMs?: number;
+  activities?: GarminActivityDto[];
+  /** A check was asked for or is under way: ask again shortly for its outcome. */
+  checking?: boolean;
+}
+
+/** `POST /api/v1/me/garmin/key`: [acceptedTerms] after the notices of rule 27 were shown and accepted. */
+export interface GarminKeyRequest {
+  key: string;
+  acceptedTerms: boolean;
+  intervalMinutes: number;
+}
+
+/** The error codes of the Garmin routes (`GarminErrors`); 503 `unavailable` while the server stops. */
+export const GarminErrors = {
+  OFF: "garmin_off",
+  ON_PHONE: "garmin_on_phone",
+  ON_SERVER: "garmin_on_server",
+  TERMS: "terms_not_accepted",
+  BAD_KEY: "bad_key",
+  KEY_REJECTED: "key_rejected",
+  BAD_INTERVAL: "bad_interval",
+  TOO_SOON: "too_soon",
+  NO_KEY: "no_key",
+  NO_ACTIVITY: "no_activity",
+  TOO_OLD: "too_old",
+  NOT_IMPORTABLE: "not_importable",
+  FAILED: "garmin_failed",
+  BUSY: "garmin_busy",
+} as const;

@@ -4,6 +4,7 @@ import { Icon, Screen } from "../components";
 import { formatDuration, formatHa, formatKm, formatRunTime, joinNames } from "../format";
 import type { Owners } from "../owners";
 import { GpxRefusals, type GpxPreviewDto, type UploadResult } from "../types";
+import { GarminCard, useGarmin } from "./Garmin";
 
 /** The app's texts (strings.xml, import_error_* and stale_import) for the server's GPX refusals. */
 export function gpxRefusalText(code: string): string {
@@ -83,20 +84,27 @@ export function ImportScreen({
   owners,
   dropped = null,
   onDroppedTaken = () => {},
+  active = true,
   onBack,
   onImported,
+  onChanged = onImported,
   onOpenRun,
 }: {
   owners: Owners;
   dropped?: DroppedFile | null;
   onDroppedTaken?: () => void;
+  /** The screen shows (not hidden under a run's detail): the Garmin card asks the server only then. */
+  active?: boolean;
   onBack: () => void;
   onImported: () => void;
+  /** Runs came in by Garmin (by hand, or a check that ended): the map and the story views follow. */
+  onChanged?: () => void;
   /** The run's detail, from its summary. */
   onOpenRun: (runId: string) => void;
 }) {
   const [step, setStep] = useState<Step>({ kind: "choose", error: null });
   const input = useRef<HTMLInputElement>(null);
+  const garmin = useGarmin(active && step.kind !== "summary", onChanged);
 
   const upload = async (preview: GpxPreviewDto) => {
     setStep({ kind: "working" });
@@ -216,6 +224,18 @@ export function ImportScreen({
           </p>
         ) : null}
       </section>
+      <GarminCard
+        garmin={garmin}
+        disabled={step.kind === "working"}
+        onOpenRun={onOpenRun}
+        onImported={(a, result) => {
+          onChanged();
+          setStep({
+            kind: "summary",
+            summary: { preview: { distanceM: a.distanceM, durationMs: Math.max(0, a.endMs - a.startMs) }, result },
+          });
+        }}
+      />
     </Screen>
   );
 }
@@ -243,9 +263,13 @@ function RunSummary({
   const allYours = claimed && gained < ALREADY_OWNED_MIN_M2 && already >= ALREADY_OWNED_MIN_M2;
   const taken = Object.entries(result.takenFrom ?? {}).sort((a, b) => b[1] - a[1]);
   const shared = result.sharedWith ?? [];
-  const stats = `${formatKm(preview.distanceM ?? 0)} km · ${formatDuration(preview.durationMs ?? 0)} · ${loops} ${
-    loops === 1 ? "loop" : "loops"
-  }`;
+  const stats = [
+    preview.distanceM != null ? `${formatKm(preview.distanceM)} km` : null,
+    formatDuration(preview.durationMs ?? 0),
+    `${loops} ${loops === 1 ? "loop" : "loops"}`,
+  ]
+    .filter((x) => x != null)
+    .join(" · ");
   return (
     <Screen title="Run imported" onBack={onDone}>
       <section class="summary">

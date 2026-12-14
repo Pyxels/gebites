@@ -24,6 +24,7 @@ import type {
   StandingsDto,
   UploadResult,
   GpxPreviewDto,
+  GarminActivityDto,
 } from "../types";
 
 const HOUR = 3_600_000;
@@ -163,6 +164,35 @@ export function uploadResult(): UploadResult {
     takenFrom: { "p-tom": 9_800, "p-lena": 1_200 },
     acceptedAtMs: Date.now(),
   };
+}
+
+/**
+ * What a Garmin check on the server found in the last two days: an imported run (run-1, 3 hours ago), a ride and a
+ * walk my run-1 covers (Import anyway), a run I deleted (Import again), one without GPS and a skip grown too old.
+ */
+export function garminActivities(now: number): GarminActivityDto[] {
+  const until = (endMs: number) => (now - endMs < DAY ? endMs + DAY : undefined);
+  const a = (
+    id: number,
+    agoMs: number,
+    minutes: number,
+    typeKey: string,
+    outcome: string,
+    more: Partial<GarminActivityDto> = {},
+  ): GarminActivityDto => {
+    const startMs = now - agoMs;
+    const endMs = startMs + minutes * 60_000;
+    const canImport = outcome === "skipped_fast" || outcome === "skipped_duplicate" || outcome === "deleted";
+    return { id, startMs, endMs, typeKey, outcome, importUntilMs: canImport ? until(endMs) : undefined, ...more };
+  };
+  return [
+    a(1005, HOUR, 48, "running", "skipped_fast", { kmh: 24, distanceM: 19_200 }),
+    a(1004, 3 * HOUR, 42, "running", "imported", { runId: "run-1", distanceM: 6_400 }),
+    a(1003, 3 * HOUR + 5 * 60_000, 30, "walking", "skipped_duplicate", { overlapRunId: "run-1", distanceM: 2_300 }),
+    a(1002, 9 * HOUR, 55, "trail_running", "deleted", { distanceM: 8_100 }),
+    a(1001, 20 * HOUR, 35, "treadmill_running", "no_gps"),
+    a(1000, 30 * HOUR, 90, "hiking", "stale", { distanceM: 11_300 }),
+  ].sort((x, y) => y.startMs - x.startMs);
 }
 
 /** My devices: this browser (named from its user agent), a phone used lately and a tablet never seen since. */

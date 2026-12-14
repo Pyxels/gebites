@@ -3,10 +3,14 @@
 // remembers deletions, a loop closed by hand (run-1), a dispute and join requests until the dev server restarts.
 // Joining takes the invite code "dev-invite"; "I already play" any code "Add a device" made, or "devpair2" ("zzzzzzzz"
 // answers rate_limited).
+// Garmin: any key goes on the server and its first check finds a few activities a few seconds later. Keys "rejected"
+// (Garmin refuses it), "phone" (a phone holds a key: signing out the Pixel 8 frees it), and "expired", "busy" or
+// "failing" (the first check ends so) show the other states.
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { Plugin } from "vite";
 import {
   claimOf,
+  garminActivities,
   currentSeasonKey,
   history,
   historyFrame,
@@ -27,6 +31,7 @@ import {
   uploadResult,
 } from "./src/dev/fixtures.ts";
 import { deviceLabel, normalizeCode } from "./src/device.ts";
+import type { GarminActivityDto, GarminKeyRequest, GarminStateDto } from "./src/types";
 import type { DeviceDto, JoinProposal, JoinRequestDto, LandmarkDto, LandmarkProposal, PairRequest } from "./src/types";
 
 function body(req: IncomingMessage): Promise<string> {
@@ -45,6 +50,45 @@ export function mockApi(): Plugin {
   // Deleted runs, a loop closed by hand, disputes and join requests
   const world = mockWorld(now);
   const codes = new Map<string, number>([["devpair2", Number.MAX_SAFE_INTEGER]]);
+  // Garmin on the server: where my key is, and what the server's checks found
+  const garmin = {
+    place: "none",
+    intervalMinutes: 60,
+    status: "not_checked",
+    lastCheckedMs: undefined as number | undefined,
+    checkingUntil: 0,
+    /** How the check under way ends. */
+    ends: "ok",
+    activities: [] as GarminActivityDto[],
+  };
+  const garminState = (): GarminStateDto => {
+    const t = Date.now();
+    if (garmin.checkingUntil && garmin.checkingUntil <= t) {
+      garmin.checkingUntil = 0;
+      garmin.status = garmin.ends;
+      garmin.lastCheckedMs = t;
+      if (garmin.ends === "ok" && !garmin.activities.length) {
+        garmin.activities = garminActivities(t);
+        version++;
+      }
+    }
+    if (garmin.place !== "server") return { offered: true, place: garmin.place };
+    const last = garmin.lastCheckedMs;
+    return {
+      offered: true,
+      place: "server",
+      intervalMinutes: garmin.intervalMinutes,
+      status: garmin.status,
+      lastCheckedMs: last,
+      nextCheckMs: garmin.status === "key_rejected" ? undefined : (last ?? t) + garmin.intervalMinutes * 60_000,
+      activities: garmin.activities,
+      checking: garmin.checkingUntil > 0 || undefined,
+    };
+  };
+  const garminCheck = (ends = "ok") => {
+    garmin.checkingUntil = Date.now() + 4_000;
+    garmin.ends = ends;
+  };
   return {
     name: "gebites-mock-api",
     configureServer(server) {
@@ -193,6 +237,65 @@ export function mockApi(): Plugin {
           devices ??= initialDevices(now, deviceLabel(req.headers["user-agent"] ?? ""));
         }
         if (path === "/me/devices") return send(200, devices);
+        if (path === "/me/garmin") return send(200, garminState());
+        if (path === "/me/garmin/key" && req.method === "POST") {
+          const k = JSON.parse(await body(req)) as GarminKeyRequest;
+          if (!k.acceptedTerms) return send(400, { code: "terms_not_accepted", message: "Accept the notices" });
+          if (![30, 60, 180].includes(k.intervalMinutes)) return send(400, { code: "bad_interval", message: "No" });
+          if (!/^[\x21-\x7e]{1,4096}$/.test(k.key)) return send(400, { code: "bad_key", message: "No key" });
+          if (k.key === "rejected") return send(422, { code: "key_rejected", message: "Garmin refused this key" });
+          if (k.key === "phone" || garmin.place === "phone") {
+            garmin.place = "phone";
+            return send(409, { code: "garmin_on_phone", message: "Your Garmin key is on your phone" });
+          }
+          garmin.place = "server";
+          garmin.intervalMinutes = k.intervalMinutes;
+          garmin.status = "not_checked";
+          garmin.lastCheckedMs = undefined;
+          const ends = { expired: "key_rejected", busy: "rate_limited", failing: "failing" }[k.key] ?? "ok";
+          garminCheck(ends);
+          return send(200, garminState());
+        }
+        if (path.startsWith("/me/garmin/") && garmin.place !== "server" && path !== "/me/garmin/remove") {
+          return send(409, { code: "no_key", message: "No Garmin key on the server" });
+        }
+        if (path === "/me/garmin/interval" && req.method === "POST") {
+          const { intervalMinutes } = JSON.parse(await body(req)) as { intervalMinutes: number };
+          if (![30, 60, 180].includes(intervalMinutes)) return send(400, { code: "bad_interval", message: "No" });
+          garmin.intervalMinutes = intervalMinutes;
+          return send(200, garminState());
+        }
+        if (path === "/me/garmin/check" && req.method === "POST") {
+          const state = garminState();
+          const last = garmin.lastCheckedMs;
+          if (last != null && Date.now() - last < 5 * 60_000) {
+            return send(429, { code: "too_soon", message: "Garmin was checked a moment ago" });
+          }
+          if (!state.checking && garmin.status !== "key_rejected") garminCheck();
+          return send(200, garminState());
+        }
+        if (path === "/me/garmin/remove" && req.method === "POST") {
+          if (garmin.place === "server") garmin.place = "none";
+          garmin.activities = [];
+          garmin.checkingUntil = 0;
+          return send(200, garminState());
+        }
+        const garminImport = /^\/me\/garmin\/import\/(\d+)$/.exec(path);
+        if (garminImport && req.method === "POST") {
+          const again = url.searchParams.get("again") === "true";
+          const a = garmin.activities.find((x) => x.id === Number(garminImport[1]));
+          const allowed = again ? a?.outcome === "deleted" : a?.outcome.startsWith("skipped_");
+          if (!a || !allowed) return send(404, { code: "no_activity", message: "No such activity to import" });
+          if ((a.importUntilMs ?? 0) <= Date.now()) {
+            return send(409, { code: "too_old", message: "Imported runs must have ended in the last 24 hours" });
+          }
+          const result = { ...uploadResult(), runId: `run-garmin-${a.id}` };
+          garmin.activities = garmin.activities.map((x) =>
+            x.id === a.id ? { ...x, outcome: "imported", runId: result.runId, importUntilMs: undefined } : x,
+          );
+          version++;
+          return send(200, result);
+        }
         const revoke = /^\/me\/devices\/([^/]+)\/revoke$/.exec(path);
         if (revoke && req.method === "POST") {
           const id = decodeURIComponent(revoke[1]!);
@@ -201,6 +304,8 @@ export function mockApi(): Plugin {
           const answer = devices;
           // Signed out here: the next start shows a fresh list again
           if (id === "d-this") devices = null;
+          // The phone that held a Garmin key is gone
+          if (id === "d-pixel" && garmin.place === "phone") garmin.place = "none";
           return send(200, answer);
         }
         if (path === "/me/pairing" && req.method === "POST") {
