@@ -238,3 +238,284 @@ export const GpxRefusals = {
   OUT_OF_RANGE: "out_of_range",
   TOO_LONG: "too_long",
 } as const;
+
+// The stories (core/src/main/kotlin/de/gebites/core/api/StoryDto.kt): land story, player view, run detail, history
+// and the leaderboard's graph, worked out by the server as the phone tells them from its replay.
+
+/** An earlier holder of tapped land: [owners] (sorted) from [fromMs] until [untilMs]. */
+export interface StoryHolderDto {
+  owners: string[];
+  fromMs: number;
+  untilMs: number;
+}
+
+/** `GET /api/v1/view/land-story?lon=&lat=[&seq=]`; `204` (null here) when nobody holds the point. */
+export interface LandStoryDto {
+  owners: string[];
+  sinceMs: number;
+  claimer: string;
+  runId?: string;
+  claimSeq?: number;
+  /** Absent when the claim's effect is not known (the amount is then not shown). */
+  claimM2?: number;
+  closedByHand?: boolean;
+  previous: StoryHolderDto[];
+  moreEarlier?: number;
+  /** The part of that run's land the holders still hold. */
+  outline: PolygonCoords[];
+}
+
+export type PlayerEntryKind = "run" | "loss";
+
+/** A row of the player view: a run of the player that claimed land, or a run of others that took land from them. */
+export interface PlayerEntryDto {
+  kind: PlayerEntryKind | string;
+  seq: number;
+  atMs: number;
+  runId: string;
+  m2: number;
+  takenFrom?: string[];
+  sharedWith?: string[];
+  closedByHand?: boolean;
+  takers?: string[];
+  claimSeqs?: number[];
+}
+
+/** The run whose track shows for the selected row; `GET /api/v1/runs/{runId}/track`. */
+export interface StoryTrackDto {
+  runId: string;
+  playerId: string;
+  closed: boolean;
+}
+
+/** `GET /api/v1/view/player/{id}[?selected=seq]` */
+export interface PlayerViewDto {
+  playerId: string;
+  name: string;
+  colorIndex: number;
+  rank?: number;
+  points?: number;
+  shownTenths?: number;
+  heldM2: number;
+  bonusM2?: number;
+  /** The owner sets of their land now: it stays bright while other land dims. */
+  land: string[][];
+  entries: PlayerEntryDto[];
+  selectedSeq?: number;
+  /** For a loss: the land it took from the player, outlined. */
+  selection?: PolygonCoords[];
+  /** For a run: all the land it claimed, drawn in pastel while all other land dims. */
+  focus?: PolygonCoords[];
+  /** [west, south, east, north] */
+  frame?: [number, number, number, number];
+  track?: StoryTrackDto;
+}
+
+export interface PlayerAreaDto {
+  playerId: string;
+  m2: number;
+}
+
+/** "We didn't run together": `POST /api/v1/links/void` with [seq]. */
+export interface DisputeDto {
+  seq: number;
+  partners: string[];
+  keeper?: string;
+  disputable: boolean;
+  untilMs?: number;
+}
+
+/** A run's loop closed by hand: the line back [line] ([lon, lat] twice), [lineM] long, added [addedM2]. */
+export interface ClosedByHandDto {
+  seq: number;
+  addedM2: number;
+  lineM?: number;
+  line?: LonLat[];
+  loops?: number;
+}
+
+/** The ways the server refuses closing a run's loop (`CloseRefusals`). */
+export const CloseRefusals = {
+  NO_RUN: "no_run",
+  RUN_DELETED: "run_deleted",
+  CLOSE_CLOSED: "close_closed",
+  NOTHING_TO_CLOSE: "nothing_to_close",
+  BAD_RUN: "bad_run",
+} as const;
+
+/** "Close the loop" on my run: [possible] when `POST /api/v1/runs/{id}/close` would add land now. */
+export interface CloseOfferDto {
+  possible?: boolean;
+  refusal?: string;
+  lineM?: number;
+  addedM2?: number;
+  line?: LonLat[];
+  /** Absent means true; false: the line goes to where the run's last part began. */
+  toRunStart?: boolean;
+  untilMs?: number;
+}
+
+export interface JoinCandidateDto {
+  seq: number;
+  playerId: string;
+  atMs: number;
+  overlapM2: number;
+}
+
+/** "Ran with someone?" for my claim [claimSeq]. */
+export interface AskJoinDto {
+  claimSeq: number;
+  candidates: JoinCandidateDto[];
+}
+
+export type JoinStatus = "open" | "accepted" | "declined" | "expired";
+
+/** A request to make two claims joint by consent (`GET /api/v1/join-requests`). */
+export interface JoinRequestDto {
+  id: string;
+  fromPlayerId: string;
+  fromClaimSeq: number;
+  toPlayerId: string;
+  toClaimSeq: number;
+  createdAtMs: number;
+  expiresAtMs: number;
+  status: JoinStatus | string;
+}
+
+/** `POST /api/v1/join-requests` */
+export interface JoinProposal {
+  fromClaimSeq: number;
+  toClaimSeq: number;
+}
+
+/** `GET /api/v1/view/runs/{id}`: a run's detail, mine or another player's. */
+export interface RunDetailDto {
+  runId: string;
+  runner: string;
+  mine?: boolean;
+  startedAtMs: number;
+  endedAtMs: number;
+  uploadedAtMs: number;
+  acceptedAtMs?: number;
+  imported?: boolean;
+  distanceM?: number;
+  movingMs?: number;
+  pausedMs?: number;
+  paceMsPerKm?: number;
+  loops?: number;
+  claimSeq?: number;
+  claimM2?: number;
+  gainedM2?: number;
+  takenFrom?: PlayerAreaDto[];
+  sharedWith?: string[];
+  sharedM2?: number;
+  disputedKeeper?: string;
+  closed?: ClosedByHandDto;
+  land?: PolygonCoords[];
+  heldNowM2?: number;
+  deleteUntilMs?: number;
+  close?: CloseOfferDto;
+  disputes?: DisputeDto[];
+  askJoin?: AskJoinDto;
+  /** The requests I sent about my run that are not accepted (open, declined, expired); those to me are only in
+   * `GET /api/v1/join-requests`. */
+  joinRequests?: JoinRequestDto[];
+}
+
+/** `POST /api/v1/runs/{id}/delete` */
+export interface DeleteRunResult {
+  runId: string;
+  deletedAtMs: number;
+  claimSeq?: number;
+  closingSeq?: number;
+}
+
+/** `POST /api/v1/runs/{id}/close` */
+export interface CloseRunResult {
+  runId: string;
+  claim: ClaimDto;
+  loops: number;
+  lineM: number;
+  claimM2: number;
+  gainedM2: number;
+  takenFrom?: Record<string, number>;
+  acceptedAtMs: number;
+}
+
+/** `GET /api/v1/runs/{id}/track`: the track as uploaded; [closingLine] the line back of a run closed by hand. */
+export interface RunTrackDto {
+  runId: string;
+  playerId: string;
+  startedAtMs: number;
+  endedAtMs: number;
+  points: TrackPoint[];
+  segmentStarts?: number[];
+  closingLine?: TrackPoint[];
+}
+
+/** One event of the link log (the answer of `POST /api/v1/links/void` and of accepting a join request). */
+export interface LinkEventDto {
+  seq: number;
+  kind: string;
+  claimSeq: number;
+  withSeq?: number;
+  playerId: string;
+  atMs: number;
+}
+
+/** A claim of the log with its land (`GET /api/v1/claims?after=&limit=`), as GeoJSON MultiPolygon coordinates. */
+export interface LoggedClaimDto extends ClaimDto {
+  coordinates: PolygonCoords[];
+  retracted?: boolean;
+  closing?: boolean;
+}
+
+export interface HistoryMarkDto {
+  seq: number;
+  ms: number;
+  playerId: string;
+  takesFromMe?: boolean;
+}
+
+export interface SeasonMarkDto {
+  season: string;
+  startMs: number;
+}
+
+/** `GET /api/v1/view/history`: empty [marks] (and zero times) when there is no history yet. */
+export interface HistoryDto {
+  startMs: number;
+  lastMs: number;
+  seasons: SeasonMarkDto[];
+  marks: HistoryMarkDto[];
+}
+
+/** `GET /api/v1/view/history/at?seq=[&at=]`: the world right after claim [seq] (0: before the first). */
+export interface HistoryFrameDto {
+  seq: number;
+  atMs: number;
+  lands: LandDto[];
+  badges: BadgeDto[];
+  holders: LandmarkHolderDto[];
+  standings: StandingDto[];
+}
+
+export interface GraphLineDto {
+  playerId: string;
+  values: number[];
+}
+
+/** A season over time: points lines straight between [timesMs], land lines (hectares) in steps. */
+export interface SeasonGraphDto {
+  timesMs: number[];
+  lines: GraphLineDto[];
+  dayStartsMs: number[];
+  yTicks: number[];
+}
+
+/** `GET /api/v1/view/standings/graph[?season=]`: each graph absent while it is hidden. */
+export interface StandingsGraphDto {
+  season: string;
+  points?: SeasonGraphDto;
+  land?: SeasonGraphDto;
+}

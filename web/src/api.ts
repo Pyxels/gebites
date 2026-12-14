@@ -2,21 +2,34 @@
 // token means the server no longer knows it: the token is dropped and the app shows First start again.
 import { clearAccount, loadToken } from "./storage";
 import type {
+  CloseRunResult,
   ColorUsageDto,
+  DeleteRunResult,
   DeviceDto,
   ErrorDto,
   GpxPreviewDto,
+  HistoryDto,
+  HistoryFrameDto,
+  JoinProposal,
+  JoinRequestDto,
   LandmarkDto,
+  LandStoryDto,
+  LinkEventDto,
+  LoggedClaimDto,
   LandmarkProposal,
   MapViewDto,
   MyViewDto,
   PairingCodeDto,
   PairRequest,
   PlayerDto,
+  PlayerViewDto,
   RegisterRequest,
   RegisterResponse,
+  RunDetailDto,
+  RunTrackDto,
   RunUpload,
   StandingsDto,
+  StandingsGraphDto,
   UploadResult,
   VersionDto,
 } from "./types";
@@ -109,6 +122,72 @@ async function fresh<T>(path: string, etag: string | null): Promise<Fresh<T>> {
   return { changed: true, value, etag: res.headers.get("ETag") };
 }
 
+/** The last answer per view path, so a view shown again shows at once (and is asked for with its ETag). */
+const views = new Map<string, { etag: string | null; value: unknown }>();
+const MAX_VIEWS = 60;
+
+/** The token the caches below were filled with: another account (sign out, joining, pairing) starts them anew. */
+let cachedFor: string | null = null;
+
+function checkAccount() {
+  const token = loadToken();
+  if (token !== cachedFor) {
+    cachedFor = token;
+    forgetViews();
+  }
+}
+
+/** Forgets every story view and track, after an action that changes them (delete, close, dispute, join). */
+export function forgetViews() {
+  views.clear();
+  tracks.clear();
+}
+
+/** The answer [path] had last time: undefined when not asked yet, null for "nothing there" (204). */
+export function cachedView<T>(path: string): T | null | undefined {
+  checkAccount();
+  return views.get(path)?.value as T | null | undefined;
+}
+
+/** A story view (`/view/...`) with `If-None-Match`: `304` keeps the last answer, `204` is null. */
+async function view<T>(path: string): Promise<T | null> {
+  checkAccount();
+  const known = views.get(path);
+  const res = await call(path, { headers: known?.etag ? { "If-None-Match": known.etag } : {} });
+  if (res.status === 304 && known) return known.value as T | null;
+  let value: T | null = null;
+  if (res.status !== 204) {
+    try {
+      value = (await res.json()) as T;
+    } catch (e) {
+      throw new ApiError(0, "bad_body", e instanceof Error ? e.message : String(e));
+    }
+  }
+  views.delete(path);
+  views.set(path, { etag: res.headers.get("ETag"), value });
+  // The oldest go first
+  while (views.size > MAX_VIEWS) views.delete(views.keys().next().value!);
+  return value;
+}
+
+/** Tracks of the last few runs asked for: they never change. */
+const tracks = new Map<string, Promise<RunTrackDto>>();
+const MAX_TRACKS = 8;
+
+const q = encodeURIComponent;
+
+export const paths = {
+  landStory: (lon: number, lat: number, seq?: number) =>
+    `/view/land-story?lon=${lon.toFixed(6)}&lat=${lat.toFixed(6)}${seq != null ? `&seq=${seq}` : ""}`,
+  player: (id: string, selected?: number | null) =>
+    `/view/player/${q(id)}${selected != null ? `?selected=${selected}` : ""}`,
+  run: (id: string) => `/view/runs/${q(id)}`,
+  me: () => "/view/me",
+  history: () => "/view/history",
+  historyAt: (seq: number, at?: number) => `/view/history/at?seq=${seq}${at != null ? `&at=${at}` : ""}`,
+  graph: (season?: string) => `/view/standings/graph${season ? `?season=${q(season)}` : ""}`,
+};
+
 export const api = {
   colors: () => json<ColorUsageDto>("/colors", { anonymous: true }),
   version: () => json<VersionDto>("/version", { anonymous: true }),
@@ -123,6 +202,41 @@ export const api = {
   changeColor: (colorIndex: number) => json<PlayerDto>("/me/color", { json: { colorIndex } }),
   mapView: (etag: string | null) => fresh<MapViewDto>("/view/map", etag),
   myView: () => json<MyViewDto>("/view/me"),
+  /** Any of the story views by its path (see [paths]); null for 204. */
+  view: <T>(path: string) => view<T>(path),
+  landStory: (lon: number, lat: number, seq?: number) => view<LandStoryDto>(paths.landStory(lon, lat, seq)),
+  playerView: (id: string, selected?: number | null) => view<PlayerViewDto>(paths.player(id, selected)),
+  runDetail: (id: string) => view<RunDetailDto>(paths.run(id)),
+  history: () => view<HistoryDto>(paths.history()),
+  /** A history frame: never kept here (History keeps its own), so frames do not push the story views out. */
+  historyAt: (seq: number, at?: number) => json<HistoryFrameDto>(paths.historyAt(seq, at)),
+  standingsGraph: (season?: string) => view<StandingsGraphDto>(paths.graph(season)),
+  /** A run's track as uploaded (any player's); kept for the last few runs. */
+  runTrack: (id: string): Promise<RunTrackDto> => {
+    checkAccount();
+    let p = tracks.get(id);
+    if (!p) {
+      p = json<RunTrackDto>(`/runs/${q(id)}/track`);
+      // A failed one is asked again next time
+      p.catch(() => tracks.delete(id));
+      tracks.set(id, p);
+      while (tracks.size > MAX_TRACKS) tracks.delete(tracks.keys().next().value!);
+    }
+    return p;
+  },
+  /** The claim [seq] with its land (from the claim log). */
+  claim: async (seq: number): Promise<LoggedClaimDto | null> => {
+    const list = await json<LoggedClaimDto[]>(`/claims?after=${seq - 1}&limit=1`);
+    return list.find((c) => c.seq === seq) ?? null;
+  },
+  deleteRun: (id: string) => json<DeleteRunResult>(`/runs/${q(id)}/delete`, { method: "POST" }),
+  closeRun: (id: string) => json<CloseRunResult>(`/runs/${q(id)}/close`, { method: "POST" }),
+  /** "We didn't run together" for the joint claim [claimSeq]. */
+  voidLink: (claimSeq: number) => json<LinkEventDto>("/links/void", { json: { claimSeq } }),
+  joinRequests: () => json<JoinRequestDto[]>("/join-requests"),
+  proposeJoin: (p: JoinProposal) => json<JoinRequestDto>("/join-requests", { json: p }),
+  acceptJoin: (id: string) => json<LinkEventDto>(`/join-requests/${q(id)}/accept`, { method: "POST" }),
+  declineJoin: (id: string) => json<JoinRequestDto>(`/join-requests/${q(id)}/decline`, { method: "POST" }),
   standings: (season?: string) =>
     json<StandingsDto>(season ? `/standings?season=${encodeURIComponent(season)}` : "/standings"),
   /** [again]: the player confirmed importing a run they deleted before, as a new run. */

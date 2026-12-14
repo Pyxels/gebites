@@ -1,5 +1,6 @@
+import type { ComponentChildren } from "preact";
 import { useEffect, useState } from "preact/hooks";
-import { api } from "../api";
+import { api, paths } from "../api";
 import { Icon, RankCircle, Screen } from "../components";
 import {
   FINAL_AFTER_MS,
@@ -16,7 +17,9 @@ import {
   type Season,
 } from "../format";
 import type { Owners } from "../owners";
-import type { StandingsDto } from "../types";
+import type { StandingsDto, StandingsGraphDto } from "../types";
+import { useView } from "../view";
+import { StandingsGraph } from "./StandingsGraph";
 
 /** How far back the past months are looked for at most. */
 const MAX_PAST = 60;
@@ -30,11 +33,14 @@ export function Leaderboard({
   owners,
   onBack,
   onOpenSettings,
+  onOpenPlayer,
 }: {
   current: StandingsDto | null;
   owners: Owners;
   onBack: () => void;
   onOpenSettings: () => void;
+  /** A row of this month: that player's view on the map. */
+  onOpenPlayer: (playerId: string) => void;
 }) {
   const [past, setPast] = useState<StandingsDto[] | null>(null);
   const [open, setOpen] = useState<string | null>(null);
@@ -78,7 +84,12 @@ export function Leaderboard({
         <p class="secondary small">
           1 point per hectare per day, counted every minute. Points reset each month, land stays.
         </p>
-        {current ? <Rows standings={current} owners={owners} /> : <p class="secondary">Loading…</p>}
+        <SeasonGraph version={current} owners={owners} />
+        {current ? (
+          <Rows standings={current} owners={owners} onOpen={onOpenPlayer} />
+        ) : (
+          <p class="secondary">Loading…</p>
+        )}
       </section>
       <h2 class="section-heading">Past seasons</h2>
       {past?.length === 0 && !failed ? <p class="secondary">Finished months show up here.</p> : null}
@@ -113,7 +124,44 @@ function ProvisionalNote({ season }: { season: Season }) {
   );
 }
 
-function Rows({ standings, owners }: { standings: StandingsDto; owners: Owners }) {
+/** This month's graph with its Points | Land switch; nothing while the server hides it (null). */
+function SeasonGraph({ version, owners }: { version: unknown; owners: Owners }) {
+  const { data } = useView<StandingsGraphDto>(paths.graph(), version);
+  const [land, setLand] = useState(false);
+  const graph = land ? data?.land : data?.points;
+  if (!data?.points && !data?.land) return null;
+  return (
+    <div class="graph-block">
+      <div class="switch" role="radiogroup" aria-label="Graph">
+        {(["Points", "Land"] as const).map((label) => {
+          const on = (label === "Land") === land;
+          return (
+            <button
+              key={label}
+              role="radio"
+              aria-checked={on}
+              class={`switch-option${on ? " switch-on" : ""}`}
+              onClick={() => setLand(label === "Land")}
+            >
+              {label}
+            </button>
+          );
+        })}
+      </div>
+      {graph ? <StandingsGraph graph={graph} owners={owners} land={land} /> : null}
+    </div>
+  );
+}
+
+function Rows({
+  standings,
+  owners,
+  onOpen,
+}: {
+  standings: StandingsDto;
+  owners: Owners;
+  onOpen?: (playerId: string) => void;
+}) {
   if (!anyScore(standings)) return <p class="secondary">No land yet. Close a loop to start scoring.</p>;
   return (
     <ol class="standings">
@@ -121,19 +169,33 @@ function Rows({ standings, owners }: { standings: StandingsDto; owners: Owners }
         const resolved = owners.resolve(r.playerId);
         const owner = resolved.isMe || resolved.name !== "?" ? resolved : { ...resolved, name: r.name };
         return (
-          <li key={r.playerId} class={`standing-row${owner.isMe ? " standing-me" : ""}`}>
-            <RankCircle rank={r.rank} owner={owner} />
-            <span class="grow">
-              <span class="standing-name">{owner.name}</span>
-              <LandLine areaM2={r.areaM2} bonusM2={r.bonusM2 ?? 0} />
-            </span>
-            <span class="standing-points">
-              {formatRowPoints(r)} <small>pts</small>
-            </span>
+          <li key={r.playerId}>
+            <Row onClick={onOpen ? () => onOpen(r.playerId) : undefined} label={`Show ${owner.name}'s land`}>
+              <span class={`standing-row${owner.isMe ? " standing-me" : ""}`}>
+                <RankCircle rank={r.rank} owner={owner} />
+                <span class="grow">
+                  <span class="standing-name">{owner.name}</span>
+                  <LandLine areaM2={r.areaM2} bonusM2={r.bonusM2 ?? 0} />
+                </span>
+                <span class="standing-points">
+                  {formatRowPoints(r)} <small>pts</small>
+                </span>
+              </span>
+            </Row>
           </li>
         );
       })}
     </ol>
+  );
+}
+
+/** A row, a button when it opens something. */
+function Row({ onClick, label, children }: { onClick?: () => void; label: string; children: ComponentChildren }) {
+  if (!onClick) return <>{children}</>;
+  return (
+    <button class="row-button" onClick={onClick} title={label}>
+      {children}
+    </button>
   );
 }
 

@@ -134,3 +134,28 @@ describe("names", () => {
     expect(joinNames(["Ann", "Bob", "Cat"])).toBe("Ann, Bob and Cat");
   });
 });
+
+describe("story formats", () => {
+  const tz = "Europe/Berlin";
+  const at = (iso: string) => Date.parse(iso);
+  it("writes distances, paces and hold ranges as the app", async () => {
+    const { formatDistance, formatPace, formatHoldRange, shownTenths } = await import("./format");
+    expect(formatDistance(91.4)).toBe("91 m");
+    expect(formatDistance(1270)).toBe("1.27 km");
+    expect(formatPace(342_000)).toBe("5:42 /km");
+    const now = at("2026-12-14T12:00:00Z");
+    expect(formatHoldRange(at("2026-11-04T10:00:00Z"), at("2026-12-04T10:00:00Z"), now, tz)).toBe("Nov 4 – Dec 4");
+    expect(formatHoldRange(at("2026-12-06T19:32:00Z"), at("2026-12-06T19:47:00Z"), now, tz)).toBe(
+      "Dec 6, 20:32 – 20:47",
+    );
+    expect(formatHoldRange(at("2026-12-06T22:50:00Z"), at("2026-12-06T23:10:00Z"), now, tz)).toBe(
+      "Dec 6, 23:50 – Dec 7, 00:10",
+    );
+    expect(formatHoldRange(at("2026-12-04T10:00:00Z"), null, now, tz)).toBe("since Dec 4");
+    expect(formatHoldRange(at("2025-12-04T10:00:00Z"), at("2026-01-04T10:00:00Z"), now, tz)).toBe(
+      "Dec 4, 2025 – Jan 4, 2026",
+    );
+    expect(shownTenths(9.96)).toBe(99);
+    expect(shownTenths(12.7)).toBe(120);
+  });
+});

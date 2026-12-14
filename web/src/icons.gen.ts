@@ -51,4 +51,10 @@ export const UI_ICONS: Record<string, IconPath[]> = {
   "help": [{"d":"M12,3A9,9 0 1,0 12,21A9,9 0 1,0 12,3M9.3,9.6A2.8,2.8 0 1,1 13.3,12.1C12.5,12.6 12,13.1 12,14","stroke":2.4,"cap":"round","join":"round"},{"d":"M12,16.2A1.4,1.4 0 1,0 12,19A1.4,1.4 0 1,0 12,16.2","fill":true}],
   "file": [{"d":"M6,3L14,3L19,8L19,21L6,21Z M14,3L14,8L19,8 M9,17L11,13L13,15L16,11","stroke":2.2,"cap":"round","join":"round"}],
   "check": [{"d":"M5,12.5L10,17.5L19,7","stroke":2.6,"cap":"round","join":"round"}],
+  "history": [{"d":"M4,12A8,8 0 1,0 6.34,6.34M2,9.5L4,12L6.5,10M12,8L12,12L15,14","stroke":2.6,"cap":"round","join":"round"}],
+  "play": [{"d":"M8,5.5L18.5,12L8,18.5Z","stroke":2.6,"cap":"butt","join":"round","fill":true}],
+  "pause": [{"d":"M8.5,6L8.5,18M15.5,6L15.5,18","stroke":3.4,"cap":"round","join":"miter"}],
+  "skip_previous": [{"d":"M6.5,6L6.5,18","stroke":2.6,"cap":"round","join":"miter"},{"d":"M17.5,6.5L10,12L17.5,17.5Z","stroke":2.6,"cap":"butt","join":"round","fill":true}],
+  "skip_next": [{"d":"M6.5,6.5L14,12L6.5,17.5Z","stroke":2.6,"cap":"butt","join":"round","fill":true},{"d":"M17.5,6L17.5,18","stroke":2.6,"cap":"round","join":"miter"}],
+  "chevron_end": [{"d":"M9,6L15,12L9,18","stroke":2.6,"cap":"round","join":"round"}],
 };

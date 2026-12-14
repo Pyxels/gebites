@@ -12,12 +12,14 @@ export function Settings({
   world,
   onBack,
   onHowItWorks,
+  onMyRuns,
   onPlayerChanged,
   onLeft,
 }: {
   world: World;
   onBack: () => void;
   onHowItWorks: () => void;
+  onMyRuns: () => void;
   onPlayerChanged: (p: PlayerDto) => void;
   onLeft: () => void;
 }) {
@@ -91,6 +93,16 @@ export function Settings({
 
       <h2 class="section-heading">Devices</h2>
       <DevicesCard state={devices} onRetry={loadDevices} onSignOut={setRevoking} onAdd={() => setAdding(true)} />
+
+      <h2 class="section-heading">Runs</h2>
+      <section class="card list">
+        <button class="list-row" onClick={onMyRuns}>
+          <span class="grow">
+            <strong>My runs</strong>
+            <span class="secondary small">Your runs with land, from every device</span>
+          </span>
+        </button>
+      </section>
 
       <h2 class="section-heading">Help</h2>
       <section class="card list">

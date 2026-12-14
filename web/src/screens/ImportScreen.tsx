@@ -85,12 +85,15 @@ export function ImportScreen({
   onDroppedTaken = () => {},
   onBack,
   onImported,
+  onOpenRun,
 }: {
   owners: Owners;
   dropped?: DroppedFile | null;
   onDroppedTaken?: () => void;
   onBack: () => void;
   onImported: () => void;
+  /** The run's detail, from its summary. */
+  onOpenRun: (runId: string) => void;
 }) {
   const [step, setStep] = useState<Step>({ kind: "choose", error: null });
   const input = useRef<HTMLInputElement>(null);
@@ -158,7 +161,7 @@ export function ImportScreen({
   }, [dropped?.n]);
 
   if (step.kind === "summary") {
-    return <RunSummary summary={step.summary} owners={owners} onDone={onBack} />;
+    return <RunSummary summary={step.summary} owners={owners} onDone={onBack} onOpenRun={onOpenRun} />;
   }
 
   return (
@@ -221,7 +224,17 @@ export function ImportScreen({
 const ALREADY_OWNED_MIN_M2 = 50;
 
 /** "Run imported": the land claimed, from whom, shared with whom, the loops; or that no loop closed. */
-function RunSummary({ summary, owners, onDone }: { summary: Summary; owners: Owners; onDone: () => void }) {
+function RunSummary({
+  summary,
+  owners,
+  onDone,
+  onOpenRun,
+}: {
+  summary: Summary;
+  owners: Owners;
+  onDone: () => void;
+  onOpenRun: (runId: string) => void;
+}) {
   const { preview, result } = summary;
   const loops = result.loops;
   const gained = result.gainedM2 ?? 0;
@@ -276,6 +289,11 @@ function RunSummary({ summary, owners, onDone }: { summary: Summary; owners: Own
             </p>
             <p class="secondary">{formatHa(result.sharedM2 ?? 0)} ha is yours together</p>
           </>
+        ) : null}
+        {claimed ? (
+          <button class="secondary-button" onClick={() => onOpenRun(result.runId)}>
+            Show run
+          </button>
         ) : null}
         <button class="primary-button" onClick={onDone}>
           Done

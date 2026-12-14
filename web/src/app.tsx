@@ -15,6 +15,7 @@ import { InstallPage } from "./screens/InstallPage";
 import { Landmarks } from "./screens/Landmarks";
 import { Leaderboard } from "./screens/Leaderboard";
 import { MapScreen, type MapIntent } from "./screens/MapScreen";
+import { MyRuns } from "./screens/MyRuns";
 import { Settings } from "./screens/Settings";
 
 export function App() {
@@ -68,7 +69,12 @@ export function App() {
   );
 }
 
-type Screen = "map" | "leaderboard" | "settings" | "howto" | "import" | "landmarks";
+type Screen =
+  | { kind: "map" | "leaderboard" | "settings" | "howto" | "import" | "landmarks" | "myruns" }
+  /** A run's detail: over the map, which shows the run. */
+  | { kind: "run"; runId: string };
+
+const MAP: Screen = { kind: "map" };
 
 const hasFiles = (e: DragEvent) => e.dataTransfer?.types.includes("Files") === true;
 
@@ -129,87 +135,121 @@ function Game({
   onLeft: () => void;
 }) {
   const world = useWorld(me);
-  const [stack, setStack] = useState<Screen[]>(["map"]);
+  const [stack, setStack] = useState<Screen[]>([MAP]);
   const [intent, setIntent] = useState<MapIntent>(null);
   const [toastText, setToastText] = useState<string | null>(null);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [dropped, setDropped] = useState<DroppedFile | null>(null);
   const screen = stack[stack.length - 1]!;
-  // On a wide window the screens open as a panel beside the map, which stays in use
+  // On a wide window the screens open as a panel beside the map, which stays in use; a run's detail is the map's
   const wide = useWide();
-  const panelOpen = wide && screen !== "map";
+  const onMap = screen.kind === "map" || screen.kind === "run";
+  const panelOpen = wide && !onMap;
 
-  const open = (s: Screen) => setStack((st) => [...st, s]);
+  const open = (s: Screen["kind"]) => setStack((st) => [...st, { kind: s } as Screen]);
+  const openRun = (runId: string) => setStack((st) => [...st, { kind: "run", runId }]);
   const back = () => setStack((st) => (st.length > 1 ? st.slice(0, -1) : st));
-  const home = () => setStack(["map"]);
+  const home = () => setStack([MAP]);
   const toast = (text: string) => {
     setToastText(text);
     if (toastTimer.current) clearTimeout(toastTimer.current);
     toastTimer.current = setTimeout(() => setToastText(null), 4000);
   };
 
-  useEscape(screen !== "map" && back);
+  useEscape(screen.kind !== "map" && back);
 
   const dragging = useFileDrop((file) => {
     setDropped({ file, n: Date.now() });
-    setStack(["map", "import"]);
+    setStack([MAP, { kind: "import" }]);
   });
+
+  /** The screen of [s] (not the map, not a run's detail). */
+  const render = (s: Screen) => {
+    switch (s.kind) {
+      case "leaderboard":
+        return (
+          <Leaderboard
+            current={world.standings}
+            owners={world.owners}
+            onBack={back}
+            onOpenSettings={() => open("settings")}
+            onOpenPlayer={(id) => {
+              setIntent({ kind: "player", id });
+              home();
+            }}
+          />
+        );
+      case "settings":
+        return (
+          <Settings
+            world={world}
+            onBack={back}
+            onHowItWorks={() => open("howto")}
+            onMyRuns={() => open("myruns")}
+            onPlayerChanged={onPlayerChanged}
+            onLeft={onLeft}
+          />
+        );
+      case "howto":
+        return <HowItWorks onBack={back} />;
+      case "myruns":
+        return <MyRuns owners={world.owners} version={world.version} onBack={back} onOpen={openRun} />;
+      case "import":
+        return (
+          <ImportScreen
+            owners={world.owners}
+            dropped={dropped}
+            onDroppedTaken={() => setDropped(null)}
+            onBack={home}
+            onImported={() => void world.refresh()}
+            onOpenRun={openRun}
+          />
+        );
+      case "landmarks":
+        return (
+          <Landmarks
+            world={world}
+            onBack={back}
+            toast={toast}
+            onShow={(id) => {
+              setIntent({ kind: "landmark", id });
+              home();
+            }}
+            onPropose={() => {
+              setIntent({ kind: "pick" });
+              home();
+            }}
+          />
+        );
+      default:
+        return null;
+    }
+  };
 
   return (
     <div class={`game${panelOpen ? " panel-open" : ""}`}>
       <MapScreen
         world={world}
-        visible={screen === "map" || wide}
+        visible={onMap || wide}
+        wide={wide}
         panel={panelOpen ? PANEL_WIDTH : 0}
         intent={intent}
         onIntentDone={() => setIntent(null)}
+        detail={screen.kind === "run" ? { runId: screen.runId, onBack: back, onHome: home } : null}
+        onOpenRun={openRun}
         onOpenLeaderboard={() => open("leaderboard")}
         onOpenImport={() => open("import")}
         onOpenLandmarks={() => open("landmarks")}
         toast={toast}
       />
-      {screen === "leaderboard" ? (
-        <Leaderboard
-          current={world.standings}
-          owners={world.owners}
-          onBack={back}
-          onOpenSettings={() => open("settings")}
-        />
-      ) : null}
-      {screen === "settings" ? (
-        <Settings
-          world={world}
-          onBack={back}
-          onHowItWorks={() => open("howto")}
-          onPlayerChanged={onPlayerChanged}
-          onLeft={onLeft}
-        />
-      ) : null}
-      {screen === "howto" ? <HowItWorks onBack={back} /> : null}
-      {screen === "import" ? (
-        <ImportScreen
-          owners={world.owners}
-          dropped={dropped}
-          onDroppedTaken={() => setDropped(null)}
-          onBack={home}
-          onImported={() => void world.refresh()}
-        />
-      ) : null}
-      {screen === "landmarks" ? (
-        <Landmarks
-          world={world}
-          onBack={back}
-          toast={toast}
-          onShow={(id) => {
-            setIntent({ kind: "landmark", id });
-            home();
-          }}
-          onPropose={() => {
-            setIntent({ kind: "pick" });
-            home();
-          }}
-        />
-      ) : null}
+      {/* Every screen of the stack stays (its place, a summary shown) while one opened from it is on top */}
+      {stack.map((s, i) =>
+        s.kind === "map" || s.kind === "run" ? null : (
+          <div key={`${i}-${s.kind}`} class="screen-slot" style={s === screen ? undefined : { display: "none" }}>
+            {render(s)}
+          </div>
+        ),
+      )}
       <Toast text={toastText} />
       {dragging ? (
         <div class="drop-overlay" aria-hidden="true">

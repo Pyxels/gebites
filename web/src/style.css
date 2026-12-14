@@ -449,8 +449,18 @@ button:disabled {
   padding: 8px 0;
 }
 
-.standing-row + .standing-row {
+.standings > li + li {
   border-top: 1px solid var(--ground);
+}
+
+.row-button {
+  display: block;
+  width: 100%;
+  background: none;
+  border: none;
+  padding: 0;
+  text-align: left;
+  border-radius: 12px;
 }
 
 .standing-name {
@@ -506,8 +516,16 @@ button:disabled {
   margin-top: 10px;
 }
 
-.summary .primary-button {
+.summary .secondary-button {
   margin-top: 16px;
+}
+
+.summary .primary-button {
+  margin-top: 6px;
+}
+
+.summary .secondary-button + .primary-button {
+  margin-top: 0;
 }
 
 .import-card h2 {
@@ -946,6 +964,430 @@ button:disabled {
   color: var(--ink);
 }
 
+/* Stories: the land story, the player view, a run's detail, history, the leaderboard's graph (W2) */
+
+.ellipsis {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.nowrap {
+  white-space: nowrap;
+}
+
+.card-title {
+  font-size: 18px;
+  font-weight: 900;
+}
+
+.panel-head {
+  flex: 1;
+  min-width: 0;
+}
+
+.screen-header .panel-head {
+  padding-left: 8px;
+}
+
+.owner-badge {
+  border-radius: 999px;
+  border: 2px solid var(--surface);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 900;
+  font-size: 13px;
+  flex: none;
+}
+
+.owner-badge-you {
+  font-size: 9px;
+}
+
+.badges-row {
+  display: inline-flex;
+  flex: none;
+}
+
+.badges-row > span {
+  position: relative;
+  display: inline-flex;
+}
+
+.badges-row > span + span {
+  margin-left: -8px;
+}
+
+.map-back {
+  position: absolute;
+  top: calc(var(--safe-top) + 12px);
+  left: calc(var(--safe-left) + 12px);
+  background: var(--surface);
+  box-shadow: 0 3px 0 var(--shadow);
+}
+
+.map-card-scroll {
+  max-height: 55vh;
+  overflow-y: auto;
+}
+
+.map-card .card-head {
+  align-items: flex-start;
+}
+
+.entries {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.entries-scroll {
+  max-height: 240px;
+  overflow-y: auto;
+}
+
+.entry-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 48px;
+  padding: 6px 8px;
+  border: none;
+  border-radius: 14px;
+  background: none;
+  text-align: left;
+}
+
+.entry-selected {
+  background: var(--ground);
+}
+
+.entry-land {
+  font-size: 16px;
+  font-weight: 900;
+  white-space: nowrap;
+}
+
+.detail {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.detail-day {
+  font-size: 17px;
+  font-weight: 800;
+}
+
+.detail-times {
+  font-size: 16px;
+  font-weight: 800;
+}
+
+.detail-claimed {
+  font-size: 32px;
+  font-weight: 900;
+}
+
+.detail-headline {
+  font-size: 26px;
+  font-weight: 900;
+}
+
+.pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.map-panel .tag,
+.map-panel .detail .join-card {
+  background: var(--surface);
+}
+
+.danger-text {
+  color: var(--danger);
+}
+
+.detail-actions {
+  margin-top: 4px;
+}
+
+.join-card {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.detail .join-card {
+  border-radius: 14px;
+  background: var(--ground);
+  padding: 10px 12px 0;
+}
+
+.notices {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: calc(var(--safe-bottom) + 190px);
+  padding: 0 calc(var(--safe-right) + 12px) 0 calc(var(--safe-left) + 12px);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+
+.notice-card {
+  width: 100%;
+  max-width: 520px;
+  padding-bottom: 4px;
+}
+
+.more-pill {
+  min-height: 32px;
+}
+
+.candidates {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.run-card {
+  border: none;
+  text-align: left;
+  gap: 4px;
+}
+
+.pill-row {
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+}
+
+.history-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 32px;
+  font-size: 12px;
+}
+
+.history-pill-on {
+  background: var(--ink);
+  color: #fff;
+}
+
+.history-area {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  padding: 0 calc(var(--safe-right) + 12px) calc(var(--safe-bottom) + 16px) calc(var(--safe-left) + 12px);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+
+.history-area > * {
+  width: 100%;
+  max-width: 560px;
+}
+
+.history-area .card-area {
+  position: static;
+  padding: 0;
+}
+
+.history-panel {
+  padding: 14px;
+}
+
+.history-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.history-day {
+  font-size: 21px;
+  font-weight: 900;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.history-clock {
+  font-size: 19px;
+  font-weight: 800;
+  color: var(--ink-secondary);
+}
+
+.history-now {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 0 16px;
+  border: none;
+  border-radius: 999px;
+  background: var(--primary);
+  color: #fff;
+  font-weight: 900;
+  font-size: 14px;
+  flex: none;
+}
+
+.history-controls {
+  display: flex;
+  align-items: flex-start;
+}
+
+.play-button {
+  width: 48px;
+  height: 48px;
+  border-radius: 999px;
+  border: 3px solid var(--surface);
+  background: var(--primary);
+  color: #fff;
+  box-shadow: 0 3px 0 rgba(30, 64, 175, 0.3);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  margin-right: 6px;
+}
+
+.step-button {
+  width: 48px;
+  height: 48px;
+  border: none;
+  background: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  padding: 0;
+}
+
+.step-button > span {
+  width: 36px;
+  height: 36px;
+  border-radius: 999px;
+  background: var(--ground);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.history-slider {
+  flex: 1;
+  min-width: 0;
+  height: 56px;
+  touch-action: none;
+  cursor: pointer;
+  border-radius: 8px;
+}
+
+.slider-label,
+.graph-axis {
+  font-size: 10px;
+  font-weight: 800;
+  fill: var(--ink-secondary);
+}
+
+.graph-axis {
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.graph-name {
+  font-size: 12px;
+  font-weight: 800;
+  fill: var(--ink);
+}
+
+.graph-block {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 4px 0;
+}
+
+.graph {
+  position: relative;
+  height: 180px;
+  touch-action: pan-y;
+  user-select: none;
+}
+
+.graph-tip {
+  position: absolute;
+  top: 0;
+  z-index: 2;
+  min-width: 150px;
+  max-width: 220px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  box-shadow: 0 3px 0 var(--shadow);
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  pointer-events: none;
+}
+
+.graph-axis-text {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--ink-secondary);
+}
+
+.graph-tip-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.graph-tip-row .grow {
+  display: block;
+}
+
+.graph-tip-row strong {
+  font-weight: 900;
+}
+
+.switch {
+  align-self: flex-start;
+  display: inline-flex;
+  background: var(--ground);
+  border-radius: 999px;
+  padding: 3px;
+}
+
+.switch-option {
+  min-height: 36px;
+  padding: 0 16px;
+  border: none;
+  border-radius: 999px;
+  background: none;
+  font-weight: 800;
+  font-size: 14px;
+  color: var(--ink-secondary);
+}
+
+.switch-on {
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: 0 2px 0 var(--shadow);
+}
+
 /* With a mouse: hover states, a visible focus for the keyboard; the drop hint only where files can be dropped */
 
 .drop-hint {
@@ -974,6 +1416,9 @@ button:disabled {
 
   .icon-button:hover:not(:disabled),
   button.list-row:hover:not(:disabled),
+  .row-button:hover,
+  .entry-row:hover,
+  .step-button:hover:not(:disabled) > span,
   .season-row:hover {
     background: rgba(27, 36, 64, 0.06);
   }
@@ -1008,8 +1453,13 @@ a:focus-visible {
     --panel: 0px;
   }
 
-  .game.panel-open {
+  .game.panel-open,
+  .map-screen.map-panel-open {
     --panel: 400px;
+  }
+
+  .map-screen .screen.map-panel {
+    z-index: 5;
   }
 
   .screen {
@@ -1022,7 +1472,9 @@ a:focus-visible {
   .top-area,
   .bottom-bar,
   .card-area,
-  .bottom-actions {
+  .bottom-actions,
+  .notices,
+  .history-area {
     left: var(--panel);
   }
 
@@ -1055,6 +1507,11 @@ a:focus-visible {
 
   .toast {
     left: calc(50% + var(--panel) / 2);
+  }
+
+  .history-area .card-area {
+    width: 100%;
+    padding: 0;
   }
 
   /* Sheets are dialogs in the middle */

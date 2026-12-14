@@ -1,10 +1,22 @@
 // `npm run dev -- --mode mock`: answers /api/v1 from the made-up world in src/dev/fixtures.ts instead of a server.
+// Stories: runs, the land story, player views, history and the graph come from the same made-up world, which
+// remembers deletions, a loop closed by hand (run-1), a dispute and join requests until the dev server restarts.
 // Joining takes the invite code "dev-invite"; "I already play" any code "Add a device" made, or "devpair2" ("zzzzzzzz"
 // answers rate_limited).
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { Plugin } from "vite";
 import {
+  claimOf,
   currentSeasonKey,
+  history,
+  historyFrame,
+  landStory,
+  mockWorld,
+  myRuns,
+  playerView,
+  runDetail,
+  runTrack,
+  standingsGraph,
   gpxPreview,
   initialDevices,
   initialLandmarks,
@@ -15,7 +27,7 @@ import {
   uploadResult,
 } from "./src/dev/fixtures.ts";
 import { deviceLabel, normalizeCode } from "./src/device.ts";
-import type { DeviceDto, LandmarkDto, LandmarkProposal, PairRequest } from "./src/types";
+import type { DeviceDto, JoinProposal, JoinRequestDto, LandmarkDto, LandmarkProposal, PairRequest } from "./src/types";
 
 function body(req: IncomingMessage): Promise<string> {
   return new Promise((resolve) => {
@@ -30,6 +42,8 @@ export function mockApi(): Plugin {
   let landmarks: LandmarkDto[] = initialLandmarks(now);
   let version = 1;
   let devices: DeviceDto[] | null = null;
+  // Deleted runs, a loop closed by hand, disputes and join requests
+  const world = mockWorld(now);
   const codes = new Map<string, number>([["devpair2", Number.MAX_SAFE_INTEGER]]);
   return {
     name: "gebites-mock-api",
@@ -67,23 +81,104 @@ export function mockApi(): Plugin {
         if (path === "/view/map") {
           const etag = `"v${version}"`;
           if (req.headers["if-none-match"] === etag) return send(304, undefined, { ETag: etag });
-          return send(200, mapView(Date.now(), landmarks), { ETag: etag });
+          return send(200, mapView(Date.now(), landmarks, world), { ETag: etag });
         }
-        if (path === "/view/me") {
-          const run = {
+        // The stories: no ETags here, every ask is answered anew
+        if (path === "/view/me") return send(200, { runs: myRuns(world) });
+        const q = url.searchParams;
+        if (path === "/view/land-story") {
+          const seq = q.get("seq");
+          const story = landStory(world, [Number(q.get("lon")), Number(q.get("lat"))], seq ? Number(seq) : Infinity);
+          return story ? send(200, story) : send(204);
+        }
+        const player = /^\/view\/player\/([^/]+)$/.exec(path);
+        if (player) {
+          const sel = q.get("selected");
+          const v = playerView(world, decodeURIComponent(player[1]!), sel ? Number(sel) : null, Date.now());
+          return v ? send(200, v) : send(404, { code: "no_player", message: "No such player" });
+        }
+        const runView = /^\/view\/runs\/([^/]+)$/.exec(path);
+        if (runView) {
+          const d = runDetail(world, decodeURIComponent(runView[1]!), Date.now());
+          return d ? send(200, d) : send(404, { code: "no_run", message: "No such run" });
+        }
+        if (path === "/view/history") return send(200, history(world, Date.now()));
+        if (path === "/view/history/at") {
+          // Without a time: the minute of the claim (before the first, the start)
+          const seq = Number(q.get("seq"));
+          const h = history(world, Date.now());
+          const at = q.get("at") ?? h.marks.find((m) => m.seq === seq)?.ms ?? h.startMs;
+          const f = historyFrame(world, seq, Math.min(Date.now(), Number(at)));
+          return f ? send(200, f) : send(404, { code: "no_claim", message: "No such claim" });
+        }
+        if (path === "/view/standings/graph") return send(200, standingsGraph(Date.now()));
+        if (path === "/claims") return send(200, claimOf(world, Number(q.get("after")) + 1));
+        const track = /^\/runs\/([^/]+)\/track$/.exec(path);
+        if (track) {
+          const t = runTrack(world, decodeURIComponent(track[1]!));
+          return t ? send(200, t) : send(404, { code: "no_run", message: "No such run" });
+        }
+        const del = /^\/runs\/([^/]+)\/delete$/.exec(path);
+        if (del && req.method === "POST") {
+          const id = decodeURIComponent(del[1]!);
+          world.deleted.add(id);
+          version++;
+          return send(200, { runId: id, deletedAtMs: Date.now() });
+        }
+        const close = /^\/runs\/([^/]+)\/close$/.exec(path);
+        if (close && req.method === "POST") {
+          if (world.closed) return send(409, { code: "close_closed", message: "Closed already" });
+          world.closed = true;
+          version++;
+          const claim = { seq: 11, playerId: ME.id, runId: "run-1", acceptedAtMs: Date.now() };
+          return send(200, {
             runId: "run-1",
-            seq: 9,
-            startedAtMs: now - 3 * 3_600_000,
-            endedAtMs: now - 2 * 3_600_000,
-            acceptedAtMs: now - 2 * 3_600_000,
-            imported: true,
-            claimM2: 554_000,
-            gainedM2: 400_000,
-            takenFrom: { "p-tom": 120_000 },
-            sharedWith: [],
-            sharedM2: 0,
+            claim,
+            loops: 1,
+            lineM: 160,
+            claimM2: 12_000,
+            gainedM2: 12_000,
+            acceptedAtMs: Date.now(),
+          });
+        }
+        if (path === "/links/void" && req.method === "POST") {
+          world.disputed = true;
+          version++;
+          return send(200, { seq: 1, kind: "void", claimSeq: 10, playerId: ME.id, atMs: Date.now() });
+        }
+        if (path === "/join-requests" && req.method === "POST") {
+          const p = JSON.parse(await body(req)) as JoinProposal;
+          const r: JoinRequestDto = {
+            id: `jr-${world.requests.length + 1}`,
+            fromPlayerId: ME.id,
+            fromClaimSeq: p.fromClaimSeq,
+            toPlayerId: p.toClaimSeq === 7 ? "p-lena" : "p-mia",
+            toClaimSeq: p.toClaimSeq,
+            createdAtMs: Date.now(),
+            expiresAtMs: Date.now() + 24 * 3_600_000,
+            status: "open",
           };
-          return send(200, { runs: [run] });
+          world.requests.push(r);
+          return send(200, r);
+        }
+        if (path === "/join-requests") return send(200, world.requests);
+        const answer = /^\/join-requests\/([^/]+)\/(accept|decline)$/.exec(path);
+        if (answer && req.method === "POST") {
+          const r = world.requests.find((x) => x.id === decodeURIComponent(answer[1]!));
+          if (!r) return send(404, { code: "no_request", message: "No such request" });
+          if (r.status !== "open") return send(409, { code: "request_closed", message: "The request is closed" });
+          r.status = answer[2] === "accept" ? "accepted" : "declined";
+          version++;
+          return answer[2] === "accept"
+            ? send(200, {
+                seq: 2,
+                kind: "join",
+                claimSeq: r.toClaimSeq,
+                withSeq: r.fromClaimSeq,
+                playerId: ME.id,
+                atMs: Date.now(),
+              })
+            : send(200, r);
         }
         if (path === "/standings") {
           return send(200, standings(url.searchParams.get("season") ?? currentSeasonKey(Date.now()), Date.now()));

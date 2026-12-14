@@ -265,3 +265,59 @@ export function joinNames(names: string[]): string {
   if (names.length <= 1) return names[0] ?? "";
   return `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
 }
+
+/** A distance: "91 m" below a kilometre, else "1.27 km". */
+export function formatDistance(metres: number): string {
+  const m = Math.round(metres);
+  return m < 1000 ? `${m} m` : `${formatKm(metres)} km`;
+}
+
+/** A pace, "5:42 /km". */
+export function formatPace(msPerKm: number): string {
+  const total = Math.floor((Math.max(0, msPerKm) + 500) / 1000);
+  return `${Math.floor(total / 60)}:${pad2(total % 60)} /km`;
+}
+
+/** A time of day, "18:42". */
+export function formatClock(ms: number, timeZone?: string): string {
+  const at = partsOf(ms, timeZone);
+  return `${pad2(at.hour)}:${pad2(at.minute)}`;
+}
+
+/** "Dec 6, 18:42", without a year: the graph's crosshair. */
+export function formatDayClock(ms: number, timeZone?: string): string {
+  const at = partsOf(ms, timeZone);
+  return `${shortMonth(at.month)} ${at.day}, ${pad2(at.hour)}:${pad2(at.minute)}`;
+}
+
+/** A hold that ended within this of its start shows times on both ends, even across midnight. */
+const SHORT_HOLD_MS = DAY_MS;
+
+/**
+ * When an owner held land (the app's formatHoldRange): "Nov 4 – Dec 4"; within a day "Dec 6, 20:32 – 20:47", or
+ * "Dec 6, 23:50 – Dec 7, 00:10" across midnight; within one minute "Dec 6, 20:47"; still held ([untilMs] null)
+ * "since Dec 4". Days carry their year when the two ends differ in year or one is not in the year of [nowMs].
+ */
+export function formatHoldRange(fromMs: number, untilMs: number | null, nowMs: number, timeZone?: string): string {
+  const from = partsOf(fromMs, timeZone);
+  const until = untilMs == null ? null : partsOf(untilMs, timeZone);
+  const year = partsOf(nowMs, timeZone).year;
+  const withYear = from.year !== year || (until !== null && until.year !== from.year);
+  const day = (p: Parts) => `${shortMonth(p.month)} ${p.day}${withYear ? `, ${p.year}` : ""}`;
+  const clock = (p: Parts) => `${pad2(p.hour)}:${pad2(p.minute)}`;
+  const fromDay = day(from);
+  if (until === null || untilMs == null) return `since ${fromDay}`;
+  const untilDay = day(until);
+  if (fromDay === untilDay && clock(from) === clock(until)) return `${fromDay}, ${clock(from)}`;
+  if (fromDay === untilDay) return `${fromDay}, ${clock(from)} – ${clock(until)}`;
+  if (untilMs - fromMs < SHORT_HOLD_MS) return `${fromDay}, ${clock(from)} – ${untilDay}, ${clock(until)}`;
+  return `${fromDay} – ${untilDay}`;
+}
+
+const POINTS_EPSILON = 1e-6;
+
+/** Exact points as shown, in tenths (core's `shownTenths`): one decimal below 10 points. */
+export function shownTenths(exact: number): number {
+  const whole = Math.floor(exact + POINTS_EPSILON);
+  return whole < DECIMAL_POINTS_BELOW ? Math.floor(exact * 10 + POINTS_EPSILON) : whole * 10;
+}

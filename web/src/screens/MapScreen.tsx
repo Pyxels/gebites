@@ -1,38 +1,77 @@
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { api, cachedView, paths } from "../api";
 import { Icon, LandmarkBadge, RankCircle } from "../components";
 import { useEscape } from "../keys";
 import { formatHa, formatPointsCompact, formatRowPoints, formatRunTime, joinNames } from "../format";
 import { myPending, needsMyVote, pickRefusal, tooManyText, LANDMARK_HA, MAX_PENDING } from "../landmarks";
+import { PANEL_WIDTH } from "../layout";
 import { BoardMap, PICK_ZOOM, type Tap } from "../map/board";
 import {
   approvedLandmarks,
   circles,
   landBounds,
+  NO_OVERLAY,
   pendingFeatures,
   pendingLandmarks,
   renderView,
+  type Bounds,
   type ImageMakers,
+  type Overlay,
 } from "../map/features";
-import type { Owner } from "../owners";
 import { playerColor } from "../palette";
-import type { LonLat, StandingDto } from "../types";
+import type {
+  HistoryFrameDto,
+  JoinRequestDto,
+  LonLat,
+  MapViewDto,
+  MyViewDto,
+  RunDetailDto,
+  StandingDto,
+} from "../types";
+import { useView } from "../view";
 import type { World } from "../world";
+import { HistoryPanel } from "./History";
+import { useNow, type MapContext } from "./mapContext";
 import { ProposeSheet } from "./ProposeSheet";
+import { JoinRequestCard, RunDetail } from "./RunDetail";
+import { LandStoryCard, PlayerViewCard } from "./Stories";
 
 /** Room the strip (top) and the buttons (bottom) leave for framed land. */
 const INSETS = { top: 150, bottom: 200 };
 
 /** What the map is asked to do when it comes back from another screen. */
-export type MapIntent = { kind: "landmark"; id: string } | { kind: "pick" } | null;
+export type MapIntent =
+  | { kind: "landmark"; id: string }
+  | { kind: "pick" }
+  /** A leaderboard row: that player's view. */
+  | { kind: "player"; id: string }
+  | null;
 
-type Card = { kind: "land"; key: string } | { kind: "landmark"; id: string } | null;
+type Card =
+  /** The story of the land at [at]; in history up to claim [seq]. */
+  | { kind: "land"; at: LonLat; seq?: number }
+  | { kind: "player"; id: string; selected: number | null }
+  | { kind: "landmark"; id: string }
+  | null;
+
+/** A run's detail over the map, opened from a story, My runs or an import's summary. */
+export interface DetailNav {
+  runId: string;
+  /** Back to where it was opened. */
+  onBack: () => void;
+  /** The card's X: straight to the map. */
+  onHome: () => void;
+}
 
 export function MapScreen({
   world,
   visible,
+  wide,
   panel,
   intent,
   onIntentDone,
+  detail,
+  onOpenRun,
   onOpenLeaderboard,
   onOpenImport,
   onOpenLandmarks,
@@ -40,18 +79,27 @@ export function MapScreen({
 }: {
   world: World;
   visible: boolean;
-  /** Width of a panel over the map's left side (a wide window), 0 without. */
+  wide: boolean;
+  /** Width of a screen's panel over the map's left side (a wide window), 0 without. */
   panel: number;
   intent: MapIntent;
   onIntentDone: () => void;
+  detail: DetailNav | null;
+  /** Opens a run's detail (from a land story, or land tapped in a detail). */
+  onOpenRun: (runId: string) => void;
   onOpenLeaderboard: () => void;
   onOpenImport: () => void;
   onOpenLandmarks: () => void;
   toast: (text: string) => void;
 }) {
   const container = useRef<HTMLDivElement>(null);
+  const cardArea = useRef<HTMLDivElement>(null);
+  const detailArea = useRef<HTMLDivElement>(null);
   const board = useRef<BoardMap | null>(null);
   const [card, setCard] = useState<Card>(null);
+  const [history, setHistory] = useState(false);
+  const [frame, setFrame] = useState<HistoryFrameDto | null>(null);
+  const [overlay, setOverlay] = useState<Overlay>(NO_OVERLAY);
   const [picking, setPicking] = useState<LonLat | null>(null);
   const [placing, setPlacing] = useState<LonLat | null>(null);
   const [center, setCenter] = useState<LonLat | null>(null);
@@ -59,8 +107,22 @@ export function MapScreen({
   const me = owners.me!;
   const landmarks = view?.landmarks ?? [];
 
+  // A card of the map's own as a panel beside it: on a wide window without a screen's panel there
+  const storyCard = card?.kind === "land" || card?.kind === "player";
+  const asPanel = wide && panel === 0;
+  const mapPanel = asPanel && (detail !== null || storyCard);
+  const padding = panel || (mapPanel ? PANEL_WIDTH : 0);
+
   // Handlers read the latest state through refs: the map is made once
-  const latest = useRef({ picking, card, startPicking: (_at: LonLat | null) => {} });
+  const latest = useRef({
+    picking,
+    card,
+    history,
+    frame,
+    detail,
+    startPicking: (_at: LonLat | null) => {},
+    tap: (_t: Tap) => {},
+  });
 
   const startPicking = (at: LonLat | null) => {
     const waiting = myPending(landmarks, me.id).length;
@@ -75,20 +137,53 @@ export function MapScreen({
     setCenter(spot);
     setPicking(spot);
   };
-  latest.current = { picking, card, startPicking };
+
+  /** Land tapped in a run's detail: the run that took it for its holders now (not the run shown, nor its share). */
+  const tapInDetail = async (d: DetailNav, at: LonLat) => {
+    try {
+      const story = await api.landStory(at[0], at[1]);
+      if (!story?.runId || story.runId === d.runId) return;
+      const shown = cachedView<RunDetailDto>(paths.run(d.runId));
+      if (shown && story.owners.includes(shown.runner) && (shown.sharedWith ?? []).includes(story.claimer)) return;
+      onOpenRun(story.runId);
+    } catch {
+      // Nothing opens without an answer
+    }
+  };
+
+  const tap = (t: Tap) => {
+    if (picking) return;
+    if (detail) {
+      if (t.kind === "land") void tapInDetail(detail, t.lngLat);
+      else if (t.kind === "badge") void tapInDetail(detail, t.at);
+      return;
+    }
+    if (history) {
+      const seq = frame?.seq ?? 0;
+      if (t.kind === "land") setCard({ kind: "land", at: t.lngLat, seq });
+      else if (t.kind === "badge") setCard({ kind: "land", at: t.at, seq });
+      else setCard(null);
+      return;
+    }
+    if (t.kind === "landmark") setCard({ kind: "landmark", id: t.id });
+    else if (t.kind === "land") setCard({ kind: "land", at: t.lngLat });
+    else if (t.kind === "badge") {
+      // A player's own badge opens their view; a shared badge tells the land's story
+      const owners = t.key.split("+");
+      if (owners.length === 1) setCard({ kind: "player", id: owners[0]!, selected: null });
+      else setCard({ kind: "land", at: t.at });
+    } else setCard(null);
+  };
+  latest.current = { picking, card, history, frame, detail, startPicking, tap };
 
   useEffect(() => {
     if (!container.current) return;
     const b = new BoardMap(container.current, {
-      onTap: (tap: Tap) => {
-        if (latest.current.picking) return;
-        if (tap.kind === "landmark") setCard({ kind: "landmark", id: tap.id });
-        else if (tap.kind === "land") setCard({ kind: "land", key: tap.key });
-        else setCard(null);
-      },
+      onTap: (t: Tap) => latest.current.tap(t),
       onLongPress: (at) => {
-        if (latest.current.picking || latest.current.card) return;
-        latest.current.startPicking(at);
+        const l = latest.current;
+        if (l.picking || l.card || l.history || l.detail) return;
+        l.startPicking(at);
       },
     });
     b.map.on("move", () => {
@@ -107,12 +202,31 @@ export function MapScreen({
   }, [visible]);
 
   // A panel beside the map: framing and flights keep out from under it
-  useEffect(() => board.current?.setPanel(panel), [panel]);
+  useEffect(() => board.current?.setPanel(padding), [padding]);
 
-  useEscape(card && !picking ? () => setCard(null) : null);
+  useEffect(() => void board.current?.setOverlay(overlay), [overlay]);
+
+  // Escape closes the card (the detail is the app's to close)
+  useEscape(card && !picking && !detail ? () => setCard(null) : null);
+  useEscape(history && !card && !detail ? () => setHistory(false) : null);
   useEscape(picking && !placing ? () => setPicking(null) : null);
 
-  const render = useMemo(() => (view ? renderView(view, owners) : null), [view, owners]);
+  // History shows the world of its moment: land, badges, the landmarks approved by then with their holders then
+  const shownView = useMemo<MapViewDto | null>(() => {
+    if (!view) return null;
+    if (!history || !frame || detail) return view;
+    return {
+      ...view,
+      lands: frame.lands,
+      badges: frame.badges,
+      holders: frame.holders,
+      landmarks: view.landmarks.filter(
+        (l) => l.state === "approved" && l.approvedAtMs !== undefined && l.approvedAtMs <= frame.atMs,
+      ),
+      tracks: {},
+    };
+  }, [view, history, frame, detail !== null]);
+  const render = useMemo(() => (shownView ? renderView(shownView, owners) : null), [shownView, owners]);
 
   useEffect(() => {
     const b = board.current;
@@ -136,11 +250,14 @@ export function MapScreen({
     void b.setPicking({ pending: pendingFeatures(pending, images), images, circles: circles(around, 300) });
   }, [picking, view]);
 
-  // Back from the Landmarks screen with something to show
+  // Back from another screen with something to show
   useEffect(() => {
     if (!intent || !visible) return;
     if (intent.kind === "pick") {
       startPicking(null);
+    } else if (intent.kind === "player") {
+      setHistory(false);
+      setCard({ kind: "player", id: intent.id, selected: null });
     } else {
       const l = landmarks.find((x) => x.id === intent.id);
       if (l) {
@@ -151,11 +268,56 @@ export function MapScreen({
     onIntentDone();
   }, [intent, visible]);
 
+  // Leaving history: the claim reached no longer outlined, the land of now again
+  useEffect(() => {
+    if (history) return;
+    setFrame(null);
+    void board.current?.clearReached();
+    setCard((c) => (c?.kind === "land" && c.seq != null ? null : c));
+  }, [history]);
+
+  // The map's own cards and history stay mounted (hidden) under a run's detail, so Back finds them as they were
+  const cardsCtx: MapContext = {
+    world,
+    active: !detail,
+    asPanel,
+    cardRef: cardArea,
+    setOverlay,
+    fit: (bounds: Bounds | null) => {
+      const b = board.current;
+      if (!b || latest.current.detail) return;
+      const phoneCard = !asPanel ? (cardArea.current?.getBoundingClientRect().height ?? 0) : 0;
+      void b.fit(bounds, { top: 120, bottom: phoneCard + 24 });
+    },
+    flash: (polygons, color) => void board.current?.flashReached(polygons, color),
+    toast,
+  };
+  const ctx = cardsCtx;
+  const detailCtx: MapContext = {
+    ...cardsCtx,
+    active: true,
+    cardRef: detailArea,
+    fit: (bounds: Bounds | null) => {
+      const b = board.current;
+      if (!b) return;
+      const phoneCard = !asPanel ? (detailArea.current?.getBoundingClientRect().height ?? 0) : 0;
+      void b.fit(bounds, { top: 80, bottom: phoneCard + 24 });
+    },
+  };
+
+  const nowMs = useNow();
   const votes = needsMyVote(landmarks, me.id).length;
   const refusal = picking && center ? pickRefusal(center, landmarks, me.id) : null;
+  const stripRows = history ? (frame?.standings ?? []) : (standings?.rows ?? []);
+  const incoming = world.joinRequests.filter(
+    (r) => r.status === "open" && r.toPlayerId === me.id && nowMs < r.expiresAtMs,
+  );
 
   return (
-    <div class="map-screen" style={{ visibility: visible ? "visible" : "hidden" }}>
+    <div
+      class={`map-screen${mapPanel ? " map-panel-open" : ""}`}
+      style={{ visibility: visible ? "visible" : "hidden" }}
+    >
       <div ref={container} class="map" aria-label="Map of everyone's land" />
       {picking ? (
         <>
@@ -179,36 +341,99 @@ export function MapScreen({
         </>
       ) : (
         <>
-          <div class="top-area">
-            <StandingsStrip rows={standings?.rows ?? []} meId={me.id} owners={owners} onOpen={onOpenLeaderboard} />
-            {world.failed ? (
-              <button class="pill sync-chip" onClick={() => void world.refresh()} aria-label="Sync now">
-                Sync failed · retrying
-              </button>
+          {detail ? (
+            <RunDetail
+              key={detail.runId}
+              ctx={detailCtx}
+              runId={detail.runId}
+              onBack={detail.onBack}
+              onHome={detail.onHome}
+            />
+          ) : null}
+          <div class="map-layer" style={{ display: detail ? "none" : "contents" }}>
+            <div class="top-area">
+              <StandingsStrip
+                rows={stripRows}
+                meId={me.id}
+                owners={owners}
+                onOpen={history ? undefined : onOpenLeaderboard}
+              />
+              <div class="pill-row">
+                <button
+                  class={`pill history-pill${history ? " history-pill-on" : ""}`}
+                  aria-pressed={history}
+                  disabled={!history && !(view && view.lastSeq > 0)}
+                  onClick={() => {
+                    setCard(null);
+                    setHistory(!history);
+                  }}
+                >
+                  <Icon name="history" size={15} />
+                  History
+                </button>
+              </div>
+              {world.failed ? (
+                <button class="pill sync-chip" onClick={() => void world.refresh()} aria-label="Sync now">
+                  Sync failed · retrying
+                </button>
+              ) : null}
+            </div>
+            {history ? (
+              <div class="history-area">
+                {card?.kind === "land" && !asPanel ? (
+                  <LandStoryCard
+                    key={`${card.at.join()}:${card.seq}`}
+                    ctx={{ ...ctx, cardRef: { current: null } }}
+                    at={card.at}
+                    seq={card.seq}
+                    onClose={() => setCard(null)}
+                    onOpenRun={onOpenRun}
+                  />
+                ) : null}
+                <HistoryPanel ctx={ctx} onFrame={setFrame} onClose={() => setHistory(false)} />
+              </div>
             ) : null}
-          </div>
-          {card ? (
-            <div class="card-area">
-              {card.kind === "land" ? (
-                <LandCard groupKey={card.key} world={world} onClose={() => setCard(null)} />
-              ) : (
+            {card?.kind === "land" && (!history || asPanel) ? (
+              <LandStoryCard
+                key={`${card.at.join()}:${card.seq}`}
+                ctx={ctx}
+                at={card.at}
+                seq={card.seq}
+                onClose={() => setCard(null)}
+                onOpenRun={onOpenRun}
+              />
+            ) : card?.kind === "player" ? (
+              <PlayerViewCard
+                key={card.id}
+                ctx={ctx}
+                id={card.id}
+                selected={card.selected}
+                onSelect={(selected) => setCard({ ...card, selected })}
+                onClose={() => setCard(null)}
+              />
+            ) : card?.kind === "landmark" ? (
+              <div class="card-area" ref={cardArea}>
                 <LandmarkCard
                   id={card.id}
                   world={world}
                   onClose={() => setCard(null)}
                   onPropose={() => startPicking(null)}
                 />
-              )}
-            </div>
-          ) : (
-            <BottomBar
-              myAreaM2={render?.myAreaM2 ?? 0}
-              votes={votes}
-              onOpenLeaderboard={onOpenLeaderboard}
-              onOpenImport={onOpenImport}
-              onOpenLandmarks={onOpenLandmarks}
-            />
-          )}
+              </div>
+            ) : null}
+            {!card && !history ? (
+              <>
+                {incoming.length ? <JoinNotices requests={incoming} world={world} toast={toast} /> : null}
+                <BottomBar
+                  myAreaM2={render?.myAreaM2 ?? 0}
+                  votes={votes}
+                  onOpenLeaderboard={onOpenLeaderboard}
+                  onOpenImport={onOpenImport}
+                  onOpenLandmarks={onOpenLandmarks}
+                />
+              </>
+            ) : null}
+          </div>
         </>
       )}
       {placing ? (
@@ -222,6 +447,69 @@ export function MapScreen({
             void world.refresh();
           }}
         />
+      ) : null}
+    </div>
+  );
+}
+
+/**
+ * Join requests addressed to me, on the map's notices above its buttons (newest first): one at a time, "+N" unfolds
+ * the rest. Accept or Decline asks the server at once.
+ */
+function JoinNotices({
+  requests,
+  world,
+  toast,
+}: {
+  requests: JoinRequestDto[];
+  world: World;
+  toast: (text: string) => void;
+}) {
+  const [all, setAll] = useState(false);
+  const [busy, setBusy] = useState(false);
+  // When my run was: from my runs, if the server lists it
+  const { data: mine } = useView<MyViewDto>(paths.me(), world.version);
+  const sorted = [...requests].sort((a, b) => b.createdAtMs - a.createdAtMs);
+  const shown = all ? sorted : sorted.slice(0, 1);
+  const answer = async (r: JoinRequestDto, accept: boolean) => {
+    setBusy(true);
+    try {
+      if (accept) await api.acceptJoin(r.id);
+      else await api.declineJoin(r.id);
+      toast(accept ? "Accepted: the runs are shared now" : "Declined");
+    } catch (e) {
+      const code = (e as { code?: string }).code;
+      toast(
+        code === "request_closed" || code === "not_candidate"
+          ? "This request is no longer open"
+          : "That did not work. Try again later.",
+      );
+    } finally {
+      setBusy(false);
+      world.changed();
+    }
+  };
+  return (
+    <div class="notices">
+      {shown.map((r) => (
+        <div key={r.id} class="card notice-card">
+          <JoinRequestCard
+            request={r}
+            owners={world.owners}
+            myRunAtMs={mine?.runs.find((x) => x.seq === r.toClaimSeq)?.startedAtMs}
+            busy={busy}
+            onAnswer={(yes) => void answer(r, yes)}
+          />
+        </div>
+      ))}
+      {sorted.length > 1 ? (
+        <button
+          class="pill more-pill"
+          onClick={() => setAll(!all)}
+          aria-label={all ? "Fewer" : `Show ${sorted.length - 1} more ${sorted.length === 2 ? "notice" : "notices"}`}
+        >
+          {all ? "Fewer" : `+${sorted.length - 1}`}
+        </button>
       ) : null}
     </div>
   );
@@ -244,7 +532,8 @@ function StandingsStrip({
   rows: StandingDto[];
   meId: string;
   owners: World["owners"];
-  onOpen: () => void;
+  /** A tap on a card opens the leaderboard; none in history. */
+  onOpen?: () => void;
 }) {
   const strip = stripOf(rows, meId);
   return (
@@ -314,38 +603,6 @@ function BottomBar({
           <span>Standings</span>
         </button>
       </div>
-    </div>
-  );
-}
-
-function ownerLine(members: Owner[]) {
-  return (
-    <span class="owner-line">
-      {members.map((m) => (
-        <span key={m.id} class="dot" style={{ background: m.color.base }} />
-      ))}
-      <strong>{joinNames(members.map((m) => m.name))}</strong>
-    </span>
-  );
-}
-
-/** Tapped land: who holds it (shared land names everyone). */
-function LandCard({ groupKey, world, onClose }: { groupKey: string; world: World; onClose: () => void }) {
-  const land = world.view?.lands.find((l) => world.owners.group(l.owners).key === groupKey);
-  if (!land) return null;
-  const group = world.owners.group(land.owners);
-  const shared = group.members.length > 1;
-  return (
-    <div class="card map-card">
-      <div class="card-head">
-        {ownerLine(group.members)}
-        <button class="icon-button" onClick={onClose} aria-label="Close">
-          <Icon name="close" size={22} />
-        </button>
-      </div>
-      <p class="secondary">
-        {shared ? "Shared land" : group.members[0]!.isMe ? "Your land" : "Their land"} · {formatHa(land.areaM2)} ha
-      </p>
     </div>
   );
 }

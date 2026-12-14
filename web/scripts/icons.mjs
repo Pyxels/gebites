@@ -13,7 +13,22 @@ const landmarks = readFileSync(join(here, "../../core/src/main/kotlin/de/gebites
   .match(/val ALL: List<String> =\s*listOf\(([^)]*)\)/)[1]
   .match(/"([a-z]+)"/g)
   .map((s) => s.slice(1, -1));
-const ui = ["import", "standings", "settings", "back", "close", "help", "file", "check"];
+const ui = [
+  "import",
+  "standings",
+  "settings",
+  "back",
+  "close",
+  "help",
+  "file",
+  "check",
+  "history",
+  "play",
+  "pause",
+  "skip_previous",
+  "skip_next",
+  "chevron_end",
+];
 
 function attr(tag, name) {
   const m = tag.match(new RegExp(`android:${name}="([^"]*)"`));

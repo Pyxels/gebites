@@ -1,7 +1,8 @@
 // Small pieces the screens share: icons, the header of a full screen, colour chips, rank circles, landmark icons.
-import type { ComponentChildren } from "preact";
+import type { ComponentChildren, Ref } from "preact";
+import { useEscape } from "./keys";
 import { LANDMARK_ICONS, UI_ICONS, type IconPath } from "./icons.gen";
-import { chipInitials } from "./format";
+import { chipInitials, initialOf } from "./format";
 import { PLAYER_COLORS, playerColor, UNHELD_LANDMARK_FILL } from "./palette";
 import type { Owner } from "./owners";
 
@@ -150,5 +151,139 @@ export function Toast({ text }: { text: string | null }) {
     <div class="toast" role="status">
       {text}
     </div>
+  );
+}
+
+/** A player's round badge in their colour: "You" or their initial. */
+export function OwnerBadge({ owner, size = 30 }: { owner: Owner; size?: number }) {
+  return (
+    <span
+      class={`owner-badge${owner.isMe ? " owner-badge-you" : ""}`}
+      style={{ background: owner.color.base, color: owner.color.badgeText, width: `${size}px`, height: `${size}px` }}
+      aria-hidden="true"
+    >
+      {owner.isMe ? "You" : initialOf(owner.name)}
+    </span>
+  );
+}
+
+/** [owners]' badges side by side, overlapping, the first on top. */
+export function OverlappingBadges({ owners }: { owners: Owner[] }) {
+  return (
+    <span class="badges-row">
+      {owners.map((o, i) => (
+        <span key={o.id} style={{ zIndex: owners.length - i }}>
+          <OwnerBadge owner={o} />
+        </span>
+      ))}
+    </span>
+  );
+}
+
+/** A small grey pill with [text], such as a run's source. */
+export function RunPill({ text }: { text: string }) {
+  return <span class="tag">{text}</span>;
+}
+
+/** A question before something that cannot be undone or that asks the server: Cancel and [confirm]. */
+export function ConfirmSheet({
+  title,
+  confirm,
+  danger = false,
+  busy = false,
+  onConfirm,
+  onCancel,
+  children,
+}: {
+  title: string;
+  confirm: string;
+  danger?: boolean;
+  busy?: boolean;
+  onConfirm: () => void;
+  onCancel: () => void;
+  children?: ComponentChildren;
+}) {
+  // While busy, Escape does nothing (rather than letting the screen behind go back)
+  useEscape(busy ? () => {} : onCancel);
+  return (
+    <div class="sheet-backdrop" onClick={(e) => e.target === e.currentTarget && !busy && onCancel()}>
+      <div class="sheet" role="alertdialog" aria-label={title}>
+        <h2>{title}</h2>
+        {children}
+        <div class="sheet-actions">
+          <button class="secondary-button" disabled={busy} onClick={onCancel}>
+            Cancel
+          </button>
+          <button class={danger ? "danger-button" : "primary-button"} disabled={busy} onClick={onConfirm}>
+            {confirm}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * A card over the map: at the bottom on a phone, a panel beside the map on a wide window, with [title] (or [head])
+ * and its X ([onClose]). [onBack] adds Back (a run's detail).
+ */
+export function MapPanel({
+  wide,
+  label,
+  head,
+  onClose,
+  onBack,
+  cardRef,
+  scroll = false,
+  children,
+}: {
+  wide: boolean;
+  label: string;
+  head?: ComponentChildren;
+  onClose: () => void;
+  onBack?: () => void;
+  cardRef?: Ref<HTMLDivElement>;
+  /** The card scrolls within a part of the screen (a run's detail). */
+  scroll?: boolean;
+  children: ComponentChildren;
+}) {
+  const close = (
+    <button class="icon-button" onClick={onClose} aria-label="Close">
+      <Icon name="close" size={22} />
+    </button>
+  );
+  if (wide) {
+    return (
+      <div class="screen map-panel" role="region" aria-label={label}>
+        <header class="screen-header">
+          {onBack ? (
+            <button class="icon-button" onClick={onBack} aria-label="Back">
+              <Icon name="back" size={24} />
+            </button>
+          ) : null}
+          <div class="panel-head">{head}</div>
+          {close}
+        </header>
+        <main class="screen-body">{children}</main>
+      </div>
+    );
+  }
+  return (
+    <>
+      {onBack ? (
+        <button class="icon-button map-back" onClick={onBack} aria-label="Back">
+          <Icon name="back" size={24} />
+        </button>
+      ) : null}
+      <div class="card-area" ref={cardRef}>
+        <div class={`card map-card${scroll ? " map-card-scroll" : ""}`} role="region" aria-label={label}>
+          <div class="card-head">
+            <div class="panel-head">{head}</div>
+            {close}
+          </div>
+          {children}
+        </div>
+      </div>
+    </>
   );
 }

@@ -2,7 +2,8 @@
 // with the feature properties the app gives them (app/.../ui/map/MapGeoJson.kt and LandmarkMarkers.kt).
 import type { Feature, FeatureCollection, Geometry } from "geojson";
 import { Owners, type OwnerGroup } from "../owners";
-import type { LandmarkDto, LonLat, MapViewDto } from "../types";
+import type { PlayerColor } from "../palette";
+import type { LandmarkDto, LonLat, MapViewDto, PolygonCoords, RunTrackDto } from "../types";
 import { groupBadge, markerImageId, markerOf, pendingMarkerOf, stripes, marker, type MapImage } from "./images";
 
 export type Collection = FeatureCollection<Geometry>;
@@ -193,5 +194,85 @@ export function landBounds(view: MapViewDto, ownerId?: string): Bounds | null {
   return [
     [minLon, minLat],
     [maxLon, maxLat],
+  ];
+}
+
+/** What shows over the land for a story (see BoardMap.setOverlay). */
+export interface Overlay {
+  /** The owner set keys of the land kept bright, the rest dimmed; [] dims all, null dims nothing. */
+  bright: string[] | null;
+  /** A run's land in pastel with a white edge. */
+  focus: { polygons: PolygonCoords[]; color: PlayerColor } | null;
+  /** An outline: the land story's run land still held, a loss in the player view. */
+  selected: { polygons: PolygonCoords[]; color: PlayerColor } | null;
+  /** A run's track in its runner's colour, the line back of a loop closed by hand dashed. */
+  track: { segments: LonLat[][]; closeLine: LonLat[] | null; color: string } | null;
+  /** My own uploaded tracks step aside. */
+  hideMyRuns: boolean;
+}
+
+export const NO_OVERLAY: Overlay = { bright: null, focus: null, selected: null, track: null, hideMyRuns: false };
+
+/** One MultiPolygon feature of [polygons] with [props]; nothing for none. */
+export function polygonFeatures(polygons: PolygonCoords[], props: Record<string, unknown>): Collection {
+  if (!polygons.length) return EMPTY;
+  return {
+    type: "FeatureCollection",
+    features: [{ type: "Feature", geometry: { type: "MultiPolygon", coordinates: polygons }, properties: props }],
+  };
+}
+
+/** One MultiLineString feature of the [lines] with two points or more; nothing for none. */
+export function lineFeatures(lines: LonLat[][]): Collection {
+  const drawn = lines.filter((l) => l.length >= 2);
+  if (!drawn.length) return EMPTY;
+  return {
+    type: "FeatureCollection",
+    features: [{ type: "Feature", geometry: { type: "MultiLineString", coordinates: drawn }, properties: {} }],
+  };
+}
+
+/** A run's track as lines, one per part (split where it resumed after a pause), and its line back. */
+export function trackLines(track: RunTrackDto): { segments: LonLat[][]; closeLine: LonLat[] | null } {
+  const starts = [...new Set([0, ...(track.segmentStarts ?? [])])]
+    .filter((i) => i >= 0 && i < track.points.length)
+    .sort((a, b) => a - b);
+  const segments = starts.map((from, i) =>
+    track.points.slice(from, starts[i + 1] ?? track.points.length).map((p) => [p.lon, p.lat] as LonLat),
+  );
+  const back = (track.closingLine ?? []).map((p) => [p.lon, p.lat] as LonLat);
+  return { segments, closeLine: back.length >= 2 ? back : null };
+}
+
+/** The box around [points]; null for none. */
+export function boundsOf(points: Iterable<LonLat>): Bounds | null {
+  let minLon = Infinity;
+  let minLat = Infinity;
+  let maxLon = -Infinity;
+  let maxLat = -Infinity;
+  for (const [lon, lat] of points) {
+    minLon = Math.min(minLon, lon);
+    minLat = Math.min(minLat, lat);
+    maxLon = Math.max(maxLon, lon);
+    maxLat = Math.max(maxLat, lat);
+  }
+  if (!Number.isFinite(minLon)) return null;
+  return [
+    [minLon, minLat],
+    [maxLon, maxLat],
+  ];
+}
+
+/** The outer rings' points of [polygons]. */
+export function* outerPoints(polygons: PolygonCoords[]): Generator<LonLat> {
+  for (const polygon of polygons) yield* polygon[0] ?? [];
+}
+
+/** The box of a [west, south, east, north] list as the server sends it. */
+export function boxBounds(box: number[] | null | undefined): Bounds | null {
+  if (!box || box.length < 4) return null;
+  return [
+    [box[0]!, box[1]!],
+    [box[2]!, box[3]!],
   ];
 }

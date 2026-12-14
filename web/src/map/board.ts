@@ -2,6 +2,7 @@
 // badges, landmarks and tracks fed from the server's map view. Taps and long presses go to the screen.
 import {
   Map as MlMap,
+  type DataDrivenPropertyValueSpecification,
   type GeoJSONSource,
   type LngLatLike,
   type MapGeoJSONFeature,
@@ -13,7 +14,18 @@ import "maplibre-gl/dist/maplibre-gl.css";
 import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
 import { loadCamera, saveCamera } from "../storage";
 import type { LonLat } from "../types";
-import { EMPTY, type Bounds, type Collection, type ImageMakers, type Render } from "./features";
+import {
+  EMPTY,
+  lineFeatures,
+  NO_OVERLAY,
+  polygonFeatures,
+  type Bounds,
+  type Collection,
+  type ImageMakers,
+  type Overlay,
+  type Render,
+} from "./features";
+import type { PolygonCoords } from "../types";
 
 const MAX_ZOOM = 19;
 /** Picking a landmark spot zooms in at least this far, so 300 m show clearly. */
@@ -27,8 +39,21 @@ const LONG_PRESS_MS = 500;
 const LONG_PRESS_SLOP_PX = 10;
 const TAP_SLOP_PX = 12;
 
+/** The territory's fill opacity, and what it is dimmed to (app's BoardMap). */
+const LAND_OPACITY = 0.88;
+const LAND_DIMMED_OPACITY = 0.3;
+const BADGE_DIMMED_OPACITY = 0.45;
+
+/** The claim reached in history shows outlined this long, then fades out (1.5 s in all). */
+const REACHED_HOLD_MS = 1_000;
+const REACHED_FADE_MS = 500;
+
 export type Tap =
-  { kind: "landmark"; id: string } | { kind: "land"; key: string; lngLat: LonLat } | { kind: "nothing" };
+  | { kind: "landmark"; id: string }
+  /** A badge: [key] its owner set, [at] where the badge is. */
+  | { kind: "badge"; key: string; at: LonLat }
+  | { kind: "land"; key: string; lngLat: LonLat }
+  | { kind: "nothing" };
 
 export interface BoardHandlers {
   onTap: (tap: Tap) => void;
@@ -75,6 +100,9 @@ export class BoardMap {
   private pickFeatures: Collection["features"] = [];
   private suppressClick = false;
   private hadCamera: boolean;
+  private overlay: Overlay = NO_OVERLAY;
+  private reachedTimer: ReturnType<typeof setTimeout> | null = null;
+  private reachedFrame = 0;
 
   constructor(
     container: HTMLElement,
@@ -151,6 +179,78 @@ export class BoardMap {
   }
 
   /**
+   * What shows over the land for a story: land kept bright (the rest dimmed), a run's land in pastel, an outline, a
+   * run's track with its line back dashed, my own tracks hidden. [NO_OVERLAY] is the plain map.
+   */
+  async setOverlay(overlay: Overlay) {
+    this.overlay = overlay;
+    await this.ready;
+    if (this.overlay !== overlay) return;
+    const m = this.map;
+    const { bright } = overlay;
+    const opacity = (on: number, off: number): DataDrivenPropertyValueSpecification<number> => {
+      if (bright === null) return on;
+      if (bright.length === 0) return off;
+      return [
+        "match",
+        ["coalesce", ["get", "key"], ""],
+        bright,
+        on,
+        off,
+      ] as DataDrivenPropertyValueSpecification<number>;
+    };
+    for (const id of ["territory-fill", "territory-stripes"]) {
+      m.setPaintProperty(id, "fill-opacity", opacity(LAND_OPACITY, LAND_DIMMED_OPACITY));
+    }
+    m.setPaintProperty("territory-edge", "line-opacity", opacity(1, LAND_DIMMED_OPACITY));
+    for (const id of ["badges", "landmarks"]) {
+      m.setPaintProperty(id, "icon-opacity", opacity(1, BADGE_DIMMED_OPACITY));
+    }
+    m.setLayoutProperty("runs-line", "visibility", overlay.hideMyRuns ? "none" : "visible");
+    const focus = overlay.focus;
+    this.setData(
+      "focus",
+      focus ? polygonFeatures(focus.polygons, { pastel: focus.color.pastel, base: focus.color.base }) : EMPTY,
+    );
+    const sel = overlay.selected;
+    this.setData("selected", sel ? polygonFeatures(sel.polygons, { base: sel.color.base }) : EMPTY);
+    const track = overlay.track;
+    if (track) {
+      for (const id of ["player-track-line", "player-close-line"]) m.setPaintProperty(id, "line-color", track.color);
+    }
+    this.setData("player-track", lineFeatures(track?.segments ?? []));
+    this.setData("player-close-line", lineFeatures(track?.closeLine ? [track.closeLine] : []));
+  }
+
+  /** History: [polygons] (the claim reached) outlined in [color] for a moment; a newer one starts over. */
+  async flashReached(polygons: PolygonCoords[], color: string) {
+    await this.ready;
+    if (this.reachedTimer) clearTimeout(this.reachedTimer);
+    cancelAnimationFrame(this.reachedFrame);
+    const layers = ["reached-casing", "reached-line"];
+    for (const id of layers) this.map.setPaintProperty(id, "line-opacity", 1);
+    this.setData("reached", polygonFeatures(polygons, { base: color }));
+    this.reachedTimer = setTimeout(() => {
+      const start = performance.now();
+      const step = () => {
+        const f = Math.min(1, (performance.now() - start) / REACHED_FADE_MS);
+        for (const id of layers) this.map.setPaintProperty(id, "line-opacity", 1 - f);
+        if (f < 1) this.reachedFrame = requestAnimationFrame(step);
+        else this.setData("reached", EMPTY);
+      };
+      this.reachedFrame = requestAnimationFrame(step);
+    }, REACHED_HOLD_MS);
+  }
+
+  /** Ends an outline of [flashReached] at once. */
+  async clearReached() {
+    await this.ready;
+    if (this.reachedTimer) clearTimeout(this.reachedTimer);
+    cancelAnimationFrame(this.reachedFrame);
+    this.setData("reached", EMPTY);
+  }
+
+  /**
    * Picking a landmark spot: [pending] proposals as hollow markers under the approved ones and the 300 m [circles]
    * around both; null ends it.
    */
@@ -189,6 +289,28 @@ export class BoardMap {
     this.map.jumpTo(camera);
   }
 
+  /**
+   * Moves the camera to show [bounds] in the part of the map the cards leave free ([insets], beside a panel), at most
+   * street level in; animated.
+   */
+  async fit(bounds: Bounds | null, insets: Insets) {
+    await this.ready;
+    if (!bounds) return;
+    this.hadCamera = true;
+    const [[w, s], [e, n]] = bounds;
+    if (w === e && s === n) {
+      this.map.easeTo({ center: [w, s], zoom: SINGLE_SPOT_ZOOM, duration: 400 });
+      return;
+    }
+    const box = this.map.getContainer().getBoundingClientRect();
+    const left = this.map.getPadding().left ?? 0;
+    const roomy = box.height - insets.top - insets.bottom > 80 && box.width - left > 160;
+    const padding = roomy ? { top: insets.top, bottom: insets.bottom, left: 64, right: 64 } : 16;
+    const camera = this.map.cameraForBounds(bounds, { padding, maxZoom: SINGLE_SPOT_ZOOM });
+    if (!camera) return;
+    this.map.easeTo({ ...camera, duration: 400 });
+  }
+
   flyTo(at: LonLat, zoom?: number) {
     this.map.easeTo({ center: at as LngLatLike, zoom: zoom ?? Math.max(this.map.getZoom(), PICK_ZOOM), duration: 400 });
   }
@@ -225,10 +347,10 @@ export class BoardMap {
       if (lm) return { kind: "landmark", id: String(lm.id) };
     }
     if (has("badges")) {
-      const badge = first(this.map.queryRenderedFeatures(box, { layers: ["badges"] }));
-      if (badge) {
-        const ll = this.map.unproject([point.x, point.y]);
-        return { kind: "land", key: String(badge.key), lngLat: [ll.lng, ll.lat] };
+      const badge = this.map.queryRenderedFeatures(box, { layers: ["badges"] })[0];
+      if (badge && badge.geometry.type === "Point") {
+        const [lon, lat] = badge.geometry.coordinates as [number, number];
+        return { kind: "badge", key: String(badge.properties.key), at: [lon, lat] };
       }
     }
     const layers = ["territory-fill", "territory-stripes"].filter(has);
