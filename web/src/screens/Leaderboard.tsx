@@ -1,8 +1,8 @@
-import type { ComponentChildren } from "preact";
 import { useEffect, useState } from "preact/hooks";
 import { api, paths } from "../api";
 import { Icon, RankCircle, Screen } from "../components";
 import {
+  breakdownLines,
   FINAL_AFTER_MS,
   formatHa,
   formatRunTime,
@@ -17,7 +17,7 @@ import {
   type Season,
 } from "../format";
 import type { Owners } from "../owners";
-import type { StandingsDto, StandingsGraphDto } from "../types";
+import type { BreakdownDto, StandingDto, StandingsDto, StandingsGraphDto } from "../types";
 import { useView } from "../view";
 import { StandingsGraph } from "./StandingsGraph";
 
@@ -82,7 +82,9 @@ export function Leaderboard({
         <h2>{formatSeason(season)}</h2>
         <p class="secondary">{seasonEndsIn(season, now)}</p>
         <p class="secondary small">
-          1 point per hectare per day, counted every minute. Points reset each month, land stays.
+          1 point per hectare per day, counted every minute. Land earns less as it ages; shared land and taking land
+          earn bonuses. Points reset each month, land stays.
+          {current?.rows.some((r) => r.breakdown) ? " Tap a row to see where its points come from." : ""}
         </p>
         <SeasonGraph version={current} owners={owners} />
         {current ? (
@@ -162,26 +164,57 @@ function Rows({
   owners: Owners;
   onOpen?: (playerId: string) => void;
 }) {
+  const [unfolded, setUnfolded] = useState<ReadonlySet<string>>(new Set());
   if (!anyScore(standings)) return <p class="secondary">No land yet. Close a loop to start scoring.</p>;
+  const toggle = (id: string) =>
+    setUnfolded((was) => {
+      const next = new Set(was);
+      if (!next.delete(id)) next.add(id);
+      return next;
+    });
   return (
     <ol class="standings">
       {standings.rows.map((r) => {
         const resolved = owners.resolve(r.playerId);
         const owner = resolved.isMe || resolved.name !== "?" ? resolved : { ...resolved, name: r.name };
+        const open = unfolded.has(r.playerId);
+        const points = (
+          <span class="standing-points">
+            {formatRowPoints(r)} <small>pts</small>
+          </span>
+        );
         return (
-          <li key={r.playerId}>
-            <Row onClick={onOpen ? () => onOpen(r.playerId) : undefined} label={`Show ${owner.name}'s land`}>
-              <span class={`standing-row${owner.isMe ? " standing-me" : ""}`}>
-                <RankCircle rank={r.rank} owner={owner} />
-                <span class="grow">
+          <li key={r.playerId} class={`standing-item${r.breakdown ? " standing-foldable" : ""}`}>
+            <span class={`standing-row${owner.isMe ? " standing-me" : ""}`}>
+              <RankCircle rank={r.rank} owner={owner} />
+              <span class="grow">
+                {onOpen ? (
+                  <button
+                    class="standing-name name-button"
+                    onClick={() => onOpen(r.playerId)}
+                    title={`Show ${owner.name}'s land`}
+                  >
+                    {owner.name}
+                  </button>
+                ) : (
                   <span class="standing-name">{owner.name}</span>
-                  <LandLine areaM2={r.areaM2} bonusM2={r.bonusM2 ?? 0} />
-                </span>
-                <span class="standing-points">
-                  {formatRowPoints(r)} <small>pts</small>
-                </span>
+                )}
+                <LandLine areaM2={r.areaM2} bonusM2={r.bonusM2 ?? 0} />
               </span>
-            </Row>
+              {r.breakdown ? (
+                <button
+                  class="standing-fold"
+                  aria-expanded={open}
+                  aria-label={`${formatRowPoints(r)} points: where ${owner.isMe ? "your" : `${owner.name}'s`} points come from`}
+                  onClick={() => toggle(r.playerId)}
+                >
+                  {points}
+                </button>
+              ) : (
+                points
+              )}
+            </span>
+            {open && r.breakdown ? <Breakdown row={r} breakdown={r.breakdown} /> : null}
           </li>
         );
       })}
@@ -189,13 +222,19 @@ function Rows({
   );
 }
 
-/** A row, a button when it opens something. */
-function Row({ onClick, label, children }: { onClick?: () => void; label: string; children: ComponentChildren }) {
-  if (!onClick) return <>{children}</>;
+/** A folded open row: land (with what aging cost), the group bonus, the steal bonus and landmarks, in points. */
+function Breakdown({ row, breakdown }: { row: StandingDto; breakdown: BreakdownDto }) {
+  const rowTenths = row.shownTenths ?? Math.floor(row.points) * 10;
   return (
-    <button class="row-button" onClick={onClick} title={label}>
-      {children}
-    </button>
+    <dl class="breakdown">
+      {breakdownLines(breakdown, rowTenths).map((l) => (
+        <div key={l.label} class="breakdown-line">
+          <dt>{l.label}</dt>
+          <dd class="breakdown-points">{l.points}</dd>
+          <dd class="breakdown-note secondary small">{l.note ? `· ${l.note}` : ""}</dd>
+        </div>
+      ))}
+    </dl>
   );
 }
 

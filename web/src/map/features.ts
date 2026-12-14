@@ -2,7 +2,7 @@
 // with the feature properties the app gives them (app/.../ui/map/MapGeoJson.kt and LandmarkMarkers.kt).
 import type { Feature, FeatureCollection, Geometry } from "geojson";
 import { Owners, type OwnerGroup } from "../owners";
-import type { PlayerColor } from "../palette";
+import { agedPastel, agedWhite, type PlayerColor } from "../palette";
 import type { LandmarkDto, LonLat, MapViewDto, PolygonCoords, RunTrackDto } from "../types";
 import { groupBadge, markerImageId, markerOf, pendingMarkerOf, stripes, marker, type MapImage } from "./images";
 
@@ -22,7 +22,9 @@ function lookOf(group: OwnerGroup): string {
 }
 
 export const badgeImageId = (g: OwnerGroup) => `badge-${g.key}-${lookOf(g)}`;
-export const stripeImageId = (g: OwnerGroup) => `stripes-${g.key}-${lookOf(g)}`;
+/** The stripes of [g], lighter for land earning [agingPercent] (rule 30). */
+export const stripeImageId = (g: OwnerGroup, agingPercent?: number) =>
+  `stripes-${g.key}-${lookOf(g)}-${Math.round(agedWhite(agingPercent) * 100)}`;
 
 /** The images a render needs, by name, drawn when the map first asks for one. */
 export type ImageMakers = Map<string, () => MapImage>;
@@ -49,15 +51,18 @@ export function renderView(view: MapViewDto, owners: Owners): Render {
   for (const land of view.lands) {
     const g = owners.group(land.owners);
     const first = g.members[0]!;
+    // One entry per owner set and aging step: the white border between entries keeps the steps apart, and aged land
+    // is drawn slightly lighter at each step
     const props: Record<string, unknown> = {
       key: g.key,
-      pastel: first.color.pastel,
+      pastel: agedPastel(first.color, land.agingPercent),
       base: first.color.base,
       gained: land.lastGainSeq,
+      aging: land.agingPercent ?? 100,
     };
     if (g.members.length > 1) {
-      const id = stripeImageId(g);
-      images.set(id, () => stripes(g));
+      const id = stripeImageId(g, land.agingPercent);
+      if (!images.has(id)) images.set(id, () => stripes(g, agedWhite(land.agingPercent)));
       props.pattern = id;
     }
     if (meId && land.owners.includes(meId)) myAreaM2 += land.areaM2;

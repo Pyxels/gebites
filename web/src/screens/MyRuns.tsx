@@ -1,6 +1,6 @@
 import { paths } from "../api";
 import { RunPill, Screen } from "../components";
-import { formatHa, formatRunTime, joinNames } from "../format";
+import { formatBonusPoints, formatHa, formatRunTime, joinNames } from "../format";
 import type { Owners } from "../owners";
 import type { MyViewDto } from "../types";
 import { useView } from "../view";
@@ -42,12 +42,13 @@ export function MyRuns({
               <span class="secondary small">
                 {formatHa(land)} ha · {r.imported ? "Imported" : "Recorded"}
               </span>
-              {r.sharedWith.length || r.closedM2 ? (
+              {r.sharedWith.length || r.closedM2 || r.stealPoints ? (
                 <span class="pills">
                   {r.sharedWith.length ? (
                     <RunPill text={`with ${joinNames(r.sharedWith.map((id) => owners.resolve(id).name))}`} />
                   ) : null}
                   {r.closedM2 ? <RunPill text="closed by hand" /> : null}
+                  {r.stealPoints ? <RunPill text={`steal bonus ${formatBonusPoints(r.stealPoints)}`} /> : null}
                 </span>
               ) : null}
             </button>

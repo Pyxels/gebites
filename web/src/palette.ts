@@ -38,5 +38,29 @@ export const DANGER = "#B91C1C";
 export const GROUND = "#EEF3F8";
 export const LINE = "#D5DCE6";
 
+/** How much white each aging step (rule 30) mixes into the land's pastel: 100, 75, 50, 25 and 10 %. */
+const AGED_WHITE: Record<number, number> = { 100: 0, 75: 0.17, 50: 0.31, 25: 0.42, 10: 0.52 };
+
+/** What [agingPercent] (100 for fresh land) mixes into the pastel: any other percent by the step it falls in. */
+export function agedWhite(agingPercent: number | undefined): number {
+  const p = agingPercent ?? 100;
+  const step = [100, 75, 50, 25].find((s) => p >= s) ?? 10;
+  return AGED_WHITE[step]!;
+}
+
+/** [hex] ("#A9C0FF") mixed with [white] (0 to 1) of white: aged land is drawn slightly lighter at each step. */
+export function lighten(hex: string, white: number): string {
+  if (white <= 0) return hex;
+  const n = parseInt(hex.slice(1), 16);
+  const mix = (c: number) => Math.round(c + (255 - c) * white);
+  const rgb = [(n >> 16) & 255, (n >> 8) & 255, n & 255].map(mix);
+  return `#${rgb.map((c) => c.toString(16).padStart(2, "0").toUpperCase()).join("")}`;
+}
+
+/** The land fill of [color] for land earning [agingPercent] (rule 30): its pastel, lighter at each step. */
+export function agedPastel(color: PlayerColor, agingPercent: number | undefined): string {
+  return lighten(color.pastel, agedWhite(agingPercent));
+}
+
 /** A landmark nobody holds (app/.../ui/LandmarkView.kt): grey, with a white icon. */
 export const UNHELD_LANDMARK_FILL = "#7B8499";

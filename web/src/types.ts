@@ -104,6 +104,27 @@ export interface StandingDto {
   shownTenths?: number;
   /** The landmark bonus as land, 20 ha per landmark held. */
   bonusM2?: number;
+  /** Where the points come from (the folded open row); absent from an older server. */
+  breakdown?: BreakdownDto;
+}
+
+/**
+ * Where a row's points come from, in exact points: [land] after aging (rule 30), what aging cost it ([agingCost], not
+ * part of the sum), the [groupBonus] (rule 31), the [stealBonus] (rule 32) and the [landmarks]. The `…Tenths` are the
+ * same as shown, in the unit of the row's [StandingDto.shownTenths] (tenths below 10 points, whole points above), and
+ * land and the bonuses add up to it.
+ */
+export interface BreakdownDto {
+  land: number;
+  agingCost: number;
+  groupBonus: number;
+  stealBonus: number;
+  landmarks: number;
+  landTenths: number;
+  agingCostTenths: number;
+  groupBonusTenths: number;
+  stealBonusTenths: number;
+  landmarksTenths: number;
 }
 
 export interface StandingsDto {
@@ -162,6 +183,8 @@ export interface LandDto {
   polygons: PolygonCoords[];
   areaM2: number;
   lastGainSeq: number;
+  /** What its claims earn, in percent: 100, 75, 50, 25 or 10 (rule 30); aged land draws slightly lighter. */
+  agingPercent?: number;
 }
 
 export interface BadgeDto {
@@ -204,6 +227,8 @@ export interface MyRunDto {
   sharedM2: number;
   /** The land a loop closed by hand added (0 when not closed); the run's land is [claimM2] plus this. */
   closedM2?: number;
+  /** The steal bonus the run paid (rule 32), its closing by hand included. */
+  stealPoints?: number;
 }
 
 /** `GET /api/v1/view/me` */
@@ -263,6 +288,20 @@ export interface LandStoryDto {
   moreEarlier?: number;
   /** The part of that run's land the holders still hold. */
   outline: PolygonCoords[];
+  /**
+   * What the land earns (absent from an older server): [agingPercent] since [agingSinceMs], [nextAgingPercent] from
+   * [nextAgingAtMs] (absent at the floor of 10 %).
+   */
+  agingPercent?: number;
+  agingSinceMs?: number;
+  nextAgingPercent?: number;
+  nextAgingAtMs?: number;
+  /** The group bonus with [runners] co-owners (rule 31); absent (0 and 1) for solo land. */
+  groupBonusPercent?: number;
+  runners?: number;
+  /** The steal bonus the claim that took it paid (rule 32), for land taken from [stealFrom] (ids, most first). */
+  stealPoints?: number;
+  stealFrom?: string[];
 }
 
 export type PlayerEntryKind = "run" | "loss";
@@ -420,6 +459,8 @@ export interface RunDetailDto {
   /** The requests I sent about my run that are not accepted (open, declined, expired); those to me are only in
    * `GET /api/v1/join-requests`. */
   joinRequests?: JoinRequestDto[];
+  /** The steal bonus the run paid (rule 32), its closing by hand included. */
+  stealPoints?: number;
 }
 
 /** `POST /api/v1/runs/{id}/delete` */

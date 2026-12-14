@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from "preact/hooks";
-import { api, ApiError } from "../api";
+import { api, ApiError, paths } from "../api";
 import { Icon, Screen } from "../components";
-import { formatDuration, formatHa, formatKm, formatRunTime, joinNames } from "../format";
+import { formatDuration, formatHa, formatKm, formatRunTime, joinNames, runStealText } from "../format";
 import type { Owners } from "../owners";
-import { GpxRefusals, type GpxPreviewDto, type UploadResult } from "../types";
+import { GpxRefusals, type GpxPreviewDto, type RunDetailDto, type UploadResult } from "../types";
+import { useView } from "../view";
 import { GarminCard, useGarmin } from "./Garmin";
 
 /** The app's texts (strings.xml, import_error_* and stale_import) for the server's GPX refusals. */
@@ -82,6 +83,7 @@ type Step =
  */
 export function ImportScreen({
   owners,
+  version = null,
   dropped = null,
   onDroppedTaken = () => {},
   active = true,
@@ -91,6 +93,8 @@ export function ImportScreen({
   onOpenRun,
 }: {
   owners: Owners;
+  /** The map's view version: the run summary's steal bonus is asked for again when it changes (a join, say). */
+  version?: unknown;
   dropped?: DroppedFile | null;
   onDroppedTaken?: () => void;
   /** The screen shows (not hidden under a run's detail): the Garmin card asks the server only then. */
@@ -169,7 +173,9 @@ export function ImportScreen({
   }, [dropped?.n]);
 
   if (step.kind === "summary") {
-    return <RunSummary summary={step.summary} owners={owners} onDone={onBack} onOpenRun={onOpenRun} />;
+    return (
+      <RunSummary summary={step.summary} owners={owners} version={version} onDone={onBack} onOpenRun={onOpenRun} />
+    );
   }
 
   return (
@@ -243,15 +249,20 @@ export function ImportScreen({
 /** Below this the "already yours" line would read 0.00 ha. */
 const ALREADY_OWNED_MIN_M2 = 50;
 
-/** "Run imported": the land claimed, from whom, shared with whom, the loops; or that no loop closed. */
+/**
+ * "Run imported": the land claimed, from whom (with the steal bonus it paid), shared with whom, the loops; or that no
+ * loop closed.
+ */
 function RunSummary({
   summary,
   owners,
+  version,
   onDone,
   onOpenRun,
 }: {
   summary: Summary;
   owners: Owners;
+  version: unknown;
   onDone: () => void;
   onOpenRun: (runId: string) => void;
 }) {
@@ -263,6 +274,9 @@ function RunSummary({
   const allYours = claimed && gained < ALREADY_OWNED_MIN_M2 && already >= ALREADY_OWNED_MIN_M2;
   const taken = Object.entries(result.takenFrom ?? {}).sort((a, b) => b[1] - a[1]);
   const shared = result.sharedWith ?? [];
+  // The upload's answer carries no steal bonus: the run's detail does
+  const { data: detail } = useView<RunDetailDto>(claimed && taken.length ? paths.run(result.runId) : null, version);
+  const steal = runStealText(detail?.stealPoints);
   const stats = [
     preview.distanceM != null ? `${formatKm(preview.distanceM)} km` : null,
     formatDuration(preview.durationMs ?? 0),
@@ -299,6 +313,7 @@ function RunSummary({
                 </p>
               );
             })}
+            {steal ? <p class="secondary small">{steal}</p> : null}
           </>
         ) : null}
         {shared.length ? (

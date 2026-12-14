@@ -13,13 +13,16 @@ const SECTIONS: [string, string[]][] = [
     "Points and seasons",
     [
       "Every hectare you hold scores 1 point per day, counted to the minute.",
+      "Land ages from the run that claimed it: it earns 100 % of its points for 30 days, then 75 %, 50 % and 25 % for 30 days each, and 10 % from then on. Run a loop around it again to make it fresh. Hectares, the Land graph and landmarks do not age.",
+      "Shared land earns each owner a group bonus on top: +5 % with 2 owners, +10 % with 3, +15 % with 4 and +20 % with 5 or more.",
+      "Taking land from other players pays a one-time steal bonus of 0.5 points per hectare taken.",
       "Each month is a season. On the 1st everyone starts again at 0 points and the land stays as it is. For 48 hours after a month ends, deleting a run or settling a run together can still change its standings. Then they are final.",
     ],
   ],
   [
     "Running together",
     [
-      "Run with friends and the server notices by itself, also when you run the same course within 3 hours of each other. Where your loops overlap, the land is shared and each of you scores it in full. Shared land is striped in your colours.",
+      "Run with friends and the server notices by itself, also when you run the same course within 3 hours of each other. Where your loops overlap, the land is shared and each of you scores it in full, plus the group bonus. Shared land is striped in your colours.",
     ],
   ],
   [
@@ -27,7 +30,8 @@ const SECTIONS: [string, string[]][] = [
     [
       'Your land is pastel in your colour with a "You" badge. Others show their initial.',
       "Shared land is striped in the owners' colours.",
-      "Tap land to see who holds it. The thin lines in your colour are the runs you imported.",
+      "Aged land is drawn a little lighter at each step, so it shows which land wants a run. A border separates land of the same owners where it is in different aging steps, so a fresh loop inside older land stands out.",
+      "Tap land to see who holds it, how far it has aged and its bonuses. The thin lines in your colour are the runs you imported.",
     ],
   ],
   [

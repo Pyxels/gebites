@@ -10,6 +10,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import type { Plugin } from "vite";
 import {
   claimOf,
+  CLOSING_SEQ,
   garminActivities,
   currentSeasonKey,
   history,
@@ -20,6 +21,7 @@ import {
   playerView,
   runDetail,
   runTrack,
+  seqOf,
   standingsGraph,
   gpxPreview,
   initialDevices,
@@ -155,7 +157,7 @@ export function mockApi(): Plugin {
           const f = historyFrame(world, seq, Math.min(Date.now(), Number(at)));
           return f ? send(200, f) : send(404, { code: "no_claim", message: "No such claim" });
         }
-        if (path === "/view/standings/graph") return send(200, standingsGraph(Date.now()));
+        if (path === "/view/standings/graph") return send(200, standingsGraph(Date.now(), world));
         if (path === "/claims") return send(200, claimOf(world, Number(q.get("after")) + 1));
         const track = /^\/runs\/([^/]+)\/track$/.exec(path);
         if (track) {
@@ -174,7 +176,7 @@ export function mockApi(): Plugin {
           if (world.closed) return send(409, { code: "close_closed", message: "Closed already" });
           world.closed = true;
           version++;
-          const claim = { seq: 11, playerId: ME.id, runId: "run-1", acceptedAtMs: Date.now() };
+          const claim = { seq: CLOSING_SEQ, playerId: ME.id, runId: "run-1", acceptedAtMs: Date.now() };
           return send(200, {
             runId: "run-1",
             claim,
@@ -188,7 +190,7 @@ export function mockApi(): Plugin {
         if (path === "/links/void" && req.method === "POST") {
           world.disputed = true;
           version++;
-          return send(200, { seq: 1, kind: "void", claimSeq: 10, playerId: ME.id, atMs: Date.now() });
+          return send(200, { seq: 1, kind: "void", claimSeq: seqOf("run-s1"), playerId: ME.id, atMs: Date.now() });
         }
         if (path === "/join-requests" && req.method === "POST") {
           const p = JSON.parse(await body(req)) as JoinProposal;
@@ -196,7 +198,7 @@ export function mockApi(): Plugin {
             id: `jr-${world.requests.length + 1}`,
             fromPlayerId: ME.id,
             fromClaimSeq: p.fromClaimSeq,
-            toPlayerId: p.toClaimSeq === 7 ? "p-lena" : "p-mia",
+            toPlayerId: p.toClaimSeq === seqOf("run-l1") ? "p-lena" : "p-mia",
             toClaimSeq: p.toClaimSeq,
             createdAtMs: Date.now(),
             expiresAtMs: Date.now() + 24 * 3_600_000,
@@ -225,7 +227,10 @@ export function mockApi(): Plugin {
             : send(200, r);
         }
         if (path === "/standings") {
-          return send(200, standings(url.searchParams.get("season") ?? currentSeasonKey(Date.now()), Date.now()));
+          return send(
+            200,
+            standings(url.searchParams.get("season") ?? currentSeasonKey(Date.now()), Date.now(), world),
+          );
         }
         if (path === "/me/color") {
           const { colorIndex } = JSON.parse(await body(req)) as { colorIndex: number };

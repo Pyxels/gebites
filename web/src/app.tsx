@@ -199,6 +199,7 @@ function Game({
         return (
           <ImportScreen
             owners={world.owners}
+            version={world.version}
             dropped={dropped}
             onDroppedTaken={() => setDropped(null)}
             onBack={home}

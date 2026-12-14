@@ -479,6 +479,73 @@ button:disabled {
   font-size: 18px;
 }
 
+.standing-item {
+  position: relative;
+}
+
+/* A tap anywhere on a row but its name folds it open: the fold button's tap area covers the row */
+.standing-fold {
+  background: none;
+  border: none;
+  padding: 0;
+  min-height: 48px;
+  color: inherit;
+  text-align: right;
+}
+
+.standing-fold::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 12px;
+}
+
+.name-button {
+  position: relative;
+  z-index: 1;
+  display: block;
+  width: fit-content;
+  max-width: 100%;
+  background: none;
+  border: none;
+  padding: 0;
+  color: inherit;
+  text-align: left;
+  font-size: inherit;
+}
+
+.breakdown {
+  display: grid;
+  grid-template-columns: auto auto 1fr;
+  column-gap: 8px;
+  row-gap: 2px;
+  margin: -2px 0 10px 42px;
+  font-size: 14px;
+}
+
+.breakdown-line {
+  display: contents;
+}
+
+.breakdown dt {
+  color: var(--ink-secondary);
+  font-weight: 700;
+}
+
+.breakdown dd {
+  margin: 0;
+}
+
+.breakdown-points {
+  font-weight: 800;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.breakdown-note {
+  align-self: center;
+}
+
 .standing-points small {
   font-size: 12px;
   font-weight: 800;
@@ -507,6 +574,13 @@ button:disabled {
 
 .summary-headline {
   font-size: 28px;
+}
+
+.earn-lines {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: -6px 0 4px;
 }
 
 .facts-heading {
@@ -1529,6 +1603,7 @@ button:disabled {
   }
 
   .text-button:hover:not(:disabled),
+  .name-button:hover,
   .link:hover:not(:disabled) {
     text-decoration: underline;
   }
@@ -1536,6 +1611,7 @@ button:disabled {
   .icon-button:hover:not(:disabled),
   button.list-row:hover:not(:disabled),
   .row-button:hover,
+  .standing-fold:hover::after,
   .entry-row:hover,
   .step-button:hover:not(:disabled) > span,
   .season-row:hover {

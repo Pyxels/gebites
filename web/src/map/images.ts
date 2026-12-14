@@ -1,7 +1,7 @@
 // The map's images, drawn on a canvas as the app draws its bitmaps (app/.../ui/map/BadgeIcons.kt, StripePatterns.kt
 // and LandmarkMarkers.kt): sizes in CSS pixels, drawn at the device pixel ratio.
 import { LANDMARK_ICONS, type IconPath } from "../icons.gen";
-import { INK, UNHELD_LANDMARK_FILL } from "../palette";
+import { INK, lighten, UNHELD_LANDMARK_FILL } from "../palette";
 import { groupSegments, YOU, type Owner, type OwnerGroup } from "../owners";
 import { initialOf } from "../format";
 
@@ -131,8 +131,8 @@ export function groupBadge(group: OwnerGroup): MapImage {
 const BAND = 8;
 
 /** 45 degree stripes in the members' pastel colours, one band each, in a seamless square tile. */
-export function stripes(group: OwnerGroup): MapImage {
-  const colors = group.members.map((m) => m.color.pastel);
+export function stripes(group: OwnerGroup, white = 0): MapImage {
+  const colors = group.members.map((m) => lighten(m.color.pastel, white));
   const side = BAND * colors.length;
   const [ctx, ratio, c] = canvas(side, side);
   let k = 0;

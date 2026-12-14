@@ -15,6 +15,7 @@ import {
   formatPace,
   formatRunTime,
   joinNames,
+  runStealText,
 } from "../format";
 import { useEscape } from "../keys";
 import { boundsOf, NO_OVERLAY, outerPoints, trackLines, type Overlay } from "../map/features";
@@ -385,6 +386,7 @@ function DetailBody({
               </div>
             );
           })}
+          {runStealText(run.stealPoints) ? <p class="secondary small">{runStealText(run.stealPoints)}</p> : null}
         </>
       ) : null}
       {shared.length ? (

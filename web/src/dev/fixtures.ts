@@ -1,8 +1,9 @@
 // A small made-up world for `npm run dev -- --mode mock`: the screens can be looked at without a server. Never part of
 // the build.
-import { seasonOf, seasonStartMs } from "../format";
+import { FINAL_AFTER_MS, parseSeason, seasonEndMs, seasonOf, seasonStartMs, shownTenths } from "../format";
 import type {
   BadgeDto,
+  BreakdownDto,
   HistoryDto,
   HistoryFrameDto,
   JoinRequestDto,
@@ -37,6 +38,7 @@ export const PLAYERS: PlayerDto[] = [
   { id: "p-tom", name: "Tom", colorIndex: 2 },
   { id: "p-mia", name: "Mia", colorIndex: 3 },
   { id: "p-ole", name: "Ole", colorIndex: 4 },
+  { id: "p-ida", name: "Ida", colorIndex: 5 },
 ];
 
 /** A rough circle of [r] metres around [c], as a closed ring. */
@@ -59,17 +61,20 @@ const area = (r: number) => Math.PI * r * r;
 const C: LonLat = [10.0, 53.565];
 const at = (dx: number, dy: number): LonLat => [C[0] + dx / 66_000, C[1] + dy / 111_320];
 
+/** Who holds which landmark now, and since how long (rule 18: each holder scores it as 20 ha more). */
+const LANDMARK_HOLDS = [
+  { landmarkId: "lm-tower", owners: [ME.id], agoMs: 2 * DAY },
+  { landmarkId: "lm-bridge", owners: [ME.id, "p-lena"].sort(), agoMs: 5 * HOUR },
+];
+
 /** The map as the server would draw it now: the land of the newest run at each spot, my runs' tracks. */
 export function mapView(now: number, landmarks: LandmarkDto[], world: MockWorld = mockWorld()): MapViewDto {
-  const lands = landsAt(world, Infinity);
+  const lands = landsAt(world, Infinity, now);
   return {
     lastSeq: world.version + 10,
     lands,
     badges: badgesOf(lands),
-    holders: [
-      { landmarkId: "lm-tower", owners: [ME.id], sinceMs: now - 2 * DAY },
-      { landmarkId: "lm-bridge", owners: [ME.id, "p-lena"].sort(), sinceMs: now - 5 * HOUR },
-    ],
+    holders: LANDMARK_HOLDS.map((h) => ({ landmarkId: h.landmarkId, owners: h.owners, sinceMs: now - h.agoMs })),
     players: PLAYERS,
     landmarks,
     tracks: Object.fromEntries(
@@ -107,22 +112,131 @@ export function initialLandmarks(now: number): LandmarkDto[] {
   ];
 }
 
-export function standings(season: string, now: number): StandingsDto {
-  const current = season === currentSeasonKey(now);
-  const factor = current ? 1 : 3;
-  const rows = [
-    { playerId: "p-tom", name: "Tom", colorIndex: 2, points: 612 * factor, areaM2: area(500), bonusM2: 200_000 },
-    { playerId: "p-lena", name: "Lena", colorIndex: 1, points: 498 * factor, areaM2: area(380) + area(220) },
-    { playerId: "p-mia", name: "Mia", colorIndex: 3, points: 251 * factor, areaM2: area(300) },
-    { playerId: ME.id, name: ME.name, colorIndex: 0, points: 7 * factor, areaM2: area(420) + area(200) },
-    { playerId: "p-ole", name: "Ole", colorIndex: 4, points: 0, areaM2: area(260) },
-  ].map((r, i) => ({ ...r, rank: i + 1 }));
-  const [y, m] = season.split("-").map(Number) as [number, number];
-  // Two past months with claims, then nothing
-  const monthsBack = (Number(currentSeasonKey(now).slice(0, 4)) - y) * 12 + Number(currentSeasonKey(now).slice(5)) - m;
-  if (monthsBack > 2)
-    return { season, final: true, ended: true, rows: rows.map((r) => ({ ...r, points: 0, areaM2: 0 })) };
-  return { season, final: monthsBack > 1, ended: monthsBack > 0, rows };
+/** Where a row's points come from in a season, in exact points (land after aging, what aging cost, the bonuses). */
+interface Parts {
+  land: number;
+  agingCost: number;
+  groupBonus: number;
+  stealBonus: number;
+  landmarks: number;
+}
+
+/** From when aging and both bonuses count (core's `AGING_AND_BONUSES_FROM_MS`): December 1, 2026 in German time. */
+const AGING_AND_BONUSES_FROM_MS = 1_796_079_600_000;
+
+/** The slices points are summed in: fine enough for made-up standings. */
+const SLICE_MS = 30 * 60_000;
+
+/** Landmark bonus as land, 20 ha per landmark held. */
+const LANDMARK_HA = 20;
+
+/** When each run's land was held: from its claim until a later run at its spot took it (open: still held). */
+function holdingsOf(w: MockWorld) {
+  return alive(w).map((r) => {
+    const taker = takerOf(w, r);
+    return { r, fromMs: timeOf(w, r), untilMs: taker ? timeOf(w, taker) : Infinity };
+  });
+}
+
+/** The land of [r] at [t]: its loop, less the newer loops of its owners inside it once they were run. */
+function heldM2At(w: MockWorld, r: MockRun, t: number): number {
+  const inner = alive(w).filter((x) => x.within === r.spot && timeOf(w, x) <= t);
+  return area(r.r) - inner.reduce((sum, x) => sum + area(x.r), 0);
+}
+
+/**
+ * Everyone's points from [startMs] to [endMs], as the server counts them: 1 point per hectare per day, aged (rule 30)
+ * with the group bonus on top (rule 31), the steal bonus of the claims in it (rule 32) and 20 ha per landmark held;
+ * aging and both bonuses only from December 2026.
+ */
+function partsIn(w: MockWorld, startMs: number, endMs: number): Map<string, Parts> {
+  const parts = new Map<string, Parts>(
+    PLAYERS.map((p) => [p.id, { land: 0, agingCost: 0, groupBonus: 0, stealBonus: 0, landmarks: 0 }]),
+  );
+  const holdings = holdingsOf(w);
+  for (let t = startMs; t < endMs; t += SLICE_MS) {
+    const dt = Math.min(SLICE_MS, endMs - t);
+    const mid = t + dt / 2;
+    const days = dt / DAY;
+    const aged = mid >= AGING_AND_BONUSES_FROM_MS;
+    for (const h of holdings) {
+      if (mid < h.fromMs || mid >= h.untilMs) continue;
+      const fresh = (heldM2At(w, h.r, mid) / 10_000) * days;
+      const share = aged ? agingOf(h.fromMs, mid).agingPercent / 100 : 1;
+      const group = aged ? groupBonusOf(h.r.owners.length) / 100 : 0;
+      for (const id of h.r.owners) {
+        const p = parts.get(id)!;
+        p.land += fresh * share;
+        p.agingCost += fresh * (1 - share);
+        p.groupBonus += fresh * share * group;
+      }
+    }
+  }
+  for (const r of alive(w)) {
+    const t = timeOf(w, r);
+    if (t < startMs || t >= endMs || t < AGING_AND_BONUSES_FROM_MS) continue;
+    for (const id of r.owners) parts.get(id)!.stealBonus += stealOf(w, r);
+  }
+  for (const l of LANDMARK_HOLDS) {
+    const days = Math.max(0, endMs - Math.max(startMs, w.start - l.agoMs)) / DAY;
+    for (const id of l.owners) parts.get(id)!.landmarks += LANDMARK_HA * days;
+  }
+  return parts;
+}
+
+const totalOf = (p: Parts) => p.land + p.groupBonus + p.stealBonus + p.landmarks;
+
+/** The parts as shown next to a score shown as [rowTenths], as core's `PointsBreakdown.shown` works them out. */
+function breakdownOf(p: Parts, rowTenths: number): BreakdownDto {
+  const unit = rowTenths < 100 ? 1 : 10;
+  const parts = [p.land, p.groupBonus, p.stealBonus, p.landmarks].map((x) => (x * 10) / unit);
+  const floors = parts.map((x) => Math.max(0, Math.floor(x + 1e-6)));
+  const byRemainder = parts.map((_, i) => i).sort((x, y) => parts[y]! - floors[y]! - (parts[x]! - floors[x]!));
+  for (let missing = rowTenths / unit - floors.reduce((x, y) => x + y, 0), i = 0; missing > 0; missing--, i++) {
+    floors[byRemainder[i % 4]!]!++;
+  }
+  return {
+    ...p,
+    landTenths: floors[0]! * unit,
+    agingCostTenths: Math.floor((p.agingCost * 10) / unit + 1e-6) * unit,
+    groupBonusTenths: floors[1]! * unit,
+    stealBonusTenths: floors[2]! * unit,
+    landmarksTenths: floors[3]! * unit,
+  };
+}
+
+/** A season's standings, worked out from the runs of [w] up to [now]. */
+export function standings(season: string, now: number, w: MockWorld = mockWorld(now)): StandingsDto {
+  const s = parseSeason(season) ?? seasonOf(now);
+  const startMs = seasonStartMs(s);
+  const endMs = Math.min(seasonEndMs(s), now);
+  const parts = startMs < endMs ? partsIn(w, startMs, endMs) : new Map<string, Parts>();
+  const current = endMs === now;
+  // The land held at the season's last minute; landmarks only now
+  const holdings = holdingsOf(w).filter((h) => h.fromMs <= endMs - 1 && h.untilMs > endMs - 1);
+  const rows = PLAYERS.map((player) => {
+    const p = parts.get(player.id) ?? { land: 0, agingCost: 0, groupBonus: 0, stealBonus: 0, landmarks: 0 };
+    const exact = totalOf(p);
+    const tenths = shownTenths(exact);
+    const held = LANDMARK_HOLDS.filter((l) => current && l.owners.includes(player.id)).length;
+    return {
+      playerId: player.id,
+      name: player.name,
+      colorIndex: player.colorIndex,
+      points: Math.floor(exact + 1e-6),
+      exact,
+      areaM2: holdings
+        .filter((h) => h.r.owners.includes(player.id))
+        .reduce((sum, h) => sum + heldM2At(w, h.r, endMs - 1), 0),
+      bonusM2: held ? held * LANDMARK_HA * 10_000 : undefined,
+      shownTenths: tenths,
+      breakdown: breakdownOf(p, tenths),
+    };
+  })
+    .sort((x, y) => y.exact - x.exact)
+    .map(({ exact: _, ...r }, i) => ({ ...r, rank: i + 1 }));
+  const ended = seasonEndMs(s) <= now;
+  return { season, final: ended && now >= seasonEndMs(s) + FINAL_AFTER_MS, ended, rows };
 }
 
 export function currentSeasonKey(now: number): string {
@@ -159,9 +273,9 @@ export function uploadResult(): UploadResult {
   return {
     runId: "run-gpx-1",
     loops: 1,
-    claimM2: 31_000,
-    gainedM2: 24_200,
-    takenFrom: { "p-tom": 9_800, "p-lena": 1_200 },
+    claimM2: 282_000,
+    gainedM2: 241_000,
+    takenFrom: { "p-tom": 86_000, "p-lena": 12_000 },
     acceptedAtMs: Date.now(),
   };
 }
@@ -226,48 +340,54 @@ interface MockRun {
   owners: string[];
   agoMs: number;
   imported?: boolean;
+  /** The spot of older land of the same owners it lies in: that land has a hole there (Look > Land). */
+  within?: string;
 }
 
-const RUNS: MockRun[] = [
-  { id: "run-o1", player: "p-tom", seq: 1, spot: "A", c: at(0, 0), r: 300, owners: ["p-tom"], agoMs: 75 * DAY },
-  { id: "run-o2", player: ME.id, seq: 2, spot: "B", c: at(-900, 400), r: 300, owners: [ME.id], agoMs: 62 * DAY },
-  { id: "run-m1", player: "p-mia", seq: 3, spot: "C", c: at(-300, -1100), r: 300, owners: ["p-mia"], agoMs: 40 * DAY },
-  { id: "run-2", player: ME.id, seq: 4, spot: "D", c: at(1500, 900), r: 200, owners: [ME.id], agoMs: 20 * DAY },
-  { id: "run-t1", player: "p-tom", seq: 5, spot: "B", c: at(-900, 400), r: 500, owners: ["p-tom"], agoMs: 12 * DAY },
-  { id: "run-o3", player: "p-ole", seq: 6, spot: "E", c: at(700, -300), r: 200, owners: ["p-ole"], agoMs: 6 * DAY },
-  { id: "run-l1", player: "p-lena", seq: 7, spot: "E", c: at(700, -300), r: 380, owners: ["p-lena"], agoMs: 2 * DAY },
-  {
-    id: "run-g1",
-    player: "p-tom",
-    seq: 8,
-    spot: "F",
-    c: at(-1300, -600),
-    r: 260,
-    owners: ["p-lena", "p-mia", "p-ole", "p-tom"],
-    agoMs: DAY,
-  },
-  {
-    id: "run-1",
-    player: ME.id,
-    seq: 9,
-    spot: "A",
-    c: at(0, 0),
-    r: 420,
-    owners: [ME.id],
-    agoMs: 3 * HOUR,
-    imported: true,
-  },
-  {
-    id: "run-s1",
-    player: "p-lena",
-    seq: 10,
-    spot: "G",
-    c: at(350, 450),
-    r: 220,
-    owners: [ME.id, "p-lena"].sort(),
-    agoMs: 2 * HOUR,
-  },
-];
+const RUNS: MockRun[] = (
+  [
+    { id: "run-e0", player: "p-ole", spot: "I", c: at(2100, -1200), r: 230, owners: ["p-ole"], agoMs: 135 * DAY },
+    { id: "run-t0", player: "p-tom", spot: "H", c: at(-2200, 900), r: 330, owners: ["p-tom"], agoMs: 100 * DAY },
+    { id: "run-o1", player: "p-tom", spot: "A", c: at(0, 0), r: 300, owners: ["p-tom"], agoMs: 75 * DAY },
+    { id: "run-l0", player: "p-lena", spot: "J", c: at(1100, 1900), r: 240, owners: ["p-lena"], agoMs: 70 * DAY },
+    { id: "run-o2", player: ME.id, spot: "B", c: at(-900, 400), r: 300, owners: [ME.id], agoMs: 62 * DAY },
+    { id: "run-2", player: ME.id, spot: "D", c: at(1500, 900), r: 300, owners: [ME.id], agoMs: 50 * DAY },
+    { id: "run-m1", player: "p-mia", spot: "C", c: at(-300, -1100), r: 300, owners: ["p-mia"], agoMs: 40 * DAY },
+    {
+      id: "run-g1",
+      player: "p-tom",
+      spot: "F",
+      c: at(-1300, -600),
+      r: 260,
+      owners: ["p-lena", "p-mia", "p-tom"],
+      agoMs: 14 * DAY,
+    },
+    { id: "run-t1", player: "p-tom", spot: "B", c: at(-900, 400), r: 500, owners: ["p-tom"], agoMs: 12 * DAY },
+    { id: "run-o3", player: "p-ole", spot: "E", c: at(700, -300), r: 200, owners: ["p-ole"], agoMs: 6 * DAY },
+    { id: "run-3", player: ME.id, spot: "D2", within: "D", c: at(1560, 860), r: 140, owners: [ME.id], agoMs: 4 * DAY },
+    // Ida joined lately: one small loop
+    { id: "run-i1", player: "p-ida", spot: "K", c: at(-250, 1350), r: 45, owners: ["p-ida"], agoMs: 3 * DAY },
+    { id: "run-l1", player: "p-lena", spot: "E", c: at(700, -300), r: 380, owners: ["p-lena"], agoMs: 2 * DAY },
+    { id: "run-1", player: ME.id, spot: "A", c: at(0, 0), r: 420, owners: [ME.id], agoMs: 3 * HOUR, imported: true },
+    {
+      id: "run-s1",
+      player: "p-lena",
+      spot: "G",
+      c: at(350, 450),
+      r: 220,
+      owners: [ME.id, "p-lena"].sort(),
+      agoMs: 2 * HOUR,
+    },
+  ] as Omit<MockRun, "seq">[]
+)
+  .sort((a, b) => b.agoMs - a.agoMs)
+  .map((r, i) => ({ ...r, seq: i + 1 }));
+
+/** The claim seq of run [id]: claims are numbered in the order of the runs. */
+export const seqOf = (id: string) => RUNS.find((r) => r.id === id)!.seq;
+
+/** The claim of run-1's loop closed by hand. */
+export const CLOSING_SEQ = RUNS.length + 1;
 
 /** What changed in the mock world: deleted runs, run-1's loop closed by hand, the join requests. */
 export interface MockWorld {
@@ -290,9 +410,9 @@ export function mockWorld(start = Date.now()): MockWorld {
       {
         id: "jr-1",
         fromPlayerId: "p-mia",
-        fromClaimSeq: 3,
+        fromClaimSeq: seqOf("run-m1"),
         toPlayerId: ME.id,
-        toClaimSeq: 9,
+        toClaimSeq: seqOf("run-1"),
         createdAtMs: start - HOUR,
         expiresAtMs: start + 23 * HOUR,
         status: "open",
@@ -312,12 +432,50 @@ function holdersAt(w: MockWorld, seq: number): MockRun[] {
   return [...bySpot.values()];
 }
 
-function landOf(r: MockRun): LandDto {
-  return { owners: r.owners, polygons: [[blob(r.c, r.r)]], areaM2: area(r.r), lastGainSeq: r.seq };
+const AGING_STEP_MS = 30 * DAY;
+const AGING_PERCENTS = [100, 75, 50, 25];
+const AGING_FLOOR = 10;
+
+/** Land claimed at [fromMs] as of [atMs] (rule 30): its percent since when, and the next step. */
+function agingOf(fromMs: number, atMs: number) {
+  const step = Math.max(0, Math.min(AGING_PERCENTS.length, Math.floor((atMs - fromMs) / AGING_STEP_MS)));
+  const next = step < AGING_PERCENTS.length ? step + 1 : null;
+  return {
+    agingPercent: AGING_PERCENTS[step] ?? AGING_FLOOR,
+    agingSinceMs: fromMs + step * AGING_STEP_MS,
+    nextAgingPercent: next == null ? undefined : (AGING_PERCENTS[next] ?? AGING_FLOOR),
+    nextAgingAtMs: next == null ? undefined : fromMs + next * AGING_STEP_MS,
+  };
 }
 
-function landsAt(w: MockWorld, seq: number): LandDto[] {
-  return holdersAt(w, seq).map(landOf);
+/** Rule 31: +5 % with 2 co-owners up to +20 % with 5 or more. */
+const groupBonusOf = (owners: number) => Math.min(20, 5 * Math.max(0, owners - 1));
+
+/** The land [r] took from players outside its owners (rule 32), and who held it; none for fresh land. */
+function stolenBy(w: MockWorld, r: MockRun): { m2: number; from: string[] } {
+  const before = takenBy(w, r);
+  const from = before ? before.owners.filter((o) => !r.owners.includes(o)) : [];
+  return { m2: from.length ? area(before!.r) : 0, from };
+}
+
+/** The steal bonus [r] paid: 0.5 points per hectare taken. */
+const stealOf = (w: MockWorld, r: MockRun) => (0.5 * stolenBy(w, r).m2) / 10_000;
+
+function landOf(w: MockWorld, r: MockRun, held: MockRun[], atMs: number): LandDto {
+  const inner = held.filter((x) => x.within === r.spot);
+  const holes = inner.map((x) => blob(x.c, x.r).reverse());
+  return {
+    owners: r.owners,
+    polygons: [[blob(r.c, r.r), ...holes]],
+    areaM2: area(r.r) - inner.reduce((sum, x) => sum + area(x.r), 0),
+    lastGainSeq: r.seq,
+    agingPercent: agingOf(timeOf(w, r), atMs).agingPercent,
+  };
+}
+
+function landsAt(w: MockWorld, seq: number, atMs: number): LandDto[] {
+  const held = holdersAt(w, seq);
+  return held.map((r) => landOf(w, r, held, atMs));
 }
 
 function badgesOf(lands: LandDto[]): BadgeDto[] {
@@ -385,6 +543,15 @@ export function landStory(w: MockWorld, p: LonLat, seq = Infinity): LandStoryDto
     closedByHand: false,
     previous,
     outline: [[blob(held.c, held.r)]],
+    // In history as of the minute the frame's claim shows from
+    ...agingOf(
+      timeOf(w, held),
+      Number.isFinite(seq) ? timeOf(w, alive(w).find((r) => r.seq === seq) ?? held) : Date.now(),
+    ),
+    groupBonusPercent: groupBonusOf(held.owners.length) || undefined,
+    runners: held.owners.length > 1 ? held.owners.length : undefined,
+    stealPoints: stealOf(w, held) || undefined,
+    stealFrom: stolenBy(w, held).from,
   };
 }
 
@@ -401,7 +568,7 @@ const takenBy = (w: MockWorld, r: MockRun) =>
 export function playerView(w: MockWorld, id: string, selected: number | null, now: number): PlayerViewDto | null {
   const player = PLAYERS.find((p) => p.id === id);
   if (!player) return null;
-  const lands = landsAt(w, Infinity).filter((l) => l.owners.includes(id));
+  const lands = landsAt(w, Infinity, now).filter((l) => l.owners.includes(id));
   const entries: PlayerEntryDto[] = [];
   for (const r of alive(w)) {
     if (r.owners.includes(id) && (r.player === id || r.owners.length > 1)) {
@@ -416,7 +583,14 @@ export function playerView(w: MockWorld, id: string, selected: number | null, no
         sharedWith: r.owners.filter((o) => o !== id),
       });
       if (r.id === "run-1" && w.closed && id === ME.id) {
-        entries.push({ kind: "run", seq: 11, atMs: now - 10 * 60_000, runId: r.id, m2: 12_000, closedByHand: true });
+        entries.push({
+          kind: "run",
+          seq: CLOSING_SEQ,
+          atMs: now - 10 * 60_000,
+          runId: r.id,
+          m2: 12_000,
+          closedByHand: true,
+        });
       }
     }
     const taker = takerOf(w, r);
@@ -433,7 +607,7 @@ export function playerView(w: MockWorld, id: string, selected: number | null, no
     }
   }
   entries.sort((a, b) => b.atMs - a.atMs);
-  const row = standings(currentSeasonKey(now), now).rows.find((x) => x.playerId === id);
+  const row = standings(currentSeasonKey(now), now, w).rows.find((x) => x.playerId === id);
   const sel = entries.find((e) => e.seq === selected);
   const selRun = sel ? runById(sel.runId) : undefined;
   const loser = sel?.kind === "loss" ? alive(w).find((r) => takerOf(w, r)?.id === sel.runId) : undefined;
@@ -453,7 +627,7 @@ export function playerView(w: MockWorld, id: string, selected: number | null, no
     colorIndex: player.colorIndex,
     rank: row?.rank,
     points: row?.points ?? 0,
-    shownTenths: row ? (row.points < 10 ? row.points * 10 + 3 : row.points * 10) : 0,
+    shownTenths: row?.shownTenths ?? 0,
     heldM2: lands.reduce((s, l) => s + l.areaM2, 0),
     land: [...new Set(lands.map((l) => l.owners.join("+")))].map((k) => k.split("+")),
     entries,
@@ -467,7 +641,36 @@ export function playerView(w: MockWorld, id: string, selected: number | null, no
   };
 }
 
+/** The detail of a run just imported (uploadResult): it took land from Tom and Lena and paid a steal bonus. */
+function importedDetail(id: string, now: number): RunDetailDto {
+  const u = uploadResult();
+  const taken = Object.entries(u.takenFrom ?? {}).map(([playerId, m2]) => ({ playerId, m2 }));
+  return {
+    runId: id,
+    runner: ME.id,
+    mine: true,
+    startedAtMs: now - HOUR,
+    endedAtMs: now - HOUR + 80 * 20_000,
+    uploadedAtMs: now - 60_000,
+    acceptedAtMs: now - 60_000,
+    imported: true,
+    distanceM: 2_140,
+    movingMs: 80 * 20_000,
+    paceMsPerKm: 342_000,
+    loops: 1,
+    claimSeq: CLOSING_SEQ + 1,
+    claimM2: u.claimM2,
+    gainedM2: u.gainedM2,
+    takenFrom: taken,
+    land: [[blob(at(-200, 900), 300)]],
+    heldNowM2: u.claimM2,
+    deleteUntilMs: now + 7 * DAY,
+    stealPoints: (0.5 * taken.reduce((sum, t) => sum + t.m2, 0)) / 10_000,
+  };
+}
+
 export function runDetail(w: MockWorld, id: string, now: number): RunDetailDto | null {
+  if (id.startsWith("run-gpx-") || id.startsWith("run-garmin-")) return importedDetail(id, now);
   const r = runById(id);
   if (!r || w.deleted.has(id)) return null;
   const mine = r.player === ME.id;
@@ -504,7 +707,7 @@ export function runDetail(w: MockWorld, id: string, now: number): RunDetailDto |
     sharedWith: meShared ? ["p-lena"] : sharedWith,
     sharedM2: meShared ? area(220) : sharedWith.length ? area(r.r) : 0,
     disputedKeeper: id === "run-1" && w.disputed ? "p-lena" : undefined,
-    closed: id === "run-1" && w.closed ? { seq: 11, addedM2: 12_000, lineM: 160, line, loops: 1 } : undefined,
+    closed: id === "run-1" && w.closed ? { seq: CLOSING_SEQ, addedM2: 12_000, lineM: 160, line, loops: 1 } : undefined,
     land: [[blob(r.c, r.r)]],
     heldNowM2: takerOf(w, r) ? 0 : area(r.r) * 0.9,
     deleteUntilMs: mine && recent ? t + 7 * DAY : undefined,
@@ -515,23 +718,27 @@ export function runDetail(w: MockWorld, id: string, now: number): RunDetailDto |
           : { possible: false, refusal: recent ? "nothing_to_close" : "close_closed" }
         : undefined,
     disputes: meShared
-      ? [{ seq: 10, partners: ["p-lena"], keeper: "p-lena", disputable: true, untilMs: now + 20 * HOUR }]
+      ? [{ seq: seqOf("run-s1"), partners: ["p-lena"], keeper: "p-lena", disputable: true, untilMs: now + 20 * HOUR }]
       : [],
     askJoin:
       mine && recent && !meShared
         ? {
             claimSeq: r.seq,
             candidates: [
-              { seq: 7, playerId: "p-lena", atMs: now - 2 * DAY, overlapM2: 8_400 },
-              { seq: 3, playerId: "p-mia", atMs: now - 40 * DAY, overlapM2: 2_100 },
+              { seq: seqOf("run-l1"), playerId: "p-lena", atMs: now - 2 * DAY, overlapM2: 8_400 },
+              { seq: seqOf("run-m1"), playerId: "p-mia", atMs: now - 40 * DAY, overlapM2: 2_100 },
             ],
           }
         : mine && id === "run-1"
-          ? { claimSeq: 9, candidates: [{ seq: 3, playerId: "p-mia", atMs: now - DAY, overlapM2: 5_300 }] }
+          ? {
+              claimSeq: seqOf("run-1"),
+              candidates: [{ seq: seqOf("run-m1"), playerId: "p-mia", atMs: now - DAY, overlapM2: 5_300 }],
+            }
           : undefined,
     joinRequests: w.requests.filter(
       (q) => q.fromPlayerId === ME.id && q.fromClaimSeq === r.seq && q.status !== "accepted",
     ),
+    stealPoints: stealOf(w, r) || undefined,
   };
 }
 
@@ -551,6 +758,7 @@ export function myRuns(w: MockWorld): MyRunDto[] {
       sharedWith: r.id === "run-1" && !w.disputed ? ["p-lena"] : [],
       sharedM2: 0,
       closedM2: r.id === "run-1" && w.closed ? 12_000 : 0,
+      stealPoints: stealOf(w, r) || undefined,
     }))
     .sort((a, b) => b.startedAtMs - a.startedAtMs);
 }
@@ -577,54 +785,62 @@ export function history(w: MockWorld, now: number): HistoryDto {
 
 export function historyFrame(w: MockWorld, seq: number, atMs: number): HistoryFrameDto | null {
   if (seq !== 0 && !alive(w).some((r) => r.seq === seq)) return null;
-  const lands = landsAt(w, seq);
+  const lands = landsAt(w, seq, atMs);
   const holders = new Set(lands.flatMap((l) => l.owners));
-  const all = standings(currentSeasonKey(atMs), atMs).rows;
-  // Points grow over the month
-  const season = seasonOf(atMs);
-  const f = Math.min(1, (atMs - seasonStartMs(season)) / (30 * DAY));
+  // The standings as of that minute
+  const all = standings(currentSeasonKey(atMs), atMs, w).rows;
   const rows = all
     .filter((r) => holders.has(r.playerId) || r.playerId === ME.id)
-    .map((r) => ({
+    .map(({ breakdown: _, ...r }) => ({
       ...r,
-      points: Math.floor(r.points * f),
       areaM2: lands.filter((l) => l.owners.includes(r.playerId)).reduce((s, l) => s + l.areaM2, 0),
     }))
-    .sort((a, b) => b.points - a.points)
     .map((r, i) => ({ ...r, rank: i + 1 }));
   return { seq, atMs, lands, badges: badgesOf(lands), holders: [], standings: rows };
 }
 
 /** This month's graph: everyone's points growing, their land in steps. */
-export function standingsGraph(now: number): StandingsGraphDto {
+export function standingsGraph(now: number, w: MockWorld = mockWorld(now)): StandingsGraphDto {
   const season = seasonOf(now);
   const start = seasonStartMs(season);
   const key = currentSeasonKey(now);
-  const rows = standings(key, now).rows;
+  const rows = standings(key, now, w).rows;
   const timesMs: number[] = [];
   for (let t = start; t < now; t += 6 * HOUR) timesMs.push(t);
   timesMs.push(Math.floor(now / 60_000) * 60_000);
   const dayStartsMs: number[] = [];
   for (let t = start; t < now; t += DAY) dayStartsMs.push(t);
-  const span = Math.max(1, now - start);
+  // Everyone's points so far at each time, summed slice by slice
+  const sums = new Map(rows.map((r) => [r.playerId, [] as number[]]));
+  const total = new Map(rows.map((r) => [r.playerId, 0]));
+  let from = start;
+  for (const t of timesMs) {
+    if (t > from) {
+      for (const [id, p] of partsIn(w, from, t)) total.set(id, (total.get(id) ?? 0) + totalOf(p));
+      from = t;
+    }
+    for (const r of rows) sums.get(r.playerId)!.push(total.get(r.playerId)!);
+  }
   const points: SeasonGraphDto = {
     timesMs,
-    lines: rows.map((r, i) => ({
-      playerId: r.playerId,
-      values: timesMs.map((t) => r.points * ((t - start) / span) ** (1 + i * 0.25)),
-    })),
+    lines: rows.map((r) => ({ playerId: r.playerId, values: sums.get(r.playerId)! })),
     dayStartsMs,
     yTicks: ticks(Math.max(...rows.map((r) => r.points))),
   };
-  const ha = (r: (typeof rows)[number]) => (r.areaM2 + (r.bonusM2 ?? 0)) / 10_000;
+  // Land in hectares at each time, each landmark held counted as 20 ha
+  const holdings = holdingsOf(w);
+  const haAt = (id: string, t: number) =>
+    (holdings
+      .filter((h) => h.r.owners.includes(id) && h.fromMs <= t && t < h.untilMs)
+      .reduce((sum, h) => sum + heldM2At(w, h.r, t), 0) +
+      LANDMARK_HOLDS.filter((l) => l.owners.includes(id) && w.start - l.agoMs <= t).length * LANDMARK_HA * 10_000) /
+    10_000;
+  const lines = rows.map((r) => ({ playerId: r.playerId, values: timesMs.map((t) => haAt(r.playerId, t)) }));
   const land: SeasonGraphDto = {
     timesMs,
-    lines: rows.map((r, i) => ({
-      playerId: r.playerId,
-      values: timesMs.map((t) => (t - start < span * (0.2 + i * 0.12) ? ha(r) * 0.6 : ha(r))),
-    })),
+    lines,
     dayStartsMs,
-    yTicks: ticks(Math.max(...rows.map(ha))),
+    yTicks: ticks(Math.max(...lines.flatMap((l) => l.values))),
   };
   return { season: key, points, land };
 }

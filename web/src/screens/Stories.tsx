@@ -3,7 +3,16 @@
 import { useEffect, useMemo, useRef } from "preact/hooks";
 import { paths } from "../api";
 import { MapPanel, OverlappingBadges, OwnerBadge } from "../components";
-import { formatHa, formatHoldRange, formatPoints, formatRunTime, joinNames } from "../format";
+import {
+  agingText,
+  formatHa,
+  formatHoldRange,
+  formatPoints,
+  formatRunTime,
+  groupBonusText,
+  joinNames,
+  stealBonusText,
+} from "../format";
 import { boxBounds, NO_OVERLAY, trackLines, type Overlay } from "../map/features";
 import { groupKey, type Owner } from "../owners";
 import type { LandStoryDto, LonLat, PlayerEntryDto, PlayerViewDto } from "../types";
@@ -64,6 +73,7 @@ export function LandStoryCard({
       ) : (
         <>
           <RunLine story={data} claimer={world.owners.resolve(data.claimer)} onOpenRun={onOpenRun} />
+          <EarnLines story={data} owners={world.owners} />
           {data.previous.length ? (
             <>
               <h3 class="facts-heading">Before</h3>
@@ -110,6 +120,32 @@ function RunLine({
         </button>
       ) : null}
     </div>
+  );
+}
+
+/**
+ * What the land earns: its aging step and the next ("Aging: 75 % since Jan 6 · 50 % from Feb 5"), the group bonus
+ * ("Group bonus +10 % · 3 runners") and the steal bonus its claim paid ("Steal bonus +12 from Ann").
+ */
+function EarnLines({ story, owners }: { story: LandStoryDto; owners: MapContext["world"]["owners"] }) {
+  const lines = [
+    agingText(story),
+    groupBonusText(story.groupBonusPercent, story.runners),
+    stealBonusText(
+      story.stealPoints,
+      (story.stealFrom ?? []).map((id) => {
+        const o = owners.resolve(id);
+        return o.isMe ? "you" : o.name;
+      }),
+    ),
+  ].filter((l): l is string => l != null);
+  if (!lines.length) return null;
+  return (
+    <p class="earn-lines secondary small">
+      {lines.map((l) => (
+        <span key={l}>{l}</span>
+      ))}
+    </p>
   );
 }
 

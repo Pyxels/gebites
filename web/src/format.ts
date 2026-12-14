@@ -321,3 +321,93 @@ export function shownTenths(exact: number): number {
   const whole = Math.floor(exact + POINTS_EPSILON);
   return whole < DECIMAL_POINTS_BELOW ? Math.floor(exact * 10 + POINTS_EPSILON) : whole * 10;
 }
+
+// Aging and bonuses (rules 30 to 32)
+
+const MINUS = "−";
+
+/** Exact points as a bonus reads: one decimal below 10 points ("+0.4"), whole above ("+12"), as the score shows. */
+export function formatBonusPoints(exact: number): string {
+  return `+${formatPoints(shownTenths(Math.max(0, exact)))}`;
+}
+
+/** What the land of a story earns and when the next step starts. */
+export interface AgingFacts {
+  agingPercent?: number;
+  agingSinceMs?: number;
+  nextAgingPercent?: number;
+  nextAgingAtMs?: number;
+}
+
+/**
+ * "Aging: 75 % since Jan 6 · 50 % from Feb 5"; at the floor only "Aging: 10 % since May 6"; null when the server
+ * sends no aging (an older one).
+ */
+export function agingText(f: AgingFacts, nowMs: number = Date.now(), timeZone?: string): string | null {
+  if (f.agingPercent == null) return null;
+  const since = f.agingSinceMs != null ? ` since ${formatShortDay(f.agingSinceMs, nowMs, timeZone)}` : "";
+  const next =
+    f.nextAgingPercent != null && f.nextAgingAtMs != null
+      ? ` · ${f.nextAgingPercent} % from ${formatShortDay(f.nextAgingAtMs, nowMs, timeZone)}`
+      : "";
+  return `Aging: ${f.agingPercent} %${since}${next}`;
+}
+
+/** "Group bonus +10 % · 3 runners"; null for solo land (no bonus). */
+export function groupBonusText(percent: number | undefined, runners: number | undefined): string | null {
+  if (!percent) return null;
+  return `Group bonus +${percent} % · ${runners ?? 2} runners`;
+}
+
+/** "Steal bonus +12 from Ann", or without names "Steal bonus +12"; null when nothing was paid. */
+export function stealBonusText(points: number | undefined, from: string[] = []): string | null {
+  if (!points || points <= 0) return null;
+  const names = joinNames(from);
+  return `Steal bonus ${formatBonusPoints(points)}${names ? ` from ${names}` : ""}`;
+}
+
+/** "Steal bonus +6 pts": a run's steal bonus in its summary and detail; null when it paid none. */
+export function runStealText(points: number | undefined): string | null {
+  if (!points || points <= 0) return null;
+  return `Steal bonus ${formatBonusPoints(points)} pts`;
+}
+
+/** Tenths of a breakdown part as shown next to a score of [rowTenths]: one decimal below 10 points, else whole. */
+export function formatPart(tenths: number, rowTenths: number): string {
+  const t = Math.max(0, Math.floor(tenths));
+  if (rowTenths < DECIMAL_POINTS_BELOW * 10) return `${Math.floor(t / 10)}.${t % 10}`;
+  return Math.floor(t / 10).toLocaleString("en-US");
+}
+
+/** A line of a folded open standings row: "Land" "120" "aging −34". */
+export interface BreakdownLine {
+  label: string;
+  points: string;
+  note?: string;
+}
+
+/** The parts of a breakdown, as the server shows them (`…Tenths`; they add up to the row's score). */
+export interface BreakdownTenths {
+  landTenths: number;
+  agingCostTenths: number;
+  groupBonusTenths: number;
+  stealBonusTenths: number;
+  landmarksTenths: number;
+}
+
+/**
+ * Where a row's points come from (Leaderboard, folded open): land always, with what aging cost next to it when it
+ * cost anything ("Land 120 · aging −34"), then the group bonus, the steal bonus and landmarks when they show more
+ * than 0. [rowTenths] is the row's score as shown, which they add up to.
+ */
+export function breakdownLines(b: BreakdownTenths, rowTenths: number): BreakdownLine[] {
+  const part = (t: number) => formatPart(t, rowTenths);
+  const shows = (t: number) => part(t) !== part(0);
+  const land: BreakdownLine = { label: "Land", points: part(b.landTenths) };
+  if (shows(b.agingCostTenths)) land.note = `aging ${MINUS}${part(b.agingCostTenths)}`;
+  const lines = [land];
+  if (shows(b.groupBonusTenths)) lines.push({ label: "Group bonus", points: part(b.groupBonusTenths) });
+  if (shows(b.stealBonusTenths)) lines.push({ label: "Steal bonus", points: part(b.stealBonusTenths) });
+  if (shows(b.landmarksTenths)) lines.push({ label: "Landmarks", points: part(b.landmarksTenths) });
+  return lines;
+}
