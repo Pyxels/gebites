@@ -164,6 +164,9 @@ sealed interface Screen {
 
     data object Settings : Screen
 
+    /** My devices (from the settings): Sign out on another one, and "Add a device". */
+    data object Devices : Screen
+
     /** "How it works": the rules in short and a legend of the map. */
     data object HowItWorks : Screen
 
@@ -216,6 +219,8 @@ data class UiState(
     val howItWorksOpen: Boolean = false,
     /** "My runs", opened from the settings. */
     val myRunsOpen: Boolean = false,
+    /** My devices, opened from the settings. */
+    val devicesOpen: Boolean = false,
     /** The run detail open (from "My runs"), null when none or its run is gone. */
     val runDetail: RunDetailUi? = null,
     /** The detail of another player's run open (see [RunTarget.Other]), null when none or its run is gone. */
@@ -280,8 +285,9 @@ data class UiState(
     /**
      * Recording shows the Run screen; else First start until registered; else a pending summary; else "Update
      * required" while the server no longer serves this app; else "How it works"; else the open Import screen; else a
-     * run's detail; else "My runs"; else the settings; else the open leaderboard; else the Landmarks screen (a
-     * proposal of it shown on the map first); else history; else picking a spot for a landmark; else the Map. Each
+     * run's detail; else "My runs"; else my devices (over the settings); else the settings; else the open
+     * leaderboard; else the Landmarks screen (a proposal of it shown on the map first); else history; else picking a
+     * spot for a landmark; else the Map. Each
      * closes back to the next one open, so Back from "My runs" opened in the settings returns there, and Back from a
      * run's detail to "My runs" (or to history, when it was opened from a land story there). A run being recorded
      * comes before the block, and so does its summary: it is saved on the phone and uploads after the update.
@@ -298,6 +304,7 @@ data class UiState(
                 runDetail != null -> Screen.RunDetail(runDetail)
                 otherRun != null -> Screen.OtherRunDetail(otherRun)
                 myRunsOpen -> Screen.MyRuns
+                settingsOpen && devicesOpen -> Screen.Devices
                 settingsOpen -> Screen.Settings
                 leaderboardOpen -> Screen.Leaderboard
                 landmarksOpen && proposalView != null -> Screen.Proposal

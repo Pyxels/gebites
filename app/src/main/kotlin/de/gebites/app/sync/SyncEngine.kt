@@ -22,8 +22,10 @@ import de.gebites.core.api.CloseRunResult
 import de.gebites.core.api.LandmarkDto
 import de.gebites.core.api.LandmarkProposal
 import de.gebites.core.api.LandmarkRefusals
+import de.gebites.core.api.PairRequest
 import de.gebites.core.api.PlayerDto
 import de.gebites.core.api.RegisterRequest
+import de.gebites.core.api.RegisterResponse
 import de.gebites.core.api.RunRefusals
 import de.gebites.core.api.RunTrackDto
 import de.gebites.core.api.toUpload
@@ -1400,9 +1402,7 @@ class SyncEngine(
     }
 
     /**
-     * Registers on [url] and switches this phone over: the old claim log is backed up and emptied, all saved runs
-     * become pending (they claim when uploaded, rule 7), and the identity is saved last, so a crash before that
-     * leaves the phone unregistered. Then a sync is requested.
+     * Registers on [url] as the device [deviceLabel] and switches this phone over (see [joinWith]).
      */
     suspend fun register(
         url: String,
@@ -1410,13 +1410,38 @@ class SyncEngine(
         colorIndex: Int,
         inviteCode: String,
         registrationId: String? = null,
+        deviceLabel: String? = null,
+    ): JoinResult =
+        joinWith(url) {
+            it.register(RegisterRequest(name, colorIndex, inviteCode, registrationId, deviceLabel))
+        }
+
+    /**
+     * Joins [url] as the player of the pairing [code] another device of theirs showed, as the device [label]; a retry
+     * with the same [pairingId] and code gets the same player. Switches this phone over as [register] does.
+     */
+    suspend fun pair(
+        url: String,
+        code: String,
+        label: String,
+        pairingId: String,
+    ): JoinResult = joinWith(url) { it.pair(PairRequest(code, label, pairingId)) }
+
+    /**
+     * Joins [url] with [call] (registering or pairing) and switches this phone over: the old claim log is backed up and
+     * emptied, all saved runs become pending (they claim when uploaded, rule 7), and the identity is saved last, so a
+     * crash before that leaves the phone unregistered. Then a sync is requested.
+     */
+    private suspend fun joinWith(
+        url: String,
+        call: (GebitesApi) -> RegisterResponse,
     ): JoinResult {
         val result =
             withContext(io) {
                 mutex.withLock {
                     val response =
                         try {
-                            apiFor(url, null).register(RegisterRequest(name, colorIndex, inviteCode, registrationId))
+                            call(apiFor(url, null))
                         } catch (e: ApiError) {
                             return@withLock JoinResult.Failed(e)
                         }
@@ -1439,6 +1464,21 @@ class SyncEngine(
         if (result == JoinResult.Joined) requestSync()
         return result
     }
+
+    /**
+     * [call] with this phone's account, off the main thread, for a screen that is online only (the devices). Throws
+     * the [ApiError] (a network error without an account); a 401 also sets [SyncStatus.Unauthorized].
+     */
+    suspend fun <T> withAccount(call: (GebitesApi) -> T): T =
+        withContext(io) {
+            val me = identity.identity.value ?: throw ApiError.Network(IOException("No account"))
+            try {
+                call(apiFor(me.serverUrl, me.token))
+            } catch (e: ApiError) {
+                if (e is ApiError.Http && e.status == UNAUTHORIZED) mutableStatus.value = SyncStatus.Unauthorized
+                throw e
+            }
+        }
 
     /**
      * After the server forgot this phone: drops the identity (server, name and colour stay as First start prefill),

@@ -102,6 +102,8 @@ class FormatTest {
         assertEquals("Dec 4, 18:02", formatRunTime(ms, nowMs = ms))
         val nextYear = ms + 40L * 86_400_000L
         assertEquals("Dec 4, 2026, 18:02", formatRunTime(ms, nowMs = nextYear))
+        assertEquals("Dec 4", formatShortDay(ms, nowMs = ms))
+        assertEquals("Dec 4, 2026", formatShortDay(ms, nowMs = nextYear))
     }
 
     @Test

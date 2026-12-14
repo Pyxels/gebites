@@ -144,6 +144,7 @@ class MainActivity : ComponentActivity() {
                 val garminKey by vm.garmin.keyDialog.collectAsStateWithLifecycle()
                 val myRuns by vm.runs.myRuns.collectAsStateWithLifecycle()
                 val landmarks by vm.landmarks.ui.collectAsStateWithLifecycle()
+                val devices by vm.devices.ui.collectAsStateWithLifecycle()
                 val feedbackUi by feedback.ui.collectAsStateWithLifecycle()
                 val feedbackOn by feedback.on.collectAsStateWithLifecycle()
                 val feedbackWaiting by feedback.waiting.collectAsStateWithLifecycle()
@@ -158,6 +159,7 @@ class MainActivity : ComponentActivity() {
                     garminKey = garminKey,
                     myRuns = myRuns,
                     landmarks = landmarks,
+                    devices = devices,
                     background = backgroundStatus,
                     actions = actions,
                     feedback =

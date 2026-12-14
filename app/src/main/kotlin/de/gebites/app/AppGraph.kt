@@ -1,8 +1,10 @@
 package de.gebites.app
 
 import android.content.Context
+import android.os.Build
 import de.gebites.app.account.IdentityStore
 import de.gebites.app.account.PrefsIdentityStore
+import de.gebites.app.account.deviceLabel
 import de.gebites.app.feedback.FeedbackQueue
 import de.gebites.app.feedback.FeedbackSettings
 import de.gebites.app.feedback.FeedbackTrail
@@ -74,6 +76,9 @@ class AppGraph(
         )
     val tombstones = Tombstones(filesDir, clock)
     val recorder = RunRecorder(filesDir, runStore)
+
+    /** This phone's name in the list of my devices ("Pixel 8"), sent when it joins. */
+    val deviceLabel = deviceLabel(Build.MANUFACTURER, Build.MODEL)
 
     /** The API client for a server and token; a factory so tests can put in fakes. */
     val apiFor: (String, String?) -> GebitesApi = ::ApiClient

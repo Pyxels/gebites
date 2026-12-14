@@ -28,6 +28,9 @@ import de.gebites.app.ui.map.TerritoryRender
 import de.gebites.app.update.UpdateNotice
 import de.gebites.core.RecordedRun
 import de.gebites.core.RunInfo
+import de.gebites.core.api.DeviceDto
+import de.gebites.core.api.DeviceLimits
+import de.gebites.core.api.PairingCodeDto
 import de.gebites.core.api.PlayerDto
 import de.gebites.core.version.AppVersion
 import de.gebites.core.version.Verdict
@@ -72,6 +75,8 @@ class MainViewModel(
     notificationsDecided: () -> Boolean = { true },
     decideNotifications: () -> Unit = {},
     allowHttp: Boolean = BuildConfig.DEBUG,
+    /** This phone's name in the list of my devices, sent when it joins. */
+    deviceLabel: String = DeviceLimits.DEFAULT_LABEL,
     /** Whether the claim log, the sync file and the runs are loaded from disk (false at first after a cold start). */
     loaded: Flow<Boolean> = flowOf(true),
 ) : ViewModel() {
@@ -319,7 +324,10 @@ class MainViewModel(
         }
     }
 
-    val firstStart = FirstStartController(scope, apiFor, SyncRegistration(sync), allowHttp)
+    val firstStart = FirstStartController(scope, apiFor, SyncRegistration(sync), allowHttp, deviceLabel)
+
+    /** My devices in the settings: Sign out on another one, and "Add a device". */
+    val devices = DevicesController(scope, SyncDevices(sync), clock)
 
     val update = UpdateCheck(syncData, appVersion, updateNotice.dismissed, updateNotice::dismiss)
 
@@ -405,6 +413,7 @@ class MainViewModel(
                 leaderboardOpen = screens.nav.leaderboard,
                 landmarksOpen = screens.nav.landmarks,
                 settingsOpen = screens.nav.settings,
+                devicesOpen = screens.nav.devices,
                 howItWorksOpen = screens.nav.howItWorks,
                 myRunsOpen = screens.nav.myRuns,
                 importOpen = screens.importOpen,
@@ -502,6 +511,7 @@ class MainViewModel(
                         graph.seasonWrapUps::notified,
                         notificationsDecided = { graph.notificationAsk.decided.value },
                         decideNotifications = graph.notificationAsk::decide,
+                        deviceLabel = graph.deviceLabel,
                         loaded =
                             flow {
                                 emit(false)
@@ -619,9 +629,28 @@ private class SyncRegistration(
         colorIndex: Int,
         inviteCode: String,
         registrationId: String,
-    ): JoinResult = sync.register(url, name, colorIndex, inviteCode, registrationId)
+        deviceLabel: String,
+    ): JoinResult = sync.register(url, name, colorIndex, inviteCode, registrationId, deviceLabel)
+
+    override suspend fun pair(
+        url: String,
+        code: String,
+        label: String,
+        pairingId: String,
+    ): JoinResult = sync.pair(url, code, label, pairingId)
 
     override suspend fun rejoin() = sync.rejoin()
+}
+
+/** The Devices screen's calls with the account of the sync engine (a 401 there signs this phone out as anywhere). */
+private class SyncDevices(
+    private val sync: SyncEngine,
+) : DeviceServer {
+    override suspend fun devices(): List<DeviceDto> = sync.withAccount { it.devices() }
+
+    override suspend fun revoke(id: String): List<DeviceDto> = sync.withAccount { it.revokeDevice(id) }
+
+    override suspend fun pairingCode(): PairingCodeDto = sync.withAccount { it.pairingCode() }
 }
 
 /** The land, the landmarks and the lines of my runs for the map. */

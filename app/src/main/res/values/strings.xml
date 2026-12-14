@@ -150,7 +150,7 @@
     </plurals>
     <string name="sync_failed">Sync failed · retrying</string>
     <string name="sync_now">Sync now</string>
-    <string name="unauthorized">This phone is no longer known to the server</string>
+    <string name="unauthorized">This phone was signed out</string>
     <string name="join_again">Join again</string>
     <string name="update_available">gebites %1$s is available. You have %2$s.</string>
     <string name="update_download">Download</string>

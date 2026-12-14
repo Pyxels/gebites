@@ -7,6 +7,7 @@ import de.gebites.core.api.CloseRunResult
 import de.gebites.core.api.ColorChange
 import de.gebites.core.api.ColorUsageDto
 import de.gebites.core.api.DeleteRunResult
+import de.gebites.core.api.DeviceDto
 import de.gebites.core.api.ErrorDto
 import de.gebites.core.api.FeedbackResult
 import de.gebites.core.api.FeedbackUpload
@@ -16,6 +17,8 @@ import de.gebites.core.api.LandmarkDto
 import de.gebites.core.api.LandmarkProposal
 import de.gebites.core.api.LandmarkVote
 import de.gebites.core.api.LinkEventDto
+import de.gebites.core.api.PairRequest
+import de.gebites.core.api.PairingCodeDto
 import de.gebites.core.api.PlayerDto
 import de.gebites.core.api.RegisterRequest
 import de.gebites.core.api.RegisterResponse
@@ -124,6 +127,27 @@ interface GebitesApi {
         id: String,
         yes: Boolean,
     ): LandmarkDto = throw ApiError.Http(404, "not_found")
+
+    /**
+     * Joins as the player of a pairing code another device of theirs showed (public; 403 `bad_code`). An older server
+     * answers 404 (the default, so fakes need not have it).
+     */
+    fun pair(r: PairRequest): RegisterResponse = throw ApiError.Http(404, "not_found")
+
+    /** My devices, this one marked current; an older server answers 404 (the default, so fakes need not have it). */
+    fun devices(): List<DeviceDto> = throw ApiError.Http(404, "not_found")
+
+    /**
+     * Signs my device [id] out; the answer is my remaining devices. 404 `no_device` for an id not mine; an older server
+     * answers 404 (the default, so fakes need not have it).
+     */
+    fun revokeDevice(id: String): List<DeviceDto> = throw ApiError.Http(404, "not_found")
+
+    /**
+     * A new one-time code for another device to join as me; an older server answers 404 (the default, so fakes need
+     * not have it).
+     */
+    fun pairingCode(): PairingCodeDto = throw ApiError.Http(404, "not_found")
 }
 
 /** Why a call failed: no answer ([Network]), or an error answer with its HTTP [Http.status] and API [Http.code]. */
@@ -180,6 +204,21 @@ class ApiClient(
 
     override fun register(r: RegisterRequest): RegisterResponse =
         call("POST", "/register", encode(RegisterRequest.serializer(), r), RegisterResponse.serializer())
+
+    override fun pair(r: PairRequest): RegisterResponse =
+        call("POST", "/pair", encode(PairRequest.serializer(), r), RegisterResponse.serializer())
+
+    override fun devices(): List<DeviceDto> = call("GET", "/me/devices", null, ListSerializer(DeviceDto.serializer()))
+
+    override fun revokeDevice(id: String): List<DeviceDto> =
+        call(
+            "POST",
+            "/me/devices/${pathSegment(id)}/revoke",
+            ByteArray(0),
+            ListSerializer(DeviceDto.serializer()),
+        )
+
+    override fun pairingCode(): PairingCodeDto = call("POST", "/me/pairing", ByteArray(0), PairingCodeDto.serializer())
 
     override fun uploadRun(u: RunUpload): UploadResult =
         call("POST", "/runs", encode(RunUpload.serializer(), u), UploadResult.serializer())

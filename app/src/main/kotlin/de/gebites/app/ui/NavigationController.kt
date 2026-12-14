@@ -40,6 +40,8 @@ data class NavState(
     val howItWorks: Boolean = false,
     /** The Landmarks screen, from the map's Landmarks button or a proposal's notification; Back returns to the map. */
     val landmarks: Boolean = false,
+    /** My devices, from the settings; Back returns there. */
+    val devices: Boolean = false,
 ) {
     /** The id of my run whose detail shows, null when none or another player's. */
     val runDetailId: String? get() = (runDetail as? RunTarget.Mine)?.id
@@ -167,7 +169,16 @@ class NavigationController(
     }
 
     fun closeSettings() {
-        mutableState.update { it.copy(settings = false) }
+        mutableState.update { it.copy(settings = false, devices = false) }
+    }
+
+    /** My devices, from the settings: Back returns there. */
+    fun openDevices() {
+        mutableState.update { it.copy(devices = true) }
+    }
+
+    fun closeDevices() {
+        mutableState.update { it.copy(devices = false) }
     }
 
     /** "How it works" over the screen it was opened from (the map or the settings). */
@@ -290,6 +301,7 @@ class NavigationController(
             is Screen.RunDetail, is Screen.OtherRunDetail -> closeRunDetail()
             Screen.MyRuns -> closeMyRuns()
             Screen.Settings -> closeSettings()
+            Screen.Devices -> closeDevices()
             Screen.HowItWorks -> closeHowItWorks()
             Screen.Leaderboard -> closeLeaderboard()
             Screen.Landmarks -> closeLandmarks()

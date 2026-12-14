@@ -29,6 +29,7 @@ fun Screen.trailName(): String =
         is Screen.RunDetail -> "run-detail"
         is Screen.OtherRunDetail -> "other-run-detail"
         Screen.Settings -> "settings"
+        Screen.Devices -> "devices"
         Screen.HowItWorks -> "how-it-works"
         Screen.Landmarks -> "landmarks"
         Screen.Proposal -> "proposal"

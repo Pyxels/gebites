@@ -154,6 +154,17 @@ fun formatClock(ms: Long): String = ClockFormat.format(Instant.ofEpochMilli(ms).
 private val ShortDayFormat = DateTimeFormatter.ofPattern("MMM d", Locale.ENGLISH)
 private val YearDayFormat = DateTimeFormatter.ofPattern("MMM d, yyyy", Locale.ENGLISH)
 
+/** A day in [zone], for example "Dec 6"; outside the year of [nowMs] "Dec 6, 2025". */
+fun formatShortDay(
+    ms: Long,
+    nowMs: Long = System.currentTimeMillis(),
+    zone: ZoneId = ZoneId.systemDefault(),
+): String {
+    val at = Instant.ofEpochMilli(ms).atZone(zone)
+    val format = if (at.year == Instant.ofEpochMilli(nowMs).atZone(zone).year) ShortDayFormat else YearDayFormat
+    return format.format(at)
+}
+
 /** A day and time of day in [zone], for example "Dec 6, 20:47". */
 fun formatDayClock(
     ms: Long,

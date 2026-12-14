@@ -85,10 +85,11 @@ class SettingsActions(
     val onAddGarminKey: () -> Unit,
     val onCheckGarmin: () -> Unit,
     val onRemoveGarminKey: () -> Unit,
+    val onDevices: () -> Unit,
 )
 
 /**
- * The settings, opened from the standings: the account (name, colour, server), "How it works", "My runs", the Garmin
+ * The settings, opened from the standings: the account (name, colour, server, my devices), "How it works", "My runs", the Garmin
  * import ([garmin]), whether Android lets a run record with the screen off ([background], read again whenever the app
  * comes back), feedback mode, and about.
  */
@@ -112,16 +113,22 @@ fun SettingsScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             item(key = "account") {
-                Section(stringResource(R.string.settings_account)) {
+                SettingsSection(stringResource(R.string.settings_account)) {
                     AccountRow(identity)
-                    Divider()
+                    SettingsDivider()
                     LinkRow(stringResource(R.string.settings_change_color), onClick = actions.onChangeColor)
-                    Divider()
+                    SettingsDivider()
                     ValueRow(stringResource(R.string.settings_server), identity.serverUrl)
+                    SettingsDivider()
+                    LinkRow(
+                        stringResource(R.string.devices_title),
+                        subtitle = stringResource(R.string.settings_devices_hint),
+                        onClick = actions.onDevices,
+                    )
                 }
             }
             item(key = "help") {
-                Section(stringResource(R.string.settings_help_section)) {
+                SettingsSection(stringResource(R.string.settings_help_section)) {
                     LinkRow(
                         stringResource(R.string.how_it_works),
                         subtitle = stringResource(R.string.settings_how_it_works_hint),
@@ -130,7 +137,7 @@ fun SettingsScreen(
                 }
             }
             item(key = "runs") {
-                Section(stringResource(R.string.settings_runs)) {
+                SettingsSection(stringResource(R.string.settings_runs)) {
                     LinkRow(
                         stringResource(R.string.my_runs_entry),
                         subtitle = stringResource(R.string.settings_my_runs_hint),
@@ -148,7 +155,7 @@ fun SettingsScreen(
                         value = false
                     }
                 }
-                Section(stringResource(R.string.garmin_title)) {
+                SettingsSection(stringResource(R.string.garmin_title)) {
                     Text(
                         garminStatusText(garmin),
                         Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 8.dp),
@@ -165,16 +172,16 @@ fun SettingsScreen(
                     }
                     if (garmin.hasKey) {
                         if (garmin.status != GarminStatus.KeyRejected) {
-                            Divider()
-                            ActionRow(
+                            SettingsDivider()
+                            SettingsActionRow(
                                 stringResource(R.string.garmin_check_now),
                                 onClick = actions.onCheckGarmin,
                                 // Rate limited: the status line says until when, the button waits as well
                                 enabled = !garmin.busy && !checkedJustNow && garmin.status != GarminStatus.RateLimited,
                             )
                         }
-                        Divider()
-                        ActionRow(
+                        SettingsDivider()
+                        SettingsActionRow(
                             stringResource(R.string.garmin_remove_key),
                             onClick = { removeGarmin = true },
                             danger = true,
@@ -183,7 +190,7 @@ fun SettingsScreen(
                 }
             }
             item(key = "background") {
-                Section(stringResource(R.string.settings_background)) {
+                SettingsSection(stringResource(R.string.settings_background)) {
                     Text(
                         stringResource(R.string.settings_background_text),
                         Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 4.dp),
@@ -220,13 +227,13 @@ fun SettingsScreen(
                             )
                         }
                     }
-                    Divider(Modifier.padding(top = 8.dp))
+                    SettingsDivider(Modifier.padding(top = 8.dp))
                     LinkRow(stringResource(R.string.background_battery_settings), onClick = actions.onBatterySettings)
                     if (background?.backgroundRestricted == true) {
-                        Divider()
+                        SettingsDivider()
                         LinkRow(stringResource(R.string.background_app_settings), onClick = actions.onAppSettings)
                     }
-                    Divider()
+                    SettingsDivider()
                     LinkRow(
                         stringResource(R.string.settings_help),
                         subtitle = stringResource(R.string.settings_help_site),
@@ -235,22 +242,22 @@ fun SettingsScreen(
                 }
             }
             item(key = "feedback") {
-                Section(stringResource(R.string.settings_feedback)) {
+                SettingsSection(stringResource(R.string.settings_feedback)) {
                     FeedbackRow(feedbackOn, feedbackWaiting, actions.onToggleFeedback)
                 }
             }
             item(key = "about") {
-                Section(stringResource(R.string.settings_about)) {
+                SettingsSection(stringResource(R.string.settings_about)) {
                     ValueRow(stringResource(R.string.settings_version), BuildConfig.VERSION_NAME)
-                    Divider()
+                    SettingsDivider()
                     ValueRow(stringResource(R.string.settings_license), stringResource(R.string.settings_license_value))
-                    Divider()
+                    SettingsDivider()
                     LinkRow(
                         stringResource(R.string.settings_open_source),
                         subtitle = stringResource(R.string.settings_open_source_value),
                         onClick = { licenses = true },
                     )
-                    Divider()
+                    SettingsDivider()
                     ValueRow(
                         stringResource(R.string.settings_map_data),
                         stringResource(R.string.settings_map_data_value),
@@ -273,7 +280,7 @@ fun SettingsScreen(
 
 /** A section title over a white card holding [content]'s rows. */
 @Composable
-private fun Section(
+internal fun SettingsSection(
     title: String,
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit,
@@ -296,7 +303,7 @@ private fun Section(
 }
 
 @Composable
-private fun Divider(modifier: Modifier = Modifier) {
+internal fun SettingsDivider(modifier: Modifier = Modifier) {
     val colors = LocalGebitesColors.current
     Box(
         modifier
@@ -372,7 +379,7 @@ private fun LinkRow(
 
 /** A row that does something at once: [title] in ink, or in red when [danger]; dimmed when not [enabled]. */
 @Composable
-private fun ActionRow(
+internal fun SettingsActionRow(
     title: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
@@ -607,6 +614,7 @@ private val LICENSES =
         Licence(R.string.licenses_apache, R.string.licenses_apache_parts, "apache-2.0.txt"),
         Licence(R.string.licenses_material_symbols, R.string.licenses_material_symbols_parts, "apache-2.0.txt"),
         Licence(R.string.licenses_checker, R.string.licenses_checker_parts, "checker-qual-MIT.txt"),
+        Licence(R.string.licenses_qrcodegen, R.string.licenses_qrcodegen_parts, "qrcodegen-MIT.txt"),
         Licence(R.string.licenses_protobuf, R.string.licenses_protobuf_parts, "protobuf-BSD-3.txt"),
         Licence(R.string.licenses_publicsuffix, R.string.licenses_publicsuffix_parts, "publicsuffix-MPL-2.0.txt"),
         Licence(R.string.licenses_jts, R.string.licenses_jts_parts, "jts-EDL.txt"),

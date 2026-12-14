@@ -1,11 +1,14 @@
 package de.gebites.app.ui
 
 import androidx.compose.runtime.Immutable
+import de.gebites.app.account.normalizePairingCode
 import de.gebites.app.net.ApiError
 import de.gebites.app.net.GebitesApi
 import de.gebites.app.net.ServerUrl
 import de.gebites.app.net.normalizeServerUrl
 import de.gebites.app.sync.JoinResult
+import de.gebites.core.api.DeviceErrors
+import de.gebites.core.api.DeviceLimits
 import de.gebites.core.api.normalizeName
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -25,6 +28,9 @@ enum class FirstStartError {
     Insecure,
     Unreachable,
     WrongCode,
+
+    /** "I already play": the code is wrong, used or older than 10 minutes. */
+    BadPairingCode,
     RateLimited,
     NameTaken,
     BadName,
@@ -52,6 +58,15 @@ interface Registration {
         colorIndex: Int,
         inviteCode: String,
         registrationId: String,
+        deviceLabel: String,
+    ): JoinResult
+
+    /** "I already play": joins as the player of a pairing code from another device of theirs. */
+    suspend fun pair(
+        url: String,
+        code: String,
+        label: String,
+        pairingId: String,
     ): JoinResult
 
     /** Forgets the account the server no longer knows. */
@@ -60,13 +75,15 @@ interface Registration {
 
 /**
  * First start and joining a server: checks the address (and loads its colour counts, for the suggested colour),
- * registers, and "Join again" after the server forgot this phone. Main thread only.
+ * registers or joins with a pairing code ("I already play") as the device [deviceLabel], and "Join again" after the
+ * server forgot this phone. Main thread only.
  */
 class FirstStartController(
     private val scope: CoroutineScope,
     private val apiFor: (String, String?) -> GebitesApi,
     private val registration: Registration,
     private val allowHttp: Boolean,
+    private val deviceLabel: String = DeviceLimits.DEFAULT_LABEL,
 ) {
     private val mutableState = MutableStateFlow(FirstStartState())
     private var checkJob: Job? = null
@@ -76,6 +93,9 @@ class FirstStartController(
      * response then gets the same player back instead of burning the name.
      */
     private var lastAttempt: Pair<Triple<String, String, Int>, String>? = null
+
+    /** The pairing id sent with "I already play", kept while server and code stay the same (see [lastAttempt]). */
+    private var lastPairing: Pair<Pair<String, String>, String>? = null
 
     /** First start's progress and the checked server's players. */
     val state: StateFlow<FirstStartState> = mutableState.asStateFlow()
@@ -136,13 +156,8 @@ class FirstStartController(
                 ?: UUID.randomUUID().toString().also { lastAttempt = attempt to it }
         mutableState.update { it.copy(submitting = true, checking = false, error = null) }
         scope.launch {
-            val result = registration.register(url, name, colorIndex, inviteCode.trim(), registrationId)
-            val error =
-                when (result) {
-                    JoinResult.Joined -> null
-                    JoinResult.LocalFailure -> FirstStartError.Failed
-                    is JoinResult.Failed -> errorOf(result.error)
-                }
+            val result = registration.register(url, name, colorIndex, inviteCode.trim(), registrationId, deviceLabel)
+            val error = errorOf(result)
             // The id belongs to an earlier attempt the server took: the next try starts afresh
             if ((result as? JoinResult.Failed)?.error.let {
                     it is ApiError.Http && it.code == "registration_conflict"
@@ -153,6 +168,47 @@ class FirstStartController(
             mutableState.update { it.copy(submitting = false, error = error) }
         }
     }
+
+    /**
+     * "I already play": joins the server as the player whose other device showed [rawCode] (case, spaces and dashes
+     * ignored); on success the identity is saved as after [join].
+     */
+    fun pair(
+        rawUrl: String,
+        rawCode: String,
+    ) {
+        if (mutableState.value.submitting) return
+        val url =
+            when (val checked = normalizeServerUrl(rawUrl, allowHttp)) {
+                is ServerUrl.Ok -> checked.url
+                ServerUrl.Insecure -> return error(FirstStartError.Insecure)
+                ServerUrl.Invalid -> return error(FirstStartError.InvalidUrl)
+            }
+        val code = normalizePairingCode(rawCode)
+        if (code.length != DeviceLimits.PAIRING_CODE_LENGTH) return error(FirstStartError.BadPairingCode)
+        checkJob?.cancel()
+        val attempt = url to code
+        val pairingId =
+            lastPairing?.takeIf { it.first == attempt }?.second
+                ?: UUID.randomUUID().toString().also { lastPairing = attempt to it }
+        mutableState.update { it.copy(submitting = true, checking = false, error = null) }
+        scope.launch {
+            val error = errorOf(registration.pair(url, code, deviceLabel, pairingId))
+            mutableState.update { it.copy(submitting = false, error = error) }
+        }
+    }
+
+    /** Switching between joining and "I already play": the error of the other form goes. */
+    fun clearError() {
+        mutableState.update { it.copy(error = null) }
+    }
+
+    private fun errorOf(result: JoinResult): FirstStartError? =
+        when (result) {
+            JoinResult.Joined -> null
+            JoinResult.LocalFailure -> FirstStartError.Failed
+            is JoinResult.Failed -> errorOf(result.error)
+        }
 
     private fun error(e: FirstStartError) {
         checkJob?.cancel()
@@ -187,6 +243,7 @@ class FirstStartController(
             e is ApiError.Network -> FirstStartError.Unreachable
             e !is ApiError.Http -> FirstStartError.Failed
             e.code == "bad_invite" -> FirstStartError.WrongCode
+            e.code == DeviceErrors.BAD_CODE -> FirstStartError.BadPairingCode
             e.code == "rate_limited" -> FirstStartError.RateLimited
             e.code == "name_taken" -> FirstStartError.NameTaken
             e.code == "bad_name" -> FirstStartError.BadName

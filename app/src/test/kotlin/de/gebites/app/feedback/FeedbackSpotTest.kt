@@ -34,6 +34,7 @@ class FeedbackSpotTest {
                 Screen.Import,
                 Screen.MyRuns,
                 Screen.Settings,
+                Screen.Devices,
                 Screen.HowItWorks,
                 Screen.UpdateRequired,
                 summary,
@@ -49,6 +50,7 @@ class FeedbackSpotTest {
         assertEquals(FeedbackCorner.TopEnd, feedbackSpot(Screen.Leaderboard)?.corner)
         assertEquals(FeedbackCorner.TopEnd, feedbackSpot(Screen.Settings)?.corner)
         assertEquals(feedbackSpot(Screen.Settings), feedbackSpot(Screen.HowItWorks))
+        assertEquals(feedbackSpot(Screen.Settings), feedbackSpot(Screen.Devices))
         assertEquals(FeedbackCorner.TopEnd, feedbackSpot(Screen.UpdateRequired)?.corner)
         // Level with the detail's Back button, as over My runs
         assertEquals(feedbackSpot(Screen.MyRuns), feedbackSpot(Screen.RunDetail(emptyRunDetail())))

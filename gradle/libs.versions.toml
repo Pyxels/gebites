@@ -15,6 +15,7 @@ jts = "1.20.0"
 sqlite-jdbc = "3.54.1.0"
 slf4j = "2.0.20"
 junit = "4.13.2"
+qrcodegen = "1.8.0"
 
 [libraries]
 androidx-compose-bom = { module = "androidx.compose:compose-bom", version.ref = "compose-bom" }
@@ -40,6 +41,8 @@ sqlite-jdbc = { module = "org.xerial:sqlite-jdbc", version.ref = "sqlite-jdbc" }
 slf4j-simple = { module = "org.slf4j:slf4j-simple", version.ref = "slf4j" }
 kotlin-test-junit = { module = "org.jetbrains.kotlin:kotlin-test-junit", version.ref = "kotlin" }
 junit = { module = "junit:junit", version.ref = "junit" }
+# QR codes for "Add a device": pure Java, no Android or Play services parts
+qrcodegen = { module = "io.nayuki:qrcodegen", version.ref = "qrcodegen" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }

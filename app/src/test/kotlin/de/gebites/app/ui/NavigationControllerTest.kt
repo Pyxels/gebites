@@ -104,6 +104,7 @@ class NavigationControllerTest {
             identity = me,
             leaderboardOpen = nav.leaderboard,
             settingsOpen = nav.settings,
+            devicesOpen = nav.devices,
             howItWorksOpen = nav.howItWorks,
             myRunsOpen = nav.myRuns,
             landmarksOpen = nav.landmarks,
@@ -318,6 +319,24 @@ class NavigationControllerTest {
             nav.back(Screen.HowItWorks, landStory = false)
             assertEquals(Screen.Settings, screenOf(nav.state.value, history))
             assertEquals(listOf("closeLand", "closeLand", "closeLand"), calls.calls)
+        }
+
+    @Test
+    fun devicesReturnToTheSettings() =
+        withNav { nav, history, _ ->
+            nav.openLeaderboard()
+            nav.openSettings()
+            nav.openDevices()
+            assertEquals(Screen.Devices, screenOf(nav.state.value, history))
+            assertTrue(NavigationController.handlesBack(Screen.Devices, landStory = false))
+            nav.back(Screen.Devices, landStory = false)
+            assertEquals(Screen.Settings, screenOf(nav.state.value, history))
+            // Leaving the settings leaves my devices too
+            nav.openDevices()
+            nav.closeSettings()
+            assertEquals(Screen.Leaderboard, screenOf(nav.state.value, history))
+            nav.openSettings()
+            assertEquals(Screen.Settings, screenOf(nav.state.value, history))
         }
 
     @Test

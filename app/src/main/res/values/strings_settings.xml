@@ -6,6 +6,7 @@
     <string name="settings_color_label">Your name and colour</string>
     <string name="settings_change_color">Change colour</string>
     <string name="settings_server">Server</string>
+    <string name="settings_devices_hint">Play on another phone or the web app too, or sign one out.</string>
     <string name="settings_runs">Runs</string>
     <string name="settings_my_runs_hint">See your runs and delete one that should not count.</string>
     <string name="settings_background">Recording with the screen off</string>
@@ -44,6 +45,8 @@
     <string name="licenses_material_symbols_parts">Most of the landmark icons are Google\'s Material Symbols (Rounded, filled), scaled to the map\'s markers.</string>
     <string name="licenses_checker">Checker Framework qualifiers: MIT License</string>
     <string name="licenses_checker_parts">Annotations Guava uses.</string>
+    <string name="licenses_qrcodegen">QR Code generator library: MIT License</string>
+    <string name="licenses_qrcodegen_parts">By Project Nayuki. The QR code of "Add a device".</string>
     <string name="licenses_protobuf">Protocol Buffers: BSD 3-Clause License</string>
     <string name="licenses_protobuf_parts">Inside the Health Connect client, for imports.</string>
     <string name="licenses_publicsuffix">Public Suffix List: Mozilla Public License 2.0</string>

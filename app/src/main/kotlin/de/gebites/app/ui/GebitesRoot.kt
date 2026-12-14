@@ -52,7 +52,7 @@ import kotlinx.coroutines.async
 /**
  * One map underneath; on top the Run screen while recording, First start until registered, the summary of a saved
  * run, "Update required" while the server no longer serves this app, the Import screen, a run's detail, "My runs", the
- * settings, the leaderboard, the Landmarks screen, history, or the Map screen. [actions] holds what they do, by feature; Back goes through
+ * settings (my devices over them), the leaderboard, the Landmarks screen, history, or the Map screen. [actions] holds what they do, by feature; Back goes through
  * [NavActions.onBack] wherever [NavigationController.handlesBack] says the app handles it. In feedback mode
  * ([RootFeedback.on]) every screen has a Feedback button.
  */
@@ -67,6 +67,7 @@ fun GebitesRoot(
     garminKey: GarminKeyDialog?,
     myRuns: MyRunsUi,
     landmarks: LandmarksUi,
+    devices: DevicesUi,
     background: BackgroundStatus?,
     actions: RootActions,
     modifier: Modifier = Modifier,
@@ -111,8 +112,8 @@ fun GebitesRoot(
     var showLost by remember { mutableIntStateOf(0) }
     val opaque =
         screen == Screen.Leaderboard || screen == Screen.FirstStart || screen == Screen.Import ||
-            screen == Screen.MyRuns || screen == Screen.Settings || screen == Screen.UpdateRequired ||
-            screen == Screen.HowItWorks || screen == Screen.Landmarks
+            screen == Screen.MyRuns || screen == Screen.Settings || screen == Screen.Devices ||
+            screen == Screen.UpdateRequired || screen == Screen.HowItWorks || screen == Screen.Landmarks
     val ground = LocalGebitesColors.current.ground.toArgb()
     val onFeedbackTap = {
         val picture = scope.async { capturePicture(layer, mapCapture, ground, needsMap = !opaque) }
@@ -281,7 +282,7 @@ fun GebitesRoot(
                 }
 
                 Screen.Map, Screen.Leaderboard, Screen.FirstStart, Screen.Import, Screen.MyRuns, Screen.Settings,
-                Screen.UpdateRequired, Screen.HowItWorks, Screen.Landmarks,
+                Screen.Devices, Screen.UpdateRequired, Screen.HowItWorks, Screen.Landmarks,
                 -> {
                     val story = ui.landStory.takeIf { screen == Screen.Map }
                     val player = ui.playerView.takeIf { screen == Screen.Map }
@@ -360,8 +361,7 @@ fun GebitesRoot(
                         firstStart,
                         prefill,
                         ui.runs.size,
-                        actions.firstStart.onCheckServer,
-                        actions.firstStart.onJoin,
+                        actions.firstStart,
                     )
                 } else if (screen is Screen.Summary) {
                     SummaryScreen(
@@ -454,6 +454,7 @@ fun GebitesRoot(
                             onAddGarminKey = actions.garmin.onAddKey,
                             onCheckGarmin = actions.garmin.onCheckNow,
                             onRemoveGarminKey = actions.garmin.onRemoveKey,
+                            onDevices = actions.devices.onOpen,
                         ),
                     )
                     garminKey?.let {
@@ -464,6 +465,8 @@ fun GebitesRoot(
                             onOpenUrl = actions.garmin.onOpenUrl,
                         )
                     }
+                } else if (screen == Screen.Devices && ui.identity != null) {
+                    DevicesScreen(devices, ui.identity.serverUrl, actions.devices)
                 } else if (screen == Screen.Leaderboard) {
                     LeaderboardScreen(
                         score,

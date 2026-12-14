@@ -7,8 +7,11 @@ import de.gebites.core.api.ClaimDto
 import de.gebites.core.api.CloseRunResult
 import de.gebites.core.api.ColorChange
 import de.gebites.core.api.ColorUsageDto
+import de.gebites.core.api.DeviceDto
 import de.gebites.core.api.JoinProposal
 import de.gebites.core.api.LinkEventDto
+import de.gebites.core.api.PairRequest
+import de.gebites.core.api.PairingCodeDto
 import de.gebites.core.api.PlayerDto
 import de.gebites.core.api.RegisterRequest
 import de.gebites.core.api.RegisterResponse
@@ -123,6 +126,34 @@ class ApiClientTest {
         respond("/runs/r1/track", 200, GebitesJson.encodeToString(RunTrackDto.serializer(), track))
         server.start()
         assertEquals(track, ApiClient(url, "tok").runTrack("r1"))
+        assertEquals("Bearer tok", authorization)
+    }
+
+    @Test
+    fun pairPostsTheCodeWithoutAToken() {
+        val response = RegisterResponse(PlayerDto("a", "Ann", 1), "tok2")
+        respond("/pair", 200, GebitesJson.encodeToString(RegisterResponse.serializer(), response))
+        server.start()
+        val request = PairRequest("abcd2345", "Pixel 8", "6f1c1d9e-0000-4000-8000-000000000000")
+        assertEquals(response, ApiClient(url, null).pair(request))
+        assertEquals(request, GebitesJson.decodeFromString(PairRequest.serializer(), body!!))
+        assertEquals(null, authorization)
+    }
+
+    @Test
+    fun devicesListRevokeAndPairing() {
+        val devices = """[{"id":"d1","label":"Pixel 8","createdAtMs":5,"lastSeenAtMs":9,"current":true}]"""
+        respond("/me/devices", 200, devices)
+        respond("/me/devices/d2/revoke", 200, devices)
+        respond("/me/pairing", 200, """{"code":"abcd2345","untilMs":600000}""")
+        server.start()
+        val client = ApiClient(url, "tok")
+        val mine = listOf(DeviceDto("d1", "Pixel 8", 5, 9, current = true))
+        assertEquals(mine, client.devices())
+        assertEquals(mine, client.revokeDevice("d2"))
+        assertEquals("", body)
+        assertEquals(PairingCodeDto("abcd2345", 600_000), client.pairingCode())
+        assertEquals("", body)
         assertEquals("Bearer tok", authorization)
     }
 

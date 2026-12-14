@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- My devices (settings) -->
+    <string name="devices_title">Devices</string>
+    <string name="devices_intro">You play on these phones and web apps. Each one is signed in as you.</string>
+    <string name="devices_this_device">This device</string>
+    <string name="devices_last_used">Last used %1$s</string>
+    <string name="devices_added">Added %1$s</string>
+    <string name="devices_sign_out">Sign out</string>
+    <string name="devices_signing_out">Signing out…</string>
+    <string name="devices_sign_out_title">Sign out %1$s?</string>
+    <string name="devices_sign_out_text">It shows First start again and can join with a new code.</string>
+    <string name="devices_loading">Loading your devices…</string>
+    <string name="devices_offline">No answer from the server. Devices can only be changed online.</string>
+    <string name="devices_failed">That did not work. Try again later.</string>
+    <string name="devices_try_again">Try again</string>
+    <string name="devices_add">Add a device</string>
+    <string name="devices_add_hint">Play on another phone or in the web app as you.</string>
+    <string name="devices_code_label">Code for your other device</string>
+    <string name="devices_code_text">On the other device open the gebites web app or app, choose I already play and enter this code. It works once, for 10 minutes.</string>
+    <string name="devices_code_valid">Valid for %1$s</string>
+    <string name="devices_code_expired">This code has run out. Get a new one.</string>
+    <string name="devices_code_loading">Getting a code…</string>
+    <string name="devices_new_code">New code</string>
+    <string name="devices_qr_description">QR code of the link with this code and the server address</string>
+
+    <!-- First start: I already play -->
+    <string name="first_start_pair_title">I already play</string>
+    <string name="first_start_pair_subtitle">Play here as you: get a code on a device where you play, in Settings under Devices, Add a device.</string>
+    <string name="first_start_pair_switch">I already play on another device</string>
+    <string name="first_start_new_switch">I\'m new here</string>
+    <string name="pairing_code">Code</string>
+    <string name="pairing_code_hint">8 characters from your other device, or its whole link</string>
+    <string name="pairing_server_hint">The server your other device plays on, like run.example.org</string>
+    <string name="error_bad_pairing_code">That code is wrong, used or older than 10 minutes. Ask your other device for a new one.</string>
+</resources>

@@ -26,6 +26,7 @@ import de.gebites.core.api.ClaimDto
 import de.gebites.core.api.CloseRunResult
 import de.gebites.core.api.ColorUsageDto
 import de.gebites.core.api.DeleteRunResult
+import de.gebites.core.api.DeviceDto
 import de.gebites.core.api.FeedbackResult
 import de.gebites.core.api.FeedbackUpload
 import de.gebites.core.api.JoinRequestDto
@@ -35,6 +36,7 @@ import de.gebites.core.api.LandmarkProposal
 import de.gebites.core.api.LandmarkRefusals
 import de.gebites.core.api.LandmarkVoteDto
 import de.gebites.core.api.LinkEventDto
+import de.gebites.core.api.PairRequest
 import de.gebites.core.api.PlayerDto
 import de.gebites.core.api.RegisterRequest
 import de.gebites.core.api.RegisterResponse
@@ -190,6 +192,20 @@ private class FakeApi : GebitesApi {
     var register: (
         RegisterRequest,
     ) -> RegisterResponse = { RegisterResponse(PlayerDto("p1", it.name, it.colorIndex), "tok") }
+
+    var lastPair: PairRequest? = null
+    var pair: (PairRequest) -> RegisterResponse = { RegisterResponse(PlayerDto("p1", "Ann", 3), "tok2") }
+    var devicesError: ApiError? = null
+
+    override fun pair(r: PairRequest): RegisterResponse {
+        lastPair = r
+        return pair.invoke(r)
+    }
+
+    override fun devices(): List<DeviceDto> {
+        devicesError?.let { throw it }
+        return listOf(DeviceDto("d1", "Pixel 8", 1, current = true))
+    }
 
     var feedbackError: ApiError? = null
     val feedbackSent = ArrayList<String>()
@@ -1632,6 +1648,54 @@ class SyncEngineTest {
         )
         assertEquals(Identity("http://server", "p1", "tok", "Ann", 0), identity.identity.value)
         assertEquals("http://server" to null, apiArgs)
+    }
+
+    @Test
+    fun registerSendsTheDeviceLabel() {
+        identity.clear()
+        runBlocking { engine.register("http://server", "Ann", 0, "code", "reg-1", "Pixel 8") }
+        assertEquals("Pixel 8", api.lastRegister?.deviceLabel)
+    }
+
+    @Test
+    fun pairingSwitchesOverAsRegisteringDoes() {
+        identity.clear()
+        claimLog.append(listOf(claimOf(1, playerId = "local")))
+        saveRun("a", 1_000)
+        val result = runBlocking { engine.pair("http://server", "abcd2345", "Pixel 8", "pair-1") }
+        assertEquals(JoinResult.Joined, result)
+        assertEquals(PairRequest("abcd2345", "Pixel 8", "pair-1"), api.lastPair)
+        assertTrue(
+            claimLog.state.value.claims
+                .isEmpty(),
+        )
+        assertEquals(
+            listOf("a"),
+            syncStore.state.value
+                .pending(runStore.runs.value)
+                .map { it.id },
+        )
+        assertEquals(Identity("http://server", "p1", "tok2", "Ann", 3), identity.identity.value)
+        assertEquals("http://server" to null, apiArgs)
+    }
+
+    @Test
+    fun aWrongPairingCodeLeavesEverything() {
+        identity.clear()
+        api.pair = { throw ApiError.Http(403, "bad_code") }
+        val result = runBlocking { engine.pair("http://server", "abcd2345", "Pixel 8", "pair-1") }
+        assertEquals("bad_code", assertIs<ApiError.Http>(assertIs<JoinResult.Failed>(result).error).code)
+        assertNull(identity.identity.value)
+    }
+
+    @Test
+    fun accountCallsUseTheTokenAndA401SignsOut() {
+        assertEquals("d1", runBlocking { engine.withAccount { it.devices() } }.single().id)
+        assertEquals(me.serverUrl to me.token, apiArgs)
+        api.devicesError = ApiError.Http(401, "unauthorized")
+        val error = runCatching { runBlocking { engine.withAccount { it.devices() } } }.exceptionOrNull()
+        assertEquals(401, assertIs<ApiError.Http>(error).status)
+        assertEquals(SyncStatus.Unauthorized, engine.status.value)
     }
 
     @Test

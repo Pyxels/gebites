@@ -2,12 +2,16 @@ package de.gebites.app.ui
 
 import de.gebites.app.feedback.Picture
 import de.gebites.app.imports.HealthSession
+import de.gebites.core.api.DeviceDto
 import kotlinx.coroutines.Deferred
 
-/** First start: check the server address, and join. */
+/** First start: check the server address, and join, or "I already play" with a code from another device. */
 class FirstStartActions(
     val onCheckServer: (String) -> Unit,
     val onJoin: (url: String, name: String, colorIndex: Int, inviteCode: String) -> Unit,
+    val onPair: (url: String, code: String) -> Unit,
+    /** Switching between joining and "I already play". */
+    val onSwitchForm: () -> Unit,
 )
 
 /** The run being recorded and its summary. */
@@ -129,6 +133,19 @@ class GarminActions(
     val onOpenUrl: (String) -> Unit,
 )
 
+/** My devices in the settings (see [DevicesController]). */
+class DevicesActions(
+    val onOpen: () -> Unit,
+    val onClose: () -> Unit,
+    val onRetry: () -> Unit,
+    val onSignOut: (DeviceDto) -> Unit,
+    val onConfirmSignOut: () -> Unit,
+    val onCancelSignOut: () -> Unit,
+    /** "Add a device" and "New code". */
+    val onNewCode: () -> Unit,
+    val onClosePairing: () -> Unit,
+)
+
 /** "We didn't run together", join requests and "Ran with someone?". */
 class JoinActions(
     val onRequestDispute: (Long) -> Unit,
@@ -187,6 +204,7 @@ class RootActions(
     val garmin: GarminActions,
     val propose: ProposeActions,
     val landmarks: LandmarksActions,
+    val devices: DevicesActions,
 )
 
 /**
@@ -234,7 +252,13 @@ fun rootActions(
     val session = vm.session
     val land = vm.land
     return RootActions(
-        firstStart = FirstStartActions(vm.firstStart::checkServer, vm.firstStart::join),
+        firstStart =
+            FirstStartActions(
+                vm.firstStart::checkServer,
+                vm.firstStart::join,
+                vm.firstStart::pair,
+                vm.firstStart::clearError,
+            ),
         run =
             RunActions(
                 onRun = system.onRun,
@@ -365,6 +389,20 @@ fun rootActions(
                 onOpenProposal = vm.proposal::show,
                 onVoteProposal = vm.proposal::vote,
                 onCloseProposal = vm.proposal::close,
+            ),
+        devices =
+            DevicesActions(
+                onOpen = {
+                    nav.openDevices()
+                    vm.devices.open()
+                },
+                onClose = nav::closeDevices,
+                onRetry = vm.devices::load,
+                onSignOut = vm.devices::requestSignOut,
+                onConfirmSignOut = vm.devices::confirmSignOut,
+                onCancelSignOut = vm.devices::cancelSignOut,
+                onNewCode = vm.devices::newCode,
+                onClosePairing = vm.devices::closePairing,
             ),
     )
 }

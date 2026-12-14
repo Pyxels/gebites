@@ -154,6 +154,8 @@ dependencies {
     implementation(libs.maplibre.android)
     // Import from Health Connect (best effort; pulls in guava, about 3 to 4 MB)
     implementation(libs.androidx.health.connect)
+    // The QR code of "Add a device" (MIT, pure Java, about 30 KB)
+    implementation(libs.qrcodegen)
 
     testImplementation(libs.junit)
     testImplementation(libs.kotlin.test.junit)
