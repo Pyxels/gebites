@@ -110,6 +110,8 @@ class GarminServiceTest {
         assertEquals(runIdOf(1), row.runId)
         assertNull(row.importUntilMs)
         assertEquals(annRow.id, game.withStore { it.findRunRef(runIdOf(1)) }?.playerId)
+        // Kept with where the server fetched it from, as are runs imported by hand
+        assertEquals(Imports.SOURCE_GARMIN, game.withStore { it.findRun(runIdOf(1)) }?.source)
         // Sealed in the database, never in the clear
         val stored = game.withStore { it.loadGarminKeys() }.single()
         assertFalse(KEY in stored.sealedKey)
@@ -257,6 +259,7 @@ class GarminServiceTest {
         // Import anyway
         val result = garmin.importActivity(annRow, 2, again = false)
         assertEquals(runIdOf(2), result.runId)
+        assertEquals(Imports.SOURCE_GARMIN, game.withStore { it.findRun(runIdOf(2)) }?.source)
         val after = garmin.state(annRow).activities.associateBy { it.id }
         assertEquals(GarminOutcomes.IMPORTED, after.getValue(2).outcome)
         assertEquals(runIdOf(2), after.getValue(2).runId)

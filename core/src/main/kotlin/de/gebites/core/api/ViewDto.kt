@@ -84,6 +84,8 @@ data class MyRunDto(
     val closedM2: Double = 0.0,
     /** The steal bonus the run paid (rule 32), its closing by hand included: points for the land it took. */
     val stealPoints: Double = 0.0,
+    /** Where an import the server fetched came from (`garmin`, `polar`); absent for an upload or an older server. */
+    val source: String? = null,
 )
 
 /** `GET /api/v1/view/me`: my runs that claimed land, newest first (deleted ones left out). Carries an `ETag`. */

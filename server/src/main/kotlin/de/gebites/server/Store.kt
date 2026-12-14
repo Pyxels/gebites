@@ -55,6 +55,8 @@ data class RunInfoRow(
     val endedAtMs: Long,
     val uploadedAtMs: Long,
     val imported: Boolean,
+    /** Where an import came from when the server fetched it (`garmin`, `polar`); null for an upload. */
+    val source: String? = null,
 )
 
 /**
@@ -71,6 +73,8 @@ data class RunRow(
     val loops: Int,
     val trackJson: String,
     val segmentStarts: List<Int> = emptyList(),
+    /** Where an import came from when the server fetched it (`garmin`, `polar`); null for an upload. */
+    val source: String? = null,
 )
 
 /** A stored claim: [geometryJson] is the `ClaimDto.coordinates` JSON; [jointWith]/[jointKind] as in `ClaimDto`. */
@@ -269,7 +273,7 @@ class Store private constructor(
         connection
             .prepareStatement(
                 "SELECT id, player_id, started_at, ended_at, uploaded_at, imported, loops, track_json, " +
-                    "segment_starts FROM runs WHERE id = ?",
+                    "segment_starts, source FROM runs WHERE id = ?",
             ).use { st ->
                 st.setString(1, id)
                 st.executeQuery().use { rs -> if (rs.next()) runRow(rs) else null }
@@ -287,7 +291,7 @@ class Store private constructor(
             connection
                 .prepareStatement(
                     "INSERT INTO runs(id, player_id, started_at, ended_at, uploaded_at, imported, loops, track_json, " +
-                        "segment_starts) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                        "segment_starts, source) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 ).use { st ->
                     st.setString(1, run.id)
                     st.setString(2, run.playerId)
@@ -298,6 +302,7 @@ class Store private constructor(
                     st.setInt(7, run.loops)
                     st.setString(8, run.trackJson)
                     st.setString(9, GebitesJson.encodeToString(startsSerializer, run.segmentStarts))
+                    st.setString(10, run.source)
                     st.executeUpdate()
                 }
             claim?.let { c ->
@@ -636,7 +641,7 @@ class Store private constructor(
     fun liveRunInfosOf(playerId: String): List<RunInfoRow> =
         connection
             .prepareStatement(
-                "SELECT id, started_at, ended_at, uploaded_at, imported FROM runs " +
+                "SELECT id, started_at, ended_at, uploaded_at, imported, source FROM runs " +
                     "WHERE player_id = ? AND deleted_at IS NULL ORDER BY uploaded_at, id",
             ).use { st ->
                 st.setString(1, playerId)
@@ -644,7 +649,16 @@ class Store private constructor(
                     buildList {
                         while (rs.next()) {
                             val imported = rs.getInt(5) != 0
-                            add(RunInfoRow(rs.getString(1), rs.getLong(2), rs.getLong(3), rs.getLong(4), imported))
+                            add(
+                                RunInfoRow(
+                                    rs.getString(1),
+                                    rs.getLong(2),
+                                    rs.getLong(3),
+                                    rs.getLong(4),
+                                    imported,
+                                    rs.getString(6),
+                                ),
+                            )
                         }
                     }
                 }
@@ -871,6 +885,125 @@ class Store private constructor(
             }
         }
 
+    /** Every player's link to Polar, the token sealed. */
+    fun loadPolarLinks(): List<PolarLinkRow> =
+        query(
+            "SELECT player_id, polar_user_id, member_id, sealed_token, connected_at, state_json FROM polar_links",
+        ) {
+            PolarLinkRow(
+                it.getString(1),
+                it.getString(2),
+                it.getString(3),
+                it.getString(4),
+                it.getLong(5),
+                it.getString(6),
+            )
+        }
+
+    /** Stores [row], in place of the player's earlier link. */
+    fun putPolarLink(row: PolarLinkRow) {
+        connection
+            .prepareStatement(
+                "INSERT OR REPLACE INTO polar_links(player_id, polar_user_id, member_id, sealed_token, connected_at, " +
+                    "state_json) VALUES (?, ?, ?, ?, ?, ?)",
+            ).use { st ->
+                st.setString(1, row.playerId)
+                st.setString(2, row.polarUserId)
+                st.setString(3, row.memberId)
+                st.setString(4, row.sealedToken)
+                st.setLong(5, row.connectedAtMs)
+                st.setString(6, row.stateJson)
+                st.executeUpdate()
+            }
+    }
+
+    /** Sets the check state of player [playerId]'s link; nothing without a link. */
+    fun updatePolarState(
+        playerId: String,
+        stateJson: String,
+    ) {
+        connection.prepareStatement("UPDATE polar_links SET state_json = ? WHERE player_id = ?").use { st ->
+            st.setString(1, stateJson)
+            st.setString(2, playerId)
+            st.executeUpdate()
+        }
+    }
+
+    /** Deletes player [playerId]'s link; returns whether there was one. */
+    fun deletePolarLink(playerId: String): Boolean =
+        connection.prepareStatement("DELETE FROM polar_links WHERE player_id = ?").use { st ->
+            st.setString(1, playerId)
+            st.executeUpdate() == 1
+        }
+
+    /** The client's webhook, its secret sealed; null when none was made. */
+    fun polarWebhook(): PolarWebhookRow? =
+        query("SELECT webhook_id, url, sealed_secret, created_at FROM polar_webhook WHERE id = 1") {
+            PolarWebhookRow(it.getString(1), it.getString(2), it.getString(3), it.getLong(4))
+        }.firstOrNull()
+
+    /** Stores [row] in place of the earlier webhook. */
+    fun putPolarWebhook(row: PolarWebhookRow) {
+        connection
+            .prepareStatement(
+                "INSERT OR REPLACE INTO polar_webhook(id, webhook_id, url, sealed_secret, created_at) " +
+                    "VALUES (1, ?, ?, ?, ?)",
+            ).use { st ->
+                st.setString(1, row.webhookId)
+                st.setString(2, row.url)
+                st.setString(3, row.sealedSecret)
+                st.setLong(4, row.createdAtMs)
+                st.executeUpdate()
+            }
+    }
+
+    fun deletePolarWebhook() {
+        execute("DELETE FROM polar_webhook")
+    }
+
+    /** Notes that the token of Polar user [polarUserId] is to be withdrawn at Polar (in place of an earlier note). */
+    fun queuePolarRevocation(row: PolarRevocationRow) {
+        connection
+            .prepareStatement(
+                "INSERT OR REPLACE INTO polar_revocations(polar_user_id, player_id, sealed_token, at) " +
+                    "VALUES (?, ?, ?, ?)",
+            ).use { st ->
+                st.setString(1, row.polarUserId)
+                st.setString(2, row.playerId)
+                st.setString(3, row.sealedToken)
+                st.setLong(4, row.atMs)
+                st.executeUpdate()
+            }
+    }
+
+    /** The tokens still to be withdrawn at Polar. */
+    fun polarRevocations(): List<PolarRevocationRow> =
+        query("SELECT polar_user_id, player_id, sealed_token, at FROM polar_revocations") {
+            PolarRevocationRow(it.getString(1), it.getString(2), it.getString(3), it.getLong(4))
+        }
+
+    fun deletePolarRevocation(polarUserId: String) {
+        connection.prepareStatement("DELETE FROM polar_revocations WHERE polar_user_id = ?").use { st ->
+            st.setString(1, polarUserId)
+            st.executeUpdate()
+        }
+    }
+
+    /**
+     * Deletes player [playerId]'s link to Polar and queues its token for withdrawal at Polar, in one transaction (the
+     * server withdraws it once it runs); the link, or null when there was none.
+     */
+    fun deletePolarOf(
+        playerId: String,
+        atMs: Long,
+    ): PolarLinkRow? =
+        transaction {
+            val link = loadPolarLinks().firstOrNull { it.playerId == playerId } ?: return@transaction null
+            queuePolarRevocation(PolarRevocationRow(link.polarUserId, playerId, link.sealedToken, atMs))
+            deletePolarLink(playerId)
+            link
+        }
+
     /** For tests and checks: one integer PRAGMA or query value. */
     internal fun scalar(sql: String): String =
         connection.createStatement().use { st ->
@@ -930,6 +1063,7 @@ class Store private constructor(
             loops = rs.getInt(7),
             trackJson = rs.getString(8),
             segmentStarts = GebitesJson.decodeFromString(startsSerializer, rs.getString(9)),
+            source = rs.getString(10),
         )
 
     /**
@@ -988,7 +1122,7 @@ class Store private constructor(
     }
 
     companion object {
-        const val SCHEMA_VERSION = 11
+        const val SCHEMA_VERSION = 12
 
         private val log = LoggerFactory.getLogger(Store::class.java)
 
@@ -1103,6 +1237,29 @@ class Store private constructor(
                 """.trimIndent(),
             )
 
+        /**
+         * Polar on the server (concept rules 34 to 37): a player's link to their Polar account (the Polar user id, the
+         * member id gebites registered them as, the access token sealed with the host's Polar secret, and the check
+         * state as JSON, `PolarCheckState`); the client's webhook with its signing secret sealed; and the tokens still
+         * to be withdrawn at Polar after a removal.
+         */
+        private val POLAR =
+            listOf(
+                """
+                CREATE TABLE polar_links(player_id TEXT PRIMARY KEY REFERENCES players(id),
+                  polar_user_id TEXT NOT NULL UNIQUE, member_id TEXT NOT NULL, sealed_token TEXT NOT NULL,
+                  connected_at INTEGER NOT NULL, state_json TEXT NOT NULL)
+                """.trimIndent(),
+                """
+                CREATE TABLE polar_webhook(id INTEGER PRIMARY KEY CHECK (id = 1), webhook_id TEXT NOT NULL,
+                  url TEXT NOT NULL, sealed_secret TEXT NOT NULL, created_at INTEGER NOT NULL)
+                """.trimIndent(),
+                """
+                CREATE TABLE polar_revocations(polar_user_id TEXT PRIMARY KEY, player_id TEXT NOT NULL,
+                  sealed_token TEXT NOT NULL, at INTEGER NOT NULL)
+                """.trimIndent(),
+            )
+
         /** The statements that take the schema from version k to k + 1. */
         private val MIGRATIONS =
             mapOf(
@@ -1166,6 +1323,8 @@ class Store private constructor(
                     ) + DEVICES,
                 // Garmin on the server: keys sealed with the host's secret, and the phones that hold one
                 10 to GARMIN,
+                // Polar on the server, and where a run the server fetched came from
+                11 to POLAR + "ALTER TABLE runs ADD COLUMN source TEXT",
             )
 
         private val SCHEMA =
@@ -1183,13 +1342,13 @@ class Store private constructor(
                 CREATE TABLE runs(id TEXT PRIMARY KEY, player_id TEXT NOT NULL REFERENCES players(id),
                   started_at INTEGER NOT NULL, ended_at INTEGER NOT NULL, uploaded_at INTEGER NOT NULL,
                   imported INTEGER NOT NULL, loops INTEGER NOT NULL, track_json TEXT NOT NULL,
-                  segment_starts TEXT NOT NULL DEFAULT '[]', deleted_at INTEGER)
+                  segment_starts TEXT NOT NULL DEFAULT '[]', deleted_at INTEGER, source TEXT)
                 """.trimIndent(),
                 claimsTable("claims"),
                 CLAIMS_ONE_PER_RUN,
                 LINK_EVENTS,
                 HANDOVERS,
-            ) + JOIN_REQUESTS + LANDMARKS + DEVICES + GARMIN
+            ) + JOIN_REQUESTS + LANDMARKS + DEVICES + GARMIN + POLAR
 
         /** Opens (or creates) the database at [path] in WAL mode and brings its schema up to date. */
         fun open(path: String): Store {
@@ -1270,3 +1429,41 @@ data class Pairing(
     val usedAtMs: Long? = null,
     val pairingHash: String? = null,
 )
+
+/**
+ * A player's link to Polar: their Polar user id, the [memberId] gebites registered them as, the token as
+ * `SecretVault` sealed it for the player, and the check state ([stateJson], a `PolarCheckState`).
+ */
+data class PolarLinkRow(
+    val playerId: String,
+    val polarUserId: String,
+    val memberId: String,
+    val sealedToken: String,
+    val connectedAtMs: Long,
+    val stateJson: String,
+) {
+    override fun toString(): String = "PolarLinkRow(playerId=$playerId, polarUserId=$polarUserId, sealedToken=<sealed>)"
+}
+
+/** The client's webhook at Polar: its id, [url] and the signing secret as `SecretVault` sealed it ("webhook"). */
+data class PolarWebhookRow(
+    val webhookId: String,
+    val url: String,
+    val sealedSecret: String,
+    val createdAtMs: Long,
+) {
+    override fun toString(): String = "PolarWebhookRow(webhookId=$webhookId, url=$url, sealedSecret=<sealed>)"
+}
+
+/**
+ * A token to withdraw at Polar: its link's token as `SecretVault` sealed it for player [playerId] (moved as it is, so
+ * the admin command needs no secret; the player may be gone).
+ */
+data class PolarRevocationRow(
+    val polarUserId: String,
+    val playerId: String,
+    val sealedToken: String,
+    val atMs: Long,
+) {
+    override fun toString(): String = "PolarRevocationRow(polarUserId=$polarUserId, sealedToken=<sealed>)"
+}

@@ -43,6 +43,7 @@ class StoreTest {
             store.insertPlayer(player, token("hash"))
             store.execute("DROP TABLE handovers")
             dropLandmarks(store)
+            dropPolar(store)
             dropGarmin(store)
             dropDevices(store)
             store.execute("PRAGMA user_version = 6")
@@ -359,6 +360,7 @@ class StoreTest {
             store.execute("ALTER TABLE runs DROP COLUMN deleted_at")
             store.execute("DROP TABLE handovers")
             dropLandmarks(store)
+            dropPolar(store)
             dropGarmin(store)
             dropDevices(store)
             store.execute("PRAGMA user_version = 4")
@@ -372,6 +374,92 @@ class StoreTest {
         }
     }
 
+    /** Back before version 12: no Polar, no run sources. */
+    private fun dropPolar(store: Store) {
+        store.execute("DROP TABLE polar_links")
+        store.execute("DROP TABLE polar_webhook")
+        store.execute("DROP TABLE polar_revocations")
+        store.execute("ALTER TABLE runs DROP COLUMN source")
+    }
+
+    @Test
+    fun version11IsMigrated() {
+        Store.open(path).use { store ->
+            store.insertPlayer(player, token("hash"))
+            store.insertRun(run("r1"), null)
+            dropPolar(store)
+            store.execute("PRAGMA user_version = 11")
+        }
+        Store.open(path).use { store ->
+            assertEquals("${Store.SCHEMA_VERSION}", store.scalar("PRAGMA user_version"))
+            assertNull(store.findRun("r1")?.source)
+            store.insertRun(run("r2").copy(source = "polar"), null)
+            assertEquals("polar", store.findRun("r2")?.source)
+            assertEquals(listOf(null, "polar"), store.liveRunInfosOf("p1").map { it.source })
+            assertEquals(emptyList(), store.loadPolarLinks())
+        }
+        assertTrue(Store.migrationCopy(path, 11).isFile)
+    }
+
+    @Test
+    fun aFreshSchemaIsTheMigratedOne() {
+        val fresh = tmp.root.resolve("fresh.db").path
+        Store.open(fresh).use {}
+        Store.open(path).use { store ->
+            dropPolar(store)
+            store.execute("PRAGMA user_version = 11")
+        }
+
+        fun schema(db: String) =
+            DriverManager.getConnection("jdbc:sqlite:$db").use { c ->
+                c.createStatement().use { st ->
+                    val sql = "SELECT name, sql FROM sqlite_master WHERE name LIKE 'polar%' ORDER BY name"
+                    st.executeQuery(sql).use { rs ->
+                        buildList { while (rs.next()) add(rs.getString(1) to rs.getString(2)) }
+                    }
+                }
+            }
+        Store.open(path).use {}
+        assertEquals(schema(fresh), schema(path))
+        assertEquals(3, schema(fresh).count { it.second != null })
+
+        // The run columns, in the same order
+        fun columns(db: String) =
+            DriverManager.getConnection("jdbc:sqlite:$db").use { c ->
+                c.createStatement().use { st ->
+                    st.executeQuery("PRAGMA table_info(runs)").use { rs ->
+                        buildList { while (rs.next()) add(rs.getString(2)) }
+                    }
+                }
+            }
+        assertEquals(columns(fresh), columns(path))
+    }
+
+    @Test
+    fun polarLinksWebhookAndRevocationsAreStored() {
+        Store.open(path).use { store ->
+            store.insertPlayer(player, token("hash"))
+            val link = PolarLinkRow("p1", "475", "m1", "v1.abc", 5, "{}")
+            store.putPolarLink(link)
+            store.updatePolarState("p1", """{"failures":1}""")
+            assertEquals(listOf(link.copy(stateJson = """{"failures":1}""")), store.loadPolarLinks())
+            assertFalse("v1.abc" in link.toString())
+            store.putPolarWebhook(PolarWebhookRow("w1", "https://x", "sealed-w", 6))
+            store.putPolarWebhook(PolarWebhookRow("w2", "https://y", "sealed-w2", 7))
+            assertEquals(PolarWebhookRow("w2", "https://y", "sealed-w2", 7), store.polarWebhook())
+            assertFalse("sealed-w2" in store.polarWebhook().toString().replace("<sealed>", ""))
+            store.deletePolarWebhook()
+            assertNull(store.polarWebhook())
+            // Removed: the token is queued for withdrawal, in the same transaction
+            assertEquals("475", store.deletePolarOf("p1", 9)?.polarUserId)
+            assertEquals(emptyList(), store.loadPolarLinks())
+            assertEquals(listOf(PolarRevocationRow("475", "p1", "v1.abc", 9)), store.polarRevocations())
+            assertNull(store.deletePolarOf("p1", 10))
+            store.deletePolarRevocation("475")
+            assertEquals(emptyList(), store.polarRevocations())
+        }
+    }
+
     /** Back before version 11: no Garmin keys on the server. */
     private fun dropGarmin(store: Store) {
         store.execute("DROP TABLE garmin_keys")
@@ -382,6 +470,7 @@ class StoreTest {
     fun version10IsMigrated() {
         Store.open(path).use { store ->
             store.insertPlayer(player, token("hash"))
+            dropPolar(store)
             dropGarmin(store)
             store.execute("PRAGMA user_version = 10")
         }
@@ -437,6 +526,7 @@ class StoreTest {
             store.insertPlayer(player, token("hash"))
             store.insertToken(token("hash2"))
             store.insertPlayer(PlayerRow("p2", "Bob", 1, 2), token("hash3", "p2"))
+            dropPolar(store)
             dropGarmin(store)
             dropDevices(store)
             store.execute("PRAGMA user_version = 9")
@@ -515,6 +605,7 @@ class StoreTest {
         Store.open(path).use { store ->
             store.insertPlayer(player, token("hash"))
             dropLandmarks(store)
+            dropPolar(store)
             dropGarmin(store)
             dropDevices(store)
             store.execute("PRAGMA user_version = 7")
@@ -554,6 +645,7 @@ class StoreTest {
             store.execute("ALTER TABLE claims_v8 RENAME TO claims")
             store.execute("UPDATE sqlite_sequence SET seq = 10 WHERE name = 'claims'")
             store.execute("PRAGMA foreign_keys=ON")
+            dropPolar(store)
             dropGarmin(store)
             dropDevices(store)
             store.execute("PRAGMA user_version = 8")
@@ -633,6 +725,7 @@ class StoreTest {
             store.execute("ALTER TABLE runs DROP COLUMN deleted_at")
             store.execute("DROP TABLE handovers")
             dropLandmarks(store)
+            dropPolar(store)
             dropGarmin(store)
             dropDevices(store)
             store.execute("PRAGMA user_version = 5")

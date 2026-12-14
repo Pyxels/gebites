@@ -28,7 +28,8 @@ import java.time.Instant
  * - `remove <player>`: signs the player out (deleting their pairing codes too) and deletes all their runs, as if each was deleted in the app (a run
  *   closed by hand with both its claims): their land goes back to whoever held it before, from the start. Their
  *   pending landmark proposals and their votes on pending proposals are withdrawn; approved landmarks they proposed
- *   stay. Their Garmin key on the server and its state are deleted. The player stays listed with 0 points. The world is replayed (with the approved landmarks) before the
+ *   stay. Their Garmin key on the server and its state are deleted, and so is their link to Polar (the server asks
+ *   Polar to withdraw its access once it runs again). The player stays listed with 0 points. The world is replayed (with the approved landmarks) before the
  *   commit, so a removal the server could not replay at its next start is not stored.
  *
  * [replay] builds the world as the server does at start ([World.replay] with the approved landmarks; tests inject
@@ -74,7 +75,7 @@ class Admin(
               rename <player> <name>          rename a player
               revoke-tokens <player>          sign every device of a player out
               handover <player> [hours]       a one-time code to join as the player on a new phone (default 1 hour)
-              remove <player>                 sign a player out, delete all their runs and their Garmin key
+              remove <player>                 sign a player out, delete all their runs, their Garmin key and Polar link
             <player> is a player id or name.
             """.trimIndent(),
         )
@@ -144,6 +145,8 @@ class Admin(
             store.transaction {
                 store.deleteTokens(player.id)
                 store.deleteGarminOf(player.id)
+                // The server asks Polar to withdraw the access once it runs again
+                store.deletePolarOf(player.id, now)
                 for ((runId, seqs) in runs) {
                     val close = seqs.flatMap(store::openJoinRequestsOf).distinct()
                     store.deleteRun(runId, seqs, player.id, now, close)

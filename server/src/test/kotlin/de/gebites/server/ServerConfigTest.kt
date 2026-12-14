@@ -152,4 +152,64 @@ class ServerConfigTest {
         file.delete()
         dir.deleteRecursively()
     }
+
+    @Test
+    fun polar() {
+        val dir = Files.createTempDirectory("credentials").toFile()
+        val seal = "p0lar".repeat(8)
+        dir.resolve("polar-client-secret").writeText("client-s3cret\n")
+        dir.resolve("polar-secret").writeText("$seal\n")
+        val base = mapOf("GEBITES_INVITE_CODE" to "dev-invite")
+        assertNull(ServerConfig.fromEnv(base).polar)
+        assertTrue("polar=off" in ServerConfig.fromEnv(base).toString())
+        // A public address alone switches nothing on
+        assertNull(ServerConfig.fromEnv(base + ("GEBITES_PUBLIC_URL" to "https://g.example")).polar)
+        val full =
+            base +
+                mapOf(
+                    "CREDENTIALS_DIRECTORY" to dir.path,
+                    "GEBITES_POLAR_CLIENT_ID" to "client-1",
+                    "GEBITES_PUBLIC_URL" to "https://g.example/",
+                )
+        val on = ServerConfig.fromEnv(full)
+        assertEquals(PolarConfig("client-1", "client-s3cret", seal, "https://g.example", webhook = true), on.polar)
+        assertFalse("s3cret" in on.toString())
+        assertFalse("p0lar" in on.toString())
+        assertTrue("polar=on, publicUrl=https://g.example, webhook=true" in on.toString())
+        assertEquals(false, ServerConfig.fromEnv(full + ("GEBITES_POLAR_WEBHOOK" to "false")).polar?.webhook)
+        assertFailsWith<IllegalStateException> { ServerConfig.fromEnv(full + ("GEBITES_POLAR_WEBHOOK" to "maybe")) }
+        // From files named in the environment
+        val clientFile = Files.createTempFile("polar", "").toFile().apply { writeText("other-secret") }
+        val fromFile = ServerConfig.fromEnv(full + ("GEBITES_POLAR_CLIENT_SECRET_FILE" to clientFile.path))
+        assertEquals("other-secret", fromFile.polar?.clientSecret)
+        // In part: refused
+        for (missing in listOf("GEBITES_POLAR_CLIENT_ID", "GEBITES_PUBLIC_URL")) {
+            assertFailsWith<IllegalStateException> { ServerConfig.fromEnv(full - missing) }
+        }
+        assertFailsWith<IllegalStateException> {
+            ServerConfig.fromEnv(base + ("GEBITES_POLAR_CLIENT_ID" to "client-1"))
+        }
+        dir.resolve("polar-secret").writeText("short")
+        assertFailsWith<IllegalStateException> { ServerConfig.fromEnv(full) }
+        dir.resolve("polar-secret").delete()
+        assertFailsWith<IllegalStateException> { ServerConfig.fromEnv(full) }
+        clientFile.delete()
+        dir.deleteRecursively()
+    }
+
+    @Test
+    fun publicUrl() {
+        assertEquals("https://g.example/sub", ServerConfig.publicUrl(" https://g.example/sub// "))
+        assertEquals("http://127.0.0.1:8473", ServerConfig.publicUrl("http://127.0.0.1:8473"))
+        assertEquals("http://localhost:8473", ServerConfig.publicUrl("http://localhost:8473/"))
+        for (bad in listOf(
+            "http://g.example",
+            "https://g.example/?a=1",
+            "https://g.example/#x",
+            "g.example",
+            "ftp://g.example",
+        )) {
+            assertFailsWith<IllegalStateException>(bad) { ServerConfig.publicUrl(bad) }
+        }
+    }
 }

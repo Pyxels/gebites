@@ -62,6 +62,22 @@ class WebViewTest {
     ) = service.gpxPreview(player, text.toByteArray())
 
     @Test
+    fun runsTheServerFetchedSayWhereFrom() {
+        val ann = player("Ann")
+        val bob = player("Bob", 1)
+        val fetched = upload(square())
+        val uploaded = upload(square(400.0).map { it.copy(tMs = it.tMs + HOUR) })
+        service.upload(ann, fetched, Imports.SOURCE_POLAR)
+        service.upload(ann, uploaded)
+        val mine = assertNotNull(service.myView(ann).second).runs.associateBy { it.runId }
+        assertEquals(Imports.SOURCE_POLAR, mine.getValue(fetched.id).source)
+        assertNull(mine.getValue(uploaded.id).source)
+        // Everybody sees it on the run
+        assertEquals(Imports.SOURCE_POLAR, assertNotNull(service.runView(bob, fetched.id).body).source)
+        assertNull(assertNotNull(service.runView(bob, uploaded.id).body).source)
+    }
+
+    @Test
     fun theMapShowsLandBadgesHoldersAndMyTracks() {
         val ann = player("Ann")
         val bob = player("Bob", 1)

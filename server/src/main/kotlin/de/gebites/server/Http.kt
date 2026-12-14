@@ -31,6 +31,11 @@ import de.gebites.core.api.PairRequest
 import de.gebites.core.api.PairingCodeDto
 import de.gebites.core.api.PlayerDto
 import de.gebites.core.api.PlayerViewDto
+import de.gebites.core.api.PolarConnectDto
+import de.gebites.core.api.PolarConnectRequest
+import de.gebites.core.api.PolarErrors
+import de.gebites.core.api.PolarReturn
+import de.gebites.core.api.PolarStateDto
 import de.gebites.core.api.RegisterRequest
 import de.gebites.core.api.RegisterResponse
 import de.gebites.core.api.RunDetailDto
@@ -78,7 +83,8 @@ private val log = LoggerFactory.getLogger("de.gebites.server.Http")
  * taken from X-Forwarded-For when the request comes from one of the [trustedProxies] (see [clientAddress]).
  * `POST /api/v1/feedback` exists only with a [feedback] store. `GET /api/v1/version` (public) answers [version].
  * With a [webDir], the web app's files are served at `/` too (see [webApp]). `/api/v1/me/garmin` exists only with
- * [garmin] (which says itself whether the host offers it).
+ * [garmin] (which says itself whether the host offers it), `/api/v1/me/polar` only with [polar] (the same), and its
+ * public callback and webhook only when the host offers Polar.
  */
 fun Application.module(
     service: GameService,
@@ -87,6 +93,7 @@ fun Application.module(
     version: VersionDto = VersionDto(SERVER_VERSION, ServerConfig.OLDEST_SUPPORTED_APP),
     webDir: File? = null,
     garmin: GarminService? = null,
+    polar: PolarService? = null,
 ) {
     routing {
         webDir?.let { webApp(it) }
@@ -334,6 +341,7 @@ fun Application.module(
                 }
             }
             if (garmin != null) garmin(service, garmin)
+            if (polar != null) polar(service, polar)
             // The GPX file as the body, of any content type; `?again=true` imports a deleted file again
             post("/import/gpx") {
                 call.api(GpxPreviewDto.serializer()) {
@@ -414,6 +422,89 @@ private fun Route.garmin(
         }
     }
 }
+
+/** Polar on the server (concept rules 34 to 37), see [PolarService] and `PolarDto`. */
+private fun Route.polar(
+    service: GameService,
+    polar: PolarService,
+) {
+    route("/me/polar") {
+        get {
+            call.api(PolarStateDto.serializer()) {
+                val player = call.requirePlayer(service)
+                blocking { polar.state(player) }
+            }
+        }
+        post("/connect") {
+            call.api(PolarConnectDto.serializer()) {
+                val player = call.requirePlayer(service)
+                val req = call.decode(PolarConnectRequest.serializer(), ApiLimits.MAX_SMALL_BYTES)
+                blocking { polar.connect(player, req) }
+            }
+        }
+        post("/check") {
+            call.api(PolarStateDto.serializer()) {
+                val player = call.requirePlayer(service)
+                blocking { polar.checkNow(player) }
+            }
+        }
+        post("/disconnect") {
+            call.api(PolarStateDto.serializer()) {
+                val player = call.requirePlayer(service)
+                blocking { polar.disconnect(player) }
+            }
+        }
+        post("/import/{exerciseId}") {
+            call.api(UploadResult.serializer()) {
+                val player = call.requirePlayer(service)
+                val id =
+                    call.parameters["exerciseId"]?.takeIf { PolarService.EXERCISE_ID.matches(it) }
+                        ?: throw ApiException(404, PolarErrors.NO_ACTIVITY, "No such exercise to import")
+                val again =
+                    call.request.queryParameters["again"]?.let { it.toBooleanStrictOrNull() ?: badQuery("again") }
+                blocking { polar.importExercise(player, id, again == true) }
+            }
+        }
+    }
+    if (!polar.offered) return
+    // Public: Polar sends the player's browser back here. Not through answer(), whose 500 logs the URI with the code
+    get("/polar/callback") {
+        val params = call.request.queryParameters
+        val result =
+            try {
+                blocking { polar.callback(params["code"], params["state"], params["error"]) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                log.error("The Polar callback failed: {}", e.javaClass.name)
+                PolarReturn.FAILED
+            }
+        call.response.header(HttpHeaders.CacheControl, "no-store")
+        call.response.header("Referrer-Policy", "no-referrer")
+        call.response.header(HttpHeaders.Location, "${polar.publicUrl}/#polar=$result")
+        call.respond(HttpStatusCode.Found)
+    }
+    // Public: Polar's notices, signed with the webhook's secret
+    post("/polar/webhook") {
+        val status =
+            try {
+                val body = call.readLimited(MAX_POLAR_NOTICE_BYTES)
+                val headers = call.request.headers
+                blocking { polar.webhook(headers["Polar-Webhook-Event"], headers["Polar-Webhook-Signature"], body) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: ApiException) {
+                e.status
+            } catch (e: Exception) {
+                log.error("A Polar notice failed: {}", e.javaClass.name)
+                HttpStatusCode.InternalServerError.value
+            }
+        call.respond(HttpStatusCode.fromValue(status))
+    }
+}
+
+/** The largest Polar notice taken. */
+private const val MAX_POLAR_NOTICE_BYTES = 16 * 1024
 
 /** The largest body of `POST /me/garmin/key`: a key of up to 4096 characters, escaped, and the rest. */
 private const val MAX_GARMIN_KEY_BYTES = 32 * 1024

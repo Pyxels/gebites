@@ -144,6 +144,8 @@ internal class RunFacts(
     val endedAtMs: Long,
     val uploadedAtMs: Long,
     val imported: Boolean,
+    /** Where the server fetched it from, null for an upload. */
+    val source: String?,
     /** The loops the run closed itself, as stored with it. */
     val loops: Int,
     val distanceM: Double,
@@ -186,6 +188,7 @@ internal fun runFactsOf(
         endedAtMs = run.endedAtMs,
         uploadedAtMs = run.uploadedAtMs,
         imported = run.imported,
+        source = run.source,
         loops = run.loops,
         distanceM = pathLengthM(points, segmentStarts),
         movingMs = (run.endedAtMs - run.startedAtMs - pausedMs).coerceAtLeast(0),

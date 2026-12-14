@@ -20,12 +20,14 @@ data class ServerConfig(
     val webDir: String? = null,
     /** The secret Garmin keys are sealed with (concept rule 29); null: the server does not fetch Garmin runs. */
     val garminSecret: String? = null,
+    /** Polar AccessLink (concept rules 34 to 37); null: the server does not fetch Polar runs. */
+    val polar: PolarConfig? = null,
 ) {
-    // The invite code and the Garmin secret never show up in logs
+    // The invite code and the Garmin and Polar secrets never show up in logs
     override fun toString(): String =
         "ServerConfig(host=$host, port=$port, db=$db, inviteCode=<set>, trustedProxies=$trustedProxies, " +
             "feedbackDir=$feedbackDir, minAppVersion=$minAppVersion, webDir=$webDir, " +
-            "garmin=${if (garminSecret == null) "off" else "on"})"
+            "garmin=${if (garminSecret == null) "off" else "on"}, polar=${polar ?: "off"})"
 
     companion object {
         const val DEFAULT_HOST = "127.0.0.1"
@@ -47,13 +49,105 @@ data class ServerConfig(
         /** The shortest Garmin secret accepted: it guards every player's key. */
         const val MIN_GARMIN_SECRET_LENGTH = 32
 
-        /** The trimmed text of the secret [file]; [IllegalStateException] (a refused setting) when it cannot be read. */
-        private fun readSecret(file: File): String =
+        /** The shortest Polar secret accepted: it guards every player's Polar access. */
+        const val MIN_POLAR_SECRET_LENGTH = 32
+
+        /**
+         * The trimmed text of the secret [file] ([what] names it); [IllegalStateException] (a refused setting) when it
+         * cannot be read.
+         */
+        private fun readSecret(
+            file: File,
+            what: String,
+        ): String =
             try {
                 file.readText().trim()
             } catch (_: IOException) {
-                error("The Garmin secret ${file.path} cannot be read")
+                error("The $what ${file.path} cannot be read")
             }
+
+        /**
+         * The secret [what] from the file named by [variable], else from [credential] in $CREDENTIALS_DIRECTORY; null
+         * when neither is there. A [variable] naming no readable file throws [IllegalStateException].
+         */
+        private fun secretOf(
+            env: Map<String, String>,
+            variable: String,
+            credential: String,
+            what: String,
+        ): String? =
+            env[variable]?.takeIf { it.isNotBlank() }?.let { path ->
+                File(path).takeIf { it.isFile }?.let { readSecret(it, what) }
+                    ?: error("$variable is no readable file: $path")
+            } ?: env["CREDENTIALS_DIRECTORY"]
+                ?.let { File(it, credential) }
+                ?.takeIf { it.isFile }
+                ?.let { readSecret(it, what) }
+
+        /**
+         * [text] as the server's public address: https (http only for 127.0.0.1 or localhost), a host, no query or
+         * fragment, without a trailing slash; [IllegalStateException] otherwise.
+         */
+        fun publicUrl(text: String): String {
+            val trimmed = text.trim().trimEnd('/')
+            val uri =
+                try {
+                    java.net.URI(trimmed)
+                } catch (_: java.net.URISyntaxException) {
+                    error("GEBITES_PUBLIC_URL is no URL: $text")
+                }
+            val host = uri.host ?: error("GEBITES_PUBLIC_URL has no host: $text")
+            val local = host == "127.0.0.1" || host == "localhost"
+            check(uri.scheme == "https" || (uri.scheme == "http" && local)) {
+                "GEBITES_PUBLIC_URL must be https (http only for 127.0.0.1 or localhost): $text"
+            }
+            check(uri.rawQuery == null && uri.rawFragment == null && uri.rawUserInfo == null) {
+                "GEBITES_PUBLIC_URL may have no query, fragment or user: $text"
+            }
+            return trimmed
+        }
+
+        /**
+         * Polar from [env]: GEBITES_POLAR_CLIENT_ID, the client secret from GEBITES_POLAR_CLIENT_SECRET_FILE else
+         * $CREDENTIALS_DIRECTORY/polar-client-secret, the seal secret from GEBITES_POLAR_SECRET_FILE else
+         * $CREDENTIALS_DIRECTORY/polar-secret, GEBITES_PUBLIC_URL and GEBITES_POLAR_WEBHOOK (default true). None of
+         * the first three: null (off). Some but not all, or bad values: [IllegalStateException].
+         */
+        private fun polarOf(env: Map<String, String>): PolarConfig? {
+            val clientId = env["GEBITES_POLAR_CLIENT_ID"]?.trim()?.takeIf { it.isNotEmpty() }
+            val clientSecret =
+                secretOf(env, "GEBITES_POLAR_CLIENT_SECRET_FILE", "polar-client-secret", "Polar client secret")
+                    ?.takeIf { it.isNotEmpty() }
+            val sealSecret =
+                secretOf(env, "GEBITES_POLAR_SECRET_FILE", "polar-secret", "Polar secret")?.takeIf { it.isNotEmpty() }
+            if (clientId == null && clientSecret == null && sealSecret == null) return null
+            val missing =
+                listOfNotNull(
+                    "GEBITES_POLAR_CLIENT_ID".takeIf { clientId == null },
+                    "the Polar client secret".takeIf { clientSecret == null },
+                    "the Polar secret".takeIf { sealSecret == null },
+                    "GEBITES_PUBLIC_URL".takeIf { env["GEBITES_PUBLIC_URL"].isNullOrBlank() },
+                )
+            check(missing.isEmpty()) { "Polar is configured only in part: ${missing.joinToString()} missing" }
+            checkNotNull(sealSecret)
+            check(sealSecret.length >= MIN_POLAR_SECRET_LENGTH) {
+                "The Polar secret has ${sealSecret.length} characters, at least $MIN_POLAR_SECRET_LENGTH are " +
+                    "needed; make one with `openssl rand -base64 32`"
+            }
+            val webhook =
+                when (env["GEBITES_POLAR_WEBHOOK"]?.trim()?.lowercase()) {
+                    null, "", "true", "1" -> true
+                    "false", "0" -> false
+                    else -> error("GEBITES_POLAR_WEBHOOK is true or false")
+                }
+            return PolarConfig(
+                clientId = checkNotNull(clientId),
+                clientSecret = checkNotNull(clientSecret),
+                sealSecret = sealSecret,
+                publicUrl = publicUrl(env.getValue("GEBITES_PUBLIC_URL")),
+                webhook = webhook,
+            )
+        }
 
         /** A proxy on the same host. */
         val DEFAULT_TRUSTED_PROXIES: Set<String> = setOf("127.0.0.1", "::1").mapNotNull(::canonicalIp).toSet()
@@ -86,6 +180,8 @@ data class ServerConfig(
          * $CREDENTIALS_DIRECTORY/garmin-secret (systemd LoadCredential); without one the server does not fetch Garmin
          * runs. One shorter than [MIN_GARMIN_SECRET_LENGTH] characters (after trimming), or a file that cannot be read,
          * throws [IllegalStateException].
+         *
+         * Polar (concept rules 34 to 37) is on when its client id and secrets are set, see [polarOf].
          */
         fun fromEnv(env: Map<String, String> = System.getenv()): ServerConfig {
             val port = env["GEBITES_PORT"]?.let { it.toIntOrNull() ?: error("GEBITES_PORT is no number: $it") }
@@ -122,14 +218,7 @@ data class ServerConfig(
                 "The invite code has $length characters, at least $MIN_INVITE_CODE_LENGTH are needed so it cannot " +
                     "be guessed; pick a long random one, e.g. `openssl rand -base64 24`"
             }
-            val garminSecret =
-                env["GEBITES_GARMIN_SECRET_FILE"]?.takeIf { it.isNotBlank() }?.let { path ->
-                    File(path).takeIf { it.isFile }?.let(::readSecret)
-                        ?: error("GEBITES_GARMIN_SECRET_FILE is no readable file: $path")
-                } ?: env["CREDENTIALS_DIRECTORY"]
-                    ?.let { File(it, "garmin-secret") }
-                    ?.takeIf { it.isFile }
-                    ?.let(::readSecret)
+            val garminSecret = secretOf(env, "GEBITES_GARMIN_SECRET_FILE", "garmin-secret", "Garmin secret")
             garminSecret?.let {
                 check(it.length >= MIN_GARMIN_SECRET_LENGTH) {
                     "The Garmin secret has ${it.length} characters, at least $MIN_GARMIN_SECRET_LENGTH are needed; " +
@@ -146,7 +235,24 @@ data class ServerConfig(
                 minAppVersion = minAppVersion,
                 webDir = webDir,
                 garminSecret = garminSecret,
+                polar = polarOf(env),
             )
         }
     }
+}
+
+/**
+ * Polar AccessLink: the server's client ([clientId], [clientSecret]) as registered with Polar, the secret the players'
+ * access is sealed with ([sealSecret]), the server's [publicUrl] (Polar sends players back to its
+ * `/api/v1/polar/callback` and its notices to `/api/v1/polar/webhook`), and whether the webhook is set up. Its
+ * [toString] shows no secret.
+ */
+data class PolarConfig(
+    val clientId: String,
+    val clientSecret: String,
+    val sealSecret: String,
+    val publicUrl: String,
+    val webhook: Boolean = true,
+) {
+    override fun toString(): String = "on, publicUrl=$publicUrl, webhook=$webhook"
 }

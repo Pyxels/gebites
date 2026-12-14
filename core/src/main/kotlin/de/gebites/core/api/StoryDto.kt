@@ -260,6 +260,8 @@ data class RunDetailDto(
     val askJoin: AskJoinDto? = null,
     val joinRequests: List<JoinRequestDto> = emptyList(),
     val stealPoints: Double = 0.0,
+    /** Where an import the server fetched came from (`garmin`, `polar`); absent for an upload or an older server. */
+    val source: String? = null,
 )
 
 /** A claim on the history slider: claim [seq] of [playerId] shows from the minute [ms]; [takesFromMe] rings it. */

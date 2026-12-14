@@ -82,7 +82,7 @@ class FetchedImport(
         }
         val result =
             try {
-                game.upload(player, run.toUpload())
+                game.upload(player, run.toUpload(), source)
             } catch (e: ApiException) {
                 return when (e.code) {
                     STALE_IMPORT -> FetchResult.No(FetchOutcomes.STALE)

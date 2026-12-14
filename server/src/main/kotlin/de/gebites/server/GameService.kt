@@ -645,11 +645,13 @@ class GameService(
      * returns the stored result (marked `deleted` once the player deleted it); another player's run with that id is a
      * conflict. An imported run must have ended less than 24 hours before, by the server's clock (rule 8), else 422
      * `stale_import`; this is checked after the idempotency branch, so a retry of an import accepted earlier still gets
-     * its stored result.
+     * its stored result. [source] is kept with the run when the server fetched it itself (`garmin`, `polar`), never
+     * taken from the wire.
      */
     fun upload(
         player: PlayerRow,
         req: RunUpload,
+        source: String? = null,
     ): UploadResult {
         validate(req)
         lock.withLock { existing(player, req.id)?.let { return it } }
@@ -689,6 +691,7 @@ class GameService(
                     loops.size,
                     trackJson,
                     req.segmentStarts,
+                    source,
                 )
             val claimInsert = coords?.let { ClaimInsert(now, encode(it), joint?.root, joint?.kind) }
             val seq = store.insertRun(run, claimInsert)
@@ -1428,6 +1431,7 @@ class GameService(
                         endedAtMs = info.endedAtMs,
                         acceptedAtMs = first.acceptedAtMs,
                         imported = info.imported,
+                        source = info.source,
                         claimM2 = effect?.claimM2 ?: 0.0,
                         gainedM2 = effect?.gainedM2 ?: 0.0,
                         takenFrom = effect?.takenFrom.orEmpty(),
@@ -1625,6 +1629,7 @@ class GameService(
                 uploadedAtMs = facts.uploadedAtMs,
                 acceptedAtMs = story?.acceptedAtMs,
                 imported = facts.imported,
+                source = facts.source,
                 distanceM = facts.distanceM,
                 movingMs = facts.movingMs,
                 pausedMs = facts.pausedMs,
@@ -2331,7 +2336,7 @@ private class StoredRunInfo(
     override val distanceM = 0.0
     override val pausedMs = 0L
     override val imported = row.imported
-    override val source: String? = null
+    override val source: String? = row.source
     override val sourceKey: String? = null
 }
 
