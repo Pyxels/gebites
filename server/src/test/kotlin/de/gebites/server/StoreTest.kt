@@ -25,7 +25,10 @@ class StoreTest {
     private fun token(
         hash: String,
         playerId: String = "p1",
-    ) = TokenRow(hash, playerId, 1)
+    ) = TokenRow(hash, playerId, 1, "d-$hash")
+
+    /** Tokens without their ids, which a migration draws at random. */
+    private fun List<TokenRow>.withoutIds() = map { it.copy(id = "") }
 
     private fun run(id: String) = RunRow(id, "p1", 1, 2, 3, false, 1, "[]")
 
@@ -40,6 +43,7 @@ class StoreTest {
             store.insertPlayer(player, token("hash"))
             store.execute("DROP TABLE handovers")
             dropLandmarks(store)
+            dropDevices(store)
             store.execute("PRAGMA user_version = 6")
         }
         val copy = Store.migrationCopy(path, 6)
@@ -136,7 +140,7 @@ class StoreTest {
         Store.open(path).use { store ->
             assertEquals("${Store.SCHEMA_VERSION}", store.scalar("PRAGMA user_version"))
             assertEquals(listOf(player), store.loadPlayers())
-            assertEquals(listOf(token("hash")), store.loadTokens())
+            assertEquals(listOf(token("hash")).withoutIds(), store.loadTokens().withoutIds())
             assertEquals(run("r1"), store.findRun("r1"))
             assertEquals(listOf(ClaimRow(1, "p1", "r1", 5, "[]")), store.loadClaims())
             assertEquals(2L, store.insertRun(run("r2").copy(segmentStarts = listOf(1)), ClaimInsert(6, "[]")))
@@ -221,7 +225,10 @@ class StoreTest {
             assertEquals("${Store.SCHEMA_VERSION}", store.scalar("PRAGMA user_version"))
             assertEquals("1", store.scalar("PRAGMA foreign_keys"))
             assertEquals(listOf(ann, bob), store.loadPlayers())
-            assertEquals(listOf(token("hash"), token("hash2", "p2").copy(createdAtMs = 2)), store.loadTokens())
+            assertEquals(
+                listOf(token("hash"), token("hash2", "p2").copy(createdAtMs = 2)).withoutIds(),
+                store.loadTokens().withoutIds(),
+            )
             assertEquals(run("r1").copy(segmentStarts = listOf(4)), store.findRun("r1"))
             assertEquals(listOf(ClaimRow(1, "p1", "r1", 5, "[]")), store.loadClaims())
             assertEquals("0", store.scalar("SELECT count(*) FROM pragma_foreign_key_check"))
@@ -351,6 +358,7 @@ class StoreTest {
             store.execute("ALTER TABLE runs DROP COLUMN deleted_at")
             store.execute("DROP TABLE handovers")
             dropLandmarks(store)
+            dropDevices(store)
             store.execute("PRAGMA user_version = 4")
         }
         Store.open(path).use { store ->
@@ -359,6 +367,87 @@ class StoreTest {
             assertEquals(1, store.loadClaims().size)
             store.insertJoinRequest(JoinRequestRow("q1", "p1", 1, "p1", 1, 10, "open"))
             assertEquals("1", store.scalar("SELECT count(*) FROM join_requests"))
+        }
+    }
+
+    /** Back before version 10: tokens without id, label and last use; no pairing codes. */
+    private fun dropDevices(store: Store) {
+        store.execute("DROP TABLE pairings")
+        store.execute("DROP INDEX tokens_id")
+        store.execute("ALTER TABLE tokens DROP COLUMN id")
+        store.execute("ALTER TABLE tokens DROP COLUMN label")
+        store.execute("ALTER TABLE tokens DROP COLUMN last_seen_at")
+    }
+
+    @Test
+    fun version9IsMigrated() {
+        Store.open(path).use { store ->
+            store.insertPlayer(player, token("hash"))
+            store.insertToken(token("hash2"))
+            store.insertPlayer(PlayerRow("p2", "Bob", 1, 2), token("hash3", "p2"))
+            dropDevices(store)
+            store.execute("PRAGMA user_version = 9")
+        }
+        Store.open(path).use { store ->
+            assertEquals("${Store.SCHEMA_VERSION}", store.scalar("PRAGMA user_version"))
+            val tokens = store.loadTokens()
+            assertEquals(
+                listOf(token("hash"), token("hash2"), token("hash3", "p2")).withoutIds(),
+                tokens.withoutIds(),
+            )
+            // Every token got an id of its own, the default name and no last use
+            assertEquals(3, tokens.map { it.id }.toSet().size)
+            assertTrue(tokens.all { it.id.matches(Regex("[0-9a-f]{16}")) }, "$tokens")
+            assertTrue(tokens.all { it.label == "Phone" && it.lastSeenAtMs == null })
+            assertEquals(emptyList(), store.loadPairings())
+            // Ids stay unique
+            assertFailsWith<SQLException> { store.insertToken(token("hash4").copy(id = tokens[0].id)) }
+            store.insertPairing(Pairing("c", "p1", tokens[0].id, 10))
+            assertEquals(listOf(Pairing("c", "p1", tokens[0].id, 10)), store.loadPairings())
+        }
+        assertTrue(Store.migrationCopy(path, 9).isFile)
+    }
+
+    @Test
+    fun devicesAndPairingCodesAreStored() {
+        Store.open(path).use { store ->
+            store.insertPlayer(player, token("hash").copy(label = "Pixel 8", lastSeenAtMs = 5))
+            store.insertToken(token("hash2"))
+            store.insertPlayer(PlayerRow("p2", "Bob", 1, 2), token("hash3", "p2"))
+            store.touchToken("hash2", 7)
+            store.insertPairing(Pairing("c1", "p1", "d-hash", 100))
+            store.insertPairing(Pairing("c2", "p1", "d-hash2", 100))
+            store.insertPairing(Pairing("c3", "p2", "d-hash3", 100))
+            // Unused only once; the token comes with it
+            store.usePairing("c1", "pid", 50, token("hash4").copy(createdAtMs = 50))
+            assertFailsWith<IllegalStateException> { store.usePairing("c1", "pid", 51, token("hash5")) }
+            store.insertPairing(Pairing("c4", "p1", "d-hash", 100), drop = listOf("c2"))
+        }
+        Store.open(path).use { store ->
+            assertEquals(
+                listOf(
+                    token("hash").copy(label = "Pixel 8", lastSeenAtMs = 5),
+                    token("hash2").copy(lastSeenAtMs = 7),
+                    token("hash3", "p2"),
+                    token("hash4").copy(createdAtMs = 50),
+                ),
+                store.loadTokens(),
+            )
+            assertEquals(
+                setOf(
+                    Pairing("c1", "p1", "d-hash", 100, 50, "pid"),
+                    Pairing("c3", "p2", "d-hash3", 100),
+                    Pairing("c4", "p1", "d-hash", 100),
+                ),
+                store.loadPairings().toSet(),
+            )
+            // Signing one device out drops its open codes, not the used ones
+            assertTrue(store.deleteToken("hash"))
+            assertFalse(store.deleteToken("hash"))
+            assertEquals(setOf("c1", "c3"), store.loadPairings().map { it.codeHash }.toSet())
+            // Signing a player out drops all their codes
+            assertEquals(2, store.deleteTokens("p1"))
+            assertEquals(listOf("c3"), store.loadPairings().map { it.codeHash })
         }
     }
 
@@ -373,6 +462,7 @@ class StoreTest {
         Store.open(path).use { store ->
             store.insertPlayer(player, token("hash"))
             dropLandmarks(store)
+            dropDevices(store)
             store.execute("PRAGMA user_version = 7")
         }
         Store.open(path).use { store ->
@@ -410,6 +500,7 @@ class StoreTest {
             store.execute("ALTER TABLE claims_v8 RENAME TO claims")
             store.execute("UPDATE sqlite_sequence SET seq = 10 WHERE name = 'claims'")
             store.execute("PRAGMA foreign_keys=ON")
+            dropDevices(store)
             store.execute("PRAGMA user_version = 8")
         }
         Store.open(path).use { store ->
@@ -487,6 +578,7 @@ class StoreTest {
             store.execute("ALTER TABLE runs DROP COLUMN deleted_at")
             store.execute("DROP TABLE handovers")
             dropLandmarks(store)
+            dropDevices(store)
             store.execute("PRAGMA user_version = 5")
         }
         Store.open(path).use { store ->

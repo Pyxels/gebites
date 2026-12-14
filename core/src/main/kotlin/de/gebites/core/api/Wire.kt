@@ -33,6 +33,8 @@ data class RegisterRequest(
      * colour within an hour returns the same player (with another token), so a lost response does not burn the name.
      */
     val registrationId: String? = null,
+    /** The name of the joining device ("Pixel 8"), for the list of my devices; an older app sends none. */
+    val deviceLabel: String? = null,
 )
 
 /** `POST /api/v1/me/color`: your new colour, a palette index; colours may repeat. The answer is your [PlayerDto]. */

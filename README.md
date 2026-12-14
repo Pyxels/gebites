@@ -656,11 +656,19 @@ Account chores run as `sudo gebites-admin <command>` (installed by the module)
 while the server is stopped: the server reads the database only at start, and
 the command refuses to run beside it. A player is given by id or by name.
 
+Players add devices themselves: a signed-in phone or web app shows a one-time
+code under Settings, Devices, "Add a device", and another device joins with it
+as the same player (no invite code; wrong codes count as wrong invite codes).
+Any device of a player signs any other out there too. The admin is needed
+only for a player without a signed-in device (handover) or to sign every
+device out at once.
+
 ```sh
 sudo systemctl stop gebites
 sudo gebites-admin players                 # id, name, colour, tokens, runs
+sudo gebites-admin devices Ann             # Ann's devices: id, name, joined, last seen
 sudo gebites-admin rename Ann Anna         # same rules as in the app
-sudo gebites-admin revoke-tokens Ann       # signs every phone of Ann out
+sudo gebites-admin revoke-tokens Ann       # signs every device of Ann out
 sudo gebites-admin handover Ann 2          # prints a code for Ann's new phone, valid 2 hours
 sudo gebites-admin remove Ann              # signs Ann out and deletes all her runs
 sudo systemctl start gebites
@@ -668,10 +676,12 @@ sudo systemctl start gebites
 
 - Rename: the phones show the new name with their next sync.
 - Revoke tokens: the server keeps only SHA-256 hashes of the tokens, so tokens
-  cannot be read back, only revoked. A revoked phone gets "signed out" errors
-  and cannot sync any more.
-- New phone: `handover` prints a one-time code (10 characters; the server
-  stores only its hash). Give it to the player privately. On the new phone
+  cannot be read back, only revoked. A revoked device gets "signed out" errors
+  and cannot sync any more. Its open pairing codes are deleted with it.
+- New phone without a signed-in device (lost or reset): `handover` prints a
+  one-time code (10 characters; the server stores only its hash). A player
+  who still has a signed-in device adds the new one with "Add a device"
+  instead. Give the code to the player privately. On the new phone
   they join with the same name and this code in the invite code field, within
   the given hours (default 1, at most 72) and once; the colour stays as before.
   The new phone then gets the player with all its land and points. The

@@ -1,6 +1,7 @@
 package de.gebites.server
 
 import de.gebites.core.GebitesJson
+import de.gebites.core.api.DeviceLimits
 import de.gebites.core.api.LandmarkDto
 import de.gebites.core.api.LandmarkVoteDto
 import de.gebites.core.api.LinkEventDto
@@ -12,6 +13,7 @@ import java.io.File
 import java.sql.Connection
 import java.sql.DriverManager
 import java.sql.ResultSet
+import java.sql.Types
 
 /** A player as stored. Tokens live in their own table (a player can hold several). */
 data class PlayerRow(
@@ -23,11 +25,18 @@ data class PlayerRow(
     val registrationHash: String? = null,
 )
 
-/** A bearer token as stored: its SHA-256 (hex), never the token itself. */
+/**
+ * A bearer token as stored: its SHA-256 (hex), never the token itself. Every token is a device of its player (concept
+ * rule 22): [id] names it in the API, [label] is the name the device sent, [lastSeenAtMs] when it was last used (kept
+ * at most hourly; null for a token not used since devices were introduced).
+ */
 data class TokenRow(
     val tokenHash: String,
     val playerId: String,
     val createdAtMs: Long,
+    val id: String,
+    val label: String = DeviceLimits.DEFAULT_LABEL,
+    val lastSeenAtMs: Long? = null,
 )
 
 /** The owner, loop count, upload time and deletion of a stored run, without its track. */
@@ -116,13 +125,53 @@ class Store private constructor(
     }
 
     private fun insertTokenRow(t: TokenRow) {
-        connection.prepareStatement("INSERT INTO tokens(token_hash, player_id, created_at) VALUES (?, ?, ?)").use {
-            it.setString(1, t.tokenHash)
-            it.setString(2, t.playerId)
-            it.setLong(3, t.createdAtMs)
-            it.executeUpdate()
+        connection
+            .prepareStatement(
+                "INSERT INTO tokens(token_hash, player_id, created_at, id, label, last_seen_at) " +
+                    "VALUES (?, ?, ?, ?, ?, ?)",
+            ).use {
+                it.setString(1, t.tokenHash)
+                it.setString(2, t.playerId)
+                it.setLong(3, t.createdAtMs)
+                it.setString(4, t.id)
+                it.setString(5, t.label)
+                if (t.lastSeenAtMs == null) it.setNull(6, Types.INTEGER) else it.setLong(6, t.lastSeenAtMs)
+                it.executeUpdate()
+            }
+    }
+
+    /** Notes that the token hashed [tokenHash] was used at [atMs]. */
+    fun touchToken(
+        tokenHash: String,
+        atMs: Long,
+    ) {
+        connection.prepareStatement("UPDATE tokens SET last_seen_at = ? WHERE token_hash = ?").use { st ->
+            st.setLong(1, atMs)
+            st.setString(2, tokenHash)
+            st.executeUpdate()
         }
     }
+
+    /**
+     * Signs one device out: deletes the token hashed [tokenHash] and the pairing codes that device made and nobody used
+     * yet, in one transaction. Returns whether the token was there.
+     */
+    fun deleteToken(tokenHash: String): Boolean =
+        transaction {
+            val id =
+                connection.prepareStatement("SELECT id FROM tokens WHERE token_hash = ?").use { st ->
+                    st.setString(1, tokenHash)
+                    st.executeQuery().use { rs -> if (rs.next()) rs.getString(1) else null }
+                } ?: return@transaction false
+            connection.prepareStatement("DELETE FROM pairings WHERE device_id = ? AND used_at IS NULL").use { st ->
+                st.setString(1, id)
+                st.executeUpdate()
+            }
+            connection.prepareStatement("DELETE FROM tokens WHERE token_hash = ?").use { st ->
+                st.setString(1, tokenHash)
+                st.executeUpdate() == 1
+            }
+        }
 
     /** Sets player [id]'s colour; the player must exist. */
     fun updateColor(
@@ -144,8 +193,15 @@ class Store private constructor(
         }
 
     fun loadTokens(): List<TokenRow> =
-        query("SELECT token_hash, player_id, created_at FROM tokens ORDER BY created_at") {
-            TokenRow(it.getString(1), it.getString(2), it.getLong(3))
+        query("SELECT token_hash, player_id, created_at, id, label, last_seen_at FROM tokens ORDER BY created_at") {
+            TokenRow(
+                it.getString(1),
+                it.getString(2),
+                it.getLong(3),
+                it.getString(4),
+                it.getString(5),
+                it.getLong(6).takeUnless { _ -> it.wasNull() },
+            )
         }
 
     /** Who uploaded the run [id], how many loops it had, when, and whether it is deleted; null when unknown. */
@@ -530,11 +586,17 @@ class Store private constructor(
         check(changed == 1) { "no player $id" }
     }
 
-    /** Deletes every token of player [playerId]; returns how many there were. */
+    /** Deletes every token and pairing code of player [playerId]; returns how many tokens there were. */
     fun deleteTokens(playerId: String): Int =
-        connection.prepareStatement("DELETE FROM tokens WHERE player_id = ?").use { st ->
-            st.setString(1, playerId)
-            st.executeUpdate()
+        transaction {
+            connection.prepareStatement("DELETE FROM pairings WHERE player_id = ?").use { st ->
+                st.setString(1, playerId)
+                st.executeUpdate()
+            }
+            connection.prepareStatement("DELETE FROM tokens WHERE player_id = ?").use { st ->
+                st.setString(1, playerId)
+                st.executeUpdate()
+            }
         }
 
     /**
@@ -629,6 +691,88 @@ class Store private constructor(
                 st.setString(1, token.playerId)
                 check(st.executeUpdate() == 1) { "no handover for ${token.playerId}" }
             }
+            insertTokenRow(token)
+        }
+
+    /**
+     * Stores a new pairing code [p] (see `GameService.createPairing`), after deleting the codes hashed in [drop] (stale
+     * ones and the oldest open ones beyond the limit), in one transaction.
+     */
+    fun insertPairing(
+        p: Pairing,
+        drop: Collection<String> = emptyList(),
+    ): Unit =
+        transaction {
+            deletePairings(drop)
+            connection
+                .prepareStatement(
+                    "INSERT INTO pairings(code_hash, player_id, device_id, until) VALUES (?, ?, ?, ?)",
+                ).use { st ->
+                    st.setString(1, p.codeHash)
+                    st.setString(2, p.playerId)
+                    st.setString(3, p.deviceId)
+                    st.setLong(4, p.untilMs)
+                    st.executeUpdate()
+                }
+        }
+
+    /** Deletes the pairing codes hashed [codeHashes]. */
+    fun deletePairings(codeHashes: Collection<String>) {
+        if (codeHashes.isEmpty()) return
+        connection.prepareStatement("DELETE FROM pairings WHERE code_hash = ?").use { st ->
+            for (h in codeHashes) {
+                st.setString(1, h)
+                st.executeUpdate()
+            }
+        }
+    }
+
+    /**
+     * Ends the retries of player [playerId]'s used pairing codes (their pairing id is forgotten): after a device was
+     * signed out, a device that joined with a code must not come back by repeating its request.
+     */
+    fun endPairingRetries(playerId: String) {
+        connection
+            .prepareStatement("UPDATE pairings SET pairing_hash = NULL WHERE player_id = ? AND used_at IS NOT NULL")
+            .use { st ->
+                st.setString(1, playerId)
+                st.executeUpdate()
+            }
+    }
+
+    /** Every pairing code, used ones included. */
+    fun loadPairings(): List<Pairing> =
+        query("SELECT code_hash, player_id, device_id, until, used_at, pairing_hash FROM pairings") {
+            Pairing(
+                it.getString(1),
+                it.getString(2),
+                it.getString(3),
+                it.getLong(4),
+                it.getLong(5).takeUnless { _ -> it.wasNull() },
+                it.getString(6),
+            )
+        }
+
+    /**
+     * Redeems the open pairing code hashed [codeHash] for the new device [token]: the code is marked used at [atMs]
+     * with the redeeming device's [pairingHash], and the token stored, in one transaction.
+     */
+    fun usePairing(
+        codeHash: String,
+        pairingHash: String?,
+        atMs: Long,
+        token: TokenRow,
+    ): Unit =
+        transaction {
+            connection
+                .prepareStatement(
+                    "UPDATE pairings SET used_at = ?, pairing_hash = ? WHERE code_hash = ? AND used_at IS NULL",
+                ).use { st ->
+                    st.setLong(1, atMs)
+                    st.setString(2, pairingHash)
+                    st.setString(3, codeHash)
+                    check(st.executeUpdate() == 1) { "no open pairing code" }
+                }
             insertTokenRow(token)
         }
 
@@ -749,9 +893,12 @@ class Store private constructor(
     }
 
     companion object {
-        const val SCHEMA_VERSION = 9
+        const val SCHEMA_VERSION = 10
 
         private val log = LoggerFactory.getLogger(Store::class.java)
+
+        /** Random bytes of a device id (16 hex characters). */
+        const val DEVICE_ID_BYTES = 8
 
         /** Where the database at [path] is copied before its schema [version] is migrated. */
         fun migrationCopy(
@@ -793,6 +940,21 @@ class Store private constructor(
             CREATE TABLE handovers(player_id TEXT PRIMARY KEY REFERENCES players(id), code_hash TEXT NOT NULL,
               until INTEGER NOT NULL)
             """.trimIndent()
+
+        /**
+         * Devices (concept rules 22 to 25): every token is a device with a short random `id` for the API, the name it
+         * sent and when it was last used. A pairing code (only its SHA-256, `code_hash`) lets another device join as
+         * `player_id` until `until`, once; `device_id` made it. Once used, `used_at` and the SHA-256 of the redeeming
+         * device's pairing id (`pairing_hash`) let that device retry within the code's validity.
+         */
+        private val DEVICES =
+            listOf(
+                "CREATE UNIQUE INDEX tokens_id ON tokens(id)",
+                """
+                CREATE TABLE pairings(code_hash TEXT PRIMARY KEY, player_id TEXT NOT NULL REFERENCES players(id),
+                  device_id TEXT NOT NULL, until INTEGER NOT NULL, used_at INTEGER, pairing_hash TEXT)
+                """.trimIndent(),
+            )
 
         /**
          * Landmarks: proposals with their point, and once approved when; one vote per player and landmark, the
@@ -880,6 +1042,15 @@ class Store private constructor(
                         "ALTER TABLE claims_new RENAME TO claims",
                         CLAIMS_ONE_PER_RUN,
                     ),
+                // Several devices per player: every token gets an id of its own (a fresh random one for each token
+                // there is), a name and when it was last used; pairing codes let a device add another
+                9 to
+                    listOf(
+                        "ALTER TABLE tokens ADD COLUMN id TEXT",
+                        "ALTER TABLE tokens ADD COLUMN label TEXT NOT NULL DEFAULT '${DeviceLimits.DEFAULT_LABEL}'",
+                        "ALTER TABLE tokens ADD COLUMN last_seen_at INTEGER",
+                        "UPDATE tokens SET id = lower(hex(randomblob($DEVICE_ID_BYTES)))",
+                    ) + DEVICES,
             )
 
         private val SCHEMA =
@@ -890,7 +1061,8 @@ class Store private constructor(
                 """.trimIndent(),
                 """
                 CREATE TABLE tokens(token_hash TEXT PRIMARY KEY, player_id TEXT NOT NULL REFERENCES players(id),
-                  created_at INTEGER NOT NULL)
+                  created_at INTEGER NOT NULL, id TEXT,
+                  label TEXT NOT NULL DEFAULT '${DeviceLimits.DEFAULT_LABEL}', last_seen_at INTEGER)
                 """.trimIndent(),
                 """
                 CREATE TABLE runs(id TEXT PRIMARY KEY, player_id TEXT NOT NULL REFERENCES players(id),
@@ -902,7 +1074,7 @@ class Store private constructor(
                 CLAIMS_ONE_PER_RUN,
                 LINK_EVENTS,
                 HANDOVERS,
-            ) + JOIN_REQUESTS + LANDMARKS
+            ) + JOIN_REQUESTS + LANDMARKS + DEVICES
 
         /** Opens (or creates) the database at [path] in WAL mode and brings its schema up to date. */
         fun open(path: String): Store {
@@ -954,4 +1126,18 @@ data class Handover(
     val playerId: String,
     val codeHash: String,
     val untilMs: Long,
+)
+
+/**
+ * A pairing code of player [playerId], made by device [deviceId]: [codeHash] is the SHA-256 (hex) of the code, valid
+ * until [untilMs] and once. A used one keeps when ([usedAtMs]) and the SHA-256 of the redeeming device's pairing id
+ * ([pairingHash]), for that device's retries.
+ */
+data class Pairing(
+    val codeHash: String,
+    val playerId: String,
+    val deviceId: String,
+    val untilMs: Long,
+    val usedAtMs: Long? = null,
+    val pairingHash: String? = null,
 )

@@ -9,6 +9,7 @@ import de.gebites.core.landmark.Landmarks
 import de.gebites.core.territory.World
 import java.io.PrintStream
 import java.security.SecureRandom
+import java.time.Instant
 
 /**
  * `gebites-server admin <command>`: account chores on the database at `GEBITES_DB`, while the server is stopped (the
@@ -17,11 +18,14 @@ import java.security.SecureRandom
  *
  * - `players`: id, name, colour, tokens and runs of every player.
  * - `rename <player> <new name>`: the name as the app would accept it (unique, 1 to 16 characters).
- * - `revoke-tokens <player>`: every phone of the player is signed out (it answers 401 from then on).
- * - `handover <player> [hours]`: prints a one-time code. For the next [hours] (default 1), registering on a new phone
+ * - `devices <player>`: the player's devices (tokens): id, name, when it joined and when it was last used.
+ * - `revoke-tokens <player>`: every device of the player is signed out (it answers 401 from then on) and its open
+ *   pairing codes are deleted.
+ * - `handover <player> [hours]`: for a player without a signed-in device (one with a device adds another itself, with
+ *   a pairing code from the app's settings), prints a one-time code. For the next [hours] (default 1), registering on a new phone
  *   with the player's name and that code in place of the invite code gets this player (with its land and points),
  *   once. Only the code's SHA-256 is stored.
- * - `remove <player>`: signs the player out and deletes all their runs, as if each was deleted in the app (a run
+ * - `remove <player>`: signs the player out (deleting their pairing codes too) and deletes all their runs, as if each was deleted in the app (a run
  *   closed by hand with both its claims): their land goes back to whoever held it before, from the start. Their
  *   pending landmark proposals and their votes on pending proposals are withdrawn; approved landmarks they proposed
  *   stay. The player stays listed with 0 points. The world is replayed (with the approved landmarks) before the
@@ -47,6 +51,7 @@ class Admin(
         return try {
             when {
                 command == "players" && rest.isEmpty() -> players()
+                command == "devices" && rest.size == 1 -> devices(rest[0])
                 command == "rename" && rest.size == 2 -> rename(rest[0], rest[1])
                 command == "revoke-tokens" && rest.size == 1 -> revokeTokens(rest[0])
                 command == "handover" && rest.size in 1..2 -> handover(rest[0], rest.getOrNull(1))
@@ -65,8 +70,9 @@ class Admin(
             """
             usage: gebites-server admin <command>, with the server stopped
               players                         list the players
+              devices <player>                list the devices of a player
               rename <player> <name>          rename a player
-              revoke-tokens <player>          sign every phone of a player out
+              revoke-tokens <player>          sign every device of a player out
               handover <player> [hours]       a one-time code to join as the player on a new phone (default 1 hour)
               remove <player>                 sign a player out and delete all their runs
             <player> is a player id or name.
@@ -80,6 +86,16 @@ class Admin(
             val tokens = store.countOf("tokens", p.id)
             val runs = store.liveRunsOf(p.id).size
             out.println("${p.id}  ${p.name}  colour ${p.colorIndex}  tokens $tokens  runs $runs")
+        }
+    }
+
+    private fun devices(who: String) {
+        val player = find(who)
+        val devices = store.loadTokens().filter { it.playerId == player.id }
+        if (devices.isEmpty()) out.println("${player.name} has no signed-in device")
+        for (d in devices) {
+            val seen = d.lastSeenAtMs?.let { Instant.ofEpochMilli(it).toString() } ?: "never"
+            out.println("${d.id}  ${d.label}  joined ${Instant.ofEpochMilli(d.createdAtMs)}  last seen $seen")
         }
     }
 
@@ -158,9 +174,8 @@ class Admin(
             ?: throw AdminException("no player $who")
     }
 
-    /** [HANDOVER_CODE_LENGTH] characters of base32 without look-alikes (no 0, 1, l, o): 50 random bits. */
-    private fun handoverCode(): String =
-        String(CharArray(HANDOVER_CODE_LENGTH) { CODE_ALPHABET[random.nextInt(CODE_ALPHABET.length)] })
+    /** [HANDOVER_CODE_LENGTH] characters of [CODE_ALPHABET]: 50 random bits. */
+    private fun handoverCode(): String = oneTimeCode(random, HANDOVER_CODE_LENGTH)
 
     private class AdminException(
         message: String,
@@ -171,6 +186,14 @@ class Admin(
         private const val HOUR_MS = 60 * 60 * 1000L
         private const val MAX_HANDOVER_HOURS = 72
         private const val HANDOVER_CODE_LENGTH = 10
-        private const val CODE_ALPHABET = "abcdefghijkmnpqrstuvwxyz23456789"
     }
 }
+
+/** The characters of one-time codes (handover and pairing): base32 without look-alikes (no 0, 1, l, o). */
+internal const val CODE_ALPHABET = "abcdefghijkmnpqrstuvwxyz23456789"
+
+/** A one-time code of [length] random characters of [CODE_ALPHABET] (5 bits each). */
+internal fun oneTimeCode(
+    random: SecureRandom,
+    length: Int,
+): String = String(CharArray(length) { CODE_ALPHABET[random.nextInt(CODE_ALPHABET.length)] })

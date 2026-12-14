@@ -2,6 +2,7 @@ package de.gebites.server
 
 import de.gebites.core.api.LandmarkProposal
 import de.gebites.core.api.LandmarkState
+import de.gebites.core.api.PairRequest
 import de.gebites.core.api.RegisterRequest
 import de.gebites.core.geo.LocalProjection
 import de.gebites.core.landmark.LandmarkPoint
@@ -71,8 +72,20 @@ class AdminTest {
         assertEquals(1, admin("rename", "ann", " ").first)
         assertEquals(0, admin("rename", "ann", " Anna ").first)
         assertEquals("Anna", service().players().single { it.id == ann.player.id }.name)
+        val t = service()
+        val code = t.createPairing(assertNotNull(t.authenticateDevice(ann.token))).code
+        t.pair(PairRequest(t.createPairing(assertNotNull(t.authenticateDevice(ann.token))).code, "Web"))
+        val (devicesStatus, devices) = admin("devices", "Anna")
+        assertEquals(0, devicesStatus, devices)
+        assertEquals(2, devices.lines().count { "joined" in it }, devices)
+        val web = Regex("[0-9a-f]{16}  Web  joined 2026-12-06T12:00:00Z  last seen 2026-12-06T12:00:00Z")
+        assertTrue(web.containsMatchIn(devices), devices)
         assertEquals(0, admin("revoke-tokens", ann.player.id).first)
-        assertNull(service().authenticate(ann.token))
+        val u = service()
+        assertNull(u.authenticate(ann.token))
+        // Its pairing codes went with the tokens
+        assertEquals(403, assertFailsWith<ApiException> { u.pair(PairRequest(code)) }.status)
+        assertTrue("has no signed-in device" in admin("devices", "Anna").second)
         assertEquals(1, admin("revoke-tokens", "Cat").first)
         assertEquals(Admin.EXIT_USAGE, admin("rename", "Ann").first)
     }
@@ -122,11 +135,14 @@ class AdminTest {
         s.upload(b, upload(outAndBack()))
         now += 60_000
         s.proposeJoin(a, 1, assertNotNull(bobs.claim).seq)
+        val code = s.createPairing(assertNotNull(s.authenticateDevice(bob.token))).code
         val (status, out) = admin("remove", "Bob")
         assertEquals(0, status, out)
         assertTrue("2 runs deleted" in out, out)
         val t = service()
         assertNull(t.authenticate(bob.token))
+        // Nobody joins as Bob with a code from before
+        assertEquals(403, assertFailsWith<ApiException> { t.pair(PairRequest(code)) }.status)
         now += 60_000
         val rows = t.standings().rows.associateBy { it.playerId }
         assertEquals(40_000.0, rows.getValue(ann.player.id).areaM2, 400.0)

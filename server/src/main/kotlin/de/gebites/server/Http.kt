@@ -7,6 +7,7 @@ import de.gebites.core.api.CloseRunResult
 import de.gebites.core.api.ColorChange
 import de.gebites.core.api.ColorUsageDto
 import de.gebites.core.api.DeleteRunResult
+import de.gebites.core.api.DeviceDto
 import de.gebites.core.api.ErrorDto
 import de.gebites.core.api.FeedbackResult
 import de.gebites.core.api.FeedbackUpload
@@ -19,6 +20,8 @@ import de.gebites.core.api.LandmarkVote
 import de.gebites.core.api.LinkEventDto
 import de.gebites.core.api.MapViewDto
 import de.gebites.core.api.MyViewDto
+import de.gebites.core.api.PairRequest
+import de.gebites.core.api.PairingCodeDto
 import de.gebites.core.api.PlayerDto
 import de.gebites.core.api.RegisterRequest
 import de.gebites.core.api.RegisterResponse
@@ -93,13 +96,35 @@ fun Application.module(
             post("/register") {
                 call.api(RegisterResponse.serializer()) {
                     val req = call.decode(RegisterRequest.serializer(), ApiLimits.MAX_SMALL_BYTES)
-                    val remote =
-                        clientAddress(
-                            call.request.local.remoteAddress,
-                            call.request.headers.getAll("X-Forwarded-For"),
-                            trustedProxies,
-                        )
+                    val remote = call.remote(trustedProxies)
                     blocking { service.register(req, remote) }
+                }
+            }
+            // Public: another device joins as the player of a pairing code (wrong codes count as wrong invite codes)
+            post("/pair") {
+                call.api(RegisterResponse.serializer()) {
+                    val req = call.decode(PairRequest.serializer(), ApiLimits.MAX_SMALL_BYTES)
+                    val remote = call.remote(trustedProxies)
+                    blocking { service.pair(req, remote) }
+                }
+            }
+            post("/me/pairing") {
+                call.api(PairingCodeDto.serializer()) {
+                    val caller = call.requireCaller(service)
+                    blocking { service.createPairing(caller) }
+                }
+            }
+            get("/me/devices") {
+                call.api(ListSerializer(DeviceDto.serializer())) {
+                    val caller = call.requireCaller(service)
+                    blocking { service.devices(caller) }
+                }
+            }
+            post("/me/devices/{id}/revoke") {
+                call.api(ListSerializer(DeviceDto.serializer())) {
+                    val caller = call.requireCaller(service)
+                    val id = call.parameters["id"].orEmpty()
+                    blocking { service.revokeDevice(caller, id) }
                 }
             }
             post("/me/color") {
@@ -364,12 +389,19 @@ private fun error(
 private suspend fun <T> blocking(block: () -> T): T = withContext(Dispatchers.IO) { block() }
 
 /** The player of the `Authorization: Bearer` header; 401 when missing or unknown. */
-private suspend fun ApplicationCall.requirePlayer(service: GameService): PlayerRow {
+private suspend fun ApplicationCall.requirePlayer(service: GameService): PlayerRow = requireCaller(service).player
+
+/** The player and device of the `Authorization: Bearer` header; 401 when missing or unknown. */
+private suspend fun ApplicationCall.requireCaller(service: GameService): Caller {
     val header = request.headers[HttpHeaders.Authorization].orEmpty()
     val token = header.takeIf { it.startsWith("Bearer ", ignoreCase = true) }?.substring(7)?.trim()
     if (token.isNullOrEmpty()) throw ApiException(401, "unauthorized", "Bearer token required")
-    return blocking { service.authenticate(token) } ?: throw ApiException(401, "unauthorized", "Unknown token")
+    return blocking { service.authenticateDevice(token) } ?: throw ApiException(401, "unauthorized", "Unknown token")
 }
+
+/** The client's address for the limits on wrong codes: X-Forwarded-For from a trusted proxy (see [clientAddress]). */
+private fun ApplicationCall.remote(trustedProxies: Set<String>): String =
+    clientAddress(request.local.remoteAddress, request.headers.getAll("X-Forwarded-For"), trustedProxies)
 
 /** The body as [serializer]'s type, read up to [max] bytes: 413 above, 400 `bad_json` when it does not decode. */
 private suspend fun <T> ApplicationCall.decode(

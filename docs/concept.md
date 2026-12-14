@@ -478,8 +478,8 @@ Web milestones:
     holds it. On the new device First start has "I already play", where the
     code goes (opening the link fills it in); the new device is then that
     player, without the invite code. Nobody confirms it: whoever has the code
-    within the 10 minutes is the player. Wrong codes count as wrong invite
-    codes.
+    within the 10 minutes is the player. Wrong codes are limited like wrong
+    invite codes.
 24. The settings list my devices ("This device" first) with their name and
     when they were last used; any of them signs out any other ("Sign out"),
     which then shows First start. The host's handover (a code for a player

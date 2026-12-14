@@ -11,6 +11,9 @@ import de.gebites.core.api.CloseRefusals
 import de.gebites.core.api.CloseRunResult
 import de.gebites.core.api.ColorUsageDto
 import de.gebites.core.api.DeleteRunResult
+import de.gebites.core.api.DeviceDto
+import de.gebites.core.api.DeviceErrors
+import de.gebites.core.api.DeviceLimits
 import de.gebites.core.api.GpxPreviewDto
 import de.gebites.core.api.GpxRefusals
 import de.gebites.core.api.JoinRequestDto
@@ -24,6 +27,8 @@ import de.gebites.core.api.LinkEventDto
 import de.gebites.core.api.MapViewDto
 import de.gebites.core.api.MyRunDto
 import de.gebites.core.api.MyViewDto
+import de.gebites.core.api.PairRequest
+import de.gebites.core.api.PairingCodeDto
 import de.gebites.core.api.PlayerDto
 import de.gebites.core.api.RegisterRequest
 import de.gebites.core.api.RegisterResponse
@@ -108,6 +113,10 @@ const val EXIT_DIVERGED = 70
  *
  * [replay] builds the world from claims, link events and approved landmarks ([World.replay]; tests inject failures).
  *
+ * Devices (concept rules 22 to 25): every token is a device ([TokenRow]); a signed-in device makes a pairing code
+ * ([createPairing]) another device joins with ([pair]), and any device signs any other of its player out
+ * ([revokeDevice]).
+ *
  * The web app does not replay the log: [mapView] and [myView] hand it the world worked out here, tagged with an ETag
  * from [viewVersion] (bumped by every change those answers show), so an unchanged answer is not computed again.
  */
@@ -122,11 +131,17 @@ class GameService(
 ) : AutoCloseable {
     private val lock = ReentrantLock()
     private val inviteLimits = InviteLimits(clock)
+
+    /** Wrong pairing codes, limited like wrong invite codes but counted apart, so guessing one blocks not the other. */
+    private val pairingLimits = InviteLimits(clock)
     private val random = SecureRandom()
     private val players = LinkedHashMap<String, PlayerRow>()
 
-    /** Token hash to player id; a player can hold several tokens. */
-    private val byTokenHash = HashMap<String, String>()
+    /** Tokens (devices) by their hash; a player can hold several. */
+    private val byTokenHash = HashMap<String, TokenRow>()
+
+    /** Pairing codes by their hash, used ones included until their retries can no longer come (see [pair]). */
+    private val pairings = HashMap<String, Pairing>()
 
     /** Players allowed to register again on another phone, until when (see [handOver]). */
     private val handovers = HashMap<String, Handover>()
@@ -175,8 +190,9 @@ class GameService(
     init {
         val started = System.nanoTime()
         store.loadPlayers().forEach { players[it.id] = it }
-        store.loadTokens().forEach { byTokenHash[it.tokenHash] = it.playerId }
+        store.loadTokens().forEach { byTokenHash[it.tokenHash] = it }
         store.loadHandovers().forEach { handovers[it.playerId] = it }
+        store.loadPairings().forEach { pairings[it.codeHash] = it }
         store.loadClaims().map(::claimDto).forEach { dto ->
             claims += dto
             byRun(dto)[dto.runId] = dto
@@ -247,6 +263,7 @@ class GameService(
             throw ApiException(429, "rate_limited", "Too many wrong invite codes, try again later")
         }
         if (wrongCode) throw ApiException(403, "bad_invite", "Wrong invite code")
+        val label = deviceLabel(req.deviceLabel)
         if (handover != null) {
             val token = newToken()
             return lock.withLock {
@@ -256,7 +273,7 @@ class GameService(
                 if (player == null || handovers[player.id] != handover || now > handover.untilMs) {
                     throw ApiException(403, "bad_invite", "Wrong invite code")
                 }
-                handOver(player, token, now)
+                handOver(player, token, label, now)
             }
         }
         val name = normalizeName(req.name) ?: throw ApiException(400, "bad_name", "Name must be 1 to 16 characters")
@@ -274,7 +291,7 @@ class GameService(
             if (earlier != null) {
                 val same = nameKey(earlier.name) == key && earlier.colorIndex == req.colorIndex
                 if (same && now - earlier.createdAtMs <= REGISTRATION_REPEAT_MS) {
-                    return@withLock addToken(earlier, token, now)
+                    return@withLock addToken(earlier, token, label, now)
                 }
                 // Too late: an ordinary registration, which then meets its name
                 if (!same) {
@@ -283,7 +300,7 @@ class GameService(
             }
             if (players.values.any { nameKey(it.name) == key }) throw nameTaken()
             val row = PlayerRow(UUID.randomUUID().toString(), name, req.colorIndex, now, registrationHash)
-            val tokenRow = TokenRow(sha256(token), row.id, now)
+            val tokenRow = newTokenRow(token, row.id, label, now)
             try {
                 store.insertPlayer(row, tokenRow)
             } catch (e: SQLException) {
@@ -296,7 +313,7 @@ class GameService(
                 }
             }
             players[row.id] = row
-            byTokenHash[tokenRow.tokenHash] = row.id
+            byTokenHash[tokenRow.tokenHash] = tokenRow
             viewVersion++
             log.info("Registered {} with colour {}", row.name, row.colorIndex)
             RegisterResponse(row.toDto(), token)
@@ -310,11 +327,12 @@ class GameService(
     private fun addToken(
         player: PlayerRow,
         token: String,
+        label: String,
         now: Long,
     ): RegisterResponse {
-        val row = TokenRow(sha256(token), player.id, now)
+        val row = newTokenRow(token, player.id, label, now)
         store.insertToken(row)
-        byTokenHash[row.tokenHash] = player.id
+        byTokenHash[row.tokenHash] = row
         log.info("Registration of {} repeated, another token issued", player.name)
         return RegisterResponse(player.toDto(), token)
     }
@@ -345,12 +363,13 @@ class GameService(
     private fun handOver(
         player: PlayerRow,
         token: String,
+        label: String,
         now: Long,
     ): RegisterResponse {
-        val row = TokenRow(sha256(token), player.id, now)
+        val row = newTokenRow(token, player.id, label, now)
         store.completeHandover(row)
         handovers.remove(player.id)
-        byTokenHash[row.tokenHash] = player.id
+        byTokenHash[row.tokenHash] = row
         log.info("{} registered on another phone (handover), another token issued", player.name)
         return RegisterResponse(player.toDto(), token)
     }
@@ -383,8 +402,178 @@ class GameService(
     /** Every player, oldest first. */
     fun players(): List<PlayerDto> = lock.withLock { players.values.map { it.toDto() } }
 
-    /** The player holding [token], or null. No database access. */
-    fun authenticate(token: String): PlayerRow? = lock.withLock { byTokenHash[sha256(token)]?.let(players::get) }
+    /** The player holding [token], or null; see [authenticateDevice]. */
+    fun authenticate(token: String): PlayerRow? = authenticateDevice(token)?.player
+
+    /**
+     * The player and device holding [token], or null. Notes when the device was last used, written at most every
+     * [LAST_SEEN_EVERY_MS] per device, so nearly every call stays without database access.
+     */
+    fun authenticateDevice(token: String): Caller? =
+        lock.withLock {
+            val row = byTokenHash[sha256(token)] ?: return@withLock null
+            val player = players[row.playerId] ?: return@withLock null
+            val now = clock()
+            val seen = row.lastSeenAtMs
+            if (seen == null || now - seen >= LAST_SEEN_EVERY_MS) {
+                // Memory first: a failed write is not tried again with every request, only after the next interval
+                byTokenHash[row.tokenHash] = row.copy(lastSeenAtMs = now)
+                try {
+                    store.touchToken(row.tokenHash, now)
+                } catch (e: SQLException) {
+                    log.warn("Could not note when device {} was last seen", row.id, e)
+                }
+            }
+            Caller(player, row.id)
+        }
+
+    /**
+     * A new one-time pairing code for another device to join as [caller]'s player (concept rule 23), valid
+     * [DeviceLimits.PAIRING_VALID_MS], once. Only its SHA-256 is kept. A player has at most [MAX_OPEN_PAIRINGS] open
+     * codes: a new one beyond that drops the oldest. Stale codes are dropped on the way.
+     */
+    fun createPairing(caller: Caller): PairingCodeDto =
+        lock.withLock {
+            val now = clock()
+            val player = players[caller.player.id] ?: throw ApiException(401, "unauthorized", "Unknown player")
+            // Signed out since it was authenticated
+            if (byTokenHash.values.none { it.id == caller.deviceId }) {
+                throw ApiException(401, "unauthorized", "Unknown token")
+            }
+            val stale = pairings.values.filter { now > retryUntil(it) }.map { it.codeHash }
+            val open =
+                pairings.values
+                    .filter { it.playerId == player.id && it.usedAtMs == null && now <= it.untilMs }
+                    .sortedBy { it.untilMs }
+            val drop = stale + open.take(maxOf(0, open.size - MAX_OPEN_PAIRINGS + 1)).map { it.codeHash }
+            var code: String
+            do {
+                code = oneTimeCode(random, DeviceLimits.PAIRING_CODE_LENGTH)
+            } while (sha256(code) in pairings)
+            val pairing = Pairing(sha256(code), player.id, caller.deviceId, now + DeviceLimits.PAIRING_VALID_MS)
+            store.insertPairing(pairing, drop)
+            drop.forEach(pairings::remove)
+            pairings[pairing.codeHash] = pairing
+            log.info("{} asked for a pairing code", player.name)
+            PairingCodeDto(code, pairing.untilMs)
+        }
+
+    /**
+     * Another device joins as the player of the pairing code in [req] (concept rule 23), with a token of its own. A
+     * wrong, used or expired code is 403 `bad_code` and counts as a wrong invite code from [remote] ([InviteLimits]):
+     * too many are 429 `rate_limited`. A repeat with the pairing id that used the code, within
+     * [DeviceLimits.PAIRING_VALID_MS] of its use, gets the same player with another token.
+     */
+    fun pair(
+        req: PairRequest,
+        remote: String = "",
+    ): RegisterResponse {
+        val pairingHash =
+            req.pairingId?.let { id ->
+                if (!isCanonicalUuid(id)) throw ApiException(400, "bad_json", "The pairing id is no UUID")
+                sha256(id)
+            }
+        val codeHash = normalizePairingCode(req.code)?.let(::sha256)
+        val label = deviceLabel(req.label)
+        val token = newToken()
+        return lock.withLock {
+            val now = clock()
+            val pairing = codeHash?.let(pairings::get)
+            val player = pairing?.let { players[it.playerId] }
+            val usedAt = pairing?.usedAtMs
+            val fresh = pairing != null && usedAt == null && now <= pairing.untilMs
+            val retry =
+                usedAt != null &&
+                    pairingHash != null &&
+                    pairing?.pairingHash == pairingHash &&
+                    now - usedAt <= DeviceLimits.PAIRING_VALID_MS
+            val valid = pairing != null && player != null && (fresh || retry)
+            if (!pairingLimits.attempt(remote, failed = !valid)) {
+                throw ApiException(429, "rate_limited", "Too many wrong codes, try again later")
+            }
+            if (pairing == null || player == null || !valid) {
+                throw ApiException(403, DeviceErrors.BAD_CODE, "Wrong or expired code")
+            }
+            val row = newTokenRow(token, player.id, label, now)
+            if (fresh) {
+                store.usePairing(pairing.codeHash, pairingHash, now, row)
+                pairings[pairing.codeHash] = pairing.copy(usedAtMs = now, pairingHash = pairingHash)
+                log.info("{} added a device with a pairing code", player.name)
+            } else {
+                store.insertToken(row)
+                log.info("Pairing of {} repeated, another token issued", player.name)
+            }
+            byTokenHash[row.tokenHash] = row
+            RegisterResponse(player.toDto(), token)
+        }
+    }
+
+    /**
+     * [caller]'s devices: the asking one first (marked current), then the others by when they were last used (or
+     * joined, if never seen), newest first.
+     */
+    fun devices(caller: Caller): List<DeviceDto> = lock.withLock { devicesOf(caller) }
+
+    /**
+     * Signs [caller]'s device [id] out: its token stops working at once, and its open pairing codes are dropped. The
+     * caller's own device works too (sign out). The answer is the remaining devices; 404 `no_device` for an id that is
+     * not one of the caller's.
+     */
+    fun revokeDevice(
+        caller: Caller,
+        id: String,
+    ): List<DeviceDto> =
+        lock.withLock {
+            // Signed out since it was authenticated: it may not sign others out any more
+            if (byTokenHash.values.none { it.id == caller.deviceId }) {
+                throw ApiException(401, "unauthorized", "Unknown token")
+            }
+            val row =
+                byTokenHash.values.firstOrNull { it.id == id && it.playerId == caller.player.id }
+                    ?: throw ApiException(404, DeviceErrors.NO_DEVICE, "No such device")
+            store.transaction {
+                store.deleteToken(row.tokenHash)
+                // A device that joined with a code and is signed out must not come back through the retry rule
+                store.endPairingRetries(caller.player.id)
+            }
+            byTokenHash.remove(row.tokenHash)
+            pairings.values.removeAll { it.deviceId == row.id && it.usedAtMs == null }
+            pairings.replaceAll { _, p ->
+                if (p.playerId == caller.player.id && p.usedAtMs != null) p.copy(pairingHash = null) else p
+            }
+            log.info("{} signed a device out", caller.player.name)
+            devicesOf(caller)
+        }
+
+    private fun devicesOf(caller: Caller): List<DeviceDto> =
+        byTokenHash.values
+            .filter { it.playerId == caller.player.id }
+            .sortedWith(
+                compareByDescending<TokenRow> { it.id == caller.deviceId }
+                    .thenByDescending { it.lastSeenAtMs ?: it.createdAtMs }
+                    .thenByDescending { it.createdAtMs }
+                    .thenBy { it.id },
+            ).map { DeviceDto(it.id, it.label, it.createdAtMs, it.lastSeenAtMs, it.id == caller.deviceId) }
+
+    /** Until when [p] matters: an open code until it expires, a used one while its device may retry. */
+    private fun retryUntil(p: Pairing): Long = maxOf(p.untilMs, (p.usedAtMs ?: 0L) + DeviceLimits.PAIRING_VALID_MS)
+
+    /** A new device's token row, seen now. */
+    private fun newTokenRow(
+        token: String,
+        playerId: String,
+        label: String,
+        now: Long,
+    ): TokenRow = TokenRow(sha256(token), playerId, now, newDeviceId(), label, now)
+
+    /** A device id unlike every other: [Store.DEVICE_ID_BYTES] random bytes as hex. */
+    private fun newDeviceId(): String {
+        while (true) {
+            val bytes = ByteArray(Store.DEVICE_ID_BYTES).also(random::nextBytes)
+            val id = bytes.joinToString("") { "%02x".format(it) }
+            if (byTokenHash.values.none { it.id == id }) return id
+        }
+    }
 
     /**
      * Stores [req] as [player]'s run and claims the land of its loops. Idempotent on the run id: a repeated upload
@@ -1430,6 +1619,12 @@ class GameService(
         /** How many match tracks stay in memory. */
         private const val TRACK_CACHE = 64
 
+        /** A device's last use is written at most this often. */
+        const val LAST_SEEN_EVERY_MS = 60 * 60 * 1000L
+
+        /** The most open pairing codes one player may hold; a new one beyond drops the oldest. */
+        const val MAX_OPEN_PAIRINGS = 5
+
         /** How long after the first registration a repeat with the same registration id returns the player. */
         const val REGISTRATION_REPEAT_MS = 60 * 60 * 1000L
     }
@@ -1466,6 +1661,34 @@ internal fun claimDto(row: ClaimRow): ClaimDto {
         row.retracted,
         row.closing,
     )
+}
+
+/** The player and device (its token's [TokenRow.id]) of an authenticated request. */
+data class Caller(
+    val player: PlayerRow,
+    val deviceId: String,
+)
+
+/**
+ * A device's name as kept: trimmed, without control characters, cut to [DeviceLimits.MAX_LABEL]; blank becomes
+ * [DeviceLimits.DEFAULT_LABEL].
+ */
+internal fun deviceLabel(raw: String?): String {
+    val clean = raw.orEmpty().filterNot { it.isISOControl() }.trim()
+    if (clean.isEmpty()) return DeviceLimits.DEFAULT_LABEL
+    if (clean.length <= DeviceLimits.MAX_LABEL) return clean
+    // Never half a surrogate pair
+    val max = DeviceLimits.MAX_LABEL
+    return clean.substring(0, if (clean[max - 1].isHighSurrogate()) max - 1 else max).trim()
+}
+
+/**
+ * A pairing code as typed, in the form it was made: lower case, without spaces and dashes; null when that is no code
+ * of [DeviceLimits.PAIRING_CODE_LENGTH] characters of [CODE_ALPHABET].
+ */
+internal fun normalizePairingCode(raw: String): String? {
+    val code = raw.filterNot { it.isWhitespace() || it == '-' }.lowercase()
+    return code.takeIf { it.length == DeviceLimits.PAIRING_CODE_LENGTH && it.all(CODE_ALPHABET::contains) }
 }
 
 /** Whether [s] is a UUID in its canonical form (lower case, with dashes): run, report and registration ids. */
