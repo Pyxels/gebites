@@ -35,12 +35,14 @@ with its own leaderboard.
    resumes more than about 50 m from where it stopped.
 3. Closing a loop gives you the whole enclosed area. Whatever others held
    inside it is now yours. There is no difference between new and old land.
-4. Land stays yours forever, until someone else encircles it. No decay, no
-   activity requirement.
+4. Land stays yours until someone else encircles it, but it earns less as it
+   ages unless you run it again (rule 30).
 5. Score is land held over time, counted continuously: 1 point per hectare
    (10,000 m2) per day held, accrued to the minute. Below 10 points the score
    shows one decimal, so a fresh claim visibly counts up; ranks follow the
-   shown score. Holding a landmark adds to it (rule 18).
+   shown score. Aging and running together change what land earns (rules 30
+   and 31), taking land pays once (rule 32), and holding a landmark adds to
+   it (rule 18).
 6. A month is a season. At month end everyone starts at 0 points again and the
    land stays as it is. Months follow German time (Europe/Berlin). A season is
    final 48 hours after its end: until then disputes, joins and deletions of
@@ -223,6 +225,9 @@ with its own leaderboard.
   street level (zoom 14) faint streets show over the land, and from zoom 15
   the names of main streets, below the badges. Tap land for its story: who
   holds it and since when, the run that took it (with its land in hectares;
+  its age step and when the next one starts, "Aging: 75 % since Jan 6 ·
+  50 % from Feb 5"; the group bonus, "Group bonus +10 % · 3 runners"; the
+  steal bonus, "Steal bonus +12 from Ann";
   "Loop closed by hand" when that land came from closing a run's loop, rule
   21; "Open run" opens its detail, another player's too), earlier holders (holdings of under 10 minutes that only became a joint
   holding are left out); the outline marks the part of that run's land the
@@ -340,7 +345,8 @@ with its own leaderboard.
   detection fails, the screen says so and the run records on. A run whose
   recording was interrupted more than 30 minutes ago asks here before it
   records on: Continue or Finish run.
-- Run summary: area claimed, from whom, shared with whom (each under its own
+- Run summary: area claimed, from whom (with the steal bonus it paid),
+  shared with whom (each under its own
   heading; the first run of a group lists every partner, with a dispute per
   partner); the dispute names who keeps the overlap. Once the server took a
   run that does not end at its start, "Close the loop" (rule 21) is offered
@@ -352,8 +358,8 @@ with its own leaderboard.
   run says "Loop closed by hand · 91 m back · +0.62 ha", shows its line back
   dashed on the map, and its land, loops and "from whom" count the land the
   line added.
-- Leaderboard: this month's full standings (a tap on a row opens that
-  player's view on the map) under a graph of the month's points so far: one
+- Leaderboard: this month's full standings (a tap on a player's name opens
+  that player's view on the map) under a graph of the month's points so far: one
   line per player in their color, named at its end ("You" for me, my line
   thicker; with more than 6 players the others lighter), over the days of the
   month; touching or dragging shows everyone's points at that time, most
@@ -361,6 +367,10 @@ with its own leaderboard.
   the month (in steps, each landmark held counted as 20 ha), the same way.
   Each row shows its land, with landmarks held as "123 ha + 20" and a
   landmark icon.
+  A tap elsewhere on a row folds it open (all start folded) to show where
+  its points come from: land, the group bonus, the steal bonus and
+  landmarks, each in points and adding up to the row's points, with what
+  aging cost next to land ("Land 120 · aging −34").
   It is hidden while nobody has points yet or the month is minutes old.
   Past months (last month marked
   "provisional" until it is final), a button to the settings. Opened from the
@@ -418,7 +428,8 @@ with its own leaderboard.
   a code from another device of mine instead (rule 23).
 - How it works (from the settings, the season pill and the first card): in
   short, loops and taking land (the later run wins the overlap), points and
-  monthly seasons with the 48 hour grace, running together (shared land,
+  monthly seasons with the 48 hour grace, aging, the group and steal
+  bonuses, running together (shared land,
   stripes, disputes, "Ran with someone?"), a legend of the map drawn like the
   map (land with its badge, striped shared land, the dashed outline of land
   lost lately, the outline of tapped land, land waiting to upload), the land
@@ -525,6 +536,37 @@ Web milestones:
     sent back to any device, logged or written to a backup unsealed, and
     deleted when the player removes it or is removed. A refused key stops
     the checks until a new one is added.
+
+## Aging and bonuses
+
+30. Land ages from its claim: from the sync of the run that claimed it (for
+    co-owned land the later sync, rule 11; for land added by closing a loop
+    by hand, the close, rule 21). It earns 100 % of its points for 30 days,
+    then 75 % for 30 days, 50 % for 30 days, 25 % for 30 days, and 10 % from
+    then on, never less. A step changes to the minute, like the points
+    themselves. Only a new claim makes land fresh again: closing a loop
+    around it once more, by its holder or by whoever takes it. Running
+    through it without closing a loop does not. Hectares, the Land graph and
+    landmark holders do not age, and neither does a landmark's bonus.
+31. Co-owned land earns each co-owner a group bonus on top: +5 % with 2
+    co-owners, +10 % with 3, +15 % with 4 and +20 % with 5 or more. It counts
+    the co-owners the land has at that moment, so a dispute that sends one
+    out lowers it from the start (rule 13), and a partner taking the land
+    alone makes it solo land without one (rule 12). It applies to aged
+    points (75 % with 3 co-owners earns 82.5 %), and not to a landmark's
+    bonus.
+32. Taking land from other players pays a one-time steal bonus of 0.5 points
+    per hectare taken, counted at the claim in its season, whatever the age
+    of the land taken. Land taken from co-owners counts once, not once per
+    owner. Each runner of a group gets it in full for the land their claim
+    took. Disputes, joins and deletions change it from the start as they
+    change the land: a deleted run's bonus goes, and so does the bonus for
+    land taken from a run that is deleted later. Land added by closing a
+    loop by hand pays it too.
+
+Phone and server count aging and both bonuses with the same code (rule 20).
+Since older apps would count differently, the app version that brings them
+is the oldest one the server serves (rule 17).
 
 ## Milestones
 
@@ -654,7 +696,13 @@ Light theme only, direction "Board": the map reads like a friendly board game.
 - Land: opaque pastel fill in the owner's color with a thick white rounded
   border, a thin line in the owner's color along its middle (where two lands
   meet, the newer claim's line is on top), and a round owner badge (initial,
-  or "You") in the middle. The white border and the initial keep owners in the
+  or "You") in the middle. Each claim's land is its own piece with its own
+  border, also where it meets older land of the same owner, so fresh land
+  inside an aged loop stands apart; a piece under 0.1 ha (a strip left by
+  re-running the same loop) draws as part of the owner's land next to it,
+  and scores with its own age all the same. Badges stay one per connected
+  land of an owner. Aged land is drawn slightly lighter at each step, so it
+  shows which land wants a run. The white border and the initial keep owners in the
   same color apart; the colored line keeps land apart from the white streets.
 - UI: white rounded cards and pills with a flat drop shadow straight down, no
   blur. Big round Run button in the primary blue with a white ring. Primary
