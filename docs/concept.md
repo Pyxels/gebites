@@ -58,7 +58,7 @@ with its own leaderboard.
    If two runs overlap, the one saved later wins the overlap.
 8. Imported runs claim at import time and must have ended less than 24 hours
    before, including runs fetched from Garmin Connect with the player's own
-   key. Closing an imported run's loop by hand (rule 21) has its own window.
+   key or from Polar. Closing an imported run's loop by hand (rule 21) has its own window.
 9. On foot only, by honor system. Nothing is enforced in v1.
 
 ## Running together
@@ -112,7 +112,8 @@ with its own leaderboard.
     whoever held it, points are counted again, and runs that shared land with
     it as the first of their group count as run alone. A deleted run is never
     matched or joined, and the same run never comes back. An import (GPX
-    file, Health Connect session, Garmin activity) comes back only when the
+    file, Health Connect session, Garmin activity, Polar exercise) comes back
+    only when the
     player imports it again by hand and confirms that it was deleted before;
     it is then a new run that claims as of its upload, within the usual 24
     hours. A run deleted on another phone is forgotten on this one with the next sync,
@@ -384,13 +385,16 @@ with its own leaderboard.
   Connect (Add key, off by default: where to create a key, that it stays on
   the phone and goes only to Garmin, Garmin's terms; with a key a status
   line, "Checked Dec 7, 21:47 · 3 imported, 1 skipped" or what is wrong,
-  Check now and Remove key); whether Android lets a run
+  Check now and Remove key); Polar, when the host offers it (web app only:
+  Connect Polar with what it means, then Polar's own page; once connected a
+  status line, Check now and Disconnect); whether Android lets a run
   record with the screen off, with links to fix it; feedback mode; version,
   licenses and map attribution.
 - My runs (from the settings): the runs on the phone with their status, with
   whom they are shared and "closed by hand"; tap a run for its detail: its
   track and land on the map, date, times, distance, duration, pace, loops,
-  land, source, status (with the reason when the server refused it, or
+  land, source ("Imported from Polar" or "from Garmin" for a run the server
+  fetched), status (with the reason when the server refused it, or
   "Upload failed (500) · retrying later" while a failed upload waits), shared
   with, dispute, "Ran with someone?", "Close the loop" and the closed-by-hand
   line and dashed line back as on the summary, Delete (in red; the
@@ -424,6 +428,8 @@ with its own leaderboard.
   stop the import: nobody is asked there, and the same run twice costs no
   land while a skip can. Garmin is not checked while a run records, so the
   phone's own run is saved first and the watch's copy skipped.
+  With Polar connected (web app) a Polar card, headed "From Polar", lists
+  Polar's exercises of the last two days in the same way.
 - Feedback sheet (feedback mode): kind, words, picture with marks, run.
 - First start: server address, name, color, invite code; the address and the
   code say what goes in them (from the group's host), and an error shows in
@@ -453,8 +459,9 @@ bigger: the same world, played from a web app that the gebites server itself
 serves (the host's address, HTTPS), on the iPhone added to the home screen.
 The rules are the same; what differs:
 
-- Runs come in as GPX files only, exported from a watch or another running app,
-  and claim at import like every import (rule 8: ended less than 24 hours
+- Runs come in as GPX files, exported from a watch or another running app,
+  or the server fetches them from Garmin (rules 26 to 29) or Polar (rules 34
+  to 37), and claim at import like every import (rule 8: ended less than 24 hours
   before). A web app on the iPhone cannot follow the location once the screen
   is off, so it records nothing itself. The server reads the file with the
   same code as the phone, so an import counts the same from either.
@@ -590,6 +597,40 @@ Phone and server count aging, both bonuses and the strips with
 the same code (rule 20).
 Since older apps would count differently, the app version that brings them
 is the oldest one the server serves (rule 17).
+
+## Polar on the server
+
+34. Players with a Polar watch or a Polar app can connect their Polar
+    account, and the server then fetches their runs from Polar itself. The
+    host switches this on by registering their server with Polar; it is off
+    unless the host does, and then not shown. The Android app has no Polar of
+    its own: an Android player adds the web app as a device (rule 23) and
+    connects Polar there.
+35. "Connect Polar" first says what it does: from then on the server fetches
+    the exercises the player syncs to Polar (Polar hands out none from
+    before), keeps their runs, walks and hikes with their route as runs of
+    the player's, which every player sees as land, and keeps the access Polar
+    grants sealed (rule 37). Polar's own page then asks the player to allow
+    it. Disconnecting in the settings ends it at once. Runs that came from
+    Polar stay, as all runs do, and can be deleted like any other (rule 15).
+    Polar can change or end this service at any time; GPX files always work.
+36. Polar tells the server when a new exercise arrives; the server also
+    checks every hour and on "Check now" (at most every few minutes). It
+    imports as for Garmin (rule 28): new runs, walks and hikes with GPS that
+    ended less than 24 hours before, the same run for the same exercise,
+    rides and runs another device recorded skipped with the reason and
+    "Import anyway" while under 24 hours old, deleted exercises not again
+    unless imported again by hand (rule 15). The settings show the status
+    ("Checked Dec 7, 21:47 · 3 imported, 1 skipped" or what is wrong), Check
+    now and Disconnect. A run from Polar says "from Polar" wherever its
+    source shows.
+37. The access Polar grants is kept sealed with a secret of the host's,
+    never sent to any device, logged or written to a backup unsealed. When
+    the player disconnects or the admin removes them, the server deletes it
+    and asks Polar to withdraw it, even when Polar does not answer (after a
+    removal, once the server runs again). If Polar withdrew it (the player
+    disconnected in Polar Flow), checks stop until the player connects
+    again.
 
 ## Milestones
 
