@@ -269,7 +269,7 @@ class World(
                 joint = JointTarget(owners, union)
                 trace = StealTrace(groupTaken(root, owners))
                 territory.apply(c.seq, c.playerId, g, joint, root, c.acceptedAtMs, trace).also {
-                    trace.shared?.let { shared -> untake(root, owners, shared) }
+                    untake(root, owners)
                     // The land rule 33 moved into the group's shared land counts as the group's loops for joiners
                     val shared = territory.lastMoved.filter { (to, _) -> to == owners }.map { it.second }
                     unions[root] =
@@ -351,29 +351,19 @@ class World(
     }
 
     /**
-     * Land of [shared] the claims of [root]'s group took from players of [owners], who now co-own it, is no longer
-     * taken: their steal bonus for it goes, from the start (their effects and timeline entries change).
+     * Land the claims of [root]'s group took from players of [owners], who are now partners of each of them, is no
+     * longer paid for, wherever it lies (rule 32): their steal bonus for it goes, from the start (their effects and
+     * timeline entries change).
      */
     private fun untake(
         root: Long,
         owners: OwnerSet,
-        shared: MultiPolygon,
     ) {
-        val box = shared.envelopeInternal
         for (seq in group(root)) {
             val record = stealRecords[seq] ?: continue
             if (record.paid.keys.none { it in owners }) continue
             val paid = TreeMap(record.paid)
-            var changed = false
-            for (id in record.paid.keys.filter { it in owners }) {
-                val land = paid.getValue(id)
-                if (!land.envelopeInternal.intersects(box)) continue
-                val rest = Geo.difference(land, shared)
-                if (Areas.m2(rest) == Areas.m2(land)) continue
-                changed = true
-                if (rest.isEmpty) paid.remove(id) else paid[id] = rest
-            }
-            if (!changed) continue
+            paid.keys.removeAll { it in owners }
             if (paid.isEmpty()) stealRecords.remove(seq) else stealRecords[seq] = StealRecord(record.entry, paid)
             val stolen = if (paid.isEmpty()) 0.0 else Areas.m2(Geo.unionAll(paid.values.toList()))
             val kept = if (stolen >= TAKEN_EPSILON_M2) stolen else 0.0

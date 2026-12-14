@@ -46,12 +46,13 @@ class AgingBonusTest {
         jointWith: Long? = null,
         runId: String = "r$seq",
         closing: Boolean = false,
+        yM: Double = 0.0,
     ) = ClaimDto(
         seq,
         player,
         runId,
         atMs,
-        GeoCodec.toCoords(land(sideM, xM)),
+        GeoCodec.toCoords(land(sideM, xM, yM)),
         jointWith = jointWith,
         closing = closing,
     )
@@ -352,6 +353,75 @@ class AgingBonusTest {
         val disputed = World.replay(claims, listOf(void))
         assertTrue(disputed.effects.getValue(2).stolenM2 > 0)
         assertTrue(disputed.effects.getValue(3).stolenM2 > 0)
+    }
+
+    @Test
+    fun aRunTogetherPaysNothingForAPartnersLandInItsRunnersOwnPart() {
+        val t = ms("2026-12-10T08:00:00Z")
+        val claims =
+            listOf(
+                // a's older land east of the run, x's to the north
+                claim(1, "a", t, xM = 150.0),
+                claim(2, "x", t, yM = 150.0),
+                claim(3, "a", t + 3_600_000),
+                // b ran with a, a larger loop: its own part takes 50 m x 100 m of each
+                claim(4, "b", t + 3_660_000, sideM = 200.0, jointWith = 3),
+            )
+        val w = World.replay(claims)
+        val b = w.effects.getValue(4)
+        assertEquals(5_000.0, b.stolenM2, 5.0, "only the outsider's land pays")
+        assertEquals(listOf("x"), b.stolenFrom.keys.toList())
+        assertEquals(5_000.0, b.takenFrom.getValue("a"), 5.0, "a is still told")
+        val rows = rows(w, dec, t + 7_200_000)
+        near(StealBonus.points(b.stolenM2), rows.getValue("b").breakdown.stealBonus)
+        // A dispute splits the group: b's run is solo and pays for all of a's land it took
+        val void = LinkEventDto(1, LinkEvents.VOID, 4, null, "a", t + 7_200_000)
+        val solo = World.replay(claims, listOf(void)).effects.getValue(4)
+        assertEquals(20_000.0, solo.stolenM2, 20.0)
+        assertEquals(15_000.0, solo.stolenFrom.getValue("a"), 15.0)
+    }
+
+    @Test
+    fun aJoinersLandOutsideTheSharedPartTakenByTheFirstRunPaysNothing() {
+        val t = ms("2026-12-10T08:00:00Z")
+        val claims =
+            listOf(
+                claim(1, "b", t, xM = 150.0),
+                // a's larger loop takes 50 m x 100 m of b's land, outside the loop b ran with a
+                claim(2, "a", t + 3_600_000, sideM = 200.0),
+                claim(3, "b", t + 3_660_000, jointWith = 2),
+            )
+        val alone = World.replay(claims.take(2)).effects.getValue(2)
+        assertEquals(5_000.0, alone.stolenM2, 5.0)
+        val w = World.replay(claims)
+        val a = w.effects.getValue(2)
+        assertEquals(0.0, a.stolenM2)
+        assertEquals(emptyMap(), a.stolenFrom)
+        assertEquals(5_000.0, a.takenFrom.getValue("b"), 5.0, "b is still told")
+        assertEquals(0.0, rows(w, dec, t + 7_200_000).getValue("a").breakdown.stealBonus)
+        // Disputed, a's run pays for it again
+        val void = LinkEventDto(1, LinkEvents.VOID, 3, null, "a", t + 7_200_000)
+        val disputed = World.replay(claims, listOf(void)).effects.getValue(2)
+        assertEquals(5_000.0, disputed.stolenM2, 5.0)
+    }
+
+    @Test
+    fun aLaterJoinerTakesAwayTheBonusAMembersOwnPartGotForTheirLand() {
+        val t = ms("2026-12-10T08:00:00Z")
+        val claims =
+            listOf(
+                claim(1, "c", t, xM = 150.0),
+                claim(2, "a", t + 3_600_000),
+                // b ran with a, and b's own part took 50 m x 100 m of c's land
+                claim(3, "b", t + 3_660_000, sideM = 200.0, jointWith = 2),
+                // c ran with them too
+                claim(4, "c", t + 3_720_000, jointWith = 2),
+            )
+        val before = World.replay(claims.take(3)).effects.getValue(3)
+        assertEquals(5_000.0, before.stolenM2, 5.0)
+        val w = World.replay(claims)
+        assertEquals(0.0, w.effects.getValue(3).stolenM2)
+        assertEquals(0.0, rows(w, dec, t + 7_200_000).getValue("b").breakdown.stealBonus)
     }
 
     @Test

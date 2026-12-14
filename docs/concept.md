@@ -578,8 +578,12 @@ Web milestones:
     or group goes to the claim (for a joint run, to its shared land, as do
     strips of a runner's own extra land under 30 m next to it), and land of other
     players left narrower than 20 m goes to the claim too. Only strips the
-    claim makes move: land that was already that narrow before stays with
-    its holder. Moved land counts as taken (rule 32) and is fresh for aging
+    claim makes move: land of other players that was already that narrow
+    before stays with its holder. Own land of the runner or group that the
+    claim cuts down to a piece of its own, narrower than 30 m everywhere and
+    mostly within 30 m of the claim, goes to it whole, even if it was that
+    narrow before. Specks under 1 m² of other players' land left beside a
+    claim go to it too but pay no steal bonus. Moved land counts as taken (rule 32) and is fresh for aging
     (rule 30), and it is shown and scored like the rest of the claim.
 
 Phone and server count aging, both bonuses and the strips with

@@ -1,5 +1,6 @@
 package de.gebites.core.geo
 
+import org.locationtech.jts.geom.Envelope
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -36,7 +37,16 @@ class ThinStripsGoldenTest {
         assertTrue(made.area > 2_000.0 && made.area < 4_000.0, "${made.area}")
     }
 
+    @Test
+    fun oneCrumbLiesWithinTheGapAndTheThinPartsAreNarrow() {
+        assertEquals(listOf(true, false), ThinStripsGolden.crumbsWithinGap())
+        val land = ThinStripsGolden.land()
+        assertEquals(false, ThinStrips.narrow(land, OWN_STRIP_HALF_WIDTH_M))
+        val arm = ThinStrips.intersection(land, ThinStrips.FACTORY.toGeometry(Envelope(163.0, 179.0, -61.0, -5.0)))
+        assertEquals(true, ThinStrips.narrow(arm, OWN_STRIP_HALF_WIDTH_M))
+    }
+
     private companion object {
-        const val GOLDEN = "8de8ac88d489ebe9c70f1ea3d180da30c08754d9cf3d9d095f089be2c7bc99bf"
+        const val GOLDEN = "1f1de4851e7c30f39abcb922eae8f4c17de5e0b91d87b7b71d674aa3c5332a7d"
     }
 }

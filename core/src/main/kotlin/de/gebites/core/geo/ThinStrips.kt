@@ -23,6 +23,12 @@ const val RIVAL_STRIP_HALF_WIDTH_M = 10.0
 const val STRIP_NEAR_M = 30.0
 
 /**
+ * How far from a claim's land (on the metric grid) a crumb of other players' land under a square metre still goes to
+ * it: the gap snap rounding leaves between them.
+ */
+const val CRUMB_GAP_M = 0.1
+
+/**
  * How far from a claim an opening looks to see what is thin within [STRIP_NEAR_M] of it: twice the widest half width
  * further, and a metre to spare.
  */
@@ -93,6 +99,20 @@ object ThinStrips {
     }
 
     /**
+     * Whether [land] (in metres) is narrower than twice [halfWidthM] everywhere: nothing is left of it shrunk by
+     * [halfWidthM]. Null when the buffer fails.
+     */
+    fun narrow(
+        land: MultiPolygon,
+        halfWidthM: Double,
+    ): Boolean? =
+        try {
+            land.isEmpty || buffer(land, -halfWidthM, BufferParameters.JOIN_BEVEL).isEmpty
+        } catch (e: RuntimeException) {
+            null
+        }
+
+    /**
      * What a claim made thin: the parts of [after] narrower than twice [halfWidthM] that were not in [before] (all in
      * metres), within [near], grown by [SLACK_M] (cut it from the land). Both are cut to [reach] first, which must hold
      * all within twice the half width (and a bit) of [near]: an opening looks no further, so the result is the same as
@@ -134,6 +154,15 @@ object ThinStrips {
             buffer(g, distanceM, BufferParameters.JOIN_MITRE),
             buffer(g, 2 * distanceM, BufferParameters.JOIN_BEVEL),
         )
+    }
+
+    /** Whether [a] and [b] (in metres) share any area on the grid. */
+    fun meets(
+        a: MultiPolygon,
+        b: MultiPolygon,
+    ): Boolean {
+        if (a.isEmpty || b.isEmpty || !a.envelopeInternal.intersects(b.envelopeInternal)) return false
+        return !intersection(a, b).isEmpty
     }
 
     /** How much of [part] lies within [BORDER_M] of [strip] (both in metres): a measure of their common border. */

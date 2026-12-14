@@ -147,6 +147,124 @@ class ThinStripsTest {
     }
 
     @Test
+    fun ownLandTheClaimLeavesAsANarrowPieceGoesToItEvenIfNarrowBefore() {
+        // a's old loop was 15 m wide; a's new one covers 5 m of it and leaves a 10 m piece on its own
+        val old = rect(0.0, 0.0, 200.0, 15.0)
+        val new = rect(0.0, 10.0, 200.0, 120.0)
+        val w = World.replay(listOf(claim(1, "a", old), claim(2, "a", new)))
+        near(0.0, w.piece(1, "a"))
+        near(200.0 * 120.0, w.piece(2, "a"))
+        // Another player's land as narrow before stays theirs
+        val rival = World.replay(listOf(claim(1, "b", old), claim(2, "a", new)))
+        near(200.0 * 10.0, rival.area("b"))
+    }
+
+    @Test
+    fun aNarrowLeftoverGoesWholeThoughOnlyPartOfItIsANewStrip() {
+        // a's 40 m block with a 20 m x 60 m stem; a's new loop covers the block's right half. The 20 m x 100 m left
+        // goes whole, the stem as narrow before included
+        val old = shape(rect(0.0, 0.0, 40.0, 40.0), rect(0.0, -60.0, 20.0, 0.0))
+        val w = World.replay(listOf(claim(1, "a", old), claim(2, "a", rect(20.0, 0.0, 120.0, 100.0))))
+        near(0.0, w.piece(1, "a"))
+        near(10_000.0 + 2_000.0, w.piece(2, "a"))
+    }
+
+    @Test
+    fun crumbsOfOtherPlayersLandBesideTheClaimGoToItAndPayNothing() {
+        // a's land and a 0.5 m² speck of it 5 cm off b's loop; c's speck there too, of land b does not touch
+        val loop = rect(0.0, 0.0, 100.0, 100.0)
+        val aSpeck = rect(100.05, 50.0, 100.55, 51.0)
+        val cSpeck = rect(100.05, 20.0, 100.55, 21.0)
+        // d's speck 20 cm off stays d's
+        val dSpeck = rect(100.2, 80.0, 100.7, 81.0)
+        val claims = listOf(claim(1, "a", shape(loop, aSpeck)), claim(2, "c", cSpeck), claim(3, "d", dSpeck))
+        val w = World.replay(claims + claim(4, "b", loop))
+        assertNull(w.territory.byOwner[OwnerSet.solo("a")])
+        assertNull(w.territory.byOwner[OwnerSet.solo("c")])
+        assertEquals(Areas.m2(dSpeck), w.area("d"), 1e-6)
+        val all = Areas.m2(loop) + Areas.m2(aSpeck) + Areas.m2(cSpeck)
+        assertEquals(all, w.piece(4, "b"), 1e-6)
+        val e = w.effects.getValue(4)
+        assertEquals(Areas.m2(loop), e.stolenM2, 1e-6, "the specks pay nothing")
+        assertEquals(all, e.claimM2, 1e-6)
+    }
+
+    @Test
+    fun aCrumbWithinTheGapOfBothPartsGoesToTheSharedOne() {
+        // x's speck 5 cm above the border between the shared land and b's own part
+        val loop = rect(0.0, 0.0, 100.0, 100.0)
+        val speck = rect(99.6, 100.05, 100.4, 100.55)
+        val claims = listOf(claim(1, "a", loop), claim(2, "x", speck))
+        val w = World.replay(claims + claim(3, "b", rect(0.0, 0.0, 200.0, 100.0), jointWith = 1))
+        assertNull(w.territory.byOwner[OwnerSet.solo("x")])
+        assertEquals(Areas.m2(loop) + Areas.m2(speck), w.area("a", "b"), 1e-6)
+        assertEquals(Areas.m2(rect(100.0, 0.0, 200.0, 100.0)), w.area("b"), 1e-6)
+    }
+
+    @Test
+    fun outsiderLandAcrossTheSharedAndOwnPartsIsTakenOnce() {
+        // x's land runs across the border of a's loop, with a 0.5 m² speck just outside it; b's loop with a takes in
+        // all of it, the speck in b's own part
+        val speck = rect(200.0, 60.0, 200.5, 61.0)
+        val a = claim(1, "a", rect(0.0, 0.0, 200.0, 100.0))
+        val x = claim(2, "x", shape(rect(150.0, -50.0, 250.0, 50.0), speck))
+        val loop = rect(0.0, 0.0, 300.0, 100.0)
+        val w = World.replay(listOf(a, x, claim(3, "b", loop, jointWith = 1)))
+        val e = w.effects.getValue(3)
+        assertEquals(Areas.m2(rect(0.0, 0.0, 200.0, 100.0)), w.area("a", "b"), 1e-6)
+        assertEquals(Areas.m2(rect(200.0, 0.0, 300.0, 100.0)), w.area("b"), 1e-6)
+        assertEquals(Areas.m2(loop), e.claimM2, 1e-6)
+        assertEquals(Areas.m2(rect(150.0, 0.0, 250.0, 50.0)) + Areas.m2(speck), e.takenFrom.getValue("x"), 1e-6)
+        assertEquals(Areas.m2(rect(150.0, -50.0, 250.0, 0.0)), w.area("x"), 1e-6)
+    }
+
+    @Test
+    fun theFirstRunnersNarrowSpurIsSharedButALongArmStays() {
+        val block = rect(0.0, 0.0, 200.0, 100.0)
+        // a's loop has a 20 m wide spur the loop b ran with a leaves out: GPS, shared
+        val spur = shape(block, rect(200.0, 40.0, 240.0, 60.0))
+        val shared = World.replay(listOf(claim(1, "a", spur), claim(2, "b", block, 1)))
+        near(20_800.0, shared.area("a", "b"))
+        near(0.0, shared.area("a"))
+        // A 100 m long arm is a way a ran alone, narrow before too: it stays a's but for its base
+        val arm = shape(block, rect(200.0, 40.0, 300.0, 60.0))
+        val kept = World.replay(listOf(claim(1, "a", arm), claim(2, "b", block, 1)))
+        assertTrue(kept.area("a") > 1_700.0, "${kept.area("a")}")
+    }
+
+    @Test
+    fun aJointRunsLongThinArmStaysItsRunnersOwnBeyond30m() {
+        val a = claim(1, "a", rect(0.0, 0.0, 200.0, 100.0))
+        val arm = shape(rect(0.0, 0.0, 200.0, 100.0), rect(200.0, 40.0, 300.0, 60.0))
+        val w = World.replay(listOf(a, claim(2, "b", arm, 1)))
+        // The first 30 m of b's 20 m wide arm are shared as a strip next to the shared land; the rest is b's way
+        near(70.0 * 20.0, w.area("b"))
+        near(20_000.0 + 30.0 * 20.0, w.area("a", "b"))
+    }
+
+    @Test
+    fun aJointRunnersNarrowPieceAcrossARoadStaysTheirOwn() {
+        // b's loop also takes in a 20 m x 40 m piece 10 m off the shared land, not touching it
+        val a = claim(1, "a", rect(0.0, 0.0, 200.0, 100.0))
+        val loop = shape(rect(0.0, 0.0, 200.0, 100.0), rect(210.0, 30.0, 230.0, 70.0))
+        val w = World.replay(listOf(a, claim(2, "b", loop, 1)))
+        near(800.0, w.area("b"))
+        near(20_000.0, w.area("a", "b"))
+    }
+
+    @Test
+    fun aCrumbOfOtherPlayersLandTheClaimLeavesGoesToIt() {
+        // b's loop leaves a 0.5 m x 1 m hole of a's land
+        val a = claim(1, "a", rect(0.0, 0.0, 100.0, 100.0))
+        val loop = Geo.difference(rect(-10.0, -10.0, 110.0, 110.0), rect(50.0, 50.0, 50.5, 51.0))
+        val w = World.replay(listOf(a, claim(2, "b", loop)))
+        near(0.0, w.area("a"))
+        assertNull(w.territory.byOwner[OwnerSet.solo("a")])
+        near(120.0 * 120.0, w.piece(2, "b"))
+        near(10_000.0, w.effects.getValue(2).takenFrom["a"])
+    }
+
+    @Test
     fun aJointRunsOwnThinExtraLandIsShared() {
         val a = claim(1, "a", rect(0.0, 0.0, 200.0, 100.0))
         // b's loop overlaps a's but for 20 m: GPS, not a detour
