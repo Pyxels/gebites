@@ -588,7 +588,7 @@ private fun ShowOnMap(
 }
 
 /**
- * "115 ha of your land earn only 75 % from Jan 7." in bold in [lead], then what to do about it; a later step "115 ha
+ * "115 ha of your land drop to 75 % on Jan 7." in bold in [lead], then what to do about it; a later step "115 ha
  * of your land drop to 50 % on Feb 6.".
  */
 @Composable
@@ -601,7 +601,7 @@ private fun agingText(
     withStyle(SpanStyle(fontWeight = FontWeight.W900, color = lead)) {
         append(
             stringResource(
-                if (first) R.string.aging_first else R.string.aging_later,
+                R.string.aging_step,
                 formatHa(step.m2),
                 step.percent,
                 formatShortDay(step.atMs, nowMs),
@@ -823,7 +823,7 @@ private fun AgingChip(
     val day = formatShortDay(step.atMs, nowMs)
     val spoken =
         stringResource(
-            if (step.percent == AGING_FIRST_STEP) R.string.aging_first else R.string.aging_later,
+            R.string.aging_step,
             formatHa(step.m2),
             step.percent,
             day,

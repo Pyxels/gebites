@@ -83,8 +83,7 @@
     <string name="recap_open_last_day">%1$s ends today. One loop puts you on the board; its land keeps scoring in %2$s.</string>
     <string name="recap_start_run">Start a run</string>
     <string name="recap_next_for_land">Next for your land</string>
-    <string name="aging_first">%1$s ha of your land earn only %2$d %% from %3$s.</string>
-    <string name="aging_later">%1$s ha of your land drop to %2$d %% on %3$s.</string>
+    <string name="aging_step">%1$s ha of your land drop to %2$d %% on %3$s.</string>
     <string name="aging_chip">%1$s ha → %2$d %% on %3$s</string>
     <string name="aging_keep">Run a loop around them again to keep full points.</string>
     <string name="aging_back">Run a loop around them again to get back to full points.</string>
@@ -580,7 +579,7 @@
 
     <!-- Aging and the bonuses (rules 30 to 32): the land story, a run's facts and a leaderboard row folded open -->
     <string name="effect_aged">−%1$d %% aged</string>
-    <string name="effect_aged_next">−%1$d %% from %2$s</string>
+    <string name="effect_aged_next">−%1$d %% on %2$s</string>
     <string name="effect_group">+%1$d %% group</string>
     <plurals name="effect_runners">
         <item quantity="one">%1$d runner</item>

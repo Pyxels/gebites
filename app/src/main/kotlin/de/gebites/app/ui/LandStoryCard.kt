@@ -190,7 +190,7 @@ private val RunRowShape = RoundedCornerShape(8.dp)
 
 /**
  * What the land earns (rules 30 to 32), as one row of chips with their detail in small grey: "−25 % aged" with
- * "−50 % from Feb 5", "+10 % group" with "3 runners", and "+12 steal"; nothing when there is nothing to say.
+ * "−50 % on Feb 5", "+10 % group" with "3 runners", and "+12 steal"; nothing when there is nothing to say.
  */
 @Composable
 private fun EarningLines(story: LandStoryUi) {

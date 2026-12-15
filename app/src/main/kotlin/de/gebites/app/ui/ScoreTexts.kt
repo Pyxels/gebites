@@ -73,9 +73,9 @@ data class EffectUi(
 )
 
 /**
- * Land's age as a chip (rule 30): what aging takes, "−25 % aged" (it earns 75 %), with the next step, "−50 % from
+ * Land's age as a chip (rule 30): what aging takes, "−25 % aged" (it earns 75 %), with the next step, "−50 % on
  * Feb 5"; at the floor no next step. Fresh land, earning in full, has no chip, only the first step in grey,
- * "−25 % from Feb 5". In history ([shownMs], the time shown) a next step before that time is left out; null when
+ * "−25 % on Feb 5". In history ([shownMs], the time shown) a next step before that time is left out; null when
  * there is then nothing to say.
  */
 fun agingEffect(

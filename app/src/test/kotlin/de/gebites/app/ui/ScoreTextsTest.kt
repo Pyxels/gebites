@@ -86,7 +86,7 @@ class ScoreTextsTest {
     fun agingSaysWhatItTakesAndTheNextStep() {
         val now = at("2027-01-20T12:00")
         val aged = AgingState(75, at("2027-01-06T09:30"), 50, at("2027-02-05T09:30"))
-        assertEquals(EffectUi(Effect.AGING, "−25 % aged", "−50 % from Feb 5"), agingEffect(s, aged, now, berlin))
+        assertEquals(EffectUi(Effect.AGING, "−25 % aged", "−50 % on Feb 5"), agingEffect(s, aged, now, berlin))
         // At the floor there is no next step
         val floor = AgingState(10, at("2027-03-07T09:30"), null, null)
         assertEquals(EffectUi(Effect.AGING, "−90 % aged"), agingEffect(s, floor, now, berlin))
@@ -94,10 +94,10 @@ class ScoreTextsTest {
         val shown = at("2027-02-10T12:00")
         assertEquals(EffectUi(Effect.AGING, "−25 % aged"), agingEffect(s, aged, now, berlin, shownMs = shown))
         val before = at("2027-02-01T12:00")
-        assertEquals("−50 % from Feb 5", agingEffect(s, aged, now, berlin, shownMs = before)?.detail)
+        assertEquals("−50 % on Feb 5", agingEffect(s, aged, now, berlin, shownMs = before)?.detail)
         // Fresh land earns in full: no chip, only when aging begins
         val fresh = AgingState(100, at("2027-01-18T09:30"), 75, at("2027-02-17T09:30"))
-        assertEquals(EffectUi(Effect.AGING, null, "−25 % from Feb 17"), agingEffect(s, fresh, now, berlin))
+        assertEquals(EffectUi(Effect.AGING, null, "−25 % on Feb 17"), agingEffect(s, fresh, now, berlin))
         // In history past that: nothing to say
         assertNull(agingEffect(s, fresh, now, berlin, shownMs = at("2027-02-20T12:00")))
     }

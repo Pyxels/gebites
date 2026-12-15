@@ -207,7 +207,7 @@ class LandStoryTest {
         val now = start + step + MS_PER_MINUTE
         val bobs = story(claims, atMs = now)!!
         // Fresh: it earns in full, no chip, only when aging begins
-        assertEquals(EffectUi(Effect.AGING, null, "−25 % from Mar 16"), agingEffect(texts, bobs.aging!!, now, berlin))
+        assertEquals(EffectUi(Effect.AGING, null, "−25 % on Mar 16"), agingEffect(texts, bobs.aging!!, now, berlin))
         assertNull(groupEffect(texts, bobs.groupBonusPercent, bobs.runners))
         // 0.5 points per hectare of my 4 ha square
         assertEquals(2.0, bobs.stealPoints, 0.05)
@@ -216,7 +216,7 @@ class LandStoryTest {
         // My own land a step old, not taken from anybody
         val mine = story(claims.take(1), atMs = now)!!
         assertEquals(
-            EffectUi(Effect.AGING, "−25 % aged", "−50 % from Mar 16"),
+            EffectUi(Effect.AGING, "−25 % aged", "−50 % on Mar 16"),
             agingEffect(texts, mine.aging!!, now, berlin),
         )
         assertNull(stealEffect(texts, mine.stealPoints))
