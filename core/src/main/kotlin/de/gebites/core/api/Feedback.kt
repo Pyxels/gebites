@@ -17,7 +17,10 @@ enum class FeedbackKind {
     Other,
 }
 
-/** The phone and app state at the moment the player tapped Feedback. */
+/**
+ * The phone and app state at the moment the player tapped Feedback. The web app ([client] "web") has no version code,
+ * SDK or manufacturer (0 and ""), says its browser ("Firefox on Linux") as [model] and its window as the screen.
+ */
 @Serializable
 data class FeedbackDiagnostics(
     val appVersion: String,
@@ -31,7 +34,7 @@ data class FeedbackDiagnostics(
     val fontScale: Float,
     val locale: String,
     val zone: String,
-    /** map, run, summary, standings, import, my-runs or first-start. */
+    /** map, run, summary, standings, import, my-runs or first-start (the web app: also run-detail, settings, ...). */
     val screen: String,
     /**
      * ok, unauthorized, or failed with its class: failed-network, failed-server, failed-refused or failed-unexpected
@@ -51,6 +54,10 @@ data class FeedbackDiagnostics(
     val mapInPicture: Boolean? = null,
     /** The Garmin import: "off", or "on, status=..." (never the key). Absent from older apps. */
     val garmin: String? = null,
+    /** "web" from the web app; absent from the Android app. */
+    val client: String? = null,
+    /** The browser's user agent (web app only). */
+    val userAgent: String? = null,
 )
 
 /** One line of the trail: what happened at [atMs], in fixed words (never typed text). */
@@ -60,10 +67,13 @@ data class FeedbackTrailLine(
     val what: String,
 )
 
-/** A run attached to a report: the one being recorded or paused, or the newest saved one. */
+/**
+ * A run attached to a report: the one being recorded or paused, or the newest saved one; from the web app the run
+ * whose detail is open, or my newest run on the server.
+ */
 @Serializable
 data class FeedbackRun(
-    /** recording, paused or saved. */
+    /** recording, paused or saved; from the web app viewed (the run detail open) or last (my newest run). */
     val source: String,
     val runId: String,
     val startedAtMs: Long,
