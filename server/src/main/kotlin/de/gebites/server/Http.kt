@@ -36,6 +36,10 @@ import de.gebites.core.api.PolarConnectRequest
 import de.gebites.core.api.PolarErrors
 import de.gebites.core.api.PolarReturn
 import de.gebites.core.api.PolarStateDto
+import de.gebites.core.api.PushErrors
+import de.gebites.core.api.PushKeyDto
+import de.gebites.core.api.PushSubscriptionDto
+import de.gebites.core.api.PushUnsubscribeDto
 import de.gebites.core.api.RegisterRequest
 import de.gebites.core.api.RegisterResponse
 import de.gebites.core.api.RunDetailDto
@@ -61,8 +65,10 @@ import io.ktor.server.response.respond
 import io.ktor.server.response.respondFile
 import io.ktor.server.response.respondText
 import io.ktor.server.routing.Route
+import io.ktor.server.routing.delete
 import io.ktor.server.routing.get
 import io.ktor.server.routing.post
+import io.ktor.server.routing.put
 import io.ktor.server.routing.route
 import io.ktor.server.routing.routing
 import io.ktor.utils.io.readRemaining
@@ -84,7 +90,8 @@ private val log = LoggerFactory.getLogger("de.gebites.server.Http")
  * `POST /api/v1/feedback` exists only with a [feedback] store. `GET /api/v1/version` (public) answers [version].
  * With a [webDir], the web app's files are served at `/` too (see [webApp]). `/api/v1/me/garmin` exists only with
  * [garmin] (which says itself whether the host offers it), `/api/v1/me/polar` only with [polar] (the same), and its
- * public callback and webhook only when the host offers Polar.
+ * public callback and webhook only when the host offers Polar. `/api/v1/push` answers `push_off` without [push] or
+ * when it is off.
  */
 fun Application.module(
     service: GameService,
@@ -94,6 +101,7 @@ fun Application.module(
     webDir: File? = null,
     garmin: GarminService? = null,
     polar: PolarService? = null,
+    push: PushService? = null,
 ) {
     routing {
         webDir?.let { webApp(it) }
@@ -276,8 +284,13 @@ fun Application.module(
             route("/view") {
                 get("/map") {
                     call.tagged(MapViewDto.serializer()) { known ->
-                        val player = call.requirePlayer(service)
-                        blocking { service.mapView(player, known) }
+                        val caller = call.requireCaller(service)
+                        // The web app polls the map only while it is on screen: no pushes to this device of what it
+                        // shows then
+                        blocking {
+                            push?.mapViewed(caller)
+                            service.mapView(caller.player, known)
+                        }
                     }
                 }
                 get("/me") {
@@ -340,6 +353,7 @@ fun Application.module(
                     }
                 }
             }
+            push(service, push)
             if (garmin != null) garmin(service, garmin)
             if (polar != null) polar(service, polar)
             // The GPX file as the body, of any content type; `?again=true` imports a deleted file again
@@ -502,6 +516,38 @@ private fun Route.polar(
         call.respond(HttpStatusCode.fromValue(status))
     }
 }
+
+/** Web Push for the web app, see [PushService] and `PushDto`; [push] null answers as when it is off. */
+private fun Route.push(
+    service: GameService,
+    push: PushService?,
+) {
+    route("/push") {
+        // Public: the browser needs it before it subscribes
+        get("/key") {
+            call.api(PushKeyDto.serializer()) { push?.publicKey() ?: throw pushOff() }
+        }
+        put("/subscription") {
+            call.answer {
+                val caller = call.requireCaller(service)
+                if (push == null || !push.enabled) throw pushOff()
+                val req = call.decode(PushSubscriptionDto.serializer(), ApiLimits.MAX_SMALL_BYTES)
+                blocking { push.subscribe(caller, req) }
+                HttpStatusCode.NoContent to null
+            }
+        }
+        delete("/subscription") {
+            call.answer {
+                val caller = call.requireCaller(service)
+                val req = call.decode(PushUnsubscribeDto.serializer(), ApiLimits.MAX_SMALL_BYTES)
+                if (push != null) blocking { push.unsubscribe(caller, req) }
+                HttpStatusCode.NoContent to null
+            }
+        }
+    }
+}
+
+private fun pushOff(): Nothing = throw ApiException(404, PushErrors.OFF, "This server does not push")
 
 /** The largest Polar notice taken. */
 private const val MAX_POLAR_NOTICE_BYTES = 16 * 1024

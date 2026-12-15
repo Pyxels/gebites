@@ -50,8 +50,9 @@ in
       services.gebites = {
         enable = true;
         inviteCodeFile = "/etc/gebites-invite";
-        # Polar as without a public address: no webhook set up, so nothing reaches out to Polar in the test
-        publicUrl = "http://127.0.0.1:8473";
+        # Polar as without a public address: no webhook set up, so nothing reaches out to Polar in the test. https,
+        # so the server pushes (nothing in the test goes to this address)
+        publicUrl = "https://gebites.test";
         polar = {
           clientId = "vm-test-client";
           clientSecretFile = "/etc/gebites-polar-client";
@@ -113,7 +114,7 @@ in
           url = json.loads(connect)["authorizationUrl"]
           assert url.startswith("https://flow.polar.com/oauth2/authorization?"), url
           assert "client_id=vm-test-client" in url, url
-          assert "redirect_uri=http%3A%2F%2F127.0.0.1%3A8473%2Fapi%2Fv1%2Fpolar%2Fcallback" in url, url
+          assert "redirect_uri=https%3A%2F%2Fgebites.test%2Fapi%2Fv1%2Fpolar%2Fcallback" in url, url
           # An unknown state sends the browser back to the web app
           headers = machine.succeed(f"curl -s -D - -o /dev/null '{api}/polar/callback?code=bogus&state=bogus'")
           assert headers.startswith("HTTP/1.1 302"), headers
@@ -133,9 +134,15 @@ in
           assert deliver(good) == "200"
           tables = as_server("${pkgs.sqlite}/bin/sqlite3 /var/lib/gebites/gebites.db .tables")
           assert "polar_links" in tables, tables
-          machine.succeed("journalctl -u gebites | grep -q 'polar=on, publicUrl=http://127.0.0.1:8473, webhook=false'")
+          machine.succeed("journalctl -u gebites | grep -q 'polar=on, publicUrl=https://gebites.test, webhook=false'")
           for secret in ["${clientSecret}", "${sealSecret}", "${webhookSecret}"]:
               machine.fail(f"journalctl -u gebites | grep -q {secret}")
+
+      with subtest("push"):
+          # On with the https public address: the key the browsers subscribe with
+          key = json.loads(machine.succeed(f"curl -sf {api}/push/key"))["publicKey"]
+          assert len(key) == 87, key
+          machine.succeed("journalctl -u gebites | grep -q 'push=on'")
 
       with subtest("backups rotate"):
           machine.succeed("mkdir -p /var/lib/gebites/feedback/2026-12-07-r1 /var/lib/gebites/feedback/.tmp-r2")

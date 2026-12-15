@@ -31,6 +31,71 @@ sealed interface FetchResult {
     ) : FetchResult
 }
 
+/**
+ * A run a background check of player [playerId]'s [source] (`garmin`, `polar`) fetched by itself, for the pushes:
+ * imported as [runId] with [claimM2] of land (null without), or skipped ([skipped], one of [FetchOutcomes.SKIPPED],
+ * with [kmh]) and importable by hand until [untilMs]. Activity [key] at the source; [distanceM] of the run.
+ */
+data class FetchNotice(
+    val playerId: String,
+    val source: String,
+    val key: String,
+    val distanceM: Double,
+    val runId: String? = null,
+    val claimM2: Double? = null,
+    val skipped: String? = null,
+    val kmh: Int? = null,
+    val untilMs: Long? = null,
+)
+
+/** Told about the runs the background checks fetched by themselves (not on Check now): see [FetchNotice]. */
+fun interface FetchListener {
+    fun fetched(notice: FetchNotice)
+}
+
+/**
+ * The [FetchNotice] of [done], a background check's import of [key] from [source] for [playerId]; null when there is
+ * nothing to tell (no run, or a run the player deleted).
+ */
+fun fetchNotice(
+    playerId: String,
+    source: String,
+    key: String,
+    done: FetchResult,
+): FetchNotice? =
+    when (done) {
+        is FetchResult.No -> {
+            null
+        }
+
+        is FetchResult.Skipped -> {
+            FetchNotice(
+                playerId,
+                source,
+                key,
+                done.run.distanceM,
+                skipped = done.outcome,
+                kmh = done.kmh,
+                untilMs = done.run.endedAtMs + Imports.MAX_AGE_MS,
+            )
+        }
+
+        is FetchResult.Imported -> {
+            if (done.result.deleted) {
+                null
+            } else {
+                FetchNotice(
+                    playerId,
+                    source,
+                    key,
+                    done.run.distanceM,
+                    runId = done.result.runId,
+                    claimM2 = done.result.claimM2.takeIf { it > 0 },
+                )
+            }
+        }
+    }
+
 /** How a seen activity is listed at a moment: its [outcome] then, and until when it can be imported by hand. */
 data class ListedOutcome(
     val outcome: String,

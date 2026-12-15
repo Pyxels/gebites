@@ -133,7 +133,7 @@ services.gebites = {
 | `web.package` | the flake's `web` | The web app's static files |
 | `package` | the flake's `server` | The server package |
 | `garmin.secretFile` | `null` | Switches on [Garmin on the server](#garmin-on-the-server) |
-| `publicUrl` | `null` | The address players reach the server at; needed for Polar |
+| `publicUrl` | `null` | The address players reach the server at; needed for Polar and for notifications in the web app (Web Push) |
 | `polar.*` | off | See [Polar on the server](#polar-on-the-server) |
 | `minAppVersion` | `null` | Oldest app version served, see [App updates](#app-updates) |
 | `maxHeap` | `"512m"` | JVM heap (`-Xmx`) |
@@ -405,7 +405,7 @@ the web app. The server reads its settings from the environment:
 | `GEBITES_TRUSTED_PROXIES` | `127.0.0.1,::1` | Comma or space separated IP addresses; empty trusts none |
 | `GEBITES_WEB_DIR` | | Built web app (`index.html`, `assets`), served at `/`; unset serves the API only |
 | `GEBITES_GARMIN_SECRET_FILE` | | Garmin secret file; else the systemd credential `garmin-secret`; neither keeps Garmin off |
-| `GEBITES_PUBLIC_URL` | | The server's public address (https; http only for 127.0.0.1 or localhost) |
+| `GEBITES_PUBLIC_URL` | | The server's public address (https; http only for 127.0.0.1 or localhost); an https one switches Web Push for the web app on |
 | `GEBITES_POLAR_CLIENT_ID` | | Polar client id; with both Polar secret files and `GEBITES_PUBLIC_URL` switches Polar on |
 | `GEBITES_POLAR_CLIENT_SECRET_FILE` | | Polar client secret file; else the systemd credential `polar-client-secret` |
 | `GEBITES_POLAR_SECRET_FILE` | | Polar seal secret file (32 characters or more); else the systemd credential `polar-secret` |

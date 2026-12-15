@@ -160,7 +160,8 @@ in {
       example = "https://gebites.example.org";
       description = ''
         The address players reach the server at, without a trailing slash: https (http only for 127.0.0.1 or
-        localhost). Polar sends players back to it; required with {option}`services.gebites.polar.clientId`.
+        localhost). Polar sends players back to it; required with {option}`services.gebites.polar.clientId`. With an
+        https one the server also pushes notifications to web apps that turned them on (Web Push).
       '';
     };
 

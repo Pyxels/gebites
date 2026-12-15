@@ -43,6 +43,7 @@ class StoreTest {
             store.insertPlayer(player, token("hash"))
             store.execute("DROP TABLE handovers")
             dropLandmarks(store)
+            dropPush(store)
             dropPolar(store)
             dropGarmin(store)
             dropDevices(store)
@@ -360,6 +361,7 @@ class StoreTest {
             store.execute("ALTER TABLE runs DROP COLUMN deleted_at")
             store.execute("DROP TABLE handovers")
             dropLandmarks(store)
+            dropPush(store)
             dropPolar(store)
             dropGarmin(store)
             dropDevices(store)
@@ -371,6 +373,84 @@ class StoreTest {
             assertEquals(1, store.loadClaims().size)
             store.insertJoinRequest(JoinRequestRow("q1", "p1", 1, "p1", 1, 10, "open"))
             assertEquals("1", store.scalar("SELECT count(*) FROM join_requests"))
+        }
+    }
+
+    /** Back before version 13: no Web Push. */
+    private fun dropPush(store: Store) {
+        store.execute("DROP TABLE push_subscriptions")
+        store.execute("DROP TABLE push_state")
+        store.execute("DROP TABLE server_keys")
+    }
+
+    @Test
+    fun version12IsMigrated() {
+        Store.open(path).use { store ->
+            store.insertPlayer(player, token("hash"))
+            dropPush(store)
+            store.execute("PRAGMA user_version = 12")
+        }
+        Store.open(path).use { store ->
+            assertEquals("${Store.SCHEMA_VERSION}", store.scalar("PRAGMA user_version"))
+            assertEquals(emptyList(), store.loadPushSubscriptions())
+            assertEquals(emptyMap(), store.loadPushStates())
+            assertNull(store.serverKey("vapid"))
+            store.putPushSubscription(PushSubscriptionRow("https://e/1", "p1", "d-hash", "k", "a", 5), 10)
+            assertEquals(listOf("https://e/1"), store.loadPushSubscriptions().map { it.endpoint })
+        }
+        assertTrue(Store.migrationCopy(path, 12).isFile)
+        // The tables as a fresh database makes them
+        val fresh = tmp.root.resolve("fresh.db").path
+        Store.open(fresh).use {}
+
+        fun schema(db: String) =
+            DriverManager.getConnection("jdbc:sqlite:$db").use { c ->
+                c.createStatement().use { st ->
+                    val sql =
+                        "SELECT name, sql FROM sqlite_master WHERE name LIKE 'push%' OR name = 'server_keys' " +
+                            "ORDER BY name"
+                    st.executeQuery(sql).use { rs ->
+                        buildList { while (rs.next()) add(rs.getString(1) to rs.getString(2)) }
+                    }
+                }
+            }
+        assertEquals(schema(fresh), schema(path))
+        assertEquals(4, schema(fresh).count { it.second != null })
+    }
+
+    @Test
+    fun pushSubscriptionsStateAndKeysAreStoredAndGoWithTheDeviceOrPlayer() {
+        Store.open(path).use { store ->
+            store.insertPlayer(player, token("hash"))
+            store.insertToken(token("hash2"))
+
+            fun sub(
+                n: Int,
+                device: String = "d-hash",
+            ) = PushSubscriptionRow("https://fcm.googleapis.com/fcm/send/$n", "p1", device, "k$n", "a$n", n.toLong())
+            (1..4).forEach { store.putPushSubscription(sub(it), 3) }
+            // At most 3: the oldest went
+            assertEquals(listOf(2, 3, 4), store.loadPushSubscriptions().map { it.createdMs.toInt() })
+            // The same endpoint again replaces it
+            store.putPushSubscription(sub(2, "d-hash2").copy(createdMs = 9), 3)
+            assertEquals(listOf(3L, 4L, 9L), store.loadPushSubscriptions().map { it.createdMs })
+            assertFalse("send/3" in store.loadPushSubscriptions().first().toString())
+            assertFalse(store.deletePushSubscription(sub(3).endpoint, "p2"))
+            assertTrue(store.deletePushSubscription(sub(3).endpoint, "p1"))
+            assertFalse(store.deletePushSubscription(sub(3).endpoint))
+            store.putPushState("p1", "{}")
+            assertEquals(mapOf("p1" to "{}"), store.loadPushStates())
+            // Signing the device out removes its subscription
+            store.deleteToken("hash2")
+            assertEquals(listOf(4L), store.loadPushSubscriptions().map { it.createdMs })
+            // Signing the player out removes the rest and the state
+            store.deleteTokens("p1")
+            assertEquals(emptyList(), store.loadPushSubscriptions())
+            assertEquals(emptyMap(), store.loadPushStates())
+            val key = ServerKeyRow("vapid", "s3cret", "pub", 1)
+            assertEquals(key, store.putServerKeyIfAbsent(key))
+            assertEquals(key, store.putServerKeyIfAbsent(key.copy(privateKey = "other")))
+            assertFalse("s3cret" in key.toString())
         }
     }
 
@@ -387,6 +467,7 @@ class StoreTest {
         Store.open(path).use { store ->
             store.insertPlayer(player, token("hash"))
             store.insertRun(run("r1"), null)
+            dropPush(store)
             dropPolar(store)
             store.execute("PRAGMA user_version = 11")
         }
@@ -406,6 +487,7 @@ class StoreTest {
         val fresh = tmp.root.resolve("fresh.db").path
         Store.open(fresh).use {}
         Store.open(path).use { store ->
+            dropPush(store)
             dropPolar(store)
             store.execute("PRAGMA user_version = 11")
         }
@@ -470,6 +552,7 @@ class StoreTest {
     fun version10IsMigrated() {
         Store.open(path).use { store ->
             store.insertPlayer(player, token("hash"))
+            dropPush(store)
             dropPolar(store)
             dropGarmin(store)
             store.execute("PRAGMA user_version = 10")
@@ -526,6 +609,7 @@ class StoreTest {
             store.insertPlayer(player, token("hash"))
             store.insertToken(token("hash2"))
             store.insertPlayer(PlayerRow("p2", "Bob", 1, 2), token("hash3", "p2"))
+            dropPush(store)
             dropPolar(store)
             dropGarmin(store)
             dropDevices(store)
@@ -605,6 +689,7 @@ class StoreTest {
         Store.open(path).use { store ->
             store.insertPlayer(player, token("hash"))
             dropLandmarks(store)
+            dropPush(store)
             dropPolar(store)
             dropGarmin(store)
             dropDevices(store)
@@ -645,6 +730,7 @@ class StoreTest {
             store.execute("ALTER TABLE claims_v8 RENAME TO claims")
             store.execute("UPDATE sqlite_sequence SET seq = 10 WHERE name = 'claims'")
             store.execute("PRAGMA foreign_keys=ON")
+            dropPush(store)
             dropPolar(store)
             dropGarmin(store)
             dropDevices(store)
@@ -725,6 +811,7 @@ class StoreTest {
             store.execute("ALTER TABLE runs DROP COLUMN deleted_at")
             store.execute("DROP TABLE handovers")
             dropLandmarks(store)
+            dropPush(store)
             dropPolar(store)
             dropGarmin(store)
             dropDevices(store)

@@ -212,6 +212,28 @@ class GameService(
     /** Bumped by every change the web app's views show ([mapView], [myView]); part of their ETags. */
     private var viewVersion = 0L
 
+    /**
+     * Told after every change of the game (a run, a deletion, a link event, a join request, a landmark proposal or
+     * vote), under the lock: it must return at once (the pushes only schedule a look, see [PushService]).
+     */
+    @Volatile
+    var onChange: () -> Unit = {}
+
+    /** A change the web app's views show: their tags change, and [onChange] is told. Call under the lock. */
+    private fun bumpView() {
+        viewVersion++
+        changed()
+    }
+
+    /** Tells [onChange], whose failures are logged and never undo a change. */
+    private fun changed() {
+        try {
+            onChange()
+        } catch (e: RuntimeException) {
+            log.error("A change listener failed", e)
+        }
+    }
+
     /** Tells this start of the server from earlier ones, so an ETag from before a restart never matches. */
     private val bootId = newToken()
 
@@ -379,7 +401,7 @@ class GameService(
             }
             players[row.id] = row
             byTokenHash[tokenRow.tokenHash] = tokenRow
-            viewVersion++
+            bumpView()
             log.info("Registered {} with colour {}", row.name, row.colorIndex)
             RegisterResponse(row.toDto(), token)
         }
@@ -450,7 +472,7 @@ class GameService(
             if (current.colorIndex != colorIndex) {
                 store.updateColor(current.id, colorIndex)
                 players[current.id] = current.copy(colorIndex = colorIndex)
-                viewVersion++
+                bumpView()
                 log.info("{} changed colour to {}", current.name, colorIndex)
             }
             players.getValue(current.id).toDto()
@@ -695,7 +717,7 @@ class GameService(
                 )
             val claimInsert = coords?.let { ClaimInsert(now, encode(it), joint?.root, joint?.kind) }
             val seq = store.insertRun(run, claimInsert)
-            viewVersion++
+            bumpView()
             if (seq != null) tracks[req.id] = track
             val result =
                 if (seq == null || coords == null) {
@@ -865,7 +887,7 @@ class GameService(
             }
             tracks.remove(runId)
             trackLinesByRun.remove(runId)
-            viewVersion++
+            bumpView()
             log.info("{} deleted run {} (claim {}, closing claim {})", player.name, runId, own?.seq, closing?.seq)
             DeleteRunResult(runId, now, own?.seq, closing?.seq)
         }
@@ -931,7 +953,7 @@ class GameService(
                 checkNotNull(world.apply(dto)) { "new closing claim $seq is retracted" }
                 claims += dto
                 closeByRun[runId] = dto
-                viewVersion++
+                bumpView()
             } catch (t: Throwable) {
                 // Committed but not in memory: only a restart (replay) brings the two together again
                 log.error("Closing claim {} is stored but could not be applied; stopping", seq, t)
@@ -1054,7 +1076,7 @@ class GameService(
             }
         links += events
         world = next
-        viewVersion++
+        bumpView()
         return events
     }
 
@@ -1106,6 +1128,7 @@ class GameService(
                 )
             store.insertJoinRequest(row)
             requests[row.id] = row
+            changed()
             log.info("{} proposed to join claims {} and {}", player.name, fromSeq, toSeq)
             row.toDto()
         }
@@ -1242,7 +1265,7 @@ class GameService(
             val row = LandmarkDto(req.id, name, req.icon, req.lon, req.lat, player.id, now)
             store.insertLandmark(row)
             landmarks[row.id] = row
-            viewVersion++
+            bumpView()
             log.info("{} proposed landmark {} ({})", player.name, row.id, row.icon)
             row.stateAt(now)
         }
@@ -1295,7 +1318,7 @@ class GameService(
                 log.info("Landmark {} approved by {}'s vote", id, player.name)
             }
             landmarks[id] = next
-            viewVersion++
+            bumpView()
             next.stateAt(now)
         }
 
@@ -2024,6 +2047,13 @@ class GameService(
 
     /** The player [id], null when unknown. */
     fun player(id: String): PlayerRow? = lock.withLock { players[id] }
+
+    /** The seq of the last claim and of the last link event, 0 for none: where pushes start from ([PushService]). */
+    fun logMarks(): Pair<Long, Long> =
+        lock.withLock { (claims.lastOrNull()?.seq ?: 0L) to (links.lastOrNull()?.seq ?: 0L) }
+
+    /** The log replayed as the stories read it ([storyState]), for the pushes; outside the lock, cached. */
+    fun claimState(): ClaimState = storyState()
 
     /** Player [playerId]'s runs on the server, not deleted, without their tracks (for the duplicate check). */
     fun liveRuns(playerId: String): List<RunInfo> =

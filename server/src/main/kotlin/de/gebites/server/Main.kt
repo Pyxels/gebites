@@ -52,6 +52,7 @@ fun main(args: Array<String>) {
     val feedback = FeedbackStore(File(config.feedbackDir))
     val garmin = GarminService(service, config.garminSecret)
     val polar = PolarService(service, config.polar)
+    val push = PushService(service, config.pushContact)
     val server =
         embeddedServer(CIO, host = config.host, port = config.port) {
             module(
@@ -62,20 +63,24 @@ fun main(args: Array<String>) {
                 config.webDir?.let(::File),
                 garmin,
                 polar,
+                push,
             )
         }
-    // Stop serving first, then the Garmin and Polar checks, then close the database (SQLite checkpoints the WAL)
+    // Stop serving first, then the Garmin and Polar checks and the pushes, then close the database (SQLite checkpoints
+    // the WAL)
     Runtime.getRuntime().addShutdownHook(
         Thread {
             server.stop(gracePeriodMillis = 1_000, timeoutMillis = 5_000)
             garmin.close()
             polar.close()
+            push.close()
             service.close()
             lock.close()
         },
     )
     garmin.start()
     polar.start()
+    push.start(garmin, polar)
     server.start(wait = true)
 }
 

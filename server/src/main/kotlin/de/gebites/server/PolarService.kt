@@ -159,6 +159,16 @@ class PolarService(
     private val pending = ConcurrentHashMap<String, PendingConnect>()
     private val random = SecureRandom()
     private val fetched = FetchedImport(game)
+
+    /** Told about the runs the background checks import or skip by themselves (the pushes); not on Check now. */
+    @Volatile
+    var listener: FetchListener? = null
+
+    /**
+     * Players who pressed Check now since their last check began: what the next check fetches is on their screen, not
+     * pushed. Taken by that check as it begins, and dropped with a request that goes unchecked.
+     */
+    private val byHand: MutableSet<String> = ConcurrentHashMap.newKeySet()
     private val unknownSports: MutableSet<String> = ConcurrentHashMap.newKeySet()
 
     /** Held while a callback looks for another player's link to the same Polar account and stores its own. */
@@ -360,8 +370,10 @@ class PolarService(
             if (last != null && now - last in 0 until PolarChecks.CHECK_NOW_MIN_GAP_MS) {
                 throw ApiException(429, PolarErrors.TOO_SOON, "Polar was checked a moment ago")
             }
-            if (!state.stopped && !waiting(state, now) && !loop.requested.containsKey(player.id)) {
-                loop.request(player.id, now)
+            if (!state.stopped && !waiting(state, now)) {
+                // Also onto a check asked for already: whatever asked for it, its result is on screen now
+                byHand += player.id
+                if (!loop.requested.containsKey(player.id)) loop.request(player.id, now)
             }
         }
         if (!links.containsKey(player.id)) throw notConnected()
@@ -376,6 +388,7 @@ class PolarService(
         val link =
             loop.serving(player.id) {
                 loop.requested.remove(player.id)
+                byHand.remove(player.id)
                 links.remove(player.id)?.also {
                     game.withStore { store -> store.deletePolarLink(player.id) }
                     log.info("{} disconnected Polar", player.name)
@@ -628,6 +641,7 @@ class PolarService(
             if (player == null) {
                 links.remove(id)
                 loop.requested.remove(id)
+                byHand.remove(id)
                 log.warn("Dropped the Polar checks of unknown player {}", id)
                 return@runDue false
             }
@@ -640,6 +654,15 @@ class PolarService(
                     true
                 }
             ran == true
+        }
+    }
+
+    /** Tells [listener] about [notice]; its failures never end a check. */
+    private fun tellListener(notice: FetchNotice) {
+        try {
+            listener?.fetched(notice)
+        } catch (e: RuntimeException) {
+            log.error("Telling about a Polar import failed", e)
         }
     }
 
@@ -696,6 +719,7 @@ class PolarService(
     ) {
         val vault = vault ?: return
         loop.requested.remove(player.id)
+        val tell = !byHand.remove(player.id)
         val token = vault.open(player.id, link.sealedToken)?.let(::PolarToken)
         if (token == null) {
             log.warn("The Polar link of {} does not open with this secret: it has to be connected again", player.name)
@@ -718,7 +742,7 @@ class PolarService(
                         player.name,
                     )
                 }
-                when (val look = look(player, listed, state, token, nowMs)) {
+                when (val look = look(player, listed, state, token, nowMs, tell)) {
                     is Look.Seen -> {
                         state = state.with(look.seen)
                         save(link.copy(state = state))
@@ -782,6 +806,7 @@ class PolarService(
         state: PolarCheckState,
         token: PolarToken,
         nowMs: Long,
+        tell: Boolean,
     ): Look {
         val exercise = listed.exercise
         val id = exercise.id
@@ -837,19 +862,19 @@ class PolarService(
                     return Look.Later(PolarFileTries(tries, listed.endMs))
                 }
             }
-        return when (
-            val done =
-                fetched.importFetched(
-                    player,
-                    Imports.KIND_POLAR,
-                    id,
-                    Imports.SOURCE_POLAR,
-                    segments,
-                    slot.id,
-                    nowMs,
-                    checks = true,
-                )
-        ) {
+        val done =
+            fetched.importFetched(
+                player,
+                Imports.KIND_POLAR,
+                id,
+                Imports.SOURCE_POLAR,
+                segments,
+                slot.id,
+                nowMs,
+                checks = true,
+            )
+        if (tell) fetchNotice(player.id, Imports.SOURCE_POLAR, id, done)?.let(::tellListener)
+        return when (done) {
             is FetchResult.No -> {
                 done.outcome?.let { seen(it) } ?: Look.Skip
             }

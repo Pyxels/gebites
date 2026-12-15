@@ -22,12 +22,21 @@ data class ServerConfig(
     val garminSecret: String? = null,
     /** Polar AccessLink (concept rules 34 to 37); null: the server does not fetch Polar runs. */
     val polar: PolarConfig? = null,
+    /**
+     * The server's public address (GEBITES_PUBLIC_URL), the web app's; with an https one the server pushes to
+     * subscribed web apps (Web Push, its VAPID contact). Null: no pushes.
+     */
+    val publicUrl: String? = null,
 ) {
+    /** The VAPID contact when the server pushes: [publicUrl] when https (Apple takes no other URL), else null. */
+    val pushContact: String? get() = publicUrl?.takeIf { it.startsWith("https://") }
+
     // The invite code and the Garmin and Polar secrets never show up in logs
     override fun toString(): String =
         "ServerConfig(host=$host, port=$port, db=$db, inviteCode=<set>, trustedProxies=$trustedProxies, " +
             "feedbackDir=$feedbackDir, minAppVersion=$minAppVersion, webDir=$webDir, " +
-            "garmin=${if (garminSecret == null) "off" else "on"}, polar=${polar ?: "off"})"
+            "garmin=${if (garminSecret == null) "off" else "on"}, polar=${polar ?: "off"}, " +
+            "push=${if (pushContact == null) "off" else "on"})"
 
     companion object {
         const val DEFAULT_HOST = "127.0.0.1"
@@ -236,6 +245,7 @@ data class ServerConfig(
                 webDir = webDir,
                 garminSecret = garminSecret,
                 polar = polarOf(env),
+                publicUrl = env["GEBITES_PUBLIC_URL"]?.takeIf { it.isNotBlank() }?.let(::publicUrl),
             )
         }
     }

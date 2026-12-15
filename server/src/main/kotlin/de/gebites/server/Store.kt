@@ -176,6 +176,11 @@ class Store private constructor(
                 st.setString(1, id)
                 st.executeUpdate()
             }
+            // A signed-out device gets no more pushes
+            connection.prepareStatement("DELETE FROM push_subscriptions WHERE device_id = ?").use { st ->
+                st.setString(1, id)
+                st.executeUpdate()
+            }
             connection.prepareStatement("DELETE FROM tokens WHERE token_hash = ?").use { st ->
                 st.setString(1, tokenHash)
                 st.executeUpdate() == 1
@@ -597,8 +602,8 @@ class Store private constructor(
     }
 
     /**
-     * Deletes every token and pairing code of player [playerId], and what their phones said about a Garmin key; returns
-     * how many tokens there were.
+     * Deletes every token and pairing code of player [playerId], what their phones said about a Garmin key, and their
+     * push subscriptions and push state; returns how many tokens there were.
      */
     fun deleteTokens(playerId: String): Int =
         transaction {
@@ -610,6 +615,7 @@ class Store private constructor(
                 st.setString(1, playerId)
                 st.executeUpdate()
             }
+            deletePushOf(playerId)
             connection.prepareStatement("DELETE FROM tokens WHERE player_id = ?").use { st ->
                 st.setString(1, playerId)
                 st.executeUpdate()
@@ -1004,6 +1010,126 @@ class Store private constructor(
             link
         }
 
+    /** Every push subscription, oldest first. */
+    fun loadPushSubscriptions(): List<PushSubscriptionRow> =
+        query(
+            "SELECT endpoint, player_id, device_id, p256dh, auth, created_ms FROM push_subscriptions " +
+                "ORDER BY created_ms, endpoint",
+        ) {
+            PushSubscriptionRow(
+                it.getString(1),
+                it.getString(2),
+                it.getString(3),
+                it.getString(4),
+                it.getString(5),
+                it.getLong(6),
+            )
+        }
+
+    /**
+     * Stores [row] in place of any subscription with its endpoint (a browser has one), then drops the oldest of its
+     * player's subscriptions beyond [max]; in one transaction.
+     */
+    fun putPushSubscription(
+        row: PushSubscriptionRow,
+        max: Int,
+    ): Unit =
+        transaction {
+            connection
+                .prepareStatement(
+                    "INSERT OR REPLACE INTO push_subscriptions(endpoint, player_id, device_id, p256dh, auth, " +
+                        "created_ms) VALUES (?, ?, ?, ?, ?, ?)",
+                ).use { st ->
+                    st.setString(1, row.endpoint)
+                    st.setString(2, row.playerId)
+                    st.setString(3, row.deviceId)
+                    st.setString(4, row.p256dh)
+                    st.setString(5, row.auth)
+                    st.setLong(6, row.createdMs)
+                    st.executeUpdate()
+                }
+            connection
+                .prepareStatement(
+                    "DELETE FROM push_subscriptions WHERE player_id = ? AND endpoint NOT IN (SELECT endpoint FROM " +
+                        "push_subscriptions WHERE player_id = ? ORDER BY created_ms DESC, endpoint DESC LIMIT ?)",
+                ).use { st ->
+                    st.setString(1, row.playerId)
+                    st.setString(2, row.playerId)
+                    st.setInt(3, max)
+                    st.executeUpdate()
+                }
+        }
+
+    /** Deletes the subscription with [endpoint] (only player [playerId]'s when given); whether there was one. */
+    fun deletePushSubscription(
+        endpoint: String,
+        playerId: String? = null,
+    ): Boolean {
+        val sql =
+            "DELETE FROM push_subscriptions WHERE endpoint = ?" + if (playerId != null) " AND player_id = ?" else ""
+        return connection.prepareStatement(sql).use { st ->
+            st.setString(1, endpoint)
+            if (playerId != null) st.setString(2, playerId)
+            st.executeUpdate() == 1
+        }
+    }
+
+    /** Every player's push state (the watermarks of what was pushed) as JSON, by player id. */
+    fun loadPushStates(): Map<String, String> =
+        query("SELECT player_id, state_json FROM push_state") { it.getString(1) to it.getString(2) }.toMap()
+
+    /** Stores player [playerId]'s push state [stateJson]. */
+    fun putPushState(
+        playerId: String,
+        stateJson: String,
+    ) {
+        connection
+            .prepareStatement("INSERT OR REPLACE INTO push_state(player_id, state_json) VALUES (?, ?)")
+            .use { st ->
+                st.setString(1, playerId)
+                st.setString(2, stateJson)
+                st.executeUpdate()
+            }
+    }
+
+    /** Deletes player [playerId]'s push subscriptions and push state. */
+    fun deletePushOf(playerId: String) {
+        for (table in listOf("push_subscriptions", "push_state")) {
+            connection.prepareStatement("DELETE FROM $table WHERE player_id = ?").use { st ->
+                st.setString(1, playerId)
+                st.executeUpdate()
+            }
+        }
+    }
+
+    /** The server's key pair named [name] (the VAPID keys), null before it was made. */
+    fun serverKey(name: String): ServerKeyRow? =
+        connection
+            .prepareStatement("SELECT name, private_key, public_key, created_at FROM server_keys WHERE name = ?")
+            .use { st ->
+                st.setString(1, name)
+                st.executeQuery().use { rs ->
+                    if (!rs.next()) return@use null
+                    ServerKeyRow(rs.getString(1), rs.getString(2), rs.getString(3), rs.getLong(4))
+                }
+            }
+
+    /** Stores [row] unless a key of its name is there; returns the key stored under the name. */
+    fun putServerKeyIfAbsent(row: ServerKeyRow): ServerKeyRow =
+        transaction {
+            connection
+                .prepareStatement(
+                    "INSERT OR IGNORE INTO server_keys(name, private_key, public_key, created_at) VALUES (?, ?, ?, ?)",
+                ).use { st ->
+                    st.setString(1, row.name)
+                    st.setString(2, row.privateKey)
+                    st.setString(3, row.publicKey)
+                    st.setLong(4, row.createdAtMs)
+                    st.executeUpdate()
+                }
+            checkNotNull(serverKey(row.name))
+        }
+
     /** For tests and checks: one integer PRAGMA or query value. */
     internal fun scalar(sql: String): String =
         connection.createStatement().use { st ->
@@ -1122,7 +1248,7 @@ class Store private constructor(
     }
 
     companion object {
-        const val SCHEMA_VERSION = 12
+        const val SCHEMA_VERSION = 13
 
         private val log = LoggerFactory.getLogger(Store::class.java)
 
@@ -1260,6 +1386,28 @@ class Store private constructor(
                 """.trimIndent(),
             )
 
+        /**
+         * Web Push: the browsers' subscriptions, each of one device of a player (signing the device out removes it),
+         * the player's push state (what was pushed already, as JSON, `PushState`), and the server's own keys (the VAPID
+         * key pair, made at the first start that pushes).
+         */
+        private val PUSH =
+            listOf(
+                """
+                CREATE TABLE push_subscriptions(endpoint TEXT PRIMARY KEY,
+                  player_id TEXT NOT NULL REFERENCES players(id), device_id TEXT NOT NULL, p256dh TEXT NOT NULL,
+                  auth TEXT NOT NULL, created_ms INTEGER NOT NULL)
+                """.trimIndent(),
+                "CREATE INDEX push_subscriptions_player ON push_subscriptions(player_id)",
+                """
+                CREATE TABLE push_state(player_id TEXT PRIMARY KEY REFERENCES players(id), state_json TEXT NOT NULL)
+                """.trimIndent(),
+                """
+                CREATE TABLE server_keys(name TEXT PRIMARY KEY, private_key TEXT NOT NULL, public_key TEXT NOT NULL,
+                  created_at INTEGER NOT NULL)
+                """.trimIndent(),
+            )
+
         /** The statements that take the schema from version k to k + 1. */
         private val MIGRATIONS =
             mapOf(
@@ -1325,6 +1473,8 @@ class Store private constructor(
                 10 to GARMIN,
                 // Polar on the server, and where a run the server fetched came from
                 11 to POLAR + "ALTER TABLE runs ADD COLUMN source TEXT",
+                // Web Push for the web app
+                12 to PUSH,
             )
 
         private val SCHEMA =
@@ -1348,7 +1498,7 @@ class Store private constructor(
                 CLAIMS_ONE_PER_RUN,
                 LINK_EVENTS,
                 HANDOVERS,
-            ) + JOIN_REQUESTS + LANDMARKS + DEVICES + GARMIN + POLAR
+            ) + JOIN_REQUESTS + LANDMARKS + DEVICES + GARMIN + POLAR + PUSH
 
         /** Opens (or creates) the database at [path] in WAL mode and brings its schema up to date. */
         fun open(path: String): Store {
@@ -1466,4 +1616,29 @@ data class PolarRevocationRow(
     val atMs: Long,
 ) {
     override fun toString(): String = "PolarRevocationRow(polarUserId=$polarUserId, sealedToken=<sealed>)"
+}
+
+/**
+ * A browser's push subscription: its [endpoint] at the push service and its keys ([p256dh], [auth], base64url) for
+ * device [deviceId] of player [playerId]. Its [toString] shows neither the endpoint in full nor the keys.
+ */
+data class PushSubscriptionRow(
+    val endpoint: String,
+    val playerId: String,
+    val deviceId: String,
+    val p256dh: String,
+    val auth: String,
+    val createdMs: Long,
+) {
+    override fun toString(): String = "PushSubscriptionRow(endpoint=${redactEndpoint(endpoint)}, playerId=$playerId)"
+}
+
+/** A key pair of the server's own, named [name]: the private and public key, base64url. */
+data class ServerKeyRow(
+    val name: String,
+    val privateKey: String,
+    val publicKey: String,
+    val createdAtMs: Long,
+) {
+    override fun toString(): String = "ServerKeyRow(name=$name, privateKey=<set>)"
 }

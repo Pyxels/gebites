@@ -1,0 +1,541 @@
+package de.gebites.server
+
+import de.gebites.core.GebitesJson
+import de.gebites.core.api.LandmarkProposal
+import de.gebites.core.api.PairRequest
+import de.gebites.core.api.PushMessageDto
+import de.gebites.core.api.PushOpenDto
+import de.gebites.core.api.PushScreens
+import de.gebites.core.api.PushSubscriptionDto
+import de.gebites.core.api.PushUnsubscribeDto
+import de.gebites.core.api.RegisterRequest
+import de.gebites.core.geo.LocalProjection
+import de.gebites.core.imports.FetchOutcomes
+import de.gebites.core.imports.Imports
+import de.gebites.core.push.WebPush
+import de.gebites.core.score.Season
+import org.junit.After
+import org.junit.Rule
+import org.junit.rules.TemporaryFolder
+import java.io.IOException
+import java.security.KeyPair
+import java.security.interfaces.ECPublicKey
+import java.time.ZoneOffset
+import java.util.UUID
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertNotNull
+import kotlin.test.assertTrue
+
+/** Web Push: what is pushed when, to whom, once; subscriptions and their end. */
+class PushServiceTest {
+    @get:Rule
+    val tmp = TemporaryFolder()
+
+    /** 2026-12-06 12:00 UTC */
+    private var now = 1_796_558_400_000L
+    private val open = ArrayList<AutoCloseable>()
+    private val path get() = tmp.root.resolve("g.db").path
+
+    /** A browser: its keys and auth secret, and the endpoint it subscribed with. */
+    private class Browser(
+        val endpoint: String,
+    ) {
+        val keys: KeyPair = WebPush.newKeyPair()
+        val auth = ByteArray(16).also { java.security.SecureRandom().nextBytes(it) }
+
+        fun subscription() =
+            PushSubscriptionDto(
+                endpoint,
+                WebPush.encode(WebPush.publicBytes(keys.public as ECPublicKey)),
+                WebPush.encode(auth),
+            )
+    }
+
+    private val browsers = HashMap<String, Browser>()
+
+    /** What each endpoint was sent, decrypted; [status] answers. */
+    private val sent = ArrayList<Pair<String, PushMessageDto>>()
+    private var status: (String) -> Int = { 201 }
+
+    private val sender =
+        PushSender { request ->
+            val browser = checkNotNull(browsers[request.endpoint])
+            assertEquals("aes128gcm", request.headers["Content-Encoding"])
+            assertEquals("86400", request.headers["TTL"])
+            assertTrue(request.headers.getValue("Authorization").startsWith("vapid t="))
+            val plaintext = WebPush.decrypt(request.body, browser.keys, browser.auth).decodeToString()
+            sent += request.endpoint to GebitesJson.decodeFromString(PushMessageDto.serializer(), plaintext)
+            status(request.endpoint)
+        }
+
+    private fun game(): GameService = GameService(Store.open(path), "code", { now }).also { open += it }
+
+    private fun push(
+        game: GameService,
+        publicUrl: String? = "https://gebites.example",
+    ): PushService = PushService(game, publicUrl, sender, { now }, ZoneOffset.UTC).also { open += it }
+
+    @After
+    fun close() {
+        open.reversed().forEach { it.close() }
+    }
+
+    private fun GameService.caller(
+        name: String,
+        color: Int,
+    ): Caller = assertNotNull(authenticateDevice(register(RegisterRequest(name, color, "code")).token))
+
+    private fun PushService.subscribe(
+        caller: Caller,
+        n: Int = browsers.size,
+    ): Browser {
+        val browser = Browser("https://fcm.googleapis.com/fcm/send/${caller.player.name}-$n")
+        browsers[browser.endpoint] = browser
+        subscribe(caller, browser.subscription())
+        return browser
+    }
+
+    /** The messages sent since the last call, by endpoint. */
+    private fun takeSent(): List<Pair<String, PushMessageDto>> = sent.toList().also { sent.clear() }
+
+    private fun messages() = takeSent().map { it.second }
+
+    @Test
+    fun theBacklogNeverPushesAndTakenLandAddsUpPerTaker() {
+        val game = game()
+        val push = push(game)
+        val ann = game.caller("Ann", 0)
+        val bob = game.caller("Bob", 1)
+        game.upload(ann.player, upload(square()))
+        now += 60_000
+        // Before Ann subscribes: backlog
+        game.upload(bob.player, upload(square(100.0)))
+        push.subscribe(ann)
+        push.runPass()
+        assertEquals(emptyList(), messages())
+        // After: Bob takes more of hers
+        now += 60_000
+        game.upload(bob.player, upload(square(-100.0)))
+        push.runPass()
+        val first = messages().single()
+        assertTrue(first.title.startsWith("Bob took ") && first.title.endsWith(" ha from you"), first.title)
+        assertEquals("Run a loop around it to take it back", first.body)
+        assertEquals("taken-${bob.player.id}", first.tag)
+        assertEquals(PushOpenDto(PushScreens.MAP), first.open)
+        // Nothing new: nothing again
+        push.runPass()
+        assertEquals(emptyList(), messages())
+        // More: the total of both, same tag
+        now += 60_000
+        game.upload(ann.player, upload(square()))
+        now += 60_000
+        game.upload(bob.player, upload(square(-100.0)))
+        push.runPass()
+        val second = messages().single()
+        assertEquals(first.tag, second.tag)
+        val ha = { m: PushMessageDto ->
+            m.title
+                .removePrefix("Bob took ")
+                .removeSuffix(" ha from you")
+                .toDouble()
+        }
+        assertTrue(ha(second) > ha(first), "${second.title} after ${first.title}")
+    }
+
+    @Test
+    fun nothingTakenIsPushedWhileTheMapIsOnScreenAndTheTotalsStartAgain() {
+        val game = game()
+        val push = push(game)
+        val ann = game.caller("Ann", 0)
+        val bob = game.caller("Bob", 1)
+        game.upload(ann.player, upload(square()))
+        push.subscribe(ann)
+        now += 60_000
+        game.upload(bob.player, upload(square(100.0)))
+        push.runPass()
+        val before = messages().single()
+        // Bob takes more while Ann's map is on screen
+        now += 60_000
+        game.upload(ann.player, upload(square()))
+        now += 60_000
+        game.upload(bob.player, upload(square(100.0)))
+        push.mapViewed(ann)
+        push.runPass()
+        assertEquals(emptyList(), messages())
+        // Off screen again: only what is new since counts, not the total from before
+        now += PushService.ON_SCREEN_MS
+        game.upload(ann.player, upload(square()))
+        now += 60_000
+        game.upload(bob.player, upload(square(100.0)))
+        push.runPass()
+        assertEquals(before.title, messages().single().title)
+    }
+
+    @Test
+    fun aJoinRequestIsPushedOnceAndOpensMyRun() {
+        val game = game()
+        val push = push(game)
+        val ann = game.caller("Ann", 0)
+        val bob = game.caller("Bob", 1)
+        val mine = game.upload(ann.player, upload(square()))
+        now += 60_000
+        val theirs = game.upload(bob.player, upload(square(100.0)))
+        push.subscribe(ann)
+        push.subscribe(bob)
+        push.runPass()
+        // Bob's run took from Ann before she subscribed: backlog
+        assertEquals(emptyList(), messages())
+        val request = game.proposeJoin(bob.player, theirs.claim!!.seq, mine.claim!!.seq)
+        push.runPass()
+        val (endpoint, message) = takeSent().single()
+        assertTrue("Ann" in endpoint)
+        assertEquals("Bob says you ran together", message.title)
+        assertTrue(message.body.endsWith(" ha overlap"))
+        assertEquals("join-${request.id}", message.tag)
+        assertEquals(PushOpenDto(PushScreens.RUN, runId = mine.runId), message.open)
+        push.runPass()
+        assertEquals(emptyList(), messages())
+        // Accepted: Bob is told, his run opens
+        game.acceptJoin(ann.player, request.id)
+        push.runPass()
+        val accepted = takeSent().single()
+        assertTrue("Bob" in accepted.first)
+        assertEquals("Ann accepted", accepted.second.title)
+        assertEquals("Shared with Ann", accepted.second.body)
+        assertEquals(PushOpenDto(PushScreens.RUN, runId = theirs.runId), accepted.second.open)
+        push.runPass()
+        assertEquals(emptyList(), messages())
+    }
+
+    private val proj = LocalProjection(52.5, 13.4)
+
+    private fun proposal(
+        xM: Double,
+        name: String,
+    ) = LandmarkProposal(UUID.randomUUID().toString(), name, "windmill", proj.lon(xM), proj.lat(100.0))
+
+    @Test
+    fun aLandmarkProposalIsPushedOnceWithoutTheBacklog() {
+        val game = game()
+        val push = push(game)
+        val ann = game.caller("Ann", 0)
+        val lena = game.caller("Lena", 1)
+        game.proposeLandmark(lena.player, proposal(0.0, "Old Mill"))
+        push.subscribe(ann)
+        push.runPass()
+        assertEquals(emptyList(), messages())
+        val tower = game.proposeLandmark(lena.player, proposal(2_000.0, "Westertoren"))
+        push.runPass()
+        val message = messages().single()
+        assertEquals("Lena proposed Westertoren", message.title)
+        assertEquals("Approve it? Tap to vote.", message.body)
+        assertEquals("landmark-${tower.id}", message.tag)
+        assertEquals(PushOpenDto(PushScreens.LANDMARKS), message.open)
+        push.runPass()
+        assertEquals(emptyList(), messages())
+        // On screen: not pushed, and not later either
+        push.mapViewed(ann)
+        game.proposeLandmark(lena.player, proposal(4_000.0, "Bridge"))
+        push.runPass()
+        now += PushService.ON_SCREEN_MS
+        push.runPass()
+        assertEquals(emptyList(), messages())
+    }
+
+    @Test
+    fun theSeasonIsFinalOnceForAPlayerWhoScored() {
+        val nov = Season(2026, 11)
+        now = nov.startMs + 19 * DAY
+        val game = game()
+        val push = push(game)
+        val ann = game.caller("Ann", 0)
+        val bob = game.caller("Bob", 1)
+        game.upload(ann.player, upload(square()))
+        push.subscribe(ann)
+        push.subscribe(bob)
+        now = nov.finalAtMs - 1
+        push.runPass()
+        assertEquals(emptyList(), messages())
+        now = nov.finalAtMs + 60_000
+        push.runPass()
+        // Bob scored nothing: only Ann
+        val (endpoint, message) = takeSent().single()
+        assertTrue("Ann" in endpoint)
+        assertEquals("November is final", message.title)
+        assertEquals("Your rank: 1. ", message.body.substringBefore("Your points"))
+        assertEquals("season-2026-11", message.tag)
+        assertEquals(PushOpenDto(PushScreens.LEADERBOARD, season = "2026-11"), message.open)
+        now += 60_000
+        push.runPass()
+        assertEquals(emptyList(), messages())
+    }
+
+    @Test
+    fun theSeasonIsPushedAlsoWithTheMapOnScreen() {
+        // The web app has no wrap-up card: the push is the only place the result shows
+        val nov = Season(2026, 11)
+        now = nov.startMs + 19 * DAY
+        val game = game()
+        val push = push(game)
+        val ann = game.caller("Ann", 0)
+        game.upload(ann.player, upload(square()))
+        push.subscribe(ann)
+        now = nov.finalAtMs + 60_000
+        push.mapViewed(ann)
+        push.runPass()
+        assertEquals("November is final", messages().single().title)
+    }
+
+    @Test
+    fun aDeviceWithoutASubscriptionOnScreenDoesNotQuietThePhone() {
+        val game = game()
+        val push = push(game)
+        val ann = game.caller("Ann", 0)
+        val bob = game.caller("Bob", 1)
+        val desktop = assertNotNull(game.authenticateDevice(game.pair(PairRequest(game.createPairing(ann).code)).token))
+        game.upload(ann.player, upload(square()))
+        val phone = push.subscribe(ann)
+        // A desktop tab shows the map, without push turned on there
+        push.mapViewed(desktop)
+        now += 60_000
+        game.upload(bob.player, upload(square(100.0)))
+        push.runPass()
+        val (endpoint, message) = takeSent().single()
+        assertEquals(phone.endpoint, endpoint)
+        assertTrue(message.title.startsWith("Bob took "), message.title)
+    }
+
+    @Test
+    fun theDeviceOnScreenIsQuietTheOthersAreTold() {
+        val game = game()
+        val push = push(game)
+        val ann = game.caller("Ann", 0)
+        val lena = game.caller("Lena", 1)
+        val desktop = assertNotNull(game.authenticateDevice(game.pair(PairRequest(game.createPairing(ann).code)).token))
+        val phone = push.subscribe(ann)
+        val tab = push.subscribe(desktop)
+        push.mapViewed(desktop)
+        game.proposeLandmark(lena.player, proposal(0.0, "Old Mill"))
+        push.runPass()
+        val (endpoint, message) = takeSent().single()
+        assertEquals(phone.endpoint, endpoint)
+        assertEquals("Lena proposed Old Mill", message.title)
+        // Told: not to the tab later either
+        now += PushService.ON_SCREEN_MS
+        push.runPass()
+        assertEquals(emptyList(), messages())
+        // Both on screen: nothing sent, still told
+        push.mapViewed(ann)
+        push.mapViewed(desktop)
+        game.proposeLandmark(lena.player, proposal(2_000.0, "Bridge"))
+        push.runPass()
+        now += PushService.ON_SCREEN_MS
+        push.runPass()
+        assertEquals(emptyList(), messages())
+        // What the map does not say goes to both
+        push.mapViewed(desktop)
+        val mine = game.upload(ann.player, upload(square()))
+        now += 60_000
+        val theirs = game.upload(lena.player, upload(square(100.0)))
+        game.proposeJoin(lena.player, theirs.claim!!.seq, mine.claim!!.seq)
+        push.runPass()
+        val joins = takeSent().filter { it.second.title == "Lena says you ran together" }.map { it.first }.toSet()
+        assertEquals(setOf(phone.endpoint, tab.endpoint), joins)
+    }
+
+    @Test
+    fun aSubscriptionRefusedAgainAndAgainIsDropped() {
+        val game = game()
+        val push = push(game)
+        val ann = game.caller("Ann", 0)
+        push.subscribe(ann)
+        var n = 0
+        val fetchOne = {
+            n++
+            push.fetched(FetchNotice(ann.player.id, Imports.SOURCE_POLAR, "k$n", 5_000.0, runId = "run-$n"))
+            push.runPass()
+        }
+        val left = { game.withStore { it.loadPushSubscriptions() }.size }
+        // Too many requests is no refusal, a success starts the count again
+        status = { 429 }
+        repeat(PushService.MAX_FAILURES) { fetchOne() }
+        status = { 403 }
+        repeat(PushService.MAX_FAILURES - 1) { fetchOne() }
+        status = { 201 }
+        fetchOne()
+        status = { 403 }
+        repeat(PushService.MAX_FAILURES - 1) { fetchOne() }
+        assertEquals(1, left())
+        fetchOne()
+        assertEquals(0, left())
+    }
+
+    @Test
+    fun goneSubscriptionsAreDroppedOtherFailuresKeepThem() {
+        val game = game()
+        val push = push(game)
+        val ann = game.caller("Ann", 0)
+        val lena = game.caller("Lena", 1)
+        val gone = push.subscribe(ann, 1)
+        val failing = push.subscribe(ann, 2)
+        status = { if (it == gone.endpoint) 410 else 503 }
+        game.proposeLandmark(lena.player, proposal(0.0, "Old Mill"))
+        push.runPass()
+        assertEquals(2, takeSent().size)
+        val left = game.withStore { it.loadPushSubscriptions() }.map { it.endpoint }
+        assertEquals(listOf(failing.endpoint), left)
+        // Not sent again: what was told stays told
+        status = { 201 }
+        push.runPass()
+        assertEquals(emptyList(), messages())
+        // An unreachable push service is no failure of the pass
+        val sender = PushSender { throw IOException("unreachable") }
+        val broken = PushService(game, "https://gebites.example", sender, { now }).also { open += it }
+        game.proposeLandmark(lena.player, proposal(2_000.0, "Bridge"))
+        broken.runPass()
+        assertEquals(listOf(failing.endpoint), game.withStore { it.loadPushSubscriptions() }.map { it.endpoint })
+    }
+
+    @Test
+    fun aFailingPushSkipsOnlyItself() {
+        val game = game()
+        val ann = game.caller("Ann", 0)
+        val bob = game.caller("Bob", 1)
+        val lena = game.caller("Lena", 2)
+        var calls = 0
+        val sender =
+            PushSender { request ->
+                calls++
+                if ("Ann" in request.endpoint) throw IllegalStateException("broken")
+                sent += request.endpoint to PushMessageDto("", "", "", PushOpenDto(PushScreens.MAP))
+                201
+            }
+        val push = PushService(game, "https://gebites.example", sender, { now }).also { open += it }
+        push.subscribe(ann)
+        push.subscribe(bob)
+        game.proposeLandmark(lena.player, proposal(0.0, "Old Mill"))
+        game.proposeLandmark(lena.player, proposal(2_000.0, "Bridge"))
+        push.runPass()
+        assertEquals(4, calls)
+        assertEquals(2, takeSent().count { "Bob" in it.first })
+        assertEquals(2, game.withStore { it.loadPushSubscriptions() }.size)
+    }
+
+    @Test
+    fun signingADeviceOutRemovesItsSubscriptions() {
+        val game = game()
+        val push = push(game)
+        val ann = game.caller("Ann", 0)
+        val paired = game.pair(PairRequest(game.createPairing(ann).code))
+        val web = assertNotNull(game.authenticateDevice(paired.token))
+        push.subscribe(ann)
+        val other = push.subscribe(web)
+        game.revokeDevice(ann, ann.deviceId)
+        assertEquals(listOf(other.endpoint), game.withStore { it.loadPushSubscriptions() }.map { it.endpoint })
+        push.unsubscribe(web, PushUnsubscribeDto(other.endpoint))
+        push.unsubscribe(web, PushUnsubscribeDto(other.endpoint))
+        assertEquals(emptyList(), game.withStore { it.loadPushSubscriptions() })
+    }
+
+    @Test
+    fun subscriptionsAreCheckedAndLimited() {
+        val game = game()
+        val push = push(game)
+        val ann = game.caller("Ann", 0)
+        val good = Browser("https://web.push.apple.com/QGuQyavXutnMH8A").subscription()
+
+        fun refused(sub: PushSubscriptionDto) {
+            val e = assertFailsWith<ApiException> { push.subscribe(ann, sub) }
+            assertEquals(400 to "bad_subscription", e.status to e.code)
+        }
+        refused(good.copy(endpoint = "http://web.push.apple.com/x"))
+        refused(good.copy(endpoint = "https://evil.example/x"))
+        refused(good.copy(endpoint = "https://push.apple.com.evil.example/x"))
+        refused(good.copy(endpoint = "https://web.push.apple.com:8443/x"))
+        refused(good.copy(endpoint = "https://web.push.apple.com:443/x"))
+        refused(good.copy(endpoint = "https://user@web.push.apple.com/x"))
+        refused(good.copy(endpoint = "https://web.push.apple.com/" + "x".repeat(PushService.MAX_ENDPOINT_CHARS)))
+        refused(good.copy(p256dh = WebPush.encode(ByteArray(65))))
+        refused(good.copy(p256dh = "not base64!"))
+        refused(good.copy(auth = WebPush.encode(ByteArray(15))))
+        push.subscribe(ann, good)
+        for (host in listOf(
+            "fcm.googleapis.com",
+            "updates.push.services.mozilla.com",
+            "wns2-par02p.notify.windows.com",
+        )) {
+            push.subscribe(ann, good.copy(endpoint = "https://$host/x"))
+        }
+        repeat(PushService.MAX_SUBSCRIPTIONS) {
+            now += 1
+            push.subscribe(ann, good.copy(endpoint = "https://fcm.googleapis.com/fcm/send/$it"))
+        }
+        val kept = game.withStore { it.loadPushSubscriptions() }.map { it.endpoint }
+        assertEquals((0 until PushService.MAX_SUBSCRIPTIONS).map { "https://fcm.googleapis.com/fcm/send/$it" }, kept)
+        // Off: no key, no subscription
+        val off = push(game, publicUrl = null)
+        assertEquals("push_off", assertFailsWith<ApiException> { off.publicKey() }.code)
+        assertEquals("push_off", assertFailsWith<ApiException> { off.subscribe(ann, good) }.code)
+    }
+
+    @Test
+    fun theKeysSurviveARestart() {
+        val game = game()
+        val key = push(game).publicKey()
+        assertEquals(65, WebPush.decode(key.publicKey)?.size)
+        assertEquals(key, push(game).publicKey())
+    }
+
+    @Test
+    fun runsTheChecksFetchedArePushedUnlessOnScreen() {
+        val game = game()
+        val push = push(game)
+        val ann = game.caller("Ann", 0)
+        push.subscribe(ann)
+        val imported =
+            FetchNotice(ann.player.id, Imports.SOURCE_POLAR, "abc", 5_230.0, runId = "polar-run", claimM2 = 42_000.0)
+        push.fetched(imported)
+        push.fetched(
+            FetchNotice(
+                ann.player.id,
+                Imports.SOURCE_GARMIN,
+                "7",
+                3_000.0,
+                skipped = FetchOutcomes.SKIPPED_FAST,
+                kmh = 31,
+                untilMs = now + DAY,
+            ),
+        )
+        push.runPass()
+        val (polar, garmin) = messages()
+        assertEquals("Polar run imported", polar.title)
+        assertEquals("5.23 km · +4.20 ha", polar.body)
+        assertEquals(PushOpenDto(PushScreens.RUN, runId = "polar-run"), polar.open)
+        assertEquals("Garmin run skipped", garmin.title)
+        assertEquals("Looks like a ride (31 km/h). You can still import it until Dec 7, 12:00.", garmin.body)
+        assertEquals(PushOpenDto(PushScreens.IMPORT), garmin.open)
+        push.mapViewed(ann)
+        push.fetched(imported)
+        push.runPass()
+        assertEquals(emptyList(), messages())
+    }
+
+    @Test
+    fun textsAreTheApps() {
+        assertEquals("0.42", PushService.formatHa(4_200.0))
+        assertEquals("12.3", PushService.formatHa(123_000.0))
+        assertEquals("123", PushService.formatHa(1_230_000.0))
+        assertEquals("9.9", PushService.formatPoints(99))
+        assertEquals("1,284", PushService.formatPoints(12_845))
+        val names = mapOf("a" to "Ann", "b" to "Bob", "c" to "Cat")
+        assertEquals("Ann", PushService.namesOf(listOf("a"), names))
+        assertEquals("Ann and Bob", PushService.namesOf(listOf("a", "b"), names))
+        assertEquals("Ann, Bob and Someone", PushService.namesOf(listOf("a", "b", "x"), names))
+    }
+
+    private companion object {
+        const val DAY = 24 * 60 * 60 * 1000L
+    }
+}

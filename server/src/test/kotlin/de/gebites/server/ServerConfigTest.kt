@@ -154,6 +154,25 @@ class ServerConfigTest {
     }
 
     @Test
+    fun pushIsOnWithAnHttpsPublicUrl() {
+        val base = mapOf("GEBITES_INVITE_CODE" to "dev-invite")
+        assertNull(ServerConfig.fromEnv(base).publicUrl)
+        assertTrue("push=off" in ServerConfig.fromEnv(base).toString())
+        val on = ServerConfig.fromEnv(base + ("GEBITES_PUBLIC_URL" to "https://g.example/"))
+        assertEquals("https://g.example", on.publicUrl)
+        assertEquals("https://g.example", on.pushContact)
+        assertTrue("push=on" in on.toString())
+        // http (local only): the address is taken, but Apple wants an https VAPID contact, so no pushes
+        val local = ServerConfig.fromEnv(base + ("GEBITES_PUBLIC_URL" to "http://127.0.0.1:8080"))
+        assertEquals("http://127.0.0.1:8080", local.publicUrl)
+        assertNull(local.pushContact)
+        assertTrue("push=off" in local.toString())
+        assertFailsWith<IllegalStateException> {
+            ServerConfig.fromEnv(base + ("GEBITES_PUBLIC_URL" to "http://g.example"))
+        }
+    }
+
+    @Test
     fun polar() {
         val dir = Files.createTempDirectory("credentials").toFile()
         val seal = "p0lar".repeat(8)

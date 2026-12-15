@@ -172,6 +172,16 @@ class GarminService(
         })
     private val fetched = FetchedImport(game)
 
+    /** Told about the runs the background checks import or skip by themselves (the pushes); not on Check now. */
+    @Volatile
+    var listener: FetchListener? = null
+
+    /**
+     * Players who pressed Check now since their last check began: what the next check fetches is on their screen, not
+     * pushed. Taken by that check as it begins, and dropped with a request that goes unchecked.
+     */
+    private val byHand: MutableSet<String> = ConcurrentHashMap.newKeySet()
+
     /** The last key check (token exchange) of `POST /me/garmin/key` by player, for its throttle. */
     private val keyExchanges = ConcurrentHashMap<String, Long>()
 
@@ -315,8 +325,10 @@ class GarminService(
                 throw ApiException(429, GarminErrors.TOO_SOON, "Garmin was checked a moment ago")
             }
             val waiting = state.status == GarminCheckStatus.RATE_LIMITED && (state.retryAtMs ?: 0) > now
-            if (state.status != GarminCheckStatus.KEY_REJECTED && !waiting && !loop.requested.containsKey(player.id)) {
-                loop.request(player.id, now)
+            if (state.status != GarminCheckStatus.KEY_REJECTED && !waiting) {
+                // Also onto a check asked for already: whatever asked for it, its result is on screen now
+                byHand += player.id
+                if (!loop.requested.containsKey(player.id)) loop.request(player.id, now)
             }
         }
         // Busy (a check under way): the state says so
@@ -329,6 +341,7 @@ class GarminService(
         loop.serving(player.id) {
             tokens.remove(player.id)
             loop.requested.remove(player.id)
+            byHand.remove(player.id)
             keyExchanges.remove(player.id)
             if (records.remove(player.id) != null) {
                 game.withStore { it.deleteGarminKey(player.id) }
@@ -467,6 +480,7 @@ class GarminService(
                 // Not in the game (any more): never due again
                 records.remove(id)
                 loop.requested.remove(id)
+                byHand.remove(id)
                 log.warn("Dropped the Garmin checks of unknown player {}", id)
                 return@runDue false
             }
@@ -480,6 +494,15 @@ class GarminService(
                     true
                 }
             ran == true
+        }
+    }
+
+    /** Tells [listener] about [notice]; its failures never end a check. */
+    private fun tellListener(notice: FetchNotice) {
+        try {
+            listener?.fetched(notice)
+        } catch (e: RuntimeException) {
+            log.error("Telling about a Garmin import failed", e)
         }
     }
 
@@ -512,6 +535,7 @@ class GarminService(
     ) {
         val vault = vault ?: return
         loop.requested.remove(player.id)
+        val tell = !byHand.remove(player.id)
         val opened = key ?: vault.open(player.id, record.sealedKey)
         if (opened == null) {
             log.warn("The Garmin key of {} does not open with this secret: it has to be added again", player.name)
@@ -524,7 +548,7 @@ class GarminService(
             val session = session(player.id, opened, nowMs)
             for (activity in session.recentActivities()) {
                 if (state.seen(activity.activityId) != null) continue
-                val seen = look(player, activity, state, session, nowMs) ?: continue
+                val seen = look(player, activity, state, session, nowMs, tell) ?: continue
                 state = state.with(seen)
                 save(record.copy(state = state))
             }
@@ -574,6 +598,7 @@ class GarminService(
         state: GarminCheckState,
         session: GarminSession,
         nowMs: Long,
+        tell: Boolean,
     ): GarminSeen? {
         val (_, type, start, end) = GarminRules.listed(activity, nowMs) ?: return null
         val id = activity.activityId
@@ -619,19 +644,19 @@ class GarminService(
                 is Decoded.Ok -> decoded.segments
                 is Decoded.No -> return seen(decoded.outcome)
             }
-        return when (
-            val done =
-                fetched.importFetched(
-                    player,
-                    Imports.KIND_GARMIN,
-                    id.toString(),
-                    Imports.SOURCE_GARMIN,
-                    segments,
-                    slot.id,
-                    nowMs,
-                    checks = true,
-                )
-        ) {
+        val done =
+            fetched.importFetched(
+                player,
+                Imports.KIND_GARMIN,
+                id.toString(),
+                Imports.SOURCE_GARMIN,
+                segments,
+                slot.id,
+                nowMs,
+                checks = true,
+            )
+        if (tell) fetchNotice(player.id, Imports.SOURCE_GARMIN, id.toString(), done)?.let(::tellListener)
+        return when (done) {
             is FetchResult.No -> {
                 done.outcome?.let { seen(it) }
             }
