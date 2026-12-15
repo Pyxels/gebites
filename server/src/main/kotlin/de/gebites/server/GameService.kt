@@ -411,7 +411,7 @@ class GameService(
             byTokenHash[tokenRow.tokenHash] = tokenRow
             bumpView()
             log.info("Registered {} with colour {}", row.name, row.colorIndex)
-            RegisterResponse(row.toDto(), token)
+            RegisterResponse(row.toDto(), token, row.createdAtMs)
         }
     }
 
@@ -429,7 +429,7 @@ class GameService(
         store.insertToken(row)
         byTokenHash[row.tokenHash] = row
         log.info("Registration of {} repeated, another token issued", player.name)
-        return RegisterResponse(player.toDto(), token)
+        return RegisterResponse(player.toDto(), token, player.createdAtMs)
     }
 
     /**
@@ -466,7 +466,7 @@ class GameService(
         handovers.remove(player.id)
         byTokenHash[row.tokenHash] = row
         log.info("{} registered on another phone (handover), another token issued", player.name)
-        return RegisterResponse(player.toDto(), token)
+        return RegisterResponse(player.toDto(), token, player.createdAtMs)
     }
 
     /** Sets [player]'s colour; colours may repeat. The same colour again changes nothing. */
@@ -599,7 +599,7 @@ class GameService(
                 log.info("Pairing of {} repeated, another token issued", player.name)
             }
             byTokenHash[row.tokenHash] = row
-            RegisterResponse(player.toDto(), token)
+            RegisterResponse(player.toDto(), token, player.createdAtMs)
         }
     }
 

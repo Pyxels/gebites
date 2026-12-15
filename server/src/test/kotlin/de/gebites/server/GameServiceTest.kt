@@ -232,8 +232,12 @@ class GameServiceTest {
         assertApi(409, "name_taken") { t.register(RegisterRequest("Ann", 0, INVITE)) }
         // The code with another player's name is a wrong code
         assertApi(403, "bad_invite") { t.register(RegisterRequest("Bob", 1, "handover42"), "1.2.3.4") }
+        now += 1_000
         val again = t.register(RegisterRequest(" ann", 3, " handover42\n", REG))
         assertEquals(ann.player, again.player)
+        // When Ann joined, not now: the phone tells a new player from another phone of one by it
+        assertEquals(ann.createdAtMs, again.createdAtMs)
+        assertTrue(again.createdAtMs != null)
         assertEquals(ann.player.id, t.authenticate(again.token)?.id)
         assertEquals(ann.player.id, t.authenticate(ann.token)?.id)
         // Once only
