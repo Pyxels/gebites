@@ -1,6 +1,7 @@
 // The gebites API on the same origin (`/api/v1`), with the bearer token from storage. A 401 on a call that needs the
 // token means the server no longer knows it: the token is dropped and the app shows First start again.
 import { clearAccount, loadToken } from "./storage";
+import { PushErrors } from "./types";
 import type {
   CloseRunResult,
   ColorUsageDto,
@@ -27,6 +28,8 @@ import type {
   PlayerViewDto,
   PolarConnectDto,
   PolarStateDto,
+  PushKeyDto,
+  PushSubscriptionRequest,
   RegisterRequest,
   RegisterResponse,
   RunDetailDto,
@@ -278,4 +281,18 @@ export const api = {
     json<UploadResult>(`/me/polar/import/${q(exerciseId)}${again ? "?again=true" : ""}`, {
       method: "POST",
     }),
+  /** The server's push key, or null when it does not push (404 `push_off`; also a server older than push). */
+  pushKey: async (): Promise<string | null> => {
+    try {
+      return (await json<PushKeyDto>("/push/key")).publicKey;
+    } catch (e) {
+      if (e instanceof ApiError && (e.code === PushErrors.OFF || e.status === 404)) return null;
+      throw e;
+    }
+  },
+  /** Pushes for me go to this subscription (again: the same endpoint is kept once). */
+  putPushSubscription: (s: PushSubscriptionRequest) =>
+    call("/push/subscription", { method: "PUT", json: s }).then(() => undefined),
+  deletePushSubscription: (endpoint: string) =>
+    call("/push/subscription", { method: "DELETE", json: { endpoint } }).then(() => undefined),
 };

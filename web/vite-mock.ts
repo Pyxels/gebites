@@ -10,6 +10,9 @@
 // a first check that finds the access withdrawn or Polar busy, denied, too late, consents missing, failed). Allowed,
 // the first check finds a few exercises a few seconds later. `GEBITES_MOCK_POLAR=connected` starts connected with
 // them, `=off` as a server that does not offer Polar.
+// Push: a made-up key (a real P-256 one, so a browser takes it) and the subscriptions kept; `GEBITES_MOCK_PUSH=off`
+// answers as a server that does not push. Nothing is ever pushed.
+import { generateKeyPairSync } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { Plugin } from "vite";
 import {
@@ -40,6 +43,7 @@ import {
 import { deviceLabel, normalizeCode } from "./src/device.ts";
 import type { GarminActivityDto, GarminKeyRequest, GarminStateDto } from "./src/types";
 import type { PolarConnectRequest, PolarExerciseDto, PolarStateDto } from "./src/types";
+import type { PushSubscriptionRequest } from "./src/types";
 import type { DeviceDto, JoinProposal, JoinRequestDto, LandmarkDto, LandmarkProposal, PairRequest } from "./src/types";
 
 function body(req: IncomingMessage): Promise<string> {
@@ -111,6 +115,15 @@ export function mockApi(): Plugin {
   };
   // The states of "Continue to Polar" not yet back
   const polarStates = new Set<string>();
+  // Push: the uncompressed public key (0x04, x, y) in base64url, and the endpoints told
+  const pushOn = process.env.GEBITES_MOCK_PUSH !== "off";
+  const jwk = generateKeyPairSync("ec", { namedCurve: "prime256v1" }).publicKey.export({ format: "jwk" });
+  const pushKey = Buffer.concat([
+    Buffer.from([4]),
+    Buffer.from(jwk.x!, "base64url"),
+    Buffer.from(jwk.y!, "base64url"),
+  ]).toString("base64url");
+  const pushSubscriptions = new Set<string>();
   const polarState = (): PolarStateDto => {
     const t = Date.now();
     if (polar.checkingUntil && polar.checkingUntil <= t) {
@@ -393,6 +406,19 @@ export function mockApi(): Plugin {
           );
           version++;
           return send(200, result);
+        }
+        if (path === "/push/key" || path === "/push/subscription") {
+          if (!pushOn) return send(404, { code: "push_off", message: "This server does not push" });
+          if (path === "/push/key") return send(200, { publicKey: pushKey });
+          const sub = JSON.parse((await body(req)) || "{}") as Partial<PushSubscriptionRequest>;
+          if (!sub.endpoint?.startsWith("https://")) {
+            return send(400, { code: "bad_subscription", message: "Not a push endpoint" });
+          }
+          if (req.method === "PUT") {
+            if (!sub.p256dh || !sub.auth) return send(400, { code: "bad_subscription", message: "Keys missing" });
+            pushSubscriptions.add(sub.endpoint);
+          } else if (req.method === "DELETE") pushSubscriptions.delete(sub.endpoint);
+          return send(204);
         }
         if (path === "/me/polar") return send(200, polarState());
         if (path.startsWith("/me/polar/") && !polar.offered) {

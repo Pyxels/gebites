@@ -6,9 +6,10 @@ import { needsInstallPage } from "./install";
 import { useEscape } from "./keys";
 import { PANEL_WIDTH, useWide } from "./layout";
 import { loadBrowserOk, loadPlayer, loadToken, wasSignedOut } from "./storage";
-import type { PlayerDto } from "./types";
+import type { PlayerDto, PushTarget } from "./types";
 import { useWorld } from "./world";
 import { polarReturnText, takePolarReturn } from "./polar";
+import { forgetPush, takeOpenTarget, usePush } from "./push";
 import { FirstStart } from "./screens/FirstStart";
 import { HowItWorks } from "./screens/HowItWorks";
 import { ImportScreen, type DroppedFile } from "./screens/ImportScreen";
@@ -27,6 +28,10 @@ export function App() {
   const [polarReturn, setPolarReturn] = useState(takePolarReturn);
   // Opened from another device's pairing link: "I already play" with its code
   const [pairCode, setPairCode] = useState(takePairLink);
+  // Opened from a notification (`#open=run&run=...`): the screen it leads to
+  const [openTarget, setOpenTarget] = useState(takeOpenTarget);
+  // This device joined in this visit: the map does not ask about notifications right away
+  const [joinedNow, setJoinedNow] = useState(false);
   // A pairing link opened in a tab that shows the app already: only the address' hash changes
   useEffect(() => {
     const onHash = () => {
@@ -34,6 +39,8 @@ export function App() {
       if (polar) setPolarReturn(polar);
       const code = takePairLink();
       if (code) setPairCode(code);
+      const target = takeOpenTarget();
+      if (target) setOpenTarget(target);
     };
     window.addEventListener("hashchange", onHash);
     return () => window.removeEventListener("hashchange", onHash);
@@ -43,6 +50,8 @@ export function App() {
     setUnauthorizedHandler(() => {
       setSignedOut(true);
       setPlayer(null);
+      // The server forgot this device, its subscription with it: the next account here starts without
+      void forgetPush();
     });
   }, []);
 
@@ -58,6 +67,8 @@ export function App() {
         onJoined={(p) => {
           setSignedOut(false);
           setPairCode(null);
+          setOpenTarget(null);
+          setJoinedNow(true);
           setPlayer(p);
         }}
       />
@@ -69,6 +80,9 @@ export function App() {
       me={player}
       polarReturn={polarReturn}
       onPolarReturnShown={() => setPolarReturn(null)}
+      openTarget={openTarget}
+      onOpenTargetShown={() => setOpenTarget(null)}
+      joinedNow={joinedNow}
       onPlayerChanged={setPlayer}
       onLeft={() => {
         // A deliberate sign out: a poll's 401 in the meantime must not say the server forgot this device
@@ -100,6 +114,8 @@ function PolarReturnPage({ value, onDone }: { value: string; onDone: () => void 
 
 type Screen =
   | { kind: "map" | "leaderboard" | "settings" | "howto" | "import" | "landmarks" | "myruns" }
+  /** The leaderboard with a past [season] ("2026-11") open, from a notification. */
+  | { kind: "leaderboard"; season: string }
   /** A run's detail: over the map, which shows the run. */
   | { kind: "run"; runId: string };
 
@@ -158,6 +174,9 @@ function Game({
   me,
   polarReturn,
   onPolarReturnShown,
+  openTarget,
+  onOpenTargetShown,
+  joinedNow,
   onPlayerChanged,
   onLeft,
 }: {
@@ -165,6 +184,11 @@ function Game({
   /** Back from Polar's page: the settings open with how it went. */
   polarReturn: string | null;
   onPolarReturnShown: () => void;
+  /** Opened from a notification: the screen it leads to. */
+  openTarget: PushTarget | null;
+  onOpenTargetShown: () => void;
+  /** This device joined in this visit (the map's question about notifications waits for an import then). */
+  joinedNow: boolean;
   onPlayerChanged: (p: PlayerDto) => void;
   onLeft: () => void;
 }) {
@@ -199,6 +223,35 @@ function Game({
     onPolarReturnShown();
   }, [polarReturn]);
 
+  /** A notification tapped: its screen over the map, whatever was open. */
+  const openFromNotification = (t: PushTarget) => {
+    switch (t.screen) {
+      case "run":
+        setStack(t.runId ? [MAP, { kind: "run", runId: t.runId }] : [MAP]);
+        break;
+      case "leaderboard":
+        setStack([MAP, t.season ? { kind: "leaderboard", season: t.season } : { kind: "leaderboard" }]);
+        break;
+      case "landmarks":
+      case "import":
+        setStack([MAP, { kind: t.screen }]);
+        break;
+      default:
+        setStack([MAP]);
+    }
+    // What it tells about happened since the last poll
+    void world.refresh();
+  };
+  const push = usePush(openFromNotification);
+  // Imported in this visit: the map may ask about notifications even right after joining
+  const [imported, setImported] = useState(false);
+
+  useEffect(() => {
+    if (!openTarget) return;
+    openFromNotification(openTarget);
+    onOpenTargetShown();
+  }, [openTarget]);
+
   const dragging = useFileDrop((file) => {
     setDropped({ file, n: Date.now() });
     setStack([MAP, { kind: "import" }]);
@@ -211,6 +264,7 @@ function Game({
         return (
           <Leaderboard
             current={world.standings}
+            season={"season" in s ? s.season : undefined}
             owners={world.owners}
             onBack={back}
             onOpenSettings={() => open("settings")}
@@ -224,6 +278,7 @@ function Game({
         return (
           <Settings
             world={world}
+            push={push}
             active={s === screen}
             onBack={back}
             onHowItWorks={() => open("howto")}
@@ -245,7 +300,10 @@ function Game({
             onDroppedTaken={() => setDropped(null)}
             onBack={home}
             active={s === screen}
-            onImported={() => void world.refresh()}
+            onImported={() => {
+              setImported(true);
+              void world.refresh();
+            }}
             onChanged={world.changed}
             onOpenRun={openRun}
           />
@@ -286,11 +344,17 @@ function Game({
         onOpenImport={() => open("import")}
         onOpenLandmarks={() => open("landmarks")}
         toast={toast}
+        push={push}
+        mayAskPush={!joinedNow || imported}
       />
       {/* Every screen of the stack stays (its place, a summary shown) while one opened from it is on top */}
       {stack.map((s, i) =>
         s.kind === "map" || s.kind === "run" ? null : (
-          <div key={`${i}-${s.kind}`} class="screen-slot" style={s === screen ? undefined : { display: "none" }}>
+          <div
+            key={`${i}-${s.kind}${"season" in s ? s.season : ""}`}
+            class="screen-slot"
+            style={s === screen ? undefined : { display: "none" }}
+          >
             {render(s)}
           </div>
         ),

@@ -30,12 +30,15 @@ const anyScore = (s: StandingsDto) => s.rows.some((r) => r.points > 0 || r.areaM
 /** This month's standings and the past months (back to the first with claims), each opened on a tap. */
 export function Leaderboard({
   current,
+  season: opened,
   owners,
   onBack,
   onOpenSettings,
   onOpenPlayer,
 }: {
   current: StandingsDto | null;
+  /** A past season ("2026-11") open from the start: a notification that it is final. */
+  season?: string;
   owners: Owners;
   onBack: () => void;
   onOpenSettings: () => void;
@@ -43,7 +46,7 @@ export function Leaderboard({
   onOpenPlayer: (playerId: string) => void;
 }) {
   const [past, setPast] = useState<StandingsDto[] | null>(null);
-  const [open, setOpen] = useState<string | null>(null);
+  const [open, setOpen] = useState<string | null>(opened ?? null);
   const [failed, setFailed] = useState(false);
 
   useEffect(() => {

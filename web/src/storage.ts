@@ -10,6 +10,7 @@ const KEY = {
   camera: "gebites.camera",
   browserOk: "gebites.browserOk",
   signedOut: "gebites.signedOut",
+  pushAsked: "gebites.pushAsked",
 } as const;
 
 function get(key: string): string | null {
@@ -60,6 +61,8 @@ export function clearAccount(unknown = true) {
   set(KEY.player, null);
   set(KEY.camera, null);
   set(KEY.signedOut, unknown ? "unknown" : null);
+  // A new account here gets the map's question about notifications again
+  set(KEY.pushAsked, null);
 }
 
 /** The server forgot this device's token: First start says so once. */
@@ -96,3 +99,7 @@ export const saveCamera = (c: SavedCamera) => set(KEY.camera, JSON.stringify(c))
 /** "Continue in the browser" was chosen on the install page. */
 export const loadBrowserOk = (): boolean => get(KEY.browserOk) === "1";
 export const saveBrowserOk = () => set(KEY.browserOk, "1");
+
+/** The map's question about notifications was answered (Turn on or Not now): it does not come back. */
+export const loadPushAsked = (): boolean => get(KEY.pushAsked) === "1";
+export const savePushAsked = () => set(KEY.pushAsked, "1");

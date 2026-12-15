@@ -401,6 +401,11 @@ button:disabled {
   border-top: 1px solid var(--ground);
 }
 
+/* A row inside a padded card (Notifications: On with Turn off) */
+.card .push-row {
+  padding: 0;
+}
+
 .list-row.expired {
   opacity: 0.55;
 }

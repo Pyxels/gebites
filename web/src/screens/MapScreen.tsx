@@ -5,6 +5,8 @@ import { useEscape } from "../keys";
 import { formatHa, formatPointsCompact, formatRowPoints, formatRunTime, joinNames } from "../format";
 import { myPending, needsMyVote, pickRefusal, tooManyText, LANDMARK_HA, MAX_PENDING } from "../landmarks";
 import { PANEL_WIDTH } from "../layout";
+import { shouldAsk, type Push } from "../push";
+import { loadPushAsked, savePushAsked } from "../storage";
 import { BoardMap, PICK_ZOOM, type Tap } from "../map/board";
 import {
   approvedLandmarks,
@@ -76,6 +78,8 @@ export function MapScreen({
   onOpenImport,
   onOpenLandmarks,
   toast,
+  push,
+  mayAskPush,
 }: {
   world: World;
   visible: boolean;
@@ -91,6 +95,9 @@ export function MapScreen({
   onOpenImport: () => void;
   onOpenLandmarks: () => void;
   toast: (text: string) => void;
+  push: Push;
+  /** Not right after joining (unless an import followed): the question about notifications may show. */
+  mayAskPush: boolean;
 }) {
   const container = useRef<HTMLDivElement>(null);
   const cardArea = useRef<HTMLDivElement>(null);
@@ -103,6 +110,7 @@ export function MapScreen({
   const [picking, setPicking] = useState<LonLat | null>(null);
   const [placing, setPlacing] = useState<LonLat | null>(null);
   const [center, setCenter] = useState<LonLat | null>(null);
+  const [pushAsked, setPushAsked] = useState(loadPushAsked);
   const { view, owners, standings } = world;
   const me = owners.me!;
   const landmarks = view?.landmarks ?? [];
@@ -423,7 +431,18 @@ export function MapScreen({
             ) : null}
             {!card && !history ? (
               <>
-                {incoming.length ? <JoinNotices requests={incoming} world={world} toast={toast} /> : null}
+                {incoming.length ? (
+                  <JoinNotices requests={incoming} world={world} toast={toast} />
+                ) : mayAskPush && shouldAsk(push.state, pushAsked, (render?.myAreaM2 ?? 0) > 0) ? (
+                  <PushAsk
+                    push={push}
+                    onAnswered={(text) => {
+                      savePushAsked();
+                      setPushAsked(true);
+                      if (text) toast(text);
+                    }}
+                  />
+                ) : null}
                 <BottomBar
                   myAreaM2={render?.myAreaM2 ?? 0}
                   votes={votes}
@@ -511,6 +530,50 @@ function JoinNotices({
           {all ? "Fewer" : `+${sorted.length - 1}`}
         </button>
       ) : null}
+    </div>
+  );
+}
+
+/**
+ * The one-time question about notifications (as the Android app asks once), when land of mine first shows: Turn on
+ * asks the browser, Not now hides it. Either answer is kept, so it does not come back; the settings turn them on later.
+ */
+function PushAsk({ push, onAnswered }: { push: Push; onAnswered: (toast: string | null) => void }) {
+  const turnOn = async () => {
+    const state = await push.turnOn();
+    // It did not work: the card stays with the error, to try again or say Not now
+    if (state === null) return;
+    onAnswered(
+      state === "on"
+        ? "Notifications are on"
+        : state === "blocked"
+          ? "Notifications are blocked. Settings tells how to allow them."
+          : null,
+    );
+  };
+  return (
+    <div class="notices">
+      <div class="card notice-card" role="group" aria-label="Notifications">
+        <div class="fact-row">
+          <span class="grow">
+            <strong>Get told when someone takes your land?</strong>
+            <span class="secondary small">Also when someone runs with you or proposes a landmark.</span>
+          </span>
+        </div>
+        {push.error ? (
+          <p class="field-error" role="alert">
+            {push.error}
+          </p>
+        ) : null}
+        <div class="card-actions">
+          <button class="text-button" disabled={push.busy} onClick={() => onAnswered(null)}>
+            Not now
+          </button>
+          <button class="text-button" disabled={push.busy} onClick={() => void turnOn()}>
+            {push.busy ? "Turning on…" : "Turn on"}
+          </button>
+        </div>
+      </div>
     </div>
   );
 }

@@ -37,6 +37,8 @@ export default defineConfig(({ mode }) => ({
         navigateFallbackDenylist: [/^\/api\//, /^\/health$/, /^\/licenses\//],
         runtimeCaching: [],
         maximumFileSizeToCacheInBytes: 4 * 1024 * 1024,
+        // Web Push: showing a push and opening the app on a tap (public/push-sw.js)
+        importScripts: ["/push-sw.js"],
       },
     }),
   ],

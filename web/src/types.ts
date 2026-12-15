@@ -749,3 +749,35 @@ export const PolarReturn = {
   CONSENTS: "consents",
   FAILED: "failed",
 } as const;
+
+/** `GET /api/v1/push/key`: the server's VAPID public key (uncompressed P-256, base64url), the applicationServerKey. */
+export interface PushKeyDto {
+  publicKey: string;
+}
+
+/** `PUT /api/v1/push/subscription`: this browser's push subscription (`PushSubscription.toJSON()`). */
+export interface PushSubscriptionRequest {
+  endpoint: string;
+  p256dh: string;
+  auth: string;
+}
+
+/** `DELETE /api/v1/push/subscription`. */
+export interface PushUnsubscribeRequest {
+  endpoint: string;
+}
+
+/** The error codes of the push routes: 404 `push_off` when the server does not push. */
+export const PushErrors = {
+  OFF: "push_off",
+  BAD_SUBSCRIPTION: "bad_subscription",
+} as const;
+
+/** The screen a notification opens: `open` of a push payload. */
+export interface PushTarget {
+  screen: "map" | "run" | "landmarks" | "leaderboard" | "import";
+  /** The run whose detail opens (screen `run`). */
+  runId?: string;
+  /** The leaderboard's season, "2026-11" (screen `leaderboard`). */
+  season?: string;
+}

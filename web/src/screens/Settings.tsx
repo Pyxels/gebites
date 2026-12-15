@@ -2,6 +2,7 @@ import { useEffect, useState } from "preact/hooks";
 import { api, ApiError } from "../api";
 import { ColorChips, Screen } from "../components";
 import { useEscape } from "../keys";
+import { forgetPush, forgetPushOnServer, restorePushOnServer, type Push } from "../push";
 import { clearAccount, savePlayer } from "../storage";
 import type { DeviceDto, PlayerDto } from "../types";
 import type { World } from "../world";
@@ -10,11 +11,12 @@ import { GarminSettings, useGarmin } from "./Garmin";
 import { PolarSettings, usePolar } from "./Polar";
 
 /**
- * Your name and colour, your devices, Garmin and Polar on the server, How it works, version and map data, and signing this
+ * Your name and colour, your devices, notifications, Garmin and Polar on the server, How it works, version and map data, and signing this
  * device out.
  */
 export function Settings({
   world,
+  push,
   active = true,
   onBack,
   onHowItWorks,
@@ -23,6 +25,7 @@ export function Settings({
   onLeft,
 }: {
   world: World;
+  push: Push;
   /** The screen shows (not hidden under one opened from it): the Garmin and Polar sections ask the server only then. */
   active?: boolean;
   onBack: () => void;
@@ -103,6 +106,8 @@ export function Settings({
 
       <h2 class="section-heading">Devices</h2>
       <DevicesCard state={devices} onRetry={loadDevices} onSignOut={setRevoking} onAdd={() => setAdding(true)} />
+
+      <NotificationSettings push={push} />
 
       <GarminSettings garmin={garmin} />
 
@@ -208,15 +213,93 @@ export function Settings({
       ) : null}
       {leaving ? (
         <SignOutSheet
+          onPushChanged={push.reload}
           devices={devices.kind === "loaded" ? devices.devices : null}
           onCancel={() => setLeaving(false)}
           onSignedOut={() => {
+            // The browser drops the subscription too, so the next account here is not told things for this one
+            void forgetPush();
             clearAccount(false);
             onLeft();
           }}
         />
       ) : null}
     </Screen>
+  );
+}
+
+/** What notifications tell, and turning them on or off on this device; nothing when the server does not push. */
+function NotificationSettings({ push }: { push: Push }) {
+  const { state, busy, error } = push;
+  if (state === "loading" || state === "server_off" || state === "unsupported") return null;
+  const errorLine = error ? (
+    <p class="field-error" role="alert">
+      {error}
+    </p>
+  ) : null;
+  const what = <p class="secondary">Get told when someone takes your land, runs with you or proposes a landmark.</p>;
+  let body;
+  switch (state) {
+    case "failed":
+      return (
+        <>
+          <h2 class="section-heading">Notifications</h2>
+          <section class="card list">
+            <div class="list-row">
+              <span class="grow secondary">Could not load the notification settings.</span>
+              <button class="text-button" onClick={push.reload}>
+                Retry
+              </button>
+            </div>
+          </section>
+        </>
+      );
+    case "install":
+      body = (
+        <p class="notice-box">
+          Add gebites to your home screen first: in Safari, Share, then Add to Home Screen. Notifications work from
+          there.
+        </p>
+      );
+      break;
+    case "blocked":
+      body = (
+        <p class="notice-box">
+          <span>
+            <strong>Blocked.</strong> Allow notifications for gebites in the system settings, then come back.
+          </span>
+        </p>
+      );
+      break;
+    case "on":
+      body = (
+        <div class="list-row push-row">
+          <span class="grow">
+            <strong>On</strong>
+            <span class="secondary small">On this device</span>
+          </span>
+          <button class="secondary-button" disabled={busy} onClick={() => void push.turnOff()}>
+            {busy ? "Turning off…" : "Turn off"}
+          </button>
+        </div>
+      );
+      break;
+    default:
+      body = (
+        <button class="primary-button" disabled={busy} onClick={() => void push.turnOn()}>
+          {busy ? "Turning on…" : "Turn on"}
+        </button>
+      );
+  }
+  return (
+    <>
+      <h2 class="section-heading">Notifications</h2>
+      <section class="card">
+        {what}
+        {body}
+        {errorLine}
+      </section>
+    </>
   );
 }
 
@@ -228,10 +311,13 @@ function SignOutSheet({
   devices,
   onCancel,
   onSignedOut,
+  onPushChanged,
 }: {
   devices: DeviceDto[] | null;
   onCancel: () => void;
   onSignedOut: () => void;
+  /** Signing out did not go through after the server forgot the subscription: the push state may have changed. */
+  onPushChanged: () => void;
 }) {
   const [busy, setBusy] = useState(false);
   const [offline, setOffline] = useState(false);
@@ -263,7 +349,19 @@ function SignOutSheet({
         return;
       }
       const me = list.find((d) => d.current);
-      if (me) await api.revokeDevice(me.id);
+      // While the token still works: the server forgets this device's subscription (the browser keeps it until
+      // signed out, see onSignedOut)
+      const sub = await forgetPushOnServer();
+      try {
+        if (me) await api.revokeDevice(me.id);
+      } catch (e) {
+        // Still signed in: the server takes the subscription back
+        if (!(e instanceof ApiError) || e.network || e.status >= 500) {
+          await restorePushOnServer(sub);
+          onPushChanged();
+        }
+        throw e;
+      }
       onSignedOut();
     } catch (e) {
       if (!(e instanceof ApiError) || e.network || e.status >= 500) {
