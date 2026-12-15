@@ -482,11 +482,11 @@ with its own leaderboard.
   duration, pace and loops in one line ("2.36 km · 10:48 · 4:35 /km · 1
   loop"), land (and "6.90 of 9.57 ha still yours" with a thin bar when
   others took some), where it came from and when it was uploaded in one grey line
-  ("Imported on another device or in the web app · uploaded Jan 19, 09:12"),
+  ("From another device · uploaded Jan 19, 09:12"),
   status while not uploaded (with the reason when the server refused it, or
   "Upload failed (500) · retrying later" while a failed upload waits),
-  until when it can be deleted or why no longer ("Deletable until Jan 9,
-  18:20", "No longer deletable: December is final"), shared
+  why it can no longer be deleted ("No longer deletable: December is
+  final"; nothing while Delete shows), shared
   with, dispute, "Ran with someone?" (only while someone can be asked, on my
   runs only on the server too), "Close the loop" and the closed-by-hand
   line and dashed line back as on the summary, Delete (in red; the
