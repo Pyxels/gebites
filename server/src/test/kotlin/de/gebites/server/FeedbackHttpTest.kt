@@ -91,6 +91,35 @@ class FeedbackHttpTest {
     }
 
     @Test
+    fun takesAReportFromTheWebApp() {
+        val ann = service.register(RegisterRequest("Ann", 0, "code"))
+        val dir = tmp.root.resolve("feedback")
+        val port = start(FeedbackStore(dir))
+        // As the web app sends it: no pictures, its browser as the model, a run it fetched from the server
+        val id = "0b8e7c52-3f4a-4c2e-9a51-6d1f0e2b7a10"
+        val body =
+            """
+            {"id":"$id","createdAtMs":1000,"kind":"idea","text":"More colours",
+            "diagnostics":{"appVersion":"0.12.0","appVersionCode":0,"sdkInt":0,"manufacturer":"",
+            "model":"Firefox on Linux","screenWidthPx":1920,"screenHeightPx":1080,"densityDpi":160,"fontScale":1,
+            "locale":"en-GB","zone":"Europe/Berlin","screen":"run-detail","syncStatus":"ok","pendingRuns":0,
+            "runState":"idle","runPoints":0,"playerId":"p1","playerName":"Ann","client":"web",
+            "userAgent":"Mozilla/5.0 (X11; Linux x86_64) Firefox/140.0"},
+            "trail":[{"atMs":900,"what":"screen: map to run-detail"}],
+            "run":{"source":"viewed","runId":"r1","startedAtMs":1,"endedAtMs":2,"imported":true,
+            "points":[{"lat":50.0,"lon":8.0,"tMs":1}],"segmentStarts":[0]},"dropped":[]}
+            """.trimIndent()
+        val (status, answer) = post(port, body.encodeToByteArray(), ann.token)
+        assertEquals(200, status)
+        assertEquals(FeedbackResult(id), GebitesJson.decodeFromString(FeedbackResult.serializer(), answer))
+        val report = dir.listFiles().orEmpty().single { it.name.endsWith(id) }
+        assertEquals(listOf("report.json", "run.json"), report.list().orEmpty().sorted())
+        val stored = GebitesJson.decodeFromString(StoredFeedback.serializer(), report.resolve("report.json").readText())
+        assertEquals("web" to "Firefox on Linux", stored.diagnostics.client to stored.diagnostics.model)
+        assertEquals(listOf("run.json"), stored.files)
+    }
+
+    @Test
     fun noStoreNoRoute() {
         val ann = service.register(RegisterRequest("Ann", 0, "code"))
         val port = start(null)
