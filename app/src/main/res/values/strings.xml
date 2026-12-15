@@ -216,16 +216,13 @@
     <string name="rejected_run_conflict">Another player uploaded a run with the same id, so this one can\'t claim land.</string>
     <string name="sync_running">Syncing…</string>
     <string name="sync_loading_map">Loading the map…</string>
-    <plurals name="sync_failed_pending">
-        <item quantity="one">Sync failed · %d run waiting</item>
-        <item quantity="other">Sync failed · %d runs waiting</item>
-    </plurals>
     <plurals name="sync_pending">
-        <item quantity="one">%d run waiting for upload</item>
-        <item quantity="other">%d runs waiting for upload</item>
+        <item quantity="one">%d run waiting</item>
+        <item quantity="other">%d runs waiting</item>
     </plurals>
-    <string name="sync_failed">Sync failed · retrying</string>
+    <string name="sync_failed">Sync failed</string>
     <string name="sync_now">Sync now</string>
+    <string name="sync_done">Synced</string>
     <string name="unauthorized">This phone was signed out</string>
     <string name="join_again">Join again</string>
     <string name="update_available">Update to %1$s</string>

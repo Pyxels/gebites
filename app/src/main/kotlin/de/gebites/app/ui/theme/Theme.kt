@@ -43,6 +43,8 @@ data class GebitesColors(
     val primary: Color = Color(0xFF1E40AF),
     /** Destructive actions (Delete); 6.5:1 on white. */
     val danger: Color = Color(0xFFB91C1C),
+    /** Behind [danger] where something failed (the sync chip): 5.4:1. */
+    val dangerTint: Color = Color(0xFFFEE2E2),
     /** Quiet fills and lines: chips, tracks of switches, dividers. */
     val line: Color = Color(0xFFD5DCE6),
     /** Bonuses (Look, "Effects"): dark green on [bonusTint], 6.5:1 (7.1:1 on white). */

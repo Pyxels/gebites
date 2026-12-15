@@ -24,13 +24,18 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.TextAutoSize
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -62,6 +67,7 @@ import de.gebites.app.ui.theme.boardText
 import de.gebites.app.ui.theme.flatShadow
 import de.gebites.core.score.Season
 import de.gebites.core.version.Verdict
+import kotlinx.coroutines.delay
 
 private val BarButtonShape = RoundedCornerShape(20.dp)
 private val StripCardShape = RoundedCornerShape(18.dp)
@@ -124,14 +130,8 @@ fun MapScreen(
                     ProvisionalPill(past.season, score.nowMs, { onOpenSeason(past.season.key) })
                 }
                 feedback?.invoke()
+                SyncChip(ui.syncStatus, ui.pendingCount, onSyncTap, loadingMap = ui.loadingMap)
             }
-            SyncChip(
-                ui.syncStatus,
-                ui.pendingCount,
-                onSyncTap,
-                Modifier.align(Alignment.CenterHorizontally),
-                loadingMap = ui.loadingMap,
-            )
             NoticeStack(
                 mapNotices(
                     unauthorized = ui.syncStatus == SyncStatus.Unauthorized,
@@ -621,58 +621,123 @@ fun SeasonPill(
 }
 
 /**
- * The sync state, only when there is something to say; a tap syncs now. "Loading the map…" while a new phone pulls
- * its first claims ([loadingMap]), which show only once all are in.
+ * The sync button, always in the pills; a tap syncs now. On its own a round sync icon; while syncing the icon spins
+ * (with "Loading the map…" while a new phone pulls its first claims, [loadingMap], which show only once all are in);
+ * red with a warning while it fails ("Sync failed", or the runs waiting); an hourglass with the count while runs wait.
+ * A sync started by a tap that works shows a green check for a moment (the automatic ones do not, to stay calm).
  */
 @Composable
 private fun SyncChip(
     status: SyncStatus,
     pending: Int,
     onTap: () -> Unit,
-    modifier: Modifier = Modifier,
     loadingMap: Boolean = false,
 ) {
     val colors = LocalGebitesColors.current
-    val text =
+    val failed = status is SyncStatus.Failed
+    val running = status == SyncStatus.Running
+    // A tap waits for its sync to run and end; ending well shows the check
+    var tapped by remember { mutableStateOf(TapSync.NONE) }
+    LaunchedEffect(status, tapped) {
         when {
-            status == SyncStatus.Running && loadingMap -> {
-                stringResource(R.string.sync_loading_map)
+            tapped == TapSync.ASKED && running -> {
+                tapped = TapSync.RUNNING
             }
 
-            status == SyncStatus.Running -> {
-                stringResource(R.string.sync_running)
+            tapped == TapSync.ASKED -> {
+                // A sync that never showed as running (it was over within a frame) or did not start
+                delay(SYNC_TAP_WAIT_MS)
+                tapped = TapSync.NONE
             }
 
-            status is SyncStatus.Failed && pending > 0 -> {
-                pluralStringResource(R.plurals.sync_failed_pending, pending, pending)
+            tapped == TapSync.RUNNING && status == SyncStatus.Idle -> {
+                tapped = TapSync.DONE
             }
 
-            status is SyncStatus.Failed -> {
-                stringResource(R.string.sync_failed)
+            tapped == TapSync.RUNNING && failed -> {
+                tapped = TapSync.NONE
             }
 
-            status == SyncStatus.Idle && pending > 0 -> {
-                pluralStringResource(R.plurals.sync_pending, pending, pending)
-            }
-
-            else -> {
-                return
+            tapped == TapSync.DONE -> {
+                delay(SYNC_DONE_MS)
+                tapped = TapSync.NONE
             }
         }
-    Text(
-        text,
-        modifier
+    }
+    val done = tapped == TapSync.DONE && status == SyncStatus.Idle && pending == 0
+    val text =
+        when {
+            running && loadingMap -> stringResource(R.string.sync_loading_map)
+
+            running -> null
+
+            // Short, so the button stays in the row of pills: the red says that it fails
+            pending > 0 -> pluralStringResource(R.plurals.sync_pending, pending, pending)
+
+            failed -> stringResource(R.string.sync_failed)
+
+            else -> null
+        }
+    val ink = if (failed) colors.danger else colors.ink
+    // Without words the button says what it does, or that it is at it
+    val spoken =
+        if (text == null) {
+            stringResource(
+                when {
+                    running -> R.string.sync_running
+                    done -> R.string.sync_done
+                    else -> R.string.sync_now
+                },
+            )
+        } else {
+            null
+        }
+    Row(
+        Modifier
             .minimumInteractiveComponentSize()
             .flatShadow(2.dp, colors.ink.copy(alpha = 0.08f), CircleShape)
-            .background(colors.surface, CircleShape)
+            .background(if (failed) colors.dangerTint else colors.surface, CircleShape)
             .blocksMap()
             .clip(CircleShape)
-            .clickable(role = Role.Button, onClickLabel = stringResource(R.string.sync_now), onClick = onTap)
-            .padding(horizontal = 12.dp, vertical = 6.dp),
-        style = boardText(12.sp, FontWeight.W800),
-        color = colors.ink,
-    )
+            .clickable(role = Role.Button, onClickLabel = stringResource(R.string.sync_now)) {
+                tapped = TapSync.ASKED
+                onTap()
+            }.then(if (spoken != null) Modifier.semantics { contentDescription = spoken } else Modifier)
+            .padding(horizontal = if (text == null) 8.dp else 12.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        if (running) {
+            CircularProgressIndicator(
+                Modifier.padding(1.dp).size(14.dp),
+                color = colors.primary,
+                strokeWidth = 2.dp,
+            )
+        } else {
+            Icon(
+                painterResource(
+                    when {
+                        failed -> R.drawable.ic_warning
+                        pending > 0 -> R.drawable.ic_hourglass
+                        done -> R.drawable.ic_check
+                        else -> R.drawable.ic_sync
+                    },
+                ),
+                contentDescription = null,
+                Modifier.size(16.dp),
+                tint = if (done) colors.bonus else ink,
+            )
+        }
+        text?.let { Text(it, style = boardText(12.sp, FontWeight.W800), color = ink) }
+    }
 }
+
+/** Where a sync asked for by a tap is: asked, running, or done (the check shows). */
+private enum class TapSync { NONE, ASKED, RUNNING, DONE }
+
+/** How long a tap waits for its sync to show as running, and how long the check shows. */
+private const val SYNC_TAP_WAIT_MS = 3_000L
+private const val SYNC_DONE_MS = 2_000L
 
 /** The server answered 401: this phone's account is gone there. */
 @Composable

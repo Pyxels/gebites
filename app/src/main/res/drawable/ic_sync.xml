@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Two arcs of a circle chasing each other, each ending in an arrow head: sync now -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M4.12,10.61A8,8 0 0,1 17.66,6.34M17.66,2.6L17.66,6.34L13.9,6.34M19.88,13.39A8,8 0 0,1 6.34,17.66M6.34,21.4L6.34,17.66L10.1,17.66"
+        android:strokeWidth="2.4"
+        android:strokeColor="#FF1B2440"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+</vector>
