@@ -526,8 +526,8 @@ Web milestones:
     itself stays there: runs recorded but not uploaded yet, the Garmin key,
     notifications, feedback mode. The phone's My runs lists the runs on that
     phone and, from the server, my runs with land from other devices or
-    fetched by the server (without distance or Delete there; a tap opens
-    them as a run from a land story).
+    fetched by the server (without distance there; a tap opens them as a
+    run from a land story, with where it came from and Delete).
 
 ## Garmin on the server
 
