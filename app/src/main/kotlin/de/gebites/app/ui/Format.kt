@@ -164,6 +164,24 @@ fun formatPace(msPerKm: Long): String {
     return String.format(Locale.ENGLISH, "%d:%02d /km", total / 60, total % 60)
 }
 
+private val HeaderDayFormat = DateTimeFormatter.ofPattern("EEE, MMM d", Locale.ENGLISH)
+
+/**
+ * A run's day and times in one line for its detail, "Mon, Dec 7 · 13:36–13:47"; more than 11 months from [nowMs] with
+ * the year, "Mon, Dec 7, 2025 · 13:36–13:47".
+ */
+fun formatRunHeader(
+    startMs: Long,
+    endMs: Long,
+    nowMs: Long = System.currentTimeMillis(),
+    zone: ZoneId = ZoneId.systemDefault(),
+): String {
+    val start = Instant.ofEpochMilli(startMs).atZone(zone)
+    val end = Instant.ofEpochMilli(endMs).atZone(zone)
+    val day = (if (nearNow(start, nowMs, zone)) HeaderDayFormat else DayFormat).format(start)
+    return "$day · ${ClockFormat.format(start)}–${ClockFormat.format(end)}"
+}
+
 private val DayFormat = DateTimeFormatter.ofPattern("EEE, MMM d, yyyy", Locale.ENGLISH)
 
 /** A day in local time for headers, for example "Fri, Dec 4, 2026". */

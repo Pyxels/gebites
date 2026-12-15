@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -14,7 +15,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -24,8 +24,11 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import de.gebites.app.R
@@ -60,21 +63,24 @@ fun LandStoryCard(
             GroupBadges(story.owners)
             Spacer(Modifier.size(10.dp))
             Column(Modifier.weight(1f).padding(top = 14.dp)) {
-                Text(
-                    groupNames(story.owners),
-                    style = boardText(18.sp, FontWeight.W900),
-                    color = colors.ink,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
+                // "Bob · since Dec 4, 08:10" in one line: the name heavy, the time grey
+                val since =
                     if (story.pending) {
                         stringResource(R.string.land_pending)
                     } else {
                         stringResource(R.string.land_since, formatRunTime(story.sinceMs))
+                    }
+                Text(
+                    buildAnnotatedString {
+                        withStyle(SpanStyle(fontWeight = FontWeight.W900, fontSize = 18.sp)) {
+                            append(groupNames(story.owners))
+                        }
+                        withStyle(SpanStyle(color = colors.inkSecondary)) { append(" · $since") }
                     },
                     style = MaterialTheme.typography.bodyMedium,
-                    color = colors.inkSecondary,
+                    color = colors.ink,
+                    maxLines = 3,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
             Icon(
@@ -91,7 +97,7 @@ fun LandStoryCard(
                 tint = colors.inkSecondary,
             )
         }
-        RunLine(story.run, onOpenRun)
+        RunLine(story.run, story.owners.members.any { it.id == story.run.claimer.id }, onOpenRun)
         EarningLines(story)
         if (story.previous.isNotEmpty()) {
             Text(
@@ -113,12 +119,14 @@ fun LandStoryCard(
 }
 
 /**
- * "Your run · 4.0 ha" or "Bob's run · 2.1 ha", with "Open run": the land the run claimed
- * (left out when it is not known), and "Loop closed by hand" under it for a closing claim.
+ * The run that took the land as one row, "Run · 4.0 ha ›" when its runner holds the land ([byHolder]), else "Bob's run
+ * · 2.1 ha ›" (the land it claimed left out when not known), with "Loop closed by hand" under it for a closing claim.
+ * The row is the button that opens the run (read out as "Open run"); without a run to open it is plain text.
  */
 @Composable
 private fun RunLine(
     run: StoryRunUi,
+    byHolder: Boolean,
     onOpenRun: (RunTarget) -> Unit,
 ) {
     val colors = LocalGebitesColors.current
@@ -126,14 +134,39 @@ private fun RunLine(
     val name = run.claimer.name ?: UNKNOWN_NAME
     val text =
         when {
+            byHolder && amount != null -> stringResource(R.string.land_run_row, amount)
+            byHolder -> stringResource(R.string.land_run_row_plain)
             run.claimer.isMe && amount != null -> stringResource(R.string.land_run_yours, amount)
             run.claimer.isMe -> stringResource(R.string.land_run_yours_plain)
             amount != null -> stringResource(R.string.land_run_of, name, amount)
             else -> stringResource(R.string.land_run_of_plain, name)
         }
-    Row(Modifier.fillMaxWidth().padding(end = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+    val target = run.target
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(end = 10.dp)
+            .heightIn(min = 48.dp)
+            .clip(RunRowShape)
+            .then(
+                if (target != null) {
+                    Modifier.clickable(
+                        role = Role.Button,
+                        onClickLabel = stringResource(R.string.open_run),
+                        onClick = { onOpenRun(target) },
+                    )
+                } else {
+                    Modifier
+                },
+            ),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         Column(Modifier.weight(1f)) {
-            Text(text, style = MaterialTheme.typography.bodyLarge, color = colors.ink)
+            Text(
+                text,
+                style = MaterialTheme.typography.bodyLarge,
+                color = if (target != null) colors.primary else colors.ink,
+            )
             if (run.closedByHand) {
                 Text(
                     stringResource(R.string.story_closed_by_hand),
@@ -142,14 +175,18 @@ private fun RunLine(
                 )
             }
         }
-        val target = run.target
         if (target != null) {
-            TextButton(onClick = { onOpenRun(target) }) {
-                Text(stringResource(R.string.open_run), style = MaterialTheme.typography.labelLarge)
-            }
+            Icon(
+                painterResource(R.drawable.ic_chevron_end),
+                contentDescription = null,
+                modifier = Modifier.size(20.dp),
+                tint = colors.primary,
+            )
         }
     }
 }
+
+private val RunRowShape = RoundedCornerShape(8.dp)
 
 /**
  * What the land earns (rules 30 to 32), as one row of chips with their detail in small grey: "−25 % aged" with

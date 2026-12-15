@@ -4,7 +4,7 @@
     <string name="import_error_not_fit">Garmin sent a file gebites can\'t read</string>
     <string name="import_error_garmin">Garmin did not answer. Try again later.</string>
     <string name="garmin_title">Garmin Connect</string>
-    <string name="garmin_intro">Import runs, walks and hikes from Garmin Connect by themselves, with your own Garmin key.</string>
+    <string name="garmin_intro">Your Garmin runs, walks and hikes come in by themselves, with your own key.</string>
     <string name="garmin_on_server">Your Garmin key is on the server</string>
     <string name="garmin_on_server_note">The server imports your Garmin runs. To keep the key on this phone instead, remove it in the web app\'s settings first.</string>
     <string name="garmin_on_both">Your Garmin key is on the server and on this phone. Remove one of them.</string>
@@ -31,7 +31,7 @@
     <string name="garmin_status_phone_failing">The check failed on this phone</string>
     <string name="garmin_status_retry">%1$s, trying again at %2$s</string>
     <string name="garmin_key_title">Garmin key</string>
-    <string name="garmin_key_help">Create a Personal API key in Garmin Connect under Settings, Personal API Key, and paste it here. Keys expire after 30 to 365 days.</string>
+    <string name="garmin_key_help">Create a Personal API key in Garmin Connect (Settings > Personal API Key) and paste it.</string>
     <string name="garmin_key_open">Open Garmin Connect</string>
     <string name="garmin_key_privacy">The key stays on this phone and goes only to Garmin. It is for your own use under Garmin\'s terms.</string>
     <string name="garmin_key_terms">Garmin\'s terms</string>
@@ -44,7 +44,7 @@
     <string name="garmin_remove_title">Remove the Garmin key?</string>
     <string name="garmin_remove_text">gebites stops importing from Garmin. Runs imported so far stay.</string>
     <string name="garmin_remove_confirm">Remove</string>
-    <string name="garmin_card_empty">No runs, walks or hikes from Garmin in the last 8 days</string>
+    <string name="garmin_card_empty">Nothing from Garmin in the last 8 days</string>
     <string name="garmin_row">%1$s · %2$s–%3$s</string>
     <string name="garmin_row_distance">%1$s · %2$s–%3$s · %4$s km</string>
     <string name="garmin_outcome_imported">Imported</string>

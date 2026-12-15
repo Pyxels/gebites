@@ -30,11 +30,10 @@ import de.gebites.core.version.AppVersion
 
 private val UpdateCardShape = RoundedCornerShape(20.dp)
 
-/** On the map: a newer gebites, [latest], is out; this app is [current]. Download, or Later for this version. */
+/** On the map: a newer gebites, [latest], is out ("Update to 0.5.0"). Download, or Later for this version. */
 @Composable
 fun UpdateCard(
     latest: AppVersion,
-    current: String,
     onDownload: () -> Unit,
     onLater: () -> Unit,
     modifier: Modifier = Modifier,
@@ -47,7 +46,7 @@ fun UpdateCard(
             .padding(start = 20.dp, end = 20.dp, top = 14.dp),
     ) {
         Text(
-            stringResource(R.string.update_available, latest.toString(), current),
+            stringResource(R.string.update_available, latest.toString()),
             style = MaterialTheme.typography.titleMedium,
             color = colors.ink,
         )

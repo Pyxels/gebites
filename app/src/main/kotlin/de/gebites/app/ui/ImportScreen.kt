@@ -68,7 +68,6 @@ fun ImportScreen(
     onOpenRun: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val colors = LocalGebitesColors.current
     state.confirm?.let { ImportConfirmDialog(it, onConfirm, onCancel) }
     HeaderedScreen(stringResource(R.string.import_title), onBack, modifier) { padding ->
         LazyColumn(
@@ -76,17 +75,6 @@ fun ImportScreen(
             contentPadding = padding,
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            item(key = "hint") {
-                Text(
-                    stringResource(R.string.import_hint),
-                    Modifier
-                        .fillMaxWidth()
-                        .boardCard(colors)
-                        .padding(horizontal = 20.dp, vertical = 14.dp),
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = colors.ink,
-                )
-            }
             if (state.working) item(key = "working") { WorkingRow() }
             state.error?.let { error -> item(key = "error") { NoticeCard(errorMessage(error, state.noRouteApp)) } }
             item(key = "gpx") { GpxCard(enabled = !state.working, onChooseGpx) }

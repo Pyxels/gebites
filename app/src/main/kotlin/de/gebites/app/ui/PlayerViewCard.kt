@@ -29,6 +29,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -119,12 +120,8 @@ fun PlayerViewCard(
                 tint = colors.inkSecondary,
             )
         }
-        Text(
-            stringResource(R.string.player_runs),
-            Modifier.padding(top = 4.dp),
-            style = MaterialTheme.typography.labelLarge,
-            color = colors.inkSecondary,
-        )
+        // The signed rows say what they are; the list keeps "Land claimed and lost" as its spoken name
+        val listName = stringResource(R.string.player_runs)
         if (view.entries.isEmpty()) {
             Text(
                 stringResource(R.string.player_runs_empty),
@@ -133,7 +130,13 @@ fun PlayerViewCard(
                 color = colors.inkSecondary,
             )
         } else {
-            LazyColumn(Modifier.fillMaxWidth().heightIn(max = RUN_LIST_MAX).padding(end = 10.dp)) {
+            LazyColumn(
+                Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = RUN_LIST_MAX)
+                    .padding(top = 4.dp, end = 10.dp)
+                    .semantics { contentDescription = listName },
+            ) {
                 items(view.entries, key = { it.seq }) { entry ->
                     PlayerEntryRow(
                         entry,

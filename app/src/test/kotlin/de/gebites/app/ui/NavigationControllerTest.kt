@@ -364,6 +364,11 @@ class NavigationControllerTest {
             nav.back(Screen.HowItWorks, landStory = false)
             assertEquals(Screen.Settings, screenOf(nav.state.value, history))
             assertEquals(listOf("closeLand", "closeLand", "closeLand"), calls.calls)
+            // The leaderboard's (i) opens it at points and seasons; closing forgets the section
+            nav.openHowItWorks(HelpTopic.POINTS)
+            assertEquals(HelpTopic.POINTS, nav.state.value.howItWorksAt)
+            nav.back(Screen.HowItWorks, landStory = false)
+            assertNull(nav.state.value.howItWorksAt)
         }
 
     @Test

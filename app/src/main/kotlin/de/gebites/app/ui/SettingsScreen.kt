@@ -43,6 +43,8 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -66,10 +68,10 @@ import java.io.IOException
 private val SettingsCardShape = RoundedCornerShape(20.dp)
 
 /** Teal from the player colours: dark enough on white for a check mark. */
-private val OkColor = Color(0xFF0F766E)
+internal val OkColor = Color(0xFF0F766E)
 
 /** Amber from the player colours, for a warning sign (never text). */
-private val WarningColor = Color(0xFFF59E0B)
+internal val WarningColor = Color(0xFFF59E0B)
 
 /** What the settings do: each opens another screen, a dialog or a system settings page. */
 class SettingsActions(
@@ -119,30 +121,16 @@ fun SettingsScreen(
                     LinkRow(stringResource(R.string.settings_change_color), onClick = actions.onChangeColor)
                     SettingsDivider()
                     ValueRow(stringResource(R.string.settings_server), identity.serverUrl)
+                }
+            }
+            // Plain rows that open a screen: their titles say what is there
+            item(key = "links") {
+                SettingsSection(null) {
+                    LinkRow(stringResource(R.string.devices_title), onClick = actions.onDevices)
                     SettingsDivider()
-                    LinkRow(
-                        stringResource(R.string.devices_title),
-                        subtitle = stringResource(R.string.settings_devices_hint),
-                        onClick = actions.onDevices,
-                    )
-                }
-            }
-            item(key = "help") {
-                SettingsSection(stringResource(R.string.settings_help_section)) {
-                    LinkRow(
-                        stringResource(R.string.how_it_works),
-                        subtitle = stringResource(R.string.settings_how_it_works_hint),
-                        onClick = actions.onHowItWorks,
-                    )
-                }
-            }
-            item(key = "runs") {
-                SettingsSection(stringResource(R.string.settings_runs)) {
-                    LinkRow(
-                        stringResource(R.string.my_runs_entry),
-                        subtitle = stringResource(R.string.settings_my_runs_hint),
-                        onClick = actions.onOpenMyRuns,
-                    )
+                    LinkRow(stringResource(R.string.my_runs_entry), onClick = actions.onOpenMyRuns)
+                    SettingsDivider()
+                    LinkRow(stringResource(R.string.how_it_works), onClick = actions.onHowItWorks)
                 }
             }
             item(key = "garmin") {
@@ -216,58 +204,11 @@ fun SettingsScreen(
             }
             item(key = "background") {
                 SettingsSection(stringResource(R.string.settings_background)) {
-                    Text(
-                        stringResource(R.string.settings_background_text),
-                        Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 4.dp),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = colors.inkSecondary,
-                    )
-                    if (background != null) {
-                        StatusRow(
-                            stringResource(
-                                if (background.batteryOptimized) {
-                                    R.string.settings_battery_on
-                                } else {
-                                    R.string.settings_battery_off
-                                },
-                            ),
-                            ok = !background.batteryOptimized,
-                        )
-                        StatusRow(
-                            stringResource(
-                                if (background.backgroundRestricted) {
-                                    R.string.settings_restricted_yes
-                                } else {
-                                    R.string.settings_restricted_no
-                                },
-                            ),
-                            ok = !background.backgroundRestricted,
-                        )
-                        if (background.batteryOptimized) {
-                            PrimaryPillButton(
-                                stringResource(R.string.background_allow),
-                                onClick = actions.onAllowBackground,
-                                modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 4.dp),
-                                compact = true,
-                            )
-                        }
-                    }
-                    SettingsDivider(Modifier.padding(top = 8.dp))
-                    LinkRow(stringResource(R.string.background_battery_settings), onClick = actions.onBatterySettings)
-                    if (background?.backgroundRestricted == true) {
-                        SettingsDivider()
-                        LinkRow(stringResource(R.string.background_app_settings), onClick = actions.onAppSettings)
-                    }
-                    SettingsDivider()
-                    LinkRow(
-                        stringResource(R.string.settings_help),
-                        subtitle = stringResource(R.string.settings_help_site),
-                        onClick = actions.onHelp,
-                    )
+                    BackgroundRows(background, actions)
                 }
             }
             item(key = "feedback") {
-                SettingsSection(stringResource(R.string.settings_feedback)) {
+                SettingsSection(null) {
                     FeedbackRow(feedbackOn, feedbackWaiting, actions.onToggleFeedback)
                 }
             }
@@ -277,11 +218,7 @@ fun SettingsScreen(
                     SettingsDivider()
                     ValueRow(stringResource(R.string.settings_license), stringResource(R.string.settings_license_value))
                     SettingsDivider()
-                    LinkRow(
-                        stringResource(R.string.settings_open_source),
-                        subtitle = stringResource(R.string.settings_open_source_value),
-                        onClick = { licenses = true },
-                    )
+                    LinkRow(stringResource(R.string.settings_open_source), onClick = { licenses = true })
                     SettingsDivider()
                     ValueRow(
                         stringResource(R.string.settings_map_data),
@@ -303,21 +240,23 @@ fun SettingsScreen(
     }
 }
 
-/** A section title over a white card holding [content]'s rows. */
+/** A section [title] (none for plain rows that say what they are) over a white card holding [content]'s rows. */
 @Composable
 internal fun SettingsSection(
-    title: String,
+    title: String?,
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit,
 ) {
     val colors = LocalGebitesColors.current
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(
-            title,
-            Modifier.padding(start = 4.dp, top = 4.dp),
-            style = boardText(14.sp, FontWeight.W800),
-            color = colors.inkSecondary,
-        )
+        title?.let {
+            Text(
+                it,
+                Modifier.padding(start = 4.dp, top = 4.dp).semantics { heading() },
+                style = boardText(14.sp, FontWeight.W800),
+                color = colors.inkSecondary,
+            )
+        }
         Column(
             Modifier
                 .fillMaxWidth()
@@ -360,20 +299,13 @@ private fun AccountRow(
                 .size(30.dp)
                 .background(player.base, CircleShape),
         )
-        Column(Modifier.weight(1f)) {
-            Text(identity.name, style = boardText(18.sp, FontWeight.W900), color = colors.ink)
-            Text(
-                stringResource(R.string.settings_color_label),
-                style = boardText(12.sp, FontWeight.W700),
-                color = colors.inkSecondary,
-            )
-        }
+        Text(identity.name, Modifier.weight(1f), style = boardText(18.sp, FontWeight.W900), color = colors.ink)
     }
 }
 
 /** A row that opens something: [title], maybe a [subtitle], and a chevron. */
 @Composable
-private fun LinkRow(
+internal fun LinkRow(
     title: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
@@ -449,9 +381,96 @@ private fun ValueRow(
     }
 }
 
+/**
+ * Whether Android lets a run record with the screen off. All well: one row with a check that unfolds the details. Else
+ * why it matters, what stands in the way, the one-tap Allow and the settings to change it.
+ */
+@Composable
+private fun BackgroundRows(
+    background: BackgroundStatus?,
+    actions: SettingsActions,
+) {
+    val colors = LocalGebitesColors.current
+    var open by rememberSaveable { mutableStateOf(false) }
+    Column(Modifier.fillMaxWidth()) {
+        if (background?.ok == true && !open) {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 52.dp)
+                    .clickable(role = Role.Button, onClickLabel = stringResource(R.string.settings_more), onClick = {
+                        open = true
+                    })
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                StatusIcon(R.drawable.ic_check, stringResource(R.string.settings_status_ok), OkColor)
+                Text(
+                    stringResource(R.string.background_ok),
+                    Modifier.weight(1f),
+                    style = boardText(15.sp, FontWeight.W700),
+                    color = colors.ink,
+                )
+                Icon(
+                    painterResource(R.drawable.ic_chevron_down),
+                    contentDescription = null,
+                    modifier = Modifier.size(20.dp),
+                    tint = colors.inkSecondary,
+                )
+            }
+        } else {
+            Text(
+                stringResource(R.string.settings_background_text),
+                Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 4.dp),
+                style = MaterialTheme.typography.bodyMedium,
+                color = colors.inkSecondary,
+            )
+            if (background != null) {
+                BackgroundStatusRows(background)
+                if (background.batteryOptimized) {
+                    PrimaryPillButton(
+                        stringResource(R.string.background_allow),
+                        onClick = actions.onAllowBackground,
+                        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 4.dp),
+                        compact = true,
+                    )
+                }
+            }
+            SettingsDivider(Modifier.padding(top = 8.dp))
+            LinkRow(stringResource(R.string.background_battery_settings), onClick = actions.onBatterySettings)
+            if (background?.backgroundRestricted == true) {
+                SettingsDivider()
+                LinkRow(stringResource(R.string.background_app_settings), onClick = actions.onAppSettings)
+            }
+            SettingsDivider()
+            LinkRow(
+                stringResource(R.string.settings_help),
+                subtitle = stringResource(R.string.settings_help_site),
+                onClick = actions.onHelp,
+            )
+        }
+    }
+}
+
+/** Battery optimisation and background use, each with a check when it lets a run record, else a warning sign. */
+@Composable
+internal fun BackgroundStatusRows(
+    status: BackgroundStatus,
+    modifier: Modifier = Modifier,
+) {
+    val battery = if (status.batteryOptimized) R.string.settings_battery_on else R.string.settings_battery_off
+    val restricted =
+        if (status.backgroundRestricted) R.string.settings_restricted_yes else R.string.settings_restricted_no
+    Column(modifier.fillMaxWidth()) {
+        StatusRow(stringResource(battery), ok = !status.batteryOptimized)
+        StatusRow(stringResource(restricted), ok = !status.backgroundRestricted)
+    }
+}
+
 /** One fact about the background: a check mark when [ok], else a warning sign. */
 @Composable
-private fun StatusRow(
+internal fun StatusRow(
     text: String,
     ok: Boolean,
     modifier: Modifier = Modifier,
@@ -474,7 +493,7 @@ private fun StatusRow(
 }
 
 @Composable
-private fun StatusIcon(
+internal fun StatusIcon(
     @DrawableRes icon: Int,
     description: String,
     tint: Color,
@@ -505,11 +524,6 @@ private fun FeedbackRow(
                 stringResource(R.string.settings_feedback_mode),
                 style = boardText(16.sp, FontWeight.W800),
                 color = colors.ink,
-            )
-            Text(
-                stringResource(R.string.settings_feedback_text),
-                style = boardText(12.sp, FontWeight.W700),
-                color = colors.inkSecondary,
             )
             if (waiting > 0) {
                 Text(

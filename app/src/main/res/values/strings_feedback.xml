@@ -18,8 +18,7 @@
         <item quantity="other">Include my current run, %d points</item>
     </plurals>
     <string name="feedback_with_last_run">Include my last run, %s</string>
-    <string name="feedback_with_no_run">Include my run (there is none yet)</string>
-    <string name="feedback_details">The report also holds the app version, the phone model, the screen you are on, your last screens and actions, and the sync and run state. It goes to the server with the next sync.</string>
+    <string name="feedback_details">Also sends app version, phone model, recent screens and sync state.</string>
     <string name="feedback_send">Send</string>
     <string name="feedback_sending">Saving…</string>
     <string name="feedback_queue_full">Too many reports are waiting to be sent. Try again after the next sync.</string>

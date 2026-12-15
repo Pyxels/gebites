@@ -101,26 +101,16 @@ fun FeedbackSheet(
             )
             SwitchRow(stringResource(R.string.feedback_with_picture), ui.includePicture, actions.onIncludePicture)
             if (ui.includePicture) PictureRow(ui, actions.onMarkUp)
-            val offer = ui.runOffer
-            val runLabel =
-                when {
-                    offer == null -> {
-                        stringResource(R.string.feedback_with_no_run)
-                    }
-
-                    offer.current -> {
-                        pluralStringResource(
-                            R.plurals.feedback_with_current_run,
-                            offer.points,
-                            offer.points,
-                        )
-                    }
-
-                    else -> {
+            // Without a run there is nothing to include: no switch
+            ui.runOffer?.let { offer ->
+                val runLabel =
+                    if (offer.current) {
+                        pluralStringResource(R.plurals.feedback_with_current_run, offer.points, offer.points)
+                    } else {
                         stringResource(R.string.feedback_with_last_run, formatRunTime(offer.startedAtMs))
                     }
-                }
-            SwitchRow(runLabel, ui.includeRun, actions.onIncludeRun, enabled = offer != null)
+                SwitchRow(runLabel, ui.includeRun, actions.onIncludeRun)
+            }
             Text(
                 stringResource(R.string.feedback_details),
                 style = MaterialTheme.typography.bodySmall,

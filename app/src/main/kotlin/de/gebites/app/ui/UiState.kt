@@ -221,6 +221,8 @@ data class UiState(
     val settingsOpen: Boolean = false,
     /** "How it works", from the settings, the season pill or the map's first card. */
     val howItWorksOpen: Boolean = false,
+    /** The section "How it works" opens at; null for the top. */
+    val howItWorksAt: HelpTopic? = null,
     /** "My runs", opened from the settings. */
     val myRunsOpen: Boolean = false,
     /** My devices, opened from the settings. */

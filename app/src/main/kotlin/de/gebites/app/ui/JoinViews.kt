@@ -17,6 +17,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import de.gebites.app.R
+import de.gebites.app.ui.theme.InfoChip
 import de.gebites.app.ui.theme.LocalGebitesColors
 import de.gebites.app.ui.theme.boardCard
 import de.gebites.core.api.JoinStatus
@@ -78,7 +79,7 @@ fun JoinPromptDialog(
     val colors = LocalGebitesColors.current
     val name = request.from.name ?: stringResource(R.string.you)
     AppDialog(
-        stringResource(R.string.join_prompt_title),
+        stringResource(R.string.join_prompt_title, name),
         onDismiss,
         buttons = {
             DialogButton(stringResource(R.string.join_later), onDismiss)
@@ -86,8 +87,9 @@ fun JoinPromptDialog(
             DialogButton(stringResource(R.string.join_accept), onAccept)
         },
     ) {
+        InfoChip(stringResource(R.string.join_request_text, formatHa(request.overlapM2)))
         Text(
-            stringResource(R.string.join_prompt_text, name, formatHa(request.overlapM2)),
+            stringResource(R.string.join_prompt_text),
             style = MaterialTheme.typography.bodyMedium,
             color = colors.ink,
         )

@@ -56,6 +56,8 @@ class NavActions(
     /** "How it works" (the settings, the season pill, the map's first card); Back returns there. */
     val onOpenHowItWorks: () -> Unit,
     val onCloseHowItWorks: () -> Unit,
+    /** The leaderboard's (i): "How it works" at points and seasons. */
+    val onOpenHowPoints: () -> Unit,
     /**
      * A tap on the map; [badge] is the owner set key of the badge tapped, null off the badges, [landmark] the id of the
      * landmark tapped, null off the landmarks.
@@ -301,7 +303,8 @@ fun rootActions(
                 onOpenImport = imports::openImport,
                 onCloseImport = imports::closeImport,
                 onOpenHistory = nav::openHistory,
-                onOpenHowItWorks = nav::openHowItWorks,
+                onOpenHowItWorks = { nav.openHowItWorks() },
+                onOpenHowPoints = { nav.openHowItWorks(HelpTopic.POINTS) },
                 onCloseHowItWorks = nav::closeHowItWorks,
                 onTapMap = vm::tapMap,
                 onCloseLand = land::close,

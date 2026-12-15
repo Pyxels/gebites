@@ -44,6 +44,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.SpanStyle
@@ -54,6 +55,7 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import de.gebites.app.R
+import de.gebites.app.ui.theme.InfoChip
 import de.gebites.app.ui.theme.LocalGebitesColors
 import de.gebites.app.ui.theme.boardCard
 import de.gebites.app.ui.theme.boardText
@@ -70,6 +72,7 @@ private val OwnRowShape = RoundedCornerShape(14.dp)
  * it runs). The current season shows its points over the month as a graph; a tap on a name of it opens that player's
  * view on the map ([onOpenPlayer]; my own name mine), a tap elsewhere on a row folds it open. While [loading] (see
  * [UiState.scoresLoading]) the current season's rows show names only, with "…" for rank, land and points, and no graph.
+ * The (i) beside the month opens "How it works" at points and seasons ([onHowPoints]).
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -83,6 +86,7 @@ fun LeaderboardScreen(
     focusSeason: String? = null,
     onOpenPlayer: (String) -> Unit = {},
     onOpenRecap: (String) -> Unit = {},
+    onHowPoints: () -> Unit = {},
     loading: Boolean = false,
 ) {
     val colors = LocalGebitesColors.current
@@ -113,21 +117,17 @@ fun LeaderboardScreen(
                         score.graph.takeUnless { loading },
                         score.landGraph.takeUnless { loading },
                         onOpenPlayer,
+                        onHowPoints,
                         loading = loading,
                     )
                 }
-                item(key = "past") {
-                    Text(
-                        stringResource(R.string.past_seasons),
-                        style = boardText(14.sp, FontWeight.W800),
-                        color = colors.inkSecondary,
-                    )
-                }
-                if (score.history.isEmpty()) {
-                    item(key = "past-empty") {
+                // The heading only once a month is over
+                if (score.history.isNotEmpty()) {
+                    item(key = "past") {
                         Text(
-                            stringResource(R.string.past_seasons_empty),
-                            style = MaterialTheme.typography.bodyLarge,
+                            stringResource(R.string.past_seasons),
+                            Modifier.semantics { heading() },
+                            style = boardText(14.sp, FontWeight.W800),
                             color = colors.inkSecondary,
                         )
                     }
@@ -148,8 +148,8 @@ fun LeaderboardScreen(
 }
 
 /**
- * The current season: its days left, the [graph] of points so far (when there is one) with a switch to the
- * [landGraph] of land, and all rows.
+ * The current season: its days left as a chip, an (i) to how points work ([onHowPoints]), the [graph] of points so
+ * far (when there is one) with a switch to the [landGraph] of land, and all rows.
  */
 @Composable
 private fun CurrentSeasonCard(
@@ -158,6 +158,7 @@ private fun CurrentSeasonCard(
     graph: SeasonGraphUi?,
     landGraph: SeasonGraphUi?,
     onOpenPlayer: (String) -> Unit,
+    onHowPoints: () -> Unit,
     modifier: Modifier = Modifier,
     loading: Boolean = false,
 ) {
@@ -175,21 +176,24 @@ private fun CurrentSeasonCard(
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
                 formatSeason(season.season),
-                Modifier.weight(1f),
+                Modifier.weight(1f, fill = false),
                 style = MaterialTheme.typography.titleLarge,
                 color = colors.ink,
             )
-            if (graph != null && landGraph != null) GraphSwitch(kind, onChange = { kind = it })
-        }
-        Text(
+            InfoButton(stringResource(R.string.how_points_work), onHowPoints)
+            Spacer(Modifier.weight(1f))
             if (daysLeft > 0) {
-                pluralStringResource(R.plurals.season_ends_in_days, daysLeft, daysLeft)
+                InfoChip(
+                    pluralStringResource(R.plurals.season_days_left, daysLeft, daysLeft),
+                    spoken = pluralStringResource(R.plurals.season_days_left_spoken, daysLeft, daysLeft),
+                )
             } else {
-                stringResource(R.string.season_ends_today)
-            },
-            style = MaterialTheme.typography.bodyMedium,
-            color = colors.inkSecondary,
-        )
+                InfoChip(stringResource(R.string.season_ends_today))
+            }
+        }
+        if (graph != null && landGraph != null) {
+            GraphSwitch(kind, onChange = { kind = it }, Modifier.align(Alignment.End))
+        }
         if (shown != null) StandingsGraph(shown, Modifier.padding(vertical = 8.dp))
         if (season.rows.isEmpty()) {
             Text(
@@ -210,11 +214,30 @@ private fun CurrentSeasonCard(
                 loading = loading,
             )
         }
-        Text(
-            stringResource(R.string.scoring_rule),
-            Modifier.padding(top = 4.dp),
-            style = boardText(12.sp, FontWeight.W700),
-            color = colors.inkSecondary,
+    }
+}
+
+/** A round (i) button, 48 dp to tap, that opens the help a [description] names ("How points work"). */
+@Composable
+internal fun InfoButton(
+    description: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = LocalGebitesColors.current
+    Box(
+        modifier
+            .size(48.dp)
+            .clip(CircleShape)
+            .clickable(role = Role.Button, onClick = onClick)
+            .semantics { contentDescription = description },
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            painterResource(R.drawable.ic_help),
+            contentDescription = null,
+            modifier = Modifier.size(20.dp),
+            tint = colors.inkSecondary,
         )
     }
 }
@@ -224,9 +247,10 @@ private fun CurrentSeasonCard(
 private fun GraphSwitch(
     kind: GraphKind,
     onChange: (GraphKind) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val colors = LocalGebitesColors.current
-    Row(Modifier.selectableGroup(), verticalAlignment = Alignment.CenterVertically) {
+    Row(modifier.selectableGroup(), verticalAlignment = Alignment.CenterVertically) {
         for ((k, label) in listOf(GraphKind.POINTS to R.string.graph_points, GraphKind.LAND to R.string.graph_land)) {
             val chosen = k == kind
             Text(
@@ -313,7 +337,6 @@ private fun PastSeasonCard(
             Text(
                 stringResource(
                     R.string.season_provisional,
-                    formatFinalMoment(season.season.finalAtMs),
                     formatCountdown(countdown(season.season.finalAtMs - nowMs)),
                 ),
                 style = MaterialTheme.typography.bodyMedium,
@@ -442,6 +465,15 @@ private fun StandingRow(
                 }
             }
             Points(standing.pointsTenths.takeUnless { loading })
+            // Folds open: a chevron says so, turned while open
+            if (onToggle != null && standing.breakdown != null && !loading) {
+                Icon(
+                    painterResource(R.drawable.ic_chevron_down),
+                    contentDescription = null,
+                    modifier = Modifier.padding(start = 4.dp).size(18.dp).rotate(if (unfolded) 180f else 0f),
+                    tint = colors.inkSecondary,
+                )
+            }
         }
         val breakdown = standing.breakdown
         if (unfolded && breakdown != null && !loading) {
@@ -500,28 +532,24 @@ private fun LandLine(standing: StandingUi) {
 /** Stands for a number not known yet. */
 internal const val UNKNOWN_NUMBER = "…"
 
-/** Full points, for example "1,284 pts"; "… pts" while not known yet (null). */
+/**
+ * Full points, for example "1,284" (the land under the name has its unit, so the big number is the points; read out
+ * as "1,284 points"); "…" while not known yet (null).
+ */
 @Composable
 private fun Points(
     points: Long?,
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalGebitesColors.current
-    Row(modifier) {
-        Text(
-            points?.let(::formatPoints) ?: UNKNOWN_NUMBER,
-            Modifier.alignByBaseline(),
-            style = boardText(20.sp, FontWeight.W900),
-            color = colors.ink,
-        )
-        Spacer(Modifier.width(3.dp))
-        Text(
-            stringResource(R.string.points_unit),
-            Modifier.alignByBaseline(),
-            style = boardText(12.sp, FontWeight.W700),
-            color = colors.inkSecondary,
-        )
-    }
+    val shown = points?.let(::formatPoints) ?: UNKNOWN_NUMBER
+    val spoken = stringResource(R.string.points_spoken, shown)
+    Text(
+        shown,
+        modifier.semantics { contentDescription = spoken },
+        style = boardText(20.sp, FontWeight.W900),
+        color = colors.ink,
+    )
 }
 
 /** The rank circle's size at the least; it grows with large fonts so its number is never cut. */

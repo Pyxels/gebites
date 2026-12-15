@@ -114,11 +114,7 @@ fun ProposalViewCard(
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    stringResource(
-                        R.string.landmark_proposed_line,
-                        ownerName(p.proposer),
-                        timeLeft(p.expiresAtMs, view.nowMs),
-                    ),
+                    stringResource(R.string.landmark_proposed_by, ownerName(p.proposer)),
                     style = MaterialTheme.typography.bodyMedium,
                     color = colors.inkSecondary,
                 )
@@ -137,13 +133,8 @@ fun ProposalViewCard(
                 tint = colors.inkSecondary,
             )
         }
-        Text(
-            approvals(p),
-            Modifier.padding(top = 6.dp, end = 14.dp),
-            style = MaterialTheme.typography.bodyLarge,
-            color = colors.ink,
-        )
         val myVote = p.myVote
+        ProposalStatus(p, view.nowMs, Modifier.padding(top = 6.dp, end = 14.dp), vote = myVote.takeUnless { p.mine })
         when {
             // My own proposal: no vote, the card ends here
             p.mine -> {
@@ -155,12 +146,6 @@ fun ProposalViewCard(
             }
 
             else -> {
-                Text(
-                    stringResource(if (myVote) R.string.landmark_voted_yes else R.string.landmark_voted_no),
-                    Modifier.padding(end = 14.dp),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = colors.inkSecondary,
-                )
                 ChangeVote(p, onVote)
             }
         }

@@ -108,7 +108,11 @@ fun MapScreen(
         ) {
             StandingsStrip(score.strip, onOpenLeaderboard, loading = scoresLoading)
             PillRow(Modifier.align(Alignment.CenterHorizontally)) {
-                SeasonPill(score.current.season, onClick = onHowItWorks)
+                SeasonPill(
+                    score.current.season,
+                    onClick = onHowItWorks,
+                    daysLeft = daysLeft(score.current.season, score.nowMs),
+                )
                 score.provisional?.let { past ->
                     ProvisionalPill(past.season, score.nowMs, { onOpenSeason(past.season.key) })
                 }
@@ -518,17 +522,39 @@ private fun StandingCard(
 }
 
 /**
- * "December season". On the map a tap opens "How it works" ([onClick], with a "?" to say so; the "provisional" pill
- * next to it opens last month's standings); in history it only names the month shown.
+ * On the map the month with its [daysLeft], "January · 17 d" ("January · last day"; read out as "January season, 17
+ * days left"), and a tap opens "How it works" ([onClick], with a "?" to say so; the "provisional" pill next to it opens
+ * last month's standings); in history "December season", only naming the month shown.
  */
 @Composable
 fun SeasonPill(
     season: Season,
     modifier: Modifier = Modifier,
     onClick: (() -> Unit)? = null,
+    daysLeft: Int? = null,
 ) {
     val colors = LocalGebitesColors.current
-    val text = stringResource(R.string.season_pill, formatMonth(season))
+    val month = formatMonth(season)
+    val text =
+        when {
+            daysLeft == null -> {
+                stringResource(R.string.season_pill, month)
+            }
+
+            daysLeft > 0 -> {
+                stringResource(R.string.season_pill_days, month, stringResource(R.string.days_short, daysLeft))
+            }
+
+            else -> {
+                stringResource(R.string.season_pill_days, month, stringResource(R.string.season_last_day))
+            }
+        }
+    val spoken =
+        when {
+            daysLeft == null -> text
+            daysLeft <= 0 -> stringResource(R.string.season_pill_spoken_last, month)
+            else -> pluralStringResource(R.plurals.season_pill_spoken, daysLeft, month, daysLeft)
+        }
     if (onClick == null) {
         Text(
             text,
@@ -557,7 +583,12 @@ fun SeasonPill(
         horizontalArrangement = Arrangement.spacedBy(5.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(text, style = boardText(12.sp, FontWeight.W800), color = colors.ink)
+        Text(
+            text,
+            Modifier.semantics { contentDescription = spoken },
+            style = boardText(12.sp, FontWeight.W800),
+            color = colors.ink,
+        )
         Icon(painterResource(R.drawable.ic_help), contentDescription = null, Modifier.size(15.dp), tint = colors.ink)
     }
 }

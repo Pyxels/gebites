@@ -2,23 +2,37 @@ package de.gebites.app.ui
 
 import androidx.annotation.StringRes
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -34,16 +48,24 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import de.gebites.app.R
 import de.gebites.app.ui.map.BadgeIcons
 import de.gebites.app.ui.map.StripePatterns
+import de.gebites.app.ui.theme.Effect
+import de.gebites.app.ui.theme.EffectChip
 import de.gebites.app.ui.theme.LocalGebitesColors
 import de.gebites.app.ui.theme.PlayerColors
 import de.gebites.app.ui.theme.boardCard
@@ -53,10 +75,14 @@ import de.gebites.core.PlayerPalette
 private val HelpCardShape = RoundedCornerShape(20.dp)
 private val SampleShape = RoundedCornerShape(14.dp)
 
+/** A section of "How it works" that another screen can open directly, folded open and scrolled to. */
+enum class HelpTopic { LOOPS, POINTS, TOGETHER, MAP, HISTORY, LANDMARKS, DELETE, CLOSE, IMPORT }
+
 /**
- * "How it works": the rules in short (loops, taking land, points and seasons, running together), a legend of the map
- * drawn with its own badges and stripes in [myColorIndex], the land story, history, landmarks, deleting runs and
- * imports.
+ * "How it works": the rules in four lines ("In short"), then folded sections: loops and taking land, points and
+ * seasons (aging as a bar of its steps, the group bonus as chips), running together, a legend of the map drawn with
+ * its own badges and stripes in [myColorIndex], history, landmarks, deleting runs, closing a loop by hand and imports.
+ * [open] is folded open and scrolled to (the leaderboard's (i) opens points and seasons).
  * Opaque over the map, scrolls; Back returns to where it was opened.
  */
 @Composable
@@ -64,7 +90,12 @@ fun HowItWorksScreen(
     myColorIndex: Int,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
+    open: HelpTopic? = null,
 ) {
+    var unfolded by rememberSaveable { mutableStateOf(listOfNotNull(open)) }
+    val toggle: (HelpTopic) -> Unit = { topic ->
+        unfolded = if (topic in unfolded) unfolded - topic else unfolded + topic
+    }
     HeaderedScreen(stringResource(R.string.how_it_works), onBack, modifier) { padding ->
         Column(
             Modifier
@@ -73,52 +104,190 @@ fun HowItWorksScreen(
                 .padding(padding),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            HelpSection(R.string.help_loops_title) {
+            InShort()
+            HelpSection(R.string.help_loops_title, HelpTopic.LOOPS, unfolded, open, toggle) {
                 HelpText(R.string.help_loops_text)
                 HelpText(R.string.help_take_text)
             }
-            HelpSection(R.string.help_points_title) {
+            HelpSection(R.string.help_points_title, HelpTopic.POINTS, unfolded, open, toggle) {
                 HelpText(R.string.help_points_text)
+                AgingSteps()
                 HelpText(R.string.help_aging_text)
-                HelpText(R.string.help_bonus_text)
+                GroupBonus()
+                HelpText(R.string.help_steal_text)
                 HelpText(R.string.help_seasons_text)
             }
-            HelpSection(R.string.help_together_title) {
+            HelpSection(R.string.help_together_title, HelpTopic.TOGETHER, unfolded, open, toggle) {
                 HelpText(R.string.help_together_text)
                 HelpText(R.string.help_dispute_text)
             }
-            HelpSection(R.string.help_map_title) { Legend(myColorIndex) }
-            HelpSection(R.string.help_history_title) { HelpText(R.string.help_history_text) }
-            HelpSection(R.string.help_landmarks_title) { HelpText(R.string.help_landmarks_text) }
-            HelpSection(R.string.help_delete_title) { HelpText(R.string.help_delete_text) }
-            HelpSection(R.string.help_close_title) { HelpText(R.string.help_close_text) }
-            HelpSection(R.string.help_import_title) { HelpText(R.string.help_import_text) }
+            HelpSection(R.string.help_map_title, HelpTopic.MAP, unfolded, open, toggle) {
+                Legend(myColorIndex)
+            }
+            HelpSection(R.string.help_history_title, HelpTopic.HISTORY, unfolded, open, toggle) {
+                HelpText(R.string.help_history_text)
+            }
+            HelpSection(R.string.help_landmarks_title, HelpTopic.LANDMARKS, unfolded, open, toggle) {
+                HelpText(R.string.help_landmarks_text)
+            }
+            HelpSection(R.string.help_delete_title, HelpTopic.DELETE, unfolded, open, toggle) {
+                HelpText(R.string.help_delete_text)
+            }
+            HelpSection(R.string.help_close_title, HelpTopic.CLOSE, unfolded, open, toggle) {
+                HelpText(R.string.help_close_text)
+            }
+            HelpSection(R.string.help_import_title, HelpTopic.IMPORT, unfolded, open, toggle) {
+                HelpText(R.string.help_import_text)
+            }
         }
     }
 }
 
-/** A heading over a white card. */
+/** The rules most players need, in four lines with an icon each. */
 @Composable
-private fun HelpSection(
-    @StringRes title: Int,
-    modifier: Modifier = Modifier,
-    content: @Composable () -> Unit,
-) {
+private fun InShort() {
     val colors = LocalGebitesColors.current
     Column(
-        modifier
+        Modifier
             .fillMaxWidth()
             .boardCard(colors, HelpCardShape)
             .padding(horizontal = 18.dp, vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Text(
-            stringResource(title),
+            stringResource(R.string.help_in_short),
             Modifier.semantics { heading() },
             style = boardText(19.sp, FontWeight.W900),
             color = colors.ink,
         )
-        content()
+        listOf(
+            R.drawable.ic_landmark_flag to R.string.help_short_loop,
+            R.drawable.ic_standings to R.string.help_short_points,
+            R.drawable.ic_expand to R.string.help_short_take,
+            R.drawable.ic_clock to R.string.help_short_season,
+        ).forEach { (icon, text) ->
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(painterResource(icon), contentDescription = null, Modifier.size(22.dp), tint = colors.ink)
+                Text(stringResource(text), style = MaterialTheme.typography.bodyLarge, color = colors.ink)
+            }
+        }
+    }
+}
+
+/**
+ * The aging steps as a bar in the aging amber, one part per step (100, 75, 50, 25, 10 %), each 30 days but the last;
+ * the percentages are written on it, so colour is not the only cue. Read out as one sentence.
+ */
+@Composable
+private fun AgingSteps() {
+    val colors = LocalGebitesColors.current
+    val spoken = stringResource(R.string.help_aging_spoken)
+    Row(
+        Modifier.fillMaxWidth().clearAndSetSemantics { contentDescription = spoken },
+        horizontalArrangement = Arrangement.spacedBy(3.dp),
+    ) {
+        AGING_STEPS.forEachIndexed { i, percent ->
+            Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(
+                    stringResource(R.string.help_aging_step, percent),
+                    Modifier
+                        .fillMaxWidth()
+                        .background(colors.agingTint, StepShape)
+                        .padding(vertical = 4.dp),
+                    style = boardText(13.sp, FontWeight.W900),
+                    color = colors.aging,
+                    textAlign = TextAlign.Center,
+                    maxLines = 1,
+                )
+                val under = if (i < AGING_STEPS.lastIndex) R.string.help_aging_days else R.string.help_aging_then
+                Text(
+                    stringResource(under),
+                    style = boardText(12.sp, FontWeight.W700),
+                    color = colors.inkSecondary,
+                )
+            }
+        }
+    }
+}
+
+/** The earning share of each aging step (rule 30). */
+private val AGING_STEPS = listOf(100, 75, 50, 25, 10)
+
+private val StepShape = RoundedCornerShape(6.dp)
+
+/** The group bonus by the number of runners, as green chips. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun GroupBonus() {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        HelpText(R.string.help_bonus_text)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            GROUP_BONUS.forEach { (percent, runners) ->
+                EffectChip(stringResource(R.string.help_bonus_chip, percent, runners), Effect.BONUS)
+            }
+        }
+    }
+}
+
+/** The group bonus in percent and the runners it takes (rule 31). */
+private val GROUP_BONUS = listOf(5 to "2", 10 to "3", 15 to "4", 20 to "5+")
+
+/**
+ * The section of [topic]: its heading, a tap on which folds it open or shut ([unfoldedTopics], [onToggle]), over a
+ * white card. As [focusTopic] the screen scrolls to it once.
+ */
+@Composable
+private fun HelpSection(
+    @StringRes title: Int,
+    topic: HelpTopic,
+    unfoldedTopics: List<HelpTopic>,
+    focusTopic: HelpTopic?,
+    onToggle: (HelpTopic) -> Unit,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
+) {
+    val colors = LocalGebitesColors.current
+    val unfolded = topic in unfoldedTopics
+    val focus = topic == focusTopic
+    val requester = remember { BringIntoViewRequester() }
+    if (focus) LaunchedEffect(Unit) { requester.bringIntoView() }
+    val state = stringResource(if (unfolded) R.string.standing_unfolded else R.string.standing_folded)
+    Column(
+        modifier
+            .fillMaxWidth()
+            .bringIntoViewRequester(requester)
+            .boardCard(colors, HelpCardShape)
+            .clip(HelpCardShape),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .heightIn(min = 56.dp)
+                .clickable(role = Role.Button, onClick = { onToggle(topic) })
+                .semantics { stateDescription = state }
+                .padding(horizontal = 18.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                stringResource(title),
+                Modifier.weight(1f).semantics { heading() },
+                style = boardText(19.sp, FontWeight.W900),
+                color = colors.ink,
+            )
+            Icon(
+                painterResource(R.drawable.ic_chevron_down),
+                contentDescription = null,
+                modifier = Modifier.size(22.dp).rotate(if (unfolded) 180f else 0f),
+                tint = colors.ink,
+            )
+        }
+        if (unfolded) {
+            Column(
+                Modifier.padding(start = 18.dp, end = 18.dp, bottom = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) { content() }
+        }
     }
 }
 

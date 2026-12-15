@@ -47,6 +47,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -670,10 +671,10 @@ class MonthStartActions(
 )
 
 /**
- * The new month's card on the map while last month is provisional: a new season began, when last month is final with
- * my place in it so far, and what of my land ages next (tappable: the map shows it). Got it puts it away; "December
- * standings" opens last month. A player without land and last month's points ([MonthStartUi.welcome]) gets how to
- * start instead, with "How it works".
+ * The new month's card on the map while last month is provisional: one sentence that a new season began, then chips:
+ * when last month is final, my place in it so far, and what of my land ages next (tappable: the map shows it). Got it
+ * puts it away; "December standings" opens last month. A player without land and last month's points
+ * ([MonthStartUi.welcome]) gets how to start instead, with "How it works".
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -717,71 +718,35 @@ fun MonthStartCard(
             return@Column
         }
         Text(
-            stringResource(
-                if (start.holdsLand) R.string.month_start_text else R.string.month_start_text_no_land,
-                current,
-            ),
+            stringResource(if (start.holdsLand) R.string.month_start_text else R.string.month_start_text_no_land),
             Modifier.padding(end = 6.dp),
             style = MaterialTheme.typography.bodyLarge,
             color = colors.ink,
         )
-        val left = countdown(start.finalAtMs - nowMs)
-        val inTime =
-            if (left.hours) {
-                pluralStringResource(R.plurals.time_left_hours, left.amount, left.amount)
-            } else {
-                pluralStringResource(R.plurals.time_left_minutes, left.amount, left.amount)
+        // The numbers as chips: when last month is final, my place in it so far, and the next aging step
+        FlowRow(
+            Modifier.padding(end = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            val left = formatCountdown(countdown(start.finalAtMs - nowMs))
+            CardChip(R.drawable.ic_lock, stringResource(R.string.season_provisional_pill, last, left))
+            start.mine?.let { mine ->
+                val rank = formatOrdinal(mine.rank)
+                val points = formatPoints(mine.pointsTenths)
+                CardChip(
+                    R.drawable.ic_crown.takeIf { mine.rank == 1 },
+                    stringResource(R.string.month_start_rank_chip, rank, points),
+                    spoken =
+                        pluralStringResource(
+                            R.plurals.month_start_rank,
+                            pointsQuantity(mine.pointsTenths),
+                            rank,
+                            points,
+                        ),
+                )
             }
-        CardDetail(R.drawable.ic_lock, colors.inkSecondary) {
-            Text(
-                buildAnnotatedString {
-                    withStyle(SpanStyle(fontWeight = FontWeight.W900, color = colors.ink)) {
-                        append(
-                            stringResource(
-                                R.string.month_start_final,
-                                last,
-                                inTime,
-                                formatFinalMoment(start.finalAtMs),
-                            ),
-                        )
-                    }
-                    start.mine?.let { mine ->
-                        append(" ")
-                        withStyle(SpanStyle(color = colors.ink)) {
-                            append(
-                                pluralStringResource(
-                                    R.plurals.month_start_rank,
-                                    pointsQuantity(mine.pointsTenths),
-                                    formatOrdinal(mine.rank),
-                                    formatPoints(mine.pointsTenths),
-                                ),
-                            )
-                        }
-                    }
-                    append(" ")
-                    append(stringResource(R.string.month_start_final_rest))
-                },
-                style = MaterialTheme.typography.bodyMedium,
-                color = colors.inkSecondary,
-            )
-        }
-        start.nextAging?.let { step ->
-            val label = stringResource(R.string.aging_show)
-            Column(
-                Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(10.dp))
-                    .clickable(role = Role.Button, onClickLabel = label, onClick = actions.onShowAging),
-            ) {
-                CardDetail(R.drawable.ic_hourglass, colors.aging) {
-                    Text(
-                        agingText(step, nowMs, colors.aging),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = colors.aging,
-                    )
-                }
-                ShowOnMap(label, Modifier.align(Alignment.End).padding(end = 6.dp))
-            }
+            start.nextAging?.let { step -> AgingChip(step, nowMs, actions.onShowAging) }
         }
         // Under each other when they do not fit side by side (large fonts)
         FlowRow(Modifier.align(Alignment.End), horizontalArrangement = Arrangement.End) {
@@ -795,20 +760,80 @@ fun MonthStartCard(
     }
 }
 
-/** A detail of the new month's card: a small [icon] in [tint] before its [content]. */
+/** A neutral chip of the new month's card, with a small [icon] before its [text]; [spoken] when it needs words. */
 @Composable
-private fun CardDetail(
-    @DrawableRes icon: Int,
-    tint: Color,
-    content: @Composable () -> Unit,
+private fun CardChip(
+    @DrawableRes icon: Int?,
+    text: String,
+    spoken: String? = null,
 ) {
-    Row(Modifier.padding(end = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Icon(
-            painterResource(icon),
-            contentDescription = null,
-            modifier = Modifier.size(18.dp).padding(top = 2.dp),
-            tint = tint,
-        )
-        content()
+    val colors = LocalGebitesColors.current
+    Row(
+        Modifier
+            .background(colors.ground, ChipShape)
+            .then(if (spoken != null) Modifier.clearAndSetSemantics { contentDescription = spoken } else Modifier)
+            .padding(horizontal = 8.dp, vertical = 3.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        icon?.let { Icon(painterResource(it), contentDescription = null, Modifier.size(14.dp), tint = colors.ink) }
+        Text(text, style = boardText(13.sp, FontWeight.W800), color = colors.ink)
     }
 }
+
+/**
+ * The next aging step of my land as an amber chip, "115 ha → 75 % on Jan 7", with an hourglass and a chevron; 48 dp
+ * to tap, and a tap shows that land on the map ([onShow]). Read out as the sentence, with "Show on map" as its action.
+ */
+@Composable
+private fun AgingChip(
+    step: AgingStep,
+    nowMs: Long,
+    onShow: () -> Unit,
+) {
+    val colors = LocalGebitesColors.current
+    val day = formatShortDay(step.atMs, nowMs)
+    val spoken =
+        stringResource(
+            if (step.percent == AGING_FIRST_STEP) R.string.aging_first else R.string.aging_later,
+            formatHa(step.m2),
+            step.percent,
+            day,
+        )
+    Row(
+        Modifier
+            .heightIn(min = 48.dp)
+            .clip(ChipShape)
+            .clickable(role = Role.Button, onClickLabel = stringResource(R.string.aging_show), onClick = onShow)
+            .clearAndSetSemantics { contentDescription = spoken },
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Row(
+            Modifier
+                .background(colors.agingTint, ChipShape)
+                .padding(start = 8.dp, end = 4.dp, top = 3.dp, bottom = 3.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                painterResource(R.drawable.ic_hourglass),
+                contentDescription = null,
+                modifier = Modifier.size(14.dp),
+                tint = colors.aging,
+            )
+            Text(
+                stringResource(R.string.aging_chip, formatHa(step.m2), step.percent, day),
+                style = boardText(13.sp, FontWeight.W800),
+                color = colors.aging,
+            )
+            Icon(
+                painterResource(R.drawable.ic_chevron_end),
+                contentDescription = null,
+                modifier = Modifier.size(16.dp),
+                tint = colors.aging,
+            )
+        }
+    }
+}
+
+private val ChipShape = RoundedCornerShape(8.dp)

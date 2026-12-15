@@ -39,6 +39,8 @@ import de.gebites.app.R
 import de.gebites.app.ui.map.HALO_OFFSETS
 import de.gebites.app.ui.map.LANDMARK_HALO
 import de.gebites.app.ui.map.LandmarkDrawables
+import de.gebites.app.ui.theme.Effect
+import de.gebites.app.ui.theme.EffectChip
 import de.gebites.app.ui.theme.LocalGebitesColors
 import de.gebites.app.ui.theme.boardCard
 import de.gebites.app.ui.theme.boardText
@@ -48,8 +50,8 @@ import java.util.Locale
 private val LandmarkCardShape = RoundedCornerShape(20.dp)
 
 /**
- * The card of a landmark tapped on the map: its marker and name, who proposed it, who holds it since when (or that
- * nobody does), the bonus it earns its holder, Close, and "Propose a landmark" ([onPropose]: picking mode for a new
+ * The card of a landmark tapped on the map: its marker and name, who holds it since when ("Nobody yet") with the
+ * bonus it earns its holder as a green chip, Close, and "Propose a landmark" ([onPropose]: picking mode for a new
  * one where the map is). [onCardSpace] gets the room the card takes at the bottom of the screen.
  */
 @Composable
@@ -84,11 +86,33 @@ fun LandmarkViewCard(
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
-                Text(
-                    stringResource(R.string.landmark_proposed_by, ownerName(landmark.proposer)),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = colors.inkSecondary,
-                )
+                // Who holds it since when ("Nobody yet"), and the bonus it earns its holder as a chip
+                val holder = landmark.holder
+                val since = landmark.sinceMs
+                Row(
+                    Modifier.padding(top = 2.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        if (holder != null && since != null) {
+                            stringResource(
+                                R.string.landmark_held_line,
+                                ownerNames(holder.members),
+                                formatShortDay(since),
+                            )
+                        } else {
+                            stringResource(R.string.landmark_nobody_yet)
+                        },
+                        Modifier.weight(1f, fill = false),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = if (holder != null) colors.ink else colors.inkSecondary,
+                    )
+                    EffectChip(
+                        stringResource(R.string.landmark_bonus, String.format(Locale.ENGLISH, "%.0f", LANDMARK_HA)),
+                        Effect.BONUS,
+                    )
+                }
             }
             Icon(
                 painterResource(R.drawable.ic_close),
@@ -104,24 +128,6 @@ fun LandmarkViewCard(
                 tint = colors.inkSecondary,
             )
         }
-        val holder = landmark.holder
-        val since = landmark.sinceMs
-        Text(
-            if (holder != null && since != null) {
-                stringResource(R.string.landmark_held_since, ownerNames(holder.members), formatRunTime(since))
-            } else {
-                stringResource(R.string.landmark_unheld)
-            },
-            Modifier.padding(top = 6.dp, end = 14.dp),
-            style = MaterialTheme.typography.bodyLarge,
-            color = colors.ink,
-        )
-        Text(
-            stringResource(R.string.landmark_bonus, String.format(Locale.ENGLISH, "%.0f", LANDMARK_HA)),
-            Modifier.padding(end = 14.dp),
-            style = MaterialTheme.typography.bodyMedium,
-            color = colors.inkSecondary,
-        )
         TextButton(onClick = onPropose, Modifier.align(Alignment.End).padding(end = 6.dp)) {
             Text(stringResource(R.string.landmark_propose), style = MaterialTheme.typography.labelLarge)
         }

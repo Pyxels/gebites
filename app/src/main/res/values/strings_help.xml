@@ -2,52 +2,61 @@
 <resources>
     <!-- "How it works", the first card on the map and the notification question (first run or first land) -->
     <string name="how_it_works">How it works</string>
-    <string name="settings_help_section">Help</string>
-    <string name="settings_how_it_works_hint">Loops, points, running together and the map</string>
+    <string name="help_in_short">In short</string>
+    <string name="help_short_loop">Run a closed loop: the land inside is yours.</string>
+    <string name="help_short_points">1 ha scores 1 point per day.</string>
+    <string name="help_short_take">A loop around land takes it.</string>
+    <string name="help_short_season">Each month starts at 0 points; land stays.</string>
 
     <string name="welcome_title">Claim your first land</string>
-    <string name="welcome_text">Run a closed loop and the land inside it is yours. Every hectare you hold scores one point per day. Or import a run from the last 7 days.</string>
+    <string name="welcome_text">Run a closed loop, or import one: the land inside is yours and scores 1 point per hectare per day.</string>
 
     <string name="notify_ask_title">Want to hear about your land?</string>
-    <string name="notify_ask_text">gebites can tell you when someone takes your land, when a friend asks to share a run, when a month\'s results are in, and when a run stopped recording by itself.</string>
+    <string name="notify_ask_text">When someone takes it, asks to share a run, or a month ends.</string>
     <string name="notify_ask_run_title">Notifications while you run?</string>
-    <string name="notify_ask_run_text">Get a notification while you run and a warning if recording stops. Later gebites can also tell you when someone takes your land, when a friend asks to share a run and when a month\'s results are in.</string>
+    <string name="notify_ask_run_text">Shows your run and warns if recording stops. Later also: land taken, run requests, month results.</string>
     <string name="notify_ask_allow">Allow</string>
     <string name="notifications_off_message">Notifications are off. Turn them on for gebites in Android\'s settings, under Apps.</string>
     <string name="notify_ask_later">Not now</string>
 
     <string name="help_loops_title">Run loops, claim land</string>
-    <string name="help_loops_text">Run a route that comes back to itself. Each closed loop makes the land inside it yours, and one run can close several. Your land counts once the run is saved and uploaded.</string>
+    <string name="help_loops_text">Run a route that comes back to itself. Each closed loop makes the land inside it yours; one run can close several. It counts once the run is uploaded.</string>
     <string name="help_take_text">Land stays yours until someone runs a loop around it. Where two runs overlap, the run uploaded later wins the overlap.</string>
 
     <string name="help_points_title">Points and seasons</string>
     <string name="help_points_text">Every hectare you hold scores 1 point per day, counted to the minute.</string>
-    <string name="help_aging_text" formatted="false">Land earns less as it ages: 100 % of its points for 30 days after the run that claimed it, then 75 %, 50 % and 25 % for 30 days each, and 10 % from then on. Run a loop around it again to make it fresh. Aged land is drawn a little lighter at each step.</string>
-    <string name="help_bonus_text" formatted="false">Shared land earns each runner a group bonus: +5 % with 2 runners, +10 % with 3, +15 % with 4 and +20 % with 5 or more. Taking land from other players pays a steal bonus once, 0.5 points per hectare taken. Tap a row in the standings to see where its points come from.</string>
-    <string name="help_seasons_text">Each month is a season. On the 1st everyone starts again at 0 points and the land stays as it is. For 48 hours after a month ends its standings are provisional: deleting a run or changing who ran together can still change them. Then they are final and its scores frozen.</string>
+    <string name="help_aging_text" formatted="false">Land earns less as it ages, in steps of 30 days. Run a loop around it again to make it fresh. Aged land is drawn a little lighter.</string>
+    <string name="help_aging_step">%1$d %%</string>
+    <string name="help_aging_days">30 d</string>
+    <string name="help_aging_then">then</string>
+    <string name="help_aging_spoken">100 percent for 30 days, then 75, 50 and 25 percent for 30 days each, then 10 percent.</string>
+    <string name="help_bonus_text" formatted="false">Shared land earns each runner a group bonus:</string>
+    <string name="help_bonus_chip">+%1$d %% with %2$s</string>
+    <string name="help_steal_text">Taking land from others pays a steal bonus once: 0.5 points per hectare. Tap a row in the standings to see where its points come from.</string>
+    <string name="help_seasons_text">Each month is a season: on the 1st everyone starts again at 0 points, and the land stays. For 48 hours after a month ends its standings are provisional: deleting a run or a dispute can still change them. Then they are final.</string>
 
     <string name="help_together_title">Running together</string>
-    <string name="help_together_text">Run with friends and the server notices by itself, also when you run the same course within 3 hours of each other. Where your loops overlap, the land is shared and each of you scores it in full. Shared land is striped in your colours.</string>
-    <string name="help_dispute_text">Not together after all? Open the run in My runs (under Settings) and tap \"We didn\'t run together\" within 24 hours; then the run uploaded later wins the overlap again. If a run together was missed, tap \"Ran with someone?\" on your run there to ask the other runner.</string>
+    <string name="help_together_text">Run with friends and the server notices by itself, also on the same course within 3 hours. Where your loops overlap, the land is shared and each of you scores it in full. Shared land is striped in your colours.</string>
+    <string name="help_dispute_text">Not together after all? Open the run in My runs and tap "We didn\'t run together" within 24 hours. A run together that was missed: tap "Ran with someone?" there.</string>
 
     <string name="help_map_title">Reading the map</string>
     <string name="help_legend_land">Your land is pastel in your colour with a \"You\" badge. Others show their initial.</string>
     <string name="help_legend_shared">Shared land is striped in the owners\' colours.</string>
     <string name="help_legend_lost">A dashed outline in your colour is land you lost in the last 7 days.</string>
-    <string name="help_legend_selected">Tap land and its outline shows in the owner\'s colour, with its story: who holds it, since when, the run that took it, what it earns and who held it before.</string>
+    <string name="help_legend_selected">Tap land for its story: who holds it, since when, and the run that took it.</string>
     <string name="help_legend_pending">Pale land with a dashed edge is waiting to upload. It is yours once the run is uploaded.</string>
 
     <string name="help_history_title">History</string>
     <string name="help_history_text">History on the map shows the land and standings at any time since the start. Drag the slider or press Play.</string>
 
     <string name="help_landmarks_title">Landmarks</string>
-    <string name="help_landmarks_text">Landmarks are spots on the map with a name and an icon. Whoever\'s land is nearest to one, within 25 m, scores 20 extra hectares while it stays nearest (land around it counts as 0 m; on a tie the newer land wins). To add one, long-press the map, or tap Propose under Landmarks, and pick the spot. Two other players must approve it within 7 days; Landmarks on the map shows what waits for your vote.</string>
+    <string name="help_landmarks_text">Whoever\'s land is nearest to a landmark, within 25 m, scores 20 extra hectares while it stays nearest. Long-press the map to propose one. Two other players must approve it within 7 days.</string>
 
     <string name="help_delete_title">Deleting a run</string>
-    <string name="help_delete_text">Recorded a bike ride by mistake? Open it in Settings, My runs, and tap Delete. That works for 7 days after the upload and until its month is final. The run then counts as if it never happened: its land goes back.</string>
+    <string name="help_delete_text">Recorded a bike ride by mistake? Open it in My runs and tap Delete, within 7 days of the upload and until its month is final. Its land goes back as if it never happened.</string>
     <string name="help_close_title">Closing a loop by hand</string>
-    <string name="help_close_text">Your watch started late and the run ended away from its start? Tap Close the loop on its summary, or in Settings, My runs. It then counts as if you had run straight back to the start, and the land this adds is claimed as of now (at least 0.1 ha). Land others took from the run meanwhile stays theirs. It works within the same 7 days as deleting, and everyone sees the run was closed by hand. Only for runs that really came back.</string>
+    <string name="help_close_text">Watch started late and the run ended away from its start? Close the loop on its summary or in My runs: it counts as if you ran straight back, claimed as of now. Works for 7 days like deleting, and everyone sees it. Only for runs that really came back.</string>
 
     <string name="help_import_title">Importing runs</string>
-    <string name="help_import_text">Import on the map takes a GPX file, or a run, walk or hike from Health Connect. An import claims land when you import it, so the run has to have ended less than 7 days ago. With a Garmin key in the settings, runs, walks and hikes come in by themselves.</string>
+    <string name="help_import_text">Import on the map takes a GPX file, or a run, walk or hike from Health Connect, that ended in the last 7 days. With a Garmin key in the settings, runs come in by themselves.</string>
 </resources>

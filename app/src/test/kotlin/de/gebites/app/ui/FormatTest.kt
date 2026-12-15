@@ -123,6 +123,22 @@ class FormatTest {
     }
 
     @Test
+    fun runHeaderInOneLine() {
+        val zone = ZoneId.of("Europe/Berlin")
+        val start =
+            LocalDateTime
+                .of(2026, 12, 7, 13, 36)
+                .atZone(zone)
+                .toInstant()
+                .toEpochMilli()
+        val end = start + 11L * 60_000L
+        assertEquals("Mon, Dec 7 · 13:36–13:47", formatRunHeader(start, end, nowMs = end, zone = zone))
+        // More than 11 months back the year comes in
+        val yearLater = start + 340L * 86_400_000L
+        assertEquals("Mon, Dec 7, 2026 · 13:36–13:47", formatRunHeader(start, end, nowMs = yearLater, zone = zone))
+    }
+
+    @Test
     fun finalMomentsInGermanTime() {
         val berlin = ZoneId.of("Europe/Berlin")
 

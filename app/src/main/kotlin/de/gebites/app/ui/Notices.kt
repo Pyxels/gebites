@@ -36,7 +36,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import de.gebites.app.BuildConfig
 import de.gebites.app.R
 import de.gebites.app.ui.theme.LocalGebitesColors
 import de.gebites.app.ui.theme.blocksMap
@@ -212,7 +211,6 @@ private fun MapNoticeCard(
         is MapNotice.Update -> {
             UpdateCard(
                 notice.update.latest,
-                BuildConfig.VERSION_NAME,
                 actions.onDownloadUpdate,
                 actions.onLaterUpdate,
                 modifier,
@@ -395,7 +393,7 @@ private fun messageText(message: UiMessage): String =
         }
 
         UiMessage.DeleteOffline -> {
-            stringResource(R.string.delete_offline_message)
+            stringResource(R.string.offline)
         }
 
         is UiMessage.LoopClosedByHand -> {
@@ -415,7 +413,7 @@ private fun messageText(message: UiMessage): String =
         }
 
         UiMessage.CloseOffline -> {
-            stringResource(R.string.close_offline)
+            stringResource(R.string.offline)
         }
 
         UiMessage.CloseFailed -> {
@@ -451,12 +449,7 @@ private fun messageText(message: UiMessage): String =
         }
 
         is UiMessage.LandmarkProposed -> {
-            pluralStringResource(
-                R.plurals.landmark_proposed_message,
-                Landmarks.YES_VOTES,
-                message.name,
-                Landmarks.YES_VOTES,
-            )
+            stringResource(R.string.landmark_proposed_message, message.name)
         }
 
         UiMessage.LandmarkLimit -> {
@@ -476,7 +469,7 @@ private fun messageText(message: UiMessage): String =
         }
 
         UiMessage.LandmarkVoteOffline -> {
-            stringResource(R.string.landmark_vote_offline)
+            stringResource(R.string.offline)
         }
 
         UiMessage.LandmarkVoteFailed -> {

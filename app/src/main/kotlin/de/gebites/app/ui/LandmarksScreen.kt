@@ -38,6 +38,8 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -47,6 +49,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import de.gebites.app.R
 import de.gebites.app.ui.map.LandmarkDrawables
+import de.gebites.app.ui.theme.InfoChip
 import de.gebites.app.ui.theme.LocalGebitesColors
 import de.gebites.app.ui.theme.boardCard
 import de.gebites.app.ui.theme.boardText
@@ -63,7 +66,8 @@ private const val ICON_SHARE = 0.6f
 /**
  * The Landmarks screen: the proposals that need my vote (a map of the spot, Approve and Reject; those I voted on
  * after them, with the vote to change), the approved landmarks (a tap returns to the map with it framed and its card
- * open), my own proposals (pending, then expired ones greyed out), and how to add one with Propose. A tap on the map
+ * open), my own proposals (pending, then expired ones greyed out), and Propose; a section without anything in it
+ * does not show. A tap on the map
  * of a proposal, or on the row of one I voted on or of a pending one of mine, shows it on the map
  * ([onOpenProposal]); [listState] is the list's place, which the caller keeps while a proposal shows there.
  */
@@ -85,24 +89,32 @@ fun LandmarksScreen(
             contentPadding = padding,
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            section("vote", R.string.landmarks_needs_vote)
+            // A section shows only with something in it; with nothing at all, one line and Propose
             val needsVote = state.needsVote
-            if (needsVote.isEmpty()) empty("vote-empty", R.string.landmarks_needs_vote_empty)
+            val nothing =
+                needsVote.isEmpty() && state.voted.isEmpty() && state.approved.isEmpty() && state.mine.isEmpty()
+            if (nothing) empty("empty", R.string.landmarks_approved_empty)
+            if (needsVote.isNotEmpty() || state.voted.isNotEmpty()) section("vote", R.string.landmarks_needs_vote)
             items(needsVote, key = { "vote:${it.id}" }) {
                 VoteCard(it, state.nowMs, onVote, onOpen = { onOpenProposal(it.id) })
             }
             items(state.voted, key = { "voted:${it.id}" }) {
                 VotedCard(it, state.nowMs, onVote, onOpen = { onOpenProposal(it.id) })
             }
-            section("approved", R.string.landmarks_approved)
-            if (state.approved.isEmpty()) empty("approved-empty", R.string.landmarks_approved_empty)
+            if (state.approved.isNotEmpty()) section("approved", R.string.landmarks_approved)
             items(state.approved, key = { "approved:${it.id}" }) { ApprovedRow(it, onOpen = { onOpenLandmark(it.id) }) }
-            section("mine", R.string.landmarks_mine)
-            if (state.mine.isEmpty()) empty("mine-empty", R.string.landmarks_mine_empty)
+            if (state.mine.isNotEmpty()) section("mine", R.string.landmarks_mine)
             items(state.mine, key = { "mine:${it.id}" }) {
                 MineRow(it, state.nowMs, onOpen = { onOpenProposal(it.id) })
             }
-            item(key = "howto") { HowToCard(onPropose) }
+            item(key = "propose") {
+                PrimaryPillButton(
+                    stringResource(R.string.landmarks_propose),
+                    onPropose,
+                    Modifier.padding(top = 4.dp),
+                    compact = true,
+                )
+            }
         }
     }
 }
@@ -136,21 +148,74 @@ private fun LazyListScope.empty(
     }
 }
 
-/** "4 days left", "5 hours left". */
+/** "4 days left", "5 hours left"; [short] for a chip, "4 d left", "5 h left". */
 @Composable
 internal fun timeLeft(
     expiresAtMs: Long,
     nowMs: Long,
+    short: Boolean = false,
 ): String =
     when (val left = TimeLeft.of(expiresAtMs, nowMs)) {
-        is TimeLeft.Days -> pluralStringResource(R.plurals.landmark_days_left, left.days, left.days)
-        is TimeLeft.Hours -> pluralStringResource(R.plurals.landmark_hours_left, left.hours, left.hours)
+        is TimeLeft.Days -> {
+            val id = if (short) R.plurals.landmark_days_left_short else R.plurals.landmark_days_left
+            pluralStringResource(id, left.days, left.days)
+        }
+
+        is TimeLeft.Hours -> {
+            val id = if (short) R.plurals.landmark_hours_left_short else R.plurals.landmark_hours_left
+            pluralStringResource(id, left.hours, left.hours)
+        }
     }
 
 /** "1 of 2 approvals". */
 @Composable
 internal fun approvals(p: ProposalUi): String =
     pluralStringResource(R.plurals.landmark_approvals, Landmarks.YES_VOTES, p.approvals, Landmarks.YES_VOTES)
+
+/**
+ * Where a pending proposal stands, in one row: my vote as a check or a cross ([vote], read out "You approved"), its
+ * approvals as pips (filled per approval, read out "1 of 2 approvals") and the time left as a chip.
+ */
+@Composable
+internal fun ProposalStatus(
+    p: ProposalUi,
+    nowMs: Long,
+    modifier: Modifier = Modifier,
+    vote: Boolean? = null,
+) {
+    val colors = LocalGebitesColors.current
+    val spokenApprovals = approvals(p)
+    Row(
+        modifier,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        vote?.let { yes ->
+            Icon(
+                painterResource(if (yes) R.drawable.ic_check else R.drawable.ic_close),
+                contentDescription =
+                    stringResource(if (yes) R.string.landmark_voted_yes else R.string.landmark_voted_no),
+                modifier = Modifier.size(18.dp),
+                tint = if (yes) OkColor else colors.danger,
+            )
+        }
+        Row(
+            Modifier.clearAndSetSemantics { contentDescription = spokenApprovals },
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            repeat(Landmarks.YES_VOTES) { i ->
+                val filled = i < p.approvals
+                Box(
+                    Modifier
+                        .size(10.dp)
+                        .border(1.5.dp, colors.ink, CircleShape)
+                        .background(if (filled) colors.ink else colors.surface, CircleShape),
+                )
+            }
+        }
+        InfoChip(timeLeft(p.expiresAtMs, nowMs, short = true), spoken = timeLeft(p.expiresAtMs, nowMs))
+    }
+}
 
 /**
  * A proposal that needs my vote: a map of the spot (a tap shows the proposal on the map, [onOpen]), who proposed it,
@@ -186,15 +251,11 @@ private fun VoteCard(
                     )
                 }
                 Text(
-                    stringResource(
-                        R.string.landmark_proposed_line,
-                        ownerName(p.proposer),
-                        timeLeft(p.expiresAtMs, nowMs),
-                    ),
+                    stringResource(R.string.landmark_proposed_by, ownerName(p.proposer)),
                     style = MaterialTheme.typography.bodyMedium,
                     color = colors.inkSecondary,
                 )
-                Text(approvals(p), style = boardText(13.sp, FontWeight.W800), color = colors.ink)
+                ProposalStatus(p, nowMs)
             }
         }
         VoteButtons(p, onVote)
@@ -269,15 +330,7 @@ private fun VotedCard(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                Text(
-                    stringResource(
-                        if (yes) R.string.landmark_you_approved else R.string.landmark_you_rejected,
-                        approvals(p),
-                        timeLeft(p.expiresAtMs, nowMs),
-                    ),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = colors.inkSecondary,
-                )
+                ProposalStatus(p, nowMs, Modifier.padding(top = 2.dp), vote = yes)
             }
             ShowOnMapChevron(Modifier.padding(start = 8.dp, end = 8.dp))
         }
@@ -420,34 +473,17 @@ private fun MineRow(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            Text(
-                if (p.expired) {
-                    stringResource(R.string.landmark_expired)
-                } else {
-                    stringResource(R.string.landmark_mine_line, approvals(p), timeLeft(p.expiresAtMs, nowMs))
-                },
-                style = MaterialTheme.typography.bodyMedium,
-                color = colors.inkSecondary,
-            )
+            if (p.expired) {
+                Text(
+                    stringResource(R.string.landmark_expired),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colors.inkSecondary,
+                )
+            } else {
+                ProposalStatus(p, nowMs, Modifier.padding(top = 2.dp))
+            }
         }
         if (!p.expired) ShowOnMapChevron(Modifier.padding(start = 8.dp))
-    }
-}
-
-/** How to add a landmark, and Propose (back to the map in picking mode). */
-@Composable
-private fun HowToCard(onPropose: () -> Unit) {
-    val colors = LocalGebitesColors.current
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .padding(top = 4.dp)
-            .boardCard(colors, CardShape)
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Text(stringResource(R.string.landmarks_howto), style = MaterialTheme.typography.bodyLarge, color = colors.ink)
-        PrimaryPillButton(stringResource(R.string.landmarks_propose), onPropose, compact = true)
     }
 }
 

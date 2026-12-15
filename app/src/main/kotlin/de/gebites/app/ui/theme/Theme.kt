@@ -18,6 +18,8 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
@@ -91,6 +93,28 @@ fun EffectChip(
             .padding(horizontal = 8.dp, vertical = 2.dp),
         style = boardText(13.sp, FontWeight.W800),
         color = colors.textOf(effect),
+    )
+}
+
+/**
+ * A small neutral chip for a value that is no effect: time left ("4 d left", "9:41"), an overlap ("2.3 ha overlap").
+ * Ink on the pale ground colour; [spoken] replaces the text for screen readers when the short form needs words.
+ */
+@Composable
+fun InfoChip(
+    text: String,
+    modifier: Modifier = Modifier,
+    spoken: String? = null,
+) {
+    val colors = LocalGebitesColors.current
+    Text(
+        text,
+        modifier
+            .background(colors.ground, EffectChipShape)
+            .then(if (spoken != null) Modifier.clearAndSetSemantics { contentDescription = spoken } else Modifier)
+            .padding(horizontal = 8.dp, vertical = 2.dp),
+        style = boardText(13.sp, FontWeight.W800),
+        color = colors.ink,
     )
 }
 

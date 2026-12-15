@@ -50,13 +50,6 @@ fun MyRunsScreen(
             contentPadding = padding,
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            item(key = "hint") {
-                Text(
-                    stringResource(R.string.my_runs_hint),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = colors.inkSecondary,
-                )
-            }
             if (state.runs.isEmpty()) {
                 item(key = "empty") {
                     Text(
@@ -107,7 +100,7 @@ private fun RunCard(
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 // Uploaded is the usual state: only the others show
-                if (run.status != RunStatus.Uploaded) RunPill(statusLabel(run.status, run.uploadFailedStatus))
+                statusLabel(run.status, run.uploadFailedStatus)?.let { RunPill(it) }
                 if (run.sharedWith.isNotEmpty()) {
                     RunPill(stringResource(R.string.run_shared_with, ownerNames(run.sharedWith)))
                 }

@@ -38,6 +38,8 @@ data class NavState(
     val standingsSeason: String? = null,
     /** "How it works", from the settings, the season pill or the map's first card; Back returns there. */
     val howItWorks: Boolean = false,
+    /** The section "How it works" opened at (the leaderboard's (i): points and seasons); null for the top. */
+    val howItWorksAt: HelpTopic? = null,
     /** The Landmarks screen, from the map's Landmarks button or a proposal's notification; Back returns to the map. */
     val landmarks: Boolean = false,
     /** My devices, from the settings; Back returns there. */
@@ -227,13 +229,13 @@ class NavigationController(
     }
 
     /** "How it works" over the screen it was opened from (the map or the settings). */
-    fun openHowItWorks() {
-        mutableState.update { it.copy(howItWorks = true) }
+    fun openHowItWorks(at: HelpTopic? = null) {
+        mutableState.update { it.copy(howItWorks = true, howItWorksAt = at) }
         hooks.closeLand()
     }
 
     fun closeHowItWorks() {
-        mutableState.update { it.copy(howItWorks = false) }
+        mutableState.update { it.copy(howItWorks = false, howItWorksAt = null) }
     }
 
     /** "My runs": the saved runs, newest first, with their status. */

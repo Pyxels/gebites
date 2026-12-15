@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -30,6 +31,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import de.gebites.app.R
 import de.gebites.app.ui.theme.ButtonTextStyle
+import de.gebites.app.ui.theme.Effect
+import de.gebites.app.ui.theme.EffectChip
+import de.gebites.app.ui.theme.InfoChip
 import de.gebites.app.ui.theme.LocalGebitesColors
 import de.gebites.app.ui.theme.boardCard
 
@@ -215,8 +219,8 @@ private fun allYours(facts: RunClaimFacts) =
     facts.gainedM2 < ALREADY_OWNED_MIN_M2 && facts.alreadyOwnedM2 >= ALREADY_OWNED_MIN_M2
 
 /**
- * "Close the loop?": what closing a run by hand does (rule 21), with the length of the line back and the land it adds
- * as this phone works it out; Cancel or Close.
+ * "Close the loop?": the length of the line back and the land it adds (as this phone works it out) as chips, then what
+ * closing a run by hand does (rule 21); Cancel or Close.
  */
 @Composable
 fun CloseLoopDialog(
@@ -232,12 +236,13 @@ fun CloseLoopDialog(
             DialogButton(stringResource(R.string.close_loop_confirm), onConfirm)
         },
     ) {
+        // The numbers as chips: the line back, the land it adds
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            InfoChip(stringResource(R.string.close_loop_back, formatDistance(offer.lineM)))
+            EffectChip(stringResource(R.string.ha_gained, formatHa(offer.addedM2)), Effect.BONUS)
+        }
         Text(
-            stringResource(
-                if (offer.toRunStart) R.string.close_loop_text else R.string.close_loop_text_part,
-                formatDistance(offer.lineM),
-                formatHa(offer.addedM2),
-            ),
+            stringResource(if (offer.toRunStart) R.string.close_loop_text else R.string.close_loop_text_part),
             style = MaterialTheme.typography.bodyMedium,
             color = LocalGebitesColors.current.ink,
         )

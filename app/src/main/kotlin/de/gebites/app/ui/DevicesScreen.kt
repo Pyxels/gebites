@@ -30,6 +30,7 @@ import androidx.compose.ui.unit.sp
 import de.gebites.app.R
 import de.gebites.app.account.groupPairingCode
 import de.gebites.app.account.pairLink
+import de.gebites.app.ui.theme.InfoChip
 import de.gebites.app.ui.theme.LocalGebitesColors
 import de.gebites.app.ui.theme.boardText
 import de.gebites.core.api.DeviceDto
@@ -58,39 +59,18 @@ fun DevicesScreen(
             contentPadding = padding,
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            item(key = "intro") {
-                Text(
-                    stringResource(R.string.devices_intro),
-                    Modifier.padding(horizontal = 4.dp),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = colors.inkSecondary,
-                )
-            }
             item(key = "add") {
                 val pairing = ui.pairing
                 if (pairing == null) {
-                    SettingsSection(stringResource(R.string.devices_add)) {
-                        Text(
-                            stringResource(R.string.devices_add_hint),
-                            Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 8.dp),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = colors.inkSecondary,
-                        )
-                        PrimaryPillButton(
-                            stringResource(R.string.devices_add),
-                            onClick = actions.onNewCode,
-                            modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 14.dp),
-                            compact = true,
-                        )
-                    }
+                    PrimaryPillButton(stringResource(R.string.devices_add), onClick = actions.onNewCode, compact = true)
                 } else {
-                    SettingsSection(stringResource(R.string.devices_add)) {
+                    SettingsSection(null) {
                         PairingCard(pairing, serverUrl, actions)
                     }
                 }
             }
             item(key = "devices") {
-                SettingsSection(stringResource(R.string.devices_title)) {
+                SettingsSection(null) {
                     val devices = ui.devices
                     when {
                         devices == null && ui.error != null -> {
@@ -193,7 +173,7 @@ private fun DeviceRow(
 }
 
 /**
- * "Add a device" while it shows: the code big in two groups, how long it is still valid, its QR code, what to do on
+ * "Add a device" while it shows: the code big in two groups, a countdown chip, its QR code, one line on what to do on
  * the other device, "New code" and Done.
  */
 @Composable
@@ -223,11 +203,6 @@ private fun PairingCard(
                 }
             }
             val expired = left <= 0
-            Text(
-                stringResource(R.string.devices_code_label),
-                style = boardText(12.sp, FontWeight.W700),
-                color = colors.inkSecondary,
-            )
             val grouped = groupPairingCode(code)
             Text(
                 grouped,
@@ -236,15 +211,17 @@ private fun PairingCard(
                 style = boardText(36.sp, FontWeight.W900).copy(fontFamily = FontFamily.Monospace),
                 color = if (expired) colors.inkSecondary else colors.ink,
             )
-            Text(
-                if (expired) {
-                    stringResource(R.string.devices_code_expired)
-                } else {
-                    stringResource(R.string.devices_code_valid, formatDuration(left + SECOND_MS - 1))
-                },
-                style = boardText(14.sp, FontWeight.W800),
-                color = if (expired) colors.danger else colors.ink,
-            )
+            if (expired) {
+                Text(
+                    stringResource(R.string.devices_code_expired),
+                    style = boardText(14.sp, FontWeight.W800),
+                    color = colors.danger,
+                )
+            } else {
+                // The countdown as a chip; read out as "Valid for 9:41"
+                val shown = formatDuration(left + SECOND_MS - 1)
+                InfoChip(shown, spoken = stringResource(R.string.devices_code_valid, shown))
+            }
             if (!expired) {
                 QrCodeView(
                     pairLink(serverUrl, code),
@@ -253,7 +230,7 @@ private fun PairingCard(
                 )
             }
             Text(
-                stringResource(R.string.devices_code_text),
+                stringResource(R.string.devices_code_text, serverUrl.removePrefix("https://")),
                 style = MaterialTheme.typography.bodyMedium,
                 color = colors.inkSecondary,
                 textAlign = TextAlign.Center,
@@ -286,7 +263,7 @@ private fun ErrorLine(
     Text(
         stringResource(
             when (error) {
-                DevicesError.Offline -> R.string.devices_offline
+                DevicesError.Offline -> R.string.offline
                 DevicesError.SignedOut -> R.string.unauthorized
                 DevicesError.Failed -> R.string.devices_failed
             },

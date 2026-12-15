@@ -1,5 +1,6 @@
 package de.gebites.app.ui
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -11,6 +12,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
@@ -187,17 +189,10 @@ private fun ColumnScope.OtherRunBody(
     }
     val stats = run.stats
     Text(
-        stringResource(R.string.run_detail_title, formatDay(stats?.startedAtMs ?: run.acceptedAtMs)),
+        if (stats != null) formatRunHeader(stats.startedAtMs, stats.endedAtMs) else formatDay(run.acceptedAtMs),
         style = MaterialTheme.typography.titleMedium,
         color = colors.ink,
     )
-    if (stats != null) {
-        Text(
-            stringResource(R.string.run_detail_times, formatClock(stats.startedAtMs), formatClock(stats.endedAtMs)),
-            style = MaterialTheme.typography.titleMedium,
-            color = colors.inkSecondary,
-        )
-    }
     Text(
         stringResource(R.string.run_detail_claimed, formatHa(run.claimM2)),
         style = ButtonTextStyle.copy(fontSize = 32.sp),
@@ -262,20 +257,65 @@ private fun DeleteAction(
     }
 }
 
-/** "5.20 km · 31:12" and "Pace 6:00 · paused 2:00" from a run's track. */
+/** "5.20 km · 31:12 · 6:00 /km · paused 2:00" from a run's track. */
 @Composable
-private fun ColumnScope.TrackStatsLines(stats: TrackStatsUi) {
+private fun TrackStatsLines(stats: TrackStatsUi) {
+    StatsLine(stats.distanceM, stats.movingMs, stats.paceMsPerKm, stats.pausedMs, loops = null)
+}
+
+/**
+ * A run's numbers in one line, "2.36 km · 10:48 · 4:35 /km · 1 loop" ("/km" says it is the pace), with the time
+ * paused at the end when there was any; [loops] left out when not known.
+ */
+@Composable
+private fun StatsLine(
+    distanceM: Double,
+    movingMs: Long,
+    paceMsPerKm: Long?,
+    pausedMs: Long,
+    loops: Int?,
+) {
+    val parts =
+        listOfNotNull(
+            stringResource(R.string.km_value, formatKm(distanceM)),
+            formatDuration(movingMs),
+            paceMsPerKm?.let(::formatPace),
+            loops?.let { pluralStringResource(R.plurals.run_loops, it, it) },
+            stringResource(R.string.run_detail_paused, formatDuration(pausedMs)).takeIf { pausedMs > 0 },
+        )
+    Text(parts.joinToString(" · "), style = MaterialTheme.typography.bodyLarge, color = LocalGebitesColors.current.ink)
+}
+
+/**
+ * How much of the run's [claimM2] is still mine ([heldM2]): "6.90 of 9.57 ha still yours" over a thin bar, its part
+ * in ink; nothing when all of it is (the headline says it).
+ */
+@Composable
+private fun HeldLine(
+    heldM2: Double,
+    claimM2: Double?,
+) {
     val colors = LocalGebitesColors.current
-    Text(
-        stringResource(R.string.summary_stats_plain, formatKm(stats.distanceM), formatDuration(stats.movingMs)),
-        style = MaterialTheme.typography.bodyLarge,
-        color = colors.ink,
-    )
-    val pace = stats.paceMsPerKm?.let { stringResource(R.string.run_detail_pace, formatPace(it)) }
-    val paused =
-        stringResource(R.string.run_detail_paused, formatDuration(stats.pausedMs)).takeIf { stats.pausedMs > 0 }
-    listOfNotNull(pace, paused).takeIf { it.isNotEmpty() }?.let {
-        Text(it.joinToString(" · "), style = MaterialTheme.typography.bodyMedium, color = colors.inkSecondary)
+    if (claimM2 == null || claimM2 <= 0.0 || formatHa(heldM2) == formatHa(claimM2)) return
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(
+            stringResource(R.string.run_detail_held, formatHa(heldM2), formatHa(claimM2)),
+            style = MaterialTheme.typography.bodyMedium,
+            color = colors.inkSecondary,
+        )
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(4.dp)
+                .background(colors.line, CircleShape),
+        ) {
+            Box(
+                Modifier
+                    .fillMaxWidth((heldM2 / claimM2).toFloat().coerceIn(0f, 1f))
+                    .height(4.dp)
+                    .background(colors.ink, CircleShape),
+            )
+        }
     }
 }
 
@@ -290,15 +330,10 @@ private fun ColumnScope.DetailBody(
     val colors = LocalGebitesColors.current
     val facts = detail.facts
     Text(
-        stringResource(R.string.run_detail_title, formatDay(detail.startedAtMs)),
+        formatRunHeader(detail.startedAtMs, detail.endedAtMs),
         Modifier.padding(end = CloseSpace),
         style = boardText(20.sp, FontWeight.W900),
         color = colors.ink,
-    )
-    Text(
-        stringResource(R.string.run_detail_times, formatClock(detail.startedAtMs), formatClock(detail.endedAtMs)),
-        style = MaterialTheme.typography.titleMedium,
-        color = colors.inkSecondary,
     )
     if (detail.alreadyImported) {
         Text(
@@ -308,26 +343,7 @@ private fun ColumnScope.DetailBody(
         )
     }
     Headline(detail)
-    Text(
-        pluralStringResource(
-            R.plurals.summary_stats,
-            detail.loops,
-            formatKm(detail.distanceM),
-            formatDuration(detail.movingMs),
-            detail.loops,
-        ),
-        style = MaterialTheme.typography.bodyLarge,
-        color = colors.ink,
-    )
-    val pace = detail.paceMsPerKm?.let { stringResource(R.string.run_detail_pace, formatPace(it)) }
-    val paused =
-        stringResource(R.string.run_detail_paused, formatDuration(detail.pausedMs)).takeIf {
-            detail.pausedMs >
-                0
-        }
-    listOfNotNull(pace, paused).takeIf { it.isNotEmpty() }?.let {
-        Text(it.joinToString(" · "), style = MaterialTheme.typography.bodyMedium, color = colors.inkSecondary)
-    }
+    StatsLine(detail.distanceM, detail.movingMs, detail.paceMsPerKm, detail.pausedMs, detail.loops)
     // The run's file could not be read: its facts stand, the map has no track to show
     if (detail.routeMissing) {
         Text(
@@ -337,13 +353,7 @@ private fun ColumnScope.DetailBody(
         )
     }
     detail.closed?.let { ClosedByHandLine(it) }
-    detail.heldNowM2?.let {
-        Text(
-            stringResource(R.string.run_detail_held, formatHa(it)),
-            style = MaterialTheme.typography.bodyMedium,
-            color = colors.inkSecondary,
-        )
-    }
+    detail.heldNowM2?.let { HeldLine(it, detail.claimM2) }
     // Plain grey lines, not pills: none of it can be tapped
     RunOriginLines(detail.source, detail.status, detail.uploadFailedStatus, detail.acceptedAtMs)
     val closes = detail.close != null || detail.closing

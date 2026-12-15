@@ -154,7 +154,7 @@ fun InterruptedRunDialog(
         }
     }
     AppDialog(
-        stringResource(R.string.interrupted_title),
+        stringResource(R.string.interrupted_ask_title, formatAge(agoMs)),
         onDismiss = {},
         buttons = {
             DialogButton(stringResource(R.string.interrupted_finish), onFinish)
@@ -162,11 +162,7 @@ fun InterruptedRunDialog(
         },
     ) {
         Text(
-            stringResource(
-                R.string.interrupted_ask_text,
-                formatClock(question.stoppedAtMs),
-                formatAge(agoMs),
-            ),
+            stringResource(R.string.interrupted_ask_text),
             style = MaterialTheme.typography.bodyMedium,
             color = LocalGebitesColors.current.ink,
         )
@@ -218,7 +214,7 @@ private fun StatCard(
             verticalAlignment = Alignment.Bottom,
         ) {
             Stat(stringResource(R.string.km_value, formatKm(run.distanceM)), stringResource(R.string.stat_distance))
-            Stat(formatDuration(movingMs), stringResource(R.string.stat_time), alignment = Alignment.End)
+            Stat(formatDuration(movingMs), stringResource(R.string.stat_time))
         }
         if (run.paused) PausedPill()
         lostMs?.let { GpsLostPill(it) }
@@ -293,13 +289,15 @@ private fun Stat(
     value: String,
     label: String,
     modifier: Modifier = Modifier,
-    alignment: Alignment.Horizontal = Alignment.Start,
 ) {
     val colors = LocalGebitesColors.current
-    Column(modifier, horizontalAlignment = alignment) {
-        Text(value, style = MaterialTheme.typography.headlineLarge, color = colors.ink)
-        Text(label, style = MaterialTheme.typography.labelLarge, color = colors.inkSecondary)
-    }
+    // The value labels itself on screen ("2.30 km", "10:24"); the label is only spoken
+    Text(
+        value,
+        modifier.clearAndSetSemantics { contentDescription = "$label $value" },
+        style = MaterialTheme.typography.headlineLarge,
+        color = colors.ink,
+    )
 }
 
 @Composable

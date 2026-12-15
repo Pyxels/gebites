@@ -447,6 +447,7 @@ class MainViewModel(
                 settingsOpen = screens.nav.settings,
                 devicesOpen = screens.nav.devices,
                 howItWorksOpen = screens.nav.howItWorks,
+                howItWorksAt = screens.nav.howItWorksAt,
                 myRunsOpen = screens.nav.myRuns,
                 importOpen = screens.importOpen,
                 identity = screens.identity,

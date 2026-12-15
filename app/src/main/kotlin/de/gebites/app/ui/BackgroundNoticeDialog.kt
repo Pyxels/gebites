@@ -9,6 +9,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -23,7 +27,8 @@ data class BackgroundNoticeUi(
 )
 
 /**
- * Why the app must be allowed to run in the background, what stands in the way now, and the settings to change it.
+ * Why the app must be allowed to run in the background, what stands in the way now (as check and warning rows), the
+ * one-tap Allow, and under "More options" the settings to change it.
  * Before a run, "Start run" and "Don't show again" both start it; dismissing starts nothing. While battery optimisation
  * is on, [onAllow] (the system's one-tap prompt) is the main way out; the battery settings stay as the second.
  */
@@ -55,25 +60,25 @@ fun BackgroundNoticeDialog(
             },
         title = { Text(stringResource(R.string.background_title)) },
         text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            var more by rememberSaveable { mutableStateOf(false) }
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(stringResource(R.string.background_text), style = MaterialTheme.typography.bodyMedium)
-                val lines =
-                    buildList {
-                        if (status.batteryOptimized) add(R.string.background_battery_optimized)
-                        if (status.backgroundRestricted) add(R.string.background_restricted)
-                        if (status.ok) add(R.string.background_ok)
-                    }
-                lines.forEach {
-                    Text(stringResource(it), style = MaterialTheme.typography.bodyMedium, color = colors.ink)
-                }
+                // What stands in the way now, as the settings show it: a check or a warning per fact
+                BackgroundStatusRows(status)
                 if (status.batteryOptimized) {
                     PrimaryPillButton(stringResource(R.string.background_allow), onAllow, compact = true)
                 }
-                TextButton(onClick = onBatterySettings) { Text(stringResource(R.string.background_battery_settings)) }
-                if (status.backgroundRestricted) {
-                    TextButton(onClick = onAppSettings) { Text(stringResource(R.string.background_app_settings)) }
+                if (more) {
+                    TextButton(onClick = onBatterySettings) {
+                        Text(stringResource(R.string.background_battery_settings))
+                    }
+                    if (status.backgroundRestricted) {
+                        TextButton(onClick = onAppSettings) { Text(stringResource(R.string.background_app_settings)) }
+                    }
+                    TextButton(onClick = onHelp) { Text(stringResource(R.string.background_help)) }
+                } else {
+                    TextButton(onClick = { more = true }) { Text(stringResource(R.string.background_more)) }
                 }
-                TextButton(onClick = onHelp) { Text(stringResource(R.string.background_help)) }
             }
         },
         containerColor = colors.surface,

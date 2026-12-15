@@ -404,7 +404,11 @@ fun GebitesRoot(
                 } else if (screen == Screen.Recap && ui.recap != null) {
                     SeasonRecapScreen(ui.recap, actions.recap)
                 } else if (screen == Screen.HowItWorks) {
-                    HowItWorksScreen(ui.identity?.colorIndex ?: 0, onBack = nav.onCloseHowItWorks)
+                    HowItWorksScreen(
+                        ui.identity?.colorIndex ?: 0,
+                        onBack = nav.onCloseHowItWorks,
+                        open = ui.howItWorksAt,
+                    )
                 } else if (screen == Screen.Import) {
                     val imports = actions.imports
                     ImportScreen(
@@ -492,6 +496,7 @@ fun GebitesRoot(
                         focusSeason = ui.standingsSeason,
                         onOpenPlayer = nav.onOpenPlayer,
                         onOpenRecap = nav.onOpenRecap,
+                        onHowPoints = nav.onOpenHowPoints,
                         loading = ui.scoresLoading(score),
                     )
                 } else if (screen == Screen.Landmarks) {

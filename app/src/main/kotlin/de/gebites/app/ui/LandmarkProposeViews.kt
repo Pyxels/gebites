@@ -7,6 +7,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -51,6 +52,7 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -64,11 +66,15 @@ import de.gebites.app.R
 import de.gebites.app.ui.map.LandmarkDrawables
 import de.gebites.app.ui.map.hasLocationPermission
 import de.gebites.app.ui.map.lastKnownLocation
+import de.gebites.app.ui.theme.Effect
+import de.gebites.app.ui.theme.EffectChip
+import de.gebites.app.ui.theme.InfoChip
 import de.gebites.app.ui.theme.LocalGebitesColors
 import de.gebites.app.ui.theme.blocksMap
 import de.gebites.app.ui.theme.boardCard
 import de.gebites.app.ui.theme.boardText
 import de.gebites.core.api.LandmarkRefusals
+import de.gebites.core.landmark.LANDMARK_M2
 import de.gebites.core.landmark.LandmarkIcons
 import de.gebites.core.landmark.Landmarks
 import kotlinx.coroutines.delay
@@ -169,18 +175,12 @@ fun LandmarkPickingScreen(
                     .padding(start = 18.dp, end = 8.dp, top = 12.dp, bottom = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        stringResource(R.string.landmark_propose),
-                        style = boardText(17.sp, FontWeight.W900),
-                        color = colors.ink,
-                    )
-                    Text(
-                        stringResource(R.string.landmark_pick_hint),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = colors.inkSecondary,
-                    )
-                }
+                Text(
+                    stringResource(R.string.landmark_pick_hint),
+                    Modifier.weight(1f),
+                    style = boardText(17.sp, FontWeight.W800),
+                    color = colors.ink,
+                )
                 feedback?.invoke()
             }
             Column(
@@ -252,7 +252,7 @@ private fun refusalText(refusal: SpotRefusal): String =
         }
 
         SpotRefusal.TooMany -> {
-            pluralStringResource(R.plurals.landmark_pick_too_many, Landmarks.MAX_PENDING, Landmarks.MAX_PENDING)
+            pluralStringResource(R.plurals.landmark_limit_message, Landmarks.MAX_PENDING, Landmarks.MAX_PENDING)
         }
 
         SpotRefusal.BadPosition -> {
@@ -289,7 +289,7 @@ private fun MyLocationButton(
  * failed, and Cancel and Propose. Cancel and a swipe close it also while it is sending. After a try without answer
  * the name and the icon lock and Propose becomes Retry (the same proposal again).
  */
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun ProposeLandmarkSheet(
     sheet: ProposeSheetUi,
@@ -327,15 +327,21 @@ fun ProposeLandmarkSheet(
                 label = { Text(stringResource(R.string.landmark_name)) },
                 singleLine = true,
                 isError = sheet.nameInvalid,
-                supportingText = {
-                    Text(
-                        pluralStringResource(
-                            R.plurals.landmark_name_help,
-                            Landmarks.MAX_NAME_CHARS,
-                            Landmarks.MAX_NAME_CHARS,
-                        ),
-                    )
-                },
+                // The field's limit says it; a counter only near it
+                supportingText =
+                    if (name.length >= Landmarks.MAX_NAME_CHARS - NAME_COUNT_FROM_END) {
+                        {
+                            Text(
+                                stringResource(
+                                    R.string.landmark_name_count,
+                                    name.length,
+                                    Landmarks.MAX_NAME_CHARS,
+                                ),
+                            )
+                        }
+                    } else {
+                        null
+                    },
                 keyboardOptions =
                     KeyboardOptions(capitalization = KeyboardCapitalization.Words, imeAction = ImeAction.Done),
                 enabled = editable,
@@ -343,11 +349,19 @@ fun ProposeLandmarkSheet(
             )
             Text(stringResource(R.string.landmark_icon), style = MaterialTheme.typography.titleSmall)
             IconGrid(sheet.icon, enabled = editable, onPick = actions.onIcon)
-            Text(
-                stringResource(R.string.landmark_note),
-                style = MaterialTheme.typography.bodyMedium,
-                color = colors.inkSecondary,
-            )
+            // What happens next as three chips; read out as one sentence
+            val note = stringResource(R.string.landmark_note)
+            FlowRow(
+                Modifier.clearAndSetSemantics { contentDescription = note },
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                InfoChip(
+                    pluralStringResource(R.plurals.landmark_note_approvals, Landmarks.YES_VOTES, Landmarks.YES_VOTES),
+                )
+                InfoChip(pluralStringResource(R.plurals.landmark_note_days, NOTE_DAYS, NOTE_DAYS))
+                EffectChip(stringResource(R.string.landmark_bonus, formatHa(LANDMARK_M2)), Effect.BONUS)
+            }
             if (sheet.locked) {
                 Text(
                     stringResource(R.string.landmark_locked),
@@ -384,6 +398,12 @@ fun ProposeLandmarkSheet(
 }
 
 private val IconCellShape = RoundedCornerShape(12.dp)
+
+/** The name's counter shows from this many characters before the limit. */
+private const val NAME_COUNT_FROM_END = 10
+
+/** The days a proposal waits for its approvals ([Landmarks.EXPIRES_AFTER_MS]). */
+private const val NOTE_DAYS = (Landmarks.EXPIRES_AFTER_MS / (24 * 60 * 60 * 1000L)).toInt()
 
 /** The icons not chosen, faded while the grid is locked (sending, or after no answer). */
 private const val DISABLED_ICON_ALPHA = 0.4f
@@ -432,7 +452,7 @@ private fun IconGrid(
 private fun errorText(error: ProposeError): String =
     when (error) {
         ProposeError.Offline -> {
-            stringResource(R.string.landmark_error_offline)
+            stringResource(R.string.offline)
         }
 
         ProposeError.Failed -> {
@@ -447,7 +467,7 @@ private fun errorText(error: ProposeError): String =
 
                 LandmarkRefusals.TOO_MANY_PENDING -> {
                     pluralStringResource(
-                        R.plurals.landmark_error_too_many,
+                        R.plurals.landmark_limit_message,
                         Landmarks.MAX_PENDING,
                         Landmarks.MAX_PENDING,
                     )
