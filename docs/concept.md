@@ -225,10 +225,11 @@ with its own leaderboard.
   shows (remembered per season), to players who were in last month:
   "January has begun" and one sentence ("Points are back to 0. Your land
   stays and keeps scoring."; "Land stays" for a player without land), then
-  the numbers as chips: "December final in 33 h", my rank and points so far
+  the numbers as chips: my rank and points so far
   if I scored ("You 1st · 22,562"), and the next aging step of my land
   (below) as an amber chip ("115 ha → 75 % on Jan 7"), which shows that land
-  on the map when tapped (the card goes then). What can still change last
+  on the map when tapped (the card goes then). When last month is final only
+  the pill next to the season says. What can still change last
   month is said once, in the leaderboard.
   Got it puts it away; "December standings" opens last month in the
   leaderboard and the card is still there after. A player who holds no land
@@ -242,7 +243,8 @@ with its own leaderboard.
   tap syncs now. "X took land from you" is tappable and moves the map to the land
   lost. The next aging step of my land, where the new month's card or the
   recap tells it, is tappable the same way: the map frames that land and
-  outlines it for a few seconds. You show as "You" in your color everywhere (strip, leaderboard,
+  outlines it for a few seconds, and a toast says the step ("115 ha → 75 % on
+  Jan 7"). You show as "You" in your color everywhere (strip, leaderboard,
   badges, land story). Badges do not overlap: your own
   go first, then the largest land; zoomed out, small land has none. From
   street level (zoom 14) faint streets show over the land, and from zoom 15
@@ -329,7 +331,7 @@ with its own leaderboard.
   landmark counts in the scores at once. A refusal (approved or expired
   meanwhile, gone) or no answer says so; nothing is queued. "All landmarks":
   the approved ones with icon, name and holder since when in the holder's
-  color ("Nobody yet"), those I hold first, then by distance from where the
+  color, as on its card ("Y · since Dec 4"; "Nobody yet"), those I hold first, then by distance from where the
   map was (else where my last run ended); a tap returns to the map, frames
   the landmark and opens its card. "Your proposals": pending ones (pips and
   chip), then those expired in the last 30 days, greyed
@@ -367,7 +369,9 @@ with its own leaderboard.
   from the start.
 - Season recap (a full screen sheet over the map or the leaderboard, for a
   final month: by itself once, from its notification, and from that month in
-  the leaderboard at any later time): "Season recap · final since Jan 3" over
+  the leaderboard at any later time; it scrolls as one, title included, under
+  the X, with a fade at the bottom while more is below, and its two buttons
+  stay at the bottom): "Season recap · final since Jan 3" over
   "December 2026", then my result in one large line: "You won December" with
   how far ahead of second ("10,971 points ahead of Bob"; "Tied with Bob"
   when shared), "You finished 2nd" with how far behind first ("10,971 points
@@ -375,7 +379,8 @@ with its own leaderboard.
   third ("2,844 points behind Cleo on 3rd"). Then the podium of the top
   three who scored (rank, name or "You", points, in their colors; ties as the
   standings rank them, each step as high as its rank; first always in the
-  middle with a crown and a larger badge; fewer when fewer scored).
+  middle with a crown in ink and a larger badge; my badge there without the
+  word, as my name under it says it; fewer when fewer scored).
   If I scored: "Where your 22,562 came from", a bar split into land (in my
   color), landmarks, the group and the steal bonus with the same parts as
   chips ("Land 21,976", "+475 landmarks", "+111 steal", what aging cost in
@@ -383,11 +388,11 @@ with its own leaderboard.
   that claimed land in it (not deleted), the month's biggest loop, anyone's,
   with whose and its date ("1,208 ha · Bob's, Dec 10"; "yours" for mine), and
   my land at month end. If I did not, the result line invites instead:
-  "January is wide open", that everyone started again at 0 points while old
-  land earns less, and that one closed loop puts me on the board (from the
-  8th of the month: how many days of it are left, and that the land keeps
-  scoring the month after), then who won ("Ann won December with 22,562
-  points") and "How it works". Last, under "Next for your land" and worked
+  "January is wide open" and that one closed loop puts me on the board (from
+  the 8th of the month: how many days of it are left, and that the land keeps
+  scoring the month after), then "How it works"; who won shows on the podium
+  below ("Nobody scored in December." without one), and the little there is
+  stands in the middle of the screen. Last, under "Next for your land" and worked
   out when it shows, the next aging step of my land within about 30 days
   ("1,208 ha of your land earn only 75 % from Jan 9. Run a loop around them
   again to keep full points."; left out without one); "Show on map" closes
@@ -438,7 +443,7 @@ with its own leaderboard.
   It is hidden while nobody has points yet or the month is minutes old.
   Past months, under a heading only once there is one, folded to their
   winner (and "You: 3rd · 4,084" when I scored lower) with a chevron: last
-  month marked "provisional" until it is final ("Provisional for 33 h:
+  month with one line until it is final ("Provisional for 33 h:
   deleting a run or a dispute can still change it.", the one place that says
   it); each final month "Final since Jan 3", with a Recap button that
   opens its recap (for every final month ever) and, unfolded, after its
@@ -463,8 +468,8 @@ with its own leaderboard.
   on the phone with their status when it is not the usual one (waiting,
   upload failed, not accepted, deleted), with
   whom they are shared and "closed by hand", and my runs with land only on
-  the server (rule 25), marked "Another phone" (recorded there), "Imported
-  elsewhere" (another phone or the web app), "Garmin" or "Polar"; tap a run for its detail: its
+  the server (rule 25), marked "Another phone" (recorded there), "Imported"
+  (on another phone or in the web app), "Garmin" or "Polar"; tap a run for its detail: its
   track and land on the map, date and times in one line ("Mon, Dec 7 ·
   13:36–13:47", the year only when more than 11 months back), distance,
   duration, pace and loops in one line ("2.36 km · 10:48 · 4:35 /km · 1
@@ -475,7 +480,8 @@ with its own leaderboard.
   "Upload failed (500) · retrying later" while a failed upload waits),
   until when it can be deleted or why no longer ("Deletable until Jan 9,
   18:20", "No longer deletable: December is final"), shared
-  with, dispute, "Ran with someone?", "Close the loop" and the closed-by-hand
+  with, dispute, "Ran with someone?" (only while someone can be asked, on my
+  runs only on the server too), "Close the loop" and the closed-by-hand
   line and dashed line back as on the summary, Delete (in red; the
   confirmation names the run and says what deleting it does: "Delete the
   run of Jan 19?", its land going back to whoever held it before and
@@ -495,7 +501,7 @@ with its own leaderboard.
   partners' share of it included); Back returns to where the first
   run was opened, the X on the card straight to the map. A run deleted
   meanwhile closes its detail.
-- Import (from the map): a GPX file, or a run, walk or hike from Health
+- Import (from the map): a GPX file ("Choose a GPX file", a button), or a run, walk or hike from Health
   Connect (its card titled "Health Connect · last 7 days"; the rule itself is
   in "How it works"). Before saving it asks "Import anyway?" when the run looks like a
   ride (median moving speed above about 20 km/h, pauses left out) or covers
@@ -525,7 +531,8 @@ with its own leaderboard.
   1 ha scores 1 point per day, a loop around land takes it, each month starts
   at 0 points while land stays), then folded sections (the (i) opens its
   own): loops and taking land (the later run wins the overlap), points and
-  monthly seasons with the 48 hour grace, aging (a bar of its steps), the
+  monthly seasons with the 48 hour grace, aging (a bar of its steps, full
+  points neutral, the aged steps amber), the
   group bonus (chips) and the steal bonus, running together (shared land,
   stripes, disputes, "Ran with someone?"), a legend of the map drawn like the
   map (land with its badge, striped shared land, the dashed outline of land
@@ -883,7 +890,8 @@ Light theme only, direction "Board": the map reads like a friendly board game.
   blur. Big round Run button in the primary blue with a white ring. Primary
   blue is for actions and links only; numbers and headlines are in ink, Delete
   is red, and nothing that cannot be tapped looks like a button. Everything
-  tappable is at least 48 dp; text grows with the system font size.
+  tappable is at least 48 dp; text grows with the system font size. The
+  map's (i) for its attribution sits above a card at the bottom, never on it.
 - Effects (aging and bonuses) show as small rounded chips: bonuses with
   dark green text on a pale green tint ("+10 % group", "+12 steal"),
   aging with dark amber text on a pale amber tint ("−25 % aged"), both
