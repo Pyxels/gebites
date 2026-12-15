@@ -210,17 +210,24 @@ with its own leaderboard.
   leaderboard with Import above it, and Landmarks above your land, its badge
   counting the proposals that need your vote (none at 0). A message of the moment always shows under the strip; other
   notices one at a time, by importance: an update, a missing permission, join
-  requests (newest first), the season wrap-up, and last, once a sync went
+  requests (newest first), the new month's card, and last, once a sync went
   through, for a player who never claimed land (a run without a loop does not
   count; a deleted run is as if never run) and holds none, a first card (run a closed loop to claim the land
   inside it, every hectare scores one point per day, or import a recent run;
   "How it works"); "+N" unfolds the rest. A tap on the season pill opens "How
   it works". In
   the first 48 hours of a month a "November provisional" pill next to the
-  season opens last month's standings. Once last month is final the map
-  shows its wrap-up once, to players who scored in it: the top three, my rank,
-  points and land at month end, and the biggest single claim; a tap opens
-  that month in the leaderboard, Close puts it away (remembered per season). A chip tells about the sync
+  season opens last month's standings. In those 48 hours the new month's card
+  shows once (remembered per season), to players who were in last month:
+  "January has begun", that everyone starts at 0 points again while the land
+  stays and scores for the new month right away, when last month locks
+  ("December locks Sun, Jan 3, 00:00. Until then deleted runs and joins can
+  still change it.") with my rank and points so far if I scored ("You are 1st
+  with 22,562."), and the next aging step of my land (below); Got it puts it
+  away, "December standings" opens last month in the leaderboard. No
+  notification comes for it. Once last month is final its recap (below)
+  opens once by itself over the map, for every player who was in that
+  month, whether they scored or not (remembered per season). A chip tells about the sync
   when there is something to say (runs waiting, "Sync failed · retrying"); a
   tap syncs now. "X took land from you" is tappable and moves the map to the land
   lost. You show as "You" in your color everywhere (strip, leaderboard,
@@ -340,6 +347,24 @@ with its own leaderboard.
   shows selected while open; a tap closes history. Tapping land there tells its story up to that
   moment. Corrections apply here as for points: disputes and deletions count
   from the start.
+- Season recap (a full screen sheet over the map or the leaderboard, for a
+  final month: by itself once, from its notification, and from that month in
+  the leaderboard at any later time): "Season recap · final" over "December
+  2026", the podium of the top three who scored (rank, name or "You", points,
+  in their colors; ties as the standings rank them; fewer when fewer scored).
+  If I scored: "Where your 22,562 came from", a bar split into land, landmarks,
+  the group and the steal bonus with the same parts as chips ("Land 21,976",
+  "+476 landmarks", "+111 steal", what aging cost in amber, as in the
+  leaderboard), and three tiles: my land at month end, my runs that claimed in
+  it (not deleted) and the month's biggest loop, anyone's, with whose and its
+  date ("1,208 ha · Bob, Dec 10"). If I did not: who won ("Ann won December
+  with 22,562 points") and that the new month is N days old and one closed
+  loop puts me on the board. Last, worked out when it shows, the next aging
+  step of my land within about 30 days ("Your 1,208 ha ages to 75 % on Jan 9.
+  Run a loop around it again to keep it at full points."; left out without
+  one). "December standings" opens that month in the leaderboard, "Show my
+  land" my player view on the map (Run instead for a player who did not
+  score; Import in the web app), Close and Back put it away.
 - Run: live track, distance, time, loops closed so far. A closed loop buzzes
   the phone (as a notification would, at most every 2 s) and shows "Loop
   closed +4.99 ha"; after 10 s without a GPS fix the screen and the recording
@@ -378,8 +403,9 @@ with its own leaderboard.
   aging in amber as in the chips (Look).
   It is hidden while nobody has points yet or the month is minutes old.
   Past months (last month marked
-  "provisional" until it is final), a button to the settings. Opened from the
-  wrap-up or its notification, that month shows expanded.
+  "provisional" until it is final; each final month with a Recap button that
+  opens its recap, for every final month ever), a button to the settings.
+  Opened from the recap or the new month's card, that month shows expanded.
 - Settings: your name, color (the only place to change it; the chips show who
   uses which color by initials) and server; Devices (rule 24) with "Add a
   device"; How it works; My runs; Garmin
@@ -481,7 +507,7 @@ The rules are the same; what differs:
   web app added to the home screen, iOS 16.4 or later), the same ones the
   phone posts: land taken (the totals add up until the map is opened),
   shared land, "says you ran together" and accepted, a landmark proposal
-  that needs my vote, the season being final, and a run the server fetched
+  that needs my vote, the season being final (a tap opens its recap), and a run the server fetched
   from Garmin or Polar (imported or skipped). The server works them out as
   the phone's sync does: nothing from before turning them on, each once, and
   land taken, proposals and fetched runs not to a device that has the map
@@ -489,6 +515,10 @@ The rules are the same; what differs:
   asked for once, never right after joining: a card when land of mine first
   shows on the map (Turn on, Not now), and in the settings; a tap opens what
   they are about. They belong to the device that turned them on (rule 25).
+- The new month's card and the season recap are the phone's, from the
+  server: the recap opens by itself once per final month on each device (for a
+  player who joined before that month ended), and from the leaderboard's final
+  months.
 - The web app always comes from the server it talks to, so it never needs an
   update card or "Update required".
 
@@ -500,7 +530,7 @@ Web milestones:
 - W2 Stories: land story, player view, run detail with track, history, my
   runs, disputes and "Ran with someone?", deleting a run, closing a loop by
   hand.
-- W3 Polish: feedback mode, season wrap-up, first card and notices,
+- W3 Polish: feedback mode, season recap and the new month's card, first card and notices,
   notifications.
 
 ## Devices
@@ -684,8 +714,8 @@ is the oldest one the server serves (rule 17).
   account) and posting local notifications; once a season is final the job
   also posts "November is final" with my rank and points, once per season:
   only if I scored in it, only from a sync made after it became final and
-  within a day of that, and not once the wrap-up was on the map with the app
-  open. A sync that brings a new proposal of others that needs my vote posts
+  within a day of that, and not once its recap was on screen with the app
+  open; a tap opens its recap. A sync that brings a new proposal of others that needs my vote posts
   "Lena proposed Westertoren" (once per proposal, on its own channel; a tap
   opens the Landmarks screen), but not while the app is on screen and not on
   the first sync after installing or joining, whose proposals only count in
