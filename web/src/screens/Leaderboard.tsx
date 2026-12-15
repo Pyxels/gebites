@@ -148,7 +148,6 @@ export function Leaderboard({
                     </span>
                   ) : null}
                 </span>
-                {provisional ? <span class="tag">provisional</span> : null}
               </button>
               {st.final && onOpenRecap ? (
                 <button

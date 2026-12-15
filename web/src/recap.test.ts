@@ -22,7 +22,6 @@ import {
   recapParts,
   runsLabel,
   shownMonthStart,
-  winnerLine,
 } from "./recap";
 import type { MonthStartDto, RecapDto, StandingDto } from "./types";
 
@@ -71,15 +70,11 @@ describe("the new month's card", () => {
     expect(monthStartText(false)).toBe("Points are back to 0. Land stays and keeps scoring.");
   });
 
-  it("shows when last month is final and my place so far as chips", () => {
-    // Fri, Jan 1, 2027, 15:00 in Berlin; December is final on Sun, Jan 3, 00:00
-    const now = Date.UTC(2027, 0, 1, 14);
-    const dec = { year: 2026, month: 12 };
-    const chips = monthStartChips(dec, Date.UTC(2027, 0, 2, 23), now, { rank: 1, tenths: 225_620 });
-    expect(chips.final).toBe("December final in 33 h");
+  it("shows my place so far as a chip, not when last month is final (the pill says that)", () => {
+    const chips = monthStartChips({ rank: 1, tenths: 225_620 });
     expect(chips.mine).toBe("You 1st · 22,562");
     expect(chips.mineSpoken).toBe("You are 1st with 22,562 points so far");
-    expect(monthStartChips(dec, Date.UTC(2027, 0, 2, 23), now, null).mine).toBeNull();
+    expect(monthStartChips(null).mine).toBeNull();
   });
 
   it("is one card on how to start for a player without land or points last month", () => {
@@ -155,10 +150,8 @@ describe("the recap of a player who did not score", () => {
     // Sun, Jan 3, 2027, 10:00 in Berlin
     const early = recapInvite(Date.UTC(2027, 0, 3, 9));
     expect(early.title).toBe("January is wide open");
-    expect(early.body).toBe(
-      "Everyone started again at 0, and old land earns less. One closed loop puts you on the board.",
-    );
-    expect(recapInvite(Date.UTC(2027, 0, 7, 22)).body).toMatch(/^Everyone started again/);
+    expect(early.body).toBe("One closed loop puts you on the board.");
+    expect(recapInvite(Date.UTC(2027, 0, 7, 22)).body).toBe("One closed loop puts you on the board.");
     // Jan 8: day 8
     expect(recapInvite(Date.UTC(2027, 0, 8, 9)).body).toBe(
       "23 days of January left. One loop puts you on the board; its land keeps scoring in February.",
@@ -174,12 +167,12 @@ describe("the podium", () => {
   it("puts second left, first in the middle and third right, steps by rank", () => {
     const cols = podiumColumns([row("Ann", 1, 30), row("Bob", 2, 20), row("Cat", 3, 10)]);
     expect(cols.map((c) => c?.row.playerId)).toEqual(["Bob", "Ann", "Cat"]);
-    expect(cols.map((c) => c?.step)).toEqual([88, 128, 60]);
+    expect(cols.map((c) => c?.step)).toEqual([64, 96, 40]);
   });
 
   it("stands ties equally high", () => {
     const cols = podiumColumns([row("Ann", 1, 30), row("Bob", 1, 30), row("Cat", 3, 10)]);
-    expect(cols.map((c) => c?.step)).toEqual([128, 128, 60]);
+    expect(cols.map((c) => c?.step)).toEqual([96, 96, 40]);
   });
 
   it("keeps first in the middle with fewer scorers", () => {
@@ -271,8 +264,6 @@ describe("the recap", () => {
       rest: "Run a loop around them again to get back to full points.",
     });
     expect(agingChip(step, DEC, BERLIN)).toBe("115 ha → 75 % on Jan 7");
-    expect(winnerLine("Ann", false, "2026-12", 225_620)).toBe("Ann won December with 22,562 points");
-    expect(winnerLine("You", true, "2026-12", 10)).toBe("You won December with 1 point");
   });
 
   it("reads the lock time and ranks as the card says them", () => {

@@ -159,14 +159,23 @@ export function Toast({ text }: { text: string | null }) {
 }
 
 /** A player's round badge in their colour: "You" or their initial. */
-export function OwnerBadge({ owner, size = 30 }: { owner: Owner; size?: number }) {
+export function OwnerBadge({
+  owner,
+  size = 30,
+  label = true,
+}: {
+  owner: Owner;
+  size?: number;
+  /** Whether my badge says "You"; not where my name stands right by it. */
+  label?: boolean;
+}) {
   return (
     <span
       class={`owner-badge${owner.isMe ? " owner-badge-you" : ""}`}
       style={{ background: owner.color.base, color: owner.color.badgeText, width: `${size}px`, height: `${size}px` }}
       aria-hidden="true"
     >
-      {owner.isMe ? "You" : initialOf(owner.name)}
+      {owner.isMe ? (label ? "You" : null) : initialOf(owner.name)}
     </span>
   );
 }

@@ -624,6 +624,15 @@ button:disabled {
   font-weight: 700;
 }
 
+/* A block, not the card's flex column: the folded body would still take a gap, the open one would get none */
+.help-section {
+  display: block;
+}
+
+.help-section > * + * {
+  margin-top: 10px;
+}
+
 .help-section > summary {
   display: flex;
   align-items: center;
@@ -645,7 +654,7 @@ button:disabled {
   transform: rotate(180deg);
 }
 
-/* Aging as five amber steps, lighter as they go */
+/* Aging as five steps: full points neutral, then amber, lighter as they go */
 .aging-bar {
   display: flex;
   gap: 3px;
@@ -659,6 +668,11 @@ button:disabled {
   padding: 6px 0;
   color: var(--aging-ink);
   background: var(--aging-tint);
+}
+
+.aging-bar > span.aging-full {
+  color: var(--ink);
+  background: var(--ground);
 }
 
 .aging-bar > span:first-child {
@@ -1271,6 +1285,11 @@ button:disabled {
 
 .map-card .card-head {
   align-items: flex-start;
+}
+
+/* The X's icon on the title's first line: its 48 px target reaches into the card's padding */
+.map-card .card-head > .icon-button {
+  margin: -12px -8px -12px 0;
 }
 
 .entries {
@@ -1977,6 +1996,7 @@ a:focus-visible {
 .podium-crown {
   display: flex;
   height: 22px;
+  color: var(--ink);
 }
 
 /* The line about me (or the open month), first under the title */
@@ -2059,9 +2079,10 @@ a:focus-visible {
 }
 
 /* Three tiles side by side, in one column once large text no longer fits them */
+/* Three in a row, as on the phone app */
 .recap-tiles {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(7.5em, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 8px;
 }
 

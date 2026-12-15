@@ -249,13 +249,18 @@ describe("deleting a run", () => {
     expect(deletionLine(undefined, undefined, up)).toBeNull();
   });
 
-  it("asks with what deleting does to this run", () => {
+  it("asks with what deleting does to this run, in two sentences within the dialog budget", () => {
     expect(deleteRunText(202_000, false, false)).toBe(
-      "Its 20.2 ha go back to whoever held them before; points are counted again. This can't be undone.",
+      "Its 20.2 ha go back and points are counted again. This can't be undone.",
     );
-    expect(deleteRunText(202_000, true, true)).toBe(
-      "Its 20.2 ha go back to whoever held them before; points are counted again. A loop closed by hand goes too. An import comes back only if you import it again. This can't be undone.",
+    const longest = deleteRunText(12_140_000, true, true);
+    expect(longest).toBe(
+      "Its 1,214 ha go back, the loop closed by hand too, and points are counted again. This can't be undone, but you can import it again.",
     );
-    expect(deleteRunText(0, false, true)).toBe("It goes as if it never happened. This can't be undone.");
+    expect(longest.length).toBeLessThanOrEqual(140);
+    expect(deleteRunText(0, false, true)).toBe(
+      "It goes as if it never happened. This can't be undone, but you can import it again.",
+    );
+    expect(deleteRunText(0, false, false)).toBe("It goes as if it never happened. This can't be undone.");
   });
 });

@@ -42,10 +42,15 @@ const SECTIONS: { id: string; title: string; body: ComponentChildren }[] = [
           aria-label="100 percent for 30 days, then 75, 50 and 25 percent for 30 days each, then 10 percent."
         >
           {AGING_STEPS.map((p, i) => (
-            // Lighter at each step, as aged land on the map; the text keeps its contrast
+            // Full points neutral (not aged yet); then amber, lighter at each step as aged land on the map
             <span
               key={p}
-              style={{ background: `color-mix(in srgb, var(--aging-tint) ${100 - i * 20}%, var(--surface))` }}
+              class={i === 0 ? "aging-full" : undefined}
+              style={
+                i === 0
+                  ? undefined
+                  : { background: `color-mix(in srgb, var(--aging-tint) ${100 - i * 20}%, var(--surface))` }
+              }
             >
               <strong>{p} %</strong>
               <span class="small">{i < AGING_STEPS.length - 1 ? "30 d" : "then"}</span>

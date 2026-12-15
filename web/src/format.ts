@@ -568,17 +568,15 @@ export function deletionLine(
 }
 
 /**
- * What "Delete the run of Jan 19?" says: where its [landM2] goes, that a loop [closed] by hand goes too, that an
- * [imported] file only comes back by hand, and that it cannot be undone.
+ * What "Delete the run of Jan 19?" says, in two sentences at most: where its [landM2] goes (with the loop [closed] by
+ * hand), then that it cannot be undone, though an [imported] file can be imported again.
  */
 export function deleteRunText(landM2: number, closed: boolean, imported: boolean): string {
-  if (landM2 <= 0) return "It goes as if it never happened. This can't be undone.";
-  return [
-    `Its ${formatHa(landM2)} ha go back to whoever held them before; points are counted again.`,
-    closed ? "A loop closed by hand goes too." : null,
-    imported ? "An import comes back only if you import it again." : null,
-    "This can't be undone.",
-  ]
-    .filter(Boolean)
-    .join(" ");
+  const gone =
+    landM2 <= 0
+      ? "It goes as if it never happened."
+      : closed
+        ? `Its ${formatHa(landM2)} ha go back, the loop closed by hand too, and points are counted again.`
+        : `Its ${formatHa(landM2)} ha go back and points are counted again.`;
+  return `${gone} ${imported ? "This can't be undone, but you can import it again." : "This can't be undone."}`;
 }

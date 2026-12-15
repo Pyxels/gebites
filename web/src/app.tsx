@@ -5,7 +5,7 @@ import { takePairLink } from "./device";
 import { needsInstallPage } from "./install";
 import { useEscape } from "./keys";
 import { PANEL_WIDTH, useWide } from "./layout";
-import { existed, isAfterSeen, monthStartDue, recapDue, shownMonthStart } from "./recap";
+import { agingChip, existed, isAfterSeen, monthStartDue, recapDue, shownMonthStart } from "./recap";
 import {
   loadBrowserOk,
   loadMonthStartSeen,
@@ -348,6 +348,8 @@ function Game({
             onShowAging={(step) => {
               setIntent({ kind: "aging", step });
               home();
+              // Says what the outline on the map is
+              toast(agingChip(step, Date.now()));
             }}
             onHowItWorks={() => open("howto")}
           />
@@ -432,6 +434,7 @@ function Game({
           if (monthStart) saveMonthStartSeen(monthStart.season);
           setMonthStartSeen(monthStart?.season ?? null);
           setIntent({ kind: "aging", step });
+          toast(agingChip(step, Date.now()));
         }}
         onHowItWorks={() => open("howto")}
         toast={toast}

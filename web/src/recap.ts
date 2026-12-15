@@ -70,17 +70,14 @@ export function monthStartText(holdsLand: boolean): string {
 }
 
 /**
- * The new month's chips about last month ([last], final at [finalAtMs]): "December final in 33 h", and my place in it
- * so far when I scored, "You 1st · 22,562" (spoken "You are 1st with 22,562 points so far").
+ * The new month's chip about my place in last month so far when I scored, "You 1st · 22,562" (spoken "You are 1st
+ * with 22,562 points so far"). When last month is final the pill next to the season says, not the card.
  */
-export function monthStartChips(
-  last: Season,
-  finalAtMs: number,
-  nowMs: number,
-  mine: { rank: number; tenths: number } | null,
-): { final: string; mine: string | null; mineSpoken: string | null } {
+export function monthStartChips(mine: { rank: number; tenths: number } | null): {
+  mine: string | null;
+  mineSpoken: string | null;
+} {
   return {
-    final: `${formatMonth(last)} final in ${formatTimeLeft(finalAtMs, nowMs)}`,
     mine: mine ? `You ${ordinal(mine.rank)} · ${formatPoints(mine.tenths)}` : null,
     mineSpoken: mine ? `You are ${ordinal(mine.rank)} with ${pointsText(mine.tenths)} so far` : null,
   };
@@ -192,7 +189,7 @@ export function recapInvite(nowMs: number): { title: string; body: string } {
   if (days < 7) {
     return {
       title,
-      body: "Everyone started again at 0, and old land earns less. One closed loop puts you on the board.",
+      body: "One closed loop puts you on the board.",
     };
   }
   const left = Math.round((seasonEndMs(s) - seasonStartMs(s)) / DAY_MS) - days - 1;
@@ -212,7 +209,7 @@ export interface PodiumPlace {
 }
 
 /** The podium's steps by rank: first, second, third and below. */
-export const PODIUM_STEPS = [128, 88, 60] as const;
+export const PODIUM_STEPS = [96, 64, 40] as const;
 
 /**
  * The podium's three columns from its [rows] (the first three that scored): second on the left, first in the middle,
@@ -279,11 +276,4 @@ export function recapParts(b: BreakdownDto, rowTenths: number): { parts: RecapPa
   if (shows(b.stealBonusTenths))
     parts.push({ kind: "steal", tenths: b.stealBonusTenths, text: `+${part(b.stealBonusTenths)} steal` });
   return { parts, aging: shows(b.agingCostTenths) ? `${MINUS}${part(b.agingCostTenths)} aged` : null };
-}
-
-/** "Ann won December with 22,562 points" ("You won" for me). */
-export function winnerLine(name: string, isMe: boolean, seasonKeyText: string, tenths: number): string {
-  const s = parseSeason(seasonKeyText);
-  const month = s ? formatMonth(s) : seasonKeyText;
-  return `${isMe ? "You" : name} won ${month} with ${pointsText(tenths)}`;
 }

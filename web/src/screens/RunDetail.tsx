@@ -352,7 +352,8 @@ function DetailBody({
   const deletable = mine && run.deleteUntilMs != null && now < run.deleteUntilMs;
   const close =
     mine && run.close?.possible && (run.close.untilMs == null || now < run.close.untilMs) ? run.close : null;
-  const askJoin = mine && run.askJoin ? run.askJoin : null;
+  // Offered only when there is someone to ask
+  const askJoin = mine && run.askJoin?.candidates.length ? run.askJoin : null;
   return (
     <div class="detail">
       {!mine ? <p class="detail-day">{formatRunSpan(run.startedAtMs, run.endedAtMs, now)}</p> : null}
@@ -549,11 +550,11 @@ function JoinSheet({
     <div class="sheet-backdrop" onClick={(e) => e.target === e.currentTarget && !busy && onCancel()}>
       <div class="sheet" role="dialog" aria-label="Ran with someone?">
         <h2>Ran with someone?</h2>
-        <p class="secondary">They have 24 h to accept. Then you share the overlap.</p>
         {candidates.length === 0 ? (
           <p>Nobody else ran here around the same time.</p>
         ) : (
           <div class="candidates">
+            <p class="secondary">They have 24 h to accept. Then you share the overlap.</p>
             {candidates.map((c) => {
               const o = owners.resolve(c.playerId);
               return (

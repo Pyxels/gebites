@@ -30,7 +30,6 @@ import {
   recapParts,
   runsLabel,
   tenthsOf,
-  winnerLine,
 } from "../recap";
 import type { AgingStepDto, MonthStartDto, RecapDto, StandingDto } from "../types";
 import { useView } from "../view";
@@ -86,7 +85,7 @@ export function Recap({
             {data.mine ? (
               <MyResult recap={data} mine={data.mine} owners={owners} month={month} />
             ) : (
-              <Invite recap={data} owners={owners} month={month} now={now} onHowItWorks={onHowItWorks} />
+              <Invite recap={data} month={month} now={now} onHowItWorks={onHowItWorks} />
             )}
             {data.podium.length ? <Podium rows={data.podium} owners={owners} /> : null}
             {data.mine ? <MyPoints recap={data} mine={data.mine} owners={owners} now={now} /> : null}
@@ -144,31 +143,25 @@ function MyResult({
   );
 }
 
-/** For a player who did not score: the month now is wide open, and who won the one looked back on. */
+/** For a player who did not score: the month now is wide open (who won shows on the podium). */
 function Invite({
   recap,
-  owners,
   month,
   now,
   onHowItWorks,
 }: {
   recap: RecapDto;
-  owners: Owners;
   month: string;
   now: number;
   onHowItWorks: () => void;
 }) {
   const invite = recapInvite(now);
-  const winner = recap.podium[0];
   return (
     <section class="recap-result">
       <h2 class="recap-headline">{invite.title}</h2>
       <p class="recap-invite-body">{invite.body}</p>
-      <p class="secondary small">
-        {winner
-          ? `${winnerLine(ownerOf(owners, winner).name, ownerOf(owners, winner).isMe, recap.season, tenthsOf(winner))}.`
-          : `Nobody scored in ${month}.`}
-      </p>
+      {/* Who won shows on the podium below */}
+      {recap.podium.length ? null : <p class="secondary small">Nobody scored in {month}.</p>}
       <button class="link small recap-howto" onClick={onHowItWorks}>
         How it works
       </button>
@@ -189,10 +182,11 @@ function Podium({ rows, owners }: { rows: StandingDto[]; owners: Owners }) {
           <div key={r.playerId} class={`podium-place${first ? " podium-first" : ""}`}>
             {first ? (
               <span class="podium-crown">
-                <Icon name="crown" size={22} color={owner.color.base} />
+                <Icon name="crown" size={22} />
               </span>
             ) : null}
-            <OwnerBadge owner={owner} size={first ? 48 : 40} />
+            {/* The name under it says "You" already: my badge without the word */}
+            <OwnerBadge owner={owner} size={first ? 48 : 40} label={false} />
             <span class="podium-name">{owner.name}</span>
             <span class="podium-points">{formatPoints(tenthsOf(r))}</span>
             <span
@@ -312,8 +306,8 @@ function AgingChip({ step, now, onShow }: { step: AgingStepDto; now: number; onS
 }
 
 /**
- * The new month's card on the map while last month is provisional, once: points are back to 0, chips for when last
- * month is final and my place in it so far, and what of my land ages next (tapped: shown on the map). Got it puts it
+ * The new month's card on the map while last month is provisional, once: points are back to 0, a chip for my place in
+ * last month so far (when it is final the pill next to the season says), and what of my land ages next (tapped: shown on the map). Got it puts it
  * away; the standings open last month and leave the card. A player with no land and no points last month gets one
  * card on how to start instead.
  */
@@ -355,29 +349,23 @@ export function MonthStartCard({
     );
   }
   const mine = start.mine;
-  const chips = monthStartChips(
-    s ?? seasonOf(now),
-    start.finalAtMs,
-    now,
-    mine ? { rank: mine.rank, tenths: tenthsOf(mine) } : null,
-  );
+  const chips = monthStartChips(mine ? { rank: mine.rank, tenths: tenthsOf(mine) } : null);
   const aging = start.nextAging;
   return (
     <div class="card notice-card month-card" role="group" aria-label={title}>
       <strong class="month-card-title">{title}</strong>
       <p class="month-card-lead">{monthStartText(holdsLand)}</p>
-      <div class="chip-row">
-        <span class="info-chip">
-          <Icon name="lock" size={14} />
-          {chips.final}
-        </span>
-        {chips.mine ? (
-          <span class="info-chip" aria-label={chips.mineSpoken ?? undefined}>
-            {chips.mine}
-          </span>
-        ) : null}
-        {aging ? <AgingChip step={aging} now={now} onShow={onShowAging} /> : null}
-      </div>
+      {chips.mine || aging ? (
+        <div class="chip-row">
+          {chips.mine ? (
+            <span class="info-chip" aria-label={chips.mineSpoken ?? undefined}>
+              {mine?.rank === 1 ? <Icon name="crown" size={14} /> : null}
+              {chips.mine}
+            </span>
+          ) : null}
+          {aging ? <AgingChip step={aging} now={now} onShow={onShowAging} /> : null}
+        </div>
+      ) : null}
       <div class="card-actions">
         <button class="text-button" onClick={onDone}>
           Got it
