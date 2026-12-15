@@ -137,3 +137,53 @@ object GpxRefusals {
     const val OUT_OF_RANGE = "out_of_range"
     const val TOO_LONG = "too_long"
 }
+
+/** Land that steps down soon (rule 30): [m2] of it earns [percent] from [atMs] on. */
+@Serializable
+data class AgingStepDto(
+    val m2: Double,
+    val percent: Int,
+    val atMs: Long,
+)
+
+/** The biggest single claim of a season: [playerId]'s run [runId], [m2] of land, accepted at [acceptedAtMs]. */
+@Serializable
+data class BiggestClaimDto(
+    val playerId: String,
+    val runId: String,
+    val m2: Double,
+    val acceptedAtMs: Long,
+)
+
+/**
+ * `GET /api/v1/view/recap?season=2026-11` (default: last month): the recap of a final season as the phone shows it
+ * (`seasonRecap` in core); 404 `not_final` for a season that is not final. [podium] is the first three rows that
+ * scored, [mine] my row (absent when I did not score), [runsClaimed] my runs that claimed in it, [biggest] its biggest
+ * claim, [nextAging] the next aging step of my land now (absent without one within about 30 days). [existed]: I
+ * joined before the season ended, so it opens by itself once. Carries an `ETag`.
+ */
+@Serializable
+data class RecapDto(
+    val season: String,
+    val podium: List<StandingDto>,
+    val mine: StandingDto? = null,
+    val runsClaimed: Int = 0,
+    val biggest: BiggestClaimDto? = null,
+    val nextAging: AgingStepDto? = null,
+    val existed: Boolean = true,
+)
+
+/**
+ * `GET /api/v1/view/month-start`: the new month's card while last month ([season]) is provisional; 404
+ * `not_provisional` otherwise. It is final at [finalAtMs]; [mine] is my row in its standings so far (absent when I
+ * did not score), [nextAging] the next aging step of my land now. [existed]: I joined before it ended, so the card
+ * shows. Carries an `ETag`.
+ */
+@Serializable
+data class MonthStartDto(
+    val season: String,
+    val finalAtMs: Long,
+    val mine: StandingDto? = null,
+    val nextAging: AgingStepDto? = null,
+    val existed: Boolean = true,
+)

@@ -28,7 +28,7 @@ data class SeasonResult(
     val pointsTenths: Long,
 )
 
-/** How long after a season is final its notification may still come (later, only the card on the map says it). */
+/** How long after a season is final its notification may still come (later, only its recap on the map says it). */
 const val SEASON_NOTIFY_WINDOW_MS = 24 * 60 * 60 * 1000L
 
 /** What the background sync does about last month's wrap-up (see [seasonNotice]). */
@@ -49,12 +49,12 @@ sealed interface SeasonNotice {
 
 /**
  * The background sync's decision at [nowMs] about last month (see [wrapUpSeason]), once per season:
- * - nothing while it is not final, or it was notified ([notifiedKey]) or its card was seen or closed already
- *   ([dismissedKey]; the card being shown on screen marks it notified too);
+ * - nothing while it is not final, or it was notified ([notifiedKey]) or its recap opened already ([dismissedKey]; the
+ *   recap opening on screen marks it notified too);
  * - wait, unmarked, while the last successful sync ([lastSyncOkMs]) is from before the season became final: the log
  *   may still miss its last disputes, joins or deletions;
  * - mark only when the player did not score in it, when it is more than [SEASON_NOTIFY_WINDOW_MS] past final (a phone
- *   back after days gets the card, not old news), while the app is on screen ([foreground]: the card says it), or
+ *   back after days gets the recap, not old news), while the app is on screen ([foreground]: the recap says it), or
  *   without the permission ([allowed]: a later permission brings no stale news);
  * - else post.
  */

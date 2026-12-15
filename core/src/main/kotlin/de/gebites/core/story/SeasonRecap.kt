@@ -1,0 +1,144 @@
+package de.gebites.core.story
+
+import de.gebites.core.score.Aging
+import de.gebites.core.score.MS_PER_MINUTE
+import de.gebites.core.score.Scoring
+import de.gebites.core.score.Season
+import de.gebites.core.score.Standing
+import de.gebites.core.territory.TimelineEntry
+
+/*
+ * The season recap (a final season looked back on) and the new month's card (the first 48 hours of a month, while
+ * last month is provisional), as the phone works them out from its replay and the server for the web app. Pure.
+ */
+
+/** How far ahead [nextAgingStep] looks: about a month. */
+const val AGING_AHEAD_MS = 30L * 24 * 60 * 60 * 1000
+
+/** Land under this (0.1 ha, a loop's least) is too little to tell about when it ages. */
+const val AGING_MIN_M2 = 1_000.0
+
+/** How many players the recap's podium shows. */
+const val PODIUM_SIZE = 3
+
+/** Land that steps down soon (rule 30): [m2] of it earns [percent] from [atMs] on. */
+data class AgingStep(
+    val m2: Double,
+    val percent: Int,
+    val atMs: Long,
+)
+
+/**
+ * The next aging step of [playerId]'s land as of [nowMs] (the land held after the last entry of [timeline]): the land
+ * of the claims that step down first, within [withinMs], what it earns then and when. Land of claims of the same
+ * minute steps down together; less than [AGING_MIN_M2] is not told. Null when none of it ages within [withinMs].
+ */
+fun nextAgingStep(
+    timeline: List<TimelineEntry>,
+    playerId: String,
+    nowMs: Long,
+    withinMs: Long = AGING_AHEAD_MS,
+): AgingStep? {
+    val land = timeline.lastOrNull()?.land?.get(playerId) ?: return null
+    val steps = HashMap<Pair<Long, Int>, Double>()
+    for (i in 0 until land.size) {
+        val state = Aging.stateOf(land.fromMinutes[i] * MS_PER_MINUTE, nowMs)
+        val at = state.nextAtMs ?: continue
+        val percent = state.nextPercent ?: continue
+        if (at > nowMs + withinMs) continue
+        steps.merge(at to percent, land.areasM2[i], Double::plus)
+    }
+    return steps.entries
+        .filter { it.value >= AGING_MIN_M2 }
+        .minByOrNull { it.key.first }
+        ?.let { (key, m2) -> AgingStep(m2, key.second, key.first) }
+}
+
+/** The biggest single claim of a season: claim [seq] of [playerId]'s run [runId], [m2] of land, at [acceptedAtMs]. */
+data class BiggestClaim(
+    val seq: Long,
+    val playerId: String,
+    val runId: String,
+    val m2: Double,
+    val acceptedAtMs: Long,
+)
+
+/** The biggest claim accepted within [season] that counts (deleted runs left out; the earlier on a tie). */
+fun biggestClaim(
+    state: ClaimState,
+    season: Season,
+): BiggestClaim? =
+    state.claims
+        .asSequence()
+        .filter { it.acceptedAtMs >= season.startMs && it.acceptedAtMs < season.endMs && state.counts(it) }
+        .mapNotNull { c -> state.effects[c.seq]?.let { c to it } }
+        .sortedBy { it.first.seq }
+        .maxByOrNull { it.second.claimM2 }
+        ?.let { (c, e) -> BiggestClaim(c.seq, c.playerId, c.runId, e.claimM2, c.acceptedAtMs) }
+
+/**
+ * A final season looked back on: the [podium] (the first [PODIUM_SIZE] rows that scored, in standings order, ties as
+ * the standings rank them), [mine] (my row, null when I did not score), the [runsClaimed] of mine (my runs not deleted
+ * with a claim that counts accepted in it), its [biggest] claim (anyone's), and, worked out at view time, the
+ * [nextAging] step of my land now.
+ */
+data class SeasonRecap(
+    val season: Season,
+    val podium: List<Standing>,
+    val mine: Standing?,
+    val runsClaimed: Int,
+    val biggest: BiggestClaim?,
+    val nextAging: AgingStep?,
+)
+
+/** The recap of [season] for [meId] as of [nowMs] from [state]; null while [season] is not final. */
+fun seasonRecap(
+    state: ClaimState,
+    season: Season,
+    meId: String,
+    nowMs: Long,
+): SeasonRecap? {
+    if (!season.isFinal(nowMs)) return null
+    val rows = Scoring.standings(state.timeline, season, nowMs).rows.filter { it.shownTenths > 0 }
+    val runs =
+        state.claims
+            .filter {
+                it.playerId == meId && it.acceptedAtMs >= season.startMs && it.acceptedAtMs < season.endMs &&
+                    state.counts(it) && state.effects[it.seq] != null
+            }.mapTo(HashSet()) { it.runId }
+    return SeasonRecap(
+        season = season,
+        podium = rows.take(PODIUM_SIZE),
+        mine = rows.firstOrNull { it.playerId == meId },
+        runsClaimed = runs.size,
+        biggest = biggestClaim(state, season),
+        nextAging = nextAgingStep(state.timeline, meId, nowMs),
+    )
+}
+
+/**
+ * The new month's card, while last month ([season]) is provisional: it is final at [finalAtMs]; [mine] is my row in
+ * its standings so far (null when I did not score), [nextAging] the next aging step of my land now.
+ */
+data class MonthStart(
+    val season: Season,
+    val finalAtMs: Long,
+    val mine: Standing?,
+    val nextAging: AgingStep?,
+)
+
+/** The new month's card for [meId] at [nowMs] from [timeline]; null unless last month is provisional. */
+fun monthStart(
+    timeline: List<TimelineEntry>,
+    meId: String,
+    nowMs: Long,
+): MonthStart? {
+    val last = Season.of(nowMs).previous()
+    if (!last.isProvisional(nowMs)) return null
+    val mine =
+        Scoring
+            .standings(timeline, last, nowMs)
+            .rows
+            .firstOrNull { it.playerId == meId && it.shownTenths > 0 }
+    return MonthStart(last, last.finalAtMs, mine, nextAgingStep(timeline, meId, nowMs))
+}
