@@ -220,7 +220,8 @@ with its own leaderboard.
   season opens last month's standings. In those 48 hours the new month's card
   shows once (remembered per season), to players who were in last month:
   "January has begun", that everyone starts at 0 points again while the land
-  stays and scores for the new month right away, when last month locks
+  stays and scores for the new month right away (that my land stays mine only
+  when I hold some), when last month locks
   ("December locks Sun, Jan 3, 00:00. Until then deleted runs and joins can
   still change it.") with my rank and points so far if I scored ("You are 1st
   with 22,562."), and the next aging step of my land (below); Got it puts it
@@ -362,7 +363,8 @@ with its own leaderboard.
   loop puts me on the board. Last, worked out when it shows, the next aging
   step of my land within about 30 days ("Your 1,208 ha ages to 75 % on Jan 9.
   Run a loop around it again to keep it at full points."; left out without
-  one). "December standings" opens that month in the leaderboard, "Show my
+  one). "December standings" opens that month in the leaderboard (Back there
+  returns to the recap), "Show my
   land" my player view on the map (Run instead for a player who did not
   score; Import in the web app), Close and Back put it away.
 - Run: live track, distance, time, loops closed so far. A closed loop buzzes
