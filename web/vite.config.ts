@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import preact from "@preact/preset-vite";
 import { VitePWA } from "vite-plugin-pwa";
 import { defineConfig } from "vite";
@@ -6,7 +7,17 @@ import { mockApi } from "./vite-mock.ts";
 
 // Served by the gebites server at `/`, the API at `/api/v1` on the same origin. In development `/api` goes to
 // `just run-server` (http://127.0.0.1:8473); `--mode mock` answers it from made-up data instead.
+// The version of the release (version.txt, kept by release-please), sent with feedback reports.
+function appVersion(): string {
+  try {
+    return readFileSync(new URL("../version.txt", import.meta.url), "utf8").trim() || "dev";
+  } catch {
+    return "dev";
+  }
+}
+
 export default defineConfig(({ mode }) => ({
+  define: { __APP_VERSION__: JSON.stringify(appVersion()) },
   plugins: [
     preact(),
     appAssets(),

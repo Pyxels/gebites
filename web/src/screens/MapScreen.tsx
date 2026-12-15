@@ -51,6 +51,7 @@ import type {
 } from "../types";
 import { useView } from "../view";
 import type { World } from "../world";
+import { FeedbackButton } from "./Feedback";
 import { HistoryPanel } from "./History";
 import { useNow, type MapContext } from "./mapContext";
 import { ProposeSheet } from "./ProposeSheet";
@@ -113,6 +114,7 @@ export function MapScreen({
   onOpenSeason = () => {},
   onShowAging = () => {},
   onHowItWorks = () => {},
+  onMode = () => {},
 }: {
   world: World;
   visible: boolean;
@@ -147,6 +149,8 @@ export function MapScreen({
   onShowAging?: (step: AgingStepDto) => void;
   /** "How it works", from the season pill and the newcomer's card. */
   onHowItWorks?: () => void;
+  /** What the map shows besides itself, for the feedback trail: history, pick-landmark (with its proposal) or null. */
+  onMode?: (mode: string | null) => void;
 }) {
   const container = useRef<HTMLDivElement>(null);
   const cardArea = useRef<HTMLDivElement>(null);
@@ -160,6 +164,8 @@ export function MapScreen({
   const [placing, setPlacing] = useState<LonLat | null>(null);
   const [center, setCenter] = useState<LonLat | null>(null);
   const [pushAsked, setPushAsked] = useState(loadPushAsked);
+  const mode = picking || placing ? "pick-landmark" : history ? "history" : null;
+  useEffect(() => onMode(mode), [mode]);
   const { view, owners, standings } = world;
   const me = owners.me!;
   const landmarks = view?.landmarks ?? [];
@@ -413,6 +419,7 @@ export function MapScreen({
           </div>
           <div class="top-area">
             <p class="pill pick-hint">{refusal ?? "Move the map to place the pin"}</p>
+            <FeedbackButton />
           </div>
           <div class="bottom-actions">
             <button class="secondary-button" onClick={() => setPicking(null)}>
@@ -425,6 +432,7 @@ export function MapScreen({
         </>
       ) : (
         <>
+          {detail ? <FeedbackButton extraClass="map-feedback" /> : null}
           {detail ? (
             <RunDetail
               key={detail.runId}
@@ -466,6 +474,8 @@ export function MapScreen({
                     {provisionalPill(last, nowMs)}
                   </button>
                 ) : null}
+                {/* Beside a screen's panel that screen has its own */}
+                {panel ? null : <FeedbackButton />}
               </div>
               {world.failed ? (
                 <button class="pill sync-chip" onClick={() => void world.refresh()} aria-label="Sync now">

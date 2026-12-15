@@ -1,5 +1,5 @@
 // What the web app keeps: its token and player, the registration or pairing attempt across retries, where the map
-// was, and small flags. Nothing of the world: that comes from the server every time.
+// was, and small flags (feedback reports wait in feedback.ts). Nothing of the world: that comes from the server every time.
 import type { PlayerDto } from "./types";
 
 const KEY = {
@@ -13,6 +13,7 @@ const KEY = {
   pushAsked: "gebites.pushAsked",
   recapSeen: "gebites.recapSeen",
   monthStartSeen: "gebites.monthStartSeen",
+  feedbackOff: "gebites.feedbackOff",
 } as const;
 
 function get(key: string): string | null {
@@ -115,3 +116,7 @@ export const saveRecapSeen = (season: string) => set(KEY.recapSeen, season);
 /** The newest season whose new month's card was put away here. */
 export const loadMonthStartSeen = (): string | null => get(KEY.monthStartSeen);
 export const saveMonthStartSeen = (season: string) => set(KEY.monthStartSeen, season);
+
+/** Feedback mode (rule 16): on unless switched off in this browser's settings. */
+export const loadFeedbackOn = (): boolean => get(KEY.feedbackOff) !== "1";
+export const saveFeedbackOn = (on: boolean) => set(KEY.feedbackOff, on ? null : "1");

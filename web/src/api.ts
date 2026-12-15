@@ -8,6 +8,8 @@ import type {
   DeleteRunResult,
   DeviceDto,
   ErrorDto,
+  FeedbackResult,
+  FeedbackUpload,
   GarminKeyRequest,
   GarminStateDto,
   GpxPreviewDto,
@@ -295,6 +297,8 @@ export const api = {
   /** Pushes for me go to this subscription (again: the same endpoint is kept once). */
   putPushSubscription: (s: PushSubscriptionRequest) =>
     call("/push/subscription", { method: "PUT", json: s }).then(() => undefined),
+  /** A feedback report, sent from the queue with the poll. */
+  feedback: (u: FeedbackUpload) => json<FeedbackResult>("/feedback", { json: u }),
   deletePushSubscription: (endpoint: string) =>
     call("/push/subscription", { method: "DELETE", json: { endpoint } }).then(() => undefined),
 };

@@ -832,3 +832,69 @@ export interface PushTarget {
   /** The leaderboard's or the recap's season, "2026-11" (screens `leaderboard` and `recap`). */
   season?: string;
 }
+
+/** What a feedback report is about (`FeedbackKind`). */
+export type FeedbackKind = "bug" | "idea" | "other";
+
+/** The browser and app state at the moment Feedback was tapped (`FeedbackDiagnostics`, [client] "web"). */
+export interface FeedbackDiagnostics {
+  appVersion: string;
+  /** The web app has none of these three: 0, 0 and "". */
+  appVersionCode: number;
+  sdkInt: number;
+  manufacturer: string;
+  /** The browser, as the list of my devices names it ("Firefox on Linux"). */
+  model: string;
+  screenWidthPx: number;
+  screenHeightPx: number;
+  densityDpi: number;
+  fontScale: number;
+  locale: string;
+  zone: string;
+  screen: string;
+  syncStatus: string;
+  offlineSinceMs?: number;
+  lastSyncOkMs?: number;
+  pendingRuns?: number;
+  runState: string;
+  runPoints?: number;
+  playerId?: string;
+  playerName?: string;
+  client?: string;
+  userAgent?: string;
+}
+
+/** One line of the trail: what happened at [atMs], in fixed words. */
+export interface FeedbackTrailLine {
+  atMs: number;
+  what: string;
+}
+
+/** A run attached to a report: on the web the run whose detail is open ("viewed") or my newest ("last"). */
+export interface FeedbackRun {
+  source: string;
+  runId: string;
+  startedAtMs: number;
+  endedAtMs?: number;
+  imported?: boolean;
+  points: TrackPoint[];
+  segmentStarts?: number[];
+  thinnedFrom?: number;
+}
+
+/** `POST /api/v1/feedback`: one report, without pictures from the web app. */
+export interface FeedbackUpload {
+  id: string;
+  createdAtMs: number;
+  kind: FeedbackKind;
+  text: string;
+  diagnostics: FeedbackDiagnostics;
+  trail?: FeedbackTrailLine[];
+  run?: FeedbackRun;
+  dropped?: string[];
+}
+
+export interface FeedbackResult {
+  id: string;
+  duplicate?: boolean;
+}

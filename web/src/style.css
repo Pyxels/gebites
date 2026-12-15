@@ -2355,3 +2355,54 @@ a:focus-visible {
 .settings-group:empty {
   display: none;
 }
+
+/* Feedback mode: the Feedback pill in each screen's header, the map's row of pills, or a corner */
+.feedback-pill {
+  flex: none;
+  min-height: 36px;
+  box-shadow: 0 3px 0 var(--shadow);
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.screen-header .feedback-pill {
+  margin-right: 4px;
+}
+
+.feedback-pill + .screen-action:empty {
+  display: none;
+}
+
+.map-feedback,
+.corner-feedback {
+  position: absolute;
+  top: calc(var(--safe-top) + 18px);
+  right: calc(var(--safe-right) + 12px);
+}
+
+.corner-feedback {
+  position: fixed;
+  z-index: 5;
+}
+
+/* The run switch lines up with the rest of the sheet */
+.feedback-sheet .list-row {
+  padding-left: 0;
+  padding-right: 0;
+}
+
+.field textarea {
+  font: inherit;
+  font-size: 17px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  border: 2px solid var(--line);
+  background: var(--surface);
+  color: var(--ink);
+  outline: none;
+  resize: vertical;
+}
+
+.field textarea:focus {
+  border-color: var(--primary);
+}

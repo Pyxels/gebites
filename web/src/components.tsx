@@ -5,6 +5,7 @@ import { LANDMARK_ICONS, UI_ICONS, type IconPath } from "./icons.gen";
 import { chipInitials, initialOf, type Effect } from "./format";
 import { PLAYER_COLORS, playerColor, UNHELD_LANDMARK_FILL } from "./palette";
 import type { Owner } from "./owners";
+import { FeedbackButton } from "./screens/Feedback";
 
 function Paths({ paths, color }: { paths: IconPath[]; color: string }) {
   return (
@@ -69,7 +70,7 @@ export function LandmarkBadge({
   );
 }
 
-/** A full screen with a Back button and a title, its content scrolling below. */
+/** A full screen with a Back button and a title, its content scrolling below; Feedback (feedback mode) right in the header. */
 export function Screen({
   title,
   onBack,
@@ -88,6 +89,7 @@ export function Screen({
           <Icon name="back" size={24} />
         </button>
         <h1>{title}</h1>
+        <FeedbackButton />
         <div class="screen-action">{action}</div>
       </header>
       <main class="screen-body">{children}</main>

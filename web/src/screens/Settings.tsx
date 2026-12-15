@@ -1,4 +1,4 @@
-import { useEffect, useState } from "preact/hooks";
+import { useContext, useEffect, useState } from "preact/hooks";
 import { api, ApiError } from "../api";
 import { ColorChips, Icon, Screen } from "../components";
 import { useEscape } from "../keys";
@@ -6,13 +6,14 @@ import { forgetPush, forgetPushOnServer, restorePushOnServer, type Push } from "
 import { clearAccount, savePlayer } from "../storage";
 import type { DeviceDto, PlayerDto } from "../types";
 import type { World } from "../world";
+import { FeedbackContext } from "./Feedback";
 import { AddDeviceSheet, DevicesCard, SignOutDeviceSheet, type DevicesState } from "./Devices";
 import { GarminSettings, useGarmin } from "./Garmin";
 import { PolarSettings, usePolar } from "./Polar";
 
 /**
- * Your name and colour, your devices, notifications, Garmin and Polar on the server, How it works, version and map data, and signing this
- * device out.
+ * Your name and colour, your devices, notifications, Garmin and Polar on the server, How it works, feedback mode,
+ * version and map data, and signing this device out.
  */
 export function Settings({
   world,
@@ -139,6 +140,8 @@ export function Settings({
         </button>
       </section>
 
+      <FeedbackRow />
+
       <h2 class="section-heading">About</h2>
       <section class="card list">
         <div class="list-row">
@@ -230,6 +233,26 @@ export function Settings({
         />
       ) : null}
     </Screen>
+  );
+}
+
+/** Feedback mode on or off in this browser, with the reports still waiting to be sent. */
+function FeedbackRow() {
+  const { on, waiting, toggle } = useContext(FeedbackContext);
+  return (
+    <section class="card list">
+      <label class="list-row">
+        <span class="grow">
+          <strong>Feedback button on every screen</strong>
+          {waiting > 0 ? (
+            <span class="secondary small">
+              {waiting} {waiting === 1 ? "report" : "reports"} waiting to be sent
+            </span>
+          ) : null}
+        </span>
+        <input type="checkbox" role="switch" class="switch-input" checked={on} onChange={toggle} />
+      </label>
+    </section>
   );
 }
 

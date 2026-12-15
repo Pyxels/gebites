@@ -19,8 +19,8 @@ in
       else "0.1.0";
     inherit nodejs;
 
-    # web/ without what npm and Vite make, and the few files of app/ it shares (vite-app-assets.ts): the map style
-    # with its glyphs, and the Nunito fonts with the font licences
+    # web/ without what npm and Vite make, the few files of app/ it shares (vite-app-assets.ts): the map style with
+    # its glyphs, and the Nunito fonts with the font licences, and version.txt (its version, sent with feedback)
     src = lib.fileset.toSource {
       inherit root;
       fileset = lib.fileset.unions [
@@ -34,6 +34,7 @@ in
         (app + "/assets/licenses/nunito-OFL.txt")
         (app + "/assets/licenses/noto-OFL.txt")
         (app + "/res/font")
+        (lib.fileset.maybeMissing versionFile)
       ];
     };
     sourceRoot = "source/web";

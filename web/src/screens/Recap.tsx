@@ -33,6 +33,7 @@ import {
 } from "../recap";
 import type { AgingStepDto, MonthStartDto, RecapDto, StandingDto } from "../types";
 import { useView } from "../view";
+import { FeedbackButton } from "./Feedback";
 
 /** The owner of a row: its name from the row when the player list does not know them yet. */
 function ownerOf(owners: Owners, row: StandingDto): Owner {
@@ -75,6 +76,7 @@ export function Recap({
           <span class="secondary small recap-kicker">Season recap · final{finalSince}</span>
           <h1>{s ? `${month} ${s.year}` : season}</h1>
         </div>
+        <FeedbackButton />
         <button class="icon-button recap-close" onClick={onClose} aria-label="Close">
           <Icon name="close" size={24} />
         </button>

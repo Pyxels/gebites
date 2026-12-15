@@ -1,6 +1,7 @@
 // The world as the server works it out: the map view and this month's standings, polled while the page is visible.
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { api, ApiError, forgetViews } from "./api";
+import { feedbackQueue, sendQueued, syncFailureName } from "./feedback";
 import { Owners } from "./owners";
 import { Poller } from "./poller";
 import type { JoinRequestDto, MapViewDto, PlayerDto, StandingsDto } from "./types";
@@ -13,6 +14,12 @@ export interface World {
   owners: Owners;
   /** The last poll failed: the chip says "Sync failed · retrying". */
   failed: boolean;
+  /** The poll in the feedback trail's words: ok, or failed with its class ("failed-network", ...). */
+  sync: string;
+  /** Since when polls fail, null while they work. */
+  failedSinceMs: number | null;
+  /** When a poll last worked. */
+  lastOkMs: number | null;
   /** Polls now (the chip, after an import, a vote or a proposal). */
   refresh: () => Promise<void>;
   /**
@@ -29,6 +36,12 @@ export function useWorld(me: PlayerDto): World {
   const [standings, setStandings] = useState<StandingsDto | null>(null);
   const [joinRequests, setJoinRequests] = useState<JoinRequestDto[]>([]);
   const [failed, setFailed] = useState(false);
+  const [sync, setSync] = useState<{ state: string; failedSinceMs: number | null; lastOkMs: number | null }>({
+    state: "ok",
+    failedSinceMs: null,
+    lastOkMs: null,
+  });
+  const lastError = useRef<unknown>(null);
   const [mapTag, setMapTag] = useState<string | null>(null);
   const [actions, setActions] = useState(0);
   const etag = useRef<string | null>(null);
@@ -53,17 +66,33 @@ export function useWorld(me: PlayerDto): World {
         if (failure) {
           // 401 is handled by the API (back to First start): no retrying then
           if (failure.reason instanceof ApiError && failure.reason.status === 401) return;
+          lastError.current = failure.reason;
           throw failure.reason;
         }
+        // Feedback reports waiting here go with the poll, as with the app's sync; their failures are their own
+        await sendQueued(feedbackQueue, Date.now(), api.feedback).catch(() => {});
       },
-      onResult: (failures) => setFailed(failures > 0),
+      onResult: (failures) => {
+        setFailed(failures > 0);
+        const now = Date.now();
+        setSync((s) =>
+          failures > 0
+            ? { ...s, state: syncFailureName(lastError.current), failedSinceMs: s.failedSinceMs ?? now }
+            : { state: "ok", failedSinceMs: null, lastOkMs: now },
+        );
+      },
       isVisible: () => document.visibilityState === "visible",
     });
     poller.current = p;
     const onVisibility = () => p.visibilityChanged();
     document.addEventListener("visibilitychange", onVisibility);
     p.start();
+    // A report saved goes at once, as the app asks for a sync
+    const unsubscribe = feedbackQueue.subscribe((_count, added) => {
+      if (added) void p.now();
+    });
     return () => {
+      unsubscribe();
       document.removeEventListener("visibilitychange", onVisibility);
       p.stop();
     };
@@ -77,6 +106,9 @@ export function useWorld(me: PlayerDto): World {
     joinRequests,
     owners,
     failed,
+    sync: sync.state,
+    failedSinceMs: sync.failedSinceMs,
+    lastOkMs: sync.lastOkMs,
     refresh,
     version: `${mapTag ?? ""}:${actions}`,
     changed: () => {

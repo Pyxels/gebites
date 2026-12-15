@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useContext, useEffect, useRef, useState } from "preact/hooks";
 import { api, paths, setUnauthorizedHandler } from "./api";
 import { Icon, Toast } from "./components";
 import { takePairLink } from "./device";
@@ -21,6 +21,7 @@ import { useView } from "./view";
 import { useWorld } from "./world";
 import { polarReturnText, takePolarReturn } from "./polar";
 import { forgetPush, takeOpenTarget, usePush } from "./push";
+import { FeedbackButton, FeedbackContext, recordTrail, useTrailWatch } from "./screens/Feedback";
 import { FirstStart } from "./screens/FirstStart";
 import { HowItWorks } from "./screens/HowItWorks";
 import { ImportScreen, type DroppedFile } from "./screens/ImportScreen";
@@ -58,6 +59,10 @@ export function App() {
     return () => window.removeEventListener("hashchange", onHash);
   }, []);
 
+  const feedback = useContext(FeedbackContext);
+  const outside = !player ? (polarReturn ? "polar-return" : !browserOk ? "install" : "first-start") : null;
+  useTrailWatch(outside ? { screen: outside, sync: "ok" } : null, feedback.on);
+
   useEffect(() => {
     setUnauthorizedHandler(() => {
       setSignedOut(true);
@@ -70,20 +75,28 @@ export function App() {
   if (!player) {
     // Polar's page sent the browser back where this device has not joined (on an iPhone often Safari, not the app on
     // the home screen): the server has done its part, this only says how it went
-    if (polarReturn) return <PolarReturnPage value={polarReturn} onDone={() => setPolarReturn(null)} />;
-    if (!browserOk) return <InstallPage pairCode={pairCode} onContinue={() => setBrowserOk(true)} />;
+    let page;
+    if (polarReturn) page = <PolarReturnPage value={polarReturn} onDone={() => setPolarReturn(null)} />;
+    else if (!browserOk) page = <InstallPage pairCode={pairCode} onContinue={() => setBrowserOk(true)} />;
+    else
+      page = (
+        <FirstStart
+          signedOut={signedOut}
+          pairCode={pairCode}
+          onJoined={(p) => {
+            setSignedOut(false);
+            setPairCode(null);
+            setOpenTarget(null);
+            setJoinedNow(true);
+            setPlayer(p);
+          }}
+        />
+      );
     return (
-      <FirstStart
-        signedOut={signedOut}
-        pairCode={pairCode}
-        onJoined={(p) => {
-          setSignedOut(false);
-          setPairCode(null);
-          setOpenTarget(null);
-          setJoinedNow(true);
-          setPlayer(p);
-        }}
-      />
+      <>
+        {page}
+        <FeedbackButton extraClass="corner-feedback" />
+      </>
     );
   }
   return (
@@ -138,6 +151,24 @@ type Screen =
   | { kind: "run"; runId: string };
 
 const MAP: Screen = { kind: "map" };
+
+/** The screen in the feedback trail's and a report's words (as the app's, where it has the same). */
+function trailName(s: Screen, mapMode: string | null): string {
+  switch (s.kind) {
+    case "map":
+      return mapMode ?? "map";
+    case "run":
+      return "run-detail";
+    case "leaderboard":
+      return "standings";
+    case "howto":
+      return "how-it-works";
+    case "myruns":
+      return "my-runs";
+    default:
+      return s.kind;
+  }
+}
 
 const hasFiles = (e: DragEvent) => e.dataTransfer?.types.includes("Files") === true;
 
@@ -226,7 +257,21 @@ function Game({
   const openRun = (runId: string) => setStack((st) => [...st, { kind: "run", runId }]);
   const back = () => setStack((st) => (st.length > 1 ? st.slice(0, -1) : st));
   const home = () => setStack([MAP]);
+  const feedback = useContext(FeedbackContext);
+  const [mapMode, setMapMode] = useState<string | null>(null);
+  useTrailWatch(
+    {
+      screen: trailName(screen, mapMode),
+      sync: world.sync,
+      failedSinceMs: world.failedSinceMs,
+      lastOkMs: world.lastOkMs,
+      runId: screen.kind === "run" ? screen.runId : null,
+    },
+    feedback.on,
+  );
   const toast = (text: string) => {
+    // Its kind only: a toast's words can hold names
+    recordTrail({ kind: "message", what: "toast" });
     setToastText(text);
     if (toastTimer.current) clearTimeout(toastTimer.current);
     toastTimer.current = setTimeout(() => setToastText(null), 4000);
@@ -384,6 +429,7 @@ function Game({
             onBack={home}
             active={s === screen}
             onImported={() => {
+              recordTrail({ kind: "action", what: "imported" });
               setImported(true);
               void world.refresh();
             }}
@@ -447,6 +493,7 @@ function Game({
           toast(agingChip(step, Date.now()));
         }}
         onHowItWorks={() => open("howto")}
+        onMode={setMapMode}
         toast={toast}
         push={push}
         mayAskPush={!joinedNow || imported}
