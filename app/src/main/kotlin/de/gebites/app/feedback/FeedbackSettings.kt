@@ -9,12 +9,12 @@ import kotlinx.coroutines.flow.asStateFlow
 private const val PREFS = "feedback"
 private const val ON = "on"
 
-/** Whether feedback mode is on, in the SharedPreferences "feedback"; off by default. */
+/** Whether feedback mode is on, in the SharedPreferences "feedback"; on by default. */
 class FeedbackSettings(
     context: Context,
 ) {
     private val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-    private val mutableOn = MutableStateFlow(prefs.getBoolean(ON, false))
+    private val mutableOn = MutableStateFlow(prefs.getBoolean(ON, true))
     val on: StateFlow<Boolean> = mutableOn.asStateFlow()
 
     fun set(on: Boolean) {

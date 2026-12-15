@@ -137,7 +137,7 @@ class AppGraph(
     /** Battery optimisation and background restriction, for the notice before runs. */
     val backgroundCheck = BackgroundCheck(context)
 
-    /** Feedback mode: off by default; while on, the trail records and every screen has a Feedback button. */
+    /** Feedback mode: on by default; while on, the trail records and every screen has a Feedback button. */
     val feedbackSettings = FeedbackSettings(context)
     val feedbackTrail = FeedbackTrail(clock)
 
