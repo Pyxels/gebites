@@ -211,33 +211,30 @@ with its own leaderboard.
   the leaderboard), your land in hectares ("No land yet" without any), the Run button, a button to the
   leaderboard with Import above it, and Landmarks above your land, its badge
   counting the proposals that need your vote (none at 0). A message of the moment always shows under the strip; other
-  notices one at a time, by importance: an update, a missing permission, join
+  notices one at a time, by importance: an update ("Update to 0.5.0"), a missing permission, join
   requests (newest first), the new month's card, and last, once a sync went
   through, for a player who never claimed land (a run without a loop does not
   count; a deleted run is as if never run) and holds none, a first card (run a closed loop to claim the land
-  inside it, every hectare scores one point per day, or import a recent run;
-  "How it works"); "+N" unfolds the rest. A tap on the season pill opens "How
-  it works". In
+  inside it, every hectare scores one point per day, or import one; "How it
+  works"); "+N" unfolds the rest. The season pill says the month and the days
+  left ("January · 17 d", "January · last day"); a tap opens "How it works". In
   the first 48 hours of a month a pill with a clock next to the season says
   when last month is final ("December final in 33 h") and opens its
   standings. A season is provisional until it is final, and the screens use
   just these two words for it. In those 48 hours the new month's card
   shows (remembered per season), to players who were in last month:
-  "January has begun", that a new season began, everyone starting at 0
-  points again while the land stays and scores for the new month right away
-  (that my land stays mine only when I hold some); when last month is final,
-  with my rank and points so far if I scored and what can still change it
-  ("December is final in 33 hours (Sat night, midnight). You are 1st with
-  22,562 points so far. Until then, deleting a run or changing who ran
-  together can still change the result."; the moment in German time, a
-  midnight said as the night before it); and the next aging step of my land
-  (below), which shows that land on the map when tapped (the card goes then).
+  "January has begun" and one sentence ("Points are back to 0. Your land
+  stays and keeps scoring."; "Land stays" for a player without land), then
+  the numbers as chips: "December final in 33 h", my rank and points so far
+  if I scored ("You 1st · 22,562"), and the next aging step of my land
+  (below) as an amber chip ("115 ha → 75 % on Jan 7"), which shows that land
+  on the map when tapped (the card goes then). What can still change last
+  month is said once, in the leaderboard.
   Got it puts it away; "December standings" opens last month in the
   leaderboard and the card is still there after. A player who holds no land
   and did not score last month gets one card in its place and in place of
-  the first card: "January has begun", that everyone starts at 0 points
-  again, so it is a good moment to start, with how land is claimed and
-  scores; "How it works" and Got it. No
+  the first card: "January has begun", that everyone starts at 0 points, a
+  good moment to start, and how land is claimed; "How it works" and Got it. No
   notification comes for it. Once last month is final its recap (below)
   opens once by itself over the map, for every player who was in that
   month, whether they scored or not (remembered per season). A chip tells about the sync
@@ -250,17 +247,19 @@ with its own leaderboard.
   go first, then the largest land; zoomed out, small land has none. From
   street level (zoom 14) faint streets show over the land, and from zoom 15
   the names of main streets, below the badges. Tap land for its story: who
-  holds it and since when, the run that took it (with its land in hectares;
+  holds it and since when in one line ("Bob · since Dec 4, 08:10"), the run
+  that took it as one tappable row ("Run · 34.9 ha", "Cleo's run · 2.1 ha"
+  when its runner holds none of it; with its land in hectares;
   its effects as one row of chips (Look): "−25 % aged" with "−50 % from
   Feb 5", "+10 % group" with "3 runners", and "+12 steal";
   "Loop closed by hand" when that land came from closing a run's loop, rule
-  21; "Open run" opens its detail, another player's too), earlier holders (holdings of under 10 minutes that only became a joint
+  21; the row opens its detail, another player's too), earlier holders (holdings of under 10 minutes that only became a joint
   holding are left out); the outline marks the part of that run's land the
   holders still hold. Tap a player's badge (solo land; a shared badge tells
   the land's story) or their row in the leaderboard (mine too) for the player
   view: their land now (shared land included) stays bright while other land
   dims, the camera frames it, and a card shows their badge, name, rank,
-  points and land, and their runs that claimed land (newest first, deleted
+  points and land, and, without a heading, their runs that claimed land (newest first, deleted
   ones left out; a run without a loop is not known): when, the land claimed,
   from whom ("from you") and shared with whom, and "closed by hand" for the
   land a run's loop closed by hand added (its own row, with its own time and
@@ -283,13 +282,15 @@ with its own leaderboard.
   pending proposals do not show (one opened from the Landmarks screen shows
   there). Landmarks always show, above the land and
   its badges, which give way to them; zoomed out they shrink. A tap on one
-  opens its card: icon, name, "Proposed by X", "Held by Y since" the time Y
+  opens its card: icon, name, "Y · since Dec 4", the day Y
   became its holder (the claim that made their land the nearest, or its
-  approval when they held it already) or "Nobody holds it yet", and "+20 ha while held". Close,
+  approval when they held it already), or "Nobody yet", and a green "+20 ha"
+  chip. Close,
   Back or a tap elsewhere closes it; it never shows with the land story or
   the player view. A long press on the map (no card open) or "Propose a
   landmark" on a landmark's card opens picking mode, with a player who has 3
-  pending proposals told so instead: the cards and the strip go, a pin stands
+  pending proposals told so instead: the cards and the strip go, one line
+  says "Move the map to place the pin", a pin stands
   fixed at the centre of the map (on the spot pressed) and the map moves under
   it. The approved landmarks and the pending proposals (hollow markers, shown
   only here and for one opened from the Landmarks screen) show with a faint
@@ -299,11 +300,11 @@ with its own leaderboard.
   expired within 30 days included: the sync brings a player's own). "My
   location" (with location permission), Cancel (Back too) and "Place here"
   (only where allowed) are at the bottom. "Place here" opens a sheet: the
-  name (1 to 40 characters, cleaned as the server does), a grid of the icons,
-  "Two other players must approve it within 7 days. Then whoever's land is
-  nearest, within 25 m, scores +20 ha.", Cancel and Propose. Propose sends it at once
+  name (1 to 40 characters, cleaned as the server does; a counter shows near
+  the limit), a grid of the icons, three chips "2 approvals", "7 days" and
+  "+20 ha" (read out as one sentence), Cancel and Propose. Propose sends it at once
   (nothing is queued; Cancel works while it waits). Taken, the sheet and
-  picking close with "Proposed <name>. Waiting for 2 approvals." (the name
+  picking close with "Proposed <name>" (the name
   as stored) and a sync follows; refused (too close by now, too many
   pending, a bad name) the sheet stays with the reason. Without an answer it
   may have arrived: name and icon lock and only Retry (the same proposal,
@@ -318,22 +319,24 @@ with its own leaderboard.
   Back returns to the map): "Needs your vote", a card per pending proposal of
   others I have not voted on (expiring first) with a small still map of the
   spot (a picture of the map's own style, made once per proposal), its icon,
-  name, "Proposed by X · N days left", "1 of 2 approvals", and Approve and
+  name, "Proposed by X", its approvals as two pips (read out "1 of 2
+  approvals") with the time left as a chip ("4 d left"), and Approve and
   Reject. A vote shows at once ("Sending your vote…", then the card moves
-  below the open ones as "You approved" or "You rejected", with "Reject
-  instead" or "Approve instead" while it is pending); the deciding second yes
-  says "Approved! It now counts for whoever's land is nearest." and the
+  below the open ones with a check or a cross for my vote (read out "You
+  approved", "You rejected") before its pips and chip, with "Reject instead"
+  or "Approve instead" while it is pending); the deciding second yes says
+  "Approved" and the
   landmark counts in the scores at once. A refusal (approved or expired
   meanwhile, gone) or no answer says so; nothing is queued. "All landmarks":
   the approved ones with icon, name and holder since when in the holder's
   color ("Nobody yet"), those I hold first, then by distance from where the
   map was (else where my last run ended); a tap returns to the map, frames
-  the landmark and opens its card. "Your proposals": pending ones ("1 of 2
-  approvals · 4 days left"), then those expired in the last 30 days, greyed
-  out, "Expired". Last how to add one ("Long-press the map, or tap Propose,
-  to add a landmark. Two other players must approve it within 7 days.") and
-  Propose, which returns to the map in picking mode where it is (or says that
-  3 proposals wait already). Each section says when it is empty. The small
+  the landmark and opens its card. "Your proposals": pending ones (pips and
+  chip), then those expired in the last 30 days, greyed
+  out, "Expired". Last Propose, which returns to the map in picking mode where
+  it is (or says that 3 proposals wait already). A section with nothing in it
+  does not show; with nothing at all the screen says "No landmarks yet." over
+  Propose. The small
   map cannot be moved or zoomed, so a spot I do not know cannot be found from
   it: a tap on it (a small mark in its corner says that it opens), or on the
   row of a proposal I voted on or of a pending one of mine, shows the proposal
@@ -341,9 +344,9 @@ with its own leaderboard.
   and above the card, under the proposal's hollow marker, with the land and
   the approved landmarks as on the Map screen; it is free to pan and zoom,
   and taps and long presses open nothing there. A card in the place of the
-  landmark card shows the hollow marker, the name, "Proposed by X · N days
-  left" and "1 of 2 approvals"; for a proposal of others also Approve and
-  Reject, or my vote ("You approved") with "Reject instead"; my own has no
+  landmark card shows the hollow marker, the name, "Proposed by X", the pips
+  and the time-left chip; for a proposal of others also Approve and
+  Reject, or my vote (the check or cross) with "Reject instead"; my own has no
   vote. A vote the server took returns to the list, which shows what became
   of it; a refusal or no answer says so over the map and the card stays.
   Close and Back return to the list where it was. A proposal that is no
@@ -407,15 +410,18 @@ with its own leaderboard.
   partner); the dispute names who keeps the overlap. Once the server took a
   run that does not end at its start, "Close the loop" (rule 21) is offered
   above Done while it can still be deleted and the line back adds at least
-  0.1 ha as the phone works it out: "Close the loop?" says how long the line
-  back is and how much land it adds (the line shows dashed on the map
-  meanwhile); Close asks the server (online only, nothing queued) and says
+  0.1 ha as the phone works it out: "Close the loop?" shows how long the line
+  back is and how much land it adds as chips ("91 m back", "+0.62 ha"; the
+  line shows dashed on the map meanwhile), then what closing does in two
+  sentences; Close asks the server (online only, nothing queued) and says
   how it went ("Loop closed: +0.62 ha", too late, no connection). A closed
   run says "Loop closed by hand · 91 m back · +0.62 ha", shows its line back
   dashed on the map, and its land, loops and "from whom" count the land the
   line added.
 - Leaderboard: this month's full standings (a tap on a player's name opens
-  that player's view on the map) under a graph of the month's points so far: one
+  that player's view on the map; the points without a unit, read out as
+  "points") under the month with its days left as a chip ("24 d left") and an
+  (i) that opens "How it works" at points and seasons, and under a graph of the month's points so far: one
   line per player in their color, named at its end ("You" for me, my line
   thicker; with more than 6 players the others lighter), over the days of the
   month; touching or dragging shows everyone's points at that time, most
@@ -423,46 +429,52 @@ with its own leaderboard.
   the month (in steps, each landmark held counted as 20 ha), the same way.
   Each row shows its land, with landmarks held as "123 ha + 20" and a
   landmark icon.
-  A tap elsewhere on a row folds it open (all start folded) to show where
+  A tap elsewhere on a row folds it open (all start folded, a chevron on
+  each) to show where
   its points come from: land, the group bonus, the steal bonus and
   landmarks, each in points and adding up to the row's points, with what
   aging cost next to land ("Land 120 · −34 aged"), bonuses in green and
   aging in amber as in the chips (Look).
   It is hidden while nobody has points yet or the month is minutes old.
-  Past months, folded to their winner (and "You: 3rd · 4,084 pts" when I
-  scored lower) with a chevron: last month marked
-  "provisional" until it is final ("Provisional until Sat night, midnight
-  (33 h left): deleting a run or changing who ran together can still change
-  it."); each final month "Final since Jan 3", with a Recap button that
+  Past months, under a heading only once there is one, folded to their
+  winner (and "You: 3rd · 4,084" when I scored lower) with a chevron: last
+  month marked "provisional" until it is final ("Provisional for 33 h:
+  deleting a run or a dispute can still change it.", the one place that says
+  it); each final month "Final since Jan 3", with a Recap button that
   opens its recap (for every final month ever) and, unfolded, after its
   rows who was in it without scoring ("Dan and Eve did not score in
   December."); a button to the settings.
   Opened from the recap or the new month's card, that month shows expanded.
 - Settings: your name, color (the only place to change it; the chips show who
-  uses which color by initials) and server; Devices (rule 24) with "Add a
-  device"; How it works; My runs; Garmin
+  uses which color by initials) and server; one card of plain rows: Devices
+  (rule 24) with "Add a device", My runs, How it works; Garmin
   Connect (Add key, off by default: where to create a key, that it stays on
   the phone and goes only to Garmin, Garmin's terms; with a key a status
   line, "Checked Dec 7, 21:47 · 3 imported, 1 skipped" or what is wrong,
   Check now and Remove key); Polar, when the host offers it (web app only:
   Connect Polar with what it means, then Polar's own page; once connected a
-  status line, Check now and Disconnect); Notifications (web app only: Turn
-  on, or Turn off once on); whether Android lets a run
-  record with the screen off, with links to fix it; feedback mode; version,
+  status line, Check now and Disconnect); Notifications (web app only: one
+  switch, "Notifications on this device", over what they tell); whether Android lets a run
+  record with the screen off (one row with a check when it does, which
+  unfolds the details; else why it matters, what is in the way and links to
+  fix it); "Feedback button on every screen"; version,
   licenses and map attribution.
-- My runs (from the settings, "Open a run to see it on the map."): the runs
+- My runs (from the settings): the runs
   on the phone with their status when it is not the usual one (waiting,
   upload failed, not accepted, deleted), with
   whom they are shared and "closed by hand", and my runs with land only on
   the server (rule 25), marked "Another phone" (recorded there), "Imported
   elsewhere" (another phone or the web app), "Garmin" or "Polar"; tap a run for its detail: its
-  track and land on the map, date, times, distance, duration, pace, loops,
-  land, where it came from and when it was uploaded in one grey line
+  track and land on the map, date and times in one line ("Mon, Dec 7 ·
+  13:36–13:47", the year only when more than 11 months back), distance,
+  duration, pace and loops in one line ("2.36 km · 10:48 · 4:35 /km · 1
+  loop"), land (and "6.90 of 9.57 ha still yours" with a thin bar when
+  others took some), where it came from and when it was uploaded in one grey line
   ("Imported on another device or in the web app · uploaded Jan 19, 09:12"),
   status while not uploaded (with the reason when the server refused it, or
   "Upload failed (500) · retrying later" while a failed upload waits),
-  until when it can be deleted or why no longer ("Can no longer be deleted:
-  December is final."), shared
+  until when it can be deleted or why no longer ("Deletable until Jan 9,
+  18:20", "No longer deletable: December is final"), shared
   with, dispute, "Ran with someone?", "Close the loop" and the closed-by-hand
   line and dashed line back as on the summary, Delete (in red; the
   confirmation names the run and says what deleting it does: "Delete the
@@ -484,7 +496,8 @@ with its own leaderboard.
   run was opened, the X on the card straight to the map. A run deleted
   meanwhile closes its detail.
 - Import (from the map): a GPX file, or a run, walk or hike from Health
-  Connect. Before saving it asks "Import anyway?" when the run looks like a
+  Connect (its card titled "Health Connect · last 7 days"; the rule itself is
+  in "How it works"). Before saving it asks "Import anyway?" when the run looks like a
   ride (median moving speed above about 20 km/h, pauses left out) or covers
   the same time as a run on the phone (at least half of the shorter one). A
   session without its route (Garmin Connect writes none to Health Connect)
@@ -506,11 +519,14 @@ with its own leaderboard.
   code say what goes in them (from the group's host), and an error shows in
   plain words under its field. "I already play" takes the server address and
   a code from another device of mine instead (rule 23).
-- How it works (from the settings, the season pill, the first card and the
-  recap of a player who did not score): in
-  short, loops and taking land (the later run wins the overlap), points and
-  monthly seasons with the 48 hour grace, aging, the group and steal
-  bonuses, running together (shared land,
+- How it works (from the settings, the season pill, the first card, the
+  leaderboard's (i) and the recap of a player who did not score): "In short",
+  four lines with an icon each (a closed loop makes the land inside yours,
+  1 ha scores 1 point per day, a loop around land takes it, each month starts
+  at 0 points while land stays), then folded sections (the (i) opens its
+  own): loops and taking land (the later run wins the overlap), points and
+  monthly seasons with the 48 hour grace, aging (a bar of its steps), the
+  group bonus (chips) and the steal bonus, running together (shared land,
   stripes, disputes, "Ran with someone?"), a legend of the map drawn like the
   map (land with its badge, striped shared land, the dashed outline of land
   lost lately, the outline of tapped land, land waiting to upload), the land
@@ -556,7 +572,8 @@ The rules are the same; what differs:
   land taken, proposals and fetched runs not to a device that has the map
   open (the other devices still get them). They are
   asked for once, never right after joining: a card when land of mine first
-  shows on the map (Turn on, Not now), and in the settings; a tap opens what
+  shows on the map ("Notify me when my land is taken?", Turn on, Not now),
+  and in the settings (one switch, "Notifications on this device"); a tap opens what
   they are about. They belong to the device that turned them on (rule 25).
 - The new month's card and the season recap are the phone's, from the
   server: the recap opens by itself once per final month on each device (for a
@@ -585,7 +602,8 @@ Web milestones:
     used.
 23. A signed-in device adds another: "Add a device" in the settings shows a
     one-time code (8 characters, valid 10 minutes) and a QR code of a link that
-    holds it. On the new device First start has "I already play", where the
+    holds it, with its time left as a chip and one line on what to do on the
+    other device. On the new device First start has "I already play", where the
     code goes (opening the link fills it in); the new device is then that
     player, without the invite code. Nobody confirms it: whoever has the code
     within the 10 minutes is the player. Wrong codes are limited like wrong
@@ -873,9 +891,43 @@ Light theme only, direction "Board": the map reads like a friendly board game.
   Delete's red. The sign and the word always say what a chip means, so
   color is never the only cue. Detail such as the runners or the next
   aging step follows in small grey text.
-- Dates: "Dec 6, 21:47" in lists and cards, "Sun, Dec 6, 2026" in headers.
+  Other values (time left, an overlap, the line back) show the same way in a
+  neutral chip, ink on the pale ground color ("4 d left", "91 m back").
+- Dates: "Dec 6, 21:47" in lists and cards, "Sun, Dec 6, 2026" in headers; the
+  year only for a date more than 11 months away.
 - Type: Nunito, heavy weights (800 to 900) for numbers and buttons.
 - Player colors differ in lightness as well as hue, so they stay apart for
   color blind players: start with blue #1E40AF, amber #F59E0B, teal #0F766E
   and extend the set the same way. Text is never set in a player color on
   white unless it passes 4.5:1 contrast.
+
+### Copy
+
+Few words; numbers and states carry the rest. On both apps, worded the same.
+
+- One home per rule: a rule is explained once, in "How it works". Other
+  screens show its current value (a number, a chip, pips) and at most an (i)
+  (48 dp) that opens that section.
+- Budgets: on the map no sentences, labels of at most 2 words; a card on the
+  map a title up to 30 characters, a body up to 80, at most 2 actions; a
+  screen at most one grey helper line; a dialog's title is the question and
+  names the object, its body at most 2 sentences or 140 characters (the
+  consequence, and "can't be undone" where true); a toast up to 40
+  characters; an error what happened and what to do, up to 80. Outside "How
+  it works" no text is over 120 characters; a test keeps it so, with a short
+  list of texts that must say more (a required rationale, an honour rule).
+- A hint only before an irreversible or costly step, in an empty state as
+  the next action, as an error under its field, or once for a gesture that
+  cannot be seen. Never to say what a visible control does.
+- Numbers are not prose: number first and heavy, unit small, a label of at
+  most 2 words, changes with a sign; bonuses in green chips, aging in amber
+  chips, time left in a neutral chip, progress as pips or a bar. Only the
+  unusual gets a label: no pill for the normal state, no heading over a
+  single row, no section that holds only "nothing here", no fact twice.
+- Tone: second person, present tense, one fact per sentence; no lists in
+  brackets.
+- Accessibility: color is never the only cue (chips keep their sign and
+  word, pips are read out as "1 of 2 approvals"); a word dropped because the
+  layout says it ("Distance", "points") stays as the spoken label; icon-only
+  buttons have one; everything behind an (i) is reachable with a screen
+  reader; chips stay readable at large font sizes.
