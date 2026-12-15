@@ -165,23 +165,33 @@ fun formatPart(
     }
 
 /**
+ * One line of a leaderboard row folded open: its [label] (with what aging cost next to it in amber, for land) and its
+ * [value] in points, which the row shows right-aligned under its points so the lines add up in a column.
+ */
+@Immutable
+data class BreakdownLine(
+    val label: List<TextPart>,
+    val value: TextPart,
+)
+
+/**
  * The lines of a leaderboard row folded open: where its [rowTenths] points come from, adding up to them. Land always,
- * with what aging cost next to it in amber ("Land 120 · −34 aged"), then "Group bonus +12" and "Steal bonus +3" with
- * their numbers in green, and "Landmarks 40", when they gave any.
+ * with what aging cost next to its label in amber ("Land · −34 aged" | "120"), then "Group bonus" | "+12" and "Steal
+ * bonus" | "+3" with their numbers in green, and "Landmarks" | "40", when they gave any.
  */
 fun breakdownLines(
     s: ScoreStrings,
     breakdown: ShownBreakdown,
     rowTenths: Long,
-): List<List<TextPart>> =
+): List<BreakdownLine> =
     buildList {
         val land = TextPart(formatPart(breakdown.land, rowTenths))
         add(
             if (breakdown.agingCost > 0) {
                 val cost = s.agedPart.fill(formatPart(breakdown.agingCost, rowTenths))
-                partsOf(s.landAged, land, TextPart(cost, Effect.AGING))
+                BreakdownLine(partsOf(s.landAged, TextPart(cost, Effect.AGING)), land)
             } else {
-                partsOf(s.land, land)
+                BreakdownLine(listOf(TextPart(s.land)), land)
             },
         )
 
@@ -189,9 +199,18 @@ fun breakdownLines(
             line: String,
             tenths: Long,
         ) {
-            if (tenths > 0) add(partsOf(line, TextPart(s.bonusPart.fill(formatPart(tenths, rowTenths)), Effect.BONUS)))
+            if (tenths > 0) {
+                add(
+                    BreakdownLine(
+                        listOf(TextPart(line)),
+                        TextPart(s.bonusPart.fill(formatPart(tenths, rowTenths)), Effect.BONUS),
+                    ),
+                )
+            }
         }
         bonus(s.groupLine, breakdown.groupBonus)
         bonus(s.stealLine, breakdown.stealBonus)
-        if (breakdown.landmarks > 0) add(partsOf(s.landmarks, TextPart(formatPart(breakdown.landmarks, rowTenths))))
+        if (breakdown.landmarks > 0) {
+            add(BreakdownLine(listOf(TextPart(s.landmarks)), TextPart(formatPart(breakdown.landmarks, rowTenths))))
+        }
     }

@@ -67,6 +67,9 @@ fun List<TextPart>.marked(): String =
         }
     }
 
+/** A breakdown line as "label | value", marked as [marked] does. */
+fun BreakdownLine.marked(): String = "${label.marked()} | ${listOf(value).marked()}"
+
 /** The texts of aging and the bonuses (rules 30 to 32). */
 class ScoreTextsTest {
     private val s = testScoreStrings()
@@ -135,14 +138,14 @@ class ScoreTextsTest {
                 3_150,
             )
         assertEquals(
-            listOf("Land 120 · [−34 aged]", "Group bonus {+12}", "Steal bonus {+3}", "Landmarks 180"),
+            listOf("Land · [−34 aged] | 120", "Group bonus | {+12}", "Steal bonus | {+3}", "Landmarks | 180"),
             lines.map { it.marked() },
         )
         // Below 10 points with a decimal; nothing aged and no bonuses: land alone
-        assertEquals(listOf("Land 4.2"), breakdownLines(s, ShownBreakdown(42, 0, 0, 0, 0), 42).map { it.marked() })
+        assertEquals(listOf("Land | 4.2"), breakdownLines(s, ShownBreakdown(42, 0, 0, 0, 0), 42).map { it.marked() })
         // Thousands get separators
         assertEquals(
-            listOf("Land 1,284"),
+            listOf("Land | 1,284"),
             breakdownLines(s, ShownBreakdown(12_840, 0, 0, 0, 0), 12_840).map { it.marked() },
         )
     }
@@ -154,7 +157,7 @@ class ScoreTextsTest {
         val shown = b.shown(row)
         assertEquals(row, shown.land + shown.groupBonus + shown.stealBonus + shown.landmarks)
         assertEquals(
-            listOf("Land 120 · [−34 aged]", "Group bonus {+12}", "Steal bonus {+3}", "Landmarks 40"),
+            listOf("Land · [−34 aged] | 120", "Group bonus | {+12}", "Steal bonus | {+3}", "Landmarks | 40"),
             breakdownLines(s, shown, row).map { it.marked() },
         )
     }

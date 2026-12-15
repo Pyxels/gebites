@@ -497,21 +497,38 @@ private fun StandingRow(
         }
         val breakdown = standing.breakdown
         if (unfolded && breakdown != null && !loading) {
-            Column(Modifier.padding(start = 40.dp, top = 4.dp)) {
-                breakdownLines(scoreStrings(), breakdown, standing.pointsTenths).forEach { parts ->
+            // The values end under the points: the chevron's room (4 dp and 18 dp) stays free on the right
+            Column(Modifier.padding(start = 40.dp, top = 4.dp, end = 22.dp)) {
+                breakdownLines(scoreStrings(), breakdown, standing.pointsTenths).forEach { line ->
                     // Bonuses in green and aging in amber, as in the chips; the rest grey
-                    val line =
+                    fun TextPart.styled() =
                         buildAnnotatedString {
-                            parts.forEach { part ->
-                                val effect = part.effect
-                                if (effect == null) {
-                                    append(part.text)
-                                } else {
-                                    withStyle(SpanStyle(color = colors.textOf(effect))) { append(part.text) }
-                                }
+                            val effect = effect
+                            if (effect == null) {
+                                append(text)
+                            } else {
+                                withStyle(SpanStyle(color = colors.textOf(effect))) { append(text) }
                             }
                         }
-                    Text(line, style = boardText(12.sp, FontWeight.W700), color = colors.inkSecondary)
+                    val label =
+                        buildAnnotatedString {
+                            line.label.forEach { append(it.styled()) }
+                        }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            label,
+                            Modifier.weight(1f),
+                            style = boardText(12.sp, FontWeight.W700),
+                            color = colors.inkSecondary,
+                        )
+                        Text(
+                            line.value.styled(),
+                            Modifier.padding(start = 8.dp),
+                            style = boardText(13.sp, FontWeight.W800),
+                            color = colors.inkSecondary,
+                            textAlign = TextAlign.End,
+                        )
+                    }
                 }
             }
         }

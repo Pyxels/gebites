@@ -588,13 +588,13 @@
         <item quantity="other">%1$d runners</item>
     </plurals>
     <string name="effect_steal">+%1$s steal</string>
-    <string name="breakdown_land">Land %1$s</string>
-    <string name="breakdown_land_aged">Land %1$s · %2$s</string>
+    <string name="breakdown_land">Land</string>
+    <string name="breakdown_land_aged">Land · %1$s</string>
     <string name="breakdown_aged">−%1$s aged</string>
     <string name="breakdown_bonus">+%1$s</string>
-    <string name="breakdown_group">Group bonus %1$s</string>
-    <string name="breakdown_steal">Steal bonus %1$s</string>
-    <string name="breakdown_landmarks">Landmarks %1$s</string>
+    <string name="breakdown_group">Group bonus</string>
+    <string name="breakdown_steal">Steal bonus</string>
+    <string name="breakdown_landmarks">Landmarks</string>
     <string name="standing_folded">Folded</string>
     <string name="standing_unfolded">Unfolded</string>
 </resources>
