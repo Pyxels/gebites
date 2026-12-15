@@ -17,7 +17,6 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Rule
 import org.junit.rules.TemporaryFolder
-import java.time.ZoneId
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -145,7 +144,6 @@ class SeasonRecapTest {
             listOf("1st", "2nd", "3rd", "4th", "11th", "12th", "13th", "21st", "102nd"),
             listOf(1, 2, 3, 4, 11, 12, 13, 21, 102).map(::formatOrdinal),
         )
-        assertEquals("Sun, Jan 3, 00:00", formatWeekdayClock(Season(2026, 12).finalAtMs, ZoneId.of("Europe/Berlin")))
         assertEquals(0, monthAgeDays(Season(2027, 1).startMs + 1))
         assertEquals(2, monthAgeDays(Season(2027, 1).startMs + 2 * DAY + 1))
     }

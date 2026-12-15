@@ -205,18 +205,6 @@ fun formatShortDay(
     return (if (nearNow(at, nowMs, zone)) ShortDayFormat else YearDayFormat).format(at)
 }
 
-private val WeekdayFormat = DateTimeFormatter.ofPattern("EEE", Locale.ENGLISH)
-
-/**
- * When a season is final (or a run of it can no longer change), in German time like the seasons: a midnight as the
- * night before it, "Sat night, midnight" (read as Sunday night otherwise), any other time "Sun, Jan 3, 00:30".
- */
-fun formatFinalMoment(ms: Long): String {
-    val at = Instant.ofEpochMilli(ms).atZone(SEASON_ZONE)
-    if (at.hour == 0 && at.minute == 0) return "${WeekdayFormat.format(at.minusDays(1))} night, midnight"
-    return formatWeekdayClock(ms, SEASON_ZONE)
-}
-
 /** A season's final day in German time, for "final since Jan 3". */
 fun formatFinalDay(ms: Long): String = ShortDayFormat.format(Instant.ofEpochMilli(ms).atZone(SEASON_ZONE))
 
@@ -248,17 +236,6 @@ fun formatDayClock(
 ): String {
     val at = Instant.ofEpochMilli(ms).atZone(zone)
     return "${ShortDayFormat.format(at)}, ${ClockFormat.format(at)}"
-}
-
-private val WeekdayDayFormat = DateTimeFormatter.ofPattern("EEE, MMM d", Locale.ENGLISH)
-
-/** A weekday, day and time of day in [zone], for example "Sun, Jan 3, 00:00". */
-fun formatWeekdayClock(
-    ms: Long,
-    zone: ZoneId = ZoneId.systemDefault(),
-): String {
-    val at = Instant.ofEpochMilli(ms).atZone(zone)
-    return "${WeekdayDayFormat.format(at)}, ${ClockFormat.format(at)}"
 }
 
 /** "1st", "2nd", "3rd", "4th", "11th", "21st". */

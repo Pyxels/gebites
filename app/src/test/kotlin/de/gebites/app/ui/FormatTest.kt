@@ -139,21 +139,7 @@ class FormatTest {
     }
 
     @Test
-    fun finalMomentsInGermanTime() {
-        val berlin = ZoneId.of("Europe/Berlin")
-
-        fun ms(text: String) =
-            LocalDateTime
-                .parse(text)
-                .atZone(berlin)
-                .toInstant()
-                .toEpochMilli()
-        // December 2026 is final at Sun, Jan 3, 00:00: the night of Saturday
-        assertEquals("Sat night, midnight", formatFinalMoment(Season(2026, 12).finalAtMs))
-        assertEquals("Sat night, midnight", formatFinalMoment(ms("2027-01-03T00:00")))
-        // In summer time too (June 2027 is final at Sat, Jul 3, 00:00)
-        assertEquals("Fri night, midnight", formatFinalMoment(Season(2027, 6).finalAtMs))
-        assertEquals("Sun, Jan 3, 00:30", formatFinalMoment(ms("2027-01-03T00:30")))
+    fun finalDayInGermanTime() {
         assertEquals("Jan 3", formatFinalDay(Season(2026, 12).finalAtMs))
     }
 
