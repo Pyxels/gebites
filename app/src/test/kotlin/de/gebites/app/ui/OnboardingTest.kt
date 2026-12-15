@@ -73,6 +73,20 @@ class OnboardingTest {
     }
 
     @Test
+    fun importStandsOutWhileIHoldNoLand() {
+        assertTrue(ui().importInvites)
+        // Unlike the first card, also for a player whose land was all taken
+        assertTrue(ui(everClaimed = true).importInvites)
+        assertTrue(ui(runs = listOf(run), pending = listOf(Geo.EMPTY)).importInvites)
+        // Land of mine, uploaded or waiting
+        assertFalse(ui(myAreaM2 = 1_000.0).importInvites)
+        assertFalse(ui(runs = listOf(run), pending = listOf(square)).importInvites)
+        // Not before the land is known: it would flash for a player who has some
+        assertFalse(ui(loaded = false).importInvites)
+        assertFalse(ui(synced = false).importInvites)
+    }
+
+    @Test
     fun aClaimCountsUnlessItsRunWasDeleted() {
         val mine = ClaimDto(1, "p1", "r1", 0L, emptyList())
         val theirs = ClaimDto(2, "p2", "r2", 0L, emptyList())

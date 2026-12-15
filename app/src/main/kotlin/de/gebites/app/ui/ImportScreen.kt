@@ -48,8 +48,8 @@ private val ImportCardShape = RoundedCornerShape(20.dp)
 private val RowShape = RoundedCornerShape(14.dp)
 
 /**
- * Import a run: from a GPX file, from Health Connect, or (with a Garmin key) what the Garmin check found. Opaque over
- * the map, like the leaderboard.
+ * Import a run: from a GPX file, from Health Connect, or (with a Garmin key) what the Garmin check found; without a key
+ * "Connect Garmin" opens the settings there ([onConnectGarmin]). Opaque over the map, like the leaderboard.
  */
 @Composable
 fun ImportScreen(
@@ -67,6 +67,7 @@ fun ImportScreen(
     onGarminAgain: (Long) -> Unit,
     onOpenRun: (String) -> Unit,
     modifier: Modifier = Modifier,
+    onConnectGarmin: () -> Unit = {},
 ) {
     state.confirm?.let { ImportConfirmDialog(it, onConfirm, onCancel) }
     HeaderedScreen(stringResource(R.string.import_title), onBack, modifier) { padding ->
@@ -80,6 +81,9 @@ fun ImportScreen(
             item(key = "gpx") { GpxCard(enabled = !state.working, onChooseGpx) }
             item(key = "health") {
                 HealthCard(state.health, !state.working, onInstallHealth, onAllowHealth, onRetryHealth, onSession)
+            }
+            if (!garmin.hasKey && !garmin.keyOnServer) {
+                item(key = "connect") { ConnectCard(stringResource(R.string.import_connect_garmin), onConnectGarmin) }
             }
             if (garmin.hasKey) {
                 item(key = "garmin") {
@@ -144,6 +148,36 @@ fun HeaderButton(
             painterResource(icon),
             contentDescription = description,
             modifier = Modifier.size(22.dp),
+            tint = colors.ink,
+        )
+    }
+}
+
+/** How runs get in by themselves: a row that opens where a watch is connected ([label], "Connect Garmin"). */
+@Composable
+private fun ConnectCard(
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = LocalGebitesColors.current
+    Row(
+        modifier
+            .fillMaxWidth()
+            .heightIn(min = 56.dp)
+            .boardCard(colors, ImportCardShape)
+            .clip(ImportCardShape)
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(painterResource(R.drawable.ic_import), contentDescription = null, Modifier.size(22.dp), tint = colors.ink)
+        Text(label, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, color = colors.ink)
+        Icon(
+            painterResource(R.drawable.ic_chevron_end),
+            contentDescription = null,
+            modifier = Modifier.size(20.dp),
             tint = colors.ink,
         )
     }

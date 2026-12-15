@@ -3,6 +3,8 @@ package de.gebites.app.ui
 import androidx.compose.ui.unit.dp
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 
 class StripCardsTest {
     private fun row(
@@ -57,5 +59,15 @@ class StripCardsTest {
         assertEquals(1, stripSlots(207.dp, 100.dp))
         // Not even one fits: one card shows as much as it can
         assertEquals(1, stripSlots(50.dp, 100.dp))
+    }
+
+    @Test
+    fun aCardOpensItsPlayersLandWhenThereIsAny() {
+        // Mine is "show my land", another's their view
+        assertTrue(stripOpensPlayer(me.copy(areaM2 = 10_000.0)))
+        assertTrue(stripOpensPlayer(leader.copy(areaM2 = 500.0)))
+        // Nothing to frame: the standings instead, also under what shows as "0.00 ha"
+        assertFalse(stripOpensPlayer(me))
+        assertFalse(stripOpensPlayer(leader.copy(areaM2 = 10.0)))
     }
 }

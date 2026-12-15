@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
@@ -90,6 +91,9 @@ class SettingsActions(
     val onDevices: () -> Unit,
 )
 
+/** The place of the Garmin section in the settings' list: after the account and the links. */
+private const val GARMIN_ITEM = 2
+
 /**
  * The settings, opened from the standings: the account (name, colour, server, my devices), "How it works", "My runs", the Garmin
  * import ([garmin]), whether Android lets a run record with the screen off ([background], read again whenever the app
@@ -104,13 +108,17 @@ fun SettingsScreen(
     feedbackWaiting: Int,
     actions: SettingsActions,
     modifier: Modifier = Modifier,
+    atGarmin: Boolean = false,
 ) {
     val colors = LocalGebitesColors.current
+    // From the Import screen's "Connect Garmin": opened at Garmin
+    val listState = rememberLazyListState(initialFirstVisibleItemIndex = if (atGarmin) GARMIN_ITEM else 0)
     var licenses by rememberSaveable { mutableStateOf(false) }
     var removeGarmin by rememberSaveable { mutableStateOf(false) }
     HeaderedScreen(stringResource(R.string.settings_title), actions.onBack, modifier) { padding ->
         LazyColumn(
             Modifier.fillMaxSize(),
+            state = listState,
             contentPadding = padding,
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {

@@ -233,6 +233,8 @@ data class UiState(
     val myRunsOpen: Boolean = false,
     /** My devices, opened from the settings. */
     val devicesOpen: Boolean = false,
+    /** The settings opened at Garmin, from the Import screen. */
+    val settingsAtGarmin: Boolean = false,
     /** The run detail open (from "My runs"), null when none or its run is gone. */
     val runDetail: RunDetailUi? = null,
     /** The detail of another player's run open (see [RunTarget.Other]), null when none or its run is gone. */

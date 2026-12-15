@@ -42,7 +42,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -64,15 +63,16 @@ import de.gebites.app.ui.theme.flatShadow
 import de.gebites.core.score.Season
 import de.gebites.core.version.Verdict
 
-private val LandCardShape = RoundedCornerShape(20.dp)
+private val BarButtonShape = RoundedCornerShape(20.dp)
 private val StripCardShape = RoundedCornerShape(18.dp)
 
 /**
- * The home overlay on the map: the standings strip (a tap opens the standings), the season pill (it opens "How it
- * works") and the History pill (and [feedback], the Feedback button in feedback mode; in the first 48 hours of a
- * month last month's "provisional", which opens its standings through [onOpenSeason]), the sync chip, the notices
- * (the most important one, the rest behind "+N"; the first card for a new player last), and the bottom bar; while a
- * player view, a landmark card or a land story is open its card instead of the bottom bar.
+ * The home overlay on the map: the standings strip (a card opens that player's view through [onOpenPlayer], or the
+ * standings for a player without land), the season pill (it opens "How it works") and [feedback], the Feedback
+ * button in feedback mode (in the first 48 hours of a month also last month's "provisional", which opens its
+ * standings through [onOpenSeason]), the sync chip, the notices (the most important one, the rest behind "+N"; the
+ * first card for a new player last), and the bottom bar; while a player view, a landmark card or a land story is open
+ * its card instead of the bottom bar.
  */
 @Composable
 fun MapScreen(
@@ -92,6 +92,7 @@ fun MapScreen(
     onLandmarkCardSpace: (Dp) -> Unit = {},
     player: PlayerViewActions = PlayerViewActions(),
     onOpenHistory: () -> Unit = {},
+    onOpenPlayer: (String) -> Unit = {},
     onOpenSeason: (String) -> Unit = {},
     onHowItWorks: () -> Unit = {},
     feedback: (@Composable () -> Unit)? = null,
@@ -106,7 +107,13 @@ fun MapScreen(
             Modifier.padding(start = 14.dp, end = 14.dp, top = 16.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            StandingsStrip(score.strip, onOpenLeaderboard, loading = scoresLoading)
+            StandingsStrip(
+                score.strip,
+                onOpen = { standing ->
+                    if (stripOpensPlayer(standing)) onOpenPlayer(standing.owner.id) else onOpenLeaderboard()
+                },
+                loading = scoresLoading,
+            )
             PillRow(Modifier.align(Alignment.CenterHorizontally)) {
                 SeasonPill(
                     score.current.season,
@@ -116,7 +123,6 @@ fun MapScreen(
                 score.provisional?.let { past ->
                     ProvisionalPill(past.season, score.nowMs, { onOpenSeason(past.season.key) })
                 }
-                HistoryPill(enabled = ui.historyAvailable, onClick = onOpenHistory)
                 feedback?.invoke()
             }
             SyncChip(
@@ -176,20 +182,22 @@ fun MapScreen(
             )
         } else {
             BottomBar(
-                myAreaM2 = ui.territory.myAreaM2.takeUnless { scoresLoading },
                 votes = ui.landmarkVotes,
+                historyEnabled = ui.historyAvailable,
+                importInvites = ui.importInvites,
                 onRun = onRun,
                 onOpenLeaderboard = onOpenLeaderboard,
                 onOpenImport = onOpenImport,
                 onOpenLandmarks = onOpenLandmarks,
+                onOpenHistory = onOpenHistory,
             )
         }
     }
 }
 
 /**
- * The pills under the strip: season, History and, in feedback mode, Feedback; each 48 dp high to tap. They wrap to a
- * second line when they do not fit (large fonts), so none leaves the screen.
+ * The pills under the strip: season, last month's "provisional" while it is and, in feedback mode, Feedback; each 48
+ * dp high to tap. They wrap to a second line when they do not fit (large fonts), so none leaves the screen.
  */
 @Composable
 fun PillRow(
@@ -204,18 +212,21 @@ fun PillRow(
 }
 
 /**
- * Land, Run and Standings, with Import stacked above Standings and Landmarks (its badge counting the proposals that
- * need my vote, [votes]) above the land; [myAreaM2] null while the land is not known yet. Each side is a column, so
- * with large fonts the cards grow upwards and push their pill up instead of running into it.
+ * Import, Run and Standings, with Landmarks (its badge counting the proposals that need my vote, [votes]) stacked above
+ * Import and History (greyed out while [historyEnabled] is false) above Standings. Import wears the primary look while
+ * [importInvites] (I hold no land). Each side is a column, so with large fonts the buttons grow upwards and push their
+ * pill up instead of running into it.
  */
 @Composable
 private fun BoxScope.BottomBar(
-    myAreaM2: Double?,
     votes: Int,
+    historyEnabled: Boolean,
+    importInvites: Boolean,
     onRun: () -> Unit,
     onOpenLeaderboard: () -> Unit,
     onOpenImport: () -> Unit,
     onOpenLandmarks: () -> Unit,
+    onOpenHistory: () -> Unit,
 ) {
     Row(
         Modifier
@@ -226,12 +237,23 @@ private fun BoxScope.BottomBar(
     ) {
         BarSide(Alignment.Start, Modifier.weight(1f).padding(end = BAR_GAP)) {
             LandmarksPill(votes, onOpenLandmarks)
-            LandCard(myAreaM2)
+            BarButton(
+                R.drawable.ic_import,
+                stringResource(R.string.import_button),
+                onOpenImport,
+                accent = importInvites,
+            )
         }
         RunButton(onRun)
         BarSide(Alignment.End, Modifier.weight(1f).padding(start = BAR_GAP)) {
-            ImportPill(onOpenImport)
-            StandingsButton(onOpenLeaderboard)
+            BarPill(
+                R.drawable.ic_history,
+                stringResource(R.string.history),
+                onOpenHistory,
+                Modifier.minimumInteractiveComponentSize(),
+                enabled = historyEnabled,
+            )
+            BarButton(R.drawable.ic_standings, stringResource(R.string.standings), onOpenLeaderboard)
         }
     }
 }
@@ -240,7 +262,7 @@ private fun BoxScope.BottomBar(
 private val BAR_GAP = 8.dp
 
 /**
- * One side of the bottom bar: a pill (48 dp to tap, 40 dp seen) 6 dp above a card. The card's bottom is 16 dp above
+ * One side of the bottom bar: a pill (48 dp to tap, 40 dp seen) 6 dp above a button. The button's bottom is 16 dp above
  * the Run button's, so at 64 dp it is centred on the 96 dp button.
  */
 @Composable
@@ -256,13 +278,13 @@ private fun BarSide(
     ) { content() }
 }
 
-private val ImportPillShape = RoundedCornerShape(20.dp)
+private val BarPillShape = RoundedCornerShape(20.dp)
 
 /** Above this many, the badge says "9+". */
 private const val MAX_BADGE_COUNT = 9
 
 /**
- * "Landmarks": opens the Landmarks screen, like Import in look and size; a small badge in the corner counts the
+ * "Landmarks": opens the Landmarks screen, like History in look and size; a small badge in the corner counts the
  * proposals that need my vote ([votes]), none at 0.
  */
 @Composable
@@ -275,7 +297,7 @@ private fun LandmarksPill(
     val label = stringResource(R.string.landmarks_button)
     val description =
         if (votes > 0) pluralStringResource(R.plurals.landmarks_button_votes, votes, votes) else label
-    // 48 dp to tap like Import; the badge sits on the pill's corner
+    // 48 dp to tap like History; the badge sits on the pill's corner
     Box(modifier.minimumInteractiveComponentSize(), contentAlignment = Alignment.Center) {
         BarPill(
             R.drawable.ic_landmark_tower,
@@ -302,23 +324,9 @@ private fun LandmarksPill(
     }
 }
 
-/** "Import": opens the Import screen. */
-@Composable
-private fun ImportPill(
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    BarPill(
-        R.drawable.ic_import,
-        stringResource(R.string.import_button),
-        onClick,
-        modifier.minimumInteractiveComponentSize(),
-    )
-}
-
 /**
- * A pill of the bottom bar: 104 by 40 dp with an icon and [label]. With large fonts it grows, and where the label
- * no longer fits beside the icon it moves below it.
+ * A pill of the bottom bar: 104 by 40 dp with an icon and [label]; greyed out while not [enabled]. With large fonts it
+ * grows, and where the label no longer fits beside the icon it moves below it.
  */
 @Composable
 private fun BarPill(
@@ -326,15 +334,17 @@ private fun BarPill(
     label: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    enabled: Boolean = true,
 ) {
     val colors = LocalGebitesColors.current
+    val tint = if (enabled) colors.ink else colors.inkSecondary.copy(alpha = 0.5f)
     Box(
         modifier
             .widthIn(min = BAR_ITEM_WIDTH)
             .heightIn(min = 40.dp)
-            .boardCard(colors, ImportPillShape)
-            .clip(ImportPillShape)
-            .clickable(role = Role.Button, onClick = onClick)
+            .boardCard(colors, BarPillShape)
+            .clip(BarPillShape)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .padding(horizontal = 8.dp, vertical = 4.dp),
         contentAlignment = Alignment.Center,
     ) {
@@ -342,8 +352,8 @@ private fun BarPill(
             horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
             itemVerticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(painterResource(icon), contentDescription = null, modifier = Modifier.size(18.dp), tint = colors.ink)
-            FitText(label, boardText(12.sp, FontWeight.W800).copy(color = colors.ink))
+            Icon(painterResource(icon), contentDescription = null, modifier = Modifier.size(18.dp), tint = tint)
+            FitText(label, boardText(12.sp, FontWeight.W800).copy(color = tint))
         }
     }
 }
@@ -390,14 +400,14 @@ private const val POINTS_SAMPLE = "0,000"
 private val StripPointsStyle = boardText(17.sp, FontWeight.W900)
 
 /**
- * The standings strip: three cards; a tap on any of them opens the standings when [onOpen] is given. When large fonts
+ * The standings strip: three cards; a tap on one calls [onOpen] with its row when given. When large fonts
  * leave a card too little room for its whole points, it shows fewer cards (see [stripCards]). While [loading] (a new
  * phone's first claims) the cards show names only, as their numbers would all read 0.
  */
 @Composable
 fun StandingsStrip(
     strip: List<StandingUi>,
-    onOpen: (() -> Unit)?,
+    onOpen: ((StandingUi) -> Unit)?,
     modifier: Modifier = Modifier,
     loading: Boolean = false,
 ) {
@@ -443,6 +453,12 @@ internal fun stripSlots(
     needed: Dp,
 ): Int = (STRIP_SLOTS downTo 1).firstOrNull { n -> (width - STRIP_GAP * (n - 1)) / n >= needed } ?: 1
 
+/**
+ * Whether a tap on [standing]'s strip card opens that player's view on the map (my own card: "show my land"); a player
+ * without land has nothing to frame, so their card opens the standings instead.
+ */
+fun stripOpensPlayer(standing: StandingUi): Boolean = formatHa(standing.areaM2) != formatHa(0.0)
+
 /** A strip card's points: compact, or "…" while [loading]. */
 private fun stripPoints(
     standing: StandingUi,
@@ -466,16 +482,26 @@ internal fun stripCards(
 /**
  * One player in the strip: rank, name and compact points (the name gives way, the points always show whole). My own
  * card is "You" with a border in my colour, the one way the app marks me (as the badges on the map do). While
- * [loading] the rank circle is empty and the points read "…".
+ * [loading] the rank circle is empty and the points read "…". Read out as "Bob, rank 2, 335 points" with what a tap
+ * does ("Show land", see [stripOpensPlayer]).
  */
 @Composable
 private fun StandingCard(
     standing: StandingUi,
-    onOpen: (() -> Unit)?,
+    onOpen: ((StandingUi) -> Unit)?,
     loading: Boolean,
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalGebitesColors.current
+    val name = ownerName(standing.owner)
+    val points = stripPoints(standing, loading)
+    val spoken =
+        when {
+            loading -> name
+            standing.ranked -> stringResource(R.string.strip_card_spoken, name, standing.rank, points)
+            else -> stringResource(R.string.strip_card_spoken_unranked, name, points)
+        }
+    val tapLabel = if (stripOpensPlayer(standing)) R.string.strip_show_land else R.string.standings_open
     val me = standing.owner.isMe
     val mine = colors.players[standing.owner.colorIndex.mod(colors.players.size)].base
     val shadow = if (me) mine.copy(alpha = 0.30f) else colors.ink.copy(alpha = 0.10f)
@@ -490,28 +516,29 @@ private fun StandingCard(
                     Modifier
                         .clip(StripCardShape)
                         .clickable(
-                            onClickLabel = stringResource(R.string.standings_open),
+                            onClickLabel = stringResource(tapLabel),
                             role = Role.Button,
-                            onClick = onOpen,
+                            onClick = { onOpen(standing) },
                         )
                 } else {
                     Modifier
                 },
-            ).padding(horizontal = 10.dp, vertical = 8.dp),
+            ).clearAndSetSemantics { contentDescription = spoken }
+            .padding(horizontal = 10.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         RankCircle(standing.rank.takeUnless { loading }, standing.owner, unranked = !standing.ranked)
         Spacer(Modifier.width(8.dp))
         Column {
             Text(
-                ownerName(standing.owner),
+                name,
                 style = boardText(12.sp, FontWeight.W700),
                 color = colors.inkSecondary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
-                stripPoints(standing, loading),
+                points,
                 style = StripPointsStyle,
                 color = colors.ink,
                 maxLines = 1,
@@ -594,43 +621,6 @@ fun SeasonPill(
 }
 
 /**
- * "History": opens the map's history; greyed out while there is no claim to look back on. In history it shows
- * [selected] (filled in ink) in the same place, and a tap closes history again.
- */
-@Composable
-fun HistoryPill(
-    enabled: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    selected: Boolean = false,
-) {
-    val colors = LocalGebitesColors.current
-    val tint =
-        when {
-            selected -> colors.surface
-            enabled -> colors.ink
-            else -> colors.inkSecondary.copy(alpha = 0.5f)
-        }
-    Row(
-        modifier
-            // 48 dp to tap, the pill itself stays small
-            .minimumInteractiveComponentSize()
-            .flatShadow(2.dp, colors.ink.copy(alpha = 0.08f), CircleShape)
-            .background(if (selected) colors.ink else colors.surface, CircleShape)
-            .blocksMap()
-            .clip(CircleShape)
-            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
-            .then(if (selected) Modifier.semantics { this.selected = true } else Modifier)
-            .padding(start = 10.dp, end = 12.dp, top = 4.dp, bottom = 4.dp),
-        horizontalArrangement = Arrangement.spacedBy(5.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(painterResource(R.drawable.ic_history), contentDescription = null, Modifier.size(15.dp), tint = tint)
-        Text(stringResource(R.string.history), style = boardText(12.sp, FontWeight.W800), color = tint)
-    }
-}
-
-/**
  * The sync state, only when there is something to say; a tap syncs now. "Loading the map…" while a new phone pulls
  * its first claims ([loadingMap]), which show only once all are in.
  */
@@ -704,70 +694,34 @@ internal fun UnauthorizedCard(
     }
 }
 
-/** My land now, for example "186 ha / your land"; "…" while it is not known yet ([areaM2] null). */
+/**
+ * A button of the bottom bar, 104 by 64 dp: an icon over [label]. With [accent] it wears the primary look (a blue
+ * border, icon and label), as Import does while I hold no land.
+ */
 @Composable
-private fun LandCard(
-    areaM2: Double?,
-    modifier: Modifier = Modifier,
-) {
-    val colors = LocalGebitesColors.current
-    Column(
-        modifier
-            // Grows with large fonts instead of clipping
-            .widthIn(min = BAR_ITEM_WIDTH)
-            .heightIn(min = 64.dp)
-            .boardCard(colors, LandCardShape)
-            .padding(horizontal = 6.dp, vertical = 6.dp),
-        verticalArrangement = Arrangement.Center,
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        // No land at all: says so, not "0 ha"
-        if (areaM2 != null && formatHa(areaM2) == formatHa(0.0)) {
-            Text(
-                stringResource(R.string.no_land_yet),
-                style = boardText(14.sp, FontWeight.W800),
-                color = colors.ink,
-                textAlign = TextAlign.Center,
-            )
-            return@Column
-        }
-        FitText(
-            if (areaM2 == null) UNKNOWN_NUMBER else stringResource(R.string.ha_value, formatHa(areaM2)),
-            boardText(19.sp, FontWeight.W900).copy(color = colors.ink),
-        )
-        Text(
-            stringResource(R.string.your_land),
-            style = boardText(12.sp, FontWeight.W700),
-            color = colors.inkSecondary,
-            textAlign = TextAlign.Center,
-        )
-    }
-}
-
-@Composable
-private fun StandingsButton(
+private fun BarButton(
+    icon: Int,
+    label: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    accent: Boolean = false,
 ) {
     val colors = LocalGebitesColors.current
+    val tint = if (accent) colors.primary else colors.ink
     Column(
         modifier
             .widthIn(min = BAR_ITEM_WIDTH)
             .heightIn(min = 64.dp)
-            .boardCard(colors, LandCardShape)
-            .clip(LandCardShape)
+            .boardCard(colors, BarButtonShape)
+            .then(if (accent) Modifier.border(2.dp, colors.primary, BarButtonShape) else Modifier)
+            .clip(BarButtonShape)
             .clickable(role = Role.Button, onClick = onClick)
             .padding(horizontal = 6.dp, vertical = 6.dp),
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Icon(
-            painterResource(R.drawable.ic_standings),
-            contentDescription = null,
-            modifier = Modifier.size(22.dp),
-            tint = colors.ink,
-        )
-        FitText(stringResource(R.string.standings), boardText(12.sp, FontWeight.W800).copy(color = colors.ink))
+        Icon(painterResource(icon), contentDescription = null, modifier = Modifier.size(22.dp), tint = tint)
+        FitText(label, boardText(12.sp, FontWeight.W800).copy(color = tint))
     }
 }
 

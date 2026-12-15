@@ -9,7 +9,7 @@
     <string name="help_short_season">Each month starts at 0 points; land stays.</string>
 
     <string name="welcome_title">Claim your first land</string>
-    <string name="welcome_text">Run a closed loop, or import one: the land inside is yours and scores 1 point per hectare per day.</string>
+    <string name="welcome_text">Run a closed loop or import one. The land inside is yours.</string>
 
     <string name="notify_ask_title">Want to hear about your land?</string>
     <string name="notify_ask_text">When someone takes it, asks to share a run, or a month ends.</string>

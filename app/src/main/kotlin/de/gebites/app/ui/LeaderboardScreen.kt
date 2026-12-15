@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -31,6 +32,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -38,6 +40,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -50,8 +53,11 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import de.gebites.app.R
@@ -60,7 +66,6 @@ import de.gebites.app.ui.theme.LocalGebitesColors
 import de.gebites.app.ui.theme.boardCard
 import de.gebites.app.ui.theme.boardText
 import de.gebites.app.ui.theme.textOf
-import kotlin.math.roundToLong
 
 private val SeasonCardShape = RoundedCornerShape(20.dp)
 private val OwnRowShape = RoundedCornerShape(14.dp)
@@ -206,10 +211,12 @@ private fun CurrentSeasonCard(
         }
         // Rows start folded; a tap folds one open to show where its points come from
         var unfolded by rememberSaveable(season.season.key) { mutableStateOf(listOf<String>()) }
+        val pointsWidth = pointsColumnWidth(season.rows, loading)
         season.rows.forEach { row ->
             val id = row.owner.id
             StandingRow(
                 row,
+                pointsWidth,
                 onOpen = { onOpenPlayer(id) },
                 unfolded = id in unfolded,
                 onToggle = { unfolded = if (id in unfolded) unfolded - id else unfolded + id },
@@ -348,10 +355,12 @@ private fun PastSeasonCard(
         if (expanded) {
             // Its rows fold open as this month's do
             var unfolded by rememberSaveable(season.season.key) { mutableStateOf(listOf<String>()) }
+            val pointsWidth = pointsColumnWidth(season.rows, loading = false)
             season.rows.forEach { row ->
                 val id = row.owner.id
                 StandingRow(
                     row,
+                    pointsWidth,
                     unfolded = id in unfolded,
                     onToggle = { unfolded = if (id in unfolded) unfolded - id else unfolded + id },
                 )
@@ -396,14 +405,16 @@ private fun PastSeasonCard(
 }
 
 /**
- * A leaderboard row: rank, name over land, points; my own row is "You" with a border in my colour. With [onOpen] (the
- * current season) a tap on the name (with its land, at least 48 dp tall) opens the player's view; a tap elsewhere on
- * the row ([onToggle]) folds it open ([unfolded]) to show where its points come from. While [loading] it shows the
- * name only, with "…" for the numbers, and does not fold open.
+ * A leaderboard row: rank, name, then the numbers in columns, the land (small and grey, landmarks before it) and the
+ * points, right-aligned in [pointsWidth] so they line up from row to row; my own row is "You" with a border in my
+ * colour. With [onOpen] (the current season) a tap on the name (at least 48 dp tall) opens the player's view; a tap
+ * elsewhere on the row ([onToggle]) folds it open ([unfolded]) to show where its points come from, a chevron (or its
+ * room) after the points. While [loading] the numbers read "…" and it does not fold open.
  */
 @Composable
 private fun StandingRow(
     standing: StandingUi,
+    pointsWidth: Dp,
     modifier: Modifier = Modifier,
     onOpen: (() -> Unit)? = null,
     unfolded: Boolean = false,
@@ -460,21 +471,28 @@ private fun StandingRow(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                if (loading) {
-                    Text(UNKNOWN_NUMBER, style = boardText(12.sp, FontWeight.W700), color = colors.inkSecondary)
-                } else {
-                    LandLine(standing)
-                }
             }
-            Points(standing.pointsTenths.takeUnless { loading })
-            // Folds open: a chevron says so, turned while open
-            if (onToggle != null && standing.breakdown != null && !loading) {
-                Icon(
-                    painterResource(R.drawable.ic_chevron_down),
-                    contentDescription = null,
-                    modifier = Modifier.padding(start = 4.dp).size(18.dp).rotate(if (unfolded) 180f else 0f),
-                    tint = colors.inkSecondary,
-                )
+            Spacer(Modifier.width(8.dp))
+            if (loading) {
+                Text(UNKNOWN_NUMBER, style = LandColumnStyle, color = colors.inkSecondary)
+            } else {
+                LandColumn(standing)
+            }
+            Spacer(Modifier.width(10.dp))
+            Points(standing.pointsTenths.takeUnless { loading }, minWidth = pointsWidth)
+            // Folds open: a chevron says so, turned while open; rows that do not keep its room, so the points align
+            if (onToggle != null) {
+                val chevron = Modifier.padding(start = 4.dp).size(18.dp)
+                if (standing.breakdown != null && !loading) {
+                    Icon(
+                        painterResource(R.drawable.ic_chevron_down),
+                        contentDescription = null,
+                        modifier = chevron.rotate(if (unfolded) 180f else 0f),
+                        tint = colors.inkSecondary,
+                    )
+                } else {
+                    Spacer(chevron)
+                }
             }
         }
         val breakdown = standing.breakdown
@@ -500,57 +518,91 @@ private fun StandingRow(
     }
 }
 
+private val LandColumnStyle = boardText(12.sp, FontWeight.W700)
+
 /**
- * A row's land, "123 ha", and with landmarks held their bonus after it, "123 ha + 20" and a landmark icon (read out
- * as "plus 20 ha from landmarks").
+ * A row's land column: "123 ha" ("–" without land, read out as "No land"), and with landmarks held their bonus before
+ * it, a landmark icon with "+20" (read out as "123 ha plus 20 ha from landmarks"), so the hectares line up.
  */
 @Composable
-private fun LandLine(standing: StandingUi) {
+private fun LandColumn(standing: StandingUi) {
     val colors = LocalGebitesColors.current
-    val style = boardText(12.sp, FontWeight.W700)
-    val land = stringResource(R.string.ha_value, formatHa(standing.areaM2))
-    if (standing.bonusM2 <= 0.0) {
-        val none = formatHa(standing.areaM2) == formatHa(0.0)
-        Text(if (none) stringResource(R.string.no_land) else land, style = style, color = colors.inkSecondary)
-        return
-    }
-    val bonus = (standing.bonusM2 / M2_PER_HA).roundToLong().toString()
-    val spoken = stringResource(R.string.ha_with_landmarks_spoken, land, bonus)
+    val column = landColumn(standing.areaM2, standing.bonusM2)
+    val land = column.hectares?.let { stringResource(R.string.ha_value, it) }
+    val bonus = column.landmarkHa?.toString()
+    val spoken =
+        when {
+            land == null -> stringResource(R.string.no_land)
+            bonus != null -> stringResource(R.string.ha_with_landmarks_spoken, land, bonus)
+            else -> land
+        }
     Row(
-        Modifier.semantics(mergeDescendants = true) { contentDescription = spoken },
+        Modifier.clearAndSetSemantics { contentDescription = spoken },
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(stringResource(R.string.ha_with_landmarks, land, bonus), style = style, color = colors.inkSecondary)
-        Spacer(Modifier.width(3.dp))
-        Icon(
-            painterResource(R.drawable.ic_landmark_tower),
-            contentDescription = null,
-            modifier = Modifier.size(12.dp),
-            tint = colors.inkSecondary,
-        )
+        if (bonus != null) {
+            Icon(
+                painterResource(R.drawable.ic_landmark_tower),
+                contentDescription = null,
+                modifier = Modifier.size(12.dp),
+                tint = colors.inkSecondary,
+            )
+            Text(
+                stringResource(R.string.landmark_bonus_short, bonus),
+                Modifier.padding(start = 2.dp, end = 6.dp),
+                style = LandColumnStyle,
+                color = colors.inkSecondary,
+            )
+        }
+        Text(land ?: stringResource(R.string.rank_none), style = LandColumnStyle, color = colors.inkSecondary)
     }
+}
+
+/**
+ * The points column's width for [rows]: their widest points (or "…" while [loading]) at the points' size, so the
+ * points of all rows end at one edge and their land columns line up before them.
+ */
+@Composable
+private fun pointsColumnWidth(
+    rows: List<StandingUi>,
+    loading: Boolean,
+): Dp {
+    val measurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    val widest =
+        remember(rows, loading, density, measurer) {
+            val texts = if (loading) listOf(UNKNOWN_NUMBER) else rows.map { formatPoints(it.pointsTenths) }
+            texts.maxOfOrNull { measurer.measure(it, PointsStyle, maxLines = 1).size.width } ?: 0
+        }
+    return with(density) { widest.toDp() }
 }
 
 /** Stands for a number not known yet. */
 internal const val UNKNOWN_NUMBER = "…"
 
+private val PointsStyle = boardText(20.sp, FontWeight.W900)
+
 /**
- * Full points, for example "1,284" (the land under the name has its unit, so the big number is the points; read out
- * as "1,284 points"); "…" while not known yet (null).
+ * Full points, for example "1,284" (the land before it has its unit, so the big number is the points; read out as
+ * "1,284 points"), right-aligned in at least [minWidth]; "…" while not known yet (null).
  */
 @Composable
 private fun Points(
     points: Long?,
     modifier: Modifier = Modifier,
+    minWidth: Dp = 0.dp,
 ) {
     val colors = LocalGebitesColors.current
     val shown = points?.let(::formatPoints) ?: UNKNOWN_NUMBER
     val spoken = stringResource(R.string.points_spoken, shown)
     Text(
         shown,
-        modifier.semantics { contentDescription = spoken },
-        style = boardText(20.sp, FontWeight.W900),
+        modifier.widthIn(min = minWidth).semantics { contentDescription = spoken },
+        style = PointsStyle,
         color = colors.ink,
+        textAlign = TextAlign.End,
+        maxLines = 1,
+        softWrap = false,
     )
 }
 

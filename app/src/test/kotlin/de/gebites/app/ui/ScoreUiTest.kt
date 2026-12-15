@@ -36,6 +36,16 @@ class ScoreUiTest {
     }
 
     @Test
+    fun theLandColumnSaysHectaresAndLandmarks() {
+        assertEquals(LandColumnUi("1,003", 20L), landColumn(1_003.2 * 10_000.0, LANDMARK_M2))
+        assertEquals(LandColumnUi("12.5", null), landColumn(125_000.0, 0.0))
+        // No land: "–" in the column, also under what would read "0.00 ha"
+        assertEquals(LandColumnUi(null, null), landColumn(0.0, 0.0))
+        assertEquals(LandColumnUi(null, null), landColumn(10.0, 0.0))
+        assertEquals(LandColumnUi("200", 2 * LANDMARK_HA.toLong()), landColumn(2_000_000.0, 2 * LANDMARK_M2))
+    }
+
+    @Test
     fun emptyTimelineShowsMeWithZero() {
         val score = buildScoreUi(emptyList(), 1_796_000_000_000, "me", ::owner)
         assertEquals(

@@ -17,6 +17,7 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
 import java.util.Locale
+import kotlin.math.roundToLong
 
 /**
  * One leaderboard row as shown; [areaM2] is the land now (current season) or at season end (past season), [bonusM2]
@@ -86,6 +87,25 @@ data class ScoreUi(
     /** Last month while it is provisional (the first 48 hours of this one), else null. */
     val provisional: SeasonUi? get() = history.firstOrNull()?.takeIf { it.provisional }
 }
+
+/**
+ * A standings row's land column: [hectares] as shown ("1,003"; null without land, shown as "–") and the landmarks
+ * held as their bonus in hectares ([landmarkHa], "+20"; null without one).
+ */
+data class LandColumnUi(
+    val hectares: String?,
+    val landmarkHa: Long?,
+)
+
+/** The land column of a row with [areaM2] of land and [bonusM2] from landmarks. */
+fun landColumn(
+    areaM2: Double,
+    bonusM2: Double,
+): LandColumnUi =
+    LandColumnUi(
+        formatHa(areaM2).takeUnless { it == formatHa(0.0) },
+        (bonusM2 / M2_PER_HA).roundToLong().takeIf { it > 0 },
+    )
 
 /** The row of [playerId] in this season's standings, null when they have none. */
 fun standingOf(

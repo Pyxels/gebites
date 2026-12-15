@@ -447,6 +447,7 @@ class MainViewModel(
                 landmarksOpen = screens.nav.landmarks,
                 settingsOpen = screens.nav.settings,
                 devicesOpen = screens.nav.devices,
+                settingsAtGarmin = screens.nav.settingsAtGarmin,
                 howItWorksOpen = screens.nav.howItWorks,
                 howItWorksAt = screens.nav.howItWorksAt,
                 myRunsOpen = screens.nav.myRuns,

@@ -25,6 +25,22 @@ fun showsWelcome(
 val UiState.showsWelcome: Boolean
     get() = showsWelcome(homeReady, synced, everClaimed, territory.myAreaM2, pendingLand)
 
+/**
+ * Whether the map's Import button wears the primary look: I hold no land (shared land included) and no run waits to
+ * upload with land, once the runs and the land are loaded and a sync went through this session ([synced]), so it does
+ * not flash for a player whose land is on its way. Unlike [showsWelcome] also for a player who lost all their land.
+ */
+fun importInvites(
+    homeReady: Boolean,
+    synced: Boolean,
+    myAreaM2: Double,
+    pendingLand: List<MultiPolygon>,
+): Boolean = homeReady && synced && myAreaM2 <= 0.0 && pendingLand.all { it.isEmpty }
+
+/** [importInvites] for the state the map shows. */
+val UiState.importInvites: Boolean
+    get() = importInvites(homeReady, synced, territory.myAreaM2, pendingLand)
+
 /** Whether the claim log holds a claim of [meId] that was not deleted (a deleted run counts as never run). */
 fun everClaimed(
     claims: ClaimState,

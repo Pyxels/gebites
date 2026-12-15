@@ -10,7 +10,6 @@
         <item quantity="other">%1$s season, %2$d days left</item>
     </plurals>
     <string name="season_pill_spoken_last">%1$s season, last day</string>
-    <string name="your_land">your land</string>
     <string name="standings">Standings</string>
     <string name="standings_graph">Points this month per player. Touch to see everyone\'s points at that time.</string>
     <string name="back">Back</string>
@@ -18,7 +17,7 @@
     <string name="ha_unit">ha</string>
     <string name="points_spoken">%1$s points</string>
     <string name="how_points_work">How points work</string>
-    <string name="ha_with_landmarks">%1$s + %2$s</string>
+    <string name="landmark_bonus_short">+%1$s</string>
     <string name="ha_with_landmarks_spoken">%1$s plus %2$s ha from landmarks</string>
     <string name="standings_land_graph">Land this month per player, landmarks counted as 20 ha each. Touch to see everyone\'s land at that time.</string>
     <string name="graph_points">Points</string>
@@ -38,7 +37,6 @@
     <string name="season_final_since">Final since %1$s</string>
     <string name="season_not_scored">%1$s did not score in %2$s.</string>
     <string name="season_mine_folded">You: %1$s · %2$s</string>
-    <string name="no_land_yet">No land yet</string>
     <string name="no_land">No land</string>
     <string name="rank_none">–</string>
     <string name="rank_none_description">No rank yet</string>
@@ -184,6 +182,9 @@
     </plurals>
     <string name="color_picker_title">Your colour</string>
     <string name="standings_open">Open standings</string>
+    <string name="strip_show_land">Show land</string>
+    <string name="strip_card_spoken">%1$s, rank %2$d, %3$s points</string>
+    <string name="strip_card_spoken_unranked">%1$s, no rank yet, %2$s points</string>
     <string name="map_description">Map of everyone\'s land</string>
     <string name="error_color_change">Your colour could not be changed. Try again when online.</string>
     <string-array name="color_names">
@@ -240,6 +241,7 @@
     <string name="import_title">Import a run</string>
     <string name="import_gpx_title">GPX file</string>
     <string name="import_gpx_choose">Choose a GPX file</string>
+    <string name="import_connect_garmin">Connect Garmin</string>
     <string name="import_working">Importing…</string>
     <string name="health_title">Health Connect · last 7 days</string>
     <string name="health_checking">Looking for Health Connect…</string>

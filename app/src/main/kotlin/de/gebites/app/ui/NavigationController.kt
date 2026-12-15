@@ -44,6 +44,8 @@ data class NavState(
     val landmarks: Boolean = false,
     /** My devices, from the settings; Back returns there. */
     val devices: Boolean = false,
+    /** The settings opened at Garmin (from the Import screen's "Connect Garmin"). */
+    val settingsAtGarmin: Boolean = false,
     /** The season ("2026-11") whose recap is open over the map or the leaderboard; Back returns there. */
     val recap: String? = null,
     /** The recap the leaderboard was opened from (its standings, the recap over the map): Back returns there. */
@@ -215,8 +217,17 @@ class NavigationController(
         mutableState.update { it.copy(settings = true) }
     }
 
+    /**
+     * The settings at Garmin, from the Import screen's "Connect Garmin": Import closes (it would show over the
+     * settings), so Back from the settings returns to the map.
+     */
+    fun openGarminSettings() {
+        mutableState.update { it.copy(settings = true, settingsAtGarmin = true) }
+        hooks.closeImport()
+    }
+
     fun closeSettings() {
-        mutableState.update { it.copy(settings = false, devices = false) }
+        mutableState.update { it.copy(settings = false, devices = false, settingsAtGarmin = false) }
     }
 
     /** My devices, from the settings: Back returns there. */

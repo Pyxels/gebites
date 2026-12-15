@@ -93,8 +93,8 @@ private val ChangeRingWidth = 1.25.dp
 private val DotGap = (MergedDotRadius + ChangeDotHalo) * 2
 
 /**
- * The map in history: the standings strip at the time shown, that time's season and the History pill (selected, as
- * on the map) with [feedback] in feedback mode, the message, and the panel with the date, "Back to now" ("Close" at now), Play, the previous and next change and the time slider; a land story's card sits above the panel.
+ * The map in history: the standings strip at the time shown, that time's season with [feedback] in feedback mode, the
+ * message, and the panel with the date, "Back to now" ("Close" at now), Play, the previous and next change and the time slider; a land story's card sits above the panel.
  */
 @Composable
 fun HistoryScreen(
@@ -115,9 +115,7 @@ fun HistoryScreen(
         ) {
             StandingsStrip(history.strip, onOpen = null)
             PillRow(Modifier.align(Alignment.CenterHorizontally)) {
-                // Where they are on the map: History selected, a tap goes back to now
                 SeasonPill(history.season)
-                HistoryPill(enabled = true, onClick = actions.onBackToNow, selected = true)
                 feedback?.invoke()
             }
             ui.message?.let { MessageCard(it, Modifier.padding(top = 4.dp)) }

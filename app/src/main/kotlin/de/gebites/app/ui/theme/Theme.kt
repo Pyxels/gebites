@@ -144,7 +144,8 @@ val Nunito =
  */
 private val typography =
     Typography().run {
-        fun TextStyle.board(weight: FontWeight) = copy(fontFamily = Nunito, fontWeight = weight)
+        fun TextStyle.board(weight: FontWeight) =
+            copy(fontFamily = Nunito, fontWeight = weight, fontFeatureSettings = TABULAR_FIGURES)
         Typography(
             displayLarge = displayLarge.board(FontWeight.W900),
             displayMedium = displayMedium.board(FontWeight.W900),
@@ -164,14 +165,28 @@ private val typography =
         )
     }
 
-/** Nunito at [size] and [weight], for the Board's small labels and numbers. */
+/**
+ * Figures of one width, so numbers in a column (standings, the strip, run stats, the recap) line up digit under digit.
+ * The bundled Nunito's figures are of one width already; asked for all the same, so a font with proportional default
+ * figures keeps them aligned.
+ */
+const val TABULAR_FIGURES = "tnum"
+
+/** Nunito at [size] and [weight], for the Board's small labels and numbers; with [TABULAR_FIGURES]. */
 fun boardText(
     size: TextUnit,
     weight: FontWeight,
-): TextStyle = TextStyle(fontFamily = Nunito, fontWeight = weight, fontSize = size)
+): TextStyle =
+    TextStyle(fontFamily = Nunito, fontWeight = weight, fontSize = size, fontFeatureSettings = TABULAR_FIGURES)
 
 /** Big numbers and the Run button label. */
-val ButtonTextStyle = TextStyle(fontFamily = Nunito, fontWeight = FontWeight.W900, fontSize = 22.sp)
+val ButtonTextStyle =
+    TextStyle(
+        fontFamily = Nunito,
+        fontWeight = FontWeight.W900,
+        fontSize = 22.sp,
+        fontFeatureSettings = TABULAR_FIGURES,
+    )
 
 @Composable
 fun GebitesTheme(content: @Composable () -> Unit) {

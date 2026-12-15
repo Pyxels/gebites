@@ -335,13 +335,14 @@ fun BoardMap(
         }
     }
 
-    // Edge to edge: keep the attribution above the navigation bar, and above a card at the bottom so it never
-    // covers the card's corner
+    // Edge to edge: keep the attribution above the navigation bar, in the 26 dp gutter under the bottom bar and the
+    // map's cards (its 21 dp icon 4 dp up), or above a card ([cardSpace]) with a narrower gutter, never on a card
     val navigationBottom = WindowInsets.navigationBars.getBottom(density)
     val cardBottom = cardSpace?.let { with(density) { it.roundToPx() } }
     LaunchedEffect(map, navigationBottom, cardBottom) {
-        val margin = with(density) { 8.dp.roundToPx() }
-        map?.uiSettings?.setAttributionMargins(margin, 0, 0, maxOf(navigationBottom, cardBottom ?: 0) + margin)
+        val side = with(density) { 8.dp.roundToPx() }
+        val bottom = with(density) { (if (cardBottom == null) 4.dp else 8.dp).roundToPx() }
+        map?.uiSettings?.setAttributionMargins(side, 0, 0, maxOf(navigationBottom, cardBottom ?: 0) + bottom)
     }
 
     LaunchedEffect(style, state.track, state.trackSegmentStarts, state.recording) {

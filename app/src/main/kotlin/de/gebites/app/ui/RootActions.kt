@@ -40,6 +40,8 @@ class NavActions(
     val onOpenRecap: (String) -> Unit,
     val onCloseLeaderboard: () -> Unit,
     val onOpenSettings: () -> Unit,
+    /** "Connect Garmin" on the Import screen: the settings at Garmin. */
+    val onOpenGarminSettings: () -> Unit,
     val onCloseSettings: () -> Unit,
     val onOpenMyRuns: () -> Unit,
     val onCloseMyRuns: () -> Unit,
@@ -288,6 +290,10 @@ fun rootActions(
                 onCloseLeaderboard = nav::closeLeaderboard,
                 onOpenSettings = {
                     nav.openSettings()
+                    vm.garmin.refresh()
+                },
+                onOpenGarminSettings = {
+                    nav.openGarminSettings()
                     vm.garmin.refresh()
                 },
                 onCloseSettings = nav::closeSettings,

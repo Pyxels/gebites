@@ -390,6 +390,19 @@ class NavigationControllerTest {
         }
 
     @Test
+    fun connectGarminOpensTheSettingsAtGarminInPlaceOfImport() =
+        withNav { nav, history, calls ->
+            nav.openGarminSettings()
+            assertEquals(listOf("closeImport"), calls.calls)
+            assertEquals(Screen.Settings, screenOf(nav.state.value, history))
+            assertTrue(nav.state.value.settingsAtGarmin)
+            // Back returns to the map, and the settings open at the top next time
+            nav.back(Screen.Settings, landStory = false)
+            assertEquals(Screen.Map, screenOf(nav.state.value, history))
+            assertEquals(NavState(), nav.state.value)
+        }
+
+    @Test
     fun aLeaderboardRowOpensThePlayerOnTheMapAndBackLeavesIt() =
         withNav { nav, history, calls ->
             nav.openLeaderboard()

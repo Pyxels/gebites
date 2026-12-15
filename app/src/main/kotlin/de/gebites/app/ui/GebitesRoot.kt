@@ -355,9 +355,9 @@ fun GebitesRoot(
             onCentre = actions.propose.onMoved,
             onReachTarget = actions.propose.onTargetApplied,
             onHomeIdle = actions.landmarks.onMapIdle,
-            // The map's (i) stays clear of a card at the bottom
-            cardSpace =
-                detailCardSpace ?: summaryCardSpace ?: playerCardSpace ?: landmarkCardSpace ?: proposalCardSpace,
+            // The map's (i) sits in the gutter under the map's own cards; a run's detail and summary leave too little
+            // room under theirs, so it goes above them
+            cardSpace = detailCardSpace ?: summaryCardSpace,
         )
         // The screens only, so a feedback picture has them over the map's own picture; recorded while the mode is on
         Box(Modifier.fillMaxSize().then(if (feedbackOn) Modifier.captured(layer) else Modifier)) {
@@ -428,6 +428,7 @@ fun GebitesRoot(
                         onGarminAnyway = imports.onGarminAnyway,
                         onGarminAgain = imports.onGarminAgain,
                         onOpenRun = imports.onOpenRun,
+                        onConnectGarmin = nav.onOpenGarminSettings,
                     )
                 } else if (screen is Screen.OtherRunDetail) {
                     // Anew for each run (a tap on land opens another in its place), so its card is measured again
@@ -479,6 +480,7 @@ fun GebitesRoot(
                             onRemoveGarminKey = actions.garmin.onRemoveKey,
                             onDevices = actions.devices.onOpen,
                         ),
+                        atGarmin = ui.settingsAtGarmin,
                     )
                     garminKey?.let {
                         GarminKeyDialogView(
@@ -562,6 +564,7 @@ fun GebitesRoot(
                                 onCardSpace = { playerCardSpace = it },
                             ),
                         onOpenHistory = nav.onOpenHistory,
+                        onOpenPlayer = nav.onOpenPlayer,
                         onOpenSeason = nav.onOpenSeason,
                         onHowItWorks = nav.onOpenHowItWorks,
                         feedback = inlineFeedback,
