@@ -236,7 +236,16 @@ function Rows({
   owners: Owners;
   onOpen?: (playerId: string) => void;
 }) {
-  const [unfolded, setUnfolded] = useState<ReadonlySet<string>>(new Set());
+  // My row starts folded open, the others folded; a tap folds one open to show where its points come from
+  const myId = standings.rows.find((r) => resolveRow(owners, r).isMe)?.playerId;
+  const [unfolded, setUnfolded] = useState<ReadonlySet<string>>(() => new Set(myId ? [myId] : []));
+  // Once only: who I am may be known only after the first render
+  const seeded = useRef(!!myId);
+  useEffect(() => {
+    if (!myId || seeded.current) return;
+    seeded.current = true;
+    setUnfolded((was) => new Set([...was, myId]));
+  }, [myId]);
   if (!anyScore(standings)) return <p class="secondary">No land yet. Close a loop to start scoring.</p>;
   // The points end at one edge, so the land before them lines up too: as wide as the widest, a fold's chevron or its room
   const pointsWidth = `${Math.max(...standings.rows.map((r) => formatRowPoints(r).length))}ch`;
