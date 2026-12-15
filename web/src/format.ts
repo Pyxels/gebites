@@ -569,9 +569,9 @@ export function runSourceLine(
 const DELETE_WINDOW_MS = 7 * DAY_MS;
 
 /**
- * Whether and until when my run (taken at [acceptedAtMs]) can be deleted, as its detail says it: "Deletable until
- * Jan 26, 09:12" (its 7 days), "Deletable until Sat night, midnight" (its month becomes final first), or why not any
- * more. [deleteUntilMs] is the server's last moment (absent: worked out here). Null without [acceptedAtMs].
+ * Why my run (taken at [acceptedAtMs]) can no longer be deleted, as its detail says it: its month is final or its 7
+ * days are over. [deleteUntilMs] is the server's last moment (absent: worked out here). Null while it can be deleted
+ * (its Delete says so) and without [acceptedAtMs].
  */
 export function deletionLine(
   acceptedAtMs: number | undefined,
@@ -583,11 +583,7 @@ export function deletionLine(
   const finalAtMs = seasonEndMs(season) + FINAL_AFTER_MS;
   const byWindow = acceptedAtMs + DELETE_WINDOW_MS;
   const until = deleteUntilMs ?? Math.min(byWindow, finalAtMs - 1);
-  if (nowMs < until) {
-    return finalAtMs <= byWindow
-      ? `Deletable until ${formatFinalMoment(finalAtMs)}`
-      : `Deletable until ${formatRunTime(byWindow, nowMs)}`;
-  }
+  if (nowMs < until) return null;
   return nowMs >= finalAtMs
     ? `No longer deletable: ${formatMonth(season)} is final`
     : "No longer deletable: uploaded over 7 days ago";

@@ -241,11 +241,11 @@ describe("deleting a run", () => {
   // Jan 19, 2027, 09:12 in Berlin
   const up = Date.UTC(2027, 0, 19, 8, 12);
 
-  it("says until when it can be deleted, or why not", () => {
-    expect(deletionLine(up, undefined, up + 3_600_000)).toMatch(/^Deletable until Jan 26, \d\d:12$/);
+  it("says why it can no longer be deleted, and nothing while it can", () => {
+    expect(deletionLine(up, undefined, up + 3_600_000)).toBeNull();
     // Uploaded on Dec 31: December is final before its 7 days are over
     const dec31 = Date.UTC(2026, 11, 31, 9);
-    expect(deletionLine(dec31, undefined, dec31 + 3_600_000)).toBe("Deletable until Sat night, midnight");
+    expect(deletionLine(dec31, undefined, dec31 + 3_600_000)).toBeNull();
     expect(deletionLine(dec31, undefined, Date.UTC(2027, 0, 3))).toBe("No longer deletable: December is final");
     expect(deletionLine(up, undefined, up + 8 * 86_400_000)).toBe("No longer deletable: uploaded over 7 days ago");
     expect(deletionLine(undefined, undefined, up)).toBeNull();
