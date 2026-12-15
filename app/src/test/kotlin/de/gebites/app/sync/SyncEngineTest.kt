@@ -7,6 +7,7 @@ import de.gebites.app.feedback.FeedbackQueue
 import de.gebites.app.feedback.report
 import de.gebites.app.net.ApiError
 import de.gebites.app.net.GebitesApi
+import de.gebites.app.net.Tagged
 import de.gebites.app.notify.LandNotifier
 import de.gebites.app.run.ClaimLog
 import de.gebites.app.run.RunStore
@@ -32,6 +33,8 @@ import de.gebites.core.api.LandmarkProposal
 import de.gebites.core.api.LandmarkRefusals
 import de.gebites.core.api.LandmarkVoteDto
 import de.gebites.core.api.LinkEventDto
+import de.gebites.core.api.MyRunDto
+import de.gebites.core.api.MyViewDto
 import de.gebites.core.api.PairRequest
 import de.gebites.core.api.PlayerDto
 import de.gebites.core.api.RegisterRequest
@@ -256,6 +259,17 @@ private class FakeApi : GebitesApi {
         failPropose?.let { throw it }
         proposals += p
         return LandmarkDto(p.id, p.name, p.icon, p.lon, p.lat, "p1", 5_000)
+    }
+
+    /** The answer to [myView]: my runs, or an error (default 404, an older server); its ETag follows the list. */
+    var myRuns: Result<List<MyRunDto>> = Result.failure(ApiError.Http(404, "not_found"))
+    val myViewCalls = ArrayList<String?>()
+
+    override fun myView(etag: String?): Tagged<MyViewDto>? {
+        myViewCalls += etag
+        val runs = myRuns.getOrThrow()
+        val tag = "\"${runs.hashCode()}\""
+        return if (etag == tag) null else Tagged(tag, MyViewDto(runs))
     }
 
     override fun health() = Unit
@@ -3139,5 +3153,66 @@ class SyncEngineTest {
         )
         assertEquals(setOf(2L, 3L), held.retracted)
         assertTrue(held.territory.areaM2("p2") > 30_000)
+    }
+
+    private fun myRun(runId: String) =
+        MyRunDto(runId, 1, 1_000, 2_000, 3_000, false, 9.0, 9.0, emptyMap(), emptyList(), 0.0)
+
+    private fun serverRuns() = syncStore.state.value.serverRuns
+
+    private fun serverRunIds() = serverRuns()?.runs?.map { it.runId }
+
+    @Test
+    fun myRunsOnTheServerAreListedOnlyWhenTheLogHasRunsThisPhoneLacks() {
+        saveRun("here", 5_000)
+        api.claims = listOf(claimOf(1, runId = "here"))
+        api.myRuns = Result.success(listOf(myRun("here")))
+        engine.syncOnce()
+        // Every run of mine in the log is on this phone: nothing to ask for
+        assertEquals(emptyList(), api.myViewCalls)
+        assertNull(serverRuns())
+
+        api.claims = api.claims + claimOf(2, squareLoop(lat0 = 50.12), runId = "web")
+        api.myRuns = Result.success(listOf(myRun("web"), myRun("here")))
+        engine.syncOnce()
+        val tag = "\"${api.myRuns.getOrThrow().hashCode()}\""
+        assertEquals(listOf<String?>(null), api.myViewCalls)
+        assertEquals(listOf("web", "here"), serverRunIds())
+        assertEquals(tag, serverRuns()?.etag)
+
+        // The log did not move: not asked again; "My runs" opened: asked with the ETag, a 304 keeps the list
+        engine.syncOnce()
+        assertEquals(1, api.myViewCalls.size)
+        engine.refreshServerRuns()
+        engine.syncOnce()
+        assertEquals(listOf(null, tag), api.myViewCalls)
+        assertEquals(listOf("web", "here"), serverRunIds())
+
+        // Deleted on the web: the log moves
+        api.links = listOf(LinkEventDto(1, "retract", 2, null, "p1", 0))
+        api.myRuns = Result.success(listOf(myRun("here")))
+        engine.syncOnce()
+        // No run of mine left that this phone lacks: the list goes
+        assertEquals(2, api.myViewCalls.size)
+        assertNull(serverRuns())
+    }
+
+    @Test
+    fun anOlderServerWithoutMyRunsIsAskedOncePerLogChange() {
+        api.claims = listOf(claimOf(1, runId = "web"))
+        engine.syncOnce()
+        assertEquals(1, api.myViewCalls.size)
+        assertEquals(emptyList(), serverRunIds())
+        assertTrue(engine.status.value !is SyncStatus.Failed)
+        engine.syncOnce()
+        assertEquals(1, api.myViewCalls.size)
+
+        // Any other failure keeps the last list and never fails the sync
+        api.claims = api.claims + claimOf(2, squareLoop(lat0 = 50.12), runId = "web2")
+        api.myRuns = Result.failure(ApiError.Http(500, "http_500"))
+        engine.syncOnce()
+        assertEquals(2, api.myViewCalls.size)
+        assertEquals(emptyList(), serverRunIds())
+        assertTrue(engine.status.value !is SyncStatus.Failed)
     }
 }

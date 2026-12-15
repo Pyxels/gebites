@@ -487,6 +487,9 @@ class MainViewModel(
         sync.requestSync(full = true)
     }
 
+    /** "My runs" opened: a sync, which lists my runs on the server again (those this phone does not have show too). */
+    fun refreshServerRuns() = sync.refreshServerRuns()
+
     /** Changes this player's colour; a notice says so when the server did not take it. */
     fun changeColor(colorIndex: Int) {
         scope.launch {

@@ -32,14 +32,15 @@ import de.gebites.app.ui.theme.boardText
 private val RunCardShape = RoundedCornerShape(20.dp)
 
 /**
- * "My runs": the runs saved on this phone, newest first, each with its status and with whom it is shared. A tap on a
- * run opens its detail ([onOpen]), which also has Delete.
+ * "My runs": the runs saved on this phone and those of mine only on the server, newest first, each with its status and
+ * with whom it is shared. A tap on a run opens its detail ([onOpen]): my run's own, with Delete, or for a run only on
+ * the server the one of a run from a land story.
  */
 @Composable
 fun MyRunsScreen(
     state: MyRunsUi,
     onBack: () -> Unit,
-    onOpen: (String) -> Unit,
+    onOpen: (RunTarget) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalGebitesColors.current
@@ -66,7 +67,7 @@ fun MyRunsScreen(
                 }
             }
             items(state.runs, key = { it.runId }) { run ->
-                RunCard(run, onOpen = { onOpen(run.runId) })
+                RunCard(run, onOpen = { onOpen(run.target) })
             }
         }
     }
@@ -80,9 +81,14 @@ private fun RunCard(
 ) {
     val colors = LocalGebitesColors.current
     val source = sourceLabel(run.source)
+    val distanceM = run.distanceM
+    val claimM2 = run.claimM2
     val details =
-        run.claimM2?.let { stringResource(R.string.run_details_land, formatKm(run.distanceM), formatHa(it), source) }
-            ?: stringResource(R.string.run_details, formatKm(run.distanceM), source)
+        when {
+            distanceM == null -> stringResource(R.string.run_details_server, formatHa(claimM2 ?: 0.0), source)
+            claimM2 != null -> stringResource(R.string.run_details_land, formatKm(distanceM), formatHa(claimM2), source)
+            else -> stringResource(R.string.run_details, formatKm(distanceM), source)
+        }
     Row(
         modifier
             .fillMaxWidth()

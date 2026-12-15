@@ -433,6 +433,7 @@ class SyncEngine(
                 failed(uploads.failure)
             }
             // Last: what is fetched here is never what the sync is for
+            pullServerRuns(api, me.playerId)
             dropOldPoints(api, me.playerId)
             afterSyncQuietly()
         } catch (e: ApiError) {
@@ -454,6 +455,56 @@ class SyncEngine(
             if (mutableStatus.value == SyncStatus.Running) mutableStatus.value = SyncStatus.Idle
             // What this sync brought, also when it failed half way, is kept for the next start (it never throws)
             claimLog.saveSnapshot()
+        }
+    }
+
+    /**
+     * "My runs" opened: the next sync (asked for here) lists my runs on the server again, also when the claim log did
+     * not move since the last time (see [pullServerRuns]).
+     */
+    fun refreshServerRuns() {
+        serverRunsWanted.set(true)
+        requestSync()
+    }
+
+    private val serverRunsWanted = AtomicBoolean(false)
+
+    /**
+     * My runs as the server lists them, into [SyncData.serverRuns], for "My runs" to show those this phone does not
+     * have. Asked only while the claim log holds a claim of mine (not deleted) of such a run, and only when the log
+     * moved since the last time or [refreshServerRuns] asked; with the last answer's `ETag`, so an unchanged list costs
+     * a `304`. Without such a run the list is dropped. An older server (404) stores none until the log moves; any
+     * other failure keeps the last list and never fails the sync.
+     */
+    private fun pullServerRuns(
+        api: GebitesApi,
+        meId: String,
+    ) {
+        val wanted = serverRunsWanted.getAndSet(false)
+        val last = syncStore.state.value.serverRuns
+        try {
+            val state = claimLog.state.value
+            val onPhone = runStore.runs.value.mapTo(HashSet()) { it.id }
+            val elsewhere = state.claims.any { it.playerId == meId && it.runId !in onPhone && state.counts(it) }
+            if (!elsewhere) {
+                if (last != null) syncStore.update { it.copy(serverRuns = null) }
+                return
+            }
+            val seqs = "${claimLog.lastSeq}:${claimLog.lastLinkSeq}"
+            if (!wanted && last?.logSeqs == seqs) return
+            val next =
+                try {
+                    api.myView(last?.etag)?.let { ServerRuns(it.etag, seqs, it.body.runs) }
+                        ?: last?.copy(logSeqs = seqs)
+                } catch (e: ApiError.Http) {
+                    if (e.status != NOT_FOUND) throw e
+                    ServerRuns(logSeqs = seqs)
+                }
+            syncStore.update { it.copy(serverRuns = next) }
+        } catch (e: ApiError) {
+            warn("My runs on the server not fetched", e)
+        } catch (e: IOException) {
+            warn("My runs on the server not kept", e)
         }
     }
 

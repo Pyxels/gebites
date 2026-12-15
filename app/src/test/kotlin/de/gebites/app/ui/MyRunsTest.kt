@@ -8,6 +8,7 @@ import de.gebites.app.run.openSquare
 import de.gebites.app.run.rectClaim
 import de.gebites.app.run.squareLoop
 import de.gebites.app.run.squareResumedAway
+import de.gebites.app.sync.ServerRuns
 import de.gebites.app.sync.SyncData
 import de.gebites.app.sync.UploadFailure
 import de.gebites.app.sync.pending
@@ -18,6 +19,7 @@ import de.gebites.core.api.CloseRunResult
 import de.gebites.core.api.JoinRequestDto
 import de.gebites.core.api.JoinStatus
 import de.gebites.core.api.LinkEventDto
+import de.gebites.core.api.MyRunDto
 import de.gebites.core.api.PlayerDto
 import de.gebites.core.api.UploadResult
 import de.gebites.core.api.VersionDto
@@ -903,5 +905,87 @@ class MyRunsTest {
         assertFalse(MyRunsUi(rows, confirm = "plain").confirmClosed)
         assertFalse(MyRunsUi(rows, confirm = null).confirmClosed)
         assertFalse(MyRunsUi(rows, confirm = "gone").confirmClosed)
+    }
+
+    private fun listed(
+        runId: String,
+        startedAtMs: Long,
+        source: String? = null,
+        sharedWith: List<String> = emptyList(),
+    ) = MyRunDto(
+        runId,
+        0,
+        startedAtMs,
+        startedAtMs + 1_000,
+        startedAtMs,
+        imported = source != null,
+        claimM2 = 9.0,
+        gainedM2 = 9.0,
+        takenFrom = emptyMap(),
+        sharedWith = sharedWith,
+        sharedM2 = 0.0,
+        source = source,
+    )
+
+    @Test
+    fun runsOnlyOnTheServerJoinTheList() {
+        val claims =
+            state(
+                listOf(
+                    claimOf(1, squareLoop(lat0 = 50.10), playerId = "me", runId = "local"),
+                    claimOf(2, squareLoop(lat0 = 50.12), playerId = "me", runId = "web"),
+                    claimOf(3, squareLoop(lat0 = 50.14), playerId = "me", runId = "polar"),
+                    claimOf(4, squareLoop(lat0 = 50.16), playerId = "me", runId = "gone"),
+                    claimOf(5, squareLoop(lat0 = 50.18), playerId = "bob", runId = "bobs"),
+                ),
+                listOf(LinkEventDto(1, "retract", 4, null, "me", now)),
+            )
+        val data =
+            SyncData(
+                results = mapOf("local" to UploadResult("local", 1, claims.claimsBySeq.getValue(1), claimM2 = 1.0)),
+                serverRuns =
+                    ServerRuns(
+                        "\"t\"",
+                        "5:1",
+                        listOf(
+                            listed("local", now - DAY, "garmin"),
+                            listed("web", now - 2 * DAY, sharedWith = listOf("bob")),
+                            listed("polar", now - 3 * DAY, "polar"),
+                            // Deleted since the list came, and not in the log yet: neither shows
+                            listed("gone", now - 4 * DAY),
+                            listed("later", now - 5 * DAY),
+                            // Another player's run never shows, whatever a list says
+                            listed("bobs", now - 6 * DAY),
+                        ),
+                    ),
+            )
+        val rows = buildMyRuns(listOf(run("local", now - DAY)), data, claims, now, owners = owners)
+        assertEquals(listOf("local", "web", "polar"), rows.map { it.runId })
+        // The run on the phone wins: its own source, distance and Delete
+        rows[0].let {
+            assertEquals(RunSource.Recorded, it.source)
+            assertEquals(1_500.0, it.distanceM)
+            assertTrue(it.onPhone)
+            assertEquals(RunTarget.Mine("local"), it.target)
+        }
+        rows[1].let {
+            assertEquals(RunSource.OtherDevice, it.source)
+            assertNull(it.distanceM)
+            assertFalse(it.onPhone)
+            assertFalse(it.deletable)
+            assertEquals(RunStatus.Uploaded, it.status)
+            assertEquals(listOf("Bob"), it.sharedWith.map { o -> o.name })
+            // The land as replayed, not the list's number
+            assertEquals(claims.effects.getValue(2).claimM2, it.claimM2)
+            assertEquals(RunTarget.Other("web"), it.target)
+        }
+        assertEquals(RunSource.Polar, rows[2].source)
+        // Without me known, or without a list: only the runs on the phone
+        assertEquals(listOf("local"), buildMyRuns(listOf(run("local", now - DAY)), data, claims, now).map { it.runId })
+        assertEquals(
+            listOf("local"),
+            buildMyRuns(listOf(run("local", now - DAY)), data.copy(serverRuns = null), claims, now, owners = owners)
+                .map { it.runId },
+        )
     }
 }

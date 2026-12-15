@@ -5,6 +5,7 @@ import de.gebites.core.RunInfo
 import de.gebites.core.api.CloseRunResult
 import de.gebites.core.api.JoinRequestDto
 import de.gebites.core.api.LandmarkDto
+import de.gebites.core.api.MyRunDto
 import de.gebites.core.api.PlayerDto
 import de.gebites.core.api.UploadResult
 import de.gebites.core.api.VersionDto
@@ -60,6 +61,24 @@ data class SyncData(
      * in a new process waits too. A run leaves once it uploads, is refused for good or is deleted.
      */
     val uploadFailures: Map<String, UploadFailure> = emptyMap(),
+    /**
+     * My runs as the server last listed them (`GET /view/me`), for "My runs" to show those this phone does not have
+     * (from another device, or fetched by the server); null while there is nothing to ask for (see [ServerRuns]).
+     */
+    val serverRuns: ServerRuns? = null,
+)
+
+/**
+ * The server's last answer to `GET /view/me`: its [runs] (those that claimed land, deleted ones left out) with the
+ * [etag] it came with, asked for again with it. [logSeqs] is where the claim log stood when it was last asked (its
+ * last claim and link event, "seq:linkSeq"): a sync asks again only once that moved, or when "My runs" opens. An older
+ * server (404) leaves it without runs.
+ */
+@Serializable
+data class ServerRuns(
+    val etag: String? = null,
+    val logSeqs: String = "",
+    val runs: List<MyRunDto> = emptyList(),
 )
 
 /** The runs not yet uploaded: neither a result nor rejected. */

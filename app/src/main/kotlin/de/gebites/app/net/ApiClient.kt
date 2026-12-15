@@ -19,6 +19,7 @@ import de.gebites.core.api.LandmarkDto
 import de.gebites.core.api.LandmarkProposal
 import de.gebites.core.api.LandmarkVote
 import de.gebites.core.api.LinkEventDto
+import de.gebites.core.api.MyViewDto
 import de.gebites.core.api.PairRequest
 import de.gebites.core.api.PairingCodeDto
 import de.gebites.core.api.PlayerDto
@@ -163,7 +164,20 @@ interface GebitesApi {
      * (the default, so fakes need not have it).
      */
     fun garminPhone(holds: Boolean): GarminStateDto = throw ApiError.Http(404, "not_found")
+
+    /**
+     * My runs that claimed land, as the server has them (from every device and the server's own imports), asked with
+     * the [etag] of the last answer: null when the server answers that it still holds (`304`). An older server
+     * answers 404 (the default, so fakes need not have it).
+     */
+    fun myView(etag: String?): Tagged<MyViewDto>? = throw ApiError.Http(404, "not_found")
 }
+
+/** An answer [body] with the `ETag` the server sent along (null without one). */
+data class Tagged<T>(
+    val etag: String?,
+    val body: T,
+)
 
 /** Why a call failed: no answer ([Network]), or an error answer with its HTTP [Http.status] and API [Http.code]. */
 sealed class ApiError(
@@ -190,7 +204,7 @@ class ApiClient(
     private val token: String?,
 ) : GebitesApi {
     override fun health() {
-        val text = request("GET", "/health", null) { it }
+        val text = request("GET", "/health", null) { text, _ -> text }
         if (text.trim() != "ok") throw ApiError.Network(IOException("Not a gebites server"))
     }
 
@@ -291,6 +305,11 @@ class ApiClient(
     override fun runTrack(runId: String): RunTrackDto =
         call("GET", "/runs/${pathSegment(runId)}/track", null, RunTrackDto.serializer())
 
+    override fun myView(etag: String?): Tagged<MyViewDto>? =
+        request("GET", "/view/me", null, ifNoneMatch = etag, notModified = { null }) { text, tag ->
+            Tagged(tag, GebitesJson.decodeFromString(MyViewDto.serializer(), text))
+        }
+
     override fun sendFeedback(report: FeedbackUpload): FeedbackResult =
         call("POST", "/feedback", encode(FeedbackUpload.serializer(), report), FeedbackResult.serializer())
 
@@ -318,14 +337,19 @@ class ApiClient(
         path: String,
         body: ByteArray?,
         serializer: KSerializer<T>,
-    ): T = request(method, path, body) { GebitesJson.decodeFromString(serializer, it) }
+    ): T = request(method, path, body) { text, _ -> GebitesJson.decodeFromString(serializer, text) }
 
-    /** One request; [decode] turns the response text into the result. */
+    /**
+     * One request; [decode] turns the response text and its `ETag` into the result. With [ifNoneMatch] it is a
+     * conditional GET: a `304` answers [notModified].
+     */
     private fun <T> request(
         method: String,
         path: String,
         body: ByteArray?,
-        decode: (String) -> T,
+        ifNoneMatch: String? = null,
+        notModified: (() -> T)? = null,
+        decode: (text: String, etag: String?) -> T,
     ): T {
         try {
             val connection = URI("$baseUrl/api/v1$path").toURL().openConnection() as HttpURLConnection
@@ -336,6 +360,7 @@ class ApiClient(
                 connection.useCaches = false
                 connection.setRequestProperty("Accept", "application/json")
                 token?.let { connection.setRequestProperty("Authorization", "Bearer $it") }
+                ifNoneMatch?.let { connection.setRequestProperty("If-None-Match", it) }
                 if (body != null) {
                     connection.doOutput = true
                     connection.setRequestProperty("Content-Type", JSON)
@@ -348,8 +373,9 @@ class ApiClient(
                 ) {
                     throw ApiError.Http(status, errorCode(connection, status))
                 }
+                if (status == HttpURLConnection.HTTP_NOT_MODIFIED) notModified?.let { return it() }
                 val text = connection.inputStream.use { it.readBytes().decodeToString() }
-                return decode(text)
+                return decode(text, connection.getHeaderField("ETag"))
             } finally {
                 connection.disconnect()
             }

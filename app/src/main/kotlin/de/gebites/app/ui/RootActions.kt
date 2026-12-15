@@ -40,7 +40,8 @@ class NavActions(
     val onCloseSettings: () -> Unit,
     val onOpenMyRuns: () -> Unit,
     val onCloseMyRuns: () -> Unit,
-    val onOpenRun: (String) -> Unit,
+    /** A run of "My runs": its own detail, or for a run only on the server the one of a land story's run. */
+    val onOpenRun: (RunTarget) -> Unit,
     /** "Open run" in a land story: my run or another player's. */
     val onOpenStoryRun: (RunTarget) -> Unit,
     val onCloseRunDetail: () -> Unit,
@@ -281,9 +282,12 @@ fun rootActions(
                     vm.garmin.refresh()
                 },
                 onCloseSettings = nav::closeSettings,
-                onOpenMyRuns = nav::openMyRuns,
+                onOpenMyRuns = {
+                    nav.openMyRuns()
+                    vm.refreshServerRuns()
+                },
                 onCloseMyRuns = nav::closeMyRuns,
-                onOpenRun = { nav.openRunDetail(it) },
+                onOpenRun = nav::openRun,
                 onOpenStoryRun = nav::openRun,
                 onCloseRunDetail = nav::closeRunDetail,
                 onCloseRunToMap = nav::closeRunToMap,

@@ -10,6 +10,7 @@ import de.gebites.core.api.ColorUsageDto
 import de.gebites.core.api.DeviceDto
 import de.gebites.core.api.JoinProposal
 import de.gebites.core.api.LinkEventDto
+import de.gebites.core.api.MyRunDto
 import de.gebites.core.api.PairRequest
 import de.gebites.core.api.PairingCodeDto
 import de.gebites.core.api.PlayerDto
@@ -183,5 +184,46 @@ class ApiClientTest {
     fun closedPortIsNetworkError() {
         val port = ServerSocket(0).use { it.localPort }
         assertFailsWith<ApiError.Network> { ApiClient("http://127.0.0.1:$port", null).players() }
+    }
+
+    @Test
+    fun myViewIsAConditionalGet() {
+        val asked = ArrayList<String?>()
+        server.createContext("/api/v1/view/me") { exchange ->
+            val known = exchange.requestHeaders.getFirst("If-None-Match")
+            asked += known
+            exchange.responseHeaders.add("ETag", "\"v1\"")
+            if (known == "\"v1\"") {
+                exchange.sendResponseHeaders(304, -1)
+                exchange.close()
+                return@createContext
+            }
+            val run =
+                listOf(
+                    """"runId":"r1","seq":3,"startedAtMs":1,"endedAtMs":2,"acceptedAtMs":4,"imported":true""",
+                    """"claimM2":9.5,"gainedM2":9.5,"takenFrom":{},"sharedWith":["b"],"sharedM2":1.0""",
+                    """"source":"polar"""",
+                ).joinToString(",")
+            val bytes = """{"runs":[{$run}]}""".toByteArray()
+            exchange.sendResponseHeaders(200, bytes.size.toLong())
+            exchange.responseBody.use { it.write(bytes) }
+        }
+        server.start()
+        val first = ApiClient(url, "tok").myView(null)
+        assertEquals("\"v1\"", first?.etag)
+        assertEquals(
+            listOf(MyRunDto("r1", 3, 1, 2, 4, true, 9.5, 9.5, emptyMap(), listOf("b"), 1.0, source = "polar")),
+            first?.body?.runs,
+        )
+        assertEquals(null, ApiClient(url, "tok").myView("\"v1\""))
+        assertEquals(listOf(null, "\"v1\""), asked)
+    }
+
+    @Test
+    fun myViewOfAnOlderServerIsA404() {
+        respond("/view/me", 404, """{"code":"not_found"}""")
+        server.start()
+        val e = assertFailsWith<ApiError.Http> { ApiClient(url, "tok").myView(null) }
+        assertEquals(404, e.status)
     }
 }

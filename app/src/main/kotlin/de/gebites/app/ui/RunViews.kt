@@ -208,6 +208,8 @@ internal fun sourceLabel(source: RunSource): String =
             RunSource.Gpx -> R.string.run_source_gpx
             RunSource.HealthConnect -> R.string.run_source_health
             RunSource.Garmin -> R.string.run_source_garmin
+            RunSource.Polar -> R.string.run_source_polar
+            RunSource.OtherDevice -> R.string.run_source_other_device
         },
     )
 
