@@ -157,12 +157,13 @@ export interface RecapDto {
   podium: StandingDto[];
   /** My row; absent when I did not score. */
   mine?: StandingDto;
-  runsClaimed: number;
+  /** An older server leaves it out at 0. */
+  runsClaimed?: number;
   biggest?: BiggestClaimDto;
   /** The next aging step of my land now, absent without one within about 30 days. */
   nextAging?: AgingStepDto;
-  /** I joined before the season ended: it opens by itself once. */
-  existed: boolean;
+  /** I joined before the season ended: it opens by itself once. Read with `existed()`: absent means true. */
+  existed?: boolean;
 }
 
 /** `GET /api/v1/view/month-start`: the new month's card while last month is provisional (404 otherwise). */
@@ -172,7 +173,8 @@ export interface MonthStartDto {
   /** My row in last month's standings so far; absent when I did not score. */
   mine?: StandingDto;
   nextAging?: AgingStepDto;
-  existed: boolean;
+  /** I joined before last month ended: the card shows. Read with `existed()`: absent means true. */
+  existed?: boolean;
 }
 
 export interface VersionDto {

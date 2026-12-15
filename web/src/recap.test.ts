@@ -1,6 +1,18 @@
 import { describe, expect, it } from "vitest";
 import { formatDayTime, ordinal } from "./format";
-import { agingLine, isAfterSeen, monthAge, monthStartDue, recapDue, recapParts, winnerLine } from "./recap";
+import {
+  agingLine,
+  existed,
+  isAfterSeen,
+  monthAge,
+  monthStartDue,
+  monthStartText,
+  recapDue,
+  recapParts,
+  shownMonthStart,
+  winnerLine,
+} from "./recap";
+import type { MonthStartDto, RecapDto } from "./types";
 
 const BERLIN = "Europe/Berlin";
 /** Dec 1, 2026, 00:00 in Berlin */
@@ -19,6 +31,35 @@ const breakdown = {
   stealBonusTenths: 1_110,
   landmarksTenths: 4_760,
 };
+
+describe("whether I was in last month", () => {
+  it("reads a server's answer without the key as yes", () => {
+    // As the server sent it while the key was left out at its default
+    const start = JSON.parse('{"season":"2026-11","finalAtMs":1796252400000}') as MonthStartDto;
+    expect(existed(start)).toBe(true);
+    expect(shownMonthStart(start, "2026-11")).toBe(start);
+    const recap = JSON.parse('{"season":"2026-11","podium":[]}') as RecapDto;
+    expect(existed(recap)).toBe(true);
+    expect(existed({ ...recap, existed: true })).toBe(true);
+  });
+
+  it("shows no card to a player who joined after it ended, or for another month", () => {
+    const start = JSON.parse('{"season":"2026-11","finalAtMs":1796252400000,"existed":false}') as MonthStartDto;
+    expect(existed(start)).toBe(false);
+    expect(shownMonthStart(start, "2026-11")).toBeNull();
+    expect(shownMonthStart({ ...start, existed: true }, "2026-10")).toBeNull();
+    expect(shownMonthStart({ ...start, existed: true }, null)).toBeNull();
+    expect(shownMonthStart(null, "2026-11")).toBeNull();
+  });
+});
+
+describe("the new month's card", () => {
+  it("tells that my land stays mine only when I hold some", () => {
+    expect(monthStartText("January", true)).toContain("Your land stays yours");
+    expect(monthStartText("January", false)).not.toContain("Your land");
+    expect(monthStartText("January", false)).toContain("scoring for January right away");
+  });
+});
 
 describe("the recap", () => {
   it("opens by itself once last month is final, once", () => {

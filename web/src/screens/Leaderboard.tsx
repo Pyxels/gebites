@@ -1,4 +1,4 @@
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import { api, paths } from "../api";
 import { Icon, RankCircle, Screen } from "../components";
 import {
@@ -51,6 +51,19 @@ export function Leaderboard({
   const [past, setPast] = useState<StandingsDto[] | null>(null);
   const [open, setOpen] = useState<string | null>(opened ?? null);
   const [failed, setFailed] = useState(false);
+  // The season opened from its recap or the new month's card: expanded, and scrolled to once it shows
+  const openedRef = useRef<HTMLElement>(null);
+  const scrolledTo = useRef<string | null>(null);
+  useEffect(() => {
+    if (opened) setOpen(opened);
+    scrolledTo.current = null;
+  }, [opened]);
+  const openedShows = !!opened && !!past?.some((st) => st.season === opened);
+  useEffect(() => {
+    if (!opened || !openedShows || scrolledTo.current === opened) return;
+    scrolledTo.current = opened;
+    openedRef.current?.scrollIntoView?.({ block: "start" });
+  }, [opened, openedShows]);
 
   useEffect(() => {
     let cancelled = false;
@@ -107,7 +120,7 @@ export function Leaderboard({
         const provisional = (st.ended ?? st.final) && !st.final;
         const expanded = open === st.season;
         return (
-          <section key={st.season} class="card">
+          <section key={st.season} class="card" ref={st.season === opened ? openedRef : undefined}>
             <div class="season-head">
               <button class="season-row" aria-expanded={expanded} onClick={() => setOpen(expanded ? null : st.season)}>
                 <span class="grow">{formatSeason(s)}</span>

@@ -5,7 +5,7 @@ import { takePairLink } from "./device";
 import { needsInstallPage } from "./install";
 import { useEscape } from "./keys";
 import { PANEL_WIDTH, useWide } from "./layout";
-import { isAfterSeen, monthStartDue, recapDue } from "./recap";
+import { existed, isAfterSeen, monthStartDue, recapDue, shownMonthStart } from "./recap";
 import {
   loadBrowserOk,
   loadMonthStartSeen,
@@ -281,8 +281,9 @@ function Game({
     api.view<RecapDto>(paths.recap(due)).then(
       (recap) => {
         if (gone || !recap || stackRef.current.length > 1) return;
+        // Remembered either way: opened now, or never this player's to open by itself
         saveRecapSeen(due);
-        if (recap.existed) setStack([MAP, { kind: "recap", season: due }]);
+        if (existed(recap)) setStack([MAP, { kind: "recap", season: due }]);
       },
       () => {},
     );
@@ -295,7 +296,7 @@ function Game({
   const [monthStartSeen, setMonthStartSeen] = useState(loadMonthStartSeen);
   const startDue = monthStartDue(Date.now(), monthStartSeen);
   const { data: start } = useView<MonthStartDto>(startDue ? paths.monthStart() : null, world.version);
-  const monthStart = start && startDue && start.season === startDue && start.existed ? start : null;
+  const monthStart = shownMonthStart(start, startDue);
   const openStandings = (season: string) => setStack((st) => [...st, { kind: "leaderboard", season }]);
 
   const dragging = useFileDrop((file) => {
@@ -329,11 +330,12 @@ function Game({
             version={world.version}
             onClose={back}
             onOpenStandings={(season) => {
-              // From the leaderboard's month: back there, that month open; else the leaderboard over the map
+              // From the leaderboard's month: back there, that month open; else the leaderboard over the recap, so
+              // Back returns to it
               const under = stack[stack.length - 2];
               if (under?.kind === "leaderboard")
                 setStack((st) => [...st.slice(0, -2), { kind: "leaderboard", season }]);
-              else setStack([MAP, { kind: "leaderboard", season }]);
+              else setStack((st) => [...st, { kind: "leaderboard", season }]);
             }}
             onShowMyLand={() => {
               setIntent({ kind: "player", id: me.id });

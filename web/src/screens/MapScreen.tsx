@@ -445,7 +445,12 @@ export function MapScreen({
                 {incoming.length ? (
                   <JoinNotices requests={incoming} world={world} toast={toast} />
                 ) : monthStart ? (
-                  <MonthStartCard start={monthStart} onDone={onMonthStartDone} onOpenStandings={onOpenSeason} />
+                  <MonthStartCard
+                    start={monthStart}
+                    holdsLand={(render?.myAreaM2 ?? 0) > 0}
+                    onDone={onMonthStartDone}
+                    onOpenStandings={onOpenSeason}
+                  />
                 ) : mayAskPush && shouldAsk(push.state, pushAsked, (render?.myAreaM2 ?? 0) > 0) ? (
                   <PushAsk
                     push={push}

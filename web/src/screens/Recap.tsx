@@ -14,7 +14,7 @@ import {
   seasonOf,
 } from "../format";
 import type { Owner, Owners } from "../owners";
-import { agingLine, monthAge, recapParts, winnerLine } from "../recap";
+import { agingLine, monthAge, monthStartText, recapParts, winnerLine } from "../recap";
 import type { AgingStepDto, MonthStartDto, RecapDto, StandingDto } from "../types";
 import { useView } from "../view";
 
@@ -144,6 +144,7 @@ function MyPoints({ recap, mine, owners, now }: { recap: RecapDto; mine: Standin
   const split = mine.breakdown ? recapParts(mine.breakdown, tenths) : null;
   const total = split?.parts.reduce((sum, p) => sum + p.tenths, 0) ?? 0;
   const biggest = recap.biggest;
+  const runs = recap.runsClaimed ?? 0;
   const biggestBy = biggest ? owners.resolve(biggest.playerId) : null;
   return (
     <>
@@ -175,8 +176,8 @@ function MyPoints({ recap, mine, owners, now }: { recap: RecapDto; mine: Standin
           <span class="secondary small">land at month end</span>
         </div>
         <div class="card recap-tile">
-          <strong>{recap.runsClaimed}</strong>
-          <span class="secondary small">{recap.runsClaimed === 1 ? "run that claimed" : "runs that claimed"}</span>
+          <strong>{runs}</strong>
+          <span class="secondary small">{runs === 1 ? "run that claimed" : "runs that claimed"}</span>
         </div>
         {biggest && biggestBy ? (
           <div class="card recap-tile">
@@ -207,10 +208,13 @@ function AgingNote({ step, now }: { step: AgingStepDto; now: number }) {
  */
 export function MonthStartCard({
   start,
+  holdsLand,
   onDone,
   onOpenStandings,
 }: {
   start: MonthStartDto;
+  /** I hold land now: the card tells that it stays mine. */
+  holdsLand: boolean;
   onDone: () => void;
   onOpenStandings: (season: string) => void;
 }) {
@@ -224,7 +228,7 @@ export function MonthStartCard({
     <div class="notices">
       <div class="card notice-card" role="group" aria-label={`${current} has begun`}>
         <strong>{current} has begun</strong>
-        <p>Everyone starts at 0 points again. Your land stays yours and starts scoring for {current} right away.</p>
+        <p>{monthStartText(current, holdsLand)}</p>
         <p class="secondary small">
           <strong class="ink">
             {last} locks {formatDayTime(start.finalAtMs)}.

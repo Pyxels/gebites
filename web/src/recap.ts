@@ -41,6 +41,29 @@ export function monthStartDue(nowMs: number, seen: string | null): string | null
   return isAfterSeen(key, seen) ? key : null;
 }
 
+/**
+ * Whether I joined before the season of [view] (a recap or a new month's card) ended, so it is mine to see by itself.
+ * A server that leaves the key out (as it once did when it was true) means yes.
+ */
+export function existed(view: { existed?: boolean }): boolean {
+  return view.existed !== false;
+}
+
+/** The new month's card to show: [start] while it is of the season [due] ([monthStartDue]) and I was in it. */
+export function shownMonthStart<T extends { season: string; existed?: boolean }>(
+  start: T | null | undefined,
+  due: string | null,
+): T | null {
+  return start && due && start.season === due && existed(start) ? start : null;
+}
+
+/** What the new month's card says first ("January" the month begun); that my land stays mine only when I hold some. */
+export function monthStartText(month: string, holdsLand: boolean): string {
+  return holdsLand
+    ? `Everyone starts at 0 points again. Your land stays yours and starts scoring for ${month} right away.`
+    : `Everyone starts at 0 points again. The land stays where it is and starts scoring for ${month} right away.`;
+}
+
 /** "January is 2 days old" (the month of [nowMs], whole days since it began). */
 export function monthAge(nowMs: number): string {
   const s = seasonOf(nowMs);

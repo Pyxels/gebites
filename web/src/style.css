@@ -1808,8 +1808,10 @@ a:focus-visible {
   flex: 1;
 }
 
+/* Three steps side by side (a .card is a column): second, first (highest), third */
 .podium {
   display: flex;
+  flex-direction: row;
   align-items: flex-end;
   justify-content: center;
   gap: 8px;
