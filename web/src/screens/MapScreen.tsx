@@ -8,13 +8,15 @@ import {
   formatMonth,
   formatPointsCompact,
   formatRowPoints,
-  formatRunTime,
+  formatShortDay,
   joinNames,
   previousSeason,
   rankText,
+  seasonDaysSpoken,
   seasonEndMs,
   seasonKey,
   seasonOf,
+  seasonPill,
 } from "../format";
 import { provisionalPill } from "../recap";
 import { myPending, needsMyVote, pickRefusal, tooManyText, LANDMARK_HA, MAX_PENDING } from "../landmarks";
@@ -396,7 +398,7 @@ export function MapScreen({
             </svg>
           </div>
           <div class="top-area">
-            <p class="pill pick-hint">{refusal ?? "Move the map to put the pin on the spot."}</p>
+            <p class="pill pick-hint">{refusal ?? "Move the map to place the pin"}</p>
           </div>
           <div class="bottom-actions">
             <button class="secondary-button" onClick={() => setPicking(null)}>
@@ -430,9 +432,9 @@ export function MapScreen({
                 <button
                   class="pill season-pill"
                   onClick={onHowItWorks}
-                  aria-label={`${formatMonth(season)} season. How it works`}
+                  aria-label={`${formatMonth(season)} season, ${seasonDaysSpoken(season, nowMs)}. How it works`}
                 >
-                  {formatMonth(season)} season{" "}
+                  {seasonPill(season, nowMs)}{" "}
                   <span class="pill-help" aria-hidden="true">
                     ?
                   </span>
@@ -549,7 +551,7 @@ export function MapScreen({
           onProposed={(name) => {
             setPlacing(null);
             setPicking(null);
-            toast(`Proposed ${name}. Waiting for 2 approvals.`);
+            toast(`Proposed ${name}`);
             void world.refresh();
           }}
         />
@@ -643,8 +645,7 @@ function PushAsk({ push, onAnswered }: { push: Push; onAnswered: (toast: string 
       <div class="card notice-card" role="group" aria-label="Notifications">
         <div class="fact-row">
           <span class="grow">
-            <strong>Get told when someone takes your land?</strong>
-            <span class="secondary small">Also when someone runs with you or proposes a landmark.</span>
+            <strong>Notify me when my land is taken?</strong>
           </span>
         </div>
         {push.error ? (
@@ -763,7 +764,7 @@ function BottomBar({
   );
 }
 
-/** A landmark's card: icon, name, who proposed it, who holds it since when, the bonus. */
+/** A landmark's card: icon, name, who holds it since when, the bonus as a green chip. */
 function LandmarkCard({
   id,
   world,
@@ -779,7 +780,6 @@ function LandmarkCard({
   if (!l) return null;
   const holder = world.view?.holders.find((h) => h.landmarkId === id);
   const group = holder ? world.owners.group(holder.owners) : null;
-  const proposer = world.owners.resolve(l.proposedBy);
   return (
     <div class="card map-card">
       <div class="card-head">
@@ -791,13 +791,14 @@ function LandmarkCard({
           <Icon name="close" size={22} />
         </button>
       </div>
-      <p class="secondary">Proposed by {proposer.name}</p>
-      <p>
-        {group && holder
-          ? `Held by ${joinNames(group.members.map((m) => m.name))} since ${formatRunTime(holder.sinceMs)}`
-          : "Nobody holds it yet"}
-      </p>
-      <p class="secondary">+{LANDMARK_HA} ha while held</p>
+      <div class="chip-row">
+        <span class={group && holder ? "holder-line" : "secondary"}>
+          {group && holder
+            ? `${joinNames(group.members.map((m) => m.name))} · since ${formatShortDay(holder.sinceMs)}`
+            : "Nobody yet"}
+        </span>
+        <span class="effect-chip effect-bonus">+{LANDMARK_HA} ha</span>
+      </div>
       <div class="card-actions">
         <button class="text-button" onClick={onPropose}>
           Propose a landmark

@@ -10,7 +10,8 @@ import {
   isAfterSeen,
   isNewcomerStart,
   monthStartDue,
-  monthStartFinal,
+  agingChip,
+  monthStartChips,
   monthStartText,
   podiumColumns,
   provisionalNote,
@@ -66,20 +67,19 @@ describe("whether I was in last month", () => {
 
 describe("the new month's card", () => {
   it("tells that my land stays mine only when I hold some", () => {
-    expect(monthStartText("January", true)).toContain("Your land stays yours");
-    expect(monthStartText("January", false)).not.toContain("Your land");
-    expect(monthStartText("January", false)).toContain("scores for January right away");
-    expect(monthStartText("January", true)).toMatch(/^A new season: everyone starts at 0 points again\./);
+    expect(monthStartText(true)).toBe("Points are back to 0. Your land stays and keeps scoring.");
+    expect(monthStartText(false)).toBe("Points are back to 0. Land stays and keeps scoring.");
   });
 
-  it("says when last month is final, my place so far and what can still change it", () => {
+  it("shows when last month is final and my place so far as chips", () => {
     // Fri, Jan 1, 2027, 15:00 in Berlin; December is final on Sun, Jan 3, 00:00
     const now = Date.UTC(2027, 0, 1, 14);
-    const final = monthStartFinal("December", Date.UTC(2027, 0, 2, 23), now, { rank: 1, tenths: 225_620 });
-    expect(final.lead).toBe("December is final in 33 hours (Sat night, midnight).");
-    expect(final.mine).toBe("You are 1st with 22,562 points so far.");
-    expect(final.rest).toBe("Until then, deleting a run or changing who ran together can still change the result.");
-    expect(monthStartFinal("December", Date.UTC(2027, 0, 2, 23), now, null).mine).toBeNull();
+    const dec = { year: 2026, month: 12 };
+    const chips = monthStartChips(dec, Date.UTC(2027, 0, 2, 23), now, { rank: 1, tenths: 225_620 });
+    expect(chips.final).toBe("December final in 33 h");
+    expect(chips.mine).toBe("You 1st · 22,562");
+    expect(chips.mineSpoken).toBe("You are 1st with 22,562 points so far");
+    expect(monthStartChips(dec, Date.UTC(2027, 0, 2, 23), now, null).mine).toBeNull();
   });
 
   it("is one card on how to start for a player without land or points last month", () => {
@@ -93,7 +93,7 @@ describe("the new month's card", () => {
     const now = Date.UTC(2027, 0, 1, 14);
     expect(provisionalPill({ year: 2026, month: 12 }, now)).toBe("December final in 33 h");
     expect(provisionalNote({ year: 2026, month: 12 }, now)).toBe(
-      "Provisional until Sat night, midnight (33 h left): deleting a run or changing who ran together can still change it.",
+      "Provisional for 33 h: deleting a run or a dispute can still change it.",
     );
   });
 });
@@ -156,12 +156,12 @@ describe("the recap of a player who did not score", () => {
     const early = recapInvite(Date.UTC(2027, 0, 3, 9));
     expect(early.title).toBe("January is wide open");
     expect(early.body).toBe(
-      "Everyone started again at 0 points, and old land earns less the longer nobody runs it again. One closed loop puts you on the board.",
+      "Everyone started again at 0, and old land earns less. One closed loop puts you on the board.",
     );
     expect(recapInvite(Date.UTC(2027, 0, 7, 22)).body).toMatch(/^Everyone started again/);
     // Jan 8: day 8
     expect(recapInvite(Date.UTC(2027, 0, 8, 9)).body).toBe(
-      "23 days of January left. One closed loop puts you on the board, and the land keeps scoring in February.",
+      "23 days of January left. One loop puts you on the board; its land keeps scoring in February.",
     );
     expect(recapInvite(Date.UTC(2027, 0, 30, 9)).body).toMatch(/^1 day of January left\./);
     expect(recapInvite(Date.UTC(2027, 0, 31, 9)).body).toMatch(/^January ends today\./);
@@ -223,7 +223,7 @@ describe("past months in the standings", () => {
   });
 
   it("adds my place under the winner when folded", () => {
-    expect(foldedMine(row("me", 3, 40_840))).toBe("You: 3rd · 4,084 pts");
+    expect(foldedMine(row("me", 3, 40_840))).toBe("You: 3rd · 4,084");
     expect(foldedMine(row("me", 1, 40_840))).toBeNull();
     expect(foldedMine(undefined)).toBeNull();
   });
@@ -270,6 +270,7 @@ describe("the recap", () => {
       lead: "115 ha of your land drop to 50 % on Feb 6.",
       rest: "Run a loop around them again to get back to full points.",
     });
+    expect(agingChip(step, DEC, BERLIN)).toBe("115 ha → 75 % on Jan 7");
     expect(winnerLine("Ann", false, "2026-12", 225_620)).toBe("Ann won December with 22,562 points");
     expect(winnerLine("You", true, "2026-12", 10)).toBe("You won December with 1 point");
   });

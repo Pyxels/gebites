@@ -162,7 +162,7 @@ export function canImportAgain(a: FetchedRow, nowMs: number = Date.now()): boole
 
 /** The words for a failed call of a Garmin route: every code of `GarminErrors`, 503, no answer. */
 export function garminErrorText(e: unknown): string {
-  if (!(e instanceof ApiError) || e.network) return "No answer from the server. Try again when you are online.";
+  if (!(e instanceof ApiError) || e.network) return "No connection. Try again later.";
   switch (e.code) {
     case GarminErrors.OFF:
       return "This server does not fetch Garmin runs.";
@@ -171,7 +171,7 @@ export function garminErrorText(e: unknown): string {
     case GarminErrors.ON_SERVER:
       return "Your Garmin key is on the server.";
     case GarminErrors.TERMS:
-      return "Read both notices and tick the box first.";
+      return "Read the terms and tick the box first.";
     case GarminErrors.BAD_KEY:
       return "That doesn't look like a key";
     case GarminErrors.KEY_REJECTED:
@@ -195,9 +195,7 @@ export function garminErrorText(e: unknown): string {
     case "unavailable":
       return "The server is restarting. Try again in a moment.";
     default:
-      return e.status >= 500
-        ? "No answer from the server. Try again when you are online."
-        : "That did not work. Try again in a moment.";
+      return e.status >= 500 ? "No connection. Try again later." : "That did not work. Try again in a moment.";
   }
 }
 

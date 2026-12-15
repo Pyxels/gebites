@@ -22,12 +22,10 @@ export function MyRuns({
   const runs = [...(data?.runs ?? [])].sort((a, b) => b.startedAtMs - a.startedAtMs);
   return (
     <Screen title="My runs" onBack={onBack}>
-      <p class="secondary">Open a run to see it on the map.</p>
-      <p class="secondary small">Runs without a loop are only on the device that recorded them.</p>
       {!data ? (
         <p class="secondary">{error ? "Your runs could not be loaded." : "Loading…"}</p>
       ) : runs.length === 0 ? (
-        <p class="secondary">No runs with land yet.</p>
+        <p class="secondary">No runs with land yet. Runs without a loop are only on the device that recorded them.</p>
       ) : (
         runs.map((r) => {
           const land = r.claimM2 + (r.closedM2 ?? 0);

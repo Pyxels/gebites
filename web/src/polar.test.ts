@@ -118,13 +118,11 @@ describe("the errors of the Polar routes", () => {
   });
 
   it("says when the server did not answer", () => {
-    expect(polarErrorText(new ApiError(0, "network", ""))).toBe(
-      "No answer from the server. Try again when you are online.",
-    );
+    expect(polarErrorText(new ApiError(0, "network", ""))).toBe("No connection. Try again later.");
     expect(polarErrorText(new ApiError(503, "unavailable", ""))).toBe(
       "The server is restarting. Try again in a moment.",
     );
-    expect(polarErrorText(new Error("boom"))).toBe("No answer from the server. Try again when you are online.");
+    expect(polarErrorText(new Error("boom"))).toBe("No connection. Try again later.");
   });
 });
 

@@ -27,7 +27,9 @@ import {
   previousSeason,
   runSourceText,
   seasonEndMs,
-  seasonEndsIn,
+  seasonDaysChip,
+  seasonDaysSpoken,
+  seasonPill,
   seasonKey,
   seasonOf,
   seasonStartMs,
@@ -133,10 +135,10 @@ describe("dates", () => {
   });
 
   it("says the time left of a proposal", () => {
-    expect(timeLeft(at + 3.5 * 86_400_000, at)).toBe("4 days left");
-    expect(timeLeft(at + 86_400_000, at)).toBe("1 day left");
-    expect(timeLeft(at + 5 * 3_600_000 - 1, at)).toBe("5 hours left");
-    expect(timeLeft(at, at)).toBe("1 hour left");
+    expect(timeLeft(at + 3.5 * 86_400_000, at)).toBe("4 d left");
+    expect(timeLeft(at + 86_400_000, at)).toBe("1 d left");
+    expect(timeLeft(at + 5 * 3_600_000 - 1, at)).toBe("5 h left");
+    expect(timeLeft(at, at)).toBe("1 h left");
     expect(approvals(1, 2)).toBe("1 of 2 approvals");
   });
 });
@@ -160,9 +162,13 @@ describe("seasons", () => {
 
   it("count the days to the end", () => {
     const dec = { year: 2026, month: 12 };
-    expect(seasonEndsIn(dec, Date.UTC(2026, 11, 31, 12))).toBe("Ends today");
-    expect(seasonEndsIn(dec, Date.UTC(2026, 11, 30, 12))).toBe("Ends in 1 day");
-    expect(seasonEndsIn(dec, Date.UTC(2026, 11, 14, 12))).toBe("Ends in 17 days");
+    expect(seasonDaysChip(dec, Date.UTC(2026, 11, 31, 12))).toBe("Last day");
+    expect(seasonDaysChip(dec, Date.UTC(2026, 11, 30, 12))).toBe("1 d left");
+    expect(seasonDaysChip(dec, Date.UTC(2026, 11, 14, 12))).toBe("17 d left");
+    expect(seasonDaysSpoken(dec, Date.UTC(2026, 11, 14, 12))).toBe("17 days left");
+    expect(seasonDaysSpoken(dec, Date.UTC(2026, 11, 30, 12))).toBe("1 day left");
+    expect(seasonPill(dec, Date.UTC(2026, 11, 14, 12))).toBe("December · 17 d");
+    expect(seasonPill(dec, Date.UTC(2026, 11, 31, 12))).toBe("December · last day");
   });
 });
 
@@ -234,23 +240,21 @@ describe("deleting a run", () => {
   const up = Date.UTC(2027, 0, 19, 8, 12);
 
   it("says until when it can be deleted, or why not", () => {
-    expect(deletionLine(up, undefined, up + 3_600_000)).toMatch(/^Can be deleted until Jan 26, \d\d:12\.$/);
+    expect(deletionLine(up, undefined, up + 3_600_000)).toMatch(/^Deletable until Jan 26, \d\d:12$/);
     // Uploaded on Dec 31: December is final before its 7 days are over
     const dec31 = Date.UTC(2026, 11, 31, 9);
-    expect(deletionLine(dec31, undefined, dec31 + 3_600_000)).toBe("Can be deleted until Sat night, midnight.");
-    expect(deletionLine(dec31, undefined, Date.UTC(2027, 0, 3))).toBe("Can no longer be deleted: December is final.");
-    expect(deletionLine(up, undefined, up + 8 * 86_400_000)).toBe(
-      "Can no longer be deleted: it was uploaded more than 7 days ago.",
-    );
+    expect(deletionLine(dec31, undefined, dec31 + 3_600_000)).toBe("Deletable until Sat night, midnight");
+    expect(deletionLine(dec31, undefined, Date.UTC(2027, 0, 3))).toBe("No longer deletable: December is final");
+    expect(deletionLine(up, undefined, up + 8 * 86_400_000)).toBe("No longer deletable: uploaded over 7 days ago");
     expect(deletionLine(undefined, undefined, up)).toBeNull();
   });
 
   it("asks with what deleting does to this run", () => {
     expect(deleteRunText(202_000, false, false)).toBe(
-      "Its 20.2 ha go back to whoever held them before, and everyone's points are counted again as if the run never happened. This can't be undone.",
+      "Its 20.2 ha go back to whoever held them before; points are counted again. This can't be undone.",
     );
     expect(deleteRunText(202_000, true, true)).toBe(
-      "Its 20.2 ha go back to whoever held them before, and everyone's points are counted again as if the run never happened. A loop closed by hand goes too. The same file only comes back if you import it again by hand. This can't be undone.",
+      "Its 20.2 ha go back to whoever held them before; points are counted again. A loop closed by hand goes too. An import comes back only if you import it again. This can't be undone.",
     );
     expect(deleteRunText(0, false, true)).toBe("It goes as if it never happened. This can't be undone.");
   });

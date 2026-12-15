@@ -39,14 +39,14 @@ export function gpxRefusalText(code: string): string {
 /** The text for a failed call of the import: a refused upload (RunRefusals), too large, or no answer. */
 export function importErrorText(e: unknown, reading = false): string {
   if (!(e instanceof ApiError) || e.network || e.status >= 500) {
-    return "No answer from the server. Try again when you are online.";
+    return "No connection. Try again later.";
   }
   if (reading && e.status === 413) return "That file is too large";
   switch (e.code) {
     case "stale_import":
       return "This run ended more than 7 days ago, so it can't claim land.";
     case "bad_run":
-      return "The server found this run implausible (odd times or places, more than about 100 km across, or land too complex), so it can't claim land.";
+      return "The server found this run implausible, so it claims no land.";
     case "too_large":
       return "This run is too large for the server, so it can't claim land.";
     case "run_conflict":
@@ -182,15 +182,11 @@ export function ImportScreen({
 
   return (
     <Screen title="Import a run" onBack={onBack}>
-      <p class="secondary">Runs that ended in the last 7 days claim land once uploaded.</p>
       <section class="card import-card">
         <h2>
           <Icon name="file" size={22} /> GPX file
         </h2>
-        <p class="secondary">
-          Export the run as a GPX file from your watch or running app, then pick it here (from Files, for example).
-        </p>
-        <p class="secondary drop-hint">On a computer you can also drop the file anywhere on this window.</p>
+        <p class="secondary">Export a GPX from your watch or running app.</p>
         <input
           ref={input}
           type="file"
@@ -222,9 +218,12 @@ export function ImportScreen({
             </div>
           </div>
         ) : (
-          <button class="primary-button" disabled={step.kind === "working"} onClick={() => input.current?.click()}>
-            {step.kind === "working" ? "Importing…" : "Choose a GPX file"}
-          </button>
+          <div class="drop-zone">
+            <button class="primary-button" disabled={step.kind === "working"} onClick={() => input.current?.click()}>
+              {step.kind === "working" ? "Importing…" : "Choose a GPX file"}
+            </button>
+            <span class="drop-label secondary small">or drop it here</span>
+          </div>
         )}
         {step.kind === "choose" && step.error ? (
           <p class="field-error" role="alert">
@@ -342,7 +341,6 @@ function RunSummary({
               <span class="grow">{joinNames(shared.map((id) => owners.resolve(id).name))}</span>
               <strong>{formatHa(result.sharedM2 ?? 0)} ha</strong>
             </p>
-            <p class="secondary">{formatHa(result.sharedM2 ?? 0)} ha is yours together</p>
           </>
         ) : null}
         {claimed ? (

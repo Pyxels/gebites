@@ -86,7 +86,7 @@ export function polarRowTitle(e: PolarExerciseDto, nowMs: number = Date.now(), t
 
 /** The words for a failed call of a Polar route: every code of `PolarErrors` a player can meet, 503, no answer. */
 export function polarErrorText(e: unknown): string {
-  if (!(e instanceof ApiError) || e.network) return "No answer from the server. Try again when you are online.";
+  if (!(e instanceof ApiError) || e.network) return "No connection. Try again later.";
   switch (e.code) {
     case PolarErrors.OFF:
       return "This server does not fetch Polar runs.";
@@ -111,9 +111,7 @@ export function polarErrorText(e: unknown): string {
     case "unavailable":
       return "The server is restarting. Try again in a moment.";
     default:
-      return e.status >= 500
-        ? "No answer from the server. Try again when you are online."
-        : "That did not work. Try again in a moment.";
+      return e.status >= 500 ? "No connection. Try again later." : "That did not work. Try again in a moment.";
   }
 }
 

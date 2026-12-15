@@ -247,7 +247,7 @@ export function pushErrorText(e: unknown): string {
     return "The server refused this browser's notifications. Try again later.";
   }
   if (e instanceof ApiError && !e.network && e.status < 500) return "That did not work. Try again in a moment.";
-  if (e instanceof ApiError) return "No answer from the server. Try again when you are online.";
+  if (e instanceof ApiError) return "No connection. Try again later.";
   return "This browser would not turn notifications on. Try again in a moment.";
 }
 

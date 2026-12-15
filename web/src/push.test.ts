@@ -364,7 +364,7 @@ describe("taking the target from the address", () => {
 
 describe("error words", () => {
   it("never shows a code", () => {
-    expect(pushErrorText(new ApiError(0, "network", ""))).toMatch(/online/);
+    expect(pushErrorText(new ApiError(0, "network", ""))).toMatch(/No connection/);
     expect(pushErrorText(new ApiError(404, "push_off", ""))).toMatch(/does not send/);
     expect(pushErrorText(new ApiError(400, "bad_subscription", ""))).toMatch(/refused/);
     expect(pushErrorText(new DOMException("denied", "NotAllowedError"))).toMatch(/browser/);

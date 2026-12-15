@@ -13,7 +13,8 @@ import {
   previousSeason,
   rankText,
   seasonEndMs,
-  seasonEndsIn,
+  seasonDaysChip,
+  seasonDaysSpoken,
   seasonKey,
   seasonOf,
 } from "../format";
@@ -38,6 +39,7 @@ export function Leaderboard({
   onOpenSettings,
   onOpenPlayer,
   onOpenRecap,
+  onHowPoints,
 }: {
   current: StandingsDto | null;
   /** A past season ("2026-11") open from the start: from its recap or the new month's card. */
@@ -49,6 +51,8 @@ export function Leaderboard({
   onOpenPlayer: (playerId: string) => void;
   /** Recap on a final month: its recap sheet. */
   onOpenRecap?: (season: string) => void;
+  /** The (i) beside the month: "How it works" at points and seasons. */
+  onHowPoints?: () => void;
 }) {
   const [past, setPast] = useState<StandingsDto[] | null>(null);
   const [open, setOpen] = useState<string | null>(opened ?? null);
@@ -100,13 +104,17 @@ export function Leaderboard({
       }
     >
       <section class="card">
-        <h2>{formatSeason(season)}</h2>
-        <p class="secondary">{seasonEndsIn(season, now)}</p>
-        <p class="secondary small">
-          1 point per hectare per day, counted every minute. Land earns less as it ages; shared land and taking land
-          earn bonuses. Each month is a season: points start again at 0, land stays.
-          {current?.rows.some((r) => r.breakdown) ? " Tap a row to see where its points come from." : ""}
-        </p>
+        <div class="season-title">
+          <h2>{formatSeason(season)}</h2>
+          <span class="info-chip" aria-label={seasonDaysSpoken(season, now)}>
+            {seasonDaysChip(season, now)}
+          </span>
+          {onHowPoints ? (
+            <button class="icon-button info-button" onClick={onHowPoints} aria-label="How points work">
+              <Icon name="help" size={22} />
+            </button>
+          ) : null}
+        </div>
         <SeasonGraph version={current} owners={owners} />
         {current ? (
           <Rows standings={current} owners={owners} onOpen={onOpenPlayer} />
@@ -114,8 +122,7 @@ export function Leaderboard({
           <p class="secondary">Loading…</p>
         )}
       </section>
-      <h2 class="section-heading">Past seasons</h2>
-      {past?.length === 0 && !failed ? <p class="secondary">Finished months show up here.</p> : null}
+      {past?.length ? <h2 class="section-heading">Past seasons</h2> : null}
       {failed && !past?.length ? <p class="secondary">The past months could not be loaded.</p> : null}
       {past?.map((st) => {
         const s = parseSeason(st.season)!;
@@ -172,8 +179,8 @@ export function Leaderboard({
                 <span class="standing-row">
                   <RankCircle rank={winner.rank} owner={resolveRow(owners, winner)} />
                   <span class="grow standing-name">{resolveRow(owners, winner).name}</span>
-                  <span class="standing-points">
-                    {formatRowPoints(winner)} <small>pts</small>
+                  <span class="standing-points" aria-label={`${formatRowPoints(winner)} points`}>
+                    {formatRowPoints(winner)}
                   </span>
                 </span>
                 {mineLine ? <span class="secondary small">{mineLine}</span> : null}
@@ -244,8 +251,8 @@ function Rows({
         const owner = resolveRow(owners, r);
         const open = unfolded.has(r.playerId);
         const points = (
-          <span class="standing-points">
-            {formatRowPoints(r)} <small>pts</small>
+          <span class="standing-points" aria-label={`${formatRowPoints(r)} points`}>
+            {formatRowPoints(r)}
           </span>
         );
         return (
@@ -274,6 +281,9 @@ function Rows({
                   onClick={() => toggle(r.playerId)}
                 >
                   {points}
+                  <span class={`fold-chevron${open ? " fold-open" : ""}`} aria-hidden="true">
+                    <Icon name="chevron_down" size={18} />
+                  </span>
                 </button>
               ) : (
                 points

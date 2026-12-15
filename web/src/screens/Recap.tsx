@@ -16,12 +16,13 @@ import {
 } from "../format";
 import type { Owner, Owners } from "../owners";
 import {
+  agingChip,
   agingLine,
   agingShowable,
   biggestLabel,
   isNewcomerStart,
   MONTH_START_NEWCOMER,
-  monthStartFinal,
+  monthStartChips,
   monthStartText,
   podiumColumns,
   recapHeadline,
@@ -271,29 +272,16 @@ function MyPoints({ recap, mine, owners, now }: { recap: RecapDto; mine: Standin
  * The next aging step of my land, in the aging amber; with its shape known a button that shows that land on the map
  * ([onShow]).
  */
-function AgingNote({
-  step,
-  now,
-  onShow,
-  compact = false,
-}: {
-  step: AgingStepDto;
-  now: number;
-  onShow: (step: AgingStepDto) => void;
-  compact?: boolean;
-}) {
+function AgingNote({ step, now, onShow }: { step: AgingStepDto; now: number; onShow: (step: AgingStepDto) => void }) {
   const line = agingLine(step, now);
   const text = (
-    <>
-      {compact ? <Icon name="hourglass" size={16} /> : null}
-      <span>
-        <strong>{line.lead}</strong> {line.rest}
-      </span>
-    </>
+    <span>
+      <strong>{line.lead}</strong> {line.rest}
+    </span>
   );
-  if (!agingShowable(step)) return <p class={`recap-aging${compact ? " aging-compact" : ""}`}>{text}</p>;
+  if (!agingShowable(step)) return <p class="recap-aging">{text}</p>;
   return (
-    <button class={`recap-aging aging-button${compact ? " aging-compact" : ""}`} onClick={() => onShow(step)}>
+    <button class="recap-aging aging-button" onClick={() => onShow(step)}>
       {text}
       <span class="aging-show">
         Show on map <Icon name="chevron_end" size={16} />
@@ -302,8 +290,29 @@ function AgingNote({
   );
 }
 
+/** The new month's aging chip in amber, "115 ha → 75 % on Jan 7"; with its shape known a button showing that land. */
+function AgingChip({ step, now, onShow }: { step: AgingStepDto; now: number; onShow: (step: AgingStepDto) => void }) {
+  const text = agingChip(step, now);
+  if (!agingShowable(step))
+    return (
+      <span class="effect-chip effect-aging chip-icon">
+        <Icon name="hourglass" size={14} />
+        {text}
+      </span>
+    );
+  return (
+    <button class="chip-target" onClick={() => onShow(step)} aria-label={`${text}. Show on map`}>
+      <span class="effect-chip effect-aging chip-icon">
+        <Icon name="hourglass" size={14} />
+        {text}
+        <Icon name="chevron_end" size={14} />
+      </span>
+    </button>
+  );
+}
+
 /**
- * The new month's card on the map while last month is provisional, once: a new season starts at 0 points, when last
+ * The new month's card on the map while last month is provisional, once: points are back to 0, chips for when last
  * month is final and my place in it so far, and what of my land ages next (tapped: shown on the map). Got it puts it
  * away; the standings open last month and leave the card. A player with no land and no points last month gets one
  * card on how to start instead.
@@ -346,19 +355,29 @@ export function MonthStartCard({
     );
   }
   const mine = start.mine;
-  const final = monthStartFinal(last, start.finalAtMs, now, mine ? { rank: mine.rank, tenths: tenthsOf(mine) } : null);
+  const chips = monthStartChips(
+    s ?? seasonOf(now),
+    start.finalAtMs,
+    now,
+    mine ? { rank: mine.rank, tenths: tenthsOf(mine) } : null,
+  );
+  const aging = start.nextAging;
   return (
     <div class="card notice-card month-card" role="group" aria-label={title}>
       <strong class="month-card-title">{title}</strong>
-      <p class="month-card-lead">{monthStartText(current, holdsLand)}</p>
-      <p class="month-card-detail small">
-        <Icon name="lock" size={16} />
-        <span>
-          <strong class="ink">{final.lead}</strong>
-          {final.mine ? <span class="ink"> {final.mine}</span> : null} <span class="secondary">{final.rest}</span>
+      <p class="month-card-lead">{monthStartText(holdsLand)}</p>
+      <div class="chip-row">
+        <span class="info-chip">
+          <Icon name="lock" size={14} />
+          {chips.final}
         </span>
-      </p>
-      {start.nextAging ? <AgingNote step={start.nextAging} now={now} onShow={onShowAging} compact /> : null}
+        {chips.mine ? (
+          <span class="info-chip" aria-label={chips.mineSpoken ?? undefined}>
+            {chips.mine}
+          </span>
+        ) : null}
+        {aging ? <AgingChip step={aging} now={now} onShow={onShowAging} /> : null}
+      </div>
       <div class="card-actions">
         <button class="text-button" onClick={onDone}>
           Got it

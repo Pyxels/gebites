@@ -464,6 +464,14 @@ button:disabled {
   border-top: 1px solid var(--ground);
 }
 
+/* A fact row that opens something: the whole row is the button, a chevron at its end */
+.fact-row.row-button {
+  display: flex;
+  min-height: 48px;
+  color: inherit;
+  font: inherit;
+}
+
 .row-button {
   display: block;
   width: 100%;
@@ -502,6 +510,39 @@ button:disabled {
   min-height: 48px;
   color: inherit;
   text-align: right;
+}
+
+.standing-fold {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+/* The fold's cue: a small chevron after the points, turned while open */
+.fold-chevron {
+  display: inline-flex;
+  color: var(--ink-secondary);
+  transition: transform 0.15s;
+}
+
+.fold-open {
+  transform: rotate(180deg);
+}
+
+/* The month with its days left as a chip and the (i) to how points work */
+.season-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.season-title > h2 {
+  margin: 0;
+}
+
+.info-button {
+  margin-left: auto;
+  color: var(--ink-secondary);
 }
 
 .standing-fold::after {
@@ -565,6 +606,67 @@ button:disabled {
 
 .help p {
   line-height: 1.5;
+}
+
+/* "How it works": the rules in short, then each section folded; its title is the toggle */
+.in-short {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 10px;
+}
+
+.in-short > li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-weight: 700;
+}
+
+.help-section > summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 48px;
+  cursor: pointer;
+  list-style: none;
+}
+
+.help-section > summary::-webkit-details-marker {
+  display: none;
+}
+
+.help-section > summary > h2 {
+  margin: 0;
+}
+
+.help-section[open] > summary > .icon {
+  transform: rotate(180deg);
+}
+
+/* Aging as five amber steps, lighter as they go */
+.aging-bar {
+  display: flex;
+  gap: 3px;
+}
+
+.aging-bar > span {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 6px 0;
+  color: var(--aging-ink);
+  background: var(--aging-tint);
+}
+
+.aging-bar > span:first-child {
+  border-radius: 10px 0 0 10px;
+}
+
+.aging-bar > span:last-child {
+  border-radius: 0 10px 10px 0;
 }
 
 .settings-name {
@@ -1216,11 +1318,6 @@ button:disabled {
   font-weight: 800;
 }
 
-.detail-times {
-  font-size: 16px;
-  font-weight: 800;
-}
-
 .detail-claimed {
   font-size: 32px;
   font-weight: 900;
@@ -1642,14 +1739,28 @@ button:disabled {
   font-size: 15px;
 }
 
-/* With a mouse: hover states, a visible focus for the keyboard; the drop hint only where files can be dropped */
+/* With a mouse: hover states, a visible focus for the keyboard; the drop zone only where files can be dropped */
 
-.drop-hint {
+.drop-zone {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+}
+
+.drop-label {
   display: none;
+  text-align: center;
 }
 
 @media (hover: hover) and (pointer: fine) {
-  .drop-hint {
+  .drop-zone {
+    padding: 12px;
+    border: 2px dashed var(--line);
+    border-radius: 14px;
+  }
+
+  .drop-label {
     display: block;
   }
 
@@ -1992,20 +2103,6 @@ a:focus-visible {
   font-weight: 800;
 }
 
-/* On the new month's card: smaller, with its icon */
-.aging-compact {
-  padding: 8px 10px;
-  font-size: 14px;
-  flex-direction: row;
-  flex-wrap: wrap;
-  align-items: flex-start;
-  gap: 6px;
-}
-
-.aging-compact > .aging-show {
-  flex-basis: 100%;
-}
-
 .recap-actions {
   display: flex;
   gap: 10px;
@@ -2035,17 +2132,43 @@ a:focus-visible {
   color: var(--ink);
 }
 
-.month-card-detail {
-  margin: 0;
+/* Numbers and states as chips: a neutral one in grey (time left, a rank), a row of them wrapping */
+.chip-row {
   display: flex;
+  flex-wrap: wrap;
+  align-items: center;
   gap: 6px;
-  align-items: flex-start;
 }
 
-.month-card-detail > .icon,
-.aging-compact > .icon {
-  flex: none;
-  margin-top: 2px;
+.info-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border-radius: 999px;
+  padding: 2px 9px;
+  font-size: 13px;
+  font-weight: 800;
+  color: var(--ink-secondary);
+  background: var(--ground);
+  white-space: nowrap;
+}
+
+.chip-icon {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+/* A chip that does something: 48 px to tap, the chip itself stays small */
+.chip-target {
+  display: inline-flex;
+  align-items: center;
+  min-height: 48px;
+  padding: 0;
+  border: none;
+  background: none;
+  font: inherit;
+  cursor: pointer;
 }
 
 .season-pill {
@@ -2121,4 +2244,86 @@ a:focus-visible {
 
 .ink {
   color: var(--ink);
+}
+
+/* How much of a run's land its runner still holds: a thin two-tone bar under the line */
+.held-bar {
+  height: 4px;
+  border-radius: 999px;
+  background: var(--line);
+  overflow: hidden;
+  margin-top: 4px;
+}
+
+.held-bar > span {
+  display: block;
+  height: 100%;
+  background: var(--ink-secondary);
+}
+
+/* Read out, not shown: what a row of chips says in words */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* A proposal's approvals as pips: filled per approval */
+.pips {
+  display: inline-flex;
+  gap: 4px;
+}
+
+.pip {
+  width: 10px;
+  height: 10px;
+  border-radius: 999px;
+  border: 2px solid var(--ink-secondary);
+}
+
+.pip-on {
+  background: var(--ink-secondary);
+}
+
+.vote-mark {
+  display: inline-flex;
+  color: var(--ink);
+}
+
+/* An on/off switch: a pill track with a knob, 48 px to tap with its row */
+.switch-input {
+  appearance: none;
+  flex: none;
+  width: 44px;
+  height: 26px;
+  margin: 0;
+  border-radius: 999px;
+  background: var(--line);
+  position: relative;
+  cursor: pointer;
+  transition: background 0.15s;
+}
+
+.switch-input::after {
+  content: "";
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 20px;
+  height: 20px;
+  border-radius: 999px;
+  background: var(--surface);
+  box-shadow: 0 1px 2px var(--shadow);
+  transition: transform 0.15s;
+}
+
+.switch-input:checked {
+  background: var(--primary);
+}
+
+.switch-input:checked::after {
+  transform: translateX(18px);
 }

@@ -1,7 +1,7 @@
 import { useState } from "preact/hooks";
 import { api } from "../api";
-import { LandmarkBadge, Screen } from "../components";
-import { approvals, formatRunTime, joinNames, timeLeft } from "../format";
+import { Icon, LandmarkBadge, Screen } from "../components";
+import { approvals, formatShortDay, joinNames, timeLeft } from "../format";
 import {
   expiresAtMs,
   myPending,
@@ -20,7 +20,7 @@ import { loadCamera } from "../storage";
 import type { LandmarkDto } from "../types";
 import type { World } from "../world";
 
-/** Needs your vote, All landmarks, Your proposals, and how to add one. */
+/** Needs your vote, All landmarks and Your proposals, each only when it has any; Propose. */
 export function Landmarks({
   world,
   onBack,
@@ -57,7 +57,7 @@ export function Landmarks({
     try {
       const after = await api.vote(l.id, yes);
       setTaken((t) => ({ ...t, [l.id]: after }));
-      if (stateOf(after) === "approved") toast("Approved! It now counts for whoever's land is nearest.");
+      if (stateOf(after) === "approved") toast("Approved");
       void world.refresh();
     } catch (e) {
       setErrors((x) => ({ ...x, [l.id]: voteError(e) }));
@@ -81,12 +81,11 @@ export function Landmarks({
   const mine = myPending(landmarks, me.id).sort((a, b) => expiresAtMs(a) - expiresAtMs(b));
   const expired = landmarks.filter((l) => stateOf(l) === "expired" && l.proposedBy === me.id);
 
-  const proposalLine = (l: LandmarkDto) => `Proposed by ${name(l.proposedBy)} · ${timeLeft(expiresAtMs(l), now)}`;
+  const nothing = !open.length && !voted.length && !approved.length && !mine.length && !expired.length;
 
   return (
     <Screen title="Landmarks" onBack={onBack}>
-      <h2 class="section-heading">Needs your vote</h2>
-      {open.length === 0 && voted.length === 0 ? <p class="secondary">Nothing waits for your vote.</p> : null}
+      {open.length || voted.length ? <h2 class="section-heading">Needs your vote</h2> : null}
       {[...open, ...voted].map((l) => {
         const mineVote = myVote(l, me.id);
         const busy = sending === l.id;
@@ -96,11 +95,8 @@ export function Landmarks({
               <LandmarkBadge icon={l.icon} pending size={40} />
               <div class="grow">
                 <strong>{l.name}</strong>
-                <p class="secondary small">
-                  {mineVote ? `${mineVote.yes ? "You approved" : "You rejected"} · ` : ""}
-                  {proposalLine(l)}
-                </p>
-                <p class="secondary small">{approvals(yesVotes(l), YES_VOTES)}</p>
+                <p class="secondary small">{name(l.proposedBy)}</p>
+                <Progress l={l} now={now} vote={mineVote ? mineVote.yes : null} />
               </div>
             </div>
             {busy ? <p class="secondary small">Sending your vote…</p> : null}
@@ -129,8 +125,8 @@ export function Landmarks({
         );
       })}
 
-      <h2 class="section-heading">All landmarks</h2>
-      {approved.length === 0 ? <p class="secondary">No landmarks yet. Propose the first one.</p> : null}
+      {nothing ? <p class="secondary">No landmarks yet.</p> : null}
+      {approved.length ? <h2 class="section-heading">All landmarks</h2> : null}
       {approved.length ? (
         <section class="card list">
           {approved.map(({ l, holder }) => {
@@ -148,7 +144,7 @@ export function Landmarks({
                   <strong>{l.name}</strong>
                   <span class="small holder-line" style={color ? { color: readableOn(color.base) } : undefined}>
                     {group && holder
-                      ? `${joinNames(group.members.map((m) => m.name))} since ${formatRunTime(holder.sinceMs, now)}`
+                      ? `${joinNames(group.members.map((m) => m.name))} · since ${formatShortDay(holder.sinceMs, now)}`
                       : "Nobody yet"}
                   </span>
                 </span>
@@ -158,8 +154,7 @@ export function Landmarks({
         </section>
       ) : null}
 
-      <h2 class="section-heading">Your proposals</h2>
-      {mine.length === 0 && expired.length === 0 ? <p class="secondary">You have no proposals waiting.</p> : null}
+      {mine.length || expired.length ? <h2 class="section-heading">Your proposals</h2> : null}
       {mine.length || expired.length ? (
         <section class="card list">
           {mine.map((l) => (
@@ -167,9 +162,7 @@ export function Landmarks({
               <LandmarkBadge icon={l.icon} pending size={36} />
               <span class="grow">
                 <strong>{l.name}</strong>
-                <span class="secondary small">
-                  {approvals(yesVotes(l), YES_VOTES)} · {timeLeft(expiresAtMs(l), now)}
-                </span>
+                <Progress l={l} now={now} />
               </span>
             </div>
           ))}
@@ -185,9 +178,6 @@ export function Landmarks({
         </section>
       ) : null}
 
-      <p class="secondary howto">
-        Long-press the map, or tap Propose, to add a landmark. Two other players must approve it within 7 days.
-      </p>
       <button
         class="primary-button"
         onClick={() => {
@@ -198,6 +188,29 @@ export function Landmarks({
         Propose
       </button>
     </Screen>
+  );
+}
+
+/**
+ * A proposal's progress: my [vote] as a check or a cross (spoken), its approvals as pips (spoken "1 of 2 approvals")
+ * and its time left as a chip.
+ */
+function Progress({ l, now, vote = null }: { l: LandmarkDto; now: number; vote?: boolean | null }) {
+  const yes = yesVotes(l);
+  return (
+    <span class="chip-row">
+      {vote != null ? (
+        <span class="vote-mark" role="img" aria-label={vote ? "You approved" : "You rejected"}>
+          <Icon name={vote ? "check" : "close"} size={16} />
+        </span>
+      ) : null}
+      <span class="pips" role="img" aria-label={approvals(yes, YES_VOTES)}>
+        {Array.from({ length: YES_VOTES }, (_, i) => (
+          <span key={i} class={`pip${i < yes ? " pip-on" : ""}`} />
+        ))}
+      </span>
+      <span class="info-chip">{timeLeft(expiresAtMs(l), now)}</span>
+    </span>
   );
 }
 

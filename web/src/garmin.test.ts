@@ -160,10 +160,8 @@ describe("the Garmin errors", () => {
     expect(text(409, "garmin_on_phone")).toBe("Your Garmin key is on your phone. Remove it in the app first.");
     expect(text(409, "too_old")).toBe("This run ended more than 7 days ago, so it can't claim land.");
     expect(text(503, "unavailable")).toBe("The server is restarting. Try again in a moment.");
-    expect(text(502, "http_502")).toBe("No answer from the server. Try again when you are online.");
-    expect(garminErrorText(new ApiError(0, "network", "Failed to fetch"))).toBe(
-      "No answer from the server. Try again when you are online.",
-    );
-    expect(garminErrorText(new Error("boom"))).toBe("No answer from the server. Try again when you are online.");
+    expect(text(502, "http_502")).toBe("No connection. Try again later.");
+    expect(garminErrorText(new ApiError(0, "network", "Failed to fetch"))).toBe("No connection. Try again later.");
+    expect(garminErrorText(new Error("boom"))).toBe("No connection. Try again later.");
   });
 });

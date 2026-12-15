@@ -160,7 +160,7 @@ function JoinForm({
     <form class="page first-start" onSubmit={submit} noValidate>
       <h1>Join gebites</h1>
       <SignedOutNotice shown={signedOut} />
-      <p class="secondary">Pick a name and a colour. Everybody on the server sees your land.</p>
+      <p class="secondary">Everyone on this server sees your land.</p>
       <label class="field">
         <span>Name</span>
         <input
@@ -252,10 +252,7 @@ function PairForm({
     <form class="page first-start" onSubmit={submit} noValidate>
       <h1>I already play</h1>
       <SignedOutNotice shown={signedOut} />
-      <p class="secondary">
-        On a device where you play gebites, open Settings and choose Add a device. Type the code it shows here, or scan
-        its QR code with this device.
-      </p>
+      <p class="secondary">Get a code on a device where you play: Settings, Devices, Add a device.</p>
       <label class="field">
         <span>Code</span>
         <input
@@ -278,7 +275,7 @@ function PairForm({
           placeholder="abcd efgh"
           aria-invalid={error?.field === "code"}
         />
-        <small class="hint">8 characters. A code works once, for 10 minutes.</small>
+        <small class="hint">8 characters</small>
         {fieldErrorOf(error, "code")}
       </label>
       {fieldErrorOf(error, "form")}

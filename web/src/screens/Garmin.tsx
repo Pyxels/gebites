@@ -260,8 +260,8 @@ export function GarminSettings({ garmin }: { garmin: Garmin }) {
         <section class="card">
           <strong>Your Garmin key is on your phone</strong>
           <p class="secondary small">
-            The gebites app on your Android phone fetches your Garmin runs. To let the server fetch them instead, remove
-            the key in the app under Settings, Garmin Connect. If that phone is gone, sign it out above under Devices.
+            Your Android phone fetches your Garmin runs. To move the key here, remove it in the app or sign that phone
+            out.
           </p>
         </section>
         {keySheet}
@@ -407,10 +407,7 @@ function GarminKeySheet({
         {/* No form and no password field, so browsers do not offer to save the key as a login */}
         <div class="garmin-form">
           <h2>Fetch runs from Garmin</h2>
-          <p>
-            The server checks Garmin Connect for your runs, walks and hikes and imports them as the phone app does.
-            Garmin does not let a web app ask it directly, so the server needs your Garmin key.
-          </p>
+          <p>The server fetches your Garmin runs with your key.</p>
           <section class="notice-box">
             <strong>Garmin's terms</strong>
             <p>
@@ -430,14 +427,8 @@ function GarminKeySheet({
               <span>I have read this and want the server to use my key</span>
             </label>
           </section>
-          <section class="notice-box">
-            <strong>The Android app is the better choice</strong>
-            <p>
-              The gebites app for Android keeps the key on the phone and shares it with nobody. If you can use it, add
-              your key there instead.
-            </p>
-          </section>
-          <p>Create a Personal API key in Garmin Connect under Settings, Personal API Key, and paste it here.</p>
+          <p class="secondary small">On Android the key can stay on your phone instead.</p>
+          <p>Create a Personal API key in Garmin Connect (Settings &gt; Personal API Key) and paste it.</p>
           <a class="link small" href={GARMIN_KEY_URL} target="_blank" rel="noreferrer">
             Open Garmin Connect
           </a>
@@ -690,7 +681,7 @@ export function GarminCard({
           </p>
         ) : null
       }
-      empty="No runs, walks or hikes from Garmin in the last 8 days"
+      empty="Nothing from Garmin in the last 8 days"
       rows={state.activities ?? []}
       rowTitle={(a, now) => garminRowTitle(a, now)}
       importsOpen={garminImportsOpen(state, nowMs)}

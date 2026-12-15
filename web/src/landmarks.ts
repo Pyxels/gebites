@@ -61,9 +61,7 @@ export function cleanLandmarkName(raw: string): string | null {
 }
 
 export const tooManyText = (n: number) =>
-  n === 1
-    ? `You have ${n} proposal waiting. Propose another once it is approved or expired.`
-    : `You have ${n} proposals waiting. Propose another once one is approved or expired.`;
+  n === 1 ? `${n} proposal is waiting already.` : `${n} proposals are waiting already.`;
 
 /** The text for a refused proposal; null when it got no answer (it may have arrived: Retry sends it again). */
 export function proposeError(e: unknown): string | null {
@@ -72,7 +70,7 @@ export function proposeError(e: unknown): string | null {
     case "too_close":
       return "Too close to another landmark or proposal by now. Cancel and pick a spot farther away.";
     case "too_many_pending":
-      return `You have ${MAX_PENDING} proposals waiting already. Propose another once one is approved or expired.`;
+      return tooManyText(MAX_PENDING);
     case "bad_name":
       return `The server did not take this name. Use 1 to ${MAX_NAME_CHARS} visible characters.`;
     case "bad_icon":
@@ -86,8 +84,7 @@ export function proposeError(e: unknown): string | null {
 
 /** The text for a refused vote. */
 export function voteError(e: unknown): string {
-  if (!(e instanceof ApiError) || e.network || e.status >= 500)
-    return "No answer from the server. Your vote was not sent.";
+  if (!(e instanceof ApiError) || e.network || e.status >= 500) return "No connection. Try again later.";
   switch (e.code) {
     case "not_pending":
       return "This proposal is no longer open: it was approved or expired meanwhile.";

@@ -1,77 +1,186 @@
-import { Screen } from "../components";
+import type { ComponentChildren } from "preact";
+import { useEffect, useRef } from "preact/hooks";
+import { Icon, Screen } from "../components";
 
-/** The app's "How it works" (strings_help.xml) without what only the Android app does, plus the web app's notes. */
-const SECTIONS: [string, string[]][] = [
-  [
-    "Run loops, claim land",
-    [
-      "Run a route that comes back to itself. Each closed loop makes the land inside it yours, and one run can close several. Your land counts once the run is imported.",
-      "Land stays yours until someone runs a loop around it. Where two runs overlap, the run uploaded later wins the overlap.",
-    ],
-  ],
-  [
-    "Points and seasons",
-    [
-      "Every hectare you hold scores 1 point per day, counted to the minute.",
-      "Land ages from the run that claimed it: it earns 100 % of its points for 30 days, then 75 %, 50 % and 25 % for 30 days each, and 10 % from then on. Run a loop around it again to make it fresh. Hectares, the Land graph and landmarks do not age.",
-      "Shared land earns each owner a group bonus on top: +5 % with 2 owners, +10 % with 3, +15 % with 4 and +20 % with 5 or more.",
-      "Taking land from other players pays a one-time steal bonus of 0.5 points per hectare taken.",
-      "Each month is a season. On the 1st everyone starts again at 0 points and the land stays as it is. For 48 hours after a month ends its standings are provisional: deleting a run or changing who ran together can still change them. Then they are final and its scores frozen.",
-    ],
-  ],
-  [
-    "Running together",
-    [
-      "Run with friends and the server notices by itself, also when you run the same course within 3 hours of each other. Where your loops overlap, the land is shared and each of you scores it in full, plus the group bonus. Shared land is striped in your colours.",
-    ],
-  ],
-  [
-    "Reading the map",
-    [
-      'Your land is pastel in your colour with a "You" badge. Others show their initial.',
-      "Shared land is striped in the owners' colours.",
-      "Aged land is drawn a little lighter at each step, so it shows which land wants a run. A border separates land of the same owners where it is in different aging steps, so a fresh loop inside older land stands out.",
-      "Tap land to see who holds it, how far it has aged and its bonuses. The thin lines in your colour are the runs you imported.",
-    ],
-  ],
-  [
-    "Landmarks",
-    [
-      "Landmarks are spots on the map with a name and an icon. Whoever's land is nearest to one, within 25 m, scores 20 extra hectares while it stays nearest (land around it counts as 0 m; on a tie the newer land wins). To add one, long-press the map (on a computer also right-click it), or tap Propose under Landmarks, and pick the spot. Two other players must approve it within 7 days; Landmarks on the map shows what waits for your vote.",
-    ],
-  ],
-  [
-    "Importing runs",
-    [
-      "This web app records nothing itself: a web app on the iPhone gets no location once the screen is off. Record your run with a watch or another running app, export it as a GPX file and tap Import on the map. On a computer you can also drop the file on the window.",
-      "An import claims land when you import it, so the run has to have ended less than 7 days ago. The server reads the file just as the Android app does, so it counts the same.",
-    ],
-  ],
-  [
-    "Several devices",
-    [
-      "Play on your phone and your computer as the same player: under Settings, Devices, Add a device shows a code. On the other device choose I already play and type it, or scan its QR code. The code works once, for 10 minutes.",
-      "Your land, points and landmarks are the same on every device. Any of your devices can sign out another one.",
-    ],
-  ],
-  [
-    "No notifications",
-    [
-      "The web app sends no notifications. The map shows what happened when you open it, and it keeps up to date while it is open.",
-    ],
-  ],
+/** The aging steps of land (rule 30): what it earns, 30 days each, then the floor. */
+const AGING_STEPS = [100, 75, 50, 25, 10];
+
+/** The group bonus by runners (rule 31). */
+const GROUP_BONUS = ["+5 % with 2", "+10 % with 3", "+15 % with 4", "+20 % with 5+"];
+
+/**
+ * The app's "How it works" (strings_help.xml) without what only the Android app does, plus the web app's notes: first
+ * the rules in short, then each section folded. Each section has an id, so an (i) elsewhere opens just that one.
+ */
+const SECTIONS: { id: string; title: string; body: ComponentChildren }[] = [
+  {
+    id: "loops",
+    title: "Run loops, claim land",
+    body: (
+      <>
+        <p>
+          Run a route that comes back to itself. Each closed loop makes the land inside it yours, and one run can close
+          several. Your land counts once the run is imported.
+        </p>
+        <p>
+          Land stays yours until someone runs a loop around it. Where two runs overlap, the run uploaded later wins the
+          overlap.
+        </p>
+      </>
+    ),
+  },
+  {
+    id: "points",
+    title: "Points and seasons",
+    body: (
+      <>
+        <p>Every hectare you hold scores 1 point per day, counted to the minute.</p>
+        <p>Land earns less as it ages, in steps of 30 days. Run a loop around it again to make it fresh.</p>
+        <div
+          class="aging-bar"
+          role="img"
+          aria-label="100 percent for 30 days, then 75, 50 and 25 percent for 30 days each, then 10 percent."
+        >
+          {AGING_STEPS.map((p, i) => (
+            // Lighter at each step, as aged land on the map; the text keeps its contrast
+            <span
+              key={p}
+              style={{ background: `color-mix(in srgb, var(--aging-tint) ${100 - i * 20}%, var(--surface))` }}
+            >
+              <strong>{p} %</strong>
+              <span class="small">{i < AGING_STEPS.length - 1 ? "30 d" : "then"}</span>
+            </span>
+          ))}
+        </div>
+        <p>Shared land earns each runner a group bonus:</p>
+        <div class="chip-row">
+          {GROUP_BONUS.map((b) => (
+            <span key={b} class="effect-chip effect-bonus">
+              {b}
+            </span>
+          ))}
+        </div>
+        <p>
+          Taking land from others pays a steal bonus once: 0.5 points per hectare. Tap a row in the standings to see
+          where its points come from.
+        </p>
+        <p>
+          Each month is a season: on the 1st everyone starts again at 0 points, and the land stays. For 48 hours after a
+          month ends its standings are provisional: deleting a run or a dispute can still change them. Then they are
+          final.
+        </p>
+      </>
+    ),
+  },
+  {
+    id: "together",
+    title: "Running together",
+    body: (
+      <p>
+        Run with friends and the server notices by itself, also when you run the same course within 3 hours of each
+        other. Where your loops overlap, the land is shared and each of you scores it in full. Shared land is striped in
+        your colours.
+      </p>
+    ),
+  },
+  {
+    id: "map",
+    title: "Reading the map",
+    body: (
+      <>
+        <p>Your land is pastel in your colour with a "You" badge. Others show their initial.</p>
+        <p>Shared land is striped in the owners' colours. Aged land is drawn a little lighter at each step.</p>
+        <p>Tap land for its story: who holds it, since when, and the run that took it.</p>
+      </>
+    ),
+  },
+  {
+    id: "landmarks",
+    title: "Landmarks",
+    body: (
+      <p>
+        Whoever's land is nearest to a landmark, within 25 m, scores 20 extra hectares while it stays nearest.
+        Long-press the map (on a computer right-click it) to propose one. Two other players must approve it within 7
+        days.
+      </p>
+    ),
+  },
+  {
+    id: "import",
+    title: "Importing runs",
+    body: (
+      <>
+        <p>
+          This web app records nothing itself: on the iPhone it gets no location once the screen is off. Export a GPX
+          from your watch or running app and tap Import on the map, or drop the file on the window.
+        </p>
+        <p>A run claims land when you import it, so it has to have ended less than 7 days ago.</p>
+      </>
+    ),
+  },
+  {
+    id: "devices",
+    title: "Several devices",
+    body: (
+      <p>
+        Play on your phone and your computer as the same player: Settings, Devices, Add a device shows a code. On the
+        other device choose I already play and type it, or scan its QR code. Any of your devices can sign out another
+        one.
+      </p>
+    ),
+  },
+  {
+    id: "notifications",
+    title: "Notifications",
+    body: (
+      <p>
+        Turn them on in Settings: land taken, run requests, landmark votes and month results come as notifications on
+        this device.
+      </p>
+    ),
+  },
 ];
 
-export function HowItWorks({ onBack }: { onBack: () => void }) {
+/** The rules in four lines, before the folded sections. */
+const IN_SHORT: [string, string][] = [
+  ["Run a closed loop: the land inside is yours.", "check"],
+  ["1 ha scores 1 point per day.", "standings"],
+  ["A loop around land takes it.", "history"],
+  ["Each month starts at 0 points; land stays.", "clock"],
+];
+
+export function HowItWorks({ onBack, section }: { onBack: () => void; section?: string }) {
+  const opened = useRef<HTMLDetailsElement>(null);
+  useEffect(() => {
+    opened.current?.scrollIntoView?.({ block: "start" });
+  }, [section]);
   return (
     <Screen title="How it works" onBack={onBack}>
-      {SECTIONS.map(([title, texts]) => (
-        <section key={title} class="card help">
-          <h2>{title}</h2>
-          {texts.map((t) => (
-            <p key={t}>{t}</p>
+      <section class="card help">
+        <h2>In short</h2>
+        <ul class="in-short">
+          {IN_SHORT.map(([text, icon]) => (
+            <li key={text}>
+              <Icon name={icon} size={20} />
+              <span>{text}</span>
+            </li>
           ))}
-        </section>
+        </ul>
+      </section>
+      {SECTIONS.map(({ id, title, body }) => (
+        <details
+          key={id}
+          id={`help-${id}`}
+          class="card help help-section"
+          open={id === section}
+          ref={id === section ? opened : undefined}
+        >
+          <summary>
+            <h2>{title}</h2>
+            <Icon name="chevron_down" size={22} />
+          </summary>
+          {body}
+        </details>
       ))}
     </Screen>
   );

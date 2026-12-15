@@ -54,10 +54,7 @@ export function DevicesCard({
           ))
         : null}
       <button class="list-row" onClick={onAdd}>
-        <span class="grow">
-          <strong class="action-text">Add a device</strong>
-          <span class="secondary small">Play on another phone or computer as yourself</span>
-        </span>
+        <strong class="grow action-text">Add a device</strong>
       </button>
     </section>
   );
@@ -85,7 +82,7 @@ export function SignOutDeviceSheet({
     } catch (e) {
       // Signed out meanwhile (from another device): the list is read again
       if (e instanceof ApiError && e.code === "no_device") onDone(null);
-      else setError("It could not be signed out. Try again when online.");
+      else setError("No connection. Try again later.");
     } finally {
       setBusy(false);
     }
@@ -179,7 +176,7 @@ export function AddDeviceSheet({ onClose }: { onClose: () => void }) {
         {state.kind === "making" ? <p class="secondary">Making a code…</p> : null}
         {state.kind === "failed" ? (
           <p class="field-error" role="alert">
-            No code: the server can't be reached. Try again when online.
+            No connection. Try again later.
           </p>
         ) : null}
         {state.kind === "shown" ? (
@@ -187,15 +184,23 @@ export function AddDeviceSheet({ onClose }: { onClose: () => void }) {
             <p class={`pair-code${expired ? " pair-code-expired" : ""}`} aria-label={`Code ${state.code.code}`}>
               {groupCode(state.code.code)}
             </p>
-            <p class={expired ? "field-error" : "secondary pair-countdown"} role={expired ? "alert" : undefined}>
-              {expired ? "This code has expired. Make a new one." : `Works for ${formatDuration(left)} more`}
-            </p>
+            {expired ? (
+              <p class="field-error" role="alert">
+                This code has run out. Get a new one.
+              </p>
+            ) : (
+              <p class="pair-countdown">
+                <span class="info-chip" aria-label={`Valid for ${formatDuration(left)}`}>
+                  {formatDuration(left)}
+                </span>
+              </p>
+            )}
             {expired ? null : <QrCode text={`${origin}/#pair=${state.code.code}`} />}
           </>
         ) : null}
         <p>
-          On the other device open <strong class="origin">{origin}</strong> (or scan the code) and choose{" "}
-          <strong>I already play</strong>. The code works once, for 10 minutes.
+          On the other device: open <strong class="origin">{origin}</strong>, <strong>I already play</strong>, then this
+          code.
         </p>
         <div class="sheet-actions">
           <button class="secondary-button" disabled={state.kind === "making"} onClick={() => void make()}>

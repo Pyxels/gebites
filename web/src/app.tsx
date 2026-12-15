@@ -130,6 +130,8 @@ type Screen =
   | { kind: "leaderboard"; season: string }
   /** The recap of the final [season]: by itself once, from its notification or the leaderboard. */
   | { kind: "recap"; season: string }
+  /** "How it works" opened at one [section] (its id), from an (i) button. */
+  | { kind: "howto"; section: string }
   /** A run's detail: over the map, which shows the run. */
   | { kind: "run"; runId: string };
 
@@ -320,6 +322,7 @@ function Game({
               home();
             }}
             onOpenRecap={(season) => setStack((st) => [...st, { kind: "recap", season }])}
+            onHowPoints={() => setStack((st) => [...st, { kind: "howto", section: "points" }])}
           />
         );
       case "recap":
@@ -363,7 +366,7 @@ function Game({
           />
         );
       case "howto":
-        return <HowItWorks onBack={back} />;
+        return <HowItWorks onBack={back} section={"section" in s ? s.section : undefined} />;
       case "myruns":
         return <MyRuns owners={world.owners} version={world.version} onBack={back} onOpen={openRun} />;
       case "import":
@@ -439,7 +442,7 @@ function Game({
       {stack.map((s, i) =>
         s.kind === "map" || s.kind === "run" ? null : (
           <div
-            key={`${i}-${s.kind}${"season" in s ? s.season : ""}`}
+            key={`${i}-${s.kind}${"season" in s ? s.season : ""}${"section" in s ? s.section : ""}`}
             class="screen-slot"
             style={s === screen ? undefined : { display: "none" }}
           >

@@ -218,30 +218,12 @@ function PolarConnectSheet({
       <div class="sheet garmin-key" role="dialog" aria-label="Connect Polar">
         <div class="garmin-form">
           <h2>Connect Polar</h2>
-          <p>
-            From now on the server fetches the exercises you sync to Polar. Polar hands out none from before you
-            connect.
-          </p>
-          <p>
-            Your runs, walks and hikes with a route become runs of yours, which every player sees as land. Rides and
-            runs another device recorded are skipped, and you can import them anyway.
-          </p>
-          <p>
-            The server keeps the access Polar grants sealed with a secret of the host's. It is never sent to a device or
-            written to a log.
-          </p>
-          <p>
-            Disconnect in the settings ends it at once. Runs that came from Polar stay, and you can delete them like any
-            other.
-          </p>
-          <section class="notice-box">
-            <strong>Polar's service</strong>
-            <p>Polar can change or end this service at any time. GPX files always work.</p>
-            <a class="link small" href={POLAR_PRIVACY_URL} target="_blank" rel="noreferrer">
-              Read Polar's privacy notice
-            </a>
-          </section>
-          <p>Polar's own page then asks you to sign in and allow it.</p>
+          <p>The server fetches new Polar exercises from now on.</p>
+          <p>Runs, walks and hikes become land that every player sees.</p>
+          <p>Disconnect any time; imported runs stay.</p>
+          <a class="link small" href={POLAR_PRIVACY_URL} target="_blank" rel="noreferrer">
+            Read Polar's privacy notice
+          </a>
           {error ? (
             <p class="field-error" role="alert">
               {error}
@@ -289,7 +271,7 @@ export function PolarCard({
           <p class="secondary small">This server no longer fetches Polar runs. You can disconnect in the settings.</p>
         ) : null
       }
-      empty="No runs, walks or hikes from Polar in the last 8 days"
+      empty="Nothing from Polar in the last 8 days"
       rows={state.activities ?? []}
       rowTitle={(e, now) => polarRowTitle(e, now)}
       importsOpen={polarImportsOpen(state, nowMs)}

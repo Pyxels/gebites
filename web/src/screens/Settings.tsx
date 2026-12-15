@@ -1,6 +1,6 @@
 import { useEffect, useState } from "preact/hooks";
 import { api, ApiError } from "../api";
-import { ColorChips, Screen } from "../components";
+import { ColorChips, Icon, Screen } from "../components";
 import { useEscape } from "../keys";
 import { forgetPush, forgetPushOnServer, restorePushOnServer, type Push } from "../push";
 import { clearAccount, savePlayer } from "../storage";
@@ -93,7 +93,6 @@ export function Settings({
 
   return (
     <Screen title="Settings" onBack={onBack}>
-      <h2 class="section-heading">Your name and colour</h2>
       <section class="card">
         <p class="settings-name">{world.view?.players.find((p) => p.id === me.id)?.name ?? me.name}</p>
         <ColorChips selected={color} onSelect={(i) => void change(i)} usedBy={usedBy} disabled={busy} />
@@ -113,23 +112,14 @@ export function Settings({
 
       <PolarSettings polar={polar} />
 
-      <h2 class="section-heading">Runs</h2>
       <section class="card list">
         <button class="list-row" onClick={onMyRuns}>
-          <span class="grow">
-            <strong>My runs</strong>
-            <span class="secondary small">Your runs with land, from every device</span>
-          </span>
+          <strong class="grow">My runs</strong>
+          <Icon name="chevron_end" size={20} />
         </button>
-      </section>
-
-      <h2 class="section-heading">Help</h2>
-      <section class="card list">
         <button class="list-row" onClick={onHowItWorks}>
-          <span class="grow">
-            <strong>How it works</strong>
-            <span class="secondary small">Loops, points, running together and the map</span>
-          </span>
+          <strong class="grow">How it works</strong>
+          <Icon name="chevron_end" size={20} />
         </button>
       </section>
 
@@ -183,7 +173,6 @@ export function Settings({
 
       <h2 class="section-heading">Account</h2>
       <section class="card">
-        <p class="secondary small">Signing out forgets your account on this device.</p>
         <button class="danger-button" onClick={() => setLeaving(true)}>
           Sign out this device
         </button>
@@ -237,7 +226,7 @@ function NotificationSettings({ push }: { push: Push }) {
       {error}
     </p>
   ) : null;
-  const what = <p class="secondary">Get told when someone takes your land, runs with you or proposes a landmark.</p>;
+  const what = <p class="secondary small">Land taken, run requests, landmark votes, month results.</p>;
   let body;
   switch (state) {
     case "failed":
@@ -271,25 +260,22 @@ function NotificationSettings({ push }: { push: Push }) {
         </p>
       );
       break;
-    case "on":
+    default: {
+      const on = state === "on";
       body = (
-        <div class="list-row push-row">
-          <span class="grow">
-            <strong>On</strong>
-            <span class="secondary small">On this device</span>
-          </span>
-          <button class="secondary-button" disabled={busy} onClick={() => void push.turnOff()}>
-            {busy ? "Turning off…" : "Turn off"}
-          </button>
-        </div>
+        <label class="list-row push-row">
+          <strong class="grow">Notifications on this device</strong>
+          <input
+            type="checkbox"
+            role="switch"
+            class="switch-input"
+            checked={on}
+            disabled={busy}
+            onChange={() => void (on ? push.turnOff() : push.turnOn())}
+          />
+        </label>
       );
-      break;
-    default:
-      body = (
-        <button class="primary-button" disabled={busy} onClick={() => void push.turnOn()}>
-          {busy ? "Turning on…" : "Turn on"}
-        </button>
-      );
+    }
   }
   return (
     <>
@@ -380,8 +366,8 @@ function SignOutSheet({
         <div class="sheet" role="alertdialog" aria-label="Forget the account anyway?">
           <h2>Forget the account anyway?</h2>
           <p>
-            The server can't be reached. This device can forget your account anyway, but the server still knows the
-            device: another of your devices can sign it out under Settings, Devices.
+            No connection. This device can forget your account anyway; another of your devices can then sign it out
+            under Devices.
           </p>
           <div class="sheet-actions">
             <button class="secondary-button" onClick={onCancel}>
@@ -400,10 +386,7 @@ function SignOutSheet({
     <div class="sheet-backdrop">
       <div class="sheet" role="alertdialog" aria-label="Sign out this device?">
         <h2>Sign out this device?</h2>
-        <p>
-          This device forgets your account and shows First start. To play here again, add it from another of your
-          devices with a code.
-        </p>
+        <p>This device forgets your account. To play here again, add it from another of your devices.</p>
         {only ? (
           <p>
             <strong>This is your only device.</strong> There is no password or email: without another device only your

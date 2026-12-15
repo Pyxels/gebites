@@ -2,7 +2,7 @@
 // PlayerViewCard, over the map: at the bottom on a phone, as a panel on a wide window.
 import { useEffect, useMemo, useRef } from "preact/hooks";
 import { paths } from "../api";
-import { EffectChips, MapPanel, OverlappingBadges, OwnerBadge } from "../components";
+import { EffectChips, Icon, MapPanel, OverlappingBadges, OwnerBadge } from "../components";
 import {
   agingEffect,
   formatHa,
@@ -55,10 +55,9 @@ export function LandStoryCard({
   const head = group ? (
     <span class="owner-line">
       <OverlappingBadges owners={group.members} />
-      <span class="grow">
-        <strong class="card-title">{namesOf(group.members)}</strong>
-        <span class="secondary small">Since {formatRunTime(data!.sinceMs)}</span>
-      </span>
+      <strong class="card-title grow">
+        {namesOf(group.members)} <span class="secondary small">· since {formatRunTime(data!.sinceMs)}</span>
+      </strong>
     </span>
   ) : (
     <strong class="card-title">Land</strong>
@@ -69,7 +68,7 @@ export function LandStoryCard({
         <p class="secondary">{error ? "The story of this land could not be loaded." : "Loading…"}</p>
       ) : (
         <>
-          <RunLine story={data} claimer={world.owners.resolve(data.claimer)} onOpenRun={onOpenRun} />
+          <RunLine story={data} onOpenRun={onOpenRun} />
           <EffectChips
             effects={[
               agingEffect(data),
@@ -99,30 +98,21 @@ export function LandStoryCard({
   );
 }
 
-/** "Your run · 4.0 ha" or "Lena's run · 2.1 ha" with "Open run"; "Loop closed by hand" under it for a closing. */
-function RunLine({
-  story,
-  claimer,
-  onOpenRun,
-}: {
-  story: LandStoryDto;
-  claimer: Owner;
-  onOpenRun: (runId: string) => void;
-}) {
-  const whose = claimer.isMe ? "Your run" : `${claimer.name}'s run`;
-  const text = story.claimM2 != null ? `${whose} · ${formatHa(story.claimM2)} ha` : whose;
+/** The run that took the land as one row, "Run · 4.0 ha ›", that opens it; "Loop closed by hand" under it. */
+function RunLine({ story, onOpenRun }: { story: LandStoryDto; onOpenRun: (runId: string) => void }) {
+  const text = story.claimM2 != null ? `Run · ${formatHa(story.claimM2)} ha` : "Run";
+  const content = (
+    <span class="grow">
+      <span>{text}</span>
+      {story.closedByHand ? <span class="secondary small">Loop closed by hand</span> : null}
+    </span>
+  );
+  if (!story.runId) return <div class="fact-row">{content}</div>;
   return (
-    <div class="fact-row">
-      <span class="grow">
-        <span>{text}</span>
-        {story.closedByHand ? <span class="secondary small">Loop closed by hand</span> : null}
-      </span>
-      {story.runId ? (
-        <button class="text-button" onClick={() => onOpenRun(story.runId!)}>
-          Open run
-        </button>
-      ) : null}
-    </div>
+    <button class="fact-row row-button" onClick={() => onOpenRun(story.runId!)} aria-label={`Open run, ${text}`}>
+      {content}
+      <Icon name="chevron_end" size={18} />
+    </button>
   );
 }
 
@@ -202,7 +192,6 @@ export function PlayerViewCard({
       onClose={onClose}
       cardRef={ctx.cardRef}
     >
-      <h3 class="facts-heading">Land claimed and lost</h3>
       {!view ? (
         <p class="secondary">{error ? "This player's runs could not be loaded." : "Loading…"}</p>
       ) : view.entries.length === 0 ? (

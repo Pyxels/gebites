@@ -2,7 +2,6 @@
 // SeasonRecap.kt). Pure.
 import {
   FINAL_AFTER_MS,
-  formatFinalMoment,
   formatHa,
   formatMonth,
   formatPart,
@@ -63,34 +62,33 @@ export function shownMonthStart<T extends { season: string; existed?: boolean }>
   return start && due && start.season === due && existed(start) ? start : null;
 }
 
-/** What the new month's card says first ("January" the month begun); that my land stays mine only when I hold some. */
-export function monthStartText(month: string, holdsLand: boolean): string {
+/** What the new month's card says first; that my land stays only when I hold some. */
+export function monthStartText(holdsLand: boolean): string {
   return holdsLand
-    ? `A new season: everyone starts at 0 points again. Your land stays yours and scores for ${month} right away.`
-    : `A new season: everyone starts at 0 points again. The land stays where it is and scores for ${month} right away.`;
+    ? "Points are back to 0. Your land stays and keeps scoring."
+    : "Points are back to 0. Land stays and keeps scoring.";
 }
 
 /**
- * The new month's card about last month ([last], final at [finalAtMs]): when it is final ("December is final in 33
- * hours (Sat night, midnight)."), my place in it so far when I scored ("You are 1st with 22,562 points so far."), and
- * what can still change it.
+ * The new month's chips about last month ([last], final at [finalAtMs]): "December final in 33 h", and my place in it
+ * so far when I scored, "You 1st · 22,562" (spoken "You are 1st with 22,562 points so far").
  */
-export function monthStartFinal(
-  last: string,
+export function monthStartChips(
+  last: Season,
   finalAtMs: number,
   nowMs: number,
   mine: { rank: number; tenths: number } | null,
-): { lead: string; mine: string | null; rest: string } {
+): { final: string; mine: string | null; mineSpoken: string | null } {
   return {
-    lead: `${last} is final in ${formatTimeLeft(finalAtMs, nowMs, true)} (${formatFinalMoment(finalAtMs)}).`,
-    mine: mine ? `You are ${ordinal(mine.rank)} with ${pointsText(mine.tenths)} so far.` : null,
-    rest: "Until then, deleting a run or changing who ran together can still change the result.",
+    final: `${formatMonth(last)} final in ${formatTimeLeft(finalAtMs, nowMs)}`,
+    mine: mine ? `You ${ordinal(mine.rank)} · ${formatPoints(mine.tenths)}` : null,
+    mineSpoken: mine ? `You are ${ordinal(mine.rank)} with ${pointsText(mine.tenths)} so far` : null,
   };
 }
 
 /** The new month's card for a player with no land and no points last month: one card in place of the first card. */
 export const MONTH_START_NEWCOMER =
-  "Everyone starts at 0 points again, so this is a good moment to start. Run a closed loop and the land inside it is yours; every hectare scores one point per day.";
+  "Everyone starts at 0 points: a good moment to start. Run a closed loop and the land inside is yours.";
 
 /** Whether the new month's card is the newcomer's ([MONTH_START_NEWCOMER]): no land now and no points last month. */
 export function isNewcomerStart(start: { mine?: StandingDto }, holdsLand: boolean): boolean {
@@ -107,10 +105,15 @@ export function provisionalPill(last: Season, nowMs: number): string {
   return `${formatMonth(last)} final in ${formatTimeLeft(seasonEndMs(last) + FINAL_AFTER_MS, nowMs)}`;
 }
 
-/** The leaderboard's note on a provisional month: until when, and what can still change it. */
+/** The leaderboard's note on a provisional month: for how long, and what can still change it. */
 export function provisionalNote(season: Season, nowMs: number): string {
   const finalAtMs = seasonEndMs(season) + FINAL_AFTER_MS;
-  return `Provisional until ${formatFinalMoment(finalAtMs)} (${formatTimeLeft(finalAtMs, nowMs)} left): deleting a run or changing who ran together can still change it.`;
+  return `Provisional for ${formatTimeLeft(finalAtMs, nowMs)}: deleting a run or a dispute can still change it.`;
+}
+
+/** The new month's aging chip: "115 ha → 75 % on Jan 7". */
+export function agingChip(step: AgingStepDto, nowMs: number, timeZone?: string): string {
+  return `${formatHa(step.m2)} ha → ${step.percent} % on ${formatShortDay(step.atMs, nowMs, timeZone)}`;
 }
 
 /**
@@ -189,7 +192,7 @@ export function recapInvite(nowMs: number): { title: string; body: string } {
   if (days < 7) {
     return {
       title,
-      body: "Everyone started again at 0 points, and old land earns less the longer nobody runs it again. One closed loop puts you on the board.",
+      body: "Everyone started again at 0, and old land earns less. One closed loop puts you on the board.",
     };
   }
   const left = Math.round((seasonEndMs(s) - seasonStartMs(s)) / DAY_MS) - days - 1;
@@ -198,7 +201,7 @@ export function recapInvite(nowMs: number): { title: string; body: string } {
     left <= 0 ? `${month} ends today.` : left === 1 ? `1 day of ${month} left.` : `${left} days of ${month} left.`;
   return {
     title,
-    body: `${lead} One closed loop puts you on the board, and the land keeps scoring in ${next}.`,
+    body: `${lead} One loop puts you on the board; its land keeps scoring in ${next}.`,
   };
 }
 
@@ -247,10 +250,10 @@ export function didNotScore(
   return `${joinNames(out.map((p) => (p.isMe ? "You" : p.name)))} did not score in ${formatMonth(season)}.`;
 }
 
-/** A folded past month: my place under the winner's row, "You: 3rd · 4,084 pts"; null when I won or did not score. */
+/** A folded past month: my place under the winner's row, "You: 3rd · 4,084"; null when I won or did not score. */
 export function foldedMine(mine: StandingDto | undefined): string | null {
   if (!mine || mine.rank === 1 || tenthsOf(mine) <= 0) return null;
-  return `You: ${ordinal(mine.rank)} · ${formatPoints(tenthsOf(mine))} pts`;
+  return `You: ${ordinal(mine.rank)} · ${formatPoints(tenthsOf(mine))}`;
 }
 
 /** A part of "Where your points came from": its share in the bar and its chip. */

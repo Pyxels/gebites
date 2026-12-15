@@ -54,7 +54,7 @@ export function ProposeSheet({
       const text = proposeError(e);
       if (text === null) {
         setLocked(true);
-        setError("No answer from the server.");
+        setError(null);
       } else {
         setError(text);
       }
@@ -76,7 +76,11 @@ export function ProposeSheet({
             onInput={(e) => setName(e.currentTarget.value)}
             enterKeyHint="done"
           />
-          <small class="hint">1 to {MAX_NAME_CHARS} characters</small>
+          {[...name].length >= MAX_NAME_CHARS - 10 ? (
+            <small class="hint">
+              {[...name].length}/{MAX_NAME_CHARS}
+            </small>
+          ) : null}
         </label>
         <div class="field">
           <span>Icon</span>
@@ -97,20 +101,24 @@ export function ProposeSheet({
             ))}
           </div>
         </div>
-        <p class="secondary">
-          Two other players must approve it within 7 days. Then whoever's land is nearest, within 25 m, scores +20 ha.
-        </p>
+        <div class="chip-row">
+          <span class="sr-only">Needs 2 approvals within 7 days. Then it gives +20 ha to the nearest land.</span>
+          <span class="info-chip" aria-hidden="true">
+            2 approvals
+          </span>
+          <span class="info-chip" aria-hidden="true">
+            7 days
+          </span>
+          <span class="effect-chip effect-bonus" aria-hidden="true">
+            +20 ha
+          </span>
+        </div>
         {error ? (
           <p class="field-error" role="alert">
             {error}
           </p>
         ) : null}
-        {locked ? (
-          <p class="secondary">
-            It may have arrived already, so the name and icon stay as sent: Retry sends the same proposal, it never
-            counts twice.
-          </p>
-        ) : null}
+        {locked ? <p class="secondary">No answer. Retry sends the same proposal; it never counts twice.</p> : null}
         <div class="sheet-actions">
           <button class="secondary-button" onClick={cancel}>
             Cancel

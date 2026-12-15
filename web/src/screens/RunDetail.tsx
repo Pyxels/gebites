@@ -8,13 +8,12 @@ import { ConfirmSheet, EffectChip, MapPanel, OverlappingBadges, OwnerBadge } fro
 import {
   deleteRunText,
   deletionLine,
-  formatClock,
-  formatDay,
   formatDistance,
   formatDuration,
   formatHa,
   formatKm,
   formatPace,
+  formatRunSpan,
   formatRunTime,
   formatShortDay,
   joinNames,
@@ -123,9 +122,8 @@ export function RunDetail({
       world.changed();
       onBack();
     } catch (e) {
-      if (offline(e)) failed("Deleting a run needs a connection. Try again when you are online.");
-      else if (e instanceof ApiError && e.code === "delete_closed")
-        failed("Too late: runs can only be deleted for 7 days, until their month is final");
+      if (offline(e)) failed(OFFLINE);
+      else if (e instanceof ApiError && e.code === "delete_closed") failed("Too late to delete this run");
       else failed(e instanceof ApiError && e.message ? e.message : "The run could not be deleted");
     }
   };
@@ -137,9 +135,8 @@ export function RunDetail({
       done(`Loop closed: +${formatHa(result.claimM2)} ha`);
     } catch (e) {
       const code = e instanceof ApiError ? e.code : "";
-      if (offline(e)) failed("Closing a loop needs the server, which could not be reached. Try again later.");
-      else if (code === CloseRefusals.CLOSE_CLOSED)
-        failed("Runs can only be closed for 7 days, until their month is final");
+      if (offline(e)) failed(OFFLINE);
+      else if (code === CloseRefusals.CLOSE_CLOSED) failed("Too late to close this loop");
       else if (code === CloseRefusals.NOTHING_TO_CLOSE) failed("The line back adds no land");
       else if (code === CloseRefusals.RUN_DELETED) failed("This run was deleted.");
       else failed("Closing the loop failed");
@@ -154,8 +151,7 @@ export function RunDetail({
       await api.voidLink(d.seq);
       done("Your runs count as run alone now");
     } catch (e) {
-      if (e instanceof ApiError && e.code === "dispute_closed")
-        failed("Too late: shared land can only be disputed for 24 hours, and not once its month is final");
+      if (e instanceof ApiError && e.code === "dispute_closed") failed("Too late to dispute (24 h limit)");
       else failed("That did not work. Try again later.");
       setAsk(null);
     }
@@ -190,7 +186,7 @@ export function RunDetail({
 
   const head = runner ? (
     run?.mine ? (
-      <strong class="card-title">Run of {formatDay(run.startedAtMs)}</strong>
+      <strong class="card-title">{formatRunSpan(run.startedAtMs, run.endedAtMs)}</strong>
     ) : (
       <span class="owner-line">
         <OwnerBadge owner={runner} />
@@ -248,12 +244,15 @@ export function RunDetail({
           onConfirm={() => void doClose()}
           onCancel={() => setAsk(null)}
         >
+          <div class="chip-row">
+            <span class="info-chip">{formatDistance(ask.offer.lineM ?? 0)} back</span>
+            <span class="effect-chip effect-bonus">+{formatHa(ask.offer.addedM2 ?? 0)} ha</span>
+          </div>
           <p>
             {ask.offer.toRunStart === false
-              ? `This run ended ${formatDistance(ask.offer.lineM ?? 0)} from where its last part began, after a pause. Closing it counts as if you had run straight back there and adds ${formatHa(ask.offer.addedM2 ?? 0)} ha, claimed as of now.`
-              : `This run ended ${formatDistance(ask.offer.lineM ?? 0)} from its start. Closing it counts as if you had run straight back and adds ${formatHa(ask.offer.addedM2 ?? 0)} ha, claimed as of now.`}{" "}
-            Land others took from this run meanwhile stays theirs. Only for a run that really came back, for example
-            when your watch started late. It can't be undone; deleting the run removes it too.
+              ? "Counts as if you ran straight back to where its last part began, claimed as of now."
+              : "Counts as if you ran straight back, claimed as of now."}{" "}
+            Only for a run that really came back. Can't be undone; deleting the run removes it.
           </p>
         </ConfirmSheet>
       ) : null}
@@ -281,12 +280,29 @@ export function RunDetail({
   );
 }
 
+/** No connection, for every action that needs the server. */
+const OFFLINE = "No connection. Try again later.";
+
+/** "6.90 of 9.57 ha still yours" over a thin bar: how much of a run's land its runner still holds. */
+function HeldBar({ heldM2, claimM2, whose }: { heldM2: number; claimM2: number; whose: string }) {
+  const share = claimM2 > 0 ? Math.min(1, Math.max(0, heldM2 / claimM2)) : 0;
+  return (
+    <div class="held">
+      <p class="secondary small">
+        {formatHa(heldM2)} of {formatHa(claimM2)} ha still {whose}
+      </p>
+      <div class="held-bar" aria-hidden="true">
+        <span style={{ width: `${share * 100}%` }} />
+      </div>
+    </div>
+  );
+}
+
 function disputeText(d: DisputeDto, owners: Owners): string {
-  if (!d.keeper) return "Then both runs count as run alone, from the start, and points are counted again.";
+  const solo = "Both runs count as solo from the start.";
+  if (!d.keeper) return solo;
   const keeper = owners.resolve(d.keeper);
-  return keeper.isMe
-    ? "Then both runs count as run alone, from the start: you keep the overlap, and points are counted again."
-    : `Then both runs count as run alone, from the start: ${keeper.name} keeps the overlap, and points are counted again.`;
+  return keeper.isMe ? `${solo} You keep the overlap.` : `${solo} ${keeper.name} keeps the overlap.`;
 }
 
 function DetailBody({
@@ -314,7 +330,7 @@ function DetailBody({
   const mine = run.mine === true;
   const loops = run.loops ?? 0;
   const claimed = run.claimSeq != null && (loops > 0 || run.closed);
-  const pace = run.paceMsPerKm != null ? `Pace ${formatPace(run.paceMsPerKm)}` : null;
+  const pace = run.paceMsPerKm != null ? formatPace(run.paceMsPerKm) : null;
   const paused = (run.pausedMs ?? 0) > 0 ? `paused ${formatDuration(run.pausedMs!)}` : null;
   const taken = run.takenFrom ?? [];
   const steal = stealEffect(run.stealPoints);
@@ -339,10 +355,7 @@ function DetailBody({
   const askJoin = mine && run.askJoin ? run.askJoin : null;
   return (
     <div class="detail">
-      {!mine ? <p class="detail-day">Run of {formatDay(run.startedAtMs)}</p> : null}
-      <p class="secondary detail-times">
-        {formatClock(run.startedAtMs)} – {formatClock(run.endedAtMs)}
-      </p>
+      {!mine ? <p class="detail-day">{formatRunSpan(run.startedAtMs, run.endedAtMs, now)}</p> : null}
       {claimed ? (
         <p class="detail-claimed">{formatHa(run.claimM2 ?? 0)} ha claimed</p>
       ) : (
@@ -350,9 +363,10 @@ function DetailBody({
       )}
       <p>
         {formatKm(run.distanceM ?? 0)} km · {formatDuration(run.movingMs ?? 0)}
+        {pace ? ` · ${pace}` : ""}
         {mine || loops ? ` · ${loops} ${loops === 1 ? "loop" : "loops"}` : ""}
       </p>
-      {pace || paused ? <p class="secondary small">{[pace, paused].filter(Boolean).join(" · ")}</p> : null}
+      {paused ? <p class="secondary small">{paused}</p> : null}
       {trackMissing ? <p class="secondary small">The route is not available</p> : null}
       {trackLoading && !mine ? <p class="secondary small">Loading the route…</p> : null}
       {run.closed ? (
@@ -362,10 +376,12 @@ function DetailBody({
             : `Loop closed by hand · +${formatHa(run.closed.addedM2)} ha`}
         </p>
       ) : null}
-      {claimed ? (
-        <p class="secondary small">
-          {runner.isMe ? "Still yours" : `Still ${runner.name}'s`}: {formatHa(run.heldNowM2 ?? 0)} ha
-        </p>
+      {claimed && formatHa(run.heldNowM2 ?? 0) !== formatHa(run.claimM2 ?? 0) ? (
+        <HeldBar
+          heldM2={run.heldNowM2 ?? 0}
+          claimM2={run.claimM2 ?? 0}
+          whose={runner.isMe ? "yours" : `${runner.name}'s`}
+        />
       ) : null}
       {mine ? (
         <>
@@ -533,10 +549,7 @@ function JoinSheet({
     <div class="sheet-backdrop" onClick={(e) => e.target === e.currentTarget && !busy && onCancel()}>
       <div class="sheet" role="dialog" aria-label="Ran with someone?">
         <h2>Ran with someone?</h2>
-        <p class="secondary">
-          Did you run with one of them? They get asked and have 24 hours to say yes. Then you share the land your runs
-          have in common.
-        </p>
+        <p class="secondary">They have 24 h to accept. Then you share the overlap.</p>
         {candidates.length === 0 ? (
           <p>Nobody else ran here around the same time.</p>
         ) : (

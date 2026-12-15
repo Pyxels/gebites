@@ -166,6 +166,16 @@ export function formatDay(ms: number, timeZone?: string): string {
   return `${at.weekday}, ${shortMonth(at.month)} ${at.day}, ${at.year}`;
 }
 
+/**
+ * A run's day and times in one line, for example "Mon, Dec 7 · 13:36–13:47"; more than about eleven months from
+ * [nowMs] "Mon, Dec 7, 2025 · 13:36–13:47".
+ */
+export function formatRunSpan(startMs: number, endMs: number, nowMs: number = Date.now(), timeZone?: string): string {
+  const at = partsOf(startMs, timeZone);
+  const day = `${at.weekday}, ${shortMonth(at.month)} ${at.day}${yearOf(startMs, at, nowMs)}`;
+  return `${day} · ${formatClock(startMs, timeZone)}–${formatClock(endMs, timeZone)}`;
+}
+
 /** A day and time, for example "Sun, Jan 3, 00:00". */
 export function formatDayTime(ms: number, timeZone?: string): string {
   const at = partsOf(ms, timeZone);
@@ -278,26 +288,39 @@ export function formatSeason(s: Season): string {
   return `${formatMonth(s)} ${s.year}`;
 }
 
-/** "Ends in 3 days" / "Ends today": the days from today to the season's last day, in German time. */
-export function seasonEndsIn(s: Season, nowMs: number): string {
+/** The days from today to the season's last day, in German time: 0 on the last day. */
+export function seasonDaysLeft(s: Season, nowMs: number): number {
   const today = partsOf(nowMs, BERLIN);
   const lastDay = new Date(Date.UTC(s.year, s.month, 0)).getUTCDate();
   const days = (Date.UTC(s.year, s.month - 1, lastDay) - Date.UTC(today.year, today.month - 1, today.day)) / DAY_MS;
-  if (days <= 0) return "Ends today";
-  return days === 1 ? "Ends in 1 day" : `Ends in ${days} days`;
+  return Math.max(0, days);
+}
+
+/** The leaderboard's chip beside the month: "24 d left", "Last day". */
+export function seasonDaysChip(s: Season, nowMs: number): string {
+  const days = seasonDaysLeft(s, nowMs);
+  return days <= 0 ? "Last day" : `${days} d left`;
+}
+
+/** The days left spoken: "24 days left", "1 day left", "last day". */
+export function seasonDaysSpoken(s: Season, nowMs: number): string {
+  const days = seasonDaysLeft(s, nowMs);
+  return days <= 0 ? "last day" : days === 1 ? "1 day left" : `${days} days left`;
+}
+
+/** The map's season pill: "January · 17 d", "January · last day". */
+export function seasonPill(s: Season, nowMs: number): string {
+  const days = seasonDaysLeft(s, nowMs);
+  return `${formatMonth(s)} · ${days <= 0 ? "last day" : `${days} d`}`;
 }
 
 const HOUR_MS = 3_600_000;
 
-/** "4 days left", "5 hours left": whole days from a day on, else whole hours (at least 1), rounded up. */
+/** "4 d left", "5 h left": whole days from a day on, else whole hours (at least 1), rounded up. */
 export function timeLeft(expiresAtMs: number, nowMs: number): string {
   const left = Math.max(0, expiresAtMs - nowMs);
-  if (left >= DAY_MS) {
-    const days = Math.ceil(left / DAY_MS);
-    return days === 1 ? "1 day left" : `${days} days left`;
-  }
-  const hours = Math.max(1, Math.ceil(left / HOUR_MS));
-  return hours === 1 ? "1 hour left" : `${hours} hours left`;
+  if (left >= DAY_MS) return `${Math.ceil(left / DAY_MS)} d left`;
+  return `${Math.max(1, Math.ceil(left / HOUR_MS))} h left`;
 }
 
 /** "1 of 2 approvals" */
@@ -520,9 +543,9 @@ export function runSourceLine(
 const DELETE_WINDOW_MS = 7 * DAY_MS;
 
 /**
- * Whether and until when my run (taken at [acceptedAtMs]) can be deleted, as its detail says it: "Can be deleted until
- * Jan 26, 09:12." (its 7 days), "Can be deleted until Sat night, midnight." (its month becomes final first), or why
- * not any more. [deleteUntilMs] is the server's last moment (absent: worked out here). Null without [acceptedAtMs].
+ * Whether and until when my run (taken at [acceptedAtMs]) can be deleted, as its detail says it: "Deletable until
+ * Jan 26, 09:12" (its 7 days), "Deletable until Sat night, midnight" (its month becomes final first), or why not any
+ * more. [deleteUntilMs] is the server's last moment (absent: worked out here). Null without [acceptedAtMs].
  */
 export function deletionLine(
   acceptedAtMs: number | undefined,
@@ -536,12 +559,12 @@ export function deletionLine(
   const until = deleteUntilMs ?? Math.min(byWindow, finalAtMs - 1);
   if (nowMs < until) {
     return finalAtMs <= byWindow
-      ? `Can be deleted until ${formatFinalMoment(finalAtMs)}.`
-      : `Can be deleted until ${formatRunTime(byWindow, nowMs)}.`;
+      ? `Deletable until ${formatFinalMoment(finalAtMs)}`
+      : `Deletable until ${formatRunTime(byWindow, nowMs)}`;
   }
   return nowMs >= finalAtMs
-    ? `Can no longer be deleted: ${formatMonth(season)} is final.`
-    : "Can no longer be deleted: it was uploaded more than 7 days ago.";
+    ? `No longer deletable: ${formatMonth(season)} is final`
+    : "No longer deletable: uploaded over 7 days ago";
 }
 
 /**
@@ -551,9 +574,9 @@ export function deletionLine(
 export function deleteRunText(landM2: number, closed: boolean, imported: boolean): string {
   if (landM2 <= 0) return "It goes as if it never happened. This can't be undone.";
   return [
-    `Its ${formatHa(landM2)} ha go back to whoever held them before, and everyone's points are counted again as if the run never happened.`,
+    `Its ${formatHa(landM2)} ha go back to whoever held them before; points are counted again.`,
     closed ? "A loop closed by hand goes too." : null,
-    imported ? "The same file only comes back if you import it again by hand." : null,
+    imported ? "An import comes back only if you import it again." : null,
     "This can't be undone.",
   ]
     .filter(Boolean)
