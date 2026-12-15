@@ -205,7 +205,7 @@ class FirstStartController(
 
     private fun errorOf(result: JoinResult): FirstStartError? =
         when (result) {
-            JoinResult.Joined -> null
+            is JoinResult.Joined -> null
             JoinResult.LocalFailure -> FirstStartError.Failed
             is JoinResult.Failed -> errorOf(result.error)
         }

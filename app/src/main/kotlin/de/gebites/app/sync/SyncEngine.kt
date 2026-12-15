@@ -96,7 +96,10 @@ enum class SyncFailure {
 
 /** How joining went. */
 sealed interface JoinResult {
-    data object Joined : JoinResult
+    /** Joined as a player who joined the game at [playerCreatedAtMs] (null from an older server that does not say). */
+    data class Joined(
+        val playerCreatedAtMs: Long? = null,
+    ) : JoinResult
 
     data class Failed(
         val error: ApiError,
@@ -1634,10 +1637,10 @@ class SyncEngine(
                     identity.save(Identity(url, p.id, response.token, p.name, p.colorIndex))
                     mutableStatus.value = SyncStatus.Idle
                     wantFullSync()
-                    JoinResult.Joined
+                    JoinResult.Joined(response.createdAtMs)
                 }
             }
-        if (result == JoinResult.Joined) requestSync()
+        if (result is JoinResult.Joined) requestSync()
         return result
     }
 

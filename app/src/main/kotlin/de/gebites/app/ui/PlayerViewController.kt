@@ -30,7 +30,7 @@ private data class Shown(
 class PlayerViewController(
     claimLog: StateFlow<ClaimState>,
     owners: StateFlow<Owners>,
-    /** The view opens only on the Map screen and from the leaderboard (taps can reach the map under other screens). */
+    /** Whether the view opens now: see [opensOn] (taps can reach the map under other screens). */
     private val canOpen: () -> Boolean,
     /** Badges count only on the Map screen: in history a tap tells the land's story at the time shown. */
     private val canTapBadge: () -> Boolean,
@@ -124,4 +124,14 @@ class PlayerViewController(
         combine(built, track) { view, track ->
             view?.copy(track = track?.takeIf { it.runId == view.trackRun?.runId })
         }.distinctUntilChanged()
+
+    companion object {
+        /**
+         * Whether the view opens on [screen]: on the Map screen, from the leaderboard's rows and from the recap's "Show
+         * my land" (both close to the map with it).
+         */
+        fun opensOn(screen: Screen): Boolean = screen in OPENS_ON
+
+        private val OPENS_ON = setOf(Screen.Map, Screen.Leaderboard, Screen.Recap)
+    }
 }

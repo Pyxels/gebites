@@ -19,8 +19,10 @@ import org.junit.rules.TemporaryFolder
 import java.time.ZoneId
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 private const val DAY = 86_400_000L
 
@@ -85,6 +87,31 @@ class SeasonRecapTest {
     }
 
     @Test
+    fun theRecapsButtonsStackWhenALabelDoesNotFitItsHalf() {
+        // 400 px, 10 apart: 195 each
+        assertTrue(fitsSideBySide(listOf(195, 120), 400, 10))
+        // "December standings" at a large font
+        assertFalse(fitsSideBySide(listOf(196, 120), 400, 10))
+        assertTrue(fitsSideBySide(emptyList(), 400, 10))
+    }
+
+    @Test
+    fun onlyAPlayerWhoJoinedAfterLastMonthMissesItsRecap() {
+        val now = nov.endMs + DAY
+        // A new player, registered now
+        assertTrue(joinedAfterLastMonth(now, registered = true, now))
+        assertTrue(joinedAfterLastMonth(nov.endMs, registered = true, now))
+        // A player of November on a new phone: handed over (a registration) or paired
+        assertFalse(joinedAfterLastMonth(nov.endMs - 1, registered = true, now))
+        assertFalse(joinedAfterLastMonth(nov.startMs, registered = false, now))
+        // A player who joined after November ended pairs another phone
+        assertTrue(joinedAfterLastMonth(nov.endMs + 1, registered = false, now))
+        // An older server does not say
+        assertTrue(joinedAfterLastMonth(null, registered = true, now))
+        assertFalse(joinedAfterLastMonth(null, registered = false, now))
+    }
+
+    @Test
     fun theNewMonthsCardShowsWhileLastMonthIsProvisional() {
         val state = state(claims)
         assertNull(monthStartUi(state.timeline, owners, nov.endMs - 1, null))
@@ -93,6 +120,7 @@ class SeasonRecapTest {
         assertEquals(nov.finalAtMs, start.finalAtMs)
         assertEquals(2, start.mine?.rank)
         assertNotNull(start.nextAging)
+        assertTrue(start.holdsLand)
         // Put away, or over
         assertNull(monthStartUi(state.timeline, owners, nov.endMs + DAY, "2026-11"))
         assertNull(monthStartUi(state.timeline, owners, nov.finalAtMs, null))

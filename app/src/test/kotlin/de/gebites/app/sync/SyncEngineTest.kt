@@ -1592,7 +1592,7 @@ class SyncEngineTest {
         // Registering resets the sync data as well: the new server gets the run at once
         syncStore.update { it.copy(uploadFailures = mapOf("a" to UploadFailure(5, now, 500))) }
         api.failUpload = { null }
-        assertEquals(JoinResult.Joined, runBlocking { engine.register("http://server", "Ann", 0, "code") })
+        assertEquals(JoinResult.Joined(), runBlocking { engine.register("http://server", "Ann", 0, "code") })
         assertTrue(
             syncStore.state.value.uploadFailures
                 .isEmpty(),
@@ -1643,7 +1643,7 @@ class SyncEngineTest {
         saveRun("a", 1_000)
         syncStore.update { it.copy(results = mapOf("old" to UploadResult("old", 0))) }
         val result = runBlocking { engine.register("http://server", "Ann", 0, "code", "reg-1") }
-        assertEquals(JoinResult.Joined, result)
+        assertEquals(JoinResult.Joined(), result)
         assertEquals("reg-1", api.lastRegister?.registrationId)
         assertTrue(
             tmp.root
@@ -1677,8 +1677,10 @@ class SyncEngineTest {
         identity.clear()
         claimLog.append(listOf(claimOf(1, playerId = "local")))
         saveRun("a", 1_000)
+        // When the player joined comes along: another phone of a player who was in last month
+        api.pair = { RegisterResponse(PlayerDto("p1", "Ann", 3), "tok2", 500) }
         val result = runBlocking { engine.pair("http://server", "abcd2345", "Pixel 8", "pair-1") }
-        assertEquals(JoinResult.Joined, result)
+        assertEquals(JoinResult.Joined(500), result)
         assertEquals(PairRequest("abcd2345", "Pixel 8", "pair-1"), api.lastPair)
         assertTrue(
             claimLog.state.value.claims
@@ -1920,7 +1922,7 @@ class SyncEngineTest {
         assertNull(syncStore.state.value.lastNotifiedSeq)
         bobTakes(2)
         val joined = runBlocking { engine.register("http://server", "Ann", 0, "code") }
-        assertEquals(JoinResult.Joined, joined)
+        assertEquals(JoinResult.Joined(), joined)
         engine.syncOnce()
         // Bob's claim came before this registration's first sync: backlog, not news
         assertTrue(notifier.shown.isEmpty())
@@ -2497,7 +2499,7 @@ class SyncEngineTest {
             claimLog.state.value.timeline
                 .count { it.bonusM2.isNotEmpty() },
         )
-        assertEquals(JoinResult.Joined, runBlocking { engine.register("http://other", "Ann", 0, "code") })
+        assertEquals(JoinResult.Joined(), runBlocking { engine.register("http://other", "Ann", 0, "code") })
         // The new server's first claim in the same place earns nothing from the old server's landmark
         claimLog.append(listOf(claimOf(1)))
         assertTrue(

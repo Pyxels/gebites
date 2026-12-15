@@ -44,6 +44,8 @@ data class NavState(
     val devices: Boolean = false,
     /** The season ("2026-11") whose recap is open over the map or the leaderboard; Back returns there. */
     val recap: String? = null,
+    /** The recap the leaderboard was opened from (its standings, the recap over the map): Back returns there. */
+    val recapUnder: String? = null,
 ) {
     /** The id of my run whose detail shows, null when none or another player's. */
     val runDetailId: String? get() = (runDetail as? RunTarget.Mine)?.id
@@ -141,26 +143,31 @@ class NavigationController(
 
     /**
      * "November standings" on a recap: opened from the leaderboard, back there with that month expanded; else the
-     * leaderboard at that month over the map.
+     * leaderboard at that month over the map, and Back from it returns to the recap.
      */
     fun openRecapStandings(seasonKey: String) {
-        if (mutableState.value.leaderboard) {
+        val from = mutableState.value
+        if (from.leaderboard) {
             mutableState.update { it.copy(recap = null, standingsSeason = seasonKey) }
         } else {
             openStandings(seasonKey)
+            mutableState.update { it.copy(recapUnder = from.recap) }
         }
     }
 
+    /** Back and the leaderboard's close: to the recap it was opened from ([NavState.recapUnder]), else the map. */
     fun closeLeaderboard() {
-        mutableState.update { it.copy(leaderboard = false, standingsSeason = null) }
+        mutableState.update {
+            it.copy(leaderboard = false, standingsSeason = null, recap = it.recap ?: it.recapUnder, recapUnder = null)
+        }
     }
 
     /**
-     * A row of the leaderboard: the leaderboard closes to the map with the player view of [playerId] (my own row too);
-     * Back then leaves the view on the map.
+     * A row of the leaderboard (or "Show my land" on a recap): the leaderboard closes to the map with the player view
+     * of [playerId] (my own row too); Back then leaves the view on the map.
      */
     fun openPlayer(playerId: String) {
-        closeLeaderboard()
+        mutableState.update { it.copy(leaderboard = false, standingsSeason = null, recapUnder = null) }
         hooks.openPlayer(playerId)
     }
 

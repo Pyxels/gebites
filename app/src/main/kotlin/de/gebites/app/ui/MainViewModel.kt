@@ -139,7 +139,7 @@ class MainViewModel(
         PlayerViewController(
             claims,
             board.owners,
-            canOpen = { ui.value.screen.let { it == Screen.Map || it == Screen.Leaderboard } },
+            canOpen = { PlayerViewController.opensOn(ui.value.screen) },
             canTapBadge = { ui.value.screen == Screen.Map },
             land = land,
             tracks = tracks,
@@ -334,11 +334,15 @@ class MainViewModel(
         FirstStartController(
             scope,
             apiFor,
-            // A new player was in no season before this one: no recap or new month's card of it
-            SyncRegistration(sync) {
-                val last = Season.of(clock()).previous().key
-                seasonRecaps.dismiss(last)
-                seasonRecaps.dismissMonthStart(last)
+            // A player who joined after last month ended was not in it: no recap or new month's card of it. Another
+            // phone of a player who was gets both
+            SyncRegistration(sync) { joined, registered ->
+                val now = clock()
+                if (joinedAfterLastMonth(joined.playerCreatedAtMs, registered, now)) {
+                    val last = Season.of(now).previous().key
+                    seasonRecaps.dismiss(last)
+                    seasonRecaps.dismissMonthStart(last)
+                }
             },
             allowHttp,
             deviceLabel,
@@ -655,8 +659,8 @@ private class SyncJoinServer(
 /** Registering through the sync engine. */
 private class SyncRegistration(
     private val sync: SyncEngine,
-    /** A new player joined (not another device of a player). */
-    private val registered: () -> Unit,
+    /** This phone joined, by registering (true) or pairing (false). */
+    private val joined: (JoinResult.Joined, Boolean) -> Unit,
 ) : Registration {
     override suspend fun register(
         url: String,
@@ -667,7 +671,7 @@ private class SyncRegistration(
         deviceLabel: String,
     ): JoinResult =
         sync.register(url, name, colorIndex, inviteCode, registrationId, deviceLabel).also {
-            if (it == JoinResult.Joined) registered()
+            if (it is JoinResult.Joined) joined(it, true)
         }
 
     override suspend fun pair(
@@ -675,7 +679,7 @@ private class SyncRegistration(
         code: String,
         label: String,
         pairingId: String,
-    ): JoinResult = sync.pair(url, code, label, pairingId)
+    ): JoinResult = sync.pair(url, code, label, pairingId).also { if (it is JoinResult.Joined) joined(it, false) }
 
     override suspend fun rejoin() = sync.rejoin()
 }

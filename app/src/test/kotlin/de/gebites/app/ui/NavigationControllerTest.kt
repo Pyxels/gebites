@@ -179,10 +179,22 @@ class NavigationControllerTest {
             assertEquals(Screen.Recap, screenOf(nav.state.value, history))
             assertTrue("leftMyRuns" in calls.calls)
             nav.openRecapStandings("2026-11")
-            assertEquals(NavState(leaderboard = true, standingsSeason = "2026-11"), nav.state.value)
+            assertEquals(
+                NavState(leaderboard = true, standingsSeason = "2026-11", recapUnder = "2026-11"),
+                nav.state.value,
+            )
+            // Back from those standings: the recap again, then the map
+            nav.back(Screen.Leaderboard, landStory = false)
+            assertEquals(NavState(recap = "2026-11"), nav.state.value)
+            nav.back(Screen.Recap, landStory = false)
+            assertEquals(Screen.Map, screenOf(nav.state.value, history))
+            // A player's row there: the map with their view, no recap
+            nav.openRecap("2026-11")
+            nav.openRecapStandings("2026-11")
+            nav.openPlayer("p2")
+            assertEquals(NavState(), nav.state.value)
             // Back from a recap opened by itself: the map
             nav.openRecap("2026-12")
-            nav.closeLeaderboard()
             nav.back(Screen.Recap, landStory = false)
             assertEquals(Screen.Map, screenOf(nav.state.value, history))
         }

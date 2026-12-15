@@ -59,6 +59,7 @@
     <string name="recap_open_description">Recap of %1$s</string>
     <string name="month_start_title">%1$s has begun</string>
     <string name="month_start_text">Everyone starts at 0 points again. Your land stays yours and starts scoring for %1$s right away.</string>
+    <string name="month_start_text_no_land">Everyone starts at 0 points again. The land stays where it is and starts scoring for %1$s right away.</string>
     <string name="month_start_locks">%1$s locks %2$s.</string>
     <string name="month_start_locks_rest">Until then deleted runs and joins can still change it.</string>
     <string name="month_start_rank">You are %1$s with %2$s.</string>

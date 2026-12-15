@@ -20,7 +20,7 @@ import kotlin.test.assertTrue
 class FirstStartControllerTest {
     /** The calls of First start: register and pair record what they got and answer [answer]. */
     private class FakeRegistration : Registration {
-        var answer: JoinResult = JoinResult.Joined
+        var answer: JoinResult = JoinResult.Joined()
         val registered = ArrayList<List<Any>>()
         val paired = ArrayList<List<String>>()
 

@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.rememberScrollState
@@ -31,6 +32,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -40,8 +42,11 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import de.gebites.app.R
@@ -134,16 +139,14 @@ fun SeasonRecapScreen(
             }
             recap.nextAging?.let { AgingNote(it, recap.nowMs) }
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        SideBySideOrStacked(10.dp) {
             SecondaryPill(
                 stringResource(R.string.recap_standings, month),
                 { actions.onOpenStandings(recap.season.key) },
-                Modifier.weight(1f),
             )
             PrimaryPillButton(
                 stringResource(if (recap.mine != null) R.string.recap_show_land else R.string.run),
                 if (recap.mine != null) actions.onShowMyLand else actions.onRun,
-                Modifier.weight(1f),
             )
         }
     }
@@ -415,6 +418,49 @@ private fun agingText(
 /** What land earns after its first aging step: from full points, so running it again keeps it at full. */
 private const val AGING_FIRST_STEP = 75
 
+/**
+ * The buttons of [content] side by side in equal widths, [gap] apart, when each label fits in its share of the width
+ * ([fitsSideBySide]); else stacked in the full width (large fonts), so no label is cut off.
+ */
+@Composable
+private fun SideBySideOrStacked(
+    gap: Dp,
+    content: @Composable () -> Unit,
+) {
+    Layout(content, Modifier.fillMaxWidth()) { measurables, constraints ->
+        val gapPx = gap.roundToPx()
+        val width = constraints.maxWidth
+        val widths = measurables.map { it.maxIntrinsicWidth(Constraints.Infinity) }
+        if (fitsSideBySide(widths, width, gapPx)) {
+            val each = (width - gapPx * (measurables.size - 1)) / measurables.size
+            val placeables = measurables.map { it.measure(Constraints.fixedWidth(each)) }
+            layout(width, placeables.maxOf { it.height }) {
+                placeables.forEachIndexed { i, p -> p.placeRelative(i * (each + gapPx), 0) }
+            }
+        } else {
+            val placeables = measurables.map { it.measure(Constraints.fixedWidth(width)) }
+            layout(width, placeables.sumOf { it.height } + gapPx * (placeables.size - 1)) {
+                var y = 0
+                placeables.forEach {
+                    it.placeRelative(0, y)
+                    y += it.height + gapPx
+                }
+            }
+        }
+    }
+}
+
+/** Whether items as wide as [widths] each fit in an equal share of [width], [gap] apart. */
+internal fun fitsSideBySide(
+    widths: List<Int>,
+    width: Int,
+    gap: Int,
+): Boolean {
+    if (widths.isEmpty()) return true
+    val each = (width - gap * (widths.size - 1)) / widths.size
+    return widths.all { it <= each }
+}
+
 /** A white pill with the label in the primary colour, beside a [PrimaryPillButton]. */
 @Composable
 private fun SecondaryPill(
@@ -425,19 +471,18 @@ private fun SecondaryPill(
     val colors = LocalGebitesColors.current
     Box(
         modifier
-            .height(52.dp)
+            .heightIn(min = 52.dp)
             .boardCard(colors, CircleShape)
             .clip(CircleShape)
             .clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = 12.dp),
+            .padding(horizontal = 12.dp, vertical = 6.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(
             label,
             style = MaterialTheme.typography.titleMedium,
             color = colors.primary,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center,
         )
     }
 }
@@ -446,6 +491,7 @@ private fun SecondaryPill(
  * The new month's card on the map while last month is provisional: points start again, when last month locks with my
  * place in it so far, and what of my land ages next. Got it puts it away; "December standings" opens last month.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun MonthStartCard(
     start: MonthStartUi,
@@ -470,7 +516,10 @@ fun MonthStartCard(
             color = colors.ink,
         )
         Text(
-            stringResource(R.string.month_start_text, current),
+            stringResource(
+                if (start.holdsLand) R.string.month_start_text else R.string.month_start_text_no_land,
+                current,
+            ),
             Modifier.padding(end = 6.dp),
             style = MaterialTheme.typography.bodyMedium,
             color = colors.ink,
@@ -505,7 +554,8 @@ fun MonthStartCard(
                 color = colors.inkSecondary,
             )
         }
-        Row(Modifier.align(Alignment.End)) {
+        // Under each other when they do not fit side by side (large fonts)
+        FlowRow(Modifier.align(Alignment.End), horizontalArrangement = Arrangement.End) {
             TextButton(onClick = onDone) {
                 Text(stringResource(R.string.month_start_done), style = MaterialTheme.typography.labelLarge)
             }

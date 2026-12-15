@@ -48,7 +48,8 @@ data class SeasonRecapUi(
 
 /**
  * The new month's card while last month ([season]) is provisional (core's [monthStart]): it is final at [finalAtMs],
- * [mine] is my row so far (null when I did not score), [nextAging] the next aging step of my land now.
+ * [mine] is my row so far (null when I did not score), [nextAging] the next aging step of my land now; [holdsLand]
+ * whether I hold land now.
  */
 @Immutable
 data class MonthStartUi(
@@ -56,6 +57,7 @@ data class MonthStartUi(
     val finalAtMs: Long,
     val mine: StandingUi?,
     val nextAging: AgingStep?,
+    val holdsLand: Boolean = false,
 )
 
 /** The kinds of the parts of my points in the recap, in the order they show. */
@@ -156,8 +158,20 @@ fun monthStartUi(
         start.finalAtMs,
         start.mine?.let { standingUi(it, owners::resolve) },
         start.nextAging,
+        start.holdsLand,
     )
 }
+
+/**
+ * Whether a player who just joined on this phone at [nowMs] joined after last month ended, so its recap and new
+ * month's card are none of theirs. [createdAtMs] is when they joined the game (another phone of a player: earlier); an
+ * older server does not say, then a registration counts as new ([registered]) and a pairing as not.
+ */
+fun joinedAfterLastMonth(
+    createdAtMs: Long?,
+    registered: Boolean,
+    nowMs: Long,
+): Boolean = createdAtMs?.let { it >= Season.of(nowMs).previous().endMs } ?: registered
 
 /** The season whose recap opens by itself at [nowMs]: last month once final, unless [seenKey] covers it. */
 fun autoRecapSeason(
@@ -169,8 +183,8 @@ fun autoRecapSeason(
  * The season recap and the new month's card. The recap of the season [opened] (the key [NavState.recap] holds) is
  * worked out while it is open ([ui]), its aging line as of the score's minute. Last month's opens by itself once it is
  * final ([auto], see [autoOpen]): that remembers it ([markSeen]) and counts it as notified ([markNotified]), so no
- * notification repeats it. A player who joined after a season ended has it remembered from joining, so theirs never
- * opens by itself. The new month's card ([monthStart]) shows until put away ([dismissMonthStart]).
+ * notification repeats it. A player who joined after a season ended has it remembered from joining
+ * ([joinedAfterLastMonth]), so theirs never opens by itself. The new month's card ([monthStart]) shows until put away ([dismissMonthStart]).
  */
 class RecapController(
     scope: CoroutineScope,

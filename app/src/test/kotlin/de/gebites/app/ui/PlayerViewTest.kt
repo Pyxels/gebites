@@ -62,6 +62,16 @@ private const val HUNDRED_M_LON = 0.0014
 
 class PlayerViewTest {
     @Test
+    fun theViewOpensOnTheMapFromTheLeaderboardAndFromTheRecap() {
+        // "Show my land" in the recap opens it while the recap is still the screen
+        assertTrue(PlayerViewController.opensOn(Screen.Recap))
+        assertTrue(PlayerViewController.opensOn(Screen.Leaderboard))
+        assertTrue(PlayerViewController.opensOn(Screen.Map))
+        assertFalse(PlayerViewController.opensOn(Screen.History))
+        assertFalse(PlayerViewController.opensOn(Screen.Settings))
+    }
+
+    @Test
     fun aClosingClaimIsItsOwnRowMarkedClosedByHand() {
         val own = claimOf(1, playerId = "p2", runId = "b", acceptedAtMs = 10_000)
         val closing = rectClaim(2, 300.0, 0.0, 500.0, 200.0, "p2", "b", 20_000, closing = true)
