@@ -18,13 +18,28 @@
         <item quantity="other">Ends in %d days</item>
     </plurals>
     <string name="season_ends_today">Ends today</string>
-    <string name="scoring_rule">1 point per hectare per day, less as land ages, counted every minute. Points reset each month, land stays.</string>
+    <string name="scoring_rule">1 point per hectare per day, less as land ages, counted every minute. Each month is a season: points start again at 0, land stays.</string>
     <string name="past_seasons">Past seasons</string>
     <string name="past_seasons_empty">Finished months show up here.</string>
-    <string name="season_provisional">Provisional until %1$s: disputes, joins and deleted runs can still change it.</string>
-    <string name="season_provisional_pill">%1$s provisional</string>
+    <string name="season_provisional">Provisional until %1$s (%2$s left): deleting a run or changing who ran together can still change it.</string>
+    <string name="season_provisional_pill">%1$s final in %2$s</string>
+    <string name="season_final_since">Final since %1$s</string>
+    <string name="season_not_scored">%1$s did not score in %2$s.</string>
+    <string name="season_mine_folded">You: %1$s · %2$s pts</string>
+    <string name="no_land_yet">No land yet</string>
+    <string name="no_land">No land</string>
+    <string name="rank_none">–</string>
+    <string name="rank_none_description">No rank yet</string>
+    <plurals name="time_left_hours">
+        <item quantity="one">%d hour</item>
+        <item quantity="other">%d hours</item>
+    </plurals>
+    <plurals name="time_left_minutes">
+        <item quantity="one">%d minute</item>
+        <item quantity="other">%d minutes</item>
+    </plurals>
     <string name="wrap_up_title">%1$s is final</string>
-    <string name="recap_kicker">Season recap · final</string>
+    <string name="recap_kicker">Season recap · final since %1$s</string>
     <string name="recap_close">Close</string>
     <string name="recap_podium">Top three</string>
     <string name="recap_nobody">Nobody scored in %1$s.</string>
@@ -36,33 +51,59 @@
     <string name="recap_ha">%1$s ha</string>
     <string name="recap_land_end">land at month end</string>
     <plurals name="recap_runs">
-        <item quantity="one">run that claimed</item>
-        <item quantity="other">runs that claimed</item>
+        <item quantity="one">run that claimed land</item>
+        <item quantity="other">runs that claimed land</item>
     </plurals>
-    <string name="recap_biggest">biggest loop · %1$s, %2$s</string>
+    <string name="recap_biggest">biggest loop · %1$s\'s, %2$s</string>
+    <string name="recap_biggest_mine">biggest loop · yours, %1$s</string>
     <plurals name="recap_winner">
-        <item quantity="one">%1$s won %2$s with %3$s point</item>
-        <item quantity="other">%1$s won %2$s with %3$s points</item>
+        <item quantity="one">%1$s won %2$s with %3$s point.</item>
+        <item quantity="other">%1$s won %2$s with %3$s points.</item>
     </plurals>
-    <plurals name="recap_month_age">
-        <item quantity="one">%1$s is %2$d day old.</item>
-        <item quantity="other">%1$s is %2$d days old.</item>
+    <string name="recap_won">You won %1$s</string>
+    <plurals name="recap_ahead">
+        <item quantity="one">%1$s point ahead of %2$s</item>
+        <item quantity="other">%1$s points ahead of %2$s</item>
     </plurals>
-    <string name="recap_month_new">%1$s has just begun.</string>
-    <string name="recap_invite">One closed loop puts you on the board.</string>
-    <string name="recap_aging">Your %1$s ha ages to %2$d %% on %3$s.</string>
-    <string name="recap_aging_keep">Run a loop around it again to keep it at full points.</string>
-    <string name="recap_aging_back">Run a loop around it again to bring it back to full points.</string>
+    <string name="recap_tied">Tied with %1$s</string>
+    <string name="recap_finished">You finished %1$s</string>
+    <string name="recap_finished_of">You finished %1$s of %2$d</string>
+    <plurals name="recap_behind">
+        <item quantity="one">%1$s point behind %2$s</item>
+        <item quantity="other">%1$s points behind %2$s</item>
+    </plurals>
+    <plurals name="recap_behind_on">
+        <item quantity="one">%1$s point behind %2$s on %3$s</item>
+        <item quantity="other">%1$s points behind %2$s on %3$s</item>
+    </plurals>
+    <string name="recap_open_title">%1$s is wide open</string>
+    <string name="recap_open_text">Everyone started again at 0 points, and old land earns less the longer nobody runs it again. One closed loop puts you on the board.</string>
+    <plurals name="recap_open_days_left">
+        <item quantity="one">%2$d day of %1$s left. One closed loop puts you on the board, and the land keeps scoring in %3$s.</item>
+        <item quantity="other">%2$d days of %1$s left. One closed loop puts you on the board, and the land keeps scoring in %3$s.</item>
+    </plurals>
+    <string name="recap_open_last_day">%1$s ends today. One closed loop puts you on the board, and the land keeps scoring in %2$s.</string>
+    <string name="recap_start_run">Start a run</string>
+    <string name="recap_next_for_land">Next for your land</string>
+    <string name="aging_first">%1$s ha of your land earn only %2$d %% from %3$s.</string>
+    <string name="aging_later">%1$s ha of your land drop to %2$d %% on %3$s.</string>
+    <string name="aging_keep">Run a loop around them again to keep full points.</string>
+    <string name="aging_back">Run a loop around them again to get back to full points.</string>
+    <string name="aging_show">Show on map</string>
     <string name="recap_standings">%1$s standings</string>
     <string name="recap_show_land">Show my land</string>
     <string name="recap_open">Recap</string>
     <string name="recap_open_description">Recap of %1$s</string>
     <string name="month_start_title">%1$s has begun</string>
-    <string name="month_start_text">Everyone starts at 0 points again. Your land stays yours and starts scoring for %1$s right away.</string>
-    <string name="month_start_text_no_land">Everyone starts at 0 points again. The land stays where it is and starts scoring for %1$s right away.</string>
-    <string name="month_start_locks">%1$s locks %2$s.</string>
-    <string name="month_start_locks_rest">Until then deleted runs and joins can still change it.</string>
-    <string name="month_start_rank">You are %1$s with %2$s.</string>
+    <string name="month_start_text">A new season: everyone starts at 0 points again. Your land stays yours and scores for %1$s right away.</string>
+    <string name="month_start_text_no_land">A new season: everyone starts at 0 points again. The land stays where it is and scores for %1$s right away.</string>
+    <string name="month_start_welcome">Everyone starts at 0 points again, so this is a good moment to start. Run a closed loop and the land inside it is yours; every hectare scores one point per day.</string>
+    <string name="month_start_final">%1$s is final in %2$s (%3$s).</string>
+    <string name="month_start_final_rest">Until then, deleting a run or changing who ran together can still change the result.</string>
+    <plurals name="month_start_rank">
+        <item quantity="one">You are %1$s with %2$s point so far.</item>
+        <item quantity="other">You are %1$s with %2$s points so far.</item>
+    </plurals>
     <string name="month_start_done">Got it</string>
     <string name="wrap_up_notification_text">Your rank: %1$d. Your points: %2$s.</string>
     <string name="season_channel_name">Season results</string>
@@ -316,7 +357,7 @@
     <string name="background_never">Don\'t show again</string>
     <string name="my_runs_entry">My runs</string>
     <string name="my_runs_title">My runs</string>
-    <string name="my_runs_hint">Open a run to see it on the map, or to delete it.</string>
+    <string name="my_runs_hint">Open a run to see it on the map.</string>
     <string name="run_shared_with">with %1$s</string>
     <string name="my_runs_empty">No runs on this phone yet.</string>
     <string name="run_details">%1$s km · %2$s</string>
@@ -326,7 +367,19 @@
     <string name="run_source_gpx">GPX file</string>
     <string name="run_source_health">Health Connect</string>
     <string name="run_source_polar">Polar</string>
-    <string name="run_source_other_device">Another device</string>
+    <string name="run_source_other_phone">Another phone</string>
+    <string name="run_source_elsewhere">Imported elsewhere</string>
+    <string name="run_origin_recorded">Recorded on this phone</string>
+    <string name="run_origin_gpx">Imported from a GPX file</string>
+    <string name="run_origin_health">Imported from Health Connect</string>
+    <string name="run_origin_garmin">From Garmin</string>
+    <string name="run_origin_polar">From Polar</string>
+    <string name="run_origin_other_phone">Recorded on another phone</string>
+    <string name="run_origin_elsewhere">Imported on another device or in the web app</string>
+    <string name="run_origin_uploaded">%1$s · uploaded %2$s</string>
+    <string name="run_deletable_until">Can be deleted until %1$s.</string>
+    <string name="run_not_deletable_final">Can no longer be deleted: %1$s is final.</string>
+    <string name="run_not_deletable_old">Can no longer be deleted: it was uploaded more than 7 days ago.</string>
     <string name="run_status_pending">Waiting for upload</string>
     <string name="run_status_upload_failed">Upload failed (%1$d) · retrying later</string>
     <string name="run_status_uploaded">Uploaded</string>
@@ -344,9 +397,12 @@
     <string name="run_route_loading">Loading the route…</string>
     <string name="run_route_missing">The route is not available</string>
     <string name="delete_run">Delete</string>
-    <string name="delete_run_title">Delete this run?</string>
-    <string name="delete_run_text">For a run that should not count, such as a bike ride imported by mistake. Land it claimed goes back to the players who held it, as if the run never happened. Runs can be deleted for 7 days after upload, until their month is final (two days after it ends). This can\'t be undone.</string>
-    <string name="delete_run_text_closed">For a run that should not count, such as a bike ride imported by mistake. Land it claimed goes back to the players who held it, as if the run never happened. Runs can be deleted for 7 days after upload, until their month is final (two days after it ends). A loop closed by hand goes too. This can\'t be undone.</string>
+    <string name="delete_run_title">Delete the run of %1$s?</string>
+    <string name="delete_run_land">Its %1$s ha go back to whoever held them before, and everyone\'s points are counted again as if the run never happened.</string>
+    <string name="delete_run_no_land">It goes as if it never happened.</string>
+    <string name="delete_run_closed">A loop closed by hand goes too.</string>
+    <string name="delete_run_imported">The same file only comes back if you import it again by hand.</string>
+    <string name="delete_run_undone">This can\'t be undone.</string>
     <string name="delete_run_confirm">Delete</string>
     <string name="run_deleted_message">Run deleted</string>
     <string name="delete_closed_message">Too late: runs can only be deleted for 7 days, until their month is final</string>
@@ -378,6 +434,7 @@
     <string name="land_before">Before</string>
     <string name="land_pending">Not uploaded yet</string>
     <string name="player_stats">Rank %1$d · %2$s pts · %3$s ha</string>
+    <string name="player_stats_unranked">No points yet · %1$s ha</string>
     <string name="player_runs">Land claimed and lost</string>
     <string name="player_runs_empty">No land claimed or lost yet</string>
     <string name="player_run_land">+%1$s ha</string>

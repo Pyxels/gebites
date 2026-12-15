@@ -24,6 +24,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import de.gebites.app.BuildConfig
 import de.gebites.app.R
 import de.gebites.app.account.Prefill
@@ -72,6 +73,7 @@ fun GebitesRoot(
     actions: RootActions,
     modifier: Modifier = Modifier,
     feedback: RootFeedback = RootFeedback(),
+    agingFocus: AgingFocus? = null,
 ) {
     val run = ui.recording as? RecordingState.Recording
     val nav = actions.nav
@@ -170,6 +172,7 @@ fun GebitesRoot(
             proposal?.render,
             proposal?.frame,
             proposalCardSpace,
+            agingFocus,
         ) {
             val myColorIndex = ui.identity?.colorIndex ?: 0
             when (screen) {
@@ -289,6 +292,8 @@ fun GebitesRoot(
                     val player = ui.playerView.takeIf { screen == Screen.Map }
                     // A landmark card opened from the Landmarks screen frames its landmark above the card
                     val landmarkFrame = ui.landmarkFrame.takeIf { screen == Screen.Map && ui.landmarkView != null }
+                    // The land of an aging step tapped (on the recap or the new month's card): framed and outlined
+                    val aging = agingFocus.takeIf { screen == Screen.Map && player == null && landmarkFrame == null }
                     BoardMapState(
                         MapMode.Home,
                         runs = ui.mapRuns,
@@ -309,9 +314,15 @@ fun GebitesRoot(
                         // A run picked in a player view stands out as in its detail
                         focusLand = player?.focus ?: Geo.EMPTY,
                         focusColorIndex = player?.player?.colorIndex ?: 0,
-                        frame = player?.frame ?: landmarkFrame,
-                        frameBottom = if (player != null) playerCardSpace else landmarkCardSpace,
+                        frame = player?.frame ?: landmarkFrame ?: aging?.frame,
+                        frameBottom =
+                            when {
+                                player != null -> playerCardSpace
+                                landmarkFrame != null -> landmarkCardSpace
+                                else -> AGING_FRAME_BOTTOM
+                            },
                         playerTrack = player?.track,
+                        reached = aging?.outline,
                     )
                 }
             }.let { state ->
@@ -526,6 +537,7 @@ fun GebitesRoot(
                             onShowLost = if (ui.lostBounds != null) ({ showLost++ }) else null,
                             onOpenMonthStart = app.onOpenMonthStart,
                             onCloseMonthStart = app.onCloseMonthStart,
+                            onShowMonthStartAging = app.onShowMonthStartAging,
                             onHowItWorks = nav.onOpenHowItWorks,
                         ),
                         onOpenRun = nav.onOpenStoryRun,
@@ -571,9 +583,10 @@ fun GebitesRoot(
                 // Deleting a run is final: asked first
                 val deletesFrom =
                     screen == Screen.MyRuns || screen is Screen.RunDetail || screen is Screen.OtherRunDetail
-                if (myRuns.confirm != null && deletesFrom) {
+                val confirmRun = myRuns.confirmRun
+                if (confirmRun != null && deletesFrom) {
                     DeleteRunDialog(
-                        myRuns.confirmClosed,
+                        confirmRun,
                         onConfirm = actions.delete.onConfirm,
                         onDismiss = actions.delete.onCancel,
                     )
@@ -628,3 +641,6 @@ fun GebitesRoot(
         }
     }
 }
+
+/** The room under the land of an aging step framed on the map: the bottom bar's. */
+private val AGING_FRAME_BOTTOM = 150.dp

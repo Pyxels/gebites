@@ -226,16 +226,7 @@ private fun ColumnScope.OtherRunBody(
     }
     run.closed?.let { ClosedByHandLine(it) }
     val mine = run.mine
-    if (mine != null) {
-        FlowRow(
-            Modifier.padding(top = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            RunPill(sourceLabel(mine.source))
-            RunPill(statusLabel(mine.status, null))
-        }
-    }
+    if (mine != null) RunOriginLines(mine.source, mine.status, null, mine.acceptedAtMs)
     val actions: (@Composable RowScope.() -> Unit)? =
         if (mine != null && (mine.deleting || mine.deletable)) {
             { DeleteAction(mine.runId, mine.deleting, onDelete) }
@@ -353,15 +344,8 @@ private fun ColumnScope.DetailBody(
             color = colors.inkSecondary,
         )
     }
-    // A FlowRow: the status of a failed upload is long, and next to "Health Connect" it needs a second line
-    FlowRow(
-        Modifier.padding(top = 4.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        RunPill(sourceLabel(detail.source))
-        RunPill(statusLabel(detail.status, detail.uploadFailedStatus))
-    }
+    // Plain grey lines, not pills: none of it can be tapped
+    RunOriginLines(detail.source, detail.status, detail.uploadFailedStatus, detail.acceptedAtMs)
     val closes = detail.close != null || detail.closing
     val actions: (@Composable RowScope.() -> Unit)? =
         if (detail.deleting || detail.deletable || closes) {

@@ -93,8 +93,11 @@ fun PlayerViewCard(
                 )
                 val ha = formatHa(view.heldM2)
                 Text(
-                    if (standing != null) {
+                    if (standing != null && standing.ranked) {
                         stringResource(R.string.player_stats, standing.rank, formatPoints(standing.pointsTenths), ha)
+                    } else if (standing != null) {
+                        // No points yet: no rank either (rule 5)
+                        stringResource(R.string.player_stats_unranked, ha)
                     } else {
                         stringResource(R.string.ha_value, ha)
                     },

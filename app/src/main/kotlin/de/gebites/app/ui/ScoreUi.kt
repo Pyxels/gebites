@@ -16,6 +16,7 @@ import kotlinx.coroutines.flow.flow
 import java.time.Instant
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
+import java.util.Locale
 
 /**
  * One leaderboard row as shown; [areaM2] is the land now (current season) or at season end (past season), [bonusM2]
@@ -30,11 +31,15 @@ data class StandingUi(
     val areaM2: Double,
     val bonusM2: Double = 0.0,
     val breakdown: ShownBreakdown? = null,
-)
+) {
+    /** It has points to rank by; without any it shows "0" and no rank (concept rule 5). */
+    val ranked: Boolean get() = pointsTenths > 0
+}
 
 /**
  * A season's standings as shown: [final] once nothing can change them any more (48 hours after the end),
- * [provisional] after the end until then (disputes, joins and deletions of its runs still count).
+ * [provisional] after the end until then (disputes, joins and deletions of its runs still count). For a past season
+ * [notScored] are the players who were in it (joined before it ended) without points in it, me first.
  */
 @Immutable
 data class SeasonUi(
@@ -42,7 +47,26 @@ data class SeasonUi(
     val rows: List<StandingUi>,
     val final: Boolean,
     val provisional: Boolean = false,
+    val notScored: List<OwnerUi> = emptyList(),
 )
+
+/**
+ * The players of [playerIds] who were in [season] (joined before it ended by [joinedAt]; not known counts as in)
+ * without points in its [rows], resolved by [resolve]: me first, then by name.
+ */
+fun notScoredIn(
+    season: Season,
+    rows: List<StandingUi>,
+    playerIds: Set<String>,
+    joinedAt: (String) -> Long?,
+    resolve: (String) -> OwnerUi,
+): List<OwnerUi> {
+    val scored = rows.filter { it.ranked }.mapTo(HashSet()) { it.owner.id }
+    return playerIds
+        .filter { it !in scored && (joinedAt(it)?.let { at -> at < season.endMs } ?: true) }
+        .map(resolve)
+        .sortedWith(compareBy<OwnerUi>({ !it.isMe }, { it.name?.lowercase(Locale.ROOT) }, { it.id }))
+}
 
 /**
  * The score as of [nowMs]: the [current] season, its [strip] for the map, completed seasons newest first, and the
@@ -107,21 +131,27 @@ fun buildScoreUi(
     resolve: (String) -> OwnerUi,
     playerIds: Set<String> = emptySet(),
     fromClaims: Boolean = false,
+    joinedAt: (String) -> Long? = { null },
 ): ScoreUi {
-    fun Standings.toUi() =
-        SeasonUi(
+    val players = playerIds + listOfNotNull(meId)
+
+    fun Standings.toUi(past: Boolean = false): SeasonUi {
+        val shown = rows.map { standingUi(it, resolve) }
+        // A past season lists who scored; the others are named in one line
+        return SeasonUi(
             season,
-            rows.map { standingUi(it, resolve) },
+            if (past) shown.filter { it.ranked } else shown,
             final,
             provisional,
+            if (past) notScoredIn(season, shown, players, joinedAt, resolve) else emptyList(),
         )
-    val players = playerIds + listOfNotNull(meId)
+    }
     val current = Scoring.standings(timeline, Season.of(nowMs), nowMs, players = players).toUi()
     return ScoreUi(
         nowMs = nowMs,
         current = current,
         strip = stripOf(current.rows, meId),
-        history = Scoring.history(timeline, nowMs).map { it.toUi() },
+        history = Scoring.history(timeline, nowMs).map { it.toUi(past = true) },
         graph = seasonGraph(timeline, current.season, nowMs, current.rows.map { it.owner }),
         landGraph = seasonGraph(timeline, current.season, nowMs, current.rows.map { it.owner }, GraphKind.LAND),
         fromClaims = fromClaims,

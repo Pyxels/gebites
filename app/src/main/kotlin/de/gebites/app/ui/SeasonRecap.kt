@@ -3,24 +3,34 @@ package de.gebites.app.ui
 import androidx.compose.runtime.Immutable
 import de.gebites.app.LastGood
 import de.gebites.app.run.ClaimState
+import de.gebites.app.ui.map.outlineFeatures
+import de.gebites.core.PlayerPalette
 import de.gebites.core.notify.isAfterSeen
 import de.gebites.core.notify.wrapUpSeason
 import de.gebites.core.score.Season
 import de.gebites.core.score.ShownBreakdown
 import de.gebites.core.story.AgingStep
+import de.gebites.core.story.PODIUM_SIZE
+import de.gebites.core.story.agingLand
+import de.gebites.core.story.boundsOf
 import de.gebites.core.story.monthStart
 import de.gebites.core.story.seasonRecap
 import de.gebites.core.territory.TimelineEntry
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.Locale
 
 /** The biggest single claim of a season: [owner] ran it, [m2] of land, at [atMs]. */
@@ -33,7 +43,8 @@ data class BiggestClaimUi(
 
 /**
  * A final season looked back on (core's [seasonRecap]): the [podium] (up to three that scored), [mine] (null when I
- * did not score), my [runsClaimed] in it, its [biggest] claim and the [nextAging] step of my land as of [nowMs].
+ * did not score), my [runsClaimed] in it, its [biggest] claim, how many [scorers] it had and the [nextAging] step of
+ * my land as of [nowMs].
  */
 @Immutable
 data class SeasonRecapUi(
@@ -44,7 +55,144 @@ data class SeasonRecapUi(
     val biggest: BiggestClaimUi?,
     val nextAging: AgingStep?,
     val nowMs: Long,
+    val scorers: Int = podium.size,
 )
+
+/** What the recap says first about my result (see [recapHeadline]). */
+sealed interface RecapHeadline {
+    /** First alone: [marginTenths] ahead of [second] (both null when nobody else scored). */
+    data class Won(
+        val second: OwnerUi?,
+        val marginTenths: Long?,
+    ) : RecapHeadline
+
+    /** First together with [others]. */
+    data class TiedFirst(
+        val others: List<OwnerUi>,
+    ) : RecapHeadline
+
+    /** Second or third: [gapTenths] behind [first] (the first row). */
+    data class Placed(
+        val rank: Int,
+        val first: OwnerUi,
+        val gapTenths: Long,
+    ) : RecapHeadline
+
+    /**
+     * Fourth or lower of [scorers] (0: not known): [gapTenths] behind [third], the third row of the podium, on
+     * [thirdRank].
+     */
+    data class Below(
+        val rank: Int,
+        val scorers: Int,
+        val third: OwnerUi,
+        val thirdRank: Int,
+        val gapTenths: Long,
+    ) : RecapHeadline
+}
+
+/** My result in [recap] in one line, null when I did not score (the recap invites instead, see [recapInvite]). */
+fun recapHeadline(recap: SeasonRecapUi): RecapHeadline? {
+    val mine = recap.mine ?: return null
+    val first = recap.podium.firstOrNull() ?: return null
+    return when {
+        mine.rank == 1 -> {
+            val tied = recap.podium.filter { it.rank == 1 && it.owner.id != mine.owner.id }
+            if (tied.isNotEmpty()) {
+                RecapHeadline.TiedFirst(tied.map { it.owner })
+            } else {
+                val second = recap.podium.firstOrNull { it.owner.id != mine.owner.id }
+                RecapHeadline.Won(second?.owner, second?.let { mine.pointsTenths - it.pointsTenths })
+            }
+        }
+
+        mine.rank <= PODIUM_SIZE || recap.podium.size < PODIUM_SIZE -> {
+            RecapHeadline.Placed(mine.rank, first.owner, first.pointsTenths - mine.pointsTenths)
+        }
+
+        else -> {
+            val third = recap.podium.last()
+            RecapHeadline.Below(
+                mine.rank,
+                recap.scorers,
+                third.owner,
+                third.rank,
+                third.pointsTenths - mine.pointsTenths,
+            )
+        }
+    }
+}
+
+/** What the recap tells a player who did not score about the month now (see [recapInvite]). */
+sealed interface RecapInvite {
+    /** The first week: the month is wide open. */
+    data object Open : RecapInvite
+
+    /** From the 8th on: [days] of it left after today. */
+    data class DaysLeft(
+        val days: Int,
+    ) : RecapInvite
+
+    /** Its last day. */
+    data object LastDay : RecapInvite
+}
+
+/** Whole days a month counts as just begun: from the 8th on the invite counts the days left instead. */
+private const val OPEN_DAYS = 7
+
+/** The invite of the recap at [nowMs] for a player who did not score (in German time, as the seasons). */
+fun recapInvite(nowMs: Long): RecapInvite {
+    if (monthAgeDays(nowMs) < OPEN_DAYS) return RecapInvite.Open
+    val left = daysLeft(Season.of(nowMs), nowMs)
+    return if (left > 0) RecapInvite.DaysLeft(left) else RecapInvite.LastDay
+}
+
+/**
+ * The podium's three columns, left to right: the second row, the first (in the middle) and the third; a column
+ * stays empty (null) when fewer scored, so the first stays in the middle.
+ */
+fun podiumColumns(rows: List<StandingUi>): List<StandingUi?> =
+    listOf(rows.getOrNull(1), rows.getOrNull(0), rows.getOrNull(2))
+
+/** How high a podium step is for [rank] (in dp): by the rank, so players tied stand equally high. */
+fun podiumStep(rank: Int): Int = STEP_HEIGHTS[(rank - 1).coerceIn(0, STEP_HEIGHTS.lastIndex)]
+
+/** The podium's steps: first, second, third and lower. */
+private val STEP_HEIGHTS = listOf(128, 88, 60)
+
+/**
+ * The widths of the bar's [parts] (their shares) in [width], [gap] apart: by share, but none under [min] (the
+ * others give way in proportion), so a small bonus still shows. Parts of 0 get 0.
+ */
+fun barWidths(
+    parts: List<Long>,
+    width: Float,
+    min: Float,
+    gap: Float,
+): List<Float> {
+    val shown = parts.count { it > 0 }
+    if (shown == 0) return parts.map { 0f }
+    val room = (width - gap * (shown - 1)).coerceAtLeast(0f)
+    val total = parts.filter { it > 0 }.sum().toFloat()
+    val raw = parts.map { if (it > 0) room * it / total else 0f }
+    val small =
+        raw
+            .withIndex()
+            .filter { (i, w) -> parts[i] > 0 && w < min }
+            .map { it.index }
+            .toSet()
+    if (small.isEmpty() || min * shown > room) return raw
+    val big = raw.withIndex().filter { (i, _) -> parts[i] > 0 && i !in small }
+    val bigTotal = big.sumOf { it.value.toDouble() }.toFloat()
+    val left = room - min * small.size
+    return raw.mapIndexed { i, w ->
+        when {
+            parts[i] <= 0 -> 0f
+            i in small -> min
+            else -> w / bigTotal * left
+        }
+    }
+}
 
 /**
  * The new month's card while last month ([season]) is provisional (core's [monthStart]): it is final at [finalAtMs],
@@ -58,7 +206,13 @@ data class MonthStartUi(
     val mine: StandingUi?,
     val nextAging: AgingStep?,
     val holdsLand: Boolean = false,
-)
+) {
+    /**
+     * Neither land now nor points last month: last month is nothing of mine, so the card says how to start instead
+     * and takes the first card's place.
+     */
+    val welcome: Boolean get() = !holdsLand && mine == null
+}
 
 /** The kinds of the parts of my points in the recap, in the order they show. */
 enum class RecapPartKind { LAND, LANDMARKS, GROUP, STEAL }
@@ -141,6 +295,7 @@ fun seasonRecapUi(
         biggest = recap.biggest?.let { BiggestClaimUi(owners.resolve(it.playerId), it.m2, it.acceptedAtMs) },
         nextAging = recap.nextAging,
         nowMs = nowMs,
+        scorers = recap.scorers,
     )
 }
 
@@ -187,10 +342,10 @@ fun autoRecapSeason(
  * ([joinedAfterLastMonth]), so theirs never opens by itself. The new month's card ([monthStart]) shows until put away ([dismissMonthStart]).
  */
 class RecapController(
-    scope: CoroutineScope,
+    private val scope: CoroutineScope,
     score: StateFlow<ScoreUi>,
-    claims: StateFlow<ClaimState>,
-    owners: StateFlow<Owners>,
+    private val claims: StateFlow<ClaimState>,
+    private val owners: StateFlow<Owners>,
     opened: Flow<String?>,
     seen: Flow<String?>,
     monthStartSeen: Flow<String?>,
@@ -200,6 +355,11 @@ class RecapController(
     private val openRecap: (String) -> Unit,
     private val openStandings: (String) -> Unit,
 ) {
+    private val mutableAgingFocus = MutableStateFlow<AgingFocus?>(null)
+
+    /** The land of an aging step shown on the map ([showAging]), for a few seconds; null when none is. */
+    val agingFocus: StateFlow<AgingFocus?> = mutableAgingFocus.asStateFlow()
+
     private val lastRecap = LastGood<Holder<SeasonRecapUi>>()
     private val lastStart = LastGood<Holder<MonthStartUi>>()
     private val minute = score.map { it.nowMs }.distinctUntilChanged()
@@ -243,14 +403,62 @@ class RecapController(
     /** Got it on the new month's card: it does not come back. */
     fun closeMonthStart(season: Season) = dismissMonthStart(season.key)
 
-    /** "November standings" on the new month's card: that month in the leaderboard, and the card is done. */
-    fun openMonthStartStandings(season: Season) {
-        dismissMonthStart(season.key)
-        openStandings(season.key)
+    /** "November standings" on the new month's card: that month in the leaderboard; the card stays until Got it. */
+    fun openMonthStartStandings(season: Season) = openStandings(season.key)
+
+    /** The aging step on the new month's card tapped: the card is done, and the map shows that land. */
+    fun showMonthStartAging(start: MonthStartUi) {
+        val step = start.nextAging ?: return
+        dismissMonthStart(start.season.key)
+        showAging(step)
     }
+
+    /**
+     * Shows the land of [step] (mine, as it is now) on the map: framed and outlined in my colour for a few seconds
+     * ([agingFocus]). Nothing when none of it is left.
+     */
+    fun showAging(step: AgingStep) {
+        val o = owners.value
+        val me = o.meId ?: return
+        val state = claims.value
+        scope.launch {
+            val land = withContext(Dispatchers.Default) { agingLand(state.territory, me, step) }
+            val bounds = boundsOf(listOf(land)) ?: return@launch
+            val color = PlayerPalette[o.resolve(me).colorIndex.mod(PlayerPalette.size)]
+            val id = ++shown
+            val json = withContext(Dispatchers.Default) { outlineFeatures(land, color).toJson() }
+            // Below the ids of history (which count up from 1), and new after a restart too: the map plays each id once
+            val outlineId = -System.currentTimeMillis() - id
+            mutableAgingFocus.value = AgingFocus(id, HistoryOutline(outlineId, json, AGING_OUTLINE_MS), bounds)
+            delay(AGING_FOCUS_MS)
+            if (mutableAgingFocus.value?.id == id) mutableAgingFocus.value = null
+        }
+    }
+
+    private var shown = 0L
 
     /** A value or none, so [LastGood] can keep "none" too. */
     private class Holder<T>(
         val value: T?,
     )
 }
+
+/**
+ * The land of an aging step on the map (see [RecapController.showAging]): its [outline], held a few seconds, and the
+ * [bounds] (west, south, east, north) the camera frames once per [id].
+ */
+@Immutable
+class AgingFocus(
+    val id: Long,
+    val outline: HistoryOutline,
+    val bounds: List<Double>,
+) {
+    /** What the map frames: anew for each [id]. */
+    val frame: MapFrame get() = MapFrame("aging-$id", bounds)
+}
+
+/** How long the land of an aging step shows outlined before it fades. */
+private const val AGING_OUTLINE_MS = 3_000L
+
+/** How long it counts as shown: past the outline's fade, then the camera is the player's again. */
+private const val AGING_FOCUS_MS = 4_500L

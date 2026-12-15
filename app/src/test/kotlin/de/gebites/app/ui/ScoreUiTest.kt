@@ -303,4 +303,25 @@ class ScoreUiTest {
         // Never above the top while there is room
         assertEquals(listOf(0f, 12f), spreadLabels(listOf(-5f, 0f), 12f, 0f, 100f))
     }
+
+    @Test
+    fun aPlayerWithoutPointsHasNoRank() {
+        val owner = OwnerUi("ann", "Ann", 0, false)
+        assertFalse(StandingUi(4, owner, 0, 0.0).ranked)
+        assertTrue(StandingUi(3, owner, 4, 1_000.0).ranked)
+    }
+
+    @Test
+    fun aPastSeasonNamesWhoWasInItWithoutScoring() {
+        val nov = Season(2026, 11)
+        val names = mapOf("me" to null, "bob" to "Bob", "cat" to "Cat", "dan" to "Dan", "eve" to "Eve")
+        val resolve = { id: String -> OwnerUi(id, names[id], 0, id == "me") }
+        val joined = mapOf("dan" to nov.endMs, "eve" to nov.startMs)
+        val rows = listOf(StandingUi(1, resolve("bob"), 1_200, 0.0), StandingUi(2, resolve("cat"), 0, 0.0))
+        // Bob scored; Cat had a row without points; Dan joined after November; Eve before; me not known: in
+        assertEquals(
+            listOf("me", "cat", "eve"),
+            notScoredIn(nov, rows, names.keys, { joined[it] }, resolve).map { it.id },
+        )
+    }
 }

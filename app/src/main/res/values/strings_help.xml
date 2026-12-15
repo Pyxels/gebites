@@ -24,7 +24,7 @@
     <string name="help_points_text">Every hectare you hold scores 1 point per day, counted to the minute.</string>
     <string name="help_aging_text" formatted="false">Land earns less as it ages: 100 % of its points for 30 days after the run that claimed it, then 75 %, 50 % and 25 % for 30 days each, and 10 % from then on. Run a loop around it again to make it fresh. Aged land is drawn a little lighter at each step.</string>
     <string name="help_bonus_text" formatted="false">Shared land earns each runner a group bonus: +5 % with 2 runners, +10 % with 3, +15 % with 4 and +20 % with 5 or more. Taking land from other players pays a steal bonus once, 0.5 points per hectare taken. Tap a row in the standings to see where its points come from.</string>
-    <string name="help_seasons_text">Each month is a season. On the 1st everyone starts again at 0 points and the land stays as it is. For 48 hours after a month ends, deleting a run or settling a run together can still change its standings. Then they are final.</string>
+    <string name="help_seasons_text">Each month is a season. On the 1st everyone starts again at 0 points and the land stays as it is. For 48 hours after a month ends its standings are provisional: deleting a run or changing who ran together can still change them. Then they are final and its scores frozen.</string>
 
     <string name="help_together_title">Running together</string>
     <string name="help_together_text">Run with friends and the server notices by itself, also when you run the same course within 3 hours of each other. Where your loops overlap, the land is shared and each of you scores it in full. Shared land is striped in your colours.</string>

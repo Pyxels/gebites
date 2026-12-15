@@ -902,6 +902,8 @@ class MyRunsTest {
         val plain = run("plain", now - DAY)
         val rows = buildMyRuns(listOf(closed, plain), data, state(claimList), now, owners = annAndBob)
         assertTrue(MyRunsUi(rows, confirm = "mine").confirmClosed)
+        assertEquals("plain", MyRunsUi(rows, confirm = "plain").confirmRun?.runId)
+        assertNull(MyRunsUi(rows, confirm = "gone").confirmRun)
         assertFalse(MyRunsUi(rows, confirm = "plain").confirmClosed)
         assertFalse(MyRunsUi(rows, confirm = null).confirmClosed)
         assertFalse(MyRunsUi(rows, confirm = "gone").confirmClosed)
@@ -912,13 +914,14 @@ class MyRunsTest {
         startedAtMs: Long,
         source: String? = null,
         sharedWith: List<String> = emptyList(),
+        imported: Boolean = source != null,
     ) = MyRunDto(
         runId,
         0,
         startedAtMs,
         startedAtMs + 1_000,
         startedAtMs,
-        imported = source != null,
+        imported = imported,
         claimM2 = 9.0,
         gainedM2 = 9.0,
         takenFrom = emptyMap(),
@@ -969,7 +972,9 @@ class MyRunsTest {
             assertEquals(RunTarget.Mine("local"), it.target)
         }
         rows[1].let {
-            assertEquals(RunSource.OtherDevice, it.source)
+            // Not imported: recorded on another phone (the web app records nothing)
+            assertEquals(RunSource.OtherPhone, it.source)
+            assertEquals(now - 2 * DAY, it.acceptedAtMs)
             assertNull(it.distanceM)
             assertFalse(it.onPhone)
             // Taken 2 days ago: within the window
@@ -1029,5 +1034,34 @@ class MyRunsTest {
         // Deleted (its claim retracted): gone, so its detail closes
         val deleted = state(claims.claims, listOf(LinkEventDto(1, "retract", 2, null, "me", now)))
         assertNull(serverRunRow("web", local, data, deleted, owners, now))
+    }
+
+    @Test
+    fun anImportOnlyOnTheServerCameFromElsewhere() {
+        val claims = state(listOf(claimOf(1, squareLoop(lat0 = 50.12), playerId = "me", runId = "gpx")))
+        val data = SyncData(serverRuns = ServerRuns(runs = listOf(listed("gpx", now - DAY, imported = true))))
+        val row = assertNotNull(serverRunRow("gpx", emptyList(), data, claims, owners, now))
+        assertEquals(RunSource.Elsewhere, row.source)
+        // Imports come back only by hand; recorded runs are no imports
+        assertTrue(RunSource.Elsewhere.imported)
+        assertTrue(RunSource.Gpx.imported)
+        assertFalse(RunSource.OtherPhone.imported)
+        assertFalse(RunSource.Recorded.imported)
+    }
+
+    @Test
+    fun theDetailSaysUntilWhenARunCanBeDeletedOrWhyNot() {
+        val dec = Season(2026, 12)
+        val hour = 3_600_000L
+        // Mid-month: 7 days from the upload
+        val mid = dec.startMs + 10 * DAY
+        assertEquals(DeletionUi.Until(mid + 7 * DAY), deletionOf(mid, mid + DAY))
+        assertEquals(DeletionUi.TooOld, deletionOf(mid, mid + 8 * DAY))
+        // On Dec 30 the month is final before the 7 days are up: until then, and then because of it
+        val late = dec.endMs - DAY - hour
+        assertEquals(DeletionUi.UntilFinal(dec), deletionOf(late, late + hour))
+        assertEquals(DeletionUi.Final(dec), deletionOf(late, dec.finalAtMs))
+        // Not known (an older server)
+        assertNull(deletionOf(null, mid))
     }
 }

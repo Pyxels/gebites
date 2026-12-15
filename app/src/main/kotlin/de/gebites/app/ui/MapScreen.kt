@@ -109,7 +109,9 @@ fun MapScreen(
             StandingsStrip(score.strip, onOpenLeaderboard, loading = scoresLoading)
             PillRow(Modifier.align(Alignment.CenterHorizontally)) {
                 SeasonPill(score.current.season, onClick = onHowItWorks)
-                score.provisional?.let { past -> ProvisionalPill(past.season, { onOpenSeason(past.season.key) }) }
+                score.provisional?.let { past ->
+                    ProvisionalPill(past.season, score.nowMs, { onOpenSeason(past.season.key) })
+                }
                 HistoryPill(enabled = ui.historyAvailable, onClick = onOpenHistory)
                 feedback?.invoke()
             }
@@ -494,7 +496,7 @@ private fun StandingCard(
             ).padding(horizontal = 10.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        RankCircle(standing.rank.takeUnless { loading }, standing.owner)
+        RankCircle(standing.rank.takeUnless { loading }, standing.owner, unranked = !standing.ranked)
         Spacer(Modifier.width(8.dp))
         Column {
             Text(
@@ -688,6 +690,16 @@ private fun LandCard(
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
+        // No land at all: says so, not "0 ha"
+        if (areaM2 != null && formatHa(areaM2) == formatHa(0.0)) {
+            Text(
+                stringResource(R.string.no_land_yet),
+                style = boardText(14.sp, FontWeight.W800),
+                color = colors.ink,
+                textAlign = TextAlign.Center,
+            )
+            return@Column
+        }
         FitText(
             if (areaM2 == null) UNKNOWN_NUMBER else stringResource(R.string.ha_value, formatHa(areaM2)),
             boardText(19.sp, FontWeight.W900).copy(color = colors.ink),

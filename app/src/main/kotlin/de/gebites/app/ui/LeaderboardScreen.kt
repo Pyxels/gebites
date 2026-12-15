@@ -25,7 +25,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
@@ -258,6 +257,7 @@ private fun PastSeasonCard(
 ) {
     val colors = LocalGebitesColors.current
     val winner = season.rows.firstOrNull()
+    val mine = season.rows.firstOrNull { it.owner.isMe }?.takeIf { it.rank != 1 }
     Column(
         modifier
             .fillMaxWidth()
@@ -271,18 +271,36 @@ private fun PastSeasonCard(
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                formatSeason(season.season),
-                Modifier.weight(1f),
-                style = boardText(16.sp, FontWeight.W800),
-                color = colors.ink,
-            )
-            // Every final month keeps its recap
+            Column(Modifier.weight(1f)) {
+                Text(
+                    formatSeason(season.season),
+                    style = boardText(16.sp, FontWeight.W800),
+                    color = colors.ink,
+                )
+                if (season.final) {
+                    Text(
+                        stringResource(R.string.season_final_since, formatFinalDay(season.season.finalAtMs)),
+                        style = boardText(12.sp, FontWeight.W700),
+                        color = colors.inkSecondary,
+                    )
+                }
+            }
+            // Every final month keeps its recap: the one target inside the card, outlined so it reads as one
             if (season.final) {
                 val description = stringResource(R.string.recap_open_description, formatSeason(season.season))
-                TextButton(onClick = onOpenRecap, Modifier.semantics { contentDescription = description }) {
-                    Text(stringResource(R.string.recap_open), style = MaterialTheme.typography.labelLarge)
-                }
+                Text(
+                    stringResource(R.string.recap_open),
+                    Modifier
+                        .padding(end = 10.dp)
+                        .minimumInteractiveComponentSize()
+                        .clip(CircleShape)
+                        .border(1.5.dp, colors.primary, CircleShape)
+                        .clickable(role = Role.Button, onClick = onOpenRecap)
+                        .semantics { contentDescription = description }
+                        .padding(horizontal = 14.dp, vertical = 6.dp),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = colors.primary,
+                )
             }
             Icon(
                 painterResource(R.drawable.ic_chevron_down),
@@ -293,7 +311,11 @@ private fun PastSeasonCard(
         }
         if (season.provisional) {
             Text(
-                stringResource(R.string.season_provisional, formatRunTime(season.season.finalAtMs, nowMs)),
+                stringResource(
+                    R.string.season_provisional,
+                    formatFinalMoment(season.season.finalAtMs),
+                    formatCountdown(countdown(season.season.finalAtMs - nowMs)),
+                ),
                 style = MaterialTheme.typography.bodyMedium,
                 color = colors.inkSecondary,
             )
@@ -309,7 +331,20 @@ private fun PastSeasonCard(
                     onToggle = { unfolded = if (id in unfolded) unfolded - id else unfolded + id },
                 )
             }
+            if (season.notScored.isNotEmpty()) {
+                Text(
+                    stringResource(
+                        R.string.season_not_scored,
+                        ownerNames(season.notScored),
+                        formatMonth(season.season),
+                    ),
+                    Modifier.padding(top = 4.dp),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colors.inkSecondary,
+                )
+            }
         } else if (winner != null) {
+            // Folded: the winner, and my place when I scored lower
             Row(verticalAlignment = Alignment.CenterVertically) {
                 RankCircle(winner.rank, winner.owner)
                 Spacer(Modifier.width(10.dp))
@@ -322,6 +357,14 @@ private fun PastSeasonCard(
                     overflow = TextOverflow.Ellipsis,
                 )
                 Points(winner.pointsTenths)
+            }
+            mine?.let {
+                Text(
+                    stringResource(R.string.season_mine_folded, formatOrdinal(it.rank), formatPoints(it.pointsTenths)),
+                    Modifier.padding(start = 40.dp),
+                    style = boardText(13.sp, FontWeight.W700),
+                    color = colors.inkSecondary,
+                )
             }
         }
     }
@@ -366,7 +409,7 @@ private fun StandingRow(
             ).padding(8.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            RankCircle(standing.rank.takeUnless { loading }, standing.owner)
+            RankCircle(standing.rank.takeUnless { loading }, standing.owner, unranked = !standing.ranked)
             Spacer(Modifier.width(10.dp))
             Column(
                 Modifier.weight(1f).then(
@@ -433,7 +476,8 @@ private fun LandLine(standing: StandingUi) {
     val style = boardText(12.sp, FontWeight.W700)
     val land = stringResource(R.string.ha_value, formatHa(standing.areaM2))
     if (standing.bonusM2 <= 0.0) {
-        Text(land, style = style, color = colors.inkSecondary)
+        val none = formatHa(standing.areaM2) == formatHa(0.0)
+        Text(if (none) stringResource(R.string.no_land) else land, style = style, color = colors.inkSecondary)
         return
     }
     val bonus = (standing.bonusM2 / M2_PER_HA).roundToLong().toString()
@@ -488,14 +532,19 @@ internal val RankTextStyle = boardText(14.sp, FontWeight.W900)
 /** A rank the circle makes room for while its rank is not known, so it keeps its size when the rank comes in. */
 internal const val RANK_SAMPLE = "0"
 
-/** The rank circle in the player's colour (see [RANK_CIRCLE]); empty for a [rank] not known yet (null). */
+/**
+ * The rank circle in the player's colour (see [RANK_CIRCLE]); empty for a [rank] not known yet (null), a dash for a
+ * player who has no points to rank by ([unranked], see [StandingUi.ranked]).
+ */
 @Composable
 fun RankCircle(
     rank: Int?,
     owner: OwnerUi,
     modifier: Modifier = Modifier,
+    unranked: Boolean = false,
 ) {
     val player = LocalGebitesColors.current.players.let { it[owner.colorIndex.mod(it.size)] }
+    val none = stringResource(R.string.rank_none_description)
     Box(
         modifier
             .circleAround(RANK_CIRCLE)
@@ -503,8 +552,18 @@ fun RankCircle(
         contentAlignment = Alignment.Center,
     ) {
         Text(
-            rank?.toString() ?: RANK_SAMPLE,
-            Modifier.padding(horizontal = 2.dp).then(if (rank == null) Modifier.clearAndSetSemantics {} else Modifier),
+            when {
+                rank == null -> RANK_SAMPLE
+                unranked -> stringResource(R.string.rank_none)
+                else -> rank.toString()
+            },
+            Modifier.padding(horizontal = 2.dp).then(
+                when {
+                    rank == null -> Modifier.clearAndSetSemantics {}
+                    unranked -> Modifier.clearAndSetSemantics { contentDescription = none }
+                    else -> Modifier
+                },
+            ),
             style = RankTextStyle,
             color = if (rank == null) Color.Transparent else player.badgeText,
         )

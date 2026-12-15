@@ -106,7 +106,8 @@ private fun RunCard(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                RunPill(statusLabel(run.status, run.uploadFailedStatus))
+                // Uploaded is the usual state: only the others show
+                if (run.status != RunStatus.Uploaded) RunPill(statusLabel(run.status, run.uploadFailedStatus))
                 if (run.sharedWith.isNotEmpty()) {
                     RunPill(stringResource(R.string.run_shared_with, ownerNames(run.sharedWith)))
                 }
@@ -126,28 +127,36 @@ private fun RunCard(
 }
 
 /**
- * "Delete this run?": final, so it asks first, and says what it does (for a run [closed] by hand, that its closing
- * goes too); Delete in red.
+ * "Delete the run of Jan 19?": final, so it asks first, and says what deleting [run] does: its land goes back and the
+ * points are counted again, a loop closed by hand goes too, an import comes back only by hand; Delete in red.
  */
 @Composable
 fun DeleteRunDialog(
-    closed: Boolean,
+    run: MyRunUi,
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     val colors = LocalGebitesColors.current
+    val claimM2 = run.claimM2
+    val text =
+        listOfNotNull(
+            if (claimM2 != null && claimM2 > 0) {
+                stringResource(R.string.delete_run_land, formatHa(claimM2))
+            } else {
+                stringResource(R.string.delete_run_no_land)
+            },
+            stringResource(R.string.delete_run_closed).takeIf { run.closedByHand },
+            stringResource(R.string.delete_run_imported).takeIf { run.source.imported },
+            stringResource(R.string.delete_run_undone),
+        ).joinToString(" ")
     AppDialog(
-        stringResource(R.string.delete_run_title),
+        stringResource(R.string.delete_run_title, formatShortDay(run.startedAtMs)),
         onDismiss,
         buttons = {
             DialogButton(stringResource(R.string.cancel), onDismiss)
             DialogButton(stringResource(R.string.delete_run_confirm), onConfirm, danger = true)
         },
     ) {
-        Text(
-            stringResource(if (closed) R.string.delete_run_text_closed else R.string.delete_run_text),
-            style = MaterialTheme.typography.bodyMedium,
-            color = colors.ink,
-        )
+        Text(text, style = MaterialTheme.typography.bodyMedium, color = colors.ink)
     }
 }

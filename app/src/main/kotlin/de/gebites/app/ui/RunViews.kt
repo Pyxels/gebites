@@ -56,17 +56,19 @@ internal fun rejectedReason(code: String?): Int =
 
 /**
  * A player's round badge in their colour: their initial, or "You" for the own player, as on the map's badges (the one
- * way the app marks me). 30 dp, and larger when large fonts need it, so the text is never cut.
+ * way the app marks me). [size] (30 dp unless the recap wants a larger one), and larger when large fonts need it, so
+ * the text is never cut.
  */
 @Composable
 internal fun OwnerBadge(
     owner: OwnerUi,
     modifier: Modifier = Modifier,
+    size: Dp = 30.dp,
 ) {
     val colors = LocalGebitesColors.current
     Box(
         modifier
-            .circleAround(30.dp)
+            .circleAround(size)
             .background(Color(owner.color.base), CircleShape)
             .border(2.dp, colors.surface, CircleShape),
         contentAlignment = Alignment.Center,
@@ -76,7 +78,8 @@ internal fun OwnerBadge(
                 stringResource(R.string.you),
                 // Clear of the round edge
                 Modifier.padding(horizontal = 4.dp),
-                style = boardText(9.sp, FontWeight.W900),
+                // 9 sp in the usual 30 dp, larger in a larger badge
+                style = boardText((9f * size.value / 30f).sp, FontWeight.W900),
                 color = Color(owner.color.badgeText),
                 maxLines = 1,
                 softWrap = false,
@@ -209,9 +212,85 @@ internal fun sourceLabel(source: RunSource): String =
             RunSource.HealthConnect -> R.string.run_source_health
             RunSource.Garmin -> R.string.run_source_garmin
             RunSource.Polar -> R.string.run_source_polar
-            RunSource.OtherDevice -> R.string.run_source_other_device
+            RunSource.OtherPhone -> R.string.run_source_other_phone
+            RunSource.Elsewhere -> R.string.run_source_elsewhere
         },
     )
+
+/**
+ * Where a run came from in words for its detail ("Recorded on another phone"), and once the server took it when
+ * ([acceptedAtMs]): "Recorded on another phone · uploaded Jan 19, 09:12".
+ */
+@Composable
+internal fun originLine(
+    source: RunSource,
+    acceptedAtMs: Long?,
+): String {
+    val origin =
+        stringResource(
+            when (source) {
+                RunSource.Recorded -> R.string.run_origin_recorded
+                RunSource.Gpx -> R.string.run_origin_gpx
+                RunSource.HealthConnect -> R.string.run_origin_health
+                RunSource.Garmin -> R.string.run_origin_garmin
+                RunSource.Polar -> R.string.run_origin_polar
+                RunSource.OtherPhone -> R.string.run_origin_other_phone
+                RunSource.Elsewhere -> R.string.run_origin_elsewhere
+            },
+        )
+    return acceptedAtMs?.let { stringResource(R.string.run_origin_uploaded, origin, formatRunTime(it)) } ?: origin
+}
+
+/** Until when a run can be deleted, or why no longer ([deletionOf]), in words; null when not known. */
+@Composable
+internal fun deletionLine(
+    acceptedAtMs: Long?,
+    nowMs: Long = System.currentTimeMillis(),
+): String? =
+    when (val deletion = deletionOf(acceptedAtMs, nowMs)) {
+        null -> {
+            null
+        }
+
+        is DeletionUi.Until -> {
+            stringResource(R.string.run_deletable_until, formatRunTime(deletion.atMs, nowMs))
+        }
+
+        is DeletionUi.UntilFinal -> {
+            stringResource(
+                R.string.run_deletable_until,
+                formatFinalMoment(deletion.season.finalAtMs),
+            )
+        }
+
+        is DeletionUi.Final -> {
+            stringResource(R.string.run_not_deletable_final, formatMonth(deletion.season))
+        }
+
+        DeletionUi.TooOld -> {
+            stringResource(R.string.run_not_deletable_old)
+        }
+    }
+
+/** Where a run stands with the server and since when, in grey under its numbers: origin, upload and deletion. */
+@Composable
+internal fun RunOriginLines(
+    source: RunSource,
+    status: RunStatus,
+    uploadFailedStatus: Int?,
+    acceptedAtMs: Long?,
+) {
+    val colors = LocalGebitesColors.current
+    val uploaded = status == RunStatus.Uploaded
+    val lines =
+        listOfNotNull(
+            originLine(source, acceptedAtMs.takeIf { uploaded }),
+            // The usual state goes without saying; waiting, failed, refused and deleted do not
+            statusLabel(status, uploadFailedStatus).takeUnless { uploaded },
+            deletionLine(acceptedAtMs).takeIf { uploaded },
+        )
+    lines.forEach { Text(it, style = MaterialTheme.typography.bodyMedium, color = colors.inkSecondary) }
+}
 
 /**
  * Where a run stands with the server, in words; a pending run whose last upload the server answered with an error

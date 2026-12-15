@@ -188,6 +188,8 @@ class AppActions(
     val onAutoRecap: (Season) -> Unit,
     val onOpenMonthStart: (MonthStartUi) -> Unit,
     val onCloseMonthStart: (MonthStartUi) -> Unit,
+    /** The aging step on the new month's card: the card goes, the map shows that land. */
+    val onShowMonthStartAging: (MonthStartUi) -> Unit,
     val onOpenAppSettings: () -> Unit,
     val onAllowBackground: () -> Unit,
     val onBatterySettings: () -> Unit,
@@ -359,6 +361,7 @@ fun rootActions(
                 onAutoRecap = vm.recap::autoOpen,
                 onOpenMonthStart = { vm.recap.openMonthStartStandings(it.season) },
                 onCloseMonthStart = { vm.recap.closeMonthStart(it.season) },
+                onShowMonthStartAging = vm.recap::showMonthStartAging,
                 onOpenAppSettings = system.onOpenAppSettings,
                 onAllowBackground = system.onAllowBackground,
                 onBatterySettings = system.onBatterySettings,
@@ -426,6 +429,15 @@ fun rootActions(
                 onRun = {
                     nav.closeRunToMap()
                     system.onRun()
+                },
+                onShowAging = { step ->
+                    nav.closeRunToMap()
+                    vm.recap.showAging(step)
+                },
+                // The recap covers "How it works": it goes first
+                onHowItWorks = {
+                    nav.closeRecap()
+                    nav.openHowItWorks()
                 },
             ),
     )

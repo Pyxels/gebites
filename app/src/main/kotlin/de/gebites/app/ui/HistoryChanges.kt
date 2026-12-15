@@ -42,18 +42,22 @@ class ReachedClaim(
 
 /**
  * A [ReachedClaim] as the map outlines it for a moment: the claim's land in its claimer's colour as GeoJSON ([json],
- * see [outlineFeatures]). The same reach ([id]) is the same outline however often it is made again; the map plays
- * each id once.
+ * see [outlineFeatures]), held [holdMs] before it fades. The same reach ([id]) is the same outline however often it
+ * is made again; the map plays each id once. The land of an aging step shows the same way (see [AgingFocus]).
  */
 @Immutable
 class HistoryOutline(
     val id: Long,
     val json: String,
+    val holdMs: Long = OUTLINE_HOLD_MS,
 ) {
     override fun equals(other: Any?): Boolean = other is HistoryOutline && other.id == id
 
     override fun hashCode(): Int = id.hashCode()
 }
+
+/** How long the claim reached in history shows outlined before it fades. */
+const val OUTLINE_HOLD_MS = 1_000L
 
 /** Every claim of the history of [state] in order as a [ClaimMark], drawn by [owners]. Off the main thread. */
 fun historyChanges(

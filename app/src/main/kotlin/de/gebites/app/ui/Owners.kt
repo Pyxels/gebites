@@ -96,6 +96,9 @@ class Owners(
 
     val meId: String? get() = me?.id
 
+    /** When player [id] joined the game, null when not known (an older server). */
+    fun joinedAt(id: String): Long? = byId[id]?.createdAtMs ?: me?.takeIf { it.id == id }?.createdAtMs
+
     /** Every known player id, me included. */
     val ids: Set<String> = byId.keys + listOfNotNull(me?.id)
 

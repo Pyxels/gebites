@@ -73,4 +73,21 @@ class NoticesTest {
         val alone = mapNotices(false, Verdict.Ok, null, emptyList(), null, start)
         assertEquals(listOf(MapNotice.MonthStart(start)), alone)
     }
+
+    @Test
+    fun withoutLandOrPointsTheNewMonthsCardTakesTheFirstCardsPlace() {
+        val nov = Season(2026, 11)
+        val welcome = MonthStartUi(nov, nov.finalAtMs, null, null, holdsLand = false)
+        assertEquals(
+            listOf(MapNotice.MonthStart(welcome)),
+            mapNotices(false, Verdict.Ok, null, emptyList(), null, welcome, welcome = true),
+        )
+        // Holding land, the first card would not show anyway; with last month's points both stay apart
+        val me = StandingUi(2, OwnerUi("me", null, 0, true), 120, 0.0)
+        val scored = MonthStartUi(nov, nov.finalAtMs, me, null, holdsLand = false)
+        assertEquals(
+            listOf(MapNotice.MonthStart(scored), MapNotice.Welcome),
+            mapNotices(false, Verdict.Ok, null, emptyList(), null, scored, welcome = true),
+        )
+    }
 }

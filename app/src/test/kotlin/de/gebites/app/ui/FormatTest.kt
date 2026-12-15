@@ -44,24 +44,34 @@ class FormatTest {
 
     @Test
     fun hectares() {
-        assertEquals("0.00", formatHa(0.0))
+        // No land is "0", not "0.00"; a little land keeps its decimals
+        assertEquals("0", formatHa(0.0))
+        assertEquals("0", formatHa(49.0))
+        assertEquals("0.01", formatHa(50.0))
         assertEquals("0.42", formatHa(4_200.0))
         assertEquals("9.99", formatHa(99_900.0))
         assertEquals("12.4", formatHa(124_000.0))
         assertEquals("186", formatHa(1_860_000.0))
+        assertEquals("1,003", formatHa(10_030_000.0))
     }
 
     @Test
     fun points() {
         // Tenths: one decimal below 10 points, whole points from 10 on
-        assertEquals("0.0", formatPoints(0))
+        // No points at all: "0", no decimal (rule 5)
+        assertEquals("0", formatPoints(0))
+        assertEquals("0.1", formatPoints(1))
         assertEquals("0.3", formatPoints(3))
         assertEquals("9.9", formatPoints(99))
         assertEquals("10", formatPoints(100))
         assertEquals("1,284", formatPoints(12_840))
         assertEquals("0.3", formatPointsCompact(3))
         assertEquals("9,999", formatPointsCompact(99_990))
-        assertEquals("12.3k", formatPointsCompact(123_450))
+        // Whole up to 99,999, so the leader's points read like everyone else's
+        assertEquals("22,562", formatPointsCompact(225_620))
+        assertEquals("99,999", formatPointsCompact(999_990))
+        assertEquals("100.0k", formatPointsCompact(1_000_000))
+        assertEquals("123.4k", formatPointsCompact(1_234_560))
         assertEquals("999.9k", formatPointsCompact(9_999_990))
         assertEquals("1.2M", formatPointsCompact(12_500_000))
     }
@@ -100,10 +110,49 @@ class FormatTest {
         assertEquals("Fri, Dec 4, 2026", formatDay(ms))
         assertEquals("18:02", formatClock(ms))
         assertEquals("Dec 4, 18:02", formatRunTime(ms, nowMs = ms))
+        // Into the next year a date of the last 11 months needs no year; one older does
         val nextYear = ms + 40L * 86_400_000L
-        assertEquals("Dec 4, 2026, 18:02", formatRunTime(ms, nowMs = nextYear))
+        assertEquals("Dec 4, 18:02", formatRunTime(ms, nowMs = nextYear))
+        assertEquals("Dec 4", formatShortDay(ms, nowMs = nextYear))
+        val yearLater = ms + 340L * 86_400_000L
+        assertEquals("Dec 4, 2026, 18:02", formatRunTime(ms, nowMs = yearLater))
         assertEquals("Dec 4", formatShortDay(ms, nowMs = ms))
-        assertEquals("Dec 4, 2026", formatShortDay(ms, nowMs = nextYear))
+        assertEquals("Dec 4, 2026", formatShortDay(ms, nowMs = yearLater))
+        // A day ahead, as an aging step, likewise
+        assertEquals("Dec 4", formatShortDay(ms, nowMs = ms - 40L * 86_400_000L))
+    }
+
+    @Test
+    fun finalMomentsInGermanTime() {
+        val berlin = ZoneId.of("Europe/Berlin")
+
+        fun ms(text: String) =
+            LocalDateTime
+                .parse(text)
+                .atZone(berlin)
+                .toInstant()
+                .toEpochMilli()
+        // December 2026 is final at Sun, Jan 3, 00:00: the night of Saturday
+        assertEquals("Sat night, midnight", formatFinalMoment(Season(2026, 12).finalAtMs))
+        assertEquals("Sat night, midnight", formatFinalMoment(ms("2027-01-03T00:00")))
+        // In summer time too (June 2027 is final at Sat, Jul 3, 00:00)
+        assertEquals("Fri night, midnight", formatFinalMoment(Season(2027, 6).finalAtMs))
+        assertEquals("Sun, Jan 3, 00:30", formatFinalMoment(ms("2027-01-03T00:30")))
+        assertEquals("Jan 3", formatFinalDay(Season(2026, 12).finalAtMs))
+    }
+
+    @Test
+    fun timeLeftInHoursOrMinutes() {
+        val minute = 60_000L
+        val hour = 60 * minute
+        assertEquals(Countdown(33, hours = true), countdown(33 * hour))
+        assertEquals(Countdown(33, hours = true), countdown(32 * hour + 31 * minute))
+        assertEquals(Countdown(32, hours = true), countdown(32 * hour + 29 * minute))
+        assertEquals(Countdown(1, hours = true), countdown(hour))
+        assertEquals(Countdown(45, hours = false), countdown(44 * minute + 1))
+        assertEquals(Countdown(1, hours = false), countdown(0))
+        assertEquals("33 h", formatCountdown(countdown(33 * hour)))
+        assertEquals("45 min", formatCountdown(countdown(45 * minute)))
     }
 
     @Test

@@ -7,6 +7,7 @@ import de.gebites.core.RecordedRun
 import de.gebites.core.RunDeletion
 import de.gebites.core.RunInfo
 import de.gebites.core.TrackPoint
+import de.gebites.core.api.ApiLimits
 import de.gebites.core.api.ClaimDto
 import de.gebites.core.api.JoinStatus
 import de.gebites.core.api.MyRunDto
@@ -32,9 +33,58 @@ import org.locationtech.jts.geom.MultiPolygon
 
 /**
  * Where a run came from: saved on this phone ([Recorded], [Gpx], [HealthConnect], [Garmin]), or only on the server:
- * fetched by it from [Garmin] or [Polar], else sent by [OtherDevice] (another phone or the web app).
+ * fetched by it from [Garmin] or [Polar], recorded on [OtherPhone] (the web app records nothing), or imported
+ * [Elsewhere] (another phone or the web app; the server does not say which).
  */
-enum class RunSource { Recorded, Gpx, HealthConnect, Garmin, Polar, OtherDevice }
+enum class RunSource { Recorded, Gpx, HealthConnect, Garmin, Polar, OtherPhone, Elsewhere }
+
+/** Whether a run from [this] source was imported: it comes back only when imported again by hand (rule 15). */
+val RunSource.imported: Boolean get() = this != RunSource.Recorded && this != RunSource.OtherPhone
+
+/** Until when a run the server took can be deleted, or why no longer (see [deletionOf]). */
+sealed interface DeletionUi {
+    /** Within 7 days of its upload: until [atMs]. */
+    data class Until(
+        val atMs: Long,
+    ) : DeletionUi
+
+    /** Until its [season] is final (before the 7 days are up). */
+    data class UntilFinal(
+        val season: Season,
+    ) : DeletionUi
+
+    /** No longer: its [season] is final. */
+    data class Final(
+        val season: Season,
+    ) : DeletionUi
+
+    /** No longer: it was uploaded more than 7 days ago. */
+    data object TooOld : DeletionUi
+}
+
+/**
+ * Until when my run the server took at [acceptedAtMs] can be deleted at [nowMs] (rule 15), or why no longer: by
+ * whichever limit comes first, 7 days or its season being final. Null when not known (an older server).
+ */
+fun deletionOf(
+    acceptedAtMs: Long?,
+    nowMs: Long,
+): DeletionUi? {
+    acceptedAtMs ?: return null
+    val season = Season.of(acceptedAtMs)
+    val byAge = acceptedAtMs + ApiLimits.DELETE_WINDOW_MS
+    val finalFirst = season.finalAtMs <= byAge
+    return when {
+        RunDeletion.isOpen(
+            acceptedAtMs,
+            nowMs,
+        ) -> if (finalFirst) DeletionUi.UntilFinal(season) else DeletionUi.Until(byAge)
+
+        finalFirst -> DeletionUi.Final(season)
+
+        else -> DeletionUi.TooOld
+    }
+}
 
 /** Where a saved run stands with the server. */
 enum class RunStatus { Pending, Uploaded, Rejected, Deleted }
@@ -63,6 +113,8 @@ data class MyRunUi(
     val uploadFailedStatus: Int? = null,
     /** False for a run only on the server (see [serverRows]). */
     val onPhone: Boolean = true,
+    /** When the server took it; null before, or from an older server. */
+    val acceptedAtMs: Long? = null,
 ) {
     /** What a tap opens: my run's own detail, or the run as the server knows it for one this phone does not have. */
     val target: RunTarget get() = if (onPhone) RunTarget.Mine(runId) else RunTarget.Other(runId)
@@ -76,6 +128,9 @@ data class MyRunsUi(
 ) {
     /** The run whose delete waits for confirmation had its loop closed by hand: the question says that goes too. */
     val confirmClosed: Boolean get() = confirm != null && runs.any { it.runId == confirm && it.closedByHand }
+
+    /** The run whose delete waits for confirmation, null when none does (or it is not listed). */
+    val confirmRun: MyRunUi? get() = confirm?.let { id -> runs.firstOrNull { it.runId == id } }
 }
 
 /**
@@ -158,6 +213,7 @@ private fun serverRows(
             sharedWith = dto.sharedWith.map(owners::resolve),
             closedByHand = counted.any { it.closing },
             onPhone = false,
+            acceptedAtMs = dto.acceptedAtMs,
         )
     }
 }
@@ -201,6 +257,7 @@ private fun localRows(
                     },
                 closedByHand = closing != null,
                 uploadFailedStatus = data.uploadFailures[run.id]?.status,
+                acceptedAtMs = if (status == RunStatus.Uploaded) acceptedAtOf(run, data) else null,
             )
         }
 
@@ -316,12 +373,13 @@ private fun sourceOf(run: RunInfo): RunSource =
         else -> RunSource.Recorded
     }
 
-/** Where a run only on the server came from: the server's own import, else another device. */
+/** Where a run only on the server came from: the server's own import, else another phone or an import elsewhere. */
 private fun sourceOf(run: MyRunDto): RunSource =
-    when (run.source) {
-        Imports.SOURCE_GARMIN -> RunSource.Garmin
-        Imports.SOURCE_POLAR -> RunSource.Polar
-        else -> RunSource.OtherDevice
+    when {
+        run.source == Imports.SOURCE_GARMIN -> RunSource.Garmin
+        run.source == Imports.SOURCE_POLAR -> RunSource.Polar
+        run.imported -> RunSource.Elsewhere
+        else -> RunSource.OtherPhone
     }
 
 /** What the closing claim of a run closed by hand (rule 21) did; see [ClosingFacts]. */
@@ -563,6 +621,8 @@ data class RunDetailUi(
     val alreadyImported: Boolean = false,
     /** The HTTP status of the server's error answer to its last upload while it waits for the next try; else null. */
     val uploadFailedStatus: Int? = null,
+    /** When the server took it; null before, or from an older server. */
+    val acceptedAtMs: Long? = null,
     /** Its loop was closed by hand (rule 21); [loops], [claimM2] and [land] count that in. */
     val closed: ClosedByHandUi? = null,
     /** "Close the loop" is offered (see [closeOffer]). */
@@ -819,6 +879,7 @@ fun buildRunDetail(
         status = status,
         rejectedCode = data.rejected[run.id],
         uploadFailedStatus = data.uploadFailures[run.id]?.status,
+        acceptedAtMs = if (status == RunStatus.Uploaded) acceptedAtOf(run, data) else null,
         deletable = deletableOf(status, data.results[run.id], nowMs),
         deleting = deleting,
         facts = facts,

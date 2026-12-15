@@ -1,28 +1,36 @@
 package de.gebites.app.ui
 
+import androidx.annotation.DrawableRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -33,11 +41,14 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -66,18 +77,22 @@ private val AgingShape = RoundedCornerShape(16.dp)
 /** What the recap sheet does. */
 class RecapActions(
     val onClose: () -> Unit,
-    /** "December standings": that month in the leaderboard. */
+    /** "Standings": that month in the leaderboard. */
     val onOpenStandings: (String) -> Unit,
     /** "Show my land": my player view on the map. */
     val onShowMyLand: () -> Unit,
-    /** Run, for a player who did not score. */
+    /** "Start a run", for a player who did not score. */
     val onRun: () -> Unit,
+    /** The next aging step tapped: the map shows that land. */
+    val onShowAging: (AgingStep) -> Unit = {},
+    /** "How it works", for a player who did not score. */
+    val onHowItWorks: () -> Unit = {},
 )
 
 /**
- * The recap of a final season, full screen: the podium, where my points came from with my land, runs and the season's
- * biggest loop (or, when I did not score, who won and that one loop puts me on the board), the next aging step of my
- * land, and the season's standings, my land (or Run) and Close.
+ * The recap of a final season, full screen: my result (or, when I did not score, that the new month is open to me),
+ * the podium, where my points came from with my runs, the season's biggest loop and my land, the next aging step of my
+ * land, and the season's standings, my land (or "Start a run") and Close.
  */
 @Composable
 fun SeasonRecapScreen(
@@ -105,7 +120,7 @@ fun SeasonRecapScreen(
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(
-                    stringResource(R.string.recap_kicker),
+                    stringResource(R.string.recap_kicker, formatFinalDay(recap.season.finalAtMs)),
                     style = boardText(13.sp, FontWeight.W800),
                     color = colors.inkSecondary,
                 )
@@ -121,42 +136,116 @@ fun SeasonRecapScreen(
             Modifier.weight(1f).verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            if (recap.podium.isEmpty()) {
-                Text(
-                    stringResource(R.string.recap_nobody, month),
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = colors.inkSecondary,
-                )
-            } else {
-                Podium(recap.podium)
-            }
             val mine = recap.mine
+            val headline = recapHeadline(recap)
+            if (mine != null && headline != null) {
+                Result(headline, month)
+            } else {
+                Invite(recap, actions.onHowItWorks)
+            }
+            if (recap.podium.isNotEmpty()) Podium(recap.podium)
             if (mine != null) {
                 MyPoints(mine)
                 Tiles(recap, mine)
-            } else {
-                Invite(recap)
             }
-            recap.nextAging?.let { AgingNote(it, recap.nowMs) }
+            recap.nextAging?.let { step ->
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        stringResource(R.string.recap_next_for_land),
+                        style = boardText(13.sp, FontWeight.W800),
+                        color = colors.inkSecondary,
+                    )
+                    AgingNote(step, recap.nowMs, onShow = { actions.onShowAging(step) })
+                }
+            }
         }
         SideBySideOrStacked(10.dp) {
             SecondaryPill(
-                stringResource(R.string.recap_standings, month),
+                stringResource(R.string.standings),
                 { actions.onOpenStandings(recap.season.key) },
             )
             PrimaryPillButton(
-                stringResource(if (recap.mine != null) R.string.recap_show_land else R.string.run),
+                stringResource(if (recap.mine != null) R.string.recap_show_land else R.string.recap_start_run),
                 if (recap.mine != null) actions.onShowMyLand else actions.onRun,
             )
         }
     }
 }
 
-/** The first three, the first in the middle on the highest step. */
+/** My result in one large line ("You won December") over how far ahead or behind ("10,971 points ahead of Bob"). */
+@Composable
+private fun Result(
+    headline: RecapHeadline,
+    month: String,
+) {
+    val colors = LocalGebitesColors.current
+    val (title, line) =
+        when (headline) {
+            is RecapHeadline.Won -> {
+                stringResource(R.string.recap_won, month) to
+                    headline.second?.let { second ->
+                        val margin = headline.marginTenths ?: 0L
+                        pluralStringResource(
+                            R.plurals.recap_ahead,
+                            pointsQuantity(margin),
+                            formatPoints(margin),
+                            ownerName(second),
+                        )
+                    }
+            }
+
+            is RecapHeadline.TiedFirst -> {
+                stringResource(R.string.recap_won, month) to
+                    stringResource(R.string.recap_tied, ownerNames(headline.others))
+            }
+
+            is RecapHeadline.Placed -> {
+                stringResource(R.string.recap_finished, formatOrdinal(headline.rank)) to
+                    pluralStringResource(
+                        R.plurals.recap_behind,
+                        pointsQuantity(headline.gapTenths),
+                        formatPoints(headline.gapTenths),
+                        ownerName(headline.first),
+                    )
+            }
+
+            is RecapHeadline.Below -> {
+                val title =
+                    if (headline.scorers > 0) {
+                        stringResource(R.string.recap_finished_of, formatOrdinal(headline.rank), headline.scorers)
+                    } else {
+                        stringResource(R.string.recap_finished, formatOrdinal(headline.rank))
+                    }
+                title to
+                    pluralStringResource(
+                        R.plurals.recap_behind_on,
+                        pointsQuantity(headline.gapTenths),
+                        formatPoints(headline.gapTenths),
+                        ownerName(headline.third),
+                        formatOrdinal(headline.thirdRank),
+                    )
+            }
+        }
+    Column(
+        Modifier.semantics(mergeDescendants = true) { heading() },
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        Text(title, style = boardText(22.sp, FontWeight.W900), color = colors.ink)
+        line?.let { Text(it, style = boardText(15.sp, FontWeight.W800), color = colors.inkSecondary) }
+    }
+}
+
+/** The plural quantity for points shown as [tenths]: "1 point" only for exactly one whole point. */
+private fun pointsQuantity(tenths: Long): Int = if (tenths == 10L) 1 else 2
+
+/**
+ * The podium in three columns: the first in the middle with a crown and a larger badge, the second on the left, the
+ * third on the right (see [podiumColumns]); each step as high as its rank ([podiumStep]), so players tied stand
+ * equally high. Fewer who scored leave their columns empty.
+ */
 @Composable
 private fun Podium(rows: List<StandingUi>) {
     val colors = LocalGebitesColors.current
-    val order = if (rows.size >= 2) listOf(rows[1], rows[0]) + rows.drop(2) else rows
     val description = stringResource(R.string.recap_podium)
     Row(
         Modifier
@@ -167,10 +256,19 @@ private fun Podium(rows: List<StandingUi>) {
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.Bottom,
     ) {
-        order.forEach { row ->
-            val place = rows.indexOf(row)
+        podiumColumns(rows).forEach { row ->
             Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-                OwnerBadge(row.owner)
+                if (row == null) return@Column
+                val first = row.rank == 1
+                if (first) {
+                    Icon(
+                        painterResource(R.drawable.ic_crown),
+                        contentDescription = null,
+                        modifier = Modifier.size(26.dp),
+                        tint = CROWN,
+                    )
+                }
+                OwnerBadge(row.owner, size = if (first) 48.dp else 40.dp)
                 Spacer(Modifier.height(4.dp))
                 Text(
                     ownerName(row.owner),
@@ -184,7 +282,7 @@ private fun Podium(rows: List<StandingUi>) {
                 Box(
                     Modifier
                         .fillMaxWidth()
-                        .height(STEP_HEIGHTS.getOrElse(place) { STEP_HEIGHTS.last() }.dp)
+                        .height(podiumStep(row.rank).dp)
                         .background(Color(row.owner.color.pastel), StepShape),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -195,10 +293,16 @@ private fun Podium(rows: List<StandingUi>) {
     }
 }
 
-/** The podium's steps: first, second, third. */
-private val STEP_HEIGHTS = listOf(104, 70, 48)
+/** The winner's crown: gold, drawn beside ink text only as decoration. */
+private val CROWN = Color(0xFFD9A400)
 
-/** "Where your 22,562 came from": a bar of the parts, and the parts as chips (what aging cost in amber). */
+/** The least width of a part of the points bar, so a small bonus still shows as a part. */
+private val BAR_PART_MIN = 8.dp
+
+/** The gap between the parts of the points bar. */
+private val BAR_GAP = 2.dp
+
+/** "Where your 22,562 came from": a bar of the parts (land in my colour), and the parts as chips (aging in amber). */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun MyPoints(mine: StandingUi) {
@@ -218,28 +322,35 @@ private fun MyPoints(mine: StandingUi) {
         )
         if (breakdown == null) return@Column
         val split = recapParts(recapStrings(), breakdown, mine.pointsTenths)
-        val total = split.parts.sumOf { it.tenths }
-        if (total > 0) {
-            Row(
+        val shown = split.parts.filter { it.tenths > 0 }
+        if (shown.isNotEmpty()) {
+            val land = colors.players[mine.owner.colorIndex.mod(colors.players.size)].base
+            BoxWithConstraints(
                 Modifier
                     .fillMaxWidth()
                     .height(14.dp)
                     .clip(RoundedCornerShape(7.dp)),
-                horizontalArrangement = Arrangement.spacedBy(2.dp),
             ) {
-                split.parts.filter { it.tenths > 0 }.forEach { part ->
-                    Box(
-                        Modifier
-                            .weight(part.tenths.toFloat())
-                            .height(14.dp)
-                            .background(
-                                when (part.kind) {
-                                    RecapPartKind.LAND -> colors.primary
-                                    RecapPartKind.LANDMARKS -> colors.bonus
-                                    else -> BONUS_BAR
-                                },
-                            ),
-                    )
+                val density = LocalDensity.current
+                val widths =
+                    with(density) {
+                        barWidths(shown.map { it.tenths }, maxWidth.toPx(), BAR_PART_MIN.toPx(), BAR_GAP.toPx())
+                    }
+                Row(horizontalArrangement = Arrangement.spacedBy(BAR_GAP)) {
+                    shown.forEachIndexed { i, part ->
+                        Box(
+                            Modifier
+                                .width(with(density) { widths[i].toDp() })
+                                .height(14.dp)
+                                .background(
+                                    when (part.kind) {
+                                        RecapPartKind.LAND -> land
+                                        RecapPartKind.LANDMARKS -> colors.bonus
+                                        else -> BONUS_BAR
+                                    },
+                                ),
+                        )
+                    }
                 }
             }
         }
@@ -277,33 +388,39 @@ private fun recapStrings() =
 /** The group and steal bonuses in the bar: a lighter green than the landmarks. */
 private val BONUS_BAR = Color(0xFF4ADE80)
 
-/** My land at month end, my runs that claimed, and the season's biggest loop. */
+/** Above this font scale the tiles stack, so their numbers and labels keep their room. */
+private const val STACK_TILES_FONT_SCALE = 1.4f
+
+/**
+ * My runs that claimed land, the season's biggest loop and my land at month end, in that order (the month's story in
+ * time), side by side in equal heights; under each other with large fonts.
+ */
 @Composable
 private fun Tiles(
     recap: SeasonRecapUi,
     mine: StandingUi,
 ) {
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Tile(
-            stringResource(R.string.recap_ha, formatHa(mine.areaM2)),
-            stringResource(R.string.recap_land_end),
-            Modifier.weight(1f),
+    val tiles: List<Pair<String, String>> =
+        listOfNotNull(
+            recap.runsClaimed.toString() to pluralStringResource(R.plurals.recap_runs, recap.runsClaimed),
+            recap.biggest?.let { biggest ->
+                val day = formatShortDay(biggest.atMs, recap.nowMs)
+                stringResource(R.string.recap_ha, formatHa(biggest.m2)) to
+                    if (biggest.owner.isMe) {
+                        stringResource(R.string.recap_biggest_mine, day)
+                    } else {
+                        stringResource(R.string.recap_biggest, ownerName(biggest.owner), day)
+                    }
+            },
+            stringResource(R.string.recap_ha, formatHa(mine.areaM2)) to stringResource(R.string.recap_land_end),
         )
-        Tile(
-            recap.runsClaimed.toString(),
-            pluralStringResource(R.plurals.recap_runs, recap.runsClaimed),
-            Modifier.weight(1f),
-        )
-        recap.biggest?.let { biggest ->
-            Tile(
-                stringResource(R.string.recap_ha, formatHa(biggest.m2)),
-                stringResource(
-                    R.string.recap_biggest,
-                    ownerName(biggest.owner),
-                    formatShortDay(biggest.atMs, recap.nowMs),
-                ),
-                Modifier.weight(1f),
-            )
+    if (LocalDensity.current.fontScale > STACK_TILES_FONT_SCALE) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            tiles.forEach { (value, label) -> Tile(value, label, Modifier.fillMaxWidth()) }
+        }
+    } else {
+        Row(Modifier.height(IntrinsicSize.Max), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            tiles.forEach { (value, label) -> Tile(value, label, Modifier.weight(1f).fillMaxHeight()) }
         }
     }
 }
@@ -325,94 +442,147 @@ private fun Tile(
     }
 }
 
-/** For a player who did not score: who won, and that one loop puts them on the board. */
+/**
+ * For a player who did not score: the new month is open to them ([recapInvite]: wide open in its first week, later
+ * the days left), who won last month, and "How it works".
+ */
 @Composable
-private fun Invite(recap: SeasonRecapUi) {
+private fun Invite(
+    recap: SeasonRecapUi,
+    onHowItWorks: () -> Unit,
+) {
     val colors = LocalGebitesColors.current
-    val month = formatMonth(recap.season)
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .boardCard(colors, RecapCardShape)
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        recap.podium.firstOrNull()?.let { winner ->
-            val whole = (winner.pointsTenths / 10).toInt()
-            Text(
-                pluralStringResource(
-                    R.plurals.recap_winner,
-                    whole,
-                    ownerName(winner.owner),
-                    month,
-                    formatPoints(winner.pointsTenths),
-                ),
-                style = boardText(19.sp, FontWeight.W900),
-                color = colors.ink,
-            )
-        }
-        val days = monthAgeDays(recap.nowMs)
-        val current = formatMonth(Season.of(recap.nowMs))
+    val last = formatMonth(recap.season)
+    val season = Season.of(recap.nowMs)
+    val current = formatMonth(season)
+    val next = formatMonth(season.next())
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(
-            buildAnnotatedString {
-                withStyle(SpanStyle(fontWeight = FontWeight.W900, color = colors.ink)) {
-                    append(
-                        if (days < 1) {
-                            stringResource(R.string.recap_month_new, current)
-                        } else {
-                            pluralStringResource(R.plurals.recap_month_age, days, current, days)
-                        },
-                    )
+            stringResource(R.string.recap_open_title, current),
+            Modifier.semantics { heading() },
+            style = boardText(22.sp, FontWeight.W900),
+            color = colors.ink,
+        )
+        Text(
+            when (val invite = recapInvite(recap.nowMs)) {
+                RecapInvite.Open -> {
+                    stringResource(R.string.recap_open_text)
                 }
-                append(" ")
-                append(stringResource(R.string.recap_invite))
+
+                is RecapInvite.DaysLeft -> {
+                    pluralStringResource(R.plurals.recap_open_days_left, invite.days, current, invite.days, next)
+                }
+
+                RecapInvite.LastDay -> {
+                    stringResource(R.string.recap_open_last_day, current, next)
+                }
             },
             style = MaterialTheme.typography.bodyLarge,
+            color = colors.ink,
+        )
+        val winner = recap.podium.firstOrNull()
+        Text(
+            if (winner != null) {
+                pluralStringResource(
+                    R.plurals.recap_winner,
+                    pointsQuantity(winner.pointsTenths),
+                    ownerName(winner.owner),
+                    last,
+                    formatPoints(winner.pointsTenths),
+                )
+            } else {
+                stringResource(R.string.recap_nobody, last)
+            },
+            style = MaterialTheme.typography.bodyMedium,
             color = colors.inkSecondary,
         )
+        TextButton(onClick = onHowItWorks, contentPadding = PaddingValues(horizontal = 0.dp)) {
+            Text(stringResource(R.string.how_it_works), style = MaterialTheme.typography.labelLarge)
+        }
     }
 }
 
-/** The next aging step of my land, in the aging amber. */
+/**
+ * The next aging step of my land in the aging amber, with an hourglass; a button that shows that land on the map
+ * ([onShow], "Show on map" in the primary colour).
+ */
 @Composable
 private fun AgingNote(
     step: AgingStep,
     nowMs: Long,
+    onShow: () -> Unit,
 ) {
     val colors = LocalGebitesColors.current
-    Text(
-        agingText(step, nowMs, colors.aging),
+    val label = stringResource(R.string.aging_show)
+    Column(
         Modifier
             .fillMaxWidth()
             .background(colors.agingTint, AgingShape)
-            .padding(horizontal = 14.dp, vertical = 12.dp),
-        style = MaterialTheme.typography.bodyMedium,
-        color = colors.aging,
-    )
+            .clip(AgingShape)
+            .clickable(role = Role.Button, onClickLabel = label, onClick = onShow)
+            .padding(start = 14.dp, end = 10.dp, top = 12.dp, bottom = 4.dp),
+    ) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Icon(
+                painterResource(R.drawable.ic_hourglass),
+                contentDescription = null,
+                modifier = Modifier.size(18.dp).padding(top = 2.dp),
+                tint = colors.aging,
+            )
+            Text(
+                agingText(step, nowMs, colors.aging),
+                style = MaterialTheme.typography.bodyMedium,
+                color = colors.aging,
+            )
+        }
+        ShowOnMap(label, Modifier.align(Alignment.End))
+    }
 }
 
-/** "Your 12.4 ha ages to 75 % on Jan 9." in bold in [lead], then what to do about it. */
+/** "Show on map ›" in the primary colour: what a tap on an aging note does. */
+@Composable
+private fun ShowOnMap(
+    label: String,
+    modifier: Modifier = Modifier,
+) {
+    val colors = LocalGebitesColors.current
+    Row(
+        modifier.heightIn(min = 40.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(label, style = MaterialTheme.typography.labelLarge, color = colors.primary)
+        Icon(
+            painterResource(R.drawable.ic_chevron_end),
+            contentDescription = null,
+            modifier = Modifier.size(18.dp),
+            tint = colors.primary,
+        )
+    }
+}
+
+/**
+ * "115 ha of your land earn only 75 % from Jan 7." in bold in [lead], then what to do about it; a later step "115 ha
+ * of your land drop to 50 % on Feb 6.".
+ */
 @Composable
 private fun agingText(
     step: AgingStep,
     nowMs: Long,
     lead: Color,
 ) = buildAnnotatedString {
+    val first = step.percent == AGING_FIRST_STEP
     withStyle(SpanStyle(fontWeight = FontWeight.W900, color = lead)) {
-        append(stringResource(R.string.recap_aging, formatHa(step.m2), step.percent, formatShortDay(step.atMs, nowMs)))
+        append(
+            stringResource(
+                if (first) R.string.aging_first else R.string.aging_later,
+                formatHa(step.m2),
+                step.percent,
+                formatShortDay(step.atMs, nowMs),
+            ),
+        )
     }
     append(" ")
-    append(
-        stringResource(
-            if (step.percent ==
-                AGING_FIRST_STEP
-            ) {
-                R.string.recap_aging_keep
-            } else {
-                R.string.recap_aging_back
-            },
-        ),
-    )
+    append(stringResource(if (first) R.string.aging_keep else R.string.aging_back))
 }
 
 /** What land earns after its first aging step: from full points, so running it again keeps it at full. */
@@ -487,17 +657,31 @@ private fun SecondaryPill(
     }
 }
 
+/** What the new month's card does. */
+class MonthStartActions(
+    /** Got it: put away for the season. */
+    val onDone: () -> Unit,
+    /** "December standings": that month in the leaderboard; the card stays. */
+    val onOpenStandings: () -> Unit,
+    /** The aging step tapped: the card goes, the map shows that land. */
+    val onShowAging: () -> Unit,
+    /** "How it works", on the card for a player without land. */
+    val onHowItWorks: () -> Unit,
+)
+
 /**
- * The new month's card on the map while last month is provisional: points start again, when last month locks with my
- * place in it so far, and what of my land ages next. Got it puts it away; "December standings" opens last month.
+ * The new month's card on the map while last month is provisional: a new season began, when last month is final with
+ * my place in it so far, and what of my land ages next (tappable: the map shows it). Got it puts it away; "December
+ * standings" opens last month. A player without land and last month's points ([MonthStartUi.welcome]) gets how to
+ * start instead, with "How it works".
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun MonthStartCard(
     start: MonthStartUi,
-    onDone: () -> Unit,
-    onOpenStandings: () -> Unit,
+    actions: MonthStartActions,
     modifier: Modifier = Modifier,
+    nowMs: Long = System.currentTimeMillis(),
 ) {
     val colors = LocalGebitesColors.current
     val last = formatMonth(start.season)
@@ -507,61 +691,124 @@ fun MonthStartCard(
             .fillMaxWidth()
             .boardCard(colors, RecapCardShape)
             .padding(start = 18.dp, end = 12.dp, top = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Text(
             stringResource(R.string.month_start_title, current),
-            Modifier.padding(end = 6.dp),
+            Modifier.padding(end = 6.dp).semantics { heading() },
             style = MaterialTheme.typography.titleMedium,
             color = colors.ink,
         )
+        if (start.welcome) {
+            Text(
+                stringResource(R.string.month_start_welcome),
+                Modifier.padding(end = 6.dp),
+                style = MaterialTheme.typography.bodyLarge,
+                color = colors.ink,
+            )
+            FlowRow(Modifier.align(Alignment.End), horizontalArrangement = Arrangement.End) {
+                TextButton(onClick = actions.onHowItWorks) {
+                    Text(stringResource(R.string.how_it_works), style = MaterialTheme.typography.labelLarge)
+                }
+                TextButton(onClick = actions.onDone) {
+                    Text(stringResource(R.string.month_start_done), style = MaterialTheme.typography.labelLarge)
+                }
+            }
+            return@Column
+        }
         Text(
             stringResource(
                 if (start.holdsLand) R.string.month_start_text else R.string.month_start_text_no_land,
                 current,
             ),
             Modifier.padding(end = 6.dp),
-            style = MaterialTheme.typography.bodyMedium,
+            style = MaterialTheme.typography.bodyLarge,
             color = colors.ink,
         )
-        Text(
-            buildAnnotatedString {
-                withStyle(SpanStyle(fontWeight = FontWeight.W900, color = colors.ink)) {
-                    append(stringResource(R.string.month_start_locks, last, formatWeekdayClock(start.finalAtMs)))
-                }
-                append(" ")
-                append(stringResource(R.string.month_start_locks_rest))
-                start.mine?.let { mine ->
-                    append(" ")
-                    append(
-                        stringResource(
-                            R.string.month_start_rank,
-                            formatOrdinal(mine.rank),
-                            formatPoints(mine.pointsTenths),
-                        ),
-                    )
-                }
-            },
-            Modifier.padding(end = 6.dp),
-            style = MaterialTheme.typography.bodyMedium,
-            color = colors.inkSecondary,
-        )
-        start.nextAging?.let { step ->
+        val left = countdown(start.finalAtMs - nowMs)
+        val inTime =
+            if (left.hours) {
+                pluralStringResource(R.plurals.time_left_hours, left.amount, left.amount)
+            } else {
+                pluralStringResource(R.plurals.time_left_minutes, left.amount, left.amount)
+            }
+        CardDetail(R.drawable.ic_lock, colors.inkSecondary) {
             Text(
-                agingText(step, start.finalAtMs, colors.ink),
-                Modifier.padding(end = 6.dp),
+                buildAnnotatedString {
+                    withStyle(SpanStyle(fontWeight = FontWeight.W900, color = colors.ink)) {
+                        append(
+                            stringResource(
+                                R.string.month_start_final,
+                                last,
+                                inTime,
+                                formatFinalMoment(start.finalAtMs),
+                            ),
+                        )
+                    }
+                    start.mine?.let { mine ->
+                        append(" ")
+                        withStyle(SpanStyle(color = colors.ink)) {
+                            append(
+                                pluralStringResource(
+                                    R.plurals.month_start_rank,
+                                    pointsQuantity(mine.pointsTenths),
+                                    formatOrdinal(mine.rank),
+                                    formatPoints(mine.pointsTenths),
+                                ),
+                            )
+                        }
+                    }
+                    append(" ")
+                    append(stringResource(R.string.month_start_final_rest))
+                },
                 style = MaterialTheme.typography.bodyMedium,
                 color = colors.inkSecondary,
             )
         }
+        start.nextAging?.let { step ->
+            val label = stringResource(R.string.aging_show)
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .clickable(role = Role.Button, onClickLabel = label, onClick = actions.onShowAging),
+            ) {
+                CardDetail(R.drawable.ic_hourglass, colors.aging) {
+                    Text(
+                        agingText(step, nowMs, colors.aging),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = colors.aging,
+                    )
+                }
+                ShowOnMap(label, Modifier.align(Alignment.End).padding(end = 6.dp))
+            }
+        }
         // Under each other when they do not fit side by side (large fonts)
         FlowRow(Modifier.align(Alignment.End), horizontalArrangement = Arrangement.End) {
-            TextButton(onClick = onDone) {
+            TextButton(onClick = actions.onDone) {
                 Text(stringResource(R.string.month_start_done), style = MaterialTheme.typography.labelLarge)
             }
-            TextButton(onClick = onOpenStandings) {
+            TextButton(onClick = actions.onOpenStandings) {
                 Text(stringResource(R.string.recap_standings, last), style = MaterialTheme.typography.labelLarge)
             }
         }
+    }
+}
+
+/** A detail of the new month's card: a small [icon] in [tint] before its [content]. */
+@Composable
+private fun CardDetail(
+    @DrawableRes icon: Int,
+    tint: Color,
+    content: @Composable () -> Unit,
+) {
+    Row(Modifier.padding(end = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Icon(
+            painterResource(icon),
+            contentDescription = null,
+            modifier = Modifier.size(18.dp).padding(top = 2.dp),
+            tint = tint,
+        )
+        content()
     }
 }

@@ -1,5 +1,6 @@
 package de.gebites.app.ui
 
+import androidx.annotation.DrawableRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -7,8 +8,10 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
@@ -22,6 +25,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -98,7 +102,7 @@ sealed interface MapNotice {
  * The map's notices by importance: no account first, then the transient [message] (it is gone in seconds, so it
  * never waits behind "+N"), then an update, a problem with what a run needs (location permission), join requests
  * (newest first, they expire), the new month's card ([monthStart]), and last the first steps for a player without land or runs
- * ([welcome]). The map shows them up to [foldedCount] and folds the rest
+ * ([welcome]; not next to a new month's card for a player without land, see [MonthStartUi.welcome], which says it). The map shows them up to [foldedCount] and folds the rest
  * behind "+N".
  */
 fun mapNotices(
@@ -118,7 +122,8 @@ fun mapNotices(
         // Oldest first from the server: the newest on top
         joinRequests.asReversed().forEach { add(MapNotice.Join(it)) }
         monthStart?.let { add(MapNotice.MonthStart(it)) }
-        if (welcome) add(MapNotice.Welcome)
+        // Without land and last month's points the new month's card says how to start: the first card's place
+        if (welcome && monthStart?.welcome != true) add(MapNotice.Welcome)
     }
 
 /**
@@ -144,6 +149,8 @@ class NoticeActions(
     val onOpenMonthStart: (MonthStartUi) -> Unit = {},
     /** Got it on the new month's card: it does not come back. */
     val onCloseMonthStart: (MonthStartUi) -> Unit = {},
+    /** The aging step on the new month's card: the card goes, the map shows that land. */
+    val onShowMonthStartAging: (MonthStartUi) -> Unit = {},
     /** "How it works" on the first card. */
     val onHowItWorks: () -> Unit = {},
 )
@@ -235,8 +242,12 @@ private fun MapNoticeCard(
             val start = notice.start
             MonthStartCard(
                 start,
-                onDone = { actions.onCloseMonthStart(start) },
-                onOpenStandings = { actions.onOpenMonthStart(start) },
+                MonthStartActions(
+                    onDone = { actions.onCloseMonthStart(start) },
+                    onOpenStandings = { actions.onOpenMonthStart(start) },
+                    onShowAging = { actions.onShowMonthStartAging(start) },
+                    onHowItWorks = actions.onHowItWorks,
+                ),
                 modifier = modifier,
             )
         }
@@ -286,7 +297,8 @@ fun MessageCard(
 ) {
     val text = messageText(message)
     if (onClick == null) {
-        NoticeCard(text, modifier)
+        // A deletion done says so with a check, apart from the cards of what is still to do
+        NoticeCard(text, modifier, icon = R.drawable.ic_check.takeIf { message == UiMessage.RunDeleted })
         return
     }
     val colors = LocalGebitesColors.current
@@ -480,21 +492,26 @@ private fun messageText(message: UiMessage): String =
         }
     }
 
-/** A white card with one notice, read out politely when it appears. */
+/** A white card with one notice, read out politely when it appears; with [icon] before it (a check for one done). */
 @Composable
 fun NoticeCard(
     text: String,
     modifier: Modifier = Modifier,
+    @DrawableRes icon: Int? = null,
 ) {
     val colors = LocalGebitesColors.current
-    Text(
-        text,
+    Row(
         modifier
             .fillMaxWidth()
             .boardCard(colors)
-            .semantics { liveRegion = LiveRegionMode.Polite }
+            .semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }
             .padding(horizontal = 20.dp, vertical = 14.dp),
-        style = MaterialTheme.typography.titleMedium,
-        color = colors.ink,
-    )
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (icon != null) {
+            Icon(painterResource(icon), contentDescription = null, Modifier.size(22.dp), tint = colors.bonus)
+        }
+        Text(text, style = MaterialTheme.typography.titleMedium, color = colors.ink)
+    }
 }

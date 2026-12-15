@@ -358,6 +358,7 @@ class BoardData(
                     owners::resolve,
                     owners.ids,
                     fromClaims = state.claims.isNotEmpty(),
+                    joinedAt = owners::joinedAt,
                 )
             }
         }.flowOn(Dispatchers.Default)
