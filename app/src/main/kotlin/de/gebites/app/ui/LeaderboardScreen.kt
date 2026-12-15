@@ -209,8 +209,13 @@ private fun CurrentSeasonCard(
                 color = colors.ink,
             )
         }
-        // Rows start folded; a tap folds one open to show where its points come from
-        var unfolded by rememberSaveable(season.season.key) { mutableStateOf(listOf<String>()) }
+        // My row starts folded open, the others folded; a tap folds one open to show where its points come from
+        val myId =
+            season.rows
+                .firstOrNull { it.owner.isMe }
+                ?.owner
+                ?.id
+        var unfolded by rememberSaveable(season.season.key, myId) { mutableStateOf(listOfNotNull(myId)) }
         val pointsWidth = pointsColumnWidth(season.rows, loading)
         season.rows.forEach { row ->
             val id = row.owner.id
@@ -353,8 +358,13 @@ private fun PastSeasonCard(
             )
         }
         if (expanded) {
-            // Its rows fold open as this month's do
-            var unfolded by rememberSaveable(season.season.key) { mutableStateOf(listOf<String>()) }
+            // Its rows fold open as this month's do, mine from the start
+            val myId =
+                season.rows
+                    .firstOrNull { it.owner.isMe }
+                    ?.owner
+                    ?.id
+            var unfolded by rememberSaveable(season.season.key, myId) { mutableStateOf(listOfNotNull(myId)) }
             val pointsWidth = pointsColumnWidth(season.rows, loading = false)
             season.rows.forEach { row ->
                 val id = row.owner.id
