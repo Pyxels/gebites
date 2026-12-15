@@ -244,26 +244,15 @@ internal fun originLine(
     return acceptedAtMs?.let { stringResource(R.string.run_origin_uploaded, origin, formatRunTime(it)) } ?: origin
 }
 
-/** Until when a run can be deleted, or why no longer ([deletionOf]), in words; null when not known. */
+/** Why a run can no longer be deleted ([deletionOf]), in words; null while it can (its Delete says so) or not known. */
 @Composable
 internal fun deletionLine(
     acceptedAtMs: Long?,
     nowMs: Long = System.currentTimeMillis(),
 ): String? =
     when (val deletion = deletionOf(acceptedAtMs, nowMs)) {
-        null -> {
+        null, is DeletionUi.Until, is DeletionUi.UntilFinal -> {
             null
-        }
-
-        is DeletionUi.Until -> {
-            stringResource(R.string.run_deletable_until, formatRunTime(deletion.atMs, nowMs))
-        }
-
-        is DeletionUi.UntilFinal -> {
-            stringResource(
-                R.string.run_deletable_until,
-                formatFinalMoment(deletion.season.finalAtMs),
-            )
         }
 
         is DeletionUi.Final -> {

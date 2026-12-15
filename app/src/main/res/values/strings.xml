@@ -376,9 +376,8 @@
     <string name="run_origin_garmin">From Garmin</string>
     <string name="run_origin_polar">From Polar</string>
     <string name="run_origin_other_phone">Recorded on another phone</string>
-    <string name="run_origin_elsewhere">Imported on another device or in the web app</string>
+    <string name="run_origin_elsewhere">From another device</string>
     <string name="run_origin_uploaded">%1$s · uploaded %2$s</string>
-    <string name="run_deletable_until">Deletable until %1$s</string>
     <string name="run_not_deletable_final">No longer deletable: %1$s is final</string>
     <string name="run_not_deletable_old">No longer deletable: uploaded over 7 days ago</string>
     <string name="run_status_pending">Waiting for upload</string>
