@@ -388,7 +388,8 @@ with its own leaderboard.
   line, "Checked Dec 7, 21:47 · 3 imported, 1 skipped" or what is wrong,
   Check now and Remove key); Polar, when the host offers it (web app only:
   Connect Polar with what it means, then Polar's own page; once connected a
-  status line, Check now and Disconnect); whether Android lets a run
+  status line, Check now and Disconnect); Notifications (web app only: Turn
+  on, or Turn off once on); whether Android lets a run
   record with the screen off, with links to fix it; feedback mode; version,
   licenses and map attribution.
 - My runs (from the settings): the runs on the phone with their status, with
@@ -475,7 +476,18 @@ The rules are the same; what differs:
   right away.
 - On a wide window the map fills the window and the other screens open as a
   panel beside it. A GPX file dropped on the window imports it.
-- No notifications. The map shows what happened when the app is opened.
+- Notifications come as Web Push from the server (on the iPhone only in the
+  web app added to the home screen, iOS 16.4 or later), the same ones the
+  phone posts: land taken (the totals add up until the map is opened),
+  shared land, "says you ran together" and accepted, a landmark proposal
+  that needs my vote, the season being final, and a run the server fetched
+  from Garmin or Polar (imported or skipped). The server works them out as
+  the phone's sync does: nothing from before turning them on, each once, and
+  land taken, proposals and fetched runs not to a device that has the map
+  open (the other devices still get them). They are
+  asked for once, never right after joining: a card when land of mine first
+  shows on the map (Turn on, Not now), and in the settings; a tap opens what
+  they are about. They belong to the device that turned them on (rule 25).
 - The web app always comes from the server it talks to, so it never needs an
   update card or "Update required".
 
@@ -487,7 +499,8 @@ Web milestones:
 - W2 Stories: land story, player view, run detail with track, history, my
   runs, disputes and "Ran with someone?", deleting a run, closing a loop by
   hand.
-- W3 Polish: feedback mode, season wrap-up, first card and notices.
+- W3 Polish: feedback mode, season wrap-up, first card and notices,
+  notifications.
 
 ## Devices
 
