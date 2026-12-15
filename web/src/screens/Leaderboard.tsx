@@ -302,23 +302,26 @@ function Rows({
   );
 }
 
-/** A folded open row: land (with what aging cost), the group bonus, the steal bonus and landmarks, in points. */
+/**
+ * A folded open row: land (with what aging cost), the group bonus, the steal bonus and landmarks, in points, their
+ * numbers right-aligned under the row's points so they add up in a column.
+ */
 function Breakdown({ row, breakdown }: { row: StandingDto; breakdown: BreakdownDto }) {
   const rowTenths = row.shownTenths ?? Math.floor(row.points) * 10;
   return (
     <dl class="breakdown">
       {breakdownLines(breakdown, rowTenths).map((l) => (
         <div key={l.label} class="breakdown-line">
-          <dt>{l.label}</dt>
-          <dd class={`breakdown-points${l.bonus ? " bonus" : ""}`}>{l.points}</dd>
-          <dd class="breakdown-note small">
+          <dt>
+            {l.label}
             {l.note ? (
               <>
-                <span class="secondary">· </span>
-                <span class="aging">{l.note}</span>
+                <span class="secondary"> · </span>
+                <span class="breakdown-note small">{l.note}</span>
               </>
             ) : null}
-          </dd>
+          </dt>
+          <dd class={`breakdown-points${l.bonus ? " bonus" : ""}`}>{l.points}</dd>
         </div>
       ))}
     </dl>

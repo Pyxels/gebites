@@ -595,12 +595,13 @@ button:disabled {
   font-size: inherit;
 }
 
+/* The parts' numbers end under the row's points: the chevron's room (18px and the 2px gap) stays free */
 .breakdown {
   display: grid;
-  grid-template-columns: auto auto 1fr;
+  grid-template-columns: 1fr auto;
   column-gap: 8px;
   row-gap: 2px;
-  margin: -2px 0 10px 42px;
+  margin: -2px 20px 10px 42px;
   font-size: 14px;
 }
 
@@ -623,7 +624,8 @@ button:disabled {
 }
 
 .breakdown-note {
-  align-self: center;
+  color: var(--aging-ink);
+  font-weight: 800;
 }
 
 .standing-points small {
@@ -772,11 +774,6 @@ button:disabled {
 
 .breakdown-points.bonus {
   color: var(--bonus-ink);
-}
-
-.breakdown-note .aging {
-  color: var(--aging-ink);
-  font-weight: 800;
 }
 
 .facts-heading-row {
