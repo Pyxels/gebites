@@ -7,7 +7,6 @@ import {
   deleteRunText,
   deletionLine,
   formatFinalDay,
-  formatFinalMoment,
   formatHa,
   formatTimeLeft,
   hasPoints,
@@ -112,14 +111,6 @@ describe("dates", () => {
     expect(formatShortDay(at, at, BERLIN)).toBe("Dec 6");
     expect(formatShortDay(at, Date.UTC(2027, 0, 2), BERLIN)).toBe("Dec 6");
     expect(formatShortDay(at, Date.UTC(2028, 0, 2), BERLIN)).toBe("Dec 6, 2026");
-  });
-
-  it("says when a season is final as people say midnight, in German time", () => {
-    // Sun, Jan 3, 2027, 00:00 in Berlin (winter, UTC+1)
-    expect(formatFinalMoment(Date.UTC(2027, 0, 2, 23))).toBe("Sat night, midnight");
-    // Mon, Aug 3, 2026, 00:00 in Berlin (summer, UTC+2): the same words whatever the offset
-    expect(formatFinalMoment(Date.UTC(2026, 7, 2, 22))).toBe("Sun night, midnight");
-    expect(formatFinalMoment(Date.UTC(2027, 0, 2, 23, 30))).toBe("Sun, Jan 3, 00:30");
   });
 
   it("says how long is left", () => {

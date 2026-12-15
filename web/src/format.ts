@@ -202,22 +202,6 @@ export function formatRunSpan(startMs: number, endMs: number, nowMs: number = Da
   return `${day} · ${formatClock(startMs, timeZone)}–${formatClock(endMs, timeZone)}`;
 }
 
-/** A day and time, for example "Sun, Jan 3, 00:00". */
-export function formatDayTime(ms: number, timeZone?: string): string {
-  const at = partsOf(ms, timeZone);
-  return `${at.weekday}, ${shortMonth(at.month)} ${at.day}, ${pad2(at.hour)}:${pad2(at.minute)}`;
-}
-
-/**
- * When a season becomes final (a midnight in German time), as people say it: "Sat night, midnight" for Sun, Jan 3,
- * 00:00; any other moment "Sun, Jan 3, 00:30". Always in Europe/Berlin, where the seasons are.
- */
-export function formatFinalMoment(ms: number): string {
-  const at = partsOf(ms, BERLIN);
-  if (at.hour === 0 && at.minute === 0) return `${partsOf(ms - 12 * 3_600_000, BERLIN).weekday} night, midnight`;
-  return formatDayTime(ms, BERLIN);
-}
-
 /**
  * Time left until [untilMs]: from an hour on in whole hours, rounded (at least 1), else in minutes rounded up (at least
  * 1); short "33 h", "45 min" or long "33 hours", "1 minute".

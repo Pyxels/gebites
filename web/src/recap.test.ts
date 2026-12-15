@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatDayTime, ordinal } from "./format";
+import { ordinal } from "./format";
 import {
   agingLine,
   agingShowable,
@@ -266,8 +266,7 @@ describe("the recap", () => {
     expect(agingChip(step, DEC, BERLIN)).toBe("115 ha → 75 % on Jan 7");
   });
 
-  it("reads the lock time and ranks as the card says them", () => {
-    expect(formatDayTime(Date.UTC(2027, 0, 2, 23), BERLIN)).toBe("Sun, Jan 3, 00:00");
+  it("reads the ranks as the card says them", () => {
     expect([1, 2, 3, 4, 11, 12, 13, 21, 22, 101].map(ordinal)).toEqual([
       "1st",
       "2nd",
