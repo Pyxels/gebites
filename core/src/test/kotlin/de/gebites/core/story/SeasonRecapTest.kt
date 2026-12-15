@@ -1,6 +1,7 @@
 package de.gebites.core.story
 
 import de.gebites.core.api.ClaimDto
+import de.gebites.core.geo.Areas
 import de.gebites.core.geo.GeoCodec
 import de.gebites.core.score.Season
 import de.gebites.core.territory.CheckpointPolicy
@@ -79,6 +80,8 @@ class SeasonRecapTest {
         assertEquals(75, aging.percent)
         assertEquals(nov.startMs + 50 * DAY, aging.atMs)
         assertEquals(10_000.0, aging.m2, 50.0)
+        // Ann and Bob scored; Cleo's deleted run did not
+        assertEquals(2, recap.scorers)
     }
 
     @Test
@@ -108,6 +111,23 @@ class SeasonRecapTest {
         assertEquals(nov.startMs + 80 * DAY, later.atMs)
         assertEquals(50, later.percent)
         assertEquals(10_000.0, later.m2, 50.0)
+    }
+
+    @Test
+    fun theLandOfAnAgingStepIsTheLandOfItsClaimsStillHeld() {
+        // On Dec 3 the 1 ha of Nov 21 (claim 4, at x = 3 km) steps next: that square, not the 4 ha at x = 0
+        val now = nov.endMs + 2 * DAY
+        val step = assertNotNull(nextAgingStep(state.timeline, "ann", now))
+        assertEquals(setOf(Math.floorDiv(nov.startMs + 20 * DAY, 60_000L)), step.fromMinutes)
+        val land = agingLand(state.territory, "ann", step)
+        assertEquals(10_000.0, Areas.m2(land), 100.0)
+        val bounds = assertNotNull(boundsOf(listOf(land)))
+        val claimed = land(100.0, 3_000.0).envelopeInternal
+        assertEquals(claimed.minX, bounds[0], 1e-5)
+        assertEquals(claimed.maxX, bounds[2], 1e-5)
+        // Another player's land is none of it, and a step that does not say its minutes finds none
+        assertTrue(agingLand(state.territory, "bob", step).isEmpty)
+        assertTrue(agingLand(state.territory, "ann", step.copy(fromMinutes = emptySet())).isEmpty)
     }
 
     @Test

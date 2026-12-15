@@ -140,12 +140,18 @@ object GpxRefusals {
     const val TOO_LONG = "too_long"
 }
 
-/** Land that steps down soon (rule 30): [m2] of it earns [percent] from [atMs] on. */
+/**
+ * Land that steps down soon (rule 30): [m2] of it earns [percent] from [atMs] on. [polygons] are that land as it is now
+ * (as in [LandDto.polygons]) and [bounds] their box (west, south, east, north), so the map can show it; an older
+ * server sends neither.
+ */
 @Serializable
 data class AgingStepDto(
     val m2: Double,
     val percent: Int,
     val atMs: Long,
+    val polygons: List<List<List<List<Double>>>> = emptyList(),
+    val bounds: List<Double>? = null,
 )
 
 /** The biggest single claim of a season: [playerId]'s run [runId], [m2] of land, accepted at [acceptedAtMs]. */
@@ -161,9 +167,10 @@ data class BiggestClaimDto(
  * `GET /api/v1/view/recap?season=2026-11` (default: last month): the recap of a final season as the phone shows it
  * (`seasonRecap` in core); 404 `not_final` for a season that is not final. [podium] is the first three rows that
  * scored, [mine] my row (absent when I did not score), [runsClaimed] my runs that claimed in it, [biggest] its biggest
- * claim, [nextAging] the next aging step of my land now (absent without one within about 30 days). [existed]: I
- * joined before the season ended, so it opens by itself once. [runsClaimed] and [existed] are always encoded (the
- * web app reads them as they are). Carries an `ETag`.
+ * claim, [nextAging] the next aging step of my land now (absent without one within about 30 days), [scorers] how many
+ * players scored in it (0 from an older server). [existed]: I joined before the season ended, so it opens by itself
+ * once. [runsClaimed], [existed] and [scorers] are always encoded (the web app reads them as they are). Carries an
+ * `ETag`.
  */
 @OptIn(ExperimentalSerializationApi::class)
 @Serializable
@@ -175,6 +182,7 @@ data class RecapDto(
     val biggest: BiggestClaimDto? = null,
     val nextAging: AgingStepDto? = null,
     @EncodeDefault val existed: Boolean = true,
+    @EncodeDefault val scorers: Int = 0,
 )
 
 /**

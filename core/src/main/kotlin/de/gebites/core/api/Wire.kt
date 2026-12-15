@@ -6,12 +6,16 @@ import kotlinx.serialization.Serializable
 import java.text.Normalizer
 import java.util.Locale
 
-/** A registered player as everybody sees it: no token. */
+/**
+ * A registered player as everybody sees it: no token. [createdAtMs] is when they joined the game, so a past season can
+ * tell who was in it without scoring; an older server sends none.
+ */
 @Serializable
 data class PlayerDto(
     val id: String,
     val name: String,
     val colorIndex: Int,
+    val createdAtMs: Long? = null,
 )
 
 /**
