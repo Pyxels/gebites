@@ -1,21 +1,27 @@
-package de.gebites.app.notify
+package de.gebites.core.notify
 
-import de.gebites.app.run.ClaimLog
-import de.gebites.app.run.claimOf
 import de.gebites.core.api.ApiLimits
-import org.junit.Rule
-import org.junit.rules.TemporaryFolder
+import de.gebites.core.api.ClaimDto
+import de.gebites.core.geo.GeoCodec
+import de.gebites.core.story.ClaimState
+import de.gebites.core.territory.CheckpointPolicy
+import de.gebites.core.territory.World
+import de.gebites.core.territory.land
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class SharedNoticesTest {
-    @get:Rule
-    val tmp = TemporaryFolder()
+    private fun claimOf(
+        seq: Long,
+        playerId: String,
+    ) = ClaimDto(seq, playerId, "r$seq", seq * 1_000, GeoCodec.toCoords(land(200.0)))
 
-    private fun state(vararg claims: de.gebites.core.api.ClaimDto) =
-        ClaimLog(tmp.root).also { it.append(claims.toList()) }.state.value
+    private fun state(vararg claims: ClaimDto): ClaimState {
+        val world = World.replay(claims.toList(), emptyList(), CheckpointPolicy())
+        return ClaimState.of(world, claims.toList(), emptyList(), emptySet(), 1)
+    }
 
     private fun joint(
         seq: Long,

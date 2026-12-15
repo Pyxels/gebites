@@ -17,6 +17,10 @@ import de.gebites.app.R
 import de.gebites.app.ui.formatHa
 import de.gebites.app.ui.joinNames
 import de.gebites.core.api.PlayerDto
+import de.gebites.core.notify.AcceptedNotice
+import de.gebites.core.notify.JoinNotice
+import de.gebites.core.notify.LandmarkNotice
+import de.gebites.core.notify.SharedNotice
 import de.gebites.core.territory.OwnerSet
 
 /** Tells the player that land was taken while the app was not open, and that land is shared with others. */

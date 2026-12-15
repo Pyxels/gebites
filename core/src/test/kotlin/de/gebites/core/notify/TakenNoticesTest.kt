@@ -1,4 +1,4 @@
-package de.gebites.app.notify
+package de.gebites.core.notify
 
 import de.gebites.core.territory.ClaimEffect
 import kotlin.test.Test

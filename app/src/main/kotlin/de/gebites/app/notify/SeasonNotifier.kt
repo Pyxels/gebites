@@ -15,12 +15,12 @@ import androidx.core.content.edit
 import de.gebites.app.MainActivity
 import de.gebites.app.R
 import de.gebites.app.run.ClaimState
-import de.gebites.app.ui.SeasonNotice
-import de.gebites.app.ui.SeasonResult
-import de.gebites.app.ui.advanceSeen
 import de.gebites.app.ui.formatMonth
 import de.gebites.app.ui.formatPoints
-import de.gebites.app.ui.seasonNotice
+import de.gebites.core.notify.SeasonNotice
+import de.gebites.core.notify.SeasonResult
+import de.gebites.core.notify.advanceSeen
+import de.gebites.core.notify.seasonNotice
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow

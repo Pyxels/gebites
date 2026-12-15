@@ -1,6 +1,6 @@
-package de.gebites.app.notify
+package de.gebites.core.notify
 
-import de.gebites.app.run.ClaimState
+import de.gebites.core.story.ClaimState
 
 /**
  * Another player's run was matched as run together with this player's: [partnerIds] now share [m2] with this player

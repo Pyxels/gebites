@@ -1,10 +1,10 @@
-package de.gebites.app.notify
+package de.gebites.core.notify
 
-import de.gebites.app.run.ClaimState
 import de.gebites.core.api.JoinRequestDto
 import de.gebites.core.api.JoinStatus
 import de.gebites.core.joint.JoinCandidates
 import de.gebites.core.joint.LinkEvents
+import de.gebites.core.story.ClaimState
 
 /** An incoming "we ran together" request: [fromPlayerId] asks, the claims overlap by [overlapM2]. */
 data class JoinNotice(

@@ -3,13 +3,13 @@ package de.gebites.app.ui
 import androidx.compose.runtime.Immutable
 import de.gebites.app.account.Identity
 import de.gebites.app.guarded
-import de.gebites.app.notify.JoinNotices
-import de.gebites.app.notify.SharedNotices
 import de.gebites.app.run.ClaimState
 import de.gebites.app.sync.DisputeOutcome
 import de.gebites.app.sync.JoinOutcome
 import de.gebites.app.sync.SyncData
 import de.gebites.core.joint.JoinCandidates
+import de.gebites.core.notify.JoinNotices
+import de.gebites.core.notify.SharedNotices
 import de.gebites.core.story.disputedPartners
 import de.gebites.core.story.overlapKeeper
 import kotlinx.coroutines.CoroutineScope

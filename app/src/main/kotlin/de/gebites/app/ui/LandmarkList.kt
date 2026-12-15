@@ -1,10 +1,10 @@
 package de.gebites.app.ui
 
 import androidx.compose.runtime.Immutable
-import de.gebites.app.notify.LandmarkNotices
 import de.gebites.core.api.LandmarkDto
 import de.gebites.core.api.LandmarkState
 import de.gebites.core.landmark.Landmarks
+import de.gebites.core.notify.LandmarkNotices
 import java.util.Locale
 
 /**

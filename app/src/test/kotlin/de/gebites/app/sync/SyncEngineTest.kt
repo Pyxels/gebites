@@ -7,11 +7,7 @@ import de.gebites.app.feedback.FeedbackQueue
 import de.gebites.app.feedback.report
 import de.gebites.app.net.ApiError
 import de.gebites.app.net.GebitesApi
-import de.gebites.app.notify.AcceptedNotice
-import de.gebites.app.notify.JoinNotice
 import de.gebites.app.notify.LandNotifier
-import de.gebites.app.notify.LandmarkNotice
-import de.gebites.app.notify.SharedNotice
 import de.gebites.app.run.ClaimLog
 import de.gebites.app.run.RunStore
 import de.gebites.app.run.Tombstones
@@ -49,6 +45,10 @@ import de.gebites.core.geo.LocalProjection
 import de.gebites.core.geo.MAX_CLAIM_POLYGONS
 import de.gebites.core.landmark.LANDMARK_M2
 import de.gebites.core.landmark.Landmarks
+import de.gebites.core.notify.AcceptedNotice
+import de.gebites.core.notify.JoinNotice
+import de.gebites.core.notify.LandmarkNotice
+import de.gebites.core.notify.SharedNotice
 import de.gebites.core.territory.CheckpointPolicy
 import de.gebites.core.territory.ReplayInputs
 import de.gebites.core.territory.World

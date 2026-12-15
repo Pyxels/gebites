@@ -7,11 +7,7 @@ import de.gebites.app.feedback.FeedbackSender
 import de.gebites.app.logWarn
 import de.gebites.app.net.ApiError
 import de.gebites.app.net.GebitesApi
-import de.gebites.app.notify.JoinNotices
 import de.gebites.app.notify.LandNotifier
-import de.gebites.app.notify.LandmarkNotices
-import de.gebites.app.notify.SharedNotices
-import de.gebites.app.notify.TakenNotices
 import de.gebites.app.run.ClaimLog
 import de.gebites.app.run.ReplayFailedException
 import de.gebites.app.run.RunStore
@@ -29,6 +25,10 @@ import de.gebites.core.api.RegisterResponse
 import de.gebites.core.api.RunRefusals
 import de.gebites.core.api.RunTrackDto
 import de.gebites.core.api.toUpload
+import de.gebites.core.notify.JoinNotices
+import de.gebites.core.notify.LandmarkNotices
+import de.gebites.core.notify.SharedNotices
+import de.gebites.core.notify.TakenNotices
 import de.gebites.core.version.AppVersion
 import de.gebites.core.version.Verdict
 import de.gebites.core.version.versionVerdict
