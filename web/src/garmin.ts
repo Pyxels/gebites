@@ -42,6 +42,14 @@ export const GARMIN_TERMS_URL = "https://developer.garmin.com/gc-developer-progr
 
 export const garminPlace = (s: GarminStateDto | null): string => s?.place ?? GarminPlace.NONE;
 
+/**
+ * Whether the Import screen offers "Connect Garmin" (to the settings): the host offers Garmin and my key is nowhere
+ * (not on the server, not on a phone).
+ */
+export function garminConnectable(s: GarminStateDto | null | undefined): boolean {
+  return !!s?.offered && garminPlace(s) === GarminPlace.NONE;
+}
+
 /** "3 imported, 1 skipped" of the activities listed. */
 export function garminCounts(activities: FetchedRow[]): { imported: number; skipped: number } {
   return {

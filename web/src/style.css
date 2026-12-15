@@ -62,6 +62,8 @@ body {
   font-family: Nunito, system-ui, sans-serif;
   font-weight: 600;
   font-size: 16px;
+  /* Figures of one width, so numbers in a column line up digit under digit */
+  font-variant-numeric: tabular-nums;
   -webkit-text-size-adjust: 100%;
   -webkit-tap-highlight-color: transparent;
   overscroll-behavior: none;
@@ -493,9 +495,36 @@ button:disabled {
   font-weight: 900;
 }
 
+/* The numbers in columns: the land small and grey, then the points, right-aligned (min-width from the widest) */
 .standing-points {
   font-weight: 900;
   font-size: 18px;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.standing-land {
+  display: inline-flex;
+  align-items: center;
+  white-space: nowrap;
+}
+
+.land-bonus {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  margin-right: 6px;
+}
+
+/* A row that does not fold keeps the chevron's room, so its points line up */
+.standing-fold-room {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.fold-none {
+  width: 18px;
 }
 
 .standing-item {
@@ -591,7 +620,6 @@ button:disabled {
 .breakdown-points {
   font-weight: 800;
   text-align: right;
-  font-variant-numeric: tabular-nums;
 }
 
 .breakdown-note {
@@ -892,9 +920,10 @@ button:disabled {
   pointer-events: auto;
 }
 
+/* History, right-aligned above Standings */
 .bottom-pills {
   display: flex;
-  justify-content: flex-start;
+  justify-content: flex-end;
   margin-bottom: 12px;
 }
 
@@ -904,8 +933,8 @@ button:disabled {
   align-items: center;
   justify-content: center;
   gap: 6px;
-  width: 112px;
-  height: 44px;
+  width: 104px;
+  height: 48px;
   border-radius: 20px;
   border: none;
   background: var(--surface);
@@ -938,7 +967,9 @@ button:disabled {
   justify-content: space-between;
 }
 
-.land-card {
+/* Landmarks and Standings: 104 x 64, an icon over the label; Landmarks with its vote badge at the corner */
+.bar-button {
+  position: relative;
   width: 104px;
   min-height: 64px;
   border-radius: 20px;
@@ -949,24 +980,16 @@ button:disabled {
   flex-direction: column;
   align-items: center;
   justify-content: center;
+  gap: 2px;
   padding: 6px 4px;
-}
-
-.land-card strong {
-  font-size: 19px;
-  font-weight: 900;
-  white-space: nowrap;
-}
-
-.land-card span {
   font-size: 12px;
-  font-weight: 700;
-  color: var(--ink-secondary);
+  font-weight: 800;
 }
 
-.standings-button span {
-  color: var(--ink);
-  font-weight: 800;
+/* Standings while their panel is open: selected, a click closes it */
+.bar-button-on {
+  background: var(--ink);
+  color: #fff;
 }
 
 .round-button {
@@ -1156,10 +1179,6 @@ button:disabled {
 .pair-code-expired {
   color: var(--ink-secondary);
   text-decoration: line-through;
-}
-
-.pair-countdown {
-  font-variant-numeric: tabular-nums;
 }
 
 .qr {
@@ -1416,19 +1435,6 @@ button:disabled {
   display: flex;
   justify-content: center;
   gap: 8px;
-}
-
-.history-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  min-height: 32px;
-  font-size: 12px;
-}
-
-.history-pill-on {
-  background: var(--ink);
-  color: #fff;
 }
 
 .history-area {
@@ -1810,8 +1816,8 @@ button:disabled {
   }
 
   .strip-card:hover,
-  .pill-button:hover,
-  .standings-button:hover,
+  .pill-button:hover:not(:disabled),
+  .bar-button:not(.bar-button-on):hover,
   .sync-chip:hover,
   .chip:hover:not(:disabled),
   .icon-choice:hover:not(:disabled) {
@@ -1819,8 +1825,8 @@ button:disabled {
   }
 
   .strip-card:hover,
-  .pill-button:hover,
-  .standings-button:hover {
+  .pill-button:hover:not(:disabled),
+  .bar-button:not(.bar-button-on):hover {
     background: #f8fafd;
   }
 }
@@ -2215,13 +2221,6 @@ a:focus-visible {
   flex-wrap: wrap;
 }
 
-.land-none {
-  font-size: 14px;
-  font-weight: 900;
-  color: var(--ink);
-  text-align: center;
-}
-
 /* Past months: the month with "Final since", Recap as the one inner button, the fold's chevron */
 .season-final {
   display: block;
@@ -2347,4 +2346,15 @@ a:focus-visible {
 
 .switch-input:checked::after {
   transform: translateX(18px);
+}
+
+/* A section of the settings the Import screen can open at, laid out as the screen's own */
+.settings-group {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.settings-group:empty {
+  display: none;
 }

@@ -23,6 +23,7 @@ import {
   formatWholePoints,
   initialOf,
   joinNames,
+  landColumn,
   parseSeason,
   previousSeason,
   runSourceText,
@@ -33,6 +34,7 @@ import {
   seasonKey,
   seasonOf,
   seasonStartMs,
+  stripOpensPlayer,
   timeLeft,
 } from "./format";
 
@@ -262,5 +264,25 @@ describe("deleting a run", () => {
       "It goes as if it never happened. This can't be undone, but you can import it again.",
     );
     expect(deleteRunText(0, false, false)).toBe("It goes as if it never happened. This can't be undone.");
+  });
+});
+
+describe("standings columns", () => {
+  it("puts the land in its own column, landmarks before it, a dash without land", () => {
+    expect(landColumn({ areaM2: 10_032_000, bonusM2: 200_000 })).toEqual({
+      hectares: "1,003 ha",
+      landmarkHa: 20,
+      spoken: "1,003 ha plus 20 ha from landmarks",
+    });
+    expect(landColumn({ areaM2: 125_000 })).toEqual({ hectares: "12.5 ha", landmarkHa: null, spoken: "12.5 ha" });
+    // Nothing, or what would read "0 ha": the dash, read out as no land
+    expect(landColumn({ areaM2: 0, bonusM2: 0 })).toEqual({ hectares: null, landmarkHa: null, spoken: "No land" });
+    expect(landColumn({ areaM2: 10 }).hectares).toBeNull();
+  });
+
+  it("opens a strip card's player where there is land to frame, else the standings", () => {
+    expect(stripOpensPlayer({ areaM2: 10_000 })).toBe(true);
+    expect(stripOpensPlayer({ areaM2: 0 })).toBe(false);
+    expect(stripOpensPlayer({ areaM2: 10 })).toBe(false);
   });
 });

@@ -4,6 +4,7 @@ import {
   canCheckNow,
   canImportAgain,
   canImportAnyway,
+  garminConnectable,
   garminErrorText,
   garminImportsOpen,
   garminPollDelay,
@@ -163,5 +164,16 @@ describe("the Garmin errors", () => {
     expect(text(502, "http_502")).toBe("No connection. Try again later.");
     expect(garminErrorText(new ApiError(0, "network", "Failed to fetch"))).toBe("No connection. Try again later.");
     expect(garminErrorText(new Error("boom"))).toBe("No connection. Try again later.");
+  });
+});
+
+describe("connecting from the Import screen", () => {
+  it("offers Garmin while the host does and my key is nowhere", () => {
+    expect(garminConnectable({ offered: true, place: "none" })).toBe(true);
+    expect(garminConnectable({ offered: true })).toBe(true);
+    expect(garminConnectable(onServer({}))).toBe(false);
+    expect(garminConnectable({ offered: true, place: "phone" })).toBe(false);
+    expect(garminConnectable({ offered: false, place: "none" })).toBe(false);
+    expect(garminConnectable(null)).toBe(false);
   });
 });

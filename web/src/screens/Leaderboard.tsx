@@ -5,7 +5,7 @@ import {
   breakdownLines,
   FINAL_AFTER_MS,
   formatFinalDay,
-  formatHa,
+  landColumn,
   formatSeason,
   formatRowPoints,
   hasPoints,
@@ -238,6 +238,9 @@ function Rows({
 }) {
   const [unfolded, setUnfolded] = useState<ReadonlySet<string>>(new Set());
   if (!anyScore(standings)) return <p class="secondary">No land yet. Close a loop to start scoring.</p>;
+  // The points end at one edge, so the land before them lines up too: as wide as the widest, a fold's chevron or its room
+  const pointsWidth = `${Math.max(...standings.rows.map((r) => formatRowPoints(r).length))}ch`;
+  const anyFold = standings.rows.some((r) => r.breakdown);
   const toggle = (id: string) =>
     setUnfolded((was) => {
       const next = new Set(was);
@@ -250,7 +253,7 @@ function Rows({
         const owner = resolveRow(owners, r);
         const open = unfolded.has(r.playerId);
         const points = (
-          <span class="standing-points" aria-label={`${formatRowPoints(r)} points`}>
+          <span class="standing-points" style={{ minWidth: pointsWidth }} aria-label={`${formatRowPoints(r)} points`}>
             {formatRowPoints(r)}
           </span>
         );
@@ -270,8 +273,8 @@ function Rows({
                 ) : (
                   <span class="standing-name">{owner.name}</span>
                 )}
-                <LandLine areaM2={r.areaM2} bonusM2={r.bonusM2 ?? 0} />
               </span>
+              <LandCell row={r} />
               {r.breakdown ? (
                 <button
                   class="standing-fold"
@@ -285,7 +288,10 @@ function Rows({
                   </span>
                 </button>
               ) : (
-                points
+                <span class="standing-fold-room">
+                  {points}
+                  {anyFold ? <span class="fold-chevron fold-none" aria-hidden="true" /> : null}
+                </span>
               )}
             </span>
             {open && r.breakdown ? <Breakdown row={r} breakdown={r.breakdown} /> : null}
@@ -319,14 +325,20 @@ function Breakdown({ row, breakdown }: { row: StandingDto; breakdown: BreakdownD
   );
 }
 
-/** A row's land, "123 ha", and with landmarks held their bonus after it, "123 ha + 20" and a landmark icon. */
-function LandLine({ areaM2, bonusM2 }: { areaM2: number; bonusM2: number }) {
-  const land = `${formatHa(areaM2)} ha`;
-  if (bonusM2 <= 0) return <span class="secondary small">{formatHa(areaM2) === "0" ? "No land" : land}</span>;
-  const bonus = Math.round(bonusM2 / 10_000);
+/**
+ * A row's land column, small and grey before the points: "123 ha" ("–" without land), with landmarks held a landmark
+ * icon and "+20" before it, so the hectares line up.
+ */
+function LandCell({ row }: { row: StandingDto }) {
+  const { hectares, landmarkHa, spoken } = landColumn(row);
   return (
-    <span class="secondary small" aria-label={`${land} plus ${bonus} ha from landmarks`}>
-      {land} + {bonus} <Icon name="tower" size={12} />
+    <span class="standing-land secondary small" aria-label={spoken}>
+      {landmarkHa !== null ? (
+        <span class="land-bonus" aria-hidden="true">
+          <Icon name="tower" size={12} />+{landmarkHa}
+        </span>
+      ) : null}
+      <span aria-hidden="true">{hectares ?? "–"}</span>
     </span>
   );
 }

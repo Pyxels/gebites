@@ -13,9 +13,17 @@ const FILES = [
   ...readdirSync(SCREENS)
     .filter((f) => f.endsWith(".tsx") && f !== "HowItWorks.tsx")
     .map((f) => new URL(f, SCREENS)),
-  ...["app.tsx", "components.tsx", "format.ts", "recap.ts", "landmarks.ts", "garmin.ts", "polar.ts", "push.ts"].map(
-    (f) => new URL(`./${f}`, import.meta.url),
-  ),
+  ...[
+    "app.tsx",
+    "components.tsx",
+    "format.ts",
+    "recap.ts",
+    "landmarks.ts",
+    "onboarding.ts",
+    "garmin.ts",
+    "polar.ts",
+    "push.ts",
+  ].map((f) => new URL(`./${f}`, import.meta.url)),
 ];
 
 /** The prose of a source file: string literals with a space, and JSX text, whitespace joined; comments left out. */

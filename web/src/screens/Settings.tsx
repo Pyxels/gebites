@@ -18,6 +18,7 @@ export function Settings({
   world,
   push,
   active = true,
+  section,
   onBack,
   onHowItWorks,
   onMyRuns,
@@ -28,6 +29,8 @@ export function Settings({
   push: Push;
   /** The screen shows (not hidden under one opened from it): the Garmin and Polar sections ask the server only then. */
   active?: boolean;
+  /** The section to scroll to ("garmin", "polar"; from the Import screen), once it shows. */
+  section?: string;
   onBack: () => void;
   onHowItWorks: () => void;
   onMyRuns: () => void;
@@ -65,6 +68,15 @@ export function Settings({
   }, []);
 
   useEffect(() => setColor(current.colorIndex), [current.colorIndex]);
+
+  // Opened at a section: scrolled to it once its state came in (before that it is empty)
+  const [scrolled, setScrolled] = useState(false);
+  const sectionReady = section === "garmin" ? !!garmin.state : section === "polar" ? !!polar.state : false;
+  useEffect(() => {
+    if (!section || scrolled || !sectionReady) return;
+    document.getElementById(`settings-${section}`)?.scrollIntoView({ block: "start" });
+    setScrolled(true);
+  }, [section, sectionReady, scrolled]);
 
   // Who uses which colour, by name (me left out), for the initials on the chips
   const usedBy: string[][] = Array.from({ length: 8 }, () => []);
@@ -108,9 +120,13 @@ export function Settings({
 
       <NotificationSettings push={push} />
 
-      <GarminSettings garmin={garmin} />
+      <div id="settings-garmin" class="settings-group">
+        <GarminSettings garmin={garmin} />
+      </div>
 
-      <PolarSettings polar={polar} />
+      <div id="settings-polar" class="settings-group">
+        <PolarSettings polar={polar} />
+      </div>
 
       <section class="card list">
         <button class="list-row" onClick={onMyRuns}>

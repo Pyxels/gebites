@@ -70,6 +70,32 @@ export function rankText(row: { rank: number; points: number; shownTenths?: numb
   return hasPoints(row) ? String(row.rank) : "–";
 }
 
+/**
+ * A standings row's land column: [hectares] ("1,003 ha"; null without land, shown as "–") and the landmarks held as
+ * their bonus in hectares ([landmarkHa], 20 per landmark; null without one), with how it is read out.
+ */
+export function landColumn(row: { areaM2: number; bonusM2?: number }): {
+  hectares: string | null;
+  landmarkHa: number | null;
+  spoken: string;
+} {
+  const ha = formatHa(row.areaM2);
+  const hectares = ha === "0" ? null : `${ha} ha`;
+  const bonus = Math.round((row.bonusM2 ?? 0) / M2_PER_HA);
+  const landmarkHa = bonus > 0 ? bonus : null;
+  const spoken =
+    hectares === null ? "No land" : landmarkHa === null ? hectares : `${hectares} plus ${landmarkHa} ha from landmarks`;
+  return { hectares, landmarkHa, spoken };
+}
+
+/**
+ * Whether a tap on a row's strip card opens that player's view on the map (my own card: "show my land"); a player
+ * without land has nothing to frame, so their card opens the standings instead.
+ */
+export function stripOpensPlayer(row: { areaM2: number }): boolean {
+  return formatHa(row.areaM2) !== "0";
+}
+
 /** Whole points for the narrow strip: in full below 100,000 ("22,562"), else floored to 0.1k ("123.4k") or 0.1M. */
 export function formatPointsCompact(points: number): string {
   const p = Math.floor(points);

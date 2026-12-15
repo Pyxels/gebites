@@ -12,6 +12,11 @@ export const POLAR_PRIVACY_URL = "https://www.polar.com/en/legal/privacy-notice"
 /** Check now is taken at most this often (ms); more often is 429 `too_soon`. */
 export const POLAR_CHECK_NOW_MIN_GAP_MS = 5 * 60_000;
 
+/** Whether the Import screen offers "Connect Polar" (to the settings): the host offers Polar and I am not connected. */
+export function polarConnectable(s: PolarStateDto | null | undefined): boolean {
+  return !!s?.offered && !s.connected;
+}
+
 /**
  * Polar stopped the checks until I connect again: it withdrew the access, or its consents are not accepted. Connect
  * again is offered then, while still connected.

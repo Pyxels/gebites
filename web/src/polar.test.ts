@@ -3,6 +3,7 @@ import { ApiError } from "./api";
 import {
   canPolarCheckNow,
   polarCheckNowAtMs,
+  polarConnectable,
   polarErrorText,
   polarImportsOpen,
   polarPollDelay,
@@ -173,5 +174,15 @@ describe("coming back from Polar's page", () => {
     vi.stubGlobal("history", { state: null, replaceState });
     expect(takePolarReturn()).toBeNull();
     expect(replaceState).not.toHaveBeenCalled();
+  });
+});
+
+describe("connecting from the Import screen", () => {
+  it("offers Polar while the host does and I am not connected", () => {
+    expect(polarConnectable({ offered: true })).toBe(true);
+    expect(polarConnectable({ offered: true, connected: false })).toBe(true);
+    expect(polarConnectable(connected({}))).toBe(false);
+    expect(polarConnectable({ offered: false })).toBe(false);
+    expect(polarConnectable(undefined)).toBe(false);
   });
 });

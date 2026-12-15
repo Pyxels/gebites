@@ -132,6 +132,8 @@ type Screen =
   | { kind: "recap"; season: string }
   /** "How it works" opened at one [section] (its id), from an (i) button. */
   | { kind: "howto"; section: string }
+  /** The settings scrolled to one [section] ("garmin", "polar"), from the Import screen. */
+  | { kind: "settings"; section: string }
   /** A run's detail: over the map, which shows the run. */
   | { kind: "run"; runId: string };
 
@@ -361,6 +363,7 @@ function Game({
             push={push}
             active={s === screen}
             onBack={back}
+            section={"section" in s ? s.section : undefined}
             onHowItWorks={() => open("howto")}
             onMyRuns={() => open("myruns")}
             onPlayerChanged={onPlayerChanged}
@@ -386,6 +389,7 @@ function Game({
             }}
             onChanged={world.changed}
             onOpenRun={openRun}
+            onConnect={(section) => setStack((st) => [...st, { kind: "settings", section }])}
           />
         );
       case "landmarks":
@@ -421,6 +425,12 @@ function Game({
         detail={screen.kind === "run" ? { runId: screen.runId, onBack: back, onHome: home } : null}
         onOpenRun={openRun}
         onOpenLeaderboard={() => open("leaderboard")}
+        standingsOpen={panelOpen && screen.kind === "leaderboard"}
+        onCloseLeaderboard={back}
+        onOpenPlayer={(id) => {
+          setIntent({ kind: "player", id });
+          home();
+        }}
         onOpenImport={() => open("import")}
         onOpenLandmarks={() => open("landmarks")}
         monthStart={monthStart}

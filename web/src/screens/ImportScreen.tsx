@@ -5,6 +5,8 @@ import { formatDuration, formatHa, formatKm, formatRunTime, joinNames, stealEffe
 import type { Owners } from "../owners";
 import { GpxRefusals, type GpxPreviewDto, type RunDetailDto, type UploadResult } from "../types";
 import { useView } from "../view";
+import { garminConnectable } from "../garmin";
+import { polarConnectable } from "../polar";
 import { GarminCard, useGarmin } from "./Garmin";
 import { PolarCard, usePolar } from "./Polar";
 
@@ -80,7 +82,8 @@ type Step =
 
 /**
  * Import a GPX file: the server reads it, asks "Import anyway?" when it looks like a ride or a run I have, saves it.
- * A file [dropped] on the window is read at once ([onDroppedTaken] then forgets it).
+ * A file [dropped] on the window is read at once ([onDroppedTaken] then forgets it). Garmin and Polar, where the host
+ * offers them and they are not connected, as rows that open their place in the settings ([onConnect]).
  */
 export function ImportScreen({
   owners,
@@ -92,6 +95,7 @@ export function ImportScreen({
   onImported,
   onChanged = onImported,
   onOpenRun,
+  onConnect = () => {},
 }: {
   owners: Owners;
   /** The map's view version: the run summary's steal bonus is asked for again when it changes (a join, say). */
@@ -106,6 +110,8 @@ export function ImportScreen({
   onChanged?: () => void;
   /** The run's detail, from its summary. */
   onOpenRun: (runId: string) => void;
+  /** "Connect Garmin" or "Connect Polar": the settings at that section. */
+  onConnect?: (section: "garmin" | "polar") => void;
 }) {
   const [step, setStep] = useState<Step>({ kind: "choose", error: null });
   const input = useRef<HTMLInputElement>(null);
@@ -255,6 +261,24 @@ export function ImportScreen({
           });
         }}
       />
+      {garminConnectable(garmin.state) || polarConnectable(polar.state) ? (
+        <section class="card list">
+          {garminConnectable(garmin.state) ? (
+            <button class="list-row" onClick={() => onConnect("garmin")}>
+              <Icon name="import" size={22} />
+              <strong class="grow">Connect Garmin</strong>
+              <Icon name="chevron_end" size={20} />
+            </button>
+          ) : null}
+          {polarConnectable(polar.state) ? (
+            <button class="list-row" onClick={() => onConnect("polar")}>
+              <Icon name="import" size={22} />
+              <strong class="grow">Connect Polar</strong>
+              <Icon name="chevron_end" size={20} />
+            </button>
+          ) : null}
+        </section>
+      ) : null}
     </Screen>
   );
 }

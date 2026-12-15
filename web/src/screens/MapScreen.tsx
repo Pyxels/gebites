@@ -4,7 +4,6 @@ import { Icon, LandmarkBadge, RankCircle } from "../components";
 import { useEscape } from "../keys";
 import {
   FINAL_AFTER_MS,
-  formatHa,
   formatMonth,
   formatPointsCompact,
   formatRowPoints,
@@ -17,7 +16,9 @@ import {
   seasonKey,
   seasonOf,
   seasonPill,
+  stripOpensPlayer,
 } from "../format";
+import { showsWelcome, WELCOME_TEXT, WELCOME_TITLE } from "../onboarding";
 import { provisionalPill } from "../recap";
 import { myPending, needsMyVote, pickRefusal, tooManyText, LANDMARK_HA, MAX_PENDING } from "../landmarks";
 import { PANEL_WIDTH } from "../layout";
@@ -99,6 +100,9 @@ export function MapScreen({
   detail,
   onOpenRun,
   onOpenLeaderboard,
+  onCloseLeaderboard = () => {},
+  standingsOpen = false,
+  onOpenPlayer = () => {},
   onOpenImport,
   onOpenLandmarks,
   toast,
@@ -121,6 +125,12 @@ export function MapScreen({
   /** Opens a run's detail (from a land story, or land tapped in a detail). */
   onOpenRun: (runId: string) => void;
   onOpenLeaderboard: () => void;
+  /** The Standings button while their panel is open: closes it. */
+  onCloseLeaderboard?: () => void;
+  /** The standings are open as a panel beside the map (a wide window): the strip hides, Standings shows selected. */
+  standingsOpen?: boolean;
+  /** A strip card of a player with land: their view on the map (my own card: my land). */
+  onOpenPlayer?: (playerId: string) => void;
   onOpenImport: () => void;
   onOpenLandmarks: () => void;
   toast: (text: string) => void;
@@ -382,6 +392,10 @@ export function MapScreen({
   const incoming = world.joinRequests.filter(
     (r) => r.status === "open" && r.toPlayerId === me.id && nowMs < r.expiresAtMs,
   );
+  // My runs, for the first card: whether any ever claimed land
+  const { data: mine } = useView<MyViewDto>(render ? paths.me() : null, world.version);
+  const myAreaM2 = render?.myAreaM2 ?? 0;
+  const welcome = !!render && showsWelcome(mine?.runs, myAreaM2);
 
   return (
     <div
@@ -422,12 +436,19 @@ export function MapScreen({
           ) : null}
           <div class="map-layer" style={{ display: detail ? "none" : "contents" }}>
             <div class="top-area">
-              <StandingsStrip
-                rows={stripRows}
-                meId={me.id}
-                owners={owners}
-                onOpen={history ? undefined : onOpenLeaderboard}
-              />
+              {/* Beside the open standings the strip would say their top rows again */}
+              {standingsOpen && !history ? null : (
+                <StandingsStrip
+                  rows={stripRows}
+                  meId={me.id}
+                  owners={owners}
+                  onOpen={
+                    history
+                      ? undefined
+                      : (row) => (stripOpensPlayer(row) ? onOpenPlayer(row.playerId) : onOpenLeaderboard())
+                  }
+                />
+              )}
               <div class="pill-row">
                 <button
                   class="pill season-pill"
@@ -445,18 +466,6 @@ export function MapScreen({
                     {provisionalPill(last, nowMs)}
                   </button>
                 ) : null}
-                <button
-                  class={`pill history-pill${history ? " history-pill-on" : ""}`}
-                  aria-pressed={history}
-                  disabled={!history && !(view && view.lastSeq > 0)}
-                  onClick={() => {
-                    setCard(null);
-                    setHistory(!history);
-                  }}
-                >
-                  <Icon name="history" size={15} />
-                  History
-                </button>
               </div>
               {world.failed ? (
                 <button class="pill sync-chip" onClick={() => void world.refresh()} aria-label="Sync now">
@@ -467,12 +476,14 @@ export function MapScreen({
               {!card && !history && !incoming.length && monthStart ? (
                 <MonthStartCard
                   start={monthStart}
-                  holdsLand={(render?.myAreaM2 ?? 0) > 0}
+                  holdsLand={myAreaM2 > 0}
                   onDone={onMonthStartDone}
                   onOpenStandings={onOpenSeason}
                   onShowAging={onShowAging}
                   onHowItWorks={onHowItWorks}
                 />
+              ) : !card && !history && !incoming.length && welcome ? (
+                <WelcomeCard onHowItWorks={onHowItWorks} />
               ) : null}
             </div>
             {history ? (
@@ -522,7 +533,7 @@ export function MapScreen({
               <>
                 {incoming.length ? (
                   <JoinNotices requests={incoming} world={world} toast={toast} />
-                ) : monthStart ? null : mayAskPush && shouldAsk(push.state, pushAsked, (render?.myAreaM2 ?? 0) > 0) ? (
+                ) : monthStart ? null : mayAskPush && shouldAsk(push.state, pushAsked, myAreaM2 > 0) ? (
                   <PushAsk
                     push={push}
                     onAnswered={(text) => {
@@ -533,11 +544,16 @@ export function MapScreen({
                   />
                 ) : null}
                 <BottomBar
-                  myAreaM2={render?.myAreaM2 ?? 0}
                   votes={votes}
-                  onOpenLeaderboard={onOpenLeaderboard}
+                  historyEnabled={!!view && view.lastSeq > 0}
+                  standingsOpen={standingsOpen}
+                  onOpenLeaderboard={standingsOpen ? onCloseLeaderboard : onOpenLeaderboard}
                   onOpenImport={onOpenImport}
                   onOpenLandmarks={onOpenLandmarks}
+                  onOpenHistory={() => {
+                    setCard(null);
+                    setHistory(true);
+                  }}
                 />
               </>
             ) : null}
@@ -666,6 +682,21 @@ function PushAsk({ push, onAnswered }: { push: Push; onAnswered: (toast: string 
   );
 }
 
+/** The first card for a player who never claimed land: what to do, and "How it works". */
+function WelcomeCard({ onHowItWorks }: { onHowItWorks: () => void }) {
+  return (
+    <div class="card notice-card month-card" role="group" aria-label={WELCOME_TITLE}>
+      <strong class="month-card-title">{WELCOME_TITLE}</strong>
+      <p class="month-card-lead">{WELCOME_TEXT}</p>
+      <div class="card-actions">
+        <button class="text-button" onClick={onHowItWorks}>
+          How it works
+        </button>
+      </div>
+    </div>
+  );
+}
+
 /** The first three; when I am not among them, the third is my row with my real rank (app's `stripOf`). */
 export function stripOf(rows: StandingDto[], meId: string): StandingDto[] {
   const top = rows.slice(0, 3);
@@ -683,8 +714,8 @@ function StandingsStrip({
   rows: StandingDto[];
   meId: string;
   owners: World["owners"];
-  /** A tap on a card opens the leaderboard; none in history. */
-  onOpen?: () => void;
+  /** A tap on a card, with its row; none in history. */
+  onOpen?: (row: StandingDto) => void;
 }) {
   const strip = stripOf(rows, meId);
   return (
@@ -699,8 +730,8 @@ function StandingsStrip({
             key={row.playerId}
             class={`strip-card${owner.isMe ? " strip-me" : ""}`}
             style={owner.isMe ? { borderColor: owner.color.base } : undefined}
-            onClick={onOpen}
-            aria-label={`${named.name}, ${rankText(row) === "–" ? "no rank" : `rank ${row.rank}`}, ${formatRowPoints(row)} points. Open standings`}
+            onClick={onOpen ? () => onOpen(row) : undefined}
+            aria-label={`${named.name}, ${rankText(row) === "–" ? "no rank" : `rank ${row.rank}`}, ${formatRowPoints(row)} points${onOpen ? (stripOpensPlayer(row) ? ". Show land" : ". Open standings") : ""}`}
           >
             <RankCircle rank={rankText(row)} owner={named} />
             <span class="strip-text">
@@ -716,46 +747,53 @@ function StandingsStrip({
   );
 }
 
+/**
+ * Landmarks (its badge counting the proposals that need my vote), the round Import, and History (greyed out while there
+ * is no claim to look back on) above Standings; each keeps its side as in the app. While the standings are open as a
+ * panel ([standingsOpen]) Standings shows selected and a click closes them.
+ */
 function BottomBar({
-  myAreaM2,
   votes,
+  historyEnabled,
+  standingsOpen,
   onOpenLeaderboard,
   onOpenImport,
   onOpenLandmarks,
+  onOpenHistory,
 }: {
-  myAreaM2: number;
   votes: number;
+  historyEnabled: boolean;
+  standingsOpen: boolean;
   onOpenLeaderboard: () => void;
   onOpenImport: () => void;
   onOpenLandmarks: () => void;
+  onOpenHistory: () => void;
 }) {
   const landmarksLabel =
     votes > 0 ? `Landmarks, ${votes} ${votes === 1 ? "proposal needs" : "proposals need"} your vote` : "Landmarks";
   return (
     <div class="bottom-bar">
       <div class="bottom-pills">
-        <button class="pill-button" onClick={onOpenLandmarks} aria-label={landmarksLabel}>
-          <Icon name="tower" size={18} />
-          Landmarks
-          {votes > 0 ? <span class="count-badge">{votes > 9 ? "9+" : votes}</span> : null}
+        <button class="pill-button" disabled={!historyEnabled} onClick={onOpenHistory}>
+          <Icon name="history" size={18} />
+          History
         </button>
       </div>
       <div class="bottom-row">
-        {formatHa(myAreaM2) === "0" ? (
-          <div class="land-card">
-            <span class="land-none">No land yet</span>
-          </div>
-        ) : (
-          <div class="land-card">
-            <strong>{formatHa(myAreaM2)} ha</strong>
-            <span>your land</span>
-          </div>
-        )}
+        <button class="bar-button" onClick={onOpenLandmarks} aria-label={landmarksLabel}>
+          <Icon name="tower" size={22} />
+          <span>Landmarks</span>
+          {votes > 0 ? <span class="count-badge">{votes > 9 ? "9+" : votes}</span> : null}
+        </button>
         <button class="round-button" onClick={onOpenImport}>
           <Icon name="import" size={30} />
           <span>Import</span>
         </button>
-        <button class="land-card standings-button" onClick={onOpenLeaderboard}>
+        <button
+          class={`bar-button${standingsOpen ? " bar-button-on" : ""}`}
+          aria-pressed={standingsOpen}
+          onClick={onOpenLeaderboard}
+        >
           <Icon name="standings" size={22} />
           <span>Standings</span>
         </button>
