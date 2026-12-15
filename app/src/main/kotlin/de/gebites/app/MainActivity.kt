@@ -58,6 +58,7 @@ import de.gebites.app.ui.notificationAskDue
 import de.gebites.app.ui.rootActions
 import de.gebites.app.ui.theme.GebitesTheme
 import de.gebites.app.update.RELEASES_URL
+import de.gebites.core.score.Season
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
@@ -377,7 +378,10 @@ class MainActivity : ComponentActivity() {
             val notice = intent.getLongExtra(EXTRA_NOTICE_SEQ, 0L)
             if (seq > 0) vm.join.requestDispute(seq, notice.takeIf { it > 0 })
         } else if (action == ACTION_SEASON) {
-            intent.getStringExtra(EXTRA_SEASON)?.let(vm.wrapUp::open)
+            intent.getStringExtra(EXTRA_SEASON)?.takeIf { Season.parse(it) != null }?.let { key ->
+                vm.recap.openedFromNotice(key)
+                vm.nav.openRecapFromNotice(key)
+            }
         } else if (action == ACTION_LANDMARKS) {
             vm.nav.openLandmarksFromNotice()
         } else if (action == ACTION_RUN) {
@@ -626,7 +630,7 @@ class MainActivity : ComponentActivity() {
         /** The join request id. */
         const val EXTRA_JOIN_REQUEST = "de.gebites.app.extra.JOIN_REQUEST"
 
-        /** The season wrap-up notification: opens the standings of [EXTRA_SEASON]. */
+        /** The season's notification: opens the recap of [EXTRA_SEASON]. */
         const val ACTION_SEASON = "de.gebites.app.action.SEASON"
 
         /** The season's key, like "2026-11". */

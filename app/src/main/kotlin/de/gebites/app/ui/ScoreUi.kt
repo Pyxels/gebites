@@ -6,6 +6,7 @@ import de.gebites.core.score.SEASON_ZONE
 import de.gebites.core.score.Scoring
 import de.gebites.core.score.Season
 import de.gebites.core.score.ShownBreakdown
+import de.gebites.core.score.Standing
 import de.gebites.core.score.Standings
 import de.gebites.core.score.seasonGraph
 import de.gebites.core.territory.TimelineEntry
@@ -81,6 +82,20 @@ fun stripOf(
     return rows.take(STRIP_SIZE - 1) + mine
 }
 
+/** [row] as shown, its owner resolved by [resolve]. */
+fun standingUi(
+    row: Standing,
+    resolve: (String) -> OwnerUi,
+): StandingUi =
+    StandingUi(
+        row.rank,
+        resolve(row.playerId),
+        row.shownTenths,
+        row.areaM2,
+        row.bonusM2,
+        row.breakdown.shown(row.shownTenths),
+    )
+
 /**
  * Scores [timeline] as of [nowMs]; every id in [playerIds] and [meId] has a row in the current season, with 0 points
  * if need be. [fromClaims]: the timeline comes from a claim log that held claims (see [ScoreUi.fromClaims]).
@@ -96,16 +111,7 @@ fun buildScoreUi(
     fun Standings.toUi() =
         SeasonUi(
             season,
-            rows.map {
-                StandingUi(
-                    it.rank,
-                    resolve(it.playerId),
-                    it.shownTenths,
-                    it.areaM2,
-                    it.bonusM2,
-                    it.breakdown.shown(it.shownTenths),
-                )
-            },
+            rows.map { standingUi(it, resolve) },
             final,
             provisional,
         )

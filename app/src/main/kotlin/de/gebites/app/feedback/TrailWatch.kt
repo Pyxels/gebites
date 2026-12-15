@@ -36,6 +36,7 @@ fun Screen.trailName(): String =
         Screen.PickLandmark -> "pick-landmark"
         Screen.FirstStart -> "first-start"
         Screen.UpdateRequired -> "update-required"
+        Screen.Recap -> "recap"
     }
 
 /** The run state in the trail's words: idle, recording or paused. */

@@ -3,6 +3,7 @@ package de.gebites.app.ui
 import de.gebites.app.feedback.Picture
 import de.gebites.app.imports.HealthSession
 import de.gebites.core.api.DeviceDto
+import de.gebites.core.score.Season
 import kotlinx.coroutines.Deferred
 
 /** First start: check the server address, and join, or "I already play" with a code from another device. */
@@ -33,8 +34,10 @@ class RunActions(
 class NavActions(
     val onBack: (screen: Screen, landStory: Boolean) -> Unit,
     val onOpenLeaderboard: () -> Unit,
-    /** The leaderboard at a past season (the "provisional" pill, the season wrap-up). */
+    /** The leaderboard at a past season (the "provisional" pill). */
     val onOpenSeason: (String) -> Unit,
+    /** Recap on a final month of the leaderboard: its recap over it. */
+    val onOpenRecap: (String) -> Unit,
     val onCloseLeaderboard: () -> Unit,
     val onOpenSettings: () -> Unit,
     val onCloseSettings: () -> Unit,
@@ -174,17 +177,17 @@ class CloseActions(
     val onCancel: () -> Unit,
 )
 
-/** The account, the sync, the update, the season wrap-up and the system settings the screens link to. */
+/** The account, the sync, the update, the season recap and the system settings the screens link to. */
 class AppActions(
     val onSync: () -> Unit,
     val onJoinAgain: () -> Unit,
     val onChangeColor: (Int) -> Unit,
     val onDownloadUpdate: () -> Unit,
     val onLaterUpdate: () -> Unit,
-    val onOpenWrapUp: (SeasonWrapUpUi) -> Unit,
-    val onCloseWrapUp: (SeasonWrapUpUi) -> Unit,
-    /** The wrap-up card is on the map with the app on screen: no notification follows. */
-    val onWrapUpShown: (SeasonWrapUpUi) -> Unit,
+    /** Last month's recap opens by itself (the map is on screen): once, and no notification follows. */
+    val onAutoRecap: (Season) -> Unit,
+    val onOpenMonthStart: (MonthStartUi) -> Unit,
+    val onCloseMonthStart: (MonthStartUi) -> Unit,
     val onOpenAppSettings: () -> Unit,
     val onAllowBackground: () -> Unit,
     val onBatterySettings: () -> Unit,
@@ -206,6 +209,7 @@ class RootActions(
     val propose: ProposeActions,
     val landmarks: LandmarksActions,
     val devices: DevicesActions,
+    val recap: RecapActions,
 )
 
 /**
@@ -276,6 +280,7 @@ fun rootActions(
                 onBack = nav::back,
                 onOpenLeaderboard = nav::openLeaderboard,
                 onOpenSeason = nav::openStandings,
+                onOpenRecap = nav::openRecap,
                 onCloseLeaderboard = nav::closeLeaderboard,
                 onOpenSettings = {
                     nav.openSettings()
@@ -351,9 +356,9 @@ fun rootActions(
                 onChangeColor = vm::changeColor,
                 onDownloadUpdate = system.onDownloadUpdate,
                 onLaterUpdate = vm.update::later,
-                onOpenWrapUp = { vm.wrapUp.open(it.season.key) },
-                onCloseWrapUp = { vm.wrapUp.close(it.season) },
-                onWrapUpShown = { vm.wrapUp.shown(it.season) },
+                onAutoRecap = vm.recap::autoOpen,
+                onOpenMonthStart = { vm.recap.openMonthStartStandings(it.season) },
+                onCloseMonthStart = { vm.recap.closeMonthStart(it.season) },
                 onOpenAppSettings = system.onOpenAppSettings,
                 onAllowBackground = system.onAllowBackground,
                 onBatterySettings = system.onBatterySettings,
@@ -407,6 +412,21 @@ fun rootActions(
                 onCancelSignOut = vm.devices::cancelSignOut,
                 onNewCode = vm.devices::newCode,
                 onClosePairing = vm.devices::closePairing,
+            ),
+        recap =
+            RecapActions(
+                onClose = nav::closeRecap,
+                onOpenStandings = nav::openRecapStandings,
+                onShowMyLand = {
+                    nav.closeRunToMap()
+                    vm.ui.value.identity
+                        ?.playerId
+                        ?.let(nav::openPlayer)
+                },
+                onRun = {
+                    nav.closeRunToMap()
+                    system.onRun()
+                },
             ),
     )
 }

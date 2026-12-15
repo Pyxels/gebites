@@ -2,6 +2,7 @@ package de.gebites.app.ui
 
 import de.gebites.app.account.Identity
 import de.gebites.app.run.claimOf
+import de.gebites.core.score.Season
 import de.gebites.core.territory.CheckpointPolicy
 import de.gebites.core.territory.World
 import de.gebites.core.territory.WorldHistory
@@ -111,6 +112,7 @@ class NavigationControllerTest {
             runDetail = nav.runDetailId?.let(::runDetailOf),
             otherRun = nav.otherRunId?.let(::otherRunOf),
             history = if (history.open.value) HistoryUi(0, 0, 0, emptyList(), false, null, emptyList()) else null,
+            recap = nav.recap?.let { SeasonRecapUi(Season.parse(it)!!, emptyList(), null, 0, null, null, 0) },
         ).screen
 
     private fun withNav(
@@ -152,6 +154,37 @@ class NavigationControllerTest {
             assertEquals(NavState(), nav.state.value)
             // Opening the leaderboard and "My runs" closed the land story; leaving the detail and the list their dialogs
             assertEquals(listOf("closeLand", "closeLand", "leftRunDetail", "leftMyRuns"), calls.calls)
+        }
+
+    @Test
+    fun aRecapOpensOverTheLeaderboardAndItsStandingsReturnThere() =
+        withNav { nav, history, _ ->
+            nav.openLeaderboard()
+            nav.openRecap("2026-11")
+            assertEquals(Screen.Recap, screenOf(nav.state.value, history))
+            nav.back(Screen.Recap, landStory = false)
+            assertEquals(Screen.Leaderboard, screenOf(nav.state.value, history))
+            // "November standings": back to the leaderboard with November open
+            nav.openRecap("2026-11")
+            nav.openRecapStandings("2026-11")
+            assertEquals(NavState(leaderboard = true, standingsSeason = "2026-11"), nav.state.value)
+        }
+
+    @Test
+    fun aRecapFromItsNotificationOpensOverEverythingAndItsStandingsOverTheMap() =
+        withNav { nav, history, calls ->
+            nav.openMyRuns()
+            nav.openRecapFromNotice("2026-11")
+            assertEquals(NavState(recap = "2026-11"), nav.state.value)
+            assertEquals(Screen.Recap, screenOf(nav.state.value, history))
+            assertTrue("leftMyRuns" in calls.calls)
+            nav.openRecapStandings("2026-11")
+            assertEquals(NavState(leaderboard = true, standingsSeason = "2026-11"), nav.state.value)
+            // Back from a recap opened by itself: the map
+            nav.openRecap("2026-12")
+            nav.closeLeaderboard()
+            nav.back(Screen.Recap, landStory = false)
+            assertEquals(Screen.Map, screenOf(nav.state.value, history))
         }
 
     @Test

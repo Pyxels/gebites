@@ -56,7 +56,7 @@ fun feedbackSpot(screen: Screen): FeedbackSpot? =
             FeedbackSpot(FeedbackCorner.TopEnd, 14, 16)
         }
 
-        Screen.Leaderboard -> {
+        Screen.Leaderboard, Screen.Recap -> {
             FeedbackSpot(FeedbackCorner.TopEnd, 72, 20)
         }
 

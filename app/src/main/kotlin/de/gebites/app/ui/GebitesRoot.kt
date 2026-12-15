@@ -113,7 +113,8 @@ fun GebitesRoot(
     val opaque =
         screen == Screen.Leaderboard || screen == Screen.FirstStart || screen == Screen.Import ||
             screen == Screen.MyRuns || screen == Screen.Settings || screen == Screen.Devices ||
-            screen == Screen.UpdateRequired || screen == Screen.HowItWorks || screen == Screen.Landmarks
+            screen == Screen.UpdateRequired || screen == Screen.HowItWorks || screen == Screen.Landmarks ||
+            screen == Screen.Recap
     val ground = LocalGebitesColors.current.ground.toArgb()
     val onFeedbackTap = {
         val picture = scope.async { capturePicture(layer, mapCapture, ground, needsMap = !opaque) }
@@ -282,7 +283,7 @@ fun GebitesRoot(
                 }
 
                 Screen.Map, Screen.Leaderboard, Screen.FirstStart, Screen.Import, Screen.MyRuns, Screen.Settings,
-                Screen.Devices, Screen.UpdateRequired, Screen.HowItWorks, Screen.Landmarks,
+                Screen.Devices, Screen.UpdateRequired, Screen.HowItWorks, Screen.Landmarks, Screen.Recap,
                 -> {
                     val story = ui.landStory.takeIf { screen == Screen.Map }
                     val player = ui.playerView.takeIf { screen == Screen.Map }
@@ -389,6 +390,8 @@ fun GebitesRoot(
                     (ui.update as? Verdict.UpdateRequired)?.let {
                         UpdateRequiredScreen(it.min, BuildConfig.VERSION_NAME, app.onDownloadUpdate)
                     }
+                } else if (screen == Screen.Recap && ui.recap != null) {
+                    SeasonRecapScreen(ui.recap, actions.recap)
                 } else if (screen == Screen.HowItWorks) {
                     HowItWorksScreen(ui.identity?.colorIndex ?: 0, onBack = nav.onCloseHowItWorks)
                 } else if (screen == Screen.Import) {
@@ -477,6 +480,7 @@ fun GebitesRoot(
                         onOpenSettings = nav.onOpenSettings,
                         focusSeason = ui.standingsSeason,
                         onOpenPlayer = nav.onOpenPlayer,
+                        onOpenRecap = nav.onOpenRecap,
                         loading = ui.scoresLoading(score),
                     )
                 } else if (screen == Screen.Landmarks) {
@@ -502,6 +506,9 @@ fun GebitesRoot(
                     LandmarkPickingScreen(pickSpot, actions.propose, feedback = inlineFeedback)
                     ui.propose.sheet?.let { ProposeLandmarkSheet(it, actions.propose) }
                 } else {
+                    // Last month's recap opens by itself over the map, once
+                    val auto = ui.autoRecap.takeIf { screen == Screen.Map }
+                    LaunchedEffect(auto) { auto?.let(app.onAutoRecap) }
                     MapScreen(
                         ui,
                         score,
@@ -517,9 +524,8 @@ fun GebitesRoot(
                             onAcceptJoin = join.onAccept,
                             onDeclineJoin = join.onDecline,
                             onShowLost = if (ui.lostBounds != null) ({ showLost++ }) else null,
-                            onOpenWrapUp = app.onOpenWrapUp,
-                            onCloseWrapUp = app.onCloseWrapUp,
-                            onWrapUpShown = app.onWrapUpShown,
+                            onOpenMonthStart = app.onOpenMonthStart,
+                            onCloseMonthStart = app.onCloseMonthStart,
                             onHowItWorks = nav.onOpenHowItWorks,
                         ),
                         onOpenRun = nav.onOpenStoryRun,

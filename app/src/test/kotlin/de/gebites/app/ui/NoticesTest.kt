@@ -54,22 +54,23 @@ class NoticesTest {
     }
 
     @Test
-    fun theSeasonWrapUpComesLast() {
+    fun theNewMonthsCardComesAfterTheJoinRequests() {
         val me = StandingUi(2, OwnerUi("me", null, 0, true), 120, 10_000.0)
-        val wrapUp = SeasonWrapUpUi(Season(2026, 11), listOf(me), me, null)
-        val notices = mapNotices(false, update, permission, listOf(join("a")), null, wrapUp)
+        val start = MonthStartUi(Season(2026, 11), Season(2026, 11).finalAtMs, me, null)
+        val notices = mapNotices(false, update, permission, listOf(join("a")), null, start, welcome = true)
         assertEquals(
             listOf(
                 MapNotice.Update(update),
                 MapNotice.Permission(permission),
                 MapNotice.Join(join("a")),
-                MapNotice.WrapUp(wrapUp),
+                MapNotice.MonthStart(start),
+                MapNotice.Welcome,
             ),
             notices,
         )
-        // The newest card, the rest behind "+3"
+        // The newest card, the rest behind "+4"
         assertEquals(1, foldedCount(notices))
-        val alone = mapNotices(false, Verdict.Ok, null, emptyList(), null, wrapUp)
-        assertEquals(listOf(MapNotice.WrapUp(wrapUp)), alone)
+        val alone = mapNotices(false, Verdict.Ok, null, emptyList(), null, start)
+        assertEquals(listOf(MapNotice.MonthStart(start)), alone)
     }
 }

@@ -42,6 +42,8 @@ data class NavState(
     val landmarks: Boolean = false,
     /** My devices, from the settings; Back returns there. */
     val devices: Boolean = false,
+    /** The season ("2026-11") whose recap is open over the map or the leaderboard; Back returns there. */
+    val recap: String? = null,
 ) {
     /** The id of my run whose detail shows, null when none or another player's. */
     val runDetailId: String? get() = (runDetail as? RunTarget.Mine)?.id
@@ -111,6 +113,42 @@ class NavigationController(
         hooks.closeLand()
         hooks.leftRunDetail()
         hooks.leftMyRuns()
+    }
+
+    /** The recap of the final season [seasonKey] (by itself on the map, or from the leaderboard): Back returns there. */
+    fun openRecap(seasonKey: String) {
+        mutableState.update { it.copy(recap = seasonKey) }
+        hooks.closeLand()
+    }
+
+    /**
+     * The recap of [seasonKey] from its notification: over everything, as [openStandings], so Back returns to the map.
+     * Ignored before joining (First start).
+     */
+    fun openRecapFromNotice(seasonKey: String) {
+        if (!joined()) return
+        history.close()
+        mutableState.value = NavState(recap = seasonKey)
+        hooks.closeImport()
+        hooks.closeLand()
+        hooks.leftRunDetail()
+        hooks.leftMyRuns()
+    }
+
+    fun closeRecap() {
+        mutableState.update { it.copy(recap = null) }
+    }
+
+    /**
+     * "November standings" on a recap: opened from the leaderboard, back there with that month expanded; else the
+     * leaderboard at that month over the map.
+     */
+    fun openRecapStandings(seasonKey: String) {
+        if (mutableState.value.leaderboard) {
+            mutableState.update { it.copy(recap = null, standingsSeason = seasonKey) }
+        } else {
+            openStandings(seasonKey)
+        }
     }
 
     fun closeLeaderboard() {
@@ -303,6 +341,7 @@ class NavigationController(
             Screen.Settings -> closeSettings()
             Screen.Devices -> closeDevices()
             Screen.HowItWorks -> closeHowItWorks()
+            Screen.Recap -> closeRecap()
             Screen.Leaderboard -> closeLeaderboard()
             Screen.Landmarks -> closeLandmarks()
             Screen.Proposal -> hooks.closeLand()

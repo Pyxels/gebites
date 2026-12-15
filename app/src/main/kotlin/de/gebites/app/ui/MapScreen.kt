@@ -127,7 +127,7 @@ fun MapScreen(
                     permission = ui.permissionProblem,
                     joinRequests = ui.joinRequests,
                     message = ui.message,
-                    wrapUp = ui.wrapUp,
+                    monthStart = ui.monthStart,
                     welcome = ui.showsWelcome,
                 ),
                 notices,

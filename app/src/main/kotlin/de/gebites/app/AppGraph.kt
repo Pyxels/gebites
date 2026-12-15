@@ -23,7 +23,7 @@ import de.gebites.app.notify.GarminNotifier
 import de.gebites.app.notify.InterruptNotifier
 import de.gebites.app.notify.NotificationAsk
 import de.gebites.app.notify.SeasonNotifier
-import de.gebites.app.notify.SeasonWrapUpStore
+import de.gebites.app.notify.SeasonRecapStore
 import de.gebites.app.run.BackgroundCheck
 import de.gebites.app.run.ClaimLog
 import de.gebites.app.run.RecordingState
@@ -148,13 +148,13 @@ class AppGraph(
     val updateNotice = UpdateNotice(context)
 
     /** The season wrap-up: which card was closed, which season notified. */
-    val seasonWrapUps = SeasonWrapUpStore(context)
+    val seasonRecaps = SeasonRecapStore(context)
 
     /** Whether notifications were asked for (first run or first land). */
     val notificationAsk = NotificationAsk(context)
 
     /** "November is final", from the background sync. */
-    val seasonNotifier = SeasonNotifier(context, seasonWrapUps)
+    val seasonNotifier = SeasonNotifier(context, seasonRecaps)
 
     /** Reports waiting for the sync. */
     val feedbackQueue = FeedbackQueue(filesDir, clock)

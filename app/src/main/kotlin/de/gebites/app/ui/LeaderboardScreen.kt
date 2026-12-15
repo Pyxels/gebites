@@ -25,6 +25,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
@@ -82,6 +83,7 @@ fun LeaderboardScreen(
     modifier: Modifier = Modifier,
     focusSeason: String? = null,
     onOpenPlayer: (String) -> Unit = {},
+    onOpenRecap: (String) -> Unit = {},
     loading: Boolean = false,
 ) {
     val colors = LocalGebitesColors.current
@@ -138,6 +140,7 @@ fun LeaderboardScreen(
                         nowMs = score.nowMs,
                         expanded = key in expanded,
                         onToggle = { expanded = if (key in expanded) expanded - key else expanded + key },
+                        onOpenRecap = { onOpenRecap(key) },
                     )
                 }
             }
@@ -251,6 +254,7 @@ private fun PastSeasonCard(
     expanded: Boolean,
     onToggle: () -> Unit,
     modifier: Modifier = Modifier,
+    onOpenRecap: () -> Unit = {},
 ) {
     val colors = LocalGebitesColors.current
     val winner = season.rows.firstOrNull()
@@ -273,6 +277,13 @@ private fun PastSeasonCard(
                 style = boardText(16.sp, FontWeight.W800),
                 color = colors.ink,
             )
+            // Every final month keeps its recap
+            if (season.final) {
+                val description = stringResource(R.string.recap_open_description, formatSeason(season.season))
+                TextButton(onClick = onOpenRecap, Modifier.semantics { contentDescription = description }) {
+                    Text(stringResource(R.string.recap_open), style = MaterialTheme.typography.labelLarge)
+                }
+            }
             Icon(
                 painterResource(R.drawable.ic_chevron_down),
                 contentDescription = null,

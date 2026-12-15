@@ -11,6 +11,7 @@ import de.gebites.app.ui.map.RunsRender
 import de.gebites.app.ui.map.TerritoryRender
 import de.gebites.core.api.PlayerDto
 import de.gebites.core.geo.Geo
+import de.gebites.core.score.Season
 import de.gebites.core.version.Verdict
 import org.locationtech.jts.geom.MultiPolygon
 
@@ -188,6 +189,9 @@ sealed interface Screen {
     /** The server no longer serves this app: nothing but Download until it is updated. */
     data object UpdateRequired : Screen
 
+    /** The recap of a final season ([UiState.recap]) over the map or the leaderboard. */
+    data object Recap : Screen
+
     data class Summary(
         val summary: RunSummary,
     ) : Screen
@@ -274,8 +278,12 @@ data class UiState(
     val historyAvailable: Boolean = false,
     /** The past season the leaderboard opened at (see [NavState.standingsSeason]). */
     val standingsSeason: String? = null,
-    /** Last month's final standings, once (see [WrapUpController]). */
-    val wrapUp: SeasonWrapUpUi? = null,
+    /** The recap sheet of a final season open (see [NavState.recap]), null when none is. */
+    val recap: SeasonRecapUi? = null,
+    /** Last month's recap opens by itself on the map (see [RecapController.auto]), null when it does not. */
+    val autoRecap: Season? = null,
+    /** The new month's card on the map while last month is provisional (see [RecapController.monthStart]). */
+    val monthStart: MonthStartUi? = null,
     /** A sync went through since the app started, so the claim log is the server's (see [showsWelcome]). */
     val synced: Boolean = false,
     /** The claim log holds a claim of mine (see [everClaimed]). */
@@ -299,7 +307,7 @@ data class UiState(
 
     /**
      * Recording shows the Run screen; else First start until registered; else a pending summary; else "Update
-     * required" while the server no longer serves this app; else "How it works"; else the open Import screen; else a
+     * required" while the server no longer serves this app; else a season's recap; else "How it works"; else the open Import screen; else a
      * run's detail; else "My runs"; else my devices (over the settings); else the settings; else the open
      * leaderboard; else the Landmarks screen (a proposal of it shown on the map first); else history; else picking a
      * spot for a landmark; else the Map. Each
@@ -314,6 +322,7 @@ data class UiState(
                 identity == null -> Screen.FirstStart
                 summary != null -> Screen.Summary(summary)
                 update is Verdict.UpdateRequired -> Screen.UpdateRequired
+                recap != null -> Screen.Recap
                 howItWorksOpen -> Screen.HowItWorks
                 importOpen -> Screen.Import
                 runDetail != null -> Screen.RunDetail(runDetail)

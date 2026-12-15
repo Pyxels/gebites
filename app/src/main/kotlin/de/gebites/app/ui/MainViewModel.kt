@@ -14,6 +14,7 @@ import de.gebites.app.imports.RunImporter
 import de.gebites.app.imports.garmin.GarminKeyPlace
 import de.gebites.app.imports.garmin.GarminSync
 import de.gebites.app.net.GebitesApi
+import de.gebites.app.notify.SeasonRecapStore
 import de.gebites.app.run.ClaimLog
 import de.gebites.app.run.RunRecorder
 import de.gebites.app.run.RunStore
@@ -33,6 +34,7 @@ import de.gebites.core.api.DeviceDto
 import de.gebites.core.api.DeviceLimits
 import de.gebites.core.api.PairingCodeDto
 import de.gebites.core.api.PlayerDto
+import de.gebites.core.score.Season
 import de.gebites.core.version.AppVersion
 import de.gebites.core.version.Verdict
 import kotlinx.coroutines.flow.Flow
@@ -42,6 +44,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import org.locationtech.jts.geom.MultiPolygon
@@ -67,11 +70,8 @@ class MainViewModel(
     /** This app's version; null never shows an update. */
     appVersion: AppVersion?,
     updateNotice: UpdateNotice,
-    /** The season wrap-up's memory: the newest season whose card is done, and how to mark one done. */
-    wrapUpDismissed: StateFlow<String?>,
-    dismissWrapUp: (String) -> Unit,
-    /** Marks a season notified: its card was on screen, so no notification repeats it. */
-    markWrapUpNotified: (String) -> Unit,
+    /** The season recap's memory (see [SeasonRecapStore]). */
+    seasonRecaps: SeasonRecapStore,
     /** Whether notifications were asked for already, and how to mark it (see [RunNotificationAsk]). */
     notificationsDecided: () -> Boolean = { true },
     decideNotifications: () -> Unit = {},
@@ -330,7 +330,19 @@ class MainViewModel(
         }
     }
 
-    val firstStart = FirstStartController(scope, apiFor, SyncRegistration(sync), allowHttp, deviceLabel)
+    val firstStart =
+        FirstStartController(
+            scope,
+            apiFor,
+            // A new player was in no season before this one: no recap or new month's card of it
+            SyncRegistration(sync) {
+                val last = Season.of(clock()).previous().key
+                seasonRecaps.dismiss(last)
+                seasonRecaps.dismissMonthStart(last)
+            },
+            allowHttp,
+            deviceLabel,
+        )
 
     /** My devices in the settings: Sign out on another one, and "Add a device". */
     val devices = DevicesController(scope, SyncDevices(sync), clock)
@@ -340,17 +352,21 @@ class MainViewModel(
     /** The live score, recomputed on each new claim, player change and minute; apart from [ui] for the tick. */
     val score: StateFlow<ScoreUi> = board.score
 
-    /** Last month's final standings on the map, once. */
-    val wrapUp =
-        WrapUpController(
+    /** The season recap (by itself once, from its notification and the leaderboard) and the new month's card. */
+    val recap =
+        RecapController(
             scope,
             board.score,
             claims,
             board.owners,
-            wrapUpDismissed,
-            dismissWrapUp,
+            opened = nav.state.map { it.recap }.distinctUntilChanged(),
+            seen = seasonRecaps.dismissed,
+            monthStartSeen = seasonRecaps.monthStartDismissed,
+            markSeen = seasonRecaps::dismiss,
+            markNotified = seasonRecaps::notified,
+            dismissMonthStart = seasonRecaps::dismissMonthStart,
+            openRecap = { nav.openRecap(it) },
             openStandings = { nav.openStandings(it) },
-            markNotified = markWrapUpNotified,
         )
 
     /** The notification question before the first run; here so its step outlives the activity. */
@@ -405,7 +421,13 @@ class MainViewModel(
                 combine(runs.runDetail, otherRun.detail, closeLoop.confirm, ::Triple),
                 combine(land.story, player.view, landmark.view, landmark.frame, propose.ui, ::MapCards),
                 board.lostLand,
-                combine(historyView.ui, historyView.available, wrapUp.ui, onboarding, ::HistoryPart),
+                combine(
+                    historyView.ui,
+                    historyView.available,
+                    combine(recap.ui, recap.auto, recap.monthStart, ::RecapCards),
+                    onboarding,
+                    ::HistoryPart,
+                ),
                 ::DetailPart,
             ),
             proposal.view,
@@ -449,7 +471,9 @@ class MainViewModel(
                 history = detail.history.shown,
                 historyAvailable = detail.history.available,
                 standingsSeason = screens.nav.standingsSeason,
-                wrapUp = detail.history.wrapUp,
+                recap = detail.history.recap.open,
+                autoRecap = detail.history.recap.auto,
+                monthStart = detail.history.recap.monthStart,
                 synced = detail.history.onboarding.synced,
                 everClaimed = detail.history.onboarding.everClaimed,
             )
@@ -516,9 +540,7 @@ class MainViewModel(
                         graph.garmin,
                         graph.appVersion,
                         graph.updateNotice,
-                        graph.seasonWrapUps.dismissed,
-                        graph.seasonWrapUps::dismiss,
-                        graph.seasonWrapUps::notified,
+                        graph.seasonRecaps,
                         notificationsDecided = { graph.notificationAsk.decided.value },
                         decideNotifications = graph.notificationAsk::decide,
                         deviceLabel = graph.deviceLabel,
@@ -633,6 +655,8 @@ private class SyncJoinServer(
 /** Registering through the sync engine. */
 private class SyncRegistration(
     private val sync: SyncEngine,
+    /** A new player joined (not another device of a player). */
+    private val registered: () -> Unit,
 ) : Registration {
     override suspend fun register(
         url: String,
@@ -641,7 +665,10 @@ private class SyncRegistration(
         inviteCode: String,
         registrationId: String,
         deviceLabel: String,
-    ): JoinResult = sync.register(url, name, colorIndex, inviteCode, registrationId, deviceLabel)
+    ): JoinResult =
+        sync.register(url, name, colorIndex, inviteCode, registrationId, deviceLabel).also {
+            if (it == JoinResult.Joined) registered()
+        }
 
     override suspend fun pair(
         url: String,
@@ -733,14 +760,21 @@ private class MapCards(
 )
 
 /**
- * History as shown (null out of it), whether there is any, the season wrap-up and the first card's facts (they share
- * the slot).
+ * History as shown (null out of it), whether there is any, the season recap and the new month's card, and the first
+ * card's facts (they share the slot).
  */
 private class HistoryPart(
     val shown: HistoryUi?,
     val available: Boolean,
-    val wrapUp: SeasonWrapUpUi?,
+    val recap: RecapCards,
     val onboarding: OnboardingPart,
+)
+
+/** The open recap, the season whose recap opens by itself, and the new month's card. */
+private class RecapCards(
+    val open: SeasonRecapUi?,
+    val auto: Season?,
+    val monthStart: MonthStartUi?,
 )
 
 private data class OnboardingPart(

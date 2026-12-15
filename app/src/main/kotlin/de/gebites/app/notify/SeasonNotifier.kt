@@ -28,22 +28,27 @@ import kotlinx.coroutines.flow.asStateFlow
 private const val PREFS = "season"
 private const val DISMISSED = "wrap_up_dismissed"
 private const val NOTIFIED = "wrap_up_notified"
+private const val MONTH_START_DISMISSED = "month_start_dismissed"
 
 /**
- * The season wrap-up's memory in SharedPreferences: the newest season whose card was closed or opened ([dismissed])
- * and the newest one notified, as keys like "2026-11". An older season never comes back once a newer one is in.
+ * The season recap's memory in SharedPreferences, as keys like "2026-11": the newest season whose recap opened by
+ * itself or from its notification, or that was before this player joined ([dismissed]), the newest one notified, and
+ * the newest one whose new month's card was put away ([monthStartDismissed]). An older season never comes back once a
+ * newer one is in.
  */
-class SeasonWrapUpStore(
+class SeasonRecapStore(
     context: Context,
 ) {
     private val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
     private val mutableDismissed = MutableStateFlow(prefs.getString(DISMISSED, null))
     val dismissed: StateFlow<String?> = mutableDismissed.asStateFlow()
+    private val mutableMonthStart = MutableStateFlow(prefs.getString(MONTH_START_DISMISSED, null))
+    val monthStartDismissed: StateFlow<String?> = mutableMonthStart.asStateFlow()
 
     /** The newest season notified, null before any. */
     val notified: String? get() = prefs.getString(NOTIFIED, null)
 
-    /** The card of season [key] is done (closed, or its standings opened); never goes back ([advanceSeen]). */
+    /** The recap of season [key] opened (or is not this player's); never goes back ([advanceSeen]). */
     @Synchronized
     fun dismiss(key: String) {
         val next = advanceSeen(mutableDismissed.value, key)
@@ -52,8 +57,17 @@ class SeasonWrapUpStore(
         mutableDismissed.value = next
     }
 
+    /** The new month's card about season [key] was put away; never goes back ([advanceSeen]). */
+    @Synchronized
+    fun dismissMonthStart(key: String) {
+        val next = advanceSeen(mutableMonthStart.value, key)
+        if (next == mutableMonthStart.value) return
+        prefs.edit { putString(MONTH_START_DISMISSED, next) }
+        mutableMonthStart.value = next
+    }
+
     /**
-     * Season [key] was notified, or needs no notification (its card was on screen, it is old news, or notifications
+     * Season [key] was notified, or needs no notification (its recap was on screen, it is old news, or notifications
      * are off): not again. Never goes back ([advanceSeen]).
      */
     @Synchronized
@@ -67,12 +81,12 @@ class SeasonWrapUpStore(
 /**
  * Posts "November is final" once per season from the background sync, on its own channel, as [seasonNotice]
  * decides: only after a sync made once the season was final, within a day of that, when the player scored in it, not
- * while the app is on screen (the card on the map says it) and not without the permission. A tap opens the standings
- * of that season.
+ * while the app is on screen (its recap opens there) and not without the permission. A tap opens the recap of that
+ * season.
  */
 class SeasonNotifier(
     context: Context,
-    private val store: SeasonWrapUpStore,
+    private val store: SeasonRecapStore,
 ) {
     private val context = context.applicationContext
     private val manager = NotificationManagerCompat.from(this.context)

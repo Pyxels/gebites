@@ -174,6 +174,30 @@ fun formatDayClock(
     return "${ShortDayFormat.format(at)}, ${ClockFormat.format(at)}"
 }
 
+private val WeekdayDayFormat = DateTimeFormatter.ofPattern("EEE, MMM d", Locale.ENGLISH)
+
+/** A weekday, day and time of day in [zone], for example "Sun, Jan 3, 00:00". */
+fun formatWeekdayClock(
+    ms: Long,
+    zone: ZoneId = ZoneId.systemDefault(),
+): String {
+    val at = Instant.ofEpochMilli(ms).atZone(zone)
+    return "${WeekdayDayFormat.format(at)}, ${ClockFormat.format(at)}"
+}
+
+/** "1st", "2nd", "3rd", "4th", "11th", "21st". */
+fun formatOrdinal(n: Int): String {
+    val suffix =
+        when {
+            n % 100 in 11..13 -> "th"
+            n % 10 == 1 -> "st"
+            n % 10 == 2 -> "nd"
+            n % 10 == 3 -> "rd"
+            else -> "th"
+        }
+    return "$n$suffix"
+}
+
 /** A hold that ended within this of its start shows times on both ends, even across midnight. */
 private const val SHORT_HOLD_MS = 24 * 60 * 60_000L
 
