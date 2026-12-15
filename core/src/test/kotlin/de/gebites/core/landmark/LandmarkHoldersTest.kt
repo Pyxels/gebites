@@ -459,7 +459,9 @@ class LandmarkHoldersTest {
         val held = holders(claims, points)
         val seconds = (System.nanoTime() - started) / 1e9
         assertEquals(200, held.size)
-        assertTrue(seconds < 20, "took $seconds s")
+        // About 8 s on a dev machine since the thin strip rule (5 s before), CI runners take about three times as long:
+        // the bound catches a blow-up, not a few seconds.
+        assertTrue(seconds < 45, "took $seconds s")
     }
 
     @Test
