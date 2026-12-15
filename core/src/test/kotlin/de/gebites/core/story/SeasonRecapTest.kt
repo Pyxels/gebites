@@ -8,8 +8,10 @@ import de.gebites.core.territory.World
 import de.gebites.core.territory.land
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 private const val HOUR = 3_600_000L
 private const val DAY = 24 * HOUR
@@ -117,7 +119,11 @@ class SeasonRecapTest {
         assertEquals(1, start.mine?.rank)
         assertEquals(1290L, start.mine?.shownTenths)
         assertEquals(75, start.nextAging?.percent)
-        assertNull(monthStart(state.timeline, "cleo", nov.endMs + HOUR)?.mine)
+        assertTrue(start.holdsLand)
+        // Cleo deleted her only run: no row and no land
+        val cleos = assertNotNull(monthStart(state.timeline, "cleo", nov.endMs + HOUR))
+        assertNull(cleos.mine)
+        assertFalse(cleos.holdsLand)
         assertNull(monthStart(state.timeline, "ann", nov.finalAtMs))
     }
 }

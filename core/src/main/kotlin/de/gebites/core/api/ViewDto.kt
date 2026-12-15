@@ -1,5 +1,7 @@
 package de.gebites.core.api
 
+import kotlinx.serialization.EncodeDefault
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
 
 /*
@@ -160,30 +162,33 @@ data class BiggestClaimDto(
  * (`seasonRecap` in core); 404 `not_final` for a season that is not final. [podium] is the first three rows that
  * scored, [mine] my row (absent when I did not score), [runsClaimed] my runs that claimed in it, [biggest] its biggest
  * claim, [nextAging] the next aging step of my land now (absent without one within about 30 days). [existed]: I
- * joined before the season ended, so it opens by itself once. Carries an `ETag`.
+ * joined before the season ended, so it opens by itself once. [runsClaimed] and [existed] are always encoded (the
+ * web app reads them as they are). Carries an `ETag`.
  */
+@OptIn(ExperimentalSerializationApi::class)
 @Serializable
 data class RecapDto(
     val season: String,
     val podium: List<StandingDto>,
     val mine: StandingDto? = null,
-    val runsClaimed: Int = 0,
+    @EncodeDefault val runsClaimed: Int = 0,
     val biggest: BiggestClaimDto? = null,
     val nextAging: AgingStepDto? = null,
-    val existed: Boolean = true,
+    @EncodeDefault val existed: Boolean = true,
 )
 
 /**
  * `GET /api/v1/view/month-start`: the new month's card while last month ([season]) is provisional; 404
  * `not_provisional` otherwise. It is final at [finalAtMs]; [mine] is my row in its standings so far (absent when I
  * did not score), [nextAging] the next aging step of my land now. [existed]: I joined before it ended, so the card
- * shows. Carries an `ETag`.
+ * shows; always encoded. Carries an `ETag`.
  */
+@OptIn(ExperimentalSerializationApi::class)
 @Serializable
 data class MonthStartDto(
     val season: String,
     val finalAtMs: Long,
     val mine: StandingDto? = null,
     val nextAging: AgingStepDto? = null,
-    val existed: Boolean = true,
+    @EncodeDefault val existed: Boolean = true,
 )

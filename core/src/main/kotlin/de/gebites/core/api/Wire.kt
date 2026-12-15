@@ -43,11 +43,15 @@ data class ColorChange(
     val colorIndex: Int,
 )
 
-/** The new player and its bearer token; the token is shown once and only its hash is stored. */
+/**
+ * The new player and its bearer token; the token is shown once and only its hash is stored. [createdAtMs] is when the
+ * player joined (earlier than now for another device of a player); an older server leaves it out.
+ */
 @Serializable
 data class RegisterResponse(
     val player: PlayerDto,
     val token: String,
+    val createdAtMs: Long? = null,
 )
 
 /**

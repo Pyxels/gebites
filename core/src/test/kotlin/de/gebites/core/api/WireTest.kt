@@ -124,6 +124,29 @@ class WireTest {
     }
 
     @Test
+    fun recapAndMonthStartAlwaysSayWhetherIExisted() {
+        // The web app reads the keys as they are: a default left out would read as undefined there
+        val recap = roundTrip(RecapDto.serializer(), RecapDto("2026-11", emptyList()))
+        assertTrue("\"existed\":true" in recap)
+        assertTrue("\"runsClaimed\":0" in recap)
+        val start = roundTrip(MonthStartDto.serializer(), MonthStartDto("2026-11", 1_000))
+        assertTrue("\"existed\":true" in start)
+    }
+
+    @Test
+    fun registerResponseSaysWhenThePlayerJoined() {
+        val response = RegisterResponse(PlayerDto("p1", "Ann", 2), "token", 1_000)
+        assertTrue("\"createdAtMs\":1000" in roundTrip(RegisterResponse.serializer(), response))
+        // An older server leaves it out
+        val old =
+            GebitesJson.decodeFromString(
+                RegisterResponse.serializer(),
+                """{"player":{"id":"p1","name":"Ann","colorIndex":2},"token":"t"}""",
+            )
+        assertNull(old.createdAtMs)
+    }
+
+    @Test
     fun retractedIsOmittedWhenFalse() {
         assertFalse("retracted" in GebitesJson.encodeToString(ClaimDto.serializer(), claim))
         val gone = claim.copy(coordinates = emptyList(), retracted = true)

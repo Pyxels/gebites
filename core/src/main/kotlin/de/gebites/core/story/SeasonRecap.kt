@@ -118,13 +118,15 @@ fun seasonRecap(
 
 /**
  * The new month's card, while last month ([season]) is provisional: it is final at [finalAtMs]; [mine] is my row in
- * its standings so far (null when I did not score), [nextAging] the next aging step of my land now.
+ * its standings so far (null when I did not score), [nextAging] the next aging step of my land now; [holdsLand]
+ * whether I hold any land now (the card tells only then that my land stays mine).
  */
 data class MonthStart(
     val season: Season,
     val finalAtMs: Long,
     val mine: Standing?,
     val nextAging: AgingStep?,
+    val holdsLand: Boolean = false,
 )
 
 /** The new month's card for [meId] at [nowMs] from [timeline]; null unless last month is provisional. */
@@ -140,5 +142,7 @@ fun monthStart(
             .standings(timeline, last, nowMs)
             .rows
             .firstOrNull { it.playerId == meId && it.shownTenths > 0 }
-    return MonthStart(last, last.finalAtMs, mine, nextAgingStep(timeline, meId, nowMs))
+    val land = timeline.lastOrNull()?.land?.get(meId)
+    val holdsLand = land != null && land.areasM2.any { it > 0 }
+    return MonthStart(last, last.finalAtMs, mine, nextAgingStep(timeline, meId, nowMs), holdsLand)
 }
