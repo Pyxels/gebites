@@ -42,7 +42,8 @@ sealed interface OtherTrackUi {
  * [runner], when the server took it ([acceptedAtMs], the day shown until the track tells the run's own times), the land
  * it claimed ([claimM2], its closing by hand counted in) and the [facts] as my own run's detail shows them (from whom,
  * shared with, "we didn't run together" when I ran it with them), [closed] when its loop was closed by hand, its whole
- * [land] and its [track] once loaded.
+ * [land] and its [track] once loaded. For my run that is only on the server, [mine] is its "My runs" row: where it came
+ * from and Delete.
  */
 @Immutable
 data class OtherRunUi(
@@ -54,6 +55,7 @@ data class OtherRunUi(
     val closed: ClosedByHandUi?,
     val land: MultiPolygon,
     val track: OtherTrackUi = OtherTrackUi.Loading,
+    val mine: MyRunUi? = null,
 ) {
     /** The run's track as the map draws it, null until loaded. */
     val trackUi: PlayerTrackUi? get() = (track as? OtherTrackUi.Loaded)?.track

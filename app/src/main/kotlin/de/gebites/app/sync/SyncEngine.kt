@@ -1087,12 +1087,16 @@ class SyncEngine(
      *   ([retryUnconfirmed]);
      * - a 404 from an older server without deleting: pending or refused runs are forgotten here, uploaded ones fail.
      * Forgetting means remembering the run as deleted (so no import brings it back) and deleting its file. A 401 also
-     * sets [SyncStatus.Unauthorized].
+     * sets [SyncStatus.Unauthorized]. A run of mine only on the server goes as [deleteServerRun] says.
      */
     suspend fun deleteRun(runId: String): DeleteOutcome {
         val outcome =
             withContext(io) {
                 mutex.withLock {
+                    val data = syncStore.state.value
+                    if (runStore.meta(runId) == null && runId !in data.results && runId !in data.rejected) {
+                        return@withLock deleteServerRun(runId)
+                    }
                     val result = syncStore.state.value.results[runId]
                     val uploaded = result != null && !result.deleted
                     val me = identity.identity.value
@@ -1183,6 +1187,34 @@ class SyncEngine(
                 CloseOutcome.Failed
             }
         }
+
+    /**
+     * Deletes my run [runId] that this phone does not have (from another device, or fetched by the server; see
+     * [SyncData.serverRuns]): on the server only, as an uploaded run. Deleted there (or `no_run`, gone already): the
+     * link events are pulled (the `retract` stops its claims counting) and it leaves [SyncData.serverRuns]. No answer
+     * (or a 5xx) is [DeleteOutcome.Offline], too late [DeleteOutcome.Closed], anything else [DeleteOutcome.Failed]:
+     * nothing changes then. No tombstone: there is no file here to keep from coming back, and the server never takes
+     * a deleted run again. Call under the mutex.
+     */
+    private fun deleteServerRun(runId: String): DeleteOutcome {
+        val me = identity.identity.value ?: return DeleteOutcome.Failed
+        val api = apiFor(me.serverUrl, me.token)
+        try {
+            api.deleteRun(runId)
+            pullLinksQuietly(api)
+        } catch (e: ApiError) {
+            val step = deleteError(e, uploaded = true)
+            if (step is DeleteStep.Stop) return step.outcome
+        }
+        try {
+            syncStore.update { d ->
+                d.copy(serverRuns = d.serverRuns?.let { it.copy(runs = it.runs.filterNot { r -> r.runId == runId }) })
+            }
+        } catch (_: IOException) {
+            // Its claims no longer count once the retract is in: the row goes anyway
+        }
+        return DeleteOutcome.Ok
+    }
 
     /** What to do after the server refused or did not answer a delete. */
     private sealed interface DeleteStep {

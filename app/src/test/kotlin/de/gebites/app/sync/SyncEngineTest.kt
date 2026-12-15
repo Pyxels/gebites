@@ -3215,4 +3215,43 @@ class SyncEngineTest {
         assertEquals(emptyList(), serverRunIds())
         assertTrue(engine.status.value !is SyncStatus.Failed)
     }
+
+    @Test
+    fun myRunOnlyOnTheServerIsDeletedThereAndLeavesTheList() {
+        saveRun("here", 5_000)
+        api.claims = listOf(claimOf(1, runId = "here"), claimOf(2, squareLoop(lat0 = 50.12), runId = "web"))
+        api.myRuns = Result.success(listOf(myRun("web"), myRun("here")))
+        engine.syncOnce()
+        assertEquals(listOf("web", "here"), serverRunIds())
+
+        // Too late, or no answer: nothing changes
+        api.deleteFail = ApiError.Http(409, "delete_closed")
+        assertEquals(DeleteOutcome.Closed, runBlocking { engine.deleteRun("web") })
+        api.deleteFail = ApiError.Network(IOException("down"))
+        assertEquals(DeleteOutcome.Offline, runBlocking { engine.deleteRun("web") })
+        api.deleteFail = ApiError.Http(404, "not_found")
+        assertEquals(DeleteOutcome.Failed, runBlocking { engine.deleteRun("web") })
+        assertEquals(listOf("web", "here"), serverRunIds())
+        assertTrue(claimLog.state.value.let { s -> s.counts(s.claimsBySeq.getValue(2)) })
+
+        api.deleteFail = null
+        assertEquals(DeleteOutcome.Ok, runBlocking { engine.deleteRun("web") })
+        assertEquals(listOf("web"), api.deleted)
+        // The retract is in: its claim no longer counts; the list lost it; no tombstone, the phone never had it
+        assertFalse(claimLog.state.value.let { s -> s.counts(s.claimsBySeq.getValue(2)) })
+        assertEquals(listOf("here"), serverRunIds())
+        assertFalse(tombstones.isDeleted("web"))
+        // The run on the phone is untouched
+        assertNotNull(runStore.meta("here"))
+    }
+
+    @Test
+    fun myRunOnlyOnTheServerThatIsGoneThereLeavesTheList() {
+        api.claims = listOf(claimOf(2, runId = "web"))
+        api.myRuns = Result.success(listOf(myRun("web")))
+        engine.syncOnce()
+        api.deleteFail = ApiError.Http(404, "no_run")
+        assertEquals(DeleteOutcome.Ok, runBlocking { engine.deleteRun("web") })
+        assertEquals(emptyList(), serverRunIds())
+    }
 }

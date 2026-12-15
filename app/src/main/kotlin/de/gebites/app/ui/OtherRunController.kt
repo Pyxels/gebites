@@ -9,6 +9,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
@@ -43,6 +44,8 @@ class OtherRunController(
     clock: () -> Long,
     private val nav: NavigationController,
     private val tracks: PlayerTracks? = null,
+    /** My runs being deleted (see [RunsController.deletingIds]). */
+    private val deletingIds: StateFlow<Set<String>> = MutableStateFlow(emptySet()),
 ) {
     private val pending: StateFlow<List<Pair<RunInfo, MultiPolygon>>> =
         pendingClaims.stateIn(scope, SharingStarted.Eagerly, emptyList())
@@ -75,13 +78,25 @@ class OtherRunController(
 
     /**
      * The detail of the other player's run open, as it stands: null when none is open or no claim of its run counts
-     * any more (deleted); then the detail is forgotten too.
+     * any more (deleted); then the detail is forgotten too. My run only on the server has its "My runs" row along
+     * ([serverRunRow]): where it came from and Delete.
      */
     val detail: Flow<OtherRunUi?> =
-        combine(shownId, claimLog, owners, minuteTicks(clock), track) { id, claims, owners, now, track ->
+        combine(
+            shownId,
+            claimLog,
+            owners,
+            combine(minuteTicks(clock), track, ::Pair),
+            combine(syncData, deletingIds, ::Pair),
+        ) { id, claims, owners, (now, track), (data, busy) ->
             id ?: return@combine null
             val shown = track?.takeIf { it.runId == id }?.track ?: OtherTrackUi.Loading
-            val run = guarded("Run detail of $id", null) { buildOtherRun(id, claims, owners, now, shown) }
+            val run =
+                guarded("Run detail of $id", null) {
+                    buildOtherRun(id, claims, owners, now, shown)?.let {
+                        it.copy(mine = serverRunRow(id, runs.value, data, claims, owners, now, busy))
+                    }
+                }
             if (run == null) nav.forgetRunDetail(RunTarget.Other(id))
             run
         }.distinctUntilChanged()

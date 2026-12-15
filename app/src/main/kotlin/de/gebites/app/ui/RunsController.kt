@@ -51,8 +51,9 @@ private class OpenRun(
 )
 
 /**
- * "My runs" ([myRuns]), the run detail open in [nav] ([runDetail]) and Delete with its question. A delete that went
- * through calls [onDeleted] (a summary of the run goes too); a notice says how it went.
+ * "My runs" ([myRuns]), the run detail open in [nav] ([runDetail]) and Delete with its question (also for my runs only
+ * on the server, from their detail). A delete that went through calls [onDeleted] (a summary of the run goes too); a
+ * notice says how it went.
  *
  * The list works on what the runs say without their points ([runs]). Only the open detail has a run's points: they
  * are read from its file ([loadRun], blocking, on [io]) when the detail opens, and let go of when it closes. An old
@@ -86,6 +87,9 @@ class RunsController(
 
     /** Runs being deleted: a second delete is ignored until the call ends. */
     private val deleting = InFlight()
+
+    /** The ids of my runs being deleted. */
+    val deletingIds: StateFlow<Set<String>> get() = deleting.ids
 
     /** "My runs": the saved runs, newest first, with their status, and the delete question. */
     val myRuns: StateFlow<MyRunsUi> =
@@ -221,7 +225,12 @@ class RunsController(
                     deleting.end(runId)
                 }
             if (outcome == DeleteOutcome.Ok) onDeleted(runId)
-            if (outcome == DeleteOutcome.Ok && nav.state.value.runDetailId == runId) nav.closeRunDetail()
+            // Its own detail, or that of my run only on the server
+            if (outcome == DeleteOutcome.Ok && nav.state.value.runDetail
+                    ?.id == runId
+            ) {
+                nav.closeRunDetail()
+            }
             val message =
                 when (outcome) {
                     DeleteOutcome.Ok -> UiMessage.RunDeleted

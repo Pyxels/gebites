@@ -416,6 +416,7 @@ fun GebitesRoot(
                             onBack = nav.onCloseRunDetail,
                             onCloseToMap = nav.onCloseRunToMap,
                             onDispute = join.onRequestDispute,
+                            onDelete = actions.delete.onDelete,
                             onCardSpace = { detailCardSpace = it },
                         )
                     }
@@ -562,7 +563,9 @@ fun GebitesRoot(
                     DisputeDialog(dispute, onConfirm = join.onConfirmDispute, onDismiss = join.onCancelDispute)
                 }
                 // Deleting a run is final: asked first
-                if (myRuns.confirm != null && (screen == Screen.MyRuns || screen is Screen.RunDetail)) {
+                val deletesFrom =
+                    screen == Screen.MyRuns || screen is Screen.RunDetail || screen is Screen.OtherRunDetail
+                if (myRuns.confirm != null && deletesFrom) {
                     DeleteRunDialog(
                         myRuns.confirmClosed,
                         onConfirm = actions.delete.onConfirm,

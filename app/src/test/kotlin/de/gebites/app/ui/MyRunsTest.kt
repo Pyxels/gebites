@@ -972,7 +972,8 @@ class MyRunsTest {
             assertEquals(RunSource.OtherDevice, it.source)
             assertNull(it.distanceM)
             assertFalse(it.onPhone)
-            assertFalse(it.deletable)
+            // Taken 2 days ago: within the window
+            assertTrue(it.deletable)
             assertEquals(RunStatus.Uploaded, it.status)
             assertEquals(listOf("Bob"), it.sharedWith.map { o -> o.name })
             // The land as replayed, not the list's number
@@ -987,5 +988,46 @@ class MyRunsTest {
             buildMyRuns(listOf(run("local", now - DAY)), data.copy(serverRuns = null), claims, now, owners = owners)
                 .map { it.runId },
         )
+    }
+
+    @Test
+    fun aRunOnlyOnTheServerHasItsRowForItsDetailAndItsDeleteWindow() {
+        val claims =
+            state(
+                listOf(
+                    claimOf(1, squareLoop(lat0 = 50.10), playerId = "me", runId = "local"),
+                    claimOf(2, squareLoop(lat0 = 50.12), playerId = "me", runId = "web"),
+                    claimOf(3, squareLoop(lat0 = 50.14), playerId = "me", runId = "old"),
+                    claimOf(4, squareLoop(lat0 = 50.16), playerId = "bob", runId = "bobs"),
+                ),
+            )
+        val data =
+            SyncData(
+                serverRuns =
+                    ServerRuns(
+                        runs =
+                            listOf(
+                                listed("local", now - DAY),
+                                listed("web", now - DAY, "garmin"),
+                                listed("old", now - 8 * DAY),
+                                listed("bobs", now - DAY),
+                            ),
+                    ),
+            )
+        val local = listOf(run("local", now - DAY))
+        val web = serverRunRow("web", local, data, claims, owners, now, deleting = setOf("web"))
+        assertNotNull(web)
+        assertEquals(RunSource.Garmin, web.source)
+        assertTrue(web.deletable)
+        assertTrue(web.deleting)
+        // Taken 8 days ago: too late, as for a run on the phone
+        assertEquals(false, serverRunRow("old", local, data, claims, owners, now)?.deletable)
+        // On the phone, another player's, or not listed: no row
+        assertNull(serverRunRow("local", local, data, claims, owners, now))
+        assertNull(serverRunRow("bobs", local, data, claims, owners, now))
+        assertNull(serverRunRow("none", local, data, claims, owners, now))
+        // Deleted (its claim retracted): gone, so its detail closes
+        val deleted = state(claims.claims, listOf(LinkEventDto(1, "retract", 2, null, "me", now)))
+        assertNull(serverRunRow("web", local, data, deleted, owners, now))
     }
 }

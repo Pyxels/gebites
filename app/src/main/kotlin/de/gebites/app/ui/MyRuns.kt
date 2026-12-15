@@ -41,7 +41,7 @@ enum class RunStatus { Pending, Uploaded, Rejected, Deleted }
 
 /**
  * One row of "My runs": [claimM2] once the server took it (null while pending or refused). A run this phone does not
- * have ([onPhone] false: from another device or fetched by the server) has no [distanceM] and no Delete here.
+ * have ([onPhone] false: from another device or fetched by the server) has no [distanceM].
  */
 @Immutable
 data class MyRunUi(
@@ -93,29 +93,55 @@ fun buildMyRuns(
     deleting: Set<String> = emptySet(),
     owners: Owners = Owners.EMPTY,
 ): List<MyRunUi> =
-    (localRows(runs, data, claims, nowMs, deleting, owners) + serverRows(runs, data, claims, owners))
+    listOf(
+        localRows(runs, data, claims, nowMs, deleting, owners),
+        serverRows(runs, data, claims, owners, nowMs, deleting),
+    ).flatten()
         .sortedWith(compareByDescending<MyRunUi> { it.startedAtMs }.thenBy { it.runId })
+
+/**
+ * The "My runs" row of my run [runId] when it is one only on the server (see [serverRows]), for its detail: where it
+ * came from and Delete. Null for any other run.
+ */
+fun serverRunRow(
+    runId: String,
+    runs: List<RunInfo>,
+    data: SyncData,
+    claims: ClaimState,
+    owners: Owners,
+    nowMs: Long,
+    deleting: Set<String> = emptySet(),
+): MyRunUi? = serverRows(runs, data, claims, owners, nowMs, deleting, only = runId).firstOrNull()
 
 /**
  * The rows of the runs of mine the server listed last ([SyncData.serverRuns]) that are not in [runs]: a run on the
  * phone wins, it has its points and status. Only those the synced [claims] still count a claim of mine of (so a run
  * deleted since the list came goes at once); their land is that of those claims as replayed (the closing by hand
  * counted in, as for my own rows), the list's numbers until the log has them. When it started, its partners and where
- * it came from are the list's. Not deletable here.
+ * it came from are the list's. Deletable while [RunDeletion.isOpen] at [nowMs] for when the server took it (the server
+ * decides in the end); [only] keeps just that run.
  */
 private fun serverRows(
     runs: List<RunInfo>,
     data: SyncData,
     claims: ClaimState,
     owners: Owners,
+    nowMs: Long,
+    deleting: Set<String>,
+    only: String? = null,
 ): List<MyRunUi> {
-    val listed = data.serverRuns?.runs.orEmpty()
+    val listed =
+        data.serverRuns
+            ?.runs
+            .orEmpty()
+            .filter { only == null || it.runId == only }
     val me = owners.meId
     if (listed.isEmpty() || me == null) return emptyList()
     val onPhone = runs.mapTo(HashSet()) { it.id }
     val mine =
         claims.claims
-            .filter { it.playerId == me && it.runId !in onPhone && claims.counts(it) }
+            .filter { it.playerId == me && (only == null || it.runId == only) && claims.counts(it) }
+            .filter { it.runId !in onPhone }
             .groupBy { it.runId }
     return listed.mapNotNull { dto ->
         val counted = mine[dto.runId] ?: return@mapNotNull null
@@ -127,7 +153,8 @@ private fun serverRows(
             claimM2 = if (counted.all { it.seq in claims.effects }) claimM2 else dto.claimM2 + dto.closedM2,
             source = sourceOf(dto),
             status = RunStatus.Uploaded,
-            deletable = false,
+            deletable = RunDeletion.isOpen(dto.acceptedAtMs, nowMs),
+            deleting = dto.runId in deleting,
             sharedWith = dto.sharedWith.map(owners::resolve),
             closedByHand = counted.any { it.closing },
             onPhone = false,

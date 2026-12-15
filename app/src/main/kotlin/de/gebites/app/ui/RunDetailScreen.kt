@@ -143,7 +143,8 @@ private val CloseSpace = 32.dp
  * Back, and a card with its runner, date and times, the land it claimed, distance, duration and pace (from its track;
  * while it loads or when it cannot be had the card says so), the line back of a loop closed by hand, from whom it took
  * land and with whom it is shared. Nothing to change on it but "we didn't run together" ([onDispute]) when I ran it
- * with them. [onCloseToMap] is the card's X, straight to the map.
+ * with them; my run only on the server also says where it came from, as my own run's detail does, and has Delete
+ * ([onDelete]) while it may be deleted. [onCloseToMap] is the card's X, straight to the map.
  */
 @Composable
 fun OtherRunDetailScreen(
@@ -151,11 +152,12 @@ fun OtherRunDetailScreen(
     onBack: () -> Unit,
     onCloseToMap: () -> Unit,
     onDispute: (Long) -> Unit,
+    onDelete: (String) -> Unit,
     onCardSpace: (Dp) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     DetailScaffold(onBack, onCloseToMap, onCardSpace, modifier) {
-        OtherRunBody(run, onDispute)
+        OtherRunBody(run, onDispute, onDelete)
     }
 }
 
@@ -163,6 +165,7 @@ fun OtherRunDetailScreen(
 private fun ColumnScope.OtherRunBody(
     run: OtherRunUi,
     onDispute: (Long) -> Unit,
+    onDelete: (String) -> Unit,
 ) {
     val colors = LocalGebitesColors.current
     val runner = run.runner
@@ -222,7 +225,50 @@ private fun ColumnScope.OtherRunBody(
         }
     }
     run.closed?.let { ClosedByHandLine(it) }
-    ClaimFactsBlock(run.facts, onDispute, onAskJoin = {})
+    val mine = run.mine
+    if (mine != null) {
+        FlowRow(
+            Modifier.padding(top = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            RunPill(sourceLabel(mine.source))
+            RunPill(statusLabel(mine.status, null))
+        }
+    }
+    val actions: (@Composable RowScope.() -> Unit)? =
+        if (mine != null && (mine.deleting || mine.deletable)) {
+            { DeleteAction(mine.runId, mine.deleting, onDelete) }
+        } else {
+            null
+        }
+    ClaimFactsBlock(run.facts, onDispute, onAskJoin = {}, actions)
+}
+
+/** Delete on a run's detail, in red (it cannot be undone; the dialog says what it does); a spinner while it runs. */
+@Composable
+private fun DeleteAction(
+    runId: String,
+    deleting: Boolean,
+    onDelete: (String) -> Unit,
+) {
+    val colors = LocalGebitesColors.current
+    if (deleting) {
+        CircularProgressIndicator(
+            Modifier
+                .padding(12.dp)
+                .size(22.dp),
+            color = colors.ink,
+            strokeWidth = 3.dp,
+        )
+    } else {
+        TextButton(
+            onClick = { onDelete(runId) },
+            colors = ButtonDefaults.textButtonColors(contentColor = colors.danger),
+        ) {
+            Text(stringResource(R.string.delete_run), style = MaterialTheme.typography.labelLarge)
+        }
+    }
 }
 
 /** "5.20 km · 31:12" and "Pace 6:00 · paused 2:00" from a run's track. */
@@ -321,23 +367,7 @@ private fun ColumnScope.DetailBody(
         if (detail.deleting || detail.deletable || closes) {
             {
                 CloseLoopAction(detail.close, detail.closing, onClose)
-                if (detail.deleting) {
-                    CircularProgressIndicator(
-                        Modifier
-                            .padding(12.dp)
-                            .size(22.dp),
-                        color = colors.ink,
-                        strokeWidth = 3.dp,
-                    )
-                } else if (detail.deletable) {
-                    // Red: it cannot be undone (the dialog says what it does)
-                    TextButton(
-                        onClick = { onDelete(detail.runId) },
-                        colors = ButtonDefaults.textButtonColors(contentColor = colors.danger),
-                    ) {
-                        Text(stringResource(R.string.delete_run), style = MaterialTheme.typography.labelLarge)
-                    }
-                }
+                if (detail.deleting || detail.deletable) DeleteAction(detail.runId, detail.deleting, onDelete)
             }
         } else {
             null

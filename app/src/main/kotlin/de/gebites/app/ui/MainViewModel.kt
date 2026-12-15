@@ -309,6 +309,7 @@ class MainViewModel(
             clock,
             nav,
             tracks,
+            runs.deletingIds,
         )
 
     /**
