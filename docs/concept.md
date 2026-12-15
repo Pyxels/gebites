@@ -124,7 +124,7 @@ with its own leaderboard.
 
 ## Feedback
 
-16. Feedback mode is off by default and switched on in the settings. While
+16. Feedback mode is on by default and switched off in the settings. While
     it is on, every screen has a Feedback button. A report holds its kind
     (bug, idea, other), the player's words, optionally a picture of the
     screen with marks in magenta, optionally the current or last run, and
