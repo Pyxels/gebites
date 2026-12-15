@@ -207,16 +207,21 @@ with its own leaderboard.
 ## Screens
 
 - Map: the shared territory in each player's color with a badge per owner, a
-  compact standings strip (rank, name, points) on top (a tap on any card opens
-  the leaderboard), your land in hectares ("No land yet" without any), the Run button, a button to the
-  leaderboard with Import above it, and Landmarks above your land, its badge
-  counting the proposals that need your vote (none at 0). A message of the moment always shows under the strip; other
+  compact standings strip (rank, name, points) on top (a tap on a card opens
+  that player's view, mine showing my land; a player without land has nothing
+  to frame, so their card opens the leaderboard), and at the bottom three
+  buttons: Import on the left, the Run button in the middle and Standings (the
+  leaderboard) on the right, Import as large as Standings. Above Import a
+  Landmarks pill, its badge counting the proposals that need your vote (none
+  at 0); above Standings a History pill. While I hold no land (as soon as that
+  is known) Import wears the primary look, a blue border, icon and label, so
+  the two ways to add a run stand out. A message of the moment always shows under the strip; other
   notices one at a time, by importance: an update ("Update to 0.5.0"), a missing permission, join
   requests (newest first), the new month's card, and last, once a sync went
   through, for a player who never claimed land (a run without a loop does not
-  count; a deleted run is as if never run) and holds none, a first card (run a closed loop to claim the land
-  inside it, every hectare scores one point per day, or import one; "How it
-  works"); "+N" unfolds the rest. The season pill says the month and the days
+  count; a deleted run is as if never run) and holds none, a first card,
+  "Claim your first land" ("Run a closed loop or import one. The land inside
+  is yours.", "How it works"); "+N" unfolds the rest. The season pill says the month and the days
   left ("January · 17 d", "January · last day"); a tap opens "How it works". In
   the first 48 hours of a month a pill with a clock next to the season says
   when last month is final ("December final in 33 h") and opens its
@@ -363,8 +368,8 @@ with its own leaderboard.
   ink when of several players), ringed when it took land from you. Previous
   and next change jump from claim to claim; the claim reached by them, a drag
   or Play is outlined on the map in its claimer's color for a moment (the last
-  one when several pass at once). The History pill keeps its place and
-  shows selected while open; a tap closes history. Tapping land there tells its story up to that
+  one when several pass at once). Its panel takes the place of the map's
+  bottom buttons; Back to now ("Close") and Back close history. Tapping land there tells its story up to that
   moment. Corrections apply here as for points: disputes and deletions count
   from the start.
 - Season recap (a full screen sheet over the map or the leaderboard, for a
@@ -432,8 +437,10 @@ with its own leaderboard.
   month; touching or dragging shows everyone's points at that time, most
   first. A Points | Land switch shows instead everyone's land in hectares over
   the month (in steps, each landmark held counted as 20 ha), the same way.
-  Each row shows its land, with landmarks held as "123 ha + 20" and a
-  landmark icon.
+  Each row shows its numbers in columns after the name: its land in
+  hectares, small and grey ("–" without land), with landmarks held as a
+  landmark icon and "+20" before it, then the points, right-aligned so they
+  line up from row to row ("0" without points).
   A tap elsewhere on a row folds it open (all start folded, a chevron on
   each) to show where
   its points come from: land, the group bonus, the steal bonus and
@@ -519,7 +526,10 @@ with its own leaderboard.
   land while a skip can. Garmin is not checked while a run records, so the
   phone's own run is saved first and the watch's copy skipped.
   With Polar connected (web app) a Polar card, headed "From Polar", lists
-  Polar's exercises of the last week in the same way.
+  Polar's exercises of the last week in the same way. Without them, a row
+  "Connect Garmin" (and in the web app "Connect Polar", when the host offers
+  it) opens that section of the settings, so the way runs get in by
+  themselves is found where runs come in.
 - Feedback sheet (feedback mode): kind, words, picture with marks, run.
 - First start: server address, name, color, invite code; the address and the
   code say what goes in them (from the group's host), and an error shows in
@@ -586,7 +596,14 @@ The rules are the same; what differs:
   server: the recap opens by itself once per final month on each device (for a
   player who joined before that month ended), and from the leaderboard's final
   months. The card sits at the top under the strip, as on the phone, and the
-  season and "final in" pills sit next to History.
+  season and "final in" pills under the strip; so does the first card for a
+  player who never claimed land, as on the phone.
+- With no Run, the bottom buttons are Landmarks on the left (a button as
+  large as Standings, with its badge), the round Import in the middle and
+  Standings on the right with the History pill above it; each control keeps
+  its side as on the phone. On a wide window the buttons keep to the map
+  beside a panel; while the leaderboard is open as the panel, the strip hides
+  (its rows say the same) and Standings shows selected, a click closing it.
 - The web app always comes from the server it talks to, so it never needs an
   update card or "Update required".
 
@@ -891,7 +908,8 @@ Light theme only, direction "Board": the map reads like a friendly board game.
   blue is for actions and links only; numbers and headlines are in ink, Delete
   is red, and nothing that cannot be tapped looks like a button. Everything
   tappable is at least 48 dp; text grows with the system font size. The
-  map's (i) for its attribution sits above a card at the bottom, never on it.
+  map's (i) for its attribution sits in the gutter under the bottom buttons
+  and the map's cards (above a card whose gutter is too narrow), never on one.
 - Effects (aging and bonuses) show as small rounded chips: bonuses with
   dark green text on a pale green tint ("+10 % group", "+12 steal"),
   aging with dark amber text on a pale amber tint ("−25 % aged"), both
@@ -903,7 +921,8 @@ Light theme only, direction "Board": the map reads like a friendly board game.
   neutral chip, ink on the pale ground color ("4 d left", "91 m back").
 - Dates: "Dec 6, 21:47" in lists and cards, "Sun, Dec 6, 2026" in headers; the
   year only for a date more than 11 months away.
-- Type: Nunito, heavy weights (800 to 900) for numbers and buttons.
+- Type: Nunito, heavy weights (800 to 900) for numbers and buttons; figures
+  of one width (tabular), so numbers in a column line up.
 - Player colors differ in lightness as well as hue, so they stay apart for
   color blind players: start with blue #1E40AF, amber #F59E0B, teal #0F766E
   and extend the set the same way. Text is never set in a player color on
