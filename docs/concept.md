@@ -41,7 +41,9 @@ with its own leaderboard.
 5. Score is land held over time, counted continuously: 1 point per hectare
    (10,000 m2) per day held, accrued to the minute. Below 10 points the score
    shows one decimal, so a fresh claim visibly counts up; ranks follow the
-   shown score. Aging and running together change what land earns (rules 30
+   shown score. No points at all show as "0" and without a rank (a dash in
+   its place), so players who have not scored yet do not share one. Aging
+   and running together change what land earns (rules 30
    and 31), taking land pays once (rule 32), and holding a landmark adds to
    it (rule 18).
 6. A month is a season. At month end everyone starts at 0 points again and the
@@ -206,7 +208,7 @@ with its own leaderboard.
 
 - Map: the shared territory in each player's color with a badge per owner, a
   compact standings strip (rank, name, points) on top (a tap on any card opens
-  the leaderboard), your land in hectares, the Run button, a button to the
+  the leaderboard), your land in hectares ("No land yet" without any), the Run button, a button to the
   leaderboard with Import above it, and Landmarks above your land, its badge
   counting the proposals that need your vote (none at 0). A message of the moment always shows under the strip; other
   notices one at a time, by importance: an update, a missing permission, join
@@ -216,22 +218,34 @@ with its own leaderboard.
   inside it, every hectare scores one point per day, or import a recent run;
   "How it works"); "+N" unfolds the rest. A tap on the season pill opens "How
   it works". In
-  the first 48 hours of a month a "November provisional" pill next to the
-  season opens last month's standings. In those 48 hours the new month's card
-  shows once (remembered per season), to players who were in last month:
-  "January has begun", that everyone starts at 0 points again while the land
-  stays and scores for the new month right away (that my land stays mine only
-  when I hold some), when last month locks
-  ("December locks Sun, Jan 3, 00:00. Until then deleted runs and joins can
-  still change it.") with my rank and points so far if I scored ("You are 1st
-  with 22,562."), and the next aging step of my land (below); Got it puts it
-  away, "December standings" opens last month in the leaderboard. No
+  the first 48 hours of a month a pill with a clock next to the season says
+  when last month is final ("December final in 33 h") and opens its
+  standings. A season is provisional until it is final, and the screens use
+  just these two words for it. In those 48 hours the new month's card
+  shows (remembered per season), to players who were in last month:
+  "January has begun", that a new season began, everyone starting at 0
+  points again while the land stays and scores for the new month right away
+  (that my land stays mine only when I hold some); when last month is final,
+  with my rank and points so far if I scored and what can still change it
+  ("December is final in 33 hours (Sat night, midnight). You are 1st with
+  22,562 points so far. Until then, deleting a run or changing who ran
+  together can still change the result."; the moment in German time, a
+  midnight said as the night before it); and the next aging step of my land
+  (below), which shows that land on the map when tapped (the card goes then).
+  Got it puts it away; "December standings" opens last month in the
+  leaderboard and the card is still there after. A player who holds no land
+  and did not score last month gets one card in its place and in place of
+  the first card: "January has begun", that everyone starts at 0 points
+  again, so it is a good moment to start, with how land is claimed and
+  scores; "How it works" and Got it. No
   notification comes for it. Once last month is final its recap (below)
   opens once by itself over the map, for every player who was in that
   month, whether they scored or not (remembered per season). A chip tells about the sync
   when there is something to say (runs waiting, "Sync failed · retrying"); a
   tap syncs now. "X took land from you" is tappable and moves the map to the land
-  lost. You show as "You" in your color everywhere (strip, leaderboard,
+  lost. The next aging step of my land, where the new month's card or the
+  recap tells it, is tappable the same way: the map frames that land and
+  outlines it for a few seconds. You show as "You" in your color everywhere (strip, leaderboard,
   badges, land story). Badges do not overlap: your own
   go first, then the largest land; zoomed out, small land has none. From
   street level (zoom 14) faint streets show over the land, and from zoom 15
@@ -350,23 +364,34 @@ with its own leaderboard.
   from the start.
 - Season recap (a full screen sheet over the map or the leaderboard, for a
   final month: by itself once, from its notification, and from that month in
-  the leaderboard at any later time): "Season recap · final" over "December
-  2026", the podium of the top three who scored (rank, name or "You", points,
-  in their colors; ties as the standings rank them; fewer when fewer scored).
-  If I scored: "Where your 22,562 came from", a bar split into land, landmarks,
-  the group and the steal bonus with the same parts as chips ("Land 21,976",
-  "+476 landmarks", "+111 steal", what aging cost in amber, as in the
-  leaderboard), and three tiles: my land at month end, my runs that claimed in
-  it (not deleted) and the month's biggest loop, anyone's, with whose and its
-  date ("1,208 ha · Bob, Dec 10"). If I did not: who won ("Ann won December
-  with 22,562 points") and that the new month is N days old and one closed
-  loop puts me on the board. Last, worked out when it shows, the next aging
-  step of my land within about 30 days ("Your 1,208 ha ages to 75 % on Jan 9.
-  Run a loop around it again to keep it at full points."; left out without
-  one). "December standings" opens that month in the leaderboard (Back there
-  returns to the recap), "Show my
-  land" my player view on the map (Run instead for a player who did not
-  score; Import in the web app), Close and Back put it away.
+  the leaderboard at any later time): "Season recap · final since Jan 3" over
+  "December 2026", then my result in one large line: "You won December" with
+  how far ahead of second ("10,971 points ahead of Bob"; "Tied with Bob"
+  when shared), "You finished 2nd" with how far behind first ("10,971 points
+  behind Ann"), or from 4th "You finished 4th of 6" with how far behind
+  third ("2,844 points behind Cleo on 3rd"). Then the podium of the top
+  three who scored (rank, name or "You", points, in their colors; ties as the
+  standings rank them, each step as high as its rank; first always in the
+  middle with a crown and a larger badge; fewer when fewer scored).
+  If I scored: "Where your 22,562 came from", a bar split into land (in my
+  color), landmarks, the group and the steal bonus with the same parts as
+  chips ("Land 21,976", "+475 landmarks", "+111 steal", what aging cost in
+  amber, as in the leaderboard), and three tiles of equal height: my runs
+  that claimed land in it (not deleted), the month's biggest loop, anyone's,
+  with whose and its date ("1,208 ha · Bob's, Dec 10"; "yours" for mine), and
+  my land at month end. If I did not, the result line invites instead:
+  "January is wide open", that everyone started again at 0 points while old
+  land earns less, and that one closed loop puts me on the board (from the
+  8th of the month: how many days of it are left, and that the land keeps
+  scoring the month after), then who won ("Ann won December with 22,562
+  points") and "How it works". Last, under "Next for your land" and worked
+  out when it shows, the next aging step of my land within about 30 days
+  ("1,208 ha of your land earn only 75 % from Jan 9. Run a loop around them
+  again to keep full points."; left out without one); "Show on map" closes
+  the recap and shows that land (see Map). "Standings" opens that month in
+  the leaderboard (Back there returns to the recap), "Show my land" my player
+  view on the map ("Start a run" instead for a player who did not score;
+  "Import a run" in the web app), Close and Back put it away.
 - Run: live track, distance, time, loops closed so far. A closed loop buzzes
   the phone (as a notification would, at most every 2 s) and shows "Loop
   closed +4.99 ha"; after 10 s without a GPS fix the screen and the recording
@@ -404,9 +429,14 @@ with its own leaderboard.
   aging cost next to land ("Land 120 · −34 aged"), bonuses in green and
   aging in amber as in the chips (Look).
   It is hidden while nobody has points yet or the month is minutes old.
-  Past months (last month marked
-  "provisional" until it is final; each final month with a Recap button that
-  opens its recap, for every final month ever), a button to the settings.
+  Past months, folded to their winner (and "You: 3rd · 4,084 pts" when I
+  scored lower) with a chevron: last month marked
+  "provisional" until it is final ("Provisional until Sat night, midnight
+  (33 h left): deleting a run or changing who ran together can still change
+  it."); each final month "Final since Jan 3", with a Recap button that
+  opens its recap (for every final month ever) and, unfolded, after its
+  rows who was in it without scoring ("Dan and Eve did not score in
+  December."); a button to the settings.
   Opened from the recap or the new month's card, that month shows expanded.
 - Settings: your name, color (the only place to change it; the chips show who
   uses which color by initials) and server; Devices (rule 24) with "Add a
@@ -420,16 +450,26 @@ with its own leaderboard.
   on, or Turn off once on); whether Android lets a run
   record with the screen off, with links to fix it; feedback mode; version,
   licenses and map attribution.
-- My runs (from the settings): the runs on the phone with their status, with
+- My runs (from the settings, "Open a run to see it on the map."): the runs
+  on the phone with their status when it is not the usual one (waiting,
+  upload failed, not accepted, deleted), with
   whom they are shared and "closed by hand", and my runs with land only on
-  the server (rule 25), marked "Another device", "Garmin" or "Polar"; tap a run for its detail: its
+  the server (rule 25), marked "Another phone" (recorded there), "Imported
+  elsewhere" (another phone or the web app), "Garmin" or "Polar"; tap a run for its detail: its
   track and land on the map, date, times, distance, duration, pace, loops,
-  land, source ("Imported from Polar" or "from Garmin" for a run the server
-  fetched), status (with the reason when the server refused it, or
-  "Upload failed (500) · retrying later" while a failed upload waits), shared
+  land, where it came from and when it was uploaded in one grey line
+  ("Imported on another device or in the web app · uploaded Jan 19, 09:12"),
+  status while not uploaded (with the reason when the server refused it, or
+  "Upload failed (500) · retrying later" while a failed upload waits),
+  until when it can be deleted or why no longer ("Can no longer be deleted:
+  December is final."), shared
   with, dispute, "Ran with someone?", "Close the loop" and the closed-by-hand
   line and dashed line back as on the summary, Delete (in red; the
-  confirmation says what deleting does, a loop closed by hand going too).
+  confirmation names the run and says what deleting it does: "Delete the
+  run of Jan 19?", its land going back to whoever held it before and
+  everyone's points counted again, a loop closed by hand going too, an
+  import coming back only when imported again by hand). "Run deleted"
+  shows for a moment with a check.
   Importing a run again opens its detail, marked "Already imported".
   Another player's run (from a land story) shows the same over its land and
   track in their color: runner, date, times, distance, duration and pace
@@ -466,7 +506,8 @@ with its own leaderboard.
   code say what goes in them (from the group's host), and an error shows in
   plain words under its field. "I already play" takes the server address and
   a code from another device of mine instead (rule 23).
-- How it works (from the settings, the season pill and the first card): in
+- How it works (from the settings, the season pill, the first card and the
+  recap of a player who did not score): in
   short, loops and taking land (the later run wins the overlap), points and
   monthly seasons with the 48 hour grace, aging, the group and steal
   bonuses, running together (shared land,
@@ -520,7 +561,8 @@ The rules are the same; what differs:
 - The new month's card and the season recap are the phone's, from the
   server: the recap opens by itself once per final month on each device (for a
   player who joined before that month ended), and from the leaderboard's final
-  months.
+  months. The card sits at the top under the strip, as on the phone, and the
+  season and "final in" pills sit next to History.
 - The web app always comes from the server it talks to, so it never needs an
   update card or "Update required".
 
