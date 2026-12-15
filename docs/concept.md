@@ -393,7 +393,8 @@ with its own leaderboard.
   record with the screen off, with links to fix it; feedback mode; version,
   licenses and map attribution.
 - My runs (from the settings): the runs on the phone with their status, with
-  whom they are shared and "closed by hand"; tap a run for its detail: its
+  whom they are shared and "closed by hand", and my runs with land only on
+  the server (rule 25), marked "Another device", "Garmin" or "Polar"; tap a run for its detail: its
   track and land on the map, date, times, distance, duration, pace, loops,
   land, source ("Imported from Polar" or "from Garmin" for a run the server
   fetched), status (with the reason when the server refused it, or
@@ -524,8 +525,9 @@ Web milestones:
     on two devices is the same run and claims once. What a device keeps for
     itself stays there: runs recorded but not uploaded yet, the Garmin key,
     notifications, feedback mode. The phone's My runs lists the runs on that
-    phone; runs from other devices show as land, and on the web app's run
-    list.
+    phone and, from the server, my runs with land from other devices or
+    fetched by the server (without distance or Delete there; a tap opens
+    them as a run from a land story).
 
 ## Garmin on the server
 
