@@ -87,7 +87,10 @@ import de.gebites.core.score.StealBonus
 import de.gebites.core.score.seasonGraph
 import de.gebites.core.story.AgingStep
 import de.gebites.core.story.ClaimState
+import de.gebites.core.story.MonthStart
 import de.gebites.core.story.RunStory
+import de.gebites.core.story.agingLand
+import de.gebites.core.story.boundsOf
 import de.gebites.core.story.disputeClosesAt
 import de.gebites.core.story.disputedPartners
 import de.gebites.core.story.historyStandings
@@ -1918,12 +1921,12 @@ class GameService(
         val now = clock()
         val s = season ?: Season.of(now).previous()
         if (!s.isFinal(now)) throw ApiException(404, "not_final", "That season is not final")
-        val (tag, rows) =
+        val (tag, rows, agingDto) =
             lock.withLock {
                 val aging = nextAgingStep(world.timeline, player.id, now)
                 val tag = viewTag("recap:${s.key}", player, aging.hashCode())
                 if (tag in known) return TaggedView.notModified(tag)
-                tag to players.toMap()
+                Triple(tag, players.toMap(), aging?.let { agingStepDto(it, player.id) })
             }
         val recap = checkNotNull(seasonRecap(storyState(), s, player.id, now))
         val view =
@@ -1933,8 +1936,10 @@ class GameService(
                 mine = recap.mine?.let { standingDto(it, rows[it.playerId]) },
                 runsClaimed = recap.runsClaimed,
                 biggest = recap.biggest?.let { BiggestClaimDto(it.playerId, it.runId, it.m2, it.acceptedAtMs) },
-                nextAging = recap.nextAging?.let(::agingStepDto),
+                // As of the lock above, with its land; the recap's own is the same step
+                nextAging = agingDto,
                 existed = (rows[player.id]?.createdAtMs ?: player.createdAtMs) < s.endMs,
+                scorers = recap.scorers,
             )
         return TaggedView(tag, view)
     }
@@ -1948,27 +1953,46 @@ class GameService(
         known: Set<String> = emptySet(),
     ): TaggedView<MonthStartDto> {
         val now = clock()
-        val (tag, start, row) =
+        val (tag, start, row, agingDto) =
             lock.withLock {
                 val tag = viewTag("month-start:${minuteOf(now)}", player, 0)
                 if (tag in known) return TaggedView.notModified(tag)
                 val start =
                     monthStart(world.timeline, player.id, now)
                         ?: throw ApiException(404, "not_provisional", "Last month is not provisional")
-                Triple(tag, start, players[player.id] ?: player)
+                MonthStartParts(
+                    tag,
+                    start,
+                    players[player.id] ?: player,
+                    start.nextAging?.let { agingStepDto(it, player.id) },
+                )
             }
         val view =
             MonthStartDto(
                 season = start.season.key,
                 finalAtMs = start.finalAtMs,
                 mine = start.mine?.let { standingDto(it, row) },
-                nextAging = start.nextAging?.let(::agingStepDto),
+                nextAging = agingDto,
                 existed = row.createdAtMs < start.season.endMs,
             )
         return TaggedView(tag, view)
     }
 
-    private fun agingStepDto(step: AgingStep) = AgingStepDto(step.m2, step.percent, step.atMs)
+    /** [step] of [playerId]'s land with that land as it is now, so the web app can show it. Under the lock. */
+    private fun agingStepDto(
+        step: AgingStep,
+        playerId: String,
+    ): AgingStepDto {
+        val land = agingLand(world.territory, playerId, step)
+        return AgingStepDto(step.m2, step.percent, step.atMs, polygonsOf(land), boundsOf(listOf(land)))
+    }
+
+    private data class MonthStartParts(
+        val tag: String,
+        val start: MonthStart,
+        val row: PlayerRow,
+        val aging: AgingStepDto?,
+    )
 
     /**
      * The log replayed with history ([STORY_CHECKPOINTS]) for the stories, made when first needed after the log
@@ -2426,7 +2450,7 @@ class UnreadableDataException(
     cause: Throwable,
 ) : Exception(message, cause)
 
-private fun PlayerRow.toDto() = PlayerDto(id, name, colorIndex)
+private fun PlayerRow.toDto() = PlayerDto(id, name, colorIndex, createdAtMs)
 
 /** A stored run's times as a [RunInfo], for [RunChecks]. */
 private class StoredRunInfo(

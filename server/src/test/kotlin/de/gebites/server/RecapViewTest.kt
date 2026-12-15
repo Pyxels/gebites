@@ -58,6 +58,10 @@ class RecapViewTest {
         assertEquals(nov.finalAtMs, start.finalAtMs)
         assertEquals(1, start.mine?.rank)
         assertTrue(start.existed)
+        // The land that ages comes along, so the web app can show it: Ann's square
+        val startAging = assertNotNull(start.nextAging)
+        assertEquals(1, startAging.polygons.size)
+        assertEquals(4, assertNotNull(startAging.bounds).size)
         assertNull(assertNotNull(service.monthStartView(bob).body).mine)
         assertEquals(false, service.monthStartView(cleo).body?.existed)
 
@@ -77,7 +81,12 @@ class RecapViewTest {
         // Claimed Nov 11: 75 % from Dec 11, within the month ahead
         val aging = assertNotNull(recap.nextAging)
         assertEquals(75 to nov.startMs + 40 * DAY, aging.percent to aging.atMs)
+        assertEquals(1, aging.polygons.size)
+        val (west, south, east, north) = assertNotNull(aging.bounds)
+        assertTrue(west < east && south < north)
         assertTrue(recap.existed)
+        // Only Ann scored
+        assertEquals(1, recap.scorers)
         // The same question: the same tag, nothing computed for a known one
         assertEquals(tag, service.recapView(ann).tag)
         assertTrue(service.recapView(ann, known = setOf(tag)).notModified)
