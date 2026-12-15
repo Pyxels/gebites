@@ -132,7 +132,9 @@ with its own leaderboard.
     screen changes and actions (fixed words, never typed text), the sync and
     run state, and the player. Reports wait on the phone and go to the server
     with the next sync, at most 20 per player a day. The server keeps them as
-    files for the admin.
+    files for the admin. The web app has it too, without the picture: the
+    run is the one whose detail is open (when mine) or my last, the device
+    its browser, and reports wait in the browser for the next poll.
 
 ## Versions
 
@@ -604,6 +606,8 @@ The rules are the same; what differs:
   its side as on the phone. On a wide window the buttons keep to the map
   beside a panel; while the leaderboard is open as the panel, the strip hides
   (its rows say the same) and Standings shows selected, a click closing it.
+- In feedback mode the Feedback button sits in the map's pills under the
+  strip, as on the phone, and in the header of every other screen.
 - The web app always comes from the server it talks to, so it never needs an
   update card or "Update required".
 
