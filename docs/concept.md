@@ -441,8 +441,8 @@ with its own leaderboard.
   hectares, small and grey ("–" without land), with landmarks held as a
   landmark icon and "+20" before it, then the points, right-aligned so they
   line up from row to row ("0" without points).
-  A tap elsewhere on a row folds it open (all start folded, a chevron on
-  each) to show where
+  A tap elsewhere on a row folds it open (mine starts open, the others
+  folded, a chevron on each) to show where
   its points come from: land, the group bonus, the steal bonus and
   landmarks, each in points and adding up to the row's points, with what
   aging cost next to land ("Land 120 · −34 aged"), bonuses in green and
