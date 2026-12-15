@@ -17,6 +17,7 @@ pkgs.mkShell {
       nodejs # the web app in web/ (npm comes with it)
       jdk21 # JAVA_HOME for Gradle and AGP
       sqlite # inspect the server database
+      rsync # just feedback: the server's reports
     ]);
 
   ANDROID_HOME = "${android-sdk}/libexec/android-sdk";

@@ -63,6 +63,12 @@ run-server:
     mkdir -p .state
     GEBITES_INVITE_CODE=dev-invite GEBITES_DB={{ justfile_directory() }}/.state/gebites.db gradle :server:run
 
+# Copies the feedback reports of the server on <host> (ssh, sudo) into feedback/<host>/; dir: its GEBITES_FEEDBACK_DIR
+feedback host dir="/var/lib/gebites/feedback":
+    mkdir -p "feedback/{{ host }}"
+    rsync -a --exclude='.tmp-*' --rsync-path="sudo -n rsync" "{{ host }}:{{ dir }}/" "feedback/{{ host }}/"
+    @echo "$(find "feedback/{{ host }}" -mindepth 1 -maxdepth 1 -type d | wc -l) reports in feedback/{{ host }}/"
+
 # Regenerates nix/server-deps.json, the dependency lock of the server package; run after changing a core or server dependency
 server-deps:
     "$(nix build .#server.mitmCache.updateScript --no-link --print-out-paths)"

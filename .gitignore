@@ -24,6 +24,9 @@ captures/
 
 # just run-server
 .state/
+
+# just feedback <host>
+feedback/
 result-*
 
 # the web app

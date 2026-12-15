@@ -377,6 +377,10 @@ sudo find /var/lib/gebites/feedback -mindepth 1 -maxdepth 1 -mtime +90 -exec rm 
 `GEBITES_FEEDBACK_DIR` puts them elsewhere; under NixOS it must stay inside
 the state directory.
 
+`just feedback <host>` copies them over ssh into `feedback/<host>/` (not in
+git); it needs sudo without a password on the server. A second argument is
+the server's report directory, when not the default.
+
 ### App updates
 
 The server tells apps its own version and the oldest app version it serves
