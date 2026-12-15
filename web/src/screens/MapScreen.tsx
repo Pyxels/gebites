@@ -476,12 +476,8 @@ export function MapScreen({
                 ) : null}
                 {/* Beside a screen's panel that screen has its own */}
                 {panel ? null : <FeedbackButton />}
+                <SyncButton failed={world.failed} syncing={world.syncing} onSync={world.refresh} />
               </div>
-              {world.failed ? (
-                <button class="pill sync-chip" onClick={() => void world.refresh()} aria-label="Sync now">
-                  Sync failed · retrying
-                </button>
-              ) : null}
               {/* The new month's card, under the strip as on the phone; join requests come first */}
               {!card && !history && !incoming.length && monthStart ? (
                 <MonthStartCard
@@ -853,5 +849,49 @@ function LandmarkCard({
         </button>
       </div>
     </div>
+  );
+}
+
+/**
+ * The sync button, always in the pills; a click polls now. On its own a round sync icon that spins while a poll
+ * runs; red with a warning and "Sync failed" while polls fail. A poll started by a click that works shows a green
+ * check for a moment (the automatic ones do not, to stay calm).
+ */
+function SyncButton({ failed, syncing, onSync }: { failed: boolean; syncing: boolean; onSync: () => Promise<void> }) {
+  const [done, setDone] = useState(false);
+  const [asked, setAsked] = useState(false);
+  useEffect(() => {
+    if (!done) return;
+    const t = setTimeout(() => setDone(false), 2000);
+    return () => clearTimeout(t);
+  }, [done]);
+  const sync = () => {
+    setDone(false);
+    setAsked(true);
+    void onSync().finally(() => {
+      setAsked(false);
+      setDone(true);
+    });
+  };
+  if (failed) {
+    return (
+      <button class="pill sync-chip sync-failed" onClick={sync} aria-label="Sync now">
+        <Icon name="warning" size={16} />
+        Sync failed
+      </button>
+    );
+  }
+  const spinning = syncing || asked;
+  const checked = done && !spinning;
+  return (
+    <button
+      class={`pill sync-chip sync-icon${checked ? " sync-done" : ""}`}
+      onClick={sync}
+      aria-label={spinning ? "Syncing" : checked ? "Synced" : "Sync now"}
+    >
+      <span class={spinning ? "sync-spin" : undefined}>
+        <Icon name={checked ? "check" : "sync"} size={16} />
+      </span>
+    </button>
   );
 }

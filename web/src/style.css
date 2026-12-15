@@ -33,6 +33,7 @@
   --surface: #ffffff;
   --primary: #1e40af;
   --danger: #b91c1c;
+  --danger-tint: #fee2e2;
   --line: #d5dce6;
   /* Effects (Look): bonuses in dark green on a pale green tint, aging in dark amber on a pale amber tint; both pass
      4.5:1 (effects.test.ts) and stay apart from the player colours and Delete's red. */
@@ -895,6 +896,44 @@ button:disabled {
 
 .sync-chip {
   min-height: 36px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* On its own just the icon, round */
+.sync-icon {
+  padding: 6px 10px;
+}
+
+.sync-spin {
+  display: inline-flex;
+  color: var(--primary);
+  animation: sync-spin 1s linear infinite;
+}
+
+@keyframes sync-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sync-spin {
+    animation: none;
+    opacity: 0.5;
+  }
+}
+
+/* A sync asked for by a click went through */
+.sync-done {
+  color: var(--bonus-ink);
+}
+
+/* Red with a warning, so a failing sync shows at a glance */
+.sync-failed {
+  background: var(--danger-tint);
+  color: var(--danger);
 }
 
 .pick-hint {

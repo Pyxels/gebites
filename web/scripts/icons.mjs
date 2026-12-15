@@ -30,9 +30,10 @@ const ui = [
   "chevron_end",
   "chevron_down",
   "clock",
-  "lock",
   "hourglass",
   "crown",
+  "warning",
+  "sync",
 ];
 
 function attr(tag, name) {

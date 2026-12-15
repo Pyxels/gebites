@@ -59,7 +59,8 @@ export const UI_ICONS: Record<string, IconPath[]> = {
   "chevron_end": [{"d":"M9,6L15,12L9,18","stroke":2.6,"cap":"round","join":"round"}],
   "chevron_down": [{"d":"M6,9L12,15L18,9","stroke":2.6,"cap":"round","join":"round"}],
   "clock": [{"d":"M12,3.5A8.5,8.5 0 1,1 11.99,3.5M12,7.5L12,12L15,14","stroke":2.4,"cap":"round","join":"round"}],
-  "lock": [{"d":"M6,11H18V20.5H6ZM8.5,11V8A3.5,3.5 0 0,1 15.5,8V11","stroke":2.4,"cap":"round","join":"round"}],
   "hourglass": [{"d":"M6.5,3.5H17.5M6.5,20.5H17.5M8,3.5C8,8 12,9.5 12,12C12,14.5 8,16 8,20.5M16,3.5C16,8 12,9.5 12,12C12,14.5 16,16 16,20.5","stroke":2.2,"cap":"round","join":"round"}],
   "crown": [{"d":"M3,8L7.5,12L12,5L16.5,12L21,8L19,18H5ZM5,19.5H19V21H5Z","fill":true}],
+  "warning": [{"d":"M12,3.5L21.5,20L2.5,20Z","stroke":2.2,"cap":"round","join":"round"},{"d":"M12,9.5L12,13.5M12,16.8L12,16.9","stroke":2.4,"cap":"round","join":"miter"}],
+  "sync": [{"d":"M4.12,10.61A8,8 0 0,1 17.66,6.34M17.66,2.6L17.66,6.34L13.9,6.34M19.88,13.39A8,8 0 0,1 6.34,17.66M6.34,21.4L6.34,17.66L10.1,17.66","stroke":2.4,"cap":"round","join":"round"}],
 };
