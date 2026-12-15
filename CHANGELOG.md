@@ -1,5 +1,50 @@
 # Changelog
 
+## [0.13.0](https://github.com/Pyxels/gebites/compare/v0.12.0...v0.13.0) (2026-12-15)
+
+
+### Features
+
+* **app:** cut hints and long texts, show numbers as chips ([5962b51](https://github.com/Pyxels/gebites/commit/5962b515e3bca43398943601c4a9d32a0e4545b8))
+* **app:** keep the sync button on the map and show its state ([20a2e4d](https://github.com/Pyxels/gebites/commit/20a2e4d86d45e779ba4a01c6b01deadaa247195a))
+* **app:** list my runs from other devices and server imports in My runs ([08ef6e4](https://github.com/Pyxels/gebites/commit/08ef6e46c244ca3a33cc303e20f6e54602dc6425))
+* **app:** make the recap, month card, leaderboard and My runs clearer ([560acf9](https://github.com/Pyxels/gebites/commit/560acf94b107a2873c18f23e1dc672368aae6f5c))
+* **app:** open my own standings row from the start ([d208538](https://github.com/Pyxels/gebites/commit/d2085381086b728fedfa5609fb7878769b14a84a))
+* **app:** rework the map's controls and align standings numbers ([2b837d8](https://github.com/Pyxels/gebites/commit/2b837d8fbedd9a04d8f1518be249beeeecac3127))
+* **app:** show a season recap sheet and a new month's card ([d0e8d7c](https://github.com/Pyxels/gebites/commit/d0e8d7cbfe92bfecd7361a87f237eb490483925b))
+* **app:** show the source of my runs only on the server and delete them ([d87eb08](https://github.com/Pyxels/gebites/commit/d87eb088d2ea98bc94e01a062277c684e85bff76))
+* **app:** turn feedback mode on by default ([cb27631](https://github.com/Pyxels/gebites/commit/cb276319631bd4b037827337cb5e49383d64cf22))
+* **core:** carry the aging land, the count of scorers and when a player joined ([85138a5](https://github.com/Pyxels/gebites/commit/85138a5e0d1b4bf6337ab52b40105cdfe6c02196))
+* **core:** tell web feedback reports apart ([0a9ecdc](https://github.com/Pyxels/gebites/commit/0a9ecdc627048cfca477dbb4ab92e8235585d347))
+* **core:** work out the season recap and the new month's card ([ef6a61c](https://github.com/Pyxels/gebites/commit/ef6a61ce9bf08a8dd765f0e895ba0a24f0af50d9))
+* **server:** push notifications to web app players ([0e0d83a](https://github.com/Pyxels/gebites/commit/0e0d83a995b4a50ae7e9a6879f646f8cd28c304f))
+* **server:** send the aging land, scorers and join time ([fb33791](https://github.com/Pyxels/gebites/commit/fb3379150ecbc09503dd7fb4bada332901feb7da))
+* **server:** serve the season recap and the new month's card to the web app ([5b53cf8](https://github.com/Pyxels/gebites/commit/5b53cf8982f65a9f681f5887488c5409dbb02409))
+* **web:** add feedback mode ([c4b4cf4](https://github.com/Pyxels/gebites/commit/c4b4cf456e24359e239e9bf6313767a4a0fc1cd5))
+* **web:** cut hints and long texts, show numbers as chips ([21049cf](https://github.com/Pyxels/gebites/commit/21049cf4e158caeb0ec742e32a1bd4bc0ab7bbe2))
+* **web:** keep the sync button on the map and show its state ([fd442a2](https://github.com/Pyxels/gebites/commit/fd442a2a8a20e812ea56ecea56df727a1b9abafa))
+* **web:** match the app's recap, month card, leaderboard and runs ([dd623a2](https://github.com/Pyxels/gebites/commit/dd623a21ebc508a6b77040ba68094efae855f6e2))
+* **web:** open my own standings row from the start ([629a027](https://github.com/Pyxels/gebites/commit/629a027eb7fcdeb0febc39887758e0606cdbb14c))
+* **web:** rework the map's controls and align standings numbers ([42e9a4c](https://github.com/Pyxels/gebites/commit/42e9a4c5479ca5542fc430386be9e1ae8b704bd3))
+* **web:** show the season recap and the new month's card ([64a5599](https://github.com/Pyxels/gebites/commit/64a559953033d037fe4e8926a14643dd775ee858))
+* **web:** turn on notifications and open what they are about ([f54d89d](https://github.com/Pyxels/gebites/commit/f54d89d3b8c5ccefd17e9cb30ecc315201e8aab4))
+
+
+### Bug Fixes
+
+* **app:** align the numbers in a standings breakdown ([1758683](https://github.com/Pyxels/gebites/commit/1758683c53b58eb5aa3a031cf53dc08e10f55432))
+* **app:** keep last month's recap for another phone of a player, open my land from it ([08a00ba](https://github.com/Pyxels/gebites/commit/08a00baa92d94e72c8351679cd08bedb1297a1bf))
+* **app:** say on which day land ages, not from which ([fcfe141](https://github.com/Pyxels/gebites/commit/fcfe1410922187f56db3fd81953c7aafa381c2b6))
+* **app:** shorten the source and deletion lines of a run ([49b2d85](https://github.com/Pyxels/gebites/commit/49b2d85b7be1f4647627855117eb4d8a141f2a34))
+* **app:** show each fact once and match the web app ([4dad7d1](https://github.com/Pyxels/gebites/commit/4dad7d1be5c7f3ff04703b2ded6b2746ef2c1c70))
+* **core:** always encode whether a recap and month card are mine, say when a registered player joined ([4362a43](https://github.com/Pyxels/gebites/commit/4362a4311a1236ef330285af46cade7e608fb0a1))
+* **server:** tell a new device when its player joined ([0627076](https://github.com/Pyxels/gebites/commit/0627076a0d950e2ef053ffda5f5b361ad35f27f4))
+* **web:** align the numbers in a standings breakdown ([3111a87](https://github.com/Pyxels/gebites/commit/3111a8756c9edaeac4e4efe89e55c9ddc4c712b7))
+* **web:** drop the "Deletable until" line of a run ([e882335](https://github.com/Pyxels/gebites/commit/e882335ae85307344ba0f479e87415d7ee7b7208))
+* **web:** say on which day land ages, not from which ([0c36004](https://github.com/Pyxels/gebites/commit/0c360041c481fba012af6c3b4fe315ff3530f73d))
+* **web:** show each fact once and match the Android app ([6af3ea0](https://github.com/Pyxels/gebites/commit/6af3ea05850cf171ece29943fbb05ee60289a59c))
+* **web:** show the new month's card and open the recap by itself ([46fdd3b](https://github.com/Pyxels/gebites/commit/46fdd3bcb3e4aa53a852c0f942448c80c2fa578e))
+
 ## [0.12.0](https://github.com/Pyxels/gebites/compare/v0.11.0...v0.12.0) (2026-12-15)
 
 
