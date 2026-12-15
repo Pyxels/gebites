@@ -422,8 +422,8 @@ class PushService(
             st = st.copy(landmarkIds = LandmarkNotices.notifiedAfter(landmarks, me, st.landmarkIds, proposals, now))
             if (!allOnScreen) proposals.forEach { offScreen(landmarkMessage(it, names)) }
             // Last month's final standings (SeasonNotifier): the server's state is always current. Never as in the
-            // foreground, also with the map on screen: the web app has no wrap-up card (yet), the push is the only
-            // place the result shows
+            // foreground, also with the map on screen: the web app's recap opens once per device, the push tells
+            // every device
             when (val notice = seasonNotice(state.timeline, me, now, now, st.seasonKey, null, false, true)) {
                 SeasonNotice.Wait -> {
                     Unit
@@ -662,7 +662,7 @@ class PushService(
             title = "${Month.of(result.season.month).getDisplayName(TextStyle.FULL, Locale.ENGLISH)} is final",
             body = "Your rank: ${result.rank}. Your points: ${formatPoints(result.pointsTenths)}.",
             tag = "season-${result.season.key}",
-            open = PushOpenDto(PushScreens.LEADERBOARD, season = result.season.key),
+            open = PushOpenDto(PushScreens.RECAP, season = result.season.key),
         )
 
     /** "Polar run imported", or "Garmin run skipped" with why; null for a skip too old to import by hand now. */

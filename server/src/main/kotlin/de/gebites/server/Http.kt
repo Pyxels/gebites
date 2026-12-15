@@ -26,6 +26,7 @@ import de.gebites.core.api.LandmarkProposal
 import de.gebites.core.api.LandmarkVote
 import de.gebites.core.api.LinkEventDto
 import de.gebites.core.api.MapViewDto
+import de.gebites.core.api.MonthStartDto
 import de.gebites.core.api.MyViewDto
 import de.gebites.core.api.PairRequest
 import de.gebites.core.api.PairingCodeDto
@@ -40,6 +41,7 @@ import de.gebites.core.api.PushErrors
 import de.gebites.core.api.PushKeyDto
 import de.gebites.core.api.PushSubscriptionDto
 import de.gebites.core.api.PushUnsubscribeDto
+import de.gebites.core.api.RecapDto
 import de.gebites.core.api.RegisterRequest
 import de.gebites.core.api.RegisterResponse
 import de.gebites.core.api.RunDetailDto
@@ -339,6 +341,23 @@ fun Application.module(
                         val seq = params["seq"]?.toLongOrNull()?.takeIf { it >= 0 } ?: badQuery("seq")
                         val at = params["at"]?.let { it.toLongOrNull() ?: badQuery("at") }
                         blocking { service.historyFrame(player, seq, at, known) }
+                    }
+                }
+                get("/recap") {
+                    call.view(RecapDto.serializer()) { known ->
+                        val player = call.requirePlayer(service)
+                        val season =
+                            call.request.queryParameters["season"]?.let {
+                                Season.parse(it)
+                                    ?: badQuery("season")
+                            }
+                        blocking { service.recapView(player, season, known) }
+                    }
+                }
+                get("/month-start") {
+                    call.view(MonthStartDto.serializer()) { known ->
+                        val player = call.requirePlayer(service)
+                        blocking { service.monthStartView(player, known) }
                     }
                 }
                 get("/standings/graph") {

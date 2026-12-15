@@ -5,8 +5,10 @@ import de.gebites.core.PlayerPalette
 import de.gebites.core.RunDeletion
 import de.gebites.core.RunInfo
 import de.gebites.core.TrackPoint
+import de.gebites.core.api.AgingStepDto
 import de.gebites.core.api.ApiLimits
 import de.gebites.core.api.AskJoinDto
+import de.gebites.core.api.BiggestClaimDto
 import de.gebites.core.api.BreakdownDto
 import de.gebites.core.api.ClaimDto
 import de.gebites.core.api.CloseOfferDto
@@ -33,6 +35,7 @@ import de.gebites.core.api.LandmarkRefusals
 import de.gebites.core.api.LandmarkState
 import de.gebites.core.api.LinkEventDto
 import de.gebites.core.api.MapViewDto
+import de.gebites.core.api.MonthStartDto
 import de.gebites.core.api.MyRunDto
 import de.gebites.core.api.MyViewDto
 import de.gebites.core.api.PairRequest
@@ -40,6 +43,7 @@ import de.gebites.core.api.PairingCodeDto
 import de.gebites.core.api.PlayerAreaDto
 import de.gebites.core.api.PlayerDto
 import de.gebites.core.api.PlayerViewDto
+import de.gebites.core.api.RecapDto
 import de.gebites.core.api.RegisterRequest
 import de.gebites.core.api.RegisterResponse
 import de.gebites.core.api.RunDetailDto
@@ -81,15 +85,19 @@ import de.gebites.core.score.Season
 import de.gebites.core.score.Standing
 import de.gebites.core.score.StealBonus
 import de.gebites.core.score.seasonGraph
+import de.gebites.core.story.AgingStep
 import de.gebites.core.story.ClaimState
 import de.gebites.core.story.RunStory
 import de.gebites.core.story.disputeClosesAt
 import de.gebites.core.story.disputedPartners
 import de.gebites.core.story.historyStandings
 import de.gebites.core.story.landStoryOf
+import de.gebites.core.story.monthStart
+import de.gebites.core.story.nextAgingStep
 import de.gebites.core.story.playerStoryOf
 import de.gebites.core.story.runLandOf
 import de.gebites.core.story.runStoryOf
+import de.gebites.core.story.seasonRecap
 import de.gebites.core.territory.CheckpointPolicy
 import de.gebites.core.territory.ClaimEffect
 import de.gebites.core.territory.LandmarkHolder
@@ -1897,6 +1905,70 @@ class GameService(
             )
         return TaggedView(tag, view)
     }
+
+    /**
+     * `GET /view/recap` for [player]: the recap of [season] (default: last month) as the phone shows it ([seasonRecap]);
+     * 404 `not_final` while it is not final. The next aging step is worked out now, so the tag changes with it.
+     */
+    fun recapView(
+        player: PlayerRow,
+        season: Season? = null,
+        known: Set<String> = emptySet(),
+    ): TaggedView<RecapDto> {
+        val now = clock()
+        val s = season ?: Season.of(now).previous()
+        if (!s.isFinal(now)) throw ApiException(404, "not_final", "That season is not final")
+        val (tag, rows) =
+            lock.withLock {
+                val aging = nextAgingStep(world.timeline, player.id, now)
+                val tag = viewTag("recap:${s.key}", player, aging.hashCode())
+                if (tag in known) return TaggedView.notModified(tag)
+                tag to players.toMap()
+            }
+        val recap = checkNotNull(seasonRecap(storyState(), s, player.id, now))
+        val view =
+            RecapDto(
+                season = s.key,
+                podium = recap.podium.map { standingDto(it, rows[it.playerId]) },
+                mine = recap.mine?.let { standingDto(it, rows[it.playerId]) },
+                runsClaimed = recap.runsClaimed,
+                biggest = recap.biggest?.let { BiggestClaimDto(it.playerId, it.runId, it.m2, it.acceptedAtMs) },
+                nextAging = recap.nextAging?.let(::agingStepDto),
+                existed = (rows[player.id]?.createdAtMs ?: player.createdAtMs) < s.endMs,
+            )
+        return TaggedView(tag, view)
+    }
+
+    /**
+     * `GET /view/month-start` for [player]: the new month's card while last month is provisional ([monthStart]); 404
+     * `not_provisional` otherwise. The tag changes every minute: last month's points may still change.
+     */
+    fun monthStartView(
+        player: PlayerRow,
+        known: Set<String> = emptySet(),
+    ): TaggedView<MonthStartDto> {
+        val now = clock()
+        val (tag, start, row) =
+            lock.withLock {
+                val tag = viewTag("month-start:${minuteOf(now)}", player, 0)
+                if (tag in known) return TaggedView.notModified(tag)
+                val start =
+                    monthStart(world.timeline, player.id, now)
+                        ?: throw ApiException(404, "not_provisional", "Last month is not provisional")
+                Triple(tag, start, players[player.id] ?: player)
+            }
+        val view =
+            MonthStartDto(
+                season = start.season.key,
+                finalAtMs = start.finalAtMs,
+                mine = start.mine?.let { standingDto(it, row) },
+                nextAging = start.nextAging?.let(::agingStepDto),
+                existed = row.createdAtMs < start.season.endMs,
+            )
+        return TaggedView(tag, view)
+    }
+
+    private fun agingStepDto(step: AgingStep) = AgingStepDto(step.m2, step.percent, step.atMs)
 
     /**
      * The log replayed with history ([STORY_CHECKPOINTS]) for the stories, made when first needed after the log

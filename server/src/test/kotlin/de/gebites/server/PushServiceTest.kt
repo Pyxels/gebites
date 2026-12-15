@@ -266,7 +266,7 @@ class PushServiceTest {
         assertEquals("November is final", message.title)
         assertEquals("Your rank: 1. ", message.body.substringBefore("Your points"))
         assertEquals("season-2026-11", message.tag)
-        assertEquals(PushOpenDto(PushScreens.LEADERBOARD, season = "2026-11"), message.open)
+        assertEquals(PushOpenDto(PushScreens.RECAP, season = "2026-11"), message.open)
         now += 60_000
         push.runPass()
         assertEquals(emptyList(), messages())

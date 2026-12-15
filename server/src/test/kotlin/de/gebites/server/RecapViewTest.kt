@@ -1,0 +1,106 @@
+package de.gebites.server
+
+import de.gebites.core.api.RegisterRequest
+import de.gebites.core.score.Season
+import org.junit.After
+import org.junit.Rule
+import org.junit.rules.TemporaryFolder
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertNotEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+private const val HOUR = 60 * 60 * 1000L
+private const val DAY = 24 * HOUR
+
+/** The season recap and the new month's card for the web app. */
+class RecapViewTest {
+    @get:Rule
+    val tmp = TemporaryFolder()
+
+    private val nov = Season(2026, 11)
+    private var now = nov.startMs + 10 * DAY
+    private val service by lazy { GameService(Store.open(tmp.root.resolve("g.db").path), "code", { now }) }
+
+    @After
+    fun close() = service.close()
+
+    private fun player(
+        name: String,
+        color: Int,
+    ): PlayerRow = assertNotNull(service.authenticate(service.register(RegisterRequest(name, color, "code")).token))
+
+    private fun assertApi(
+        status: Int,
+        code: String,
+        block: () -> Unit,
+    ) {
+        val e = assertFailsWith<ApiException> { block() }
+        assertEquals(status to code, e.status to e.code)
+    }
+
+    @Test
+    fun aFinalSeasonIsRecappedForEveryPlayer() {
+        val ann = player("Ann", 0)
+        val bob = player("Bob", 1)
+        // Ann runs 4 ha on Nov 11; Bob never runs
+        service.upload(ann, upload(square()))
+        // Cleo joins in December: November was before her
+        now = nov.endMs + HOUR
+        val cleo = player("Cleo", 2)
+        assertApi(404, "not_final") { service.recapView(ann) }
+        // The new month's card while November is provisional
+        val start = assertNotNull(service.monthStartView(ann).body)
+        assertEquals("2026-11", start.season)
+        assertEquals(nov.finalAtMs, start.finalAtMs)
+        assertEquals(1, start.mine?.rank)
+        assertTrue(start.existed)
+        assertNull(assertNotNull(service.monthStartView(bob).body).mine)
+        assertEquals(false, service.monthStartView(cleo).body?.existed)
+
+        now = nov.finalAtMs
+        assertApi(404, "not_provisional") { service.monthStartView(ann) }
+        val (tag, recap) = service.recapView(ann).let { it.tag to assertNotNull(it.body) }
+        assertEquals("2026-11", recap.season)
+        assertEquals(listOf(ann.id), recap.podium.map { it.playerId })
+        assertEquals("Ann", recap.podium.single().name)
+        val mine = assertNotNull(recap.mine)
+        // 4 ha for 20 days, a little under (the square's corners)
+        assertEquals(790L, mine.shownTenths)
+        assertEquals(mine.shownTenths, assertNotNull(mine.breakdown).landTenths)
+        assertEquals(1, recap.runsClaimed)
+        val biggest = assertNotNull(recap.biggest)
+        assertEquals(ann.id to nov.startMs + 10 * DAY, biggest.playerId to biggest.acceptedAtMs)
+        // Claimed Nov 11: 75 % from Dec 11, within the month ahead
+        val aging = assertNotNull(recap.nextAging)
+        assertEquals(75 to nov.startMs + 40 * DAY, aging.percent to aging.atMs)
+        assertTrue(recap.existed)
+        // The same question: the same tag, nothing computed for a known one
+        assertEquals(tag, service.recapView(ann).tag)
+        assertTrue(service.recapView(ann, known = setOf(tag)).notModified)
+        assertEquals(tag, service.recapView(ann, nov).tag)
+        // Bob did not score but was there; Cleo was not
+        val forBob = assertNotNull(service.recapView(bob).body)
+        assertNull(forBob.mine)
+        assertEquals(0, forBob.runsClaimed)
+        assertNull(forBob.nextAging)
+        assertTrue(forBob.existed)
+        assertEquals(false, service.recapView(cleo).body?.existed)
+        // Past the step the next one is a month on: the answer changes
+        now = nov.startMs + 40 * DAY + HOUR
+        assertNotEquals(tag, service.recapView(ann, nov).tag)
+        assertEquals(
+            50,
+            service
+                .recapView(ann, nov)
+                .body
+                ?.nextAging
+                ?.percent,
+        )
+        // A month that is not final has none
+        assertApi(404, "not_final") { service.recapView(ann, Season(2026, 12)) }
+    }
+}
