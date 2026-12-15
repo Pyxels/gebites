@@ -109,12 +109,15 @@ fun JoinCandidatesDialog(
         onDismiss,
         buttons = { DialogButton(stringResource(R.string.cancel), onDismiss) },
     ) {
-        Text(
-            stringResource(R.string.join_sheet_text),
-            style = MaterialTheme.typography.bodyMedium,
-            color = colors.inkSecondary,
-        )
         val candidates = sheet.candidates
+        // The rule only with someone to ask; else the empty line alone
+        if (!candidates.isNullOrEmpty()) {
+            Text(
+                stringResource(R.string.join_sheet_text),
+                style = MaterialTheme.typography.bodyMedium,
+                color = colors.inkSecondary,
+            )
+        }
         when {
             candidates == null -> {
                 Text(

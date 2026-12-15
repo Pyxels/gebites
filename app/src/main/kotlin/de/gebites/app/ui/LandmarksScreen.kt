@@ -412,9 +412,9 @@ private fun ApprovedRow(
                     Spacer(Modifier.size(6.dp))
                     Text(
                         stringResource(
-                            R.string.landmark_holder_since,
+                            R.string.landmark_held_line,
                             ownerNames(holder.members),
-                            formatRunTime(since),
+                            formatShortDay(since),
                         ),
                         style = boardText(13.sp, FontWeight.W800),
                         // The dot carries the colour: some player colours are too light for text

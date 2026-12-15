@@ -174,14 +174,16 @@ private fun CurrentSeasonCard(
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                formatSeason(season.season),
-                Modifier.weight(1f, fill = false),
-                style = MaterialTheme.typography.titleLarge,
-                color = colors.ink,
-            )
-            InfoButton(stringResource(R.string.how_points_work), onHowPoints)
-            Spacer(Modifier.weight(1f))
+            // The title and its (i) take all the room the chip leaves; the title wraps only when that is too little
+            Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    formatSeason(season.season),
+                    Modifier.weight(1f, fill = false),
+                    style = MaterialTheme.typography.titleLarge,
+                    color = colors.ink,
+                )
+                InfoButton(stringResource(R.string.how_points_work), onHowPoints)
+            }
             if (daysLeft > 0) {
                 InfoChip(
                     pluralStringResource(R.plurals.season_days_left, daysLeft, daysLeft),

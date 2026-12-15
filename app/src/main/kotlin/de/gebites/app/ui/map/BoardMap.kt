@@ -231,6 +231,8 @@ fun BoardMap(
     onCentre: (lon: Double, lat: Double, settled: Boolean) -> Unit = { _, _, _ -> },
     onReachTarget: (key: Long) -> Unit = {},
     onHomeIdle: (lon: Double, lat: Double) -> Unit = { _, _ -> },
+    /** The room a card takes at the bottom of the screen (from its top down), null without one: the (i) goes above. */
+    cardSpace: Dp? = null,
 ) {
     val context = LocalContext.current
     val density = LocalDensity.current
@@ -333,11 +335,13 @@ fun BoardMap(
         }
     }
 
-    // Edge to edge: keep the attribution above the navigation bar
+    // Edge to edge: keep the attribution above the navigation bar, and above a card at the bottom so it never
+    // covers the card's corner
     val navigationBottom = WindowInsets.navigationBars.getBottom(density)
-    LaunchedEffect(map, navigationBottom) {
+    val cardBottom = cardSpace?.let { with(density) { it.roundToPx() } }
+    LaunchedEffect(map, navigationBottom, cardBottom) {
         val margin = with(density) { 8.dp.roundToPx() }
-        map?.uiSettings?.setAttributionMargins(margin, 0, 0, navigationBottom + margin)
+        map?.uiSettings?.setAttributionMargins(margin, 0, 0, maxOf(navigationBottom, cardBottom ?: 0) + margin)
     }
 
     LaunchedEffect(style, state.track, state.trackSegmentStarts, state.recording) {

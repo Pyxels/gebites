@@ -64,6 +64,8 @@ internal fun OwnerBadge(
     owner: OwnerUi,
     modifier: Modifier = Modifier,
     size: Dp = 30.dp,
+    /** Whether my badge says "You"; not where my name stands right by it. */
+    label: Boolean = true,
 ) {
     val colors = LocalGebitesColors.current
     Box(
@@ -74,6 +76,7 @@ internal fun OwnerBadge(
         contentAlignment = Alignment.Center,
     ) {
         if (owner.isMe) {
+            if (!label) return@Box
             Text(
                 stringResource(R.string.you),
                 // Clear of the round edge

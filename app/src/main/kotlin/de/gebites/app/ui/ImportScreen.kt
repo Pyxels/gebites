@@ -180,29 +180,8 @@ private fun GpxCard(
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         CardTitle(R.drawable.ic_file, stringResource(R.string.import_gpx_title))
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .heightIn(min = 52.dp)
-                .clip(RowShape)
-                .background(colors.ground, RowShape)
-                .clickable(enabled = enabled, role = Role.Button, onClick = onChoose)
-                .padding(horizontal = 14.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                stringResource(R.string.import_gpx_choose),
-                Modifier.weight(1f),
-                style = MaterialTheme.typography.titleMedium,
-                color = colors.ink,
-            )
-            Icon(
-                painterResource(R.drawable.ic_chevron_end),
-                contentDescription = null,
-                modifier = Modifier.size(20.dp),
-                tint = colors.ink,
-            )
-        }
+        // An action, so a button in the primary colour, as on the Health Connect card and in the web app
+        PrimaryPillButton(stringResource(R.string.import_gpx_choose), onChoose, enabled = enabled, compact = true)
     }
 }
 

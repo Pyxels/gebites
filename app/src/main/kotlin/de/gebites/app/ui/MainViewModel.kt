@@ -371,6 +371,7 @@ class MainViewModel(
             dismissMonthStart = seasonRecaps::dismissMonthStart,
             openRecap = { nav.openRecap(it) },
             openStandings = { nav.openStandings(it) },
+            showMessage = messages::show,
         )
 
     /** The notification question before the first run; here so its step outlives the activity. */

@@ -281,8 +281,8 @@ class SeasonRecapTest {
         assertEquals(listOf(null, a, null), podiumColumns(listOf(a)))
         // Steps follow the rank: two tied first stand equally high
         val tied = row("bob", 1)
-        assertEquals(listOf(128, 128, 60), podiumColumns(listOf(a, tied, row("cleo", 3))).map { podiumStep(it!!.rank) })
-        assertEquals(listOf(128, 88, 60, 60), listOf(1, 2, 3, 4).map(::podiumStep))
+        assertEquals(listOf(96, 96, 40), podiumColumns(listOf(a, tied, row("cleo", 3))).map { podiumStep(it!!.rank) })
+        assertEquals(listOf(96, 64, 40, 40), listOf(1, 2, 3, 4).map(::podiumStep))
     }
 
     @Test

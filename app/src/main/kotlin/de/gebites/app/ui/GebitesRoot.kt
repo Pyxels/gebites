@@ -355,6 +355,9 @@ fun GebitesRoot(
             onCentre = actions.propose.onMoved,
             onReachTarget = actions.propose.onTargetApplied,
             onHomeIdle = actions.landmarks.onMapIdle,
+            // The map's (i) stays clear of a card at the bottom
+            cardSpace =
+                detailCardSpace ?: summaryCardSpace ?: playerCardSpace ?: landmarkCardSpace ?: proposalCardSpace,
         )
         // The screens only, so a feedback picture has them over the map's own picture; recorded while the mode is on
         Box(Modifier.fillMaxSize().then(if (feedbackOn) Modifier.captured(layer) else Modifier)) {
@@ -434,6 +437,7 @@ fun GebitesRoot(
                             onBack = nav.onCloseRunDetail,
                             onCloseToMap = nav.onCloseRunToMap,
                             onDispute = join.onRequestDispute,
+                            onAskJoin = join.onAskJoin,
                             onDelete = actions.delete.onDelete,
                             onCardSpace = { detailCardSpace = it },
                         )

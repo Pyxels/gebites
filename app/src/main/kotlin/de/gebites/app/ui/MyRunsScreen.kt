@@ -131,17 +131,16 @@ fun DeleteRunDialog(
 ) {
     val colors = LocalGebitesColors.current
     val claimM2 = run.claimM2
-    val text =
-        listOfNotNull(
-            if (claimM2 != null && claimM2 > 0) {
-                stringResource(R.string.delete_run_land, formatHa(claimM2))
-            } else {
-                stringResource(R.string.delete_run_no_land)
-            },
-            stringResource(R.string.delete_run_closed).takeIf { run.closedByHand },
-            stringResource(R.string.delete_run_imported).takeIf { run.source.imported },
-            stringResource(R.string.delete_run_undone),
-        ).joinToString(" ")
+    // Two sentences at most: what goes, then that it is final (an import can still be imported again)
+    val gone =
+        when {
+            claimM2 == null || claimM2 <= 0 -> stringResource(R.string.delete_run_no_land)
+            run.closedByHand -> stringResource(R.string.delete_run_land_closed, formatHa(claimM2))
+            else -> stringResource(R.string.delete_run_land, formatHa(claimM2))
+        }
+    val final =
+        stringResource(if (run.source.imported) R.string.delete_run_undone_imported else R.string.delete_run_undone)
+    val text = "$gone $final"
     AppDialog(
         stringResource(R.string.delete_run_title, formatShortDay(run.startedAtMs)),
         onDismiss,

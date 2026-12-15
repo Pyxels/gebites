@@ -28,6 +28,9 @@ import kotlin.test.assertTrue
 /** The test square (200 m at 50.1, 8.6) is about 4 ha. */
 private const val SQUARE_M2 = 40_000.0
 
+/** A day in milliseconds. */
+private const val DAY_MS = 24 * 60 * 60 * 1000L
+
 /** A point well inside the test square. */
 private const val IN_LON = 8.6014
 private const val IN_LAT = 50.1009
@@ -49,6 +52,18 @@ class OtherRunTest {
                 it.append(claims)
                 if (links.isNotEmpty()) it.addLinkEvents(links)
             }.state.value
+
+    @Test
+    fun myRunOnlyOnTheServerOffersRanWithSomeoneWhenSomeoneCanBeAsked() {
+        val mine = claimOf(1, playerId = "me", runId = "m", acceptedAtMs = 1_000)
+        assertNull(assertNotNull(buildOtherRun("m", state(listOf(mine)), owners, 3_000)).facts.askJoinSeq)
+        val bobs = claimOf(2, playerId = "bob", runId = "b", acceptedAtMs = 2_000)
+        val run = assertNotNull(buildOtherRun("m", state(listOf(mine, bobs)), owners, 3_000))
+        assertEquals(1L, run.facts.askJoinSeq)
+        // Not on Bob's run, and not once the window is over
+        assertNull(assertNotNull(buildOtherRun("b", state(listOf(mine, bobs)), owners, 3_000)).facts.askJoinSeq)
+        assertNull(assertNotNull(buildOtherRun("m", state(listOf(mine, bobs)), owners, 3 * DAY_MS)).facts.askJoinSeq)
+    }
 
     @Test
     fun anotherPlayersRunHasItsLandFromWhomAndNoActions() {

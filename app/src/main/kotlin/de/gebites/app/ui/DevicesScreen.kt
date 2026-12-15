@@ -159,7 +159,8 @@ private fun DeviceRow(
                     else -> stringResource(R.string.devices_added, formatShortDay(device.createdAtMs))
                 },
                 style = boardText(12.sp, FontWeight.W700),
-                color = if (device.current) colors.primary else colors.inkSecondary,
+                // Grey as the other lines: it cannot be tapped (primary blue is for actions)
+                color = colors.inkSecondary,
             )
         }
         if (!device.current) {

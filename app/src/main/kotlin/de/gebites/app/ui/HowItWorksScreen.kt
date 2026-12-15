@@ -175,8 +175,8 @@ private fun InShort() {
 }
 
 /**
- * The aging steps as a bar in the aging amber, one part per step (100, 75, 50, 25, 10 %), each 30 days but the last;
- * the percentages are written on it, so colour is not the only cue. Read out as one sentence.
+ * The aging steps as a bar, one part per step (100, 75, 50, 25, 10 %), each 30 days but the last: full points in the
+ * neutral ground colour (not aged yet), the aged steps in the aging amber; the percentages are written on it, so colour is not the only cue. Read out as one sentence.
  */
 @Composable
 private fun AgingSteps() {
@@ -192,10 +192,10 @@ private fun AgingSteps() {
                     stringResource(R.string.help_aging_step, percent),
                     Modifier
                         .fillMaxWidth()
-                        .background(colors.agingTint, StepShape)
+                        .background(if (i == 0) colors.ground else colors.agingTint, StepShape)
                         .padding(vertical = 4.dp),
                     style = boardText(13.sp, FontWeight.W900),
-                    color = colors.aging,
+                    color = if (i == 0) colors.ink else colors.aging,
                     textAlign = TextAlign.Center,
                     maxLines = 1,
                 )

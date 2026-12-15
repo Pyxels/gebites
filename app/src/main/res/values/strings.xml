@@ -60,10 +60,6 @@
     </plurals>
     <string name="recap_biggest">biggest loop · %1$s\'s, %2$s</string>
     <string name="recap_biggest_mine">biggest loop · yours, %1$s</string>
-    <plurals name="recap_winner">
-        <item quantity="one">%1$s won %2$s with %3$s point.</item>
-        <item quantity="other">%1$s won %2$s with %3$s points.</item>
-    </plurals>
     <string name="recap_won">You won %1$s</string>
     <plurals name="recap_ahead">
         <item quantity="one">%1$s point ahead of %2$s</item>
@@ -81,7 +77,7 @@
         <item quantity="other">%1$s points behind %2$s on %3$s</item>
     </plurals>
     <string name="recap_open_title">%1$s is wide open</string>
-    <string name="recap_open_text">Everyone started again at 0, and old land earns less. One closed loop puts you on the board.</string>
+    <string name="recap_open_text">One closed loop puts you on the board.</string>
     <plurals name="recap_open_days_left">
         <item quantity="one">%2$d day of %1$s left. One loop puts you on the board; its land keeps scoring in %3$s.</item>
         <item quantity="other">%2$d days of %1$s left. One loop puts you on the board; its land keeps scoring in %3$s.</item>
@@ -250,7 +246,7 @@
     <string name="health_unavailable">Not available on this phone</string>
     <string name="health_install">Install Health Connect</string>
     <string name="health_allow">Allow access</string>
-    <string name="health_allow_hint">Shows the last 7 days. A route is read only when you pick it.</string>
+    <string name="health_allow_hint">A route is read only when you pick it.</string>
     <string name="health_empty">Nothing in the last 7 days</string>
     <string name="health_failed">Health Connect did not answer</string>
     <string name="health_retry">Try again</string>
@@ -371,7 +367,7 @@
     <string name="run_source_health">Health Connect</string>
     <string name="run_source_polar">Polar</string>
     <string name="run_source_other_phone">Another phone</string>
-    <string name="run_source_elsewhere">Imported elsewhere</string>
+    <string name="run_source_elsewhere">Imported</string>
     <string name="run_origin_recorded">Recorded on this phone</string>
     <string name="run_origin_gpx">Imported from a GPX file</string>
     <string name="run_origin_health">Imported from Health Connect</string>
@@ -401,11 +397,11 @@
     <string name="run_route_missing">The route is not available</string>
     <string name="delete_run">Delete</string>
     <string name="delete_run_title">Delete the run of %1$s?</string>
-    <string name="delete_run_land">Its %1$s ha go back to whoever held them before; points are counted again.</string>
+    <string name="delete_run_land">Its %1$s ha go back and points are counted again.</string>
+    <string name="delete_run_land_closed">Its %1$s ha go back, the loop closed by hand too, and points are counted again.</string>
     <string name="delete_run_no_land">It goes as if it never happened.</string>
-    <string name="delete_run_closed">A loop closed by hand goes too.</string>
-    <string name="delete_run_imported">An import comes back only if you import it again.</string>
     <string name="delete_run_undone">This can\'t be undone.</string>
+    <string name="delete_run_undone_imported">This can\'t be undone, but you can import it again.</string>
     <string name="delete_run_confirm">Delete</string>
     <string name="run_deleted_message">Run deleted</string>
     <string name="delete_closed_message">Too late to delete this run</string>
@@ -538,7 +534,6 @@
     <string name="landmark_sending_vote">Sending your vote…</string>
     <string name="landmark_expired">Expired</string>
     <string name="landmark_nobody_yet">Nobody yet</string>
-    <string name="landmark_holder_since">%1$s since %2$s</string>
     <string name="landmark_show">Show on the map</string>
     <string name="landmark_snippet">Map of the spot</string>
     <string name="landmark_snippet_credit">© OpenStreetMap</string>

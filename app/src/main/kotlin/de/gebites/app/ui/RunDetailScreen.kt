@@ -145,8 +145,8 @@ private val CloseSpace = 32.dp
  * Back, and a card with its runner, date and times, the land it claimed, distance, duration and pace (from its track;
  * while it loads or when it cannot be had the card says so), the line back of a loop closed by hand, from whom it took
  * land and with whom it is shared. Nothing to change on it but "we didn't run together" ([onDispute]) when I ran it
- * with them; my run only on the server also says where it came from, as my own run's detail does, and has Delete
- * ([onDelete]) while it may be deleted. [onCloseToMap] is the card's X, straight to the map.
+ * with them; my run only on the server also says where it came from, as my own run's detail does, and has
+ * "Ran with someone?" ([onAskJoin]) while someone can be asked and Delete ([onDelete]) while it may be deleted. [onCloseToMap] is the card's X, straight to the map.
  */
 @Composable
 fun OtherRunDetailScreen(
@@ -157,9 +157,10 @@ fun OtherRunDetailScreen(
     onDelete: (String) -> Unit,
     onCardSpace: (Dp) -> Unit,
     modifier: Modifier = Modifier,
+    onAskJoin: (Long) -> Unit = {},
 ) {
     DetailScaffold(onBack, onCloseToMap, onCardSpace, modifier) {
-        OtherRunBody(run, onDispute, onDelete)
+        OtherRunBody(run, onDispute, onAskJoin, onDelete)
     }
 }
 
@@ -167,6 +168,7 @@ fun OtherRunDetailScreen(
 private fun ColumnScope.OtherRunBody(
     run: OtherRunUi,
     onDispute: (Long) -> Unit,
+    onAskJoin: (Long) -> Unit,
     onDelete: (String) -> Unit,
 ) {
     val colors = LocalGebitesColors.current
@@ -228,7 +230,7 @@ private fun ColumnScope.OtherRunBody(
         } else {
             null
         }
-    ClaimFactsBlock(run.facts, onDispute, onAskJoin = {}, actions)
+    ClaimFactsBlock(run.facts, onDispute, onAskJoin, actions)
 }
 
 /** Delete on a run's detail, in red (it cannot be undone; the dialog says what it does); a spinner while it runs. */

@@ -12,6 +12,7 @@ import de.gebites.app.ui.map.TerritoryRender
 import de.gebites.core.api.PlayerDto
 import de.gebites.core.geo.Geo
 import de.gebites.core.score.Season
+import de.gebites.core.story.AgingStep
 import de.gebites.core.version.Verdict
 import org.locationtech.jts.geom.MultiPolygon
 
@@ -123,6 +124,11 @@ sealed interface UiMessage {
 
     /** My vote did not go through for another reason (an older server, say). */
     data object LandmarkVoteFailed : UiMessage
+
+    /** The land of aging [step] shows on the map: "115 ha → 75 % on Jan 7", so it is clear what is outlined. */
+    data class AgingShown(
+        val step: AgingStep,
+    ) : UiMessage
 
     /** The Garmin check imported [count] runs, the last [distanceM] long; they upload with the next sync. */
     data class GarminImported(

@@ -476,6 +476,11 @@ private fun messageText(message: UiMessage): String =
             stringResource(R.string.landmark_error_failed)
         }
 
+        is UiMessage.AgingShown -> {
+            val step = message.step
+            stringResource(R.string.aging_chip, formatHa(step.m2), step.percent, formatShortDay(step.atMs))
+        }
+
         is UiMessage.GarminImported -> {
             if (message.count == 1) {
                 stringResource(R.string.garmin_imported_message, formatKm(message.distanceM))

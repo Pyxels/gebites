@@ -25,6 +25,22 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+/**
+ * The runs of others "Ran with someone?" offers for my claim [mySeq] at [nowMs] ([JoinCandidates]), but not of those I
+ * ([meId]) said "we didn't run together" to about it (they still can ask). The action shows only when there are any.
+ */
+fun joinCandidatesOf(
+    state: ClaimState,
+    mySeq: Long,
+    meId: String?,
+    nowMs: Long,
+): List<JoinCandidates.Candidate> {
+    val disputed = meId?.let { disputedPartners(state, mySeq, it) }.orEmpty()
+    return JoinCandidates
+        .of(state.claims, state::rootOf, mySeq, nowMs, state.retracted)
+        .filter { it.playerId !in disputed }
+}
+
 /** An incoming "we ran together" request: [from] says my run of [myRunAtMs] was run with theirs; [overlapM2] shared. */
 @Immutable
 data class JoinRequestUi(
@@ -249,10 +265,7 @@ class JoinController(
                 val owners = owners.value
                 val list =
                     withContext(Dispatchers.Default) {
-                        val disputed = owners.meId?.let { disputedPartners(state, mySeq, it) }.orEmpty()
-                        JoinCandidates
-                            .of(state.claims, state::rootOf, mySeq, clock(), state.retracted)
-                            .filter { it.playerId !in disputed }
+                        joinCandidatesOf(state, mySeq, owners.meId, clock())
                             .map { JoinCandidateUi(it.seq, owners.resolve(it.playerId), it.acceptedAtMs, it.overlapM2) }
                     }
                 sheet.update { if (it?.mySeq == mySeq) it.copy(candidates = list) else it }

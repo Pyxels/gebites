@@ -5,6 +5,7 @@ import de.gebites.app.run.ClaimState
 import de.gebites.core.TrackPoint
 import de.gebites.core.haversineM
 import de.gebites.core.pathLengthM
+import de.gebites.core.score.Season
 import de.gebites.core.segmentGapsMs
 import de.gebites.core.story.countedClaimsOf
 import de.gebites.core.story.runLandOf
@@ -108,6 +109,15 @@ fun buildOtherRun(
             disputedKeeper = story.disputedKeeper?.let(owners::resolve),
             closing = story.closing,
             stealPoints = story.stealPoints,
+            // My run only on the server offers "Ran with someone?" as my own run's detail does
+            askJoinSeq =
+                story.seq?.takeIf { seq ->
+                    story.runner == owners.meId &&
+                        story.group == null &&
+                        claims.effects[seq] != null &&
+                        claims.claimsBySeq[seq]?.let { Season.isOpenFor(it.acceptedAtMs, nowMs) } == true &&
+                        joinCandidatesOf(claims, seq, owners.meId, nowMs).isNotEmpty()
+                },
         )
     val closeLine = (track as? OtherTrackUi.Loaded)?.track?.closeLine.orEmpty()
     return OtherRunUi(

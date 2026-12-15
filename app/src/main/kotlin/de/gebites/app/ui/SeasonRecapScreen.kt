@@ -38,6 +38,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
@@ -118,46 +119,47 @@ fun SeasonRecapScreen(
             ),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text(
-                    stringResource(R.string.recap_kicker, formatFinalDay(recap.season.finalAtMs)),
-                    style = boardText(13.sp, FontWeight.W800),
-                    color = colors.inkSecondary,
-                )
-                Text(
-                    formatSeason(recap.season),
-                    style = boardText(28.sp, FontWeight.W900),
-                    color = colors.ink,
-                )
-            }
-            HeaderButton(R.drawable.ic_close, stringResource(R.string.recap_close), actions.onClose)
-        }
-        Column(
-            Modifier.weight(1f).verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
-            val mine = recap.mine
-            val headline = recapHeadline(recap)
-            if (mine != null && headline != null) {
-                Result(headline, month)
-            } else {
-                Invite(recap, actions.onHowItWorks)
-            }
-            if (recap.podium.isNotEmpty()) Podium(recap.podium)
-            if (mine != null) {
-                MyPoints(mine)
-                Tiles(recap, mine)
-            }
-            recap.nextAging?.let { step ->
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        // The title scrolls with the rest as one, the X stays; a fade at the bottom while more is below
+        val scroll = rememberScrollState()
+        BoxWithConstraints(Modifier.weight(1f)) {
+            // A short recap (a player who did not score) stands in the middle of the room below the title
+            val short = recap.mine == null
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(scroll)
+                    .heightIn(min = if (short) maxHeight else 0.dp),
+                verticalArrangement = if (short) Arrangement.SpaceBetween else Arrangement.spacedBy(14.dp),
+            ) {
+                Column(Modifier.padding(end = 56.dp)) {
                     Text(
-                        stringResource(R.string.recap_next_for_land),
+                        stringResource(R.string.recap_kicker, formatFinalDay(recap.season.finalAtMs)),
                         style = boardText(13.sp, FontWeight.W800),
                         color = colors.inkSecondary,
                     )
-                    AgingNote(step, recap.nowMs, onShow = { actions.onShowAging(step) })
+                    Text(
+                        formatSeason(recap.season),
+                        style = boardText(28.sp, FontWeight.W900),
+                        color = colors.ink,
+                    )
                 }
+                RecapBody(recap, actions, month)
+                if (short) Spacer(Modifier.height(0.dp))
+            }
+            HeaderButton(
+                R.drawable.ic_close,
+                stringResource(R.string.recap_close),
+                actions.onClose,
+                Modifier.align(Alignment.TopEnd),
+            )
+            if (scroll.canScrollForward) {
+                Box(
+                    Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .height(32.dp)
+                        .background(Brush.verticalGradient(listOf(colors.ground.copy(alpha = 0f), colors.ground))),
+                )
             }
         }
         SideBySideOrStacked(10.dp) {
@@ -169,6 +171,40 @@ fun SeasonRecapScreen(
                 stringResource(if (recap.mine != null) R.string.recap_show_land else R.string.recap_start_run),
                 if (recap.mine != null) actions.onShowMyLand else actions.onRun,
             )
+        }
+    }
+}
+
+/** The recap under its title: my result or the invite, the podium, my points and tiles, the next aging step. */
+@Composable
+private fun RecapBody(
+    recap: SeasonRecapUi,
+    actions: RecapActions,
+    month: String,
+) {
+    val colors = LocalGebitesColors.current
+    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        val mine = recap.mine
+        val headline = recapHeadline(recap)
+        if (mine != null && headline != null) {
+            Result(headline, month)
+        } else {
+            Invite(recap, actions.onHowItWorks)
+        }
+        if (recap.podium.isNotEmpty()) Podium(recap.podium)
+        if (mine != null) {
+            MyPoints(mine)
+            Tiles(recap, mine)
+        }
+        recap.nextAging?.let { step ->
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    stringResource(R.string.recap_next_for_land),
+                    style = boardText(13.sp, FontWeight.W800),
+                    color = colors.inkSecondary,
+                )
+                AgingNote(step, recap.nowMs, onShow = { actions.onShowAging(step) })
+            }
         }
     }
 }
@@ -266,10 +302,11 @@ private fun Podium(rows: List<StandingUi>) {
                         painterResource(R.drawable.ic_crown),
                         contentDescription = null,
                         modifier = Modifier.size(26.dp),
-                        tint = CROWN,
+                        tint = colors.ink,
                     )
                 }
-                OwnerBadge(row.owner, size = if (first) 48.dp else 40.dp)
+                // The name under it says "You" already: my badge without the word
+                OwnerBadge(row.owner, size = if (first) 48.dp else 40.dp, label = false)
                 Spacer(Modifier.height(4.dp))
                 Text(
                     ownerName(row.owner),
@@ -293,9 +330,6 @@ private fun Podium(rows: List<StandingUi>) {
         }
     }
 }
-
-/** The winner's crown: gold, drawn beside ink text only as decoration. */
-private val CROWN = Color(0xFFD9A400)
 
 /** The least width of a part of the points bar, so a small bonus still shows as a part. */
 private val BAR_PART_MIN = 8.dp
@@ -445,7 +479,7 @@ private fun Tile(
 
 /**
  * For a player who did not score: the new month is open to them ([recapInvite]: wide open in its first week, later
- * the days left), who won last month, and "How it works".
+ * the days left) and "How it works"; who won shows on the podium.
  */
 @Composable
 private fun Invite(
@@ -481,22 +515,14 @@ private fun Invite(
             style = MaterialTheme.typography.bodyLarge,
             color = colors.ink,
         )
-        val winner = recap.podium.firstOrNull()
-        Text(
-            if (winner != null) {
-                pluralStringResource(
-                    R.plurals.recap_winner,
-                    pointsQuantity(winner.pointsTenths),
-                    ownerName(winner.owner),
-                    last,
-                    formatPoints(winner.pointsTenths),
-                )
-            } else {
-                stringResource(R.string.recap_nobody, last)
-            },
-            style = MaterialTheme.typography.bodyMedium,
-            color = colors.inkSecondary,
-        )
+        // Who won shows on the podium below
+        if (recap.podium.isEmpty()) {
+            Text(
+                stringResource(R.string.recap_nobody, last),
+                style = MaterialTheme.typography.bodyMedium,
+                color = colors.inkSecondary,
+            )
+        }
         TextButton(onClick = onHowItWorks, contentPadding = PaddingValues(horizontal = 0.dp)) {
             Text(stringResource(R.string.how_it_works), style = MaterialTheme.typography.labelLarge)
         }
@@ -672,7 +698,8 @@ class MonthStartActions(
 
 /**
  * The new month's card on the map while last month is provisional: one sentence that a new season began, then chips:
- * when last month is final, my place in it so far, and what of my land ages next (tappable: the map shows it). Got it
+ * my place in last month so far, and what of my land ages next (tappable: the map shows it); when last month is final
+ * only the pill next to the season says. Got it
  * puts it away; "December standings" opens last month. A player without land and last month's points
  * ([MonthStartUi.welcome]) gets how to start instead, with "How it works".
  */
@@ -723,30 +750,31 @@ fun MonthStartCard(
             style = MaterialTheme.typography.bodyLarge,
             color = colors.ink,
         )
-        // The numbers as chips: when last month is final, my place in it so far, and the next aging step
-        FlowRow(
-            Modifier.padding(end = 6.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            val left = formatCountdown(countdown(start.finalAtMs - nowMs))
-            CardChip(R.drawable.ic_lock, stringResource(R.string.season_provisional_pill, last, left))
-            start.mine?.let { mine ->
-                val rank = formatOrdinal(mine.rank)
-                val points = formatPoints(mine.pointsTenths)
-                CardChip(
-                    R.drawable.ic_crown.takeIf { mine.rank == 1 },
-                    stringResource(R.string.month_start_rank_chip, rank, points),
-                    spoken =
-                        pluralStringResource(
-                            R.plurals.month_start_rank,
-                            pointsQuantity(mine.pointsTenths),
-                            rank,
-                            points,
-                        ),
-                )
+        // The numbers as chips: my place in last month so far, and the next aging step. When last month is final the
+        // pill next to the season says, so not again here.
+        if (start.mine != null || start.nextAging != null) {
+            FlowRow(
+                Modifier.padding(end = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                start.mine?.let { mine ->
+                    val rank = formatOrdinal(mine.rank)
+                    val points = formatPoints(mine.pointsTenths)
+                    CardChip(
+                        R.drawable.ic_crown.takeIf { mine.rank == 1 },
+                        stringResource(R.string.month_start_rank_chip, rank, points),
+                        spoken =
+                            pluralStringResource(
+                                R.plurals.month_start_rank,
+                                pointsQuantity(mine.pointsTenths),
+                                rank,
+                                points,
+                            ),
+                    )
+                }
+                start.nextAging?.let { step -> AgingChip(step, nowMs, actions.onShowAging) }
             }
-            start.nextAging?.let { step -> AgingChip(step, nowMs, actions.onShowAging) }
         }
         // Under each other when they do not fit side by side (large fonts)
         FlowRow(Modifier.align(Alignment.End), horizontalArrangement = Arrangement.End) {

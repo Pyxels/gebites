@@ -155,8 +155,9 @@ class MyRunsTest {
         val lateNov = nov.endMs - 2 * 60 * 60 * 1000L
         val solo = claimOf(7, playerId = "me", runId = "s", acceptedAtMs = lateNov)
         val soloData = SyncData(results = mapOf("s" to UploadResult("s", 1, solo)))
-        val soloState = state(listOf(solo))
-        assertEquals(7L, runClaimFacts("s", soloData, owners, soloState, nov.finalAtMs - 1, null).askJoinSeq)
+        val bob = claimOf(6, playerId = "bob", runId = "b", acceptedAtMs = lateNov - 60_000)
+        val soloState = state(listOf(bob, solo))
+        assertEquals(7L, runClaimFacts("s", soloData, owners, soloState, lateNov + 60_000, null).askJoinSeq)
         assertNull(runClaimFacts("s", soloData, owners, soloState, nov.finalAtMs, null).askJoinSeq)
         // Guard only (a join this late cannot happen with the 24 hour windows): the dispute ends with the season
         val root = claimOf(1, playerId = "bob", acceptedAtMs = lateNov - 60_000)
@@ -237,11 +238,13 @@ class MyRunsTest {
         // All of it is still mine
         assertEquals(m2, d.heldNowM2!!, 1.0)
         assertTrue(d.deletable)
-        assertEquals(7L, d.facts.askJoinSeq)
-        // Bob ran a loop over it later: less of it is still mine
+        // Nobody to ask whether we ran together
+        assertNull(d.facts.askJoinSeq)
+        // Bob ran a loop over it later: less of it is still mine, and he can be asked
         val bob = claimOf(8, squareLoop(lat0 = 50.1005), playerId = "bob", acceptedAtMs = now)
         val taken = detail(run, data, state(listOf(claim, bob)), loops = 1)
         assertTrue(taken.heldNowM2!! < m2 - 1.0)
+        assertEquals(7L, taken.facts.askJoinSeq)
         assertEquals(m2, taken.claimM2)
         // Too late to delete 8 days after the upload
         assertFalse(detail(run, data, claims, nowMs = now + 7 * DAY).deletable)
@@ -390,7 +393,8 @@ class MyRunsTest {
         assertEquals(true, alone.disputedKeeper?.isMe)
         assertTrue(alone.sharedWith.isEmpty())
         assertTrue(alone.disputes.isEmpty())
-        assertEquals(2L, alone.askJoinSeq)
+        // Not offered: Bob, whom I said it to, is the only one to ask
+        assertNull(alone.askJoinSeq)
         // The detail reads the same facts
         assertEquals(alone, buildRunDetail(run("j", 0), data, voided, owners, 5_000, false, 1, Geo.EMPTY).facts)
     }
@@ -486,7 +490,8 @@ class MyRunsTest {
         assertTrue(alone.sharedWith.isEmpty())
         assertTrue(alone.disputes.isEmpty())
         assertNull(alone.disputedKeeper)
-        assertEquals(1L, alone.askJoinSeq)
+        // Not offered: I said it to both, nobody else to ask
+        assertNull(alone.askJoinSeq)
         // The detail reads the same facts
         assertEquals(
             alone,

@@ -420,8 +420,8 @@ data class RunClaimFacts(
     /** The run was shared and is run alone now (disputed): who holds the land in common since. */
     val disputedKeeper: OwnerUi? = null,
     /**
-     * The claim "Ran with someone?" asks for (synced, in no group, its season not final), and what came of the
-     * requests sent.
+     * The claim "Ran with someone?" asks for (synced, in no group, its season not final, and someone to ask: see
+     * [joinCandidatesOf]), and what came of the requests sent.
      */
     val askJoinSeq: Long? = null,
     val outgoingJoins: List<OutgoingJoinUi> = emptyList(),
@@ -500,7 +500,13 @@ fun runClaimFacts(
         sharedM2 = sharedM2,
         disputes = disputes,
         disputedKeeper = if (!joint && seq != null && effect != null) disputedKeeper(claims, owners, seq) else null,
-        askJoinSeq = seq?.takeIf { !joint && effect != null && seasonOpen(claims, it, nowMs) },
+        askJoinSeq =
+            seq?.takeIf {
+                !joint &&
+                    effect != null &&
+                    seasonOpen(claims, it, nowMs) &&
+                    joinCandidatesOf(claims, it, owners.meId, nowMs).isNotEmpty()
+            },
         outgoingJoins = outgoing,
         closing = closing,
         stealPoints = stealPoints,

@@ -158,7 +158,7 @@ fun podiumColumns(rows: List<StandingUi>): List<StandingUi?> =
 fun podiumStep(rank: Int): Int = STEP_HEIGHTS[(rank - 1).coerceIn(0, STEP_HEIGHTS.lastIndex)]
 
 /** The podium's steps: first, second, third and lower. */
-private val STEP_HEIGHTS = listOf(128, 88, 60)
+private val STEP_HEIGHTS = listOf(96, 64, 40)
 
 /**
  * The widths of the bar's [parts] (their shares) in [width], [gap] apart: by share, but none under [min] (the
@@ -354,6 +354,8 @@ class RecapController(
     private val dismissMonthStart: (String) -> Unit,
     private val openRecap: (String) -> Unit,
     private val openStandings: (String) -> Unit,
+    /** Says on the map what an aging step's land is while it shows ([UiMessage.AgingShown]). */
+    private val showMessage: (UiMessage, Long) -> Unit = { _, _ -> },
 ) {
     private val mutableAgingFocus = MutableStateFlow<AgingFocus?>(null)
 
@@ -415,7 +417,7 @@ class RecapController(
 
     /**
      * Shows the land of [step] (mine, as it is now) on the map: framed and outlined in my colour for a few seconds
-     * ([agingFocus]). Nothing when none of it is left.
+     * ([agingFocus]), with the step as a notice ("115 ha → 75 % on Jan 7"). Nothing when none of it is left.
      */
     fun showAging(step: AgingStep) {
         val o = owners.value
@@ -430,6 +432,7 @@ class RecapController(
             // Below the ids of history (which count up from 1), and new after a restart too: the map plays each id once
             val outlineId = -System.currentTimeMillis() - id
             mutableAgingFocus.value = AgingFocus(id, HistoryOutline(outlineId, json, AGING_OUTLINE_MS), bounds)
+            showMessage(UiMessage.AgingShown(step), AGING_FOCUS_MS)
             delay(AGING_FOCUS_MS)
             if (mutableAgingFocus.value?.id == id) mutableAgingFocus.value = null
         }
