@@ -16,7 +16,7 @@ const SECTIONS: [string, string[]][] = [
       "Land ages from the run that claimed it: it earns 100 % of its points for 30 days, then 75 %, 50 % and 25 % for 30 days each, and 10 % from then on. Run a loop around it again to make it fresh. Hectares, the Land graph and landmarks do not age.",
       "Shared land earns each owner a group bonus on top: +5 % with 2 owners, +10 % with 3, +15 % with 4 and +20 % with 5 or more.",
       "Taking land from other players pays a one-time steal bonus of 0.5 points per hectare taken.",
-      "Each month is a season. On the 1st everyone starts again at 0 points and the land stays as it is. For 48 hours after a month ends, deleting a run or settling a run together can still change its standings. Then they are final.",
+      "Each month is a season. On the 1st everyone starts again at 0 points and the land stays as it is. For 48 hours after a month ends its standings are provisional: deleting a run or changing who ran together can still change them. Then they are final and its scores frozen.",
     ],
   ],
   [

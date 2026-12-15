@@ -8,6 +8,8 @@ export interface PlayerDto {
   id: string;
   name: string;
   colorIndex: number;
+  /** When they joined the game; absent from an older server (then counted in every past month). */
+  createdAtMs?: number;
 }
 
 export interface ColorUsageDto {
@@ -135,11 +137,16 @@ export interface StandingsDto {
   ended?: boolean;
 }
 
-/** Land that steps down soon (rule 30): [m2] of it earns [percent] from [atMs] on. */
+/**
+ * Land that steps down soon (rule 30): [m2] of it earns [percent] from [atMs] on. [polygons] are that land now (as in
+ * [LandDto]) and [bounds] their box (west, south, east, north); an older server sends neither.
+ */
 export interface AgingStepDto {
   m2: number;
   percent: number;
   atMs: number;
+  polygons?: PolygonCoords[];
+  bounds?: number[] | null;
 }
 
 /** The biggest single claim of a season. */
@@ -164,6 +171,8 @@ export interface RecapDto {
   nextAging?: AgingStepDto;
   /** I joined before the season ended: it opens by itself once. Read with `existed()`: absent means true. */
   existed?: boolean;
+  /** How many players scored in it; 0 or absent from an older server (not known). */
+  scorers?: number;
 }
 
 /** `GET /api/v1/view/month-start`: the new month's card while last month is provisional (404 otherwise). */

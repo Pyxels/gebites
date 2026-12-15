@@ -4,8 +4,10 @@
 // "we didn't run together" when I ran it with them.
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { api, ApiError, paths } from "../api";
-import { ConfirmSheet, EffectChip, MapPanel, OverlappingBadges, OwnerBadge, RunPill } from "../components";
+import { ConfirmSheet, EffectChip, MapPanel, OverlappingBadges, OwnerBadge } from "../components";
 import {
+  deleteRunText,
+  deletionLine,
   formatClock,
   formatDay,
   formatDistance,
@@ -14,8 +16,9 @@ import {
   formatKm,
   formatPace,
   formatRunTime,
+  formatShortDay,
   joinNames,
-  runSourceText,
+  runSourceLine,
   stealEffect,
 } from "../format";
 import { useEscape } from "../keys";
@@ -227,19 +230,14 @@ export function RunDetail({
       </MapPanel>
       {run && ask?.kind === "delete" ? (
         <ConfirmSheet
-          title="Delete this run?"
+          title={`Delete the run of ${formatShortDay(run.startedAtMs)}?`}
           confirm="Delete"
           danger
           busy={busy}
           onConfirm={() => void doDelete()}
           onCancel={() => setAsk(null)}
         >
-          <p>
-            For a run that should not count, such as a bike ride imported by mistake. Land it claimed goes back to the
-            players who held it, as if the run never happened. Runs can be deleted for 7 days after upload, until their
-            month is final (two days after it ends).{run.closed ? " A loop closed by hand goes too." : ""} This can't be
-            undone.
-          </p>
+          <p>{deleteRunText(run.claimM2 ?? 0, !!run.closed, !!run.imported)}</p>
         </ConfirmSheet>
       ) : null}
       {ask?.kind === "close" ? (
@@ -370,10 +368,12 @@ function DetailBody({
         </p>
       ) : null}
       {mine ? (
-        <div class="pills">
-          <RunPill text={runSourceText(run.imported, run.source)} />
-          <RunPill text="Uploaded" />
-        </div>
+        <>
+          <p class="secondary small">{runSourceLine(run.imported, run.source, run.acceptedAtMs, now)}</p>
+          {deletionLine(run.acceptedAtMs, run.deleteUntilMs, now) ? (
+            <p class="secondary small">{deletionLine(run.acceptedAtMs, run.deleteUntilMs, now)}</p>
+          ) : null}
+        </>
       ) : null}
       {taken.length ? (
         <>

@@ -4,19 +4,21 @@ import { Icon, RankCircle, Screen } from "../components";
 import {
   breakdownLines,
   FINAL_AFTER_MS,
+  formatFinalDay,
   formatHa,
-  formatRunTime,
   formatSeason,
   formatRowPoints,
+  hasPoints,
   parseSeason,
   previousSeason,
+  rankText,
   seasonEndMs,
   seasonEndsIn,
   seasonKey,
   seasonOf,
-  type Season,
 } from "../format";
 import type { Owners } from "../owners";
+import { didNotScore, foldedMine, provisionalNote } from "../recap";
 import type { BreakdownDto, StandingDto, StandingsDto, StandingsGraphDto } from "../types";
 import { useView } from "../view";
 import { StandingsGraph } from "./StandingsGraph";
@@ -102,7 +104,7 @@ export function Leaderboard({
         <p class="secondary">{seasonEndsIn(season, now)}</p>
         <p class="secondary small">
           1 point per hectare per day, counted every minute. Land earns less as it ages; shared land and taking land
-          earn bonuses. Points reset each month, land stays.
+          earn bonuses. Each month is a season: points start again at 0, land stays.
           {current?.rows.some((r) => r.breakdown) ? " Tap a row to see where its points come from." : ""}
         </p>
         <SeasonGraph version={current} owners={owners} />
@@ -119,28 +121,63 @@ export function Leaderboard({
         const s = parseSeason(st.season)!;
         const provisional = (st.ended ?? st.final) && !st.final;
         const expanded = open === st.season;
+        const scored = { ...st, rows: st.rows.filter(hasPoints) };
+        const winner = scored.rows[0];
+        const mineLine = foldedMine(scored.rows.find((r) => owners.resolve(r.playerId).isMe));
+        const missing = didNotScore(
+          owners.players().map((p) => ({ ...p, isMe: owners.resolve(p.id).isMe })),
+          new Set(scored.rows.map((r) => r.playerId)),
+          s,
+        );
         return (
           <section key={st.season} class="card" ref={st.season === opened ? openedRef : undefined}>
             <div class="season-head">
               <button class="season-row" aria-expanded={expanded} onClick={() => setOpen(expanded ? null : st.season)}>
-                <span class="grow">{formatSeason(s)}</span>
+                <span class="grow">
+                  {formatSeason(s)}
+                  {st.final ? (
+                    <span class="season-final secondary small">
+                      Final since {formatFinalDay(seasonEndMs(s) + FINAL_AFTER_MS, now)}
+                    </span>
+                  ) : null}
+                </span>
                 {provisional ? <span class="tag">provisional</span> : null}
               </button>
               {st.final && onOpenRecap ? (
                 <button
-                  class="text-button"
+                  class="recap-pill"
                   onClick={() => onOpenRecap(st.season)}
                   aria-label={`Recap of ${formatSeason(s)}`}
                 >
                   Recap
                 </button>
               ) : null}
+              <button
+                class="season-chevron"
+                aria-hidden="true"
+                tabIndex={-1}
+                onClick={() => setOpen(expanded ? null : st.season)}
+              >
+                <Icon name="chevron_down" size={22} />
+              </button>
             </div>
+            {provisional ? <p class="secondary small">{provisionalNote(s, now)}</p> : null}
             {expanded ? (
               <>
-                {provisional ? <ProvisionalNote season={s} /> : null}
-                <Rows standings={st} owners={owners} />
+                <Rows standings={scored} owners={owners} />
+                {missing ? <p class="secondary small">{missing}</p> : null}
               </>
+            ) : winner ? (
+              <button class="season-folded" onClick={() => setOpen(st.season)} aria-label={`Show ${formatSeason(s)}`}>
+                <span class="standing-row">
+                  <RankCircle rank={winner.rank} owner={resolveRow(owners, winner)} />
+                  <span class="grow standing-name">{resolveRow(owners, winner).name}</span>
+                  <span class="standing-points">
+                    {formatRowPoints(winner)} <small>pts</small>
+                  </span>
+                </span>
+                {mineLine ? <span class="secondary small">{mineLine}</span> : null}
+              </button>
             ) : null}
           </section>
         );
@@ -149,11 +186,10 @@ export function Leaderboard({
   );
 }
 
-function ProvisionalNote({ season }: { season: Season }) {
-  const until = formatRunTime(seasonEndMs(season) + FINAL_AFTER_MS);
-  return (
-    <p class="secondary small">Provisional until {until}: disputes, joins and deleted runs can still change it.</p>
-  );
+/** The owner of a row: its name from the row when the player list does not know them yet. */
+function resolveRow(owners: Owners, r: StandingDto) {
+  const resolved = owners.resolve(r.playerId);
+  return resolved.isMe || resolved.name !== "?" ? resolved : { ...resolved, name: r.name };
 }
 
 /** This month's graph with its Points | Land switch; nothing while the server hides it (null). */
@@ -205,8 +241,7 @@ function Rows({
   return (
     <ol class="standings">
       {standings.rows.map((r) => {
-        const resolved = owners.resolve(r.playerId);
-        const owner = resolved.isMe || resolved.name !== "?" ? resolved : { ...resolved, name: r.name };
+        const owner = resolveRow(owners, r);
         const open = unfolded.has(r.playerId);
         const points = (
           <span class="standing-points">
@@ -216,7 +251,7 @@ function Rows({
         return (
           <li key={r.playerId} class={`standing-item${r.breakdown ? " standing-foldable" : ""}`}>
             <span class={`standing-row${owner.isMe ? " standing-me" : ""}`}>
-              <RankCircle rank={r.rank} owner={owner} />
+              <RankCircle rank={rankText(r)} owner={owner} />
               <span class="grow">
                 {onOpen ? (
                   <button
@@ -278,7 +313,7 @@ function Breakdown({ row, breakdown }: { row: StandingDto; breakdown: BreakdownD
 /** A row's land, "123 ha", and with landmarks held their bonus after it, "123 ha + 20" and a landmark icon. */
 function LandLine({ areaM2, bonusM2 }: { areaM2: number; bonusM2: number }) {
   const land = `${formatHa(areaM2)} ha`;
-  if (bonusM2 <= 0) return <span class="secondary small">{land}</span>;
+  if (bonusM2 <= 0) return <span class="secondary small">{formatHa(areaM2) === "0" ? "No land" : land}</span>;
   const bonus = Math.round(bonusM2 / 10_000);
   return (
     <span class="secondary small" aria-label={`${land} plus ${bonus} ha from landmarks`}>

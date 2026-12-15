@@ -28,6 +28,11 @@ const ui = [
   "skip_previous",
   "skip_next",
   "chevron_end",
+  "chevron_down",
+  "clock",
+  "lock",
+  "hourglass",
+  "crown",
 ];
 
 function attr(tag, name) {

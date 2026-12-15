@@ -4,7 +4,15 @@ import {
   chipInitials,
   formatDay,
   formatDuration,
+  deleteRunText,
+  deletionLine,
+  formatFinalDay,
+  formatFinalMoment,
   formatHa,
+  formatTimeLeft,
+  hasPoints,
+  rankText,
+  runSourceLine,
   formatKm,
   formatPoints,
   formatPointsCompact,
@@ -35,7 +43,21 @@ describe("numbers", () => {
     expect(formatHa(99_999)).toBe("10.00");
     expect(formatHa(124_000)).toBe("12.4");
     expect(formatHa(1_860_000)).toBe("186");
-    expect(formatHa(0)).toBe("0.00");
+    // Thousands grouped as the points are; no land is a plain 0
+    expect(formatHa(10_030_000)).toBe("1,003");
+    expect(formatHa(0)).toBe("0");
+    expect(formatHa(40)).toBe("0");
+    expect(formatHa(60)).toBe("0.01");
+  });
+
+  it("shows no points as 0 and no rank for them", () => {
+    expect(formatPoints(0)).toBe("0");
+    expect(formatRowPoints({ points: 0, shownTenths: 0 })).toBe("0");
+    expect(formatRowPoints({ points: 0 })).toBe("0");
+    expect(rankText({ rank: 4, points: 0, shownTenths: 0 })).toBe("–");
+    expect(rankText({ rank: 4, points: 0 })).toBe("–");
+    expect(rankText({ rank: 3, points: 0, shownTenths: 4 })).toBe("3");
+    expect(hasPoints({ points: 0, shownTenths: 4 })).toBe(true);
   });
 
   it("shows one decimal below 10 points", () => {
@@ -55,7 +77,10 @@ describe("numbers", () => {
     expect(formatWholePoints(7.9)).toBe("7");
     expect(formatWholePoints(1284)).toBe("1,284");
     expect(formatPointsCompact(9_999)).toBe("9,999");
-    expect(formatPointsCompact(12_345)).toBe("12.3k");
+    // In full up to 99,999, so the strip keeps one precision
+    expect(formatPointsCompact(22_562)).toBe("22,562");
+    expect(formatPointsCompact(99_999)).toBe("99,999");
+    expect(formatPointsCompact(123_456)).toBe("123.4k");
     expect(formatPointsCompact(2_345_678)).toBe("2.3M");
   });
 
@@ -70,16 +95,37 @@ describe("dates", () => {
   // Sun, Dec 6, 2026, 21:47 in Berlin (UTC+1)
   const at = Date.UTC(2026, 11, 6, 20, 47);
 
-  it("writes moments short, with the year only outside this one", () => {
+  it("writes moments short, with the year only more than about eleven months away", () => {
     expect(formatRunTime(at, at, BERLIN)).toBe("Dec 6, 21:47");
-    expect(formatRunTime(at, Date.UTC(2027, 0, 2), BERLIN)).toBe("Dec 6, 2026, 21:47");
+    // A few weeks into the next year: still without it
+    expect(formatRunTime(at, Date.UTC(2027, 0, 20), BERLIN)).toBe("Dec 6, 21:47");
+    expect(formatRunTime(at, Date.UTC(2027, 11, 1), BERLIN)).toBe("Dec 6, 2026, 21:47");
     expect(formatRunTime(Date.UTC(2026, 6, 1, 0, 5), at, BERLIN)).toBe("Jul 1, 02:05");
     expect(formatRunTime(at, at, "UTC")).toBe("Dec 6, 20:47");
   });
 
   it("writes days for lists", () => {
     expect(formatShortDay(at, at, BERLIN)).toBe("Dec 6");
-    expect(formatShortDay(at, Date.UTC(2027, 0, 2), BERLIN)).toBe("Dec 6, 2026");
+    expect(formatShortDay(at, Date.UTC(2027, 0, 2), BERLIN)).toBe("Dec 6");
+    expect(formatShortDay(at, Date.UTC(2028, 0, 2), BERLIN)).toBe("Dec 6, 2026");
+  });
+
+  it("says when a season is final as people say midnight, in German time", () => {
+    // Sun, Jan 3, 2027, 00:00 in Berlin (winter, UTC+1)
+    expect(formatFinalMoment(Date.UTC(2027, 0, 2, 23))).toBe("Sat night, midnight");
+    // Mon, Aug 3, 2026, 00:00 in Berlin (summer, UTC+2): the same words whatever the offset
+    expect(formatFinalMoment(Date.UTC(2026, 7, 2, 22))).toBe("Sun night, midnight");
+    expect(formatFinalMoment(Date.UTC(2027, 0, 2, 23, 30))).toBe("Sun, Jan 3, 00:30");
+  });
+
+  it("says how long is left", () => {
+    expect(formatTimeLeft(at + 33 * 3_600_000, at)).toBe("33 h");
+    expect(formatTimeLeft(at + 33 * 3_600_000, at, true)).toBe("33 hours");
+    expect(formatTimeLeft(at + 3_600_000, at, true)).toBe("1 hour");
+    expect(formatTimeLeft(at + 45 * 60_000 - 1, at)).toBe("45 min");
+    expect(formatTimeLeft(at + 60_000, at, true)).toBe("1 minute");
+    expect(formatTimeLeft(at, at)).toBe("1 min");
+    expect(formatFinalDay(Date.UTC(2027, 0, 2, 23), Date.UTC(2027, 0, 20))).toBe("Jan 3");
   });
 
   it("writes days for headers", () => {
@@ -172,5 +218,40 @@ describe("where a run came from", () => {
     expect(runSourceText(true, "strava")).toBe("Imported");
     expect(runSourceText(false)).toBe("Recorded");
     expect(runSourceText(undefined)).toBe("Recorded");
+  });
+
+  it("says in a run's detail where it came from and when it was uploaded", () => {
+    const up = Date.UTC(2027, 0, 19, 8, 12);
+    expect(runSourceLine(true, undefined, up, up)).toMatch(/^Imported · uploaded Jan 19, \d\d:12$/);
+    expect(runSourceLine(false, undefined, undefined)).toBe("Recorded on a phone");
+    expect(runSourceLine(true, "polar", undefined)).toBe("From Polar");
+    expect(runSourceLine(true, "garmin", undefined)).toBe("From Garmin");
+  });
+});
+
+describe("deleting a run", () => {
+  // Jan 19, 2027, 09:12 in Berlin
+  const up = Date.UTC(2027, 0, 19, 8, 12);
+
+  it("says until when it can be deleted, or why not", () => {
+    expect(deletionLine(up, undefined, up + 3_600_000)).toMatch(/^Can be deleted until Jan 26, \d\d:12\.$/);
+    // Uploaded on Dec 31: December is final before its 7 days are over
+    const dec31 = Date.UTC(2026, 11, 31, 9);
+    expect(deletionLine(dec31, undefined, dec31 + 3_600_000)).toBe("Can be deleted until Sat night, midnight.");
+    expect(deletionLine(dec31, undefined, Date.UTC(2027, 0, 3))).toBe("Can no longer be deleted: December is final.");
+    expect(deletionLine(up, undefined, up + 8 * 86_400_000)).toBe(
+      "Can no longer be deleted: it was uploaded more than 7 days ago.",
+    );
+    expect(deletionLine(undefined, undefined, up)).toBeNull();
+  });
+
+  it("asks with what deleting does to this run", () => {
+    expect(deleteRunText(202_000, false, false)).toBe(
+      "Its 20.2 ha go back to whoever held them before, and everyone's points are counted again as if the run never happened. This can't be undone.",
+    );
+    expect(deleteRunText(202_000, true, true)).toBe(
+      "Its 20.2 ha go back to whoever held them before, and everyone's points are counted again as if the run never happened. A loop closed by hand goes too. The same file only comes back if you import it again by hand. This can't be undone.",
+    );
+    expect(deleteRunText(0, false, true)).toBe("It goes as if it never happened. This can't be undone.");
   });
 });

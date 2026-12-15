@@ -22,7 +22,7 @@ export function MyRuns({
   const runs = [...(data?.runs ?? [])].sort((a, b) => b.startedAtMs - a.startedAtMs);
   return (
     <Screen title="My runs" onBack={onBack}>
-      <p class="secondary">Open a run to see it on the map, or to delete it.</p>
+      <p class="secondary">Open a run to see it on the map.</p>
       <p class="secondary small">Runs without a loop are only on the device that recorded them.</p>
       {!data ? (
         <p class="secondary">{error ? "Your runs could not be loaded." : "Loading…"}</p>

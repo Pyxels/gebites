@@ -3,18 +3,34 @@
 import { paths } from "../api";
 import { Icon, OwnerBadge } from "../components";
 import {
-  formatDayTime,
+  FINAL_AFTER_MS,
+  formatFinalDay,
   formatHa,
   formatMonth,
   formatPoints,
   formatShortDay,
   nextSeason,
-  ordinal,
   parseSeason,
+  seasonEndMs,
   seasonOf,
 } from "../format";
 import type { Owner, Owners } from "../owners";
-import { agingLine, monthAge, monthStartText, recapParts, winnerLine } from "../recap";
+import {
+  agingLine,
+  agingShowable,
+  biggestLabel,
+  isNewcomerStart,
+  MONTH_START_NEWCOMER,
+  monthStartFinal,
+  monthStartText,
+  podiumColumns,
+  recapHeadline,
+  recapInvite,
+  recapParts,
+  runsLabel,
+  tenthsOf,
+  winnerLine,
+} from "../recap";
 import type { AgingStepDto, MonthStartDto, RecapDto, StandingDto } from "../types";
 import { useView } from "../view";
 
@@ -24,9 +40,7 @@ function ownerOf(owners: Owners, row: StandingDto): Owner {
   return o.isMe || o.name !== "?" ? o : { ...o, name: row.name };
 }
 
-const tenthsOf = (row: StandingDto) => row.shownTenths ?? Math.floor(row.points) * 10;
-
-/** The recap of [season] ("2026-11"): podium, where my points came from or who won, and what ages next. */
+/** The recap of [season] ("2026-11"): who I am in it (or that the month now is open), podium, my points, what ages next. */
 export function Recap({
   season,
   owners,
@@ -35,6 +49,8 @@ export function Recap({
   onOpenStandings,
   onShowMyLand,
   onImport,
+  onShowAging,
+  onHowItWorks,
 }: {
   season: string;
   owners: Owners;
@@ -43,53 +59,45 @@ export function Recap({
   onOpenStandings: (season: string) => void;
   onShowMyLand: () => void;
   onImport: () => void;
+  /** The aging note tapped: the recap closes and the map shows that land. */
+  onShowAging: (step: AgingStepDto) => void;
+  onHowItWorks: () => void;
 }) {
   const { data, error } = useView<RecapDto>(paths.recap(season), version);
   const s = parseSeason(season);
   const month = s ? formatMonth(s) : season;
   const now = Date.now();
+  const finalSince = s ? ` since ${formatFinalDay(seasonEndMs(s) + FINAL_AFTER_MS, now)}` : "";
   return (
     <div class="screen recap">
       <header class="recap-header">
         <div class="grow">
-          <span class="secondary small recap-kicker">Season recap · final</span>
+          <span class="secondary small recap-kicker">Season recap · final{finalSince}</span>
           <h1>{s ? `${month} ${s.year}` : season}</h1>
         </div>
-        <button class="icon-button" onClick={onClose} aria-label="Close">
+        <button class="icon-button recap-close" onClick={onClose} aria-label="Close">
           <Icon name="close" size={24} />
         </button>
       </header>
       <main class="screen-body">
         {data ? (
           <>
-            {data.podium.length ? (
-              <Podium rows={data.podium} owners={owners} />
+            {data.mine ? (
+              <MyResult recap={data} mine={data.mine} owners={owners} month={month} />
             ) : (
-              <p class="secondary">Nobody scored in {month}.</p>
+              <Invite recap={data} owners={owners} month={month} now={now} onHowItWorks={onHowItWorks} />
             )}
+            {data.podium.length ? <Podium rows={data.podium} owners={owners} /> : null}
             {data.mine ? <MyPoints recap={data} mine={data.mine} owners={owners} now={now} /> : null}
-            {!data.mine ? (
-              <section class="card recap-invite">
-                {data.podium[0] ? (
-                  <h2>
-                    {winnerLine(
-                      ownerOf(owners, data.podium[0]).name,
-                      ownerOf(owners, data.podium[0]).isMe,
-                      data.season,
-                      tenthsOf(data.podium[0]),
-                    )}
-                  </h2>
-                ) : null}
-                <p>
-                  <strong>{monthAge(now)}.</strong>{" "}
-                  <span class="secondary">One closed loop puts you on the board.</span>
-                </p>
-              </section>
+            {data.nextAging ? (
+              <div class="recap-next">
+                <span class="secondary small recap-next-label">Next for your land</span>
+                <AgingNote step={data.nextAging} now={now} onShow={onShowAging} />
+              </div>
             ) : null}
-            {data.nextAging ? <AgingNote step={data.nextAging} now={now} /> : null}
             <div class="recap-actions">
               <button class="secondary-button" onClick={() => onOpenStandings(data.season)}>
-                {month} standings
+                Standings
               </button>
               {data.mine ? (
                 <button class="primary-button" onClick={onShowMyLand}>
@@ -114,21 +122,83 @@ export function Recap({
   );
 }
 
-/** The top three, the first in the middle and highest; ties as the standings rank them. */
+/** The first line about me: "You won December" with the lead, "You finished 4th of 6" with the gap. */
+function MyResult({
+  recap,
+  mine,
+  owners,
+  month,
+}: {
+  recap: RecapDto;
+  mine: StandingDto;
+  owners: Owners;
+  month: string;
+}) {
+  const line = recapHeadline(mine, recap.podium, recap.scorers ?? 0, month, (r) => ownerOf(owners, r).name);
+  return (
+    <section class="recap-result">
+      <h2 class="recap-headline">{line.title}</h2>
+      {line.sub ? <p class="recap-sub">{line.sub}</p> : null}
+    </section>
+  );
+}
+
+/** For a player who did not score: the month now is wide open, and who won the one looked back on. */
+function Invite({
+  recap,
+  owners,
+  month,
+  now,
+  onHowItWorks,
+}: {
+  recap: RecapDto;
+  owners: Owners;
+  month: string;
+  now: number;
+  onHowItWorks: () => void;
+}) {
+  const invite = recapInvite(now);
+  const winner = recap.podium[0];
+  return (
+    <section class="recap-result">
+      <h2 class="recap-headline">{invite.title}</h2>
+      <p class="recap-invite-body">{invite.body}</p>
+      <p class="secondary small">
+        {winner
+          ? `${winnerLine(ownerOf(owners, winner).name, ownerOf(owners, winner).isMe, recap.season, tenthsOf(winner))}.`
+          : `Nobody scored in ${month}.`}
+      </p>
+      <button class="link small recap-howto" onClick={onHowItWorks}>
+        How it works
+      </button>
+    </section>
+  );
+}
+
+/** The top three in three columns, the first in the middle; steps by rank (ties stand equally high), a crown on first. */
 function Podium({ rows, owners }: { rows: StandingDto[]; owners: Owners }) {
-  // Second, first, third from left to right
-  const order = rows.length === 3 ? [rows[1]!, rows[0]!, rows[2]!] : rows.length === 2 ? [rows[1]!, rows[0]!] : rows;
   return (
     <section class="card podium" aria-label="Top three">
-      {order.map((r) => {
+      {podiumColumns(rows).map((place, i) => {
+        if (!place) return <div key={`empty-${i}`} class="podium-place" />;
+        const r = place.row;
         const owner = ownerOf(owners, r);
-        const place = rows.indexOf(r);
+        const first = r.rank === 1;
         return (
-          <div key={r.playerId} class={`podium-place podium-${place + 1}`}>
-            <OwnerBadge owner={owner} size={place === 0 ? 48 : 40} />
+          <div key={r.playerId} class={`podium-place${first ? " podium-first" : ""}`}>
+            {first ? (
+              <span class="podium-crown">
+                <Icon name="crown" size={22} color={owner.color.base} />
+              </span>
+            ) : null}
+            <OwnerBadge owner={owner} size={first ? 48 : 40} />
             <span class="podium-name">{owner.name}</span>
             <span class="podium-points">{formatPoints(tenthsOf(r))}</span>
-            <span class="podium-step" style={{ background: owner.color.pastel }} aria-label={`Rank ${r.rank}`}>
+            <span
+              class="podium-step"
+              style={{ background: owner.color.pastel, height: `${place.step}px` }}
+              aria-label={`Rank ${r.rank}`}
+            >
               {r.rank}
             </span>
           </div>
@@ -138,7 +208,7 @@ function Podium({ rows, owners }: { rows: StandingDto[]; owners: Owners }) {
   );
 }
 
-/** "Where your 22,562 came from": the bar and its chips, then my land, runs and the season's biggest loop. */
+/** "Where your 22,562 came from": the bar and its chips, then my runs, the season's biggest loop and my land. */
 function MyPoints({ recap, mine, owners, now }: { recap: RecapDto; mine: StandingDto; owners: Owners; now: number }) {
   const tenths = tenthsOf(mine);
   const split = mine.breakdown ? recapParts(mine.breakdown, tenths) : null;
@@ -146,6 +216,7 @@ function MyPoints({ recap, mine, owners, now }: { recap: RecapDto; mine: Standin
   const biggest = recap.biggest;
   const runs = recap.runsClaimed ?? 0;
   const biggestBy = biggest ? owners.resolve(biggest.playerId) : null;
+  const myColor = owners.resolve(mine.playerId).color.base;
   return (
     <>
       <section class="card">
@@ -156,7 +227,11 @@ function MyPoints({ recap, mine, owners, now }: { recap: RecapDto; mine: Standin
               {split.parts
                 .filter((p) => p.tenths > 0)
                 .map((p) => (
-                  <span key={p.kind} class={`recap-bar-${p.kind}`} style={{ flexGrow: p.tenths }} />
+                  <span
+                    key={p.kind}
+                    class={`recap-bar-${p.kind}`}
+                    style={{ flexGrow: p.tenths, ...(p.kind === "land" ? { background: myColor } : {}) }}
+                  />
                 ))}
             </div>
             <div class="effects">
@@ -172,83 +247,125 @@ function MyPoints({ recap, mine, owners, now }: { recap: RecapDto; mine: Standin
       </section>
       <div class="recap-tiles">
         <div class="card recap-tile">
-          <strong>{formatHa(mine.areaM2)} ha</strong>
-          <span class="secondary small">land at month end</span>
-        </div>
-        <div class="card recap-tile">
           <strong>{runs}</strong>
-          <span class="secondary small">{runs === 1 ? "run that claimed" : "runs that claimed"}</span>
+          <span class="secondary small">{runsLabel(runs)}</span>
         </div>
         {biggest && biggestBy ? (
           <div class="card recap-tile">
             <strong>{formatHa(biggest.m2)} ha</strong>
             <span class="secondary small">
-              biggest loop · {biggestBy.name}, {formatShortDay(biggest.acceptedAtMs, now)}
+              {biggestLabel(biggestBy.name, biggestBy.isMe, formatShortDay(biggest.acceptedAtMs, now))}
             </span>
           </div>
         ) : null}
+        <div class="card recap-tile">
+          <strong>{formatHa(mine.areaM2)} ha</strong>
+          <span class="secondary small">land at month end</span>
+        </div>
       </div>
     </>
   );
 }
 
-/** The next aging step of my land, in the aging amber. */
-function AgingNote({ step, now }: { step: AgingStepDto; now: number }) {
+/**
+ * The next aging step of my land, in the aging amber; with its shape known a button that shows that land on the map
+ * ([onShow]).
+ */
+function AgingNote({
+  step,
+  now,
+  onShow,
+  compact = false,
+}: {
+  step: AgingStepDto;
+  now: number;
+  onShow: (step: AgingStepDto) => void;
+  compact?: boolean;
+}) {
   const line = agingLine(step, now);
+  const text = (
+    <>
+      {compact ? <Icon name="hourglass" size={16} /> : null}
+      <span>
+        <strong>{line.lead}</strong> {line.rest}
+      </span>
+    </>
+  );
+  if (!agingShowable(step)) return <p class={`recap-aging${compact ? " aging-compact" : ""}`}>{text}</p>;
   return (
-    <p class="recap-aging">
-      <strong>{line.lead}</strong> {line.rest}
-    </p>
+    <button class={`recap-aging aging-button${compact ? " aging-compact" : ""}`} onClick={() => onShow(step)}>
+      {text}
+      <span class="aging-show">
+        Show on map <Icon name="chevron_end" size={16} />
+      </span>
+    </button>
   );
 }
 
 /**
- * The new month's card on the map while last month is provisional, once: points start again, when last month locks
- * and my place in it so far, and what of my land ages next. Got it puts it away; the standings open last month.
+ * The new month's card on the map while last month is provisional, once: a new season starts at 0 points, when last
+ * month is final and my place in it so far, and what of my land ages next (tapped: shown on the map). Got it puts it
+ * away; the standings open last month and leave the card. A player with no land and no points last month gets one
+ * card on how to start instead.
  */
 export function MonthStartCard({
   start,
   holdsLand,
   onDone,
   onOpenStandings,
+  onShowAging,
+  onHowItWorks,
 }: {
   start: MonthStartDto;
   /** I hold land now: the card tells that it stays mine. */
   holdsLand: boolean;
   onDone: () => void;
   onOpenStandings: (season: string) => void;
+  onShowAging: (step: AgingStepDto) => void;
+  onHowItWorks: () => void;
 }) {
   const s = parseSeason(start.season);
   const last = s ? formatMonth(s) : start.season;
   const now = Date.now();
   const current = formatMonth(nextSeason(s ?? seasonOf(now)));
-  const mine = start.mine;
-  const aging = start.nextAging ? agingLine(start.nextAging, now) : null;
-  return (
-    <div class="notices">
-      <div class="card notice-card" role="group" aria-label={`${current} has begun`}>
-        <strong>{current} has begun</strong>
-        <p>{monthStartText(current, holdsLand)}</p>
-        <p class="secondary small">
-          <strong class="ink">
-            {last} locks {formatDayTime(start.finalAtMs)}.
-          </strong>{" "}
-          Until then deleted runs and joins can still change it.
-          {mine ? ` You are ${ordinal(mine.rank)} with ${formatPoints(tenthsOf(mine))}.` : ""}
-        </p>
-        {aging ? (
-          <p class="secondary small">
-            <strong class="ink">{aging.lead}</strong> {aging.rest}
-          </p>
-        ) : null}
+  const title = `${current} has begun`;
+  if (isNewcomerStart(start, holdsLand)) {
+    return (
+      <div class="card notice-card month-card" role="group" aria-label={title}>
+        <strong class="month-card-title">{title}</strong>
+        <p class="month-card-lead">{MONTH_START_NEWCOMER}</p>
         <div class="card-actions">
+          <button class="text-button" onClick={onHowItWorks}>
+            How it works
+          </button>
           <button class="text-button" onClick={onDone}>
             Got it
           </button>
-          <button class="text-button" onClick={() => onOpenStandings(start.season)}>
-            {last} standings
-          </button>
         </div>
+      </div>
+    );
+  }
+  const mine = start.mine;
+  const final = monthStartFinal(last, start.finalAtMs, now, mine ? { rank: mine.rank, tenths: tenthsOf(mine) } : null);
+  return (
+    <div class="card notice-card month-card" role="group" aria-label={title}>
+      <strong class="month-card-title">{title}</strong>
+      <p class="month-card-lead">{monthStartText(current, holdsLand)}</p>
+      <p class="month-card-detail small">
+        <Icon name="lock" size={16} />
+        <span>
+          <strong class="ink">{final.lead}</strong>
+          {final.mine ? <span class="ink"> {final.mine}</span> : null} <span class="secondary">{final.rest}</span>
+        </span>
+      </p>
+      {start.nextAging ? <AgingNote step={start.nextAging} now={now} onShow={onShowAging} compact /> : null}
+      <div class="card-actions">
+        <button class="text-button" onClick={onDone}>
+          Got it
+        </button>
+        <button class="text-button" onClick={() => onOpenStandings(start.season)}>
+          {last} standings
+        </button>
       </div>
     </div>
   );

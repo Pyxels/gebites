@@ -2,7 +2,21 @@ import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { api, cachedView, paths } from "../api";
 import { Icon, LandmarkBadge, RankCircle } from "../components";
 import { useEscape } from "../keys";
-import { formatHa, formatPointsCompact, formatRowPoints, formatRunTime, joinNames } from "../format";
+import {
+  FINAL_AFTER_MS,
+  formatHa,
+  formatMonth,
+  formatPointsCompact,
+  formatRowPoints,
+  formatRunTime,
+  joinNames,
+  previousSeason,
+  rankText,
+  seasonEndMs,
+  seasonKey,
+  seasonOf,
+} from "../format";
+import { provisionalPill } from "../recap";
 import { myPending, needsMyVote, pickRefusal, tooManyText, LANDMARK_HA, MAX_PENDING } from "../landmarks";
 import { PANEL_WIDTH } from "../layout";
 import { shouldAsk, type Push } from "../push";
@@ -22,6 +36,7 @@ import {
 } from "../map/features";
 import { playerColor } from "../palette";
 import type {
+  AgingStepDto,
   HistoryFrameDto,
   JoinRequestDto,
   LonLat,
@@ -49,7 +64,12 @@ export type MapIntent =
   | { kind: "pick" }
   /** A leaderboard row: that player's view. */
   | { kind: "player"; id: string }
+  /** The next aging step of my land (from the recap or the new month's card): framed and outlined for a moment. */
+  | { kind: "aging"; step: AgingStepDto }
   | null;
+
+/** The land that ages next stays outlined this long when shown from the recap or the new month's card. */
+const AGING_OUTLINE_MS = 3_000;
 
 type Card =
   /** The story of the land at [at]; in history up to claim [seq]. */
@@ -85,6 +105,8 @@ export function MapScreen({
   monthStart = null,
   onMonthStartDone = () => {},
   onOpenSeason = () => {},
+  onShowAging = () => {},
+  onHowItWorks = () => {},
 }: {
   world: World;
   visible: boolean;
@@ -107,8 +129,12 @@ export function MapScreen({
   monthStart?: MonthStartDto | null;
   /** Got it on the new month's card. */
   onMonthStartDone?: () => void;
-  /** Last month's standings, from the new month's card. */
+  /** Last month's standings, from the new month's card or the provisional pill. */
   onOpenSeason?: (season: string) => void;
+  /** The aging note on the new month's card tapped: the card is put away and the land shown. */
+  onShowAging?: (step: AgingStepDto) => void;
+  /** "How it works", from the season pill and the newcomer's card. */
+  onHowItWorks?: () => void;
 }) {
   const container = useRef<HTMLDivElement>(null);
   const cardArea = useRef<HTMLDivElement>(null);
@@ -277,6 +303,26 @@ export function MapScreen({
     } else if (intent.kind === "player") {
       setHistory(false);
       setCard({ kind: "player", id: intent.id, selected: null });
+    } else if (intent.kind === "aging") {
+      setHistory(false);
+      setCard(null);
+      const b = intent.step.bounds;
+      const polygons = intent.step.polygons ?? [];
+      if (b && b.length === 4) {
+        void board.current?.fit(
+          [
+            [b[0]!, b[1]!],
+            [b[2]!, b[3]!],
+          ],
+          INSETS,
+        );
+      }
+      if (polygons.length)
+        void board.current?.flashReached(
+          polygons,
+          playerColor(owners.resolve(me.id).colorIndex).base,
+          AGING_OUTLINE_MS,
+        );
     } else {
       const l = landmarks.find((x) => x.id === intent.id);
       if (l) {
@@ -328,6 +374,9 @@ export function MapScreen({
   const votes = needsMyVote(landmarks, me.id).length;
   const refusal = picking && center ? pickRefusal(center, landmarks, me.id) : null;
   const stripRows = history ? (frame?.standings ?? []) : (standings?.rows ?? []);
+  const season = seasonOf(nowMs);
+  const last = previousSeason(season);
+  const lastProvisional = nowMs < seasonEndMs(last) + FINAL_AFTER_MS;
   const incoming = world.joinRequests.filter(
     (r) => r.status === "open" && r.toPlayerId === me.id && nowMs < r.expiresAtMs,
   );
@@ -379,6 +428,22 @@ export function MapScreen({
               />
               <div class="pill-row">
                 <button
+                  class="pill season-pill"
+                  onClick={onHowItWorks}
+                  aria-label={`${formatMonth(season)} season. How it works`}
+                >
+                  {formatMonth(season)} season{" "}
+                  <span class="pill-help" aria-hidden="true">
+                    ?
+                  </span>
+                </button>
+                {lastProvisional && !history ? (
+                  <button class="pill season-pill" onClick={() => onOpenSeason(seasonKey(last))}>
+                    <Icon name="clock" size={15} />
+                    {provisionalPill(last, nowMs)}
+                  </button>
+                ) : null}
+                <button
                   class={`pill history-pill${history ? " history-pill-on" : ""}`}
                   aria-pressed={history}
                   disabled={!history && !(view && view.lastSeq > 0)}
@@ -395,6 +460,17 @@ export function MapScreen({
                 <button class="pill sync-chip" onClick={() => void world.refresh()} aria-label="Sync now">
                   Sync failed · retrying
                 </button>
+              ) : null}
+              {/* The new month's card, under the strip as on the phone; join requests come first */}
+              {!card && !history && !incoming.length && monthStart ? (
+                <MonthStartCard
+                  start={monthStart}
+                  holdsLand={(render?.myAreaM2 ?? 0) > 0}
+                  onDone={onMonthStartDone}
+                  onOpenStandings={onOpenSeason}
+                  onShowAging={onShowAging}
+                  onHowItWorks={onHowItWorks}
+                />
               ) : null}
             </div>
             {history ? (
@@ -444,14 +520,7 @@ export function MapScreen({
               <>
                 {incoming.length ? (
                   <JoinNotices requests={incoming} world={world} toast={toast} />
-                ) : monthStart ? (
-                  <MonthStartCard
-                    start={monthStart}
-                    holdsLand={(render?.myAreaM2 ?? 0) > 0}
-                    onDone={onMonthStartDone}
-                    onOpenStandings={onOpenSeason}
-                  />
-                ) : mayAskPush && shouldAsk(push.state, pushAsked, (render?.myAreaM2 ?? 0) > 0) ? (
+                ) : monthStart ? null : mayAskPush && shouldAsk(push.state, pushAsked, (render?.myAreaM2 ?? 0) > 0) ? (
                   <PushAsk
                     push={push}
                     onAnswered={(text) => {
@@ -630,9 +699,9 @@ function StandingsStrip({
             class={`strip-card${owner.isMe ? " strip-me" : ""}`}
             style={owner.isMe ? { borderColor: owner.color.base } : undefined}
             onClick={onOpen}
-            aria-label={`${named.name}, rank ${row.rank}, ${row.points} points. Open standings`}
+            aria-label={`${named.name}, ${rankText(row) === "–" ? "no rank" : `rank ${row.rank}`}, ${formatRowPoints(row)} points. Open standings`}
           >
-            <RankCircle rank={row.rank} owner={named} />
+            <RankCircle rank={rankText(row)} owner={named} />
             <span class="strip-text">
               <span class="strip-name">{named.name}</span>
               <span class="strip-points">
@@ -671,10 +740,16 @@ function BottomBar({
         </button>
       </div>
       <div class="bottom-row">
-        <div class="land-card">
-          <strong>{formatHa(myAreaM2)} ha</strong>
-          <span>your land</span>
-        </div>
+        {formatHa(myAreaM2) === "0" ? (
+          <div class="land-card">
+            <span class="land-none">No land yet</span>
+          </div>
+        ) : (
+          <div class="land-card">
+            <strong>{formatHa(myAreaM2)} ha</strong>
+            <span>your land</span>
+          </div>
+        )}
         <button class="round-button" onClick={onOpenImport}>
           <Icon name="import" size={30} />
           <span>Import</span>

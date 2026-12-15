@@ -9,12 +9,16 @@ export const DECIMAL_POINTS_BELOW = 10;
 
 const fixed = (v: number, digits: number) => v.toFixed(digits);
 
-/** Hectares: two decimals below 10 ha ("0.42"), one below 100 ("12.4"), none above ("186"). */
+/**
+ * Hectares: two decimals below 10 ha ("0.42"), one below 100 ("12.4"), none above with thousands separators ("1,003");
+ * none at all ("0") for no land.
+ */
 export function formatHa(m2: number): string {
   const ha = m2 / M2_PER_HA;
+  if (ha < 0.005) return "0";
   if (ha < 10) return fixed(ha, 2);
   if (ha < 100) return fixed(ha, 1);
-  return fixed(ha, 0);
+  return Math.round(ha).toLocaleString("en-US");
 }
 
 /** Kilometres with two decimals, for example "3.27". */
@@ -34,10 +38,11 @@ export function formatDuration(ms: number): string {
 
 /**
  * Points from tenths (core's `shownTenths`): one decimal below 10 points ("0.3", "9.9"), else whole with thousands
- * separators ("1,284").
+ * separators ("1,284"); no points at all are "0".
  */
 export function formatPoints(tenths: number): string {
   const t = Math.floor(tenths);
+  if (t <= 0) return "0";
   if (t < DECIMAL_POINTS_BELOW * 10) return `${Math.floor(t / 10)}.${t % 10}`;
   return Math.floor(t / 10).toLocaleString("en-US");
 }
@@ -55,10 +60,20 @@ export function formatRowPoints(row: { points: number; shownTenths?: number }): 
   return row.shownTenths == null ? formatWholePoints(row.points) : formatPoints(row.shownTenths);
 }
 
-/** Whole points for the narrow strip: as [formatWholePoints] below 10,000, else floored to 0.1k ("12.3k") or 0.1M. */
+/** Whether a row has points as shown: a row without has no rank (rule 5), its badge shows a dash. */
+export function hasPoints(row: { points: number; shownTenths?: number }): boolean {
+  return (row.shownTenths ?? Math.floor(row.points) * 10) > 0;
+}
+
+/** A row's rank as its badge shows it: a dash for a row without points. */
+export function rankText(row: { rank: number; points: number; shownTenths?: number }): string {
+  return hasPoints(row) ? String(row.rank) : "–";
+}
+
+/** Whole points for the narrow strip: in full below 100,000 ("22,562"), else floored to 0.1k ("123.4k") or 0.1M. */
 export function formatPointsCompact(points: number): string {
   const p = Math.floor(points);
-  if (p < 10_000) return formatWholePoints(p);
+  if (p < 100_000) return formatWholePoints(p);
   const [unit, suffix] = p < 1_000_000 ? [1_000, "k"] : [1_000_000, "M"];
   const tenths = Math.floor(p / (unit / 10));
   return `${Math.floor(tenths / 10)}.${tenths % 10}${suffix}`;
@@ -125,18 +140,24 @@ function partsOf(ms: number, timeZone?: string): Parts {
 const pad2 = (n: number) => String(n).padStart(2, "0");
 const shortMonth = (m: number) => MONTHS[m - 1]!.slice(0, 3);
 
-/** A moment, for example "Dec 5, 18:30"; outside the year of [nowMs] "Dec 5, 2025, 18:30". */
-export function formatRunTime(ms: number, nowMs: number = Date.now(), timeZone?: string): string {
-  const at = partsOf(ms, timeZone);
-  const year = at.year === partsOf(nowMs, timeZone).year ? "" : `, ${at.year}`;
-  return `${shortMonth(at.month)} ${at.day}${year}, ${pad2(at.hour)}:${pad2(at.minute)}`;
+/** About eleven months: a moment closer than this to now goes without its year. */
+const YEARLESS_MS = 334 * 86_400_000;
+
+/** ", 2025" for a moment more than about eleven months from [nowMs] (before or after), else "". */
+function yearOf(ms: number, at: Parts, nowMs: number): string {
+  return Math.abs(ms - nowMs) < YEARLESS_MS ? "" : `, ${at.year}`;
 }
 
-/** A day in lists, for example "Dec 6"; outside the year of [nowMs] "Dec 6, 2025". */
+/** A moment, for example "Dec 5, 18:30"; more than about eleven months from [nowMs] "Dec 5, 2025, 18:30". */
+export function formatRunTime(ms: number, nowMs: number = Date.now(), timeZone?: string): string {
+  const at = partsOf(ms, timeZone);
+  return `${shortMonth(at.month)} ${at.day}${yearOf(ms, at, nowMs)}, ${pad2(at.hour)}:${pad2(at.minute)}`;
+}
+
+/** A day in lists, for example "Dec 6"; more than about eleven months from [nowMs] "Dec 6, 2025". */
 export function formatShortDay(ms: number, nowMs: number = Date.now(), timeZone?: string): string {
   const at = partsOf(ms, timeZone);
-  const year = at.year === partsOf(nowMs, timeZone).year ? "" : `, ${at.year}`;
-  return `${shortMonth(at.month)} ${at.day}${year}`;
+  return `${shortMonth(at.month)} ${at.day}${yearOf(ms, at, nowMs)}`;
 }
 
 /** A day for headers, for example "Sun, Dec 6, 2026". */
@@ -149,6 +170,33 @@ export function formatDay(ms: number, timeZone?: string): string {
 export function formatDayTime(ms: number, timeZone?: string): string {
   const at = partsOf(ms, timeZone);
   return `${at.weekday}, ${shortMonth(at.month)} ${at.day}, ${pad2(at.hour)}:${pad2(at.minute)}`;
+}
+
+/**
+ * When a season becomes final (a midnight in German time), as people say it: "Sat night, midnight" for Sun, Jan 3,
+ * 00:00; any other moment "Sun, Jan 3, 00:30". Always in Europe/Berlin, where the seasons are.
+ */
+export function formatFinalMoment(ms: number): string {
+  const at = partsOf(ms, BERLIN);
+  if (at.hour === 0 && at.minute === 0) return `${partsOf(ms - 12 * 3_600_000, BERLIN).weekday} night, midnight`;
+  return formatDayTime(ms, BERLIN);
+}
+
+/**
+ * Time left until [untilMs]: from an hour on in whole hours, rounded (at least 1), else in minutes rounded up (at least
+ * 1); short "33 h", "45 min" or long "33 hours", "1 minute".
+ */
+export function formatTimeLeft(untilMs: number, nowMs: number, long = false): string {
+  const left = Math.max(0, untilMs - nowMs);
+  const unit = (n: number, short: string, word: string) =>
+    long ? `${n} ${word}${n === 1 ? "" : "s"}` : `${n} ${short}`;
+  if (left >= 3_600_000) return unit(Math.max(1, Math.round(left / 3_600_000)), "h", "hour");
+  return unit(Math.max(1, Math.ceil(left / 60_000)), "min", "minute");
+}
+
+/** "Jan 3": the day (in German time) a season became final at [finalAtMs]. */
+export function formatFinalDay(finalAtMs: number, nowMs: number = Date.now()): string {
+  return formatShortDay(finalAtMs, nowMs, BERLIN);
 }
 
 /** "1st", "2nd", "3rd", "4th", "11th", "21st". */
@@ -438,11 +486,76 @@ export function breakdownLines(b: BreakdownTenths, rowTenths: number): Breakdown
 }
 
 /**
- * Where a run of mine came from, as My runs and its detail say it: "Imported from Polar" or "Imported from Garmin"
- * for a run the server fetched ([source]), else "Imported" or "Recorded".
+ * Where a run of mine came from, as My runs says it: "Imported from Polar" or "Imported from Garmin" for a run the
+ * server fetched ([source]), else "Imported" or "Recorded".
  */
 export function runSourceText(imported: boolean | undefined, source?: string): string {
   if (source === "polar") return "Imported from Polar";
   if (source === "garmin") return "Imported from Garmin";
   return imported ? "Imported" : "Recorded";
+}
+
+/**
+ * Where a run of mine came from and when it was uploaded, as its detail says it in grey: "Recorded on a phone ·
+ * uploaded Jan 19, 09:12", "Imported · …", "From Garmin · …", "From Polar · …".
+ */
+export function runSourceLine(
+  imported: boolean | undefined,
+  source: string | undefined,
+  acceptedAtMs: number | undefined,
+  nowMs: number = Date.now(),
+): string {
+  const from =
+    source === "polar"
+      ? "From Polar"
+      : source === "garmin"
+        ? "From Garmin"
+        : imported
+          ? "Imported"
+          : "Recorded on a phone";
+  return acceptedAtMs == null ? from : `${from} · uploaded ${formatRunTime(acceptedAtMs, nowMs)}`;
+}
+
+/** How long a run's deletion stays open after the server took it (rule 15). */
+const DELETE_WINDOW_MS = 7 * DAY_MS;
+
+/**
+ * Whether and until when my run (taken at [acceptedAtMs]) can be deleted, as its detail says it: "Can be deleted until
+ * Jan 26, 09:12." (its 7 days), "Can be deleted until Sat night, midnight." (its month becomes final first), or why
+ * not any more. [deleteUntilMs] is the server's last moment (absent: worked out here). Null without [acceptedAtMs].
+ */
+export function deletionLine(
+  acceptedAtMs: number | undefined,
+  deleteUntilMs: number | undefined,
+  nowMs: number,
+): string | null {
+  if (acceptedAtMs == null) return null;
+  const season = seasonOf(acceptedAtMs);
+  const finalAtMs = seasonEndMs(season) + FINAL_AFTER_MS;
+  const byWindow = acceptedAtMs + DELETE_WINDOW_MS;
+  const until = deleteUntilMs ?? Math.min(byWindow, finalAtMs - 1);
+  if (nowMs < until) {
+    return finalAtMs <= byWindow
+      ? `Can be deleted until ${formatFinalMoment(finalAtMs)}.`
+      : `Can be deleted until ${formatRunTime(byWindow, nowMs)}.`;
+  }
+  return nowMs >= finalAtMs
+    ? `Can no longer be deleted: ${formatMonth(season)} is final.`
+    : "Can no longer be deleted: it was uploaded more than 7 days ago.";
+}
+
+/**
+ * What "Delete the run of Jan 19?" says: where its [landM2] goes, that a loop [closed] by hand goes too, that an
+ * [imported] file only comes back by hand, and that it cannot be undone.
+ */
+export function deleteRunText(landM2: number, closed: boolean, imported: boolean): string {
+  if (landM2 <= 0) return "It goes as if it never happened. This can't be undone.";
+  return [
+    `Its ${formatHa(landM2)} ha go back to whoever held them before, and everyone's points are counted again as if the run never happened.`,
+    closed ? "A loop closed by hand goes too." : null,
+    imported ? "The same file only comes back if you import it again by hand." : null,
+    "This can't be undone.",
+  ]
+    .filter(Boolean)
+    .join(" ");
 }

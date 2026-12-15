@@ -36,6 +36,11 @@ export class Owners {
     this.byId = new Map(players.map((p) => [p.id, p]));
   }
 
+  /** Every player known, with when they joined (when the server says). */
+  players(): PlayerDto[] {
+    return [...this.byId.values()];
+  }
+
   resolve(id: string): Owner {
     if (this.me && id === this.me.id) {
       const colorIndex = this.byId.get(id)?.colorIndex ?? this.me.colorIndex;

@@ -222,8 +222,11 @@ export class BoardMap {
     this.setData("player-close-line", lineFeatures(track?.closeLine ? [track.closeLine] : []));
   }
 
-  /** History: [polygons] (the claim reached) outlined in [color] for a moment; a newer one starts over. */
-  async flashReached(polygons: PolygonCoords[], color: string) {
+  /**
+   * [polygons] outlined in [color] for a moment ([holdMs], then faded out): the claim reached in history, or the land
+   * that ages next; a newer one starts over.
+   */
+  async flashReached(polygons: PolygonCoords[], color: string, holdMs: number = REACHED_HOLD_MS) {
     await this.ready;
     if (this.reachedTimer) clearTimeout(this.reachedTimer);
     cancelAnimationFrame(this.reachedFrame);
@@ -239,7 +242,7 @@ export class BoardMap {
         else this.setData("reached", EMPTY);
       };
       this.reachedFrame = requestAnimationFrame(step);
-    }, REACHED_HOLD_MS);
+    }, holdMs);
   }
 
   /** Ends an outline of [flashReached] at once. */

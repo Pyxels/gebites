@@ -96,7 +96,7 @@ export function Screen({
 }
 
 /** A rank in a circle of the player's colour. */
-export function RankCircle({ rank, owner }: { rank: number; owner: Owner }) {
+export function RankCircle({ rank, owner }: { rank: number | string; owner: Owner }) {
   return (
     <span class="rank" style={{ background: owner.color.base, color: owner.color.badgeText }}>
       {rank}
@@ -145,10 +145,14 @@ export function ColorChips({
 }
 
 /** A short message over the screen, gone after a few seconds. */
+/** Toasts that say something went through: they show a check mark. */
+const DONE_TOASTS: ReadonlySet<string> = new Set(["Run deleted"]);
+
 export function Toast({ text }: { text: string | null }) {
   if (!text) return null;
   return (
     <div class="toast" role="status">
+      {DONE_TOASTS.has(text) ? <Icon name="check" size={18} /> : null}
       {text}
     </div>
   );

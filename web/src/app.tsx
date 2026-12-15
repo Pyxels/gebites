@@ -342,6 +342,11 @@ function Game({
               home();
             }}
             onImport={() => setStack([MAP, { kind: "import" }])}
+            onShowAging={(step) => {
+              setIntent({ kind: "aging", step });
+              home();
+            }}
+            onHowItWorks={() => open("howto")}
           />
         );
       case "settings":
@@ -418,11 +423,14 @@ function Game({
           if (monthStart) saveMonthStartSeen(monthStart.season);
           setMonthStartSeen(monthStart?.season ?? null);
         }}
-        onOpenSeason={(season) => {
+        onOpenSeason={openStandings}
+        onShowAging={(step) => {
+          // Acted on: the card is put away, the land shown
           if (monthStart) saveMonthStartSeen(monthStart.season);
           setMonthStartSeen(monthStart?.season ?? null);
-          openStandings(season);
+          setIntent({ kind: "aging", step });
         }}
+        onHowItWorks={() => open("howto")}
         toast={toast}
         push={push}
         mayAskPush={!joinedNow || imported}
