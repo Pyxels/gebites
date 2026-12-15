@@ -1,5 +1,37 @@
 # Changelog
 
+## [0.12.0](https://github.com/Pyxels/gebites/compare/v0.11.0...v0.12.0) (2026-12-15)
+
+
+### ⚠ BREAKING CHANGES
+
+* **core:** replay gives different land, so apps before 0.12.0 cannot follow the server.
+* **core:** older apps count points without aging and bonuses, so the server now serves apps from 0.12.0 on.
+
+### Features
+
+* **api:** tell the stories of land, players, runs and the past for the web app ([532d3b7](https://github.com/Pyxels/gebites/commit/532d3b7f976e1171f45d55e97c5fceb185fb1ffb))
+* **app:** show aging and bonuses as colored chips and load a new phone's map at once ([4dc0aaa](https://github.com/Pyxels/gebites/commit/4dc0aaa3e31dc36230606c9ecc68326ccb654cc7))
+* **app:** show aging, bonuses and point breakdowns, keep Garmin keys in one place ([233e738](https://github.com/Pyxels/gebites/commit/233e73806450496779daeaf4e9297b4f14244416))
+* **core:** age land and pay group and steal bonuses ([29c9bbe](https://github.com/Pyxels/gebites/commit/29c9bbeefd2fe99f514411c5f2d3f871358a8bfe))
+* **core:** give thin GPS strips along a claim's edge to the claim ([d64244f](https://github.com/Pyxels/gebites/commit/d64244f75766d931525facbaa9477d45f5e11c57))
+* **core:** pay no steal bonus between partners and absorb the last GPS slivers ([30256e4](https://github.com/Pyxels/gebites/commit/30256e4713977346b0da274fbaaec2e210a0f192))
+* **core:** talk to Polar AccessLink ([5b4730f](https://github.com/Pyxels/gebites/commit/5b4730fd7cf015aa7c1e3b9f8af262f7d2c74b20))
+* **imports:** accept imports up to 7 days after the run ([f782f62](https://github.com/Pyxels/gebites/commit/f782f624352e0ea4db7c24321b111db4af3e9e1d))
+* **nix:** configure Polar on the server ([cb59bc2](https://github.com/Pyxels/gebites/commit/cb59bc27d3a95c27508ac2fccbe03672bec4d486))
+* **server:** fetch Garmin runs for players who hand the server their key ([a21b8a2](https://github.com/Pyxels/gebites/commit/a21b8a2bd0275e1fb468ad3655032a9ca087224d))
+* **server:** fetch Polar runs for players who connect their account ([6633f86](https://github.com/Pyxels/gebites/commit/6633f869b150bacd1a96ad7a0317ca548d87b956))
+* **web:** connect Polar and list its runs on the Import screen ([5060e6f](https://github.com/Pyxels/gebites/commit/5060e6fa81d91b9b279e4af55138bab3aed567c7))
+* **web:** let the server fetch Garmin runs for web players ([69f3df2](https://github.com/Pyxels/gebites/commit/69f3df2c98299ebcdd80180c59477eb68873ef3f))
+* **web:** show aging and bonuses as colored chips ([8a65c76](https://github.com/Pyxels/gebites/commit/8a65c76dd8de5fa009256f5aa22fbf07e34abece))
+* **web:** show aging, group and steal bonuses and where points come from ([37809bc](https://github.com/Pyxels/gebites/commit/37809bc26a9da350011376c938c50d73a753d280))
+* **web:** tell the stories of land, players and runs, and replay the past ([2b8cbef](https://github.com/Pyxels/gebites/commit/2b8cbeff5b5b6e72beb8ed12d1409beec5dca9cc))
+
+
+### Bug Fixes
+
+* **app:** keep the map readable at large font sizes and hide zeros while it loads ([afaf390](https://github.com/Pyxels/gebites/commit/afaf39049cd74d0b465ce2685aba45ecd93a5c8c))
+
 ## [0.11.0](https://github.com/Pyxels/gebites/compare/v0.10.0...v0.11.0) (2026-12-14)
 
 
