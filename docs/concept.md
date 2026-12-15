@@ -245,9 +245,13 @@ with its own leaderboard.
   good moment to start, and how land is claimed; "How it works" and Got it. No
   notification comes for it. Once last month is final its recap (below)
   opens once by itself over the map, for every player who was in that
-  month, whether they scored or not (remembered per season). A chip tells about the sync
-  when there is something to say (runs waiting, "Sync failed · retrying"); a
-  tap syncs now. "X took land from you" is tappable and moves the map to the land
+  month, whether they scored or not (remembered per season). The sync button sits
+  in the pills, always there; a tap syncs now, and a green check shows for
+  a moment once that sync went through. On its own it is a round sync icon
+  that spins while syncing; it has words only when there is something
+  to say: red with a warning while it fails ("Sync failed", or the runs
+  waiting), an hourglass with the count while runs wait ("2 runs waiting"), "Loading the map…" on a new
+  phone's first sync. "X took land from you" is tappable and moves the map to the land
   lost. The next aging step of my land, where the new month's card or the
   recap tells it, is tappable the same way: the map frames that land and
   outlines it for a few seconds, and a toast says the step ("115 ha → 75 % on
