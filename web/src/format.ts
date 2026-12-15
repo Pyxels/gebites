@@ -444,15 +444,15 @@ export interface Effect {
 }
 
 /**
- * Aging as a chip: "−25 % aged" (the land earns 75 %) with the next step, "−50 % from Feb 5"; at the floor of 10 %
- * no next step. Fresh land shows no chip, only its first step in grey ("−25 % from Feb 5"). Null when the server sends
+ * Aging as a chip: "−25 % aged" (the land earns 75 %) with the next step, "−50 % on Feb 5"; at the floor of 10 %
+ * no next step. Fresh land shows no chip, only its first step in grey ("−25 % on Feb 5"). Null when the server sends
  * no aging (an older one).
  */
 export function agingEffect(f: AgingFacts, nowMs: number = Date.now(), timeZone?: string): Effect | null {
   if (f.agingPercent == null) return null;
   const next =
     f.nextAgingPercent != null && f.nextAgingAtMs != null
-      ? `${MINUS}${100 - f.nextAgingPercent} % from ${formatShortDay(f.nextAgingAtMs, nowMs, timeZone)}`
+      ? `${MINUS}${100 - f.nextAgingPercent} % on ${formatShortDay(f.nextAgingAtMs, nowMs, timeZone)}`
       : undefined;
   if (f.agingPercent >= 100) return next ? { kind: "aging", detail: next } : null;
   const effect: Effect = { kind: "aging", text: `${MINUS}${100 - f.agingPercent} % aged` };

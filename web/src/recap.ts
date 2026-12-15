@@ -115,21 +115,19 @@ export function agingChip(step: AgingStepDto, nowMs: number, timeZone?: string):
 
 /**
  * The next aging step of my land as the recap and the new month's card say it: the first step "115 ha of your land
- * earn only 75 % from Jan 7." with "Run a loop around them again to keep full points.", a later one "… drop to 50 %
+ * drop to 75 % on Jan 7." with "Run a loop around them again to keep full points.", a later one "… drop to 50 %
  * on Feb 6." with "… to get back to full points."
  */
 export function agingLine(step: AgingStepDto, nowMs: number, timeZone?: string): { lead: string; rest: string } {
   const ha = formatHa(step.m2);
   const day = formatShortDay(step.atMs, nowMs, timeZone);
-  return step.percent === 75
-    ? {
-        lead: `${ha} ha of your land earn only 75 % from ${day}.`,
-        rest: "Run a loop around them again to keep full points.",
-      }
-    : {
-        lead: `${ha} ha of your land drop to ${step.percent} % on ${day}.`,
-        rest: "Run a loop around them again to get back to full points.",
-      };
+  return {
+    lead: `${ha} ha of your land drop to ${step.percent} % on ${day}.`,
+    rest:
+      step.percent === 75
+        ? "Run a loop around them again to keep full points."
+        : "Run a loop around them again to get back to full points.",
+  };
 }
 
 /** Whether the map can show the land of [step] (a server that sends its shape). */

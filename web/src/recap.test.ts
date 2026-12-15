@@ -256,7 +256,7 @@ describe("the recap", () => {
   it("tells what ages next and who won", () => {
     const step = { m2: 1_150_000, percent: 75, atMs: Date.UTC(2027, 0, 7, 10) };
     expect(agingLine(step, DEC, BERLIN)).toEqual({
-      lead: "115 ha of your land earn only 75 % from Jan 7.",
+      lead: "115 ha of your land drop to 75 % on Jan 7.",
       rest: "Run a loop around them again to keep full points.",
     });
     expect(agingLine({ ...step, percent: 50, atMs: Date.UTC(2027, 1, 6, 10) }, Date.UTC(2027, 0, 20), BERLIN)).toEqual({

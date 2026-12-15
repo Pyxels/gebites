@@ -13,7 +13,7 @@ describe("aging chip", () => {
       NOW,
       UTC,
     );
-    expect(effect).toEqual({ kind: "aging", text: "−25 % aged", detail: "−50 % from Feb 5" });
+    expect(effect).toEqual({ kind: "aging", text: "−25 % aged", detail: "−50 % on Feb 5" });
   });
 
   it("shows only fresh land's first step, without a chip", () => {
@@ -22,7 +22,7 @@ describe("aging chip", () => {
       NOW,
       UTC,
     );
-    expect(effect).toEqual({ kind: "aging", detail: "−25 % from Feb 17" });
+    expect(effect).toEqual({ kind: "aging", detail: "−25 % on Feb 17" });
   });
 
   it("has no next step at the floor", () => {
