@@ -257,7 +257,7 @@ with its own leaderboard.
   holds it and since when in one line ("Bob · since Dec 4, 08:10"), the run
   that took it as one tappable row ("Run · 34.9 ha", "Cleo's run · 2.1 ha"
   when its runner holds none of it; with its land in hectares;
-  its effects as one row of chips (Look): "−25 % aged" with "−50 % from
+  its effects as one row of chips (Look): "−25 % aged" with "−50 % on
   Feb 5", "+10 % group" with "3 runners", and "+12 steal";
   "Loop closed by hand" when that land came from closing a run's loop, rule
   21; the row opens its detail, another player's too), earlier holders (holdings of under 10 minutes that only became a joint
@@ -399,7 +399,7 @@ with its own leaderboard.
   below ("Nobody scored in December." without one), and the little there is
   stands in the middle of the screen. Last, under "Next for your land" and worked
   out when it shows, the next aging step of my land within about 30 days
-  ("1,208 ha of your land earn only 75 % from Jan 9. Run a loop around them
+  ("1,208 ha of your land drop to 75 % on Jan 9. Run a loop around them
   again to keep full points."; left out without one); "Show on map" closes
   the recap and shows that land (see Map). "Standings" opens that month in
   the leaderboard (Back there returns to the recap), "Show my land" my player
