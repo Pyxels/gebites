@@ -1,12 +1,23 @@
 import { useEffect, useRef, useState } from "preact/hooks";
-import { setUnauthorizedHandler } from "./api";
+import { api, paths, setUnauthorizedHandler } from "./api";
 import { Icon, Toast } from "./components";
 import { takePairLink } from "./device";
 import { needsInstallPage } from "./install";
 import { useEscape } from "./keys";
 import { PANEL_WIDTH, useWide } from "./layout";
-import { loadBrowserOk, loadPlayer, loadToken, wasSignedOut } from "./storage";
-import type { PlayerDto, PushTarget } from "./types";
+import { isAfterSeen, monthStartDue, recapDue } from "./recap";
+import {
+  loadBrowserOk,
+  loadMonthStartSeen,
+  loadPlayer,
+  loadRecapSeen,
+  loadToken,
+  saveMonthStartSeen,
+  saveRecapSeen,
+  wasSignedOut,
+} from "./storage";
+import type { MonthStartDto, PlayerDto, PushTarget, RecapDto } from "./types";
+import { useView } from "./view";
 import { useWorld } from "./world";
 import { polarReturnText, takePolarReturn } from "./polar";
 import { forgetPush, takeOpenTarget, usePush } from "./push";
@@ -18,6 +29,7 @@ import { Landmarks } from "./screens/Landmarks";
 import { Leaderboard } from "./screens/Leaderboard";
 import { MapScreen, type MapIntent } from "./screens/MapScreen";
 import { MyRuns } from "./screens/MyRuns";
+import { Recap } from "./screens/Recap";
 import { Settings } from "./screens/Settings";
 
 export function App() {
@@ -114,8 +126,10 @@ function PolarReturnPage({ value, onDone }: { value: string; onDone: () => void 
 
 type Screen =
   | { kind: "map" | "leaderboard" | "settings" | "howto" | "import" | "landmarks" | "myruns" }
-  /** The leaderboard with a past [season] ("2026-11") open, from a notification. */
+  /** The leaderboard with a past [season] ("2026-11") open, from its recap or the new month's card. */
   | { kind: "leaderboard"; season: string }
+  /** The recap of the final [season]: by itself once, from its notification or the leaderboard. */
+  | { kind: "recap"; season: string }
   /** A run's detail: over the map, which shows the run. */
   | { kind: "run"; runId: string };
 
@@ -232,6 +246,10 @@ function Game({
       case "leaderboard":
         setStack([MAP, t.season ? { kind: "leaderboard", season: t.season } : { kind: "leaderboard" }]);
         break;
+      case "recap":
+        if (t.season && isAfterSeen(t.season, loadRecapSeen())) saveRecapSeen(t.season);
+        setStack([MAP, t.season ? { kind: "recap", season: t.season } : { kind: "leaderboard" }]);
+        break;
       case "landmarks":
       case "import":
         setStack([MAP, { kind: t.screen }]);
@@ -251,6 +269,34 @@ function Game({
     openFromNotification(openTarget);
     onOpenTargetShown();
   }, [openTarget]);
+
+  // Last month's recap opens by itself once it is final, once per device, over the plain map; not for a player who
+  // joined after it ended
+  const stackRef = useRef(stack);
+  stackRef.current = stack;
+  useEffect(() => {
+    const due = recapDue(Date.now(), loadRecapSeen());
+    if (!due || stackRef.current.length > 1) return;
+    let gone = false;
+    api.view<RecapDto>(paths.recap(due)).then(
+      (recap) => {
+        if (gone || !recap || stackRef.current.length > 1) return;
+        saveRecapSeen(due);
+        if (recap.existed) setStack([MAP, { kind: "recap", season: due }]);
+      },
+      () => {},
+    );
+    return () => {
+      gone = true;
+    };
+  }, [world.version, stack.length]);
+
+  // The new month's card, while last month is provisional, until put away
+  const [monthStartSeen, setMonthStartSeen] = useState(loadMonthStartSeen);
+  const startDue = monthStartDue(Date.now(), monthStartSeen);
+  const { data: start } = useView<MonthStartDto>(startDue ? paths.monthStart() : null, world.version);
+  const monthStart = start && startDue && start.season === startDue && start.existed ? start : null;
+  const openStandings = (season: string) => setStack((st) => [...st, { kind: "leaderboard", season }]);
 
   const dragging = useFileDrop((file) => {
     setDropped({ file, n: Date.now() });
@@ -272,6 +318,28 @@ function Game({
               setIntent({ kind: "player", id });
               home();
             }}
+            onOpenRecap={(season) => setStack((st) => [...st, { kind: "recap", season }])}
+          />
+        );
+      case "recap":
+        return (
+          <Recap
+            season={s.season}
+            owners={world.owners}
+            version={world.version}
+            onClose={back}
+            onOpenStandings={(season) => {
+              // From the leaderboard's month: back there, that month open; else the leaderboard over the map
+              const under = stack[stack.length - 2];
+              if (under?.kind === "leaderboard")
+                setStack((st) => [...st.slice(0, -2), { kind: "leaderboard", season }]);
+              else setStack([MAP, { kind: "leaderboard", season }]);
+            }}
+            onShowMyLand={() => {
+              setIntent({ kind: "player", id: me.id });
+              home();
+            }}
+            onImport={() => setStack([MAP, { kind: "import" }])}
           />
         );
       case "settings":
@@ -343,6 +411,16 @@ function Game({
         onOpenLeaderboard={() => open("leaderboard")}
         onOpenImport={() => open("import")}
         onOpenLandmarks={() => open("landmarks")}
+        monthStart={monthStart}
+        onMonthStartDone={() => {
+          if (monthStart) saveMonthStartSeen(monthStart.season);
+          setMonthStartSeen(monthStart?.season ?? null);
+        }}
+        onOpenSeason={(season) => {
+          if (monthStart) saveMonthStartSeen(monthStart.season);
+          setMonthStartSeen(monthStart?.season ?? null);
+          openStandings(season);
+        }}
         toast={toast}
         push={push}
         mayAskPush={!joinedNow || imported}

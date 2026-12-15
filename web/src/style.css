@@ -1778,3 +1778,154 @@ a:focus-visible {
     padding-bottom: 22px;
   }
 }
+
+/* The season recap: a sheet of its own, the podium, the bar of where my points came from, the tiles */
+
+.recap-header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: calc(var(--safe-top) + 16px) calc(var(--safe-right) + 16px) 4px calc(var(--safe-left) + 16px);
+}
+
+.recap-header h1 {
+  margin: 0;
+  font-size: 28px;
+  font-weight: 900;
+}
+
+.recap-kicker {
+  font-weight: 800;
+}
+
+.season-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.season-head .season-row {
+  flex: 1;
+}
+
+.podium {
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 8px;
+  padding-bottom: 0;
+}
+
+.podium-place {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.podium-name {
+  font-weight: 800;
+  font-size: 14px;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.podium-points {
+  font-weight: 900;
+  font-size: 15px;
+}
+
+.podium-step {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 12px 12px 0 0;
+  font-weight: 900;
+  color: var(--ink);
+}
+
+.podium-1 .podium-step {
+  height: 104px;
+  font-size: 30px;
+}
+
+.podium-2 .podium-step {
+  height: 70px;
+  font-size: 26px;
+}
+
+.podium-3 .podium-step {
+  height: 48px;
+  font-size: 22px;
+}
+
+.recap-bar {
+  display: flex;
+  gap: 2px;
+  height: 14px;
+  margin: 8px 0;
+  border-radius: 7px;
+  overflow: hidden;
+}
+
+.recap-bar-land {
+  background: var(--primary);
+}
+
+.recap-bar-landmarks {
+  background: var(--bonus-ink);
+}
+
+.recap-bar-group,
+.recap-bar-steal {
+  background: #4ade80;
+}
+
+.effect-plain {
+  color: var(--ink);
+  background: var(--ground);
+}
+
+.recap-tiles {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.recap-tile {
+  display: flex;
+  flex-direction: column;
+  padding: 10px 12px;
+}
+
+.recap-tile strong {
+  font-size: 17px;
+  font-weight: 900;
+  white-space: nowrap;
+}
+
+.recap-aging {
+  margin: 0;
+  padding: 12px 14px;
+  border-radius: 16px;
+  color: var(--aging-ink);
+  background: var(--aging-tint);
+}
+
+.recap-actions {
+  display: flex;
+  gap: 10px;
+}
+
+.recap-actions > button {
+  flex: 1;
+}
+
+.ink {
+  color: var(--ink);
+}

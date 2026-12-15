@@ -135,6 +135,46 @@ export interface StandingsDto {
   ended?: boolean;
 }
 
+/** Land that steps down soon (rule 30): [m2] of it earns [percent] from [atMs] on. */
+export interface AgingStepDto {
+  m2: number;
+  percent: number;
+  atMs: number;
+}
+
+/** The biggest single claim of a season. */
+export interface BiggestClaimDto {
+  playerId: string;
+  runId: string;
+  m2: number;
+  acceptedAtMs: number;
+}
+
+/** `GET /api/v1/view/recap?season=`: a final season looked back on (404 `not_final` otherwise). */
+export interface RecapDto {
+  season: string;
+  /** The first three that scored, in standings order. */
+  podium: StandingDto[];
+  /** My row; absent when I did not score. */
+  mine?: StandingDto;
+  runsClaimed: number;
+  biggest?: BiggestClaimDto;
+  /** The next aging step of my land now, absent without one within about 30 days. */
+  nextAging?: AgingStepDto;
+  /** I joined before the season ended: it opens by itself once. */
+  existed: boolean;
+}
+
+/** `GET /api/v1/view/month-start`: the new month's card while last month is provisional (404 otherwise). */
+export interface MonthStartDto {
+  season: string;
+  finalAtMs: number;
+  /** My row in last month's standings so far; absent when I did not score. */
+  mine?: StandingDto;
+  nextAging?: AgingStepDto;
+  existed: boolean;
+}
+
 export interface VersionDto {
   version: string;
   minAppVersion: string;
@@ -775,9 +815,9 @@ export const PushErrors = {
 
 /** The screen a notification opens: `open` of a push payload. */
 export interface PushTarget {
-  screen: "map" | "run" | "landmarks" | "leaderboard" | "import";
+  screen: "map" | "run" | "landmarks" | "leaderboard" | "import" | "recap";
   /** The run whose detail opens (screen `run`). */
   runId?: string;
-  /** The leaderboard's season, "2026-11" (screen `leaderboard`). */
+  /** The leaderboard's or the recap's season, "2026-11" (screens `leaderboard` and `recap`). */
   season?: string;
 }

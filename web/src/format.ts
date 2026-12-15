@@ -145,6 +145,19 @@ export function formatDay(ms: number, timeZone?: string): string {
   return `${at.weekday}, ${shortMonth(at.month)} ${at.day}, ${at.year}`;
 }
 
+/** A day and time, for example "Sun, Jan 3, 00:00". */
+export function formatDayTime(ms: number, timeZone?: string): string {
+  const at = partsOf(ms, timeZone);
+  return `${at.weekday}, ${shortMonth(at.month)} ${at.day}, ${pad2(at.hour)}:${pad2(at.minute)}`;
+}
+
+/** "1st", "2nd", "3rd", "4th", "11th", "21st". */
+export function ordinal(n: number): string {
+  const tens = n % 100;
+  if (tens >= 11 && tens <= 13) return `${n}th`;
+  return `${n}${["th", "st", "nd", "rd"][n % 10] ?? "th"}`;
+}
+
 const DAY_MS = 86_400_000;
 
 // Seasons: a month in German time, keyed "2026-12" as the server's StandingsDto.season

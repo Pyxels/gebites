@@ -279,7 +279,7 @@ const browserDeps: PushDeps = {
 
 // ---- Where a notification leads
 
-const SCREENS: readonly PushTarget["screen"][] = ["map", "run", "landmarks", "leaderboard", "import"];
+const SCREENS: readonly PushTarget["screen"][] = ["map", "run", "landmarks", "leaderboard", "import", "recap"];
 
 /** Where a notification leads, from its payload's `open`: the map for anything this app does not know. */
 export function targetOf(open: unknown): PushTarget {

@@ -6,7 +6,7 @@
 // that says so (`/#open=run&run=...`).
 
 const OPEN_MESSAGE = "gebites-open";
-const SCREENS = ["map", "run", "landmarks", "leaderboard", "import"];
+const SCREENS = ["map", "run", "landmarks", "leaderboard", "import", "recap"];
 
 /** Where a notification leads, from the payload's `open`; the map for anything else. */
 function targetOf(open) {

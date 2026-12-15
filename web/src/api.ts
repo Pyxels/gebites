@@ -193,6 +193,8 @@ export const paths = {
   history: () => "/view/history",
   historyAt: (seq: number, at?: number) => `/view/history/at?seq=${seq}${at != null ? `&at=${at}` : ""}`,
   graph: (season?: string) => `/view/standings/graph${season ? `?season=${q(season)}` : ""}`,
+  recap: (season: string) => `/view/recap?season=${q(season)}`,
+  monthStart: () => "/view/month-start",
 };
 
 export const api = {

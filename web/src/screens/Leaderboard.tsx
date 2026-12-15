@@ -35,15 +35,18 @@ export function Leaderboard({
   onBack,
   onOpenSettings,
   onOpenPlayer,
+  onOpenRecap,
 }: {
   current: StandingsDto | null;
-  /** A past season ("2026-11") open from the start: a notification that it is final. */
+  /** A past season ("2026-11") open from the start: from its recap or the new month's card. */
   season?: string;
   owners: Owners;
   onBack: () => void;
   onOpenSettings: () => void;
   /** A row of this month: that player's view on the map. */
   onOpenPlayer: (playerId: string) => void;
+  /** Recap on a final month: its recap sheet. */
+  onOpenRecap?: (season: string) => void;
 }) {
   const [past, setPast] = useState<StandingsDto[] | null>(null);
   const [open, setOpen] = useState<string | null>(opened ?? null);
@@ -105,10 +108,21 @@ export function Leaderboard({
         const expanded = open === st.season;
         return (
           <section key={st.season} class="card">
-            <button class="season-row" aria-expanded={expanded} onClick={() => setOpen(expanded ? null : st.season)}>
-              <span class="grow">{formatSeason(s)}</span>
-              {provisional ? <span class="tag">provisional</span> : null}
-            </button>
+            <div class="season-head">
+              <button class="season-row" aria-expanded={expanded} onClick={() => setOpen(expanded ? null : st.season)}>
+                <span class="grow">{formatSeason(s)}</span>
+                {provisional ? <span class="tag">provisional</span> : null}
+              </button>
+              {st.final && onOpenRecap ? (
+                <button
+                  class="text-button"
+                  onClick={() => onOpenRecap(st.season)}
+                  aria-label={`Recap of ${formatSeason(s)}`}
+                >
+                  Recap
+                </button>
+              ) : null}
+            </div>
             {expanded ? (
               <>
                 {provisional ? <ProvisionalNote season={s} /> : null}

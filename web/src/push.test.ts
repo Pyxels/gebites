@@ -298,6 +298,8 @@ describe("where a notification leads", () => {
     });
     expect(targetOf({ screen: "landmarks" })).toEqual({ screen: "landmarks" });
     expect(targetOf({ screen: "import" })).toEqual({ screen: "import" });
+    // "November is final": its recap
+    expect(targetOf({ screen: "recap", season: "2026-11" })).toEqual({ screen: "recap", season: "2026-11" });
   });
 
   it("goes to the map for anything else", () => {
@@ -314,6 +316,7 @@ describe("where a notification leads", () => {
       { screen: "run", runId: "a b/c" },
       { screen: "leaderboard", season: "2026-11" },
       { screen: "import" },
+      { screen: "recap", season: "2026-11" },
     ] as const) {
       const url = targetUrl(t);
       expect(url.startsWith("/#open=")).toBe(true);

@@ -26,6 +26,7 @@ import type {
   JoinRequestDto,
   LonLat,
   MapViewDto,
+  MonthStartDto,
   MyViewDto,
   RunDetailDto,
   StandingDto,
@@ -35,6 +36,7 @@ import type { World } from "../world";
 import { HistoryPanel } from "./History";
 import { useNow, type MapContext } from "./mapContext";
 import { ProposeSheet } from "./ProposeSheet";
+import { MonthStartCard } from "./Recap";
 import { JoinRequestCard, RunDetail } from "./RunDetail";
 import { LandStoryCard, PlayerViewCard } from "./Stories";
 
@@ -80,6 +82,9 @@ export function MapScreen({
   toast,
   push,
   mayAskPush,
+  monthStart = null,
+  onMonthStartDone = () => {},
+  onOpenSeason = () => {},
 }: {
   world: World;
   visible: boolean;
@@ -98,6 +103,12 @@ export function MapScreen({
   push: Push;
   /** Not right after joining (unless an import followed): the question about notifications may show. */
   mayAskPush: boolean;
+  /** The new month's card while last month is provisional, null when it does not show. */
+  monthStart?: MonthStartDto | null;
+  /** Got it on the new month's card. */
+  onMonthStartDone?: () => void;
+  /** Last month's standings, from the new month's card. */
+  onOpenSeason?: (season: string) => void;
 }) {
   const container = useRef<HTMLDivElement>(null);
   const cardArea = useRef<HTMLDivElement>(null);
@@ -433,6 +444,8 @@ export function MapScreen({
               <>
                 {incoming.length ? (
                   <JoinNotices requests={incoming} world={world} toast={toast} />
+                ) : monthStart ? (
+                  <MonthStartCard start={monthStart} onDone={onMonthStartDone} onOpenStandings={onOpenSeason} />
                 ) : mayAskPush && shouldAsk(push.state, pushAsked, (render?.myAreaM2 ?? 0) > 0) ? (
                   <PushAsk
                     push={push}
