@@ -1,5 +1,28 @@
 # Changelog
 
+## [0.14.0](https://github.com/Pyxels/gebites/compare/v0.13.0...v0.14.0) (2026-12-16)
+
+
+### Features
+
+* **app:** show rejections and tell the proposer ([48eefc1](https://github.com/Pyxels/gebites/commit/48eefc1fb6717f1b8e4f8a342c139769b23fd525))
+* **core:** name the claims a player's land-taken notice covers ([d9f3b28](https://github.com/Pyxels/gebites/commit/d9f3b289a3e2bbc5998bba122924db1345087824))
+* **core:** reject a landmark proposal on its second no vote ([46432d2](https://github.com/Pyxels/gebites/commit/46432d2ca270966483e636b2b089030d60dd7fc5))
+* **server:** reject landmark proposals and push the rejection ([beda5c2](https://github.com/Pyxels/gebites/commit/beda5c268b33cf0aa72ffadb16d63cb61b4b8e51))
+* **server:** send my runs without land with my runs ([15ea053](https://github.com/Pyxels/gebites/commit/15ea05396a050ee188f4708062401a104ba3096d))
+* **server:** tell a player the land taken since a claim ([db858ae](https://github.com/Pyxels/gebites/commit/db858ae9791bcd22605a7f47b865d0c86e0ade88))
+* **web:** close the loop and dispute from an import's summary ([df95b4e](https://github.com/Pyxels/gebites/commit/df95b4e5e1178d15ad84b61cb5bc97563c6cb132))
+* **web:** complete How it works as on the phone ([cc62aa1](https://github.com/Pyxels/gebites/commit/cc62aa1bf3d6b06e625cda9bce599cf4fef4e25d))
+* **web:** name the runner in a land story whose runner lost the land ([1cc8d30](https://github.com/Pyxels/gebites/commit/1cc8d30f3567415e82749f0a24b2a617762e7581))
+* **web:** say on the open map who took land from you ([80f7f65](https://github.com/Pyxels/gebites/commit/80f7f65b4566df5deffd84bc1a85447f7db6d9c5))
+* **web:** show a pending proposal on the map from Landmarks ([1513337](https://github.com/Pyxels/gebites/commit/1513337ed0bfc4191b2371da4c88ce1677c40251))
+* **web:** show rejections and list my open proposals at the top ([1d14a1c](https://github.com/Pyxels/gebites/commit/1d14a1c1421428567a1fce63ba9b5e0e5c6230e1))
+
+
+### Bug Fixes
+
+* **web:** tell land taken from the server, as the push says it ([791f671](https://github.com/Pyxels/gebites/commit/791f671c42bb5775b57c9d1114371ca65471c679))
+
 ## [0.13.0](https://github.com/Pyxels/gebites/compare/v0.12.0...v0.13.0) (2026-12-15)
 
 
