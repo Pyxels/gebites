@@ -123,8 +123,9 @@ private class Outgoing(
 /**
  * What was pushed to a player already, kept as JSON (the push state): the last claim seq ([lastSeq]) and link event
  * seq ([lastLinkSeq]) looked at, the join requests told ([requestIds]), the landmark proposals told ([landmarkIds];
- * null: no baseline yet), the newest season told or passed over ([seasonKey]), and the land taken since the map was
- * last on screen, per taker key ([unseenTaken], m²).
+ * null: no baseline yet), the player's own rejected proposals told ([rejectedIds]; null: no baseline yet, as in a
+ * state from before rejections), the newest season told or passed over ([seasonKey]), and the land taken since the
+ * map was last on screen, per taker key ([unseenTaken], m²).
  */
 @Serializable
 data class PushState(
@@ -134,14 +135,15 @@ data class PushState(
     val landmarkIds: Set<String>? = null,
     val seasonKey: String? = null,
     val unseenTaken: Map<String, Double> = emptyMap(),
+    val rejectedIds: Set<String>? = null,
 )
 
 /**
  * Web Push to the web app (see `PushDto`): the server tells subscribed web apps what the Android app's background sync
  * notifies, in the same words, worked out with the same core rules (`core.notify`) from the server's state: land
  * taken (one push per taker, the totals adding up until the map is on screen again), runs shared, join requests and
- * accepted joins, landmark proposals that need the player's vote, the season's final standings, and the runs the
- * server's Garmin and Polar checks imported or skipped by themselves.
+ * accepted joins, landmark proposals that need the player's vote and the player's own rejected ones, the season's
+ * final standings, and the runs the server's Garmin and Polar checks imported or skipped by themselves.
  *
  * Push is on only with the server's public address ([publicUrl], the VAPID contact); the VAPID key pair is made once
  * and kept in the database, so subscriptions survive restarts. A browser's subscription belongs to the device that
@@ -154,7 +156,8 @@ data class PushState(
  * on screen (its `GET /view/map` within [ON_SCREEN_MS]: the web app polls it only while visible) gets no pushes of
  * land taken, landmark proposals and fetched runs (the map says it); the player's other subscribed devices do, and
  * these count as told all the same. With every subscribed device on screen none is sent (as Android in the
- * foreground). A map fetch on any device starts the totals of land taken again.
+ * foreground). Rejections of the player's own proposals and the season's final standings go to every device. A map
+ * fetch on any device starts the totals of land taken again.
  *
  * Pushes go out through [sender] ([HttpPushSender]; tests pass a fake): a subscription the push service no longer
  * knows (404, 410), or one refused [MAX_FAILURES] times in a row (another 4xx but 429), is removed; other failures
@@ -421,6 +424,14 @@ class PushService(
             val proposals = LandmarkNotices.toNotify(landmarks, me, st.landmarkIds, now)
             st = st.copy(landmarkIds = LandmarkNotices.notifiedAfter(landmarks, me, st.landmarkIds, proposals, now))
             if (!allOnScreen) proposals.forEach { offScreen(landmarkMessage(it, names)) }
+            // Own proposals rejected (SyncEngine.notifyLandmarks): told once, never the ones from before the baseline
+            val rejected = LandmarkNotices.rejectedToNotify(landmarks, me, st.rejectedIds, now)
+            st =
+                st.copy(
+                    rejectedIds = LandmarkNotices.rejectedNotifiedAfter(landmarks, me, st.rejectedIds, rejected, now),
+                )
+            // To every device, also with the map on screen: nothing on the map says it (as the season's push)
+            rejected.forEach { toAll(rejectedMessage(it)) }
             // Last month's final standings (SeasonNotifier): the server's state is always current. Never as in the
             // foreground, also with the map on screen: the web app's recap opens once per device, the push tells
             // every device
@@ -461,6 +472,7 @@ class PushService(
             lastLinkSeq = linkSeq,
             requestIds = requests,
             landmarkIds = LandmarkNotices.notifiedAfter(landmarks, player.id, null, emptyList(), nowMs),
+            rejectedIds = LandmarkNotices.rejectedNotifiedAfter(landmarks, player.id, null, emptyList(), nowMs),
             seasonKey = wrapUpSeason(nowMs)?.key,
         )
     }
@@ -656,6 +668,15 @@ class PushService(
         tag = "landmark-${notice.landmarkId}",
         open = PushOpenDto(PushScreens.LANDMARKS),
     )
+
+    /** "Westertoren was rejected": one of the player's own proposals got its second no vote. */
+    private fun rejectedMessage(notice: LandmarkNotice) =
+        PushMessageDto(
+            title = "${notice.name} was rejected",
+            body = "2 players voted no.",
+            tag = "landmark-${notice.landmarkId}",
+            open = PushOpenDto(PushScreens.LANDMARKS),
+        )
 
     private fun seasonMessage(result: SeasonResult) =
         PushMessageDto(

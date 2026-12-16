@@ -199,6 +199,22 @@ class HttpTest {
         val pulled = GebitesJson.decodeFromString(ListLandmarks, list).single()
         assertEquals(l.id to 2, pulled.id to pulled.votes.size)
         assertNotNull(pulled.approvedAtMs)
+        // Rejected: its proposer gets it only when the app asks for rejected ones (older apps do not)
+        val second = proposal.replace("6f1c2a52", "8f1c2a52").replace("13.4", "13.5")
+        val (_, secondBody) = get(port, "/landmarks", ann.token, "POST", second)
+        val r = GebitesJson.decodeFromString(LandmarkDto.serializer(), secondBody)
+        get(port, "/landmarks/${r.id}/vote", bob.token, "POST", """{"yes":false}""")
+        val (_, rejected) = get(port, "/landmarks/${r.id}/vote", cat.token, "POST", """{"yes":false}""")
+        assertEquals(LandmarkState.REJECTED, GebitesJson.decodeFromString(LandmarkDto.serializer(), rejected).state)
+        val (_, old) = get(port, "/landmarks", ann.token)
+        assertEquals(listOf(l.id), GebitesJson.decodeFromString(ListLandmarks, old).map { it.id })
+        val (_, withRejected) = get(port, "/landmarks?rejected=1", ann.token)
+        assertEquals(
+            listOf(l.id to LandmarkState.APPROVED, r.id to LandmarkState.REJECTED),
+            GebitesJson.decodeFromString(ListLandmarks, withRejected).map { it.id to it.state },
+        )
+        val (_, others) = get(port, "/landmarks?rejected=1", bob.token)
+        assertEquals(listOf(l.id), GebitesJson.decodeFromString(ListLandmarks, others).map { it.id })
     }
 
     private companion object {

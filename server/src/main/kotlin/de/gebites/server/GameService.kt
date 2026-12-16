@@ -1287,8 +1287,9 @@ class GameService(
      * [player] votes [yes] or no on the pending landmark [id], replacing an earlier vote of theirs. The vote that makes
      * [Landmarks.YES_VOTES] yes votes approves it as of now (or of the last claim, should the clock have stepped back
      * before it): the world is replayed with it before the commit, so an
-     * approval that cannot be replayed is not stored. 404 `no_landmark`, 403 `own_proposal`, 409 `not_pending`
-     * (approved or expired).
+     * approval that cannot be replayed is not stored. The vote that makes [Landmarks.NO_VOTES] no votes rejects it as
+     * of now; the scores stay as they are. Votes are taken one at a time, so of two that race the later finds the
+     * proposal decided: 404 `no_landmark`, 403 `own_proposal`, 409 `not_pending` (approved, expired or rejected).
      */
     fun voteLandmark(
         player: PlayerRow,
@@ -1306,7 +1307,7 @@ class GameService(
                 }
 
                 else -> {
-                    throw ApiException(409, LandmarkRefusals.NOT_PENDING, "The proposal is approved or expired")
+                    throw ApiException(409, LandmarkRefusals.NOT_PENDING, "The proposal is no longer pending")
                 }
             }
             // Never before the last claim: a server clock that stepped back must not approve into the past
@@ -1314,7 +1315,8 @@ class GameService(
             val next = Landmarks.withVote(l, player.id, yes, now, approveAt)
             val vote = next.votes.first { it.playerId == player.id }
             if (next.approvedAtMs == null) {
-                store.putLandmarkVote(id, vote, null)
+                store.putLandmarkVote(id, vote, null, next.rejectedAtMs)
+                if (next.rejectedAtMs != null) log.info("Landmark {} rejected by {}'s vote", id, player.name)
             } else {
                 val approved = Landmarks.scored(landmarks.values.map { if (it.id == id) next else it })
                 world =
@@ -1336,15 +1338,24 @@ class GameService(
 
     /**
      * The approved landmarks and the pending proposals with their votes, oldest proposal first. For [forPlayer] also
-     * their own proposals that expired in the last [Landmarks.REPROPOSE_AFTER_MS]: those still keep their new ones
-     * away, so the app can tell before it sends one.
+     * their own proposals that ended in the last [Landmarks.ENDED_SHOWN_MS]: the expired ones (those still keep their
+     * new ones away, so the app can tell before it sends one), and with [withRejected] the rejected ones. An app older
+     * than rejections asks without: it would take a rejected proposal for a pending one (its state comes from the
+     * times, and it knows no rejection time), so it gets none and a rejected one is gone for it.
      */
-    fun landmarks(forPlayer: String? = null): List<LandmarkDto> =
+    fun landmarks(
+        forPlayer: String? = null,
+        withRejected: Boolean = true,
+    ): List<LandmarkDto> =
         lock.withLock {
             val now = clock()
             landmarks.values.map { it.stateAt(now) }.filter {
-                it.state != LandmarkState.EXPIRED ||
-                    (it.proposedBy == forPlayer && now - Landmarks.expiresAtMs(it) < Landmarks.REPROPOSE_AFTER_MS)
+                val ownEnded = forPlayer != null && Landmarks.endedLatelyOf(it, forPlayer, now)
+                when (it.state) {
+                    LandmarkState.APPROVED, LandmarkState.PENDING -> true
+                    LandmarkState.REJECTED -> withRejected && ownEnded
+                    else -> ownEnded
+                }
             }
         }
 

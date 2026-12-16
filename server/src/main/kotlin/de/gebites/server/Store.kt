@@ -500,12 +500,14 @@ class Store private constructor(
 
     /**
      * Stores [vote] on landmark [landmarkId], replacing the player's earlier one, and sets the landmark's approval
-     * time to [approvedAtMs] when given, in one transaction.
+     * time to [approvedAtMs] or its rejection time to [rejectedAtMs] when given, in one transaction. Either needs a
+     * landmark that is neither yet: a decided one stays as it is.
      */
     fun putLandmarkVote(
         landmarkId: String,
         vote: LandmarkVoteDto,
         approvedAtMs: Long?,
+        rejectedAtMs: Long? = null,
     ): Unit =
         transaction {
             connection
@@ -519,29 +521,37 @@ class Store private constructor(
                     st.setLong(4, vote.atMs)
                     st.executeUpdate()
                 }
-            approvedAtMs?.let { at ->
+
+            fun decide(
+                column: String,
+                at: Long,
+            ) {
                 val changed =
                     connection
-                        .prepareStatement("UPDATE landmarks SET approved_at = ? WHERE id = ? AND approved_at IS NULL")
-                        .use { st ->
+                        .prepareStatement(
+                            "UPDATE landmarks SET $column = ? WHERE id = ? " +
+                                "AND approved_at IS NULL AND rejected_at IS NULL",
+                        ).use { st ->
                             st.setLong(1, at)
                             st.setString(2, landmarkId)
                             st.executeUpdate()
                         }
                 check(changed == 1) { "no pending landmark $landmarkId" }
             }
+            approvedAtMs?.let { decide("approved_at", it) }
+            rejectedAtMs?.let { decide("rejected_at", it) }
         }
 
     /**
      * Removes what a removed player [playerId] left open on landmarks: their pending proposals (proposed after
-     * [pendingSinceMs], not approved) with all their votes, and their votes on the pending proposals of others.
-     * Approved landmarks and expired proposals stay. Returns how many proposals were removed. Call in a transaction.
+     * [pendingSinceMs], neither approved nor rejected) with all their votes, and their votes on the pending proposals of
+     * others. Approved landmarks, rejected and expired proposals stay. Returns how many proposals were removed. Call in a transaction.
      */
     fun removePendingLandmarksOf(
         playerId: String,
         pendingSinceMs: Long,
     ): Int {
-        val pending = "SELECT id FROM landmarks WHERE approved_at IS NULL AND proposed_at > ?"
+        val pending = "SELECT id FROM landmarks WHERE approved_at IS NULL AND rejected_at IS NULL AND proposed_at > ?"
         connection
             .prepareStatement(
                 "DELETE FROM landmark_votes WHERE (player_id = ? AND landmark_id IN ($pending)) " +
@@ -554,8 +564,10 @@ class Store private constructor(
                 st.executeUpdate()
             }
         return connection
-            .prepareStatement("DELETE FROM landmarks WHERE proposed_by = ? AND approved_at IS NULL AND proposed_at > ?")
-            .use { st ->
+            .prepareStatement(
+                "DELETE FROM landmarks WHERE proposed_by = ? AND approved_at IS NULL AND rejected_at IS NULL " +
+                    "AND proposed_at > ?",
+            ).use { st ->
                 st.setString(1, playerId)
                 st.setLong(2, pendingSinceMs)
                 st.executeUpdate()
@@ -569,7 +581,7 @@ class Store private constructor(
                 it.getString(1) to LandmarkVoteDto(it.getString(2), it.getInt(3) != 0, it.getLong(4))
             }.groupBy({ it.first }, { it.second })
         return query(
-            "SELECT id, name, icon, lon, lat, proposed_by, proposed_at, approved_at FROM landmarks " +
+            "SELECT id, name, icon, lon, lat, proposed_by, proposed_at, approved_at, rejected_at FROM landmarks " +
                 "ORDER BY proposed_at, id",
         ) {
             LandmarkDto(
@@ -582,6 +594,7 @@ class Store private constructor(
                 proposedAtMs = it.getLong(7),
                 votes = votes[it.getString(1)].orEmpty(),
                 approvedAtMs = it.getLong(8).takeUnless { _ -> it.wasNull() },
+                rejectedAtMs = it.getLong(9).takeUnless { _ -> it.wasNull() },
             )
         }
     }
@@ -1248,7 +1261,7 @@ class Store private constructor(
     }
 
     companion object {
-        const val SCHEMA_VERSION = 13
+        const val SCHEMA_VERSION = 14
 
         private val log = LoggerFactory.getLogger(Store::class.java)
 
@@ -1313,7 +1326,8 @@ class Store private constructor(
 
         /**
          * Landmarks: proposals with their point, and once approved when; one vote per player and landmark, the
-         * latest kept. Expiry is not stored: a proposal not approved within 7 days of `proposed_at` has expired.
+         * latest kept. Expiry is not stored: a proposal not approved within 7 days of `proposed_at` has expired. When
+         * one was rejected came later ([LANDMARKS_REJECTED]).
          */
         private val LANDMARKS =
             listOf(
@@ -1328,6 +1342,9 @@ class Store private constructor(
                   PRIMARY KEY(landmark_id, player_id))
                 """.trimIndent(),
             )
+
+        /** When a landmark proposal was rejected by two no votes; null while it is not. */
+        private const val LANDMARKS_REJECTED = "ALTER TABLE landmarks ADD COLUMN rejected_at INTEGER"
 
         /**
          * The claims table named [name] (the migration to version 9 builds it beside the old one): append-only, `seq`
@@ -1475,6 +1492,8 @@ class Store private constructor(
                 11 to POLAR + "ALTER TABLE runs ADD COLUMN source TEXT",
                 // Web Push for the web app
                 12 to PUSH,
+                // Landmark proposals can be rejected
+                13 to listOf(LANDMARKS_REJECTED),
             )
 
         private val SCHEMA =
@@ -1498,7 +1517,7 @@ class Store private constructor(
                 CLAIMS_ONE_PER_RUN,
                 LINK_EVENTS,
                 HANDOVERS,
-            ) + JOIN_REQUESTS + LANDMARKS + DEVICES + GARMIN + POLAR + PUSH
+            ) + JOIN_REQUESTS + LANDMARKS + LANDMARKS_REJECTED + DEVICES + GARMIN + POLAR + PUSH
 
         /** Opens (or creates) the database at [path] in WAL mode and brings its schema up to date. */
         fun open(path: String): Store {

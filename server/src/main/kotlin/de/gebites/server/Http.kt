@@ -20,6 +20,7 @@ import de.gebites.core.api.GpxPreviewDto
 import de.gebites.core.api.HistoryDto
 import de.gebites.core.api.JoinProposal
 import de.gebites.core.api.JoinRequestDto
+import de.gebites.core.api.LANDMARKS_WITH_REJECTED
 import de.gebites.core.api.LandStoryDto
 import de.gebites.core.api.LandmarkDto
 import de.gebites.core.api.LandmarkProposal
@@ -250,11 +251,12 @@ fun Application.module(
             }
             route("/landmarks") {
                 // The approved landmarks and pending proposals, with their votes, and the player's own proposals that
-                // expired lately: pulled with every sync
+                // expired lately, and rejected ones for an app that asks for them: pulled with every sync
                 get {
                     call.api(ListSerializer(LandmarkDto.serializer())) {
                         val player = call.requirePlayer(service)
-                        blocking { service.landmarks(player.id) }
+                        val withRejected = call.request.queryParameters[LANDMARKS_WITH_REJECTED] == "1"
+                        blocking { service.landmarks(player.id, withRejected) }
                     }
                 }
                 post {

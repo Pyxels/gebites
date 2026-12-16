@@ -245,6 +245,41 @@ class PushServiceTest {
     }
 
     @Test
+    fun aRejectionIsPushedOnceToTheProposerAlsoWithTheMapOnScreen() {
+        val game = game()
+        val push = push(game)
+        val ann = game.caller("Ann", 0)
+        val bob = game.caller("Bob", 1)
+        val cleo = game.caller("Cleo", 2)
+        push.subscribe(ann)
+        push.subscribe(bob)
+        val tower = game.proposeLandmark(ann.player, proposal(0.0, "Westertoren"))
+        push.runPass()
+        // Bob is asked for his vote
+        assertEquals(listOf("Ann proposed Westertoren"), messages().map { it.title })
+        game.voteLandmark(bob.player, tower.id, false)
+        game.voteLandmark(cleo.player, tower.id, false)
+        push.runPass()
+        val (endpoint, message) = takeSent().single()
+        assertTrue("Ann" in endpoint)
+        assertEquals("Westertoren was rejected", message.title)
+        assertEquals("2 players voted no.", message.body)
+        assertEquals("landmark-${tower.id}", message.tag)
+        assertEquals(PushOpenDto(PushScreens.LANDMARKS), message.open)
+        push.runPass()
+        assertEquals(emptyList(), messages())
+        // With the map on screen too: nothing on the map says it
+        push.mapViewed(ann)
+        val bridge = game.proposeLandmark(ann.player, proposal(4_000.0, "Bridge"))
+        push.runPass()
+        messages()
+        game.voteLandmark(bob.player, bridge.id, false)
+        game.voteLandmark(cleo.player, bridge.id, false)
+        push.runPass()
+        assertEquals(listOf("Bridge was rejected"), messages().map { it.title })
+    }
+
+    @Test
     fun theSeasonIsFinalOnceForAPlayerWhoScored() {
         val nov = Season(2026, 11)
         now = nov.startMs + 19 * DAY

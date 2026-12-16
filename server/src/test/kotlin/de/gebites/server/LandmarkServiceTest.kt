@@ -128,7 +128,7 @@ class LandmarkServiceTest {
         assertApi(404, "no_landmark") { s.voteLandmark(bob, "nope", true) }
         now += 1_000
         assertEquals(LandmarkState.PENDING, s.voteLandmark(bob, l.id, true).state)
-        // Bob changes his mind; a no vote does not end the proposal
+        // Bob changes his mind; one no vote does not end the proposal
         now += 1_000
         s.voteLandmark(bob, l.id, false)
         now += 1_000
@@ -215,6 +215,101 @@ class LandmarkServiceTest {
         repeat(3) { s.proposeLandmark(ann, proposal(1_000.0 * (it + 1))) }
         now += Landmarks.REPROPOSE_AFTER_MS
         assertTrue(s.landmarks(ann.id).none { it.id == l.id })
+    }
+
+    @Test
+    fun twoNoVotesRejectAndFreeTheSlotAndTheSpot() {
+        val s = service()
+        val ann = s.player("Ann", 0)
+        val bob = s.player("Bob", 1)
+        val cat = s.player("Cleo", 2)
+        val dan = s.player("Dan", 3)
+        s.upload(ann, upload(square()))
+        val l = s.proposeLandmark(ann, proposal(100.0))
+        repeat(2) { s.proposeLandmark(ann, proposal(1_000.0 * (it + 1))) }
+        assertApi(429, "too_many_pending") { s.proposeLandmark(ann, proposal(5_000.0)) }
+        now += 1_000
+        assertEquals(LandmarkState.PENDING, s.voteLandmark(bob, l.id, false).state)
+        now += 1_000
+        // One no, one yes: still open; the second no rejects it
+        assertEquals(LandmarkState.PENDING, s.voteLandmark(dan, l.id, true).state)
+        now += 1_000
+        val rejectedAt = now
+        val rejected = s.voteLandmark(cat, l.id, false)
+        assertEquals(LandmarkState.REJECTED to rejectedAt, rejected.state to rejected.rejectedAtMs)
+        assertNull(rejected.approvedAtMs)
+        // Decided: no vote changes it, not even a change of mind
+        assertApi(409, "not_pending") { s.voteLandmark(bob, l.id, true) }
+        assertApi(409, "not_pending") { s.voteLandmark(dan, l.id, true) }
+        // It never counts
+        now += DAY
+        val ann1 = s.standings().rows.single { it.playerId == ann.id }
+        val plain =
+            Scoring
+                .standings(World.replay(s.claimsAfter(0)).timeline, Season.of(now), now)
+                .rows
+                .single { it.playerId == ann.id }
+        assertEquals(plain.points, ann1.points)
+        assertEquals(0.0, ann1.bonusM2)
+        // Ann's slot is free at once, and the spot keeps nobody away, Ann neither
+        s.proposeLandmark(ann, proposal(110.0))
+        assertApi(429, "too_many_pending") { s.proposeLandmark(ann, proposal(5_000.0)) }
+        s.proposeLandmark(bob, proposal(5_000.0, yM = 500.0))
+        // Only Ann sees it, for 30 days, and only when she asks for rejected ones (an older app does not)
+        assertTrue(s.landmarks().none { it.id == l.id })
+        assertTrue(s.landmarks(bob.id).none { it.id == l.id })
+        assertTrue(s.landmarks(ann.id, withRejected = false).none { it.id == l.id })
+        assertEquals(LandmarkState.REJECTED, s.landmarks(ann.id).single { it.id == l.id }.state)
+        // Stored: the same after a restart
+        s.close()
+        open.clear()
+        val again = service()
+        assertEquals(rejected, again.landmarks(ann.id).single { it.id == l.id })
+        now = rejectedAt + Landmarks.ENDED_SHOWN_MS
+        assertTrue(again.landmarks(ann.id).none { it.id == l.id })
+    }
+
+    @Test
+    fun ofTwoDecidingVotesAtOnceOnlyOneDecides() {
+        repeat(20) {
+            val s = service()
+            val ann = s.player("Ann$it", 0)
+            val bob = s.player("Bob$it", 1)
+            val cat = s.player("Cleo$it", 2)
+            val dan = s.player("Dan$it", 3)
+            val eve = s.player("Eve$it", 4)
+            val l = s.proposeLandmark(ann, proposal(100.0 + it * 1_000.0))
+            s.voteLandmark(bob, l.id, true)
+            s.voteLandmark(cat, l.id, false)
+            val start = java.util.concurrent.CountDownLatch(1)
+            val answers = java.util.concurrent.ConcurrentLinkedQueue<String>()
+            val threads =
+                listOf(dan to true, eve to false).map { (p, yes) ->
+                    Thread {
+                        start.await()
+                        try {
+                            answers += s.voteLandmark(p, l.id, yes).state
+                        } catch (e: ApiException) {
+                            answers += e.code
+                        }
+                    }.also { t -> t.start() }
+                }
+            start.countDown()
+            threads.forEach { t -> t.join() }
+            val decided = answers.filter { a -> a != "not_pending" }
+            assertEquals(1, decided.size, "$answers")
+            assertTrue("not_pending" in answers)
+            val stored = s.landmarks(ann.id).single { x -> x.id == l.id }
+            assertEquals(decided.single(), stored.state)
+            assertTrue((stored.approvedAtMs == null) != (stored.rejectedAtMs == null))
+            s.close()
+            open.clear()
+            // A fresh database for the next round
+            tmp.root
+                .listFiles()
+                ?.filter { f -> f.name.startsWith("g.db") }
+                ?.forEach { f -> f.delete() }
+        }
     }
 
     @Test

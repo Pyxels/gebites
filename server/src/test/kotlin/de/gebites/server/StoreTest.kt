@@ -376,6 +376,43 @@ class StoreTest {
         }
     }
 
+    /** Back before version 14: no rejected landmark proposals. */
+    private fun dropRejections(store: Store) {
+        store.execute("ALTER TABLE landmarks DROP COLUMN rejected_at")
+    }
+
+    @Test
+    fun version13IsMigrated() {
+        Store.open(path).use { store ->
+            store.insertPlayer(player, token("hash"))
+            dropRejections(store)
+            store.execute(
+                "INSERT INTO landmarks(id, name, icon, lon, lat, proposed_by, proposed_at) " +
+                    "VALUES ('l1', 'Mill', 'windmill', 13.4, 52.5, 'p1', 10)",
+            )
+            store.execute("PRAGMA user_version = 13")
+        }
+        Store.open(path).use { store ->
+            assertEquals("${Store.SCHEMA_VERSION}", store.scalar("PRAGMA user_version"))
+            assertEquals(listOf(LandmarkDto("l1", "Mill", "windmill", 13.4, 52.5, "p1", 10)), store.loadLandmarks())
+        }
+        assertTrue(Store.migrationCopy(path, 13).isFile)
+        // The landmark columns as a fresh database makes them, in the same order
+        val fresh = tmp.root.resolve("fresh.db").path
+        Store.open(fresh).use {}
+
+        fun columns(db: String) =
+            DriverManager.getConnection("jdbc:sqlite:$db").use { c ->
+                c.createStatement().use { st ->
+                    st.executeQuery("PRAGMA table_info(landmarks)").use { rs ->
+                        buildList { while (rs.next()) add(rs.getString(2)) }
+                    }
+                }
+            }
+        assertEquals(columns(fresh), columns(path))
+        assertEquals("rejected_at", columns(path).last())
+    }
+
     /** Back before version 13: no Web Push. */
     private fun dropPush(store: Store) {
         store.execute("DROP TABLE push_subscriptions")
@@ -388,6 +425,7 @@ class StoreTest {
         Store.open(path).use { store ->
             store.insertPlayer(player, token("hash"))
             dropPush(store)
+            dropRejections(store)
             store.execute("PRAGMA user_version = 12")
         }
         Store.open(path).use { store ->
@@ -468,6 +506,7 @@ class StoreTest {
             store.insertPlayer(player, token("hash"))
             store.insertRun(run("r1"), null)
             dropPush(store)
+            dropRejections(store)
             dropPolar(store)
             store.execute("PRAGMA user_version = 11")
         }
@@ -488,6 +527,7 @@ class StoreTest {
         Store.open(fresh).use {}
         Store.open(path).use { store ->
             dropPush(store)
+            dropRejections(store)
             dropPolar(store)
             store.execute("PRAGMA user_version = 11")
         }
@@ -553,6 +593,7 @@ class StoreTest {
         Store.open(path).use { store ->
             store.insertPlayer(player, token("hash"))
             dropPush(store)
+            dropRejections(store)
             dropPolar(store)
             dropGarmin(store)
             store.execute("PRAGMA user_version = 10")
@@ -610,6 +651,7 @@ class StoreTest {
             store.insertToken(token("hash2"))
             store.insertPlayer(PlayerRow("p2", "Bob", 1, 2), token("hash3", "p2"))
             dropPush(store)
+            dropRejections(store)
             dropPolar(store)
             dropGarmin(store)
             dropDevices(store)
@@ -731,6 +773,7 @@ class StoreTest {
             store.execute("UPDATE sqlite_sequence SET seq = 10 WHERE name = 'claims'")
             store.execute("PRAGMA foreign_keys=ON")
             dropPush(store)
+            dropRejections(store)
             dropPolar(store)
             dropGarmin(store)
             dropDevices(store)
@@ -798,6 +841,36 @@ class StoreTest {
                 ),
                 store.loadLandmarks(),
             )
+        }
+    }
+
+    @Test
+    fun aRejectionIsStoredOnceAndOnlyOnAnUndecidedProposal() {
+        Store.open(path).use { store ->
+            store.insertPlayer(player, token("hash"))
+            store.insertPlayer(PlayerRow("p2", "Bob", 1, 2), token("hash2", "p2"))
+            store.insertPlayer(PlayerRow("p3", "Cat", 2, 3), token("hash3", "p3"))
+            store.insertLandmark(LandmarkDto("l1", "Mill", "windmill", 13.4, 52.5, "p1", 10))
+            store.putLandmarkVote("l1", LandmarkVoteDto("p2", false, 11), null)
+            store.putLandmarkVote("l1", LandmarkVoteDto("p3", false, 12), null, rejectedAtMs = 12)
+            // Decided: neither a second rejection nor an approval
+            assertFailsWith<IllegalStateException> {
+                store.putLandmarkVote("l1", LandmarkVoteDto("p3", false, 13), null, rejectedAtMs = 13)
+            }
+            assertFailsWith<IllegalStateException> {
+                store.putLandmarkVote("l1", LandmarkVoteDto("p2", true, 14), 14)
+            }
+        }
+        Store.open(path).use { store ->
+            val l = store.loadLandmarks().single()
+            assertEquals(12L, l.rejectedAtMs)
+            assertNull(l.approvedAtMs)
+            assertEquals(listOf(false, false), l.votes.map { it.yes })
+            // A removed player's rejected proposals and votes on them stay
+            store.transaction { assertEquals(0, store.removePendingLandmarksOf("p1", 0)) }
+            store.transaction { store.removePendingLandmarksOf("p2", 0) }
+            val votes = store.loadLandmarks().single().votes
+            assertEquals(2, votes.size)
         }
     }
 
