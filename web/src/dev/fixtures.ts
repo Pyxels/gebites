@@ -72,7 +72,7 @@ const LANDMARK_HOLDS = [
 export function mapView(now: number, landmarks: LandmarkDto[], world: MockWorld = mockWorld()): MapViewDto {
   const lands = landsAt(world, Infinity, now);
   return {
-    lastSeq: world.version + 10,
+    lastSeq: lastSeqOf(world),
     lands,
     badges: badgesOf(lands),
     holders: LANDMARK_HOLDS.map((h) => ({ landmarkId: h.landmarkId, owners: h.owners, sinceMs: now - h.agoMs })),
@@ -430,14 +430,37 @@ export const seqOf = (id: string) => RUNS.find((r) => r.id === id)!.seq;
 /** The claim of run-1's loop closed by hand. */
 export const CLOSING_SEQ = RUNS.length + 1;
 
-/** What changed in the mock world: deleted runs, run-1's loop closed by hand, the join requests. */
+/**
+ * Ida and Tom run together over my small loop at D2 while the page is open (see vite-mock.ts): the map says "Ida and
+ * Tom took 6.16 ha from you".
+ */
+const RAID: MockRun = {
+  id: "run-raid",
+  player: "p-tom",
+  seq: CLOSING_SEQ + 10,
+  spot: "D2",
+  within: "D",
+  c: at(1560, 860),
+  r: 150,
+  owners: ["p-ida", "p-tom"],
+  agoMs: 0,
+};
+
+/** The newest claim of the log: deleted runs keep their seq, as on the server. */
+function lastSeqOf(w: MockWorld): number {
+  if (w.raidedAtMs !== undefined) return RAID.seq;
+  return w.closed ? CLOSING_SEQ : RUNS.length;
+}
+
+/** What changed in the mock world: deleted runs, run-1's loop closed by hand, the join requests, the raid. */
 export interface MockWorld {
   start: number;
+  /** When Ida and Tom took my land at D2 ([RAID]); undefined until then. */
+  raidedAtMs?: number;
   deleted: Set<string>;
   closed: boolean;
   disputed: boolean;
   requests: JoinRequestDto[];
-  version: number;
 }
 
 export function mockWorld(start = Date.now()): MockWorld {
@@ -446,7 +469,6 @@ export function mockWorld(start = Date.now()): MockWorld {
     deleted: new Set(),
     closed: false,
     disputed: false,
-    version: 0,
     requests: [
       {
         id: "jr-1",
@@ -462,9 +484,10 @@ export function mockWorld(start = Date.now()): MockWorld {
   };
 }
 
-const runById = (id: string) => RUNS.find((r) => r.id === id);
-const timeOf = (w: MockWorld, r: MockRun) => w.start - r.agoMs;
-const alive = (w: MockWorld) => RUNS.filter((r) => !w.deleted.has(r.id));
+const runById = (id: string) => [...RUNS, RAID].find((r) => r.id === id);
+const timeOf = (w: MockWorld, r: MockRun) => (r === RAID ? (w.raidedAtMs ?? w.start) : w.start - r.agoMs);
+const alive = (w: MockWorld) =>
+  [...RUNS, ...(w.raidedAtMs !== undefined ? [RAID] : [])].filter((r) => !w.deleted.has(r.id));
 
 /** The run holding each spot after claim [seq]. */
 function holdersAt(w: MockWorld, seq: number): MockRun[] {

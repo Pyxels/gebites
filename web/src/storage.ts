@@ -14,6 +14,7 @@ const KEY = {
   recapSeen: "gebites.recapSeen",
   monthStartSeen: "gebites.monthStartSeen",
   feedbackOff: "gebites.feedbackOff",
+  takenSeen: "gebites.takenSeen",
 } as const;
 
 function get(key: string): string | null {
@@ -68,6 +69,7 @@ export function clearAccount(unknown = true) {
   set(KEY.pushAsked, null);
   set(KEY.recapSeen, null);
   set(KEY.monthStartSeen, null);
+  set(KEY.takenSeen, null);
 }
 
 /** The server forgot this device's token: First start says so once. */
@@ -120,3 +122,11 @@ export const saveMonthStartSeen = (season: string) => set(KEY.monthStartSeen, se
 /** Feedback mode (rule 16): on unless switched off in this browser's settings. */
 export const loadFeedbackOn = (): boolean => get(KEY.feedbackOff) !== "1";
 export const saveFeedbackOn = (on: boolean) => set(KEY.feedbackOff, on ? null : "1");
+
+/** The newest claim this device looked at for land taken from [playerId] (another player's baseline counts as none). */
+export function loadTakenSeen(playerId: string): number | null {
+  const saved = getJson<{ playerId: string; seq: number }>(KEY.takenSeen);
+  return saved?.playerId === playerId && typeof saved.seq === "number" ? saved.seq : null;
+}
+
+export const saveTakenSeen = (playerId: string, seq: number) => set(KEY.takenSeen, JSON.stringify({ playerId, seq }));

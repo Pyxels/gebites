@@ -59,6 +59,7 @@ import type {
   RunDetailDto,
   StandingDto,
 } from "../types";
+import { landTakenText, lostBounds, lostLand, useLandTaken, LAND_OUTLINE_MS, type LandTaken } from "../taken";
 import { useView } from "../view";
 import type { World } from "../world";
 import { FeedbackButton } from "./Feedback";
@@ -465,6 +466,18 @@ export function MapScreen({
   const { data: mine } = useView<MyViewDto>(render ? paths.me() : null, world.version);
   const myAreaM2 = render?.myAreaM2 ?? 0;
   const welcome = !!render && showsWelcome(mine?.runs, myAreaM2);
+  // Land taken: told once the map shows with nothing over it, so it is not missed under a card or another screen
+  const home = visible && !detail && !proposal && !card && !history && !picking && !placing;
+  const taken = useLandTaken(me.id, view?.lastSeq ?? null, owners, home);
+  const showLost = async (t: LandTaken) => {
+    taken.dismiss();
+    const polygons = await lostLand(me.id, t);
+    const b = board.current;
+    const bounds = lostBounds(polygons);
+    if (!b || !bounds || latest.current.detail) return;
+    void b.fit(bounds, INSETS);
+    void b.flashReached(polygons, playerColor(owners.resolve(me.id).colorIndex).base, LAND_OUTLINE_MS);
+  };
 
   return (
     <div
@@ -605,18 +618,22 @@ export function MapScreen({
             ) : null}
             {!card && !history ? (
               <>
-                {incoming.length ? (
-                  <JoinNotices requests={incoming} world={world} toast={toast} />
-                ) : monthStart ? null : mayAskPush && shouldAsk(push.state, pushAsked, myAreaM2 > 0) ? (
-                  <PushAsk
-                    push={push}
-                    onAnswered={(text) => {
-                      savePushAsked();
-                      setPushAsked(true);
-                      if (text) toast(text);
-                    }}
-                  />
-                ) : null}
+                {/* Land taken first: it is gone in seconds, so it never waits behind the others */}
+                <div class="notices">
+                  {taken.message ? <LandTakenCard taken={taken.message} onShow={showLost} /> : null}
+                  {incoming.length ? (
+                    <JoinNotices requests={incoming} world={world} toast={toast} />
+                  ) : monthStart ? null : mayAskPush && shouldAsk(push.state, pushAsked, myAreaM2 > 0) ? (
+                    <PushAsk
+                      push={push}
+                      onAnswered={(text) => {
+                        savePushAsked();
+                        setPushAsked(true);
+                        if (text) toast(text);
+                      }}
+                    />
+                  ) : null}
+                </div>
                 <BottomBar
                   votes={votes}
                   historyEnabled={!!view && view.lastSeq > 0}
@@ -688,7 +705,7 @@ function JoinNotices({
     }
   };
   return (
-    <div class="notices">
+    <>
       {shown.map((r) => (
         <div key={r.id} class="card notice-card">
           <JoinRequestCard
@@ -709,7 +726,17 @@ function JoinNotices({
           {all ? "Fewer" : `+${sorted.length - 1}`}
         </button>
       ) : null}
-    </div>
+    </>
+  );
+}
+
+/** "Bob took 1.20 ha from you" on the map's notices: the whole card is a button that shows the land lost. */
+function LandTakenCard({ taken, onShow }: { taken: LandTaken; onShow: (t: LandTaken) => void }) {
+  return (
+    <button class="card notice-card taken-card" aria-live="polite" onClick={() => onShow(taken)}>
+      <strong class="grow">{landTakenText(taken)}</strong>
+      <span class="taken-show">Show</span>
+    </button>
   );
 }
 
@@ -731,7 +758,7 @@ function PushAsk({ push, onAnswered }: { push: Push; onAnswered: (toast: string 
     );
   };
   return (
-    <div class="notices">
+    <>
       <div class="card notice-card" role="group" aria-label="Notifications">
         <div class="fact-row">
           <span class="grow">
@@ -752,7 +779,7 @@ function PushAsk({ push, onAnswered }: { push: Push; onAnswered: (toast: string 
           </button>
         </div>
       </div>
-    </div>
+    </>
   );
 }
 

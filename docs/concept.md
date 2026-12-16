@@ -593,7 +593,9 @@ The rules are the same; what differs:
   from Garmin or Polar (imported or skipped). The server works them out as
   the phone's sync does: nothing from before turning them on, each once, and
   land taken, proposals and fetched runs not to a device that has the map
-  open (the other devices still get them). They are
+  open (the other devices still get them). The open map says land taken
+  itself, as the phone's does: once per device, all of it since that
+  device last showed the map (none of what came before joining). They are
   asked for once, never right after joining: a card when land of mine first
   shows on the map ("Notify me when my land is taken?", Turn on, Not now),
   and in the settings (one switch, "Notifications on this device"); a tap opens what

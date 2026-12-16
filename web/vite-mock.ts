@@ -54,6 +54,9 @@ function body(req: IncomingMessage): Promise<string> {
   });
 }
 
+/** How long after the map first loads the raid on my land comes (see fixtures' RAID). */
+const RAID_AFTER_MS = 30_000;
+
 export function mockApi(): Plugin {
   const now = Date.now();
   let landmarks: LandmarkDto[] = initialLandmarks(now);
@@ -61,6 +64,7 @@ export function mockApi(): Plugin {
   let devices: DeviceDto[] | null = null;
   // Deleted runs, a loop closed by hand, disputes and join requests
   const world = mockWorld(now);
+  let raidAtMs: number | undefined;
   const codes = new Map<string, number>([["devpair2", Number.MAX_SAFE_INTEGER]]);
   // Garmin on the server: where my key is, and what the server's checks found
   const garmin = {
@@ -231,6 +235,12 @@ export function mockApi(): Plugin {
         }
         if (!req.headers.authorization) return send(401, { code: "unauthorized", message: "Bearer token required" });
         if (path === "/view/map") {
+          // Ida and Tom take land of mine half a minute after the map first loads: the next poll (or Sync) tells it
+          raidAtMs ??= Date.now() + RAID_AFTER_MS;
+          if (world.raidedAtMs === undefined && Date.now() >= raidAtMs) {
+            world.raidedAtMs = Date.now();
+            version++;
+          }
           const etag = `"v${version}"`;
           if (req.headers["if-none-match"] === etag) return send(304, undefined, { ETag: etag });
           return send(200, mapView(Date.now(), landmarks, world), { ETag: etag });

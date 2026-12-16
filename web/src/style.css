@@ -1497,6 +1497,24 @@ button:disabled {
   min-height: 32px;
 }
 
+/* "Bob took 1.20 ha from you": the whole card shows the land lost */
+.taken-card {
+  flex-direction: row;
+  align-items: center;
+  gap: 12px;
+  border: none;
+  padding-bottom: 16px;
+  font: inherit;
+  color: var(--ink);
+  text-align: left;
+  cursor: pointer;
+}
+
+.taken-show {
+  color: var(--primary);
+  font-weight: 800;
+}
+
 .candidates {
   display: flex;
   flex-direction: column;
