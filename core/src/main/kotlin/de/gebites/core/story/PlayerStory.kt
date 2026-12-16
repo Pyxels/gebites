@@ -171,6 +171,18 @@ private fun lossesOf(
             )
         }
 
+/** What the claims [seqs] took from [playerId] (see [takenPart]): the land a notice of land taken shows. */
+fun takenLandOf(
+    playerId: String,
+    seqs: Collection<Long>,
+    claims: ClaimState,
+): MultiPolygon =
+    takenPart(
+        playerId,
+        seqs.mapNotNull { claims.claimsBySeq[it] }.map { it.seq to GeoCodec.fromCoords(it.coordinates) },
+        claims,
+    )
+
 /**
  * What the claims [claimLands] (seq to land) took from [playerId]: each claim's land within the player's land just
  * before it (from the history); empty when the history does not have them or the overlay fails.

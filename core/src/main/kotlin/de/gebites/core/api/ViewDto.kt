@@ -220,3 +220,24 @@ data class MonthStartDto(
     val nextAging: AgingStepDto? = null,
     @EncodeDefault val existed: Boolean = true,
 )
+
+/**
+ * `GET /api/v1/view/taken?since=<seq>`: the land other players took from me after claim `since`, as the notification
+ * of land taken counts it (TakenNotices): per taker ([takers], most first; a joint run's owners as one), and that land
+ * ([polygons] as in [LandDto.polygons], of the newest claims, and their box [bounds]: west, south, east, north) so
+ * the map can show it. [lastSeq] is the newest claim it covers. Carries an `ETag`.
+ */
+@Serializable
+data class TakenDto(
+    val lastSeq: Long,
+    val takers: List<TakerDto> = emptyList(),
+    val polygons: List<List<List<List<Double>>>> = emptyList(),
+    val bounds: List<Double>? = null,
+)
+
+/** One taker of [TakenDto]: a player, or the [owners] of a joint run together, who took [m2] from me. */
+@Serializable
+data class TakerDto(
+    val owners: List<String>,
+    val m2: Double,
+)

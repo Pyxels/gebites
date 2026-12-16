@@ -83,4 +83,18 @@ class TakenNoticesTest {
         // Ann is one of its owners: her own group's run is no news of land taken
         assertTrue(TakenNotices.collect(listOf(joint.copy(takenFrom = mapOf("ann" to 3_000.0))), "ann", 1).isEmpty())
     }
+
+    @Test
+    fun claimSeqsAreThoseOfTheTakersKept() {
+        val effects =
+            listOf(
+                effect(1, "bob", mapOf("me" to 5_000.0)),
+                effect(2, "bob", mapOf("me" to 60.0)),
+                effect(3, "cy", mapOf("me" to 99.0)),
+                effect(4, "bob", mapOf("me" to 50.0)),
+                effect(5, "me", mapOf("bob" to 1_000.0)),
+            )
+        // Cy's sliver is dropped with its total, Bob's add up past the threshold
+        assertEquals(listOf(2L, 4L), TakenNotices.claimSeqs(effects, "me", 1))
+    }
 }

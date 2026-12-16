@@ -21,14 +21,36 @@ object TakenNotices {
         min: Double = MIN_M2,
     ): Map<String, Double> {
         val totals = LinkedHashMap<String, Double>()
-        for (e in effects.sortedBy { it.seq }) {
-            if (e.seq <= lastNotifiedSeq || e.playerId == meId || meId in e.owners) continue
-            val m2 = e.takenFrom[meId] ?: continue
+        for ((e, m2) in taking(effects, meId, lastNotifiedSeq)) {
             val taker = OwnerSet.of(e.owners).key
             totals[taker] = (totals[taker] ?: 0.0) + m2
         }
         return totals.filterValues { it >= min }
     }
+
+    /** The claims behind [collect]'s totals: those after [lastNotifiedSeq] that took land from [meId] for a taker kept. */
+    fun claimSeqs(
+        effects: Collection<ClaimEffect>,
+        meId: String,
+        lastNotifiedSeq: Long,
+        min: Double = MIN_M2,
+    ): List<Long> {
+        val takers = collect(effects, meId, lastNotifiedSeq, min).keys
+        return taking(effects, meId, lastNotifiedSeq)
+            .filter { (e, _) -> OwnerSet.of(e.owners).key in takers }
+            .map { (e, _) -> e.seq }
+    }
+
+    /** Each claim after [after] that took land from [meId] with what it took (m²), oldest first; not [meId]'s own. */
+    private fun taking(
+        effects: Collection<ClaimEffect>,
+        meId: String,
+        after: Long,
+    ): List<Pair<ClaimEffect, Double>> =
+        effects.sortedBy { it.seq }.mapNotNull { e ->
+            if (e.seq <= after || e.playerId == meId || meId in e.owners) return@mapNotNull null
+            e.takenFrom[meId]?.let { e to it }
+        }
 
     /** [a] plus [b], summed per taker. */
     fun merge(
