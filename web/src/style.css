@@ -582,6 +582,16 @@ button:disabled {
   border-radius: 12px;
 }
 
+/* Its focus ring goes round the whole row it folds, as its tap area does */
+.standing-fold:focus-visible {
+  outline: none;
+}
+
+.standing-fold:focus-visible::after {
+  outline: 3px solid var(--primary);
+  outline-offset: -3px;
+}
+
 .name-button {
   position: relative;
   z-index: 1;

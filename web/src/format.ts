@@ -586,3 +586,13 @@ export function deleteRunText(landM2: number, closed: boolean, imported: boolean
         : `Its ${formatHa(landM2)} ha go back and points are counted again.`;
   return `${gone} ${imported ? "This can't be undone, but you can import it again." : "This can't be undone."}`;
 }
+
+/**
+ * The land story's run row (the app's LandStoryCard RunLine): "Run · 4.0 ha" when its runner holds the land
+ * ([byHolder], a joint holding too), else "Your run · 2.1 ha" for mine and "Bob's run · 2.1 ha" for another's; just
+ * "Run", "Your run" or "Bob's run" when the land the claim took is not known.
+ */
+export function runRowLabel(claimer: { name: string; isMe: boolean }, byHolder: boolean, claimM2?: number): string {
+  const run = byHolder ? "Run" : claimer.isMe ? "Your run" : `${claimer.name}'s run`;
+  return claimM2 != null ? `${run} · ${formatHa(claimM2)} ha` : run;
+}

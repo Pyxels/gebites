@@ -25,6 +25,7 @@ import {
   landColumn,
   parseSeason,
   previousSeason,
+  runRowLabel,
   runSourceText,
   seasonEndMs,
   seasonDaysChip,
@@ -178,6 +179,17 @@ describe("names", () => {
     expect(joinNames(["Ann"])).toBe("Ann");
     expect(joinNames(["Ann", "Bob"])).toBe("Ann and Bob");
     expect(joinNames(["Ann", "Bob", "Cat"])).toBe("Ann, Bob and Cat");
+  });
+
+  it("names the land story's run only when its runner holds none of the land", () => {
+    const me = { name: "You", isMe: true };
+    const bob = { name: "Bob", isMe: false };
+    expect(runRowLabel(bob, true, 349_000)).toBe("Run · 34.9 ha");
+    expect(runRowLabel(me, true)).toBe("Run");
+    expect(runRowLabel(bob, false, 21_000)).toBe("Bob's run · 2.10 ha");
+    expect(runRowLabel(bob, false)).toBe("Bob's run");
+    expect(runRowLabel(me, false, 21_000)).toBe("Your run · 2.10 ha");
+    expect(runRowLabel(me, false)).toBe("Your run");
   });
 });
 

@@ -11,6 +11,7 @@ import {
   formatRunTime,
   groupEffect,
   joinNames,
+  runRowLabel,
   stealEffect,
 } from "../format";
 import { boxBounds, NO_OVERLAY, trackLines, type Overlay } from "../map/features";
@@ -68,7 +69,12 @@ export function LandStoryCard({
         <p class="secondary">{error ? "The story of this land could not be loaded." : "Loading…"}</p>
       ) : (
         <>
-          <RunLine story={data} onOpenRun={onOpenRun} />
+          <RunLine
+            story={data}
+            claimer={world.owners.resolve(data.claimer)}
+            byHolder={data.owners.includes(data.claimer)}
+            onOpenRun={onOpenRun}
+          />
           <EffectChips
             effects={[
               agingEffect(data),
@@ -98,9 +104,22 @@ export function LandStoryCard({
   );
 }
 
-/** The run that took the land as one row, "Run · 4.0 ha ›", that opens it; "Loop closed by hand" under it. */
-function RunLine({ story, onOpenRun }: { story: LandStoryDto; onOpenRun: (runId: string) => void }) {
-  const text = story.claimM2 != null ? `Run · ${formatHa(story.claimM2)} ha` : "Run";
+/**
+ * The run that took the land as one row that opens it: "Run · 4.0 ha ›" when its runner holds the land ([byHolder]),
+ * else "Bob's run · 2.1 ha ›" ("Your run" for mine); "Loop closed by hand" under it.
+ */
+function RunLine({
+  story,
+  claimer,
+  byHolder,
+  onOpenRun,
+}: {
+  story: LandStoryDto;
+  claimer: Owner;
+  byHolder: boolean;
+  onOpenRun: (runId: string) => void;
+}) {
+  const text = runRowLabel(claimer, byHolder, story.claimM2);
   const content = (
     <span class="grow">
       <span>{text}</span>

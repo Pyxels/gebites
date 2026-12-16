@@ -236,7 +236,9 @@ function Rows({
   owners: Owners;
   onOpen?: (playerId: string) => void;
 }) {
-  // My row starts folded open, the others folded; a tap folds one open to show where its points come from
+  // My row starts folded open, the others folded; a tap anywhere on a row but its name folds it open to show where its
+  // points come from: the fold button after the points is the row's one fold control, its tap area (and focus ring)
+  // stretched over the row in the stylesheet, the name's button above it
   const myId = standings.rows.find((r) => resolveRow(owners, r).isMe)?.playerId;
   const [unfolded, setUnfolded] = useState<ReadonlySet<string>>(() => new Set(myId ? [myId] : []));
   // Once only: who I am may be known only after the first render
