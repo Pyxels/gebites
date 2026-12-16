@@ -37,6 +37,7 @@ import de.gebites.core.api.LinkEventDto
 import de.gebites.core.api.MapViewDto
 import de.gebites.core.api.MonthStartDto
 import de.gebites.core.api.MyRunDto
+import de.gebites.core.api.MyUnclaimedRunDto
 import de.gebites.core.api.MyViewDto
 import de.gebites.core.api.PairRequest
 import de.gebites.core.api.PairingCodeDto
@@ -1441,7 +1442,8 @@ class GameService(
      * the land its closing by hand added. The sharing is that of the replayed group, as the phone shows it: the root
      * run lists every other player of its group with the land of its own claim that they ran around too; a member lists
      * every other player of the group (those who joined later included) with the shared part of its own claim; a run
-     * whose link was voided counts as solo. ETag and [known] as for [mapView].
+     * whose link was voided counts as solo. [MyViewDto.unclaimed]: the other live runs of theirs, newest first. ETag and
+     * [known] as for [mapView] (every upload and deletion changes the tag).
      */
     fun myView(
         player: PlayerRow,
@@ -1450,8 +1452,9 @@ class GameService(
         lock.withLock {
             val tag = viewTag("me", player, 0)
             if (tag in known) return@withLock tag to null
+            val infos = store.liveRunInfosOf(player.id)
             val runs =
-                store.liveRunInfosOf(player.id).mapNotNull { info ->
+                infos.mapNotNull { info ->
                     val own = claimByRun[info.id]?.takeUnless { world.isRetracted(it.seq) }
                     val closing = closeByRun[info.id]?.takeUnless { world.isRetracted(it.seq) }
                     val first = own ?: closing ?: return@mapNotNull null
@@ -1483,7 +1486,22 @@ class GameService(
                             },
                     )
                 }
-            tag to MyViewDto(runs.sortedByDescending { it.seq })
+            val claimed = runs.mapTo(HashSet()) { it.runId }
+            val unclaimed =
+                infos
+                    .filter { it.id !in claimed }
+                    .sortedByDescending { it.startedAtMs }
+                    .map {
+                        MyUnclaimedRunDto(
+                            it.id,
+                            it.startedAtMs,
+                            it.endedAtMs,
+                            it.uploadedAtMs,
+                            it.imported,
+                            it.source,
+                        )
+                    }
+            tag to MyViewDto(runs.sortedByDescending { it.seq }, unclaimed)
         }
 
     /** The players of the claims [group] other than [me], by name. Call under the lock. */

@@ -90,10 +90,29 @@ data class MyRunDto(
     val source: String? = null,
 )
 
-/** `GET /api/v1/view/me`: my runs that claimed land, newest first (deleted ones left out). Carries an `ETag`. */
+/**
+ * One of my runs on the server that claimed no land (no loop, not closed by hand): the web app keeps nothing, so its
+ * "My runs" lists these too, to open, close by hand (rule 21) or delete. The phone keeps its own.
+ */
+@Serializable
+data class MyUnclaimedRunDto(
+    val runId: String,
+    val startedAtMs: Long,
+    val endedAtMs: Long,
+    val uploadedAtMs: Long,
+    val imported: Boolean,
+    /** Where an import the server fetched came from (`garmin`, `polar`); absent for an upload. */
+    val source: String? = null,
+)
+
+/**
+ * `GET /api/v1/view/me`: my runs that claimed land, newest first (deleted ones left out); [unclaimed] my other runs on
+ * the server, newest first (absent from an older server). Carries an `ETag`.
+ */
 @Serializable
 data class MyViewDto(
     val runs: List<MyRunDto>,
+    val unclaimed: List<MyUnclaimedRunDto> = emptyList(),
 )
 
 /**

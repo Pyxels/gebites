@@ -163,12 +163,17 @@ class WebViewTest {
         // No loop: no row, until its loop is closed by hand
         val late = upload(lateStart(dx = 1_000.0))
         service.upload(ann, late)
-        assertEquals(listOf(square.id), assertNotNull(service.myView(ann).second).runs.map { it.runId })
+        val before = assertNotNull(service.myView(ann).second)
+        assertEquals(listOf(square.id), before.runs.map { it.runId })
+        // Listed apart, for the web app's "My runs"
+        assertEquals(listOf(late.id), before.unclaimed.map { it.runId })
+        assertEquals(late.startedAtMs, before.unclaimed.single().startedAtMs)
         service.closeRun(ann, late.id)
         service.upload(bob, upload(square(dx = 5_000.0)))
 
         val runs = assertNotNull(service.myView(ann).second).runs
         assertEquals(listOf(late.id, square.id), runs.map { it.runId })
+        assertEquals(emptyList(), assertNotNull(service.myView(ann).second).unclaimed)
         val closed = runs[0]
         assertEquals(0.0, closed.claimM2)
         assertTrue(closed.closedM2 > 50_000.0)
