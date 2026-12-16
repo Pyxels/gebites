@@ -284,9 +284,20 @@ export interface MyRunDto {
   stealPoints?: number;
 }
 
-/** `GET /api/v1/view/me` */
+/** One of my runs on the server that claimed no land (no loop, not closed by hand). */
+export interface MyUnclaimedRunDto {
+  runId: string;
+  startedAtMs: number;
+  endedAtMs: number;
+  uploadedAtMs: number;
+  imported: boolean;
+  source?: string;
+}
+
+/** `GET /api/v1/view/me`: my runs with land, and the others the server holds ([unclaimed]; absent from an older server). */
 export interface MyViewDto {
   runs: MyRunDto[];
+  unclaimed?: MyUnclaimedRunDto[];
 }
 
 /** `POST /api/v1/import/gpx` */

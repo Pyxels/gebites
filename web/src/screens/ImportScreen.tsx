@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { api, ApiError, paths } from "../api";
 import { EffectChip, Icon, Screen } from "../components";
-import { formatDuration, formatHa, formatKm, formatRunTime, joinNames, stealEffect } from "../format";
+import { formatDistance, formatDuration, formatHa, formatKm, formatRunTime, joinNames, stealEffect } from "../format";
 import type { Owners } from "../owners";
 import { GpxRefusals, type GpxPreviewDto, type RunDetailDto, type UploadResult } from "../types";
 import { useView } from "../view";
@@ -9,6 +9,7 @@ import { garminConnectable } from "../garmin";
 import { polarConnectable } from "../polar";
 import { GarminCard, useGarmin } from "./Garmin";
 import { PolarCard, usePolar } from "./Polar";
+import { RunActionButtons, RunActionSheets, useRunActions } from "./RunDetail";
 
 /** The app's texts (strings.xml, import_error_* and stale_import) for the server's GPX refusals. */
 export function gpxRefusalText(code: string): string {
@@ -96,6 +97,7 @@ export function ImportScreen({
   onChanged = onImported,
   onOpenRun,
   onConnect = () => {},
+  toast = () => {},
 }: {
   owners: Owners;
   /** The map's view version: the run summary's steal bonus is asked for again when it changes (a join, say). */
@@ -112,6 +114,8 @@ export function ImportScreen({
   onOpenRun: (runId: string) => void;
   /** "Connect Garmin" or "Connect Polar": the settings at that section. */
   onConnect?: (section: "garmin" | "polar") => void;
+  /** How an action on the run's summary went ("Loop closed: +0.62 ha"). */
+  toast?: (text: string) => void;
 }) {
   const [step, setStep] = useState<Step>({ kind: "choose", error: null });
   const input = useRef<HTMLInputElement>(null);
@@ -161,7 +165,7 @@ export function ImportScreen({
       // When the run I have started: from my runs, if the server lists it
       const mine = await api
         .myView()
-        .then((v) => v.runs.find((r) => r.runId === preview.overlapsRunId))
+        .then((v) => [...v.runs, ...(v.unclaimed ?? [])].find((r) => r.runId === preview.overlapsRunId))
         .catch(() => undefined);
       questions.push(
         mine
@@ -182,7 +186,15 @@ export function ImportScreen({
 
   if (step.kind === "summary") {
     return (
-      <RunSummary summary={step.summary} owners={owners} version={version} onDone={onBack} onOpenRun={onOpenRun} />
+      <RunSummary
+        summary={step.summary}
+        owners={owners}
+        version={version}
+        toast={toast}
+        onChanged={onChanged}
+        onDone={onBack}
+        onOpenRun={onOpenRun}
+      />
     );
   }
 
@@ -286,33 +298,76 @@ export function ImportScreen({
 /** Below this the "already yours" line would read 0.00 ha. */
 const ALREADY_OWNED_MIN_M2 = 50;
 
+/** The numbers a run's summary shows. */
+interface SummaryFacts {
+  loops: number;
+  claim: number;
+  gained: number;
+  /** Player id and hectares, most first. */
+  taken: [string, number][];
+  shared: string[];
+  sharedM2: number;
+}
+
+function factsOfUpload(r: UploadResult): SummaryFacts {
+  return {
+    loops: r.loops,
+    claim: r.claimM2 ?? 0,
+    gained: r.gainedM2 ?? 0,
+    taken: Object.entries(r.takenFrom ?? {}).sort((a, b) => b[1] - a[1]),
+    shared: r.sharedWith ?? [],
+    sharedM2: r.sharedM2 ?? 0,
+  };
+}
+
+function factsOfDetail(d: RunDetailDto): SummaryFacts {
+  return {
+    loops: d.loops ?? 0,
+    claim: d.claimM2 ?? 0,
+    gained: d.gainedM2 ?? 0,
+    taken: (d.takenFrom ?? []).map((t): [string, number] => [t.playerId, t.m2]),
+    shared: d.sharedWith ?? [],
+    sharedM2: d.sharedM2 ?? 0,
+  };
+}
+
 /**
- * "Run imported": the land claimed, from whom (with a "+12 steal" chip for the steal bonus it paid), shared with whom, the loops; or that no
- * loop closed.
+ * "Run imported": the land claimed, from whom (with a "+12 steal" chip for the steal bonus it paid), shared with whom
+ * (a dispute per partner group), the loops; or that no loop closed. Then the run's actions as on its detail ("Ran with
+ * someone?", "Close the loop" while offered), Show run and Done. Once its loop is closed here, it shows the run's
+ * detail's numbers, which count the land the line back added.
  */
 function RunSummary({
   summary,
   owners,
   version,
+  toast,
+  onChanged,
   onDone,
   onOpenRun,
 }: {
   summary: Summary;
   owners: Owners;
   version: unknown;
+  toast: (text: string) => void;
+  onChanged: () => void;
   onDone: () => void;
   onOpenRun: (runId: string) => void;
 }) {
   const { preview, result } = summary;
-  const loops = result.loops;
-  const gained = result.gainedM2 ?? 0;
-  const already = Math.max(0, (result.claimM2 ?? 0) - gained);
-  const claimed = loops > 0;
+  // Its steal bonus, disputes and close offer come from the run's detail, not the upload's answer
+  const { data: cached, error, reload } = useView<RunDetailDto>(paths.run(result.runId), version);
+  // Deleted from its detail meanwhile: nothing more to do with it here
+  const deleted = error?.status === 404;
+  const detail = deleted ? undefined : cached;
+  const actions = useRunActions(result.runId, { toast, changed: onChanged, reload, onDeleted: onDone });
+  const closed = detail?.closed;
+  // Closed or disputed since: the detail's numbers (with the line back's land, or run alone), else the upload's
+  const facts = detail && (closed || detail.disputedKeeper) ? factsOfDetail(detail) : factsOfUpload(result);
+  const { loops, gained, taken, shared } = facts;
+  const already = Math.max(0, facts.claim - gained);
+  const claimed = loops > 0 || !!closed;
   const allYours = claimed && gained < ALREADY_OWNED_MIN_M2 && already >= ALREADY_OWNED_MIN_M2;
-  const taken = Object.entries(result.takenFrom ?? {}).sort((a, b) => b[1] - a[1]);
-  const shared = result.sharedWith ?? [];
-  // The upload's answer carries no steal bonus: the run's detail does
-  const { data: detail } = useView<RunDetailDto>(claimed && taken.length ? paths.run(result.runId) : null, version);
   const steal = stealEffect(detail?.stealPoints);
   const stats = [
     preview.distanceM != null ? `${formatKm(preview.distanceM)} km` : null,
@@ -334,6 +389,13 @@ function RunSummary({
         )}
         <p>{stats}</p>
         {!claimed ? <p class="secondary">Come back within 50 m of your track to claim the land inside.</p> : null}
+        {closed ? (
+          <p class="secondary">
+            {closed.lineM != null
+              ? `Loop closed by hand · ${formatDistance(closed.lineM)} back · +${formatHa(closed.addedM2)} ha`
+              : `Loop closed by hand · +${formatHa(closed.addedM2)} ha`}
+          </p>
+        ) : null}
         {claimed && already >= ALREADY_OWNED_MIN_M2 && !allYours ? (
           <p class="secondary">Already yours: {formatHa(already)} ha</p>
         ) : null}
@@ -363,19 +425,31 @@ function RunSummary({
                 <span key={id} class="dot" style={{ background: owners.resolve(id).color.base }} />
               ))}
               <span class="grow">{joinNames(shared.map((id) => owners.resolve(id).name))}</span>
-              <strong>{formatHa(result.sharedM2 ?? 0)} ha</strong>
+              <strong>{formatHa(facts.sharedM2)} ha</strong>
             </p>
           </>
         ) : null}
-        {claimed ? (
+        {detail?.disputedKeeper ? (
+          <p class="secondary">
+            {owners.resolve(detail.disputedKeeper).isMe
+              ? "Run alone now: you keep the overlap"
+              : `Run alone now: ${owners.resolve(detail.disputedKeeper).name} keeps the overlap`}
+          </p>
+        ) : null}
+        {detail ? <RunActionButtons run={detail} owners={owners} busy={actions.busy} onAsk={actions.setAsk} /> : null}
+        {/* Any run of mine on the server opens, with or without land: to close it later or delete it */}
+        {deleted ? (
+          <p class="secondary">Deleted</p>
+        ) : (
           <button class="secondary-button" onClick={() => onOpenRun(result.runId)}>
             Show run
           </button>
-        ) : null}
+        )}
         <button class="primary-button" onClick={onDone}>
           Done
         </button>
       </section>
+      {detail ? <RunActionSheets run={detail} owners={owners} actions={actions} /> : null}
     </Screen>
   );
 }

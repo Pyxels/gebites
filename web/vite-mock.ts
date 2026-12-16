@@ -1,6 +1,7 @@
 // `npm run dev -- --mode mock`: answers /api/v1 from the made-up world in src/dev/fixtures.ts instead of a server.
 // Stories: runs, the land story, player views, history and the graph come from the same made-up world, which
-// remembers deletions, a loop closed by hand (run-1), a dispute and join requests until the dev server restarts.
+// remembers deletions, a loop closed by hand (run-1), a dispute and join requests until the dev server restarts. A GPX
+// file with "noloop" imports a run without a loop (to close by hand), one with "together" a group's first run.
 // Joining takes the invite code "dev-invite"; "I already play" any code "Add a device" made, or "devpair2" ("zzzzzzzz"
 // answers rate_limited).
 // Garmin: any key goes on the server and its first check finds a few activities a few seconds later. Keys "rejected"
@@ -26,6 +27,9 @@ import {
   landStory,
   mockWorld,
   myRuns,
+  myUnclaimedRuns,
+  NO_LOOP_RUN,
+  groupDisputeSeqs,
   playerView,
   runDetail,
   runTrack,
@@ -246,7 +250,9 @@ export function mockApi(): Plugin {
           return send(200, mapView(Date.now(), landmarks, world), { ETag: etag });
         }
         // The stories: no ETags here, every ask is answered anew
-        if (path === "/view/me") return send(200, { runs: myRuns(world) });
+        if (path === "/view/me") {
+          return send(200, { runs: myRuns(world), unclaimed: myUnclaimedRuns(world, Date.now()) });
+        }
         const q = url.searchParams;
         if (path === "/view/land-story") {
           const seq = q.get("seq");
@@ -288,6 +294,22 @@ export function mockApi(): Plugin {
           return send(200, { runId: id, deletedAtMs: Date.now() });
         }
         const close = /^\/runs\/([^/]+)\/close$/.exec(path);
+        if (close && req.method === "POST" && decodeURIComponent(close[1]!) === NO_LOOP_RUN) {
+          if (world.closedImports.has(NO_LOOP_RUN))
+            return send(409, { code: "close_closed", message: "Closed already" });
+          world.closedImports.add(NO_LOOP_RUN);
+          version++;
+          const claim = { seq: CLOSING_SEQ + 2, playerId: ME.id, runId: NO_LOOP_RUN, acceptedAtMs: Date.now() };
+          return send(200, {
+            runId: NO_LOOP_RUN,
+            claim,
+            loops: 1,
+            lineM: 91,
+            claimM2: 6_200,
+            gainedM2: 6_200,
+            acceptedAtMs: Date.now(),
+          });
+        }
         if (close && req.method === "POST") {
           if (world.closed) return send(409, { code: "close_closed", message: "Closed already" });
           world.closed = true;
@@ -304,6 +326,12 @@ export function mockApi(): Plugin {
           });
         }
         if (path === "/links/void" && req.method === "POST") {
+          const { claimSeq } = JSON.parse(await body(req)) as { claimSeq: number };
+          if (groupDisputeSeqs.includes(claimSeq)) {
+            world.voided.add(claimSeq);
+            version++;
+            return send(200, { seq: 1, kind: "void", claimSeq, playerId: ME.id, atMs: Date.now() });
+          }
           world.disputed = true;
           version++;
           return send(200, { seq: 1, kind: "void", claimSeq: seqOf("run-s1"), playerId: ME.id, atMs: Date.now() });
@@ -505,7 +533,13 @@ export function mockApi(): Plugin {
         if (path === "/import/gpx") {
           return send(200, gpxPreview(Date.now(), await body(req), url.searchParams.get("again") === "true"));
         }
-        if (path === "/runs") return send(200, uploadResult());
+        if (path === "/runs") {
+          const { id } = JSON.parse(await body(req)) as { id: string };
+          world.imports.add(id);
+          world.deleted.delete(id);
+          version++;
+          return send(200, uploadResult(id));
+        }
         if (path === "/landmarks" && req.method === "POST") {
           const p = JSON.parse(await body(req)) as LandmarkProposal;
           if (p.name.toLowerCase() === "offline") return send(502, undefined);

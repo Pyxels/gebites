@@ -1,7 +1,8 @@
 // A run's detail over the map, mine or another player's (the app's RunDetailScreen and OtherRunDetailScreen): its
 // land in pastel and its track in its runner's colour while all other land dims, and a card with its facts. On my
 // run: Delete, "Close the loop", disputes, "Ran with someone?" and the join requests about it; on another's only
-// "we didn't run together" when I ran it with them.
+// "we didn't run together" when I ran it with them. The actions and their sheets ([useRunActions], [RunActionButtons],
+// [RunActionSheets]) serve the run's summary after an import too.
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { api, ApiError, paths } from "../api";
 import { ConfirmSheet, EffectChip, MapPanel, OverlappingBadges, OwnerBadge } from "../components";
@@ -25,13 +26,14 @@ import { boundsOf, NO_OVERLAY, outerPoints, trackLines, type Overlay } from "../
 import type { Owner, Owners } from "../owners";
 import type { CloseOfferDto, DisputeDto, JoinRequestDto, LonLat, RunDetailDto } from "../types";
 import { CloseRefusals } from "../types";
+import { askJoinOffer, closeOffer, deletable, disputeLabel, openDisputes } from "../runActions";
 import { useView } from "../view";
 import { useNow, useOverlay, useTrack, type MapContext } from "./mapContext";
 
 const namesOf = (owners: Owner[]) => joinNames(owners.map((o) => o.name));
 
 /** Something asked of the server for this run, and its confirmation sheet. */
-type Ask =
+export type Ask =
   | { kind: "delete" }
   | { kind: "close"; offer: CloseOfferDto }
   | { kind: "dispute"; dispute: DisputeDto }
@@ -53,8 +55,8 @@ export function RunDetail({
   const { owners } = world;
   const { data: run, error, reload } = useView<RunDetailDto>(paths.run(runId), world.version);
   const track = useTrack(runId, world.version);
-  const [ask, setAsk] = useState<Ask>(null);
-  const [busy, setBusy] = useState(false);
+  const actions = useRunActions(runId, { toast, changed: world.changed, reload, onDeleted: onBack });
+  const { ask, busy } = actions;
 
   // Deleted meanwhile (or never there): the detail closes
   useEffect(() => {
@@ -98,12 +100,89 @@ export function RunDetail({
     ctx.fit(boundsOf(points));
   }, [run, track]);
 
+  const head = runner ? (
+    run?.mine ? (
+      <strong class="card-title">{formatRunSpan(run.startedAtMs, run.endedAtMs)}</strong>
+    ) : (
+      <span class="owner-line">
+        <OwnerBadge owner={runner} />
+        <strong class="card-title">{runner.isMe ? "Your run" : `${runner.name}'s run`}</strong>
+      </span>
+    )
+  ) : (
+    <strong class="card-title">Run</strong>
+  );
+
+  return (
+    <>
+      <MapPanel
+        wide={ctx.asPanel}
+        label="Run detail"
+        head={head}
+        onClose={onHome}
+        onBack={onBack}
+        cardRef={ctx.cardRef}
+        scroll
+      >
+        {!run || !runner ? (
+          <p class="secondary">{error ? "This run could not be loaded." : "Loading…"}</p>
+        ) : (
+          <DetailBody
+            run={run}
+            runner={runner}
+            owners={owners}
+            received={world.joinRequests}
+            trackMissing={track === null}
+            trackLoading={track === undefined}
+            busy={busy}
+            onAsk={actions.setAsk}
+            onAnswer={(r, yes) => void actions.answerJoin(r, yes)}
+          />
+        )}
+      </MapPanel>
+      {run ? <RunActionSheets run={run} owners={owners} actions={actions} /> : null}
+    </>
+  );
+}
+
+/** No connection, for every action that needs the server. */
+const OFFLINE = "No connection. Try again later.";
+
+/** The actions on run [runId] and their state: what is asked ([ask], its sheet open), whether the server is asked. */
+export interface RunActions {
+  ask: Ask;
+  setAsk: (ask: Ask) => void;
+  busy: boolean;
+  doDelete: () => Promise<void>;
+  doClose: () => Promise<void>;
+  doDispute: (d: DisputeDto) => Promise<void>;
+  doAskJoin: (fromClaimSeq: number, toClaimSeq: number) => Promise<void>;
+  answerJoin: (r: JoinRequestDto, accept: boolean) => Promise<void>;
+}
+
+/**
+ * Delete, close the loop, dispute, ask to join and answer a join request for run [runId], each saying how it went
+ * with [toast]. After a change [changed] (every list of runs and the map) and [reload] (the run's own view) are asked
+ * anew; [onDeleted] follows a deletion.
+ */
+export function useRunActions(
+  runId: string,
+  {
+    toast,
+    changed,
+    reload,
+    onDeleted,
+  }: { toast: (text: string) => void; changed: () => void; reload: () => void; onDeleted: () => void },
+): RunActions {
+  const [ask, setAsk] = useState<Ask>(null);
+  const [busy, setBusy] = useState(false);
+
   const done = (text: string) => {
     toast(text);
     setAsk(null);
     setBusy(false);
     // Its track (the line back), its land and every list of runs change: all asked anew
-    world.changed();
+    changed();
     reload();
   };
   const failed = (text: string) => {
@@ -119,8 +198,8 @@ export function RunDetail({
       toast("Run deleted");
       setAsk(null);
       setBusy(false);
-      world.changed();
-      onBack();
+      changed();
+      onDeleted();
     } catch (e) {
       if (offline(e)) failed(OFFLINE);
       else if (e instanceof ApiError && e.code === "delete_closed") failed("Too late to delete this run");
@@ -184,47 +263,15 @@ export function RunDetail({
     }
   };
 
-  const head = runner ? (
-    run?.mine ? (
-      <strong class="card-title">{formatRunSpan(run.startedAtMs, run.endedAtMs)}</strong>
-    ) : (
-      <span class="owner-line">
-        <OwnerBadge owner={runner} />
-        <strong class="card-title">{runner.isMe ? "Your run" : `${runner.name}'s run`}</strong>
-      </span>
-    )
-  ) : (
-    <strong class="card-title">Run</strong>
-  );
+  return { ask, setAsk, busy, doDelete, doClose, doDispute, doAskJoin, answerJoin };
+}
 
+/** The confirmation sheets of [actions] on [run]: Delete, "Close the loop?", "Didn't run together?", "Ran with someone?". */
+export function RunActionSheets({ run, owners, actions }: { run: RunDetailDto; owners: Owners; actions: RunActions }) {
+  const { ask, setAsk, busy, doDelete, doClose, doDispute, doAskJoin } = actions;
   return (
     <>
-      <MapPanel
-        wide={ctx.asPanel}
-        label="Run detail"
-        head={head}
-        onClose={onHome}
-        onBack={onBack}
-        cardRef={ctx.cardRef}
-        scroll
-      >
-        {!run || !runner ? (
-          <p class="secondary">{error ? "This run could not be loaded." : "Loading…"}</p>
-        ) : (
-          <DetailBody
-            run={run}
-            runner={runner}
-            owners={owners}
-            received={world.joinRequests}
-            trackMissing={track === null}
-            trackLoading={track === undefined}
-            busy={busy}
-            onAsk={setAsk}
-            onAnswer={(r, yes) => void answerJoin(r, yes)}
-          />
-        )}
-      </MapPanel>
-      {run && ask?.kind === "delete" ? (
+      {ask?.kind === "delete" ? (
         <ConfirmSheet
           title={`Delete the run of ${formatShortDay(run.startedAtMs)}?`}
           confirm="Delete"
@@ -267,7 +314,7 @@ export function RunDetail({
           <p>{disputeText(ask.dispute, owners)}</p>
         </ConfirmSheet>
       ) : null}
-      {run?.askJoin && ask?.kind === "join" ? (
+      {run.askJoin && ask?.kind === "join" ? (
         <JoinSheet
           run={run}
           owners={owners}
@@ -279,9 +326,6 @@ export function RunDetail({
     </>
   );
 }
-
-/** No connection, for every action that needs the server. */
-const OFFLINE = "No connection. Try again later.";
 
 /** "6.90 of 9.57 ha still yours" over a thin bar: how much of a run's land its runner still holds. */
 function HeldBar({ heldM2, claimM2, whose }: { heldM2: number; claimM2: number; whose: string }) {
@@ -335,9 +379,6 @@ function DetailBody({
   const taken = run.takenFrom ?? [];
   const steal = stealEffect(run.stealPoints);
   const shared = (run.sharedWith ?? []).map((id) => owners.resolve(id));
-  const disputes = shared.length
-    ? (run.disputes ?? []).filter((d) => d.disputable && (d.untilMs == null || now < d.untilMs))
-    : [];
   // My requests sent about this run come with it; those addressed to me only from `GET /join-requests`
   const outgoing = (run.joinRequests ?? []).filter((r) => r.status !== "accepted");
   const incoming = mine
@@ -349,11 +390,6 @@ function DetailBody({
           owners.resolve(r.toPlayerId).isMe,
       )
     : [];
-  const deletable = mine && run.deleteUntilMs != null && now < run.deleteUntilMs;
-  const close =
-    mine && run.close?.possible && (run.close.untilMs == null || now < run.close.untilMs) ? run.close : null;
-  // Offered only when there is someone to ask
-  const askJoin = mine && run.askJoin?.candidates.length ? run.askJoin : null;
   return (
     <div class="detail">
       {!mine ? <p class="detail-day">{formatRunSpan(run.startedAtMs, run.endedAtMs, now)}</p> : null}
@@ -450,36 +486,57 @@ function DetailBody({
           onAnswer={(yes) => onAnswer(r, yes)}
         />
       ))}
-      {disputes.length || askJoin || close || deletable ? (
-        <div class="card-actions detail-actions">
-          {disputes.map((d) => (
-            <button
-              key={d.seq}
-              class="text-button"
-              disabled={busy}
-              onClick={() => onAsk({ kind: "dispute", dispute: d })}
-            >
-              {disputes.length === 1
-                ? "We didn't run together"
-                : `Not with ${namesOf(d.partners.map((p) => owners.resolve(p)))}`}
-            </button>
-          ))}
-          {askJoin ? (
-            <button class="text-button" disabled={busy} onClick={() => onAsk({ kind: "join" })}>
-              Ran with someone?
-            </button>
-          ) : null}
-          {close ? (
-            <button class="text-button" disabled={busy} onClick={() => onAsk({ kind: "close", offer: close })}>
-              Close the loop
-            </button>
-          ) : null}
-          {deletable ? (
-            <button class="text-button danger-text" disabled={busy} onClick={() => onAsk({ kind: "delete" })}>
-              Delete
-            </button>
-          ) : null}
-        </div>
+      <RunActionButtons run={run} owners={owners} busy={busy} onAsk={onAsk} withDelete />
+    </div>
+  );
+}
+
+/**
+ * The row of my run's actions, as the app's summary and detail show them: a dispute per partner group while it can
+ * be disputed, "Ran with someone?" when there is someone to ask, "Close the loop" while offered, then Delete
+ * ([withDelete], the detail only). Nothing when none is offered.
+ */
+export function RunActionButtons({
+  run,
+  owners,
+  busy,
+  onAsk,
+  withDelete = false,
+}: {
+  run: RunDetailDto;
+  owners: Owners;
+  busy: boolean;
+  onAsk: (ask: Ask) => void;
+  withDelete?: boolean;
+}) {
+  const now = useNow();
+  // Named by partners when the run has more than one link, open or not (as the app labels them)
+  const disputes = openDisputes(run, now);
+  const askJoin = askJoinOffer(run);
+  const close = closeOffer(run, now);
+  const canDelete = withDelete && deletable(run, now);
+  if (!disputes.length && !askJoin && !close && !canDelete) return null;
+  return (
+    <div class="card-actions detail-actions">
+      {disputes.map((d) => (
+        <button key={d.seq} class="text-button" disabled={busy} onClick={() => onAsk({ kind: "dispute", dispute: d })}>
+          {disputeLabel(run.disputes?.length ?? 0, namesOf(d.partners.map((p) => owners.resolve(p))))}
+        </button>
+      ))}
+      {askJoin ? (
+        <button class="text-button" disabled={busy} onClick={() => onAsk({ kind: "join" })}>
+          Ran with someone?
+        </button>
+      ) : null}
+      {close ? (
+        <button class="text-button" disabled={busy} onClick={() => onAsk({ kind: "close", offer: close })}>
+          Close the loop
+        </button>
+      ) : null}
+      {canDelete ? (
+        <button class="text-button danger-text" disabled={busy} onClick={() => onAsk({ kind: "delete" })}>
+          Delete
+        </button>
       ) : null}
     </div>
   );

@@ -445,6 +445,7 @@ function Game({
             onChanged={world.changed}
             onOpenRun={openRun}
             onConnect={(section) => setStack((st) => [...st, { kind: "settings", section }])}
+            toast={toast}
           />
         );
       case "landmarks":

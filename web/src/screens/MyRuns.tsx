@@ -3,9 +3,13 @@ import { EffectChip, RunPill, Screen } from "../components";
 import { formatHa, formatRunTime, joinNames, runSourceText, stealEffect } from "../format";
 import type { Owners } from "../owners";
 import type { MyViewDto } from "../types";
+import { myRunRows } from "../runActions";
 import { useView } from "../view";
 
-/** "My runs" (from the settings): my runs that claimed land, newest first; a tap opens the run's detail. */
+/**
+ * "My runs" (from the settings): my runs on the server, newest first, those without land ("No loop") too, so they can
+ * still be closed by hand or deleted; a tap opens the run's detail.
+ */
 export function MyRuns({
   owners,
   version,
@@ -19,15 +23,30 @@ export function MyRuns({
   onOpen: (runId: string) => void;
 }) {
   const { data, error } = useView<MyViewDto>(paths.me(), version);
-  const runs = [...(data?.runs ?? [])].sort((a, b) => b.startedAtMs - a.startedAtMs);
+  const rows = myRunRows(data?.runs ?? [], data?.unclaimed);
   return (
     <Screen title="My runs" onBack={onBack}>
       {!data ? (
         <p class="secondary">{error ? "Your runs could not be loaded." : "Loading…"}</p>
-      ) : runs.length === 0 ? (
-        <p class="secondary">No runs with land yet. Runs without a loop are only on the device that recorded them.</p>
+      ) : rows.length === 0 ? (
+        <p class="secondary">No runs yet.</p>
       ) : (
-        runs.map((r) => {
+        rows.map((row) => {
+          if (!row.claimed) {
+            const r = row.run;
+            return (
+              <button
+                key={r.runId}
+                class="card run-card"
+                onClick={() => onOpen(r.runId)}
+                aria-label={`Show run of ${formatRunTime(r.startedAtMs)}`}
+              >
+                <strong>{formatRunTime(r.startedAtMs)}</strong>
+                <span class="secondary small">No loop · {runSourceText(r.imported, r.source)}</span>
+              </button>
+            );
+          }
+          const r = row.run;
           const land = r.claimM2 + (r.closedM2 ?? 0);
           const steal = stealEffect(r.stealPoints);
           return (

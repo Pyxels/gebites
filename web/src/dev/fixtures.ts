@@ -9,6 +9,7 @@ import type {
   JoinRequestDto,
   LandStoryDto,
   MyRunDto,
+  MyUnclaimedRunDto,
   PlayerEntryDto,
   PlayerViewDto,
   RunDetailDto,
@@ -242,7 +243,8 @@ export function currentSeasonKey(now: number): string {
 
 /**
  * The preview of a made-up GPX file; words in the file pick the case: "ride", "overlap", "already" (on the server
- * already), "deleted" (deleted before, until imported [again]), "notrack".
+ * already), "deleted" (deleted before, until imported [again]), "notrack", "noloop" (a run that closed no loop, to
+ * close by hand), "together" (a group's first run, shared with Lena and Mia).
  */
 export function gpxPreview(now: number, body: string, again = false): GpxPreviewDto {
   if (!body.includes("<gpx")) return { refusal: "unreadable" };
@@ -251,7 +253,13 @@ export function gpxPreview(now: number, body: string, again = false): GpxPreview
   const points = blob(at(-200, 900), 300, 0.2, 80).map(([lon, lat], i) => ({ lon, lat, tMs: now - HOUR + i * 20_000 }));
   return {
     run: {
-      id: again ? "run-gpx-2" : "run-gpx-1",
+      id: body.includes("noloop")
+        ? NO_LOOP_RUN
+        : body.includes("together")
+          ? GROUP_RUN
+          : again
+            ? "run-gpx-2"
+            : "run-gpx-1",
       startedAtMs: now - HOUR,
       endedAtMs: now - HOUR + 80 * 20_000,
       points,
@@ -265,7 +273,28 @@ export function gpxPreview(now: number, body: string, again = false): GpxPreview
   };
 }
 
-export function uploadResult(): UploadResult {
+/** The import that closed no loop ("noloop" in the file), and the group's first run ("together"). */
+export const NO_LOOP_RUN = "run-gpx-noloop";
+export const GROUP_RUN = "run-gpx-group";
+
+/** The disputes of the group's first run, one per partner: the claim seq of each partner's run. */
+const GROUP_PARTNERS: Record<string, number> = { "p-lena": 1_001, "p-mia": 1_002 };
+export const groupDisputeSeqs = Object.values(GROUP_PARTNERS);
+
+/** What saving run [runId] answers: no loop, a group's first run, or land taken from Tom and Lena. */
+export function uploadResult(runId = "run-gpx-1"): UploadResult {
+  if (runId === NO_LOOP_RUN) return { runId, loops: 0, acceptedAtMs: Date.now() };
+  if (runId === GROUP_RUN) {
+    return {
+      runId,
+      loops: 1,
+      claimM2: 96_000,
+      gainedM2: 96_000,
+      sharedWith: Object.keys(GROUP_PARTNERS),
+      sharedM2: 81_000,
+      acceptedAtMs: Date.now(),
+    };
+  }
   return {
     runId: "run-gpx-1",
     loops: 1,
@@ -457,6 +486,11 @@ export interface MockWorld {
   start: number;
   /** When Ida and Tom took my land at D2 ([RAID]); undefined until then. */
   raidedAtMs?: number;
+  /** The imports saved since the start (run ids), and those of them closed by hand. */
+  imports: Set<string>;
+  closedImports: Set<string>;
+  /** The group run's disputed links (claim seqs of the partners' runs). */
+  voided: Set<number>;
   deleted: Set<string>;
   closed: boolean;
   disputed: boolean;
@@ -466,6 +500,9 @@ export interface MockWorld {
 export function mockWorld(start = Date.now()): MockWorld {
   return {
     start,
+    imports: new Set(),
+    closedImports: new Set(),
+    voided: new Set(),
     deleted: new Set(),
     closed: false,
     disputed: false,
@@ -559,6 +596,18 @@ function trackOf(r: MockRun): TrackPoint[] {
 }
 
 export function runTrack(w: MockWorld, id: string): RunTrackDto | null {
+  if (id === NO_LOOP_RUN && !w.deleted.has(id)) {
+    const points = noLoopTrack(w.start);
+    const closingLine = w.closedImports.has(id) ? [points.at(-1)!, points[0]!] : [];
+    return {
+      runId: id,
+      playerId: ME.id,
+      startedAtMs: points[0]!.tMs,
+      endedAtMs: points.at(-1)!.tMs,
+      points,
+      closingLine,
+    };
+  }
   const r = runById(id);
   if (!r || w.deleted.has(id)) return null;
   const points = trackOf(r);
@@ -705,10 +754,40 @@ export function playerView(w: MockWorld, id: string, selected: number | null, no
   };
 }
 
-/** The detail of a run just imported (uploadResult): it took land from Tom and Lena and paid a steal bonus. */
-function importedDetail(id: string, now: number): RunDetailDto {
-  const u = uploadResult();
+/** The line back of the import without a loop, and the land it adds. */
+const NO_LOOP_LINE_M = 91;
+const NO_LOOP_ADDED_M2 = 6_200;
+
+/**
+ * The detail of a run just imported (uploadResult): it took land from Tom and Lena and paid a steal bonus; or it
+ * closed no loop (until closed by hand); or it is a group's first run with a dispute per partner.
+ */
+function importedDetail(w: MockWorld, id: string, now: number): RunDetailDto {
+  const u = uploadResult(id);
   const taken = Object.entries(u.takenFrom ?? {}).map(([playerId, m2]) => ({ playerId, m2 }));
+  if (id === NO_LOOP_RUN) return noLoopDetail(w, now);
+  if (id === GROUP_RUN) {
+    const partners = Object.entries(GROUP_PARTNERS).filter(([, seq]) => !w.voided.has(seq));
+    return {
+      ...importedDetail(w, "run-gpx-1", now),
+      runId: id,
+      claimM2: u.claimM2,
+      gainedM2: u.gainedM2,
+      takenFrom: [],
+      stealPoints: undefined,
+      heldNowM2: u.claimM2,
+      sharedWith: partners.map(([p]) => p),
+      sharedM2: partners.length ? u.sharedM2 : 0,
+      disputedKeeper: w.voided.size ? ME.id : undefined,
+      disputes: Object.entries(GROUP_PARTNERS).map(([p, seq]) => ({
+        seq,
+        partners: [p],
+        keeper: ME.id,
+        disputable: !w.voided.has(seq),
+        untilMs: now + 20 * HOUR,
+      })),
+    };
+  }
   return {
     runId: id,
     runner: ME.id,
@@ -734,9 +813,74 @@ function importedDetail(id: string, now: number): RunDetailDto {
   };
 }
 
+/** The import that closed no loop: "Close the loop" offered until closed, then the land the line back added. */
+function noLoopDetail(w: MockWorld, now: number): RunDetailDto {
+  const points = noLoopTrack(w.start);
+  const line: LonLat[] = [
+    [points.at(-1)!.lon, points.at(-1)!.lat],
+    [points[0]!.lon, points[0]!.lat],
+  ];
+  const closed = w.closedImports.has(NO_LOOP_RUN);
+  return {
+    runId: NO_LOOP_RUN,
+    runner: ME.id,
+    mine: true,
+    startedAtMs: points[0]!.tMs,
+    endedAtMs: points.at(-1)!.tMs,
+    uploadedAtMs: now - 60_000,
+    acceptedAtMs: closed ? now - 30_000 : undefined,
+    imported: true,
+    distanceM: 1_900,
+    movingMs: points.at(-1)!.tMs - points[0]!.tMs,
+    paceMsPerKm: 342_000,
+    loops: closed ? 1 : 0,
+    claimSeq: closed ? CLOSING_SEQ + 2 : undefined,
+    claimM2: closed ? NO_LOOP_ADDED_M2 : 0,
+    gainedM2: closed ? NO_LOOP_ADDED_M2 : 0,
+    closed: closed
+      ? { seq: CLOSING_SEQ + 2, addedM2: NO_LOOP_ADDED_M2, lineM: NO_LOOP_LINE_M, line, loops: 1 }
+      : undefined,
+    land: closed ? [[[...line, ...points.map((p): LonLat => [p.lon, p.lat])]]] : [],
+    heldNowM2: closed ? NO_LOOP_ADDED_M2 : 0,
+    deleteUntilMs: now + 7 * DAY,
+    close: closed
+      ? undefined
+      : {
+          possible: true,
+          lineM: NO_LOOP_LINE_M,
+          addedM2: NO_LOOP_ADDED_M2,
+          line,
+          toRunStart: true,
+          untilMs: now + 7 * DAY,
+        },
+  };
+}
+
+/** The import without a loop: most of a circle, its end short of its start. */
+function noLoopTrack(now: number): TrackPoint[] {
+  return blob(at(-200, 900), 300, 0, 80)
+    .slice(0, 68)
+    .map(([lon, lat], i) => ({ lon, lat, tMs: now - HOUR + i * 20_000 }));
+}
+
+/** The imports since the start that claimed no land, newest first (none but the one without a loop). */
+export function myUnclaimedRuns(w: MockWorld, now: number): MyUnclaimedRunDto[] {
+  if (!w.imports.has(NO_LOOP_RUN) || w.closedImports.has(NO_LOOP_RUN) || w.deleted.has(NO_LOOP_RUN)) return [];
+  const points = noLoopTrack(w.start);
+  return [
+    {
+      runId: NO_LOOP_RUN,
+      startedAtMs: points[0]!.tMs,
+      endedAtMs: points.at(-1)!.tMs,
+      uploadedAtMs: now - 60_000,
+      imported: true,
+    },
+  ];
+}
+
 export function runDetail(w: MockWorld, id: string, now: number): RunDetailDto | null {
   if (id.startsWith("run-gpx-") || id.startsWith("run-garmin-") || id.startsWith("run-polar-")) {
-    return importedDetail(id, now);
+    return w.deleted.has(id) ? null : importedDetail(w, id, now);
   }
   const r = runById(id);
   if (!r || w.deleted.has(id)) return null;
@@ -813,7 +957,7 @@ export function runDetail(w: MockWorld, id: string, now: number): RunDetailDto |
 export function myRuns(w: MockWorld): MyRunDto[] {
   return alive(w)
     .filter((r) => r.owners.includes(ME.id) && r.player === ME.id)
-    .map((r) => ({
+    .map((r): MyRunDto => ({
       runId: r.id,
       seq: r.seq,
       startedAtMs: timeOf(w, r),
@@ -829,6 +973,26 @@ export function myRuns(w: MockWorld): MyRunDto[] {
       closedM2: r.id === "run-1" && w.closed ? 12_000 : 0,
       stealPoints: stealOf(w, r) || undefined,
     }))
+    .concat(
+      w.closedImports.has(NO_LOOP_RUN) && !w.deleted.has(NO_LOOP_RUN)
+        ? [
+            {
+              runId: NO_LOOP_RUN,
+              seq: CLOSING_SEQ + 2,
+              startedAtMs: noLoopTrack(w.start)[0]!.tMs,
+              endedAtMs: noLoopTrack(w.start).at(-1)!.tMs,
+              acceptedAtMs: Date.now(),
+              imported: true,
+              claimM2: 0,
+              gainedM2: 0,
+              takenFrom: {},
+              sharedWith: [],
+              sharedM2: 0,
+              closedM2: NO_LOOP_ADDED_M2,
+            },
+          ]
+        : [],
+    )
     .sort((a, b) => b.startedAtMs - a.startedAtMs);
 }
 
