@@ -114,6 +114,9 @@ sealed interface UiMessage {
     /** My vote was the deciding yes: the landmark is approved and counts from now on. */
     data object LandmarkApproved : UiMessage
 
+    /** My vote was the deciding no: the proposal is rejected. */
+    data object LandmarkRejected : UiMessage
+
     /** The server refused my vote: [code] is `not_pending`, `own_proposal` or `no_landmark`. */
     data class LandmarkVoteRefused(
         val code: String,

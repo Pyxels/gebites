@@ -9,9 +9,9 @@ import java.util.Locale
 
 /**
  * A landmark proposal on the Landmarks screen: [name] and [icon] (a fallback for an icon the app does not know) at
- * [lon]/[lat], proposed by [proposer], with [approvals] yes votes so far; it expires at [expiresAtMs] unless approved.
- * [myVote] is my vote (null: none yet), [sending] while it is on its way; [expired] for my own expired ones. [mine] is
- * my own proposal, which I cannot vote on.
+ * [lon]/[lat], proposed by [proposer], with [approvals] yes and [rejections] no votes so far; it expires at
+ * [expiresAtMs] unless decided before. [myVote] is my vote (null: none yet), [sending] while it is on its way;
+ * [expired] and [rejected] for my own ended ones. [mine] is my own proposal, which I cannot vote on.
  */
 @Immutable
 data class ProposalUi(
@@ -23,17 +23,23 @@ data class ProposalUi(
     val proposer: OwnerUi,
     val approvals: Int,
     val expiresAtMs: Long,
+    val rejections: Int = 0,
     val myVote: Boolean? = null,
     val sending: Boolean = false,
     val expired: Boolean = false,
     val mine: Boolean = false,
-)
+    val rejected: Boolean = false,
+) {
+    /** Expired or rejected: no longer open, it does not open on the map. */
+    val ended: Boolean get() = expired || rejected
+}
 
 /**
- * The Landmarks screen: [toVote], the pending proposals of others (those without my vote first, then those I voted on,
- * which I may still change); [approved], the approved landmarks (those I hold first, then by distance); [mine], my
- * pending proposals, then those that expired in the last [Landmarks.REPROPOSE_AFTER_MS]. [nowMs] is the time they were
- * built at, for the time left.
+ * The Landmarks screen. Its first section holds every pending proposal: [toVote], those of others (those without my
+ * vote first, then those I voted on, which I may still change), then [mine], my own pending ones; each part expiring
+ * first. [approved], the approved landmarks (those I hold first, then by distance); [ended], my proposals that expired
+ * or were rejected in the last [Landmarks.ENDED_SHOWN_MS], the latest first. [nowMs] is the time they were built at,
+ * for the time left.
  */
 @Immutable
 data class LandmarksUi(
@@ -41,6 +47,7 @@ data class LandmarksUi(
     val approved: List<LandmarkUi> = emptyList(),
     val mine: List<ProposalUi> = emptyList(),
     val nowMs: Long = 0,
+    val ended: List<ProposalUi> = emptyList(),
 ) {
     /** The proposals that need my vote: the badge on the map counts them. */
     val needsVote: List<ProposalUi> get() = toVote.filter { it.myVote == null }
@@ -49,11 +56,10 @@ data class LandmarksUi(
     val voted: List<ProposalUi> get() = toVote.filter { it.myVote != null }
 
     /**
-     * The pending proposal [id], of others or mine; null when there is none (approved, expired or gone): the map shows
-     * only a pending one (see [ProposalViewController]).
+     * The pending proposal [id], of others or mine; null when there is none (approved, expired, rejected or gone): the
+     * map shows only a pending one (see [ProposalViewController]).
      */
-    fun pending(id: String): ProposalUi? =
-        toVote.firstOrNull { it.id == id } ?: mine.firstOrNull { it.id == id && !it.expired }
+    fun pending(id: String): ProposalUi? = toVote.firstOrNull { it.id == id } ?: mine.firstOrNull { it.id == id }
 }
 
 /** How many proposals of [landmarks] need [meId]'s vote at [nowMs] (none without an identity). */
@@ -80,23 +86,23 @@ fun buildLandmarksUi(
 ): LandmarksUi {
     if (meId == null) return LandmarksUi(nowMs = nowMs)
 
-    fun ui(
-        l: LandmarkDto,
-        expired: Boolean = false,
-    ) = ProposalUi(
-        id = l.id,
-        name = l.name,
-        icon = landmarkIcon(l.icon),
-        lon = l.lon,
-        lat = l.lat,
-        proposer = owners.resolve(l.proposedBy),
-        approvals = l.votes.count { it.yes && it.playerId != l.proposedBy },
-        expiresAtMs = Landmarks.expiresAtMs(l),
-        myVote = l.votes.firstOrNull { it.playerId == meId }?.yes,
-        sending = l.id in sending,
-        expired = expired,
-        mine = l.proposedBy == meId,
-    )
+    fun ui(l: LandmarkDto) =
+        ProposalUi(
+            id = l.id,
+            name = l.name,
+            icon = landmarkIcon(l.icon),
+            lon = l.lon,
+            lat = l.lat,
+            proposer = owners.resolve(l.proposedBy),
+            approvals = l.votes.count { it.yes && it.playerId != l.proposedBy },
+            rejections = l.votes.count { !it.yes && it.playerId != l.proposedBy },
+            expiresAtMs = Landmarks.expiresAtMs(l),
+            myVote = l.votes.firstOrNull { it.playerId == meId }?.yes,
+            sending = l.id in sending,
+            expired = Landmarks.stateAt(l, nowMs) == LandmarkState.EXPIRED,
+            rejected = Landmarks.stateAt(l, nowMs) == LandmarkState.REJECTED,
+            mine = l.proposedBy == meId,
+        )
     val pending = landmarks.filter { Landmarks.stateAt(it, nowMs) == LandmarkState.PENDING }
     val toVote =
         pending
@@ -109,14 +115,11 @@ fun buildLandmarksUi(
             .filter { it.proposedBy == meId }
             .sortedWith(compareBy({ it.proposedAtMs }, { it.id }))
             .map { ui(it) }
-    val mineExpired =
+    val mineEnded =
         landmarks
-            .filter {
-                it.proposedBy == meId &&
-                    Landmarks.stateAt(it, nowMs) == LandmarkState.EXPIRED &&
-                    nowMs - Landmarks.expiresAtMs(it) < Landmarks.REPROPOSE_AFTER_MS
-            }.sortedWith(compareByDescending<LandmarkDto> { Landmarks.expiresAtMs(it) }.thenBy { it.id })
-            .map { ui(it, expired = true) }
+            .filter { Landmarks.endedLatelyOf(it, meId, nowMs) }
+            .sortedWith(compareByDescending<LandmarkDto> { Landmarks.endedAtMs(it, nowMs) }.thenBy { it.id })
+            .map { ui(it) }
     val byDistance =
         near?.let { (lon, lat) -> compareBy<LandmarkUi> { Landmarks.distanceM(lon, lat, it.lon, it.lat) } }
             ?: compareBy<LandmarkUi> { 0 }
@@ -126,13 +129,13 @@ fun buildLandmarksUi(
                 .then(byDistance)
                 .thenBy { it.name.lowercase(Locale.ROOT) },
         )
-    return LandmarksUi(toVote, sorted, minePending + mineExpired, nowMs)
+    return LandmarksUi(toVote, sorted, minePending, nowMs, mineEnded)
 }
 
 /**
  * The [landmarks] of the last sync with the answers to my votes since ([answers], landmark id to the server's answer)
  * put in, so a vote shows at once. An answer goes once the synced landmark has my vote as late as the answer's, or is
- * approved, or is gone ([staleAnswers]).
+ * approved or rejected, or is gone ([staleAnswers]).
  */
 fun withAnswers(
     landmarks: List<LandmarkDto>,
@@ -156,7 +159,9 @@ fun staleAnswers(
             val synced = byId[id] ?: return@filter true
             val mine = synced.votes.firstOrNull { it.playerId == meId }
             val answered = answer.votes.firstOrNull { it.playerId == meId }
-            synced.approvedAtMs != null || (mine != null && answered != null && mine.atMs >= answered.atMs)
+            synced.approvedAtMs != null ||
+                synced.rejectedAtMs != null ||
+                (mine != null && answered != null && mine.atMs >= answered.atMs)
         }.keys
 }
 

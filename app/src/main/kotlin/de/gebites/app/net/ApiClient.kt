@@ -15,6 +15,7 @@ import de.gebites.core.api.GarminPhoneRequest
 import de.gebites.core.api.GarminStateDto
 import de.gebites.core.api.JoinProposal
 import de.gebites.core.api.JoinRequestDto
+import de.gebites.core.api.LANDMARKS_WITH_REJECTED
 import de.gebites.core.api.LandmarkDto
 import de.gebites.core.api.LandmarkProposal
 import de.gebites.core.api.LandmarkVote
@@ -110,8 +111,9 @@ interface GebitesApi {
     fun sendFeedback(report: FeedbackUpload): FeedbackResult = throw ApiError.Http(404, "not_found")
 
     /**
-     * The approved landmarks and pending proposals with their votes; an older server answers 404 (the default, so
-     * fakes need not have it).
+     * The approved landmarks and pending proposals with their votes, and my own proposals that expired or were
+     * rejected lately (asked for with [de.gebites.core.api.LANDMARKS_WITH_REJECTED]); an older server answers 404 (the
+     * default, so fakes need not have it).
      */
     fun landmarks(): List<LandmarkDto> = throw ApiError.Http(404, "not_found")
 
@@ -215,7 +217,7 @@ class ApiClient(
     override fun players(): List<PlayerDto> = call("GET", "/players", null, ListSerializer(PlayerDto.serializer()))
 
     override fun landmarks(): List<LandmarkDto> =
-        call("GET", "/landmarks", null, ListSerializer(LandmarkDto.serializer()))
+        call("GET", "/landmarks?$LANDMARKS_WITH_REJECTED=1", null, ListSerializer(LandmarkDto.serializer()))
 
     override fun proposeLandmark(p: LandmarkProposal): LandmarkDto =
         call("POST", "/landmarks", encode(LandmarkProposal.serializer(), p), LandmarkDto.serializer())

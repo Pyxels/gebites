@@ -159,16 +159,21 @@ sealed interface ProposeOutcome {
 
 /** How a vote on a landmark proposal went. */
 sealed interface VoteOutcome {
-    /** The server took it: [landmark] as stored, approved when this vote was the deciding yes ([approved]). */
+    /**
+     * The server took it: [landmark] as stored, approved when this vote was the deciding yes ([approved]), rejected
+     * when it was the deciding no ([rejected]).
+     */
     data class Ok(
         val landmark: LandmarkDto,
     ) : VoteOutcome {
         val approved: Boolean get() = landmark.approvedAtMs != null
+
+        val rejected: Boolean get() = landmark.rejectedAtMs != null
     }
 
     /**
-     * The server refused it: [code] is `not_pending` (approved or expired meanwhile), `own_proposal` or `no_landmark`
-     * (gone, say its proposer was removed).
+     * The server refused it: [code] is `not_pending` (approved, expired or rejected meanwhile), `own_proposal` or
+     * `no_landmark` (gone, say its proposer was removed).
      */
     data class Refused(
         val code: String,
@@ -775,22 +780,29 @@ class SyncEngine(
     }
 
     /**
-     * Tells the player about new proposals of others that need their vote (each once; see [LandmarkNotices]). The
-     * first sync without a baseline only sets it, so proposals from before show in the badge alone. As with land
-     * taken, what was told is written before anything shows (at most once), and nothing is posted while the app is on
-     * screen (the badge on the map says it). Notifications of proposals no longer pending go.
+     * Tells the player about new proposals of others that need their vote and about their own proposals rejected
+     * (each once; see [LandmarkNotices]). The first sync without a baseline only sets it, so proposals from before
+     * show in the badge alone and rejections from before on the Landmarks screen. As with land taken, what was told is
+     * written before anything shows (at most once), and no proposal is posted while the app is on screen (the badge
+     * on the map says it); a rejection is, since nothing on the map says it. Notifications of proposals of others no
+     * longer pending go.
      */
     private fun notifyLandmarks(meId: String) {
         val data = syncStore.state.value
         val now = clock()
         val fresh = LandmarkNotices.toNotify(data.landmarks, meId, data.notifiedLandmarkIds, now)
         val notified = LandmarkNotices.notifiedAfter(data.landmarks, meId, data.notifiedLandmarkIds, fresh, now)
-        syncStore.update { it.copy(notifiedLandmarkIds = notified) }
+        val rejected = LandmarkNotices.rejectedToNotify(data.landmarks, meId, data.notifiedRejectedIds, now)
+        val toldRejected =
+            LandmarkNotices.rejectedNotifiedAfter(data.landmarks, meId, data.notifiedRejectedIds, rejected, now)
+        syncStore.update { it.copy(notifiedLandmarkIds = notified, notifiedRejectedIds = toldRejected) }
         // Decided by others meanwhile (approved, expired) or gone: their notifications go
         data.notifiedLandmarkIds
             .orEmpty()
             .minus(notified)
             .forEach(notifier::cancelLandmark)
+        // A rejection posts on screen too: unlike a proposal (the badge) nothing on the map says it
+        rejected.forEach(notifier::showLandmarkRejected)
         if (isForeground()) return
         fresh.forEach { notifier.showLandmarkProposal(it, data.players) }
     }

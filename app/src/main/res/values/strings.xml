@@ -517,10 +517,10 @@
         <item quantity="one">Landmarks, %1$d proposal needs your vote</item>
         <item quantity="other">Landmarks, %1$d proposals need your vote</item>
     </plurals>
-    <string name="landmarks_needs_vote">Needs your vote</string>
+    <string name="landmarks_open">Open proposals</string>
     <string name="landmarks_approved">All landmarks</string>
     <string name="landmarks_approved_empty">No landmarks yet.</string>
-    <string name="landmarks_mine">Your proposals</string>
+    <string name="landmarks_mine">Your past proposals</string>
     <string name="landmarks_propose">Propose</string>
     <string name="landmark_voted_yes">You approved</string>
     <string name="landmark_voted_no">You rejected</string>
@@ -530,18 +530,22 @@
     <string name="landmark_reject">Reject</string>
     <string name="landmark_sending_vote">Sending your vote…</string>
     <string name="landmark_expired">Expired</string>
+    <string name="landmark_rejected">Rejected</string>
     <string name="landmark_nobody_yet">Nobody yet</string>
     <string name="landmark_show">Show on the map</string>
     <string name="landmark_snippet">Map of the spot</string>
     <string name="landmark_snippet_credit">© OpenStreetMap</string>
     <string name="landmark_approved_message">Approved</string>
-    <string name="landmark_vote_not_pending">This proposal is no longer open: it was approved or expired meanwhile.</string>
+    <string name="landmark_rejected_message">Rejected</string>
+    <string name="landmark_vote_not_pending">This proposal is no longer open: it was decided or expired meanwhile.</string>
     <string name="landmark_vote_own">You cannot vote on your own proposal.</string>
     <string name="landmark_vote_gone">This proposal is gone.</string>
     <string name="landmark_channel_name">Landmark proposals</string>
-    <string name="landmark_channel_description">Landmarks other players propose, for your vote</string>
+    <string name="landmark_channel_description">Landmarks other players propose, for your vote, and yours rejected</string>
     <string name="landmark_proposal_title">%1$s proposed %2$s</string>
     <string name="landmark_proposal_text">Approve it? Tap to vote.</string>
+    <string name="landmark_rejected_title">%1$s was rejected</string>
+    <string name="landmark_rejected_text">2 players voted no.</string>
     <plurals name="landmark_days_left">
         <item quantity="one">%1$d day left</item>
         <item quantity="other">%1$d days left</item>
@@ -561,6 +565,10 @@
     <plurals name="landmark_approvals">
         <item quantity="one">%1$d of %2$d approval</item>
         <item quantity="other">%1$d of %2$d approvals</item>
+    </plurals>
+    <plurals name="landmark_rejections">
+        <item quantity="one">%1$d of %2$d rejection</item>
+        <item quantity="other">%1$d of %2$d rejections</item>
     </plurals>
     <plurals name="land_more_earlier">
         <item quantity="one">and %d earlier</item>

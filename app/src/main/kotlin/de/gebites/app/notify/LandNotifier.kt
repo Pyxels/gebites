@@ -66,6 +66,12 @@ interface LandNotifier {
         players: List<PlayerDto>,
     )
 
+    /**
+     * "Westertoren was rejected": one of this player's own proposals got its second no; a tap opens the Landmarks
+     * screen.
+     */
+    fun showLandmarkRejected(notice: LandmarkNotice)
+
     /** Removes the notification of landmark proposal [id] (voted on, or no longer pending). */
     fun cancelLandmark(id: String)
 
@@ -81,7 +87,7 @@ interface LandNotifier {
 
 /**
  * [LandNotifier] with local notifications on the `land_taken` channel: one per taker, plus a summary for two or more;
- * shared land and join requests on `land_shared`, landmark proposals on `landmarks`.
+ * shared land and join requests on `land_shared`, landmark proposals and rejections on `landmarks`.
  */
 class AndroidLandNotifier(
     context: Context,
@@ -330,6 +336,28 @@ class AndroidLandNotifier(
     ) {
         if (!allowed()) return
         val name = namesOf(listOf(notice.proposerId), players)
+        showLandmark(
+            notice.landmarkId,
+            context.getString(R.string.landmark_proposal_title, name, notice.name),
+            context.getString(R.string.landmark_proposal_text),
+        )
+    }
+
+    override fun showLandmarkRejected(notice: LandmarkNotice) {
+        if (!allowed()) return
+        showLandmark(
+            notice.landmarkId,
+            context.getString(R.string.landmark_rejected_title, notice.name),
+            context.getString(R.string.landmark_rejected_text),
+        )
+    }
+
+    /** A notification about landmark proposal [landmarkId] on the landmark channel; a tap opens Landmarks. */
+    private fun showLandmark(
+        landmarkId: String,
+        title: String,
+        text: String,
+    ) {
         val open =
             Intent(context, MainActivity::class.java)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
@@ -337,7 +365,7 @@ class AndroidLandNotifier(
         val tap =
             PendingIntent.getActivity(
                 context,
-                notice.landmarkId.hashCode(),
+                landmarkId.hashCode(),
                 open,
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
             )
@@ -349,11 +377,11 @@ class AndroidLandNotifier(
                 .setContentIntent(tap)
                 .setAutoCancel(true)
                 .setCategory(NotificationCompat.CATEGORY_SOCIAL)
-                .setContentTitle(context.getString(R.string.landmark_proposal_title, name, notice.name))
-                .setContentText(context.getString(R.string.landmark_proposal_text))
+                .setContentTitle(title)
+                .setContentText(text)
                 .build()
         try {
-            manager.notify(LANDMARK_TAG_PREFIX + notice.landmarkId, LANDMARK_ID, n)
+            manager.notify(LANDMARK_TAG_PREFIX + landmarkId, LANDMARK_ID, n)
         } catch (_: SecurityException) {
             // The permission was taken away in between
         }

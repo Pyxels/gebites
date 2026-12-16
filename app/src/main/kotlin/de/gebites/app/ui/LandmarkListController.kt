@@ -43,7 +43,7 @@ fun interface VoteServer {
  * pending proposal opens on the map through [ProposalViewController], which reads this screen's lists.
  *
  * A vote shows at once: the server's answer goes over the synced landmarks until a sync brings it ([withAnswers]). A
- * vote that approves says so; a refusal, no answer or a failure each say why, and nothing is queued. The approved
+ * vote that approves or rejects says so; a refusal, no answer or a failure each say why, and nothing is queued. The approved
  * landmarks are sorted by the distance from the map's centre at home ([mapMoved]), else from the end of my newest run.
  * Main thread only.
  */
@@ -80,7 +80,7 @@ class LandmarkListController(
 
     /**
      * Approve ([yes]) or Reject on proposal [id]; a second tap while one is on its way does nothing. The answer goes
-     * over the synced landmarks at once; a vote that approves says so. [onTaken] runs once the server took the vote
+     * over the synced landmarks at once; a vote that approves or rejects says so. [onTaken] runs once the server took the vote
      * (the proposal shown on the map closes to the list then).
      */
     fun vote(
@@ -102,6 +102,7 @@ class LandmarkListController(
             when (outcome) {
                 is VoteOutcome.Ok -> {
                     if (outcome.approved) messages.show(UiMessage.LandmarkApproved, LAND_MESSAGE_MS)
+                    if (outcome.rejected) messages.show(UiMessage.LandmarkRejected, LAND_MESSAGE_MS)
                     onTaken()
                 }
 

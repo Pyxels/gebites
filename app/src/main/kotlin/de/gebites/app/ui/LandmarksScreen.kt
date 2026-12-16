@@ -57,19 +57,22 @@ import de.gebites.core.landmark.Landmarks
 
 private val CardShape = RoundedCornerShape(20.dp)
 
-/** Expired proposals of mine are greyed out to this. */
-private const val EXPIRED_ALPHA = 0.5f
+/** Expired and rejected proposals of mine are greyed out to this. */
+private const val ENDED_ALPHA = 0.5f
+
+/** A rejection pip: a square, so it differs from the round approval pips by shape as well as colour. */
+private val RejectionPipShape = RoundedCornerShape(2.dp)
 
 /** How much of a proposal's hollow ring its icon takes. */
 private const val ICON_SHARE = 0.6f
 
 /**
- * The Landmarks screen: the proposals that need my vote (a map of the spot, Approve and Reject; those I voted on
- * after them, with the vote to change), the approved landmarks (a tap returns to the map with it framed and its card
- * open), my own proposals (pending, then expired ones greyed out), and Propose; a section without anything in it
- * does not show. A tap on the map
- * of a proposal, or on the row of one I voted on or of a pending one of mine, shows it on the map
- * ([onOpenProposal]); [listState] is the list's place, which the caller keeps while a proposal shows there.
+ * The Landmarks screen: the open proposals (those that need my vote with a map of the spot, Approve and Reject; those
+ * I voted on after them, with the vote to change; my own last, without a vote), the approved landmarks (a tap returns
+ * to the map with it framed and its card open), my own past proposals (expired and rejected ones greyed out), and
+ * Propose; a section without anything in it does not show. A tap on the map of a proposal, or on the row of one I
+ * voted on or of a pending one of mine, shows it on the map ([onOpenProposal]); [listState] is the list's place,
+ * which the caller keeps while a proposal shows there.
  */
 @Composable
 fun LandmarksScreen(
@@ -91,22 +94,23 @@ fun LandmarksScreen(
         ) {
             // A section shows only with something in it; with nothing at all, one line and Propose
             val needsVote = state.needsVote
-            val nothing =
-                needsVote.isEmpty() && state.voted.isEmpty() && state.approved.isEmpty() && state.mine.isEmpty()
+            val open = needsVote.isNotEmpty() || state.voted.isNotEmpty() || state.mine.isNotEmpty()
+            val nothing = !open && state.approved.isEmpty() && state.ended.isEmpty()
             if (nothing) empty("empty", R.string.landmarks_approved_empty)
-            if (needsVote.isNotEmpty() || state.voted.isNotEmpty()) section("vote", R.string.landmarks_needs_vote)
+            if (open) section("vote", R.string.landmarks_open)
             items(needsVote, key = { "vote:${it.id}" }) {
                 VoteCard(it, state.nowMs, onVote, onOpen = { onOpenProposal(it.id) })
             }
             items(state.voted, key = { "voted:${it.id}" }) {
                 VotedCard(it, state.nowMs, onVote, onOpen = { onOpenProposal(it.id) })
             }
+            items(state.mine, key = { "mine:${it.id}" }) {
+                MineCard(it, state.nowMs, onOpen = { onOpenProposal(it.id) })
+            }
             if (state.approved.isNotEmpty()) section("approved", R.string.landmarks_approved)
             items(state.approved, key = { "approved:${it.id}" }) { ApprovedRow(it, onOpen = { onOpenLandmark(it.id) }) }
-            if (state.mine.isNotEmpty()) section("mine", R.string.landmarks_mine)
-            items(state.mine, key = { "mine:${it.id}" }) {
-                MineRow(it, state.nowMs, onOpen = { onOpenProposal(it.id) })
-            }
+            if (state.ended.isNotEmpty()) section("ended", R.string.landmarks_mine)
+            items(state.ended, key = { "ended:${it.id}" }) { EndedRow(it) }
             item(key = "propose") {
                 PrimaryPillButton(
                     stringResource(R.string.landmarks_propose),
@@ -172,9 +176,15 @@ internal fun timeLeft(
 internal fun approvals(p: ProposalUi): String =
     pluralStringResource(R.plurals.landmark_approvals, Landmarks.YES_VOTES, p.approvals, Landmarks.YES_VOTES)
 
+/** "1 of 2 rejections". */
+@Composable
+internal fun rejections(p: ProposalUi): String =
+    pluralStringResource(R.plurals.landmark_rejections, Landmarks.NO_VOTES, p.rejections, Landmarks.NO_VOTES)
+
 /**
  * Where a pending proposal stands, in one row: my vote as a check or a cross ([vote], read out "You approved"), its
- * approvals as pips (filled per approval, read out "1 of 2 approvals") and the time left as a chip.
+ * approvals as round pips (filled per approval, read out "1 of 2 approvals"), its rejections as square red pips
+ * (read out "1 of 2 rejections") and the time left as a chip.
  */
 @Composable
 internal fun ProposalStatus(
@@ -210,6 +220,21 @@ internal fun ProposalStatus(
                         .size(10.dp)
                         .border(1.5.dp, colors.ink, CircleShape)
                         .background(if (filled) colors.ink else colors.surface, CircleShape),
+                )
+            }
+        }
+        val spokenRejections = rejections(p)
+        Row(
+            Modifier.clearAndSetSemantics { contentDescription = spokenRejections },
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            repeat(Landmarks.NO_VOTES) { i ->
+                val filled = i < p.rejections
+                Box(
+                    Modifier
+                        .size(10.dp)
+                        .border(1.5.dp, colors.danger, RejectionPipShape)
+                        .background(if (filled) colors.danger else colors.surface, RejectionPipShape),
                 )
             }
         }
@@ -436,31 +461,23 @@ private fun ApprovedRow(
 }
 
 /**
- * One of my proposals: pending with its approvals and time left (a tap shows it on the map, [onOpen]), or expired and
- * greyed out (it is on no map any more, so it does not open).
+ * A pending proposal of mine, last among the open ones: who proposed it ("You"), its approvals, rejections and time
+ * left, and no vote. A tap shows it on the map ([onOpen]).
  */
 @Composable
-private fun MineRow(
+private fun MineCard(
     p: ProposalUi,
     nowMs: Long,
     onOpen: () -> Unit,
 ) {
     val colors = LocalGebitesColors.current
-    val opens =
-        if (p.expired) {
-            Modifier
-        } else {
-            Modifier
-                .clip(CardShape)
-                .clickable(role = Role.Button, onClickLabel = stringResource(R.string.landmark_show), onClick = onOpen)
-        }
     Row(
         Modifier
             .fillMaxWidth()
             .boardCard(colors, CardShape)
-            .then(opens)
-            .padding(horizontal = 14.dp, vertical = 12.dp)
-            .then(if (p.expired) Modifier.alpha(EXPIRED_ALPHA) else Modifier),
+            .clip(CardShape)
+            .clickable(role = Role.Button, onClickLabel = stringResource(R.string.landmark_show), onClick = onOpen)
+            .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         ProposalIcon(p.icon)
@@ -473,17 +490,47 @@ private fun MineRow(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            if (p.expired) {
-                Text(
-                    stringResource(R.string.landmark_expired),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = colors.inkSecondary,
-                )
-            } else {
-                ProposalStatus(p, nowMs, Modifier.padding(top = 2.dp))
-            }
+            Text(
+                stringResource(R.string.landmark_proposed_by, ownerName(p.proposer)),
+                style = MaterialTheme.typography.bodyMedium,
+                color = colors.inkSecondary,
+            )
+            ProposalStatus(p, nowMs, Modifier.padding(top = 2.dp))
         }
-        if (!p.expired) ShowOnMapChevron(Modifier.padding(start = 8.dp))
+        ShowOnMapChevron(Modifier.padding(start = 8.dp))
+    }
+}
+
+/**
+ * One of my proposals that expired or was rejected lately, greyed out; it is on no map any more, so it does not open.
+ */
+@Composable
+private fun EndedRow(p: ProposalUi) {
+    val colors = LocalGebitesColors.current
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .boardCard(colors, CardShape)
+            .padding(horizontal = 14.dp, vertical = 12.dp)
+            .alpha(ENDED_ALPHA),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        ProposalIcon(p.icon)
+        Spacer(Modifier.size(10.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                p.name,
+                style = boardText(16.sp, FontWeight.W900),
+                color = colors.ink,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                stringResource(if (p.rejected) R.string.landmark_rejected else R.string.landmark_expired),
+                style = MaterialTheme.typography.bodyMedium,
+                color = colors.inkSecondary,
+            )
+        }
     }
 }
 

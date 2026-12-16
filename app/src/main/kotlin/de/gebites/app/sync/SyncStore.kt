@@ -51,6 +51,11 @@ data class SyncData(
      */
     val notifiedLandmarkIds: Set<String>? = null,
     /**
+     * My own proposals told about as rejected (each at most once), as long as the server lists them; null: no baseline
+     * yet, the next sync takes the rejected ones as told without notifying.
+     */
+    val notifiedRejectedIds: Set<String>? = null,
+    /**
      * The server's answers to closing runs by hand (rule 21), by run id, so a closed run's numbers show at once; the
      * claim log is the truth once it holds the closing claim.
      */

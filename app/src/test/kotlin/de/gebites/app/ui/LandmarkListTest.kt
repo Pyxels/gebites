@@ -125,20 +125,43 @@ class LandmarkListTest {
     }
 
     @Test
-    fun myProposalsArePendingFirstThenTheOnesExpiredInTheLastThirtyDays() {
+    fun myPendingProposalsAreOpenAndMyEndedOnesAreThoseOfTheLastThirtyDays() {
         val expiredAt = { p: LandmarkDto -> Landmarks.expiresAtMs(p) }
-        val pending = proposal("pending", by = "p1", at = now - DAY, votes = listOf(yes("p2")))
+        val pending = proposal("pending", by = "p1", at = now - DAY, votes = listOf(yes("p2"), no("p3")))
+        val newer = proposal("newer", by = "p1", at = now - DAY / 2)
         val recent = proposal("recent", by = "p1", at = now - Landmarks.EXPIRES_AFTER_MS - DAY)
         val older = proposal("older", by = "p1", at = now - Landmarks.EXPIRES_AFTER_MS - 3 * DAY)
-        val gone = proposal("gone", by = "p1", at = now - Landmarks.EXPIRES_AFTER_MS - Landmarks.REPROPOSE_AFTER_MS)
-        val ui = buildLandmarksUi(listOf(older, gone, recent, pending), emptyList(), listOwners, "p1", now)
-        assertEquals(listOf("pending", "recent", "older"), ui.mine.map { it.id })
-        assertFalse(ui.mine[0].expired)
+        val gone = proposal("gone", by = "p1", at = now - Landmarks.EXPIRES_AFTER_MS - Landmarks.ENDED_SHOWN_MS)
+        val rejected =
+            proposal("rejected", by = "p1", at = now - 3 * DAY, votes = listOf(no("p2"), no("p3")))
+                .copy(rejectedAtMs = now - 2 * DAY)
+        val rejectedLong =
+            proposal("rejected-long", by = "p1", at = now - 40 * DAY).copy(rejectedAtMs = now - 31 * DAY)
+        val all = listOf(older, gone, recent, newer, pending, rejected, rejectedLong)
+        val ui = buildLandmarksUi(all, emptyList(), listOwners, "p1", now)
+        // Pending: expiring first, with approvals and rejections
+        assertEquals(listOf("pending", "newer"), ui.mine.map { it.id })
         assertEquals(1, ui.mine[0].approvals)
-        assertTrue(ui.mine[1].expired)
+        assertEquals(1, ui.mine[0].rejections)
+        assertFalse(ui.mine[0].ended)
+        // Ended: the latest end first, rejected ones as expired ones
+        assertEquals(listOf("recent", "rejected", "older"), ui.ended.map { it.id })
+        assertTrue(ui.ended[0].expired)
+        assertTrue(ui.ended[1].rejected && !ui.ended[1].expired)
+        assertTrue(ui.ended.all { it.ended && it.mine })
         assertTrue(expiredAt(recent) > expiredAt(older))
         // None of mine to vote on
         assertTrue(ui.toVote.isEmpty())
+    }
+
+    @Test
+    fun aRejectedProposalOfOthersIsNotListed() {
+        val rejected = proposal("rejected", votes = listOf(no("p1"), no("p3"))).copy(rejectedAtMs = now - 1)
+        val ui = buildLandmarksUi(listOf(rejected, proposal("open")), emptyList(), listOwners, "p1", now)
+        assertEquals(listOf("open"), ui.toVote.map { it.id })
+        assertTrue(ui.ended.isEmpty())
+        assertNull(ui.pending("rejected"))
+        assertEquals(0, ui.toVote.single().rejections)
     }
 
     @Test
@@ -156,7 +179,7 @@ class LandmarkListTest {
         assertEquals(false, ui.pending("voted")?.myVote)
         assertEquals(true, ui.pending("mine")?.mine)
         // Expired ones of mine are listed, but not pending; approved landmarks and unknown ids neither
-        assertTrue(ui.mine.any { it.id == "mine-expired" && it.expired && it.mine })
+        assertTrue(ui.ended.any { it.id == "mine-expired" && it.expired && it.mine })
         assertNull(ui.pending("mine-expired"))
         assertNull(ui.pending("approved"))
         assertNull(ui.pending("nope"))
@@ -368,6 +391,19 @@ class LandmarkListTest {
             assertEquals(UiMessage.LandmarkApproved, message { it != null })
             // It leaves the section: approved now
             assertTrue(ui { it.toVote.isEmpty() }.toVote.isEmpty())
+        }
+
+    @Test
+    fun theDecidingNoRejectsAndSaysSo() =
+        harness(listOf(proposal("a", votes = listOf(no("p3"))))) {
+            answer = { id, _ ->
+                VoteOutcome.Ok(proposal(id, votes = listOf(no("p3"), no("p1"))).copy(rejectedAtMs = now))
+            }
+            list.vote("a", false)
+            assertEquals(UiMessage.LandmarkRejected, message { it != null })
+            // It leaves the section: rejected now, and not mine to see among my past proposals
+            val after = ui { it.toVote.isEmpty() }
+            assertTrue(after.toVote.isEmpty() && after.ended.isEmpty())
         }
 
     @Test

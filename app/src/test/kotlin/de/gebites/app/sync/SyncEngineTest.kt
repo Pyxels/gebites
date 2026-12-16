@@ -170,6 +170,12 @@ private class FakeNotifier(
         landmarkPlayers += players
     }
 
+    val landmarkRejections = ArrayList<LandmarkNotice>()
+
+    override fun showLandmarkRejected(notice: LandmarkNotice) {
+        landmarkRejections += notice
+    }
+
     override fun cancelLandmark(id: String) {
         cancelledLandmarks += id
     }
@@ -2422,6 +2428,44 @@ class SyncEngineTest {
         now = old.proposedAtMs + Landmarks.EXPIRES_AFTER_MS
         engine.syncOnce()
         assertEquals(emptySet(), syncStore.state.value.notifiedLandmarkIds)
+    }
+
+    @Test
+    fun anOwnProposalRejectedNotifiesOnceAlsoOnScreenButNotOnTheFirstSync() {
+        api.claims = listOf(claimOf(1))
+        val before = proposalInMySquare("before", by = "p1").copy(rejectedAtMs = now)
+        api.landmarks = Result.success(listOf(before))
+        // The first sync: a rejection from before only shows on the Landmarks screen
+        engine.syncOnce()
+        assertTrue(notifier.landmarkRejections.isEmpty())
+        assertEquals(setOf("before"), syncStore.state.value.notifiedRejectedIds)
+        // Mine rejected since: told once, not one of others
+        val mine = proposalInMySquare("mine", by = "p1")
+        val theirs = proposalInMySquare("theirs", by = "p3").copy(rejectedAtMs = now)
+        api.landmarks = Result.success(listOf(before, mine, theirs))
+        now += 60_000
+        engine.syncOnce()
+        assertTrue(notifier.landmarkRejections.isEmpty())
+        api.landmarks = Result.success(listOf(before, mine.copy(rejectedAtMs = now), theirs))
+        now += 60_000
+        engine.syncOnce()
+        assertEquals(listOf(LandmarkNotice("mine", "Tower mine", "p1")), notifier.landmarkRejections)
+        now += 60_000
+        engine.syncOnce()
+        assertEquals(1, notifier.landmarkRejections.size)
+        // On screen too: nothing on the map says it
+        foreground = true
+        val other = proposalInMySquare("other", by = "p1").copy(rejectedAtMs = now)
+        api.landmarks = Result.success(listOf(before, mine.copy(rejectedAtMs = now), theirs, other))
+        now += 60_000
+        engine.syncOnce()
+        assertEquals(listOf("mine", "other"), notifier.landmarkRejections.map { it.landmarkId })
+        foreground = false
+        // No longer listed by the server: forgotten
+        api.landmarks = Result.success(emptyList())
+        now += 60_000
+        engine.syncOnce()
+        assertEquals(emptySet(), syncStore.state.value.notifiedRejectedIds)
     }
 
     @Test

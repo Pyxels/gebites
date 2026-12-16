@@ -124,13 +124,15 @@ class ProposalViewTest {
     @Test
     fun onlyAPendingProposalHasAView() {
         val expiredMine = proposal("old", by = "p1", at = now - Landmarks.EXPIRES_AFTER_MS - DAY)
-        val all = listOf(proposal("a"), expiredMine, proposal("done").copy(approvedAtMs = DAY + 2))
+        val rejectedMine = proposal("no", by = "p1").copy(rejectedAtMs = now - 1)
+        val all = listOf(proposal("a"), expiredMine, rejectedMine, proposal("done").copy(approvedAtMs = DAY + 2))
         val list = buildLandmarksUi(all, listOf(approved("done")), viewOwners, "p1", now)
         val frame = MapFrame("k", listOf(0.0, 0.0, 1.0, 1.0))
         assertNotNull(buildProposalView("a", frame, list, list.approved))
-        // My expired one is in the list, greyed out, but on no map
-        assertEquals(listOf("old"), list.mine.map { it.id })
+        // My expired and rejected ones are in the list, greyed out, but on no map
+        assertEquals(listOf("no", "old"), list.ended.map { it.id })
         assertNull(buildProposalView("old", frame, list, list.approved))
+        assertNull(buildProposalView("no", frame, list, list.approved))
         assertNull(buildProposalView("done", frame, list, list.approved))
         assertNull(buildProposalView("nope", frame, list, list.approved))
         // A week after it was proposed it is no longer pending

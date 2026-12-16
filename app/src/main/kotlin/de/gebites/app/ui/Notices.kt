@@ -460,6 +460,10 @@ private fun messageText(message: UiMessage): String =
             stringResource(R.string.landmark_approved_message)
         }
 
+        UiMessage.LandmarkRejected -> {
+            stringResource(R.string.landmark_rejected_message)
+        }
+
         is UiMessage.LandmarkVoteRefused -> {
             when (message.code) {
                 LandmarkRefusals.OWN_PROPOSAL -> stringResource(R.string.landmark_vote_own)
