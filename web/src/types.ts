@@ -149,6 +149,23 @@ export interface AgingStepDto {
   bounds?: number[] | null;
 }
 
+/**
+ * `GET /api/v1/view/taken?since=<seq>`: the land others took from me after claim `since`, as the notification counts
+ * it: per taker (a joint run's owners together, most first), the land of the newest claims and its box (west, south,
+ * east, north). [lastSeq] is the newest claim it covers.
+ */
+export interface TakenDto {
+  lastSeq: number;
+  takers?: TakerDto[];
+  polygons?: PolygonCoords[];
+  bounds?: number[] | null;
+}
+
+export interface TakerDto {
+  owners: string[];
+  m2: number;
+}
+
 /** The biggest single claim of a season. */
 export interface BiggestClaimDto {
   playerId: string;

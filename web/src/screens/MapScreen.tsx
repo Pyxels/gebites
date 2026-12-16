@@ -59,7 +59,7 @@ import type {
   RunDetailDto,
   StandingDto,
 } from "../types";
-import { landTakenText, lostBounds, lostLand, useLandTaken, LAND_OUTLINE_MS, type LandTaken } from "../taken";
+import { landTakenText, useLandTaken, LAND_OUTLINE_MS, type LandTaken } from "../taken";
 import { useView } from "../view";
 import type { World } from "../world";
 import { FeedbackButton } from "./Feedback";
@@ -468,15 +468,13 @@ export function MapScreen({
   const welcome = !!render && showsWelcome(mine?.runs, myAreaM2);
   // Land taken: told once the map shows with nothing over it, so it is not missed under a card or another screen
   const home = visible && !detail && !proposal && !card && !history && !picking && !placing;
-  const taken = useLandTaken(me.id, view?.lastSeq ?? null, owners, home);
-  const showLost = async (t: LandTaken) => {
+  const taken = useLandTaken(me.id, view?.lastSeq ?? null, world.lastOkMs, owners, home);
+  const showLost = (t: LandTaken) => {
     taken.dismiss();
-    const polygons = await lostLand(me.id, t);
     const b = board.current;
-    const bounds = lostBounds(polygons);
-    if (!b || !bounds || latest.current.detail) return;
-    void b.fit(bounds, INSETS);
-    void b.flashReached(polygons, playerColor(owners.resolve(me.id).colorIndex).base, LAND_OUTLINE_MS);
+    if (!b || !t.bounds) return;
+    void b.fit(t.bounds, INSETS);
+    void b.flashReached(t.polygons, playerColor(owners.resolve(me.id).colorIndex).base, LAND_OUTLINE_MS);
   };
 
   return (

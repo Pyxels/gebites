@@ -12,10 +12,12 @@ import type {
   MyUnclaimedRunDto,
   PlayerEntryDto,
   PlayerViewDto,
+  PolygonCoords,
   RunDetailDto,
   RunTrackDto,
   SeasonGraphDto,
   StandingsGraphDto,
+  TakenDto,
   TrackPoint,
   DeviceDto,
   LandDto,
@@ -763,6 +765,33 @@ export function playerView(w: MockWorld, id: string, selected: number | null, no
     track: selRun
       ? { runId: selRun.id, playerId: selRun.player, closed: selRun.id === "run-1" && w.closed }
       : undefined,
+  };
+}
+
+/** `GET /view/taken`: the land others took from me after claim [since], per taker, as the server counts it. */
+export function taken(w: MockWorld, since: number): TakenDto {
+  const takers = new Map<string, number>();
+  const polygons: PolygonCoords[] = [];
+  for (const r of alive(w)) {
+    const taker = takerOf(w, r);
+    if (!r.owners.includes(ME.id) || !taker || taker.owners.includes(ME.id) || taker.seq <= since) continue;
+    const key = [...taker.owners].sort().join("+");
+    takers.set(key, (takers.get(key) ?? 0) + area(r.r));
+    polygons.push([blob(r.c, r.r)]);
+  }
+  const pts = polygons.flatMap((p) => p[0]!);
+  return {
+    lastSeq: lastSeqOf(w),
+    takers: [...takers].sort((a, b) => b[1] - a[1]).map(([key, m2]) => ({ owners: key.split("+"), m2 })),
+    polygons,
+    bounds: pts.length
+      ? [
+          Math.min(...pts.map((p) => p[0])),
+          Math.min(...pts.map((p) => p[1])),
+          Math.max(...pts.map((p) => p[0])),
+          Math.max(...pts.map((p) => p[1])),
+        ]
+      : null,
   };
 }
 
