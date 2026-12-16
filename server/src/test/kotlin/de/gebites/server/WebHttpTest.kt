@@ -140,6 +140,7 @@ class WebHttpTest {
                 "/api/v1/view/history/at?seq=1",
                 "/api/v1/view/standings/graph",
                 "/api/v1/view/recap?season=2026-11",
+                "/api/v1/view/taken?since=0",
             )
         for (path in paths) {
             assertEquals(401, call(port, path).status, path)
@@ -166,6 +167,8 @@ class WebHttpTest {
         assertEquals(400, call(port, "/api/v1/view/land-story?lon=200&lat=52", ann.token).status)
         assertEquals(400, call(port, "/api/v1/view/land-story?lat=52", ann.token).status)
         assertEquals(400, call(port, "/api/v1/view/history/at", ann.token).status)
+        assertEquals(400, call(port, "/api/v1/view/taken", ann.token).status)
+        assertEquals(400, call(port, "/api/v1/view/taken?since=-1", ann.token).status)
         assertEquals(400, call(port, "/api/v1/view/standings/graph?season=soon", ann.token).status)
         // No recap of a month not final, no new month's card once last month is
         assertEquals(404, call(port, "/api/v1/view/recap?season=2026-12", ann.token).status)

@@ -54,6 +54,8 @@ import de.gebites.core.api.StandingDto
 import de.gebites.core.api.StandingsDto
 import de.gebites.core.api.StandingsGraphDto
 import de.gebites.core.api.StoryTrackDto
+import de.gebites.core.api.TakenDto
+import de.gebites.core.api.TakerDto
 import de.gebites.core.api.UploadResult
 import de.gebites.core.api.nameKey
 import de.gebites.core.api.normalizeName
@@ -78,6 +80,7 @@ import de.gebites.core.loop.LoopClosing
 import de.gebites.core.loop.LoopDetector
 import de.gebites.core.loop.LoopTracker
 import de.gebites.core.loop.RunClosing
+import de.gebites.core.notify.TakenNotices
 import de.gebites.core.score.Aging
 import de.gebites.core.score.GraphKind
 import de.gebites.core.score.MS_PER_MINUTE
@@ -102,9 +105,11 @@ import de.gebites.core.story.playerStoryOf
 import de.gebites.core.story.runLandOf
 import de.gebites.core.story.runStoryOf
 import de.gebites.core.story.seasonRecap
+import de.gebites.core.story.takenLandOf
 import de.gebites.core.territory.CheckpointPolicy
 import de.gebites.core.territory.ClaimEffect
 import de.gebites.core.territory.LandmarkHolder
+import de.gebites.core.territory.OwnerSet
 import de.gebites.core.territory.World
 import de.gebites.core.validSegmentStarts
 import kotlinx.serialization.builtins.ListSerializer
@@ -1974,6 +1979,38 @@ class GameService(
     }
 
     /**
+     * `GET /view/taken` for [player]: the land others took from them after claim [since], as the notification of land
+     * taken counts it ([TakenNotices]), with the land itself of the newest [MAX_TAKEN_SHOWN] claims (what the claims
+     * took from the player just before each), so the web app's map can say it and show it.
+     */
+    fun takenView(
+        player: PlayerRow,
+        since: Long,
+        known: Set<String> = emptySet(),
+    ): TaggedView<TakenDto> {
+        val tag =
+            lock.withLock {
+                viewTag("taken:$since", player, 0).also { if (it in known) return TaggedView.notModified(it) }
+            }
+        val state = storyState()
+        val effects = state.effects.values
+        val totals = TakenNotices.collect(effects, player.id, since)
+        val seqs = TakenNotices.claimSeqs(effects, player.id, since).takeLast(MAX_TAKEN_SHOWN)
+        val land = if (seqs.isEmpty()) Geo.EMPTY else takenLandOf(player.id, seqs, state)
+        val view =
+            TakenDto(
+                lastSeq = state.claims.maxOfOrNull { it.seq } ?: 0L,
+                takers =
+                    totals.entries
+                        .sortedByDescending { it.value }
+                        .map { TakerDto(OwnerSet.parse(it.key).ids, it.value) },
+                polygons = polygonsOf(land),
+                bounds = boundsOf(listOf(land)),
+            )
+        return TaggedView(tag, view)
+    }
+
+    /**
      * `GET /view/month-start` for [player]: the new month's card while last month is provisional ([monthStart]); 404
      * `not_provisional` otherwise. The tag changes every minute: last month's points may still change.
      */
@@ -2355,6 +2392,9 @@ class GameService(
 
         /** Hex characters of a view's ETag (128 bits). */
         private const val ETAG_CHARS = 32
+
+        /** The newest claims whose land taken `GET /view/taken` sends: enough to show where it happened. */
+        private const val MAX_TAKEN_SHOWN = 20
 
         /** How many runs' simplified lines stay in memory. */
         private const val TRACK_LINES_CACHE = 2_000

@@ -50,6 +50,7 @@ import de.gebites.core.api.RunTrackDto
 import de.gebites.core.api.RunUpload
 import de.gebites.core.api.StandingsDto
 import de.gebites.core.api.StandingsGraphDto
+import de.gebites.core.api.TakenDto
 import de.gebites.core.api.UploadResult
 import de.gebites.core.api.VersionDto
 import de.gebites.core.api.VoidLinkRequest
@@ -354,6 +355,17 @@ fun Application.module(
                                     ?: badQuery("season")
                             }
                         blocking { service.recapView(player, season, known) }
+                    }
+                }
+                get("/taken") {
+                    call.view(TakenDto.serializer()) { known ->
+                        val player = call.requirePlayer(service)
+                        val since =
+                            call.request.queryParameters["since"]
+                                ?.toLongOrNull()
+                                ?.takeIf { it >= 0 }
+                                ?: badQuery("since")
+                        blocking { service.takenView(player, since, known) }
                     }
                 }
                 get("/month-start") {

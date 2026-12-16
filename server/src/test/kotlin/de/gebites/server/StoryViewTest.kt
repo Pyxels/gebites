@@ -164,6 +164,37 @@ class StoryViewTest {
     }
 
     @Test
+    fun theLandTakenCountsAsTheNotification() {
+        val ann = player("Ann")
+        val bob = player("Bob", 1)
+        val cleo = player("Cleo", 2)
+        aTake(ann, bob)
+        val all = assertNotNull(service.takenView(ann, 0).body)
+        assertEquals(2L, all.lastSeq)
+        assertEquals(listOf(bob.id), all.takers.single().owners)
+        assertEquals(20_000.0, all.takers.single().m2, 400.0)
+        // The land itself: the half of Ann's square Bob took
+        assertTrue(all.polygons.isNotEmpty())
+        val (west, _, east, _) = assertNotNull(all.bounds)
+        assertEquals(at(100.0, 0.0).first, west, 1e-5)
+        assertEquals(at(200.0, 0.0).first, east, 1e-5)
+        // Nothing since Bob's claim
+        val none = assertNotNull(service.takenView(ann, 2).body)
+        assertTrue(none.takers.isEmpty() && none.polygons.isEmpty())
+        assertNull(none.bounds)
+        // Cleo ran with Bob and synced later: only what her claim took counts, under the two of them
+        now += MINUTE
+        assertEquals(2L, service.upload(cleo, upload(square(80.0))).jointWith)
+        val joint = assertNotNull(service.takenView(ann, 2).body)
+        assertEquals(3L, joint.lastSeq)
+        assertEquals(listOf(bob.id, cleo.id).sorted(), joint.takers.single().owners)
+        assertTrue(joint.takers.single().m2 < 10_000.0, "not Bob's part again: ${joint.takers.single().m2}")
+        // An ETag as the other views
+        val tag = service.takenView(ann, 2).tag
+        assertTrue(service.takenView(ann, 2, setOf(tag)).notModified)
+    }
+
+    @Test
     fun myRunsDetailSaysWhatICanDo() {
         val ann = player("Ann")
         val bob = player("Bob", 1)
