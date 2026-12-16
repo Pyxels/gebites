@@ -553,14 +553,20 @@ export function mockApi(): Plugin {
           const { yes } = JSON.parse(await body(req)) as { yes: boolean };
           const l = landmarks.find((x) => x.id === decodeURIComponent(vote[1]!));
           if (!l) return send(404, { code: "no_landmark", message: "No such landmark" });
+          if ((l.state ?? "pending") !== "pending") {
+            return send(409, { code: "not_pending", message: "The proposal is no longer pending" });
+          }
           const votes = [
             ...(l.votes ?? []).filter((v) => v.playerId !== ME.id),
             { playerId: ME.id, yes, atMs: Date.now() },
           ];
           const approved = votes.filter((v) => v.yes).length >= 2;
+          const rejected = votes.filter((v) => !v.yes).length >= 2;
           const after: LandmarkDto = approved
             ? { ...l, votes, state: "approved", approvedAtMs: Date.now() }
-            : { ...l, votes };
+            : rejected
+              ? { ...l, votes, state: "rejected", rejectedAtMs: Date.now() }
+              : { ...l, votes };
           landmarks = landmarks.map((x) => (x.id === l.id ? after : x));
           version++;
           return send(200, after);

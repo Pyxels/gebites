@@ -105,12 +105,24 @@ export function initialLandmarks(now: number): LandmarkDto[] {
       votes: [{ playerId: "p-tom", yes: true, atMs: now - DAY }],
       proposedAtMs: now - 2 * DAY,
     }),
-    lm("lm-pool", "Freibad", "pool", at(1600, -900), "p-ole", { proposedAtMs: now - 6.5 * DAY }),
+    lm("lm-pool", "Freibad", "pool", at(1600, -900), "p-ole", {
+      votes: [{ playerId: "p-tom", yes: false, atMs: now - DAY }],
+      proposedAtMs: now - 6.5 * DAY,
+    }),
     lm("lm-hill", "Rodelberg", "hill", at(2200, 2000), "p-tom", {
       votes: [{ playerId: ME.id, yes: true, atMs: now - DAY }],
     }),
     lm("lm-mine", "Bootshaus", "harbour", at(-1500, 2500), ME.id, { proposedAtMs: now - DAY }),
     lm("lm-old", "Kiosk", "market", at(2500, -2500), ME.id, { state: "expired", proposedAtMs: now - 20 * DAY }),
+    lm("lm-no", "Wasserturm", "tower", at(-2600, -1800), ME.id, {
+      state: "rejected",
+      votes: [
+        { playerId: "p-tom", yes: false, atMs: now - 3 * DAY },
+        { playerId: "p-lena", yes: false, atMs: now - 2 * DAY },
+      ],
+      proposedAtMs: now - 4 * DAY,
+      rejectedAtMs: now - 2 * DAY,
+    }),
   ];
 }
 

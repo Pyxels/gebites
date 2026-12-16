@@ -2404,6 +2404,16 @@ a:focus-visible {
   background: var(--ink-secondary);
 }
 
+/* Rejections: square and red, so they differ from the round approvals by shape, not by colour alone */
+.pip-no {
+  border-radius: 2px;
+  border-color: var(--danger);
+}
+
+.pip-no.pip-on {
+  background: var(--danger);
+}
+
 .vote-mark {
   display: inline-flex;
   color: var(--ink);

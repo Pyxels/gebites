@@ -1,18 +1,21 @@
 import { useEffect, useState } from "preact/hooks";
 import { api } from "../api";
 import { Icon, LandmarkBadge, Screen } from "../components";
-import { approvals, formatShortDay, joinNames, timeLeft } from "../format";
+import { approvals, formatShortDay, joinNames, rejections, timeLeft } from "../format";
 import {
   expiresAtMs,
+  myEnded,
   myPending,
   myVote,
   needsMyVote,
+  noVotes,
   stateOf,
   tooManyText,
   voteError,
   votedByMe,
   yesVotes,
   MAX_PENDING,
+  NO_VOTES,
   YES_VOTES,
 } from "../landmarks";
 import { approvedLandmarks, distanceM } from "../map/features";
@@ -71,6 +74,7 @@ export function useVotes(world: World, toast: (text: string) => void): Votes {
       const after = await api.vote(l.id, yes);
       setTaken((t) => ({ ...t, [l.id]: after }));
       if (stateOf(after) === "approved") toast("Approved");
+      if (stateOf(after) === "rejected") toast("Rejected");
       void world.refresh();
       return true;
     } catch (e) {
@@ -84,8 +88,9 @@ export function useVotes(world: World, toast: (text: string) => void): Votes {
 }
 
 /**
- * Needs your vote, All landmarks and Your proposals, each only when it has any; Propose. A pending proposal's row
- * shows it on the map ([onShowProposal]), an approved one's its landmark ([onShow]).
+ * Open proposals (those that need my vote, those I voted on, then my own), All landmarks and Your past proposals
+ * (expired and rejected), each only when it has any; Propose. A pending proposal's row shows it on the map
+ * ([onShowProposal]), an approved one's its landmark ([onShow]).
  */
 export function Landmarks({
   world,
@@ -123,15 +128,17 @@ export function Landmarks({
       return { l, holder, mine, d };
     })
     .sort((a, b) => Number(b.mine) - Number(a.mine) || a.d - b.d);
-  const mine = myPending(landmarks, me.id).sort((a, b) => expiresAtMs(a) - expiresAtMs(b));
-  const expired = landmarks.filter((l) => stateOf(l) === "expired" && l.proposedBy === me.id);
+  const mine = myPending(landmarks, me.id);
+  const ended = myEnded(landmarks, me.id);
 
-  const nothing = !open.length && !voted.length && !approved.length && !mine.length && !expired.length;
+  const pending = [...open, ...voted, ...mine];
+  const nothing = !pending.length && !approved.length && !ended.length;
 
   return (
     <Screen title="Landmarks" onBack={onBack}>
-      {open.length || voted.length ? <h2 class="section-heading">Needs your vote</h2> : null}
-      {[...open, ...voted].map((l) => {
+      {pending.length ? <h2 class="section-heading">Open proposals</h2> : null}
+      {pending.map((l) => {
+        const own = l.proposedBy === me.id;
         const mineVote = myVote(l, me.id);
         const busy = sending === l.id;
         return (
@@ -155,22 +162,24 @@ export function Landmarks({
                 {errors[l.id]}
               </p>
             ) : null}
-            <div class="card-actions">
-              {mineVote ? (
-                <button class="text-button" disabled={busy} onClick={() => void vote(l, !mineVote.yes)}>
-                  {mineVote.yes ? "Reject instead" : "Approve instead"}
-                </button>
-              ) : (
-                <>
-                  <button class="secondary-button" disabled={busy} onClick={() => void vote(l, false)}>
-                    Reject
+            {own ? null : (
+              <div class="card-actions">
+                {mineVote ? (
+                  <button class="text-button" disabled={busy} onClick={() => void vote(l, !mineVote.yes)}>
+                    {mineVote.yes ? "Reject instead" : "Approve instead"}
                   </button>
-                  <button class="primary-button" disabled={busy} onClick={() => void vote(l, true)}>
-                    Approve
-                  </button>
-                </>
-              )}
-            </div>
+                ) : (
+                  <>
+                    <button class="secondary-button" disabled={busy} onClick={() => void vote(l, false)}>
+                      Reject
+                    </button>
+                    <button class="primary-button" disabled={busy} onClick={() => void vote(l, true)}>
+                      Approve
+                    </button>
+                  </>
+                )}
+              </div>
+            )}
           </section>
         );
       })}
@@ -204,25 +213,15 @@ export function Landmarks({
         </section>
       ) : null}
 
-      {mine.length || expired.length ? <h2 class="section-heading">Your proposals</h2> : null}
-      {mine.length || expired.length ? (
+      {ended.length ? <h2 class="section-heading">Your past proposals</h2> : null}
+      {ended.length ? (
         <section class="card list">
-          {mine.map((l) => (
-            <button key={l.id} class="list-row" onClick={() => onShowProposal(l.id)} aria-label={proposalLabel(l, now)}>
-              <LandmarkBadge icon={l.icon} pending size={36} />
-              <span class="grow">
-                <strong>{l.name}</strong>
-                <Progress l={l} now={now} />
-              </span>
-              <ShowMark />
-            </button>
-          ))}
-          {expired.map((l) => (
+          {ended.map((l) => (
             <div key={l.id} class="list-row expired">
               <LandmarkBadge icon={l.icon} pending size={36} />
               <span class="grow">
                 <strong>{l.name}</strong>
-                <span class="secondary small">Expired</span>
+                <span class="secondary small">{stateOf(l) === "rejected" ? "Rejected" : "Expired"}</span>
               </span>
             </div>
           ))}
@@ -251,20 +250,29 @@ function ShowMark() {
   );
 }
 
-/** A proposal row read out in sentences, as it shows: name, proposer, my vote, approvals, time left. */
+/** A proposal row read out in sentences, as it shows: name, proposer, my vote, approvals, rejections, time left. */
 function proposalLabel(l: LandmarkDto, now: number, by: string | null = null, vote: boolean | null = null): string {
   const mine = vote == null ? null : vote ? "You approved" : "You rejected";
-  return [l.name, by, mine, approvals(yesVotes(l), YES_VOTES), timeLeft(expiresAtMs(l), now), "Show on the map"]
+  return [
+    l.name,
+    by,
+    mine,
+    approvals(yesVotes(l), YES_VOTES),
+    rejections(noVotes(l), NO_VOTES),
+    timeLeft(expiresAtMs(l), now),
+    "Show on the map",
+  ]
     .filter(Boolean)
     .join(". ");
 }
 
 /**
- * A proposal's progress: my [vote] as a check or a cross (spoken), its approvals as pips (spoken "1 of 2 approvals")
- * and its time left as a chip.
+ * A proposal's progress: my [vote] as a check or a cross (spoken), its approvals as round pips (spoken "1 of 2
+ * approvals"), its rejections as square red pips (spoken "1 of 2 rejections") and its time left as a chip.
  */
 export function Progress({ l, now, vote = null }: { l: LandmarkDto; now: number; vote?: boolean | null }) {
   const yes = yesVotes(l);
+  const no = noVotes(l);
   return (
     <span class="chip-row">
       {vote != null ? (
@@ -275,6 +283,11 @@ export function Progress({ l, now, vote = null }: { l: LandmarkDto; now: number;
       <span class="pips" role="img" aria-label={approvals(yes, YES_VOTES)}>
         {Array.from({ length: YES_VOTES }, (_, i) => (
           <span key={i} class={`pip${i < yes ? " pip-on" : ""}`} />
+        ))}
+      </span>
+      <span class="pips" role="img" aria-label={rejections(no, NO_VOTES)}>
+        {Array.from({ length: NO_VOTES }, (_, i) => (
+          <span key={i} class={`pip pip-no${i < no ? " pip-on" : ""}`} />
         ))}
       </span>
       <span class="info-chip">{timeLeft(expiresAtMs(l), now)}</span>

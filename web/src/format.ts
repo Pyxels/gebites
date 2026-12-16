@@ -338,6 +338,11 @@ export function approvals(yes: number, needed: number): string {
   return `${yes} of ${needed} ${needed === 1 ? "approval" : "approvals"}`;
 }
 
+/** "1 of 2 rejections". */
+export function rejections(no: number, needed: number): string {
+  return `${no} of ${needed} ${needed === 1 ? "rejection" : "rejections"}`;
+}
+
 const segmenter = typeof Intl.Segmenter === "function" ? new Intl.Segmenter("en", { granularity: "grapheme" }) : null;
 
 /** The first character of [name] as the eye sees it (a whole emoji or accented letter), upper case; "" for none. */

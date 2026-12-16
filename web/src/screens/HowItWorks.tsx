@@ -120,7 +120,7 @@ const sections = (colorIndex: number): { id: string; title: string; body: Compon
       <p>
         Whoever's land is nearest to a landmark, within 25 m, scores 20 extra hectares while it stays nearest.
         Long-press the map (on a computer right-click it) to propose one. Two other players must approve it within 7
-        days.
+        days; two rejections end it.
       </p>
     ),
   },

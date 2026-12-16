@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   approvals,
+  rejections,
   chipInitials,
   formatDay,
   formatDuration,
@@ -134,6 +135,7 @@ describe("dates", () => {
     expect(timeLeft(at + 5 * 3_600_000 - 1, at)).toBe("5 h left");
     expect(timeLeft(at, at)).toBe("1 h left");
     expect(approvals(1, 2)).toBe("1 of 2 approvals");
+    expect(rejections(1, 2)).toBe("1 of 2 rejections");
   });
 });
 

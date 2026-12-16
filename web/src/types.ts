@@ -202,7 +202,7 @@ export interface LandmarkVoteDto {
   atMs: number;
 }
 
-export type LandmarkState = "pending" | "approved" | "expired";
+export type LandmarkState = "pending" | "approved" | "expired" | "rejected";
 
 export interface LandmarkDto {
   id: string;
@@ -216,6 +216,8 @@ export interface LandmarkDto {
   /** Absent means pending. */
   state?: LandmarkState;
   approvedAtMs?: number;
+  /** Set once two no votes rejected it; the server sends a rejected one to its proposer only. */
+  rejectedAtMs?: number;
 }
 
 export interface LandmarkProposal {
