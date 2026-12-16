@@ -1,6 +1,9 @@
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef } from "preact/hooks";
 import { Icon, Screen } from "../components";
+import { drawLegendSample, SAMPLE_HEIGHT, SAMPLE_WIDTH, type LegendKind } from "../map/legend";
+import { YOU, type Owner } from "../owners";
+import { playerColor } from "../palette";
 
 /** The aging steps of land (rule 30): what it earns, 30 days each, then the floor. */
 const AGING_STEPS = [100, 75, 50, 25, 10];
@@ -10,9 +13,10 @@ const GROUP_BONUS = ["+5 % with 2", "+10 % with 3", "+15 % with 4", "+20 % with 
 
 /**
  * The app's "How it works" (strings_help.xml) without what only the Android app does, plus the web app's notes: first
- * the rules in short, then each section folded. Each section has an id, so an (i) elsewhere opens just that one.
+ * the rules in short, then each section folded, the map's legend drawn in [colorIndex]. Each section has an id, so an
+ * (i) elsewhere opens just that one.
  */
-const SECTIONS: { id: string; title: string; body: ComponentChildren }[] = [
+const sections = (colorIndex: number): { id: string; title: string; body: ComponentChildren }[] => [
   {
     id: "loops",
     title: "Run loops, claim land",
@@ -35,7 +39,10 @@ const SECTIONS: { id: string; title: string; body: ComponentChildren }[] = [
     body: (
       <>
         <p>Every hectare you hold scores 1 point per day, counted to the minute.</p>
-        <p>Land earns less as it ages, in steps of 30 days. Run a loop around it again to make it fresh.</p>
+        <p>
+          Land earns less as it ages, in steps of 30 days. Run a loop around it again to make it fresh. Aged land is
+          drawn a little lighter.
+        </p>
         <div
           class="aging-bar"
           role="img"
@@ -81,22 +88,29 @@ const SECTIONS: { id: string; title: string; body: ComponentChildren }[] = [
     id: "together",
     title: "Running together",
     body: (
-      <p>
-        Run with friends and the server notices by itself, also when you run the same course within 3 hours of each
-        other. Where your loops overlap, the land is shared and each of you scores it in full. Shared land is striped in
-        your colours.
-      </p>
+      <>
+        <p>
+          Run with friends and the server notices by itself, also when you run the same course within 3 hours of each
+          other. Where your loops overlap, the land is shared and each of you scores it in full. Shared land is striped
+          in your colours.
+        </p>
+        <p>
+          Not together after all? Open the run in My runs and tap "We didn't run together" within 24 hours. A run
+          together that was missed: tap "Ran with someone?" there.
+        </p>
+      </>
     ),
   },
   {
     id: "map",
     title: "Reading the map",
+    body: <Legend colorIndex={colorIndex} />,
+  },
+  {
+    id: "history",
+    title: "History",
     body: (
-      <>
-        <p>Your land is pastel in your colour with a "You" badge. Others show their initial.</p>
-        <p>Shared land is striped in the owners' colours. Aged land is drawn a little lighter at each step.</p>
-        <p>Tap land for its story: who holds it, since when, and the run that took it.</p>
-      </>
+      <p>History on the map shows the land and standings at any time since the start. Drag the slider or press Play.</p>
     ),
   },
   {
@@ -111,6 +125,27 @@ const SECTIONS: { id: string; title: string; body: ComponentChildren }[] = [
     ),
   },
   {
+    id: "delete",
+    title: "Deleting a run",
+    body: (
+      <p>
+        Imported a bike ride by mistake? Open it in My runs and tap Delete, within 7 days of the import and until its
+        month is final. Its land goes back as if it never happened.
+      </p>
+    ),
+  },
+  {
+    id: "close",
+    title: "Closing a loop by hand",
+    body: (
+      <p>
+        Watch started late and the run ended away from its start? Open it in My runs and tap Close the loop: it counts
+        as if you ran straight back, claimed as of now. Works for 7 days like deleting, and everyone sees it. Only for
+        runs that really came back.
+      </p>
+    ),
+  },
+  {
     id: "import",
     title: "Importing runs",
     body: (
@@ -119,6 +154,7 @@ const SECTIONS: { id: string; title: string; body: ComponentChildren }[] = [
           This web app records nothing itself: on the iPhone it gets no location once the screen is off. Export a GPX
           from your watch or running app and tap Import on the map, or drop the file on the window.
         </p>
+        <p>With Garmin or Polar connected in the settings, runs come in by themselves.</p>
         <p>A run claims land when you import it, so it has to have ended less than 7 days ago.</p>
       </>
     ),
@@ -154,7 +190,62 @@ const IN_SHORT: [string, string][] = [
   ["Each month starts at 0 points; land stays.", "clock"],
 ];
 
-export function HowItWorks({ onBack, section }: { onBack: () => void; section?: string }) {
+/** The legend's entries: a sample drawn as the map draws it, then its words. */
+const LEGEND: [LegendKind, string][] = [
+  ["land", 'Your land is pastel in your colour with a "You" badge. Others show their initial.'],
+  ["shared", "Shared land is striped in the owners' colours."],
+  ["selected", "Tap land for its story: who holds it, since when, and the run that took it."],
+];
+
+/** What the map draws, in my colour [colorIndex] and another player's in the next one. */
+function Legend({ colorIndex }: { colorIndex: number }) {
+  return (
+    <ul class="legend">
+      {LEGEND.map(([kind, text]) => (
+        <li key={kind}>
+          <LegendSample kind={kind} colorIndex={colorIndex} />
+          <span>{text}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function LegendSample({ kind, colorIndex }: { kind: LegendKind; colorIndex: number }) {
+  const canvas = useRef<HTMLCanvasElement>(null);
+  useEffect(() => {
+    if (!canvas.current) return;
+    const me: Owner = { id: "me", name: YOU, colorIndex, isMe: true, color: playerColor(colorIndex) };
+    const otherIndex = colorIndex + 1;
+    const other: Owner = {
+      id: "ann",
+      name: "Ann",
+      colorIndex: otherIndex,
+      isMe: false,
+      color: playerColor(otherIndex),
+    };
+    drawLegendSample(canvas.current, kind, me, other);
+  }, [kind, colorIndex]);
+  return (
+    <canvas
+      ref={canvas}
+      class="legend-sample"
+      style={{ width: `${SAMPLE_WIDTH}px`, height: `${SAMPLE_HEIGHT}px` }}
+      aria-hidden
+    />
+  );
+}
+
+export function HowItWorks({
+  onBack,
+  section,
+  colorIndex,
+}: {
+  onBack: () => void;
+  section?: string;
+  /** My colour, for the map's legend. */
+  colorIndex: number;
+}) {
   const opened = useRef<HTMLDetailsElement>(null);
   useEffect(() => {
     opened.current?.scrollIntoView?.({ block: "start" });
@@ -172,7 +263,7 @@ export function HowItWorks({ onBack, section }: { onBack: () => void; section?: 
           ))}
         </ul>
       </section>
-      {SECTIONS.map(({ id, title, body }) => (
+      {sections(colorIndex).map(({ id, title, body }) => (
         <details
           key={id}
           id={`help-${id}`}

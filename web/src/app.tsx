@@ -425,7 +425,7 @@ function Game({
           />
         );
       case "howto":
-        return <HowItWorks onBack={back} section={"section" in s ? s.section : undefined} />;
+        return <HowItWorks onBack={back} section={"section" in s ? s.section : undefined} colorIndex={me.colorIndex} />;
       case "myruns":
         return <MyRuns owners={world.owners} version={world.version} onBack={back} onOpen={openRun} />;
       case "import":

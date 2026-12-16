@@ -610,6 +610,8 @@ The rules are the same; what differs:
   its side as on the phone. On a wide window the buttons keep to the map
   beside a panel; while the leaderboard is open as the panel, the strip hides
   (its rows say the same) and Standings shows selected, a click closing it.
+- How it works leaves out of its map legend what the web map does not draw:
+  land lost lately and land waiting to upload.
 - The Landmarks screen's proposal cards have no small map: a tap on the row
   of any pending proposal (a chevron at its end says that it opens) shows it
   on the map as on the phone, the panel beside the map closing meanwhile.

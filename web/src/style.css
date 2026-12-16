@@ -685,6 +685,26 @@ button:disabled {
   transform: rotate(180deg);
 }
 
+/* The map's legend: a piece of map drawn as the map draws it, then its words */
+.legend {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 14px;
+}
+
+.legend > li {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.legend-sample {
+  flex: none;
+  border-radius: 14px;
+}
+
 /* Aging as five steps: full points neutral, then amber, lighter as they go */
 .aging-bar {
   display: flex;
