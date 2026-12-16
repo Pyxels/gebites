@@ -162,16 +162,18 @@ with its own leaderboard.
     one means a new proposal.
 19. Players propose landmarks. A proposal needs yes votes from 2 players
     other than the proposer, who cannot vote. Each player has one vote and may
-    change it while the proposal is pending; a no vote does not end it. The
-    second yes vote approves it, and it counts from that minute on; a proposal
-    not approved within 7 days of being proposed expires. A new proposal must
-    be at least 300 m from every approved landmark and every pending proposal,
-    and from the proposer's own proposals that expired in the last 30 days
-    (others may propose there), and a player has at most 3 pending
-    proposals. An approval never lies before the last claim, even when the
+    change it while the proposal is pending. The second yes vote approves it,
+    and it counts from that minute on; the second no vote rejects it, and it
+    never counts. Approved or rejected, it is decided and no vote changes it;
+    a proposal neither within 7 days of being proposed expires. A new proposal
+    must be at least 300 m from every approved landmark and every pending
+    proposal, and from the proposer's own proposals that expired in the last
+    30 days (others may propose there); a rejected one keeps nobody away. A
+    player has at most 3 pending proposals, so a rejected one frees its place
+    at once. An approval never lies before the last claim, even when the
     server's clock steps back. The server enforces all of it. A player the
     admin removes loses their pending proposals and their votes on pending
-    ones; approved landmarks stay.
+    ones; approved landmarks and rejected proposals stay.
 20. At any moment a landmark's holder is whoever's land is nearest to its
     point (a solo player, or the co-owners of co-owned land), if that land is
     within 25 m; land covering the point is 0 m away, so it always wins.
@@ -329,24 +331,27 @@ with its own leaderboard.
   you, else the last location or Germany) and again only for a newer run;
   otherwise it stays where you left it.
 - Landmarks (from the map's Landmarks button and a proposal's notification;
-  Back returns to the map): "Needs your vote", a card per pending proposal of
-  others I have not voted on (expiring first) with a small still map of the
-  spot (a picture of the map's own style, made once per proposal), its icon,
-  name, "Proposed by X", its approvals as two pips (read out "1 of 2
-  approvals") with the time left as a chip ("4 d left"), and Approve and
-  Reject. A vote shows at once ("Sending your vote…", then the card moves
-  below the open ones with a check or a cross for my vote (read out "You
-  approved", "You rejected") before its pips and chip, with "Reject instead"
-  or "Approve instead" while it is pending); the deciding second yes says
-  "Approved" and the
-  landmark counts in the scores at once. A refusal (approved or expired
-  meanwhile, gone) or no answer says so; nothing is queued. "All landmarks":
+  Back returns to the map): "Open proposals", a card per pending proposal:
+  first those of others I have not voted on (expiring first) with a small
+  still map of the spot (a picture of the map's own style, made once per
+  proposal), its icon, name, "Proposed by X", its approvals as two round pips
+  (read out "1 of 2 approvals") and its rejections as two square red pips
+  (read out "1 of 2 rejections") with the time left as a chip ("4 d left"),
+  and Approve and Reject. A vote shows at once ("Sending your vote…", then the
+  card moves below the open ones with a check or a cross for my vote (read out
+  "You approved", "You rejected") before its pips and chip, with "Reject
+  instead" or "Approve instead" while it is pending); my own pending ones come
+  last (expiring first, "Proposed by You", pips and chip, no vote). The
+  deciding second yes says "Approved" and the landmark counts in the scores at
+  once; the deciding second no says "Rejected" and the card goes. A refusal
+  (decided or expired meanwhile, gone) or no answer says so; nothing is
+  queued. "All landmarks":
   the approved ones with icon, name and holder since when in the holder's
   color, as on its card ("Y · since Dec 4"; "Nobody yet"), those I hold first, then by distance from where the
   map was (else where my last run ended); a tap returns to the map, frames
-  the landmark and opens its card. "Your proposals": pending ones (pips and
-  chip), then those expired in the last 30 days, greyed
-  out, "Expired". Last Propose, which returns to the map in picking mode where
+  the landmark and opens its card. "Your past proposals": mine that expired or
+  were rejected in the last 30 days, the latest first, greyed out, "Expired"
+  or "Rejected". Last Propose, which returns to the map in picking mode where
   it is (or says that 3 proposals wait already). A section with nothing in it
   does not show; with nothing at all the screen says "No landmarks yet." over
   Propose. The small
@@ -363,8 +368,8 @@ with its own leaderboard.
   vote. A vote the server took returns to the list, which shows what became
   of it; a refusal or no answer says so over the map and the card stays.
   Close and Back return to the list where it was. A proposal that is no
-  longer pending (approved, expired, gone) closes the view; expired ones do
-  not open.
+  longer pending (approved, rejected, expired, gone) closes the view; expired
+  and rejected ones do not open.
 - History (from the map): a time slider over all seasons with month marks
   shows land, badges, landmarks (those approved by then, in their holder's
   color then) and standings at any past moment (players without land
@@ -589,12 +594,13 @@ The rules are the same; what differs:
   web app added to the home screen, iOS 16.4 or later), the same ones the
   phone posts: land taken (the totals add up until the map is opened),
   shared land, "says you ran together" and accepted, a landmark proposal
-  that needs my vote, the season being final (a tap opens its recap), and a run the server fetched
+  that needs my vote and one of mine rejected, the season being final (a tap opens its recap), and a run the server fetched
   from Garmin or Polar (imported or skipped). The server works them out as
   the phone's sync does: nothing from before turning them on, each once, and
   land taken, proposals and fetched runs not to a device that has the map
-  open (the other devices still get them). The open map says land taken
-  itself, as the phone's does: once per device, all of it since that
+  open (the other devices still get them); a rejection goes to every device,
+  since nothing on the map says it. The open map says land
+  taken itself, as the phone's does: once per device, all of it since that
   device last showed the map (none of what came before joining). They are
   asked for once, never right after joining: a card when land of mine first
   shows on the map ("Notify me when my land is taken?", Turn on, Not now),
@@ -823,7 +829,11 @@ is the oldest one the server serves (rule 17).
   "Lena proposed Westertoren" (once per proposal, on its own channel; a tap
   opens the Landmarks screen), but not while the app is on screen and not on
   the first sync after installing or joining, whose proposals only count in
-  the badge. Voting on one removes its notification. No Play services, no
+  the badge. Voting on one removes its notification. One that brings the
+  rejection of a proposal of mine posts "Westertoren was rejected" ("2
+  players voted no.") once per proposal, on that channel, a tap opening the
+  Landmarks screen, not on the first sync, and also while the app is on
+  screen, since nothing on the map says it. No Play services, no
   Firebase.
   On screen the app syncs every minute, backing off up to five minutes while
   syncs fail; the version and the players are pulled when due, not every
