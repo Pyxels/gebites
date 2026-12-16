@@ -126,21 +126,81 @@ class LandmarksTest {
     }
 
     @Test
-    fun noVotesDoNotEndAProposalAndVotesCanChange() {
+    fun votesCanChangeWhilePending() {
         var l = landmark("l", by = "a")
         l = Landmarks.withVote(l, "b", false, t0 + 1_000)
-        l = Landmarks.withVote(l, "c", false, t0 + 2_000)
-        l = Landmarks.withVote(l, "d", false, t0 + 3_000)
-        assertEquals(LandmarkState.PENDING, Landmarks.stateAt(l, t0 + 4_000))
-        // One vote per player: b changes theirs, so one yes is not two
+        assertEquals(LandmarkState.PENDING, Landmarks.stateAt(l, t0 + 2_000))
+        // One vote per player: b changes theirs, so one no is not two and one yes is not two
         l = Landmarks.withVote(l, "b", true, t0 + 5_000)
         l = Landmarks.withVote(l, "b", true, t0 + 6_000)
-        assertEquals(3, l.votes.size)
+        l = Landmarks.withVote(l, "c", false, t0 + 6_500)
+        assertEquals(2, l.votes.size)
         assertEquals(LandmarkState.PENDING, l.state)
-        l = Landmarks.withVote(l, "c", true, t0 + 7_000)
+        l = Landmarks.withVote(l, "d", true, t0 + 7_000)
         assertEquals(t0 + 7_000, l.approvedAtMs)
+        assertNull(l.rejectedAtMs)
         assertEquals(listOf("b", "c", "d"), l.votes.map { it.playerId })
         assertTrue(Landmarks.scored(listOf(landmark("p"))).isEmpty())
+    }
+
+    @Test
+    fun twoNoVotesOfOthersRejectAtTheSecond() {
+        var l = landmark("l", by = "a")
+        l = Landmarks.withVote(l, "b", false, t0 + 1_000)
+        l = Landmarks.withVote(l, "c", true, t0 + 1_500)
+        assertEquals(LandmarkState.PENDING, l.state)
+        l = Landmarks.withVote(l, "d", false, t0 + 2_000)
+        assertEquals(LandmarkState.REJECTED, l.state)
+        assertEquals(t0 + 2_000, l.rejectedAtMs)
+        assertNull(l.approvedAtMs)
+        // Decided: it stays rejected, no vote changes it, and it never counts
+        assertEquals(LandmarkState.REJECTED, Landmarks.stateAt(l, t0 + 30 * DAY))
+        assertEquals(LandmarkRefusals.NOT_PENDING, Landmarks.voteRefusal(l, "b", t0 + 3_000))
+        assertEquals(LandmarkRefusals.NOT_PENDING, Landmarks.voteRefusal(l, "e", t0 + 3_000))
+        assertFailsWith<IllegalArgumentException> { Landmarks.withVote(l, "c", true, t0 + 3_000) }
+        assertTrue(Landmarks.scored(listOf(l)).isEmpty())
+        // An approved one takes no second no either
+        var approved = Landmarks.withVote(landmark("m", by = "a"), "b", true, t0 + 1_000)
+        approved = Landmarks.withVote(approved, "c", true, t0 + 2_000)
+        assertEquals(LandmarkRefusals.NOT_PENDING, Landmarks.voteRefusal(approved, "d", t0 + 3_000))
+    }
+
+    @Test
+    fun aRejectedProposalFreesItsSlotAndKeepsNobodyAway() {
+        val three = (1..3).map { landmark("p$it", by = "b", xM = it * 1_000.0) }
+        assertEquals(LandmarkRefusals.TOO_MANY_PENDING, refusal(10_000.0, three))
+        val oneRejected = three.mapIndexed { i, l -> if (i == 0) l.copy(rejectedAtMs = t0 + 1) else l }
+        assertEquals(2, Landmarks.pendingOf("b", oneRejected, t0 + 2))
+        assertNull(refusal(10_000.0, oneRejected, now = t0 + 2))
+        // Right at its spot: not for its proposer, not for others, not even within the 30 days of an expired one
+        assertNull(refusal(1_000.0, oneRejected, by = "b", now = t0 + 2))
+        assertNull(refusal(1_000.0, oneRejected, by = "c", now = t0 + 2))
+        assertNull(Landmarks.blocker(proj.lon(1_000.0), proj.lat(0.0), "b", oneRejected.take(1), t0 + 2))
+        assertNull(
+            Landmarks.blocker(
+                proj.lon(1_000.0),
+                proj.lat(0.0),
+                "b",
+                oneRejected.take(1),
+                Landmarks.expiresAtMs(three[0]) + 1,
+            ),
+        )
+    }
+
+    @Test
+    fun theProposerSeesEndedProposalsForThirtyDays() {
+        val pending = landmark("l", by = "b")
+        val rejected = pending.copy(rejectedAtMs = t0 + DAY)
+        assertNull(Landmarks.endedAtMs(pending, t0 + 1))
+        assertEquals(t0 + DAY, Landmarks.endedAtMs(rejected, t0 + 2 * DAY))
+        assertTrue(Landmarks.endedLatelyOf(rejected, "b", t0 + DAY + Landmarks.ENDED_SHOWN_MS - 1))
+        assertFalse(Landmarks.endedLatelyOf(rejected, "b", t0 + DAY + Landmarks.ENDED_SHOWN_MS))
+        assertFalse(Landmarks.endedLatelyOf(rejected, "c", t0 + 2 * DAY))
+        val expired = Landmarks.expiresAtMs(pending)
+        assertEquals(expired, Landmarks.endedAtMs(pending, expired))
+        assertTrue(Landmarks.endedLatelyOf(pending, "b", expired))
+        assertFalse(Landmarks.endedLatelyOf(pending, "b", expired + Landmarks.ENDED_SHOWN_MS))
+        assertFalse(Landmarks.endedLatelyOf(pending.copy(approvedAtMs = t0 + 1), "b", expired))
     }
 
     @Test

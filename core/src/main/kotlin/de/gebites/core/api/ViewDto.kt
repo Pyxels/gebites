@@ -51,9 +51,10 @@ data class LandmarkHolderDto(
 
 /**
  * `GET /api/v1/view/map`: the world as the phone would draw it after a sync. [players] and [landmarks] (the answer of
- * `GET /api/v1/landmarks` for this player) come along so one poll is enough for the map. [tracks] are the player's
- * own uploaded runs as lines (simplified, [lon, lat] pairs per segment), by run id. The answer carries an `ETag`; a
- * request with a matching `If-None-Match` gets `304` without a body.
+ * `GET /api/v1/landmarks?rejected=1` for this player, its own rejected proposals included) come along so one poll is
+ * enough for the map. [tracks] are the player's own uploaded runs as lines (simplified, [lon, lat] pairs per
+ * segment), by run id. The answer carries an `ETag`; a request with a matching `If-None-Match` gets `304` without a
+ * body.
  */
 @Serializable
 data class MapViewDto(

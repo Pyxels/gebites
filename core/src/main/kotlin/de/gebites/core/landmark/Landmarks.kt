@@ -70,11 +70,12 @@ object LandmarkIcons {
 /**
  * The rules of landmarks, the same on the phone (what it offers) and the server (what it accepts). Players propose
  * landmarks; a proposal needs [YES_VOTES] yes votes from players other than the proposer, who cannot vote. Each player
- * has one vote and may change it while the proposal is pending; a no vote does not end it. It is approved at the vote
- * that makes [YES_VOTES] and counts from that minute; without that it expires [EXPIRES_AFTER_MS] after it was
- * proposed. A new proposal keeps [MIN_DISTANCE_M] from every approved landmark and pending proposal, and from the
- * proposer's own proposals that expired in the last [REPROPOSE_AFTER_MS] (so nobody blocks a place by proposing it
- * again and again; others may propose there). A player has at most [MAX_PENDING] pending proposals.
+ * has one vote and may change it while the proposal is pending. It is approved at the vote that makes [YES_VOTES] yes
+ * votes and counts from that minute, rejected at the vote that makes [NO_VOTES] no votes; once either, it is decided
+ * and no vote changes it. Neither within [EXPIRES_AFTER_MS] after it was proposed, it expires. A new proposal keeps
+ * [MIN_DISTANCE_M] from every approved landmark and pending proposal, and from the proposer's own proposals that
+ * expired in the last [REPROPOSE_AFTER_MS] (so nobody blocks a place by proposing it again and again; others may
+ * propose there); a rejected proposal keeps nobody away. A player has at most [MAX_PENDING] pending proposals.
  */
 object Landmarks {
     /** The most code points of a name, after trimming. */
@@ -82,6 +83,9 @@ object Landmarks {
 
     /** Yes votes of other players that approve a proposal. */
     const val YES_VOTES = 2
+
+    /** No votes of other players that reject a proposal. */
+    const val NO_VOTES = 2
 
     /** A proposal not approved this long after it was proposed has expired. */
     const val EXPIRES_AFTER_MS = 7 * 24 * 60 * 60 * 1000L
@@ -95,24 +99,58 @@ object Landmarks {
     /** The most pending proposals one player may have. */
     const val MAX_PENDING = 3
 
+    /** How long the proposer still sees their own expired or rejected proposal, from when it ended. */
+    const val ENDED_SHOWN_MS = 30 * 24 * 60 * 60 * 1000L
+
     /** [raw] as a landmark name: normalised and trimmed like player names, 1 to [MAX_NAME_CHARS] code points. */
     fun normalizeName(raw: String): String? =
         de.gebites.core.api
             .normalizeName(raw, MAX_NAME_CHARS)
 
-    /** The state of [l] at [nowMs] (see [LandmarkState]): approved once it has an approval time, else by its age. */
+    /**
+     * The state of [l] at [nowMs] (see [LandmarkState]): approved once it has an approval time, rejected once it has a
+     * rejection time, else by its age.
+     */
     fun stateAt(
         l: LandmarkDto,
         nowMs: Long,
     ): String =
         when {
             l.approvedAtMs != null -> LandmarkState.APPROVED
+            l.rejectedAtMs != null -> LandmarkState.REJECTED
             nowMs - l.proposedAtMs >= EXPIRES_AFTER_MS -> LandmarkState.EXPIRED
             else -> LandmarkState.PENDING
         }
 
-    /** When [l] expires, unless approved before. */
+    /** When [l] expires, unless approved or rejected before. */
     fun expiresAtMs(l: LandmarkDto): Long = l.proposedAtMs + EXPIRES_AFTER_MS
+
+    /** When [l] ended without being approved (expired or rejected) at [nowMs]; null while pending or once approved. */
+    fun endedAtMs(
+        l: LandmarkDto,
+        nowMs: Long,
+    ): Long? =
+        when (stateAt(l, nowMs)) {
+            LandmarkState.EXPIRED -> expiresAtMs(l)
+            LandmarkState.REJECTED -> l.rejectedAtMs
+            else -> null
+        }
+
+    /**
+     * Whether [l] is an expired or rejected proposal of [playerId] that ended less than [ENDED_SHOWN_MS] before
+     * [nowMs]: the proposer still sees it on the Landmarks screen.
+     */
+    fun endedLatelyOf(
+        l: LandmarkDto,
+        playerId: String,
+        nowMs: Long,
+    ): Boolean = l.proposedBy == playerId && endedAtMs(l, nowMs)?.let { nowMs - it < ENDED_SHOWN_MS } == true
+
+    /** Whether [l] is an approved landmark or a pending proposal at [nowMs]: those keep every new proposal away. */
+    private fun keepsAway(
+        l: LandmarkDto,
+        nowMs: Long,
+    ): Boolean = stateAt(l, nowMs).let { it == LandmarkState.APPROVED || it == LandmarkState.PENDING }
 
     /** Great circle distance between two points in metres. */
     fun distanceM(
@@ -130,7 +168,7 @@ object Landmarks {
         nowMs: Long,
     ): Boolean =
         landmarks.any {
-            stateAt(it, nowMs) != LandmarkState.EXPIRED && distanceM(lon, lat, it.lon, it.lat) < MIN_DISTANCE_M
+            keepsAway(it, nowMs) && distanceM(lon, lat, it.lon, it.lat) < MIN_DISTANCE_M
         }
 
     /**
@@ -216,7 +254,7 @@ object Landmarks {
                 .filter { it.second < MIN_DISTANCE_M }
                 .minByOrNull { it.second }
                 ?.first
-        return nearest { stateAt(it, nowMs) != LandmarkState.EXPIRED }
+        return nearest { keepsAway(it, nowMs) }
             ?: nearest { recentlyExpiredNearby(lon, lat, proposer, listOf(it), nowMs) }
     }
 
@@ -240,9 +278,10 @@ object Landmarks {
         }
 
     /**
-     * [l] with [playerId]'s vote [yes] at [nowMs], replacing an earlier vote of theirs, and approved at [approveAtMs]
-     * (default [nowMs]) when it now has [YES_VOTES] yes votes. The vote must be allowed ([voteRefusal]). The server
-     * passes an [approveAtMs] no earlier than its last claim, so a clock that stepped back never approves into the past.
+     * [l] with [playerId]'s vote [yes] at [nowMs], replacing an earlier vote of theirs: approved at [approveAtMs]
+     * (default [nowMs]) when it now has [YES_VOTES] yes votes, rejected at [nowMs] when it now has [NO_VOTES] no votes.
+     * The vote must be allowed ([voteRefusal]). The server passes an [approveAtMs] no earlier than its last claim, so a
+     * clock that stepped back never approves into the past.
      */
     fun withVote(
         l: LandmarkDto,
@@ -261,10 +300,17 @@ object Landmarks {
                 l.votes + vote
             }
         val approved = votes.count { it.yes && it.playerId != l.proposedBy } >= YES_VOTES
+        val rejected = !approved && votes.count { !it.yes && it.playerId != l.proposedBy } >= NO_VOTES
         return l.copy(
             votes = votes,
-            state = if (approved) LandmarkState.APPROVED else LandmarkState.PENDING,
+            state =
+                when {
+                    approved -> LandmarkState.APPROVED
+                    rejected -> LandmarkState.REJECTED
+                    else -> LandmarkState.PENDING
+                },
             approvedAtMs = if (approved) approveAtMs else null,
+            rejectedAtMs = if (rejected) nowMs else null,
         )
     }
 

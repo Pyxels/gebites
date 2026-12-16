@@ -48,4 +48,25 @@ class LandmarkNoticesTest {
             LandmarkNotices.notifiedAfter(listOf(b), "p1", setOf("b"), emptyList(), DAY + Landmarks.EXPIRES_AFTER_MS),
         )
     }
+
+    @Test
+    fun theProposerIsToldOfEachRejectionOnce() {
+        val rejected = proposal("r", by = "p1").copy(rejectedAtMs = DAY + 1)
+        val others = proposal("o", by = "p2").copy(rejectedAtMs = DAY + 1)
+        val pending = proposal("p", by = "p1")
+        val all = listOf(rejected, others, pending)
+        // No baseline: nothing told, the rejected ones there are count as told
+        assertEquals(emptyList(), LandmarkNotices.rejectedToNotify(all, "p1", null, now))
+        assertEquals(setOf("r"), LandmarkNotices.rejectedNotifiedAfter(all, "p1", null, emptyList(), now))
+        // Rejected since: told once, then remembered
+        val told = LandmarkNotices.rejectedToNotify(all, "p1", emptySet(), now)
+        assertEquals(listOf(LandmarkNotice("r", "Landmark r", "p1")), told)
+        val after = LandmarkNotices.rejectedNotifiedAfter(all, "p1", emptySet(), told, now)
+        assertEquals(setOf("r"), after)
+        assertEquals(emptyList(), LandmarkNotices.rejectedToNotify(all, "p1", after, now))
+        // No longer answered by the server: forgotten
+        assertEquals(emptySet(), LandmarkNotices.rejectedNotifiedAfter(listOf(pending), "p1", after, emptyList(), now))
+        // Not a proposal that needs a vote
+        assertEquals(emptyList(), LandmarkNotices.toNotify(all, "p3", emptySet(), now).filter { it.landmarkId == "o" })
+    }
 }

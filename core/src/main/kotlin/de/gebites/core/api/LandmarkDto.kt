@@ -6,8 +6,9 @@ import kotlinx.serialization.Serializable
  * A landmark: a point with a [name] and an [icon] that earns its holder a bonus once approved (see
  * `de.gebites.core.landmark.Landmarks`). [proposedBy] proposed it at [proposedAtMs]; [votes] are the other players'
  * votes, one per player. [state] is one of [LandmarkState] as of the answer; [approvedAtMs] is set once approved, from
- * when it counts. The [icon] is a name from `LandmarkIcons`; an unknown one (from a newer server) stays as it is, and
- * the app shows a fallback.
+ * when it counts; [rejectedAtMs] once rejected (an app older than rejections does not know it and gets no rejected
+ * proposal, see [LANDMARKS_WITH_REJECTED]). The [icon] is a name from `LandmarkIcons`; an unknown one (from a newer
+ * server) stays as it is, and the app shows a fallback.
  */
 @Serializable
 data class LandmarkDto(
@@ -21,6 +22,7 @@ data class LandmarkDto(
     val votes: List<LandmarkVoteDto> = emptyList(),
     val state: String = LandmarkState.PENDING,
     val approvedAtMs: Long? = null,
+    val rejectedAtMs: Long? = null,
 )
 
 /** [playerId]'s vote on a landmark proposal, yes or no, last changed at [atMs]. */
@@ -41,7 +43,16 @@ object LandmarkState {
 
     /** Not approved in time; it never counts. */
     const val EXPIRED = "expired"
+
+    /** Rejected by enough no votes: it never counts, and keeps nobody away. */
+    const val REJECTED = "rejected"
 }
+
+/**
+ * The query parameter with which `GET /api/v1/landmarks` also answers the caller's own rejected proposals (with the
+ * value "1"). Apps older than rejections do not send it: they would take a rejected proposal for a pending one.
+ */
+const val LANDMARKS_WITH_REJECTED = "rejected"
 
 /**
  * `POST /api/v1/landmarks`: proposes a landmark at [lon]/[lat]. [id] is a UUID chosen by the phone, so a retry returns
@@ -85,7 +96,7 @@ object LandmarkRefusals {
     /** The proposer cannot vote on their own proposal. */
     const val OWN_PROPOSAL = "own_proposal"
 
-    /** The proposal is approved or expired already. */
+    /** The proposal is approved, expired or rejected already. */
     const val NOT_PENDING = "not_pending"
 
     /** No landmark with that id. */
