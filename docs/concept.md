@@ -617,6 +617,9 @@ The rules are the same; what differs:
 - The Landmarks screen's proposal cards have no small map: a tap on the row
   of any pending proposal (a chevron at its end says that it opens) shows it
   on the map as on the phone, the panel beside the map closing meanwhile.
+- My runs lists every run of mine the server holds, those without land too
+  ("No loop", to close by hand or delete), since the web app keeps no runs
+  of its own; the run summary opens any imported run with "Show run".
 - In feedback mode the Feedback button sits in the map's pills under the
   strip, as on the phone, and in the header of every other screen.
 - The web app always comes from the server it talks to, so it never needs an
