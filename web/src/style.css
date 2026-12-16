@@ -1164,6 +1164,18 @@ button:disabled {
   align-items: flex-start;
 }
 
+/* A pending proposal's row: a tap shows it on the map */
+.landmark-row .proposal-open {
+  display: flex;
+  line-height: 1.4;
+}
+
+.show-mark {
+  align-self: center;
+  display: flex;
+  color: var(--ink-secondary);
+}
+
 .tag.already {
   align-self: flex-start;
 }

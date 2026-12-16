@@ -20,7 +20,16 @@ import {
 } from "../format";
 import { showsWelcome, WELCOME_TEXT, WELCOME_TITLE } from "../onboarding";
 import { provisionalPill } from "../recap";
-import { myPending, needsMyVote, pickRefusal, tooManyText, LANDMARK_HA, MAX_PENDING } from "../landmarks";
+import {
+  myPending,
+  myVote,
+  needsMyVote,
+  pickRefusal,
+  stateOf,
+  tooManyText,
+  LANDMARK_HA,
+  MAX_PENDING,
+} from "../landmarks";
 import { PANEL_WIDTH } from "../layout";
 import { shouldAsk, type Push } from "../push";
 import { loadPushAsked, savePushAsked } from "../storage";
@@ -42,6 +51,7 @@ import type {
   AgingStepDto,
   HistoryFrameDto,
   JoinRequestDto,
+  LandmarkDto,
   LonLat,
   MapViewDto,
   MonthStartDto,
@@ -56,6 +66,7 @@ import { HistoryPanel } from "./History";
 import { useNow, type MapContext } from "./mapContext";
 import { ProposeSheet } from "./ProposeSheet";
 import { MonthStartCard } from "./Recap";
+import { Progress, type Votes } from "./Landmarks";
 import { JoinRequestCard, RunDetail } from "./RunDetail";
 import { LandStoryCard, PlayerViewCard } from "./Stories";
 
@@ -82,6 +93,18 @@ type Card =
   | { kind: "landmark"; id: string }
   | null;
 
+/** A pending proposal shown on the map ([id]), from its row on the Landmarks screen. */
+export interface ProposalNav {
+  id: string;
+  /** The Landmarks screen's votes: one sent here shows there too. */
+  votes: Votes;
+  /** Close, Back, a vote the server took or the proposal no longer pending: back to the list. */
+  onBack: () => void;
+}
+
+/** Each side of the spot a proposal on the map frames. */
+const PROPOSAL_FRAME_AROUND_M = 400;
+
 /** A run's detail over the map, opened from a story, My runs or an import's summary. */
 export interface DetailNav {
   runId: string;
@@ -99,6 +122,7 @@ export function MapScreen({
   intent,
   onIntentDone,
   detail,
+  proposal = null,
   onOpenRun,
   onOpenLeaderboard,
   onCloseLeaderboard = () => {},
@@ -124,6 +148,8 @@ export function MapScreen({
   intent: MapIntent;
   onIntentDone: () => void;
   detail: DetailNav | null;
+  /** A pending proposal shown on the map: taps and long presses open nothing meanwhile. */
+  proposal?: ProposalNav | null;
   /** Opens a run's detail (from a land story, or land tapped in a detail). */
   onOpenRun: (runId: string) => void;
   onOpenLeaderboard: () => void;
@@ -154,6 +180,7 @@ export function MapScreen({
 }) {
   const container = useRef<HTMLDivElement>(null);
   const cardArea = useRef<HTMLDivElement>(null);
+  const proposalArea = useRef<HTMLDivElement>(null);
   const detailArea = useRef<HTMLDivElement>(null);
   const board = useRef<BoardMap | null>(null);
   const [card, setCard] = useState<Card>(null);
@@ -183,6 +210,7 @@ export function MapScreen({
     history,
     frame,
     detail,
+    proposal,
     startPicking: (_at: LonLat | null) => {},
     tap: (_t: Tap) => {},
   });
@@ -215,7 +243,7 @@ export function MapScreen({
   };
 
   const tap = (t: Tap) => {
-    if (picking) return;
+    if (picking || proposal) return;
     if (detail) {
       if (t.kind === "land") void tapInDetail(detail, t.lngLat);
       else if (t.kind === "badge") void tapInDetail(detail, t.at);
@@ -237,7 +265,7 @@ export function MapScreen({
       else setCard({ kind: "land", at: t.at });
     } else setCard(null);
   };
-  latest.current = { picking, card, history, frame, detail, startPicking, tap };
+  latest.current = { picking, card, history, frame, detail, proposal, startPicking, tap };
 
   useEffect(() => {
     if (!container.current) return;
@@ -245,7 +273,7 @@ export function MapScreen({
       onTap: (t: Tap) => latest.current.tap(t),
       onLongPress: (at) => {
         const l = latest.current;
-        if (l.picking || l.card || l.history || l.detail) return;
+        if (l.picking || l.card || l.history || l.detail || l.proposal) return;
         l.startPicking(at);
       },
     });
@@ -270,8 +298,8 @@ export function MapScreen({
   useEffect(() => void board.current?.setOverlay(overlay), [overlay]);
 
   // Escape closes the card (the detail is the app's to close)
-  useEscape(card && !picking && !detail ? () => setCard(null) : null);
-  useEscape(history && !card && !detail ? () => setHistory(false) : null);
+  useEscape(card && !picking && !detail && !proposal ? () => setCard(null) : null);
+  useEscape(history && !card && !detail && !proposal ? () => setHistory(false) : null);
   useEscape(picking && !placing ? () => setPicking(null) : null);
 
   // History shows the world of its moment: land, badges, the landmarks approved by then with their holders then
@@ -299,19 +327,54 @@ export function MapScreen({
     if (!b.hasCamera) void b.frame(landBounds(view, me.id) ?? landBounds(view), INSETS);
   }, [render]);
 
-  // Picking: the pending proposals as hollow markers, 300 m circles around them and the approved landmarks
+  // A proposal on the map: the pending one shown (the poll's or the vote the server took), else null
+  const shownProposal = proposal
+    ? (proposal.votes.landmarks.find((l) => l.id === proposal.id && stateOf(l) === "pending") ?? null)
+    : null;
+
+  // Picking: the pending proposals as hollow markers, 300 m circles around them and the approved landmarks. A
+  // proposal on the map: its hollow marker alone
   useEffect(() => {
     const b = board.current;
     if (!b) return;
+    const images: ImageMakers = new Map();
+    if (shownProposal) {
+      void b.setPicking({ pending: pendingFeatures([shownProposal], images), images, circles: circles([], 0) });
+      return;
+    }
     if (!picking) {
       void b.setPicking(null);
       return;
     }
-    const images: ImageMakers = new Map();
     const pending = pendingLandmarks(landmarks);
     const around = [...approvedLandmarks(landmarks), ...pending].map((l) => [l.lon, l.lat] as LonLat);
     void b.setPicking({ pending: pendingFeatures(pending, images), images, circles: circles(around, 300) });
-  }, [picking, view]);
+  }, [picking, view, shownProposal?.id]);
+
+  // A proposal opened: the cards over the map close and the spot is framed above its card, each time anew
+  useEffect(() => {
+    if (!proposal || !shownProposal) return;
+    setCard(null);
+    setHistory(false);
+    setPicking(null);
+    const { lon, lat } = shownProposal;
+    const dLat = PROPOSAL_FRAME_AROUND_M / 111_320;
+    const dLon = dLat / Math.cos((lat * Math.PI) / 180);
+    // Its card sits at the bottom on every window, wide ones too
+    const cardHeight = proposalArea.current?.getBoundingClientRect().height ?? 0;
+    void board.current?.fit(
+      [
+        [lon - dLon, lat - dLat],
+        [lon + dLon, lat + dLat],
+      ],
+      { top: 80, bottom: cardHeight + 24 },
+    );
+  }, [proposal?.id]);
+
+  // A proposal no longer pending (approved, expired, gone) closes the view
+  useEffect(() => {
+    if (proposal && view && !shownProposal) proposal.onBack();
+  }, [proposal?.id, view, !!shownProposal]);
 
   // Back from another screen with something to show
   useEffect(() => {
@@ -432,7 +495,12 @@ export function MapScreen({
         </>
       ) : (
         <>
-          {detail ? <FeedbackButton extraClass="map-feedback" /> : null}
+          {detail || proposal ? <FeedbackButton extraClass="map-feedback" /> : null}
+          {proposal && shownProposal ? (
+            <div class="card-area" ref={proposalArea}>
+              <ProposalCard l={shownProposal} nav={proposal} world={world} />
+            </div>
+          ) : null}
           {detail ? (
             <RunDetail
               key={detail.runId}
@@ -442,7 +510,7 @@ export function MapScreen({
               onHome={detail.onHome}
             />
           ) : null}
-          <div class="map-layer" style={{ display: detail ? "none" : "contents" }}>
+          <div class="map-layer" style={{ display: detail || proposal ? "none" : "contents" }}>
             <div class="top-area">
               {/* Beside the open standings the strip would say their top rows again */}
               {standingsOpen && !history ? null : (
@@ -804,6 +872,60 @@ function BottomBar({
           <span>Standings</span>
         </button>
       </div>
+    </div>
+  );
+}
+
+/**
+ * A pending proposal's card on the map: hollow marker, name, who proposed it, its approvals and time left; for one of
+ * others also the vote. A vote the server took returns to the list; a refusal or no answer says why here.
+ */
+function ProposalCard({ l, nav, world }: { l: LandmarkDto; nav: ProposalNav; world: World }) {
+  const me = world.owners.me!;
+  const { sending, errors, vote } = nav.votes;
+  const mine = l.proposedBy === me.id;
+  const mineVote = myVote(l, me.id);
+  const busy = sending === l.id;
+  const send = async (yes: boolean) => {
+    if (await vote(l, yes)) nav.onBack();
+  };
+  return (
+    <div class="card map-card">
+      <div class="card-head">
+        <span class="owner-line">
+          <LandmarkBadge icon={l.icon} pending size={40} />
+          <strong class="landmark-name">{l.name}</strong>
+        </span>
+        <button class="icon-button" onClick={nav.onBack} aria-label="Close">
+          <Icon name="close" size={22} />
+        </button>
+      </div>
+      <p class="secondary small">Proposed by {world.owners.resolve(l.proposedBy).name}</p>
+      <Progress l={l} now={Date.now()} vote={mineVote ? mineVote.yes : null} />
+      {busy ? <p class="secondary small">Sending your vote…</p> : null}
+      {errors[l.id] ? (
+        <p class="field-error" role="alert">
+          {errors[l.id]}
+        </p>
+      ) : null}
+      {mine ? null : (
+        <div class="card-actions">
+          {mineVote ? (
+            <button class="text-button" disabled={busy} onClick={() => void send(!mineVote.yes)}>
+              {mineVote.yes ? "Reject instead" : "Approve instead"}
+            </button>
+          ) : (
+            <>
+              <button class="secondary-button" disabled={busy} onClick={() => void send(false)}>
+                Reject
+              </button>
+              <button class="primary-button" disabled={busy} onClick={() => void send(true)}>
+                Approve
+              </button>
+            </>
+          )}
+        </div>
+      )}
     </div>
   );
 }

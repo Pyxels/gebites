@@ -1,4 +1,4 @@
-import { useState } from "preact/hooks";
+import { useEffect, useState } from "preact/hooks";
 import { api } from "../api";
 import { Icon, LandmarkBadge, Screen } from "../components";
 import { approvals, formatShortDay, joinNames, timeLeft } from "../format";
@@ -20,20 +20,27 @@ import { loadCamera } from "../storage";
 import type { LandmarkDto } from "../types";
 import type { World } from "../world";
 
-/** Needs your vote, All landmarks and Your proposals, each only when it has any; Propose. */
-export function Landmarks({
-  world,
-  onBack,
-  onShow,
-  onPropose,
-  toast,
-}: {
-  world: World;
-  onBack: () => void;
-  onShow: (id: string) => void;
-  onPropose: () => void;
-  toast: (text: string) => void;
-}) {
+/** Votes sent from the Landmarks screen or a proposal on the map, shared so both show what the server took. */
+export interface Votes {
+  /** The world's landmarks, a vote the server took in place of the polled one until the poll has it too. */
+  landmarks: LandmarkDto[];
+  /** The proposal whose vote is on its way. */
+  sending: string | null;
+  /** Why a vote did not go through, per proposal. */
+  errors: Record<string, string>;
+  /** Sends a vote; true once the server took it. */
+  vote: (l: LandmarkDto, yes: boolean) => Promise<boolean>;
+  /** Forgets the errors of an earlier visit to the Landmarks screen. */
+  clearErrors: () => void;
+}
+
+/** Whether the poll has my vote as the server took it ([sent]), or the proposal moved on: then the poll wins. */
+function caughtUp(polled: LandmarkDto, sent: LandmarkDto, meId: string): boolean {
+  const mine = polled.votes?.find((v) => v.playerId === meId);
+  return (!!mine && mine.yes === sent.votes?.find((v) => v.playerId === meId)?.yes) || stateOf(polled) !== "pending";
+}
+
+export function useVotes(world: World, toast: (text: string) => void): Votes {
   const me = world.owners.me!;
   // Votes the server took, until the next poll brings them
   const [taken, setTaken] = useState<Record<string, LandmarkDto>>({});
@@ -42,14 +49,20 @@ export function Landmarks({
   // A vote the server took shows until the poll has it too (or the proposal moved on), then the poll wins
   const landmarks = (world.view?.landmarks ?? []).map((l) => {
     const t = taken[l.id];
-    if (!t) return l;
-    const polled = l.votes?.find((v) => v.playerId === me.id);
-    const sent = t.votes?.find((v) => v.playerId === me.id);
-    const caughtUp = (polled && polled.yes === sent?.yes) || (l.state ?? "pending") !== "pending";
-    return caughtUp ? l : t;
+    return t && !caughtUp(l, t, me.id) ? t : l;
   });
-  const now = Date.now();
-  const name = (id: string) => world.owners.resolve(id).name;
+  // Once the poll has caught up a taken vote is forgotten: a later vote from another device must not bring it back.
+  // Also when the vote is taken after a poll that has it already (the state stays the same object when nothing goes)
+  useEffect(() => {
+    const polled = new Map((world.view?.landmarks ?? []).map((l) => [l.id, l]));
+    setTaken((t) => {
+      const keep = Object.entries(t).filter(([id, sent]) => {
+        const l = polled.get(id);
+        return !!l && !caughtUp(l, sent, me.id);
+      });
+      return keep.length === Object.keys(t).length ? t : Object.fromEntries(keep);
+    });
+  }, [world.view, taken]);
 
   const vote = async (l: LandmarkDto, yes: boolean) => {
     setSending(l.id);
@@ -59,12 +72,44 @@ export function Landmarks({
       setTaken((t) => ({ ...t, [l.id]: after }));
       if (stateOf(after) === "approved") toast("Approved");
       void world.refresh();
+      return true;
     } catch (e) {
       setErrors((x) => ({ ...x, [l.id]: voteError(e) }));
+      return false;
     } finally {
       setSending(null);
     }
   };
+  return { landmarks, sending, errors, vote, clearErrors: () => setErrors({}) };
+}
+
+/**
+ * Needs your vote, All landmarks and Your proposals, each only when it has any; Propose. A pending proposal's row
+ * shows it on the map ([onShowProposal]), an approved one's its landmark ([onShow]).
+ */
+export function Landmarks({
+  world,
+  votes,
+  onBack,
+  onShow,
+  onShowProposal,
+  onPropose,
+  toast,
+}: {
+  world: World;
+  votes: Votes;
+  onBack: () => void;
+  onShow: (id: string) => void;
+  onShowProposal: (id: string) => void;
+  onPropose: () => void;
+  toast: (text: string) => void;
+}) {
+  const me = world.owners.me!;
+  const { landmarks, sending, errors, vote } = votes;
+  // Each visit starts without the errors of the last one
+  useEffect(() => votes.clearErrors(), []);
+  const now = Date.now();
+  const name = (id: string) => world.owners.resolve(id).name;
 
   const open = needsMyVote(landmarks, me.id);
   const voted = votedByMe(landmarks, me.id);
@@ -91,14 +136,19 @@ export function Landmarks({
         const busy = sending === l.id;
         return (
           <section key={l.id} class="card landmark-row">
-            <div class="row">
+            <button
+              class="row row-button proposal-open"
+              onClick={() => onShowProposal(l.id)}
+              aria-label={proposalLabel(l, now, name(l.proposedBy), mineVote ? mineVote.yes : null)}
+            >
               <LandmarkBadge icon={l.icon} pending size={40} />
-              <div class="grow">
+              <span class="grow">
                 <strong>{l.name}</strong>
-                <p class="secondary small">{name(l.proposedBy)}</p>
+                <span class="secondary small">{name(l.proposedBy)}</span>
                 <Progress l={l} now={now} vote={mineVote ? mineVote.yes : null} />
-              </div>
-            </div>
+              </span>
+              <ShowMark />
+            </button>
             {busy ? <p class="secondary small">Sending your vote…</p> : null}
             {errors[l.id] ? (
               <p class="field-error" role="alert">
@@ -158,13 +208,14 @@ export function Landmarks({
       {mine.length || expired.length ? (
         <section class="card list">
           {mine.map((l) => (
-            <div key={l.id} class="list-row">
+            <button key={l.id} class="list-row" onClick={() => onShowProposal(l.id)} aria-label={proposalLabel(l, now)}>
               <LandmarkBadge icon={l.icon} pending size={36} />
               <span class="grow">
                 <strong>{l.name}</strong>
                 <Progress l={l} now={now} />
               </span>
-            </div>
+              <ShowMark />
+            </button>
           ))}
           {expired.map((l) => (
             <div key={l.id} class="list-row expired">
@@ -191,11 +242,28 @@ export function Landmarks({
   );
 }
 
+/** The mark at a proposal row's end: a tap shows it on the map. */
+function ShowMark() {
+  return (
+    <span class="show-mark">
+      <Icon name="chevron_end" size={20} />
+    </span>
+  );
+}
+
+/** A proposal row read out in sentences, as it shows: name, proposer, my vote, approvals, time left. */
+function proposalLabel(l: LandmarkDto, now: number, by: string | null = null, vote: boolean | null = null): string {
+  const mine = vote == null ? null : vote ? "You approved" : "You rejected";
+  return [l.name, by, mine, approvals(yesVotes(l), YES_VOTES), timeLeft(expiresAtMs(l), now), "Show on the map"]
+    .filter(Boolean)
+    .join(". ");
+}
+
 /**
  * A proposal's progress: my [vote] as a check or a cross (spoken), its approvals as pips (spoken "1 of 2 approvals")
  * and its time left as a chip.
  */
-function Progress({ l, now, vote = null }: { l: LandmarkDto; now: number; vote?: boolean | null }) {
+export function Progress({ l, now, vote = null }: { l: LandmarkDto; now: number; vote?: boolean | null }) {
   const yes = yesVotes(l);
   return (
     <span class="chip-row">

@@ -26,7 +26,7 @@ import { FirstStart } from "./screens/FirstStart";
 import { HowItWorks } from "./screens/HowItWorks";
 import { ImportScreen, type DroppedFile } from "./screens/ImportScreen";
 import { InstallPage } from "./screens/InstallPage";
-import { Landmarks } from "./screens/Landmarks";
+import { Landmarks, useVotes } from "./screens/Landmarks";
 import { Leaderboard } from "./screens/Leaderboard";
 import { MapScreen, type MapIntent } from "./screens/MapScreen";
 import { MyRuns } from "./screens/MyRuns";
@@ -148,7 +148,9 @@ type Screen =
   /** The settings scrolled to one [section] ("garmin", "polar"), from the Import screen. */
   | { kind: "settings"; section: string }
   /** A run's detail: over the map, which shows the run. */
-  | { kind: "run"; runId: string };
+  | { kind: "run"; runId: string }
+  /** A pending proposal on the map, opened from the Landmarks screen, which Back returns to. */
+  | { kind: "proposal"; id: string };
 
 const MAP: Screen = { kind: "map" };
 
@@ -250,12 +252,18 @@ function Game({
   const screen = stack[stack.length - 1]!;
   // On a wide window the screens open as a panel beside the map, which stays in use; a run's detail is the map's
   const wide = useWide();
-  const onMap = screen.kind === "map" || screen.kind === "run";
+  const onMap = screen.kind === "map" || screen.kind === "run" || screen.kind === "proposal";
   const panelOpen = wide && !onMap;
 
   const open = (s: Screen["kind"]) => setStack((st) => [...st, { kind: s } as Screen]);
   const openRun = (runId: string) => setStack((st) => [...st, { kind: "run", runId }]);
   const back = () => setStack((st) => (st.length > 1 ? st.slice(0, -1) : st));
+  // A vote taken and the proposal approved by it both close the view of [id]: once, and never another one
+  const closeProposal = (id: string) =>
+    setStack((st) => {
+      const top = st[st.length - 1];
+      return top?.kind === "proposal" && top.id === id ? st.slice(0, -1) : st;
+    });
   const home = () => setStack([MAP]);
   const feedback = useContext(FeedbackContext);
   const [mapMode, setMapMode] = useState<string | null>(null);
@@ -276,6 +284,7 @@ function Game({
     if (toastTimer.current) clearTimeout(toastTimer.current);
     toastTimer.current = setTimeout(() => setToastText(null), 4000);
   };
+  const votes = useVotes(world, toast);
 
   useEscape(screen.kind !== "map" && back);
 
@@ -442,12 +451,14 @@ function Game({
         return (
           <Landmarks
             world={world}
+            votes={votes}
             onBack={back}
             toast={toast}
             onShow={(id) => {
               setIntent({ kind: "landmark", id });
               home();
             }}
+            onShowProposal={(id) => setStack((st) => [...st, { kind: "proposal", id }])}
             onPropose={() => {
               setIntent({ kind: "pick" });
               home();
@@ -469,6 +480,7 @@ function Game({
         intent={intent}
         onIntentDone={() => setIntent(null)}
         detail={screen.kind === "run" ? { runId: screen.runId, onBack: back, onHome: home } : null}
+        proposal={screen.kind === "proposal" ? { id: screen.id, votes, onBack: () => closeProposal(screen.id) } : null}
         onOpenRun={openRun}
         onOpenLeaderboard={() => open("leaderboard")}
         standingsOpen={panelOpen && screen.kind === "leaderboard"}
@@ -500,7 +512,7 @@ function Game({
       />
       {/* Every screen of the stack stays (its place, a summary shown) while one opened from it is on top */}
       {stack.map((s, i) =>
-        s.kind === "map" || s.kind === "run" ? null : (
+        s.kind === "map" || s.kind === "run" || s.kind === "proposal" ? null : (
           <div
             key={`${i}-${s.kind}${"season" in s ? s.season : ""}${"section" in s ? s.section : ""}`}
             class="screen-slot"

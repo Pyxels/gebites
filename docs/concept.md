@@ -610,6 +610,9 @@ The rules are the same; what differs:
   its side as on the phone. On a wide window the buttons keep to the map
   beside a panel; while the leaderboard is open as the panel, the strip hides
   (its rows say the same) and Standings shows selected, a click closing it.
+- The Landmarks screen's proposal cards have no small map: a tap on the row
+  of any pending proposal (a chevron at its end says that it opens) shows it
+  on the map as on the phone, the panel beside the map closing meanwhile.
 - In feedback mode the Feedback button sits in the map's pills under the
   strip, as on the phone, and in the header of every other screen.
 - The web app always comes from the server it talks to, so it never needs an
