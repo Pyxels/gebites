@@ -311,6 +311,9 @@ object ApiLimits {
 
     /** Reports one player may send within 24 hours (rolling, by the server's clock). */
     const val FEEDBACK_PER_DAY = 20
+
+    /** The most reports `GET /feedback/notices` answers a feedback admin. */
+    const val FEEDBACK_NOTICES = 100
 }
 
 /** NEL: Unicode white space, but neither [Character.isWhitespace] nor [Character.isSpaceChar]. */
@@ -322,8 +325,8 @@ private const val NEXT_LINE = 0x85
  */
 private fun isWhite(cp: Int): Boolean = Character.isWhitespace(cp) || Character.isSpaceChar(cp) || cp == NEXT_LINE
 
-/** [s] with every run of white space turned into one space. */
-private fun collapseWhitespace(s: String): String {
+/** [s] with every run of white space (Unicode, as names count it) turned into one space. */
+internal fun collapseWhitespace(s: String): String {
     val out = StringBuilder(s.length)
     var inRun = false
     s.codePoints().forEach { cp ->
