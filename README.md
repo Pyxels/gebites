@@ -289,7 +289,8 @@ them at start.
   stopped, database copied first) or restore a backup.
 - `sudo sqlite3 -readonly /var/lib/gebites/gebites.db` is safe while the
   server runs. Never write to it then: the server would overwrite or ignore
-  the change.
+  the change. The one exception is the feedback admin flag (see
+  [Feedback reports](#feedback-reports)).
 
 ### Backups
 
@@ -380,6 +381,17 @@ the state directory.
 `just feedback <host>` copies them over ssh into `feedback/<host>/` (not in
 git); it needs sudo without a password on the server. A second argument is
 the server's report directory, when not the default.
+
+A feedback admin is told about every report another player sends, with a
+short preview (rule 16): on the phone with the next sync, in the web app as
+a push. Set or clear the flag with `sqlite3` while the server runs, as its
+user (under NixOS a dynamic user, there only then), so SQLite leaves no files
+the server cannot open; the server reads the flag anew each time:
+
+```sh
+sudo -u gebites sqlite3 /var/lib/gebites/gebites.db "UPDATE players SET feedback_admin = 1 WHERE name = 'Ann'"
+sudo -u gebites sqlite3 /var/lib/gebites/gebites.db "SELECT name FROM players WHERE feedback_admin = 1"
+```
 
 ### App updates
 
