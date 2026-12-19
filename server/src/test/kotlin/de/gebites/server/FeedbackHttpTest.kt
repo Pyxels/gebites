@@ -2,6 +2,7 @@ package de.gebites.server
 
 import de.gebites.core.GebitesJson
 import de.gebites.core.api.ApiLimits
+import de.gebites.core.api.FeedbackNoticesDto
 import de.gebites.core.api.FeedbackResult
 import de.gebites.core.api.FeedbackUpload
 import de.gebites.core.api.RegisterRequest
@@ -15,8 +16,10 @@ import org.junit.rules.TemporaryFolder
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URI
+import java.sql.DriverManager
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 /** `POST /api/v1/feedback` over a real (CIO) server on a free port. */
 class FeedbackHttpTest {
@@ -124,5 +127,51 @@ class FeedbackHttpTest {
         val ann = service.register(RegisterRequest("Ann", 0, "code"))
         val port = start(null)
         assertEquals(404, post(port, json(feedback()), ann.token).first)
+        assertEquals(404, get(port, ann.token).first)
+    }
+
+    private fun get(
+        port: Int,
+        token: String? = null,
+    ): Pair<Int, String> {
+        val c = URI("http://127.0.0.1:$port/api/v1/feedback/notices").toURL().openConnection() as HttpURLConnection
+        try {
+            token?.let { c.setRequestProperty("Authorization", "Bearer $it") }
+            val status = c.responseCode
+            val stream = if (status >= 400) c.errorStream else c.inputStream
+            return status to stream?.use { it.readBytes().decodeToString() }.orEmpty()
+        } finally {
+            c.disconnect()
+        }
+    }
+
+    private fun notices(body: String) = GebitesJson.decodeFromString(FeedbackNoticesDto.serializer(), body)
+
+    @Test
+    fun noticesGoToFeedbackAdminsAsTheDatabaseSaysAtOnce() {
+        val ann = service.register(RegisterRequest("Ann", 0, "code"))
+        val bob = service.register(RegisterRequest("Bob", 1, "code"))
+        val port = start(FeedbackStore(tmp.root.resolve("feedback")))
+        val r = feedback(text = "The map jumps")
+        assertEquals(200, post(port, json(r), bob.token).first)
+        assertEquals(401, get(port).first)
+        // Not an admin: nothing, not even that there are reports
+        val (status, body) = get(port, ann.token)
+        assertEquals(200 to FeedbackNoticesDto(admin = false), status to notices(body).copy(atMs = null))
+        assertTrue(notices(body).atMs!! > 0)
+        // The host sets the flag in the database while the server runs: it applies with the next call
+        DriverManager.getConnection("jdbc:sqlite:${tmp.root.resolve("g.db").path}").use { c ->
+            c.createStatement().use { it.executeUpdate("UPDATE players SET feedback_admin = 1 WHERE name = 'Ann'") }
+        }
+        val answer = notices(get(port, ann.token).second)
+        assertEquals(true, answer.admin)
+        assertEquals(
+            listOf(Triple(r.id, "Bob", "The map jumps")),
+            answer.reports.map { Triple(it.id, it.playerName, it.preview) },
+        )
+        // Bob is no admin, and an admin never hears of their own reports
+        assertEquals(FeedbackNoticesDto(admin = false), notices(get(port, bob.token).second).copy(atMs = null))
+        assertEquals(200, post(port, json(feedback()), ann.token).first)
+        assertEquals(listOf(r.id), notices(get(port, ann.token).second).reports.map { it.id })
     }
 }

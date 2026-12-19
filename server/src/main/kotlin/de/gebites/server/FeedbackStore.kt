@@ -4,10 +4,13 @@ import de.gebites.core.GebitesJson
 import de.gebites.core.api.ApiLimits
 import de.gebites.core.api.FeedbackDiagnostics
 import de.gebites.core.api.FeedbackKind
+import de.gebites.core.api.FeedbackNoticeDto
+import de.gebites.core.api.FeedbackNoticesDto
 import de.gebites.core.api.FeedbackResult
 import de.gebites.core.api.FeedbackRun
 import de.gebites.core.api.FeedbackTrailLine
 import de.gebites.core.api.FeedbackUpload
+import de.gebites.core.notify.FeedbackNotices
 import de.gebites.core.score.SEASON_ZONE
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -22,6 +25,7 @@ import java.nio.file.StandardOpenOption
 import java.time.Instant
 import java.time.format.DateTimeFormatter
 import java.util.Base64
+import java.util.concurrent.ConcurrentHashMap
 
 private val log = LoggerFactory.getLogger(FeedbackStore::class.java)
 
@@ -66,6 +70,9 @@ private data class StoredHead(
     val id: String,
     val playerId: String,
     val receivedAtMs: Long,
+    val playerName: String = "",
+    val kind: FeedbackKind = FeedbackKind.Other,
+    val text: String = "",
 )
 
 /** A report the index knows: [playerId] is null when its `report.json` could not be read (owner unknown). */
@@ -75,16 +82,20 @@ private data class Entry(
 )
 
 /**
- * Feedback reports as plain files for the admin: one directory per report, `<yyyy-mm-dd>-<id>/` under [dir], with
+ * Feedback reports as plain files for the host: one directory per report, `<yyyy-mm-dd>-<id>/` under [dir], with
  * `report.json` and, when sent, `screen.png`, `marked.png` and `run.json`. The directories are the record: an index
- * of id, player and time is rebuilt from them at start and gives idempotency (on the report id) and the rate limit
- * ([ApiLimits.FEEDBACK_PER_DAY] per player in 24 hours). Its own lock, so a large write never blocks the game.
+ * of id, player and time is rebuilt from them at start and gives idempotency (on the report id), the rate limit
+ * ([ApiLimits.FEEDBACK_PER_DAY] per player in 24 hours) and what feedback admins are told ([notices]). Its own lock,
+ * so a large write never blocks the game.
  */
 class FeedbackStore(
     private val dir: File,
     private val clock: () -> Long = System::currentTimeMillis,
 ) {
     private val index = HashMap<String, Entry>()
+
+    /** What feedback admins are told of each readable report, by id; read without the lock ([notices]). */
+    private val noticesById = ConcurrentHashMap<String, FeedbackNoticeDto>()
 
     init {
         dir.mkdirs()
@@ -99,6 +110,8 @@ class FeedbackStore(
                             child.resolve("report.json").readText(),
                         )
                     index[head.id] = Entry(head.playerId, head.receivedAtMs)
+                    noticesById[head.id] =
+                        noticeOf(head.id, head.playerId, head.playerName, head.kind, head.text, head.receivedAtMs)
                 } catch (e: Exception) {
                     // Its id stays taken: a repeat is answered as a duplicate, never written twice
                     index[idOf(child)] = Entry(null, child.lastModified())
@@ -176,9 +189,43 @@ class FeedbackStore(
             throw e
         }
         index[r.id] = Entry(player.id, now)
+        noticesById[r.id] = noticeOf(r.id, player.id, player.name, r.kind, r.text, now)
         log.info("Feedback {} from player {}", r.id, player.id)
         return FeedbackResult(r.id)
     }
+
+    /**
+     * The reports of players other than [playerId] received within [FeedbackNotices.WINDOW_MS] before [nowMs], newest
+     * first, at most [ApiLimits.FEEDBACK_NOTICES]: what a feedback admin is told about (`GET /feedback/notices`, the
+     * pushes). Their words as a preview only; never the pictures, run or details. Not under the store's lock, so a
+     * large report being written never holds it up.
+     */
+    fun notices(
+        playerId: String,
+        nowMs: Long = clock(),
+    ): List<FeedbackNoticeDto> =
+        noticesById.values
+            .filter { it.playerId != playerId && it.receivedAtMs > nowMs - FeedbackNotices.WINDOW_MS }
+            .sortedWith(compareByDescending<FeedbackNoticeDto> { it.receivedAtMs }.thenByDescending { it.id })
+            .take(ApiLimits.FEEDBACK_NOTICES)
+
+    /** `GET /feedback/notices` for [playerId], a feedback [admin] or not, at the store's clock. */
+    fun answer(
+        playerId: String,
+        admin: Boolean,
+    ): FeedbackNoticesDto {
+        val now = clock()
+        return FeedbackNoticesDto(admin, if (admin) notices(playerId, now) else emptyList(), now)
+    }
+
+    private fun noticeOf(
+        id: String,
+        playerId: String,
+        playerName: String,
+        kind: FeedbackKind,
+        text: String,
+        receivedAtMs: Long,
+    ) = FeedbackNoticeDto(id, playerId, playerName, kind, FeedbackNotices.preview(text), receivedAtMs)
 
     private class Pictures(
         val screen: ByteArray?,

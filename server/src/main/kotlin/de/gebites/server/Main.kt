@@ -52,7 +52,7 @@ fun main(args: Array<String>) {
     val feedback = FeedbackStore(File(config.feedbackDir))
     val garmin = GarminService(service, config.garminSecret)
     val polar = PolarService(service, config.polar)
-    val push = PushService(service, config.pushContact)
+    val push = PushService(service, config.pushContact, feedback = feedback)
     val server =
         embeddedServer(CIO, host = config.host, port = config.port) {
             module(

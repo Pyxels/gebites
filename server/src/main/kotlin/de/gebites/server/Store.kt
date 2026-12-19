@@ -1091,6 +1091,13 @@ class Store private constructor(
     fun loadPushStates(): Map<String, String> =
         query("SELECT player_id, state_json FROM push_state") { it.getString(1) to it.getString(2) }.toMap()
 
+    /**
+     * The ids of the feedback admins: the players whose `feedback_admin` the host set to 1 in the database (by hand,
+     * also while the server runs), who are told about other players' feedback reports. Read anew on every call.
+     */
+    fun feedbackAdmins(): Set<String> =
+        query("SELECT id FROM players WHERE feedback_admin = 1") { it.getString(1) }.toSet()
+
     /** Stores player [playerId]'s push state [stateJson]. */
     fun putPushState(
         playerId: String,
@@ -1261,7 +1268,7 @@ class Store private constructor(
     }
 
     companion object {
-        const val SCHEMA_VERSION = 14
+        const val SCHEMA_VERSION = 15
 
         private val log = LoggerFactory.getLogger(Store::class.java)
 
@@ -1345,6 +1352,9 @@ class Store private constructor(
 
         /** When a landmark proposal was rejected by two no votes; null while it is not. */
         private const val LANDMARKS_REJECTED = "ALTER TABLE landmarks ADD COLUMN rejected_at INTEGER"
+
+        /** A feedback admin (1) is told about other players' reports; only the host sets it, in the database. */
+        private const val FEEDBACK_ADMIN = "ALTER TABLE players ADD COLUMN feedback_admin INTEGER NOT NULL DEFAULT 0"
 
         /**
          * The claims table named [name] (the migration to version 9 builds it beside the old one): append-only, `seq`
@@ -1494,6 +1504,8 @@ class Store private constructor(
                 12 to PUSH,
                 // Landmark proposals can be rejected
                 13 to listOf(LANDMARKS_REJECTED),
+                // Feedback admins: set by the host in the database, told about other players' reports
+                14 to listOf(FEEDBACK_ADMIN),
             )
 
         private val SCHEMA =
@@ -1517,7 +1529,8 @@ class Store private constructor(
                 CLAIMS_ONE_PER_RUN,
                 LINK_EVENTS,
                 HANDOVERS,
-            ) + JOIN_REQUESTS + LANDMARKS + LANDMARKS_REJECTED + DEVICES + GARMIN + POLAR + PUSH
+            ) + JOIN_REQUESTS + LANDMARKS + LANDMARKS_REJECTED + DEVICES + GARMIN + POLAR + PUSH +
+                FEEDBACK_ADMIN
 
         /** Opens (or creates) the database at [path] in WAL mode and brings its schema up to date. */
         fun open(path: String): Store {

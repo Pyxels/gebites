@@ -4,9 +4,11 @@ import de.gebites.core.TrackPoint
 import de.gebites.core.api.ApiLimits
 import de.gebites.core.api.FeedbackDiagnostics
 import de.gebites.core.api.FeedbackKind
+import de.gebites.core.api.FeedbackNoticeDto
 import de.gebites.core.api.FeedbackRun
 import de.gebites.core.api.FeedbackTrailLine
 import de.gebites.core.api.FeedbackUpload
+import de.gebites.core.notify.FeedbackNotices
 import org.junit.Rule
 import org.junit.rules.TemporaryFolder
 import java.time.ZonedDateTime
@@ -193,5 +195,53 @@ class FeedbackStoreTest {
         assertEquals(emptyList(), dirs())
         // A text of the most code points, some outside the BMP, is fine
         store.save(ann, feedback(text = "🏃".repeat(ApiLimits.MAX_FEEDBACK_TEXT_CHARS)))
+    }
+
+    @Test
+    fun noticesAreTheReportsOfOthersLatelyNewestFirstAlsoAfterARestart() {
+        val store = store()
+        val old = feedback(text = "Old one")
+        store.save(bob, old)
+        now += FeedbackNotices.WINDOW_MS - 1000
+        val mine = feedback()
+        store.save(ann, mine)
+        now += 1
+        val newer = feedback(text = "  The map\n jumps  ")
+        store.save(bob, newer)
+        val expected =
+            listOf(
+                FeedbackNoticeDto(newer.id, "b1", "Bob", FeedbackKind.Bug, "The map jumps", now),
+                FeedbackNoticeDto(
+                    old.id,
+                    "b1",
+                    "Bob",
+                    FeedbackKind.Bug,
+                    "Old one",
+                    now - FeedbackNotices.WINDOW_MS + 999,
+                ),
+            )
+        // Never the caller's own
+        assertEquals(expected, store.notices("a1"))
+        assertEquals(listOf(mine.id), store.notices("b1").map { it.id })
+        // Read back from the files the same
+        assertEquals(expected, store().notices("a1"))
+        // Older than the window: gone
+        now += 1000
+        assertEquals(listOf(newer.id), store.notices("a1").map { it.id })
+    }
+
+    @Test
+    fun noticesAreCappedAndSkipUnreadableReports() {
+        val store = store()
+        val players =
+            List(ApiLimits.FEEDBACK_NOTICES / ApiLimits.FEEDBACK_PER_DAY + 1) { PlayerRow("p$it", "P$it", 0, 0) }
+        players.forEach { p -> repeat(ApiLimits.FEEDBACK_PER_DAY) { store.save(p, feedback()).also { now += 1 } } }
+        val notices = store.notices("a1")
+        assertEquals(ApiLimits.FEEDBACK_NOTICES, notices.size)
+        assertEquals(notices.sortedByDescending { it.receivedAtMs }, notices)
+        val broken = tmp.root.resolve("feedback/2026-12-06-${UUID.randomUUID()}")
+        broken.mkdirs()
+        broken.resolve("report.json").writeText("{")
+        assertEquals(notices, store().notices("a1"))
     }
 }
