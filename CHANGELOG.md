@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.14.1](https://github.com/Pyxels/gebites/compare/v0.14.0...v0.14.1) (2026-12-19)
+
+
+### Bug Fixes
+
+* **core:** close the loop a spur leads back into ([a5abb07](https://github.com/Pyxels/gebites/commit/a5abb07e1d437aff2beae49193ad58c16a64e05a))
+
 ## [0.14.0](https://github.com/Pyxels/gebites/compare/v0.13.0...v0.14.0) (2026-12-16)
 
 
