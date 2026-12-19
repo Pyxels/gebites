@@ -91,7 +91,58 @@ class LoopDetectorTest {
         assertEquals(0, LoopDetector.detect(track(*parallel, jitterM = 2.0)).size)
         val block = arrayOf(-10.0 to 0.0, -10.0 to -200.0, -210.0 to -200.0, -210.0 to 0.0, -10.0 to 0.0)
         val loops = LoopDetector.detect(track(*parallel, *block, jitterM = 2.0))
-        assertNear(40_000.0, Areas.m2(LoopDetector.claimGeometry(loops)), 0.02)
+        // The block, and the strip between the two streets: back at the start after the block, the track reaches the
+        // start of the run, a part of it earlier than the block's, and that re-armed ring adds the strip. Claiming
+        // an out-and-back's strip there is accepted, missing a loop is not
+        assertNear(40_000.0 + 1000.0 * 20.0, Areas.m2(LoopDetector.claimGeometry(loops)), 0.02)
+    }
+
+    @Test
+    fun outAndBackSpurIntoTheStartCloses() {
+        // A block that passes 55 m from the start, just too far to close, then a spur of 200 m out and back along
+        // itself, which runs on to 25 m from the start. The return leg stays near the spur all the way, so only the
+        // jump of the earliest near point from the spur back to the start makes the arrival
+        val path =
+            arrayOf(
+                0.0 to 0.0,
+                0.0 to -600.0,
+                600.0 to -600.0,
+                600.0 to 55.0,
+                0.0 to 55.0,
+                -200.0 to 55.0,
+                -200.0 to 50.0,
+                -5.0 to 50.0,
+                -5.0 to 25.0,
+            )
+        for (jitter in listOf(0.0, 2.0)) {
+            val loops = LoopDetector.detect(track(*path, jitterM = jitter))
+            assertEquals(1, loops.size, "jitter $jitter")
+            assertNear(600.0 * 655.0, Areas.m2(LoopDetector.claimGeometry(loops)), 0.02, "jitter $jitter")
+        }
+    }
+
+    @Test
+    fun spurWithALoopAtItsEndIntoTheStartCloses() {
+        // As above, but the spur ends in a 70 m square loop, so the stretch back along the spur starts with an accepted
+        // loop: the block closes all the same when the track reaches the start
+        val path =
+            arrayOf(
+                0.0 to 0.0,
+                0.0 to -600.0,
+                600.0 to -600.0,
+                600.0 to 55.0,
+                0.0 to 55.0,
+                -200.0 to 55.0,
+                -200.0 to 125.0,
+                -270.0 to 125.0,
+                -270.0 to 50.0,
+                -5.0 to 50.0,
+                -5.0 to 25.0,
+            )
+        for (jitter in listOf(0.0, 2.0)) {
+            val loops = LoopDetector.detect(track(*path, jitterM = jitter))
+            assertNear(600.0 * 655.0 + 70.0 * 70.0, Areas.m2(LoopDetector.claimGeometry(loops)), 0.02, "jitter $jitter")
+        }
     }
 
     @Test

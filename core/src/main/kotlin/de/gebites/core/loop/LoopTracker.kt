@@ -34,11 +34,20 @@ class Loop(
  * Points are projected around the first point and kept on a "chain" (the path with closed loops cut out) and in a
  * grid of closing targets. A point i is near an earlier target j when the raw path between them is at least
  * [minLoopPathM] and they are at most [closeM] apart. An arrival is a point that is near while the previous point
- * was not; it closes a ring from the earliest near j to i, which becomes a loop when its area is at least
+ * was not. It closes a ring from the earliest near j to i, which becomes a loop when its area is at least
  * [minAreaM2].
  *
- * - Rejected ring: its inner chain nodes leave chain and grid, so jitter blobs and hairpins drop out and
- *   out-and-back runs claim nothing.
+ * Re-armed arrival: while near, a point whose earliest near j lies more than [minLoopPathM] of path before every
+ * target this stretch was near since its arrival reached another, earlier part of the track, such as the run's start
+ * at the end of a spur whose return leg kept the flag up all the way. It closes a ring as well, but that ring only
+ * counts when it adds a piece of at least [minAreaM2] beyond the union: the same place passed twice (laps, a block
+ * that starts at the run's start) adds only jitter slivers. A re-armed ring that does not count changes nothing. One
+ * that counts runs along the return leg, so it also claims the strip between an out-and-back's two legs when that
+ * strip is not claimed yet. Comparing with the earliest target of the stretch, not the last one, keeps a track that
+ * runs along many earlier passes (a tight spiral) from re-arming at every flicker at the edge of the band.
+ *
+ * - Rejected ring: its inner chain nodes leave chain and grid, so jitter blobs and hairpins drop out and a plain
+ *   out-and-back claims nothing.
  * - Accepted ring: its inner chain nodes leave the chain (it stays short) but stay in the grid, tagged with the
  *   loop, as closing targets: a later loop that only returns to the old boundary (an adjacent block) still closes.
  * - A ring from such a tagged j runs along the old loop's ring from j towards the nearer of its two ends (and on
@@ -101,6 +110,9 @@ open class LoopTracker(
     private var projection: LocalProjection? = null
     private var near = false
 
+    /** While [near]: the earliest target any point was near since the arrival that raised it (or re-armed it). */
+    private var nearMin = -1
+
     /** Set by [breakSegment]: the next point starts a new chain, unless it lies within [closeM] of the last one. */
     private var newSegment = false
 
@@ -157,10 +169,14 @@ open class LoopTracker(
         grid.getOrPut(key(cell(x[i]), cell(y[i]))) { IntList() }.add(i)
 
         val j = earliestNear(i)
-        val arrival = j >= 0 && !near
+        // Near already, but a jump to a part of the track much earlier than any this stretch was near (the end of a
+        // spur reaching the start): an arrival too, which [close] keeps only when it adds land
+        val rearmed = j >= 0 && near && s[nearMin] - s[j] > minLoopPathM
+        val arrival = (j >= 0 && !near) || rearmed
         near = j >= 0
+        nearMin = if (arrival) j else minOf(nearMin, j)
         if (!arrival) return null
-        return close(j, i, p.tMs)
+        return close(j, i, p.tMs, rearmed)
     }
 
     /**
@@ -257,6 +273,7 @@ open class LoopTracker(
         j: Int,
         i: Int,
         tMs: Long,
+        rearmed: Boolean = false,
     ): Loop? {
         // From j to the first live chain node a, along real track only. A node cut out by a loop: along that
         // loop's ring towards its end (or towards its start when that is on the chain and nearer). A node removed by
@@ -316,6 +333,10 @@ open class LoopTracker(
                 .coordinates
         val g = if (simple.size < 4) Geo.EMPTY else Geo.clean(Geo.FACTORY.createPolygon(simple))
         val area = Areas.m2(g)
+        // A re-armed arrival only counts when it adds a piece of at least [minAreaM2] beyond the union (laps or a
+        // block passed twice add only jitter slivers). Else it changes nothing: its nodes stay on the chain and
+        // closing targets for later loops
+        if (rearmed && (area < minAreaM2 || !addsLand(g))) return null
         if (area < minAreaM2) {
             // Rejected: the chain nodes between a and i are gone for good
             for (q in chainStart + 1 until path.size - 1) {
@@ -340,6 +361,12 @@ open class LoopTracker(
         union = Geo.union(union, g)
         unionAreaM2 = Areas.m2(union)
         return loop
+    }
+
+    /** Whether [g] adds a piece of at least [minAreaM2] to [union]. */
+    private fun addsLand(g: MultiPolygon): Boolean {
+        val rest = if (union.isEmpty) g else Geo.difference(g, union)
+        return (0 until rest.numGeometries).any { Areas.m2(rest.getGeometryN(it)) >= minAreaM2 }
     }
 
     /** Appends [node] to the route; a node already on it cuts the route back to that first visit. */
