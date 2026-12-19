@@ -15,6 +15,8 @@ import de.gebites.app.run.Tombstones
 import de.gebites.core.api.ApiLimits
 import de.gebites.core.api.CloseRefusals
 import de.gebites.core.api.CloseRunResult
+import de.gebites.core.api.FeedbackNoticeDto
+import de.gebites.core.api.FeedbackNoticesDto
 import de.gebites.core.api.LandmarkDto
 import de.gebites.core.api.LandmarkProposal
 import de.gebites.core.api.LandmarkRefusals
@@ -25,6 +27,7 @@ import de.gebites.core.api.RegisterResponse
 import de.gebites.core.api.RunRefusals
 import de.gebites.core.api.RunTrackDto
 import de.gebites.core.api.toUpload
+import de.gebites.core.notify.FeedbackNotices
 import de.gebites.core.notify.JoinNotices
 import de.gebites.core.notify.LandmarkNotices
 import de.gebites.core.notify.SharedNotices
@@ -282,6 +285,10 @@ class SyncEngine(
     @Volatile
     private var playersAtMs: Long? = null
 
+    /** When the feedback reports were last asked for ([notifyFeedback]); null: at the next sync. */
+    @Volatile
+    private var feedbackAtMs: Long? = null
+
     /** Land taken from this player (taker id to m²) found by a sync while the app was on screen. One collector. */
     val takenWhileOpen: Flow<Map<String, Double>> = takenSignals.receiveAsFlow()
 
@@ -367,6 +374,7 @@ class SyncEngine(
     fun wantFullSync() {
         versionAtMs = null
         playersAtMs = null
+        feedbackAtMs = null
     }
 
     /**
@@ -441,6 +449,7 @@ class SyncEngine(
                 failed(uploads.failure)
             }
             // Last: what is fetched here is never what the sync is for
+            notifyFeedback(api, now)
             pullServerRuns(api, me.playerId)
             dropOldPoints(api, me.playerId)
             afterSyncQuietly()
@@ -549,6 +558,47 @@ class SyncEngine(
             warn("Old runs kept their points", e)
         } catch (e: RuntimeException) {
             warn("Old runs kept their points", e)
+        }
+    }
+
+    /**
+     * For a feedback admin, tells of the reports of others the server received (each once; see [FeedbackNotices]),
+     * also while the app is on screen: nothing in the app says it. Asked for with every sync while the server says
+     * this player is one, else every [PLAYERS_EVERY_MS], so the host's flag counts within that. The first look as an
+     * admin tells of the reports that came after the look before ([FeedbackNotices.baseline]); one no longer an admin
+     * drops the set. Whatever fails here is logged and never fails the sync (an older server answers 404: no admin).
+     */
+    private fun notifyFeedback(
+        api: GebitesApi,
+        now: Long,
+    ) {
+        val data = syncStore.state.value
+        if (!data.feedbackAdmin && !due(feedbackAtMs, now, PLAYERS_EVERY_MS)) return
+        try {
+            val answer =
+                try {
+                    api.feedbackNotices()
+                } catch (e: ApiError.Http) {
+                    if (e.status != NOT_FOUND) throw e
+                    FeedbackNoticesDto(admin = false)
+                }
+            feedbackAtMs = now
+            var told = emptyList<FeedbackNoticeDto>()
+            var notified: Set<String>? = null
+            if (answer.admin) {
+                val reports = answer.reports
+                val before = data.notifiedFeedbackIds ?: FeedbackNotices.baseline(reports, data.feedbackAskedAtMs)
+                told = FeedbackNotices.toNotify(reports, before)
+                notified = FeedbackNotices.notifiedAfter(reports, before, told)
+            }
+            syncStore.update {
+                it.copy(feedbackAdmin = answer.admin, notifiedFeedbackIds = notified, feedbackAskedAtMs = answer.atMs)
+            }
+            if (told.isNotEmpty()) notifier.showFeedback(told)
+        } catch (e: ApiError) {
+            warn("Feedback reports not asked for", e)
+        } catch (e: IOException) {
+            warn("Feedback reports not kept", e)
         }
     }
 

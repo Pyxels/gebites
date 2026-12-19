@@ -24,6 +24,9 @@ import de.gebites.core.api.CloseRunResult
 import de.gebites.core.api.ColorUsageDto
 import de.gebites.core.api.DeleteRunResult
 import de.gebites.core.api.DeviceDto
+import de.gebites.core.api.FeedbackKind
+import de.gebites.core.api.FeedbackNoticeDto
+import de.gebites.core.api.FeedbackNoticesDto
 import de.gebites.core.api.FeedbackResult
 import de.gebites.core.api.FeedbackUpload
 import de.gebites.core.api.JoinRequestDto
@@ -184,6 +187,12 @@ private class FakeNotifier(
         landmarksCleared++
     }
 
+    val feedback = ArrayList<List<FeedbackNoticeDto>>()
+
+    override fun showFeedback(told: List<FeedbackNoticeDto>) {
+        feedback += told
+    }
+
     override fun clear() {
         cleared++
     }
@@ -219,6 +228,15 @@ private class FakeApi : GebitesApi {
 
     var feedbackError: ApiError? = null
     val feedbackSent = ArrayList<String>()
+
+    /** The answer to [feedbackNotices]: notices, or an error (default 404, an older server). */
+    var feedbackNotices: Result<FeedbackNoticesDto> = Result.failure(ApiError.Http(404, "not_found"))
+    var feedbackNoticeCalls = 0
+
+    override fun feedbackNotices(): FeedbackNoticesDto {
+        feedbackNoticeCalls++
+        return feedbackNotices.getOrThrow()
+    }
 
     override fun sendFeedback(report: FeedbackUpload): FeedbackResult {
         feedbackError?.let { throw it }
@@ -2529,6 +2547,74 @@ class SyncEngineTest {
     }
 
     private fun yes(by: String) = LandmarkVoteDto(by, true, 6_000)
+
+    private fun report(id: String) = FeedbackNoticeDto(id, "p2", "Lena", FeedbackKind.Bug, "Words of $id", now)
+
+    private fun reports(vararg ids: String) =
+        Result.success(FeedbackNoticesDto(admin = true, reports = ids.reversed().map(::report)))
+
+    @Test
+    fun aFeedbackAdminIsToldOfNewReportsOnceAlsoInTheForeground() {
+        api.feedbackNotices = reports("old")
+        engine.syncOnce()
+        // The backlog never notifies
+        assertEquals(emptyList(), notifier.feedback)
+        assertEquals(true, syncStore.state.value.feedbackAdmin)
+        foreground = true
+        now += 1
+        api.feedbackNotices = reports("old", "a", "b")
+        engine.syncOnce()
+        assertEquals(listOf(listOf("a", "b")), notifier.feedback.map { told -> told.map { it.id } })
+        engine.syncOnce()
+        assertEquals(1, notifier.feedback.size)
+        // "old" left the server's window: forgotten, the rest stay told
+        api.feedbackNotices = reports("a", "b")
+        engine.syncOnce()
+        assertEquals(setOf("a", "b"), syncStore.state.value.notifiedFeedbackIds)
+        assertEquals(1, notifier.feedback.size)
+    }
+
+    @Test
+    fun aReportAfterTheLastLookAsNoAdminIsToldAtTheFirstLookAsOne() {
+        api.feedbackNotices = Result.success(FeedbackNoticesDto(admin = false, atMs = 1_000))
+        engine.syncOnce()
+        // The host sets the flag; a report before the last look and one after it
+        val before = report("before").copy(receivedAtMs = 900)
+        val after = report("after").copy(receivedAtMs = 1_100)
+        api.feedbackNotices =
+            Result.success(FeedbackNoticesDto(admin = true, reports = listOf(after, before), atMs = 1_200))
+        now += 10 * 60_000L
+        engine.syncOnce()
+        assertEquals(listOf(listOf("after")), notifier.feedback.map { told -> told.map { it.id } })
+        assertEquals(setOf("before", "after"), syncStore.state.value.notifiedFeedbackIds)
+    }
+
+    @Test
+    fun feedbackReportsAreAskedForRarelyUnlessAdminAndNeverFailTheSync() {
+        // An older server: no admin, asked again only after a while
+        engine.syncOnce()
+        engine.syncOnce()
+        assertEquals(1, api.feedbackNoticeCalls)
+        assertEquals(false, syncStore.state.value.feedbackAdmin)
+        // The host makes this player an admin: seen within the players' period, the reports there only the baseline
+        api.feedbackNotices = reports("x")
+        now += 10 * 60_000L
+        engine.syncOnce()
+        assertEquals(2, api.feedbackNoticeCalls)
+        assertEquals(setOf("x"), syncStore.state.value.notifiedFeedbackIds)
+        // An admin asks with every sync; a failure is logged, the sync goes through
+        api.feedbackNotices = Result.failure(ApiError.Http(500, "boom"))
+        engine.syncOnce()
+        assertEquals(3, api.feedbackNoticeCalls)
+        assertEquals(SyncStatus.Idle, engine.status.value)
+        // No longer an admin: the baseline goes, and a later admin starts a new one
+        api.feedbackNotices = Result.success(FeedbackNoticesDto(admin = false))
+        engine.syncOnce()
+        assertNull(syncStore.state.value.notifiedFeedbackIds)
+        engine.syncOnce()
+        assertEquals(4, api.feedbackNoticeCalls)
+        assertEquals(emptyList(), notifier.feedback)
+    }
 
     @Test
     fun registeringForgetsTheOldServersLandmarks() {
