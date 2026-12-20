@@ -1,6 +1,8 @@
 package de.gebites.server
 
 import de.gebites.core.GebitesJson
+import de.gebites.core.api.FeedbackKind
+import de.gebites.core.api.FeedbackNoticeDto
 import de.gebites.core.api.JoinRequestDto
 import de.gebites.core.api.PushErrors
 import de.gebites.core.api.PushKeyDto
@@ -12,6 +14,7 @@ import de.gebites.core.api.PushUnsubscribeDto
 import de.gebites.core.imports.FetchOutcomes
 import de.gebites.core.imports.Imports
 import de.gebites.core.notify.AcceptedNotice
+import de.gebites.core.notify.FeedbackNotices
 import de.gebites.core.notify.JoinNotice
 import de.gebites.core.notify.JoinNotices
 import de.gebites.core.notify.LandmarkNotice
@@ -124,8 +127,9 @@ private class Outgoing(
  * What was pushed to a player already, kept as JSON (the push state): the last claim seq ([lastSeq]) and link event
  * seq ([lastLinkSeq]) looked at, the join requests told ([requestIds]), the landmark proposals told ([landmarkIds];
  * null: no baseline yet), the player's own rejected proposals told ([rejectedIds]; null: no baseline yet, as in a
- * state from before rejections), the newest season told or passed over ([seasonKey]), and the land taken since the
- * map was last on screen, per taker key ([unseenTaken], m²).
+ * state from before rejections), the newest season told or passed over ([seasonKey]), the land taken since the
+ * map was last on screen, per taker key ([unseenTaken], m²), and for a feedback admin the reports of others told
+ * ([feedbackIds]; null: none yet, as for every other player).
  */
 @Serializable
 data class PushState(
@@ -136,6 +140,7 @@ data class PushState(
     val seasonKey: String? = null,
     val unseenTaken: Map<String, Double> = emptyMap(),
     val rejectedIds: Set<String>? = null,
+    val feedbackIds: Set<String>? = null,
 )
 
 /**
@@ -143,7 +148,8 @@ data class PushState(
  * notifies, in the same words, worked out with the same core rules (`core.notify`) from the server's state: land
  * taken (one push per taker, the totals adding up until the map is on screen again), runs shared, join requests and
  * accepted joins, landmark proposals that need the player's vote and the player's own rejected ones, the season's
- * final standings, and the runs the server's Garmin and Polar checks imported or skipped by themselves.
+ * final standings, the runs the server's Garmin and Polar checks imported or skipped by themselves, and to a feedback
+ * admin ([PlayerRow.feedbackAdmin]) the reports of others in [feedback].
  *
  * Push is on only with the server's public address ([publicUrl], the VAPID contact); the VAPID key pair is made once
  * and kept in the database, so subscriptions survive restarts. A browser's subscription belongs to the device that
@@ -156,7 +162,9 @@ data class PushState(
  * on screen (its `GET /view/map` within [ON_SCREEN_MS]: the web app polls it only while visible) gets no pushes of
  * land taken, landmark proposals and fetched runs (the map says it); the player's other subscribed devices do, and
  * these count as told all the same. With every subscribed device on screen none is sent (as Android in the
- * foreground). Rejections of the player's own proposals and the season's final standings go to every device. A map
+ * foreground). Rejections of the player's own proposals, the season's final standings and feedback reports go to every
+ * device, one push per report. A player who became a feedback admin (the admin command, with the server stopped) is
+ * told of the reports received since the server started. A map
  * fetch on any device starts the totals of land taken again.
  *
  * Pushes go out through [sender] ([HttpPushSender]; tests pass a fake): a subscription the push service no longer
@@ -172,6 +180,7 @@ class PushService(
     private val zone: ZoneId = ZoneId.systemDefault(),
     private val debounceMs: Long = DEBOUNCE_MS,
     random: SecureRandom = SecureRandom(),
+    private val feedback: FeedbackStore? = null,
 ) : AutoCloseable {
     /** Whether the server pushes. */
     val enabled: Boolean get() = publicUrl != null
@@ -193,6 +202,9 @@ class PushService(
 
     /** One pass at a time. */
     private val passLock = Any()
+
+    /** When the server started: a feedback admin made while it was stopped is told of the reports after it. */
+    private val startedMs = clock()
     private val scheduled = AtomicBoolean(false)
 
     @Volatile
@@ -378,6 +390,7 @@ class PushService(
      * What is new for [player] in [state] since their push state, with the runs fetched for them ([news]); the push
      * state advanced and written before anything is sent. What the map says is left out when it is on screen on every
      * subscribed device ([allOnScreen]), else marked for the devices without it on screen ([Outgoing.offScreenOnly]).
+     * A feedback admin is told of the reports of others.
      */
     private fun messages(
         player: PlayerRow,
@@ -451,6 +464,17 @@ class PushService(
             }
             // Runs fetched by the server's checks (GarminNotifier): not to a device with the map on screen
             if (!allOnScreen) news.forEach { notice -> fetchMessage(notice, now)?.let(offScreen) }
+            // Feedback reports of others to an admin (SyncEngine.notifyFeedback): to every device, nothing on the map
+            // says it. The first pass as an admin starts at the server's start; one no longer an admin drops the set
+            val reports = feedback?.takeIf { player.feedbackAdmin }?.notices(me, now, names)
+            if (reports == null) {
+                st = st.copy(feedbackIds = null)
+            } else {
+                val notified = st.feedbackIds ?: FeedbackNotices.baseline(reports, startedMs)
+                val told = FeedbackNotices.toNotify(reports, notified)
+                st = st.copy(feedbackIds = FeedbackNotices.notifiedAfter(reports, notified, told))
+                told.forEach { toAll(feedbackMessage(it)) }
+            }
             if (st != before) save(me, st)
         }
         return out
@@ -458,7 +482,8 @@ class PushService(
 
     /**
      * The push state of [player]'s first subscription at [nowMs]: everything there is counts as told, so only what
-     * comes later pushes (the open join requests and pending proposals included, and a season final already).
+     * comes later pushes (the open join requests and pending proposals included, a season final already, and for a
+     * feedback admin the reports of others there are).
      */
     private fun baseline(
         player: PlayerRow,
@@ -467,6 +492,7 @@ class PushService(
         val (seq, linkSeq) = game.logMarks()
         val requests = JoinNotices.incoming(game.joinRequests(player), player.id, nowMs).mapTo(HashSet()) { it.id }
         val landmarks = game.landmarks(player.id)
+        val reports = feedback?.takeIf { player.feedbackAdmin }?.notices(player.id, nowMs)
         return PushState(
             lastSeq = seq,
             lastLinkSeq = linkSeq,
@@ -474,6 +500,7 @@ class PushService(
             landmarkIds = LandmarkNotices.notifiedAfter(landmarks, player.id, null, emptyList(), nowMs),
             rejectedIds = LandmarkNotices.rejectedNotifiedAfter(landmarks, player.id, null, emptyList(), nowMs),
             seasonKey = wrapUpSeason(nowMs)?.key,
+            feedbackIds = reports?.let { FeedbackNotices.baseline(it, null) },
         )
     }
 
@@ -685,6 +712,22 @@ class PushService(
             tag = "season-${result.season.key}",
             open = PushOpenDto(PushScreens.RECAP, season = result.season.key),
         )
+
+    /** "Bug from Lena" with the preview of its words, the phone's words: one push per report, none replaces another. */
+    private fun feedbackMessage(notice: FeedbackNoticeDto): PushMessageDto {
+        val kind =
+            when (notice.kind) {
+                FeedbackKind.Bug -> "Bug"
+                FeedbackKind.Idea -> "Idea"
+                FeedbackKind.Other -> "Feedback"
+            }
+        return PushMessageDto(
+            title = "$kind from ${notice.playerName}",
+            body = notice.preview.ifEmpty { "No words, only the details" },
+            tag = "feedback-${notice.id}",
+            open = PushOpenDto(PushScreens.MAP),
+        )
+    }
 
     /** "Polar run imported", or "Garmin run skipped" with why; null for a skip too old to import by hand now. */
     private fun fetchMessage(

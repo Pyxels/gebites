@@ -546,6 +546,17 @@
     <string name="landmark_proposal_text">Approve it? Tap to vote.</string>
     <string name="landmark_rejected_title">%1$s was rejected</string>
     <string name="landmark_rejected_text">2 players voted no.</string>
+    <string name="feedback_channel_name">Feedback reports</string>
+    <string name="feedback_channel_description">Reports other players send, for you as a feedback admin</string>
+    <string name="feedback_notice_bug">Bug from %1$s</string>
+    <string name="feedback_notice_idea">Idea from %1$s</string>
+    <string name="feedback_notice_other">Feedback from %1$s</string>
+    <plurals name="feedback_notice_several">
+        <item quantity="one">%1$d new feedback report</item>
+        <item quantity="other">%1$d new feedback reports</item>
+    </plurals>
+    <string name="feedback_notice_from">%1$s: %2$s</string>
+    <string name="feedback_notice_no_words">No words, only the details</string>
     <plurals name="landmark_days_left">
         <item quantity="one">%1$d day left</item>
         <item quantity="other">%1$d days left</item>

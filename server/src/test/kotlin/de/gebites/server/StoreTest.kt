@@ -47,6 +47,7 @@ class StoreTest {
             dropPolar(store)
             dropGarmin(store)
             dropDevices(store)
+            dropFeedbackAdmins(store)
             store.execute("PRAGMA user_version = 6")
         }
         val copy = Store.migrationCopy(path, 6)
@@ -365,6 +366,7 @@ class StoreTest {
             dropPolar(store)
             dropGarmin(store)
             dropDevices(store)
+            dropFeedbackAdmins(store)
             store.execute("PRAGMA user_version = 4")
         }
         Store.open(path).use { store ->
@@ -374,6 +376,41 @@ class StoreTest {
             store.insertJoinRequest(JoinRequestRow("q1", "p1", 1, "p1", 1, 10, "open"))
             assertEquals("1", store.scalar("SELECT count(*) FROM join_requests"))
         }
+    }
+
+    /** Back before version 15: no feedback admins. */
+    private fun dropFeedbackAdmins(store: Store) {
+        store.execute("ALTER TABLE players DROP COLUMN feedback_admin")
+    }
+
+    @Test
+    fun version14IsMigrated() {
+        Store.open(path).use { store ->
+            store.insertPlayer(player, token("hash"))
+            dropFeedbackAdmins(store)
+            store.execute("PRAGMA user_version = 14")
+        }
+        Store.open(path).use { store ->
+            assertEquals("${Store.SCHEMA_VERSION}", store.scalar("PRAGMA user_version"))
+            assertEquals(listOf(player), store.loadPlayers())
+            store.setFeedbackAdmin(player.id, true)
+            assertEquals(listOf(player.copy(feedbackAdmin = true)), store.loadPlayers())
+        }
+        assertTrue(Store.migrationCopy(path, 14).isFile)
+        // The player columns as a fresh database makes them, in the same order
+        val fresh = tmp.root.resolve("fresh.db").path
+        Store.open(fresh).use {}
+
+        fun columns(db: String) =
+            DriverManager.getConnection("jdbc:sqlite:$db").use { c ->
+                c.createStatement().use { st ->
+                    st.executeQuery("PRAGMA table_info(players)").use { rs ->
+                        buildList { while (rs.next()) add(rs.getString(2)) }
+                    }
+                }
+            }
+        assertEquals(columns(fresh), columns(path))
+        assertEquals("feedback_admin", columns(path).last())
     }
 
     /** Back before version 14: no rejected landmark proposals. */
@@ -390,6 +427,7 @@ class StoreTest {
                 "INSERT INTO landmarks(id, name, icon, lon, lat, proposed_by, proposed_at) " +
                     "VALUES ('l1', 'Mill', 'windmill', 13.4, 52.5, 'p1', 10)",
             )
+            dropFeedbackAdmins(store)
             store.execute("PRAGMA user_version = 13")
         }
         Store.open(path).use { store ->
@@ -426,6 +464,7 @@ class StoreTest {
             store.insertPlayer(player, token("hash"))
             dropPush(store)
             dropRejections(store)
+            dropFeedbackAdmins(store)
             store.execute("PRAGMA user_version = 12")
         }
         Store.open(path).use { store ->
@@ -508,6 +547,7 @@ class StoreTest {
             dropPush(store)
             dropRejections(store)
             dropPolar(store)
+            dropFeedbackAdmins(store)
             store.execute("PRAGMA user_version = 11")
         }
         Store.open(path).use { store ->
@@ -529,6 +569,7 @@ class StoreTest {
             dropPush(store)
             dropRejections(store)
             dropPolar(store)
+            dropFeedbackAdmins(store)
             store.execute("PRAGMA user_version = 11")
         }
 
@@ -596,6 +637,7 @@ class StoreTest {
             dropRejections(store)
             dropPolar(store)
             dropGarmin(store)
+            dropFeedbackAdmins(store)
             store.execute("PRAGMA user_version = 10")
         }
         Store.open(path).use { store ->
@@ -655,6 +697,7 @@ class StoreTest {
             dropPolar(store)
             dropGarmin(store)
             dropDevices(store)
+            dropFeedbackAdmins(store)
             store.execute("PRAGMA user_version = 9")
         }
         Store.open(path).use { store ->
@@ -735,6 +778,7 @@ class StoreTest {
             dropPolar(store)
             dropGarmin(store)
             dropDevices(store)
+            dropFeedbackAdmins(store)
             store.execute("PRAGMA user_version = 7")
         }
         Store.open(path).use { store ->
@@ -777,6 +821,7 @@ class StoreTest {
             dropPolar(store)
             dropGarmin(store)
             dropDevices(store)
+            dropFeedbackAdmins(store)
             store.execute("PRAGMA user_version = 8")
         }
         Store.open(path).use { store ->
@@ -888,6 +933,7 @@ class StoreTest {
             dropPolar(store)
             dropGarmin(store)
             dropDevices(store)
+            dropFeedbackAdmins(store)
             store.execute("PRAGMA user_version = 5")
         }
         Store.open(path).use { store ->

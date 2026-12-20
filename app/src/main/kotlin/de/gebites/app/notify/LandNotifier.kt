@@ -8,6 +8,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
+import android.os.Bundle
 import androidx.annotation.RequiresPermission
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
@@ -16,6 +17,8 @@ import de.gebites.app.MainActivity
 import de.gebites.app.R
 import de.gebites.app.ui.formatHa
 import de.gebites.app.ui.joinNames
+import de.gebites.core.api.FeedbackKind
+import de.gebites.core.api.FeedbackNoticeDto
 import de.gebites.core.api.PlayerDto
 import de.gebites.core.notify.AcceptedNotice
 import de.gebites.core.notify.JoinNotice
@@ -72,6 +75,16 @@ interface LandNotifier {
      */
     fun showLandmarkRejected(notice: LandmarkNotice)
 
+    /**
+     * "Bug from Lena" with the preview of its words: reports of others for a feedback admin, [told] oldest first, one
+     * notification each, grouped under "3 new feedback reports" once there are two or more; a tap opens the app. The
+     * words never show on the lock screen. Of many at once only the newest few post; the rest count in the summary.
+     */
+    fun showFeedback(told: List<FeedbackNoticeDto>)
+
+    /** Removes every feedback report's notification (registering or rejoining: another account's reports). */
+    fun clearFeedback()
+
     /** Removes the notification of landmark proposal [id] (voted on, or no longer pending). */
     fun cancelLandmark(id: String)
 
@@ -87,7 +100,8 @@ interface LandNotifier {
 
 /**
  * [LandNotifier] with local notifications on the `land_taken` channel: one per taker, plus a summary for two or more;
- * shared land and join requests on `land_shared`, landmark proposals and rejections on `landmarks`.
+ * shared land and join requests on `land_shared`, landmark proposals and rejections on `landmarks`, feedback reports
+ * for a feedback admin on `feedback`.
  */
 class AndroidLandNotifier(
     context: Context,
@@ -115,9 +129,15 @@ class AndroidLandNotifier(
                 context.getString(R.string.landmark_channel_name),
                 NotificationManager.IMPORTANCE_DEFAULT,
             ).apply { description = context.getString(R.string.landmark_channel_description) }
+        val feedback =
+            NotificationChannel(
+                FEEDBACK_CHANNEL_ID,
+                context.getString(R.string.feedback_channel_name),
+                NotificationManager.IMPORTANCE_DEFAULT,
+            ).apply { description = context.getString(R.string.feedback_channel_description) }
         context
             .getSystemService(NotificationManager::class.java)
-            .createNotificationChannels(listOf(channel, shared, landmarks))
+            .createNotificationChannels(listOf(channel, shared, landmarks, feedback))
     }
 
     /** Whether notifications may be posted; not allowed or turned off is skipped silently (nothing piles up). */
@@ -387,6 +407,90 @@ class AndroidLandNotifier(
         }
     }
 
+    override fun showFeedback(told: List<FeedbackNoticeDto>) {
+        if (told.isEmpty() || !allowed()) return
+        val tap =
+            PendingIntent.getActivity(
+                context,
+                FEEDBACK_ID,
+                Intent(context, MainActivity::class.java)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+                PendingIntent.FLAG_IMMUTABLE,
+            )
+        // Other players' words: on the lock screen only that there is one
+        val title = context.resources.getQuantityString(R.plurals.feedback_notice_several, 1, 1)
+        val hidden = feedbackBuilder(tap).setContentTitle(title).build()
+        // A long list at once is noise: the newest few, the rest only in the summary's count
+        val posted = told.takeLast(MAX_FEEDBACK_POSTS)
+        try {
+            for (notice in posted) {
+                val kind =
+                    when (notice.kind) {
+                        FeedbackKind.Bug -> R.string.feedback_notice_bug
+                        FeedbackKind.Idea -> R.string.feedback_notice_idea
+                        FeedbackKind.Other -> R.string.feedback_notice_other
+                    }
+                val words = notice.preview.ifEmpty { context.getString(R.string.feedback_notice_no_words) }
+                val n =
+                    feedbackBuilder(tap)
+                        .setContentTitle(context.getString(kind, notice.playerName))
+                        .setContentText(words)
+                        .setStyle(NotificationCompat.BigTextStyle().bigText(words))
+                        .setPublicVersion(hidden)
+                        .build()
+                manager.notify(FEEDBACK_TAG_PREFIX + notice.id, FEEDBACK_ID, n)
+            }
+            // Two or more: a summary with their count, those told before and still there included, and those only
+            // counted (never posted) as long as the summary they went into is there
+            val ids = posted.mapTo(HashSet()) { FEEDBACK_TAG_PREFIX + it.id }
+            val active = manager.activeNotifications
+            val before = active.count { n -> n.tag?.startsWith(FEEDBACK_TAG_PREFIX) == true && n.tag !in ids }
+            val summaryBefore = active.firstOrNull { it.tag == FEEDBACK_SUMMARY_TAG }?.notification
+            val folded = (summaryBefore?.extras?.getInt(FEEDBACK_FOLDED) ?: 0) + told.size - posted.size
+            val shown = before + posted.size + folded
+            if (shown >= 2) {
+                val several = context.resources.getQuantityString(R.plurals.feedback_notice_several, shown, shown)
+                val newest = told.last()
+                val summary =
+                    feedbackBuilder(tap)
+                        .setContentTitle(several)
+                        .setContentText(
+                            context.getString(
+                                R.string.feedback_notice_from,
+                                newest.playerName,
+                                newest.preview.ifEmpty { context.getString(R.string.feedback_notice_no_words) },
+                            ),
+                        ).setPublicVersion(feedbackBuilder(tap).setContentTitle(several).build())
+                        .setGroupSummary(true)
+                        .setGroupAlertBehavior(NotificationCompat.GROUP_ALERT_CHILDREN)
+                        .addExtras(Bundle().apply { putInt(FEEDBACK_FOLDED, folded) })
+                        .build()
+                manager.notify(FEEDBACK_SUMMARY_TAG, FEEDBACK_ID, summary)
+            }
+        } catch (_: SecurityException) {
+            // The permission was taken away in between
+        }
+    }
+
+    /** A notification on the feedback channel, in its group, hiding its words on the lock screen. */
+    private fun feedbackBuilder(tap: PendingIntent): NotificationCompat.Builder =
+        NotificationCompat
+            .Builder(context, FEEDBACK_CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_notification_land)
+            .setColor(ContextCompat.getColor(context, R.color.primary))
+            .setGroup(FEEDBACK_GROUP)
+            .setContentIntent(tap)
+            .setAutoCancel(true)
+            .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+
+    override fun clearFeedback() {
+        for (n in manager.activeNotifications) {
+            val tag = n.tag ?: continue
+            if (tag == FEEDBACK_SUMMARY_TAG || tag.startsWith(FEEDBACK_TAG_PREFIX)) manager.cancel(tag, n.id)
+        }
+    }
+
     override fun cancelLandmark(id: String) {
         manager.cancel(LANDMARK_TAG_PREFIX + id, LANDMARK_ID)
     }
@@ -426,6 +530,17 @@ class AndroidLandNotifier(
         const val LANDMARK_CHANNEL_ID = "landmarks"
         const val LANDMARK_TAG_PREFIX = "landmark:"
         const val LANDMARK_ID = 1005
+        const val FEEDBACK_CHANNEL_ID = "feedback"
+        const val FEEDBACK_GROUP = "feedback"
+        const val FEEDBACK_SUMMARY_TAG = "feedback"
+        const val FEEDBACK_TAG_PREFIX = "feedback:"
+        const val FEEDBACK_ID = 1006
+
+        /** Feedback notifications posted at once at most; the rest only count in the summary. */
+        const val MAX_FEEDBACK_POSTS = 4
+
+        /** The summary's extra: how many reports it counts that were never posted on their own. */
+        const val FEEDBACK_FOLDED = "de.gebites.feedback_folded"
 
         /** The taker's full key is in the tag, so two takers never share a notification. */
         fun tagOf(takerId: String): String = TAKER_TAG_PREFIX + takerId

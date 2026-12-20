@@ -71,6 +71,18 @@ data class SyncData(
      * (from another device, or fetched by the server); null while there is nothing to ask for (see [ServerRuns]).
      */
     val serverRuns: ServerRuns? = null,
+    /** Whether the server last said this player is a feedback admin (the host sets it); asked more often then. */
+    val feedbackAdmin: Boolean = false,
+    /**
+     * For a feedback admin, the reports of others told about already (each at most once), as long as the server lists
+     * them; null: none yet (or no admin), the next look takes those from before [feedbackAskedAtMs] as told.
+     */
+    val notifiedFeedbackIds: Set<String>? = null,
+    /**
+     * The server's time of its last answer while this player was no feedback admin, kept as it is while one (null: none
+     * yet, or an older server).
+     */
+    val feedbackAskedAtMs: Long? = null,
 )
 
 /**

@@ -1,6 +1,7 @@
 package de.gebites.server
 
 import de.gebites.core.GebitesJson
+import de.gebites.core.api.FeedbackKind
 import de.gebites.core.api.LandmarkProposal
 import de.gebites.core.api.PairRequest
 import de.gebites.core.api.PushMessageDto
@@ -75,7 +76,23 @@ class PushServiceTest {
     private fun push(
         game: GameService,
         publicUrl: String? = "https://gebites.example",
-    ): PushService = PushService(game, publicUrl, sender, { now }, ZoneOffset.UTC).also { open += it }
+        feedback: FeedbackStore? = null,
+    ): PushService =
+        PushService(game, publicUrl, sender, { now }, ZoneOffset.UTC, feedback = feedback).also { open += it }
+
+    /** The server stopped, [name] made a feedback admin or not ([on], as the admin command does), started again. */
+    private fun restart(
+        running: Pair<GameService, PushService>,
+        name: String,
+        on: Boolean,
+        feedback: FeedbackStore,
+    ): Pair<GameService, PushService> {
+        running.second.close()
+        running.first.close()
+        Store.open(path).use { store -> store.setFeedbackAdmin(store.loadPlayers().single { it.name == name }.id, on) }
+        val game = game()
+        return game to push(game, feedback = feedback)
+    }
 
     @After
     fun close() {
@@ -242,6 +259,123 @@ class PushServiceTest {
         now += PushService.ON_SCREEN_MS
         push.runPass()
         assertEquals(emptyList(), messages())
+    }
+
+    @Test
+    fun feedbackAdminsAreToldOfReportsOfOthersOnceToEveryDevice() {
+        val feedback = FeedbackStore(tmp.root.resolve("feedback"), clock = { now })
+        val first = game()
+        val ann = first.caller("Ann", 0)
+        val lena = first.caller("Lena", 1)
+        val bob = first.caller("Bob", 2)
+        val before = push(first, feedback = feedback)
+        before.subscribe(ann)
+        before.subscribe(bob)
+        feedback.save(lena.player, feedback(text = "From before"))
+        now += 1
+        var (game, push) = restart(first to before, "Ann", true, feedback)
+        push.runPass()
+        // The backlog from before the start never pushes
+        assertEquals(emptyList(), messages())
+        // To every device of the admin, also with the map on screen; never to others
+        val desktop = assertNotNull(game.authenticateDevice(game.pair(PairRequest(game.createPairing(ann).code)).token))
+        push.subscribe(desktop)
+        push.mapViewed(ann)
+        val bug = feedback(text = "The map\njumps when I pause")
+        feedback.save(lena.player, bug)
+        push.runPass()
+        val sent = takeSent()
+        assertEquals(2, sent.size)
+        assertTrue(sent.all { "Ann" in it.first })
+        val message = sent.first().second
+        assertEquals("Bug from Lena", message.title)
+        assertEquals("The map jumps when I pause", message.body)
+        assertEquals("feedback-${bug.id}", message.tag)
+        assertEquals(PushOpenDto(PushScreens.MAP), message.open)
+        push.runPass()
+        assertEquals(emptyList(), messages())
+        // Several at once: one push each, none replacing another; the admin's own report is never told
+        feedback.save(ann.player, feedback(text = "Mine"))
+        feedback.save(bob.player, feedback(text = "First"))
+        now += 1
+        feedback.save(lena.player, feedback(text = "Second"))
+        push.runPass()
+        val both = messages()
+        assertEquals(4, both.size)
+        assertEquals(
+            setOf("Bug from Bob" to "First", "Bug from Lena" to "Second"),
+            both.mapTo(HashSet()) { it.title to it.body },
+        )
+        assertEquals(2, both.mapTo(HashSet()) { it.tag }.size)
+        // No longer an admin: nothing; again an admin: only what comes after that start
+        now += 1
+        restart(game to push, "Ann", false, feedback).let { (g, p) ->
+            game = g
+            push = p
+        }
+        feedback.save(lena.player, feedback(text = "Unseen"))
+        push.runPass()
+        now += 1
+        restart(game to push, "Ann", true, feedback).let { (g, p) ->
+            game = g
+            push = p
+        }
+        push.runPass()
+        assertEquals(emptyList(), messages())
+        now += 1
+        feedback.save(bob.player, feedback(text = "Seen"))
+        push.runPass()
+        assertEquals(setOf("Bug from Bob"), messages().mapTo(HashSet()) { it.title })
+        // The other kinds, and a report without words
+        feedback.save(bob.player, feedback().copy(kind = FeedbackKind.Idea, text = " "))
+        push.runPass()
+        val idea = messages().toSet().single()
+        assertEquals("Idea from Bob" to "No words, only the details", idea.title to idea.body)
+        feedback.save(bob.player, feedback().copy(kind = FeedbackKind.Other))
+        push.runPass()
+        assertEquals(setOf("Feedback from Bob"), messages().mapTo(HashSet()) { it.title })
+    }
+
+    @Test
+    fun aReportRightAfterTheStartIsTold() {
+        val feedback = FeedbackStore(tmp.root.resolve("feedback"), clock = { now })
+        val first = game()
+        val ann = first.caller("Ann", 0)
+        val lena = first.caller("Lena", 1)
+        val before = push(first, feedback = feedback)
+        before.subscribe(ann)
+        feedback.save(lena.player, feedback(text = "Backlog"))
+        before.runPass()
+        now += 1_000
+        val (_, push) = restart(first to before, "Ann", true, feedback)
+        // A report before any pass saw Ann as an admin: the pass it starts tells it
+        now += 1
+        feedback.save(lena.player, feedback(text = "Test report"))
+        push.runPass()
+        assertEquals(listOf("Test report"), messages().map { it.body })
+    }
+
+    @Test
+    fun anAdminsToldReportsOutliveARestart() {
+        val feedback = FeedbackStore(tmp.root.resolve("feedback"), clock = { now })
+        val first = game()
+        val ann = first.caller("Ann", 0)
+        val lena = first.caller("Lena", 1)
+        val none = push(first, feedback = feedback)
+        none.subscribe(ann)
+        now += 1
+        val (game, admin) = restart(first to none, "Ann", true, feedback)
+        now += 1
+        feedback.save(lena.player, feedback(text = "Told"))
+        admin.runPass()
+        assertEquals(listOf("Told"), messages().map { it.body })
+        // Saved with no pass before the stop: told after the start, the one told before never again
+        now += 1
+        feedback.save(lena.player, feedback(text = "Untold"))
+        now += 1
+        val (_, push) = restart(game to admin, "Ann", true, feedback)
+        push.runPass()
+        assertEquals(listOf("Untold"), messages().map { it.body })
     }
 
     @Test

@@ -91,6 +91,18 @@ class AdminTest {
     }
 
     @Test
+    fun feedbackAdminsAreSetWithTheServerStoppedAndCountFromItsStart() {
+        val bob = service().register(RegisterRequest("Bob", 1, "code"))
+        assertEquals(0, admin("feedback-admin", "bob", "on").first)
+        assertTrue("tokens 1  runs 0  feedback admin" in admin("players").second)
+        assertEquals(true, assertNotNull(service().player(bob.player.id)).feedbackAdmin)
+        assertEquals(0, admin("feedback-admin", bob.player.id, "off").first)
+        assertEquals(false, assertNotNull(service().player(bob.player.id)).feedbackAdmin)
+        assertEquals(1, admin("feedback-admin", "Cat", "on").first)
+        assertEquals(Admin.EXIT_USAGE, admin("feedback-admin", "Bob", "yes").first)
+    }
+
+    @Test
     fun handoverToANewPhone() {
         val ann = service().register(RegisterRequest("Ann", 0, "code"))
         assertEquals(1, admin("handover", "Ann", "0").first)

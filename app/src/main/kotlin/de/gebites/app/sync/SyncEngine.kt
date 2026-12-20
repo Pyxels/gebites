@@ -15,6 +15,8 @@ import de.gebites.app.run.Tombstones
 import de.gebites.core.api.ApiLimits
 import de.gebites.core.api.CloseRefusals
 import de.gebites.core.api.CloseRunResult
+import de.gebites.core.api.FeedbackNoticeDto
+import de.gebites.core.api.FeedbackNoticesDto
 import de.gebites.core.api.LandmarkDto
 import de.gebites.core.api.LandmarkProposal
 import de.gebites.core.api.LandmarkRefusals
@@ -25,6 +27,7 @@ import de.gebites.core.api.RegisterResponse
 import de.gebites.core.api.RunRefusals
 import de.gebites.core.api.RunTrackDto
 import de.gebites.core.api.toUpload
+import de.gebites.core.notify.FeedbackNotices
 import de.gebites.core.notify.JoinNotices
 import de.gebites.core.notify.LandmarkNotices
 import de.gebites.core.notify.SharedNotices
@@ -282,6 +285,10 @@ class SyncEngine(
     @Volatile
     private var playersAtMs: Long? = null
 
+    /** When the feedback reports were last asked for ([notifyFeedback]); null: at the next sync. */
+    @Volatile
+    private var feedbackAtMs: Long? = null
+
     /** Land taken from this player (taker id to m²) found by a sync while the app was on screen. One collector. */
     val takenWhileOpen: Flow<Map<String, Double>> = takenSignals.receiveAsFlow()
 
@@ -367,6 +374,7 @@ class SyncEngine(
     fun wantFullSync() {
         versionAtMs = null
         playersAtMs = null
+        feedbackAtMs = null
     }
 
     /**
@@ -385,8 +393,8 @@ class SyncEngine(
      *
      * A sync every minute would be six GETs; the version (every [VERSION_EVERY_MS]) and the players (every
      * [PLAYERS_EVERY_MS], or at once when a claim or join request names a player not on the list) are skipped while
-     * fresh, so a quiet sync costs the claims, the links, the landmarks and the join requests. [wantFullSync] asks for
-     * all.
+     * fresh, so a quiet sync costs the claims, the links, the landmarks and the join requests, and for a feedback
+     * admin the feedback reports (everyone else asks every [FEEDBACK_EVERY_MS]). [wantFullSync] asks for all.
      *
      * A failure sets [SyncStatus.Failed] with its class, logged; it stays until a sync goes through.
      */
@@ -441,6 +449,7 @@ class SyncEngine(
                 failed(uploads.failure)
             }
             // Last: what is fetched here is never what the sync is for
+            notifyFeedback(api, now)
             pullServerRuns(api, me.playerId)
             dropOldPoints(api, me.playerId)
             afterSyncQuietly()
@@ -549,6 +558,51 @@ class SyncEngine(
             warn("Old runs kept their points", e)
         } catch (e: RuntimeException) {
             warn("Old runs kept their points", e)
+        }
+    }
+
+    /**
+     * For a feedback admin, tells of the reports of others the server received (each once; see [FeedbackNotices]),
+     * also while the app is on screen: nothing in the app says it. Asked for with every sync while the server says
+     * this player is one, else every [FEEDBACK_EVERY_MS] to learn that they became one. The first look as an
+     * admin tells of the reports that came after the last look as no admin ([FeedbackNotices.baseline]); one no
+     * longer an admin drops the set. Whatever fails here is logged and never fails the sync (an older server answers
+     * 404: no admin).
+     */
+    private fun notifyFeedback(
+        api: GebitesApi,
+        now: Long,
+    ) {
+        val data = syncStore.state.value
+        if (!data.feedbackAdmin && !due(feedbackAtMs, now, FEEDBACK_EVERY_MS)) return
+        try {
+            val answer =
+                try {
+                    api.feedbackNotices()
+                } catch (e: ApiError.Http) {
+                    if (e.status != NOT_FOUND) throw e
+                    FeedbackNoticesDto(admin = false)
+                }
+            feedbackAtMs = now
+            var told = emptyList<FeedbackNoticeDto>()
+            var notified: Set<String>? = null
+            if (answer.admin) {
+                val reports = answer.reports
+                val before = data.notifiedFeedbackIds ?: FeedbackNotices.baseline(reports, data.feedbackAskedAtMs)
+                told = FeedbackNotices.toNotify(reports, before)
+                notified = FeedbackNotices.notifiedAfter(reports, before, told)
+            }
+            // The time of the look only matters until the first look as an admin: kept as it is while one, so a quiet
+            // sync still writes nothing
+            syncStore.update {
+                val askedAtMs = if (answer.admin) it.feedbackAskedAtMs else answer.atMs
+                it.copy(feedbackAdmin = answer.admin, notifiedFeedbackIds = notified, feedbackAskedAtMs = askedAtMs)
+            }
+            if (told.isNotEmpty()) notifier.showFeedback(told)
+        } catch (e: ApiError) {
+            warn("Feedback reports not asked for", e)
+        } catch (e: IOException) {
+            warn("Feedback reports not kept", e)
         }
     }
 
@@ -1645,6 +1699,7 @@ class SyncEngine(
                     }
                     // The old server's proposals are no business of this account
                     notifier.clearLandmarks()
+                    notifier.clearFeedback()
                     val p = response.player
                     identity.save(Identity(url, p.id, response.token, p.name, p.colorIndex))
                     mutableStatus.value = SyncStatus.Idle
@@ -1687,6 +1742,7 @@ class SyncEngine(
                     // Registering resets both again
                 }
                 notifier.clearLandmarks()
+                notifier.clearFeedback()
                 mutableStatus.value = SyncStatus.Idle
                 wantFullSync()
             }
@@ -1732,6 +1788,9 @@ class SyncEngine(
 
         /** The players are pulled at most this often by regular syncs (unless a new one shows up). */
         const val PLAYERS_EVERY_MS = 10 * 60_000L
+
+        /** Whether this player became a feedback admin is asked at most this often by regular syncs. */
+        const val FEEDBACK_EVERY_MS = 10 * 60_000L
 
         /**
          * The server's own codes that reject a run for good. Status alone is not enough: a reverse proxy answers 413

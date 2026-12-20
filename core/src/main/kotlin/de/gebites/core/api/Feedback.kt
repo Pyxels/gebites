@@ -111,3 +111,31 @@ data class FeedbackResult(
     val id: String,
     val duplicate: Boolean = false,
 )
+
+/**
+ * A report as a feedback admin is told about it: [playerName] sent a [kind] report [id] received at [receivedAtMs],
+ * its words shortened to [preview] ([de.gebites.core.notify.FeedbackNotices.preview]). Never its pictures, run or
+ * details.
+ */
+@Serializable
+data class FeedbackNoticeDto(
+    val id: String,
+    val playerId: String,
+    val playerName: String,
+    val kind: FeedbackKind,
+    val preview: String,
+    val receivedAtMs: Long,
+)
+
+/**
+ * `GET /api/v1/feedback/notices`: whether the calling player is a feedback admin ([admin], made by the host with the
+ * admin command), and if so the reports of the other players the server received in the last
+ * [de.gebites.core.notify.FeedbackNotices.WINDOW_MS], newest first, at most [ApiLimits.FEEDBACK_NOTICES] ([reports];
+ * empty for everyone else). [atMs] is the server's clock at the answer, the clock of the reports' times.
+ */
+@Serializable
+data class FeedbackNoticesDto(
+    val admin: Boolean,
+    val reports: List<FeedbackNoticeDto> = emptyList(),
+    val atMs: Long? = null,
+)

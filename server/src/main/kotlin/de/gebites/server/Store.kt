@@ -23,6 +23,8 @@ data class PlayerRow(
     val createdAtMs: Long,
     /** SHA-256 (hex) of the phone's registration id, for a retried register; null when registered without one. */
     val registrationHash: String? = null,
+    /** Told of other players' feedback reports (rule 16); only the host sets it, with the admin command. */
+    val feedbackAdmin: Boolean = false,
 )
 
 /**
@@ -202,8 +204,10 @@ class Store private constructor(
     }
 
     fun loadPlayers(): List<PlayerRow> =
-        query("SELECT id, name, color, created_at, registration_hash FROM players ORDER BY created_at, id") {
-            PlayerRow(it.getString(1), it.getString(2), it.getInt(3), it.getLong(4), it.getString(5))
+        query(
+            "SELECT id, name, color, created_at, registration_hash, feedback_admin FROM players ORDER BY created_at, id",
+        ) {
+            PlayerRow(it.getString(1), it.getString(2), it.getInt(3), it.getLong(4), it.getString(5), it.getInt(6) == 1)
         }
 
     fun loadTokens(): List<TokenRow> =
@@ -597,6 +601,20 @@ class Store private constructor(
                 rejectedAtMs = it.getLong(9).takeUnless { _ -> it.wasNull() },
             )
         }
+    }
+
+    /** Makes player [id] a feedback admin ([on]) or not (the admin command). */
+    fun setFeedbackAdmin(
+        id: String,
+        on: Boolean,
+    ) {
+        val changed =
+            connection.prepareStatement("UPDATE players SET feedback_admin = ? WHERE id = ?").use { st ->
+                st.setInt(1, if (on) 1 else 0)
+                st.setString(2, id)
+                st.executeUpdate()
+            }
+        check(changed == 1) { "no player $id" }
     }
 
     /** Renames player [id] (name and its unique key); throws on a name taken (UNIQUE) or an unknown player. */
@@ -1261,7 +1279,7 @@ class Store private constructor(
     }
 
     companion object {
-        const val SCHEMA_VERSION = 14
+        const val SCHEMA_VERSION = 15
 
         private val log = LoggerFactory.getLogger(Store::class.java)
 
@@ -1345,6 +1363,9 @@ class Store private constructor(
 
         /** When a landmark proposal was rejected by two no votes; null while it is not. */
         private const val LANDMARKS_REJECTED = "ALTER TABLE landmarks ADD COLUMN rejected_at INTEGER"
+
+        /** A feedback admin (1) is told about other players' reports; only the host sets it, with the admin command. */
+        private const val FEEDBACK_ADMIN = "ALTER TABLE players ADD COLUMN feedback_admin INTEGER NOT NULL DEFAULT 0"
 
         /**
          * The claims table named [name] (the migration to version 9 builds it beside the old one): append-only, `seq`
@@ -1494,6 +1515,8 @@ class Store private constructor(
                 12 to PUSH,
                 // Landmark proposals can be rejected
                 13 to listOf(LANDMARKS_REJECTED),
+                // Feedback admins: made by the host with the admin command, told about other players' reports
+                14 to listOf(FEEDBACK_ADMIN),
             )
 
         private val SCHEMA =
@@ -1517,7 +1540,8 @@ class Store private constructor(
                 CLAIMS_ONE_PER_RUN,
                 LINK_EVENTS,
                 HANDOVERS,
-            ) + JOIN_REQUESTS + LANDMARKS + LANDMARKS_REJECTED + DEVICES + GARMIN + POLAR + PUSH
+            ) + JOIN_REQUESTS + LANDMARKS + LANDMARKS_REJECTED + DEVICES + GARMIN + POLAR + PUSH +
+                FEEDBACK_ADMIN
 
         /** Opens (or creates) the database at [path] in WAL mode and brings its schema up to date. */
         fun open(path: String): Store {

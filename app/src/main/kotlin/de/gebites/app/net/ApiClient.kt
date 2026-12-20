@@ -9,6 +9,7 @@ import de.gebites.core.api.ColorUsageDto
 import de.gebites.core.api.DeleteRunResult
 import de.gebites.core.api.DeviceDto
 import de.gebites.core.api.ErrorDto
+import de.gebites.core.api.FeedbackNoticesDto
 import de.gebites.core.api.FeedbackResult
 import de.gebites.core.api.FeedbackUpload
 import de.gebites.core.api.GarminPhoneRequest
@@ -109,6 +110,12 @@ interface GebitesApi {
 
     /** Sends a feedback report; a server without feedback answers 404 (the default, so fakes need not have it). */
     fun sendFeedback(report: FeedbackUpload): FeedbackResult = throw ApiError.Http(404, "not_found")
+
+    /**
+     * Whether this player is a feedback admin, and for one the recent reports of others; an older server answers 404
+     * (the default, so fakes need not have it).
+     */
+    fun feedbackNotices(): FeedbackNoticesDto = throw ApiError.Http(404, "not_found")
 
     /**
      * The approved landmarks and pending proposals with their votes, and my own proposals that expired or were
@@ -314,6 +321,9 @@ class ApiClient(
 
     override fun sendFeedback(report: FeedbackUpload): FeedbackResult =
         call("POST", "/feedback", encode(FeedbackUpload.serializer(), report), FeedbackResult.serializer())
+
+    override fun feedbackNotices(): FeedbackNoticesDto =
+        call("GET", "/feedback/notices", null, FeedbackNoticesDto.serializer())
 
     /** A request id as one URL path segment (ids are UUIDs; anything else is escaped). */
     private fun pathSegment(id: String): String =

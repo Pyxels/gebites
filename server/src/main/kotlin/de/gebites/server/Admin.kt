@@ -16,11 +16,13 @@ import java.time.Instant
  * server keeps everything in memory and reads the database only at start; [DbLock] refuses to run both at once).
  * Every command is one transaction. A player is given by id or by name.
  *
- * - `players`: id, name, colour, tokens and runs of every player.
+ * - `players`: id, name, colour, tokens and runs of every player, and whether a feedback admin.
  * - `rename <player> <new name>`: the name as the app would accept it (unique, 1 to 16 characters).
  * - `devices <player>`: the player's devices (tokens): id, name, when it joined and when it was last used.
  * - `revoke-tokens <player>`: every device of the player is signed out (it answers 401 from then on) and its open
  *   pairing codes are deleted. A Garmin key on the server stays.
+ * - `feedback-admin <player> on|off`: the player is told of other players' feedback reports (concept rule 16) from the
+ *   server's next start, or no longer.
  * - `handover <player> [hours]`: for a player without a signed-in device (one with a device adds another itself, with
  *   a pairing code from the app's settings), prints a one-time code. For the next [hours] (default 1), registering on a new phone
  *   with the player's name and that code in place of the invite code gets this player (with its land and points),
@@ -51,13 +53,37 @@ class Admin(
         val rest = args.drop(1)
         return try {
             when {
-                command == "players" && rest.isEmpty() -> players()
-                command == "devices" && rest.size == 1 -> devices(rest[0])
-                command == "rename" && rest.size == 2 -> rename(rest[0], rest[1])
-                command == "revoke-tokens" && rest.size == 1 -> revokeTokens(rest[0])
-                command == "handover" && rest.size in 1..2 -> handover(rest[0], rest.getOrNull(1))
-                command == "remove" && rest.size == 1 -> remove(rest[0])
-                else -> return usage()
+                command == "players" && rest.isEmpty() -> {
+                    players()
+                }
+
+                command == "devices" && rest.size == 1 -> {
+                    devices(rest[0])
+                }
+
+                command == "rename" && rest.size == 2 -> {
+                    rename(rest[0], rest[1])
+                }
+
+                command == "revoke-tokens" && rest.size == 1 -> {
+                    revokeTokens(rest[0])
+                }
+
+                command == "handover" && rest.size in 1..2 -> {
+                    handover(rest[0], rest.getOrNull(1))
+                }
+
+                command == "remove" && rest.size == 1 -> {
+                    remove(rest[0])
+                }
+
+                command == "feedback-admin" && rest.size == 2 && rest[1] in setOf("on", "off") -> {
+                    feedbackAdmin(rest[0], rest[1] == "on")
+                }
+
+                else -> {
+                    return usage()
+                }
             }
             0
         } catch (e: AdminException) {
@@ -76,6 +102,7 @@ class Admin(
               revoke-tokens <player>          sign every device of a player out
               handover <player> [hours]       a one-time code to join as the player on a new phone (default 1 hour)
               remove <player>                 sign a player out, delete all their runs, their Garmin key and Polar link
+              feedback-admin <player> on|off  tell the player of other players' feedback reports, or stop
             <player> is a player id or name.
             """.trimIndent(),
         )
@@ -86,7 +113,8 @@ class Admin(
         for (p in store.loadPlayers()) {
             val tokens = store.countOf("tokens", p.id)
             val runs = store.liveRunsOf(p.id).size
-            out.println("${p.id}  ${p.name}  colour ${p.colorIndex}  tokens $tokens  runs $runs")
+            val admin = if (p.feedbackAdmin) "  feedback admin" else ""
+            out.println("${p.id}  ${p.name}  colour ${p.colorIndex}  tokens $tokens  runs $runs$admin")
         }
     }
 
@@ -110,6 +138,17 @@ class Admin(
         if (taken) throw AdminException("the name $name is taken")
         store.renamePlayer(player.id, name)
         out.println("Renamed ${player.name} to $name")
+    }
+
+    private fun feedbackAdmin(
+        who: String,
+        on: Boolean,
+    ) {
+        val player = find(who)
+        store.setFeedbackAdmin(player.id, on)
+        out.println(
+            if (on) "${player.name} is a feedback admin from the next start" else "${player.name} is no feedback admin",
+        )
     }
 
     private fun revokeTokens(who: String) {

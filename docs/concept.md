@@ -132,9 +132,24 @@ with its own leaderboard.
     screen changes and actions (fixed words, never typed text), the sync and
     run state, and the player. Reports wait on the phone and go to the server
     with the next sync, at most 20 per player a day. The server keeps them as
-    files for the admin. The web app has it too, without the picture: the
+    files for the host. The web app has it too, without the picture: the
     run is the one whose detail is open (when mine) or my last, the device
     its browser, and reports wait in the browser for the next poll.
+    Players the host makes feedback admins (an admin command, with the
+    server stopped) are told of every report another player sends, one
+    notification each: "Bug from Lena" (or "Idea from", "Feedback from")
+    with the first 100 characters of the words on one line, grouped on the
+    phone under "3 new feedback reports" (of many at once the newest four,
+    the rest only counted there; on the web one push each). A tap opens
+    the app; the report itself stays on the server, the notification never
+    holds its picture, run or details, and the words never show on the
+    lock screen. Each report is told once on each device, also while the
+    app is on screen, on a channel of its own ("Feedback reports") on the
+    phone and as Web Push to the web app, under the player's name of now.
+    A new admin is told of the reports from the server's next start on,
+    never of the backlog before (the phone once also of those since its
+    last look as no admin); reports older than 7 days, or beyond the
+    newest 100, are never told.
 
 ## Versions
 
@@ -594,8 +609,8 @@ The rules are the same; what differs:
   web app added to the home screen, iOS 16.4 or later), the same ones the
   phone posts: land taken (the totals add up until the map is opened),
   shared land, "says you ran together" and accepted, a landmark proposal
-  that needs my vote and one of mine rejected, the season being final (a tap opens its recap), and a run the server fetched
-  from Garmin or Polar (imported or skipped). The server works them out as
+  that needs my vote and one of mine rejected, the season being final (a tap opens its recap), a run the server fetched
+  from Garmin or Polar (imported or skipped), and for a feedback admin the reports of others (rule 16). The server works them out as
   the phone's sync does: nothing from before turning them on, each once, and
   land taken, proposals and fetched runs not to a device that has the map
   open (the other devices still get them); a rejection goes to every device,
@@ -833,7 +848,10 @@ is the oldest one the server serves (rule 17).
   rejection of a proposal of mine posts "Westertoren was rejected" ("2
   players voted no.") once per proposal, on that channel, a tap opening the
   Landmarks screen, not on the first sync, and also while the app is on
-  screen, since nothing on the map says it. No Play services, no
+  screen, since nothing on the map says it. A feedback admin's sync asks
+  for the reports of others each time (everyone else's every 10 minutes,
+  to learn that they became one) and posts them as rule 16 says, also
+  while the app is on screen. No Play services, no
   Firebase.
   On screen the app syncs every minute, backing off up to five minutes while
   syncs fail; the version and the players are pulled when due, not every

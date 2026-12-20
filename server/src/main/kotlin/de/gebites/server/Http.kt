@@ -9,6 +9,7 @@ import de.gebites.core.api.ColorUsageDto
 import de.gebites.core.api.DeleteRunResult
 import de.gebites.core.api.DeviceDto
 import de.gebites.core.api.ErrorDto
+import de.gebites.core.api.FeedbackNoticesDto
 import de.gebites.core.api.FeedbackResult
 import de.gebites.core.api.FeedbackUpload
 import de.gebites.core.api.GarminErrors
@@ -91,11 +92,11 @@ private val log = LoggerFactory.getLogger("de.gebites.server.Http")
 /**
  * The HTTP API on top of [service]: JSON under `/api/v1`, plus `/health`. Wrong invite codes are counted per client,
  * taken from X-Forwarded-For when the request comes from one of the [trustedProxies] (see [clientAddress]).
- * `POST /api/v1/feedback` exists only with a [feedback] store. `GET /api/v1/version` (public) answers [version].
- * With a [webDir], the web app's files are served at `/` too (see [webApp]). `/api/v1/me/garmin` exists only with
- * [garmin] (which says itself whether the host offers it), `/api/v1/me/polar` only with [polar] (the same), and its
- * public callback and webhook only when the host offers Polar. `/api/v1/push` answers `push_off` without [push] or
- * when it is off.
+ * `POST /api/v1/feedback` and `GET /api/v1/feedback/notices` exist only with a [feedback] store. `GET /api/v1/version`
+ * (public) answers [version]. With a [webDir], the web app's files are served at `/` too (see [webApp]).
+ * `/api/v1/me/garmin` exists only with [garmin] (which says itself whether the host offers it), `/api/v1/me/polar`
+ * only with [polar] (the same), and its public callback and webhook only when the host offers Polar. `/api/v1/push`
+ * answers `push_off` without [push] or when it is off.
  */
 fun Application.module(
     service: GameService,
@@ -281,7 +282,19 @@ fun Application.module(
                     call.api(FeedbackResult.serializer()) {
                         val player = call.requirePlayer(service)
                         val req = call.decode(FeedbackUpload.serializer(), ApiLimits.MAX_FEEDBACK_BYTES)
-                        blocking { feedback.save(player, req) }
+                        // A new report: the feedback admins' web apps are told with the next push pass
+                        blocking { feedback.save(player, req) }.also { if (!it.duplicate) push?.changed() }
+                    }
+                }
+                // For the feedback admins' phones: the reports of others lately, empty for everyone else
+                get("/feedback/notices") {
+                    call.api(FeedbackNoticesDto.serializer()) {
+                        val player = call.requirePlayer(service)
+                        blocking {
+                            feedback.answer(player.id, player.feedbackAdmin) {
+                                service.players().associate { it.id to it.name }
+                            }
+                        }
                     }
                 }
             }

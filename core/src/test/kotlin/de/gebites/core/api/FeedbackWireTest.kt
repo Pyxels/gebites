@@ -79,4 +79,20 @@ class FeedbackWireTest {
             GebitesJson.decodeFromString(FeedbackUpload.serializer(), extra),
         )
     }
+
+    @Test
+    fun noticesRoundTripAndANonAdminAnswerIsShort() {
+        val notices =
+            FeedbackNoticesDto(
+                admin = true,
+                reports = listOf(FeedbackNoticeDto(upload.id, "p1", "Lena", FeedbackKind.Bug, "The map jumps", 5)),
+            )
+        val json = GebitesJson.encodeToString(FeedbackNoticesDto.serializer(), notices)
+        assertTrue(json.contains("\"kind\":\"bug\""))
+        assertEquals(notices, GebitesJson.decodeFromString(FeedbackNoticesDto.serializer(), json))
+        assertEquals(
+            FeedbackNoticesDto(admin = false),
+            GebitesJson.decodeFromString(FeedbackNoticesDto.serializer(), """{"admin":false}"""),
+        )
+    }
 }

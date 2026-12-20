@@ -337,12 +337,13 @@ stopped. A player is given by id or name.
 
 ```sh
 sudo systemctl stop gebites
-sudo gebites-admin players                 # id, name, colour, tokens, runs
+sudo gebites-admin players                 # id, name, colour, tokens, runs, feedback admin
 sudo gebites-admin devices Ann             # id, name, joined, last seen
 sudo gebites-admin rename Ann Anna         # same rules as in the app
 sudo gebites-admin revoke-tokens Ann       # signs every device out, deletes open pairing codes
 sudo gebites-admin handover Ann 2          # one-time code for a new device, valid 2 hours
 sudo gebites-admin remove Ann              # signs out, deletes all runs, proposals, votes and Garmin key
+sudo gebites-admin feedback-admin Ann on   # told of others' feedback reports from the next start (off: no longer)
 sudo systemctl start gebites
 ```
 
@@ -380,6 +381,11 @@ the state directory.
 `just feedback <host>` copies them over ssh into `feedback/<host>/` (not in
 git); it needs sudo without a password on the server. A second argument is
 the server's report directory, when not the default.
+
+A feedback admin (`gebites-admin feedback-admin`, see [Admin](#admin)) is
+told about every report another player sends, with a short preview (rule
+16): in the Android app with its sync (an app version that has it), in the
+web app as a push.
 
 ### App updates
 
