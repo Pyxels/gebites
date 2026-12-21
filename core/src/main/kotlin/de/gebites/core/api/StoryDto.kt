@@ -273,6 +273,22 @@ data class HistoryMarkDto(
     val takesFromMe: Boolean = false,
 )
 
+/**
+ * A row of history's Recent runs: the run of first claim [seq], shown from the minute [ms]; [runners] ran it (its
+ * claimer first), it claimed [claimM2] and took land from [takenFrom] (most first); [takesFromMe] marks it as its dot
+ * on the slider is ringed, [closedByHand] a loop closed by hand (its own row).
+ */
+@Serializable
+data class RecentRunDto(
+    val seq: Long,
+    val ms: Long,
+    val runners: List<String>,
+    val claimM2: Double,
+    val takenFrom: List<String> = emptyList(),
+    val takesFromMe: Boolean = false,
+    val closedByHand: Boolean = false,
+)
+
 /** The start of season [season] ("2026-12") on the history slider, at [startMs]. */
 @Serializable
 data class SeasonMarkDto(
@@ -285,7 +301,7 @@ data class SeasonMarkDto(
  * now, at least to [lastMs] (the minute the last claim shows from, should my clock be behind). [seasons] are the
  * month marks up to the current season, [marks] every claim in order (claims too close to tell apart merge on the
  * client). Empty [marks] (and zero times): no history yet. The world after a claim is
- * `GET /api/v1/view/history/at?seq=`.
+ * `GET /api/v1/view/history/at?seq=`. [runs] are its Recent runs, newest first (absent from an older server).
  */
 @Serializable
 data class HistoryDto(
@@ -293,6 +309,7 @@ data class HistoryDto(
     val lastMs: Long,
     val seasons: List<SeasonMarkDto>,
     val marks: List<HistoryMarkDto>,
+    val runs: List<RecentRunDto> = emptyList(),
 )
 
 /**

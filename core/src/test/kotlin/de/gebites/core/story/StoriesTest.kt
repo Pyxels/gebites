@@ -149,6 +149,34 @@ class StoriesTest {
     }
 
     @Test
+    fun recentRunsListEveryRunNewestFirst() {
+        val claims =
+            listOf(
+                claim(1, "ann", 200.0),
+                claim(2, "bob", 200.0, jointWith = 1),
+                claim(3, "cleo", 100.0),
+                claim(4, "cleo", 50.0, xM = 500.0, runId = "run-3", closing = true),
+                claim(5, "dan", 50.0, xM = 1000.0),
+            )
+        val deleted = LinkEventDto(1, LinkEvents.RETRACT, 5, null, "dan", 5 * 60 * MINUTE)
+        val state = stateOf(claims, listOf(deleted))
+        val runs = recentRunsOf(state, "ann")
+        // Dan's deleted run is left out; Cleo's closing by hand is its own row; Ann and Bob ran together
+        assertEquals(listOf(4L, 3L, 1L), runs.map { it.seq })
+        val (closing, cleo, joint) = runs
+        assertTrue(closing.closedByHand)
+        assertEquals(listOf("cleo"), closing.runners)
+        assertEquals(listOf("ann", "bob"), cleo.takenFrom)
+        assertTrue(cleo.takenFromMe)
+        assertEquals(state.history.shownFrom(state.history.indexOf(3)), cleo.ms)
+        assertEquals(listOf("ann", "bob"), joint.runners)
+        assertTrue(joint.takenFrom.isEmpty())
+        assertEquals(40_000.0, joint.claimM2, 400.0)
+        // Bob sees his own run together as no loss
+        assertFalse(recentRunsOf(state, "bob").last().takenFromMe)
+    }
+
+    @Test
     fun theCoreGraphFollowsTheTimeline() {
         val dec = Season(2026, 12)
         val start = dec.startMs
