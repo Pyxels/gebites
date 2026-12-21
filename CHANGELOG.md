@@ -1,5 +1,36 @@
 # Changelog
 
+## [0.15.0](https://github.com/Pyxels/gebites/compare/v0.14.0...v0.15.0) (2026-12-21)
+
+
+### Features
+
+* **app:** let a landmark's holder add, replace and remove its photo ([6899d5f](https://github.com/Pyxels/gebites/commit/6899d5fae923fe6f8f969df2fd4c8f12e1d2e535))
+* **app:** list recent runs from history ([25d372e](https://github.com/Pyxels/gebites/commit/25d372e9890e2094c2d5bcce68516a8afc4bcdc6))
+* **core:** decide which photo a landmark holding shows ([a3e017f](https://github.com/Pyxels/gebites/commit/a3e017f7e768abece44cf547d37aa43cac17a8a3))
+* **core:** list the recent runs of everyone for history ([f31c360](https://github.com/Pyxels/gebites/commit/f31c360b0bf8511097cea51947591594756bc31c))
+* **feedback:** tell feedback admins about new reports ([ee72b82](https://github.com/Pyxels/gebites/commit/ee72b8256d44148029c7501908dbc80faab3deed))
+* **history:** draw claims as coloured bars on the slider ([a20bb63](https://github.com/Pyxels/gebites/commit/a20bb63da5934adbcc41d6bb33771f30500cada1))
+* **map:** add a My location button to the home map ([7325759](https://github.com/Pyxels/gebites/commit/7325759090bc5367b4e79b2321ae7130d695f964))
+* **map:** count my points and slide a changed rank ([c434484](https://github.com/Pyxels/gebites/commit/c434484380b9c096fe3c0114f7ea088b9d0846f8))
+* **map:** fade land that changed hands or aged, and play runs back ([f7f91c9](https://github.com/Pyxels/gebites/commit/f7f91c9fe7648f54afc9867fc4fccf34205c8786))
+* **map:** stamp in land the map has not shown yet ([19553bd](https://github.com/Pyxels/gebites/commit/19553bdec425a869e9746122e2b353cc4b0e4437))
+* **server:** send recent runs with the history view ([fb31244](https://github.com/Pyxels/gebites/commit/fb312448ea1fcd1bc1e66f2a0490ef2aba572b60))
+* **server:** store landmark photos and serve them to holders' devices ([6408a14](https://github.com/Pyxels/gebites/commit/6408a14aea83149a885b0225ed1d75319fef2ed0))
+* **web:** draw claims as coloured bars on the history slider ([c921cc0](https://github.com/Pyxels/gebites/commit/c921cc0c25a98250d1f8c527025ef42ac061e8b7))
+* **web:** list recent runs from history ([726d064](https://github.com/Pyxels/gebites/commit/726d064007997dd29c912d76fdc18157abd3c06c))
+* **web:** show landmark photos and let their holder change them ([64f42e5](https://github.com/Pyxels/gebites/commit/64f42e56200219ef43f0e064f20380896231c8b4))
+
+
+### Bug Fixes
+
+* **core:** close the loop a spur leads back into ([a5abb07](https://github.com/Pyxels/gebites/commit/a5abb07e1d437aff2beae49193ad58c16a64e05a))
+
+
+### Performance Improvements
+
+* **server:** extend stories by new claims instead of replaying the log ([a59fd25](https://github.com/Pyxels/gebites/commit/a59fd25173f84d94ea03d4b56ea38aaae200a925))
+
 ## [0.14.0](https://github.com/Pyxels/gebites/compare/v0.13.0...v0.14.0) (2026-12-16)
 
 
