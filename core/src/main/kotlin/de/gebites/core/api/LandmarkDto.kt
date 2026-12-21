@@ -23,7 +23,69 @@ data class LandmarkDto(
     val state: String = LandmarkState.PENDING,
     val approvedAtMs: Long? = null,
     val rejectedAtMs: Long? = null,
+    /**
+     * The photo changes of an approved landmark (rule 38), oldest first; which one shows is worked out by
+     * `de.gebites.core.landmark.LandmarkPhotos`. Empty for a proposal. An app older than photos ignores them.
+     */
+    val photos: List<LandmarkPhotoDto> = emptyList(),
 )
+
+/**
+ * A change of a landmark's photo (rules 38 to 40): [playerId] set the photo [pictureId] at [atMs], or removed the photo
+ * of their holding then (a null [pictureId]). It belongs to the holding that covers [atMs] and has [playerId] among its
+ * holders; the newest such change of a holding is its photo. [id] is a UUID the device chose; a new picture has its
+ * change's id as [pictureId], and one used again (rule 40) the id of the change that first sent it. The picture
+ * itself is `GET /api/v1/landmark-photos/{pictureId}`, a JPEG.
+ */
+@Serializable
+data class LandmarkPhotoDto(
+    val id: String,
+    val playerId: String,
+    val atMs: Long,
+    val pictureId: String? = null,
+)
+
+/**
+ * `POST /api/v1/landmarks/{id}/photo`: sets the photo of the caller's holding of the landmark. [jpeg] is a new picture
+ * (base64, see [LandmarkPhotoLimits]); [reuse] the id of a picture of the caller's for that landmark, sent before (rule
+ * 40); neither removes the holding's photo, deleting its picture everywhere. [id] is a UUID the device chose, so a
+ * retry returns the stored change. The answer is the [LandmarkDto] with its photos.
+ */
+@Serializable
+data class LandmarkPhotoChange(
+    val id: String,
+    val jpeg: String? = null,
+    val reuse: String? = null,
+    /**
+     * For a removal: the picture shown when it was asked for. Only while the holding still shows it is it removed;
+     * else (another photo came meanwhile) the removal changes nothing. Absent from older apps: whatever shows goes.
+     */
+    val removes: String? = null,
+)
+
+/** The limits of landmark photos (rule 41): what the devices make, and what the server takes. */
+object LandmarkPhotoLimits {
+    /** The long side of the JPEG a device makes, in pixels. */
+    const val DEVICE_LONG_SIDE_PX = 1600
+
+    /** The quality of the JPEG a device makes, 0 to 100. */
+    const val DEVICE_QUALITY = 80
+
+    /** The most bytes of a picture the server takes (before base64). */
+    const val MAX_BYTES = 1024 * 1024
+
+    /** The longest side of a picture the server takes, in pixels. */
+    const val MAX_SIDE_PX = 2048
+
+    /** The request body of [LandmarkPhotoChange]: the picture in base64 and a little more. */
+    const val MAX_REQUEST_BYTES = MAX_BYTES / 3 * 4 + 8 * 1024
+
+    /**
+     * New pictures one player may send within 24 hours (rolling, by the server's clock), removed ones included; reuses
+     * and removals are free.
+     */
+    const val PER_DAY = 20
+}
 
 /** [playerId]'s vote on a landmark proposal, yes or no, last changed at [atMs]. */
 @Serializable
@@ -104,4 +166,19 @@ object LandmarkRefusals {
 
     /** Another player proposed a landmark with that id. */
     const val LANDMARK_CONFLICT = "landmark_conflict"
+
+    /** The caller does not hold the landmark (or it is no approved landmark): only its holders change its photo. */
+    const val NOT_HOLDER = "not_holder"
+
+    /** The photo is no JPEG the server takes (see [LandmarkPhotoLimits]). */
+    const val BAD_PHOTO = "bad_photo"
+
+    /** The picture to use again is none of the caller's for that landmark, or was removed. */
+    const val NO_PHOTO = "no_photo"
+
+    /** The caller sent [LandmarkPhotoLimits.PER_DAY] new pictures in the last 24 hours. */
+    const val TOO_MANY_PHOTOS = "too_many_photos"
+
+    /** Another change with that id is stored already, by another player or for another landmark. */
+    const val PHOTO_CONFLICT = "photo_conflict"
 }

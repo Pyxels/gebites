@@ -220,7 +220,8 @@ data class AskJoinDto(
  * (most first; "from you"), [sharedWith] (player ids, by name) and [sharedM2] when run together, [disputedKeeper] who
  * holds the land in common since a dispute left it alone, [closed] when its loop was closed by hand. [land] is all the
  * land it claimed (with its closing by hand), even where others took it since, for drawing in pastel; [heldNowM2] the
- * part of it its runner still holds.
+ * part of it its runner still holds. [landmarks] are the ids of the landmarks its land holds for its runner now (rule
+ * 38, see `LandmarkPhotos.heldThrough`), oldest approved first; their photos are on the landmarks.
  *
  * What I may do now. On my run: Delete until [deleteUntilMs] (null once it can no longer be deleted), "Close the loop"
  * ([close], null once it is closed), the [disputes] of its group, "Ran with someone?" ([askJoin], null when it is
@@ -254,6 +255,7 @@ data class RunDetailDto(
     val closed: ClosedByHandDto? = null,
     val land: List<List<List<List<Double>>>> = emptyList(),
     val heldNowM2: Double = 0.0,
+    val landmarks: List<String> = emptyList(),
     val deleteUntilMs: Long? = null,
     val close: CloseOfferDto? = null,
     val disputes: List<DisputeDto> = emptyList(),

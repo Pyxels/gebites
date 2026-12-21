@@ -41,12 +41,17 @@ data class BadgeDto(
     val areaM2: Double,
 )
 
-/** Who holds an approved landmark ([LandmarkDto.id]) and since when; absent from the map while nobody does. */
+/**
+ * Who holds an approved landmark ([LandmarkDto.id]) and since when; absent from the map while nobody does. [photo] is
+ * the picture id their holding shows (rule 38), set by [photoBy]; null without one.
+ */
 @Serializable
 data class LandmarkHolderDto(
     val landmarkId: String,
     val owners: List<String>,
     val sinceMs: Long,
+    val photo: String? = null,
+    val photoBy: String? = null,
 )
 
 /**
