@@ -401,7 +401,19 @@ with its own leaderboard.
   or Play is outlined on the map in its claimer's color for a moment (the last
   one when several pass at once). Its panel takes the place of the map's
   bottom buttons; Back to now ("Close") and Back close history. Tapping land there tells its story up to that
-  moment. Corrections apply here as for points: disputes and deletions count
+  moment. A list button in the panel, next to Close, opens "Recent runs", a
+  sheet over the map (the panel keeps its height): every claim of everyone,
+  newest first, under a heading per month, one row each in its claimer's
+  color: who ("You"; a run run together names its runners in one row), when
+  ("Dec 20, 08:10"), the land claimed and from whom ("12.4 ha · from You,
+  Nicolai"), a loop closed by hand its own row as in the player view. Only
+  claims show (a run without a loop is not known), deleted runs not at all,
+  and rows that took land from me carry the slider's red mark. A tap on a
+  row closes the sheet and moves the slider to that claim, outlined as
+  Previous and next do; a tap on that land tells its story, whose run row
+  opens the run. Back or a
+  swipe down closes the sheet where the slider was. With no claims yet it
+  says "No runs yet." Corrections apply here as for points: disputes and deletions count
   from the start.
 - Season recap (a full screen sheet over the map or the leaderboard, for a
   final month: by itself once, from its notification, and from that month in
@@ -639,6 +651,9 @@ The rules are the same; what differs:
   its side as on the phone. On a wide window the buttons keep to the map
   beside a panel; while the leaderboard is open as the panel, the strip hides
   (its rows say the same) and Standings shows selected, a click closing it.
+- History's "Recent runs" opens as the panel beside the map on a wide window,
+  so the slider and the map stay in sight; a click on a row moves the slider
+  and keeps the list open.
 - How it works leaves out of its map legend what the web map does not draw:
   land lost lately and land waiting to upload.
 - The Landmarks screen's proposal cards have no small map: a tap on the row
