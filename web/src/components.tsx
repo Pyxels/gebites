@@ -1,5 +1,6 @@
 // Small pieces the screens share: icons, the header of a full screen, colour chips, rank circles, landmark icons.
 import type { ComponentChildren, Ref } from "preact";
+import { useRef } from "preact/hooks";
 import { useEscape } from "./keys";
 import { LANDMARK_ICONS, UI_ICONS, type IconPath } from "./icons.gen";
 import { chipInitials, initialOf, type Effect } from "./format";
@@ -97,11 +98,26 @@ export function Screen({
   );
 }
 
-/** A rank in a circle of the player's colour. */
-export function RankCircle({ rank, owner }: { rank: number | string; owner: Owner }) {
+/** How a rank circle shows a change from [from] to [to]: a better rank slides up, a worse one down, else at once. */
+export function rankSlide(from: number | string, to: number | string): "rank-up" | "rank-down" | null {
+  const a = Number(from);
+  const b = Number(to);
+  if (!Number.isFinite(a) || !Number.isFinite(b) || a === b) return null;
+  return b < a ? "rank-up" : "rank-down";
+}
+
+/**
+ * A rank in a circle of the player's colour; with [slides] (live standings, not history) a new rank slides into place
+ * (Look > Motion).
+ */
+export function RankCircle({ rank, owner, slides = false }: { rank: number | string; owner: Owner; slides?: boolean }) {
+  const last = useRef<{ rank: number | string; slide: string | null }>({ rank, slide: null });
+  if (last.current.rank !== rank) last.current = { rank, slide: slides ? rankSlide(last.current.rank, rank) : null };
   return (
     <span class="rank" style={{ background: owner.color.base, color: owner.color.badgeText }}>
-      {rank}
+      <span key={String(rank)} class={last.current.slide ?? undefined}>
+        {rank}
+      </span>
     </span>
   );
 }

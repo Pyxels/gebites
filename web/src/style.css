@@ -450,6 +450,44 @@ button:disabled {
   flex: none;
 }
 
+/* A new rank slides into place (Look > Motion): up when better, down when worse */
+.rank {
+  overflow: hidden;
+}
+
+.rank > span {
+  display: inline-block;
+}
+
+.rank-up {
+  animation: rank-up 0.3s ease-out;
+}
+
+.rank-down {
+  animation: rank-down 0.3s ease-out;
+}
+
+@keyframes rank-up {
+  from {
+    transform: translateY(100%);
+    opacity: 0;
+  }
+}
+
+@keyframes rank-down {
+  from {
+    transform: translateY(-100%);
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rank-up,
+  .rank-down {
+    animation: none;
+  }
+}
+
 .standings {
   list-style: none;
   margin: 4px 0 0;

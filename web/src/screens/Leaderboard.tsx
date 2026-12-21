@@ -22,6 +22,7 @@ import type { Owners } from "../owners";
 import { didNotScore, foldedMine, provisionalNote } from "../recap";
 import type { BreakdownDto, StandingDto, StandingsDto, StandingsGraphDto } from "../types";
 import { useView } from "../view";
+import { countedRow, rowTenths, useCounted } from "../count";
 import { StandingsGraph } from "./StandingsGraph";
 
 /** How far back the past months are looked for at most. */
@@ -227,6 +228,11 @@ function SeasonGraph({ version, owners }: { version: unknown; owners: Owners }) 
   );
 }
 
+/** A row's points; mine count to a new value (Look > Motion). */
+function CountedPoints({ row, counts }: { row: StandingDto; counts: boolean }) {
+  return <>{formatRowPoints(countedRow(row, useCounted(rowTenths(row), counts)))}</>;
+}
+
 function Rows({
   standings,
   owners,
@@ -265,13 +271,13 @@ function Rows({
         const open = unfolded.has(r.playerId);
         const points = (
           <span class="standing-points" style={{ minWidth: pointsWidth }} aria-label={`${formatRowPoints(r)} points`}>
-            {formatRowPoints(r)}
+            <CountedPoints row={r} counts={owner.isMe} />
           </span>
         );
         return (
           <li key={r.playerId} class={`standing-item${r.breakdown ? " standing-foldable" : ""}`}>
             <span class={`standing-row${owner.isMe ? " standing-me" : ""}`}>
-              <RankCircle rank={rankText(r)} owner={owner} />
+              <RankCircle rank={rankText(r)} owner={owner} slides />
               <span class="grow">
                 {onOpen ? (
                   <button

@@ -337,7 +337,10 @@ private val BAR_PART_MIN = 8.dp
 /** The gap between the parts of the points bar. */
 private val BAR_GAP = 2.dp
 
-/** "Where your 22,562 came from": a bar of the parts (land in my colour), and the parts as chips (aging in amber). */
+/**
+ * "Where your 22,562 came from": a bar of the parts (land in my colour), and the parts as chips (aging in amber); the
+ * points count up once as it opens.
+ */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun MyPoints(mine: StandingUi) {
@@ -350,8 +353,13 @@ private fun MyPoints(mine: StandingUi) {
             .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
+        // Counts up once as the recap opens (Look > Motion)
+        val counted = countedTenths(mine.pointsTenths, from = 0)
+        // Read out as the whole value at once
+        val spoken = stringResource(R.string.recap_points_from, formatPoints(mine.pointsTenths))
         Text(
-            stringResource(R.string.recap_points_from, formatPoints(mine.pointsTenths)),
+            stringResource(R.string.recap_points_from, formatPoints(counted)),
+            Modifier.semantics { contentDescription = spoken },
             style = boardText(16.sp, FontWeight.W900),
             color = colors.ink,
         )

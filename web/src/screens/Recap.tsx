@@ -33,6 +33,7 @@ import {
 } from "../recap";
 import type { AgingStepDto, MonthStartDto, RecapDto, StandingDto } from "../types";
 import { useView } from "../view";
+import { useCounted } from "../count";
 import { FeedbackButton } from "./Feedback";
 
 /** The owner of a row: its name from the row when the player list does not know them yet. */
@@ -208,6 +209,8 @@ function Podium({ rows, owners }: { rows: StandingDto[]; owners: Owners }) {
 /** "Where your 22,562 came from": the bar and its chips, then my runs, the season's biggest loop and my land. */
 function MyPoints({ recap, mine, owners, now }: { recap: RecapDto; mine: StandingDto; owners: Owners; now: number }) {
   const tenths = tenthsOf(mine);
+  // Counts up once as the recap opens (Look > Motion)
+  const counted = useCounted(tenths, true, 0);
   const split = mine.breakdown ? recapParts(mine.breakdown, tenths) : null;
   const total = split?.parts.reduce((sum, p) => sum + p.tenths, 0) ?? 0;
   const biggest = recap.biggest;
@@ -217,7 +220,10 @@ function MyPoints({ recap, mine, owners, now }: { recap: RecapDto; mine: Standin
   return (
     <>
       <section class="card">
-        <h2>Where your {formatPoints(tenths)} came from</h2>
+        {/* Read out as the whole value at once */}
+        <h2 aria-label={`Where your ${formatPoints(tenths)} came from`}>
+          Where your {formatPoints(counted)} came from
+        </h2>
         {split && total > 0 ? (
           <>
             <div class="recap-bar" role="img" aria-label={split.parts.map((p) => p.text).join(", ")}>

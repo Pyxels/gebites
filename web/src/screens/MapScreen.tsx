@@ -61,6 +61,7 @@ import type {
 } from "../types";
 import { landTakenText, useLandTaken, LAND_OUTLINE_MS, type LandTaken } from "../taken";
 import { useStamps } from "../stamp";
+import { countedRow, rowTenths, useCounted } from "../count";
 import { useView } from "../view";
 import type { World } from "../world";
 import { FeedbackButton } from "./Feedback";
@@ -536,6 +537,8 @@ export function MapScreen({
               {/* Beside the open standings the strip would say their top rows again */}
               {standingsOpen && !history ? null : (
                 <StandingsStrip
+                  // Anew on going into history and back, so its numbers there and on return just show
+                  key={history ? "history" : "live"}
                   rows={stripRows}
                   meId={me.id}
                   owners={owners}
@@ -814,6 +817,14 @@ export function stripOf(rows: StandingDto[], meId: string): StandingDto[] {
   return mine ? [...rows.slice(0, 2), mine] : top;
 }
 
+/** A strip card's points, compact; mine count to a new value on the map (Look > Motion), not in history. */
+function StripPoints({ row, counts }: { row: StandingDto; counts: boolean }) {
+  const shown = countedRow(row, useCounted(rowTenths(row), counts));
+  return (
+    <span class="strip-points">{shown.points < 10 ? formatRowPoints(shown) : formatPointsCompact(shown.points)}</span>
+  );
+}
+
 function StandingsStrip({
   rows,
   meId,
@@ -842,12 +853,10 @@ function StandingsStrip({
             onClick={onOpen ? () => onOpen(row) : undefined}
             aria-label={`${named.name}, ${rankText(row) === "–" ? "no rank" : `rank ${row.rank}`}, ${formatRowPoints(row)} points${onOpen ? (stripOpensPlayer(row) ? ". Show land" : ". Open standings") : ""}`}
           >
-            <RankCircle rank={rankText(row)} owner={named} />
+            <RankCircle rank={rankText(row)} owner={named} slides={!!onOpen} />
             <span class="strip-text">
               <span class="strip-name">{named.name}</span>
-              <span class="strip-points">
-                {row.points < 10 ? formatRowPoints(row) : formatPointsCompact(row.points)}
-              </span>
+              <StripPoints row={row} counts={owner.isMe && !!onOpen} />
             </span>
           </button>
         );

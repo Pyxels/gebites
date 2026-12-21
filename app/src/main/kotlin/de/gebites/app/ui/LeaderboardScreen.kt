@@ -1,5 +1,15 @@
 package de.gebites.app.ui
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -31,6 +41,7 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -58,6 +69,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import de.gebites.app.R
@@ -219,14 +231,18 @@ private fun CurrentSeasonCard(
         val pointsWidth = pointsColumnWidth(season.rows, loading)
         season.rows.forEach { row ->
             val id = row.owner.id
-            StandingRow(
-                row,
-                pointsWidth,
-                onOpen = { onOpenPlayer(id) },
-                unfolded = id in unfolded,
-                onToggle = { unfolded = if (id in unfolded) unfolded - id else unfolded + id },
-                loading = loading,
-            )
+            // By player, so a row that moves keeps its own count
+            key(id) {
+                StandingRow(
+                    row,
+                    pointsWidth,
+                    onOpen = { onOpenPlayer(id) },
+                    unfolded = id in unfolded,
+                    onToggle = { unfolded = if (id in unfolded) unfolded - id else unfolded + id },
+                    loading = loading,
+                    counts = true,
+                )
+            }
         }
     }
 }
@@ -419,7 +435,8 @@ private fun PastSeasonCard(
  * points, right-aligned in [pointsWidth] so they line up from row to row; my own row is "You" with a border in my
  * colour. With [onOpen] (the current season) a tap on the name (at least 48 dp tall) opens the player's view; a tap
  * elsewhere on the row ([onToggle]) folds it open ([unfolded]) to show where its points come from, a chevron (or its
- * room) after the points. While [loading] the numbers read "…" and it does not fold open.
+ * room) after the points. While [loading] the numbers read "…" and it does not fold open. With [counts] my points
+ * count to a new value and a changed rank slides (Look > Motion).
  */
 @Composable
 private fun StandingRow(
@@ -430,6 +447,7 @@ private fun StandingRow(
     unfolded: Boolean = false,
     onToggle: (() -> Unit)? = null,
     loading: Boolean = false,
+    counts: Boolean = false,
 ) {
     val colors = LocalGebitesColors.current
     val me = standing.owner.isMe
@@ -455,7 +473,12 @@ private fun StandingRow(
             ).padding(8.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            RankCircle(standing.rank.takeUnless { loading }, standing.owner, unranked = !standing.ranked)
+            RankCircle(
+                standing.rank.takeUnless { loading },
+                standing.owner,
+                unranked = !standing.ranked,
+                slides = counts,
+            )
             Spacer(Modifier.width(10.dp))
             Column(
                 Modifier.weight(1f).then(
@@ -489,7 +512,7 @@ private fun StandingRow(
                 LandColumn(standing)
             }
             Spacer(Modifier.width(10.dp))
-            Points(standing.pointsTenths.takeUnless { loading }, minWidth = pointsWidth)
+            Points(standing.pointsTenths.takeUnless { loading }, minWidth = pointsWidth, counts = counts && me)
             // Folds open: a chevron says so, turned while open; rows that do not keep its room, so the points align
             if (onToggle != null) {
                 val chevron = Modifier.padding(start = 4.dp).size(18.dp)
@@ -611,17 +634,22 @@ private val PointsStyle = boardText(20.sp, FontWeight.W900)
 
 /**
  * Full points, for example "1,284" (the land before it has its unit, so the big number is the points; read out as
- * "1,284 points"), right-aligned in at least [minWidth]; "…" while not known yet (null).
+ * "1,284 points"), right-aligned in at least [minWidth]; "…" while not known yet (null). With [counts] a new value
+ * counts to it (Look > Motion); read out as the new value at once.
  */
 @Composable
 private fun Points(
     points: Long?,
     modifier: Modifier = Modifier,
     minWidth: Dp = 0.dp,
+    counts: Boolean = false,
 ) {
     val colors = LocalGebitesColors.current
-    val shown = points?.let(::formatPoints) ?: UNKNOWN_NUMBER
-    val spoken = stringResource(R.string.points_spoken, shown)
+    // Not known yet: nothing to count from, the first value shows as it is
+    val counted = if (points != null) countedTenths(points, active = counts) else null
+    val shown = counted?.let(::formatPoints) ?: UNKNOWN_NUMBER
+    val spokenValue = points?.let(::formatPoints) ?: UNKNOWN_NUMBER
+    val spoken = stringResource(R.string.points_spoken, spokenValue)
     Text(
         shown,
         modifier.widthIn(min = minWidth).semantics { contentDescription = spoken },
@@ -643,7 +671,8 @@ internal const val RANK_SAMPLE = "0"
 
 /**
  * The rank circle in the player's colour (see [RANK_CIRCLE]); empty for a [rank] not known yet (null), a dash for a
- * player who has no points to rank by ([unranked], see [StandingUi.ranked]).
+ * player who has no points to rank by ([unranked], see [StandingUi.ranked]). With [slides] (live standings, not
+ * history) a new rank slides into place (Look > Motion).
  */
 @Composable
 fun RankCircle(
@@ -651,32 +680,64 @@ fun RankCircle(
     owner: OwnerUi,
     modifier: Modifier = Modifier,
     unranked: Boolean = false,
+    slides: Boolean = false,
 ) {
     val player = LocalGebitesColors.current.players.let { it[owner.colorIndex.mod(it.size)] }
     val none = stringResource(R.string.rank_none_description)
     Box(
         modifier
             .circleAround(RANK_CIRCLE)
+            .clip(CircleShape)
             .background(player.base, CircleShape),
         contentAlignment = Alignment.Center,
     ) {
-        Text(
-            when {
-                rank == null -> RANK_SAMPLE
-                unranked -> stringResource(R.string.rank_none)
-                else -> rank.toString()
-            },
-            Modifier.padding(horizontal = 2.dp).then(
+        // A new rank slides into place (Look > Motion): up when better, down when worse; a rank that comes in or
+        // goes shows at once, and so does any in history
+        val target = rank?.takeUnless { unranked }
+        AnimatedContent(
+            targetState = target,
+            transitionSpec = { if (slides) rankSlide(initialState, targetState) else rankCut },
+            label = "rank",
+        ) { shown ->
+            // The rank on its way out is not read out beside the new one
+            val leaving = shown != target
+            Text(
                 when {
-                    rank == null -> Modifier.clearAndSetSemantics {}
-                    unranked -> Modifier.clearAndSetSemantics { contentDescription = none }
-                    else -> Modifier
+                    rank == null -> RANK_SAMPLE
+                    shown == null -> stringResource(R.string.rank_none)
+                    else -> shown.toString()
                 },
-            ),
-            style = RankTextStyle,
-            color = if (rank == null) Color.Transparent else player.badgeText,
-        )
+                Modifier.padding(horizontal = 2.dp).then(
+                    when {
+                        rank == null || leaving -> Modifier.clearAndSetSemantics {}
+                        shown == null -> Modifier.clearAndSetSemantics { contentDescription = none }
+                        else -> Modifier
+                    },
+                ),
+                style = RankTextStyle,
+                color = if (rank == null) Color.Transparent else player.badgeText,
+            )
+        }
     }
+}
+
+/** A rank changing at once. */
+private val rankCut = EnterTransition.None togetherWith ExitTransition.None
+
+/** A rank changing slides this long. */
+private const val RANK_SLIDE_MS = 300
+
+/** How a rank circle goes from [from] to [to]: a better rank slides up, a worse one down; none in or out cuts. */
+private fun rankSlide(
+    from: Int?,
+    to: Int?,
+): ContentTransform {
+    if (from == null || to == null || from == to) return rankCut
+    // Better (lower) comes up from below, the old one leaves upwards
+    val sign = if (to < from) 1 else -1
+    val spec = tween<IntOffset>(RANK_SLIDE_MS)
+    return (slideInVertically(spec) { sign * it } + fadeIn(tween(RANK_SLIDE_MS))) togetherWith
+        (slideOutVertically(spec) { -sign * it } + fadeOut(tween(RANK_SLIDE_MS)))
 }
 
 /** The owner's name; "You" for the own player. */

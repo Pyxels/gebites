@@ -33,6 +33,7 @@ import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -119,6 +120,7 @@ fun MapScreen(
                     if (stripOpensPlayer(standing)) onOpenPlayer(standing.owner.id) else onOpenLeaderboard()
                 },
                 loading = scoresLoading,
+                counts = true,
             )
             PillRow(Modifier.align(Alignment.CenterHorizontally)) {
                 SeasonPill(
@@ -402,7 +404,8 @@ private val StripPointsStyle = boardText(17.sp, FontWeight.W900)
 /**
  * The standings strip: three cards; a tap on one calls [onOpen] with its row when given. When large fonts
  * leave a card too little room for its whole points, it shows fewer cards (see [stripCards]). While [loading] (a new
- * phone's first claims) the cards show names only, as their numbers would all read 0.
+ * phone's first claims) the cards show names only, as their numbers would all read 0. With [counts] (the map, not
+ * history) my points count to a new value and a changed rank slides (Look > Motion).
  */
 @Composable
 fun StandingsStrip(
@@ -410,6 +413,7 @@ fun StandingsStrip(
     onOpen: ((StandingUi) -> Unit)?,
     modifier: Modifier = Modifier,
     loading: Boolean = false,
+    counts: Boolean = false,
 ) {
     BoxWithConstraints(modifier) {
         val measurer = rememberTextMeasurer()
@@ -435,7 +439,8 @@ fun StandingsStrip(
             repeat(slots) { i ->
                 val standing = cards.getOrNull(i)
                 if (standing != null) {
-                    StandingCard(standing, onOpen, loading, Modifier.weight(1f))
+                    // By player, so a card that moves to another place keeps its own count
+                    key(standing.owner.id) { StandingCard(standing, onOpen, loading, Modifier.weight(1f), counts) }
                 } else {
                     Spacer(Modifier.weight(1f))
                 }
@@ -459,11 +464,11 @@ internal fun stripSlots(
  */
 fun stripOpensPlayer(standing: StandingUi): Boolean = formatHa(standing.areaM2) != formatHa(0.0)
 
-/** A strip card's points: compact, or "…" while [loading]. */
+/** A strip card's points ([tenths], as counted): compact, or "…" while [loading]. */
 private fun stripPoints(
-    standing: StandingUi,
+    tenths: Long,
     loading: Boolean,
-): String = if (loading) UNKNOWN_NUMBER else formatPointsCompact(standing.pointsTenths)
+): String = if (loading) UNKNOWN_NUMBER else formatPointsCompact(tenths)
 
 /**
  * The cards of [strip] for [slots] places: all when they fit, else mine and as many of the best before me as there is
@@ -491,10 +496,15 @@ private fun StandingCard(
     onOpen: ((StandingUi) -> Unit)?,
     loading: Boolean,
     modifier: Modifier = Modifier,
+    counts: Boolean = false,
 ) {
     val colors = LocalGebitesColors.current
     val name = ownerName(standing.owner)
-    val points = stripPoints(standing, loading)
+    // Mine counts once known; read out as the new value at once
+    val counted =
+        if (loading) standing.pointsTenths else countedTenths(standing.pointsTenths, counts && standing.owner.isMe)
+    val points = stripPoints(standing.pointsTenths, loading)
+    val shownPoints = stripPoints(counted, loading)
     val spoken =
         when {
             loading -> name
@@ -527,7 +537,12 @@ private fun StandingCard(
             .padding(horizontal = 10.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        RankCircle(standing.rank.takeUnless { loading }, standing.owner, unranked = !standing.ranked)
+        RankCircle(
+            standing.rank.takeUnless { loading },
+            standing.owner,
+            unranked = !standing.ranked,
+            slides = counts,
+        )
         Spacer(Modifier.width(8.dp))
         Column {
             Text(
@@ -538,7 +553,7 @@ private fun StandingCard(
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
-                points,
+                shownPoints,
                 style = StripPointsStyle,
                 color = colors.ink,
                 maxLines = 1,

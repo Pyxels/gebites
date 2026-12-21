@@ -986,9 +986,10 @@ and aging. The map stays still otherwise. On both apps, moving the same way.
   new owner's, its badge swapping halfway. About 400 ms. Land becoming
   co-owned (rule 11) fades the same way to its co-owners' look.
 - Points and rank: when my points change on screen (the standings strip, the
-  leaderboard), the number counts up or down to the new value and a changed
-  rank slides into place. About 600 ms. The season recap counts my points and
-  rank up once when it opens.
+  leaderboard), the number counts up or down to the new value in about
+  600 ms; a changed rank slides into place in about 300 ms, up when better,
+  down when worse. The season recap counts my points up once when it opens.
+  Points first known (loading, a new phone) and those in history just show.
 - Aging: land that reaches its next aging step (rule 30) fades to its lighter
   fill, and the border between it and fresher land of the same owner draws
   in. About 400 ms.
