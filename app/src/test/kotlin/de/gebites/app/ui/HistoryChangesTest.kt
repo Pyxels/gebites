@@ -46,7 +46,8 @@ private fun mark(
     player: String = "p1",
     color: Int = 0,
     taken: Boolean = false,
-) = ClaimMark(ms, player, color, taken)
+    mine: Boolean = false,
+) = ClaimMark(ms, player, color, taken, mine)
 
 /** Claims that show from these minutes (in order), as [WorldHistory.indexAt] and [WorldHistory.shownFrom] see them. */
 private class Minutes(
@@ -77,7 +78,7 @@ class HistoryChangesTest {
         val changes = historyChanges(state, owners)
         assertEquals(
             listOf(
-                mark(t0, "p1", 0, false),
+                mark(t0, "p1", 0, false, mine = true),
                 mark(t0 + MINUTE, "p2", 1, true),
                 mark(t0 + 5 * MINUTE, "p2", 1, false),
             ),
@@ -86,15 +87,15 @@ class HistoryChangesTest {
     }
 
     @Test
-    fun claimsWithinTheGapOfADotMergeIntoItWithTheNewestColour() {
-        // 1000 px for 1000 minutes: a pixel a minute, dots 10 px apart
-        val dots =
+    fun claimsWithinTheGapOfABarMergeIntoItInTheColoursOfTheirLeadingPlayers() {
+        // 1000 px for 1000 minutes: a pixel a minute, bars 10 px apart
+        val bars =
             mergeChanges(
                 listOf(
                     mark(0, color = 3),
                     mark(4 * MINUTE, color = 3),
                     mark(8 * MINUTE, color = 3),
-                    // 11 px from the dot drawn at 4: a dot of its own
+                    // 11 px from the bar drawn at 4: a bar of its own
                     mark(15 * MINUTE, color = 3),
                     mark(500 * MINUTE, color = 3, taken = true),
                     mark(505 * MINUTE, player = "p2", color = 5),
@@ -107,27 +108,27 @@ class HistoryChangesTest {
             )
         assertEquals(
             listOf(
-                ChangeDot(4f, 3, 3, false),
-                ChangeDot(15f, 1, 3, false),
-                // Two players: ink; one took land from me: ringed
-                ChangeDot(502.5f, 2, null, true),
-                ChangeDot(1_000f, 1, 5, false),
+                ChangeBar(4f, 3, 3),
+                ChangeBar(15f, 1, 3),
+                // Two players, one claim each: the newest leads, the other shows too; one took land from me
+                ChangeBar(502.5f, 2, 5, otherColorIndex = 3, lost = true),
+                ChangeBar(1_000f, 1, 5),
             ),
-            dots,
+            bars,
         )
     }
 
     @Test
-    fun noTwoDotsAreCloserThanTheGap() {
-        // Measured from a dot's first claim, 0, 9 and 9.1 would make dots 4.6 apart
+    fun noTwoBarsAreCloserThanTheGap() {
+        // Measured from a bar's first claim, 0, 9 and 9.1 would make bars 4.6 apart
         val few = mergeChanges(listOf(mark(0), mark(9_000), mark(9_100)), 0, 100_000, 100f, 10f)
-        assertEquals(listOf(ChangeDot(4.55f, 3, 0, false)), few)
+        assertEquals(listOf(ChangeBar(4.55f, 3, 0)), few)
         val random = java.util.Random(7)
         repeat(200) {
             val times = List(random.nextInt(60) + 1) { random.nextInt(1_000) * MINUTE }.sorted()
-            val dots = mergeChanges(times.map { mark(it) }, 0, 1_000 * MINUTE, 300f, 14f)
-            assertEquals(times.size, dots.sumOf { it.count })
-            dots.zipWithNext().forEach { (a, b) -> assertTrue(b.x - a.x >= 14f, "${a.x} and ${b.x}") }
+            val bars = mergeChanges(times.map { mark(it) }, 0, 1_000 * MINUTE, 300f, 14f)
+            assertEquals(times.size, bars.sumOf { it.count })
+            bars.zipWithNext().forEach { (a, b) -> assertTrue(b.x - a.x >= 14f, "${a.x} and ${b.x}") }
         }
     }
 
@@ -137,12 +138,29 @@ class HistoryChangesTest {
         val wide = mergeChanges(changes, 0, 990 * MINUTE, 2_000f, 10f)
         val narrow = mergeChanges(changes, 0, 990 * MINUTE, 200f, 10f)
         assertEquals(100, wide.size)
-        assertTrue(narrow.size in 2..20, "${narrow.size} dots")
+        assertTrue(narrow.size in 2..20, "${narrow.size} bars")
         assertEquals(100, narrow.sumOf { it.count })
-        assertTrue(narrow.filter { it.count > 1 }.all { it.colorIndex == null })
+        // Never colourless: merged bars of both players show both colours
+        assertTrue(narrow.filter { it.count > 1 }.all { setOf(it.colorIndex, it.otherColorIndex) == setOf(0, 1) })
         // Nothing to draw without claims or width
         assertTrue(mergeChanges(emptyList(), 0, MINUTE, 200f, 10f).isEmpty())
         assertTrue(mergeChanges(changes, 0, MINUTE, 0f, 10f).isEmpty())
+    }
+
+    @Test
+    fun aMergedBarLeadsWithThePlayerOfMostClaimsAndIsFullHeightWithOneOfMine() {
+        val group =
+            listOf(
+                mark(0, player = "p2", color = 2),
+                mark(MINUTE, player = "p2", color = 2),
+                mark(2 * MINUTE, player = "p3", color = 7),
+                mark(3 * MINUTE, player = "p1", color = 0, mine = true),
+            )
+        val bar = mergeChanges(group, 0, 1_000 * MINUTE, 1_000f, 10f).single()
+        assertEquals(ChangeBar(1.5f, 4, 2, otherColorIndex = 0, mine = true), bar)
+        // Others only: not mine
+        val others = mergeChanges(group.dropLast(1), 0, 1_000 * MINUTE, 1_000f, 10f).single()
+        assertEquals(ChangeBar(1f, 3, 2, otherColorIndex = 7), others)
     }
 
     @Test

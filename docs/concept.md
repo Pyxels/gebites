@@ -389,9 +389,12 @@ with its own leaderboard.
   shows land, badges, landmarks (those approved by then, in their holder's
   color then) and standings at any past moment (players without land
   or points then are left out, except you), with Play (one day per second)
-  and Back to now ("Close" when at now). Each claim is a dot on the slider in
-  its claimer's color (claims too close to tell apart merge into one dot, in
-  ink when of several players), ringed when it took land from you. Previous
+  and Back to now ("Close" when at now). Each claim is a thin bar on the slider
+  in its claimer's color, taller for your own claims (claims too close to
+  tell apart merge into one bar in the color of the player with the most of
+  them, the newest on a tie, with the runner-up's color in its lower half),
+  with a red mark above it when it took land from you; the played part of
+  the track is lightly tinted and season starts are notches below it. Previous
   and next change jump from claim to claim; the claim reached by them, a drag
   or Play is outlined on the map in its claimer's color for a moment (the last
   one when several pass at once). Its panel takes the place of the map's

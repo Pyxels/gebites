@@ -36,6 +36,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
@@ -79,18 +80,22 @@ private val SnapDistance = 8.dp
 /** Month names under the ticks only when a month gets this much track; January always shows its year. */
 private val MonthLabelRoom = 28.dp
 
-/** A claim's dot on the track, a dot of merged claims, the white halo around each and the ring of land taken from me. */
-private val ChangeDotRadius = 3.dp
-private val MergedDotRadius = 3.5.dp
-private val ChangeDotHalo = 1.25.dp
-private val ChangeRingGap = 1.dp
-private val ChangeRingWidth = 1.25.dp
+/**
+ * A claim's bar on the track: [ChangeBarWidth] wide, [ChangeBarHeight] tall for others' claims and [MyBarHeight] for
+ * mine, so the slider tells my story first. Land taken from me shows as a red mark [LossMarkWidth] wide above the bar,
+ * clear of the thumb.
+ */
+private val ChangeBarWidth = 2.5.dp
+private val ChangeBarHeight = 14.dp
+private val MyBarHeight = 22.dp
+private val LossMarkWidth = 6.dp
+private val LossMarkHeight = 4.5.dp
 
 /**
- * Dots are at least this far apart (centre to centre), so two dots with their halos never overlap. A ring may touch its
- * neighbour's halo: keeping room for rings too merged most claims of a month into ink dots and lost their colours.
+ * Bars are at least this far apart (centre to centre), so two loss marks never overlap and two bars keep a gap
+ * between them: thin bars merge few claims, so most keep their claimer's colour.
  */
-private val DotGap = (MergedDotRadius + ChangeDotHalo) * 2
+private val BarGap = LossMarkWidth + 0.5.dp
 
 /**
  * The map in history: the standings strip at the time shown, that time's season with [feedback] in feedback mode, the
@@ -287,11 +292,11 @@ private fun StepButton(
 }
 
 /**
- * The time slider from the first season's start to now: the track filled up to the time shown, a tick at each
- * season start with month names where they fit (the year at January), a dot at each claim in its claimer's colour
- * (close ones merged, see [mergeChanges]; ringed when it took land from me), and the thumb. The dots are drawn only,
- * the slider tells its time as before. A tap or a drag moves the time; letting go snaps to a claim within
- * [SnapDistance].
+ * The time slider from the first season's start to now: the track lightly filled up to the time shown, a notch at each
+ * season start with month names where they fit (the year at January), a bar at each claim in its claimer's colour
+ * (close ones merged, see [mergeChanges]; taller for mine, a red mark above the thumb's reach when it took land from
+ * me), and the thumb. The bars are drawn only, the slider tells its time as before. A tap or a drag moves the time;
+ * letting go snaps to a claim within [SnapDistance].
  */
 @Composable
 private fun HistorySlider(
@@ -312,11 +317,11 @@ private fun HistorySlider(
     var widthPx by remember { mutableIntStateOf(0) }
     val density = LocalDensity.current
     // Merged again only when the claims, the span or the width change, not at each move of the thumb
-    val dots =
+    val bars =
         remember(history.changes, history.startMs, history.nowMs, widthPx, density) {
             with(density) {
                 val track = widthPx - 2 * ThumbRadius.toPx()
-                mergeChanges(history.changes, history.startMs, history.nowMs, track, DotGap.toPx())
+                mergeChanges(history.changes, history.startMs, history.nowMs, track, BarGap.toPx())
             }
         }
     Canvas(
@@ -352,7 +357,7 @@ private fun HistorySlider(
                 }
             },
     ) {
-        drawSlider(history, fraction, dots, colors, measurer)
+        drawSlider(history, fraction, bars, colors, measurer)
     }
 }
 
@@ -374,7 +379,7 @@ private class SliderScale(
 private fun DrawScope.drawSlider(
     history: HistoryUi,
     fraction: Float,
-    dots: List<ChangeDot>,
+    bars: List<ChangeBar>,
     colors: GebitesColors,
     measurer: TextMeasurer,
 ) {
@@ -386,16 +391,22 @@ private fun DrawScope.drawSlider(
     val span = (history.nowMs - history.startMs).coerceAtLeast(1).toFloat()
     val radius = CornerRadius(trackH / 2)
     drawRoundRect(colors.ground, Offset(pad, trackY - trackH / 2), Size(width, trackH), radius)
-    drawRoundRect(colors.primary, Offset(pad, trackY - trackH / 2), Size(width * fraction, trackH), radius)
-    // Season ticks, with month names where a month has room
+    // Lightly, so the claim colours read the same on both sides of the thumb
+    drawRoundRect(
+        colors.primary.copy(alpha = 0.22f),
+        Offset(pad, trackY - trackH / 2),
+        Size(width * fraction, trackH),
+        radius,
+    )
+    // Season notches below the track (apart from the claim bars), with month names where a month has room
     val tickW = 2.dp.toPx()
-    val tickH = 14.dp.toPx()
+    val tickH = 6.dp.toPx()
     val monthPx = width / (span / AVERAGE_MONTH_MS)
     val labelStyle = boardText(10.sp, FontWeight.W800)
     for (mark in history.marks) {
         val x = pad + width * ((mark.startMs - history.startMs) / span)
         if (x < pad - 1 || x > pad + width + 1) continue
-        drawRect(colors.inkSecondary, Offset(x - tickW / 2, trackY - tickH / 2), Size(tickW, tickH))
+        drawRect(colors.inkSecondary, Offset(x - tickW / 2, trackY + trackH / 2), Size(tickW, tickH))
         // January carries its year; the other months their name, when there is room
         val label =
             when {
@@ -419,18 +430,32 @@ private fun DrawScope.drawSlider(
         // Below the thumb, so it never covers a name
         drawText(text, colors.inkSecondary, Offset(left, trackY + pad + 4.dp.toPx()))
     }
-    // A dot per claim (or per close claims merged) in the claimer's colour, ink for several players, ringed when it
-    // took land from me
-    val halo = ChangeDotHalo.toPx()
-    for (dot in dots) {
-        val r = (if (dot.count > 1) MergedDotRadius else ChangeDotRadius).toPx()
-        val c = Offset(pad + dot.x, trackY)
-        drawCircle(colors.surface, r + halo, c)
-        val fill = dot.colorIndex?.let { Color(PlayerPalette[it.mod(PlayerPalette.size)].base) } ?: colors.ink
-        drawCircle(fill, r, c)
-        if (dot.ring) {
-            val ringW = ChangeRingWidth.toPx()
-            drawCircle(colors.ink, r + halo + ChangeRingGap.toPx() + ringW / 2, c, style = Stroke(ringW))
+    // A bar per claim (or per close claims merged) in the colour of the player with the most of them, the runner-up's
+    // in its lower half; full height when one is mine, a red mark above when one took land from me
+    val barW = ChangeBarWidth.toPx()
+    val barRadius = CornerRadius(barW / 2)
+    val markW = LossMarkWidth.toPx()
+    val markH = LossMarkHeight.toPx()
+    for (bar in bars) {
+        val h = (if (bar.mine) MyBarHeight else ChangeBarHeight).toPx()
+        val x = pad + bar.x
+        drawRoundRect(playerColor(bar.colorIndex), Offset(x - barW / 2, trackY - h / 2), Size(barW, h), barRadius)
+        bar.otherColorIndex?.let {
+            // Rounded at the bottom only, so the two colours meet on a straight line
+            drawRoundRect(playerColor(it), Offset(x - barW / 2, trackY), Size(barW, h / 2), barRadius)
+            drawRect(playerColor(it), Offset(x - barW / 2, trackY), Size(barW, barW / 2))
+        }
+        if (bar.lost) {
+            // In a row above the thumb, so the claim the thumb stands on still shows it
+            val tip = trackY - pad - 1.5.dp.toPx()
+            val mark =
+                Path().apply {
+                    moveTo(x - markW / 2, tip - markH)
+                    lineTo(x + markW / 2, tip - markH)
+                    lineTo(x, tip)
+                    close()
+                }
+            drawPath(mark, colors.danger)
         }
     }
     // The thumb: white with a primary ring and the flat shadow
@@ -439,6 +464,8 @@ private fun DrawScope.drawSlider(
     drawCircle(colors.surface, pad, Offset(cx, trackY))
     drawCircle(colors.primary, pad - 2.dp.toPx(), Offset(cx, trackY), style = Stroke(4.dp.toPx()))
 }
+
+private fun playerColor(index: Int) = Color(PlayerPalette[index.mod(PlayerPalette.size)].base)
 
 /** A month's average length, for how much track a month gets. */
 private const val AVERAGE_MONTH_MS = 30.44f * 24 * 60 * 60 * 1000
