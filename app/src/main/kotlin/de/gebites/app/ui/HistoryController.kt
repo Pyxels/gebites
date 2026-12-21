@@ -117,6 +117,19 @@ class HistoryController(
         claimReached(from, ms, h::indexAt, h::shownFrom)?.let { mutableReached.value = ReachedClaim(++reachId, h, it) }
     }
 
+    /**
+     * To claim [seq] (a row of Recent runs): the minute it shows from, with it as [reached] (outlined), whatever else
+     * shows from that minute; Play stops. Nothing when the history does not have it (deleted meanwhile).
+     */
+    fun showClaim(seq: Long) {
+        stop()
+        val h = history()
+        val index = h.indexOf(seq)
+        if (index < 0 || !mutableOpen.value) return
+        mutableAt.value = h.shownFrom(index)
+        mutableReached.value = ReachedClaim(++reachId, h, index)
+    }
+
     /** Let go at [ms]: on the claim nearest within [toleranceMs] (from the minute it shows), else at [ms]. */
     fun scrubEnd(
         ms: Long,
@@ -245,6 +258,14 @@ class HistoryView(
             .flowOn(Dispatchers.Default)
             .conflate()
 
+    /** Every run that claimed land as a row of Recent runs, made off the main thread while history is open. */
+    private val runs: Flow<List<RecentRunUi>> =
+        combine(shown, claimLog, owners) { open, state, owners ->
+            if (open) guarded("Recent runs", emptyList()) { recentRuns(state, owners) } else emptyList()
+        }.distinctUntilChanged()
+            .flowOn(Dispatchers.Default)
+            .conflate()
+
     /**
      * The land of the claim last reached as GeoJSON, made off the main thread at most every [OUTLINE_GAP_MS] (the
      * newest reach then), so Play and drags do not redraw it every frame; null while closed or before a move reaches
@@ -270,8 +291,8 @@ class HistoryView(
             combine(controller.at, controller.playing, ::Pair),
             range,
             combine(frame, standings, ::Pair),
-            combine(changes, outline, ::Pair),
-        ) { open, (at, play), range, (frame, strip), (changes, outline) ->
+            combine(changes, outline, runs, ::Triple),
+        ) { open, (at, play), range, (frame, strip), (changes, outline, runs) ->
             if (!open || range == null) {
                 null
             } else {
@@ -286,6 +307,7 @@ class HistoryView(
                     changes,
                     outline,
                     frame?.landmarks,
+                    runs,
                 )
             }
         }

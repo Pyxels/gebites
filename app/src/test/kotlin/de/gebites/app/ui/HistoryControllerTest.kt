@@ -77,6 +77,33 @@ class HistoryControllerTest {
         }
 
     @Test
+    fun aRecentRunMovesToItsClaimAndOutlinesIt() =
+        runBlocking {
+            // Two claims in the same minute: the first one picked is the one outlined, not the later
+            val h = historyOf(t0, t0 + 1_000, t0 + 5 * minute)
+            val c = controller({ h }, t0 + 10 * minute)
+            c.showClaim(1)
+            // Closed: nothing moves
+            assertEquals(null, c.reached.value)
+            c.open()
+            c.togglePlay()
+            c.showClaim(1)
+            assertFalse(c.playing.value)
+            assertEquals(t0, c.at.value)
+            assertEquals(0, c.reached.value?.index)
+            val first = c.reached.value?.id
+            c.showClaim(1)
+            // Picked again: outlined again
+            assertTrue(c.reached.value?.id != first)
+            c.showClaim(3)
+            assertEquals(t0 + 5 * minute, c.at.value)
+            assertEquals(2, c.reached.value?.index)
+            // A claim the history does not have leaves it where it is
+            c.showClaim(99)
+            assertEquals(t0 + 5 * minute, c.at.value)
+        }
+
+    @Test
     fun anEmptiedLogClosesHistory() =
         runBlocking {
             var h = historyOf(t0)

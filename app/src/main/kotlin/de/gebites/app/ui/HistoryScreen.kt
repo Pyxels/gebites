@@ -21,13 +21,17 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -99,7 +103,9 @@ private val BarGap = LossMarkWidth + 0.5.dp
 
 /**
  * The map in history: the standings strip at the time shown, that time's season with [feedback] in feedback mode, the
- * message, and the panel with the date, "Back to now" ("Close" at now), Play, the previous and next change and the time slider; a land story's card sits above the panel.
+ * message, and the panel with the date, Recent runs, "Back to now" ("Close" at now), Play, the previous and next change
+ * and the time slider; a land story's card sits above the panel. Recent runs opens as a sheet over the map, so the
+ * panel keeps its height; a tap on a run closes it and moves the slider to that run.
  */
 @Composable
 fun HistoryScreen(
@@ -109,6 +115,7 @@ fun HistoryScreen(
     modifier: Modifier = Modifier,
     feedback: (@Composable () -> Unit)? = null,
 ) {
+    var runsOpen by rememberSaveable { mutableStateOf(false) }
     Box(
         modifier
             .fillMaxSize()
@@ -132,8 +139,18 @@ fun HistoryScreen(
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             ui.landStory?.let { LandStoryCard(it, onOpenRun = actions.onOpenRun, onClose = actions.onCloseLand) }
-            HistoryPanel(history, actions)
+            HistoryPanel(history, actions, onOpenRuns = { runsOpen = true })
         }
+    }
+    if (runsOpen) {
+        RecentRunsSheet(
+            history.runs,
+            onPick = { seq ->
+                runsOpen = false
+                actions.onShowRun(seq)
+            },
+            onDismiss = { runsOpen = false },
+        )
     }
 }
 
@@ -147,18 +164,21 @@ class HistoryActions(
     /** To the claim before or after the time shown. */
     val onPreviousChange: () -> Unit,
     val onNextChange: () -> Unit,
+    /** To a run of Recent runs, by its first claim's seq. */
+    val onShowRun: (Long) -> Unit,
     val onOpenRun: (RunTarget) -> Unit,
     val onCloseLand: () -> Unit,
 )
 
 /**
- * The date and time shown, "Back to now" (or "Close" at now), Play or Pause, and the slider between the previous and
- * the next change.
+ * The date and time shown, the button to Recent runs ([onOpenRuns]), "Back to now" (or "Close" at now), Play or Pause,
+ * and the slider between the previous and the next change.
  */
 @Composable
 private fun HistoryPanel(
     history: HistoryUi,
     actions: HistoryActions,
+    onOpenRuns: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalGebitesColors.current
@@ -171,14 +191,17 @@ private fun HistoryPanel(
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text(
+                // Beside Recent runs and "Back to now" a narrow phone has less room: the date shrinks to fit, whole
+                BasicText(
                     formatDay(history.atMs),
-                    style = boardText(26.sp, FontWeight.W900),
-                    color = colors.ink,
+                    style = boardText(26.sp, FontWeight.W900).copy(color = colors.ink),
                     maxLines = 1,
+                    autoSize = TextAutoSize.StepBased(minFontSize = 16.sp, maxFontSize = 26.sp),
                 )
                 Text(formatClock(history.atMs), style = boardText(20.sp, FontWeight.W800), color = colors.inkSecondary)
             }
+            StepButton(R.drawable.ic_list, stringResource(R.string.history_recent_runs), true, onOpenRuns)
+            Spacer(Modifier.width(4.dp))
             Box(
                 Modifier
                     .heightIn(min = 40.dp)
@@ -258,7 +281,7 @@ private fun PlayButton(
 
 /**
  * A small round button (48 dp to touch, a 36 dp circle in ground grey) with [icon] described by [description]: to the
- * previous or next change. Faded and off while [enabled] is false (at the first or last claim).
+ * previous or next change, or to Recent runs. Faded and off while [enabled] is false (at the first or last claim).
  */
 @Composable
 private fun StepButton(

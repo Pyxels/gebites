@@ -593,6 +593,10 @@
     <string name="history_slider">Time shown</string>
     <string name="history_previous_change">Previous change</string>
     <string name="history_next_change">Next change</string>
+    <string name="history_recent_runs">Recent runs</string>
+    <string name="history_recent_runs_empty">No runs yet.</string>
+    <string name="history_recent_run_show">Show in history</string>
+    <string name="history_recent_run_from">from %1$s</string>
 
     <!-- Aging and the bonuses (rules 30 to 32): the land story, a run's facts and a leaderboard row folded open -->
     <string name="effect_aged">−%1$d %% aged</string>

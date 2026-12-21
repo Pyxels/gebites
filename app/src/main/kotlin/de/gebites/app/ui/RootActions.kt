@@ -361,6 +361,7 @@ fun rootActions(
                 onScrubEnd = vm.history::scrubEnd,
                 onPreviousChange = vm.history::previousChange,
                 onNextChange = vm.history::nextChange,
+                onShowRun = vm.history::showClaim,
                 onOpenRun = nav::openRun,
                 onCloseLand = land::close,
             ),
