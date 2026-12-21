@@ -115,6 +115,9 @@ fun GebitesRoot(
     val proposal = ui.proposalView.takeIf { screen == Screen.Proposal }
     var proposalCardSpace by remember(proposal != null) { mutableStateOf<Dp?>(null) }
     val landmarksList = rememberSaveable(ui.landmarksOpen, saver = LazyListState.Saver) { LazyListState() }
+    // The same for history's panel, above which the map frames a run picked in Recent runs
+    val historyOpen = screen == Screen.History
+    var historyCardSpace by remember(historyOpen) { mutableStateOf<Dp?>(null) }
     // Taps on "X took land from you": each one frames the land lost
     var showLost by remember { mutableIntStateOf(0) }
     // Replay run on a run's detail (Look > Motion): the map plays the run again each time it goes up
@@ -175,6 +178,7 @@ fun GebitesRoot(
             ui.history?.render,
             ui.history?.landmarks,
             ui.history?.outline,
+            historyCardSpace,
             ui.identity?.colorIndex,
             ui.homeReady,
             pickSpot?.render,
@@ -250,7 +254,7 @@ fun GebitesRoot(
                 }
 
                 // The land at the time shown (now until the first frame is made), without anything of now, and the claim
-                // reached outlined for a moment; the camera stays (still Home)
+                // reached outlined for a moment; the camera stays (still Home) but for a run picked in Recent runs
                 Screen.History -> {
                     val story = ui.landStory
                     BoardMapState(
@@ -269,6 +273,7 @@ fun GebitesRoot(
                                 ?.colorIndex ?: 0,
                         historic = true,
                         reached = ui.history?.outline,
+                        frameBottom = historyCardSpace,
                     )
                 }
 
@@ -552,7 +557,13 @@ fun GebitesRoot(
                         onCardSpace = { proposalCardSpace = it },
                     )
                 } else if (screen == Screen.History && ui.history != null) {
-                    HistoryScreen(ui.history, ui, actions.history, feedback = inlineFeedback)
+                    HistoryScreen(
+                        ui.history,
+                        ui,
+                        actions.history,
+                        onCardSpace = { historyCardSpace = it },
+                        feedback = inlineFeedback,
+                    )
                 } else if (screen == Screen.PickLandmark && pickSpot != null) {
                     LandmarkPickingScreen(pickSpot, actions.propose, feedback = inlineFeedback)
                     ui.propose.sheet?.let { ProposeLandmarkSheet(it, actions.propose) }

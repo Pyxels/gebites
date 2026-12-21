@@ -235,12 +235,25 @@ class HistoryChangesTest {
                 val first = outline()
                 assertEquals(reach.id, first.id)
                 assertTrue("\"base\"" in first.json)
+                // Only a run picked in Recent runs moves the map
+                assertNull(first.bounds)
                 // Collected anew (another screen, the background): the same reach, so the map does not play it again
                 assertEquals(reach.id, outline().id)
                 assertTrue(c.reached.value === reach)
                 // A move makes a new one
                 c.previousChange()
                 assertTrue(assertNotNull(c.reached.value).id > reach.id)
+                c.showClaim(1)
+                val pick = assertNotNull(c.reached.value).id
+                val picked = withTimeout(10_000) { view.ui.first { it?.outline?.id == pick } }!!.outline!!
+                val ring =
+                    state.value.claims
+                        .first()
+                        .coordinates
+                        .flatMap { it.first() }
+                val lons = ring.map { it[0] }
+                val lats = ring.map { it[1] }
+                assertEquals(listOf(lons.min(), lats.min(), lons.max(), lats.max()), picked.bounds)
             } finally {
                 job.cancel()
             }

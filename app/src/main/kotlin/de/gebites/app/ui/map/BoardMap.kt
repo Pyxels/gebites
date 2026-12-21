@@ -134,7 +134,7 @@ enum class MapMode { Home, Recording, Summary, Detail }
  * run's land shows as [focusLand], as in its detail, without my saved runs, pending and lost land), and the camera
  * goes to its [frame] above its card ([frameBottom]). In history ([historic]) the [territory] is the land at the time shown, and nothing of now (saved runs, pending and lost land) is drawn;
  * the claim reached there ([reached]) shows outlined in its claimer's colours for a moment (at home the land of an
- * aging step, the same way). The [landmarks] draw
+ * aging step, the same way), and the camera goes to its bounds, if it has any, above history's panel ([frameBottom]). The [landmarks] draw
  * above the land and its badges (those of then in history), dimmed like the badges. My own
  * lines and land (track, position, live loops, pending land, saved runs) take the colours of [myColorIndex]. While
  * [picking] a landmark spot the [pickCircles] show around the landmarks and the camera goes to each [pickTarget]. At
@@ -169,7 +169,7 @@ data class BoardMapState(
     val highlightKeys: List<String>? = null,
     /** At home: what the camera frames, each time its key changes, once [frameBottom] is measured. */
     val frame: MapFrame? = null,
-    /** The room the player view's card takes at the bottom; null until it is measured. */
+    /** The room the player view's card (in history: its panel) takes at the bottom; null until it is measured. */
     val frameBottom: Dp? = null,
     val historic: Boolean = false,
     /**
@@ -632,7 +632,7 @@ fun BoardMap(
         )
     }
 
-    // Map screen: see homeCameraAction. Not in history, which keeps the camera.
+    // Map screen: see homeCameraAction. Not in history, where only a run picked moves it.
     val lastRun = state.cameraRun
     val runStart = lastRun?.startedAtMs
     val hasLand =
@@ -718,6 +718,23 @@ fun BoardMap(
         val b = state.frame?.bounds
         val cardSpace = state.frameBottom
         if (style == null || b == null || cardSpace == null || !atHome) return@LaunchedEffect
+        val top = with(density) { systemTop.toDp() } + HOME_TOP_SPACE
+        val corners = listOf(LatLng(b[3], b[2]), LatLng(b[1], b[0]))
+        fitCamera(emptyList(), density, mapView, top, cardSpace + 16.dp, extra = corners)?.let {
+            m.animateCamera(it, FOLLOW_ANIMATION_MS)
+            userMoved = true
+        }
+    }
+    // History: a run picked in Recent runs, between the strip and history's panel, once per pick (not again after
+    // another screen or a rotation); every other move in history leaves the camera
+    var framedReach by rememberSaveable { mutableLongStateOf(Long.MIN_VALUE) }
+    val picked = reached?.takeIf { state.historic && it.bounds != null }
+    LaunchedEffect(style, picked?.id, frameMeasured) {
+        val m = map ?: return@LaunchedEffect
+        val b = picked?.bounds
+        val cardSpace = state.frameBottom
+        if (style == null || b == null || cardSpace == null || picked.id == framedReach) return@LaunchedEffect
+        framedReach = picked.id
         val top = with(density) { systemTop.toDp() } + HOME_TOP_SPACE
         val corners = listOf(LatLng(b[3], b[2]), LatLng(b[1], b[0]))
         fitCamera(emptyList(), density, mapView, top, cardSpace + 16.dp, extra = corners)?.let {

@@ -95,6 +95,10 @@ class HistoryControllerTest {
             c.showClaim(1)
             // Picked again: outlined again
             assertTrue(c.reached.value?.id != first)
+            // The map goes to a run picked, not to a claim reached by another move
+            assertEquals(true, c.reached.value?.picked)
+            c.nextChange()
+            assertEquals(false, c.reached.value?.picked)
             c.showClaim(3)
             assertEquals(t0 + 5 * minute, c.at.value)
             assertEquals(2, c.reached.value?.index)

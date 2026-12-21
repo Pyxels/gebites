@@ -7,6 +7,7 @@ import de.gebites.core.PlayerPalette
 import de.gebites.core.api.LandmarkDto
 import de.gebites.core.geo.GeoCodec
 import de.gebites.core.score.Season
+import de.gebites.core.story.boundsOf
 import de.gebites.core.territory.WorldHistory
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -118,8 +119,9 @@ class HistoryController(
     }
 
     /**
-     * To claim [seq] (a row of Recent runs): the minute it shows from, with it as [reached] (outlined), whatever else
-     * shows from that minute; Play stops. Nothing when the history does not have it (deleted meanwhile).
+     * To claim [seq] (a row of Recent runs): the minute it shows from, with it as [reached] (outlined, and framed by
+     * the map), whatever else shows from that minute; Play stops. Nothing when the history does not have it (deleted
+     * meanwhile).
      */
     fun showClaim(seq: Long) {
         stop()
@@ -127,7 +129,7 @@ class HistoryController(
         val index = h.indexOf(seq)
         if (index < 0 || !mutableOpen.value) return
         mutableAt.value = h.shownFrom(index)
-        mutableReached.value = ReachedClaim(++reachId, h, index)
+        mutableReached.value = ReachedClaim(++reachId, h, index, picked = true)
     }
 
     /** Let go at [ms]: on the claim nearest within [toleranceMs] (from the minute it shows), else at [ms]. */
@@ -362,5 +364,10 @@ private fun outlineOf(
     if (reached.history !== state.history || reached.index !in 0 until state.history.size) return null
     val claim = state.claimsBySeq[state.history.seqAt(reached.index)] ?: return null
     val color = PlayerPalette[owners.resolve(claim.playerId).colorIndex.mod(PlayerPalette.size)]
-    return HistoryOutline(reached.id, outlineFeatures(GeoCodec.fromCoords(claim.coordinates), color).toJson())
+    val land = GeoCodec.fromCoords(claim.coordinates)
+    return HistoryOutline(
+        reached.id,
+        outlineFeatures(land, color).toJson(),
+        bounds = if (reached.picked) boundsOf(listOf(land)) else null,
+    )
 }

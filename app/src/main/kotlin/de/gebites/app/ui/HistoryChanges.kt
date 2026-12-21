@@ -36,24 +36,28 @@ data class ChangeBar(
 
 /**
  * The claim reached in history: number [index] of [history] (see [claimReached]). Only a move makes one, with a new
- * [id], so reaching the same claim again outlines it again, and nothing else (showing it again) does.
+ * [id], so reaching the same claim again outlines it again, and nothing else (showing it again) does. [picked] in
+ * Recent runs, the map goes there too; any other move leaves the camera.
  */
 class ReachedClaim(
     val id: Long,
     val history: WorldHistory,
     val index: Int,
+    val picked: Boolean = false,
 )
 
 /**
  * A [ReachedClaim] as the map outlines it for a moment: the claim's land in its claimer's colour as GeoJSON ([json],
  * see [outlineFeatures]), held [holdMs] before it fades. The same reach ([id]) is the same outline however often it
  * is made again; the map plays each id once. The land of an aging step shows the same way (see [AgingFocus]).
+ * With [bounds] (west, south, east, north; a run picked in Recent runs) the camera frames them, once per id too.
  */
 @Immutable
 class HistoryOutline(
     val id: Long,
     val json: String,
     val holdMs: Long = OUTLINE_HOLD_MS,
+    val bounds: List<Double>? = null,
 ) {
     override fun equals(other: Any?): Boolean = other is HistoryOutline && other.id == id
 

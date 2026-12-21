@@ -44,7 +44,10 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.findRootCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -59,6 +62,7 @@ import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import de.gebites.app.R
@@ -105,16 +109,19 @@ private val BarGap = LossMarkWidth + 0.5.dp
  * The map in history: the standings strip at the time shown, that time's season with [feedback] in feedback mode, the
  * message, and the panel with the date, Recent runs, "Back to now" ("Close" at now), Play, the previous and next change
  * and the time slider; a land story's card sits above the panel. Recent runs opens as a sheet over the map, so the
- * panel keeps its height; a tap on a run closes it and moves the slider to that run.
+ * panel keeps its height; a tap on a run closes it and moves the slider and the map to that run.
+ * [onCardSpace] gets the room the panel (and a card above it) takes at the bottom of the screen.
  */
 @Composable
 fun HistoryScreen(
     history: HistoryUi,
     ui: UiState,
     actions: HistoryActions,
+    onCardSpace: (Dp) -> Unit,
     modifier: Modifier = Modifier,
     feedback: (@Composable () -> Unit)? = null,
 ) {
+    val density = LocalDensity.current
     var runsOpen by rememberSaveable { mutableStateOf(false) }
     Box(
         modifier
@@ -135,7 +142,12 @@ fun HistoryScreen(
         Column(
             Modifier
                 .align(Alignment.BottomCenter)
-                .padding(start = 14.dp, end = 14.dp, bottom = 26.dp),
+                .padding(start = 14.dp, end = 14.dp, bottom = 26.dp)
+                .onGloballyPositioned { cards ->
+                    // From the top of the cards to the bottom of the screen: the map frames a run picked above them
+                    val below = cards.findRootCoordinates().size.height - cards.positionInRoot().y
+                    onCardSpace(with(density) { below.toDp() })
+                },
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             ui.landStory?.let { LandStoryCard(it, onOpenRun = actions.onOpenRun, onClose = actions.onCloseLand) }
