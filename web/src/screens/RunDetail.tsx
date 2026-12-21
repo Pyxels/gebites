@@ -5,7 +5,7 @@
 // [RunActionSheets]) serve the run's summary after an import too.
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { api, ApiError, paths } from "../api";
-import { ConfirmSheet, EffectChip, MapPanel, OverlappingBadges, OwnerBadge } from "../components";
+import { ConfirmSheet, EffectChip, Icon, MapPanel, OverlappingBadges, OwnerBadge } from "../components";
 import {
   deleteRunText,
   deletionLine,
@@ -24,6 +24,7 @@ import {
 import { useEscape } from "../keys";
 import { boundsOf, NO_OVERLAY, outerPoints, trackLines, type Overlay } from "../map/features";
 import type { Owner, Owners } from "../owners";
+import { reducedMotion } from "../playback";
 import type { CloseOfferDto, DisputeDto, JoinRequestDto, LonLat, RunDetailDto } from "../types";
 import { CloseRefusals } from "../types";
 import { askJoinOffer, closeOffer, deletable, disputeLabel, openDisputes } from "../runActions";
@@ -100,7 +101,43 @@ export function RunDetail({
     ctx.fit(boundsOf(points));
   }, [run, track]);
 
-  const head = runner ? (
+  // Once framed with its track, the run plays back (Look > Motion), and again for each Replay; leaving stops it
+  const [replays, setReplays] = useState(0);
+  const played = useRef<string | null>(null);
+  const latest = useRef({ track, color: runner?.color, ctx });
+  latest.current = { track, color: runner?.color, ctx };
+  const playable = !!run && !!runner && !!track && track.points.length > 0;
+  useEffect(() => {
+    if (!playable || !ctx.active) return;
+    const key = `${runId}:${replays}`;
+    if (played.current === key) return;
+    let gone = false;
+    // An older server has no playback: the dot still runs, nothing stamps
+    api
+      .runPlayback(runId)
+      .then(
+        (p) => p?.loops ?? [],
+        () => [],
+      )
+      .then((loops) => {
+        const { track: t, color, ctx: c } = latest.current;
+        if (gone || !t || !color || played.current === key) return;
+        played.current = key;
+        c.play({ track: t, loops, color });
+      });
+    return () => {
+      gone = true;
+    };
+  }, [runId, playable, replays, ctx.active]);
+  useEffect(() => () => latest.current.ctx.stopPlay(), []);
+  const replay =
+    playable && !reducedMotion() ? (
+      <button class="icon-button" onClick={() => setReplays((n) => n + 1)} aria-label="Replay run">
+        <Icon name="replay" size={22} />
+      </button>
+    ) : null;
+
+  const title = runner ? (
     run?.mine ? (
       <strong class="card-title">{formatRunSpan(run.startedAtMs, run.endedAtMs)}</strong>
     ) : (
@@ -111,6 +148,14 @@ export function RunDetail({
     )
   ) : (
     <strong class="card-title">Run</strong>
+  );
+  const head = replay ? (
+    <span class="head-with-action">
+      {title}
+      {replay}
+    </span>
+  ) : (
+    title
   );
 
   return (

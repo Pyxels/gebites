@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { rankSlide } from "./components";
-import { countedAt, countedRow, rowTenths } from "./count";
+import { countedAt, countedRow, rowMoves, rowTenths } from "./count";
 import { formatRowPoints } from "./format";
 
 describe("countedAt", () => {
@@ -35,5 +35,13 @@ describe("rankSlide", () => {
     expect(rankSlide(2, 2)).toBeNull();
     expect(rankSlide("–", 4)).toBeNull();
     expect(rankSlide(4, "–")).toBeNull();
+  });
+});
+
+describe("rowMoves", () => {
+  it("counts my points and slides ranks only in the current season", () => {
+    expect(rowMoves(true, true)).toEqual({ counts: true, slides: true });
+    expect(rowMoves(false, true)).toEqual({ counts: false, slides: true });
+    expect(rowMoves(true, false)).toEqual({ counts: false, slides: false });
   });
 });

@@ -899,10 +899,13 @@ class Territory internal constructor(
 
     /**
      * One badge per land component of at least [minM2], and always one in each owner set's largest component. The
-     * point is an interior point, so it lies inside even for polygons with holes.
+     * point is an interior point, so it lies inside even for polygons with holes. With [only], just those owner sets'.
      */
-    fun badgePoints(minM2: Double = BADGE_MIN_M2): List<BadgePoint> =
-        owners.flatMap { (owner, land) ->
+    fun badgePoints(
+        minM2: Double = BADGE_MIN_M2,
+        only: Set<OwnerSet>? = null,
+    ): List<BadgePoint> =
+        (if (only == null) owners else owners.filterKeys { it in only }).flatMap { (owner, land) ->
             val parts = (0 until land.numGeometries).map { land.getGeometryN(it) as Polygon }
             val withArea = parts.map { it to Areas.m2(it) }
             val largest = withArea.maxByOrNull { it.second }?.first

@@ -88,6 +88,11 @@ data class SyncData(
      * yet, the map's first land only sets it.
      */
     val stampSeen: Long? = null,
+    /**
+     * When the map last showed the aging steps of its land (Look > Motion, ms): land that reached another step since
+     * fades to its lighter fill. Null: never yet, the map's first land only sets it.
+     */
+    val agingSeen: Long? = null,
 )
 
 /**
@@ -181,10 +186,32 @@ class SyncStore(
         mutable.value = next
     }
 
+    /**
+     * How often [reset] ran (in this process): a change asked for before a reset ([updateSince]) belongs to the data
+     * that was forgotten.
+     */
+    @Volatile
+    var resets: Long = 0
+        private set
+
+    /**
+     * [update], unless [reset] ran since [resets] was read (a join or rejoin meanwhile): then it is dropped, so a write
+     * asked for by the old account never lands in the new one. Checked under the lock [reset] takes.
+     */
+    @Synchronized
+    @Throws(IOException::class)
+    fun updateSince(
+        resets: Long,
+        change: (SyncData) -> SyncData,
+    ) {
+        if (resets == this.resets) update(change)
+    }
+
     /** Forgets everything: every saved run is pending again. */
     @Synchronized
     @Throws(IOException::class)
     fun reset() {
+        resets++
         loaded = true
         if (file.exists() && !file.delete()) throw IOException("cannot delete $file")
         mutable.value = SyncData()

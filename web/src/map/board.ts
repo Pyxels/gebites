@@ -25,8 +25,32 @@ import {
   type Overlay,
   type Render,
 } from "./features";
-import type { PolygonCoords } from "../types";
-import { inView, stampFeatures, stampsMs, type StampLand } from "../stamp";
+import type { AgedDto, PlaybackLoopDto, PolygonCoords, RunTrackDto } from "../types";
+import type { Owners } from "../owners";
+import type { PlayerColor } from "../palette";
+import {
+  grownLand,
+  loopsDown,
+  loopStartMs,
+  PLAYBACK_MS,
+  playbackFeatures,
+  playbackMs,
+  playbackPath,
+  playbackStampFeatures,
+  runnerLandsOf,
+  reducedMotion,
+} from "../playback";
+import {
+  badgesFilter,
+  fadeFeatures,
+  inView,
+  oldBadgesShown,
+  slotCount,
+  stampFeatures,
+  stampsMs,
+  type StampLand,
+} from "../stamp";
+import { agingFeatures, agingInView, agingLandsOf } from "../aging";
 
 const MAX_ZOOM = 19;
 /** Picking a landmark spot zooms in at least this far, so 300 m show clearly. */
@@ -60,6 +84,16 @@ export interface BoardHandlers {
   onTap: (tap: Tap) => void;
   /** A long press, or a right click with the mouse. */
   onLongPress: (at: LonLat) => void;
+}
+
+/**
+ * A run to play back on the map (Look > Motion): its [track] as uploaded, what each loop stamps in as the dot closes it
+ * (see PlaybackLoopDto), and the runner's [color] for the dot and the start marker.
+ */
+export interface RunPlay {
+  track: RunTrackDto;
+  loops: PlaybackLoopDto[];
+  color: PlayerColor;
 }
 
 /** Room the cards leave for framed land: top (strip) and bottom (buttons). */
@@ -105,7 +139,10 @@ export class BoardMap {
   private reachedTimer: ReturnType<typeof setTimeout> | null = null;
   private reachedFrame = 0;
   private stampImages: ImageMakers = new Map();
-  private stampAnimation = 0;
+  /** Whether the `fade` source shows land changing hands from [stamp]. */
+  private changing = false;
+  /** The animation frame asked for per source of [runFrames], and what ends it. */
+  private frames = new Map<string, { frame: number; end?: () => void }>();
 
   constructor(
     container: HTMLElement,
@@ -156,6 +193,16 @@ export class BoardMap {
   /** Whether the map has a camera of its own already (a saved one or a framing): then it stays where it is. */
   get hasCamera(): boolean {
     return this.hadCamera;
+  }
+
+  /**
+   * The area the map shows, as [stamp] and [ageFade] tell what is in view: west, south, east, north. Null before it
+   * has a camera of its own (the first framing moves it).
+   */
+  viewBox(): [number, number, number, number] | null {
+    if (!this.hadCamera) return null;
+    const b = this.map.getBounds();
+    return [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()];
   }
 
   private addMissingImage(id: string) {
@@ -249,13 +296,14 @@ export class BoardMap {
   }
 
   /**
-   * Stamps in [lands] (oldest first, Look > Motion): those in view, at most the newest few, come down onto their place
-   * one after another. A new batch cuts a running one short; with reduced motion nothing moves.
+   * Stamps in [lands] (oldest first, Look > Motion): those in view, of at most the newest few claims, come down onto
+   * their place one claim after another; land taken from others fades from its old look into the `fade` source
+   * instead, its badges swapping halfway. A new batch cuts a running one short; with reduced motion nothing moves.
    */
   async stamp(lands: StampLand[], images: ImageMakers) {
     await this.ready;
-    cancelAnimationFrame(this.stampAnimation);
-    this.setData("stamp", EMPTY);
+    this.stopFrames("stamp");
+    if (this.changing) this.stopFrames("fade");
     if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     const b = this.map.getBounds();
     const shown = inView(lands, [
@@ -264,25 +312,183 @@ export class BoardMap {
     ]);
     if (!shown.length) return;
     this.stampImages = images;
-    const total = stampsMs(shown.length);
-    const start = performance.now();
-    const step = () => {
-      const elapsed = performance.now() - start;
-      if (elapsed >= total) {
-        this.setData("stamp", EMPTY);
-        return;
-      }
-      this.setData("stamp", stampFeatures(shown, elapsed));
-      this.stampAnimation = requestAnimationFrame(step);
+    const total = stampsMs(slotCount(shown));
+    this.runFrames("stamp", (elapsed) => (elapsed >= total ? null : stampFeatures(shown, elapsed)));
+    // The first frame at once, in the task that draws the new land (motion.ts)
+    this.setData("stamp", stampFeatures(shown, 0));
+    if (!shown.some((l) => l.from)) return;
+    // The badges within land changing hands hide until halfway, while the old owners' show in the fade source
+    const original = this.map.getFilter("badges") ?? undefined;
+    let hidden: StampLand[] = [];
+    const hide = (now: StampLand[]) => {
+      if (now.length === hidden.length && now.every((l, i) => l === hidden[i])) return;
+      hidden = now;
+      this.map.setFilter("badges", badgesFilter(original, now));
     };
-    this.stampAnimation = requestAnimationFrame(step);
+    this.changing = true;
+    this.runFrames(
+      "fade",
+      (elapsed) => {
+        if (elapsed >= total) return null;
+        hide(oldBadgesShown(shown, elapsed));
+        return fadeFeatures(shown, elapsed);
+      },
+      () => {
+        this.changing = false;
+        this.map.setFilter("badges", original ?? null);
+      },
+    );
+    // The old look at once, in the task that draws the new land (motion.ts): never the new look first
+    this.setData("fade", fadeFeatures(shown, 0));
+    hide(oldBadgesShown(shown, 0));
   }
 
   /** Ends a running [stamp] at once: the land shows as it is. */
   async stopStamp() {
     await this.ready;
-    cancelAnimationFrame(this.stampAnimation);
-    this.setData("stamp", EMPTY);
+    this.stopFrames("stamp");
+    if (this.changing) this.stopFrames("fade");
+  }
+
+  /**
+   * Fades the land of [aged] that reached another aging step to its lighter fill (Look > Motion): what is in view, all
+   * at once, its old look in the look of [owners] into the `aged` source, its new border drawing in. A new fade cuts a
+   * running one short; with reduced motion nothing moves.
+   */
+  async ageFade(aged: AgedDto, owners: Pick<Owners, "group">) {
+    await this.ready;
+    this.stopFrames("aged");
+    if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const { lands, images } = agingLandsOf(aged, owners);
+    const b = this.map.getBounds();
+    const shown = agingInView(lands, [
+      [b.getWest(), b.getSouth()],
+      [b.getEast(), b.getNorth()],
+    ]);
+    if (!shown.length) return;
+    for (const [id, make] of images) {
+      if (this.map.hasImage(id)) continue;
+      const img = make();
+      this.map.addImage(id, img.data, { pixelRatio: img.pixelRatio });
+    }
+    this.runFrames("aged", (elapsed) => agingFeatures(shown, elapsed));
+    // The old look at once, in the task that draws the new land (motion.ts)
+    this.setData("aged", agingFeatures(shown, 0) ?? EMPTY);
+  }
+
+  /** Ends a running [ageFade] at once: the land shows as it is. */
+  async stopAgeFade() {
+    await this.ready;
+    this.stopFrames("aged");
+  }
+
+  /**
+   * Plays a run back (Look > Motion): the dot along its track and the start marker into the `playback` source; each
+   * loop's land, in the runner's look (as the detail shows the run's land), stamps in as the dot closes it into the `stamp` source
+   * (nothing else stamps in a run's detail), while the run's land in `focus` grows loop by loop. At the end the dot stays
+   * as the end marker; with reduced motion only the markers show. A new one cuts a running one short. It starts once
+   * the camera rests: a fit (framing the run) eases for a while, and the run plays where it ends.
+   */
+  async playRun(play: RunPlay) {
+    const ticket = ++this.playTicket;
+    await this.ready;
+    this.stopFrames("playback");
+    // A frame on, a fit asked for with this playback has begun to ease: the run plays once the camera rests
+    const frame = () => new Promise((go) => requestAnimationFrame(go));
+    await frame();
+    while (ticket === this.playTicket && this.map.isMoving()) {
+      await this.map.once("moveend");
+      await frame();
+    }
+    if (ticket !== this.playTicket) return;
+    const path = playbackPath(play.track);
+    const base = play.color.base;
+    if (reducedMotion()) {
+      this.setData("playback", playbackFeatures(path, PLAYBACK_MS, base));
+      return;
+    }
+    const loops = play.loops;
+    const lands = runnerLandsOf(loops, play.color);
+    const starts = loops.map((l) => loopStartMs(path, l.index));
+    const total = playbackMs(starts);
+    const color = { pastel: play.color.pastel, base: play.color.base };
+    let down = -1;
+    let finished = false;
+    this.runFrames(
+      "playback",
+      (elapsed) => {
+        if (elapsed >= total) {
+          finished = true;
+          return null;
+        }
+        if (loops.length) {
+          this.setData("stamp", playbackStampFeatures(lands, starts, elapsed));
+          const n = loopsDown(starts, elapsed);
+          if (n !== down) {
+            down = n;
+            this.setData("focus", polygonFeatures(grownLand(loops, n), color));
+          }
+        }
+        return playbackFeatures(path, elapsed, base);
+      },
+      () => {
+        if (loops.length) {
+          this.setData("stamp", EMPTY);
+          // The run's land as the overlay has it (none once the detail closed)
+          const focus = this.overlay.focus;
+          this.setData(
+            "focus",
+            focus ? polygonFeatures(focus.polygons, { pastel: focus.color.pastel, base: focus.color.base }) : EMPTY,
+          );
+        }
+        // Played to its end: the dot stays as the end marker
+        if (finished) this.setData("playback", playbackFeatures(path, PLAYBACK_MS, base));
+      },
+    );
+  }
+
+  /** The latest [playRun] or [stopPlay]: a playback still waiting for the camera to rest starts only if it is. */
+  private playTicket = 0;
+
+  /** Ends a run's playback at once ([playRun]): no dot, no markers. */
+  async stopPlay() {
+    this.playTicket++;
+    await this.ready;
+    this.stopFrames("playback");
+  }
+
+  /**
+   * Fills [source] on every animation frame with what [frame] gives for the ms since it started, until it gives null:
+   * then the source empties and [end] runs. [frame] may draw into other sources too, and [end] clear them. A new run
+   * on the same source, or [stopFrames], cuts a running one short the same way.
+   */
+  private runFrames(source: string, frame: (elapsed: number) => Collection | null, end?: () => void) {
+    this.stopFrames(source);
+    const start = performance.now();
+    const step = () => {
+      const data = frame(performance.now() - start);
+      if (!data) {
+        this.endFrames(source);
+        return;
+      }
+      this.setData(source, data);
+      this.frames.set(source, { frame: requestAnimationFrame(step), end });
+    };
+    this.frames.set(source, { frame: requestAnimationFrame(step), end });
+  }
+
+  /** Ends the [runFrames] of [source] at once, if any: the source empties. */
+  private stopFrames(source: string) {
+    const running = this.frames.get(source);
+    if (running) cancelAnimationFrame(running.frame);
+    this.endFrames(source);
+  }
+
+  private endFrames(source: string) {
+    const end = this.frames.get(source)?.end;
+    this.frames.delete(source);
+    this.setData(source, EMPTY);
+    end?.();
   }
 
   /** Ends an outline of [flashReached] at once. */

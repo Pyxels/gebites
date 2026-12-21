@@ -982,28 +982,41 @@ and aging. The map stays still otherwise. On both apps, moving the same way.
 - Claim stamp: new land comes down onto its place like a stamp, from
   slightly larger and faint to its size, then its white border pulses once
   as the land settles. About 400 ms in all.
-- Land changing hands: land taken fades from the old owner's color to the
-  new owner's, its badge swapping halfway. About 400 ms. Land becoming
-  co-owned (rule 11) fades the same way to its co-owners' look.
+- Land changing hands: land a claim took from others fades from the look
+  the map last showed (its owners' color and aging step then) to the new
+  owner's, its badge swapping halfway. About 400 ms. Land becoming co-owned
+  (rule 11) fades the same way to its co-owners' look. A claim that takes
+  some land and claims some free land does both in its one turn: the land
+  taken fades, the free land stamps in. Land I run again (mine already)
+  stamps in. Where the map cannot tell the look it showed (its history not
+  loaded yet), the land stamps in.
 - Points and rank: when my points change on screen (the standings strip, the
   leaderboard), the number counts up or down to the new value in about
   600 ms; a changed rank slides into place in about 300 ms, up when better,
   down when worse. The season recap counts my points up once when it opens.
   Points first known (loading, a new phone) and those in history just show.
-- Aging: land that reaches its next aging step (rule 30) fades to its lighter
-  fill, and the border between it and fresher land of the same owner draws
-  in. About 400 ms.
+- Aging: land that reached its next aging step (rule 30) since the map last
+  showed it fades to its lighter fill, and the border between it and fresher
+  land of the same owner draws in from one end to the other. About 400 ms.
+  All of it in view fades at once, not staggered and with no limit; a thin
+  strip fades with the land it draws with.
 - Run playback: a run's detail, once the camera has framed it and its track
   is loaded, plays the run once: a dot in the runner's color with a white
   ring moves along the track from start to end in about 2.5 s however long
   the run was, at an even speed, jumping the gap between parts (a pause, a
-  vehicle) instead of running along it. Each loop's land stamps in as the dot
-  closes it; land the run claimed and no longer holds stamps in its current
-  holder's look. At the end the dot stays as the end marker and a small
-  start marker shows where it began. A replay button (spoken label "Replay
-  run") plays it again; a tap on land still opens its story. Nothing plays
-  when the route is not available, while a run records, or on the run
-  summary right after recording (its land stamps in instead).
+  vehicle) instead of running along it; a run closed by hand then runs its
+  line back. Each loop's land stamps in as the dot closes it (the line
+  back's at its end), in the runner's look as the detail shows the run's
+  land, also where others hold it now (the detail does not set it apart
+  from the rest); land the run moved beside its loops (rule 33) stamps in
+  with its last loop. The run's outline grows loop by loop to its whole
+  land. At the end the dot stays as the end marker and a small start marker
+  shows where it began. A replay button (an icon, spoken label "Replay run")
+  plays it again; a tap on land still opens its story. Leaving the detail
+  ends it. Nothing plays when the route is not available, while a run
+  records, on the run summary right after recording (its land stamps in
+  instead) or on the web app's import summary; a run not synced yet plays
+  only its dot.
 - What moves is what the map has not shown yet, not what just arrived: each
   device remembers the last claim its map showed, as the open map does for
   land taken. When the map comes on screen or a sync brings claims, every
@@ -1011,10 +1024,19 @@ and aging. The map stays still otherwise. On both apps, moving the same way.
   from a background sync, Garmin or Polar on the server, another device or
   this one; then the mark moves on. A new device, a join and the first sync
   after them only set the mark: the world before never animates.
-- Only what is in view moves, at most the newest 50 claims, staggered by
-  150 ms, the newest last; the rest just shows and counts as shown. Motion never moves
-  the camera: the land taken notice still takes me to land lost, where it
-  shows still.
+- Each device also remembers the time its shown land was aged as of: land
+  that reached another step since then fades when the map comes on screen,
+  a sync brings land or the clock reaches a step; land claimed after that
+  time stamps in instead. A new device, a join and the first map of an app
+  that had no such mark yet only set it. A mark older than four aging steps
+  fades as one that old.
+- New land waits for what moves in it (at most 1.5 s), so its new look never
+  shows before the old one fades into it.
+- Only what is in view moves, at most the newest 50 claims (all land of one
+  claim moving together), staggered by 150 ms, the newest last; aging, all
+  of it in view at once. The rest just shows and counts as shown. Motion
+  never moves the camera: the land taken notice still takes me to land lost,
+  where it shows still.
 - What changes the past (a dispute, a deleted run, a landmark) is redrawn,
   not animated; so is history, whose outline already marks each claim.
   Land added by closing a loop by hand stamps in like a new claim.
@@ -1023,7 +1045,8 @@ and aging. The map stays still otherwise. On both apps, moving the same way.
   for motion.
 - Reduced motion (Android's "Remove animations", the browser's
   prefers-reduced-motion): changes show at once, run playback shows only the
-  start and end markers, numbers jump to their value. Motion is never the
+  start and end markers, without a replay button, numbers jump to their
+  value. Motion is never the
   only cue: everything it shows also shows still.
 - Battery: nothing moves while a run records; the map's live track and
   location dot stay as they are.

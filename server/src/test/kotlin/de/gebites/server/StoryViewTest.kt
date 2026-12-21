@@ -2,17 +2,26 @@ package de.gebites.server
 
 import de.gebites.core.GebitesJson
 import de.gebites.core.api.CloseRefusals
+import de.gebites.core.api.FreshDto
+import de.gebites.core.api.HistoryDto
 import de.gebites.core.api.HistoryFrameDto
 import de.gebites.core.api.JoinStatus
+import de.gebites.core.api.LandStoryDto
 import de.gebites.core.api.LandmarkProposal
 import de.gebites.core.api.PlayerEntryKind
+import de.gebites.core.api.PlayerViewDto
 import de.gebites.core.api.RegisterRequest
+import de.gebites.core.api.RunDetailDto
+import de.gebites.core.api.RunPlaybackDto
+import de.gebites.core.api.TakenDto
 import de.gebites.core.geo.LocalProjection
 import de.gebites.core.landmark.Landmarks
 import de.gebites.core.territory.World
+import kotlinx.serialization.KSerializer
 import org.junit.After
 import org.junit.Rule
 import org.junit.rules.TemporaryFolder
+import org.locationtech.jts.geom.Envelope
 import java.util.UUID
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -25,6 +34,7 @@ import kotlin.test.assertTrue
 
 private const val MINUTE = 60_000L
 private const val HOUR = 60 * MINUTE
+private const val DAY = 24 * HOUR
 
 /** The stories of the web app (land story, player view, run detail, history, graph), on the service. */
 class StoryViewTest {
@@ -118,6 +128,8 @@ class StoryViewTest {
         // A run closed by hand, far away
         val late = upload(lateStart(dx = 2_000.0))
         service.upload(ann, late)
+        // No loop of its own: nothing to play back until it is closed
+        assertEquals("no_run", assertFailsWith<ApiException> { service.playbackView(bob, late.id) }.code)
         service.closeRun(ann, late.id)
         val closed = assertNotNull(story(bob, 2_150.0, 150.0))
         assertTrue(closed.closedByHand)
@@ -214,6 +226,146 @@ class StoryViewTest {
         assertTrue(none.lands.isEmpty())
         val tag = service.freshView(ann, 2).tag
         assertTrue(service.freshView(ann, 2, setOf(tag)).notModified)
+    }
+
+    @Test
+    fun landTakenSinceTheMarkChangesHandsFromTheLookShown() {
+        val ann = player("Ann")
+        val bob = player("Bob", 1)
+        aTake(ann, bob)
+        val fresh = assertNotNull(service.freshView(ann, 1).body)
+        assertEquals(listOf(2L, 2L), fresh.lands.map { it.seq })
+        assertTrue(fresh.lands.all { it.owners == listOf(bob.id) })
+        // Bob's east half was nobody's: it stamps in; his west half was Ann's: it changes hands
+        val taken = fresh.lands.single { it.from.isNotEmpty() }
+        assertEquals(listOf(ann.id), taken.from)
+        assertEquals(100, taken.fromAgingPercent)
+        assertTrue(taken.fromBadges.all { it.size == 3 })
+        val (west, _, east, _) = taken.bounds
+        assertEquals(at(100.0, 0.0).first, west, 1e-5)
+        assertEquals(at(200.0, 0.0).first, east, 1e-5)
+        val free = fresh.lands.single { it.from.isEmpty() }
+        assertEquals(at(200.0, 0.0).first, free.bounds[0], 1e-5)
+        assertTrue(free.fromBadges.isEmpty())
+        // From the start nobody held any of it: all stamps
+        assertTrue(assertNotNull(service.freshView(ann, 0).body).lands.all { it.from.isEmpty() })
+    }
+
+    @Test
+    fun noLandHasAgedYet() {
+        val ann = player("Ann")
+        val bob = player("Bob", 1)
+        aTake(ann, bob)
+        val aged = assertNotNull(service.agedView(ann, 0).body)
+        assertEquals(now, aged.atMs)
+        assertTrue(aged.lands.isEmpty())
+        val tag = service.agedView(ann, 0).tag
+        assertTrue(service.agedView(ann, 0, setOf(tag)).notModified)
+    }
+
+    @Test
+    fun landThatSteppedDownSinceTheMarkFadesWithItsNewBorder() {
+        val ann = player("Ann")
+        service.upload(ann, upload(square()))
+        val first = now
+        now += 10 * DAY
+        // Overlapping Ann's first square a little: its land is fresher by 10 days
+        service.upload(ann, upload(square(190.0)))
+        now = first + 31 * DAY
+        val aged = assertNotNull(service.agedView(ann, first + 29 * DAY).body)
+        assertEquals(now, aged.atMs)
+        val land = aged.lands.single()
+        assertEquals(listOf(ann.id), land.owners)
+        assertEquals(100 to 75, land.fromPercent to land.toPercent)
+        // The first square up to the second: 190 m wide
+        val (west, _, east, _) = land.bounds
+        assertEquals(at(0.0, 0.0).first, west, 1e-5)
+        assertEquals(at(190.0, 0.0).first, east, 1e-5)
+        // The border to the fresher square: one line along its west side, 200 m north
+        val edge = land.edge.single()
+        assertTrue(edge.all { kotlin.math.abs(it[0] - east) < 1e-5 })
+        assertEquals(at(0.0, 200.0).second - at(0.0, 0.0).second, edge.maxOf { it[1] } - edge.minOf { it[1] }, 2e-5)
+        // Shown as of now: nothing fades
+        assertTrue(assertNotNull(service.agedView(ann, now).body).lands.isEmpty())
+        // Only what is in view: a box elsewhere has none, under a tag of its own
+        val (lon, lat) = at(5_000.0, 5_000.0)
+        val elsewhere = Envelope(lon, lon + 0.01, lat, lat + 0.01)
+        assertTrue(assertNotNull(service.agedView(ann, first + 29 * DAY, bounds = elsewhere).body).lands.isEmpty())
+        val inView = Envelope(at(0.0, 0.0).first, at(50.0, 0.0).first, at(0.0, 0.0).second, at(0.0, 50.0).second)
+        assertEquals(1, assertNotNull(service.agedView(ann, first + 29 * DAY, bounds = inView).body).lands.size)
+        val tag = service.agedView(ann, first + 29 * DAY).tag
+        assertFalse(service.agedView(ann, first + 29 * DAY, setOf(tag), bounds = inView).notModified)
+    }
+
+    @Test
+    fun agedLandIsAskedAsOfTheMapViewsTime() {
+        val ann = player("Ann")
+        service.upload(ann, upload(square()))
+        val first = now
+        now += 10 * DAY
+        service.upload(ann, upload(square(190.0)))
+        now = first + 31 * DAY
+        // The map view was aged as of before the first square stepped down (30 days): nothing fades yet
+        val viewAt = first + 29 * DAY
+        val before = assertNotNull(service.agedView(ann, first + 28 * DAY, at = viewAt).body)
+        assertEquals(viewAt, before.atMs)
+        assertTrue(before.lands.isEmpty())
+        // Never later than now
+        val after = assertNotNull(service.agedView(ann, first + 28 * DAY, at = now + DAY).body)
+        assertEquals(now, after.atMs)
+        assertEquals(1, after.lands.size)
+        assertEquals(now, assertNotNull(service.mapView(ann).second).atMs)
+    }
+
+    @Test
+    fun aRunPlaysBackLoopByLoop() {
+        val ann = player("Ann")
+        val bob = player("Bob", 1)
+        val (a, _) = aTake(ann, bob)
+        val playback = assertNotNull(service.playbackView(bob, a).body)
+        val loop = playback.loops.single()
+        // The square closes near its end
+        assertTrue(loop.index in square().size - 10 until square().size, "${loop.index}")
+        // Its land as one shape, stamped in the runner's look: not split by who holds it now
+        assertEquals(1, loop.land.size)
+        assertTrue(loop.lands.isEmpty())
+        val tag = service.playbackView(bob, a).tag
+        assertTrue(service.playbackView(bob, a, setOf(tag)).notModified)
+        // A run closed by hand: the line back closes its loop at its end
+        val late = upload(lateStart(dx = 2_000.0))
+        service.upload(ann, late)
+        // No loop of its own: nothing to play back until it is closed
+        assertEquals("no_run", assertFailsWith<ApiException> { service.playbackView(bob, late.id) }.code)
+        service.closeRun(ann, late.id)
+        val closed = assertNotNull(service.playbackView(bob, late.id).body)
+        assertEquals(listOf(late.points.size), closed.loops.map { it.index })
+        assertTrue(
+            closed.loops
+                .single()
+                .land
+                .isNotEmpty(),
+        )
+        // Unknown and deleted runs have none
+        assertEquals("no_run", assertFailsWith<ApiException> { service.playbackView(ann, "nope") }.code)
+        service.deleteRun(ann, late.id)
+        val gone = assertFailsWith<ApiException> { service.playbackView(ann, late.id) }
+        assertEquals(404, gone.status)
+        assertEquals("no_run", gone.code)
+    }
+
+    @Test
+    fun anOldMarkFadesAsOneOfFourStepsBack() {
+        val ann = player("Ann")
+        service.upload(ann, upload(square()))
+        val first = now
+        now = first + 200 * DAY
+        val old = assertNotNull(service.agedView(ann, first).body).lands.single()
+        // Four steps back it was at 50 %
+        assertEquals(50 to 10, old.fromPercent to old.toPercent)
+        // Marks that old share a tag
+        val tag = service.agedView(ann, first).tag
+        assertTrue(service.agedView(ann, first - 30 * DAY, setOf(tag)).notModified)
+        assertFalse(service.agedView(ann, now - 100 * DAY, setOf(tag)).notModified)
     }
 
     @Test

@@ -5,6 +5,8 @@ import de.gebites.core.PlayerPalette
 import de.gebites.core.RunDeletion
 import de.gebites.core.RunInfo
 import de.gebites.core.TrackPoint
+import de.gebites.core.api.AgedDto
+import de.gebites.core.api.AgedLandDto
 import de.gebites.core.api.AgingStepDto
 import de.gebites.core.api.ApiLimits
 import de.gebites.core.api.AskJoinDto
@@ -43,6 +45,7 @@ import de.gebites.core.api.MyUnclaimedRunDto
 import de.gebites.core.api.MyViewDto
 import de.gebites.core.api.PairRequest
 import de.gebites.core.api.PairingCodeDto
+import de.gebites.core.api.PlaybackLoopDto
 import de.gebites.core.api.PlayerAreaDto
 import de.gebites.core.api.PlayerDto
 import de.gebites.core.api.PlayerViewDto
@@ -50,6 +53,7 @@ import de.gebites.core.api.RecapDto
 import de.gebites.core.api.RegisterRequest
 import de.gebites.core.api.RegisterResponse
 import de.gebites.core.api.RunDetailDto
+import de.gebites.core.api.RunPlaybackDto
 import de.gebites.core.api.RunTrackDto
 import de.gebites.core.api.RunUpload
 import de.gebites.core.api.StandingDto
@@ -94,30 +98,38 @@ import de.gebites.core.score.seasonGraph
 import de.gebites.core.story.AgingStep
 import de.gebites.core.story.ClaimState
 import de.gebites.core.story.MonthStart
+import de.gebites.core.story.PlaybackLand
 import de.gebites.core.story.RunStory
 import de.gebites.core.story.agingLand
 import de.gebites.core.story.boundsOf
+import de.gebites.core.story.countedClaimsOf
 import de.gebites.core.story.disputeClosesAt
 import de.gebites.core.story.disputedPartners
 import de.gebites.core.story.historyStandings
 import de.gebites.core.story.landStoryOf
 import de.gebites.core.story.monthStart
 import de.gebites.core.story.nextAgingStep
+import de.gebites.core.story.playbackLandsOf
 import de.gebites.core.story.playerStoryOf
 import de.gebites.core.story.runLandOf
 import de.gebites.core.story.runStoryOf
 import de.gebites.core.story.seasonRecap
 import de.gebites.core.story.takenLandOf
+import de.gebites.core.territory.AGED_BACK_MS
 import de.gebites.core.territory.CheckpointPolicy
 import de.gebites.core.territory.ClaimEffect
 import de.gebites.core.territory.LandmarkHolder
 import de.gebites.core.territory.MAX_STAMPS
 import de.gebites.core.territory.OwnerSet
 import de.gebites.core.territory.World
+import de.gebites.core.territory.agedLandOf
+import de.gebites.core.territory.agedSinceOf
+import de.gebites.core.territory.freshBefore
 import de.gebites.core.territory.freshLandOf
 import de.gebites.core.validSegmentStarts
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.builtins.serializer
+import org.locationtech.jts.geom.Envelope
 import org.slf4j.LoggerFactory
 import java.io.IOException
 import java.net.InetAddress
@@ -287,6 +299,17 @@ class GameService(
     private val runFacts =
         object : LinkedHashMap<String, RunFacts>(RUN_FACTS_CACHE, 0.75f, true) {
             override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, RunFacts>) = size > RUN_FACTS_CACHE
+        }
+
+    /**
+     * The loops of runs' playback ([playbackLandsOf]), by run id, the log's newest claim and the seqs of the run's
+     * counted claims (a run's track never changes; a closing by hand, a claim that stops counting or any new claim
+     * changes the key; a full story replay empties it), the [PLAYBACK_CACHE] used last.
+     */
+    private val playbackLands =
+        object : LinkedHashMap<String, List<PlaybackLand>>(PLAYBACK_CACHE, 0.75f, true) {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, List<PlaybackLand>>) =
+                size > PLAYBACK_CACHE
         }
 
     /** Match tracks of recent claims by run id, so matching rarely reads tracks from the database. */
@@ -1435,6 +1458,7 @@ class GameService(
                 val view =
                     MapViewDto(
                         lastSeq = claims.lastOrNull()?.seq ?: 0,
+                        atMs = now,
                         lands = landsOf(world, now),
                         badges = badgesOf(world),
                         holders = holdersOf(world),
@@ -1754,6 +1778,47 @@ class GameService(
     )
 
     /**
+     * `GET /view/runs/{id}/playback` for [viewer]: what the playback of run [runId] stamps in, loop by loop
+     * ([playbackLandsOf], Look > Motion), any player's run: each loop's land as one shape, which stamps in in the
+     * runner's look ([PlaybackLoopDto.lands] stays empty). 404 `no_run` for an unknown run, a deleted one and one
+     * without a claim that counts, `no_track` when its points are gone. The replay runs outside the lock.
+     */
+    fun playbackView(
+        viewer: PlayerRow,
+        runId: String,
+        known: Set<String> = emptySet(),
+    ): TaggedView<RunPlaybackDto> {
+        val (tag, run) =
+            lock.withLock {
+                val ref = store.findRunRef(runId)
+                if (ref == null || ref.deletedAtMs != null) throw ApiException(404, "no_run", "No such run")
+                val tag = viewTag("playback:$runId", viewer, 0)
+                if (tag in known) return TaggedView.notModified(tag)
+                tag to checkNotNull(store.findRun(runId)) { "run $runId without a row" }
+            }
+        val state = storyState()
+        val counted = countedClaimsOf(runId, state)
+        // The loops depend on the run's track, its claims (a closing by hand adds one) and the land joint claims moved
+        // beside it (rule 33), which a later claim can change: the log's newest claim is part of the key, and a full
+        // replay (a link event) empties the cache
+        val newest = state.claims.lastOrNull()?.seq ?: 0
+        val key = "$runId:$newest:" + counted.joinToString(",") { "${it.seq}${if (it.closing) "c" else ""}" }
+        val cached = synchronized(playbackLands) { playbackLands[key] }
+        val points = if (cached == null) GebitesJson.decodeFromString(pointsSerializer, run.trackJson) else null
+        if (counted.isEmpty()) throw ApiException(404, "no_run", "No such run")
+        if (points != null && points.isEmpty()) throw ApiException(404, "no_track", "No playback for this run")
+        val lands =
+            cached ?: playbackLandsOf(
+                points = checkNotNull(points),
+                segmentStarts = run.segmentStarts,
+                closed = counted.any { it.closing },
+                runLand = runLandOf(counted, state.history),
+            ).also { synchronized(playbackLands) { playbackLands[key] = it } }
+        val loops = lands.map { PlaybackLoopDto(index = it.index, land = polygonsOf(it.land)) }
+        return TaggedView(tag, RunPlaybackDto(loops))
+    }
+
+    /**
      * "Close the loop" on a run of [facts] at [nowMs], as the phone offers it and [closeRun] decides: within the window
      * of deleting the run, with a line back that adds at least [LoopTracker.MIN_AREA_M2].
      */
@@ -2015,31 +2080,85 @@ class GameService(
     }
 
     /**
-     * `GET /view/fresh` for [player]: the land of the claims after [since] as it survives now ([freshLandOf]), the
-     * newest [MAX_STAMPS], so the web app's map can stamp in what it has not shown yet (Look > Motion).
+     * `GET /view/fresh` for [player]: the land of the claims after [since] as it survives now ([freshLandOf]), of the
+     * newest [MAX_STAMPS] claims, so the web app's map can stamp in what it has not shown yet or let it change hands
+     * from the look it showed after [since] (Look > Motion). Read from the replayed log outside the lock, as
+     * [takenView].
      */
     fun freshView(
         player: PlayerRow,
         since: Long,
         known: Set<String> = emptySet(),
-    ): TaggedView<FreshDto> =
-        lock.withLock {
-            val now = clock()
-            // Land's age changes with the clock, without any call
-            val tag = viewTag("fresh:$since", player, agingOf(world.territory, now))
-            if (tag in known) return TaggedView.notModified(tag)
-            val lands =
-                freshLandOf(world.territory, since, now, MAX_STAMPS).map {
-                    FreshLandDto(
-                        seq = it.seq,
-                        owners = it.owners.ids,
-                        polygons = polygonsOf(it.land),
-                        agingPercent = it.agingPercent,
-                        bounds = boundsOf(listOf(it.land)).orEmpty(),
-                    )
-                }
-            TaggedView(tag, FreshDto(lastSeq = claims.lastOrNull()?.seq ?: 0, lands = lands))
-        }
+    ): TaggedView<FreshDto> {
+        val (now, tag) =
+            lock.withLock {
+                val now = clock()
+                // Land's age changes with the clock, without any call
+                val tag = viewTag("fresh:$since", player, agingOf(world.territory, now))
+                if (tag in known) return TaggedView.notModified(tag)
+                now to tag
+            }
+        val state = storyState()
+        val before = freshBefore(state.history, state.territory, since)
+        val lands =
+            freshLandOf(state.territory, since, now, MAX_STAMPS, before).map {
+                FreshLandDto(
+                    seq = it.seq,
+                    owners = it.owners.ids,
+                    polygons = polygonsOf(it.land),
+                    agingPercent = it.agingPercent,
+                    bounds = boundsOf(listOf(it.land)).orEmpty(),
+                    from = it.from?.ids.orEmpty(),
+                    fromAgingPercent = it.fromAgingPercent,
+                    fromBadges = it.fromBadges.map { b -> listOf(b.lon, b.lat, b.areaM2) },
+                )
+            }
+        return TaggedView(tag, FreshDto(lastSeq = state.claims.lastOrNull()?.seq ?: 0, lands = lands))
+    }
+
+    /**
+     * `GET /view/aged` for [player]: the land that reached another aging step (rule 30) after [sinceMs] as of [at]
+     * (the time a map view was aged as of, [MapViewDto.atMs]; now without it, never later than now) ([agedLandOf]; a
+     * mark older than [AGED_BACK_MS] fades as one that old), with the border to fresher land of the same owners that
+     * draws in, so the web app's map can fade it to its lighter fill (Look > Motion). With [bounds] only the land
+     * whose envelope meets them (the part of the map in view). The land is taken under the lock and faded outside it,
+     * as [takenView].
+     */
+    fun agedView(
+        player: PlayerRow,
+        sinceMs: Long,
+        known: Set<String> = emptySet(),
+        at: Long? = null,
+        bounds: Envelope? = null,
+    ): TaggedView<AgedDto> {
+        val (now, tag, pieces) =
+            lock.withLock {
+                val now = at?.coerceAtMost(clock()) ?: clock()
+                val box = bounds?.let { "${it.minX},${it.minY},${it.maxX},${it.maxY}" }.orEmpty()
+                // Land's age changes with the clock, without any call
+                val tag = viewTag("aged:${agedSinceOf(sinceMs, now)}:$box", player, agingOf(world.territory, now))
+                if (tag in known) return TaggedView.notModified(tag)
+                Triple(now, tag, ArrayList(world.territory.pieces))
+            }
+        val lands =
+            agedLandOf(pieces, sinceMs, now, bounds).map { aged ->
+                AgedLandDto(
+                    owners = aged.owners.ids,
+                    polygons = polygonsOf(aged.land),
+                    edge =
+                        (0 until aged.edge.numGeometries).map { n ->
+                            aged.edge
+                                .getGeometryN(n)
+                                .coordinates
+                                .map { listOf(round6(it.x), round6(it.y)) }
+                        },
+                    fromPercent = aged.fromPercent,
+                    toPercent = aged.toPercent,
+                    bounds = boundsOf(listOf(aged.land)).orEmpty(),
+                )
+            }
+        return TaggedView(tag, AgedDto(atMs = now, lands = lands))
+    }
 
     /**
      * `GET /view/month-start` for [player]: the new month's card while last month is provisional ([monthStart]); 404
@@ -2112,9 +2231,10 @@ class GameService(
                 }
             if (inputs == null) return current!!.second
             val (key, logged, events, marks) = inputs
-            story = null
             frames.clear()
             frameChars = 0
+            story = null
+            synchronized(playbackLands) { playbackLands.clear() }
             val replayed = World.replay(logged, events, STORY_CHECKPOINTS, marks)
             val state = ClaimState.of(replayed, logged, events, marks.mapTo(HashSet()) { it.id }, 0)
             story = key to state
@@ -2443,6 +2563,9 @@ class GameService(
          * The live world keeps none.
          */
         private val STORY_CHECKPOINTS = CheckpointPolicy(every = 16, maxCount = 64, maxCoords = 150_000)
+
+        /** How many runs' playback loops ([playbackLands]) stay in memory. */
+        private const val PLAYBACK_CACHE = 32
 
         /** How many match tracks stay in memory. */
         private const val TRACK_CACHE = 64

@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A circle winding back to its start around a small play triangle: play again -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M4,12A8,8 0 1,0 6.34,6.34M2,9.5L4,12L6.5,10"
+        android:strokeWidth="2.4"
+        android:strokeColor="#FF1B2440"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <path
+        android:fillColor="#FF1B2440"
+        android:pathData="M10.5,9L15,12L10.5,15Z"
+        android:strokeWidth="1.6"
+        android:strokeColor="#FF1B2440"
+        android:strokeLineJoin="round" />
+</vector>

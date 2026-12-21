@@ -8,6 +8,7 @@ import de.gebites.core.api.LandStoryDto
 import de.gebites.core.api.MapViewDto
 import de.gebites.core.api.MyViewDto
 import de.gebites.core.api.RegisterRequest
+import de.gebites.core.api.RunPlaybackDto
 import de.gebites.core.api.VersionDto
 import de.gebites.core.geo.LocalProjection
 import io.ktor.server.cio.CIO
@@ -142,6 +143,8 @@ class WebHttpTest {
                 "/api/v1/view/recap?season=2026-11",
                 "/api/v1/view/taken?since=0",
                 "/api/v1/view/fresh?since=0",
+                "/api/v1/view/aged?since=0",
+                "/api/v1/view/aged?since=0&bbox=13.39,52.49,13.41,52.51",
             )
         for (path in paths) {
             assertEquals(401, call(port, path).status, path)
@@ -172,6 +175,20 @@ class WebHttpTest {
         assertEquals(400, call(port, "/api/v1/view/taken?since=-1", ann.token).status)
         assertEquals(400, call(port, "/api/v1/view/fresh", ann.token).status)
         assertEquals(400, call(port, "/api/v1/view/fresh?since=-1", ann.token).status)
+        assertEquals(400, call(port, "/api/v1/view/aged", ann.token).status)
+        assertEquals(400, call(port, "/api/v1/view/aged?since=-1", ann.token).status)
+        assertEquals(400, call(port, "/api/v1/view/aged?since=0&at=x", ann.token).status)
+        for (bbox in listOf("1,2,3", "1,2,3,x", "13.41,52.49,13.39,52.51", "1,2,3,4,5", "NaN,1,2,3")) {
+            assertEquals(400, call(port, "/api/v1/view/aged?since=0&bbox=$bbox", ann.token).status, bbox)
+        }
+        assertEquals(401, call(port, "/api/v1/view/runs/${run.id}/playback").status)
+        val playback = call(port, "/api/v1/view/runs/${run.id}/playback", ann.token)
+        assertEquals(200, playback.status)
+        assertNotNull(playback.header("ETag"))
+        assertEquals(1, GebitesJson.decodeFromString(RunPlaybackDto.serializer(), playback.body).loops.size)
+        val noRun = call(port, "/api/v1/view/runs/nothing/playback", ann.token)
+        assertEquals(404, noRun.status)
+        assertEquals("no_run", GebitesJson.decodeFromString(ErrorDto.serializer(), noRun.body).code)
         assertEquals(400, call(port, "/api/v1/view/standings/graph?season=soon", ann.token).status)
         // No recap of a month not final, no new month's card once last month is
         assertEquals(404, call(port, "/api/v1/view/recap?season=2026-12", ann.token).status)

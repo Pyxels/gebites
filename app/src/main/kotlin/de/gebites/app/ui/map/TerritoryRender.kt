@@ -11,7 +11,9 @@ import de.gebites.core.territory.WorldHistory
  * The territory ready for the map: GeoJSON of the land and the badges, and the owner groups (solo and co-owners)
  * whose badge and stripe images it uses; [territory] is the land it was made from (live or at a time in history), its
  * land aged as of [agedAtMs] (rule 30: the pieces and their lighter fills). [fromClaims]: made from a claim log that
- * held claims (an empty log's render says nothing yet about my land when claims are on their way).
+ * held claims (an empty log's render says nothing yet about my land when claims are on their way). [history] is the
+ * past of the live land ([WorldHistory.EMPTY] in history and before the log is loaded): motion reads the land as the map
+ * last showed it from it (Look > Motion).
  */
 @Immutable
 class TerritoryRender(
@@ -23,6 +25,7 @@ class TerritoryRender(
     val territory: Territory = NO_LAND,
     val agedAtMs: Long = 0,
     val fromClaims: Boolean = false,
+    val history: WorldHistory = WorldHistory.EMPTY,
 ) {
     companion object {
         val EMPTY = TerritoryRender(EMPTY_COLLECTION, EMPTY_COLLECTION, emptyList(), 0.0, -1)
@@ -38,6 +41,7 @@ class TerritoryRender(
             agedAtMs: Long,
             memo: MapLandsMemo = MapLandsMemo(),
             fromClaims: Boolean = false,
+            history: WorldHistory = WorldHistory.EMPTY,
         ): TerritoryRender {
             val groups = territory.byOwner.keys.associateWith(owners::resolveGroup)
             val group = { set: OwnerSet -> groups[set] ?: owners.resolveGroup(set) }
@@ -50,6 +54,7 @@ class TerritoryRender(
                 territory = territory,
                 agedAtMs = agedAtMs,
                 fromClaims = fromClaims,
+                history = history,
             )
         }
     }

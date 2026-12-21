@@ -76,6 +76,8 @@ fun GebitesRoot(
     agingFocus: AgingFocus? = null,
     /** The newest claim the map showed (Look > Motion): the land of claims after it stamps in. */
     stampSeen: Long? = null,
+    /** When the map last showed the aging steps of its land (Look > Motion): land that stepped down since fades. */
+    agingSeen: Long? = null,
 ) {
     val run = ui.recording as? RecordingState.Recording
     val nav = actions.nav
@@ -114,6 +116,8 @@ fun GebitesRoot(
     val landmarksList = rememberSaveable(ui.landmarksOpen, saver = LazyListState.Saver) { LazyListState() }
     // Taps on "X took land from you": each one frames the land lost
     var showLost by remember { mutableIntStateOf(0) }
+    // Replay run on a run's detail (Look > Motion): the map plays the run again each time it goes up
+    var playbackKey by remember { mutableIntStateOf(0) }
     val opaque =
         screen == Screen.Leaderboard || screen == Screen.FirstStart || screen == Screen.Import ||
             screen == Screen.MyRuns || screen == Screen.Settings || screen == Screen.Devices ||
@@ -175,6 +179,7 @@ fun GebitesRoot(
             proposal?.frame,
             proposalCardSpace,
             agingFocus,
+            playbackKey,
         ) {
             val myColorIndex = ui.identity?.colorIndex ?: 0
             when (screen) {
@@ -216,6 +221,9 @@ fun GebitesRoot(
                         focusId = screen.detail.runId,
                         focusBottom = detailCardSpace,
                         closeLine = closeConfirm?.line ?: screen.detail.closeLine,
+                        // Not while a run records
+                        playback = run == null,
+                        playbackKey = playbackKey,
                     )
                 }
 
@@ -231,6 +239,8 @@ fun GebitesRoot(
                         focusId = other.runId,
                         focusBottom = detailCardSpace,
                         playerTrack = other.trackUi,
+                        playback = run == null,
+                        playbackKey = playbackKey,
                     )
                 }
 
@@ -367,6 +377,8 @@ fun GebitesRoot(
             cardSpace = detailCardSpace ?: summaryCardSpace,
             stampSeen = stampSeen,
             onStampMark = app.onStampMark,
+            agingSeen = agingSeen,
+            onAgingMark = app.onAgingMark,
         )
         // The screens only, so a feedback picture has them over the map's own picture; recorded while the mode is on
         Box(Modifier.fillMaxSize().then(if (feedbackOn) Modifier.captured(layer) else Modifier)) {
@@ -450,6 +462,7 @@ fun GebitesRoot(
                             onAskJoin = join.onAskJoin,
                             onDelete = actions.delete.onDelete,
                             onCardSpace = { detailCardSpace = it },
+                            onReplay = { playbackKey++ },
                         )
                     }
                 } else if (screen is Screen.RunDetail) {
@@ -463,6 +476,7 @@ fun GebitesRoot(
                             onAskJoin = join.onAskJoin,
                             onClose = actions.close.onRequest,
                             onCardSpace = { detailCardSpace = it },
+                            onReplay = { playbackKey++ },
                         )
                     }
                 } else if (screen == Screen.MyRuns) {

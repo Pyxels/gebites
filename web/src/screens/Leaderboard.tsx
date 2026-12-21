@@ -22,7 +22,7 @@ import type { Owners } from "../owners";
 import { didNotScore, foldedMine, provisionalNote } from "../recap";
 import type { BreakdownDto, StandingDto, StandingsDto, StandingsGraphDto } from "../types";
 import { useView } from "../view";
-import { countedRow, rowTenths, useCounted } from "../count";
+import { countedRow, rowMoves, rowTenths, useCounted } from "../count";
 import { StandingsGraph } from "./StandingsGraph";
 
 /** How far back the past months are looked for at most. */
@@ -118,7 +118,7 @@ export function Leaderboard({
         </div>
         <SeasonGraph version={current} owners={owners} />
         {current ? (
-          <Rows standings={current} owners={owners} onOpen={onOpenPlayer} />
+          <Rows standings={current} owners={owners} onOpen={onOpenPlayer} live />
         ) : (
           <p class="secondary">Loading…</p>
         )}
@@ -237,10 +237,13 @@ function Rows({
   standings,
   owners,
   onOpen,
+  live = false,
 }: {
   standings: StandingsDto;
   owners: Owners;
   onOpen?: (playerId: string) => void;
+  /** The current season's: my points count and ranks slide (Look > Motion); past seasons just show. */
+  live?: boolean;
 }) {
   // My row starts folded open, the others folded; a tap anywhere on a row but its name folds it open to show where its
   // points come from: the fold button after the points is the row's one fold control, its tap area (and focus ring)
@@ -271,13 +274,13 @@ function Rows({
         const open = unfolded.has(r.playerId);
         const points = (
           <span class="standing-points" style={{ minWidth: pointsWidth }} aria-label={`${formatRowPoints(r)} points`}>
-            <CountedPoints row={r} counts={owner.isMe} />
+            <CountedPoints row={r} counts={rowMoves(owner.isMe, live).counts} />
           </span>
         );
         return (
           <li key={r.playerId} class={`standing-item${r.breakdown ? " standing-foldable" : ""}`}>
             <span class={`standing-row${owner.isMe ? " standing-me" : ""}`}>
-              <RankCircle rank={rankText(r)} owner={owner} slides />
+              <RankCircle rank={rankText(r)} owner={owner} slides={rowMoves(owner.isMe, live).slides} />
               <span class="grow">
                 {onOpen ? (
                   <button

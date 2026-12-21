@@ -153,6 +153,7 @@ class MainActivity : ComponentActivity() {
                 val feedbackWaiting by feedback.waiting.collectAsStateWithLifecycle()
                 val agingFocus by vm.recap.agingFocus.collectAsStateWithLifecycle()
                 val stampSeen by vm.stampSeen.collectAsStateWithLifecycle()
+                val agingSeen by vm.agingSeen.collectAsStateWithLifecycle()
                 val actions = remember { rootActions(vm, systemActions()) }
                 GebitesRoot(
                     ui = ui,
@@ -177,6 +178,7 @@ class MainActivity : ComponentActivity() {
                         ),
                     agingFocus = agingFocus,
                     stampSeen = stampSeen,
+                    agingSeen = agingSeen,
                 )
                 FeedbackSheet(feedbackUi, feedbackActions)
                 val backgroundNotice by vm.messages.backgroundNotice.collectAsStateWithLifecycle()

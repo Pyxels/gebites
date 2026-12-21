@@ -1,7 +1,6 @@
 package de.gebites.app.ui.map
 
 import android.Manifest
-import android.animation.ValueAnimator
 import android.content.Context
 import android.content.pm.PackageManager
 import android.graphics.PointF
@@ -26,7 +25,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -48,12 +46,7 @@ import de.gebites.app.ui.argbToHex
 import de.gebites.core.PlayerPalette
 import de.gebites.core.TrackPoint
 import de.gebites.core.geo.Geo
-import de.gebites.core.territory.MAX_STAMPS
-import de.gebites.core.territory.freshLandOf
-import de.gebites.core.territory.newestPieceSeq
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.withContext
 import org.locationtech.jts.geom.Envelope
 import org.locationtech.jts.geom.MultiPolygon
 import org.maplibre.android.camera.CameraPosition
@@ -204,6 +197,13 @@ data class BoardMapState(
      * Motion).
      */
     val stamps: Boolean = false,
+    /**
+     * In a run's detail: the run plays back (Look > Motion) once the camera framed it with its track. Never while
+     * recording.
+     */
+    val playback: Boolean = false,
+    /** Raised to play the run of [playback] again (Replay run). */
+    val playbackKey: Int = 0,
 ) {
     val recording: Boolean get() = mode == MapMode.Recording
 
@@ -250,6 +250,10 @@ fun BoardMap(
     stampSeen: Long? = null,
     /** The map showed the claims up to a seq: stamped in, or out of view. */
     onStampMark: (Long) -> Unit = {},
+    /** When the map last showed the land's aging steps (Look > Motion); null: never. */
+    agingSeen: Long? = null,
+    /** The map showed the land's aging steps as of a time: faded, or out of view. */
+    onAgingMark: (Long) -> Unit = {},
 ) {
     val context = LocalContext.current
     val density = LocalDensity.current
@@ -453,62 +457,16 @@ fun BoardMap(
         }
         source.setGeoJson(EMPTY_COLLECTION)
     }
-    // Land not shown yet stamps in (Look > Motion) while the map shows with nothing over it, the app is on screen and
-    // the home camera is placed: the newest few claims in view, one after another. The mark moves on at once, land out
-    // of view counting as shown; with no mark yet (a new phone, a join) the land only sets it. New land cuts a running
-    // stamp short
-    val currentStampSeen by rememberUpdatedState(stampSeen)
-    val currentOnStampMark by rememberUpdatedState(onStampMark)
-    // The mark this map set last: the saved one follows it a moment later, and a new render meanwhile must not stamp
-    // the same land again
-    var marked by remember { mutableStateOf<Long?>(null) }
+    // Motion (Look > Motion) while the map shows with nothing over it, the app is on screen and the home camera is
+    // placed: land not shown yet stamps in or changes hands, land that reached its next aging step fades
     val resumed by lifecycle.currentStateFlow.collectAsState()
     val stampable =
         state.stamps && !state.historic && !state.recording && (state.mode != MapMode.Home || placed) &&
             resumed.isAtLeast(Lifecycle.State.RESUMED)
-    LaunchedEffect(style, map, state.territory, stampable) {
-        val s = style ?: return@LaunchedEffect
-        val m = map ?: return@LaunchedEffect
-        val render = state.territory
-        if (!stampable || !render.fromClaims) return@LaunchedEffect
-        // No saved mark (a new phone, a join) wins over this map's: it was reset
-        val seen = currentStampSeen?.let { marked ?: it }
-        val step = stampStep(seen, newestPieceSeq(render.territory))
-        if (step is StampStep.Mark) {
-            marked = step.seq
-            currentOnStampMark(step.seq)
-        }
-        if (step !is StampStep.Stamp) return@LaunchedEffect
-        val fresh =
-            withContext(Dispatchers.Default) {
-                freshLandOf(render.territory, step.since, render.agedAtMs, MAX_STAMPS)
-            }
-        marked = step.upTo
-        currentOnStampMark(step.upTo)
-        if (!ValueAnimator.areAnimatorsEnabled()) return@LaunchedEffect
-        val view = m.projection.visibleRegion.latLngBounds
-        // Half a pixel: finer detail does not show, and the shapes are rebuilt every frame
-        val tolerance = (view.latitudeNorth - view.latitudeSouth) / mapView.height.coerceAtLeast(1) / 2
-        val groups = render.owners.associateBy { it.key }
-        val shapes =
-            withContext(Dispatchers.Default) {
-                stampsInView(fresh, view.longitudeWest, view.latitudeSouth, view.longitudeEast, view.latitudeNorth)
-                    .mapNotNull { land -> groups[land.owners.key]?.let { stampShapeOf(land, it, tolerance) } }
-            }
-        val source = s.getSourceAs<GeoJsonSource>("stamp") ?: return@LaunchedEffect
-        if (shapes.isEmpty()) return@LaunchedEffect
-        val total = stampsMs(shapes.size)
-        try {
-            val start = withFrameMillis { it }
-            while (true) {
-                val elapsed = withFrameMillis { it } - start
-                if (elapsed >= total) break
-                source.setGeoJson(stampFeatures(shapes, elapsed))
-            }
-        } finally {
-            source.setGeoJson(EMPTY_COLLECTION)
-        }
-    }
+    // A new render's land waits for both to draw the old look over it (Look > Motion)
+    val motionGate = remember { MotionGate(STAMP_PART, AGING_PART) }
+    StampEffect(map, style, mapView, state.territory, stampable, stampSeen, onStampMark, motionGate)
+    AgingEffect(map, style, mapView, state.territory, stampable, agingSeen, onAgingMark, motionGate)
     // My own lines and land in my colours
     LaunchedEffect(style, state.myColorIndex) {
         val s = style ?: return@LaunchedEffect
@@ -552,8 +510,8 @@ fun BoardMap(
             )?.setProperties(PropertyFactory.lineOpacity(opacityOf(dimmed, highlight, 1f, LAND_DIMMED_OPACITY)))
     }
     // Badge and stripe images first (named by look, so only new looks are drawn; land without its image is
-    // invisible), then the land and the badges. Images no longer used go one update later, when the map draws the
-    // new ones.
+    // invisible), then the land and the badges, once motion drew the look the map showed before over it ([MotionGate]).
+    // Images no longer used go one update later, when the map draws the new ones.
     val images = remember(style) { HashSet<String>() }
     val unused = remember(style) { HashSet<String>() }
     LaunchedEffect(style, state.territory.version) {
@@ -570,6 +528,8 @@ fun BoardMap(
                 if (images.add(stripes)) s.addImage(stripes, StripePatterns.render(context, group))
             }
         }
+        motionGate.await(territory.version)
+        if (!s.live) return@LaunchedEffect
         s.getSourceAs<GeoJsonSource>("territory")?.setGeoJson(territory.landJson)
         s.getSourceAs<GeoJsonSource>("badges")?.setGeoJson(territory.badgesJson)
         for (name in unused - wanted) {
@@ -735,6 +695,8 @@ fun BoardMap(
     // The card's room when the track came, and its first new room after that (measured after the track's numbers)
     val bottomAtTrack = remember(state.focusId, trackRunId) { state.focusBottom }
     var bottomAfterTrack by remember(state.focusId, trackRunId) { mutableStateOf<Dp?>(null) }
+    // The run the detail's camera framed, with its track; anew for another run or after leaving the detail
+    var framedRun by remember(state.focusId, state.mode) { mutableStateOf<String?>(null) }
     LaunchedEffect(state.focusId, trackRunId, state.focusBottom) {
         val bottom = state.focusBottom
         if (trackRunId != null && bottomAfterTrack == null && bottom != null && bottom != bottomAtTrack) {
@@ -759,7 +721,24 @@ fun BoardMap(
             bottom = bottom + 16.dp,
             extra = corners,
         )?.let(m::moveCamera)
+        if (detailTrack.isNotEmpty()) framedRun = state.focusId
     }
+    // A run's detail plays the run once the camera framed it with its track, again for each replay
+    val ownTrack = state.track.isNotEmpty()
+    PlaybackEffect(
+        map = map,
+        style = style,
+        playing = state.playback && state.mode == MapMode.Detail && !state.recording,
+        playbackKey = state.playbackKey,
+        framedRun = framedRun,
+        runId = state.focusId,
+        points = detailTrack,
+        segmentStarts = if (ownTrack) state.trackSegmentStarts else state.playerTrack?.segmentStarts.orEmpty(),
+        closeLine = if (ownTrack) state.closeLine else state.playerTrack?.closeLine.orEmpty(),
+        colorIndex = state.focusColorIndex,
+        // A preview's land is not claimed yet: only the dot plays
+        runLand = if (state.focusPreview) Geo.EMPTY else state.focusLand,
+    )
 
     AndroidView(factory = { mapView }, modifier = modifier)
 }

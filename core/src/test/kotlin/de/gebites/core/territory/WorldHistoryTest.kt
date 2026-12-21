@@ -228,6 +228,23 @@ class WorldHistoryTest {
     }
 
     @Test
+    fun countUpToCountsTheAppliedClaimsUpToASeq() {
+        val h = World.replay(mixedClaims, mixedLinks, CheckpointPolicy()).history()
+        // Claim 6 is retracted by an event, claim 10 by its flag: neither was applied
+        assertEquals((1..h.size).map { h.seqAt(it - 1) }, listOf(1L, 2, 3, 4, 5, 7, 8, 9, 11, 12))
+        assertEquals(0, h.countUpTo(-1))
+        assertEquals(0, h.countUpTo(0))
+        assertEquals(1, h.countUpTo(1))
+        assertEquals(5, h.countUpTo(5))
+        assertEquals(5, h.countUpTo(6))
+        assertEquals(6, h.countUpTo(7))
+        assertEquals(8, h.countUpTo(10))
+        assertEquals(h.size, h.countUpTo(12))
+        assertEquals(h.size, h.countUpTo(99))
+        assertEquals(0, WorldHistory.EMPTY.countUpTo(5))
+    }
+
+    @Test
     fun theCurrentOwnerOfAPointIsTheOwnerOnTheMap() {
         val w = World.replay(mixedClaims, mixedLinks, CheckpointPolicy())
         val h = w.history()

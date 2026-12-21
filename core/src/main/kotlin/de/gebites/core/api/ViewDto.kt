@@ -66,6 +66,8 @@ data class MapViewDto(
     val players: List<PlayerDto>,
     val landmarks: List<LandmarkDto>,
     val tracks: Map<String, List<List<List<Double>>>>,
+    /** When the land's aging (rule 30) was worked out ([lands] show it as of then); 0 from older servers. */
+    val atMs: Long = 0,
 )
 
 /** One of my runs that claimed land, as the summary and "My runs" show it. */
@@ -237,8 +239,9 @@ data class TakenDto(
 
 /**
  * `GET /api/v1/view/fresh?since=<seq>`: the land of the claims after `since` as it survives now, for the map to stamp
- * in what it has not shown yet (Look > Motion): one entry per claim and owners, the oldest first, at most the newest
- * 50; pieces under 0.1 ha left out. [lastSeq] is the newest claim it covers. Carries an `ETag`.
+ * in or change hands what it has not shown yet (Look > Motion): one entry per claim, owners and previous owners, the
+ * oldest first, of at most the newest 50 claims; pieces under 0.1 ha left out. [lastSeq] is the newest claim it
+ * covers. Carries an `ETag`.
  */
 @Serializable
 data class FreshDto(
@@ -248,7 +251,9 @@ data class FreshDto(
 
 /**
  * The land of claim [seq] that [owners] hold, [polygons] as in [LandDto.polygons], earning [agingPercent] (rule 30),
- * and its box [bounds]: west, south, east, north.
+ * and its box [bounds]: west, south, east, north. Land the claim took from others changes hands instead of stamping
+ * in: [from] are the owners it had as the map last showed it, earning [fromAgingPercent], with their badges
+ * [fromBadges] ([lon, lat, m²]: where, and the area of their land there as in [BadgeDto]) inside it. Empty [from]: land nobody held, it stamps in (also from an older server).
  */
 @Serializable
 data class FreshLandDto(
@@ -257,6 +262,56 @@ data class FreshLandDto(
     val polygons: List<List<List<List<Double>>>>,
     val agingPercent: Int,
     val bounds: List<Double>,
+    val from: List<String> = emptyList(),
+    val fromAgingPercent: Int = 100,
+    val fromBadges: List<List<Double>> = emptyList(),
+)
+
+/**
+ * `GET /api/v1/view/aged?since=<ms>[&at=<ms>]`: the land that reached another aging step (rule 30) between `since`
+ * and [atMs] (`at`, a map view's [MapViewDto.atMs], never later than now; now without it), for the map to fade it to its lighter fill (Look > Motion). Carries an `ETag`.
+ */
+@Serializable
+data class AgedDto(
+    val atMs: Long,
+    val lands: List<AgedLandDto> = emptyList(),
+)
+
+/**
+ * Land of [owners] ([polygons] as in [LandDto.polygons]) that went from earning [fromPercent] to [toPercent], with the
+ * border between it and fresher land of the same owners [edge] (lines of [lon, lat]) that draws in, and its box
+ * [bounds]: west, south, east, north.
+ */
+@Serializable
+data class AgedLandDto(
+    val owners: List<String>,
+    val polygons: List<List<List<List<Double>>>>,
+    val edge: List<List<List<Double>>> = emptyList(),
+    val fromPercent: Int,
+    val toPercent: Int,
+    val bounds: List<Double>,
+)
+
+/**
+ * `GET /api/v1/view/runs/{id}/playback`: what a run's playback stamps in (Look > Motion), loop by loop in the order
+ * the run closed them. 404 `no_run` or `no_track` when there is nothing to play. Carries an `ETag`.
+ */
+@Serializable
+data class RunPlaybackDto(
+    val loops: List<PlaybackLoopDto> = emptyList(),
+)
+
+/**
+ * One loop of [RunPlaybackDto]: [index] is the track point (as uploaded, see [RunTrackDto.points]) at which the dot
+ * closes it, the number of points for the line back of a run closed by hand; [land] the land it adds as one shape,
+ * what stamps in, in the runner's look, and what the run's outline grows by (polygons as in [FreshLandDto.polygons]).
+ * [lands] is always empty (kept so the format stays as it was).
+ */
+@Serializable
+data class PlaybackLoopDto(
+    val index: Int,
+    val lands: List<FreshLandDto> = emptyList(),
+    val land: List<List<List<List<Double>>>> = emptyList(),
 )
 
 /** One taker of [TakenDto]: a player, or the [owners] of a joint run together, who took [m2] from me. */

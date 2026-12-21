@@ -3,6 +3,7 @@
 import { clearAccount, loadToken } from "./storage";
 import { PushErrors } from "./types";
 import type {
+  AgedDto,
   CloseRunResult,
   ColorUsageDto,
   DeleteRunResult,
@@ -36,6 +37,7 @@ import type {
   RegisterRequest,
   RegisterResponse,
   RunDetailDto,
+  RunPlaybackDto,
   RunTrackDto,
   RunUpload,
   StandingsDto,
@@ -201,6 +203,9 @@ export const paths = {
   monthStart: () => "/view/month-start",
   taken: (since: number) => `/view/taken?since=${since}`,
   fresh: (since: number) => `/view/fresh?since=${since}`,
+  aged: (since: number, at?: number, bbox?: readonly number[]) =>
+    `/view/aged?since=${since}${at != null ? `&at=${at}` : ""}${bbox ? `&bbox=${bbox.map((n) => Number(n.toFixed(5))).join(",")}` : ""}`,
+  runPlayback: (id: string) => `/view/runs/${q(id)}/playback`,
 };
 
 export const api = {
@@ -225,6 +230,13 @@ export const api = {
   /** The land others took from me after claim [since], as the notification counts it; never kept here (one per baseline). */
   taken: (since: number) => json<TakenDto>(paths.taken(since)),
   fresh: (since: number) => json<FreshDto>(paths.fresh(since)),
+  /**
+   * The land that reached another aging step after [since] (ms) as of [at] (a map view's atMs; now without it); never
+   * kept here (one per mark); only the land within [bbox] (west, south, east, north) when given.
+   */
+  aged: (since: number, at?: number, bbox?: readonly number[]) => json<AgedDto>(paths.aged(since, at, bbox)),
+  /** What run [id]'s playback stamps in, loop by loop. */
+  runPlayback: (id: string) => view<RunPlaybackDto>(paths.runPlayback(id)),
   history: () => view<HistoryDto>(paths.history()),
   /** A history frame: never kept here (History keeps its own), so frames do not push the story views out. */
   historyAt: (seq: number, at?: number) => json<HistoryFrameDto>(paths.historyAt(seq, at)),

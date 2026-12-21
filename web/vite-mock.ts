@@ -274,6 +274,11 @@ export function mockApi(): Plugin {
         }
         if (path === "/view/taken") return send(200, taken(world, Number(q.get("since") ?? 0)));
         if (path === "/view/fresh") return send(200, fresh(world, Number(q.get("since") ?? 0), Date.now()));
+        // Nothing ages and no run plays here yet
+        if (path === "/view/aged") return send(200, { atMs: Date.now(), lands: [] });
+        if (/^\/view\/runs\/[^/]+\/playback$/.test(path)) {
+          return send(404, { code: "no_track", message: "No playback for this run" });
+        }
         if (path === "/view/history") return send(200, history(world, Date.now()));
         if (path === "/view/history/at") {
           // Without a time: the minute of the claim (before the first, the start)

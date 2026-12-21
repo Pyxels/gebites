@@ -1,6 +1,7 @@
 package de.gebites.server
 
 import de.gebites.core.GebitesJson
+import de.gebites.core.api.AgedDto
 import de.gebites.core.api.ApiLimits
 import de.gebites.core.api.ClaimDto
 import de.gebites.core.api.CloseRunResult
@@ -48,6 +49,7 @@ import de.gebites.core.api.RecapDto
 import de.gebites.core.api.RegisterRequest
 import de.gebites.core.api.RegisterResponse
 import de.gebites.core.api.RunDetailDto
+import de.gebites.core.api.RunPlaybackDto
 import de.gebites.core.api.RunTrackDto
 import de.gebites.core.api.RunUpload
 import de.gebites.core.api.StandingsDto
@@ -85,6 +87,7 @@ import kotlinx.io.readByteArray
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.builtins.ListSerializer
+import org.locationtech.jts.geom.Envelope
 import org.slf4j.LoggerFactory
 import java.io.File
 
@@ -393,6 +396,31 @@ fun Application.module(
                         blocking { service.freshView(player, since, known) }
                     }
                 }
+                get("/aged") {
+                    call.view(AgedDto.serializer()) { known ->
+                        val player = call.requirePlayer(service)
+                        val since =
+                            call.request.queryParameters["since"]
+                                ?.toLongOrNull()
+                                ?.takeIf { it >= 0 }
+                                ?: badQuery("since")
+                        // The time the map's view was aged as of (its atMs); now without it
+                        val at =
+                            call.request.queryParameters["at"]?.let {
+                                it.toLongOrNull()?.takeIf { at -> at >= 0 } ?: badQuery("at")
+                            }
+                        // The part of the map in view: west,south,east,north in degrees; all land without it
+                        val bbox = call.request.queryParameters["bbox"]?.let { bboxOf(it) ?: badQuery("bbox") }
+                        blocking { service.agedView(player, since, known, at, bbox) }
+                    }
+                }
+                get("/runs/{id}/playback") {
+                    call.view(RunPlaybackDto.serializer()) { known ->
+                        val player = call.requirePlayer(service)
+                        val id = call.parameters["id"].orEmpty()
+                        blocking { service.playbackView(player, id, known) }
+                    }
+                }
                 get("/month-start") {
                     call.view(MonthStartDto.serializer()) { known ->
                         val player = call.requirePlayer(service)
@@ -612,6 +640,18 @@ private const val MAX_POLAR_NOTICE_BYTES = 16 * 1024
 
 /** The largest body of `POST /me/garmin/key`: a key of up to 4096 characters, escaped, and the rest. */
 private const val MAX_GARMIN_KEY_BYTES = 32 * 1024
+
+/**
+ * The box of a `bbox` query parameter, `west,south,east,north` in decimal degrees; null when it is not four finite
+ * numbers with west at most east and south at most north.
+ */
+private fun bboxOf(param: String): Envelope? {
+    val parts = param.split(',')
+    if (parts.size != 4) return null
+    val (west, south, east, north) = parts.map { it.trim().toDoubleOrNull()?.takeIf(Double::isFinite) ?: return null }
+    if (west > east || south > north) return null
+    return Envelope(west, east, south, north)
+}
 
 private fun badQuery(name: String): Nothing = throw ApiException(400, "bad_query", "Bad query parameter $name")
 

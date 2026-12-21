@@ -1,16 +1,14 @@
-// The claim stamp (Look > Motion): land the map has not shown yet comes down onto its place, from slightly larger and
-// faint to its size, and its white border pulses once. What the map showed is kept per device (the newest claim), so
+// The claim stamp and land changing hands (Look > Motion): land the map has not shown yet comes down onto its place,
+// from slightly larger and faint to its size, and its white border pulses once; land a claim took from others fades
+// from the look the map showed to its own instead, its badges swapping halfway. What the map showed is kept per device (the newest claim), so
 // claims from the server, Garmin or Polar and other devices stamp in too; the first map after joining stamps nothing.
 // The timing is the app's (core FreshLand.kt, app ui/map/Stamps.kt).
-import { useEffect, useRef, useState } from "preact/hooks";
-import { api } from "./api";
-import { stripeImageId, type Bounds, type Collection, type ImageMakers } from "./map/features";
-import { stripes } from "./map/images";
+import type { ExpressionSpecification, FilterSpecification } from "maplibre-gl";
+import { badgeImageId, stripeImageId, type Bounds, type Collection, type ImageMakers } from "./map/features";
+import { groupBadge, stripes } from "./map/images";
 import type { Owners } from "./owners";
 import { agedPastel, agedWhite } from "./palette";
-import { loadStampSeen, saveStampSeen } from "./storage";
-import { takenStep } from "./taken";
-import type { FreshDto, PolygonCoords } from "./types";
+import type { FreshDto, LonLat, PolygonCoords } from "./types";
 
 /** At most this many claims stamp in at once, the newest; the others just show. As many as the server sends. */
 export const MAX_STAMPS = 50;
@@ -20,6 +18,8 @@ export const STAMP_STAGGER_MS = 150;
 export const STAMP_DROP_MS = 260;
 export const STAMP_SETTLE_MS = 160;
 export const STAMP_MS = STAMP_DROP_MS + STAMP_SETTLE_MS;
+/** Land changing hands fades from its old look to its new one for this long, its badges swapping halfway. */
+export const CHANGE_MS = 400;
 /** How much larger the land starts. */
 export const STAMP_SCALE = 1.18;
 /** The land's own fill opacity and white border (board style). */
@@ -27,7 +27,25 @@ const LAND_FILL = 0.88;
 const CASING_WIDTH = 6;
 const PULSE_WIDTH = 6;
 
-/** One claim's land to stamp in, in its holders' look; [pattern] the stripes of co-owners. */
+/** A badge of the old owners of land changing hands: image [icon] at [at], in land of [area] m². */
+export interface OldBadge {
+  at: LonLat;
+  area: number;
+  icon: string;
+}
+
+/** The look land changing hands comes from, as the map last showed it, with its old owners' [badges] inside it. */
+export interface FromLook {
+  pastel: string;
+  base: string;
+  pattern?: string;
+  badges: OldBadge[];
+}
+
+/**
+ * One claim's land to stamp in, in its holders' look; [pattern] the stripes of co-owners. With [from] it changes hands
+ * from that look instead. [slot] is its claim's place in the batch (see [inView]): all land of a claim moves at once.
+ */
 export interface StampLand {
   seq: number;
   polygons: PolygonCoords[];
@@ -35,6 +53,8 @@ export interface StampLand {
   pastel: string;
   base: string;
   pattern?: string;
+  slot?: number;
+  from?: FromLook;
 }
 
 /** How one stamp looks [t] ms after it started: null before it starts and once it is over. */
@@ -63,7 +83,23 @@ export function stampFrame(t: number): StampLook | null {
   };
 }
 
-/** How long a batch of [count] stamps takes. */
+/**
+ * How land changing hands looks [t] ms after its change started: its old look over the new one at [fill], the old
+ * owners' badges instead of the new ones while [oldBadges]. Before it starts (waiting its turn) the old look shows
+ * whole; null once it is over.
+ */
+export interface ChangeLook {
+  fill: number;
+  oldBadges: boolean;
+}
+
+export function changeFrame(t: number): ChangeLook | null {
+  if (t >= CHANGE_MS) return null;
+  if (t < 0) return { fill: LAND_FILL, oldBadges: true };
+  return { fill: LAND_FILL * (1 - easeOut(t / CHANGE_MS)), oldBadges: t < CHANGE_MS / 2 };
+}
+
+/** How long a batch of [count] stamps (slots) takes. */
 export const stampsMs = (count: number) => (count > 0 ? (count - 1) * STAMP_STAGGER_MS + STAMP_MS : 0);
 
 /** [polygons] scaled by [scale] around the middle of [bounds]. */
@@ -77,11 +113,15 @@ export function scaled(polygons: PolygonCoords[], bounds: Bounds, scale: number)
   );
 }
 
-/** The stamp layer's features [elapsed] ms into a batch of [lands] (oldest first, each [STAMP_STAGGER_MS] later). */
+/**
+ * The stamp layer's features [elapsed] ms into a batch of [lands] (oldest first, each slot [STAMP_STAGGER_MS] later),
+ * of the land that stamps in.
+ */
 export function stampFeatures(lands: StampLand[], elapsed: number): Collection {
   const features: Collection["features"] = [];
-  lands.forEach((land, i) => {
-    const look = stampFrame(elapsed - i * STAMP_STAGGER_MS);
+  lands.forEach((land) => {
+    if (land.from) return;
+    const look = stampFrame(elapsed - (land.slot ?? 0) * STAMP_STAGGER_MS);
     if (!look) return;
     const props: Record<string, unknown> = {
       pastel: land.pastel,
@@ -103,12 +143,73 @@ export function stampFeatures(lands: StampLand[], elapsed: number): Collection {
 const overlaps = (a: Bounds, b: Bounds) =>
   a[0][0] <= b[1][0] && b[0][0] <= a[1][0] && a[0][1] <= b[1][1] && b[0][1] <= a[1][1];
 
-/** What of [lands] (oldest first) stamps in [view]: the newest [MAX_STAMPS] in it. */
-export function inView(lands: StampLand[], view: Bounds): StampLand[] {
-  return lands.filter((l) => overlaps(l.bounds, view)).slice(-MAX_STAMPS);
+/**
+ * The fade layers' features [elapsed] ms into a batch of [lands]: the old look over the land changing hands, fading
+ * out, and the old owners' badges until halfway.
+ */
+export function fadeFeatures(lands: StampLand[], elapsed: number): Collection {
+  const features: Collection["features"] = [];
+  for (const land of lands) {
+    const from = land.from;
+    if (!from) continue;
+    const look = changeFrame(elapsed - (land.slot ?? 0) * STAMP_STAGGER_MS);
+    if (!look) continue;
+    const props: Record<string, unknown> = { pastel: from.pastel, base: from.base, o: look.fill };
+    if (from.pattern) props.pattern = from.pattern;
+    features.push({
+      type: "Feature",
+      geometry: { type: "MultiPolygon", coordinates: land.polygons },
+      properties: props,
+    });
+    if (!look.oldBadges) continue;
+    for (const b of from.badges) {
+      features.push({
+        type: "Feature",
+        geometry: { type: "Point", coordinates: b.at },
+        properties: { icon: b.icon, area: b.area, o: 1 },
+      });
+    }
+  }
+  return { type: "FeatureCollection", features };
 }
 
-/** The land of [fresh] up to claim [upTo] (what the map shows), in its holders' look, and the stripes it needs. */
+/** The land of [lands] whose old owners' badges still show [elapsed] ms into the batch: the map's own hide there. */
+export function oldBadgesShown(lands: StampLand[], elapsed: number): StampLand[] {
+  return lands.filter((l) => l.from && changeFrame(elapsed - (l.slot ?? 0) * STAMP_STAGGER_MS)?.oldBadges);
+}
+
+/**
+ * The badges layer's filter while the old owners' badges of [hidden] show: [original] and none within that land (the
+ * new owners' badges there swap in halfway).
+ */
+export function badgesFilter(original: FilterSpecification | undefined, hidden: StampLand[]): FilterSpecification {
+  const base = original ?? true;
+  if (!hidden.length) return base;
+  const within = [
+    "within",
+    { type: "MultiPolygon", coordinates: hidden.flatMap((l) => l.polygons) },
+  ] as unknown as ExpressionSpecification;
+  return ["all", base, ["!", within]] as FilterSpecification;
+}
+
+/**
+ * What of [lands] (oldest first) moves in [view]: the land in it of its newest [MAX_STAMPS] claims, each with its
+ * claim's slot.
+ */
+export function inView(lands: StampLand[], view: Bounds): StampLand[] {
+  const shown = lands.filter((l) => overlaps(l.bounds, view));
+  const seqs = [...new Set(shown.map((l) => l.seq))].slice(-MAX_STAMPS);
+  const slots = new Map(seqs.map((seq, i) => [seq, i]));
+  return shown.filter((l) => slots.has(l.seq)).map((l) => ({ ...l, slot: slots.get(l.seq)! }));
+}
+
+/** How many slots [lands] take. */
+export const slotCount = (lands: StampLand[]) => lands.reduce((n, l) => Math.max(n, (l.slot ?? 0) + 1), 0);
+
+/**
+ * The land of [fresh] up to claim [upTo] (what the map shows), in its holders' look (land taken from others with the
+ * look of its old owners), and the stripes and badges it needs.
+ */
 export function stampLandsOf(
   fresh: FreshDto,
   upTo: number,
@@ -135,64 +236,26 @@ export function stampLandsOf(
       if (!images.has(id)) images.set(id, () => stripes(g, agedWhite(l.agingPercent)));
       land.pattern = id;
     }
+    if (l.from?.length) {
+      const fg = owners.group(l.from);
+      const was = fg.members[0]!;
+      const icon = badgeImageId(fg);
+      const from: FromLook = {
+        pastel: agedPastel(was.color, l.fromAgingPercent),
+        base: was.color.base,
+        badges: (l.fromBadges ?? [])
+          .filter((b) => b.length >= 2)
+          .map((b) => ({ at: [b[0]!, b[1]!] as LonLat, area: b[2] ?? 0, icon })),
+      };
+      if (from.badges.length && !images.has(icon)) images.set(icon, () => groupBadge(fg));
+      if (fg.members.length > 1) {
+        const id = stripeImageId(fg, l.fromAgingPercent);
+        if (!images.has(id)) images.set(id, () => stripes(fg, agedWhite(l.fromAgingPercent)));
+        from.pattern = id;
+      }
+      land.from = from;
+    }
     lands.push(land);
   }
   return { lands, images };
-}
-
-/** Whether the page shows: a hidden tab draws no frames, so what came meanwhile waits to stamp in until it shows. */
-function usePageShown(): boolean {
-  const [shown, setShown] = useState(() => document.visibilityState === "visible");
-  useEffect(() => {
-    const changed = () => setShown(document.visibilityState === "visible");
-    document.addEventListener("visibilitychange", changed);
-    return () => document.removeEventListener("visibilitychange", changed);
-  }, []);
-  return shown;
-}
-
-/**
- * Stamps in the land the map has not shown yet: while [active] (the map on screen with nothing over it) and the page
- * shows, once the map's [lastSeq] passed this device's mark, the land of the claims since is asked for and handed to
- * [play]; the mark then moves to [lastSeq], land out of view counting as shown. The first map after joining (no mark),
- * or a log that went back, only sets the mark. Once the map no longer shows, a running stamp ends ([stop]).
- */
-export function useStamps(
-  meId: string,
-  lastSeq: number | null,
-  active: boolean,
-  owners: Owners,
-  play: (lands: StampLand[], images: ImageMakers) => void,
-  stop: () => void,
-) {
-  const latest = useRef({ owners, play, stop });
-  latest.current = { owners, play, stop };
-  const shown = usePageShown();
-  const on = active && shown;
-
-  useEffect(() => {
-    if (!on) latest.current.stop();
-  }, [on]);
-
-  useEffect(() => {
-    if (lastSeq === null || !on) return;
-    const seen = loadStampSeen(meId);
-    const step = takenStep(seen, lastSeq);
-    if (step === "start") saveStampSeen(meId, lastSeq);
-    if (step !== "check" || seen === null) return;
-    let gone = false;
-    api.fresh(seen).then(
-      (fresh) => {
-        if (gone) return;
-        saveStampSeen(meId, lastSeq);
-        const { lands, images } = stampLandsOf(fresh, lastSeq, latest.current.owners);
-        if (lands.length) latest.current.play(lands, images);
-      },
-      // The mark stays: the next map view asks again
-      () => {},
-    );
-    return () => {
-      gone = true;
-    };
-  }, [meId, lastSeq, on]);
 }

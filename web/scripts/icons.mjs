@@ -34,6 +34,7 @@ const ui = [
   "crown",
   "warning",
   "sync",
+  "replay",
 ];
 
 function attr(tag, name) {

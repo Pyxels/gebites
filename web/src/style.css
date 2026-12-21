@@ -1427,6 +1427,18 @@ button:disabled {
   margin: -12px -8px -12px 0;
 }
 
+/* A run's detail: its title with Replay run at its end, on the title's first line */
+.head-with-action {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 4px;
+}
+
+.head-with-action > .icon-button {
+  margin: -12px 0;
+}
+
 .entries {
   list-style: none;
   margin: 0;

@@ -1,8 +1,9 @@
 // What the cards over the map (land story, player view, run detail, history) get from the map screen: the world,
-// whether they show as a panel, and the map's overlay, camera and outline of a claim reached in history.
+// whether they show as a panel, and the map's overlay, camera, outline of a claim reached in history and run playback.
 import type { Ref } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { api } from "../api";
+import type { RunPlay } from "../map/board";
 import { NO_OVERLAY, type Bounds, type Overlay } from "../map/features";
 import type { Owner, Owners } from "../owners";
 import { playerColor } from "../palette";
@@ -22,6 +23,10 @@ export interface MapContext {
   fit: (bounds: Bounds | null) => void;
   /** History: [polygons] outlined in [color] for a moment. */
   flash: (polygons: PolygonCoords[], color: string) => void;
+  /** A run's detail: plays the run back on the map (Look > Motion); a new one cuts a running one short. */
+  play: (p: RunPlay) => void;
+  /** Ends a running playback at once. */
+  stopPlay: () => void;
   toast: (text: string) => void;
 }
 

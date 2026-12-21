@@ -60,7 +60,7 @@ import type {
   StandingDto,
 } from "../types";
 import { landTakenText, useLandTaken, LAND_OUTLINE_MS, type LandTaken } from "../taken";
-import { useStamps } from "../stamp";
+import { useMapMotion } from "../motion";
 import { countedRow, rowTenths, useCounted } from "../count";
 import { useView } from "../view";
 import type { World } from "../world";
@@ -321,13 +321,39 @@ export function MapScreen({
     };
   }, [view, history, frame, detail !== null]);
   const render = useMemo(() => (shownView ? renderView(shownView, owners) : null), [shownView, owners]);
+  // The map on screen with nothing over it: land not shown yet stamps in, land that reached its next aging step fades
+  const home = visible && !detail && !proposal && !card && !history && !picking && !placing;
+  const motion = useMapMotion(me.id, home, owners, () => board.current);
 
   useEffect(() => {
     const b = board.current;
-    if (!b || !render || !view) return;
-    void b.show(render, playerColor(owners.resolve(me.id).colorIndex).base);
-    // The first time: my land, else all land; afterwards the camera stays where the player left it
-    if (!b.hasCamera) void b.frame(landBounds(view, me.id) ?? landBounds(view), INSETS);
+    if (!b || !render || !view || !shownView) return;
+    // The first time: my land, else all land; afterwards the camera stays where the player left it. Before the motion
+    // plays, so what moves is judged in view by the camera the land shows in (both wait for the map in this order)
+    const frame = () => {
+      if (!b.hasCamera) void b.frame(landBounds(view, me.id) ?? landBounds(view), INSETS);
+    };
+    const draw = () => {
+      void b.show(render, playerColor(owners.resolve(me.id).colorIndex).base);
+      if (shownView === view) motion.drawn(view);
+    };
+    // A new view's land waits for what moves in it, then shows in the same task as the old look over it
+    const held = shownView === view ? motion.hold(view) : null;
+    if (!held) {
+      frame();
+      draw();
+      return;
+    }
+    let gone = false;
+    void held.then((play) => {
+      if (gone) return;
+      frame();
+      play();
+      draw();
+    });
+    return () => {
+      gone = true;
+    };
   }, [render]);
 
   // A proposal on the map: the pending one shown (the poll's or the vote the server took), else null
@@ -439,6 +465,8 @@ export function MapScreen({
       void b.fit(bounds, { top: 120, bottom: phoneCard + 24 });
     },
     flash: (polygons, color) => void board.current?.flashReached(polygons, color),
+    play: (p) => void board.current?.playRun(p),
+    stopPlay: () => void board.current?.stopPlay(),
     toast,
   };
   const ctx = cardsCtx;
@@ -469,17 +497,7 @@ export function MapScreen({
   const myAreaM2 = render?.myAreaM2 ?? 0;
   const welcome = !!render && showsWelcome(mine?.runs, myAreaM2);
   // Land taken: told once the map shows with nothing over it, so it is not missed under a card or another screen
-  const home = visible && !detail && !proposal && !card && !history && !picking && !placing;
   const taken = useLandTaken(me.id, view?.lastSeq ?? null, world.lastOkMs, owners, home);
-  // Land not shown yet stamps in, once the map shows it with nothing over it
-  useStamps(
-    me.id,
-    view?.lastSeq ?? null,
-    home,
-    owners,
-    (lands, images) => void board.current?.stamp(lands, images),
-    () => void board.current?.stopStamp(),
-  );
   const showLost = (t: LandTaken) => {
     taken.dismiss();
     const b = board.current;

@@ -106,7 +106,28 @@
         "features": []
       }
     },
+    "fade": {
+      "type": "geojson",
+      "data": {
+        "type": "FeatureCollection",
+        "features": []
+      }
+    },
+    "aged": {
+      "type": "geojson",
+      "data": {
+        "type": "FeatureCollection",
+        "features": []
+      }
+    },
     "stamp": {
+      "type": "geojson",
+      "data": {
+        "type": "FeatureCollection",
+        "features": []
+      }
+    },
+    "playback": {
       "type": "geojson",
       "data": {
         "type": "FeatureCollection",
@@ -512,6 +533,78 @@
       }
     },
     {
+      "id": "aged-fill",
+      "type": "fill",
+      "source": "aged",
+      "filter": [
+        "!",
+        [
+          "has",
+          "pattern"
+        ]
+      ],
+      "paint": {
+        "fill-color": [
+          "get",
+          "pastel"
+        ],
+        "fill-opacity": [
+          "to-number",
+          [
+            "get",
+            "o"
+          ],
+          0
+        ],
+        "fill-antialias": true
+      }
+    },
+    {
+      "id": "aged-stripes",
+      "type": "fill",
+      "source": "aged",
+      "filter": [
+        "has",
+        "pattern"
+      ],
+      "paint": {
+        "fill-pattern": [
+          "get",
+          "pattern"
+        ],
+        "fill-opacity": [
+          "to-number",
+          [
+            "get",
+            "o"
+          ],
+          0
+        ],
+        "fill-antialias": true
+      }
+    },
+    {
+      "id": "aged-aging",
+      "type": "fill",
+      "source": "aged",
+      "filter": [
+        "has",
+        "ao"
+      ],
+      "paint": {
+        "fill-color": "#FFFFFF",
+        "fill-opacity": [
+          "to-number",
+          [
+            "get",
+            "ao"
+          ],
+          0
+        ],
+        "fill-antialias": false
+      }
+    },
+    {
       "id": "territory-line",
       "type": "line",
       "source": "territory",
@@ -653,6 +746,206 @@
           "base"
         ],
         "line-width": 2
+      }
+    },
+    {
+      "id": "aged-cover",
+      "type": "line",
+      "source": "aged",
+      "filter": [
+        "has",
+        "cover"
+      ],
+      "layout": {
+        "line-cap": "round",
+        "line-join": "round"
+      },
+      "paint": {
+        "line-color": [
+          "get",
+          "cover"
+        ],
+        "line-width": [
+          "to-number",
+          [
+            "get",
+            "w"
+          ],
+          8
+        ],
+        "line-opacity": [
+          "to-number",
+          [
+            "get",
+            "lo"
+          ],
+          0
+        ]
+      }
+    },
+    {
+      "id": "fade-fill",
+      "type": "fill",
+      "source": "fade",
+      "filter": [
+        "!",
+        [
+          "has",
+          "pattern"
+        ]
+      ],
+      "paint": {
+        "fill-color": [
+          "get",
+          "pastel"
+        ],
+        "fill-opacity": [
+          "to-number",
+          [
+            "get",
+            "o"
+          ],
+          0
+        ],
+        "fill-antialias": true
+      }
+    },
+    {
+      "id": "fade-stripes",
+      "type": "fill",
+      "source": "fade",
+      "filter": [
+        "has",
+        "pattern"
+      ],
+      "paint": {
+        "fill-pattern": [
+          "get",
+          "pattern"
+        ],
+        "fill-opacity": [
+          "to-number",
+          [
+            "get",
+            "o"
+          ],
+          0
+        ],
+        "fill-antialias": true
+      }
+    },
+    {
+      "id": "fade-aging",
+      "type": "fill",
+      "source": "fade",
+      "filter": [
+        "has",
+        "ao"
+      ],
+      "paint": {
+        "fill-color": "#FFFFFF",
+        "fill-opacity": [
+          "to-number",
+          [
+            "get",
+            "ao"
+          ],
+          0
+        ],
+        "fill-antialias": false
+      }
+    },
+    {
+      "id": "fade-cover",
+      "type": "line",
+      "source": "fade",
+      "filter": [
+        "has",
+        "cover"
+      ],
+      "layout": {
+        "line-cap": "round",
+        "line-join": "round"
+      },
+      "paint": {
+        "line-color": [
+          "get",
+          "cover"
+        ],
+        "line-width": [
+          "to-number",
+          [
+            "get",
+            "w"
+          ],
+          8
+        ],
+        "line-opacity": [
+          "to-number",
+          [
+            "get",
+            "lo"
+          ],
+          0
+        ]
+      }
+    },
+    {
+      "id": "fade-badges",
+      "type": "symbol",
+      "source": "fade",
+      "filter": [
+        "all",
+        [
+          "has",
+          "icon"
+        ],
+        [
+          ">=",
+          [
+            "to-number",
+            [
+              "get",
+              "area"
+            ],
+            0
+          ],
+          [
+            "step",
+            [
+              "zoom"
+            ],
+            2560000,
+            11,
+            640000,
+            12,
+            160000,
+            13,
+            40000,
+            14,
+            10000,
+            15,
+            0
+          ]
+        ]
+      ],
+      "layout": {
+        "icon-image": [
+          "get",
+          "icon"
+        ],
+        "icon-allow-overlap": true,
+        "icon-ignore-placement": true
+      },
+      "paint": {
+        "icon-opacity": [
+          "to-number",
+          [
+            "get",
+            "o"
+          ],
+          0
+        ]
       }
     },
     {
@@ -1332,6 +1625,65 @@
         ],
         "icon-allow-overlap": true,
         "icon-padding": 2
+      }
+    },
+    {
+      "id": "playback-start",
+      "type": "circle",
+      "source": "playback",
+      "filter": [
+        "==",
+        [
+          "get",
+          "kind"
+        ],
+        "start"
+      ],
+      "paint": {
+        "circle-radius": 5,
+        "circle-color": [
+          "get",
+          "base"
+        ],
+        "circle-stroke-width": 2,
+        "circle-stroke-color": "#FFFFFF"
+      }
+    },
+    {
+      "id": "playback-dot-ring",
+      "type": "circle",
+      "source": "playback",
+      "filter": [
+        "==",
+        [
+          "get",
+          "kind"
+        ],
+        "dot"
+      ],
+      "paint": {
+        "circle-radius": 10,
+        "circle-color": "#FFFFFF"
+      }
+    },
+    {
+      "id": "playback-dot",
+      "type": "circle",
+      "source": "playback",
+      "filter": [
+        "==",
+        [
+          "get",
+          "kind"
+        ],
+        "dot"
+      ],
+      "paint": {
+        "circle-radius": 7,
+        "circle-color": [
+          "get",
+          "base"
+        ]
       }
     },
     {

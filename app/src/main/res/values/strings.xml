@@ -392,6 +392,7 @@
     <string name="run_detail_held">%1$s of %2$s ha still yours</string>
     <string name="run_route_loading">Loading the route…</string>
     <string name="run_route_missing">The route is not available</string>
+    <string name="replay_run">Replay run</string>
     <string name="delete_run">Delete</string>
     <string name="delete_run_title">Delete the run of %1$s?</string>
     <string name="delete_run_land">Its %1$s ha go back and points are counted again.</string>

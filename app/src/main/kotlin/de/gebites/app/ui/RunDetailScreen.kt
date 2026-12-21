@@ -1,5 +1,6 @@
 package de.gebites.app.ui
 
+import android.animation.ValueAnimator
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -59,7 +60,8 @@ private const val CARD_MAX_SHARE = 0.55f
  * claimed, distance, duration, pace and loops, source and upload status, from whom it took land, with whom it is
  * shared, "Close the loop" while offered ([onClose], rule 21) and Delete while that is possible. [onDispute] is "we
  * didn't run together", [onAskJoin] "ran with someone?", as on the summary. [onCloseToMap] is the card's X, straight to
- * the map. [onCardSpace] gets the room the card takes at the bottom of the screen.
+ * the map. [onCardSpace] gets the room the card takes at the bottom of the screen. [onReplay] plays the run again on the
+ * map (Look > Motion), offered once its track is there and animations are on.
  */
 @Composable
 fun RunDetailScreen(
@@ -72,15 +74,21 @@ fun RunDetailScreen(
     onClose: (RunCloseUi) -> Unit,
     onCardSpace: (Dp) -> Unit,
     modifier: Modifier = Modifier,
+    onReplay: () -> Unit = {},
 ) {
-    DetailScaffold(onBack, onCloseToMap, onCardSpace, modifier) {
+    val replay = onReplay.takeIf { detail.track.isNotEmpty() && replayOffered() }
+    DetailScaffold(onBack, onCloseToMap, onCardSpace, modifier, replay) {
         DetailBody(detail, onDelete, onDispute, onAskJoin, onClose)
     }
 }
 
+/** Replay run shows while animations are on: with them off the playback shows only its start and end (Look > Motion). */
+private fun replayOffered(): Boolean = ValueAnimator.areAnimatorsEnabled()
+
 /**
  * Back and a run's card over the map: [body] in the card, which takes at most [CARD_MAX_SHARE] of the screen and
  * scrolls, with an X at its top right ([onCloseToMap]). [onCardSpace] gets the room the card takes at the bottom.
+ * [onReplay], when given, is an icon button at the top right that plays the run again ("Replay run").
  */
 @Composable
 private fun DetailScaffold(
@@ -88,6 +96,7 @@ private fun DetailScaffold(
     onCloseToMap: () -> Unit,
     onCardSpace: (Dp) -> Unit,
     modifier: Modifier = Modifier,
+    onReplay: (() -> Unit)? = null,
     body: @Composable ColumnScope.() -> Unit,
 ) {
     val colors = LocalGebitesColors.current
@@ -99,6 +108,14 @@ private fun DetailScaffold(
             .padding(16.dp),
     ) {
         HeaderButton(R.drawable.ic_back, stringResource(R.string.back), onBack, Modifier.align(Alignment.TopStart))
+        if (onReplay != null) {
+            HeaderButton(
+                R.drawable.ic_replay,
+                stringResource(R.string.replay_run),
+                onReplay,
+                Modifier.align(Alignment.TopEnd),
+            )
+        }
         // Under Back, over the map: never over the card's buttons; not what the run's facts say already
         ScreenMessage(Modifier.align(Alignment.TopCenter).padding(top = 64.dp), runFacts = true)
         Box(
@@ -147,6 +164,7 @@ private val CloseSpace = 32.dp
  * land and with whom it is shared. Nothing to change on it but "we didn't run together" ([onDispute]) when I ran it
  * with them; my run only on the server also says where it came from, as my own run's detail does, and has
  * "Ran with someone?" ([onAskJoin]) while someone can be asked and Delete ([onDelete]) while it may be deleted. [onCloseToMap] is the card's X, straight to the map.
+ * [onReplay] plays the run again once its track is loaded, as on my own run's detail.
  */
 @Composable
 fun OtherRunDetailScreen(
@@ -158,8 +176,10 @@ fun OtherRunDetailScreen(
     onCardSpace: (Dp) -> Unit,
     modifier: Modifier = Modifier,
     onAskJoin: (Long) -> Unit = {},
+    onReplay: () -> Unit = {},
 ) {
-    DetailScaffold(onBack, onCloseToMap, onCardSpace, modifier) {
+    val replay = onReplay.takeIf { run.trackUi?.points?.isNotEmpty() == true && replayOffered() }
+    DetailScaffold(onBack, onCloseToMap, onCardSpace, modifier, replay) {
         OtherRunBody(run, onDispute, onAskJoin, onDelete)
     }
 }

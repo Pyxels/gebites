@@ -21,6 +21,7 @@ import de.gebites.app.run.RunStore
 import de.gebites.app.sync.DisputeOutcome
 import de.gebites.app.sync.JoinOutcome
 import de.gebites.app.sync.JoinResult
+import de.gebites.app.sync.ShownMarks
 import de.gebites.app.sync.SyncEngine
 import de.gebites.app.sync.SyncStatus
 import de.gebites.app.sync.SyncStore
@@ -524,17 +525,38 @@ class MainViewModel(
     /** "My runs" opened: a sync, which lists my runs on the server again (those this phone does not have show too). */
     fun refreshServerRuns() = sync.refreshServerRuns()
 
+    /** The map's marks, written for the account they were shown in only. */
+    private val marks = ShownMarks(syncStore) { identity.value }
+
     /** The newest claim the map showed (Look > Motion): the land of claims after it stamps in. */
     val stampSeen: StateFlow<Long?> =
         syncData.map { it.stampSeen }.stateIn(scope, SharingStarted.Eagerly, syncData.value.stampSeen)
 
     /** The map showed the claims up to [seq] (stamped in, or out of view): their land never stamps again. */
     fun stampsShown(seq: Long) {
+        // The account now: a join meanwhile drops the write
+        val ask = marks.ask()
         scope.launch(Dispatchers.IO) {
             try {
-                syncStore.update { if (it.stampSeen == seq) it else it.copy(stampSeen = seq) }
+                marks.write(ask) { if (it.stampSeen == seq) it else it.copy(stampSeen = seq) }
             } catch (_: IOException) {
                 // Then it stamps in again next time; nothing worse
+            }
+        }
+    }
+
+    /** When the map last showed the aging steps of its land (Look > Motion): land that stepped down since fades. */
+    val agingSeen: StateFlow<Long?> =
+        syncData.map { it.agingSeen }.stateIn(scope, SharingStarted.Eagerly, syncData.value.agingSeen)
+
+    /** The map showed the aging steps of its land as of [atMs] (faded, or out of view): they never fade again. */
+    fun agingShown(atMs: Long) {
+        val ask = marks.ask()
+        scope.launch(Dispatchers.IO) {
+            try {
+                marks.write(ask) { if (it.agingSeen == atMs) it else it.copy(agingSeen = atMs) }
+            } catch (_: IOException) {
+                // Then it fades again next time; nothing worse
             }
         }
     }

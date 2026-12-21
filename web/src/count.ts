@@ -22,6 +22,14 @@ export function countedRow<T extends { points: number; shownTenths?: number }>(r
   return { ...row, points: tenths / 10, shownTenths: row.shownTenths == null ? undefined : tenths };
 }
 
+/**
+ * What moves in a standings row of [mine] when it changes: only in the current season's standings ([live]) my points
+ * count and every rank slides; past seasons' rows just show.
+ */
+export function rowMoves(mine: boolean, live: boolean): { counts: boolean; slides: boolean } {
+  return { counts: live && mine, slides: live };
+}
+
 const reducedMotion = () => typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 /**

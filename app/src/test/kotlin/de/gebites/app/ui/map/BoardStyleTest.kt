@@ -48,6 +48,9 @@ class BoardStyleTest {
                 "selected",
                 "reached",
                 "stamp",
+                "fade",
+                "aged",
+                "playback",
                 "territory",
                 "badges",
                 "landmarks",
@@ -79,11 +82,45 @@ class BoardStyleTest {
                 "stamp-stripes",
                 "stamp-casing",
                 "stamp-line",
+                "fade-fill",
+                "fade-stripes",
+                "fade-aging",
+                "fade-cover",
+                "fade-badges",
+                "aged-fill",
+                "aged-stripes",
+                "aged-aging",
+                "aged-cover",
+                "playback-start",
+                "playback-dot-ring",
+                "playback-dot",
                 "player-track-line",
                 "player-close-line",
             )
         val ids = layers.map { it.str("id") }.toSet()
         restyled.forEach { assertTrue(it in ids, "no layer $it") }
+    }
+
+    @Test
+    fun motionDrawsOverTheLandItChanges() {
+        val ids = layers.map { it.str("id") }
+        val fade = listOf("fade-fill", "fade-stripes", "fade-aging", "fade-cover", "fade-badges")
+        // The old look over the land as it is now, under the stamps
+        assertEquals(fade, ids.filter { it.startsWith("fade-") })
+        assertEquals(ids.indexOf("aged-cover") + 1, ids.indexOf("fade-fill"))
+        // Aged land's old look under the land's borders, the cover of its new border over them
+        val aged = listOf("aged-fill", "aged-stripes", "aged-aging", "aged-cover")
+        assertEquals(aged, ids.filter { it.startsWith("aged-") })
+        assertEquals(ids.indexOf("territory-aging") + 1, ids.indexOf("aged-fill"))
+        assertEquals(ids.indexOf("aged-aging") + 1, ids.indexOf("territory-line"))
+        assertEquals(ids.indexOf("territory-edge") + 1, ids.indexOf("aged-cover"))
+        assertEquals(ids.indexOf("fade-badges") + 1, ids.indexOf("stamp-fill"))
+        // The playback's dot over every track
+        val playback = listOf("playback-start", "playback-dot-ring", "playback-dot")
+        assertEquals(playback, ids.filter { it.startsWith("playback-") })
+        val tracks = ids.filter { it.startsWith("track-") || it.startsWith("player-track-") || "close-line" in it }
+        assertTrue(tracks.isNotEmpty())
+        assertTrue(tracks.all { ids.indexOf(it) < ids.indexOf("playback-start") })
     }
 
     @Test

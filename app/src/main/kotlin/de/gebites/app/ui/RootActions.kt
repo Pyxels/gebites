@@ -200,6 +200,8 @@ class AppActions(
     val onBackgroundHelp: () -> Unit,
     /** The map showed the claims up to a seq (Look > Motion). */
     val onStampMark: (Long) -> Unit = {},
+    /** The map showed the aging steps of its land as of a time (Look > Motion). */
+    val onAgingMark: (Long) -> Unit = {},
 )
 
 /** Everything the screens of [GebitesRoot] do, by feature. */
@@ -378,6 +380,7 @@ fun rootActions(
                 onBatterySettings = system.onBatterySettings,
                 onBackgroundHelp = system.onBackgroundHelp,
                 onStampMark = vm::stampsShown,
+                onAgingMark = vm::agingShown,
             ),
         garmin =
             GarminActions(

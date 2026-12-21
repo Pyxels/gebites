@@ -247,6 +247,7 @@ class BoardData(
                                 now,
                                 landsMemo,
                                 fromClaims = state.claims.isNotEmpty(),
+                                history = state.history,
                             )
                         }
                     },

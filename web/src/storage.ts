@@ -16,6 +16,7 @@ const KEY = {
   feedbackOff: "gebites.feedbackOff",
   takenSeen: "gebites.takenSeen",
   stampSeen: "gebites.stampSeen",
+  agingSeen: "gebites.agingSeen",
 } as const;
 
 function get(key: string): string | null {
@@ -72,6 +73,7 @@ export function clearAccount(unknown = true) {
   set(KEY.monthStartSeen, null);
   set(KEY.takenSeen, null);
   set(KEY.stampSeen, null);
+  set(KEY.agingSeen, null);
 }
 
 /** The server forgot this device's token: First start says so once. */
@@ -140,3 +142,11 @@ export function loadStampSeen(playerId: string): number | null {
 }
 
 export const saveStampSeen = (playerId: string, seq: number) => set(KEY.stampSeen, JSON.stringify({ playerId, seq }));
+
+/** When this device's map last showed the aging steps of its land (Look > Motion, ms): land that stepped down since fades. */
+export function loadAgingSeen(playerId: string): number | null {
+  const saved = getJson<{ playerId: string; ms: number }>(KEY.agingSeen);
+  return saved?.playerId === playerId && typeof saved.ms === "number" ? saved.ms : null;
+}
+
+export const saveAgingSeen = (playerId: string, ms: number) => set(KEY.agingSeen, JSON.stringify({ playerId, ms }));

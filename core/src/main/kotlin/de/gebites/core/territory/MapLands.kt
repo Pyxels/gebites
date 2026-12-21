@@ -36,20 +36,9 @@ fun mapLandsOf(
     atMs: Long,
 ): List<MapLand> {
     val pieces = territory.pieces.filter { !it.land.isEmpty }
-    val large = pieces.filter { it.areaM2 >= SMALL_PIECE_M2 }
+    val hosts = hostsOf(pieces)
     val percentOf = HashMap<LandPiece, Int>()
-    for (p in large) percentOf[p] = Aging.stateOf(p.fromMs, atMs).percent
-    for (p in pieces) {
-        if (p.areaM2 >= SMALL_PIECE_M2) continue
-        val near = Envelope(p.land.envelopeInternal).apply { expandBy(TOUCH_DEGREES) }
-        val host =
-            large
-                .filter {
-                    it.owners == p.owners && it.land.envelopeInternal.intersects(near) &&
-                        it.land.isWithinDistance(p.land, TOUCH_DEGREES)
-                }.maxByOrNull { it.areaM2 }
-        percentOf[p] = host?.let(percentOf::getValue) ?: Aging.stateOf(p.fromMs, atMs).percent
-    }
+    for (p in pieces) percentOf[p] = Aging.stateOf((hosts[p] ?: p).fromMs, atMs).percent
     val groups = pieces.groupBy { it.owners to percentOf.getValue(it) }
     // Owners whose land is all in one step: their land as the territory keeps it, no union needed
     val oneStep =
@@ -69,6 +58,29 @@ fun mapLandsOf(
                 agingPercent = key.second,
             )
         }.sortedBy { it.lastGainSeq }
+}
+
+/**
+ * The piece each piece of [of] under [SMALL_PIECE_M2] draws with (Look > Land): the largest piece of [pieces] of at
+ * least that size of the same owners it touches; small pieces touching none are left out, as are the large ones.
+ */
+internal fun hostsOf(
+    pieces: Collection<LandPiece>,
+    of: Collection<LandPiece> = pieces,
+): Map<LandPiece, LandPiece> {
+    val large = pieces.filter { it.areaM2 >= SMALL_PIECE_M2 && !it.land.isEmpty }
+    val out = HashMap<LandPiece, LandPiece>()
+    for (p in of) {
+        if (p.areaM2 >= SMALL_PIECE_M2 || p.land.isEmpty) continue
+        val near = Envelope(p.land.envelopeInternal).apply { expandBy(TOUCH_DEGREES) }
+        large
+            .filter {
+                it.owners == p.owners && it.land.envelopeInternal.intersects(near) &&
+                    it.land.isWithinDistance(p.land, TOUCH_DEGREES)
+            }.maxByOrNull { it.areaM2 }
+            ?.let { out[p] = it }
+    }
+    return out
 }
 
 /** What the land of [territory] earns at [atMs], one percent per piece: when it changes, so do [mapLandsOf]. */

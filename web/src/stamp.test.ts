@@ -1,7 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { Owners } from "./owners";
 import {
+  badgesFilter,
+  CHANGE_MS,
+  changeFrame,
+  fadeFeatures,
   inView,
+  oldBadgesShown,
+  slotCount,
   MAX_STAMPS,
   scaled,
   STAMP_DROP_MS,
@@ -40,6 +46,12 @@ const land = (seq: number, x = 0): StampLand => ({
   ],
   pastel: "#AAAAAA",
   base: "#111111",
+  slot: seq - 1,
+});
+/** [land] taken from Bob, whose badge was in it. */
+const taken = (seq: number, x = 0): StampLand => ({
+  ...land(seq, x),
+  from: { pastel: "#BBBBBB", base: "#222222", badges: [{ at: [x + 0.5, 50.5], area: 10_000, icon: "badge-bob" }] },
 });
 
 describe("stampFrame", () => {
@@ -111,5 +123,82 @@ describe("stampLandsOf", () => {
       [1, 51],
     ]);
     expect(stampLandsOf({ lastSeq: 3 }, 3, owners).lands).toEqual([]);
+  });
+});
+
+describe("changing hands", () => {
+  it("fades from the old look, the badges swapping halfway", () => {
+    expect(changeFrame(-1)).toEqual({ fill: 0.88, oldBadges: true });
+    expect(changeFrame(0)!.fill).toBeCloseTo(0.88);
+    expect(changeFrame(CHANGE_MS / 2 - 1)!.oldBadges).toBe(true);
+    const half = changeFrame(CHANGE_MS / 2)!;
+    expect(half.oldBadges).toBe(false);
+    expect(half.fill).toBeLessThan(0.88 * 0.25);
+    expect(changeFrame(CHANGE_MS)).toBeNull();
+  });
+
+  it("puts all land of a claim into one slot, the newest claims up to the limit", () => {
+    const n = MAX_STAMPS + 2;
+    const lands = Array.from({ length: n }, (_, i) => [land(i + 1), taken(i + 1)]).flat();
+    const view: [[number, number], [number, number]] = [
+      [-1, 49],
+      [2, 52],
+    ];
+    const shown = inView(lands, view);
+    expect(shown).toHaveLength(2 * MAX_STAMPS);
+    expect(shown[0]!.seq).toBe(3);
+    expect(shown.slice(0, 4).map((l) => l.slot)).toEqual([0, 0, 1, 1]);
+    expect(slotCount(shown)).toBe(MAX_STAMPS);
+  });
+
+  it("fades taken land in the fade source and stamps the rest", () => {
+    const lands = [
+      { ...land(1), slot: 0 },
+      { ...taken(1, 5), slot: 0 },
+    ];
+    expect(stampFeatures(lands, 10).features).toHaveLength(1);
+    const start = fadeFeatures(lands, 10).features;
+    expect(start.map((f) => f.geometry.type)).toEqual(["MultiPolygon", "Point"]);
+    expect(start[0]!.properties).toMatchObject({ pastel: "#BBBBBB" });
+    expect(start[1]!.properties).toMatchObject({ icon: "badge-bob", area: 10_000, o: 1 });
+    expect(fadeFeatures(lands, CHANGE_MS / 2).features).toHaveLength(1);
+    expect(fadeFeatures(lands, CHANGE_MS).features).toHaveLength(0);
+    expect(oldBadgesShown(lands, 0)).toEqual([lands[1]]);
+    expect(oldBadgesShown(lands, CHANGE_MS / 2)).toEqual([]);
+  });
+
+  it("hides the map's badges within the land until halfway", () => {
+    const original = ["has", "icon"] as ["has", string];
+    expect(badgesFilter(original, [])).toBe(original);
+    const narrowed = badgesFilter(original, [taken(1)]);
+    expect(narrowed).toEqual(["all", original, ["!", ["within", { type: "MultiPolygon", coordinates: [square(0)] }]]]);
+  });
+
+  it("gives taken land its old owners' look and badges", () => {
+    const fresh: FreshDto = {
+      lastSeq: 8,
+      lands: [
+        {
+          seq: 8,
+          owners: ["ann"],
+          polygons: [square(0)],
+          agingPercent: 100,
+          bounds: [0, 50, 1, 51],
+          from: ["ann", "bob"],
+          fromAgingPercent: 50,
+          fromBadges: [[0.5, 50.5, 20_000]],
+        },
+      ],
+    };
+    const { lands, images } = stampLandsOf(fresh, 8, owners);
+    const from = lands[0]!.from!;
+    expect(from.pattern).toBeDefined();
+    expect(images.has(from.pattern!)).toBe(true);
+    expect(from.badges).toEqual([{ at: [0.5, 50.5], area: 20_000, icon: expect.any(String) }]);
+    expect(images.has(from.badges[0]!.icon)).toBe(true);
+    // Land nobody held stamps
+    expect(
+      stampLandsOf({ ...fresh, lands: [{ ...fresh.lands![0]!, from: [] }] }, 8, owners).lands[0]!.from,
+    ).toBeUndefined();
   });
 });

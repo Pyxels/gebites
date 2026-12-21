@@ -263,13 +263,56 @@ export interface FreshDto {
   lands?: FreshLandDto[];
 }
 
-/** The land of claim [seq] that [owners] hold, earning [agingPercent]; [bounds] west, south, east, north. */
+/**
+ * The land of claim [seq] that [owners] hold, earning [agingPercent]; [bounds] west, south, east, north. Land taken
+ * from others changes hands: [from] its owners as the map last showed it, earning [fromAgingPercent], with their
+ * badges [fromBadges] inside it ([lon, lat, m²]: where, and the area of their land there). No [from]: it stamps in
+ * (also from an older server).
+ */
 export interface FreshLandDto {
   seq: number;
   owners: string[];
   polygons: PolygonCoords[];
   agingPercent: number;
   bounds: number[];
+  from?: string[];
+  fromAgingPercent?: number;
+  fromBadges?: number[][];
+}
+
+/** `GET /view/aged?since=<ms>[&at=<ms>]`: the land that reached another aging step between `since` and [atMs]. */
+export interface AgedDto {
+  atMs: number;
+  lands?: AgedLandDto[];
+}
+
+/**
+ * Land of [owners] that went from earning [fromPercent] to [toPercent], the border to fresher land of the same owners
+ * [edge] (lines) that draws in, and its [bounds]: west, south, east, north.
+ */
+export interface AgedLandDto {
+  owners: string[];
+  polygons: PolygonCoords[];
+  edge?: LonLat[][];
+  fromPercent: number;
+  toPercent: number;
+  bounds: number[];
+}
+
+/** `GET /view/runs/{id}/playback`: what a run's playback stamps in, loop by loop. */
+export interface RunPlaybackDto {
+  loops?: PlaybackLoopDto[];
+}
+
+/**
+ * One loop of a playback: [index] the track point at which the dot closes it (the number of points for the line back
+ * of a run closed by hand), [lands] its land split by who holds it now, [land] all of it as one shape, what stamps in
+ * in the runner's look (older servers: none, then [lands] joined).
+ */
+export interface PlaybackLoopDto {
+  index: number;
+  lands?: FreshLandDto[];
+  land?: PolygonCoords[];
 }
 
 export interface BadgeDto {
@@ -295,6 +338,8 @@ export interface MapViewDto {
   landmarks: LandmarkDto[];
   /** Run id to its segments, each a line of [lon, lat]. */
   tracks: Record<string, LonLat[][]>;
+  /** When the land's aging (rule 30) was worked out: [lands] show it as of then. Absent from older servers. */
+  atMs?: number;
 }
 
 export interface MyRunDto {
