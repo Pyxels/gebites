@@ -69,23 +69,31 @@ export function nearestClaimTime(marks: Mark[], ms: number, toleranceMs: number)
   return best;
 }
 
-/** A claim as the slider draws it: its minute, its claimer, whether it took land from me. */
+/** A claim as the slider draws it: its minute, its claimer, whether it took land from me and whether it is mine. */
 export interface ChangeMark extends Mark {
   playerId: string;
   takesFromMe?: boolean;
-}
-
-/** One dot on the track, [x] px from its start: [count] claims merged; [playerId] null for several players. */
-export interface ChangeDot {
-  x: number;
-  count: number;
-  playerId: string | null;
-  ring: boolean;
+  mine?: boolean;
 }
 
 /**
- * The dots for [changes] (in time order) on a track [widthPx] wide from [startMs] to [endMs]: a dot sits midway
- * between its first and last claim, and a claim closer than [gapPx] to the dot before joins it.
+ * One bar on the track, [x] px from its start: [count] claims merged. [playerId] is the player with the most of them
+ * (the newest such claim's on a tie), [otherPlayerId] the runner-up's when they are of several players, so the bar
+ * shows both; [lost] when one of them took land from me; [mine] when one of them is mine (a full height bar).
+ */
+export interface ChangeBar {
+  x: number;
+  count: number;
+  playerId: string;
+  otherPlayerId: string | null;
+  lost: boolean;
+  mine: boolean;
+}
+
+/**
+ * The bars for [changes] (in time order) on a track [widthPx] wide from [startMs] to [endMs]: a bar sits midway
+ * between its first and last claim, and a claim closer than [gapPx] to the bar before (where it is drawn) joins it.
+ * So no two bars are closer than [gapPx]. As the app's `mergeChanges`.
  */
 export function mergeChanges(
   changes: ChangeMark[],
@@ -93,27 +101,41 @@ export function mergeChanges(
   endMs: number,
   widthPx: number,
   gapPx: number,
-): ChangeDot[] {
+): ChangeBar[] {
   if (!changes.length || widthPx <= 0) return [];
   const span = Math.max(1, endMs - startMs);
   const xOf = (ms: number) => Math.min(widthPx, Math.max(0, (widthPx * (ms - startMs)) / span));
-  const dots: ChangeDot[] = [];
+  const bars: ChangeBar[] = [];
   let first = 0;
   while (first < changes.length) {
     const x0 = xOf(changes[first]!.ms);
     let last = first;
+    // Joining moves the bar on (never back), so the gap to the bar before only grows
     while (last + 1 < changes.length && xOf(changes[last + 1]!.ms) - (x0 + xOf(changes[last]!.ms)) / 2 < gapPx) last++;
     const group = changes.slice(first, last + 1);
-    const newest = group[group.length - 1]!;
-    dots.push({
-      x: (x0 + xOf(newest.ms)) / 2,
+    const [top, second] = leadingPlayers(group);
+    bars.push({
+      x: (x0 + xOf(group[group.length - 1]!.ms)) / 2,
       count: group.length,
-      playerId: group.every((c) => c.playerId === newest.playerId) ? newest.playerId : null,
-      ring: group.some((c) => c.takesFromMe === true),
+      playerId: top,
+      otherPlayerId: second,
+      lost: group.some((c) => c.takesFromMe === true),
+      mine: group.some((c) => c.mine === true),
     });
     first = last + 1;
   }
-  return dots;
+  return bars;
+}
+
+/** The player with the most claims in [group] and the runner-up (null for one player only); a tie goes to the later. */
+function leadingPlayers(group: ChangeMark[]): [string, string | null] {
+  const byPlayer = new Map<string, { count: number; last: number }>();
+  group.forEach((c, i) => {
+    const p = byPlayer.get(c.playerId);
+    byPlayer.set(c.playerId, { count: (p?.count ?? 0) + 1, last: i });
+  });
+  const ranked = [...byPlayer.entries()].sort((a, b) => b[1].count - a[1].count || b[1].last - a[1].last);
+  return [ranked[0]![0], ranked[1]?.[0] ?? null];
 }
 
 /** Label positions for values at [ys], at least [gap] apart, kept within [min, max] (the graph's end names). */

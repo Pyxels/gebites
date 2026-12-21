@@ -1,5 +1,5 @@
 // History over the map (the app's HistoryScreen): the date shown, "Back to now" ("Close" at now), Play (one day per
-// second), the previous and next change and the time slider over all seasons with month marks and a dot per claim.
+// second), the previous and next change and the time slider over all seasons with month marks and a bar per claim.
 // The map shows the world of that moment (land, badges, landmarks, standings) from `/view/history/at`. Recent runs
 // lists every run that claimed land, newest first: a sheet over the map on a phone, the panel beside it on a wide
 // window; a run picked moves the slider to it.
@@ -29,10 +29,10 @@ import {
   PLAY_FRAME_MS,
   PLAY_STEP_MS,
   playStep,
-  type ChangeDot,
+  type ChangeBar,
 } from "../historyMath";
 import type { Owner, Owners } from "../owners";
-import { INK } from "../palette";
+import { DANGER, INK } from "../palette";
 import type { HistoryDto, HistoryFrameDto, RecentRunDto } from "../types";
 import { useView } from "../view";
 import type { MapContext } from "./mapContext";
@@ -41,10 +41,16 @@ import type { MapContext } from "./mapContext";
 const THUMB_R = 13;
 const SNAP_PX = 8;
 const MONTH_LABEL_ROOM = 28;
-const DOT_R = 3;
-const MERGED_DOT_R = 3.5;
-const DOT_HALO = 1.25;
-const DOT_GAP = (MERGED_DOT_R + DOT_HALO) * 2;
+/**
+ * A claim's bar: BAR_W wide, BAR_H tall for others' claims and MY_BAR_H for mine; land taken from me is a red mark
+ * LOSS_W wide above the thumb's reach. Bars keep BAR_GAP apart, so two loss marks never overlap.
+ */
+const BAR_W = 2.5;
+const BAR_H = 14;
+const MY_BAR_H = 22;
+const LOSS_W = 6;
+const LOSS_H = 4.5;
+const BAR_GAP = LOSS_W + 0.5;
 const TRACK_Y = 24;
 const TRACK_H = 10;
 const AVERAGE_MONTH_MS = 30.44 * 24 * 60 * 60 * 1000;
@@ -353,7 +359,7 @@ function useFitText(ref: { current: HTMLElement | null }, key: string) {
 
 /**
  * Recent runs: every run that claimed land, newest first under a heading per month, a row each in its claimer's colour
- * (ringed as its dot when it took land from me) with who ran it, when, from whom and its land. On a wide window
+ * (a bar, with the slider's red mark when it took land from me) with who ran it, when, from whom and its land. On a wide window
  * ([wide]) the panel beside the map, and a pick keeps it open; else a sheet over the map that a pick closes. Escape,
  * the X or a click beside the sheet closes it.
  */
@@ -438,10 +444,9 @@ function RecentRunRow({ run, owners, onClick }: { run: RecentRunDto; owners: Own
   if (run.closedByHand) facts.push("closed by hand");
   return (
     <button class="entry-row" onClick={onClick}>
-      <svg class="recent-dot" width={18} height={18} aria-hidden="true">
-        <circle cx={9} cy={9} r={6.25} fill="#FFFFFF" />
-        <circle cx={9} cy={9} r={5} fill={runners[0]?.color.base ?? INK} />
-        {run.takesFromMe ? <circle cx={9} cy={9} r={8.25} fill="none" stroke={INK} stroke-width={1.5} /> : null}
+      <svg class="recent-dot" width={10} height={28} aria-hidden="true">
+        <rect x={3.5} y={12} width={3} height={16} rx={1.5} fill={runners[0]?.color.base ?? INK} />
+        {run.takesFromMe ? <path d="M1.5,5h7L5,10Z" fill={DANGER} /> : null}
       </svg>
       <span class="grow">
         <strong class="ellipsis">{joinNames(runners.map((o, i) => nameOf(o, i === 0)))}</strong>
@@ -453,9 +458,10 @@ function RecentRunRow({ run, owners, onClick }: { run: RecentRunDto; owners: Own
 }
 
 /**
- * The time slider: the track filled to the time shown, a tick at each season start with month names where they fit
- * (the year at January), a dot per claim in its claimer's colour (close ones merged, ink for several players, ringed
- * when it took land from me) and the thumb. A tap or a drag moves the time; letting go snaps to a claim nearby.
+ * The time slider: the track lightly filled to the time shown, a notch below it at each season start with month names
+ * where they fit (the year at January), a bar per claim in its claimer's colour (close ones merged in the colours of
+ * their two leading players; taller for mine, a red mark above the thumb's reach when it took land from me) and the
+ * thumb. A tap or a drag moves the time; letting go snaps to a claim nearby.
  */
 function Slider({
   history,
@@ -496,9 +502,16 @@ function Slider({
     return startMs + span * f;
   };
   const tolerance = (span * SNAP_PX) / track;
-  const dots: ChangeDot[] = useMemo(
-    () => mergeChanges(history.marks, startMs, endMs, track, DOT_GAP),
-    [history.marks, startMs, endMs, track],
+  const bars: ChangeBar[] = useMemo(
+    () =>
+      mergeChanges(
+        history.marks.map((m) => ({ ...m, mine: owners.resolve(m.playerId).isMe })),
+        startMs,
+        endMs,
+        track,
+        BAR_GAP,
+      ),
+    [history.marks, startMs, endMs, track, owners],
   );
   const monthPx = track / (span / AVERAGE_MONTH_MS);
 
@@ -572,6 +585,7 @@ function Slider({
             height={TRACK_H}
             rx={TRACK_H / 2}
             fill="#1E40AF"
+            fill-opacity={0.22}
           />
           {history.seasons.map((s) => {
             const x = xOf(s.startMs);
@@ -587,7 +601,7 @@ function Slider({
             const lx = Math.min(width - 14, Math.max(14, x));
             return (
               <g key={s.season}>
-                <rect x={x - 1} y={TRACK_Y - 7} width={2} height={14} fill="#55607A" />
+                <rect x={x - 1} y={TRACK_Y + TRACK_H / 2} width={2} height={6} fill="#55607A" />
                 {label ? (
                   <text x={lx} y={TRACK_Y + THUMB_R + 14} text-anchor="middle" class="slider-label">
                     {label}
@@ -596,16 +610,29 @@ function Slider({
               </g>
             );
           })}
-          {dots.map((d, i) => {
-            const r = d.count > 1 ? MERGED_DOT_R : DOT_R;
-            const cx = THUMB_R + d.x;
+          {bars.map((b, i) => {
+            // In the colour of the player with the most claims, the runner-up's in its lower half; full height when
+            // one is mine, a red mark in a row above the thumb when one took land from me
+            const h = b.mine ? MY_BAR_H : BAR_H;
+            const x = THUMB_R + b.x;
+            const tip = TRACK_Y - THUMB_R - 1.5;
             return (
               <g key={i}>
-                <circle cx={cx} cy={TRACK_Y} r={r + DOT_HALO} fill="#FFFFFF" />
-                <circle cx={cx} cy={TRACK_Y} r={r} fill={d.playerId ? owners.resolve(d.playerId).color.base : INK} />
-                {d.ring ? (
-                  <circle cx={cx} cy={TRACK_Y} r={r + DOT_HALO + 1.6} fill="none" stroke={INK} stroke-width={1.25} />
+                <rect
+                  x={x - BAR_W / 2}
+                  y={TRACK_Y - h / 2}
+                  width={BAR_W}
+                  height={h}
+                  rx={BAR_W / 2}
+                  fill={owners.resolve(b.playerId).color.base}
+                />
+                {b.otherPlayerId ? (
+                  <path
+                    d={`M${x - BAR_W / 2},${TRACK_Y}h${BAR_W}v${h / 2 - BAR_W / 2}a${BAR_W / 2},${BAR_W / 2} 0 0 1 ${-BAR_W},0Z`}
+                    fill={owners.resolve(b.otherPlayerId).color.base}
+                  />
                 ) : null}
+                {b.lost ? <path d={`M${x - LOSS_W / 2},${tip - LOSS_H}h${LOSS_W}L${x},${tip}Z`} fill={DANGER} /> : null}
               </g>
             );
           })}
