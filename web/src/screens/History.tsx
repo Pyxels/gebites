@@ -1,10 +1,23 @@
 // History over the map (the app's HistoryScreen): the date shown, "Back to now" ("Close" at now), Play (one day per
 // second), the previous and next change and the time slider over all seasons with month marks and a dot per claim.
-// The map shows the world of that moment (land, badges, landmarks, standings) from `/view/history/at`.
+// The map shows the world of that moment (land, badges, landmarks, standings) from `/view/history/at`. Recent runs
+// lists every run that claimed land, newest first: a sheet over the map on a phone, the panel beside it on a wide
+// window; a run picked moves the slider to it.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { api, paths } from "../api";
-import { Icon } from "../components";
-import { formatClock, formatDay, parseSeason } from "../format";
+import { Icon, MapPanel } from "../components";
+import {
+  formatClock,
+  formatDay,
+  formatHa,
+  formatRunTime,
+  formatSeason,
+  joinNames,
+  parseSeason,
+  seasonKey,
+  seasonOf,
+} from "../format";
+import { useEscape } from "../keys";
 import {
   changeAfter,
   changeBefore,
@@ -18,9 +31,9 @@ import {
   playStep,
   type ChangeDot,
 } from "../historyMath";
-import type { Owners } from "../owners";
+import type { Owner, Owners } from "../owners";
 import { INK } from "../palette";
-import type { HistoryDto, HistoryFrameDto } from "../types";
+import type { HistoryDto, HistoryFrameDto, RecentRunDto } from "../types";
 import { useView } from "../view";
 import type { MapContext } from "./mapContext";
 
@@ -48,15 +61,27 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 
 const SHORT_MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
+/** A run picked in Recent runs: its first claim [seq]; [n] counts the picks, so picking it again moves there again. */
+export interface RunPick {
+  seq: number;
+  n: number;
+}
+
 export function HistoryPanel({
   ctx,
   onFrame,
   onClose,
+  onOpenRuns,
+  pick,
 }: {
   ctx: MapContext;
   /** The world of the moment shown, for the map and the strip. */
   onFrame: (frame: HistoryFrameDto | null) => void;
   onClose: () => void;
+  /** The button to Recent runs. */
+  onOpenRuns: () => void;
+  /** The run last picked in Recent runs: the slider moves to it. */
+  pick: RunPick | null;
 }) {
   const { world } = ctx;
   const { data: history, error } = useView<HistoryDto>(paths.history(), world.version);
@@ -209,7 +234,25 @@ export function HistoryPanel({
     if (at >= floorMinute(endMs)) setAtMs(startMs);
     setPlaying(true);
   };
+  // A run picked in Recent runs: to the minute its claim shows from, that claim outlined
+  useEffect(() => {
+    if (!pick || !history) return;
+    const mark = history.marks.find((m) => m.seq === pick.seq);
+    if (!mark) return;
+    setPlaying(false);
+    setAtMs(Math.min(endMs, Math.max(startMs, floorMinute(mark.ms))));
+    const color = world.owners.resolve(mark.playerId).color.base;
+    lastOutline.current = performance.now();
+    api.claim(mark.seq).then(
+      (c) => c && c.coordinates.length && ctx.flash(c.coordinates, color),
+      () => undefined,
+    );
+  }, [pick?.n]);
+
   const atNow = at >= floorMinute(endMs);
+  const day = useRef<HTMLElement>(null);
+  // The date shows only once the history is loaded: that too fits it again
+  useFitText(day, `${formatDay(at)}|${atNow}|${marks.length > 0}`);
   const before = changeBefore(marks, at);
   const after = changeAfter(marks, at);
 
@@ -233,9 +276,16 @@ export function HistoryPanel({
     <div class="card history-panel" role="region" aria-label="History">
       <div class="history-head">
         <span class="grow">
-          <strong class="history-day">{formatDay(at)}</strong>
+          <strong class="history-day" ref={day}>
+            {formatDay(at)}
+          </strong>
           <span class="history-clock">{formatClock(at)}</span>
         </span>
+        <button class="step-button" onClick={onOpenRuns} aria-label="Recent runs">
+          <span>
+            <Icon name="list" size={20} />
+          </span>
+        </button>
         <button class="history-now" onClick={() => (atNow ? onClose() : stopAnd(() => moveTo(endMs)))}>
           {atNow ? <Icon name="close" size={16} /> : null}
           {atNow ? "Close" : "Back to now"}
@@ -277,6 +327,128 @@ export function HistoryPanel({
         </button>
       </div>
     </div>
+  );
+}
+
+/** The date's size: beside Recent runs and "Back to now" a narrow phone has less room, so it shrinks to fit, whole. */
+const DAY_PX = 21;
+const DAY_MIN_PX = 14;
+
+/** Shrinks the text of [ref] (one line) step by step until it fits, again when [key] or its width changes. */
+function useFitText(ref: { current: HTMLElement | null }, key: string) {
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const fit = () => {
+      let px = DAY_PX;
+      el.style.fontSize = "";
+      while (el.scrollWidth > el.clientWidth && px > DAY_MIN_PX) el.style.fontSize = `${--px}px`;
+    };
+    fit();
+    const ro = new ResizeObserver(fit);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [key]);
+}
+
+/**
+ * Recent runs: every run that claimed land, newest first under a heading per month, a row each in its claimer's colour
+ * (ringed as its dot when it took land from me) with who ran it, when, from whom and its land. On a wide window
+ * ([wide]) the panel beside the map, and a pick keeps it open; else a sheet over the map that a pick closes. Escape,
+ * the X or a click beside the sheet closes it.
+ */
+export function RecentRuns({
+  ctx,
+  wide,
+  onPick,
+  onClose,
+}: {
+  ctx: MapContext;
+  wide: boolean;
+  onPick: (seq: number) => void;
+  onClose: () => void;
+}) {
+  const { world } = ctx;
+  const { data: history, error } = useView<HistoryDto>(paths.history(), world.version);
+  useEscape(onClose);
+  const runs = history?.runs ?? [];
+  const months: { key: string; title: string; runs: RecentRunDto[] }[] = [];
+  for (const run of runs) {
+    const season = seasonOf(run.ms);
+    const key = seasonKey(season);
+    const last = months[months.length - 1];
+    if (last?.key === key) last.runs.push(run);
+    else months.push({ key, title: formatSeason(season), runs: [run] });
+  }
+  const body = !history ? (
+    <p class="secondary">{error ? "Recent runs could not be loaded." : "Loading…"}</p>
+  ) : !runs.length ? (
+    <p class="secondary">No runs yet.</p>
+  ) : (
+    months.map((m) => (
+      <section key={m.key} class="recent-month" aria-label={m.title}>
+        <h3 class="recent-month-title">{m.title}</h3>
+        <ul class="entries">
+          {m.runs.map((run) => (
+            <li key={run.seq}>
+              <RecentRunRow
+                run={run}
+                owners={world.owners}
+                onClick={() => {
+                  onPick(run.seq);
+                  if (!wide) onClose();
+                }}
+              />
+            </li>
+          ))}
+        </ul>
+      </section>
+    ))
+  );
+  if (wide) {
+    return (
+      <MapPanel wide label="Recent runs" head={<strong class="card-title">Recent runs</strong>} onClose={onClose}>
+        {body}
+      </MapPanel>
+    );
+  }
+  return (
+    <div class="sheet-backdrop" onClick={(e) => e.target === e.currentTarget && onClose()}>
+      <div class="sheet recent-sheet" role="dialog" aria-label="Recent runs">
+        <div class="card-head">
+          <strong class="card-title grow">Recent runs</strong>
+          <button class="icon-button" onClick={onClose} aria-label="Close">
+            <Icon name="close" size={22} />
+          </button>
+        </div>
+        <div>{body}</div>
+      </div>
+    </div>
+  );
+}
+
+/** A run of Recent runs: "Ann and Bob", "Dec 20, 08:10 · from You · closed by hand", "+12.4 ha". */
+function RecentRunRow({ run, owners, onClick }: { run: RecentRunDto; owners: Owners; onClick: () => void }) {
+  // Me as "You" at the start, "you" in the middle of the line, as on the phone
+  const runners = run.runners.map((id) => owners.resolve(id));
+  const nameOf = (o: Owner, first: boolean) => (o.isMe && !first ? "you" : o.name);
+  const from = (run.takenFrom ?? []).map((id) => nameOf(owners.resolve(id), false));
+  const facts = [formatRunTime(run.ms)];
+  if (from.length) facts.push(`from ${joinNames(from)}`);
+  if (run.closedByHand) facts.push("closed by hand");
+  return (
+    <button class="entry-row" onClick={onClick}>
+      <svg class="recent-dot" width={18} height={18} aria-hidden="true">
+        <circle cx={9} cy={9} r={6.25} fill="#FFFFFF" />
+        <circle cx={9} cy={9} r={5} fill={runners[0]?.color.base ?? INK} />
+        {run.takesFromMe ? <circle cx={9} cy={9} r={8.25} fill="none" stroke={INK} stroke-width={1.5} /> : null}
+      </svg>
+      <span class="grow">
+        <strong class="ellipsis">{joinNames(runners.map((o, i) => nameOf(o, i === 0)))}</strong>
+        <span class="secondary small">{facts.join(" · ")}</span>
+      </span>
+      <strong class="entry-land">+{formatHa(run.claimM2)} ha</strong>
+    </button>
   );
 }
 

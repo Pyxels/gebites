@@ -27,6 +27,7 @@ const ui = [
   "pause",
   "skip_previous",
   "skip_next",
+  "list",
   "chevron_end",
   "chevron_down",
   "clock",

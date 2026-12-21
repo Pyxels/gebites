@@ -663,6 +663,17 @@ export interface HistoryMarkDto {
   takesFromMe?: boolean;
 }
 
+/** A row of history's Recent runs: [runners] its claimer first, [takenFrom] most first. */
+export interface RecentRunDto {
+  seq: number;
+  ms: number;
+  runners: string[];
+  claimM2: number;
+  takenFrom?: string[];
+  takesFromMe?: boolean;
+  closedByHand?: boolean;
+}
+
 export interface SeasonMarkDto {
   season: string;
   startMs: number;
@@ -674,6 +685,8 @@ export interface HistoryDto {
   lastMs: number;
   seasons: SeasonMarkDto[];
   marks: HistoryMarkDto[];
+  /** Recent runs, newest first. */
+  runs?: RecentRunDto[];
 }
 
 /** `GET /api/v1/view/history/at?seq=[&at=]`: the world right after claim [seq] (0: before the first). */

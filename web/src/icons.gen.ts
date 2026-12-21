@@ -56,6 +56,7 @@ export const UI_ICONS: Record<string, IconPath[]> = {
   "pause": [{"d":"M8.5,6L8.5,18M15.5,6L15.5,18","stroke":3.4,"cap":"round","join":"miter"}],
   "skip_previous": [{"d":"M6.5,6L6.5,18","stroke":2.6,"cap":"round","join":"miter"},{"d":"M17.5,6.5L10,12L17.5,17.5Z","stroke":2.6,"cap":"butt","join":"round","fill":true}],
   "skip_next": [{"d":"M6.5,6.5L14,12L6.5,17.5Z","stroke":2.6,"cap":"butt","join":"round","fill":true},{"d":"M17.5,6L17.5,18","stroke":2.6,"cap":"round","join":"miter"}],
+  "list": [{"d":"M9.5,6.5L19,6.5M9.5,12L19,12M9.5,17.5L19,17.5","stroke":2.6,"cap":"round","join":"miter"},{"d":"M5,6.5m-1.6,0a1.6,1.6 0,1 1,3.2 0a1.6,1.6 0,1 1,-3.2 0M5,12m-1.6,0a1.6,1.6 0,1 1,3.2 0a1.6,1.6 0,1 1,-3.2 0M5,17.5m-1.6,0a1.6,1.6 0,1 1,3.2 0a1.6,1.6 0,1 1,-3.2 0","fill":true}],
   "chevron_end": [{"d":"M9,6L15,12L9,18","stroke":2.6,"cap":"round","join":"round"}],
   "chevron_down": [{"d":"M6,9L12,15L18,9","stroke":2.6,"cap":"round","join":"round"}],
   "clock": [{"d":"M12,3.5A8.5,8.5 0 1,1 11.99,3.5M12,7.5L12,12L15,14","stroke":2.4,"cap":"round","join":"round"}],

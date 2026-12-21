@@ -1664,6 +1664,26 @@ button:disabled {
   flex: none;
 }
 
+.history-head .step-button {
+  margin-right: -2px;
+}
+
+/* Recent runs: a sheet over the map, the panel beside it on a wide window */
+.recent-sheet {
+  gap: 4px;
+}
+
+.recent-month-title {
+  margin: 12px 8px 4px;
+  font-size: 14px;
+  font-weight: 900;
+  color: var(--ink-secondary);
+}
+
+.recent-dot {
+  flex: none;
+}
+
 .history-controls {
   display: flex;
   align-items: flex-start;

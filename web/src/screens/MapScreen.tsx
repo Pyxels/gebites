@@ -65,7 +65,7 @@ import { countedRow, rowTenths, useCounted } from "../count";
 import { useView } from "../view";
 import type { World } from "../world";
 import { FeedbackButton } from "./Feedback";
-import { HistoryPanel } from "./History";
+import { HistoryPanel, RecentRuns, type RunPick } from "./History";
 import { useNow, type MapContext } from "./mapContext";
 import { ProposeSheet } from "./ProposeSheet";
 import { MonthStartCard } from "./Recap";
@@ -199,6 +199,9 @@ export function MapScreen({
   const [card, setCard] = useState<Card>(null);
   const [history, setHistory] = useState(false);
   const [frame, setFrame] = useState<HistoryFrameDto | null>(null);
+  // History's Recent runs open, and the run last picked there
+  const [runsOpen, setRunsOpen] = useState(false);
+  const [runPick, setRunPick] = useState<RunPick | null>(null);
   const [overlay, setOverlay] = useState<Overlay>(NO_OVERLAY);
   const [picking, setPicking] = useState<LonLat | null>(null);
   const [placing, setPlacing] = useState<LonLat | null>(null);
@@ -213,7 +216,9 @@ export function MapScreen({
   // A card of the map's own as a panel beside it: on a wide window without a screen's panel there
   const storyCard = card?.kind === "land" || card?.kind === "player";
   const asPanel = wide && panel === 0;
-  const mapPanel = asPanel && (detail !== null || storyCard);
+  // On a wide window Recent runs is the panel beside the map, giving way to a land story opened from history
+  const runsPanel = history && runsOpen && asPanel && !storyCard;
+  const mapPanel = asPanel && (detail !== null || storyCard || runsPanel);
   const padding = panel || (mapPanel ? PANEL_WIDTH : 0);
 
   // Handlers read the latest state through refs: the map is made once
@@ -312,7 +317,7 @@ export function MapScreen({
 
   // Escape closes the card (the detail is the app's to close)
   useEscape(card && !picking && !detail && !proposal ? () => setCard(null) : null);
-  useEscape(history && !card && !detail && !proposal ? () => setHistory(false) : null);
+  useEscape(history && !card && !detail && !proposal && !runsOpen ? () => setHistory(false) : null);
   useEscape(picking && !placing ? () => setPicking(null) : null);
 
   // History shows the world of its moment: land, badges, the landmarks approved by then with their holders then
@@ -457,6 +462,8 @@ export function MapScreen({
   useEffect(() => {
     if (history) return;
     setFrame(null);
+    setRunsOpen(false);
+    setRunPick(null);
     void board.current?.clearReached();
     setCard((c) => (c?.kind === "land" && c.seq != null ? null : c));
   }, [history]);
@@ -664,8 +671,27 @@ export function MapScreen({
                     onOpenRun={onOpenRun}
                   />
                 ) : null}
-                <HistoryPanel ctx={ctx} onFrame={setFrame} onClose={() => setHistory(false)} />
+                <HistoryPanel
+                  ctx={ctx}
+                  onFrame={setFrame}
+                  onClose={() => setHistory(false)}
+                  onOpenRuns={() => {
+                    // Beside the map the button toggles the panel; a land story there gives way to the list
+                    if (runsPanel) return setRunsOpen(false);
+                    if (asPanel && storyCard) setCard(null);
+                    setRunsOpen(true);
+                  }}
+                  pick={runPick}
+                />
               </div>
+            ) : null}
+            {history && runsOpen && (!asPanel || runsPanel) && !detail ? (
+              <RecentRuns
+                ctx={ctx}
+                wide={asPanel}
+                onPick={(seq) => setRunPick((p) => ({ seq, n: (p?.n ?? 0) + 1 }))}
+                onClose={() => setRunsOpen(false)}
+              />
             ) : null}
             {card?.kind === "land" && (!history || asPanel) ? (
               <LandStoryCard

@@ -1079,7 +1079,20 @@ export function history(w: MockWorld, now: number): HistoryDto {
     playerId: r.player,
     takesFromMe: (takenBy(w, r)?.owners.includes(ME.id) ?? false) && !r.owners.includes(ME.id),
   }));
-  return { startMs, lastMs: marks.at(-1)!.ms, seasons, marks };
+  const recent = runs
+    .map((r, i) => {
+      const before = takenBy(w, r);
+      return {
+        seq: r.seq,
+        ms: marks[i]!.ms,
+        runners: [r.player, ...r.owners.filter((o) => o !== r.player)],
+        claimM2: area(r.r),
+        takenFrom: before ? before.owners.filter((o) => !r.owners.includes(o)) : [],
+        takesFromMe: marks[i]!.takesFromMe,
+      };
+    })
+    .reverse();
+  return { startMs, lastMs: marks.at(-1)!.ms, seasons, marks, runs: recent };
 }
 
 export function historyFrame(w: MockWorld, seq: number, atMs: number): HistoryFrameDto | null {
