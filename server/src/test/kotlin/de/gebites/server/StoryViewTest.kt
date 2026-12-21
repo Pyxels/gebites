@@ -827,6 +827,12 @@ class StoryViewTest {
         assertEquals("2026-12", history.seasons.single().season)
         assertEquals(history.seasons.single().startMs, history.startMs)
         assertEquals(history.marks.last().ms, history.lastMs)
+        // Recent runs: newest first, the deleted run left out, Bob's taking from me marked
+        assertEquals(listOf(3L, 2L, 1L), history.runs.map { it.seq })
+        assertEquals(listOf(listOf(carl.id), listOf(bob.id), listOf(ann.id)), history.runs.map { it.runners })
+        assertEquals(listOf(false, true, false), history.runs.map { it.takesFromMe })
+        assertEquals(listOf(ann.id), history.runs[1].takenFrom)
+        assertEquals(history.marks.reversed().map { it.ms }, history.runs.map { it.ms })
 
         val claims = service.claimsAfter(0, 1_000)
         val links = service.linksAfter(0, 1_000)

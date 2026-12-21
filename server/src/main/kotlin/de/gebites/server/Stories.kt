@@ -12,6 +12,7 @@ import de.gebites.core.api.LandStoryDto
 import de.gebites.core.api.LandmarkHolderDto
 import de.gebites.core.api.PlayerEntryDto
 import de.gebites.core.api.PlayerEntryKind
+import de.gebites.core.api.RecentRunDto
 import de.gebites.core.api.SeasonGraphDto
 import de.gebites.core.api.SeasonMarkDto
 import de.gebites.core.api.StandingDto
@@ -31,6 +32,7 @@ import de.gebites.core.story.PlayerEntry
 import de.gebites.core.story.PlayerLoss
 import de.gebites.core.story.PlayerRun
 import de.gebites.core.story.historyMarksOf
+import de.gebites.core.story.recentRunsOf
 import de.gebites.core.territory.Territory
 import de.gebites.core.territory.agingKeyOf
 import de.gebites.core.territory.mapLandsOf
@@ -248,7 +250,11 @@ internal fun historyDto(
         s = s.next()
     }
     val marks = historyMarksOf(state, meId).map { HistoryMarkDto(it.seq, it.ms, it.playerId, it.takenFromMe) }
-    return HistoryDto(startMs, lastMs, seasons, marks)
+    val runs =
+        recentRunsOf(state, meId).map {
+            RecentRunDto(it.seq, it.ms, it.runners, it.claimM2, it.takenFrom, it.takenFromMe, it.closedByHand)
+        }
+    return HistoryDto(startMs, lastMs, seasons, marks, runs)
 }
 
 /** [graph] as the web app gets it; null stays null. */
