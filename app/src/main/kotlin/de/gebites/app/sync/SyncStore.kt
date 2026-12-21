@@ -83,6 +83,11 @@ data class SyncData(
      * yet, or an older server).
      */
     val feedbackAskedAtMs: Long? = null,
+    /**
+     * The newest claim with land the map showed (Look > Motion): the land of claims after it stamps in. Null: none
+     * yet, the map's first land only sets it.
+     */
+    val stampSeen: Long? = null,
 )
 
 /**

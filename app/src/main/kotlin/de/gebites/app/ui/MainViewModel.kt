@@ -37,6 +37,7 @@ import de.gebites.core.api.PlayerDto
 import de.gebites.core.score.Season
 import de.gebites.core.version.AppVersion
 import de.gebites.core.version.Verdict
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -48,6 +49,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import org.locationtech.jts.geom.MultiPolygon
+import java.io.IOException
 
 /**
  * The composition root of the screens: it wires the feature controllers (each a plain class on [viewModelScope],
@@ -58,7 +60,7 @@ class MainViewModel(
     recorder: RunRecorder,
     runStore: RunStore,
     claimLog: ClaimLog,
-    syncStore: SyncStore,
+    private val syncStore: SyncStore,
     private val identityStore: IdentityStore,
     private val sync: SyncEngine,
     apiFor: (String, String?) -> GebitesApi,
@@ -521,6 +523,21 @@ class MainViewModel(
 
     /** "My runs" opened: a sync, which lists my runs on the server again (those this phone does not have show too). */
     fun refreshServerRuns() = sync.refreshServerRuns()
+
+    /** The newest claim the map showed (Look > Motion): the land of claims after it stamps in. */
+    val stampSeen: StateFlow<Long?> =
+        syncData.map { it.stampSeen }.stateIn(scope, SharingStarted.Eagerly, syncData.value.stampSeen)
+
+    /** The map showed the claims up to [seq] (stamped in, or out of view): their land never stamps again. */
+    fun stampsShown(seq: Long) {
+        scope.launch(Dispatchers.IO) {
+            try {
+                syncStore.update { if (it.stampSeen == seq) it else it.copy(stampSeen = seq) }
+            } catch (_: IOException) {
+                // Then it stamps in again next time; nothing worse
+            }
+        }
+    }
 
     /** Changes this player's colour; a notice says so when the server did not take it. */
     fun changeColor(colorIndex: Int) {

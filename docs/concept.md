@@ -974,6 +974,59 @@ Light theme only, direction "Board": the map reads like a friendly board game.
   and extend the set the same way. Text is never set in a player color on
   white unless it passes 4.5:1 contrast.
 
+### Motion
+
+Motion marks a change in the game, nothing else: land won, land lost, points
+and aging. The map stays still otherwise. On both apps, moving the same way.
+
+- Claim stamp: new land comes down onto its place like a stamp, from
+  slightly larger and faint to its size, then its white border pulses once
+  as the land settles. About 400 ms in all.
+- Land changing hands: land taken fades from the old owner's color to the
+  new owner's, its badge swapping halfway. About 400 ms. Land becoming
+  co-owned (rule 11) fades the same way to its co-owners' look.
+- Points and rank: when my points change on screen (the standings strip, the
+  leaderboard), the number counts up or down to the new value and a changed
+  rank slides into place. About 600 ms. The season recap counts my points and
+  rank up once when it opens.
+- Aging: land that reaches its next aging step (rule 30) fades to its lighter
+  fill, and the border between it and fresher land of the same owner draws
+  in. About 400 ms.
+- Run playback: a run's detail, once the camera has framed it and its track
+  is loaded, plays the run once: a dot in the runner's color with a white
+  ring moves along the track from start to end in about 2.5 s however long
+  the run was, at an even speed, jumping the gap between parts (a pause, a
+  vehicle) instead of running along it. Each loop's land stamps in as the dot
+  closes it; land the run claimed and no longer holds stamps in its current
+  holder's look. At the end the dot stays as the end marker and a small
+  start marker shows where it began. A replay button (spoken label "Replay
+  run") plays it again; a tap on land still opens its story. Nothing plays
+  when the route is not available, while a run records, or on the run
+  summary right after recording (its land stamps in instead).
+- What moves is what the map has not shown yet, not what just arrived: each
+  device remembers the last claim its map showed, as the open map does for
+  land taken. When the map comes on screen or a sync brings claims, every
+  claim after that one animates (stamp or change of hands), whether it came
+  from a background sync, Garmin or Polar on the server, another device or
+  this one; then the mark moves on. A new device, a join and the first sync
+  after them only set the mark: the world before never animates.
+- Only what is in view moves, at most the newest 50 claims, staggered by
+  150 ms, the newest last; the rest just shows and counts as shown. Motion never moves
+  the camera: the land taken notice still takes me to land lost, where it
+  shows still.
+- What changes the past (a dispute, a deleted run, a landmark) is redrawn,
+  not animated; so is history, whose outline already marks each claim.
+  Land added by closing a loop by hand stamps in like a new claim.
+- Timing: ease out, 150 to 600 ms except run playback; a new change cuts a
+  running one short to its end state, never queues behind it. Taps never wait
+  for motion.
+- Reduced motion (Android's "Remove animations", the browser's
+  prefers-reduced-motion): changes show at once, run playback shows only the
+  start and end markers, numbers jump to their value. Motion is never the
+  only cue: everything it shows also shows still.
+- Battery: nothing moves while a run records; the map's live track and
+  location dot stay as they are.
+
 ### Copy
 
 Few words; numbers and states carry the rest. On both apps, worded the same.

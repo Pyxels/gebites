@@ -10,6 +10,7 @@ import type {
   ErrorDto,
   FeedbackResult,
   FeedbackUpload,
+  FreshDto,
   GarminKeyRequest,
   GarminStateDto,
   GpxPreviewDto,
@@ -199,6 +200,7 @@ export const paths = {
   recap: (season: string) => `/view/recap?season=${q(season)}`,
   monthStart: () => "/view/month-start",
   taken: (since: number) => `/view/taken?since=${since}`,
+  fresh: (since: number) => `/view/fresh?since=${since}`,
 };
 
 export const api = {
@@ -222,6 +224,7 @@ export const api = {
   runDetail: (id: string) => view<RunDetailDto>(paths.run(id)),
   /** The land others took from me after claim [since], as the notification counts it; never kept here (one per baseline). */
   taken: (since: number) => json<TakenDto>(paths.taken(since)),
+  fresh: (since: number) => json<FreshDto>(paths.fresh(since)),
   history: () => view<HistoryDto>(paths.history()),
   /** A history frame: never kept here (History keeps its own), so frames do not push the story views out. */
   historyAt: (seq: number, at?: number) => json<HistoryFrameDto>(paths.historyAt(seq, at)),

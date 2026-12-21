@@ -195,6 +195,28 @@ class StoryViewTest {
     }
 
     @Test
+    fun theFreshLandIsTheClaimsAfterTheMarkAsTheySurvive() {
+        val ann = player("Ann")
+        val bob = player("Bob", 1)
+        aTake(ann, bob)
+        val all = assertNotNull(service.freshView(ann, 0).body)
+        assertEquals(2L, all.lastSeq)
+        assertEquals(listOf(1L, 2L), all.lands.map { it.seq })
+        assertEquals(listOf(listOf(ann.id), listOf(bob.id)), all.lands.map { it.owners })
+        assertTrue(all.lands.all { it.polygons.isNotEmpty() && it.agingPercent == 100 })
+        // Ann's square as Bob left it: its west half
+        val (west, _, east, _) = all.lands[0].bounds
+        assertEquals(at(0.0, 0.0).first, west, 1e-5)
+        assertEquals(at(100.0, 0.0).first, east, 1e-5)
+        // Shown up to Bob's claim: nothing new
+        val none = assertNotNull(service.freshView(ann, 2).body)
+        assertEquals(2L, none.lastSeq)
+        assertTrue(none.lands.isEmpty())
+        val tag = service.freshView(ann, 2).tag
+        assertTrue(service.freshView(ann, 2, setOf(tag)).notModified)
+    }
+
+    @Test
     fun myRunsDetailSaysWhatICanDo() {
         val ann = player("Ann")
         val bob = player("Bob", 1)

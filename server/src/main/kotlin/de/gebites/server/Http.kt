@@ -12,6 +12,7 @@ import de.gebites.core.api.ErrorDto
 import de.gebites.core.api.FeedbackNoticesDto
 import de.gebites.core.api.FeedbackResult
 import de.gebites.core.api.FeedbackUpload
+import de.gebites.core.api.FreshDto
 import de.gebites.core.api.GarminErrors
 import de.gebites.core.api.GarminIntervalRequest
 import de.gebites.core.api.GarminKeyRequest
@@ -379,6 +380,17 @@ fun Application.module(
                                 ?.takeIf { it >= 0 }
                                 ?: badQuery("since")
                         blocking { service.takenView(player, since, known) }
+                    }
+                }
+                get("/fresh") {
+                    call.view(FreshDto.serializer()) { known ->
+                        val player = call.requirePlayer(service)
+                        val since =
+                            call.request.queryParameters["since"]
+                                ?.toLongOrNull()
+                                ?.takeIf { it >= 0 }
+                                ?: badQuery("since")
+                        blocking { service.freshView(player, since, known) }
                     }
                 }
                 get("/month-start") {

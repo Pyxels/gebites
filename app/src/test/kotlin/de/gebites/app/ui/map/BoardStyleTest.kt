@@ -47,6 +47,7 @@ class BoardStyleTest {
                 "lost",
                 "selected",
                 "reached",
+                "stamp",
                 "territory",
                 "badges",
                 "landmarks",
@@ -74,6 +75,10 @@ class BoardStyleTest {
                 "me-dot",
                 "reached-casing",
                 "reached-line",
+                "stamp-fill",
+                "stamp-stripes",
+                "stamp-casing",
+                "stamp-line",
                 "player-track-line",
                 "player-close-line",
             )

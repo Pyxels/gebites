@@ -235,6 +235,30 @@ data class TakenDto(
     val bounds: List<Double>? = null,
 )
 
+/**
+ * `GET /api/v1/view/fresh?since=<seq>`: the land of the claims after `since` as it survives now, for the map to stamp
+ * in what it has not shown yet (Look > Motion): one entry per claim and owners, the oldest first, at most the newest
+ * 50; pieces under 0.1 ha left out. [lastSeq] is the newest claim it covers. Carries an `ETag`.
+ */
+@Serializable
+data class FreshDto(
+    val lastSeq: Long,
+    val lands: List<FreshLandDto> = emptyList(),
+)
+
+/**
+ * The land of claim [seq] that [owners] hold, [polygons] as in [LandDto.polygons], earning [agingPercent] (rule 30),
+ * and its box [bounds]: west, south, east, north.
+ */
+@Serializable
+data class FreshLandDto(
+    val seq: Long,
+    val owners: List<String>,
+    val polygons: List<List<List<List<Double>>>>,
+    val agingPercent: Int,
+    val bounds: List<Double>,
+)
+
 /** One taker of [TakenDto]: a player, or the [owners] of a joint run together, who took [m2] from me. */
 @Serializable
 data class TakerDto(

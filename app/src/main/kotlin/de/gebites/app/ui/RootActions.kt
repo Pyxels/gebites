@@ -198,6 +198,8 @@ class AppActions(
     val onAllowBackground: () -> Unit,
     val onBatterySettings: () -> Unit,
     val onBackgroundHelp: () -> Unit,
+    /** The map showed the claims up to a seq (Look > Motion). */
+    val onStampMark: (Long) -> Unit = {},
 )
 
 /** Everything the screens of [GebitesRoot] do, by feature. */
@@ -375,6 +377,7 @@ fun rootActions(
                 onAllowBackground = system.onAllowBackground,
                 onBatterySettings = system.onBatterySettings,
                 onBackgroundHelp = system.onBackgroundHelp,
+                onStampMark = vm::stampsShown,
             ),
         garmin =
             GarminActions(

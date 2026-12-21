@@ -74,6 +74,8 @@ fun GebitesRoot(
     modifier: Modifier = Modifier,
     feedback: RootFeedback = RootFeedback(),
     agingFocus: AgingFocus? = null,
+    /** The newest claim the map showed (Look > Motion): the land of claims after it stamps in. */
+    stampSeen: Long? = null,
 ) {
     val run = ui.recording as? RecordingState.Recording
     val nav = actions.nav
@@ -196,6 +198,7 @@ fun GebitesRoot(
                         ui.territory,
                         pending = ui.pendingLand,
                         summaryBottom = summaryCardSpace,
+                        stamps = true,
                         closeLine = closeConfirm?.line ?: screen.summary.closeLine,
                     )
                 }
@@ -323,6 +326,10 @@ fun GebitesRoot(
                             },
                         playerTrack = player?.track,
                         reached = aging?.outline,
+                        // Only the bare map: not under a card, a player view or the opaque screens
+                        stamps =
+                            screen == Screen.Map && story == null && player == null && landmarkFrame == null &&
+                                ui.landmarkView == null,
                     )
                 }
             }.let { state ->
@@ -358,6 +365,8 @@ fun GebitesRoot(
             // The map's (i) sits in the gutter under the map's own cards; a run's detail and summary leave too little
             // room under theirs, so it goes above them
             cardSpace = detailCardSpace ?: summaryCardSpace,
+            stampSeen = stampSeen,
+            onStampMark = app.onStampMark,
         )
         // The screens only, so a feedback picture has them over the map's own picture; recorded while the mode is on
         Box(Modifier.fillMaxSize().then(if (feedbackOn) Modifier.captured(layer) else Modifier)) {

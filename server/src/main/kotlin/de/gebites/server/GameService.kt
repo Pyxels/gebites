@@ -20,6 +20,8 @@ import de.gebites.core.api.DeviceDto
 import de.gebites.core.api.DeviceErrors
 import de.gebites.core.api.DeviceLimits
 import de.gebites.core.api.DisputeDto
+import de.gebites.core.api.FreshDto
+import de.gebites.core.api.FreshLandDto
 import de.gebites.core.api.GpxPreviewDto
 import de.gebites.core.api.GpxRefusals
 import de.gebites.core.api.HistoryDto
@@ -109,8 +111,10 @@ import de.gebites.core.story.takenLandOf
 import de.gebites.core.territory.CheckpointPolicy
 import de.gebites.core.territory.ClaimEffect
 import de.gebites.core.territory.LandmarkHolder
+import de.gebites.core.territory.MAX_STAMPS
 import de.gebites.core.territory.OwnerSet
 import de.gebites.core.territory.World
+import de.gebites.core.territory.freshLandOf
 import de.gebites.core.validSegmentStarts
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.builtins.serializer
@@ -2009,6 +2013,33 @@ class GameService(
             )
         return TaggedView(tag, view)
     }
+
+    /**
+     * `GET /view/fresh` for [player]: the land of the claims after [since] as it survives now ([freshLandOf]), the
+     * newest [MAX_STAMPS], so the web app's map can stamp in what it has not shown yet (Look > Motion).
+     */
+    fun freshView(
+        player: PlayerRow,
+        since: Long,
+        known: Set<String> = emptySet(),
+    ): TaggedView<FreshDto> =
+        lock.withLock {
+            val now = clock()
+            // Land's age changes with the clock, without any call
+            val tag = viewTag("fresh:$since", player, agingOf(world.territory, now))
+            if (tag in known) return TaggedView.notModified(tag)
+            val lands =
+                freshLandOf(world.territory, since, now, MAX_STAMPS).map {
+                    FreshLandDto(
+                        seq = it.seq,
+                        owners = it.owners.ids,
+                        polygons = polygonsOf(it.land),
+                        agingPercent = it.agingPercent,
+                        bounds = boundsOf(listOf(it.land)).orEmpty(),
+                    )
+                }
+            TaggedView(tag, FreshDto(lastSeq = claims.lastOrNull()?.seq ?: 0, lands = lands))
+        }
 
     /**
      * `GET /view/month-start` for [player]: the new month's card while last month is provisional ([monthStart]); 404

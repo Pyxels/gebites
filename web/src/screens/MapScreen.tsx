@@ -60,6 +60,7 @@ import type {
   StandingDto,
 } from "../types";
 import { landTakenText, useLandTaken, LAND_OUTLINE_MS, type LandTaken } from "../taken";
+import { useStamps } from "../stamp";
 import { useView } from "../view";
 import type { World } from "../world";
 import { FeedbackButton } from "./Feedback";
@@ -469,6 +470,15 @@ export function MapScreen({
   // Land taken: told once the map shows with nothing over it, so it is not missed under a card or another screen
   const home = visible && !detail && !proposal && !card && !history && !picking && !placing;
   const taken = useLandTaken(me.id, view?.lastSeq ?? null, world.lastOkMs, owners, home);
+  // Land not shown yet stamps in, once the map shows it with nothing over it
+  useStamps(
+    me.id,
+    view?.lastSeq ?? null,
+    home,
+    owners,
+    (lands, images) => void board.current?.stamp(lands, images),
+    () => void board.current?.stopStamp(),
+  );
   const showLost = (t: LandTaken) => {
     taken.dismiss();
     const b = board.current;

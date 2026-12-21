@@ -257,6 +257,21 @@ export interface LandDto {
   agingPercent?: number;
 }
 
+/** `GET /api/v1/view/fresh?since=<seq>`: the land of the claims after `since` as it survives, for the stamp. */
+export interface FreshDto {
+  lastSeq: number;
+  lands?: FreshLandDto[];
+}
+
+/** The land of claim [seq] that [owners] hold, earning [agingPercent]; [bounds] west, south, east, north. */
+export interface FreshLandDto {
+  seq: number;
+  owners: string[];
+  polygons: PolygonCoords[];
+  agingPercent: number;
+  bounds: number[];
+}
+
 export interface BadgeDto {
   owners: string[];
   lon: number;

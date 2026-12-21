@@ -15,6 +15,7 @@ const KEY = {
   monthStartSeen: "gebites.monthStartSeen",
   feedbackOff: "gebites.feedbackOff",
   takenSeen: "gebites.takenSeen",
+  stampSeen: "gebites.stampSeen",
 } as const;
 
 function get(key: string): string | null {
@@ -70,6 +71,7 @@ export function clearAccount(unknown = true) {
   set(KEY.recapSeen, null);
   set(KEY.monthStartSeen, null);
   set(KEY.takenSeen, null);
+  set(KEY.stampSeen, null);
 }
 
 /** The server forgot this device's token: First start says so once. */
@@ -130,3 +132,11 @@ export function loadTakenSeen(playerId: string): number | null {
 }
 
 export const saveTakenSeen = (playerId: string, seq: number) => set(KEY.takenSeen, JSON.stringify({ playerId, seq }));
+
+/** The newest claim this device's map showed (Look > Motion): claims after it stamp in. */
+export function loadStampSeen(playerId: string): number | null {
+  const saved = getJson<{ playerId: string; seq: number }>(KEY.stampSeen);
+  return saved?.playerId === playerId && typeof saved.seq === "number" ? saved.seq : null;
+}
+
+export const saveStampSeen = (playerId: string, seq: number) => set(KEY.stampSeen, JSON.stringify({ playerId, seq }));

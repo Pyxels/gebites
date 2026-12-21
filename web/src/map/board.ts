@@ -26,6 +26,7 @@ import {
   type Render,
 } from "./features";
 import type { PolygonCoords } from "../types";
+import { inView, stampFeatures, stampsMs, type StampLand } from "../stamp";
 
 const MAX_ZOOM = 19;
 /** Picking a landmark spot zooms in at least this far, so 300 m show clearly. */
@@ -103,6 +104,8 @@ export class BoardMap {
   private overlay: Overlay = NO_OVERLAY;
   private reachedTimer: ReturnType<typeof setTimeout> | null = null;
   private reachedFrame = 0;
+  private stampImages: ImageMakers = new Map();
+  private stampAnimation = 0;
 
   constructor(
     container: HTMLElement,
@@ -156,7 +159,7 @@ export class BoardMap {
   }
 
   private addMissingImage(id: string) {
-    const make = this.images.get(id) ?? this.pickImages.get(id);
+    const make = this.images.get(id) ?? this.pickImages.get(id) ?? this.stampImages.get(id);
     if (!make || this.map.hasImage(id)) return;
     const img = make();
     this.map.addImage(id, img.data, { pixelRatio: img.pixelRatio });
@@ -243,6 +246,43 @@ export class BoardMap {
       };
       this.reachedFrame = requestAnimationFrame(step);
     }, holdMs);
+  }
+
+  /**
+   * Stamps in [lands] (oldest first, Look > Motion): those in view, at most the newest few, come down onto their place
+   * one after another. A new batch cuts a running one short; with reduced motion nothing moves.
+   */
+  async stamp(lands: StampLand[], images: ImageMakers) {
+    await this.ready;
+    cancelAnimationFrame(this.stampAnimation);
+    this.setData("stamp", EMPTY);
+    if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const b = this.map.getBounds();
+    const shown = inView(lands, [
+      [b.getWest(), b.getSouth()],
+      [b.getEast(), b.getNorth()],
+    ]);
+    if (!shown.length) return;
+    this.stampImages = images;
+    const total = stampsMs(shown.length);
+    const start = performance.now();
+    const step = () => {
+      const elapsed = performance.now() - start;
+      if (elapsed >= total) {
+        this.setData("stamp", EMPTY);
+        return;
+      }
+      this.setData("stamp", stampFeatures(shown, elapsed));
+      this.stampAnimation = requestAnimationFrame(step);
+    };
+    this.stampAnimation = requestAnimationFrame(step);
+  }
+
+  /** Ends a running [stamp] at once: the land shows as it is. */
+  async stopStamp() {
+    await this.ready;
+    cancelAnimationFrame(this.stampAnimation);
+    this.setData("stamp", EMPTY);
   }
 
   /** Ends an outline of [flashReached] at once. */

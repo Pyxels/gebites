@@ -18,6 +18,7 @@ import type {
   SeasonGraphDto,
   StandingsGraphDto,
   TakenDto,
+  FreshDto,
   TrackPoint,
   DeviceDto,
   LandDto,
@@ -793,6 +794,30 @@ export function taken(w: MockWorld, since: number): TakenDto {
         ]
       : null,
   };
+}
+
+/** `GET /view/fresh`: the land of the claims after [since] as it is held now, oldest first, as the server sends it. */
+export function fresh(w: MockWorld, since: number, atMs: number): FreshDto {
+  const lastSeq = lastSeqOf(w);
+  const lands = landsAt(w, Infinity, atMs)
+    .filter((l) => l.lastGainSeq > since)
+    .sort((a, b) => a.lastGainSeq - b.lastGainSeq)
+    .map((l) => {
+      const pts = l.polygons.flatMap((p) => p[0]!);
+      return {
+        seq: l.lastGainSeq,
+        owners: l.owners,
+        polygons: l.polygons,
+        agingPercent: l.agingPercent ?? 100,
+        bounds: [
+          Math.min(...pts.map((p) => p[0])),
+          Math.min(...pts.map((p) => p[1])),
+          Math.max(...pts.map((p) => p[0])),
+          Math.max(...pts.map((p) => p[1])),
+        ],
+      };
+    });
+  return { lastSeq, lands };
 }
 
 /** The line back of the import without a loop, and the land it adds. */

@@ -106,6 +106,13 @@
         "features": []
       }
     },
+    "stamp": {
+      "type": "geojson",
+      "data": {
+        "type": "FeatureCollection",
+        "features": []
+      }
+    },
     "landmarks": {
       "type": "geojson",
       "data": {
@@ -646,6 +653,109 @@
           "base"
         ],
         "line-width": 2
+      }
+    },
+    {
+      "id": "stamp-fill",
+      "type": "fill",
+      "source": "stamp",
+      "filter": [
+        "!",
+        [
+          "has",
+          "pattern"
+        ]
+      ],
+      "paint": {
+        "fill-color": [
+          "get",
+          "pastel"
+        ],
+        "fill-opacity": [
+          "to-number",
+          [
+            "get",
+            "o"
+          ],
+          0
+        ],
+        "fill-antialias": true
+      }
+    },
+    {
+      "id": "stamp-stripes",
+      "type": "fill",
+      "source": "stamp",
+      "filter": [
+        "has",
+        "pattern"
+      ],
+      "paint": {
+        "fill-pattern": [
+          "get",
+          "pattern"
+        ],
+        "fill-opacity": [
+          "to-number",
+          [
+            "get",
+            "o"
+          ],
+          0
+        ],
+        "fill-antialias": true
+      }
+    },
+    {
+      "id": "stamp-casing",
+      "type": "line",
+      "source": "stamp",
+      "layout": {
+        "line-cap": "round",
+        "line-join": "round"
+      },
+      "paint": {
+        "line-color": "#FFFFFF",
+        "line-width": [
+          "to-number",
+          [
+            "get",
+            "w"
+          ],
+          6
+        ],
+        "line-opacity": [
+          "to-number",
+          [
+            "get",
+            "lo"
+          ],
+          0
+        ]
+      }
+    },
+    {
+      "id": "stamp-line",
+      "type": "line",
+      "source": "stamp",
+      "layout": {
+        "line-cap": "round",
+        "line-join": "round"
+      },
+      "paint": {
+        "line-color": [
+          "get",
+          "base"
+        ],
+        "line-width": 2,
+        "line-opacity": [
+          "to-number",
+          [
+            "get",
+            "lo"
+          ],
+          0
+        ]
       }
     },
     {
