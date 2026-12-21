@@ -205,6 +205,45 @@ with its own leaderboard.
     in the current season, so a final season never changes (rule 6). Phone
     and server score it with the same code, so they show the same standings.
 
+## Landmark photos
+
+38. A holding of a landmark lasts from when its holder became its holder (rule
+    20) until they stop being it; co-owners hold it together, as one holding.
+    A holding has at most one photo, shown on the landmark's card while the
+    holding lasts. Any of its holders adds it, replaces it or removes it, at
+    any time while they hold the landmark: from the landmark's card, or from
+    the detail of a run whose land holds it now (the claim of that run or of
+    a partner's run of the same group). There is no other time limit. A new
+    photo replaces the holding's photo for everyone; removing it deletes it.
+    Photos never count for points.
+39. When a holding ends, its photo no longer shows: the next holder starts
+    without one, and so does a holder who takes the landmark back. The server
+    keeps a replaced or ended photo, so History shows each landmark with the
+    photo of its holding at that moment. A photo belongs to the holding that
+    covers the moment it was added and has its adder among the holders, the
+    newest such photo winning. Disputes, joins and deletions move holdings
+    from the start (rule 20), and the photos move with them: a photo whose
+    adder did not hold the landmark at that moment, once the log is replayed,
+    never shows, and shows again when a later change gives that holding back.
+40. Adding a photo offers the player's newest photo of that landmark from an
+    earlier holding ("Use your last photo"), when there is one they did not
+    remove. It is the same picture again, without a new upload, and counts as
+    added at that moment.
+41. A photo is a JPEG of at most 1600 px on its long side, shrunk and
+    stripped of its metadata (location, camera, time) on the device; the
+    server takes at most 1 MB and 2048 px, strips metadata again, and takes
+    at most 20 new photos per player a day (removed ones still count; using
+    a photo again or removing one is free). On the phone a photo waits and goes
+    to the server with the next sync, like a feedback report; the web app
+    sends it at once (nothing is queued). A photo whose adder no longer holds
+    the landmark when it arrives is refused, and the phone says so once
+    ("You no longer hold Westertoren") and drops it. A removal names the
+    photo it removes: should another photo have come before it arrives, that
+    one stays. The host can delete any photo with an admin command (with the
+    server stopped), as its holder's Remove does. A player the admin removes loses their photos, and their
+    changes no longer count once the log is replayed (rule 39): a holding
+    they shared shows its remaining holders' newest photo.
+
 ## Closing a loop by hand
 
 21. You can close a run of yours by hand that does not end within about 50 m of
@@ -317,7 +356,11 @@ with its own leaderboard.
   opens its card: icon, name, "Y · since Dec 4", the day Y
   became its holder (the claim that made their land the nearest, or its
   approval when they held it already), or "Nobody yet", and a green "+20 ha"
-  chip. Close,
+  chip, with the holding's photo (rule 38) above them, "by Y" in a corner
+  for a co-owned holding; a tap opens it full screen. A holder whose holding
+  has none sees "Add a photo" (the camera or a picture from the phone, and
+  "Use your last photo" when rule 40 offers one); with a photo, its menu
+  offers a new one the same ways, and "Remove" (asked first). Close,
   Back or a tap elsewhere closes it; it never shows with the land story or
   the player view. A long press on the map (no card open) or "Propose a
   landmark" on a landmark's card opens picking mode, with a player who has 3
@@ -389,7 +432,7 @@ with its own leaderboard.
   and rejected ones do not open.
 - History (from the map): a time slider over all seasons with month marks
   shows land, badges, landmarks (those approved by then, in their holder's
-  color then) and standings at any past moment (players without land
+  color then, a tap opening the card with the photo of that holding) and standings at any past moment (players without land
   or points then are left out, except you), with Play (one day per second)
   and Back to now ("Close" when at now). Each claim is a thin bar on the slider
   in its claimer's color, taller for your own claims (claims too close to
@@ -532,7 +575,9 @@ with its own leaderboard.
   final"; nothing while Delete shows), shared
   with, dispute, "Ran with someone?" (only while someone can be asked, on my
   runs only on the server too), "Close the loop" and the closed-by-hand
-  line and dashed line back as on the summary, Delete (in red; the
+  line and dashed line back as on the summary, each landmark its land holds
+  now with its photo or "Add a photo" as on the landmark's card (rule 38),
+  Delete (in red; the
   confirmation names the run and says what deleting it does: "Delete the
   run of Jan 19?", its land going back to whoever held it before and
   everyone's points counted again, a loop closed by hand going too, an
@@ -590,7 +635,7 @@ with its own leaderboard.
   stripes, disputes, "Ran with someone?"), a legend of the map drawn like the
   map (land with its badge, striped shared land, the dashed outline of land
   lost lately, the outline of tapped land, land waiting to upload), the land
-  story, history, landmarks (the bonus, the long press, the two approvals),
+  story, history, landmarks (the bonus, the long press, the two approvals, the holder's photo),
   deleting runs, closing a loop by hand and imports.
 - Notifications are asked for once, never right after joining: at the first
   Run (before the location question: the run's notification and a warning if
@@ -659,6 +704,10 @@ The rules are the same; what differs:
 - The Landmarks screen's proposal cards have no small map: a tap on the row
   of any pending proposal (a chevron at its end says that it opens) shows it
   on the map as on the phone, the panel beside the map closing meanwhile.
+- A landmark photo comes from a file picker (on the iPhone the camera or the
+  photo library) and goes to the server at once; the card offers "Add a
+  photo", "Use your last photo", "Replace photo" and "Remove photo" as
+  buttons. Offline a message says so and nothing is kept.
 - My runs lists every run of mine the server holds, those without land too
   ("No loop", to close by hand or delete), since the web app keeps no runs
   of its own; the run summary opens any imported run with "Show run".
@@ -924,6 +973,14 @@ is the oldest one the server serves (rule 17).
   backups and feedback reports, and never sent to the gebites server.
 - Backend: small Kotlin server (Ktor) with a database. It is the one place that
   decides who owns what.
+- Landmark photos: the server keeps each picture in the database (so it is
+  backed up with it), apart from the log, and hands out with the sync only
+  what decides where it shows (landmark, adder, the moment it was added, its
+  id); the phone places it with the replayed holdings, so photos change
+  neither the log nor the snapshot. The picture itself is fetched when a
+  card shows it and kept (the phone the last 60 on disk, the web app the
+  last dozen), as a picture never changes under its id; without an answer
+  the card shows without it.
 - Shared logic: loop detection, territory and scoring live in one Kotlin module
   used by both app and server, so offline preview and server truth cannot
   drift apart.
