@@ -30,9 +30,12 @@ import java.time.Instant
  * - `remove <player>`: signs the player out (deleting their pairing codes too) and deletes all their runs, as if each was deleted in the app (a run
  *   closed by hand with both its claims): their land goes back to whoever held it before, from the start. Their
  *   pending landmark proposals and their votes on pending proposals are withdrawn; approved landmarks they proposed
- *   stay. Their Garmin key on the server and its state are deleted, and so is their link to Polar (the server asks
+ *   stay. Their landmark photos are deleted. Their Garmin key on the server and its state are deleted, and so is their link to Polar (the server asks
  *   Polar to withdraw its access once it runs again). The player stays listed with 0 points. The world is replayed (with the approved landmarks) before the
  *   commit, so a removal the server could not replay at its next start is not stored.
+ *
+ * - `landmark-photos`: every landmark photo: its id, the landmark, who sent it and when.
+ * - `delete-landmark-photo <id>`: deletes a landmark photo (rule 41) wherever it shows, as its holder's Remove does.
  *
  * [replay] builds the world as the server does at start ([World.replay] with the approved landmarks; tests inject
  * failures).
@@ -77,6 +80,14 @@ class Admin(
                     remove(rest[0])
                 }
 
+                command == "landmark-photos" && rest.isEmpty() -> {
+                    landmarkPhotos()
+                }
+
+                command == "delete-landmark-photo" && rest.size == 1 -> {
+                    deleteLandmarkPhoto(rest[0])
+                }
+
                 command == "feedback-admin" && rest.size == 2 && rest[1] in setOf("on", "off") -> {
                     feedbackAdmin(rest[0], rest[1] == "on")
                 }
@@ -103,6 +114,8 @@ class Admin(
               handover <player> [hours]       a one-time code to join as the player on a new phone (default 1 hour)
               remove <player>                 sign a player out, delete all their runs, their Garmin key and Polar link
               feedback-admin <player> on|off  tell the player of other players' feedback reports, or stop
+              landmark-photos                 list the landmark photos
+              delete-landmark-photo <id>      delete a landmark photo wherever it shows
             <player> is a player id or name.
             """.trimIndent(),
         )
@@ -151,6 +164,24 @@ class Admin(
         )
     }
 
+    private fun landmarkPhotos() {
+        val players = store.loadPlayers().associate { it.id to it.name }
+        val names = store.loadLandmarks().associate { it.id to it.name }
+        val pictures = store.loadLandmarkPictureInfos()
+        if (pictures.isEmpty()) out.println("No landmark photos")
+        for (p in pictures) {
+            val who = players[p.playerId] ?: p.playerId
+            out.println("${p.id}  ${names[p.landmarkId] ?: p.landmarkId}  by $who  ${Instant.ofEpochMilli(p.atMs)}")
+        }
+    }
+
+    private fun deleteLandmarkPhoto(id: String) {
+        // Each change that showed it becomes a removal at its moment, as after the holder's Remove
+        val n = store.transaction { store.deleteLandmarkPictures(listOf(id)) }
+        if (n == 0) throw AdminException("no landmark photo $id")
+        out.println("Deleted landmark photo $id")
+    }
+
     private fun revokeTokens(who: String) {
         val player = find(who)
         val n = store.deleteTokens(player.id)
@@ -180,6 +211,7 @@ class Admin(
         val now = clock()
         val runs = store.liveRunsOf(player.id)
         var proposals = 0
+        var photos = 0
         try {
             store.transaction {
                 store.deleteTokens(player.id)
@@ -191,6 +223,7 @@ class Admin(
                     store.deleteRun(runId, seqs, player.id, now, close)
                 }
                 proposals = store.removePendingLandmarksOf(player.id, now - Landmarks.EXPIRES_AFTER_MS)
+                photos = store.deleteLandmarkPhotosOf(player.id)
                 // What the server replays at its next start, checked before the commit
                 replay(
                     store.loadClaims().map(::claimDto),
@@ -205,7 +238,7 @@ class Admin(
         }
         out.println(
             "Removed ${player.name}: signed out, ${runs.size} runs deleted, $proposals pending landmark proposals " +
-                "withdrawn",
+                "withdrawn, $photos landmark photos deleted",
         )
     }
 

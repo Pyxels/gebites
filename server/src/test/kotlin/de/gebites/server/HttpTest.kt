@@ -170,6 +170,75 @@ class HttpTest {
     }
 
     @Test
+    fun aHolderSetsALandmarkPhotoAndDevicesFetchIt() {
+        val ann = service.register(RegisterRequest("Ann", 0, "code"))
+        val bob = service.register(RegisterRequest("Bob", 1, "code"))
+        val cat = service.register(RegisterRequest("Cat", 2, "code"))
+        val annRow = assertNotNull(service.authenticate(ann.token))
+        service.upload(annRow, upload(square()))
+        val proj =
+            de.gebites.core.geo
+                .LocalProjection(52.5, 13.4)
+        val l =
+            service.proposeLandmark(
+                annRow,
+                LandmarkProposal(
+                    "6f1c2a52-8a5e-4d8c-9a57-0b8d5f6d2e11",
+                    "Mill",
+                    "windmill",
+                    proj.lon(100.0),
+                    proj.lat(100.0),
+                ),
+            )
+        service.voteLandmark(assertNotNull(service.authenticate(bob.token)), l.id, true)
+        service.voteLandmark(assertNotNull(service.authenticate(cat.token)), l.id, true)
+        val port = start()
+        val image = java.awt.image.BufferedImage(8, 8, java.awt.image.BufferedImage.TYPE_INT_RGB)
+        val bytes =
+            java.io
+                .ByteArrayOutputStream()
+                .also {
+                    javax.imageio.ImageIO.write(
+                        image,
+                        "jpeg",
+                        it,
+                    )
+                }.toByteArray()
+        val id = "9a1c2a52-8a5e-4d8c-9a57-0b8d5f6d2e11"
+        val change = """{"id":"$id","jpeg":"${java.util.Base64.getEncoder().encodeToString(bytes)}"}"""
+        val photo = "/landmarks/${l.id}/photo"
+        assertEquals(401, get(port, photo, null, "POST", change).first)
+        val (notStatus, notBody) = get(port, photo, bob.token, "POST", change)
+        assertEquals(
+            403 to "not_holder",
+            notStatus to GebitesJson.decodeFromString(ErrorDto.serializer(), notBody).code,
+        )
+        val (status, body) = get(port, photo, ann.token, "POST", change)
+        assertEquals(200, status, body)
+        assertEquals(
+            listOf(id),
+            GebitesJson.decodeFromString(LandmarkDto.serializer(), body).photos.map { it.pictureId },
+        )
+        // The picture: for any player with a token, as a JPEG kept by the device
+        assertEquals(401, get(port, "/landmark-photos/$id").first)
+        val (missing, missingBody) = get(port, "/landmark-photos/nope", bob.token)
+        assertEquals(
+            404 to "no_photo",
+            missing to GebitesJson.decodeFromString(ErrorDto.serializer(), missingBody).code,
+        )
+        val c = URI("http://127.0.0.1:$port/api/v1/landmark-photos/$id").toURL().openConnection() as HttpURLConnection
+        try {
+            c.setRequestProperty("Authorization", "Bearer ${bob.token}")
+            assertEquals(200, c.responseCode)
+            assertEquals("image/jpeg", c.contentType)
+            assertTrue("immutable" in c.getHeaderField("Cache-Control"))
+            assertNotNull(javax.imageio.ImageIO.read(c.inputStream))
+        } finally {
+            c.disconnect()
+        }
+    }
+
+    @Test
     fun landmarksAreProposedVotedOnAndPulled() {
         val ann = service.register(RegisterRequest("Ann", 0, "code"))
         val bob = service.register(RegisterRequest("Bob", 1, "code"))

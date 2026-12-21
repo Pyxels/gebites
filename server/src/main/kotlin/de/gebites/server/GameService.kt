@@ -34,6 +34,9 @@ import de.gebites.core.api.JointKind
 import de.gebites.core.api.LandStoryDto
 import de.gebites.core.api.LandmarkDto
 import de.gebites.core.api.LandmarkHolderDto
+import de.gebites.core.api.LandmarkPhotoChange
+import de.gebites.core.api.LandmarkPhotoDto
+import de.gebites.core.api.LandmarkPhotoLimits
 import de.gebites.core.api.LandmarkProposal
 import de.gebites.core.api.LandmarkRefusals
 import de.gebites.core.api.LandmarkState
@@ -80,6 +83,7 @@ import de.gebites.core.joint.JoinCandidates
 import de.gebites.core.joint.JointMatcher
 import de.gebites.core.joint.LinkEvents
 import de.gebites.core.joint.MatchTrack
+import de.gebites.core.landmark.LandmarkPhotos
 import de.gebites.core.landmark.LandmarkPoint
 import de.gebites.core.landmark.Landmarks
 import de.gebites.core.loop.LoopClosing
@@ -138,6 +142,7 @@ import java.security.SecureRandom
 import java.sql.SQLException
 import java.util.Base64
 import java.util.UUID
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.withLock
 
@@ -159,6 +164,16 @@ class ApiException(
 ) : Exception(message)
 
 private val log = LoggerFactory.getLogger(GameService::class.java)
+
+private const val PICTURES_DECODED_AT_ONCE = 2
+
+/** New landmark pictures one player may send at once; a device sends one after the other. */
+private const val UPLOADS_AT_ONCE = 2
+
+/** How long an upload waits for its turn to be decoded before it is answered 503 `busy`. */
+private const val DECODE_WAIT_MS = 30_000L
+
+private const val DAY_MS = 24 * 60 * 60 * 1000L
 
 private val pointsSerializer = ListSerializer(TrackPoint.serializer())
 private val coordsSerializer =
@@ -240,6 +255,12 @@ class GameService(
 
     /** Landmarks by id, oldest proposal first, expired ones included. */
     private val landmarks = LinkedHashMap<String, LandmarkDto>()
+
+    /** The landmark pictures decoded at once ([setLandmarkPhoto]), so many uploads together cannot fill the heap. */
+    private val pictureDecoding = java.util.concurrent.Semaphore(PICTURES_DECODED_AT_ONCE)
+
+    /** New landmark pictures each player is sending now (being decoded), by player id; under [lock]. */
+    private val uploadsInFlight = HashMap<String, Int>()
     private var world: World
 
     /** Bumped by every change the web app's views show ([mapView], [myView]); part of their ETags. */
@@ -1380,6 +1401,146 @@ class GameService(
         }
 
     /**
+     * [player] changes the photo of their holding of landmark [id] (rules 38 to 41): a new picture ([req] `jpeg`,
+     * checked and stripped by [LandmarkPictures] outside the lock), one of theirs used again (`reuse`), or neither,
+     * which removes the holding's photo and deletes its picture everywhere. Only a holder now may: 403 `not_holder`.
+     * Idempotent on the change's id (a UUID the device chose): a repeat of a stored change of [player] on [id] returns
+     * the landmark; the id taken otherwise is 409 `photo_conflict`. 404 `no_landmark`; 404 `no_photo` (no such picture
+     * of [player] on [id] to use again); 429 `too_many_photos` ([LandmarkPhotoLimits.PER_DAY] new pictures in 24
+     * hours, removed ones too, and those being sent); 503 `busy` (more than [UPLOADS_AT_ONCE] of the player's at
+     * once, or no turn to decode it within [DECODE_WAIT_MS]); 400 `bad_photo`. The change is stamped never before the last claim nor the holding's start, so a clock
+     * that stepped back never puts it into an earlier holding.
+     */
+    fun setLandmarkPhoto(
+        player: PlayerRow,
+        id: String,
+        req: LandmarkPhotoChange,
+    ): LandmarkDto {
+        if (!isCanonicalUuid(req.id)) throw ApiException(400, "bad_json", "The photo id is no UUID")
+        if (req.jpeg != null && req.reuse != null) throw ApiException(400, "bad_json", "Either jpeg or reuse")
+        if (req.removes != null && (req.jpeg != null || req.reuse != null)) {
+            throw ApiException(400, "bad_json", "Only a removal names what it removes")
+        }
+        val base64 = req.jpeg ?: return storePhotoChange(player, id, req, null)
+        // Everything that refuses cheaply first, so no refused picture is ever decoded; checked again once it is. A
+        // new picture holds one of the player's uploads in flight meanwhile, so a burst cannot pass the daily limit
+        // before any is stored
+        lock.withLock {
+            checkPhotoChange(player, id, req, clock(), uploadsInFlight[player.id] ?: 0)?.let { return it }
+            uploadsInFlight.merge(player.id, 1, Int::plus)
+        }
+        try {
+            // A decoded picture takes tens of MB: a few at a time, whatever comes at once
+            if (!pictureDecoding.tryAcquire(DECODE_WAIT_MS, TimeUnit.MILLISECONDS)) {
+                throw ApiException(503, "busy", "Too many photos at once, try again")
+            }
+            val jpeg =
+                try {
+                    LandmarkPictures.clean(base64)
+                } finally {
+                    pictureDecoding.release()
+                }
+            return storePhotoChange(player, id, req, jpeg)
+        } finally {
+            lock.withLock { uploadsInFlight.computeIfPresent(player.id) { _, n -> (n - 1).takeIf { it > 0 } } }
+        }
+    }
+
+    /** [setLandmarkPhoto] once a new picture ([jpeg]) is decoded: checks again under the lock and stores. */
+    private fun storePhotoChange(
+        player: PlayerRow,
+        id: String,
+        req: LandmarkPhotoChange,
+        jpeg: ByteArray?,
+    ): LandmarkDto =
+        lock.withLock {
+            val now = clock()
+            checkPhotoChange(player, id, req, now)?.let { return@withLock it }
+            val l = landmarks.getValue(id)
+            val holder = world.landmarkHolders().getValue(id)
+            val at = maxOf(now, claims.lastOrNull()?.acceptedAtMs ?: now, holder.sinceMs)
+            val change = LandmarkPhotoDto(req.id, player.id, at, if (jpeg != null) req.id else req.reuse)
+            // A removal deletes the holding's picture everywhere: the one it was asked for, while that still shows. One
+            // asked for a picture since replaced (a removal that waited on a phone) changes nothing
+            val shown = LandmarkPhotos.shown(l, holder)
+            if (change.pictureId == null && req.removes != null && req.removes != shown) return@withLock l.stateAt(now)
+            val deleted = if (change.pictureId == null) shown else null
+            store.transaction {
+                deleted?.let { store.deleteLandmarkPictures(listOf(it)) }
+                store.insertLandmarkPhoto(id, change, jpeg)
+            }
+            // The changes that showed a deleted picture become removals, as in the store
+            val kept =
+                l.photos.map {
+                    if (deleted != null &&
+                        it.pictureId == deleted
+                    ) {
+                        it.copy(pictureId = null)
+                    } else {
+                        it
+                    }
+                }
+            val next = l.copy(photos = kept + change)
+            landmarks[id] = next
+            log.info(
+                "{} {} the photo of landmark {}",
+                player.name,
+                if (change.pictureId == null) "removed" else "set",
+                id,
+            )
+            bumpView()
+            next.stateAt(now)
+        }
+
+    /**
+     * Checks [player]'s change [req] of landmark [id]'s photo at [now], under the lock: the landmark as it is when
+     * [req] repeats a stored change (to answer it again), else null when it may go ahead; throws the refusals of
+     * [setLandmarkPhoto].
+     */
+    private fun checkPhotoChange(
+        player: PlayerRow,
+        id: String,
+        req: LandmarkPhotoChange,
+        now: Long,
+        inFlight: Int = 0,
+    ): LandmarkDto? {
+        val l = landmarks[id] ?: throw ApiException(404, LandmarkRefusals.NO_LANDMARK, "No such landmark")
+        val taken =
+            landmarks.values.firstNotNullOfOrNull { m ->
+                m.photos.firstOrNull { it.id == req.id }?.let { m to it }
+            }
+        if (taken != null) {
+            if (taken.first.id == id && taken.second.playerId == player.id) return l.stateAt(now)
+            throw ApiException(409, LandmarkRefusals.PHOTO_CONFLICT, "Another change has this id")
+        }
+        if (!LandmarkPhotos.mayChange(player.id, world.landmarkHolders()[id])) {
+            throw ApiException(403, LandmarkRefusals.NOT_HOLDER, "You do not hold this landmark")
+        }
+        if (req.jpeg != null && inFlight >= UPLOADS_AT_ONCE) {
+            throw ApiException(503, "busy", "Too many photos at once, try again")
+        }
+        val sent = if (req.jpeg != null) store.countLandmarkUploads(player.id, now - DAY_MS) + inFlight else 0
+        if (sent >= LandmarkPhotoLimits.PER_DAY) {
+            throw ApiException(
+                429,
+                LandmarkRefusals.TOO_MANY_PHOTOS,
+                "At most ${LandmarkPhotoLimits.PER_DAY} photos a day",
+            )
+        }
+        if (req.reuse != null &&
+            l.photos.none { it.id == req.reuse && it.pictureId == req.reuse && it.playerId == player.id }
+        ) {
+            throw ApiException(404, LandmarkRefusals.NO_PHOTO, "No such photo of yours")
+        }
+        return null
+    }
+
+    /** The JPEG of landmark picture [pictureId]; 404 `no_photo` when there is none (any more). */
+    fun landmarkPicture(pictureId: String): ByteArray =
+        lock.withLock { store.loadLandmarkPicture(pictureId) }
+            ?: throw ApiException(404, LandmarkRefusals.NO_PHOTO, "No such photo")
+
+    /**
      * The approved landmarks and the pending proposals with their votes, oldest proposal first. For [forPlayer] also
      * their own proposals that ended in the last [Landmarks.ENDED_SHOWN_MS]: the expired ones (those still keep their
      * new ones away, so the app can tell before it sends one), and with [withRejected] the rejected ones. An app older
@@ -1472,7 +1633,7 @@ class GameService(
                         atMs = now,
                         lands = landsOf(world, now),
                         badges = badgesOf(world),
-                        holders = holdersOf(world),
+                        holders = holdersOf(world, landmarks),
                         players = players(),
                         landmarks = marks,
                         tracks = emptyMap(),
@@ -1710,6 +1871,7 @@ class GameService(
                     ownCoords = own?.coordinates,
                     requests = asked,
                     names = players.mapValues { it.value.name },
+                    landmarks = landmarks.values.filter { it.approvedAtMs != null },
                 )
             }
         // CPU only, outside the lock
@@ -1758,6 +1920,14 @@ class GameService(
                 closed = closing?.let { closedDto(it.seq, it.claimM2, facts) },
                 land = polygonsOf(land),
                 heldNowM2 = heldM2(land, state.territory, runner),
+                landmarks =
+                    LandmarkPhotos.heldThrough(
+                        land,
+                        runner,
+                        state.territory.byOwner,
+                        state.landmarkHolders,
+                        pre.landmarks,
+                    ),
                 deleteUntilMs =
                     if (pre.mine && RunDeletion.isOpen(facts.uploadedAtMs, now)) {
                         RunDeletion.closesAt(facts.uploadedAtMs)
@@ -1786,6 +1956,7 @@ class GameService(
         val ownCoords: MultiPolygonCoords?,
         val requests: List<JoinRequestDto>,
         val names: Map<String, String>,
+        val landmarks: List<LandmarkDto>,
     )
 
     /**
@@ -1920,6 +2091,7 @@ class GameService(
         atMs: Long? = null,
         known: Set<String> = emptySet(),
     ): TaggedView<String> {
+        var photos: Map<String, List<LandmarkPhotoDto>> = emptyMap()
         val (tag, approved, rows) =
             lock.withLock {
                 val tag = viewTag("history-at:$seq:${atMs ?: ""}", player, 0)
@@ -1928,6 +2100,7 @@ class GameService(
                     landmarks.values
                         .mapNotNull { l -> l.approvedAtMs?.let { l.id to it } }
                         .sortedWith(compareBy({ it.second }, { it.first }))
+                photos = landmarks.values.associate { it.id to it.photos }
                 Triple(tag, approved, players.values.toList())
             }
         val state = storyState()
@@ -1946,7 +2119,12 @@ class GameService(
                 .filter { (id, approvedAt) -> id in h.landmarkIds && minuteOf(approvedAt) * MS_PER_MINUTE <= at }
                 .mapNotNull { (id, approvedAt) ->
                     LandmarkHolder.at(h.landmarkHoldings(id), upToSeq, approvedAt)?.let {
-                        LandmarkHolderDto(id, it.owners.ids, it.sinceMs)
+                        val photo =
+                            LandmarkPhotos.deciding(photos[id].orEmpty(), it, at)?.takeIf { p ->
+                                p.pictureId !=
+                                    null
+                            }
+                        LandmarkHolderDto(id, it.owners.ids, it.sinceMs, photo?.pictureId, photo?.playerId)
                     }
                 }
         val byId = rows.associateBy { it.id }

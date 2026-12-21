@@ -1,6 +1,7 @@
 package de.gebites.server
 
 import de.gebites.core.api.LandmarkDto
+import de.gebites.core.api.LandmarkPhotoDto
 import de.gebites.core.api.LandmarkVoteDto
 import de.gebites.core.api.LinkEventDto
 import org.junit.Rule
@@ -8,6 +9,7 @@ import org.junit.rules.TemporaryFolder
 import java.sql.DriverManager
 import java.sql.SQLException
 import kotlin.test.Test
+import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
@@ -48,6 +50,7 @@ class StoreTest {
             dropGarmin(store)
             dropDevices(store)
             dropFeedbackAdmins(store)
+            dropLandmarkPhotos(store)
             store.execute("PRAGMA user_version = 6")
         }
         val copy = Store.migrationCopy(path, 6)
@@ -367,6 +370,7 @@ class StoreTest {
             dropGarmin(store)
             dropDevices(store)
             dropFeedbackAdmins(store)
+            dropLandmarkPhotos(store)
             store.execute("PRAGMA user_version = 4")
         }
         Store.open(path).use { store ->
@@ -376,6 +380,34 @@ class StoreTest {
             store.insertJoinRequest(JoinRequestRow("q1", "p1", 1, "p1", 1, 10, "open"))
             assertEquals("1", store.scalar("SELECT count(*) FROM join_requests"))
         }
+    }
+
+    /** Back before version 16: no landmark photos. */
+    private fun dropLandmarkPhotos(store: Store) {
+        store.execute("DROP TABLE landmark_photo_uploads")
+        store.execute("DROP TABLE landmark_photos")
+        store.execute("DROP TABLE landmark_pictures")
+    }
+
+    @Test
+    fun version15IsMigrated() {
+        Store.open(path).use { store ->
+            store.insertPlayer(player, token("hash"))
+            store.execute(
+                "INSERT INTO landmarks(id, name, icon, lon, lat, proposed_by, proposed_at, approved_at) " +
+                    "VALUES ('l1', 'Mill', 'windmill', 13.4, 52.5, 'p1', 10, 20)",
+            )
+            dropLandmarkPhotos(store)
+            store.execute("PRAGMA user_version = 15")
+        }
+        Store.open(path).use { store ->
+            assertEquals("${Store.SCHEMA_VERSION}", store.scalar("PRAGMA user_version"))
+            val photo = LandmarkPhotoDto("c1", "p1", 30, "c1")
+            store.insertLandmarkPhoto("l1", photo, byteArrayOf(1, 2, 3))
+            assertEquals(listOf(photo), store.loadLandmarks().single().photos)
+            assertContentEquals(byteArrayOf(1, 2, 3), store.loadLandmarkPicture("c1"))
+        }
+        assertTrue(Store.migrationCopy(path, 15).isFile)
     }
 
     /** Back before version 15: no feedback admins. */
@@ -388,6 +420,7 @@ class StoreTest {
         Store.open(path).use { store ->
             store.insertPlayer(player, token("hash"))
             dropFeedbackAdmins(store)
+            dropLandmarkPhotos(store)
             store.execute("PRAGMA user_version = 14")
         }
         Store.open(path).use { store ->
@@ -428,6 +461,7 @@ class StoreTest {
                     "VALUES ('l1', 'Mill', 'windmill', 13.4, 52.5, 'p1', 10)",
             )
             dropFeedbackAdmins(store)
+            dropLandmarkPhotos(store)
             store.execute("PRAGMA user_version = 13")
         }
         Store.open(path).use { store ->
@@ -465,6 +499,7 @@ class StoreTest {
             dropPush(store)
             dropRejections(store)
             dropFeedbackAdmins(store)
+            dropLandmarkPhotos(store)
             store.execute("PRAGMA user_version = 12")
         }
         Store.open(path).use { store ->
@@ -548,6 +583,7 @@ class StoreTest {
             dropRejections(store)
             dropPolar(store)
             dropFeedbackAdmins(store)
+            dropLandmarkPhotos(store)
             store.execute("PRAGMA user_version = 11")
         }
         Store.open(path).use { store ->
@@ -570,6 +606,7 @@ class StoreTest {
             dropRejections(store)
             dropPolar(store)
             dropFeedbackAdmins(store)
+            dropLandmarkPhotos(store)
             store.execute("PRAGMA user_version = 11")
         }
 
@@ -638,6 +675,7 @@ class StoreTest {
             dropPolar(store)
             dropGarmin(store)
             dropFeedbackAdmins(store)
+            dropLandmarkPhotos(store)
             store.execute("PRAGMA user_version = 10")
         }
         Store.open(path).use { store ->
@@ -698,6 +736,7 @@ class StoreTest {
             dropGarmin(store)
             dropDevices(store)
             dropFeedbackAdmins(store)
+            dropLandmarkPhotos(store)
             store.execute("PRAGMA user_version = 9")
         }
         Store.open(path).use { store ->
@@ -779,6 +818,7 @@ class StoreTest {
             dropGarmin(store)
             dropDevices(store)
             dropFeedbackAdmins(store)
+            dropLandmarkPhotos(store)
             store.execute("PRAGMA user_version = 7")
         }
         Store.open(path).use { store ->
@@ -822,6 +862,7 @@ class StoreTest {
             dropGarmin(store)
             dropDevices(store)
             dropFeedbackAdmins(store)
+            dropLandmarkPhotos(store)
             store.execute("PRAGMA user_version = 8")
         }
         Store.open(path).use { store ->
@@ -934,6 +975,7 @@ class StoreTest {
             dropGarmin(store)
             dropDevices(store)
             dropFeedbackAdmins(store)
+            dropLandmarkPhotos(store)
             store.execute("PRAGMA user_version = 5")
         }
         Store.open(path).use { store ->

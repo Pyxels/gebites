@@ -26,6 +26,8 @@ import de.gebites.core.api.JoinRequestDto
 import de.gebites.core.api.LANDMARKS_WITH_REJECTED
 import de.gebites.core.api.LandStoryDto
 import de.gebites.core.api.LandmarkDto
+import de.gebites.core.api.LandmarkPhotoChange
+import de.gebites.core.api.LandmarkPhotoLimits
 import de.gebites.core.api.LandmarkProposal
 import de.gebites.core.api.LandmarkVote
 import de.gebites.core.api.LinkEventDto
@@ -70,6 +72,7 @@ import io.ktor.server.request.path
 import io.ktor.server.request.receiveChannel
 import io.ktor.server.response.header
 import io.ktor.server.response.respond
+import io.ktor.server.response.respondBytes
 import io.ktor.server.response.respondFile
 import io.ktor.server.response.respondText
 import io.ktor.server.routing.Route
@@ -280,6 +283,28 @@ fun Application.module(
                         blocking { service.voteLandmark(player, id, req.yes) }
                     }
                 }
+                // A holder sets, uses again or removes the photo of their holding (rules 38 to 41)
+                post("/{id}/photo") {
+                    call.api(LandmarkDto.serializer()) {
+                        val player = call.requirePlayer(service)
+                        val id = call.parameters["id"].orEmpty()
+                        val req = call.decode(LandmarkPhotoChange.serializer(), LandmarkPhotoLimits.MAX_REQUEST_BYTES)
+                        blocking { service.setLandmarkPhoto(player, id, req) }
+                    }
+                }
+            }
+            // A landmark picture as JPEG: never changes under its id, so the device keeps it
+            get("/landmark-photos/{id}") {
+                val jpeg =
+                    try {
+                        call.requirePlayer(service)
+                        blocking { service.landmarkPicture(call.parameters["id"].orEmpty()) }
+                    } catch (e: ApiException) {
+                        call.answer { throw e }
+                        return@get
+                    }
+                call.response.header(HttpHeaders.CacheControl, "private, max-age=31536000, immutable")
+                call.respondBytes(jpeg, ContentType.Image.JPEG)
             }
             if (feedback != null) {
                 post("/feedback") {

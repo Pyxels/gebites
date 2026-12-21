@@ -3,8 +3,10 @@ package de.gebites.server
 import de.gebites.core.TrackPoint
 import de.gebites.core.api.BadgeDto
 import de.gebites.core.api.LandDto
+import de.gebites.core.api.LandmarkDto
 import de.gebites.core.api.LandmarkHolderDto
 import de.gebites.core.geo.LocalProjection
+import de.gebites.core.landmark.LandmarkPhotos
 import de.gebites.core.territory.World
 import org.locationtech.jts.geom.Coordinate
 import org.locationtech.jts.geom.GeometryFactory
@@ -40,9 +42,15 @@ internal fun landsOf(
 /** The badges of [world] ([de.gebites.core.territory.Territory.badgePoints]). */
 internal fun badgesOf(world: World): List<BadgeDto> = badgesOf(world.territory)
 
-/** Who holds which approved landmark in [world], in the order of the approvals. */
-internal fun holdersOf(world: World): List<LandmarkHolderDto> =
-    world.landmarkHolders().map { (id, h) -> LandmarkHolderDto(id, h.owners.ids, h.sinceMs) }
+/** Who holds which approved landmark in [world], in the order of the approvals, with their holding's photo. */
+internal fun holdersOf(
+    world: World,
+    landmarks: Map<String, LandmarkDto> = emptyMap(),
+): List<LandmarkHolderDto> =
+    world.landmarkHolders().map { (id, h) ->
+        val photo = landmarks[id]?.let { LandmarkPhotos.deciding(it.photos, h) }?.takeIf { it.pictureId != null }
+        LandmarkHolderDto(id, h.owners.ids, h.sinceMs, photo?.pictureId, photo?.playerId)
+    }
 
 /** [land] as polygons of rings (shell first) of [lon, lat], rounded, each ring closed. */
 internal fun polygonsOf(land: MultiPolygon): List<List<List<List<Double>>>> =

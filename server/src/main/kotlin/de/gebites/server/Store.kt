@@ -3,6 +3,7 @@ package de.gebites.server
 import de.gebites.core.GebitesJson
 import de.gebites.core.api.DeviceLimits
 import de.gebites.core.api.LandmarkDto
+import de.gebites.core.api.LandmarkPhotoDto
 import de.gebites.core.api.LandmarkVoteDto
 import de.gebites.core.api.LinkEventDto
 import de.gebites.core.api.nameKey
@@ -93,6 +94,9 @@ data class ClaimRow(
     /** It closes the loop of its run by hand (rule 21), besides the run's own claim; as in `ClaimDto`. */
     val closing: Boolean = false,
 )
+
+/** How long a landmark picture's upload is noted: the daily limit looks back a day. */
+private const val UPLOADS_KEPT_MS = 24 * 60 * 60 * 1000L
 
 /**
  * The SQLite database: one connection, plain JDBC, WAL. Blocking and not thread-safe: [GameService] serialises every
@@ -578,8 +582,124 @@ class Store private constructor(
             }
     }
 
+    /**
+     * Stores a landmark photo change [p] of [landmarkId], with its new picture [jpeg] when it brings one (then
+     * [LandmarkPhotoDto.pictureId] is [p]'s id, and the upload is noted for [countLandmarkUploads]), in one
+     * transaction.
+     */
+    fun insertLandmarkPhoto(
+        landmarkId: String,
+        p: LandmarkPhotoDto,
+        jpeg: ByteArray?,
+    ): Unit =
+        transaction {
+            if (jpeg != null) {
+                require(p.pictureId == p.id) { "a new picture has its change's id" }
+                connection
+                    .prepareStatement(
+                        "INSERT INTO landmark_pictures(id, landmark_id, player_id, at, jpeg) VALUES (?, ?, ?, ?, ?)",
+                    ).use { st ->
+                        st.setString(1, p.id)
+                        st.setString(2, landmarkId)
+                        st.setString(3, p.playerId)
+                        st.setLong(4, p.atMs)
+                        st.setBytes(5, jpeg)
+                        st.executeUpdate()
+                    }
+                connection.prepareStatement("DELETE FROM landmark_photo_uploads WHERE player_id = ? AND at < ?").use {
+                    it.setString(1, p.playerId)
+                    it.setLong(2, p.atMs - UPLOADS_KEPT_MS)
+                    it.executeUpdate()
+                }
+                connection.prepareStatement("INSERT INTO landmark_photo_uploads(player_id, at) VALUES (?, ?)").use {
+                    it.setString(1, p.playerId)
+                    it.setLong(2, p.atMs)
+                    it.executeUpdate()
+                }
+            }
+            connection
+                .prepareStatement(
+                    "INSERT INTO landmark_photos(id, landmark_id, player_id, at, picture_id) VALUES (?, ?, ?, ?, ?)",
+                ).use { st ->
+                    st.setString(1, p.id)
+                    st.setString(2, landmarkId)
+                    st.setString(3, p.playerId)
+                    st.setLong(4, p.atMs)
+                    st.setString(5, p.pictureId)
+                    st.executeUpdate()
+                }
+        }
+
+    /** How many new landmark pictures player [playerId] sent after [sinceMs] (deleted ones too). */
+    fun countLandmarkUploads(
+        playerId: String,
+        sinceMs: Long,
+    ): Int =
+        connection.prepareStatement("SELECT COUNT(*) FROM landmark_photo_uploads WHERE player_id = ? AND at > ?").use {
+            it.setString(1, playerId)
+            it.setLong(2, sinceMs)
+            it.executeQuery().use { rs -> if (rs.next()) rs.getInt(1) else 0 }
+        }
+
+    /**
+     * Deletes the landmark pictures [pictureIds]. Every change that showed one becomes a removal at its moment, so no
+     * photo it replaced shows again and its id stays taken (a retry cannot send it again). Returns how many pictures
+     * were deleted. Call in a transaction when it goes with other changes.
+     */
+    fun deleteLandmarkPictures(pictureIds: Collection<String>): Int {
+        var n = 0
+        for (id in pictureIds) {
+            connection.prepareStatement("UPDATE landmark_photos SET picture_id = NULL WHERE picture_id = ?").use { st ->
+                st.setString(1, id)
+                st.executeUpdate()
+            }
+            n +=
+                connection.prepareStatement("DELETE FROM landmark_pictures WHERE id = ?").use { st ->
+                    st.setString(1, id)
+                    st.executeUpdate()
+                }
+        }
+        return n
+    }
+
+    /**
+     * Deletes every landmark picture of player [playerId] (a removed player, rule 41), as [deleteLandmarkPictures]
+     * does: the changes that showed one become removals, so no photo they replaced (another player's too) shows again.
+     * Their upload notes go too. Returns how many pictures were deleted. Call in a transaction.
+     */
+    fun deleteLandmarkPhotosOf(playerId: String): Int {
+        val pictures =
+            connection.prepareStatement("SELECT id FROM landmark_pictures WHERE player_id = ?").use { st ->
+                st.setString(1, playerId)
+                st.executeQuery().use { rs -> buildList { while (rs.next()) add(rs.getString(1)) } }
+            }
+        val n = deleteLandmarkPictures(pictures)
+        connection.prepareStatement("DELETE FROM landmark_photo_uploads WHERE player_id = ?").use { st ->
+            st.setString(1, playerId)
+            st.executeUpdate()
+        }
+        return n
+    }
+
+    /** The JPEG of landmark picture [id], or null when there is none (any more). */
+    fun loadLandmarkPicture(id: String): ByteArray? =
+        connection.prepareStatement("SELECT jpeg FROM landmark_pictures WHERE id = ?").use { st ->
+            st.setString(1, id)
+            st.executeQuery().use { rs -> if (rs.next()) rs.getBytes(1) else null }
+        }
+
+    /** The ids of the landmark pictures there are, with who sent each and when (for the admin command). */
+    fun loadLandmarkPictureInfos(): List<LandmarkPictureInfo> =
+        query("SELECT id, landmark_id, player_id, at FROM landmark_pictures ORDER BY at, id") {
+            LandmarkPictureInfo(it.getString(1), it.getString(2), it.getString(3), it.getLong(4))
+        }
+
     /** Every landmark with its votes (in the order first cast), oldest proposal first; their state is not set. */
     fun loadLandmarks(): List<LandmarkDto> {
+        val photos =
+            query("SELECT landmark_id, id, player_id, at, picture_id FROM landmark_photos ORDER BY rowid") {
+                it.getString(1) to LandmarkPhotoDto(it.getString(2), it.getString(3), it.getLong(4), it.getString(5))
+            }.groupBy({ it.first }, { it.second })
         val votes =
             query("SELECT landmark_id, player_id, yes, at FROM landmark_votes ORDER BY rowid") {
                 it.getString(1) to LandmarkVoteDto(it.getString(2), it.getInt(3) != 0, it.getLong(4))
@@ -599,6 +719,7 @@ class Store private constructor(
                 votes = votes[it.getString(1)].orEmpty(),
                 approvedAtMs = it.getLong(8).takeUnless { _ -> it.wasNull() },
                 rejectedAtMs = it.getLong(9).takeUnless { _ -> it.wasNull() },
+                photos = photos[it.getString(1)].orEmpty(),
             )
         }
     }
@@ -1279,7 +1400,7 @@ class Store private constructor(
     }
 
     companion object {
-        const val SCHEMA_VERSION = 15
+        const val SCHEMA_VERSION = 16
 
         private val log = LoggerFactory.getLogger(Store::class.java)
 
@@ -1366,6 +1487,32 @@ class Store private constructor(
 
         /** A feedback admin (1) is told about other players' reports; only the host sets it, with the admin command. */
         private const val FEEDBACK_ADMIN = "ALTER TABLE players ADD COLUMN feedback_admin INTEGER NOT NULL DEFAULT 0"
+
+        /**
+         * Landmark photos (rules 38 to 41): the pictures (JPEG, as the server re-encoded them) by the id of the change
+         * that sent them, and the changes in the order taken (`rowid`): a picture, one used again, or a removal (no
+         * picture). Deleting a picture turns the changes that show it into removals.
+         * `landmark_photo_uploads` notes when each player sent a new picture, for the daily limit: removing a picture
+         * does not give its upload back. Rows older than a day go as new ones come.
+         */
+        private val LANDMARK_PHOTOS =
+            listOf(
+                """
+                CREATE TABLE landmark_pictures(id TEXT PRIMARY KEY, landmark_id TEXT NOT NULL REFERENCES landmarks(id),
+                  player_id TEXT NOT NULL REFERENCES players(id), at INTEGER NOT NULL, jpeg BLOB NOT NULL)
+                """.trimIndent(),
+                """
+                CREATE TABLE landmark_photos(id TEXT PRIMARY KEY, landmark_id TEXT NOT NULL REFERENCES landmarks(id),
+                  player_id TEXT NOT NULL REFERENCES players(id), at INTEGER NOT NULL,
+                  picture_id TEXT REFERENCES landmark_pictures(id))
+                """.trimIndent(),
+                "CREATE INDEX landmark_photos_picture ON landmark_photos(picture_id)",
+                """
+                CREATE TABLE landmark_photo_uploads(player_id TEXT NOT NULL REFERENCES players(id),
+                  at INTEGER NOT NULL)
+                """.trimIndent(),
+                "CREATE INDEX landmark_photo_uploads_player ON landmark_photo_uploads(player_id, at)",
+            )
 
         /**
          * The claims table named [name] (the migration to version 9 builds it beside the old one): append-only, `seq`
@@ -1517,6 +1664,8 @@ class Store private constructor(
                 13 to listOf(LANDMARKS_REJECTED),
                 // Feedback admins: made by the host with the admin command, told about other players' reports
                 14 to listOf(FEEDBACK_ADMIN),
+                // Landmark photos: the holders' pictures, and when each holding's photo was set or removed
+                15 to LANDMARK_PHOTOS,
             )
 
         private val SCHEMA =
@@ -1541,7 +1690,7 @@ class Store private constructor(
                 LINK_EVENTS,
                 HANDOVERS,
             ) + JOIN_REQUESTS + LANDMARKS + LANDMARKS_REJECTED + DEVICES + GARMIN + POLAR + PUSH +
-                FEEDBACK_ADMIN
+                FEEDBACK_ADMIN + LANDMARK_PHOTOS
 
         /** Opens (or creates) the database at [path] in WAL mode and brings its schema up to date. */
         fun open(path: String): Store {
@@ -1567,6 +1716,14 @@ class Store private constructor(
         }
     }
 }
+
+/** A stored landmark picture: [id], of landmark [landmarkId], sent by [playerId] at [atMs]. */
+data class LandmarkPictureInfo(
+    val id: String,
+    val landmarkId: String,
+    val playerId: String,
+    val atMs: Long,
+)
 
 /**
  * A player's Garmin key on the server: [sealedKey] as `GarminVault` sealed it, the interval of the checks and their
