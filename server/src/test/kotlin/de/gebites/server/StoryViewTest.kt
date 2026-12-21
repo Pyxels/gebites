@@ -354,6 +354,296 @@ class StoryViewTest {
     }
 
     @Test
+    fun newClaimsExtendTheStoriesAsAFullReplayWould() {
+        val ann = player("Ann")
+        val bob = player("Bob", 1)
+        val cleo = player("Cleo", 2)
+        val (a, _) = aTake(ann, bob)
+        service.historyView(ann)
+        assertEquals(1, service.storyReplays)
+
+        // The views that read the stories' state, as JSON so two answers compare as a whole
+        fun views(): List<String> =
+            listOf(
+                GebitesJson.encodeToString(FreshDto.serializer(), assertNotNull(service.freshView(ann, 0).body)),
+                GebitesJson.encodeToString(FreshDto.serializer(), assertNotNull(service.freshView(ann, 1).body)),
+                GebitesJson.encodeToString(TakenDto.serializer(), assertNotNull(service.takenView(ann, 0).body)),
+                GebitesJson.encodeToString(TakenDto.serializer(), assertNotNull(service.takenView(ann, 1).body)),
+                GebitesJson.encodeToString(
+                    RunPlaybackDto.serializer(),
+                    assertNotNull(service.playbackView(ann, a).body),
+                ),
+                GebitesJson.encodeToString(HistoryDto.serializer(), assertNotNull(service.historyView(ann).body)),
+                assertNotNull(service.historyFrame(ann, 1, now).body),
+                assertNotNull(service.historyFrame(ann, 3, now).body),
+                GebitesJson.encodeToString(LandStoryDto.serializer(), assertNotNull(story(ann, 150.0, 100.0))),
+            )
+
+        // Runs synced one after the other, each read before the next: applied to the world of the last state
+        for (k in 1..20) {
+            now += HOUR
+            service.upload(if (k % 2 == 0) cleo else ann, upload(square(50.0 * k)))
+            assertNotNull(service.freshView(ann, 0).body)
+        }
+        assertEquals(1, service.storyReplays)
+        assertEquals(22, assertNotNull(service.historyView(ann).body).marks.size)
+        val incremental = views()
+        service.dropStoryState()
+        val replayed = views()
+        assertEquals(2, service.storyReplays)
+        assertEquals(replayed, incremental)
+        // A link event (a deletion) replays the whole log, the claims after it are added again
+        val last = upload(square(5_000.0))
+        service.upload(bob, last)
+        service.deleteRun(bob, last.id)
+        assertNotNull(service.freshView(ann, 0).body)
+        assertEquals(3, service.storyReplays)
+        now += HOUR
+        service.upload(cleo, upload(square(25.0)))
+        val after = views()
+        assertEquals(3, service.storyReplays)
+        service.dropStoryState()
+        assertEquals(views(), after)
+    }
+
+    private fun <T> json(
+        serializer: KSerializer<T>,
+        value: T?,
+    ): String = GebitesJson.encodeToString(serializer, assertNotNull(value))
+
+    /**
+     * What the stories tell [viewer]: the views as JSON (every history frame, the land story at each of [points], the
+     * player view of each of [players], the detail and playback of each of [runs]), so two answers compare as a whole,
+     * and the stories' state itself.
+     */
+    private fun storyViews(
+        viewer: PlayerRow,
+        players: List<PlayerRow>,
+        runs: List<String>,
+        points: List<Pair<Double, Double>>,
+    ): List<Any?> {
+        val history = assertNotNull(service.historyView(viewer).body)
+        val state = service.claimState()
+        return listOf(
+            json(FreshDto.serializer(), service.freshView(viewer, 0).body),
+            json(FreshDto.serializer(), service.freshView(viewer, 1).body),
+            json(TakenDto.serializer(), service.takenView(viewer, 0).body),
+            json(TakenDto.serializer(), service.takenView(viewer, 1).body),
+            json(HistoryDto.serializer(), history),
+        ) + (listOf(0L) + history.marks.map { it.seq }).map { service.historyFrame(viewer, it, now).body } +
+            points.map { (x, y) -> story(viewer, x, y)?.let { json(LandStoryDto.serializer(), it) } } +
+            players.map { json(PlayerViewDto.serializer(), service.playerView(viewer, it.id).body) } +
+            runs.flatMap {
+                listOf(
+                    json(RunDetailDto.serializer(), service.runView(viewer, it).body),
+                    json(RunPlaybackDto.serializer(), service.playbackView(viewer, it).body),
+                )
+            } +
+            listOf(
+                state.effects,
+                state.timeline,
+                state.groups,
+                state.linkedAt,
+                state.landmarkHolders,
+                state.territory.areasM2,
+                state.history.size,
+                state.history.landmarkIds.associateWith { state.history.landmarkHoldings(it) },
+            )
+    }
+
+    /**
+     * Asserts [views] read from the stories' state as it stands (built from the one before by the claims added since,
+     * not replayed) are those of a full replay of the log, and returns them.
+     */
+    private fun assertAsReplayed(views: () -> List<Any?>): List<Any?> {
+        val replays = service.storyReplays
+        val incremental = views()
+        assertEquals(replays, service.storyReplays, "the new claims were applied, not the log replayed")
+        service.dropStoryState()
+        val replayed = views()
+        assertEquals(replays + 1, service.storyReplays)
+        assertEquals(replayed, incremental)
+        return incremental
+    }
+
+    @Test
+    fun aJointMemberThatUntakesAnEarlierClaimTellsAsAFullReplayAndLeavesTheHeldStateAsItWas() {
+        val ann = player("Ann")
+        val bob = player("Bob", 1)
+        val (a, b) = aTake(ann, bob)
+        // The state the stories hold before the joint member: Bob's claim was paid for Ann's land
+        val held = service.claimState()
+        val stolen = held.effects.getValue(2)
+        assertTrue(stolen.stolenM2 > 10_000.0, "${stolen.stolenM2}")
+        assertEquals(setOf(ann.id), stolen.stolenFrom.keys)
+        val timeline = held.timeline.toList()
+        assertEquals(mapOf(bob.id to stolen.stolenM2), timeline.last().stealM2)
+        val areas = held.territory.areasM2.toMap()
+        val historySize = held.history.size
+        assertTrue(held.groups.isEmpty())
+
+        // Ann ran with Bob and synced a minute later: her claim joins his, so his no longer took from a partner
+        now += MINUTE
+        val c = upload(square(105.0))
+        assertEquals(2L, service.upload(ann, c).jointWith)
+        val points = listOf(50.0 to 100.0, 150.0 to 100.0, 250.0 to 100.0)
+        assertAsReplayed {
+            storyViews(ann, listOf(ann, bob), listOf(a, b, c.id), points) +
+                storyViews(bob, listOf(ann, bob), emptyList(), listOf(150.0 to 100.0))
+        }
+        val untaken = service.claimState()
+        assertEquals(0.0, untaken.effects.getValue(2).stolenM2)
+        assertTrue(
+            untaken.effects
+                .getValue(2)
+                .stolenFrom
+                .isEmpty(),
+        )
+        assertTrue(untaken.timeline[1].stealM2.isEmpty())
+        assertEquals(mapOf(2L to listOf(3L)), untaken.groups)
+
+        // The state held before is as it was: the member rewrote the world's effects and timeline, not its copies
+        assertEquals(stolen, held.effects.getValue(2))
+        assertEquals(timeline, held.timeline)
+        assertTrue(held.groups.isEmpty())
+        assertTrue(held.linkedAt.isEmpty())
+        assertEquals(areas, held.territory.areasM2)
+        assertEquals(historySize, held.history.size)
+        assertEquals(listOf(1L, 2L), held.claims.map { it.seq })
+    }
+
+    @Test
+    fun landmarksApprovedAfterTheLastClaimAndTheirNewHoldersTellAsAFullReplay() {
+        val ann = player("Ann")
+        val bob = player("Bob", 1)
+        val cleo = player("Cleo", 2)
+        val (a, b) = aTake(ann, bob)
+        service.claimState()
+        val before = service.storyReplays
+        // A landmark in Bob's part, approved after the last claim: an approval replays the whole log
+        now += MINUTE
+        val id = UUID.randomUUID().toString()
+        val (lon, lat) = at(175.0, 100.0)
+        service.proposeLandmark(cleo, LandmarkProposal(id, "Old Mill", "windmill", lon, lat))
+        service.voteLandmark(ann, id, true)
+        service.voteLandmark(bob, id, true)
+        val approved = service.claimState()
+        assertEquals(before + 1, service.storyReplays)
+        assertEquals(
+            listOf(bob.id),
+            approved.landmarkHolders
+                .getValue(id)
+                .owners.ids,
+        )
+        // Its entry trails the claims' until a claim comes after it
+        assertEquals(3, approved.timeline.size)
+
+        fun views() =
+            storyViews(ann, listOf(ann, bob, cleo), listOf(a, b), listOf(150.0 to 100.0, 175.0 to 100.0)) +
+                storyViews(cleo, listOf(cleo), emptyList(), listOf(175.0 to 100.0))
+
+        // A claim far away, then: applied to the world with the trailing approval
+        now += HOUR
+        service.upload(bob, upload(square(3_000.0)))
+        assertAsReplayed(::views)
+        assertEquals(4, service.claimState().timeline.size)
+        // Cleo takes the land around the landmark: she holds it now, after Ann (from her square) and Bob
+        now += HOUR
+        val c = upload(square(150.0))
+        assertNull(service.upload(cleo, c).jointWith)
+        assertAsReplayed { views() + storyViews(cleo, emptyList(), listOf(c.id), emptyList()) }
+        val state = service.claimState()
+        assertEquals(
+            listOf(cleo.id),
+            state.landmarkHolders
+                .getValue(id)
+                .owners.ids,
+        )
+        assertEquals(
+            listOf(listOf(ann.id), listOf(bob.id), listOf(cleo.id)),
+            state.history.landmarkHoldings(id).map { it.owners.ids },
+        )
+    }
+
+    @Test
+    fun aLoopClosedByHandTellsAndPlaysBackAsAFullReplay() {
+        val ann = player("Ann")
+        val bob = player("Bob", 1)
+        val (a, b) = aTake(ann, bob)
+        service.claimState()
+        val late = upload(lateStart(dx = 2_000.0))
+        service.upload(ann, late)
+        now += MINUTE
+        service.closeRun(ann, late.id)
+        assertAsReplayed {
+            storyViews(bob, listOf(ann, bob), listOf(a, b, late.id), listOf(150.0 to 100.0, 2_150.0 to 150.0))
+        }
+        assertTrue(assertNotNull(story(bob, 2_150.0, 150.0)).closedByHand)
+        assertEquals(
+            listOf(late.points.size),
+            assertNotNull(service.playbackView(bob, late.id).body).loops.map { it.index },
+        )
+    }
+
+    @Test
+    fun aClaimAfterTheGroupStealWindowTellsAsAFullReplay() {
+        val ann = player("Ann")
+        val bob = player("Bob", 1)
+        val cleo = player("Cleo", 2)
+        val (a, b) = aTake(ann, bob)
+        service.claimState()
+        // More than 48 h after Bob's claim: the kept world drops what it was paid for as a replay would
+        now += 3 * DAY
+        val c = upload(square(150.0))
+        assertNull(service.upload(cleo, c).jointWith)
+
+        fun views(runs: List<String>) =
+            storyViews(ann, listOf(ann, bob, cleo), runs, listOf(150.0 to 100.0, 175.0 to 100.0, 300.0 to 100.0))
+        assertAsReplayed { views(listOf(a, b, c.id)) }
+        assertTrue(
+            service
+                .claimState()
+                .effects
+                .getValue(3)
+                .stolenFrom
+                .containsKey(bob.id),
+        )
+        // Bob ran with Cleo: his claim joins hers, which no longer took from him
+        now += MINUTE
+        val d = upload(square(160.0))
+        assertEquals(3L, service.upload(bob, d).jointWith)
+        assertAsReplayed { views(listOf(a, b, c.id, d.id)) }
+        assertFalse(
+            service
+                .claimState()
+                .effects
+                .getValue(3)
+                .stolenFrom
+                .containsKey(bob.id),
+        )
+    }
+
+    @Test
+    fun severalClaimsBetweenTwoReadsTellAsAFullReplay() {
+        val ann = player("Ann")
+        val bob = player("Bob", 1)
+        val cleo = player("Cleo", 2)
+        aTake(ann, bob)
+        service.claimState()
+        val runs = ArrayList<String>()
+        for ((k, p) in listOf(ann, bob, cleo, ann).withIndex()) {
+            now += HOUR
+            val run = upload(square(120.0 * (k + 1)))
+            service.upload(p, run)
+            runs += run.id
+        }
+        assertAsReplayed {
+            storyViews(ann, listOf(ann, bob, cleo), runs, listOf(150.0 to 100.0, 250.0 to 100.0, 450.0 to 100.0))
+        }
+        assertEquals(6, service.claimState().claims.size)
+    }
+
+    @Test
     fun anOldMarkFadesAsOneOfFourStepsBack() {
         val ann = player("Ann")
         service.upload(ann, upload(square()))
