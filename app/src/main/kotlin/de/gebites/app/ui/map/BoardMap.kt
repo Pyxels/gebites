@@ -79,6 +79,12 @@ private const val SINGLE_SPOT_ZOOM = 16.0
 /** Picking a landmark spot zooms in at least this far, so 300 m show clearly. */
 private const val PICK_ZOOM = 15.0
 
+/** "My location" at home zooms in at least this far, to the streets around me. */
+private const val MY_LOCATION_ZOOM = 15.0
+
+/** How long the dot of "My location" shows: a single fix, not followed. */
+private const val MY_LOCATION_DOT_MS = 60_000L
+
 /** While the camera moves in picking mode, the pin's spot is told at most this often. */
 private const val PICK_REPORT_MS = 150L
 
@@ -92,9 +98,12 @@ private val DETAIL_TOP_SPACE = 96.dp
 /** All land is framed at most this far out; land spread wider is shown around [landFocus] at this zoom. */
 private const val LAND_MIN_ZOOM = 11.0
 
-/** Room above and below the land framed at home (besides the system bars): the standings strip, the bottom bar. */
+/**
+ * Room above and below the land framed at home (besides the system bars): the standings strip, the bottom bar with
+ * its pills and "My location" stacked at the sides (as the web app's insets).
+ */
 private val HOME_TOP_SPACE = 180.dp
-private val HOME_BOTTOM_SPACE = 150.dp
+private val HOME_BOTTOM_SPACE = 200.dp
 
 /** Padding at the sides of a framed run, and the least of the map's size it leaves for the run. */
 private val FIT_SIDE_SPACE = 64.dp
@@ -128,7 +137,8 @@ enum class MapMode { Home, Recording, Summary, Detail }
  * aging step, the same way). The [landmarks] draw
  * above the land and its badges (those of then in history), dimmed like the badges. My own
  * lines and land (track, position, live loops, pending land, saved runs) take the colours of [myColorIndex]. While
- * [picking] a landmark spot the [pickCircles] show around the landmarks and the camera goes to each [pickTarget].
+ * [picking] a landmark spot the [pickCircles] show around the landmarks and the camera goes to each [pickTarget]. At
+ * home the camera goes to each [myLocation] and my position shows there.
  */
 @Immutable
 data class BoardMapState(
@@ -177,6 +187,11 @@ data class BoardMapState(
     val picking: Boolean = false,
     /** Where the camera goes while picking, once per key (the spot long pressed, my location). */
     val pickTarget: PickTarget? = null,
+    /**
+     * At home: "My location" tapped, the last known position, keyed by the tap's [SystemClock.elapsedRealtime]; the
+     * camera goes there once per key and my position shows there as a dot for a minute. Null: none.
+     */
+    val myLocation: PickTarget? = null,
     /** The circles around the landmarks while picking, as GeoJSON. */
     val pickCircles: String = EMPTY_COLLECTION,
     /** Raised while picking when the map should tell its centre again. */
@@ -272,6 +287,8 @@ fun BoardMap(
     var homeCamera by rememberSaveable { mutableStateOf<DoubleArray?>(null) }
     var homeFramed by rememberSaveable(stateSaver = HomeFramedSaver) { mutableStateOf<HomeFramed?>(null) }
     var userMoved by rememberSaveable { mutableStateOf(false) }
+    // The key of the last "My location" the camera went to: each goes once
+    var myLocationApplied by rememberSaveable { mutableLongStateOf(0L) }
     // Set once this map view's camera was put at home: before that its idle camera is the default, not worth saving
     var placed by remember { mutableStateOf(false) }
     val mapView =
@@ -369,7 +386,23 @@ fun BoardMap(
     LaunchedEffect(style, state.track, state.trackSegmentStarts, state.recording) {
         val s = style ?: return@LaunchedEffect
         s.getSourceAs<GeoJsonSource>("track")?.setGeoJson(trackFeatures(state.track, state.trackSegmentStarts))
-        s.getSourceAs<GeoJsonSource>("me")?.setGeoJson(meFeatures(if (state.recording) state.track else emptyList()))
+    }
+    // My position: while recording the last fix; at home (not in history or picking) where "My location" last went,
+    // for [MY_LOCATION_DOT_MS] after the tap (a single fix, not followed, so it does not stay as if it were live)
+    val homeMe = state.myLocation.takeIf { state.mode == MapMode.Home && !state.historic && !state.picking }
+    LaunchedEffect(style, state.track, state.recording, homeMe) {
+        val s = style ?: return@LaunchedEffect
+        val source = s.getSourceAs<GeoJsonSource>("me") ?: return@LaunchedEffect
+        if (state.recording) {
+            source.setGeoJson(meFeatures(state.track))
+            return@LaunchedEffect
+        }
+        val left = homeMe?.let { MY_LOCATION_DOT_MS - (SystemClock.elapsedRealtime() - it.key) } ?: 0L
+        if (homeMe != null && left > 0) {
+            source.setGeoJson(meFeatures(listOf(TrackPoint(homeMe.lat, homeMe.lon, 0L))))
+            delay(left)
+        }
+        source.setGeoJson(meFeatures(emptyList()))
     }
     LaunchedEffect(style, state.closeLine, state.mode) {
         val s = style ?: return@LaunchedEffect
@@ -647,6 +680,21 @@ fun BoardMap(
         }
         placed = true
         homeCamera = saveCamera(m.cameraPosition)
+    }
+    // "My location" tapped: the camera goes there, closer in if it was far out, once per tap (not again on a return
+    // home, where the camera stays where the player left it)
+    LaunchedEffect(style, homeMe?.key) {
+        val m = map ?: return@LaunchedEffect
+        if (style == null || homeMe == null || homeMe.key <= myLocationApplied) return@LaunchedEffect
+        myLocationApplied = homeMe.key
+        val camera =
+            CameraPosition
+                .Builder()
+                .target(LatLng(homeMe.lat, homeMe.lon))
+                .zoom(maxOf(m.cameraPosition.zoom, MY_LOCATION_ZOOM))
+                .build()
+        m.animateCamera(CameraUpdateFactory.newCameraPosition(camera), FOLLOW_ANIMATION_MS)
+        userMoved = true
     }
     // "X took land from you" tapped: the land lost, between the strip and the bottom bar; the camera stays there
     LaunchedEffect(style, state.showLost) {

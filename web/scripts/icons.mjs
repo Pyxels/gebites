@@ -35,6 +35,7 @@ const ui = [
   "warning",
   "sync",
   "replay",
+  "recenter",
 ];
 
 function attr(tag, name) {

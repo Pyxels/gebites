@@ -1024,11 +1024,31 @@ button:disabled {
   pointer-events: auto;
 }
 
-/* History, right-aligned above Standings */
+/* "My location" centred above Import, History right-aligned above Standings */
 .bottom-pills {
-  display: flex;
-  justify-content: flex-end;
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
   margin-bottom: 12px;
+}
+
+.bottom-pills > .pill-button {
+  grid-column: 3;
+  justify-self: end;
+}
+
+.my-location-button {
+  grid-column: 2;
+  width: 48px;
+  height: 48px;
+  border: none;
+  border-radius: 999px;
+  background: var(--surface);
+  box-shadow: 0 3px 0 var(--shadow);
+  color: var(--primary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
 }
 
 .pill-button {

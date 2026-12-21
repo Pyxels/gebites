@@ -34,6 +34,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -41,13 +42,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -60,6 +64,7 @@ import androidx.compose.ui.unit.sp
 import de.gebites.app.BuildConfig
 import de.gebites.app.R
 import de.gebites.app.sync.SyncStatus
+import de.gebites.app.ui.map.lastKnownLocation
 import de.gebites.app.ui.theme.ButtonTextStyle
 import de.gebites.app.ui.theme.LocalGebitesColors
 import de.gebites.app.ui.theme.blocksMap
@@ -78,7 +83,8 @@ private val StripCardShape = RoundedCornerShape(18.dp)
  * standings for a player without land), the season pill (it opens "How it works") and [feedback], the Feedback
  * button in feedback mode (in the first 48 hours of a month also last month's "provisional", which opens its
  * standings through [onOpenSeason]), the sync chip, the notices (the most important one, the rest behind "+N"; the
- * first card for a new player last), and the bottom bar; while a player view, a landmark card or a land story is open
+ * first card for a new player last), and the bottom bar with "My location" ([onMyLocation] with the last known
+ * position, with location permission) just above Run; while a player view, a landmark card or a land story is open
  * its card instead of the bottom bar.
  */
 @Composable
@@ -102,6 +108,7 @@ fun MapScreen(
     onOpenPlayer: (String) -> Unit = {},
     onOpenSeason: (String) -> Unit = {},
     onHowItWorks: () -> Unit = {},
+    onMyLocation: (lon: Double, lat: Double) -> Unit = { _, _ -> },
     feedback: (@Composable () -> Unit)? = null,
 ) {
     val scoresLoading = ui.scoresLoading(score)
@@ -192,6 +199,7 @@ fun MapScreen(
                 onOpenImport = onOpenImport,
                 onOpenLandmarks = onOpenLandmarks,
                 onOpenHistory = onOpenHistory,
+                onMyLocation = onMyLocation,
             )
         }
     }
@@ -215,7 +223,8 @@ fun PillRow(
 
 /**
  * Import, Run and Standings, with Landmarks (its badge counting the proposals that need my vote, [votes]) stacked above
- * Import and History (greyed out while [historyEnabled] is false) above Standings. Import wears the primary look while
+ * Import and History (greyed out while [historyEnabled] is false) above Standings, and "My location" just above Run
+ * (with location permission; a short line above it when no position is known). Import wears the primary look while
  * [importInvites] (I hold no land). Each side is a column, so with large fonts the buttons grow upwards and push their
  * pill up instead of running into it.
  */
@@ -229,7 +238,31 @@ private fun BoxScope.BottomBar(
     onOpenImport: () -> Unit,
     onOpenLandmarks: () -> Unit,
     onOpenHistory: () -> Unit,
+    onMyLocation: (lon: Double, lat: Double) -> Unit,
 ) {
+    val context = LocalContext.current
+    val located = locationPermission(context)
+    var noFix by remember { mutableIntStateOf(0) }
+    LaunchedEffect(noFix) {
+        if (noFix > 0) {
+            delay(NO_FIX_MS)
+            noFix = 0
+        }
+    }
+    // Over the bar, above "My location" (Run 96 dp, 12 dp, the button 56 dp, 12 dp): wider than the bar's middle
+    if (noFix > 0) {
+        Text(
+            stringResource(R.string.landmark_no_location),
+            Modifier
+                .align(Alignment.BottomCenter)
+                .padding(start = 18.dp, end = 18.dp, bottom = 26.dp + 96.dp + 12.dp + 56.dp + 12.dp)
+                .semantics { liveRegion = LiveRegionMode.Polite }
+                .boardCard(LocalGebitesColors.current, CircleShape)
+                .padding(horizontal = 12.dp, vertical = 6.dp),
+            style = boardText(13.sp, FontWeight.W800),
+            color = LocalGebitesColors.current.ink,
+        )
+    }
     Row(
         Modifier
             .align(Alignment.BottomCenter)
@@ -246,7 +279,19 @@ private fun BoxScope.BottomBar(
                 accent = importInvites,
             )
         }
-        RunButton(onRun)
+        // "My location" just above Run, so the side columns keep their height
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            if (located) {
+                MyLocationButton(onClick = {
+                    val fix = lastKnownLocation(context)
+                    if (fix == null) noFix++ else onMyLocation(fix.longitude, fix.latitude)
+                })
+            }
+            RunButton(onRun)
+        }
         BarSide(Alignment.End, Modifier.weight(1f).padding(start = BAR_GAP)) {
             BarPill(
                 R.drawable.ic_history,

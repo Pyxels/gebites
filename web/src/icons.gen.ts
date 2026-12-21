@@ -64,4 +64,5 @@ export const UI_ICONS: Record<string, IconPath[]> = {
   "warning": [{"d":"M12,3.5L21.5,20L2.5,20Z","stroke":2.2,"cap":"round","join":"round"},{"d":"M12,9.5L12,13.5M12,16.8L12,16.9","stroke":2.4,"cap":"round","join":"miter"}],
   "sync": [{"d":"M4.12,10.61A8,8 0 0,1 17.66,6.34M17.66,2.6L17.66,6.34L13.9,6.34M19.88,13.39A8,8 0 0,1 6.34,17.66M6.34,21.4L6.34,17.66L10.1,17.66","stroke":2.4,"cap":"round","join":"round"}],
   "replay": [{"d":"M4,12A8,8 0 1,0 6.34,6.34M2,9.5L4,12L6.5,10","stroke":2.4,"cap":"round","join":"round"},{"d":"M10.5,9L15,12L10.5,15Z","stroke":1.6,"cap":"butt","join":"round","fill":true}],
+  "recenter": [{"d":"M12,5a7,7 0,1 1,0 14a7,7 0,1 1,0 -14zM12,1.5L12,5M12,19L12,22.5M1.5,12L5,12M19,12L22.5,12","stroke":2.5,"cap":"round","join":"miter"},{"d":"M12,9.5a2.5,2.5 0,1 1,0 5a2.5,2.5 0,1 1,0 -5z","fill":true}],
 };

@@ -73,6 +73,16 @@ import { Progress, type Votes } from "./Landmarks";
 import { JoinRequestCard, RunDetail } from "./RunDetail";
 import { LandStoryCard, PlayerViewCard } from "./Stories";
 
+/** "My location" zooms in at least this far, to the streets around me. */
+const MY_LOCATION_ZOOM = 15;
+/** "My location" takes a position up to this old, and waits this long for a new one. */
+const LOCATION_MAX_AGE_MS = 60_000;
+const LOCATION_TIMEOUT_MS = 15_000;
+/** A request still unanswered this long after its timeout no longer holds back a new tap. */
+const LOCATION_GRACE_MS = 5_000;
+/** How long the dot of "My location" shows. */
+const MY_LOCATION_DOT_MS = 60_000;
+
 /** Room the strip (top) and the buttons (bottom) leave for framed land. */
 const INSETS = { top: 150, bottom: 200 };
 
@@ -482,6 +492,46 @@ export function MapScreen({
     },
   };
 
+  // "My location": the browser's position (it asks for the permission the first time); the map goes there if it is
+  // still at home when the position comes, and my position shows as a dot for a minute (a single fix, not followed)
+  const canLocate = typeof navigator !== "undefined" && "geolocation" in navigator;
+  const [myLocation, setMyLocation] = useState<LonLat | null>(null);
+  // When the pending request started: taps meanwhile wait for it, unless it is stale (a browser may never answer when
+  // its permission prompt is dismissed)
+  const locating = useRef<number | null>(null);
+  const locate = () => {
+    const now = Date.now();
+    if (locating.current !== null && now - locating.current < LOCATION_TIMEOUT_MS + LOCATION_GRACE_MS) return;
+    locating.current = now;
+    navigator.geolocation.getCurrentPosition(
+      (p) => {
+        locating.current = null;
+        const at: LonLat = [p.coords.longitude, p.coords.latitude];
+        setMyLocation(at);
+        const l = latest.current;
+        const b = board.current;
+        if (b && !l.picking && !l.history && !l.detail && !l.proposal) {
+          b.flyTo(at, Math.max(b.map.getZoom(), MY_LOCATION_ZOOM));
+        }
+      },
+      (e) => {
+        locating.current = null;
+        toast(e.code === e.PERMISSION_DENIED ? "Location access is off." : "Your location is not known yet.");
+      },
+      { maximumAge: LOCATION_MAX_AGE_MS, timeout: LOCATION_TIMEOUT_MS },
+    );
+  };
+  useEffect(() => {
+    if (!myLocation) return;
+    const timer = setTimeout(() => setMyLocation(null), MY_LOCATION_DOT_MS);
+    return () => clearTimeout(timer);
+  }, [myLocation]);
+  // The dot at home only: not in history, a run's detail or while picking
+  const meShown = myLocation && !history && !detail && !picking && !placing ? myLocation : null;
+  useEffect(() => {
+    void board.current?.showMe(meShown, playerColor(owners.resolve(me.id).colorIndex).base);
+  }, [meShown, owners]);
+
   const nowMs = useNow();
   const votes = needsMyVote(landmarks, me.id).length;
   const refusal = picking && center ? pickRefusal(center, landmarks, me.id) : null;
@@ -664,6 +714,7 @@ export function MapScreen({
                   ) : null}
                 </div>
                 <BottomBar
+                  onMyLocation={canLocate ? locate : null}
                   votes={votes}
                   historyEnabled={!!view && view.lastSeq > 0}
                   standingsOpen={standingsOpen}
@@ -885,10 +936,12 @@ function StandingsStrip({
 
 /**
  * Landmarks (its badge counting the proposals that need my vote), the round Import, and History (greyed out while there
- * is no claim to look back on) above Standings; each keeps its side as in the app. While the standings are open as a
+ * is no claim to look back on) above Standings, and "My location" ([onMyLocation], where the browser can locate) just
+ * above Import; each keeps its side as in the app. While the standings are open as a
  * panel ([standingsOpen]) Standings shows selected and a click closes them.
  */
 function BottomBar({
+  onMyLocation,
   votes,
   historyEnabled,
   standingsOpen,
@@ -897,6 +950,7 @@ function BottomBar({
   onOpenLandmarks,
   onOpenHistory,
 }: {
+  onMyLocation: (() => void) | null;
   votes: number;
   historyEnabled: boolean;
   standingsOpen: boolean;
@@ -910,6 +964,11 @@ function BottomBar({
   return (
     <div class="bottom-bar">
       <div class="bottom-pills">
+        {onMyLocation ? (
+          <button class="my-location-button" onClick={onMyLocation} aria-label="My location" title="My location">
+            <Icon name="recenter" size={22} />
+          </button>
+        ) : null}
         <button class="pill-button" disabled={!historyEnabled} onClick={onOpenHistory}>
           <Icon name="history" size={18} />
           History

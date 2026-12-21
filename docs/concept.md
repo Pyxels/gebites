@@ -232,7 +232,9 @@ with its own leaderboard.
   buttons: Import on the left, the Run button in the middle and Standings (the
   leaderboard) on the right, Import as large as Standings. Above Import a
   Landmarks pill, its badge counting the proposals that need your vote (none
-  at 0); above Standings a History pill. While I hold no land (as soon as that
+  at 0); above Standings a History pill. Just above Run "My location" (with
+  location permission): the map goes to my last known position and shows it as a dot
+  for a minute ("Your location is not known yet" without one). While I hold no land (as soon as that
   is known) Import wears the primary look, a blue border, icon and label, so
   the two ways to add a run stand out. A message of the moment always shows under the strip; other
   notices one at a time, by importance: an update ("Update to 0.5.0"), a missing permission, join
@@ -632,7 +634,8 @@ The rules are the same; what differs:
   player who never claimed land, as on the phone.
 - With no Run, the bottom buttons are Landmarks on the left (a button as
   large as Standings, with its badge), the round Import in the middle and
-  Standings on the right with the History pill above it; each control keeps
+  Standings on the right with the History pill above it, and "My location"
+  just above Import (the browser asks for the location the first time); each control keeps
   its side as on the phone. On a wide window the buttons keep to the map
   beside a panel; while the leaderboard is open as the panel, the strip hides
   (its rows say the same) and Standings shows selected, a click closing it.

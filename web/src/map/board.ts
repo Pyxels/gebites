@@ -564,6 +564,21 @@ export class BoardMap {
     this.map.easeTo({ center: at as LngLatLike, zoom: zoom ?? Math.max(this.map.getZoom(), PICK_ZOOM), duration: 400 });
   }
 
+  /** My position as a dot in [color] at [at] (where "My location" last went); null hides it. */
+  async showMe(at: LonLat | null, color: string) {
+    await this.ready;
+    for (const id of ["me-halo", "me-dot"]) this.map.setPaintProperty(id, "circle-color", color);
+    this.setData(
+      "me",
+      at
+        ? {
+            type: "FeatureCollection",
+            features: [{ type: "Feature", properties: {}, geometry: { type: "Point", coordinates: at } }],
+          }
+        : EMPTY,
+    );
+  }
+
   center(): LonLat {
     const c = this.map.getCenter();
     return [c.lng, c.lat];

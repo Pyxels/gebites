@@ -1,5 +1,6 @@
 package de.gebites.app.ui
 
+import android.os.SystemClock
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -118,6 +119,9 @@ fun GebitesRoot(
     var showLost by remember { mutableIntStateOf(0) }
     // Replay run on a run's detail (Look > Motion): the map plays the run again each time it goes up
     var playbackKey by remember { mutableIntStateOf(0) }
+    // Taps on "My location": each one goes to the last known position, keyed by the time of the tap (so the same spot
+    // goes again); shown on every map at home, the camera goes there once
+    var myLocation by remember { mutableStateOf<PickTarget?>(null) }
     val opaque =
         screen == Screen.Leaderboard || screen == Screen.FirstStart || screen == Screen.Import ||
             screen == Screen.MyRuns || screen == Screen.Settings || screen == Screen.Devices ||
@@ -161,6 +165,7 @@ fun GebitesRoot(
             ui.lostJson,
             ui.lostBounds,
             showLost,
+            myLocation,
             ui.landStory,
             ui.playerView,
             playerCardSpace,
@@ -350,7 +355,7 @@ fun GebitesRoot(
                 } else {
                     state.copy(landmarks = ui.landmarks)
                 }
-            }.copy(myColorIndex = myColorIndex, cameraReady = ui.homeReady)
+            }.copy(myColorIndex = myColorIndex, cameraReady = ui.homeReady, myLocation = myLocation)
         }
     Box(modifier.fillMaxSize()) {
         // Hidden from accessibility under the opaque screens
@@ -590,6 +595,9 @@ fun GebitesRoot(
                         onOpenPlayer = nav.onOpenPlayer,
                         onOpenSeason = nav.onOpenSeason,
                         onHowItWorks = nav.onOpenHowItWorks,
+                        onMyLocation = { lon, lat ->
+                            myLocation = PickTarget(SystemClock.elapsedRealtime(), lon, lat)
+                        },
                         feedback = inlineFeedback,
                     )
                 }

@@ -92,7 +92,7 @@ private val PinHoleAbove = PinSize * (2f / 24f)
 private val BlockedPin = Color(0xFF5B6478)
 
 /** How long "Your location is not known yet" shows. */
-private const val NO_FIX_MS = 3_000L
+internal const val NO_FIX_MS = 3_000L
 
 /**
  * Picking a spot for a new landmark over the map: on top what to do, a pin fixed at the centre of the map that moves
@@ -230,7 +230,7 @@ fun LandmarkPickingScreen(
 
 /** Whether the app may use the location, asked again each time the app comes back (from the settings, say). */
 @Composable
-private fun locationPermission(context: Context): Boolean {
+internal fun locationPermission(context: Context): Boolean {
     var granted by remember(context) { mutableStateOf(hasLocationPermission(context)) }
     LifecycleResumeEffect(context) {
         granted = hasLocationPermission(context)
@@ -262,7 +262,7 @@ private fun refusalText(refusal: SpotRefusal): String =
 
 /** "My location": the map moves to the last known position. */
 @Composable
-private fun MyLocationButton(
+internal fun MyLocationButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
