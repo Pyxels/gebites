@@ -20,6 +20,7 @@ import type {
   JoinProposal,
   JoinRequestDto,
   LandmarkDto,
+  LandmarkPhotoChange,
   LandStoryDto,
   LinkEventDto,
   LoggedClaimDto,
@@ -189,6 +190,56 @@ const MAX_TRACKS = 8;
 
 const q = encodeURIComponent;
 
+/**
+ * The last landmark pictures seen, as object URLs: a picture never changes under its id. One shown on screen
+ * ([holdPicture]) is never revoked; the others go oldest first beyond [MAX_PICTURES].
+ */
+const pictures = new Map<string, Promise<string>>();
+const pictureUsers = new Map<string, number>();
+const MAX_PICTURES = 12;
+
+function forgetPictures() {
+  for (const [id, url] of [...pictures]) {
+    if (pictures.size <= MAX_PICTURES) break;
+    if (pictureUsers.has(id)) continue;
+    pictures.delete(id);
+    void url.then(URL.revokeObjectURL, () => {});
+  }
+}
+
+/**
+ * Landmark picture [id] as an object URL, kept while held: call the release returned once it is no longer shown.
+ */
+export function holdPicture(id: string): { url: Promise<string>; release: () => void } {
+  checkAccount();
+  let p = pictures.get(id);
+  if (p) {
+    // Seen again: it stays longer
+    pictures.delete(id);
+  } else {
+    p = call(`/landmark-photos/${q(id)}`, { headers: { Accept: "image/jpeg" } })
+      .then((res) => res.blob())
+      .then((blob) => URL.createObjectURL(blob));
+    // A failed one is asked again next time
+    p.catch(() => pictures.delete(id));
+  }
+  pictures.set(id, p);
+  pictureUsers.set(id, (pictureUsers.get(id) ?? 0) + 1);
+  forgetPictures();
+  let held = true;
+  return {
+    url: p,
+    release: () => {
+      if (!held) return;
+      held = false;
+      const n = (pictureUsers.get(id) ?? 1) - 1;
+      if (n > 0) pictureUsers.set(id, n);
+      else pictureUsers.delete(id);
+      forgetPictures();
+    },
+  };
+}
+
 export const paths = {
   landStory: (lon: number, lat: number, seq?: number) =>
     `/view/land-story?lon=${lon.toFixed(6)}&lat=${lat.toFixed(6)}${seq != null ? `&seq=${seq}` : ""}`,
@@ -279,6 +330,9 @@ export const api = {
   uploadRun: (run: RunUpload) => json<UploadResult>("/runs", { json: run }),
   landmarks: () => json<LandmarkDto[]>("/landmarks"),
   propose: (p: LandmarkProposal) => json<LandmarkDto>("/landmarks", { json: p }),
+  /** Sets, uses again or removes the photo of my holding of landmark [id]; the answer is the landmark. */
+  setLandmarkPhoto: (id: string, change: LandmarkPhotoChange) =>
+    json<LandmarkDto>(`/landmarks/${q(id)}/photo`, { json: change }),
   vote: (id: string, yes: boolean) => json<LandmarkDto>(`/landmarks/${encodeURIComponent(id)}/vote`, { json: { yes } }),
   /** Garmin on the server: whether the host offers it, where my key is, and its state. The key never comes back. */
   garmin: () => json<GarminStateDto>("/me/garmin"),

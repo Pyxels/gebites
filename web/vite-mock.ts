@@ -51,6 +51,7 @@ import type { GarminActivityDto, GarminKeyRequest, GarminStateDto } from "./src/
 import type { PolarConnectRequest, PolarExerciseDto, PolarStateDto } from "./src/types";
 import type { PushSubscriptionRequest } from "./src/types";
 import type { DeviceDto, JoinProposal, JoinRequestDto, LandmarkDto, LandmarkProposal, PairRequest } from "./src/types";
+import type { LandmarkPhotoChange, MapViewDto } from "./src/types";
 
 function body(req: IncomingMessage): Promise<string> {
   return new Promise((resolve) => {
@@ -66,6 +67,16 @@ const RAID_AFTER_MS = 30_000;
 export function mockApi(): Plugin {
   const now = Date.now();
   let landmarks: LandmarkDto[] = initialLandmarks(now);
+  // Landmark photos: the pictures sent, and the one each landmark's holding shows (one holding per landmark here)
+  const pictures = new Map<string, Buffer>();
+  const shownPhoto = new Map<string, string>();
+  const withPhotos = (v: MapViewDto): MapViewDto => ({
+    ...v,
+    holders: v.holders.map((h) => {
+      const photo = shownPhoto.get(h.landmarkId);
+      return photo ? { ...h, photo, photoBy: ME.id } : h;
+    }),
+  });
   let version = 1;
   let devices: DeviceDto[] | null = null;
   // Deleted runs, a loop closed by hand, disputes and join requests
@@ -249,7 +260,7 @@ export function mockApi(): Plugin {
           }
           const etag = `"v${version}"`;
           if (req.headers["if-none-match"] === etag) return send(304, undefined, { ETag: etag });
-          return send(200, mapView(Date.now(), landmarks, world), { ETag: etag });
+          return send(200, withPhotos(mapView(Date.now(), landmarks, world)), { ETag: etag });
         }
         // The stories: no ETags here, every ask is answered anew
         if (path === "/view/me") {
@@ -270,7 +281,12 @@ export function mockApi(): Plugin {
         const runView = /^\/view\/runs\/([^/]+)$/.exec(path);
         if (runView) {
           const d = runDetail(world, decodeURIComponent(runView[1]!), Date.now());
-          return d ? send(200, d) : send(404, { code: "no_run", message: "No such run" });
+          if (!d) return send(404, { code: "no_run", message: "No such run" });
+          // My runs hold the landmarks I hold
+          const held = mapView(Date.now(), landmarks, world)
+            .holders.filter((h) => h.owners.includes(ME.id))
+            .map((h) => h.landmarkId);
+          return send(200, d.mine ? { ...d, landmarks: held } : d);
         }
         if (path === "/view/taken") return send(200, taken(world, Number(q.get("since") ?? 0)));
         if (path === "/view/fresh") return send(200, fresh(world, Number(q.get("since") ?? 0), Date.now()));
@@ -556,6 +572,43 @@ export function mockApi(): Plugin {
           landmarks = [...landmarks.filter((x) => x.id !== p.id), l];
           version++;
           return send(200, l);
+        }
+        const photo = /^\/landmarks\/([^/]+)\/photo$/.exec(path);
+        if (photo && req.method === "POST") {
+          const id = decodeURIComponent(photo[1]!);
+          const c = JSON.parse(await body(req)) as LandmarkPhotoChange;
+          const l = landmarks.find((x) => x.id === id);
+          if (!l) return send(404, { code: "no_landmark", message: "No such landmark" });
+          const held = mapView(Date.now(), landmarks, world).holders.find((h) => h.landmarkId === id);
+          if (!held?.owners.includes(ME.id)) return send(403, { code: "not_holder", message: "Not yours" });
+          let pictureId: string | undefined;
+          if (c.jpeg) {
+            pictures.set(c.id, Buffer.from(c.jpeg, "base64"));
+            pictureId = c.id;
+          } else if (c.reuse) {
+            if (!pictures.has(c.reuse)) return send(404, { code: "no_photo", message: "No such photo" });
+            pictureId = c.reuse;
+          } else {
+            const gone = shownPhoto.get(id);
+            if (gone) pictures.delete(gone);
+          }
+          if (pictureId) shownPhoto.set(id, pictureId);
+          else shownPhoto.delete(id);
+          const after: LandmarkDto = {
+            ...l,
+            photos: [...(l.photos ?? []), { id: c.id, playerId: ME.id, atMs: Date.now(), pictureId }],
+          };
+          landmarks = landmarks.map((x) => (x.id === id ? after : x));
+          version++;
+          return send(200, after);
+        }
+        const picture = /^\/landmark-photos\/([^/]+)$/.exec(path);
+        if (picture) {
+          const bytes = pictures.get(decodeURIComponent(picture[1]!));
+          if (!bytes) return send(404, { code: "no_photo", message: "No such photo" });
+          res.statusCode = 200;
+          res.setHeader("Content-Type", "image/jpeg");
+          return res.end(bytes);
         }
         const vote = /^\/landmarks\/([^/]+)\/vote$/.exec(path);
         if (vote) {

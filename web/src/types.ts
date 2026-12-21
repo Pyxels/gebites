@@ -235,7 +235,48 @@ export interface LandmarkDto {
   approvedAtMs?: number;
   /** Set once two no votes rejected it; the server sends a rejected one to its proposer only. */
   rejectedAtMs?: number;
+  /** The photo changes of every holding (rules 38 to 41), oldest first; the server works out which shows. */
+  photos?: LandmarkPhotoDto[];
 }
+
+/**
+ * A change of a landmark's photo: [playerId] set the picture [pictureId] at [atMs], or removed their holding's photo
+ * (no [pictureId]). The picture is `GET /api/v1/landmark-photos/{pictureId}`, a JPEG.
+ */
+export interface LandmarkPhotoDto {
+  id: string;
+  playerId: string;
+  atMs: number;
+  pictureId?: string;
+}
+
+/** `POST /api/v1/landmarks/{id}/photo`: a new picture ([jpeg], base64), one of mine again ([reuse]), or neither: remove. */
+export interface LandmarkPhotoChange {
+  id: string;
+  jpeg?: string;
+  reuse?: string;
+  /** For a removal: the picture shown when asked; removed only while it still shows. */
+  removes?: string;
+}
+
+/** The limits of landmark photos (rule 41). */
+export const LandmarkPhotoLimits = {
+  /** The long side of the JPEG a device makes, in pixels. */
+  DEVICE_LONG_SIDE_PX: 1600,
+  /** The quality of the JPEG a device makes, 0 to 1. */
+  DEVICE_QUALITY: 0.8,
+  /** The most bytes of a picture the server takes. */
+  MAX_BYTES: 1024 * 1024,
+} as const;
+
+/** Why the server refused a landmark photo change. */
+export const PhotoRefusals = {
+  NOT_HOLDER: "not_holder",
+  BAD_PHOTO: "bad_photo",
+  NO_PHOTO: "no_photo",
+  TOO_MANY_PHOTOS: "too_many_photos",
+  NO_LANDMARK: "no_landmark",
+} as const;
 
 export interface LandmarkProposal {
   id: string;
@@ -326,6 +367,10 @@ export interface LandmarkHolderDto {
   landmarkId: string;
   owners: string[];
   sinceMs: number;
+  /** The picture the holding shows (rule 39), as of the frame's time in history; absent for none. */
+  photo?: string;
+  /** Who set [photo]. */
+  photoBy?: string;
 }
 
 /** `GET /api/v1/view/map` */
@@ -597,6 +642,8 @@ export interface RunDetailDto {
   closed?: ClosedByHandDto;
   land?: PolygonCoords[];
   heldNowM2?: number;
+  /** The landmarks its land holds for its runner now (rule 38), oldest approved first; absent from older servers. */
+  landmarks?: string[];
   deleteUntilMs?: number;
   close?: CloseOfferDto;
   disputes?: DisputeDto[];

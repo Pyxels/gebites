@@ -5,7 +5,7 @@
 // [RunActionSheets]) serve the run's summary after an import too.
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { api, ApiError, paths } from "../api";
-import { ConfirmSheet, EffectChip, Icon, MapPanel, OverlappingBadges, OwnerBadge } from "../components";
+import { ConfirmSheet, EffectChip, Icon, LandmarkBadge, MapPanel, OverlappingBadges, OwnerBadge } from "../components";
 import {
   deleteRunText,
   deletionLine,
@@ -29,6 +29,8 @@ import type { CloseOfferDto, DisputeDto, JoinRequestDto, LonLat, RunDetailDto } 
 import { CloseRefusals } from "../types";
 import { askJoinOffer, closeOffer, deletable, disputeLabel, openDisputes } from "../runActions";
 import { useView } from "../view";
+import type { World } from "../world";
+import { LandmarkPhoto } from "./LandmarkPhoto";
 import { useNow, useOverlay, useTrack, type MapContext } from "./mapContext";
 
 const namesOf = (owners: Owner[]) => joinNames(owners.map((o) => o.name));
@@ -182,6 +184,8 @@ export function RunDetail({
             busy={busy}
             onAsk={actions.setAsk}
             onAnswer={(r, yes) => void actions.answerJoin(r, yes)}
+            world={world}
+            toast={toast}
           />
         )}
       </MapPanel>
@@ -404,6 +408,8 @@ function DetailBody({
   busy,
   onAsk,
   onAnswer,
+  world,
+  toast,
 }: {
   run: RunDetailDto;
   received: JoinRequestDto[];
@@ -414,6 +420,8 @@ function DetailBody({
   busy: boolean;
   onAsk: (ask: Ask) => void;
   onAnswer: (r: JoinRequestDto, accept: boolean) => void;
+  world: World;
+  toast: (text: string) => void;
 }) {
   const now = useNow();
   const mine = run.mine === true;
@@ -501,6 +509,7 @@ function DetailBody({
           </div>
         </>
       ) : null}
+      <RunLandmarks ids={run.landmarks ?? []} world={world} toast={toast} />
       {run.disputedKeeper ? (
         <p class="secondary small">
           {owners.resolve(run.disputedKeeper).isMe
@@ -533,6 +542,31 @@ function DetailBody({
       ))}
       <RunActionButtons run={run} owners={owners} busy={busy} onAsk={onAsk} withDelete />
     </div>
+  );
+}
+
+/** The landmarks a run's land holds now (rule 38), each with its photo, or Add a photo for its holder. */
+function RunLandmarks({ ids, world, toast }: { ids: string[]; world: World; toast: (text: string) => void }) {
+  const view = world.view;
+  const shown = view ? ids.flatMap((id) => view.landmarks.filter((l) => l.id === id)) : [];
+  if (!view || !shown.length) return null;
+  return (
+    <>
+      <h3 class="facts-heading">Landmarks</h3>
+      {shown.map((l) => {
+        const holder = view.holders.find((h) => h.landmarkId === l.id);
+        const group = holder ? world.owners.group(holder.owners) : null;
+        return (
+          <div key={l.id} class="run-landmark">
+            <div class="fact-row">
+              <LandmarkBadge icon={l.icon} holders={group?.members ?? []} size={28} />
+              <span class="grow">{l.name}</span>
+            </div>
+            <LandmarkPhoto landmark={l} holder={holder} world={world} toast={toast} />
+          </div>
+        );
+      })}
+    </>
   );
 }
 

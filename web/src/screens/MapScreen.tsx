@@ -69,6 +69,7 @@ import { HistoryPanel, RecentRuns, type RunPick } from "./History";
 import { useNow, type MapContext } from "./mapContext";
 import { ProposeSheet } from "./ProposeSheet";
 import { MonthStartCard } from "./Recap";
+import { LandmarkPhoto } from "./LandmarkPhoto";
 import { Progress, type Votes } from "./Landmarks";
 import { JoinRequestCard, RunDetail } from "./RunDetail";
 import { LandStoryCard, PlayerViewCard } from "./Stories";
@@ -271,6 +272,7 @@ export function MapScreen({
       const seq = frame?.seq ?? 0;
       if (t.kind === "land") setCard({ kind: "land", at: t.lngLat, seq });
       else if (t.kind === "badge") setCard({ kind: "land", at: t.at, seq });
+      else if (t.kind === "landmark") setCard({ kind: "landmark", id: t.id });
       else setCard(null);
       return;
     }
@@ -465,7 +467,8 @@ export function MapScreen({
     setRunsOpen(false);
     setRunPick(null);
     void board.current?.clearReached();
-    setCard((c) => (c?.kind === "land" && c.seq != null ? null : c));
+    // A card of history's moment closes with it
+    setCard((c) => ((c?.kind === "land" && c.seq != null) || c?.kind === "landmark" ? null : c));
   }, [history]);
 
   // The map's own cards and history stay mounted (hidden) under a run's detail, so Back finds them as they were
@@ -670,6 +673,15 @@ export function MapScreen({
                     onClose={() => setCard(null)}
                     onOpenRun={onOpenRun}
                   />
+                ) : card?.kind === "landmark" && shownView ? (
+                  <LandmarkCard
+                    id={card.id}
+                    view={shownView}
+                    world={world}
+                    toast={toast}
+                    past
+                    onClose={() => setCard(null)}
+                  />
                 ) : null}
                 <HistoryPanel
                   ctx={ctx}
@@ -711,11 +723,13 @@ export function MapScreen({
                 onSelect={(selected) => setCard({ ...card, selected })}
                 onClose={() => setCard(null)}
               />
-            ) : card?.kind === "landmark" ? (
+            ) : card?.kind === "landmark" && !history && view ? (
               <div class="card-area" ref={cardArea}>
                 <LandmarkCard
                   id={card.id}
+                  view={view}
                   world={world}
+                  toast={toast}
                   onClose={() => setCard(null)}
                   onPropose={() => startPicking(null)}
                 />
@@ -1077,21 +1091,30 @@ function ProposalCard({ l, nav, world }: { l: LandmarkDto; nav: ProposalNav; wor
   );
 }
 
-/** A landmark's card: icon, name, who holds it since when, the bonus as a green chip. */
+/**
+ * A landmark's card: icon, name, who holds it since when, the bonus as a green chip, and the holding's photo. [view]
+ * is the world shown: now, or a moment of history ([past]: the photo of then, nothing to change or propose).
+ */
 function LandmarkCard({
   id,
+  view,
   world,
+  toast,
+  past = false,
   onClose,
   onPropose,
 }: {
   id: string;
+  view: MapViewDto;
   world: World;
+  toast: (text: string) => void;
+  past?: boolean;
   onClose: () => void;
-  onPropose: () => void;
+  onPropose?: () => void;
 }) {
-  const l = world.view?.landmarks.find((x) => x.id === id);
+  const l = view.landmarks.find((x) => x.id === id);
   if (!l) return null;
-  const holder = world.view?.holders.find((h) => h.landmarkId === id);
+  const holder = view.holders.find((h) => h.landmarkId === id);
   const group = holder ? world.owners.group(holder.owners) : null;
   return (
     <div class="card map-card">
@@ -1112,11 +1135,14 @@ function LandmarkCard({
         </span>
         <span class="effect-chip effect-bonus">+{LANDMARK_HA} ha</span>
       </div>
-      <div class="card-actions">
-        <button class="text-button" onClick={onPropose}>
-          Propose a landmark
-        </button>
-      </div>
+      <LandmarkPhoto key={l.id} landmark={l} holder={holder} world={world} toast={toast} past={past} />
+      {onPropose ? (
+        <div class="card-actions">
+          <button class="text-button" onClick={onPropose}>
+            Propose a landmark
+          </button>
+        </div>
+      ) : null}
     </div>
   );
 }
