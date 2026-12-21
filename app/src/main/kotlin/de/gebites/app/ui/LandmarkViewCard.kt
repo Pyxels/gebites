@@ -51,7 +51,8 @@ private val LandmarkCardShape = RoundedCornerShape(20.dp)
 
 /**
  * The card of a landmark tapped on the map: its marker and name, who holds it since when ("Nobody yet") with the
- * bonus it earns its holder as a green chip, Close, and "Propose a landmark" ([onPropose]: picking mode for a new
+ * bonus it earns its holder as a green chip, Close, the holding's photo (rule 38) above them with "Add a photo" for a
+ * holder whose holding has none, and "Propose a landmark" ([onPropose]: picking mode for a new
  * one where the map is). [onCardSpace] gets the room the card takes at the bottom of the screen.
  */
 @Composable
@@ -61,6 +62,8 @@ fun LandmarkViewCard(
     modifier: Modifier = Modifier,
     onPropose: () -> Unit = {},
     onCardSpace: (Dp) -> Unit = {},
+    /** "Propose a landmark" shows (not in history). */
+    proposes: Boolean = true,
 ) {
     val colors = LocalGebitesColors.current
     val density = LocalDensity.current
@@ -75,6 +78,8 @@ fun LandmarkViewCard(
             .padding(start = 18.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
+        // The holding's photo first (rule 38); a holder replaces or removes it from its menu
+        LandmarkPhoto(landmark, Modifier.padding(top = 14.dp, end = 14.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
             LandmarkMarkerView(landmark, Modifier.padding(top = 14.dp))
             Spacer(Modifier.size(12.dp))
@@ -128,8 +133,13 @@ fun LandmarkViewCard(
                 tint = colors.inkSecondary,
             )
         }
-        TextButton(onClick = onPropose, Modifier.align(Alignment.End).padding(end = 6.dp)) {
-            Text(stringResource(R.string.landmark_propose), style = MaterialTheme.typography.labelLarge)
+        Row(Modifier.align(Alignment.End).padding(end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            AddLandmarkPhotoButton(landmark)
+            if (proposes) {
+                TextButton(onClick = onPropose) {
+                    Text(stringResource(R.string.landmark_propose), style = MaterialTheme.typography.labelLarge)
+                }
+            }
         }
     }
 }

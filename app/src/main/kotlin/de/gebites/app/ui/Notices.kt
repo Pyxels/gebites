@@ -396,6 +396,20 @@ private fun messageText(message: UiMessage): String =
             stringResource(R.string.offline)
         }
 
+        UiMessage.PhotoUnreadable -> {
+            stringResource(R.string.landmark_photo_unreadable)
+        }
+
+        is UiMessage.PhotoRefused -> {
+            val name = message.name ?: stringResource(R.string.landmark_photo_that_landmark)
+            when (message.code) {
+                LandmarkRefusals.TOO_MANY_PHOTOS -> stringResource(R.string.landmark_photo_too_many, name)
+                LandmarkRefusals.NO_PHOTO -> stringResource(R.string.landmark_photo_gone, name)
+                LandmarkRefusals.NOT_HOLDER -> stringResource(R.string.landmark_photo_refused, name)
+                else -> stringResource(R.string.landmark_photo_unusable, name)
+            }
+        }
+
         is UiMessage.LoopClosedByHand -> {
             stringResource(R.string.loop_closed_by_hand, formatHa(message.m2))
         }

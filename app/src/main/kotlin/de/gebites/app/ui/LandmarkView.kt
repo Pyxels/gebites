@@ -5,6 +5,7 @@ import de.gebites.app.run.ClaimState
 import de.gebites.core.PlayerColor
 import de.gebites.core.api.LandmarkDto
 import de.gebites.core.landmark.LandmarkIcons
+import de.gebites.core.landmark.LandmarkPhotos
 import de.gebites.core.territory.LandmarkHolder
 
 /** The icon of a landmark whose icon name the app does not know (one a newer server added). */
@@ -32,6 +33,12 @@ data class LandmarkUi(
     val proposer: OwnerUi,
     val holder: OwnerGroupUi? = null,
     val sinceMs: Long? = null,
+    /** The photo of the holding (rule 38); null for none. */
+    val photo: LandmarkPhotoUi? = null,
+    /** I hold it now, so I may add, replace or remove its photo. */
+    val mayChangePhoto: Boolean = false,
+    /** My last picture of it to use again (rule 40), when there is one and it is not the one shown. */
+    val reusablePhoto: String? = null,
 ) {
     /** The colours of the holders (co-owners in the badge's order), empty for nobody. */
     private val holderColors: List<PlayerColor> get() = holder?.members?.map { it.color }.orEmpty()
@@ -49,6 +56,27 @@ data class LandmarkUi(
     val halo: Boolean get() = holderColors.map { it.badgeText }.distinct().size > 1
 }
 
+/**
+ * A holding's photo as a card shows it: the picture [pictureId] on the server, or the [localPath] of one this phone
+ * still has to send. [by] names who set it on co-owned land ("by Y"), null on land held alone.
+ */
+@Immutable
+data class LandmarkPhotoUi(
+    val pictureId: String? = null,
+    val localPath: String? = null,
+    val by: OwnerUi? = null,
+)
+
+/**
+ * A photo change of mine waiting for the sync, as the cards show it at once: the picture [pictureId] used again, a
+ * new one at [localPath], or neither (removed).
+ */
+data class PendingPhoto(
+    val landmarkId: String,
+    val pictureId: String? = null,
+    val localPath: String? = null,
+)
+
 /** The icon shown for the icon name [name]: itself when the app knows it, else [FALLBACK_LANDMARK_ICON]. */
 fun landmarkIcon(name: String): String = if (LandmarkIcons.isKnown(name)) name else FALLBACK_LANDMARK_ICON
 
@@ -61,6 +89,7 @@ fun buildLandmarks(
     landmarks: List<LandmarkDto>,
     owners: Owners,
     atMs: Long? = null,
+    pending: Map<String, PendingPhoto> = emptyMap(),
     holderOf: (LandmarkDto) -> LandmarkHolder?,
 ): List<LandmarkUi> =
     landmarks
@@ -68,6 +97,9 @@ fun buildLandmarks(
         .sortedWith(compareBy<LandmarkDto>({ it.approvedAtMs }, { it.id }))
         .map { l ->
             val holder = holderOf(l)
+            val me = owners.meId
+            // Only now: in history nothing changes
+            val mine = atMs == null && me != null && LandmarkPhotos.mayChange(me, holder)
             LandmarkUi(
                 id = l.id,
                 name = l.name,
@@ -77,8 +109,37 @@ fun buildLandmarks(
                 proposer = owners.resolve(l.proposedBy),
                 holder = holder?.let { owners.resolveGroup(it.owners) },
                 sinceMs = holder?.sinceMs,
+                photo = photoOf(l, holder, owners, atMs, pending[l.id]?.takeIf { mine }),
+                mayChangePhoto = mine,
+                reusablePhoto = if (mine) LandmarkPhotos.reusable(l, me!!, holder) else null,
             )
         }
+
+/**
+ * The photo [holder]'s holding of [l] shows at [atMs] (null: now), with who set it on co-owned land; a change of mine
+ * still waiting ([pending]) shows instead.
+ */
+private fun photoOf(
+    l: LandmarkDto,
+    holder: LandmarkHolder?,
+    owners: Owners,
+    atMs: Long?,
+    pending: PendingPhoto?,
+): LandmarkPhotoUi? {
+    val coOwned = holder?.owners?.isSolo == false
+    if (pending != null) {
+        if (pending.pictureId == null && pending.localPath == null) return null
+        return LandmarkPhotoUi(
+            pending.pictureId,
+            pending.localPath,
+            owners.meId?.let(owners::resolve)?.takeIf { coOwned },
+        )
+    }
+    // As the server's history frames decide it (the web app's): the changes up to the moment shown
+    val change = LandmarkPhotos.deciding(l.photos, holder, atMs ?: Long.MAX_VALUE) ?: return null
+    val picture = change.pictureId ?: return null
+    return LandmarkPhotoUi(picture, by = owners.resolve(change.playerId).takeIf { coOwned })
+}
 
 /**
  * The approved [landmarks] now, with their holders from the claim log [state]: only those the log was replayed with
@@ -88,5 +149,8 @@ fun liveLandmarks(
     state: ClaimState,
     landmarks: List<LandmarkDto>,
     owners: Owners,
+    pending: Map<String, PendingPhoto> = emptyMap(),
 ): List<LandmarkUi> =
-    buildLandmarks(landmarks.filter { it.id in state.landmarkIds }, owners) { state.landmarkHolders[it.id] }
+    buildLandmarks(landmarks.filter { it.id in state.landmarkIds }, owners, pending = pending) {
+        state.landmarkHolders[it.id]
+    }

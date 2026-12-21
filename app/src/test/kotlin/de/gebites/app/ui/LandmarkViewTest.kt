@@ -7,6 +7,7 @@ import de.gebites.core.PlayerPalette
 import de.gebites.core.RecordedRun
 import de.gebites.core.api.ClaimDto
 import de.gebites.core.api.LandmarkDto
+import de.gebites.core.api.LandmarkPhotoDto
 import de.gebites.core.api.LandmarkState
 import de.gebites.core.api.PlayerDto
 import de.gebites.core.geo.LocalProjection
@@ -82,6 +83,42 @@ private fun stateOf(
 }
 
 class LandmarkViewTest {
+    @Test
+    fun theHoldingsPhotoShowsWithMyChangeWaitingFirst() {
+        val photos =
+            listOf(
+                LandmarkPhotoDto("old", "p2", 6_000, "old"),
+                LandmarkPhotoDto("bob", "p3", 9_000, "bob"),
+                LandmarkPhotoDto("mine", "p1", 200_000, "mine"),
+            )
+        val l = landmark("a").copy(photos = photos)
+        val holder = LandmarkHolder(OwnerSet.of("p1", "p3"), 8_000)
+        val now = buildLandmarks(listOf(l), owners) { holder }.single()
+        // The newest of the co-owners' changes, named
+        assertEquals("mine", now.photo?.pictureId)
+        assertEquals("p1", now.photo?.by?.id)
+        assertTrue(now.mayChangePhoto)
+        // Shown: nothing else of mine to use again
+        assertNull(now.reusablePhoto)
+        // In history the minute's photo; nothing to change
+        val then = buildLandmarks(listOf(l), owners, atMs = 60_000) { holder }.single()
+        assertEquals("bob", then.photo?.pictureId)
+        assertFalse(then.mayChangePhoto)
+        // A change of mine waiting shows at once; a removal shows none
+        val waiting = mapOf("a" to PendingPhoto("a", localPath = "/x.jpg"))
+        assertEquals(
+            "/x.jpg",
+            buildLandmarks(listOf(l), owners, pending = waiting) { holder }.single().photo?.localPath,
+        )
+        val removed = mapOf("a" to PendingPhoto("a"))
+        assertNull(buildLandmarks(listOf(l), owners, pending = removed) { holder }.single().photo)
+        // Not mine to change: the waiting change does not show
+        val bobs = LandmarkHolder(OwnerSet.solo("p2"), 300_000)
+        val held = buildLandmarks(listOf(l), owners, pending = waiting) { bobs }.single()
+        assertNull(held.photo)
+        assertFalse(held.mayChangePhoto)
+    }
+
     @Test
     fun onlyApprovedLandmarksShowOldestFirst() {
         val shown =

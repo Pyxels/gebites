@@ -24,8 +24,8 @@ data class SeasonMark(
  * with the season [marks] and every claim as a change ([changes], in order); Play running ([playing]); the land and
  * badges at that time ([render], null until the first one is made), the landmarks approved by then with their holders
  * then ([landmarks], from the same frame, null with [render]) and the standings strip then ([strip], in the season of [atMs]); the claim
- * last reached ([outline]), outlined on the map for a moment; and every run that claimed land, newest first, for
- * Recent runs ([runs]).
+ * last reached ([outline]), outlined on the map for a moment; every run that claimed land, newest first, for
+ * Recent runs ([runs]); and the card of a landmark tapped ([landmark]).
  */
 @Immutable
 data class HistoryUi(
@@ -40,6 +40,8 @@ data class HistoryUi(
     val outline: HistoryOutline? = null,
     val landmarks: LandmarkRender? = null,
     val runs: List<RecentRunUi> = emptyList(),
+    /** The landmark tapped, as it was at [atMs]: its holder then and the photo of that holding (rule 39). */
+    val landmark: LandmarkUi? = null,
 ) {
     val season: Season get() = Season.of(atMs)
 

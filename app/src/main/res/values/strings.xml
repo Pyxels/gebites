@@ -449,6 +449,23 @@
     <string name="landmark_held_line">%1$s · since %2$s</string>
     <string name="landmark_bonus">+%1$s ha</string>
     <string name="landmark_propose">Propose a landmark</string>
+    <!-- Landmark photos (rules 38 to 41): on the landmark's card and a run's detail -->
+    <string name="landmark_photo_add">Add a photo</string>
+    <string name="landmark_photo_take">Take a photo</string>
+    <string name="landmark_photo_choose">Choose a photo</string>
+    <string name="landmark_photo_reuse">Use your last photo</string>
+    <string name="landmark_photo_remove">Remove</string>
+    <string name="landmark_photo_menu">Photo options</string>
+    <string name="landmark_photo_by">by %1$s</string>
+    <string name="landmark_photo_of">Photo of %1$s</string>
+    <string name="landmark_photo_remove_title">Remove the photo of %1$s?</string>
+    <string name="landmark_photo_remove_body">It is deleted for everyone. This can\'t be undone.</string>
+    <string name="landmark_photo_unreadable">That photo cannot be read. Try another one.</string>
+    <string name="landmark_photo_refused">You no longer hold %1$s</string>
+    <string name="landmark_photo_that_landmark">that landmark</string>
+    <string name="landmark_photo_too_many">That\'s enough new photos for today: the photo of %1$s was not added</string>
+    <string name="landmark_photo_gone">Your last photo of %1$s is gone</string>
+    <string name="landmark_photo_unusable">The photo of %1$s could not be used. Try another one.</string>
     <string name="landmark_pick_hint">Move the map to place the pin</string>
     <string name="landmark_pick_too_close">Too close to %1$s</string>
     <string name="landmark_pick_too_close_expired">Too close to your expired %1$s</string>

@@ -16,6 +16,8 @@ import de.gebites.app.imports.garmin.GarminStateStore
 import de.gebites.app.imports.garmin.GarminSync
 import de.gebites.app.imports.garmin.KeystoreSecretBox
 import de.gebites.app.imports.garmin.PrefsStringStore
+import de.gebites.app.landmark.PhotoCache
+import de.gebites.app.landmark.PhotoQueue
 import de.gebites.app.net.ApiClient
 import de.gebites.app.net.GebitesApi
 import de.gebites.app.notify.AndroidLandNotifier
@@ -43,6 +45,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import java.io.File
 
 /** The app's long-lived objects, wired by hand. */
@@ -159,6 +162,21 @@ class AppGraph(
     /** Reports waiting for the sync. */
     val feedbackQueue = FeedbackQueue(filesDir, clock)
 
+    /** Landmark photo changes waiting for the sync. */
+    val photoQueue = PhotoQueue(filesDir)
+
+    init {
+        // A camera's original (with its location) left behind when the app stopped while the camera was open: its
+        // result is lost with the card that asked for it
+        appScope.launch { File(context.cacheDir, "camera").listFiles()?.forEach { it.delete() } }
+    }
+
+    /** The landmark pictures seen, from the server with this player's token. */
+    val photoCache =
+        PhotoCache(context.cacheDir) {
+            identity.identity.value?.let { apiFor(it.serverUrl, it.token) }
+        }
+
     val sync =
         SyncEngine(
             identity,
@@ -173,6 +191,8 @@ class AppGraph(
             isForeground = { foreground },
             afterSync = garminPlace::syncBlocking,
             feedback = feedbackQueue,
+            photos = photoQueue,
+            photoCache = photoCache,
             appVersion = appVersion,
             oldRuns =
                 OldRunPoints(

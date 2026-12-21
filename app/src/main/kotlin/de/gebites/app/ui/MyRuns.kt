@@ -15,6 +15,8 @@ import de.gebites.core.api.UploadResult
 import de.gebites.core.geo.Areas
 import de.gebites.core.geo.Geo
 import de.gebites.core.imports.Imports
+import de.gebites.core.landmark.LANDMARK_REACH_M
+import de.gebites.core.landmark.LandmarkPhotos
 import de.gebites.core.loop.ClosingLine
 import de.gebites.core.loop.LoopClosing
 import de.gebites.core.loop.LoopTracker
@@ -642,6 +644,8 @@ data class RunDetailUi(
      * gave none. No [track], and the card says so.
      */
     val routeMissing: Boolean = false,
+    /** The landmarks its land holds now, with their photos (rule 38): a holder adds or changes the photo here. */
+    val landmarks: List<LandmarkUi> = emptyList(),
 )
 
 /** A run whose loop was closed by hand (rule 21): the line back [lineM] long (null: not known here) added [addedM2]. */
@@ -914,6 +918,25 @@ fun heldNowM2(
     val me = owners.meId
     val uploaded = statusOf(run, data, claims) == RunStatus.Uploaded
     return if (uploaded && me != null && !land.isEmpty) heldM2(land, claims, me) else null
+}
+
+/**
+ * The approved landmarks [run]'s [land] holds now (rule 38): I hold them, and the land of their holders within reach of
+ * the point ([LANDMARK_REACH_M]) is land this run claimed (that of its group included), so a landmark held through a
+ * later run of mine elsewhere does not count. Empty before the server took the run.
+ */
+fun landmarksHeldByRun(
+    run: RunInfo,
+    land: MultiPolygon,
+    data: SyncData,
+    claims: ClaimState,
+    owners: Owners,
+): Set<String> {
+    val me = owners.meId ?: return emptySet()
+    if (statusOf(run, data, claims) != RunStatus.Uploaded) return emptySet()
+    return LandmarkPhotos
+        .heldThrough(land, me, claims.territory.byOwner, claims.landmarkHolders, data.landmarks)
+        .toSet()
 }
 
 /** The part of [land] held now by owner sets with [me] (they never overlap, so their parts add up). */

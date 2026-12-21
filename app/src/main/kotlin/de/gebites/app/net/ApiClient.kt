@@ -18,6 +18,7 @@ import de.gebites.core.api.JoinProposal
 import de.gebites.core.api.JoinRequestDto
 import de.gebites.core.api.LANDMARKS_WITH_REJECTED
 import de.gebites.core.api.LandmarkDto
+import de.gebites.core.api.LandmarkPhotoChange
 import de.gebites.core.api.LandmarkProposal
 import de.gebites.core.api.LandmarkVote
 import de.gebites.core.api.LinkEventDto
@@ -141,6 +142,19 @@ interface GebitesApi {
     ): LandmarkDto = throw ApiError.Http(404, "not_found")
 
     /**
+     * Sets, uses again or removes the photo of my holding of landmark [id] (rules 38 to 41); the answer is the landmark
+     * with its photos. The same [LandmarkPhotoChange.id] again returns it as stored. 403 `not_holder` once I no longer
+     * hold it; an older server answers 404 (the default, so fakes need not have it).
+     */
+    fun setLandmarkPhoto(
+        id: String,
+        change: LandmarkPhotoChange,
+    ): LandmarkDto = throw ApiError.Http(404, "not_found")
+
+    /** The JPEG of landmark picture [pictureId]; 404 `no_photo` once deleted. */
+    fun landmarkPicture(pictureId: String): ByteArray = throw ApiError.Http(404, "not_found")
+
+    /**
      * Joins as the player of a pairing code another device of theirs showed (public; 403 `bad_code`). An older server
      * answers 404 (the default, so fakes need not have it).
      */
@@ -213,7 +227,7 @@ class ApiClient(
     private val token: String?,
 ) : GebitesApi {
     override fun health() {
-        val text = request("GET", "/health", null) { text, _ -> text }
+        val text = request("GET", "/health", null) { bytes, _ -> bytes.decodeToString() }
         if (text.trim() != "ok") throw ApiError.Network(IOException("Not a gebites server"))
     }
 
@@ -315,9 +329,24 @@ class ApiClient(
         call("GET", "/runs/${pathSegment(runId)}/track", null, RunTrackDto.serializer())
 
     override fun myView(etag: String?): Tagged<MyViewDto>? =
-        request("GET", "/view/me", null, ifNoneMatch = etag, notModified = { null }) { text, tag ->
+        request("GET", "/view/me", null, ifNoneMatch = etag, notModified = { null }) { bytes, tag ->
+            val text = bytes.decodeToString()
             Tagged(tag, GebitesJson.decodeFromString(MyViewDto.serializer(), text))
         }
+
+    override fun setLandmarkPhoto(
+        id: String,
+        change: LandmarkPhotoChange,
+    ): LandmarkDto =
+        call(
+            "POST",
+            "/landmarks/${pathSegment(id)}/photo",
+            encode(LandmarkPhotoChange.serializer(), change),
+            LandmarkDto.serializer(),
+        )
+
+    override fun landmarkPicture(pictureId: String): ByteArray =
+        request("GET", "/landmark-photos/${pathSegment(pictureId)}", null, accept = "image/jpeg") { bytes, _ -> bytes }
 
     override fun sendFeedback(report: FeedbackUpload): FeedbackResult =
         call("POST", "/feedback", encode(FeedbackUpload.serializer(), report), FeedbackResult.serializer())
@@ -349,11 +378,11 @@ class ApiClient(
         path: String,
         body: ByteArray?,
         serializer: KSerializer<T>,
-    ): T = request(method, path, body) { text, _ -> GebitesJson.decodeFromString(serializer, text) }
+    ): T = request(method, path, body) { bytes, _ -> GebitesJson.decodeFromString(serializer, bytes.decodeToString()) }
 
     /**
-     * One request; [decode] turns the response text and its `ETag` into the result. With [ifNoneMatch] it is a
-     * conditional GET: a `304` answers [notModified].
+     * One request; [decode] turns the response bytes and its `ETag` into the result. With [ifNoneMatch] it is a
+     * conditional GET: a `304` answers [notModified]. [accept] is what the answer should be.
      */
     private fun <T> request(
         method: String,
@@ -361,7 +390,8 @@ class ApiClient(
         body: ByteArray?,
         ifNoneMatch: String? = null,
         notModified: (() -> T)? = null,
-        decode: (text: String, etag: String?) -> T,
+        accept: String = "application/json",
+        decode: (bytes: ByteArray, etag: String?) -> T,
     ): T {
         try {
             val connection = URI("$baseUrl/api/v1$path").toURL().openConnection() as HttpURLConnection
@@ -370,7 +400,7 @@ class ApiClient(
                 connection.connectTimeout = CONNECT_TIMEOUT_MS
                 connection.readTimeout = READ_TIMEOUT_MS
                 connection.useCaches = false
-                connection.setRequestProperty("Accept", "application/json")
+                connection.setRequestProperty("Accept", accept)
                 token?.let { connection.setRequestProperty("Authorization", "Bearer $it") }
                 ifNoneMatch?.let { connection.setRequestProperty("If-None-Match", it) }
                 if (body != null) {
@@ -386,8 +416,8 @@ class ApiClient(
                     throw ApiError.Http(status, errorCode(connection, status))
                 }
                 if (status == HttpURLConnection.HTTP_NOT_MODIFIED) notModified?.let { return it() }
-                val text = connection.inputStream.use { it.readBytes().decodeToString() }
-                return decode(text, connection.getHeaderField("ETag"))
+                val bytes = connection.inputStream.use { it.readBytes() }
+                return decode(bytes, connection.getHeaderField("ETag"))
             } finally {
                 connection.disconnect()
             }

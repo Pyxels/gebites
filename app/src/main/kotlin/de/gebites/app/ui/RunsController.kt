@@ -19,6 +19,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
@@ -40,6 +41,8 @@ private class DetailBase(
     /** Closing it by hand (see [closingInputs]). */
     val closing: RunClosing?,
     val addedM2: Double,
+    /** The landmarks its land holds now (see [landmarksHeldByRun]). */
+    val landmarkIds: Set<String> = emptySet(),
 )
 
 /** The run whose detail is open: what the list knows of it ([meta], null when it is gone) and its [route]. */
@@ -81,6 +84,8 @@ class RunsController(
      * `OldRunPoints`); null for any other, and when there is no answer (offline).
      */
     private val serverRoute: suspend (RunInfo) -> RecordedRun? = { null },
+    /** The approved landmarks now, with their holders and photos: those the run's land holds show on its detail. */
+    landmarks: Flow<List<LandmarkUi>> = flowOf(emptyList()),
 ) {
     private val lastMyRuns = LastGood<List<MyRunUi>>()
     private val deleteConfirm = MutableStateFlow<String?>(null)
@@ -168,6 +173,7 @@ class RunsController(
                     heldNowM2(run, data, claims, owners, land),
                     closing,
                     addedM2,
+                    landmarksHeldByRun(run, land, data, claims, owners),
                 )
             }
         }.flowOn(Dispatchers.Default)
@@ -179,7 +185,8 @@ class RunsController(
             minuteTicks(clock),
             combine(deleting.ids, closingIds, ::Pair),
             nav.state.map { it.alreadyImportedId }.distinctUntilChanged(),
-        ) { base, now, (busy, closingNow), again ->
+            landmarks,
+        ) { base, now, (busy, closingNow), again, marks ->
             base?.let {
                 val deleting = it.run.id in busy
                 guarded("Run detail of ${it.run.id}", null) {
@@ -197,7 +204,10 @@ class RunsController(
                         it.addedM2,
                         it.run.id in closingNow,
                         it.route,
-                    ).copy(alreadyImported = again == it.run.id)
+                    ).copy(
+                        alreadyImported = again == it.run.id,
+                        landmarks = marks.filter { l -> l.id in it.landmarkIds },
+                    )
                 }
             }
         }.distinctUntilChanged()

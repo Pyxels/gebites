@@ -139,6 +139,8 @@ fun HistoryScreen(
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             ui.landStory?.let { LandStoryCard(it, onOpenRun = actions.onOpenRun, onClose = actions.onCloseLand) }
+            // A landmark tapped: its card as it was then, with the photo of that holding; nothing to change or propose
+            history.landmark?.let { LandmarkViewCard(it, onClose = actions.onCloseLandmark, proposes = false) }
             HistoryPanel(history, actions, onOpenRuns = { runsOpen = true })
         }
     }
@@ -168,6 +170,8 @@ class HistoryActions(
     val onShowRun: (Long) -> Unit,
     val onOpenRun: (RunTarget) -> Unit,
     val onCloseLand: () -> Unit,
+    /** Close on a landmark's card. */
+    val onCloseLandmark: () -> Unit = {},
 )
 
 /**

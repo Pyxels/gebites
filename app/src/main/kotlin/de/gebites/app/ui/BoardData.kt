@@ -39,6 +39,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.shareIn
@@ -202,6 +203,8 @@ class BoardData(
     loaded: Flow<Boolean>,
     clock: () -> Long,
     val claimCache: RunClaimCache,
+    /** My landmark photo changes waiting for the sync, by landmark: they show at once. */
+    pendingPhotos: Flow<Map<String, PendingPhoto>> = flowOf(emptyMap()),
     /** The saved run of an id with its points, read from its file; null when it cannot be read. */
     private val loadRun: (String) -> RecordedRun?,
 ) {
@@ -263,9 +266,9 @@ class BoardData(
      * approved since the claim log was last replayed waits for that replay (it is not drawn unheld meanwhile).
      */
     val landmarks: StateFlow<List<LandmarkUi>> =
-        combine(claimLog, landmarkData, owners) { state, landmarks, owners ->
+        combine(claimLog, landmarkData, owners, pendingPhotos) { state, landmarks, owners, pending ->
             lastLandmarks.of("Landmarks", { emptyList() }) {
-                liveLandmarks(state, landmarks, owners)
+                liveLandmarks(state, landmarks, owners, pending)
             }
         }.flowOn(Dispatchers.Default)
             .stateIn(scope, SharingStarted.Eagerly, emptyList())

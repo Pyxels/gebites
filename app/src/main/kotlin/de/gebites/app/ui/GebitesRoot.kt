@@ -393,7 +393,8 @@ fun GebitesRoot(
                 // landmark spot handles Back itself)
                 val landStoryOpen =
                     ui.landStory != null ||
-                        (screen == Screen.Map && (ui.playerView != null || ui.landmarkView != null))
+                        (screen == Screen.Map && (ui.playerView != null || ui.landmarkView != null)) ||
+                        (screen == Screen.History && ui.history?.landmark != null)
                 BackHandler(enabled = NavigationController.handlesBack(screen, landStoryOpen)) {
                     nav.onBack(screen, landStoryOpen)
                 }

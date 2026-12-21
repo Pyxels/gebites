@@ -10,8 +10,8 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 /**
  * The landmark card ([view]): a landmark tapped on the map, with its name, who proposed it and who holds it since
  * when. It shows over the Map screen like the land story and the player view, and never with either: opening one
- * closes the others. It shows the landmark now, so it opens on the Map screen only (in history a tap tells the land's
- * story at the time shown).
+ * closes the others. It shows the landmark now, so it opens on the Map screen; in history a tap on a landmark opens
+ * its card as it was then ([HistoryView.openLandmark]), with the photo of that holding.
  */
 class LandmarkViewController(
     private val landmarks: StateFlow<List<LandmarkUi>>,
@@ -19,6 +19,10 @@ class LandmarkViewController(
     private val canTap: () -> Boolean,
     private val land: LandStoryController,
     private val player: PlayerViewController,
+    /** History's own landmark card; null without (tests). */
+    private val history: HistoryView? = null,
+    /** History is on screen: a landmark tapped opens its card as it was then. */
+    private val inHistory: () -> Boolean = { false },
 ) {
     private val shown = MutableStateFlow<String?>(null)
     private val mutableFrame = MutableStateFlow<MapFrame?>(null)
@@ -59,6 +63,14 @@ class LandmarkViewController(
         badge: String?,
         landmark: String?,
     ) {
+        if (history != null && inHistory()) {
+            if (landmark != null) {
+                land.close()
+                history.openLandmark(landmark)
+                return
+            }
+            history.closeLandmark()
+        }
         if (landmark != null && canTap()) {
             open(landmark)
             return
@@ -67,12 +79,13 @@ class LandmarkViewController(
         player.tapMap(lon, lat, badge)
     }
 
-    val isOpen: Boolean get() = shown.value != null
+    val isOpen: Boolean get() = shown.value != null || history?.landmarkOpen == true
 
     /** Close, Back and a tap elsewhere; also on the way to any other screen. */
     fun close() {
         shown.value = null
         mutableFrame.value = null
+        history?.closeLandmark()
     }
 
     /** The landmark shown, as it stands; null when none is open. One that is gone (no longer approved) closes. */

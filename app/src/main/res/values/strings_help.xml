@@ -50,7 +50,7 @@
     <string name="help_history_text">History on the map shows the land and standings at any time since the start. Drag the slider or press Play.</string>
 
     <string name="help_landmarks_title">Landmarks</string>
-    <string name="help_landmarks_text">Whoever\'s land is nearest to a landmark, within 25 m, scores 20 extra hectares while it stays nearest. Long-press the map to propose one. Two other players must approve it within 7 days; two rejections end it.</string>
+    <string name="help_landmarks_text">Whoever\'s land is nearest to a landmark, within 25 m, scores 20 extra hectares while it stays nearest. Long-press the map to propose one. Two other players must approve it within 7 days; two rejections end it. While you hold one, you can add a photo of it, from its card or your run; it shows until someone else takes the landmark.</string>
 
     <string name="help_delete_title">Deleting a run</string>
     <string name="help_delete_text">Recorded a bike ride by mistake? Open it in My runs and tap Delete, within 7 days of the upload and until its month is final. Its land goes back as if it never happened.</string>

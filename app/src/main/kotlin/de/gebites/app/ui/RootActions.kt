@@ -364,6 +364,7 @@ fun rootActions(
                 onShowRun = vm.history::showClaim,
                 onOpenRun = nav::openRun,
                 onCloseLand = land::close,
+                onCloseLandmark = vm.landmark::close,
             ),
         app =
             AppActions(

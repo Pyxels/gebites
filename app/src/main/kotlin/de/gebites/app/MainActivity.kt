@@ -19,6 +19,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.result.contract.ActivityResultContracts.RequestMultiplePermissions
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -47,6 +48,8 @@ import de.gebites.app.run.RecordingState
 import de.gebites.app.sync.SyncPolling
 import de.gebites.app.ui.BackgroundNoticeDialog
 import de.gebites.app.ui.GebitesRoot
+import de.gebites.app.ui.LandmarkPhotoActions
+import de.gebites.app.ui.LocalLandmarkPhotos
 import de.gebites.app.ui.MainViewModel
 import de.gebites.app.ui.NotificationAskDialog
 import de.gebites.app.ui.RootFeedback
@@ -155,31 +158,34 @@ class MainActivity : ComponentActivity() {
                 val stampSeen by vm.stampSeen.collectAsStateWithLifecycle()
                 val agingSeen by vm.agingSeen.collectAsStateWithLifecycle()
                 val actions = remember { rootActions(vm, systemActions()) }
-                GebitesRoot(
-                    ui = ui,
-                    score = score,
-                    firstStart = firstStart,
-                    prefill = vm.prefill,
-                    importUi = importUi,
-                    garmin = garminUi,
-                    garminKey = garminKey,
-                    myRuns = myRuns,
-                    landmarks = landmarks,
-                    devices = devices,
-                    background = backgroundStatus,
-                    actions = actions,
-                    feedback =
-                        RootFeedback(
-                            on = feedbackOn,
-                            waiting = feedbackWaiting,
-                            saved = feedbackUi.justSaved,
-                            onToggle = feedback::toggleMode,
-                            onFeedback = ::openFeedback,
-                        ),
-                    agingFocus = agingFocus,
-                    stampSeen = stampSeen,
-                    agingSeen = agingSeen,
-                )
+                val photoActions = remember { LandmarkPhotoActions.of(vm.photos) }
+                CompositionLocalProvider(LocalLandmarkPhotos provides photoActions) {
+                    GebitesRoot(
+                        ui = ui,
+                        score = score,
+                        firstStart = firstStart,
+                        prefill = vm.prefill,
+                        importUi = importUi,
+                        garmin = garminUi,
+                        garminKey = garminKey,
+                        myRuns = myRuns,
+                        landmarks = landmarks,
+                        devices = devices,
+                        background = backgroundStatus,
+                        actions = actions,
+                        feedback =
+                            RootFeedback(
+                                on = feedbackOn,
+                                waiting = feedbackWaiting,
+                                saved = feedbackUi.justSaved,
+                                onToggle = feedback::toggleMode,
+                                onFeedback = ::openFeedback,
+                            ),
+                        agingFocus = agingFocus,
+                        stampSeen = stampSeen,
+                        agingSeen = agingSeen,
+                    )
+                }
                 FeedbackSheet(feedbackUi, feedbackActions)
                 val backgroundNotice by vm.messages.backgroundNotice.collectAsStateWithLifecycle()
                 // At the first Run (before location), or for a player who imported first at the first land of mine on

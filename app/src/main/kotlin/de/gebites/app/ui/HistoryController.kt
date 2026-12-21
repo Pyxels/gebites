@@ -212,6 +212,42 @@ class HistoryView(
     private val landmarkHistory: Flow<LandmarkHistory> =
         combine(claimLog.map { it.history }.distinctUntilChanged { a, b -> a === b }, landmarks, ::LandmarkHistory)
 
+    /** The landmark whose card is open in history, by id. */
+    private val openLandmark = MutableStateFlow<String?>(null)
+
+    init {
+        // Out of history the card goes
+        scope.launch { shown.collect { if (!it) openLandmark.value = null } }
+    }
+
+    /** A tap on landmark [id] in history: its card as it was then. */
+    fun openLandmark(id: String) {
+        openLandmark.value = id
+    }
+
+    /** Close, Back and a tap elsewhere close the card. */
+    fun closeLandmark() {
+        openLandmark.value = null
+    }
+
+    /** Whether a landmark's card is open in history. */
+    val landmarkOpen: Boolean get() = openLandmark.value != null
+
+    /**
+     * The card of the landmark open in history: its holder at the time shown and the photo of that holding then; null
+     * while none is open or it was not approved yet then.
+     */
+    private val landmarkCard: Flow<LandmarkUi?> =
+        combine(openLandmark, landmarkHistory, controller.at, owners) { id, lh, at, owners ->
+            id ?: return@combine null
+            guarded("History landmark", null) {
+                val l = lh.approved.firstOrNull { it.id == id } ?: return@guarded null
+                val index = lh.history.indexAt(at)
+                buildLandmarks(listOf(l), owners, atMs = at) { lh.holderAt(it, index) }.firstOrNull()
+            }
+        }.distinctUntilChanged()
+            .flowOn(Dispatchers.Default)
+
     /**
      * The land (and the landmarks) at the history time, null out of history. Made off the main thread and only when the claim count at
      * that time changes (quiet days cost nothing); nothing is made while history is closed (see [historyFrames]).
@@ -290,9 +326,9 @@ class HistoryView(
             shown,
             combine(controller.at, controller.playing, ::Pair),
             range,
-            combine(frame, standings, ::Pair),
+            combine(frame, standings, landmarkCard, ::Triple),
             combine(changes, outline, runs, ::Triple),
-        ) { open, (at, play), range, (frame, strip), (changes, outline, runs) ->
+        ) { open, (at, play), range, (frame, strip, card), (changes, outline, runs) ->
             if (!open || range == null) {
                 null
             } else {
@@ -308,6 +344,7 @@ class HistoryView(
                     outline,
                     frame?.landmarks,
                     runs,
+                    card,
                 )
             }
         }

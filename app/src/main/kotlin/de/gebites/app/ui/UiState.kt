@@ -9,6 +9,7 @@ import de.gebites.app.ui.map.EMPTY_COLLECTION
 import de.gebites.app.ui.map.LandmarkRender
 import de.gebites.app.ui.map.RunsRender
 import de.gebites.app.ui.map.TerritoryRender
+import de.gebites.core.api.LandmarkRefusals
 import de.gebites.core.api.PlayerDto
 import de.gebites.core.geo.Geo
 import de.gebites.core.score.Season
@@ -77,6 +78,18 @@ sealed interface UiMessage {
 
     /** Deleting needs the server: offline, nothing was deleted. */
     data object DeleteOffline : UiMessage
+
+    /** A landmark photo picked could not be read (or no longer may be). */
+    data object PhotoUnreadable : UiMessage
+
+    /**
+     * A landmark photo change was refused for [code] (a `LandmarkRefusals` code: I no longer hold the landmark, too many
+     * today, a picture the server cannot use, one gone meanwhile); [name] is the landmark's (null: not known).
+     */
+    data class PhotoRefused(
+        val name: String?,
+        val code: String = LandmarkRefusals.NOT_HOLDER,
+    ) : UiMessage
 
     data object DeleteFailed : UiMessage
 

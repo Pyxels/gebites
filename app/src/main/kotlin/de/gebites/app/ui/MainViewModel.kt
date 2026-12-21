@@ -13,6 +13,8 @@ import de.gebites.app.imports.HealthReader
 import de.gebites.app.imports.RunImporter
 import de.gebites.app.imports.garmin.GarminKeyPlace
 import de.gebites.app.imports.garmin.GarminSync
+import de.gebites.app.landmark.PhotoCache
+import de.gebites.app.landmark.PhotoQueue
 import de.gebites.app.net.GebitesApi
 import de.gebites.app.notify.SeasonRecapStore
 import de.gebites.app.run.ClaimLog
@@ -85,6 +87,12 @@ class MainViewModel(
     loaded: Flow<Boolean> = flowOf(true),
     /** Where my Garmin key is (rule 27); null tells the server nothing (tests). */
     garminPlace: GarminKeyPlace? = null,
+    /** Landmark photo changes waiting for the sync; null changes nothing (tests). */
+    photoQueue: PhotoQueue? = null,
+    /** The landmark pictures seen; null shows none (tests). */
+    photoCache: PhotoCache? = null,
+    /** Whether the app is on screen now (between onStart and onStop). */
+    private val onScreen: () -> Boolean = { true },
 ) : ViewModel() {
     private val scope = viewModelScope
     private val claims = claimLog.state
@@ -93,8 +101,35 @@ class MainViewModel(
 
     val messages = MessageController(scope)
 
+    /** The photos of the landmarks I hold: add, use again, remove (rules 38 to 41). */
+    val photos =
+        LandmarkPhotoController(
+            scope,
+            photoQueue,
+            photoCache,
+            messages,
+            requestSync = { sync.requestSync() },
+            clock = clock,
+            nameOf = { id ->
+                syncData.value.landmarks
+                    .firstOrNull { it.id == id }
+                    ?.name
+            },
+        )
+
     private val board =
-        BoardData(scope, claims, syncData, runStore.runs, identity, loaded, clock, RunClaimCache(), runStore::load)
+        BoardData(
+            scope,
+            claims,
+            syncData,
+            runStore.runs,
+            identity,
+            loaded,
+            clock,
+            RunClaimCache(),
+            photos.pending,
+            runStore::load,
+        )
 
     /** History's time and Play; Play runs only while history is on screen. */
     val history =
@@ -155,6 +190,8 @@ class MainViewModel(
             canTap = { ui.value.screen == Screen.Map },
             land = land,
             player = player,
+            history = historyView,
+            inHistory = { ui.value.screen == Screen.History },
         )
 
     val join =
@@ -298,6 +335,7 @@ class MainViewModel(
             onDeleted = session::runDeleted,
             closingIds = closeLoop.closing,
             serverRoute = { run -> if (runStore.pointsDropped(run.id)) tracks.serverRoute(run) else null },
+            landmarks = board.landmarks,
         )
 
     /** The detail of another player's run, and a tap on land while a run's detail shows. */
@@ -503,6 +541,8 @@ class MainViewModel(
         }
         // An emptied log (another server, a reset) leaves no history to show
         scope.launch { claims.collect { history.logChanged(it.history) } }
+        // A photo change refused while the app is on screen: told at once; else when it comes back (onResume)
+        photos.watchRefused(onScreen)
         // Land taken while the app is open: a notice on the map instead of a notification
         scope.launch {
             sync.takenWhileOpen.collect { totals ->
@@ -512,7 +552,10 @@ class MainViewModel(
     }
 
     /** Back in the app (for example from installing Health Connect): Import's state may have changed. */
-    fun onResume() = imports.onResume()
+    fun onResume() {
+        imports.onResume()
+        photos.tellRefused()
+    }
 
     /** The app went to the background: Play pauses. */
     fun onBackground() = history.stop()
@@ -591,6 +634,9 @@ class MainViewModel(
                         decideNotifications = graph.notificationAsk::decide,
                         deviceLabel = graph.deviceLabel,
                         garminPlace = graph.garminPlace,
+                        photoQueue = graph.photoQueue,
+                        photoCache = graph.photoCache,
+                        onScreen = { graph.foreground },
                         loaded =
                             flow {
                                 emit(false)

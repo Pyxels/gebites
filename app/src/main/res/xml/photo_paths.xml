@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Where the camera writes a landmark photo before the app reads and shrinks it (FileProvider) -->
+<paths>
+    <cache-path
+        name="camera"
+        path="camera/" />
+</paths>

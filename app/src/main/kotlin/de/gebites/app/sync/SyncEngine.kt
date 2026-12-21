@@ -4,6 +4,9 @@ import de.gebites.app.account.Identity
 import de.gebites.app.account.IdentityStore
 import de.gebites.app.feedback.FeedbackQueue
 import de.gebites.app.feedback.FeedbackSender
+import de.gebites.app.landmark.PhotoCache
+import de.gebites.app.landmark.PhotoQueue
+import de.gebites.app.landmark.PhotoSender
 import de.gebites.app.logWarn
 import de.gebites.app.net.ApiError
 import de.gebites.app.net.GebitesApi
@@ -248,6 +251,10 @@ class SyncEngine(
     private val notifier: LandNotifier,
     /** Feedback reports waiting on the phone, sent last in each sync. */
     private val feedback: FeedbackQueue? = null,
+    /** Landmark photo changes waiting on the phone, sent before the landmarks are pulled (rule 41). */
+    private val photos: PhotoQueue? = null,
+    /** Where a sent picture is kept, so it is never downloaded. */
+    private val photoCache: PhotoCache? = null,
     /** This app's version, for the version check; null never blocks (tests). */
     private val appVersion: AppVersion? = null,
     /** Gives up the points of old runs the server holds, after each sync that got through; null never (tests). */
@@ -420,6 +427,18 @@ class SyncEngine(
             // The landmarks before the links: a replay for new link events takes them along, so one sync that brings
             // both replays once. Events for claims not held yet apply when the claims come
             val failures = ArrayList<Exception>()
+            // Photo changes before the landmarks, so the pull brings them along
+            photos?.let {
+                PhotoSender.sendQueued(it, api, photoCache) { stored ->
+                    try {
+                        syncStore.update { data ->
+                            data.copy(landmarks = data.landmarks.map { l -> if (l.id == stored.id) stored else l })
+                        }
+                    } catch (_: IOException) {
+                        // The landmarks pulled next bring it
+                    }
+                }
+            }
             deferFailure(failures) { pullLandmarks(api) }
             deferFailure(failures) { pullLinks(api) }
             deferFailure(failures) { claimLog.refreshLandmarks() }

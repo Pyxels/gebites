@@ -41,6 +41,7 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -376,6 +377,8 @@ private fun ColumnScope.DetailBody(
     }
     detail.closed?.let { ClosedByHandLine(it) }
     detail.heldNowM2?.let { HeldLine(it, detail.claimM2) }
+    // The landmarks its land holds now, each with its photo or "Add a photo" (rule 38)
+    for (landmark in detail.landmarks) RunLandmark(landmark)
     // Plain grey lines, not pills: none of it can be tapped
     RunOriginLines(detail.source, detail.status, detail.uploadFailedStatus, detail.acceptedAtMs)
     val closes = detail.close != null || detail.closing
@@ -389,6 +392,27 @@ private fun ColumnScope.DetailBody(
             null
         }
     ClaimFactsBlock(facts, onDispute, onAskJoin, actions)
+}
+
+/** A landmark the run's land holds now: its marker and name, its photo, and "Add a photo" for its holders. */
+@Composable
+private fun RunLandmark(landmark: LandmarkUi) {
+    val colors = LocalGebitesColors.current
+    Column(Modifier.padding(top = 6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            LandmarkMarkerView(landmark)
+            Text(
+                landmark.name,
+                Modifier.weight(1f).padding(start = 10.dp),
+                style = MaterialTheme.typography.titleMedium,
+                color = colors.ink,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            AddLandmarkPhotoButton(landmark)
+        }
+        LandmarkPhoto(landmark)
+    }
 }
 
 /** The big line: the land claimed, or why there is none. */
