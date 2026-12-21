@@ -2,7 +2,7 @@
 // second), the previous and next change and the time slider over all seasons with month marks and a bar per claim.
 // The map shows the world of that moment (land, badges, landmarks, standings) from `/view/history/at`. Recent runs
 // lists every run that claimed land, newest first: a sheet over the map on a phone, the panel beside it on a wide
-// window; a run picked moves the slider to it.
+// window; a run picked moves the slider and the map to it.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { api, paths } from "../api";
 import { Icon, MapPanel } from "../components";
@@ -31,6 +31,7 @@ import {
   playStep,
   type ChangeBar,
 } from "../historyMath";
+import { boundsOf, outerPoints } from "../map/features";
 import type { Owner, Owners } from "../owners";
 import { DANGER, INK } from "../palette";
 import type { HistoryDto, HistoryFrameDto, RecentRunDto } from "../types";
@@ -86,7 +87,7 @@ export function HistoryPanel({
   onClose: () => void;
   /** The button to Recent runs. */
   onOpenRuns: () => void;
-  /** The run last picked in Recent runs: the slider moves to it. */
+  /** The run last picked in Recent runs: the slider and the map move to it. */
   pick: RunPick | null;
 }) {
   const { world } = ctx;
@@ -226,7 +227,10 @@ export function HistoryPanel({
     return () => clearInterval(timer);
   }, [playing]);
 
+  // Counts the moves the player makes: the answer to an older pick moves nothing any more
+  const moves = useRef(0);
   const moveTo = (t: number, throttle = false) => {
+    moves.current++;
     const to = Math.min(endMs, Math.max(startMs, floorMinute(t)));
     outline(at, to, throttle);
     setAtMs(to);
@@ -237,10 +241,11 @@ export function HistoryPanel({
   };
   const togglePlay = () => {
     if (playing) return setPlaying(false);
+    moves.current++;
     if (at >= floorMinute(endMs)) setAtMs(startMs);
     setPlaying(true);
   };
-  // A run picked in Recent runs: to the minute its claim shows from, that claim outlined
+  // A run picked in Recent runs: to the minute its claim shows from, that claim outlined and framed
   useEffect(() => {
     if (!pick || !history) return;
     const mark = history.marks.find((m) => m.seq === pick.seq);
@@ -249,10 +254,19 @@ export function HistoryPanel({
     setAtMs(Math.min(endMs, Math.max(startMs, floorMinute(mark.ms))));
     const color = world.owners.resolve(mark.playerId).color.base;
     lastOutline.current = performance.now();
+    // An answer after another move or pick, or after history closed, moves nothing
+    const move = ++moves.current;
     api.claim(mark.seq).then(
-      (c) => c && c.coordinates.length && ctx.flash(c.coordinates, color),
+      (c) => {
+        if (move !== moves.current || !c?.coordinates.length) return;
+        ctx.fit(boundsOf(outerPoints(c.coordinates)));
+        ctx.flash(c.coordinates, color);
+      },
       () => undefined,
     );
+    return () => {
+      moves.current++;
+    };
   }, [pick?.n]);
 
   const atNow = at >= floorMinute(endMs);

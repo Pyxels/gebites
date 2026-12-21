@@ -194,6 +194,7 @@ export function MapScreen({
 }) {
   const container = useRef<HTMLDivElement>(null);
   const cardArea = useRef<HTMLDivElement>(null);
+  const historyArea = useRef<HTMLDivElement>(null);
   const proposalArea = useRef<HTMLDivElement>(null);
   const detailArea = useRef<HTMLDivElement>(null);
   const board = useRef<BoardMap | null>(null);
@@ -481,6 +482,12 @@ export function MapScreen({
     fit: (bounds: Bounds | null) => {
       const b = board.current;
       if (!b || latest.current.detail) return;
+      if (latest.current.history) {
+        // History's panel sits at the bottom of the map on every window, wide ones too
+        const panelHeight = historyArea.current?.getBoundingClientRect().height ?? 0;
+        void b.fit(bounds, { top: INSETS.top, bottom: panelHeight + 24 });
+        return;
+      }
       const phoneCard = !asPanel ? (cardArea.current?.getBoundingClientRect().height ?? 0) : 0;
       void b.fit(bounds, { top: 120, bottom: phoneCard + 24 });
     },
@@ -663,7 +670,7 @@ export function MapScreen({
               ) : null}
             </div>
             {history ? (
-              <div class="history-area">
+              <div class="history-area" ref={historyArea}>
                 {card?.kind === "land" && !asPanel ? (
                   <LandStoryCard
                     key={`${card.at.join()}:${card.seq}`}
