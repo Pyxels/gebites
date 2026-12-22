@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.16.0](https://github.com/Pyxels/gebites/compare/v0.15.0...v0.16.0) (2026-12-22)
+
+
+### ⚠ BREAKING CHANGES
+
+* **core:** fill unowned gaps between a runner's own claims
+
+### Features
+
+* **app:** move the map to a run picked in Recent runs ([d557f11](https://github.com/Pyxels/gebites/commit/d557f11e828ee995bcde2f6583b6f10b98759401))
+* **app:** show landmark photos in the list and on map markers ([745618d](https://github.com/Pyxels/gebites/commit/745618da43b3853f7a6ecca4c8c71a7b2ced9296))
+* **core:** fill unowned gaps between a runner's own claims ([00e9260](https://github.com/Pyxels/gebites/commit/00e926091940b751dfdcd0bb8416ec70968888e1))
+* **web:** move the map to a run picked in Recent runs ([7af1698](https://github.com/Pyxels/gebites/commit/7af1698521c463b492df1f60f8ecdf2e6dbe57ac))
+* **web:** show landmark photos in the list and on map markers ([4c604b9](https://github.com/Pyxels/gebites/commit/4c604b9ffbe800741732092cf9247dd5b451558e))
+
 ## [0.15.0](https://github.com/Pyxels/gebites/compare/v0.14.0...v0.15.0) (2026-12-21)
 
 
