@@ -46,14 +46,14 @@ class ReplayInputs(
  */
 object WorldSnapshot {
     /** The layout of the bytes; raised whenever it changes. */
-    const val FORMAT = 3
+    const val FORMAT = 4
 
     /**
      * How claims replay: raised with every change to core (or to JTS) that makes a replay come out differently, so a
      * snapshot made before is not taken for what replaying gives now. A snapshot outlives app updates that leave it as
      * it is; that is all it is for. `ReplayVersionTest` fails when the replay of its fixed logs changes, as a reminder.
      */
-    const val REPLAY = 6
+    const val REPLAY = 7
 
     /** Why a snapshot was not taken; in the order [restore] checks. */
     enum class MissReason {

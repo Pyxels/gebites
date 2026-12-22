@@ -10,11 +10,15 @@ import de.gebites.core.notify.wrapUpSeason
 import de.gebites.core.score.Season
 import de.gebites.core.score.ShownBreakdown
 import de.gebites.core.story.AgingStep
+import de.gebites.core.story.Award
+import de.gebites.core.story.AwardKind
+import de.gebites.core.story.AwardPlace
 import de.gebites.core.story.PODIUM_SIZE
 import de.gebites.core.story.agingLand
 import de.gebites.core.story.boundsOf
 import de.gebites.core.story.monthStart
 import de.gebites.core.story.seasonRecap
+import de.gebites.core.territory.OwnerSet
 import de.gebites.core.territory.TimelineEntry
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -33,18 +37,36 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.Locale
 
-/** The biggest single claim of a season: [owner] ran it, [m2] of land, at [atMs]. */
+/**
+ * An award of a season (core's [Award]): [kind], its [value] in m² or whole landmark days, and the [winners] (each one
+ * player, or the two of the dream team with me first; several on a tie). [atMs] is when the biggest bite was claimed,
+ * [from] whom the thief took most from.
+ */
 @Immutable
-data class BiggestClaimUi(
-    val owner: OwnerUi,
-    val m2: Double,
-    val atMs: Long,
+data class AwardUi(
+    val kind: AwardKind,
+    val value: Double,
+    val winners: List<List<OwnerUi>>,
+    val atMs: Long? = null,
+    val from: OwnerUi? = null,
+) {
+    /** Whether I won it, alone or with others. */
+    val mine: Boolean get() = winners.any { w -> w.any { it.isMe } }
+}
+
+/** My best place in an award when I won none (core's [AwardPlace]): [gap] behind the [winners]. */
+@Immutable
+data class AwardPlaceUi(
+    val kind: AwardKind,
+    val rank: Int,
+    val gap: Double,
+    val winners: List<List<OwnerUi>>,
 )
 
 /**
  * A final season looked back on (core's [seasonRecap]): the [podium] (up to three that scored), [mine] (null when I
- * did not score), my [runsClaimed] in it, its [biggest] claim, how many [scorers] it had and the [nextAging] step of
- * my land as of [nowMs].
+ * did not score), my [runsClaimed] in it, its [awards] and my best place when I won none ([myBestAward]), how many
+ * [scorers] it had and the [nextAging] step of my land as of [nowMs].
  */
 @Immutable
 data class SeasonRecapUi(
@@ -52,10 +74,11 @@ data class SeasonRecapUi(
     val podium: List<StandingUi>,
     val mine: StandingUi?,
     val runsClaimed: Int,
-    val biggest: BiggestClaimUi?,
     val nextAging: AgingStep?,
     val nowMs: Long,
     val scorers: Int = podium.size,
+    val awards: List<AwardUi> = emptyList(),
+    val myBestAward: AwardPlaceUi? = null,
 )
 
 /** What the recap says first about my result (see [recapHeadline]). */
@@ -292,12 +315,28 @@ fun seasonRecapUi(
         podium = recap.podium.map { standingUi(it, owners::resolve) },
         mine = recap.mine?.let { standingUi(it, owners::resolve) },
         runsClaimed = recap.runsClaimed,
-        biggest = recap.biggest?.let { BiggestClaimUi(owners.resolve(it.playerId), it.m2, it.acceptedAtMs) },
         nextAging = recap.nextAging,
         nowMs = nowMs,
         scorers = recap.scorers,
+        awards =
+            recap.awards.awards.map {
+                AwardUi(it.kind, it.value, winnersUi(it.winners, owners), it.atMs, it.from?.let(owners::resolve))
+            },
+        myBestAward =
+            recap.awards.myBest?.let { AwardPlaceUi(it.kind, it.rank, it.gap, winnersUi(it.winners, owners)) },
     )
 }
+
+/** The [winners] of an award as shown: me first, then by name, within a pair and among those who share it. */
+private fun winnersUi(
+    winners: List<List<String>>,
+    owners: Owners,
+): List<List<OwnerUi>> =
+    winners
+        .map { ids -> owners.resolveGroup(OwnerSet.of(ids)).members }
+        .sortedWith(
+            compareBy({ w -> w.none { it.isMe } }, { it.first().name?.lowercase(Locale.ROOT) }, { it.first().id }),
+        )
 
 /** The new month's card at [nowMs], unless [dismissedKey] covers last month; null outside its 48 hours. */
 fun monthStartUi(

@@ -3,7 +3,8 @@ import { ordinal } from "./format";
 import {
   agingLine,
   agingShowable,
-  biggestLabel,
+  awardLine,
+  awardWinners,
   didNotScore,
   existed,
   foldedMine,
@@ -13,6 +14,7 @@ import {
   agingChip,
   monthStartChips,
   monthStartText,
+  myBestAwardLine,
   podiumColumns,
   provisionalNote,
   provisionalPill,
@@ -22,7 +24,9 @@ import {
   recapParts,
   runsLabel,
   shownMonthStart,
+  winnerNames,
 } from "./recap";
+import { Owners } from "./owners";
 import type { MonthStartDto, RecapDto, StandingDto } from "./types";
 
 const BERLIN = "Europe/Berlin";
@@ -189,8 +193,44 @@ describe("the recap's parts", () => {
   it("names the tiles", () => {
     expect(runsLabel(1)).toBe("run that claimed land");
     expect(runsLabel(4)).toBe("runs that claimed land");
-    expect(biggestLabel("You", true, "Dec 10")).toBe("biggest loop · yours, Dec 10");
-    expect(biggestLabel("Ann", false, "Dec 10")).toBe("biggest loop · Ann's, Dec 10");
+  });
+
+  const owners = new Owners(
+    [
+      { id: "b", name: "Bob", colorIndex: 1 },
+      { id: "c", name: "Cleo", colorIndex: 2 },
+    ],
+    { id: "me", name: "Ann", colorIndex: 0 },
+  );
+
+  it("says what won an award", () => {
+    const line = (kind: string, value: number, more = {}) =>
+      awardLine({ kind, value, winners: [["b"]], ...more }, null, DEC, BERLIN);
+    expect(line("bite", 12_080_000, { atMs: DEC - 48 * HOUR })).toBe("1,208 ha · Nov 29");
+    expect(line("bite", 40_000)).toBe("4.00 ha each");
+    expect(line("thief", 3_400_000)).toBe("340 ha taken");
+    const thief = { kind: "thief", value: 3_400_000, winners: [["b"]] };
+    expect(awardLine(thief, owners.resolve("c"), DEC)).toBe("340 ha · most from Cleo");
+    expect(awardLine(thief, owners.resolve("me"), DEC)).toBe("340 ha · most from you");
+    expect(line("explorer", 8_900_000)).toBe("890 ha of new land");
+    expect(line("gardener", 4_100_000)).toBe("410 ha kept fresh");
+    expect(line("landmarks", 41)).toBe("41 landmark days");
+    expect(line("landmarks", 1)).toBe("1 landmark day");
+    expect(line("team", 2_200_000)).toBe("220 ha together");
+  });
+
+  it("names the winners with me first", () => {
+    expect(winnerNames(awardWinners([["c"], ["b"], ["me"]], owners))).toBe("You, Bob and Cleo");
+    expect(winnerNames(awardWinners([["b", "me"]], owners))).toBe("You & Bob");
+  });
+
+  it("tells my best place, not in an award it does not know", () => {
+    const place = { kind: "thief", rank: 2, gap: 400_000, winners: [["b"]] };
+    expect(myBestAwardLine(place, owners)).toBe("You: 2nd Land thief · 40.0 ha behind Bob");
+    expect(myBestAwardLine({ ...place, kind: "landmarks", gap: 1 }, owners)).toBe(
+      "You: 2nd Landmark keeper · 1 day behind Bob",
+    );
+    expect(myBestAwardLine({ ...place, kind: "swimmer" }, owners)).toBeNull();
   });
 
   it("shows the land that ages only when the server sends its shape", () => {

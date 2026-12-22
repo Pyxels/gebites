@@ -112,7 +112,7 @@ class NavigationControllerTest {
             runDetail = nav.runDetailId?.let(::runDetailOf),
             otherRun = nav.otherRunId?.let(::otherRunOf),
             history = if (history.open.value) HistoryUi(0, 0, 0, emptyList(), false, null, emptyList()) else null,
-            recap = nav.recap?.let { SeasonRecapUi(Season.parse(it)!!, emptyList(), null, 0, null, null, 0) },
+            recap = nav.recap?.let { SeasonRecapUi(Season.parse(it)!!, emptyList(), null, 0, null, 0) },
         ).screen
 
     private fun withNav(

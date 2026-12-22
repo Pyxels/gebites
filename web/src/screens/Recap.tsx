@@ -8,7 +8,6 @@ import {
   formatHa,
   formatMonth,
   formatPoints,
-  formatShortDay,
   nextSeason,
   parseSeason,
   seasonEndMs,
@@ -19,17 +18,21 @@ import {
   agingChip,
   agingLine,
   agingShowable,
-  biggestLabel,
+  AWARDS,
+  awardLine,
+  awardWinners,
   isNewcomerStart,
   MONTH_START_NEWCOMER,
   monthStartChips,
   monthStartText,
+  myBestAwardLine,
   podiumColumns,
   recapHeadline,
   recapInvite,
   recapParts,
   runsLabel,
   tenthsOf,
+  winnerNames,
 } from "../recap";
 import type { AgingStepDto, MonthStartDto, RecapDto, StandingDto } from "../types";
 import { useView } from "../view";
@@ -53,6 +56,7 @@ export function Recap({
   onImport,
   onShowAging,
   onHowItWorks,
+  onHowAwards,
 }: {
   season: string;
   owners: Owners;
@@ -64,6 +68,8 @@ export function Recap({
   /** The aging note tapped: the recap closes and the map shows that land. */
   onShowAging: (step: AgingStepDto) => void;
   onHowItWorks: () => void;
+  /** The awards' (i): "How it works" at them. */
+  onHowAwards: () => void;
 }) {
   const { data, error } = useView<RecapDto>(paths.recap(season), version);
   const s = parseSeason(season);
@@ -91,7 +97,8 @@ export function Recap({
               <Invite recap={data} month={month} now={now} onHowItWorks={onHowItWorks} />
             )}
             {data.podium.length ? <Podium rows={data.podium} owners={owners} /> : null}
-            {data.mine ? <MyPoints recap={data} mine={data.mine} owners={owners} now={now} /> : null}
+            <Awards recap={data} owners={owners} now={now} onHow={onHowAwards} />
+            {data.mine ? <MyPoints recap={data} mine={data.mine} owners={owners} /> : null}
             {data.nextAging ? (
               <div class="recap-next">
                 <span class="secondary small recap-next-label">Next for your land</span>
@@ -206,16 +213,63 @@ function Podium({ rows, owners }: { rows: StandingDto[]; owners: Owners }) {
   );
 }
 
-/** "Where your 22,562 came from": the bar and its chips, then my runs, the season's biggest loop and my land. */
-function MyPoints({ recap, mine, owners, now }: { recap: RecapDto; mine: StandingDto; owners: Owners; now: number }) {
+/** The most badges an award's row shows; its names say them all. */
+const MAX_AWARD_BADGES = 3;
+
+/**
+ * The awards (rules 42 to 44), a row each, mine on my colour, with an (i) to "How it works"; below them my best place
+ * when I won none. Nothing without any; an award of a newer server is left out.
+ */
+function Awards({ recap, owners, now, onHow }: { recap: RecapDto; owners: Owners; now: number; onHow: () => void }) {
+  const awards = (recap.awards ?? []).filter((a) => AWARDS[a.kind]);
+  if (!awards.length) return null;
+  const best = recap.myBestAward ? myBestAwardLine(recap.myBestAward, owners) : null;
+  return (
+    <section class="card awards">
+      <div class="awards-header">
+        <h2>Awards</h2>
+        <button class="icon-button info-button" onClick={onHow} aria-label="How awards work">
+          <Icon name="help" size={22} />
+        </button>
+      </div>
+      <ul>
+        {awards.map((a) => {
+          const winners = awardWinners(a.winners, owners);
+          const all = winners.flat().filter((o, i, list) => list.findIndex((x) => x.id === o.id) === i);
+          const me = all.find((o) => o.isMe);
+          return (
+            <li key={a.kind}>
+              <span class="award-icon" style={me ? { background: me.color.pastel } : undefined}>
+                <Icon name={`award_${a.kind}`} size={24} />
+              </span>
+              <span class="award-text">
+                <span class="secondary small">{AWARDS[a.kind]!.title}</span>
+                <strong>{winnerNames(winners)}</strong>
+                <span class="secondary small">{awardLine(a, a.from ? owners.resolve(a.from) : null, now)}</span>
+              </span>
+              <span class="badges-row">
+                {/* The names say "You" already: my badge without the word */}
+                {all.slice(0, MAX_AWARD_BADGES).map((o) => (
+                  <OwnerBadge key={o.id} owner={o} label={false} />
+                ))}
+              </span>
+            </li>
+          );
+        })}
+      </ul>
+      {best ? <p class="secondary small award-best">{best}</p> : null}
+    </section>
+  );
+}
+
+/** "Where your 22,562 came from": the bar and its chips, then my runs and my land. */
+function MyPoints({ recap, mine, owners }: { recap: RecapDto; mine: StandingDto; owners: Owners }) {
   const tenths = tenthsOf(mine);
   // Counts up once as the recap opens (Look > Motion)
   const counted = useCounted(tenths, true, 0);
   const split = mine.breakdown ? recapParts(mine.breakdown, tenths) : null;
   const total = split?.parts.reduce((sum, p) => sum + p.tenths, 0) ?? 0;
-  const biggest = recap.biggest;
   const runs = recap.runsClaimed ?? 0;
-  const biggestBy = biggest ? owners.resolve(biggest.playerId) : null;
   const myColor = owners.resolve(mine.playerId).color.base;
   return (
     <>
@@ -253,14 +307,6 @@ function MyPoints({ recap, mine, owners, now }: { recap: RecapDto; mine: Standin
           <strong>{runs}</strong>
           <span class="secondary small">{runsLabel(runs)}</span>
         </div>
-        {biggest && biggestBy ? (
-          <div class="card recap-tile">
-            <strong>{formatHa(biggest.m2)} ha</strong>
-            <span class="secondary small">
-              {biggestLabel(biggestBy.name, biggestBy.isMe, formatShortDay(biggest.acceptedAtMs, now))}
-            </span>
-          </div>
-        ) : null}
         <div class="card recap-tile">
           <strong>{formatHa(mine.areaM2)} ha</strong>
           <span class="secondary small">land at month end</span>

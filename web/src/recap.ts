@@ -19,7 +19,8 @@ import {
   seasonStartMs,
   type Season,
 } from "./format";
-import type { AgingStepDto, BreakdownDto, StandingDto } from "./types";
+import type { Owner, Owners } from "./owners";
+import type { AgingStepDto, AwardDto, AwardPlaceDto, BreakdownDto, StandingDto } from "./types";
 
 const DAY_MS = 86_400_000;
 const MINUS = "−";
@@ -224,9 +225,57 @@ export function runsLabel(runs: number): string {
   return runs === 1 ? "run that claimed land" : "runs that claimed land";
 }
 
-/** The label of the biggest loop's tile: "biggest loop · yours, Dec 10" or "biggest loop · Ann's, Dec 10". */
-export function biggestLabel(name: string, isMe: boolean, day: string): string {
-  return `biggest loop · ${isMe ? "yours" : `${name}'s`}, ${day}`;
+/** The awards this app knows (rule 42), in the order "How it works" tells them: name and what each goes to. */
+export const AWARDS: Record<string, { title: string; help: string }> = {
+  bite: { title: "Biggest bite", help: "The largest single claim." },
+  thief: { title: "Land thief", help: "The most land taken from others." },
+  explorer: { title: "Explorer", help: "The most land claimed that nobody held." },
+  gardener: { title: "Gardener", help: "The most of your own land run again." },
+  landmarks: { title: "Landmark keeper", help: "The most days holding landmarks, each landmark counted." },
+  team: { title: "Dream team", help: "The two players with the most land run together." },
+};
+
+/** What won [award]: "1,208 ha · Dec 10", "340 ha · most from Bob", "41 landmark days"; [from] names the player. */
+export function awardLine(award: AwardDto, from: Owner | null, nowMs: number, timeZone?: string): string {
+  const ha = `${formatHa(award.value)} ha`;
+  switch (award.kind) {
+    case "bite":
+      return award.atMs == null ? `${ha} each` : `${ha} · ${formatShortDay(award.atMs, nowMs, timeZone)}`;
+    case "thief":
+      return from ? `${ha} · most from ${from.isMe ? "you" : from.name}` : `${ha} taken`;
+    case "explorer":
+      return `${ha} of new land`;
+    case "gardener":
+      return `${ha} kept fresh`;
+    case "landmarks":
+      return award.value === 1 ? "1 landmark day" : `${award.value} landmark days`;
+    default:
+      return `${ha} together`;
+  }
+}
+
+/** The [winners] of an award as shown: me first, then by name, within a pair and among those who share it. */
+export function awardWinners(winners: string[][], owners: Owners): Owner[][] {
+  return winners
+    .map((ids) => owners.group(ids).members)
+    .sort((a, b) => {
+      const mine = Number(b[0]!.isMe) - Number(a[0]!.isMe);
+      return mine || a[0]!.name.toLowerCase().localeCompare(b[0]!.name.toLowerCase());
+    });
+}
+
+/** "Bob", "Bob and Cleo" on a tie, a pair as "You & Bob". */
+export function winnerNames(winners: Owner[][]): string {
+  return joinNames(winners.map((w) => w.map((o) => o.name).join(" & ")));
+}
+
+/** My best place when I won no award: "You: 2nd Land thief · 40.0 ha behind Bob"; null for an award not known here. */
+export function myBestAwardLine(place: AwardPlaceDto, owners: Owners): string | null {
+  const award = AWARDS[place.kind];
+  if (!award) return null;
+  const days = place.gap === 1 ? "1 day" : `${place.gap} days`;
+  const gap = place.kind === "landmarks" ? days : `${formatHa(place.gap)} ha`;
+  return `You: ${ordinal(place.rank)} ${award.title} · ${gap} behind ${winnerNames(awardWinners(place.winners, owners))}`;
 }
 
 /**

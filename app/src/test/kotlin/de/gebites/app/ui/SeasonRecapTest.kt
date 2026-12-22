@@ -8,6 +8,7 @@ import de.gebites.core.api.ClaimDto
 import de.gebites.core.api.PlayerDto
 import de.gebites.core.score.Season
 import de.gebites.core.score.ShownBreakdown
+import de.gebites.core.story.AwardKind
 import de.gebites.core.story.nextAgingStep
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -62,8 +63,9 @@ class SeasonRecapTest {
         assertEquals(2, mine.rank)
         assertEquals(true, mine.owner.isMe)
         assertEquals(1, recap.runsClaimed)
-        val biggest = assertNotNull(recap.biggest)
-        assertEquals(state.effects.values.maxOf { it.claimM2 }, biggest.m2)
+        val bite = recap.awards.first()
+        assertEquals(AwardKind.BITE, bite.kind)
+        assertEquals(state.effects.values.maxOf { it.claimM2 }, bite.value)
         // My land, claimed Nov 11, ages to 75 % on Dec 11
         assertEquals(nov.startMs + 40 * DAY, recap.nextAging?.atMs)
         assertEquals(nov.finalAtMs, recap.nowMs)
@@ -75,6 +77,34 @@ class SeasonRecapTest {
         assertEquals(0, hers.runsClaimed)
         assertEquals(listOf("bob", "me"), hers.podium.map { it.owner.id })
         assertNull(hers.nextAging)
+    }
+
+    @Test
+    fun awardsNameTheirWinnersWithMeFirst() {
+        // Bob's 4 ha, then mine far smaller; and the same land run together by the two of us
+        val state =
+            state(
+                listOf(
+                    claimOf(1, squareLoop(lat0 = 50.2), playerId = "bob", acceptedAtMs = nov.startMs),
+                    claimOf(2, squareLoop(lat0 = 50.2), playerId = "me", acceptedAtMs = nov.startMs + 1)
+                        .copy(jointWith = 1),
+                ),
+            )
+        val recap = assertNotNull(seasonRecapUi(state, nov, owners, nov.finalAtMs))
+        val team = recap.awards.single { it.kind == AwardKind.TEAM }
+        assertEquals(listOf(listOf("me", "bob")), team.winners.map { w -> w.map { it.id } })
+        assertTrue(team.mine)
+        // The same land claimed: we share the biggest bite, me first
+        val bite = recap.awards.single { it.kind == AwardKind.BITE }
+        assertEquals(listOf("me", "bob"), bite.winners.map { it.single().id })
+        assertNull(bite.atMs)
+        // Cleo sees them too, without a place of hers
+        val cleo =
+            Owners(listOf(PlayerDto("bob", "Bob", 2), PlayerDto("me", "Ann", 0)), PlayerDto("cleo", "Cleo", 1))
+        val hers = assertNotNull(seasonRecapUi(state, nov, cleo, nov.finalAtMs))
+        assertEquals(recap.awards.map { it.kind }, hers.awards.map { it.kind })
+        assertFalse(hers.awards.any { it.mine })
+        assertNull(hers.myBestAward)
     }
 
     @Test
@@ -219,7 +249,6 @@ class SeasonRecapTest {
             rows.take(3),
             rows.firstOrNull { it.owner.id == mine },
             1,
-            null,
             null,
             nov.finalAtMs,
             scorers,

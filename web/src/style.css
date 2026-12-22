@@ -2270,11 +2270,56 @@ a:focus-visible {
   background: var(--ground);
 }
 
-/* Three tiles side by side, in one column once large text no longer fits them */
-/* Three in a row, as on the phone app */
+/* The awards: a row each, its icon in a circle (on my pastel when I won it), who and what, their badges */
+.awards-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.awards ul {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.awards li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.award-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  color: var(--ink);
+  background: var(--ground);
+}
+
+.award-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.award-best {
+  margin: 12px 0 0;
+  font-weight: 800;
+}
+
+/* Two in a row, as on the phone app */
 .recap-tiles {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
 }
 

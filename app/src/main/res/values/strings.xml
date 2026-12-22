@@ -56,8 +56,32 @@
         <item quantity="one">run that claimed land</item>
         <item quantity="other">runs that claimed land</item>
     </plurals>
-    <string name="recap_biggest">biggest loop · %1$s\'s, %2$s</string>
-    <string name="recap_biggest_mine">biggest loop · yours, %1$s</string>
+    <string name="awards_title">Awards</string>
+    <string name="awards_how">How awards work</string>
+    <string name="award_bite">Biggest bite</string>
+    <string name="award_thief">Land thief</string>
+    <string name="award_explorer">Explorer</string>
+    <string name="award_gardener">Gardener</string>
+    <string name="award_landmarks">Landmark keeper</string>
+    <string name="award_team">Dream team</string>
+    <string name="award_pair">%1$s &amp; %2$s</string>
+    <string name="award_bite_line">%1$s ha · %2$s</string>
+    <string name="award_bite_tied">%1$s ha each</string>
+    <string name="award_thief_line">%1$s ha · most from %2$s</string>
+    <string name="award_thief_line_you">%1$s ha · most from you</string>
+    <string name="award_thief_tied">%1$s ha taken</string>
+    <string name="award_explorer_line">%1$s ha of new land</string>
+    <string name="award_gardener_line">%1$s ha kept fresh</string>
+    <plurals name="award_landmarks_line">
+        <item quantity="one">%1$d landmark day</item>
+        <item quantity="other">%1$d landmark days</item>
+    </plurals>
+    <string name="award_team_line">%1$s ha together</string>
+    <plurals name="award_days">
+        <item quantity="one">%1$d day</item>
+        <item quantity="other">%1$d days</item>
+    </plurals>
+    <string name="award_my_best">You: %1$s %2$s · %3$s behind %4$s</string>
     <string name="recap_won">You won %1$s</string>
     <plurals name="recap_ahead">
         <item quantity="one">%1$s point ahead of %2$s</item>

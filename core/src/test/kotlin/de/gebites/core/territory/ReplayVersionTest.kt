@@ -35,7 +35,7 @@ class ReplayVersionTest {
     }
 
     private companion object {
-        /** Of [WorldSnapshot.REPLAY] 6. */
-        const val DIGEST = "6880545c20bdc823b5d782d000a49b19ef33f2e24a41d3839de7c3f22f2a8682"
+        /** Of [WorldSnapshot.REPLAY] 7. */
+        const val DIGEST = "3d625d86aa6504d30578132b9671831601fcd0415b6b9a63b54a3814681c1abf"
     }
 }

@@ -166,12 +166,25 @@ export interface TakerDto {
   m2: number;
 }
 
-/** The biggest single claim of a season. */
-export interface BiggestClaimDto {
-  playerId: string;
-  runId: string;
-  m2: number;
-  acceptedAtMs: number;
+/** One award of a season (rule 42); [kind] is one of `AWARDS` in recap.ts, or one of a newer server. */
+export interface AwardDto {
+  kind: string;
+  /** m², or whole days for `landmarks`. */
+  value: number;
+  /** Player ids: one each, two for `team`; several on a tie. */
+  winners: string[][];
+  /** When the biggest bite was claimed. */
+  atMs?: number;
+  /** Whom the thief took most from. */
+  from?: string;
+}
+
+/** My best place (2 or lower) in an award, [gap] behind its [winners], in the unit of `AwardDto.value`. */
+export interface AwardPlaceDto {
+  kind: string;
+  rank: number;
+  gap: number;
+  winners: string[][];
 }
 
 /** `GET /api/v1/view/recap?season=`: a final season looked back on (404 `not_final` otherwise). */
@@ -183,7 +196,10 @@ export interface RecapDto {
   mine?: StandingDto;
   /** An older server leaves it out at 0. */
   runsClaimed?: number;
-  biggest?: BiggestClaimDto;
+  /** Its awards in the order they show; absent without any. */
+  awards?: AwardDto[];
+  /** My best place when I won none of them. */
+  myBestAward?: AwardPlaceDto;
   /** The next aging step of my land now, absent without one within about 30 days. */
   nextAging?: AgingStepDto;
   /** I joined before the season ended: it opens by itself once. Read with `existed()`: absent means true. */

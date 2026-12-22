@@ -31,6 +31,7 @@ import {
   NO_LOOP_RUN,
   groupDisputeSeqs,
   playerView,
+  recap,
   runDetail,
   runTrack,
   seqOf,
@@ -294,6 +295,10 @@ export function mockApi(): Plugin {
         if (path === "/view/aged") return send(200, { atMs: Date.now(), lands: [] });
         if (/^\/view\/runs\/[^/]+\/playback$/.test(path)) {
           return send(404, { code: "no_track", message: "No playback for this run" });
+        }
+        if (path === "/view/recap") {
+          const r = recap(q.get("season") ?? "", Date.now(), world);
+          return r ? send(200, r) : send(404, { code: "not_final", message: "That season is not final" });
         }
         if (path === "/view/history") return send(200, history(world, Date.now()));
         if (path === "/view/history/at") {

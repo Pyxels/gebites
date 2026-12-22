@@ -66,6 +66,22 @@ data class ClaimEffect(
     val stolenM2: Double = 0.0,
     /** Whom [stolenM2] was taken from, by player (a co-owned piece counts for each owner; at least [TAKEN_EPSILON_M2]). */
     val stolenFrom: Map<String, Double> = emptyMap(),
+    /**
+     * For the season awards (rule 43): the part of the claim nobody held, and the part its player held already (solo or
+     * co-owned). For a joint claim land its group's earlier claims cover counts as it was before them, so it does not
+     * matter who of a group synced first.
+     */
+    val newM2: Double = 0.0,
+    val ownM2: Double = 0.0,
+)
+
+/**
+ * The land a claim covers as it was before the claim, or before the first claim of its group that covers it (rule 43):
+ * the [free] land nobody held, and the land [held] by each player (co-owned land under each of its owners).
+ */
+internal class LandBefore(
+    val free: MultiPolygon,
+    val held: Map<String, MultiPolygon>,
 )
 
 /**

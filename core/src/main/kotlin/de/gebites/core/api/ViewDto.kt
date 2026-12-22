@@ -181,20 +181,35 @@ data class AgingStepDto(
     val bounds: List<Double>? = null,
 )
 
-/** The biggest single claim of a season: [playerId]'s run [runId], [m2] of land, accepted at [acceptedAtMs]. */
+/**
+ * One award of a season (`Award` in core, rules 42 to 44): its [kind] (`AwardKind.key`: bite, thief, explorer,
+ * gardener, landmarks, team; the web app leaves out one it does not know), its [value] in m², or in whole days for
+ * landmarks, and the [winners] (player ids; two each for team, several on a tie). [atMs] is when the biggest bite was
+ * claimed, [from] whom the thief took most from.
+ */
 @Serializable
-data class BiggestClaimDto(
-    val playerId: String,
-    val runId: String,
-    val m2: Double,
-    val acceptedAtMs: Long,
+data class AwardDto(
+    val kind: String,
+    val value: Double,
+    val winners: List<List<String>>,
+    val atMs: Long? = null,
+    val from: String? = null,
+)
+
+/** My best place (2 or lower) in the award [kind], [gap] behind its [winners], in the unit of [AwardDto.value]. */
+@Serializable
+data class AwardPlaceDto(
+    val kind: String,
+    val rank: Int,
+    val gap: Double,
+    val winners: List<List<String>>,
 )
 
 /**
  * `GET /api/v1/view/recap?season=2026-11` (default: last month): the recap of a final season as the phone shows it
  * (`seasonRecap` in core); 404 `not_final` for a season that is not final. [podium] is the first three rows that
- * scored, [mine] my row (absent when I did not score), [runsClaimed] my runs that claimed in it, [biggest] its biggest
- * claim, [nextAging] the next aging step of my land now (absent without one within about 30 days), [scorers] how many
+ * scored, [mine] my row (absent when I did not score), [runsClaimed] my runs that claimed in it, [awards] its awards
+ * in the order they show and [myBestAward] my best place when I won none of them, [nextAging] the next aging step of my land now (absent without one within about 30 days), [scorers] how many
  * players scored in it (0 from an older server). [existed]: I joined before the season ended, so it opens by itself
  * once. [runsClaimed], [existed] and [scorers] are always encoded (the web app reads them as they are). Carries an
  * `ETag`.
@@ -206,7 +221,8 @@ data class RecapDto(
     val podium: List<StandingDto>,
     val mine: StandingDto? = null,
     @EncodeDefault val runsClaimed: Int = 0,
-    val biggest: BiggestClaimDto? = null,
+    val awards: List<AwardDto> = emptyList(),
+    val myBestAward: AwardPlaceDto? = null,
     val nextAging: AgingStepDto? = null,
     @EncodeDefault val existed: Boolean = true,
     @EncodeDefault val scorers: Int = 0,

@@ -456,6 +456,10 @@ fun rootActions(
                     nav.closeRecap()
                     nav.openHowItWorks()
                 },
+                onHowAwards = {
+                    nav.closeRecap()
+                    nav.openHowItWorks(HelpTopic.AWARDS)
+                },
             ),
     )
 }

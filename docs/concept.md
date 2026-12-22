@@ -485,7 +485,7 @@ with its own leaderboard.
   "1,208 ha · Dec 10", "340 ha · most from Bob", "890 ha of new land",
   "410 ha kept fresh", "41 landmark days", "220 ha together". My awards
   stand out in my color. If I won none, one line below tells my best place
-  ("You: 2nd Land thief · 40 ha behind Bob"; of equal places the first in the
+  ("You: 2nd Land thief · 40.0 ha behind Bob"; of equal places the first in the
   list; left out when I reached no award's minimum). Without any award the
   section is left out. A player who did not score sees the awards too.
   If I scored: "Where your 22,562 came from", a bar split into land (in my
@@ -646,8 +646,8 @@ with its own leaderboard.
   own): loops and taking land (the later run wins the overlap), points and
   monthly seasons with the 48 hour grace, aging (a bar of its steps, full
   points neutral, the aged steps amber), the
-  group bonus (chips) and the steal bonus, the six season awards, running together (shared land,
-  stripes, disputes, "Ran with someone?"), a legend of the map drawn like the
+  group bonus (chips) and the steal bonus, the six season awards, running
+  together (shared land, stripes, disputes, "Ran with someone?"), a legend of the map drawn like the
   map (land with its badge, striped shared land, the dashed outline of land
   lost lately, the outline of tapped land, land waiting to upload), the land
   story, history, landmarks (the bonus, the long press, the two approvals, the holder's photo),
@@ -877,16 +877,16 @@ is the oldest one the server serves (rule 17).
 43. Awards count the claims accepted within the season, and landmark days
     within it. All but Biggest bite add up over the season, so the same land
     counts each time it is run. For runs together, Explorer and Gardener see
-    the land as it stood before the group's first run, so each runner gets
-    credit for their own loop whoever syncs first. For Dream team a run that
-    joins a group counts its shared land once for its runner with each
-    partner; a group of three is three pairs.
+    land an earlier run of the group covers as it stood before that run, so
+    each runner gets credit for their own loop whoever syncs first. For Dream
+    team a run that joins a group counts its shared land once for its runner
+    with each partner; a group of three is three pairs.
 44. An award needs at least 1 ha, or one landmark day; one nobody reached is
     left out. Players whose shown values are equal share it. One player can
     win several. Awards show only once the season is final (rule 6), so
     disputes, joins and deletions never take one back. Every final season has
-    them, also those from before there were awards. Phone and server work them out from
-    the claim log with the same code.
+    them, also those from before there were awards. Phone and server work
+    them out from the claim log with the same code.
 
 ## Polar on the server
 
