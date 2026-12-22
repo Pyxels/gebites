@@ -1,6 +1,6 @@
 // The map's images, drawn on a canvas as the app draws its bitmaps (app/.../ui/map/BadgeIcons.kt, StripePatterns.kt
 // and LandmarkMarkers.kt): sizes in CSS pixels, drawn at the device pixel ratio.
-import { LANDMARK_ICONS, type IconPath } from "../icons.gen";
+import { LANDMARK_ICONS, UI_ICONS, type IconPath } from "../icons.gen";
 import { INK, lighten, UNHELD_LANDMARK_FILL } from "../palette";
 import { groupSegments, YOU, type Owner, type OwnerGroup } from "../owners";
 import { initialOf } from "../format";
@@ -158,13 +158,15 @@ export interface Marker {
   halo: boolean;
   /** A pending proposal: hollow, a ring in [ink]. */
   pending: boolean;
+  /** Its holding has a photo (rule 38): a camera dot on the rim. */
+  photo: boolean;
 }
 
-/** The marker of a landmark held by [holders] (none: nobody, grey). */
-export function markerOf(icon: string, holders: Owner[]): Marker {
+/** The marker of a landmark held by [holders] (none: nobody, grey), with the camera dot when it has a [photo]. */
+export function markerOf(icon: string, holders: Owner[], photo = false): Marker {
   const known = icon in LANDMARK_ICONS ? icon : "unknown";
   if (holders.length === 0)
-    return { icon: known, fills: [UNHELD_LANDMARK_FILL], ink: WHITE, halo: false, pending: false };
+    return { icon: known, fills: [UNHELD_LANDMARK_FILL], ink: WHITE, halo: false, pending: false, photo };
   const inks = [...new Set(holders.map((h) => h.color.badgeText))];
   return {
     icon: known,
@@ -172,17 +174,26 @@ export function markerOf(icon: string, holders: Owner[]): Marker {
     ink: inks.length === 1 ? inks[0]! : WHITE,
     halo: inks.length > 1,
     pending: false,
+    photo,
   };
 }
 
 export function pendingMarkerOf(icon: string): Marker {
   const known = icon in LANDMARK_ICONS ? icon : "unknown";
-  return { icon: known, fills: [WHITE], ink: UNHELD_LANDMARK_FILL, halo: false, pending: true };
+  return { icon: known, fills: [WHITE], ink: UNHELD_LANDMARK_FILL, halo: false, pending: true, photo: false };
 }
 
 /** The image name of a marker look: each look is drawn once. */
 export function markerImageId(m: Marker): string {
-  return ["landmark", m.icon, ...m.fills, m.ink, m.halo ? "halo" : "", m.pending ? "pending" : ""].join("-");
+  return [
+    "landmark",
+    m.icon,
+    ...m.fills,
+    m.ink,
+    m.halo ? "halo" : "",
+    m.pending ? "pending" : "",
+    m.photo ? "photo" : "",
+  ].join("-");
 }
 
 /** Draws [paths] (a 24 x 24 icon) at (x, y) [size] wide in [color]. */
@@ -216,13 +227,25 @@ export function drawIcon(
 
 const HALO_OFFSETS = [-1, 0, 1].flatMap((dx) => [-1, 0, 1].map((dy) => [dx, dy])).filter(([x, y]) => x || y);
 
-/** A landmark marker: a circle in the holder's colour (co-owners in pie slices), white border, icon in the middle. */
+/** The photo dot on a marker's rim: its radius and its camera's size. */
+const PHOTO_DOT_RADIUS = 7;
+const PHOTO_DOT_ICON = 9.5;
+/** The room the photo dot needs past the marker's square: it reaches 18 × (√½ - 1) + 7, about 1.7, past it. */
+const PHOTO_DOT_PAD = 2;
+
+/**
+ * A landmark marker: a circle in the holder's colour (co-owners in pie slices), white border, icon in the middle; for
+ * a photo a white camera on a dark dot centred on the rim at the top right (45°), so it covers little of the icon,
+ * with room around the marker the same on every side so its centre (the anchor) stays.
+ */
 export function marker(m: Marker): MapImage {
   const size = 36;
   const border = 3;
   const shadow = 3;
   const icon = 20;
-  const [ctx, ratio, c] = canvas(size, size + shadow);
+  const pad = m.photo ? PHOTO_DOT_PAD : 0;
+  const [ctx, ratio, c] = canvas(size + 2 * pad, size + shadow + 2 * pad);
+  ctx.translate(pad, pad);
   const r = size / 2;
   ctx.fillStyle = SHADOW;
   ctx.beginPath();
@@ -250,5 +273,19 @@ export function marker(m: Marker): MapImage {
   const inset = (size - icon) / 2;
   if (m.halo) for (const [dx, dy] of HALO_OFFSETS) drawIcon(ctx, paths, inset + dx!, inset + dy!, icon, INK);
   drawIcon(ctx, paths, inset, inset, icon, m.ink);
+  if (m.photo) {
+    const cx = r + r * Math.SQRT1_2;
+    const cy = r - r * Math.SQRT1_2;
+    ctx.fillStyle = WHITE;
+    ctx.beginPath();
+    ctx.arc(cx, cy, PHOTO_DOT_RADIUS, 0, 2 * Math.PI);
+    ctx.fill();
+    ctx.fillStyle = INK;
+    ctx.beginPath();
+    ctx.arc(cx, cy, PHOTO_DOT_RADIUS - 1.5, 0, 2 * Math.PI);
+    ctx.fill();
+    const half = PHOTO_DOT_ICON / 2;
+    drawIcon(ctx, UI_ICONS.photo ?? [], cx - half, cy - half, PHOTO_DOT_ICON, WHITE);
+  }
   return image(ctx, ratio, c);
 }

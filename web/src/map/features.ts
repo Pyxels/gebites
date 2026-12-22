@@ -126,7 +126,7 @@ function landmarkFeatures(view: MapViewDto, owners: Owners, images: ImageMakers)
   const features: Feature[] = approvedLandmarks(view.landmarks).map((l) => {
     const holder = holders.get(l.id);
     const group = holder ? owners.group(holder.owners) : null;
-    const m = markerOf(l.icon, group?.members ?? []);
+    const m = markerOf(l.icon, group?.members ?? [], !!holder?.photo);
     const id = markerImageId(m);
     if (!images.has(id)) images.set(id, () => marker(m));
     const props: Record<string, unknown> = { icon: id, id: l.id };

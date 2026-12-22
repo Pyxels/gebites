@@ -37,6 +37,7 @@ const ui = [
   "sync",
   "replay",
   "recenter",
+  "photo",
 ];
 
 function attr(tag, name) {

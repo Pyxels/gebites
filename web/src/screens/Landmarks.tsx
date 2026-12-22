@@ -22,6 +22,7 @@ import { approvedLandmarks, distanceM } from "../map/features";
 import { loadCamera } from "../storage";
 import type { LandmarkDto } from "../types";
 import type { World } from "../world";
+import { PhotoThumb } from "./LandmarkPhoto";
 
 /** Votes sent from the Landmarks screen or a proposal on the map, shared so both show what the server took. */
 export interface Votes {
@@ -196,7 +197,7 @@ export function Landmarks({
                 key={l.id}
                 class="list-row"
                 onClick={() => onShow(l.id)}
-                aria-label={`${l.name}. Show on the map`}
+                aria-label={`${l.name}.${holder?.photo ? " With a photo." : ""} Show on the map`}
               >
                 <LandmarkBadge icon={l.icon} holders={group?.members ?? []} size={36} />
                 <span class="grow">
@@ -207,6 +208,7 @@ export function Landmarks({
                       : "Nobody yet"}
                   </span>
                 </span>
+                {holder?.photo ? <PhotoThumb pictureId={holder.photo} /> : null}
               </button>
             );
           })}

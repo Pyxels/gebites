@@ -10,7 +10,7 @@ import { uuid } from "../uuid";
 import type { World } from "../world";
 
 /** A picture by its id, once loaded (null while loading or when it cannot be had). */
-function usePicture(pictureId: string | undefined): string | null {
+export function usePicture(pictureId: string | undefined): string | null {
   const [url, setUrl] = useState<string | null>(null);
   useEffect(() => {
     setUrl(null);
@@ -27,6 +27,32 @@ function usePicture(pictureId: string | undefined): string | null {
     };
   }, [pictureId]);
   return url;
+}
+
+/**
+ * The photo of a holding ([pictureId]) as a small square thumbnail for a list row, held only while the row is in view
+ * or close to it (a long list neither fetches nor keeps every picture); a soft square otherwise. Read out "With a
+ * photo".
+ */
+export function PhotoThumb({ pictureId }: { pictureId: string }) {
+  const box = useRef<HTMLSpanElement>(null);
+  // In view (or close to it) now: a row scrolled away lets its picture go, so a long list holds only what shows
+  const [inView, setInView] = useState(typeof IntersectionObserver === "undefined");
+  useEffect(() => {
+    const el = box.current;
+    if (!el || typeof IntersectionObserver === "undefined") return;
+    const watch = new IntersectionObserver((entries) => setInView(entries[entries.length - 1]!.isIntersecting), {
+      rootMargin: "200px 0px",
+    });
+    watch.observe(el);
+    return () => watch.disconnect();
+  }, []);
+  const url = usePicture(inView ? pictureId : undefined);
+  return (
+    <span ref={box} class="photo-thumb" role="img" aria-label="With a photo">
+      {url ? <img src={url} alt="" /> : null}
+    </span>
+  );
 }
 
 /**

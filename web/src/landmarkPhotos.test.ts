@@ -90,3 +90,15 @@ describe("landmark pictures kept as object URLs", () => {
     }
   });
 });
+
+describe("the photo dot on a landmark marker", () => {
+  it("is drawn as its own look, only for a holding with a photo", async () => {
+    const { markerImageId, markerOf, pendingMarkerOf } = await import("./map/images");
+    const plain = markerOf("tower", []);
+    const withPhoto = markerOf("tower", [], true);
+    expect(plain.photo).toBe(false);
+    expect(withPhoto.photo).toBe(true);
+    expect(markerImageId(withPhoto)).not.toBe(markerImageId(plain));
+    expect(pendingMarkerOf("tower").photo).toBe(false);
+  });
+});
