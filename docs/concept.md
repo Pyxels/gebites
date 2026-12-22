@@ -834,8 +834,14 @@ Web milestones:
     claim cuts down to a piece of its own, narrower than 30 m everywhere and
     mostly within 30 m of the claim, goes to it whole, even if it was that
     narrow before. Specks under 1 m² of other players' land left beside a
-    claim go to it too but pay no steal bonus. Moved land counts as taken (rule 32) and is fresh for aging
-    (rule 30), and it is shown and scored like the rest of the claim.
+    claim go to it too but pay no steal bonus. Land nobody holds left narrower
+    than 30 m between the claim's edge and older land of the same runner or
+    group goes to the claim as well (for a joint run, between its shared land
+    and the group's land, to its shared land), so two runs of the same street
+    leave no gap or hole between them; a short bay of either that such a gap
+    closes off goes with it. Land of others moved counts as taken (rule 32),
+    land nobody held as new; all moved land is fresh for aging (rule 30), and
+    it is shown and scored like the rest of the claim.
 
 Phone and server count aging, both bonuses and the strips with
 the same code (rule 20).

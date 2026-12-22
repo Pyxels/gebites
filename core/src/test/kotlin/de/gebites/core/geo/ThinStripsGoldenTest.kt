@@ -1,6 +1,8 @@
 package de.gebites.core.geo
 
 import org.locationtech.jts.geom.Envelope
+import org.locationtech.jts.geom.MultiPolygon
+import org.locationtech.jts.io.WKTReader
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -38,6 +40,35 @@ class ThinStripsGoldenTest {
     }
 
     @Test
+    fun theClosingFillsTheNarrowNotchButNotTheWideHole() {
+        val land = ThinStripsGolden.land()
+        val closed = assertNotNull(ThinStrips.closed(land, OWN_STRIP_HALF_WIDTH_M))
+        val box = {
+            x0: Double,
+            x1: Double,
+            y0: Double,
+            y1: Double,
+            ->
+            ThinStrips.FACTORY.toGeometry(Envelope(x0, x1, y0, y1))
+        }
+        // The notch between 100 m and 120 m along the top edge, 20 m wide at its mouth
+        val notch = ThinStrips.difference(ThinStrips.intersection(closed, box(100.0, 120.0, 160.0, 199.0)), land)
+        assertTrue(notch.area > 300.0, "${notch.area}")
+        // The hole, about 40 m across, stays open but for small triangles in its corners
+        assertTrue(ThinStrips.intersection(closed, box(62.0, 78.0, 62.0, 78.0)).isEmpty)
+        // Nothing of the land is lost
+        assertTrue(ThinStrips.difference(land, closed).isEmpty)
+    }
+
+    @Test
+    fun aSlantedStreetGrowsByAFewCentimetres() {
+        val street = WKTReader(ThinStrips.FACTORY).read(ThinStripsGolden.SLANTED_WKT) as MultiPolygon
+        val grown = ThinStrips.grow(street, ThinStrips.SLACK_M)
+        assertTrue(grown.area > street.area, "${grown.area} of ${street.area}")
+        assertTrue(ThinStrips.difference(street, grown).isEmpty)
+    }
+
+    @Test
     fun oneCrumbLiesWithinTheGapAndTheThinPartsAreNarrow() {
         assertEquals(listOf(true, false), ThinStripsGolden.crumbsWithinGap())
         val land = ThinStripsGolden.land()
@@ -47,6 +78,6 @@ class ThinStripsGoldenTest {
     }
 
     private companion object {
-        const val GOLDEN = "1f1de4851e7c30f39abcb922eae8f4c17de5e0b91d87b7b71d674aa3c5332a7d"
+        const val GOLDEN = "d6293e2b039dff48986c085340b61b21cd0feb3a76b6bc47d8d321c56d81f202"
     }
 }

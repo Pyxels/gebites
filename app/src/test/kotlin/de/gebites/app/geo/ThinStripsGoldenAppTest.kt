@@ -15,6 +15,6 @@ class ThinStripsGoldenAppTest {
     }
 
     private companion object {
-        const val GOLDEN = "1f1de4851e7c30f39abcb922eae8f4c17de5e0b91d87b7b71d674aa3c5332a7d"
+        const val GOLDEN = "d6293e2b039dff48986c085340b61b21cd0feb3a76b6bc47d8d321c56d81f202"
     }
 }

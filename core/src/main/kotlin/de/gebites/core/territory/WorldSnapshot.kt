@@ -53,7 +53,7 @@ object WorldSnapshot {
      * snapshot made before is not taken for what replaying gives now. A snapshot outlives app updates that leave it as
      * it is; that is all it is for. `ReplayVersionTest` fails when the replay of its fixed logs changes, as a reminder.
      */
-    const val REPLAY = 5
+    const val REPLAY = 6
 
     /** Why a snapshot was not taken; in the order [restore] checks. */
     enum class MissReason {

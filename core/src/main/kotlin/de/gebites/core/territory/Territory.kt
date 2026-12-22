@@ -23,6 +23,15 @@ import java.util.TreeMap
 /** Taken areas below this are snap-rounding slivers along shared borders, not land taken. */
 const val TAKEN_EPSILON_M2 = 1.0
 
+/**
+ * How much of a bay grown by [ThinStrips.SLACK_M] may lie outside the land around it grown by [ENCLOSED_HAIR_M] (in m²,
+ * on the 1 cm grid) for it still to count as enclosed: none but specks, far less than any opening.
+ */
+private const val ENCLOSED_SLACK_M2 = 0.001
+
+/** How much the land around a bay is grown to tell its edges from an opening: more than rounding, less than a gap. */
+private const val ENCLOSED_HAIR_M = 0.05
+
 /** Metres in a degree of latitude, more than in a degree of longitude anywhere. */
 private const val METRES_PER_DEGREE_LAT = EARTH_RADIUS_M * Math.PI / 180
 
@@ -32,7 +41,8 @@ const val BADGE_MIN_M2 = 5_000.0
 /**
  * What one claim did: the claim's area, the area new to the claimer (land of others included), and the area taken
  * from each other player (entries of at least [TAKEN_EPSILON_M2] only). The thin strips the claim took beside it
- * (rule 33) are part of it: they count in its area, as new and as taken.
+ * (rule 33) are part of it: they count in its area, as new and as taken. So do the gaps nobody held it filled, in its
+ * area and as new only.
  *
  * A joint claim (see [World]) also has the group's root seq as [jointWith], the players who now own its shared part
  * as [owners] (sorted, the claimer included; just the claimer when solo) and that part's area as [sharedM2].
@@ -176,7 +186,9 @@ internal class JointTarget(
  * players' strips to the part of the claim they border most (the runner's own on a tie); never to an empty part.
  * Moved land joins the claim's piece, so it ages from the claim, and counts as taken like the claim's own land. Last,
  * crumbs under [TAKEN_EPSILON_M2] of other players' land beside the claim (within [CRUMB_GAP_M]) go to it; they count
- * as taken but pay no steal bonus. A solo claim over land its runner co-owns
+ * as taken but pay no steal bonus. Before the crumbs, land nobody holds left narrower than 30 m between the claim and
+ * older land of its runner or group goes to it (see [gaps]): to its shared part for a joint claim (its runner's own
+ * part only when it has none), as new land, taken from nobody. A solo claim over land its runner co-owns
  * with others judges that land as other players' land (rules 12 and 32).
  */
 class Territory internal constructor(
@@ -238,8 +250,9 @@ class Territory internal constructor(
         )
 
     /**
-     * The land the last [apply] moved by rule 33, by the owners it went to: the strips of older land it left, and for
-     * a joint claim the thin parts of its own extra land it shared. Empty when it moved none.
+     * The land the last [apply] moved by rule 33, by the owners it went to: the strips of older land it left, the gaps
+     * nobody held it filled, and for a joint claim the thin parts of its own extra land it shared. Empty when it moved
+     * none.
      */
     internal var lastMoved: List<Pair<OwnerSet, MultiPolygon>> = emptyList()
         private set
@@ -493,6 +506,32 @@ class Territory internal constructor(
             }
             moveAll(byTarget)
         }
+        // Rule 33: land nobody holds left narrower than 30 m between the claim and older land of its runner or group
+        // goes to it: to the shared land for a joint run, else to the runner's own part. It is nobody's, so it only
+        // joins the claim's land and piece; crumbs of other players' land beside it go in the next step.
+        run {
+            val filled = parts.filter { !it.second.isEmpty }
+            val target =
+                when {
+                    filled.any { it.first == group } -> group
+                    filled.any { it.first == solo } -> solo
+                    else -> return@run
+                }
+            val key = PieceKey(seq, target)
+            val claimLand = pieceMap[key]?.land ?: return@run
+            val gap = gaps(seq, target, claimLand, metric)
+            if (gap.isEmpty) return@run
+            val box = gap.envelopeInternal
+            set(target, near(owners[target] ?: Geo.EMPTY, box) { Geo.union(it, gap) })
+            gainedAt[target] = seq
+            val land = near(claimLand, box) { Geo.union(it, gap) }
+            setPiece(LandPiece(seq, target, atMs, land, Areas.m2(land)))
+            touched += target.ids
+            val m2 = Areas.m2(gap)
+            gained += m2
+            movedOutM2 += m2
+            moved += target to gap
+        }
         // Crumbs under TAKEN_EPSILON_M2 of other players' land left beside the claim and its strips, within CRUMB_GAP_M
         // of a part of it on the metric grid, go to the first such part: one it touches, else one within the gap. They
         // pay no steal bonus.
@@ -715,6 +754,236 @@ class Territory internal constructor(
             if (!strip.isEmpty) out += set to strip
         }
         return out
+    }
+
+    /**
+     * The land nobody holds that claim [seq] (its land in the part of [target], [claimLand]) leaves narrower than 30 m
+     * between its edge and older land of [target] (rule 33; for a joint claim, between its shared land and the land of
+     * any owner set within the group). What closing the claim and that land together by [OWN_STRIP_HALF_WIDTH_M]
+     * ([ThinStrips.closed]) adds that nobody holds, within [STRIP_NEAR_M] of both, less what closing either alone fills
+     * without touching the other; of that, each polygon that borders both the claim and the older land, however small
+     * (a pinhole left is a hole all the same). A bay of the claim's own or an old notch of the older land goes too only
+     * when such a gap closes it off (it borders nothing else then) and it lies within the gap grown by [STRIP_REACH_M]
+     * ([ThinStrips.grow], so further at a sharp corner); so does a pocket beside the claim that the runner's land
+     * encloses on its own (strips this claim took can leave one); else it stays. Only the land within [STRIP_REACH_M]
+     * and twice the half width (and a metre) of the land nobody holds near both is looked at: a closing of such a bay
+     * looks no further, and a bay reaching beyond is cut there, borders the cut and stays. Last, on the grid the land
+     * lands on, holes of the runner's land touching the claim or the gap, narrower than 30 m and within [STRIP_NEAR_M]
+     * of the older land, are filled where nobody holds them ([holesBeside]): mouths the rounding sealed, pockets the
+     * strips left. Empty when a buffer or overlay fails: the same input fails the same on every device.
+     */
+    private fun gaps(
+        seq: Long,
+        target: OwnerSet,
+        claimLand: MultiPolygon,
+        metric: Lazy<Metric>,
+    ): MultiPolygon {
+        val group = target.ids
+        // The older pieces of the group's land, in key order
+        val own = TreeMap<PieceKey, LandPiece>()
+        for (id in group) {
+            for (piece in playerPieces[id]?.values ?: continue) {
+                if (piece.seq != seq && piece.owners.ids.all { it in group }) own[piece.key] = piece
+            }
+        }
+        if (own.isEmpty()) return Geo.EMPTY
+        return try {
+            val m = metric.value
+            val claimAll = m.toMetres(claimLand)
+            // A gap lies within STRIP_NEAR_M of the claim, a bay it closes off within STRIP_REACH_M of the gap, and
+            // what a closing of that bay depends on within twice the half width (and a metre) of it
+            val bayReach = STRIP_REACH_M + 2 * OWN_STRIP_HALF_WIDTH_M + 1.0
+            val reach = Envelope(claimAll.envelopeInternal).apply { expandBy(STRIP_NEAR_M + bayReach) }
+            val reachDegrees = m.toDegrees(reach)
+            val older = own.values.filter { it.land.envelopeInternal.intersects(reachDegrees) }
+            if (older.isEmpty()) return Geo.EMPTY
+            val olderAll =
+                ThinStrips.unionAll(older.map { ThinStrips.clip(m.toMetres(it.land, reachDegrees), reach) })
+            if (olderAll.isEmpty) return Geo.EMPTY
+            // Only the claim near the older land counts: a big claim beside a small piece costs as much as the piece
+            val olderReach = Envelope(olderAll.envelopeInternal).apply { expandBy(STRIP_NEAR_M + bayReach) }
+            val claimNear = ThinStrips.clip(claimAll, olderReach)
+            if (claimNear.isEmpty) return Geo.EMPTY
+            val around =
+                ThinStrips.intersection(
+                    ThinStrips.grow(claimNear, STRIP_NEAR_M),
+                    ThinStrips.grow(olderAll, STRIP_NEAR_M),
+                )
+            if (around.isEmpty) return Geo.EMPTY
+            val aroundDegrees = m.toDegrees(Envelope(around.envelopeInternal).apply { expandBy(bayReach) })
+            val heldNear =
+                owners.values
+                    .filter { it.envelopeInternal.intersects(aroundDegrees) }
+                    .map { m.toMetres(it, aroundDegrees) }
+            // The land nobody holds there: only around it is there anything to close
+            val free = ThinStrips.difference(around, ThinStrips.unionAll(heldNear))
+            if (free.isEmpty) return Geo.EMPTY
+            // What a closing within free depends on lies within this box; the clipped edges lie further off
+            val box = Envelope(free.envelopeInternal).apply { expandBy(bayReach) }
+            val claimM = ThinStrips.clip(claimNear, box)
+            val olderM = ThinStrips.clip(olderAll, box)
+            val held = ThinStrips.unionAll(heldNear.map { ThinStrips.clip(it, box) })
+            val r = OWN_STRIP_HALF_WIDTH_M
+            val both = ThinStrips.closed(ThinStrips.unionAll(listOf(claimM, olderM)), r) ?: return Geo.EMPTY
+            val candidates = ThinStrips.intersection(ThinStrips.difference(both, held), free)
+            if (candidates.isEmpty) return Geo.EMPTY
+            // What closing either alone fills away from the other: a bay of the claim's own, an old notch
+            val alone = ArrayList<Polygon>()
+            for ((land, other) in listOf(claimM to olderM, olderM to claimM)) {
+                val filled = ThinStrips.difference(ThinStrips.closed(land, r) ?: return Geo.EMPTY, land)
+                for (n in 0 until filled.numGeometries) {
+                    val p = filled.getGeometryN(n) as Polygon
+                    val grown = ThinStrips.grow(ThinStrips.FACTORY.createMultiPolygon(arrayOf(p)), ThinStrips.SLACK_M)
+                    if (!ThinStrips.meets(grown, other)) alone += p
+                }
+            }
+            // The fills of both sides may overlap: one geometry of them, valid
+            val aloneM = ThinStrips.unionAll(alone.map { ThinStrips.FACTORY.createMultiPolygon(arrayOf(it)) })
+            val gaps = if (alone.isEmpty()) candidates else ThinStrips.difference(candidates, aloneM)
+            val kept = ArrayList<Polygon>()
+            for (n in 0 until gaps.numGeometries) {
+                val p = ThinStrips.FACTORY.createMultiPolygon(arrayOf(gaps.getGeometryN(n) as Polygon))
+                val grown = ThinStrips.grow(p, ThinStrips.SLACK_M)
+                if (ThinStrips.meets(grown, claimM) && ThinStrips.meets(grown, olderM)) {
+                    kept += p.getGeometryN(0) as Polygon
+                }
+            }
+            // A bay or notch that opens onto a gap filled goes too when the gap closes it off: it then borders only the
+            // claim, the older land and the gap (a bay a clip cut short borders the cut, and stays), and it lies within
+            // STRIP_REACH_M of the gap (a deep one stays). So does a pocket next to the claim that the runner's land
+            // alone encloses, as strips moved into the claim leave between it and the older land
+            if (alone.isNotEmpty()) {
+                // Gap polygons may touch: one valid geometry of them
+                val gapsM = ThinStrips.unionAll(kept.map { ThinStrips.FACTORY.createMultiPolygon(arrayOf(it)) })
+                val enclosing = lazy { ThinStrips.unionAll(listOf(claimM, olderM, gapsM)) }
+                val opening = ThinStrips.difference(aloneM, held)
+                for (n in 0 until opening.numGeometries) {
+                    val p = opening.getGeometryN(n) as Polygon
+                    val one = ThinStrips.FACTORY.createMultiPolygon(arrayOf(p))
+                    val grown = ThinStrips.grow(one, ThinStrips.SLACK_M)
+                    val onGap = ThinStrips.meets(grown, gapsM)
+                    if (onGap) {
+                        if (!ThinStrips.within(p, gapsM, STRIP_REACH_M)) continue
+                    } else if (!ThinStrips.meets(grown, claimM) || !ThinStrips.within(p, olderM, STRIP_NEAR_M)) {
+                        continue
+                    }
+                    // By its outer edge: an island of other players' land within it leaves it enclosed all the same
+                    val shell =
+                        ThinStrips.FACTORY.createMultiPolygon(arrayOf(ThinStrips.FACTORY.createPolygon(p.exteriorRing)))
+                    val around = ThinStrips.grow(shell, ThinStrips.SLACK_M)
+                    // Less the land around it grown by a hair: rounding along its edges leaves no sliver outside
+                    val box = Envelope(around.envelopeInternal).apply { expandBy(1.0) }
+                    val land = ThinStrips.grow(ThinStrips.clip(enclosing.value, box), ENCLOSED_HAIR_M)
+                    val outside = ThinStrips.difference(ThinStrips.difference(around, shell), land)
+                    if (outside.area < ENCLOSED_SLACK_M2) kept += p
+                }
+            }
+            // Back in degrees, grown a little (not past the closing) and cut by the land held: the gap reaches the very
+            // edge of the land, and no further at its open ends
+            val gap =
+                if (kept.isEmpty()) {
+                    Geo.EMPTY
+                } else {
+                    val region =
+                        m.toDegrees(
+                            ThinStrips.intersection(
+                                ThinStrips.grow(
+                                    ThinStrips.unionAll(
+                                        kept.map { ThinStrips.FACTORY.createMultiPolygon(arrayOf(it)) },
+                                    ),
+                                    ThinStrips.SLACK_M,
+                                ),
+                                both,
+                            ),
+                        )
+                    val held = heldPolygons(region.envelopeInternal)
+                    if (held.isEmpty()) Geo.union(region, Geo.EMPTY) else Geo.difference(region, Geo.unionAll(held))
+                }
+            // Last, on the grid the land lands on: a hole left in the runner's land beside the claim (a mouth the
+            // rounding sealed, a pocket the strips left), narrower than 30 m and within STRIP_NEAR_M of the older land,
+            // is filled where nobody holds it
+            // On its own: should it fail, the gap stays as it is
+            val holes =
+                try {
+                    holesBeside(target, claimLand, gap, m.toDegrees(box), m, olderM, claimM)
+                } catch (e: RuntimeException) {
+                    Geo.EMPTY
+                }
+            when {
+                holes.isEmpty -> gap
+                gap.isEmpty -> holes
+                else -> Geo.union(gap, holes)
+            }
+        } catch (e: RuntimeException) {
+            Geo.EMPTY
+        }
+    }
+
+    /** The polygons of all land held whose box meets [box]. */
+    private fun heldPolygons(box: Envelope): List<Polygon> =
+        owners.values
+            .filter { it.envelopeInternal.intersects(box) }
+            .flatMap { set ->
+                (0 until set.numGeometries)
+                    .map { set.getGeometryN(it) as Polygon }
+                    .filter { it.envelopeInternal.intersects(box) }
+            }
+
+    /**
+     * The land nobody holds in the holes of [target]'s land with [gap] added, within [box] (in degrees) and touching
+     * the claim's land [claimLand] or the gap: those narrower than twice [OWN_STRIP_HALF_WIDTH_M] everywhere, within
+     * [STRIP_NEAR_M] of the older land [olderM] and within [STRIP_REACH_M] of the claim [claimM] (both in metres of
+     * [m]): a deep slot or an old courtyard lined by older land stays, as a deep bay does.
+     */
+    private fun holesBeside(
+        target: OwnerSet,
+        claimLand: MultiPolygon,
+        gap: MultiPolygon,
+        box: Envelope,
+        m: Metric,
+        olderM: MultiPolygon,
+        claimM: MultiPolygon,
+    ): MultiPolygon {
+        val land = owners[target] ?: return Geo.EMPTY
+        // Without a gap only polygons with holes have any; with one, adding it can close new ones
+        val near =
+            (0 until land.numGeometries).map { land.getGeometryN(it) as Polygon }.filter {
+                (!gap.isEmpty || it.numInteriorRing > 0) && it.envelopeInternal.intersects(box)
+            }
+        if (near.isEmpty() && gap.isEmpty) return Geo.EMPTY
+        val own =
+            if (gap.isEmpty) {
+                Geo.FACTORY.createMultiPolygon(near.toTypedArray())
+            } else {
+                Geo.union(Geo.FACTORY.createMultiPolygon(near.toTypedArray()), gap)
+            }
+        val found = ArrayList<MultiPolygon>()
+        for (n in 0 until own.numGeometries) {
+            val q = own.getGeometryN(n) as Polygon
+            for (h in 0 until q.numInteriorRing) {
+                val hole = Geo.FACTORY.createPolygon(q.getInteriorRingN(h))
+                val e = hole.envelopeInternal
+                if (!box.covers(e)) continue
+                val touches =
+                    (e.intersects(claimLand.envelopeInternal) && hole.intersects(claimLand)) ||
+                        (!gap.isEmpty && e.intersects(gap.envelopeInternal) && hole.intersects(gap))
+                if (!touches) continue
+                val holeM = m.toMetres(Geo.FACTORY.createMultiPolygon(arrayOf(hole)))
+                if (ThinStrips.narrow(holeM, OWN_STRIP_HALF_WIDTH_M) != true) continue
+                val holeP = holeM.getGeometryN(0) as Polygon
+                if (!ThinStrips.within(holeP, olderM, STRIP_NEAR_M)) continue
+                if (!ThinStrips.within(holeP, claimM, STRIP_REACH_M)) continue
+                val held = heldPolygons(e)
+                val free =
+                    if (held.isEmpty()) {
+                        Geo.union(hole, Geo.EMPTY)
+                    } else {
+                        Geo.difference(hole, Geo.unionAll(held))
+                    }
+                if (!free.isEmpty) found += free
+            }
+        }
+        return if (found.isEmpty()) Geo.EMPTY else Geo.unionAll(found)
     }
 
     /** Whether the claim cut polygon [p] of a piece's land out of a larger one of its land [before]. */

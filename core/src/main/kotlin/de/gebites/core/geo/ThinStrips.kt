@@ -12,6 +12,7 @@ import org.locationtech.jts.geom.util.PolygonExtracter
 import org.locationtech.jts.operation.buffer.BufferParameters
 import org.locationtech.jts.operation.buffer.GridBuffer
 import org.locationtech.jts.operation.overlayng.OverlayNG
+import org.locationtech.jts.operation.overlayng.UnaryUnionNG
 
 /** Strips of a runner's or group's own land narrower than twice this go to a claim that leaves them (rule 33). */
 const val OWN_STRIP_HALF_WIDTH_M = 15.0
@@ -24,7 +25,7 @@ const val STRIP_NEAR_M = 30.0
 
 /**
  * How far from a claim's land (on the metric grid) a crumb of other players' land under a square metre still goes to
- * it: the gap snap rounding leaves between them.
+ * it: the gap snap rounding leaves between them (at a sharp tip of the crumb up to a metre, see [ThinStrips.grow]).
  */
 const val CRUMB_GAP_M = 0.1
 
@@ -62,6 +63,9 @@ object ThinStrips {
     /** A mitre limit no corner reaches: growing never takes the limited (trigonometric) mitre path. */
     private const val UNLIMITED_MITRE = 1e9
 
+    /** The least distance [grow] caps a buffer at: below it a bevel buffer can collapse (see [grow]). */
+    private const val MIN_CAP_M = 1.0
+
     /** How much a strip's neighbour is grown to see how long a border they share (see [borderM2]). */
     private const val BORDER_M = 0.5
 
@@ -93,6 +97,25 @@ object ThinStrips {
                     buffer(core, 2 * halfWidthM, BufferParameters.JOIN_BEVEL),
                 )
             difference(land, back)
+        } catch (e: RuntimeException) {
+            null
+        }
+    }
+
+    /**
+     * [land] (in metres) with the gaps narrower than twice [halfWidthM] filled: its closing, grown by [halfWidthM] (as
+     * [grow] does) and shrunk back by as much with bevel joins (as [thin] shrinks; a tapering gap fills up to where it
+     * reaches the width, and a concave corner fills a small triangle), joined with [land] itself. Null when a buffer
+     * or overlay fails (the same input fails the same everywhere).
+     */
+    fun closed(
+        land: MultiPolygon,
+        halfWidthM: Double,
+    ): MultiPolygon? {
+        if (land.isEmpty) return EMPTY
+        return try {
+            val shrunk = buffer(grow(land, halfWidthM), -halfWidthM, BufferParameters.JOIN_BEVEL)
+            unionAll(listOf(land, shrunk))
         } catch (e: RuntimeException) {
             null
         }
@@ -142,18 +165,103 @@ object ThinStrips {
     }
 
     /**
-     * [g] (in metres) grown by [distanceM]: with mitre corners, capped by a bevel twice as far, so a sharp corner grows
-     * no long spike.
+     * [g] (in metres) grown by [distanceM]: with mitre corners, capped by a bevel twice as far but at least
+     * [MIN_CAP_M], so a sharp corner grows no long spike (for a small [distanceM] a spike may reach [MIN_CAP_M]). Why
+     * the minimum: JTS drops the offset curve of a ring of fewer than 9 points when all of it lies within 0.99 of the
+     * distance of the ring, and rounding to the 1 cm grid puts it there for distances under about 0.7 m, so a bevel
+     * buffer by a few centimetres can come out empty. The mitre buffer's corners lie further out and stay; but for
+     * such a distance a small hole of [g] may close in it, and is then only kept open by the cap (shrunk by
+     * [MIN_CAP_M], not by [distanceM]): callers cut the result by the land around it. Should the cap ever fail to hold
+     * [g], the mitre buffer alone. Along a ragged edge (turns of nearly 180°) the bevel's chords can cut into [g] and
+     * the land near it; [g] itself is always kept, the land near such a turn may grow less.
      */
     fun grow(
         g: MultiPolygon,
         distanceM: Double,
     ): MultiPolygon {
         if (g.isEmpty) return EMPTY
-        return intersection(
-            buffer(g, distanceM, BufferParameters.JOIN_MITRE),
-            buffer(g, 2 * distanceM, BufferParameters.JOIN_BEVEL),
-        )
+        val mitre = buffer(g, distanceM, BufferParameters.JOIN_MITRE)
+        val cap = buffer(g, maxOf(2 * distanceM, MIN_CAP_M), BufferParameters.JOIN_BEVEL)
+        if (cap.isEmpty || cap.area < g.area) return mitre
+        // Along a ragged edge a bevel's chords can cut into [g] itself: what grows never loses any of it
+        val grown = intersection(mitre, cap)
+        val lost = difference(g, grown)
+        return if (lost.isEmpty) grown else unionAll(listOf(grown, g))
+    }
+
+    /**
+     * Whether all of [p]'s outer ring lies within [distanceM] of [land] (in the same units, on any grid): inside it or
+     * that near one of its edges, judged at its corners and at points along each edge no more than half [distanceM]
+     * apart. Plain arithmetic on squared distances (and a correctly rounded square root), so the same on every device,
+     * and no buffer whose corners could cut it short.
+     */
+    fun within(
+        p: Polygon,
+        land: MultiPolygon,
+        distanceM: Double,
+    ): Boolean {
+        if (land.isEmpty) return false
+        val d2 = distanceM * distanceM
+        val box = Envelope(land.envelopeInternal).apply { expandBy(distanceM) }
+        val rings = ArrayList<Array<org.locationtech.jts.geom.Coordinate>>()
+        for (n in 0 until land.numGeometries) {
+            val q = land.getGeometryN(n) as Polygon
+            rings += q.exteriorRing.coordinates
+            for (h in 0 until q.numInteriorRing) rings += q.getInteriorRingN(h).coordinates
+        }
+        val located =
+            org.locationtech.jts.algorithm.locate
+                .IndexedPointInAreaLocator(land)
+        val ring = p.exteriorRing.coordinates
+        val points = ArrayList<org.locationtech.jts.geom.Coordinate>()
+        for (i in 0 until ring.size - 1) {
+            val a = ring[i]
+            val b = ring[i + 1]
+            val len = Math.sqrt((b.x - a.x) * (b.x - a.x) + (b.y - a.y) * (b.y - a.y))
+            val steps = maxOf(1, Math.ceil(len / (distanceM / 2)).toInt())
+            for (k in 0 until steps) {
+                val t = k.toDouble() / steps
+                points +=
+                    org.locationtech.jts.geom
+                        .Coordinate(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t)
+            }
+        }
+        for (c in points) {
+            if (!box.covers(c)) return false
+            if (located.locate(c) != org.locationtech.jts.geom.Location.EXTERIOR) continue
+            var near = false
+            for (ring in rings) {
+                for (i in 0 until ring.size - 1) {
+                    if (squaredDistance(c, ring[i], ring[i + 1]) <= d2) {
+                        near = true
+                        break
+                    }
+                }
+                if (near) break
+            }
+            if (!near) return false
+        }
+        return true
+    }
+
+    /** The squared distance from [c] to the segment from [a] to [b]. */
+    private fun squaredDistance(
+        c: org.locationtech.jts.geom.Coordinate,
+        a: org.locationtech.jts.geom.Coordinate,
+        b: org.locationtech.jts.geom.Coordinate,
+    ): Double {
+        val dx = b.x - a.x
+        val dy = b.y - a.y
+        val len2 = dx * dx + dy * dy
+        var t = if (len2 == 0.0) 0.0 else ((c.x - a.x) * dx + (c.y - a.y) * dy) / len2
+        if (t < 0.0) {
+            t = 0.0
+        } else if (t > 1.0) {
+            t = 1.0
+        }
+        val ex = a.x + t * dx - c.x
+        val ey = a.y + t * dy - c.y
+        return ex * ex + ey * ey
     }
 
     /** Whether [a] and [b] (in metres) share any area on the grid. */
@@ -200,6 +308,13 @@ object ThinStrips {
         a: Geometry,
         b: Geometry,
     ): MultiPolygon = polygonal(OverlayNG.overlay(a, b, OverlayNG.DIFFERENCE, PRECISION))
+
+    /** The union of [gs] (in metres) on the grid. */
+    fun unionAll(gs: List<MultiPolygon>): MultiPolygon {
+        val parts = gs.filter { !it.isEmpty }
+        if (parts.isEmpty()) return EMPTY
+        return polygonal(UnaryUnionNG.union(FACTORY.buildGeometry(parts), PRECISION))
+    }
 
     private fun buffer(
         g: MultiPolygon,

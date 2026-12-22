@@ -10,9 +10,9 @@ import java.security.MessageDigest
 /**
  * A fixed check that [ThinStrips] comes out to the bit the same on every runtime (rule 33: phone and server must agree
  * on who holds land): its steps on a GPS-like shape (jittered, nearly straight runs, an acute spike, a notch, a narrow
- * arm and a hole), with which parts are narrow everywhere and which crumbs lie within [CRUMB_GAP_M] of a claim,
- * digested. Core's JVM tests, the app's JVM tests and an instrumented test on a device all compare
- * [digest] with the same expected value. Not used by the game.
+ * arm and a hole), its closings (the gaps a claim fills), with which parts are narrow everywhere and which crumbs lie
+ * within [CRUMB_GAP_M] of a claim, digested. Core's JVM tests, the app's JVM tests and an instrumented test on a
+ * device all compare [digest] with the same expected value. Not used by the game.
  */
 object ThinStripsGolden {
     /** In metres. */
@@ -31,6 +31,10 @@ object ThinStripsGolden {
     /** Two crumbs beside the claim's left edge: one 5 cm off it, one about 25 cm off. */
     const val CRUMBS_WKT =
         "MULTIPOLYGON (((8.25 50, 8.27 50.6, 8.0 50.3, 8.25 50)), ((8.0 60, 8.05 60.8, 7.6 60.4, 8.0 60)))"
+
+    /** A street 200 m long and 20 m wide at 13°, on which a bevel buffer by 0.2 m comes out empty. */
+    const val SLANTED_WKT =
+        "MULTIPOLYGON (((-86.19 -71.21, 108.68 -26.23, 113.18 -45.71, -81.69 -90.7, -86.19 -71.21)))"
 
     fun land(): MultiPolygon = read(LAND_WKT)
 
@@ -52,6 +56,10 @@ object ThinStripsGolden {
                 near,
                 ThinStrips.created({ land }, after, OWN_STRIP_HALF_WIDTH_M, near, reach),
                 ThinStrips.created({ land }, after, RIVAL_STRIP_HALF_WIDTH_M, near, reach),
+                ThinStrips.closed(land, OWN_STRIP_HALF_WIDTH_M),
+                ThinStrips.closed(after, OWN_STRIP_HALF_WIDTH_M),
+                // A slanted street 20 m wide grown by a few centimetres: a bevel buffer that small can collapse
+                ThinStrips.grow(read(SLANTED_WKT), ThinStrips.SLACK_M),
             )
         // Whether parts are narrow everywhere, and which crumbs lie within the gap of the claim (grown on the grid)
         val thinParts = checkNotNull(results[0]) { "an opening failed" }

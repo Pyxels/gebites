@@ -49,11 +49,11 @@ data class ServerConfig(
         /**
          * The oldest app version this server code still serves, the default of [minAppVersion]. Raise it to the first
          * app release that speaks the new wire format whenever a change breaks older apps (a request or response
-         * they cannot handle); additive changes that older apps ignore leave it as it is. 0.12.0: land ages, the group
-         * and steal bonuses count (rules 30 to 32) and thin GPS strips go to the claim beside them (rule 33), and older
+         * they cannot handle); additive changes that older apps ignore leave it as it is. 0.16.0: gaps nobody holds
+         * under 30 m wide between a claim and older land of its runner or group go to the claim (rule 33), and older
          * apps would replay the land and the standings without them.
          */
-        const val OLDEST_SUPPORTED_APP = "0.12.0"
+        const val OLDEST_SUPPORTED_APP = "0.16.0"
 
         /** The shortest Garmin secret accepted: it guards every player's key. */
         const val MIN_GARMIN_SECRET_LENGTH = 32

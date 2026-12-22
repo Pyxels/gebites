@@ -518,4 +518,447 @@ class ThinStripsTest {
         near(200.0 * 40.0, w.effects.getValue(3).claimM2)
         near(200.0 * 40.0, w.effects.getValue(3).takenFrom["a"])
     }
+
+    @Test
+    fun aGapUnder30mBetweenOwnClaimsGoesToTheNewOne() {
+        // a's new loop stops 20 m short of a's old one: the street nobody holds between them goes to it
+        val w =
+            World.replay(
+                listOf(claim(1, "a", rect(0.0, 0.0, 200.0, 100.0)), claim(2, "a", rect(0.0, 120.0, 200.0, 220.0))),
+            )
+        near(200.0 * 220.0, w.area("a"))
+        near(200.0 * 120.0, w.piece(2, "a"), "the gap ages with the new claim")
+        near(20_000.0, w.piece(1, "a"))
+        val e = w.effects.getValue(2)
+        near(200.0 * 120.0, e.claimM2)
+        near(200.0 * 120.0, e.gainedM2)
+        assertTrue(e.takenFrom.isEmpty())
+        near(0.0, e.stolenM2)
+    }
+
+    @Test
+    fun aHoleBetweenOwnClaimsIsFilled() {
+        // a's new loop is a U around the end of a's old one, a few metres off it: the hole between them is filled
+        val old = rect(0.0, 0.0, 200.0, 100.0)
+        val u =
+            shape(rect(150.0, -50.0, 300.0, -5.0), rect(205.0, -5.0, 300.0, 105.0), rect(150.0, 105.0, 300.0, 150.0))
+        val w = World.replay(listOf(claim(1, "a", old), claim(2, "a", u)))
+        // The two mouths of the gap meet a's old loop at concave corners: each fills a small triangle beyond it
+        val area = w.area("a") - (200.0 * 100.0 + 150.0 * 200.0 - 50.0 * 100.0)
+        assertTrue(area > -5.0 && area < 300.0, "$area")
+        val left = Geo.difference(rect(0.0, 0.0, 300.0, 100.0), w.territory.byOwner.getValue(OwnerSet.solo("a")))
+        assertTrue(Areas.m2(left) < 0.01, "${Areas.m2(left)} m² left: ${left.envelopeInternal}")
+        // A ring around a's old loop, 5 m off all round: the band nobody held is enclosed and filled
+        val ring = Geo.difference(rect(-20.0, -20.0, 220.0, 120.0), rect(-5.0, -5.0, 205.0, 105.0))
+        val r = World.replay(listOf(claim(1, "a", old), claim(2, "a", ring)))
+        near(240.0 * 140.0, r.area("a"))
+        near(240.0 * 140.0 - 200.0 * 100.0, r.piece(2, "a"))
+    }
+
+    @Test
+    fun aGapOf30mOrMoreStays() {
+        val w =
+            World.replay(
+                listOf(claim(1, "a", rect(0.0, 0.0, 200.0, 100.0)), claim(2, "a", rect(0.0, 135.0, 200.0, 235.0))),
+            )
+        near(40_000.0, w.area("a"))
+        near(20_000.0, w.piece(2, "a"))
+    }
+
+    @Test
+    fun aGapNextToOtherPlayersLandStays() {
+        // b's 10 m strip runs along a's old loop; a's new loop lies 15 m beyond it: the street between borders b's land
+        // only, and stays nobody's
+        val w =
+            World.replay(
+                listOf(
+                    claim(1, "a", rect(0.0, 0.0, 100.0, 100.0)),
+                    claim(2, "b", rect(0.0, 100.0, 100.0, 110.0)),
+                    claim(3, "a", rect(0.0, 125.0, 100.0, 225.0)),
+                ),
+            )
+        assertNull(w.territory.pieceAt(at.lon(50.0), at.lat(118.0)), "the street along b's land stays nobody's")
+        near(1_000.0, w.area("b"))
+        near(20_000.0, w.area("a"))
+        // Without b's strip the same street fills
+        val alone =
+            World.replay(
+                listOf(claim(1, "a", rect(0.0, 0.0, 100.0, 100.0)), claim(3, "a", rect(0.0, 125.0, 100.0, 225.0))),
+            )
+        assertEquals(OwnerSet.solo("a"), alone.territory.pieceAt(at.lon(50.0), at.lat(118.0))?.owners)
+    }
+
+    @Test
+    fun aGapAlongOtherPlayersLandStaysBeyond30mOfTheOlderLand() {
+        // a's new loop beside a's old one and, 20 m off, beside b's: the street between a's loops goes to a, the one
+        // along b's land stays nobody's away from a's old loop
+        val w =
+            World.replay(
+                listOf(
+                    claim(1, "a", rect(0.0, 0.0, 100.0, 100.0)),
+                    claim(2, "b", rect(120.0, 120.0, 400.0, 220.0)),
+                    claim(3, "a", rect(0.0, 120.0, 100.0, 220.0)),
+                ),
+            )
+        assertEquals(OwnerSet.solo("a"), w.territory.pieceAt(at.lon(50.0), at.lat(110.0))?.owners)
+        assertNull(w.territory.pieceAt(at.lon(110.0), at.lat(200.0)))
+        // Within 30 m of a's old loop too: the street between a's new loop and b's land is no gap between a's loops
+        assertNull(w.territory.pieceAt(at.lon(110.0), at.lat(125.0)))
+        near(28_000.0, w.area("b"))
+    }
+
+    @Test
+    fun aJointRunsGapGoesToItsSharedLand() {
+        // b's older loop, then a and b run together 20 m beside it: a's run alone leaves the gap, the joint one fills
+        // it into their shared land
+        val older = claim(1, "b", rect(0.0, 120.0, 200.0, 220.0))
+        val a = claim(2, "a", rect(0.0, 0.0, 200.0, 100.0))
+        val alone = World.replay(listOf(older, a))
+        near(20_000.0, alone.area("a"))
+        val w = World.replay(listOf(older, a, claim(3, "b", rect(0.0, 0.0, 200.0, 100.0), jointWith = 2)))
+        near(24_000.0, w.area("a", "b"))
+        near(20_000.0, w.area("b"))
+        near(0.0, w.area("a"))
+    }
+
+    @Test
+    fun aLoopClosedByHandFillsTheGapItLeaves() {
+        val old = claim(1, "a", rect(0.0, 0.0, 200.0, 100.0))
+        val own = claim(2, "a", rect(0.0, 200.0, 200.0, 300.0))
+        // The line back adds land up to 10 m short of a's old loop: that gap goes with it
+        val closing = claim(3, "a", rect(0.0, 110.0, 200.0, 200.0)).copy(runId = own.runId, closing = true)
+        val w = World.replay(listOf(old, own, closing))
+        near(200.0 * 300.0, w.area("a"))
+        near(200.0 * 100.0, w.piece(3, "a"))
+    }
+
+    /** The polygon through the points ([x], [y]) metres, on the grid. */
+    private fun poly(vararg xy: Pair<Double, Double>): MultiPolygon =
+        Geo.clean(Geo.FACTORY.createPolygon(ringM(LAT, LON, xy.toList())))
+
+    @Test
+    fun aTaperingGapFillsWhereItIsUnder30m() {
+        // a's new loop runs off a's old one, 2 m apart at one end and 40 m at the other
+        val old = claim(1, "a", rect(0.0, 0.0, 200.0, 100.0))
+        val new = claim(2, "a", poly(0.0 to 102.0, 200.0 to 140.0, 200.0 to 240.0, 0.0 to 240.0))
+        val w = World.replay(listOf(old, new))
+        val a = OwnerSet.solo("a")
+        assertEquals(a, w.territory.pieceAt(at.lon(20.0), at.lat(103.0))?.owners)
+        assertEquals(a, w.territory.pieceAt(at.lon(120.0), at.lat(110.0))?.owners)
+        assertNull(w.territory.pieceAt(at.lon(195.0), at.lat(120.0)))
+        val gap = w.piece(2, "a") - Areas.m2(GeoCodec.fromCoords(new.coordinates))
+        assertTrue(gap > 2_000.0 && gap < 3_500.0, "$gap")
+    }
+
+    @Test
+    fun tracksThatMeetLeaveNoWedge() {
+        // a's new loop touches a's old one at one corner and leaves it at a slant, 30 m off at the far end
+        val old = claim(1, "a", rect(0.0, 0.0, 200.0, 100.0))
+        val new = claim(2, "a", poly(0.0 to 100.0, 200.0 to 130.0, 200.0 to 230.0, 0.0 to 230.0))
+        val w = World.replay(listOf(old, new))
+        assertEquals(OwnerSet.solo("a"), w.territory.pieceAt(at.lon(100.0), at.lat(105.0))?.owners)
+        assertEquals(OwnerSet.solo("a"), w.territory.pieceAt(at.lon(180.0), at.lat(110.0))?.owners)
+    }
+
+    @Test
+    fun aBayOfTheClaimsOwnStaysUnlessTheGapEnclosesIt() {
+        // a's new loop 10 m off a's old one, with a bay 25 m wide and 170 m deep: open to the far side it stays
+        val old = claim(1, "a", rect(0.0, 0.0, 200.0, 100.0))
+        val outward = Geo.difference(rect(0.0, 110.0, 200.0, 300.0), rect(80.0, 130.0, 105.0, 305.0))
+        val w = World.replay(listOf(old, claim(2, "a", outward)))
+        assertEquals(OwnerSet.solo("a"), w.territory.pieceAt(at.lon(50.0), at.lat(105.0))?.owners)
+        assertNull(w.territory.pieceAt(at.lon(92.0), at.lat(200.0)), "the bay is no gap between the loops")
+        // Opening onto the street between the loops, a short bay is enclosed once the street is a's, and goes with it
+        val inward = Geo.difference(rect(0.0, 110.0, 200.0, 300.0), rect(80.0, 105.0, 105.0, 145.0))
+        val enclosed = World.replay(listOf(old, claim(2, "a", inward)))
+        assertEquals(OwnerSet.solo("a"), enclosed.territory.pieceAt(at.lon(92.0), at.lat(135.0))?.owners)
+        near(200.0 * 300.0, enclosed.area("a"))
+        // A deep one reaches beyond what the gap looks at, and stays
+        val deep = Geo.difference(rect(0.0, 110.0, 200.0, 300.0), rect(80.0, 105.0, 105.0, 280.0))
+        val open = World.replay(listOf(old, claim(2, "a", deep)))
+        assertEquals(OwnerSet.solo("a"), open.territory.pieceAt(at.lon(50.0), at.lat(105.0))?.owners)
+        assertNull(open.territory.pieceAt(at.lon(92.0), at.lat(200.0)))
+        assertNull(open.territory.pieceAt(at.lon(92.0), at.lat(130.0)))
+        // Older land of a's far off along the claim makes no difference to it
+        val far = claim(3, "a", rect(210.0, 250.0, 300.0, 400.0))
+        val farOff = World.replay(listOf(old, far.copy(seq = 2), claim(3, "a", deep)))
+        assertNull(farOff.territory.pieceAt(at.lon(92.0), at.lat(200.0)))
+        // Nor does a sharp corner of the older land that reaches further: no part of a deep channel fills
+        val tip = shape(rect(-50.0, 0.0, 5.0, 200.0), poly(5.0 to 90.0, 15.0 to 100.0, 5.0 to 110.0))
+        val channel = Geo.difference(rect(30.0, 0.0, 300.0, 200.0), rect(25.0, 90.0, 200.0, 110.0))
+        val cut = World.replay(listOf(claim(1, "a", tip), claim(2, "a", channel)))
+        for (x in listOf(40.0, 70.0, 80.0, 150.0)) assertNull(cut.territory.pieceAt(at.lon(x), at.lat(100.0)), "at $x")
+        assertEquals(OwnerSet.solo("a"), cut.territory.pieceAt(at.lon(20.0), at.lat(50.0))?.owners)
+    }
+
+    @Test
+    fun aRivalsCrumbInAGapGoesWithItOnce() {
+        // b's speck of 0.49 m² lies in the street between a's two loops
+        val w =
+            World.replay(
+                listOf(
+                    claim(1, "a", rect(0.0, 0.0, 200.0, 100.0)),
+                    claim(2, "b", rect(100.0, 110.0, 100.7, 110.7)),
+                    claim(3, "a", rect(0.0, 120.0, 200.0, 220.0)),
+                ),
+            )
+        near(0.0, w.area("b"))
+        near(44_000.0, w.area("a"))
+        val e = w.effects.getValue(3)
+        near(0.0, e.stolenM2)
+        // The speck counts once: as much as the gap would have held without it
+        val without =
+            World.replay(
+                listOf(claim(1, "a", rect(0.0, 0.0, 200.0, 100.0)), claim(3, "a", rect(0.0, 120.0, 200.0, 220.0))),
+            )
+        val e0 = without.effects.getValue(3)
+        assertEquals(e0.claimM2, e.claimM2, 0.3)
+        assertEquals(e0.gainedM2, e.gainedM2, 0.3)
+    }
+
+    @Test
+    fun gapsFillInEveryWayOfReplayingAlike() {
+        val claims =
+            listOf(
+                claim(1, "a", rect(0.0, 0.0, 200.0, 100.0)),
+                claim(2, "a", poly(0.0 to 102.0, 200.0 to 140.0, 200.0 to 240.0, 0.0 to 240.0)),
+                claim(3, "b", rect(100.0, 250.0, 300.0, 350.0)),
+                claim(4, "c", rect(100.0, 250.0, 300.0, 350.0), jointWith = 3),
+                claim(5, "a", rect(0.0, 260.0, 90.0, 400.0)),
+                claim(6, "b", rect(210.0, -50.0, 400.0, 245.0)),
+            )
+        val policy = CheckpointPolicy(every = 2)
+        val all = ReplayInputs(claims, checkpoints = policy)
+        val full = all.replay()
+        // Some gap filled, or this tests nothing: a's claim 2 took the wedge beside a's first loop
+        assertTrue(full.effects.getValue(2).claimM2 > Areas.m2(GeoCodec.fromCoords(claims[1].coordinates)) + 1_000.0)
+        val whole = WorldSnapshot.encode(full, all, "test")
+        for (n in 0..claims.size) {
+            val prefix = ReplayInputs(claims.take(n), checkpoints = policy)
+            val bytes = WorldSnapshot.encode(prefix.replay(), prefix, "test")
+            val hit = assertIs<WorldSnapshot.Hit>(WorldSnapshot.restore(bytes, all, "test"), "after $n")
+            hit.tail.forEach(hit.world::apply)
+            assertContentEquals(whole, WorldSnapshot.encode(hit.world, all, "test"), "after $n")
+            assertEquals(full.effects, hit.world.effects, "after $n")
+        }
+        val h = full.history()
+        for (i in 0..claims.size) {
+            val replayed = World.replay(claims.take(i)).territory
+            val rebuilt = h.territoryAt(i)
+            assertEquals(replayed.byOwner.keys, rebuilt.byOwner.keys, "at $i")
+            for ((k, g) in replayed.byOwner) assertTrue(g.equalsExact(rebuilt.byOwner.getValue(k)), "at $i: $k")
+        }
+        // A point of a gap tells the claim that filled it, and the gap is part of the claim's land
+        val gap = h.pointHistory(at.lon(20.0), at.lat(103.0))
+        assertEquals(listOf(OwnerSet.solo("a")), gap.map { it.owners })
+        assertEquals(2L, gap.single().fromSeq)
+        assertTrue(h.movedLand(2).area > 0.0)
+    }
+
+    /** [g] (in metres, as [rect] makes it) turned by [deg] degrees about the origin. */
+    private fun turned(
+        g: MultiPolygon,
+        deg: Double,
+    ): MultiPolygon {
+        val a = Math.toRadians(deg)
+        val polygons =
+            (0 until g.numGeometries).map { n ->
+                val p = g.getGeometryN(n) as org.locationtech.jts.geom.Polygon
+
+                fun ring(r: org.locationtech.jts.geom.LineString) =
+                    r.coordinates.map { c ->
+                        val x = (c.x - LON) / (at.lon(1.0) - LON)
+                        val y = (c.y - LAT) / (at.lat(1.0) - LAT)
+                        x * Math.cos(a) - y * Math.sin(a) to x * Math.sin(a) + y * Math.cos(a)
+                    }
+                val shell = Geo.FACTORY.createLinearRing(ringM(LAT, LON, ring(p.exteriorRing)))
+                val holes =
+                    Array(p.numInteriorRing) {
+                        Geo.FACTORY.createLinearRing(ringM(LAT, LON, ring(p.getInteriorRingN(it))))
+                    }
+                Geo.FACTORY.createPolygon(shell, holes)
+            }
+        return Geo.clean(Geo.FACTORY.createMultiPolygon(polygons.toTypedArray()))
+    }
+
+    @Test
+    fun aGapFillsInEveryDirection() {
+        for (deg in 0 until 90) {
+            val w =
+                World.replay(
+                    listOf(
+                        claim(1, "a", turned(rect(0.0, 0.0, 200.0, 100.0), deg.toDouble())),
+                        claim(2, "a", turned(rect(0.0, 120.0, 200.0, 220.0), deg.toDouble())),
+                    ),
+                )
+            near(200.0 * 220.0, w.area("a"), "at $deg°")
+        }
+    }
+
+    @Test
+    fun holesAndEnclosedBaysFillInEveryDirection() {
+        val old = rect(0.0, 0.0, 200.0, 100.0)
+        val ring = Geo.difference(rect(-20.0, -20.0, 220.0, 120.0), rect(-5.0, -5.0, 205.0, 105.0))
+        val bay = Geo.difference(rect(0.0, 110.0, 200.0, 300.0), rect(80.0, 105.0, 105.0, 145.0))
+        for (deg in 0 until 90 step 3) {
+            val d = deg.toDouble()
+            val r = World.replay(listOf(claim(1, "a", turned(old, d)), claim(2, "a", turned(ring, d))))
+            near(240.0 * 140.0, r.area("a"), "ring at $deg°")
+            val b = World.replay(listOf(claim(1, "a", turned(old, d)), claim(2, "a", turned(bay, d))))
+            near(200.0 * 300.0, b.area("a"), "bay at $deg°")
+        }
+    }
+
+    @Test
+    fun aBayOrNotchUpTo61mFromTheGapIsSeenWhole() {
+        val old = rect(0.0, 0.0, 200.0, 100.0)
+        for (depth in listOf(40.0, 55.0)) {
+            // A bay of the new loop's, 25 m wide, opening onto the 25 m street
+            val bay = Geo.difference(rect(0.0, 125.0, 200.0, 300.0), rect(80.0, 120.0, 105.0, 125.0 + depth))
+            val w = World.replay(listOf(claim(1, "a", old), claim(2, "a", bay)))
+            near(200.0 * 300.0, w.area("a"), "bay $depth m deep")
+            // A notch of the old loop's, the same
+            val notched = Geo.difference(rect(0.0, -100.0, 200.0, 100.0), rect(80.0, 100.0 - depth, 105.0, 105.0))
+            val n = World.replay(listOf(claim(1, "a", notched), claim(2, "a", rect(0.0, 125.0, 200.0, 225.0))))
+            near(200.0 * 325.0, n.area("a"), "notch $depth m deep")
+        }
+    }
+
+    @Test
+    fun aRivalsSpeckInAnEnclosedBayLeavesItEnclosed() {
+        // b's speck lies in a's short bay; the street closes the bay off, and it goes to a around the speck
+        val old = claim(1, "a", rect(0.0, 0.0, 200.0, 100.0))
+        val speck = claim(2, "b", rect(92.0, 135.0, 92.7, 135.7))
+        val bay = Geo.difference(rect(0.0, 110.0, 200.0, 300.0), rect(80.0, 105.0, 105.0, 145.0))
+        val w = World.replay(listOf(old, speck, claim(3, "a", bay)))
+        assertEquals(OwnerSet.solo("a"), w.territory.pieceAt(at.lon(92.0), at.lat(125.0))?.owners)
+        near(200.0 * 300.0, w.area("a"))
+    }
+
+    @Test
+    fun aWobblyEdgeOverTheOldLoopLeavesNoHoles() {
+        // a's walk dips into a's old loop every 20 m and stays up to 5 m off it in between: the strips of the old loop
+        // between the dips go to the walk, and the pockets they leave are filled
+        val edge = (0..20).map { i -> 10.0 * i to if (i % 2 == 0) 95.0 else 104.0 }
+        val walk = poly(*(edge + listOf(200.0 to 300.0, 0.0 to 300.0)).toTypedArray())
+        val w = World.replay(listOf(claim(1, "a", rect(0.0, 0.0, 200.0, 100.0)), claim(2, "a", walk)))
+        val land = w.territory.byOwner.getValue(OwnerSet.solo("a"))
+        val holes =
+            (0 until land.numGeometries).sumOf {
+                (land.getGeometryN(it) as org.locationtech.jts.geom.Polygon).numInteriorRing
+            }
+        assertEquals(0, holes)
+        near(200.0 * 300.0, w.area("a"))
+        // With random jitter too
+        val rnd = java.util.Random(7)
+        for (case in 0 until 8) {
+            val jitter = (0..50).map { i -> 6.0 * i to 98.0 + rnd.nextDouble() * 8.0 }.filter { it.first <= 300.0 }
+            val ragged = poly(*(jitter + listOf(jitter.last().first to 300.0, 0.0 to 300.0)).toTypedArray())
+            val r = World.replay(listOf(claim(1, "a", rect(0.0, 0.0, 300.0, 100.0)), claim(2, "a", ragged)))
+            val l = r.territory.byOwner.getValue(OwnerSet.solo("a"))
+            val left =
+                (0 until l.numGeometries).sumOf {
+                    (
+                        l.getGeometryN(
+                            it,
+                        ) as org.locationtech.jts.geom.Polygon
+                    ).numInteriorRing
+                }
+            assertEquals(0, left, "case $case")
+        }
+    }
+
+    /**
+     * The loop through [corners] (metres) with GPS-like wobble: a smooth sway of [swayM] over tens of metres and a
+     * little noise, a point every 4 m, turned by [deg] degrees.
+     */
+    private fun wobbly(
+        rnd: java.util.Random,
+        corners: List<Pair<Double, Double>>,
+        swayM: Double,
+        deg: Double,
+    ): MultiPolygon {
+        val a = Math.toRadians(deg)
+        val phase = DoubleArray(4) { rnd.nextDouble() * 2 * Math.PI }
+        val waves = doubleArrayOf(37.0, 61.0, 23.0, 97.0)
+        val points = ArrayList<Pair<Double, Double>>()
+        var s = 0.0
+        for (i in corners.indices) {
+            val (ax, ay) = corners[i]
+            val (bx, by) = corners[(i + 1) % corners.size]
+            val len = Math.hypot(bx - ax, by - ay)
+            val k = maxOf(1, (len / 4).toInt())
+            for (j in 0 until k) {
+                val t = j.toDouble() / k
+                s += len / k
+
+                fun sway(p: Int) =
+                    swayM *
+                        (
+                            Math.sin(s / waves[p] * 2 * Math.PI + phase[p]) +
+                                Math.sin(s / waves[p + 2] * 2 * Math.PI + phase[p + 2])
+                        ) /
+                        2
+                val x = ax + (bx - ax) * t + sway(0) + rnd.nextGaussian() * 0.4
+                val y = ay + (by - ay) * t + sway(1) + rnd.nextGaussian() * 0.4
+                points += (x * Math.cos(a) - y * Math.sin(a)) to (x * Math.sin(a) + y * Math.cos(a))
+            }
+        }
+        return Geo.clean(Geo.FACTORY.createPolygon(ringM(LAT, LON, points)))
+    }
+
+    @Test
+    fun wobblyRunsOfTheSameStreetLeaveNoHoles() {
+        // The same block run twice with GPS wobble, overlapping or a street apart, at several angles: whatever lies
+        // between the two loops ends up the runner's, but for specks of rounding
+        val rnd = java.util.Random(5)
+        for (deg in listOf(0.0, 13.0, 37.0, 61.0)) {
+            for (dy in listOf(-6.0, 0.0, 4.0, 15.0, 22.0)) {
+                for (sway in listOf(1.5, 3.0)) {
+                    val old = wobbly(rnd, listOf(0.0 to 0.0, 200.0 to 0.0, 200.0 to 100.0, 0.0 to 100.0), sway, deg)
+                    val new =
+                        wobbly(
+                            rnd,
+                            listOf(
+                                0.0 to 100.0 + dy,
+                                200.0 to 100.0 + dy,
+                                200.0 to 200.0 + dy,
+                                0.0 to 200.0 + dy,
+                            ),
+                            sway,
+                            deg,
+                        )
+                    val w = World.replay(listOf(claim(1, "a", old), claim(2, "a", new)))
+                    val land = w.territory.byOwner.getValue(OwnerSet.solo("a"))
+                    var holes = 0.0
+                    for (n in 0 until land.numGeometries) {
+                        val p = land.getGeometryN(n) as org.locationtech.jts.geom.Polygon
+                        for (h in 0 until p.numInteriorRing) {
+                            holes +=
+                                Areas.m2(
+                                    Geo.FACTORY.createMultiPolygon(
+                                        arrayOf(Geo.FACTORY.createPolygon(p.getInteriorRingN(h))),
+                                    ),
+                                )
+                        }
+                    }
+                    assertTrue(holes < 0.05, "$holes m² of holes at $deg°, $dy m apart, sway $sway m")
+                    assertEquals(w.effects.getValue(2).claimM2, w.piece(2, "a"), 0.5)
+                }
+            }
+        }
+    }
+
+    @Test
+    fun aDeepSlotOrOldCourtyardOfTheOlderLandStays() {
+        // a's old land has a slot 25 m wide and 80 m deep, opening onto a's new loop 5 m off: only its mouth is a gap
+        val slotted = Geo.difference(rect(0.0, 0.0, 200.0, 120.0), rect(80.0, 40.0, 105.0, 125.0))
+        val w = World.replay(listOf(claim(1, "a", slotted), claim(2, "a", rect(0.0, 125.0, 200.0, 225.0))))
+        assertNull(w.territory.pieceAt(at.lon(92.0), at.lat(50.0)), "the slot's far end")
+        assertEquals(OwnerSet.solo("a"), w.territory.pieceAt(at.lon(50.0), at.lat(122.0))?.owners)
+        // An old courtyard 25 m by 90 m whose north rim the new loop covers stays but for what lies near it
+        val yard = Geo.difference(rect(0.0, 0.0, 200.0, 120.0), rect(80.0, 20.0, 105.0, 110.0))
+        val y = World.replay(listOf(claim(1, "a", yard), claim(2, "a", rect(0.0, 100.0, 200.0, 200.0))))
+        assertNull(y.territory.pieceAt(at.lon(92.0), at.lat(30.0)), "the courtyard's far end")
+    }
 }

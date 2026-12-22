@@ -129,8 +129,8 @@ class WorldHistory internal constructor(
     }
 
     /**
-     * The land claim [seq] moved by rule 33 (strips beside it, a joint claim's thin extra land), together; empty for
-     * none. With the claim's own land it is the land the claim took.
+     * The land claim [seq] moved by rule 33 (strips beside it, gaps nobody held, a joint claim's thin extra land),
+     * together; empty for none. With the claim's own land it is the land the claim took.
      */
     fun movedLand(seq: Long): MultiPolygon {
         val list = moved[seq] ?: return Geo.EMPTY
@@ -152,8 +152,8 @@ class WorldHistory internal constructor(
     /**
      * Who held the point ([lon], [lat]) among the first [upTo] claims, oldest first, consecutive equal owners merged.
      * The latest claim covering a point sets its owners: the claimer, or for a joint claim its owners when the point
-     * lies in the group's land at the time. Land a claim moved by rule 33 (strips next to it, a joint claim's thin
-     * extra land) counts as covered by it, with the owners it went to.
+     * lies in the group's land at the time. Land a claim moved by rule 33 (strips next to it, gaps nobody held, a joint
+     * claim's thin extra land) counts as covered by it, with the owners it went to.
      */
     fun pointHistory(
         lon: Double,
