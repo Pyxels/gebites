@@ -2,6 +2,7 @@ package de.gebites.app.ui.map
 
 import de.gebites.app.R
 import de.gebites.app.ui.FALLBACK_LANDMARK_ICON
+import de.gebites.app.ui.LandmarkPhotoUi
 import de.gebites.app.ui.LandmarkUi
 import de.gebites.app.ui.OwnerGroupUi
 import de.gebites.app.ui.OwnerUi
@@ -70,6 +71,19 @@ class LandmarkMarkersTest {
         assertEquals(0xFFFFFFFFL, shared.ink)
         assertTrue(shared.halo)
         assertNotEquals(landmarkImage(shared), landmarkImage(shared.copy(halo = false)))
+    }
+
+    @Test
+    fun aLandmarkWithAPhotoGetsTheCameraDotAndItsOwnImage() {
+        val held = OwnerGroupUi("bob", listOf(bob))
+        val plain = landmark("a", held)
+        val withPhoto = plain.copy(photo = LandmarkPhotoUi(pictureId = "p1"))
+        assertFalse(markerOf(plain).photo)
+        assertTrue(markerOf(withPhoto).photo)
+        assertNotEquals(landmarkImage(markerOf(plain)), landmarkImage(markerOf(withPhoto)))
+        // Waiting to be sent counts too: the dot shows at once
+        assertTrue(markerOf(plain.copy(photo = LandmarkPhotoUi(localPath = "/x.jpg"))).photo)
+        assertEquals(2, LandmarkRender.of(listOf(plain, withPhoto)).markers.size)
     }
 
     @Test

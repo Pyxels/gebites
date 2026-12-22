@@ -84,12 +84,15 @@ fun landmarkIcon(name: String): String = if (LandmarkIcons.isKnown(name)) name e
  * The approved ones of [landmarks] as shown, oldest approval first, each with its holder by [holderOf] (null: nobody)
  * and the names and colours of [owners]. In history [atMs] is the time shown: only the landmarks approved by its
  * minute show (a landmark counts from the minute of its approval). Pending and expired proposals do not show.
+ * [photosAtMs] is the time their photos are as of (default [atMs]; history's frames, which filter the landmarks
+ * themselves, give it alone).
  */
 fun buildLandmarks(
     landmarks: List<LandmarkDto>,
     owners: Owners,
     atMs: Long? = null,
     pending: Map<String, PendingPhoto> = emptyMap(),
+    photosAtMs: Long? = atMs,
     holderOf: (LandmarkDto) -> LandmarkHolder?,
 ): List<LandmarkUi> =
     landmarks
@@ -99,7 +102,7 @@ fun buildLandmarks(
             val holder = holderOf(l)
             val me = owners.meId
             // Only now: in history nothing changes
-            val mine = atMs == null && me != null && LandmarkPhotos.mayChange(me, holder)
+            val mine = atMs == null && photosAtMs == null && me != null && LandmarkPhotos.mayChange(me, holder)
             LandmarkUi(
                 id = l.id,
                 name = l.name,
@@ -109,7 +112,7 @@ fun buildLandmarks(
                 proposer = owners.resolve(l.proposedBy),
                 holder = holder?.let { owners.resolveGroup(it.owners) },
                 sinceMs = holder?.sinceMs,
-                photo = photoOf(l, holder, owners, atMs, pending[l.id]?.takeIf { mine }),
+                photo = photoOf(l, holder, owners, photosAtMs, pending[l.id]?.takeIf { mine }),
                 mayChangePhoto = mine,
                 reusablePhoto = if (mine) LandmarkPhotos.reusable(l, me!!, holder) else null,
             )

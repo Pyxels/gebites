@@ -258,7 +258,7 @@ class HistoryView(
         historyFrames(
             shown,
             combine(landmarkHistory, controller.at, owners) { lh, at, owners ->
-                FrameKey(lh.history, lh.history.indexAt(at), owners, lh, lh.shownAt(at))
+                FrameKey(lh.history, lh.history.indexAt(at), owners, lh, lh.shownAt(at), lh.photosAt(at))
             },
             version = version,
             gapMs = FRAME_GAP_MS,

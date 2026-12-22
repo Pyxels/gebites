@@ -458,6 +458,8 @@
     <string name="landmark_photo_menu">Photo options</string>
     <string name="landmark_photo_by">by %1$s</string>
     <string name="landmark_photo_of">Photo of %1$s</string>
+    <!-- Read out on a landmark row of the Landmarks screen whose holding has a photo (its thumbnail) -->
+    <string name="landmark_with_photo">With a photo</string>
     <string name="landmark_photo_remove_title">Remove the photo of %1$s?</string>
     <string name="landmark_photo_remove_body">It is deleted for everyone. This can\'t be undone.</string>
     <string name="landmark_photo_unreadable">That photo cannot be read. Try another one.</string>

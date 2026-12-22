@@ -42,6 +42,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -57,6 +59,8 @@ import java.io.File
 /** What the cards do with landmark photos: load a picture, add, use again or remove one (see [LandmarkPhotoController]). */
 class LandmarkPhotoActions(
     val load: suspend (LandmarkPhotoUi) -> Bitmap? = { null },
+    /** A small thumbnail of a picture, for a list. */
+    val loadThumb: suspend (LandmarkPhotoUi) -> Bitmap? = { null },
     /** A new picture at the content [Uri] for a landmark; [read] makes the JPEG to send. */
     val onAdd: (landmarkId: String, read: () -> ByteArray) -> Unit = { _, _ -> },
     val onReuse: (landmarkId: String, pictureId: String) -> Unit = { _, _ -> },
@@ -66,7 +70,13 @@ class LandmarkPhotoActions(
     companion object {
         /** For [LandmarkPhotoController]. */
         fun of(c: LandmarkPhotoController) =
-            LandmarkPhotoActions(load = c::load, onAdd = c::add, onReuse = c::reuse, onRemove = c::remove)
+            LandmarkPhotoActions(
+                load = c::load,
+                loadThumb = c::loadThumb,
+                onAdd = c::add,
+                onReuse = c::reuse,
+                onRemove = c::remove,
+            )
     }
 }
 
@@ -125,6 +135,40 @@ fun LandmarkPhoto(
         bitmap?.let { WholePhoto(it, description) { whole = false } }
     }
 }
+
+/**
+ * The photo of [landmark]'s holding as a small square thumbnail for a list row, cropped; a soft square while it loads.
+ * Nothing without a photo. Read out "With a photo", as part of its row.
+ */
+@Composable
+fun LandmarkPhotoThumb(
+    landmark: LandmarkUi,
+    modifier: Modifier = Modifier,
+) {
+    val photo = landmark.photo ?: return
+    val actions = LocalLandmarkPhotos.current
+    val colors = LocalGebitesColors.current
+    val bitmap by produceState<Bitmap?>(null, photo) { value = actions.loadThumb(photo) }
+    val description = stringResource(R.string.landmark_with_photo)
+    Box(
+        modifier
+            .semantics { contentDescription = description }
+            .size(48.dp)
+            .clip(ThumbShape)
+            .background(colors.inkSecondary.copy(alpha = 0.12f)),
+    ) {
+        bitmap?.let { b ->
+            Image(
+                b.asImageBitmap(),
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+    }
+}
+
+private val ThumbShape = RoundedCornerShape(10.dp)
 
 /** Replace and Remove for a holder, behind a round menu button over the photo. */
 @Composable

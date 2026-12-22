@@ -402,7 +402,7 @@ private fun ShowOnMapChevron(modifier: Modifier = Modifier) {
 
 /**
  * An approved landmark: its marker, its name, and who holds it since when, after a dot in their colour ("Nobody
- * yet").
+ * yet"); its holding's photo as a thumbnail at the end, when it has one (read out "With a photo").
  */
 @Composable
 private fun ApprovedRow(
@@ -456,6 +456,7 @@ private fun ApprovedRow(
                 )
             }
         }
+        LandmarkPhotoThumb(l, Modifier.padding(start = 8.dp))
         ShowOnMapChevron()
     }
 }

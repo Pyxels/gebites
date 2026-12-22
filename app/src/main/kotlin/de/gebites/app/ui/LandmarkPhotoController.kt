@@ -123,6 +123,14 @@ class LandmarkPhotoController(
         }
     }
 
+    /** [load] as a small thumbnail, for a list. */
+    suspend fun loadThumb(photo: LandmarkPhotoUi): Bitmap? {
+        val c = cache ?: return null
+        return withContext(io) {
+            photo.localPath?.let { c.loadLocalThumb(File(it)) } ?: photo.pictureId?.let(c::loadThumb)
+        }
+    }
+
     /** Tells of the changes the server refused since the last time (the app is on screen), once each. */
     fun tellRefused() {
         val q = queue ?: return

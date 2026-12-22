@@ -48,6 +48,25 @@ internal class LandmarkHistory(
     fun shownAt(atMs: Long): List<String> =
         approved.filter { l -> l.approvedAtMs?.let { floorMinute(it) <= atMs } == true }.map { it.id }
 
+    /** The times of every photo change of the approved landmarks, oldest first. */
+    private val photoTimes: LongArray by lazy {
+        approved.flatMap { l -> l.photos.map { it.atMs } }.sorted().toLongArray()
+    }
+
+    /**
+     * The time of the last photo change at or before [atMs] ([Long.MIN_VALUE] for none): the photos as of it are the
+     * photos as of [atMs], so a frame keyed by it changes only when the time shown passes a photo change.
+     */
+    fun photosAt(atMs: Long): Long {
+        var lo = 0
+        var hi = photoTimes.size
+        while (lo < hi) {
+            val mid = (lo + hi) ushr 1
+            if (photoTimes[mid] <= atMs) lo = mid + 1 else hi = mid
+        }
+        return if (lo == 0) Long.MIN_VALUE else photoTimes[lo - 1]
+    }
+
     /** The holder of landmark [l] after the first [index] claims of [history]; null for nobody. */
     fun holderAt(
         l: LandmarkDto,
@@ -69,13 +88,18 @@ internal class FrameKey(
     val owners: Owners,
     val landmarks: LandmarkHistory? = null,
     val shown: List<String> = emptyList(),
+    /** The photos of the landmarks as of this time ([LandmarkHistory.photosAt]). */
+    val photosAt: Long = Long.MAX_VALUE,
 ) {
     override fun equals(other: Any?): Boolean =
         other is FrameKey && other.history === history && other.index == index && other.owners === owners &&
-            other.landmarks === landmarks && other.shown == shown
+            other.landmarks === landmarks && other.shown == shown && other.photosAt == photosAt
 
     override fun hashCode(): Int =
-        ((System.identityHashCode(history) * 31 + index) * 31 + System.identityHashCode(owners)) * 31 + shown.hashCode()
+        (
+            ((System.identityHashCode(history) * 31 + index) * 31 + System.identityHashCode(owners)) * 31 +
+                shown.hashCode()
+        ) * 31 + photosAt.hashCode()
 }
 
 /**
@@ -139,9 +163,11 @@ internal class HistoryFrames(
             } else {
                 guarded("History landmarks", LandmarkRender.EMPTY) {
                     LandmarkRender.of(
-                        buildLandmarks(lm.approved.filter { it.id in shown }, target.owners) {
-                            lm.holderAt(it, target.index)
-                        },
+                        buildLandmarks(
+                            lm.approved.filter { it.id in shown },
+                            target.owners,
+                            photosAtMs = target.photosAt,
+                        ) { lm.holderAt(it, target.index) },
                     )
                 }
             }

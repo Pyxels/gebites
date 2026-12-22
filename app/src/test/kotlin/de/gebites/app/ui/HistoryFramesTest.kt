@@ -3,6 +3,7 @@ package de.gebites.app.ui
 import de.gebites.app.run.claimOf
 import de.gebites.app.ui.map.LandmarkRender
 import de.gebites.core.api.LandmarkDto
+import de.gebites.core.api.LandmarkPhotoDto
 import de.gebites.core.api.PlayerDto
 import de.gebites.core.geo.LocalProjection
 import de.gebites.core.landmark.LandmarkPoint
@@ -149,5 +150,38 @@ class HistoryFramesTest {
             // Not approved by then: not drawn
             val before = frames.make(FrameKey(history, 4, owners, landmarks, emptyList()))!!
             assertEquals(LandmarkRender.EMPTY, before.landmarks)
+        }
+
+    @Test
+    fun aFramesMarkersShowThePhotosAsOfItsTime() =
+        runBlocking {
+            val later = 1_000_000_000_000L
+            val photo = LandmarkPhotoDto("c1", "p2", later, "pic")
+            val landmark =
+                LandmarkDto(
+                    "l1",
+                    "L",
+                    "tower",
+                    proj.lon(100.0),
+                    proj.lat(100.0),
+                    "p3",
+                    0,
+                    approvedAtMs = 0,
+                    photos = listOf(photo),
+                )
+            val landmarks = LandmarkHistory(history, listOf(landmark))
+            assertEquals(Long.MIN_VALUE, landmarks.photosAt(later - 1))
+            assertEquals(later, landmarks.photosAt(later))
+            assertEquals(later, landmarks.photosAt(Long.MAX_VALUE))
+            val frames = HistoryFrames { 0 }
+
+            fun frameAt(atMs: Long) =
+                runBlocking {
+                    frames.make(FrameKey(history, 10, owners, landmarks, listOf("l1"), landmarks.photosAt(atMs)))!!
+                }
+            // Bob holds it after all ten claims; his photo shows only from its time on
+            assertEquals("p2", landmarks.holderAt(landmark, 10)?.owners?.key)
+            assertTrue("-photo" !in frameAt(later - 1).landmarks.json)
+            assertTrue("-photo" in frameAt(later).landmarks.json)
         }
 }

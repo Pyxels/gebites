@@ -40,7 +40,7 @@ const val LANDMARK_HALO = 0xFF1B2440L
 /**
  * The look of a landmark marker: its [icon] (see [LandmarkUi.icon]) in [ink] on [fills], one pie slice each clockwise
  * from the top (co-owners), with a dark [halo] around the icon when asked. A [pending] proposal is hollow: a ring in
- * [ink] instead of the white border.
+ * [ink] instead of the white border. A [photo] dot on the rim tells that its holding has a photo (rule 38).
  */
 @Immutable
 data class LandmarkMarker(
@@ -49,11 +49,12 @@ data class LandmarkMarker(
     val ink: Long,
     val halo: Boolean = false,
     val pending: Boolean = false,
+    val photo: Boolean = false,
 )
 
 /** The marker of [landmark]. */
 fun markerOf(landmark: LandmarkUi): LandmarkMarker =
-    LandmarkMarker(landmark.icon, landmark.fills, landmark.ink, landmark.halo)
+    LandmarkMarker(landmark.icon, landmark.fills, landmark.ink, landmark.halo, photo = landmark.photo != null)
 
 /** The fill of a pending proposal's hollow marker. */
 const val PENDING_LANDMARK_FILL = 0xFFFFFFFFL
@@ -69,7 +70,8 @@ fun pendingMarkerOf(icon: String): LandmarkMarker =
 fun landmarkImage(marker: LandmarkMarker): String =
     "landmark-" + marker.icon + "-" + marker.fills.joinToString("-") { hex(it) } + "-" + hex(marker.ink) +
         (if (marker.halo) "-halo" else "") +
-        if (marker.pending) "-pending" else ""
+        (if (marker.pending) "-pending" else "") +
+        if (marker.photo) "-photo" else ""
 
 private fun hex(argb: Long): String = String.format(Locale.ROOT, "%08X", argb)
 
@@ -151,6 +153,15 @@ data class LandmarkRender(
             )
     }
 }
+
+/**
+ * The photo dot on a marker's rim: its radius, its camera's size and the room around the marker it needs (it reaches
+ * 18 × (√½ - 1) + 7, about 1.7 dp, past the marker's square), in dp.
+ */
+private const val PHOTO_DOT_RADIUS_DP = 7f
+private const val PHOTO_DOT_ICON_DP = 9.5f
+private const val PHOTO_DOT_PAD_DP = 2f
+private const val SQRT_HALF = 0.70710677f
 
 /** The corners of a circle drawn on the map. */
 private const val CIRCLE_POINTS = 48
@@ -247,8 +258,9 @@ object LandmarkDrawables {
 /**
  * Landmark marker bitmaps for the map's icon-only symbol layer, drawn like the land badges: a circle in the holder's
  * colour (co-owners in pie slices) with a white border (a pending proposal's in its ink) and the flat shadow 3 dp
- * straight down, the icon in the middle (with a dark halo when asked). The bitmap carries the
- * display density, so MapLibre draws it at its dp size.
+ * straight down, the icon in the middle (with a dark halo when asked), and for a photo a white camera on a dark dot
+ * centred on the rim at the top right, with equal room around the marker so its centre (the anchor) stays. The
+ * bitmap carries the display density, so MapLibre draws it at its dp size.
  */
 object MarkerIcons {
     fun render(
@@ -263,9 +275,17 @@ object MarkerIcons {
         val border = dp(3f)
         val shadow = dp(3f)
         val icon = dp(20f)
+        // Room for the photo dot over the rim, the same on every side so the marker's centre (its anchor) stays
+        val pad = if (marker.photo) dp(PHOTO_DOT_PAD_DP) else 0f
         val bitmap =
-            Bitmap.createBitmap(metrics, ceil(size).toInt(), ceil(size + shadow).toInt(), Bitmap.Config.ARGB_8888)
+            Bitmap.createBitmap(
+                metrics,
+                ceil(size + 2 * pad).toInt(),
+                ceil(size + shadow + 2 * pad).toInt(),
+                Bitmap.Config.ARGB_8888,
+            )
         val canvas = Canvas(bitmap)
+        canvas.translate(pad, pad)
         val fill = Paint(Paint.ANTI_ALIAS_FLAG)
         val r = size / 2
         fill.color = SHADOW
@@ -295,6 +315,34 @@ object MarkerIcons {
             d.setBounds(inset, inset, end, end)
             d.draw(canvas)
         }
+        if (marker.photo) drawPhotoDot(ctx, canvas, size, ::dp)
         return bitmap
+    }
+
+    /**
+     * The photo dot: a white camera on a dark dot with a white border, centred on the rim of a [size] marker at its top
+     * right (45°), so it covers little of the icon.
+     */
+    private fun drawPhotoDot(
+        ctx: Context,
+        canvas: Canvas,
+        size: Float,
+        dp: (Float) -> Float,
+    ) {
+        val r = dp(PHOTO_DOT_RADIUS_DP)
+        val half = size / 2
+        val cx = half + half * SQRT_HALF
+        val cy = half - half * SQRT_HALF
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        paint.color = WHITE
+        canvas.drawCircle(cx, cy, r, paint)
+        paint.color = LANDMARK_HALO.toInt()
+        canvas.drawCircle(cx, cy, r - dp(1.5f), paint)
+        ContextCompat.getDrawable(ctx, R.drawable.ic_photo)?.mutate()?.let { d ->
+            val h = dp(PHOTO_DOT_ICON_DP) / 2
+            d.setTint(WHITE)
+            d.setBounds((cx - h).toInt(), (cy - h).toInt(), ceil(cx + h).toInt(), ceil(cy + h).toInt())
+            d.draw(canvas)
+        }
     }
 }
