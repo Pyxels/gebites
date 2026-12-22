@@ -49,10 +49,7 @@ data class AwardUi(
     val winners: List<List<OwnerUi>>,
     val atMs: Long? = null,
     val from: OwnerUi? = null,
-) {
-    /** Whether I won it, alone or with others. */
-    val mine: Boolean get() = winners.any { w -> w.any { it.isMe } }
-}
+)
 
 /** My best place in an award when I won none (core's [AwardPlace]): [gap] behind the [winners]. */
 @Immutable

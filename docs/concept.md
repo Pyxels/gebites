@@ -639,7 +639,8 @@ with its own leaderboard.
   plain words under its field. "I already play" takes the server address and
   a code from another device of mine instead (rule 23).
 - How it works (from the settings, the season pill, the first card, the
-  leaderboard's (i) and the recap of a player who did not score): "In short",
+  leaderboard's (i), the (i) of a recap's awards and the recap of a player who
+  did not score; Back returns there): "In short",
   four lines with an icon each (a closed loop makes the land inside yours,
   1 ha scores 1 point per day, a loop around land takes it, each month starts
   at 0 points while land stays), then folded sections (the (i) opens its

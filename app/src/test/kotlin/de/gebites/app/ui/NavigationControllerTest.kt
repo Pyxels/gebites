@@ -369,6 +369,14 @@ class NavigationControllerTest {
             assertEquals(HelpTopic.POINTS, nav.state.value.howItWorksAt)
             nav.back(Screen.HowItWorks, landStory = false)
             assertNull(nav.state.value.howItWorksAt)
+            // A recap's (i) opens it at the awards: Back returns to the recap, over the map as from its notification
+            nav.openRecapFromNotice("2026-11")
+            nav.openHowItWorks(HelpTopic.AWARDS)
+            assertEquals(Screen.HowItWorks, screenOf(nav.state.value, history))
+            nav.back(Screen.HowItWorks, landStory = false)
+            assertEquals(Screen.Recap, screenOf(nav.state.value, history))
+            nav.back(Screen.Recap, landStory = false)
+            assertEquals(Screen.Map, screenOf(nav.state.value, history))
         }
 
     @Test

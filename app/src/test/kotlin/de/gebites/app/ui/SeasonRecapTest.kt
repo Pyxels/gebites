@@ -93,7 +93,6 @@ class SeasonRecapTest {
         val recap = assertNotNull(seasonRecapUi(state, nov, owners, nov.finalAtMs))
         val team = recap.awards.single { it.kind == AwardKind.TEAM }
         assertEquals(listOf(listOf("me", "bob")), team.winners.map { w -> w.map { it.id } })
-        assertTrue(team.mine)
         // The same land claimed: we share the biggest bite, me first
         val bite = recap.awards.single { it.kind == AwardKind.BITE }
         assertEquals(listOf("me", "bob"), bite.winners.map { it.single().id })
@@ -103,7 +102,7 @@ class SeasonRecapTest {
             Owners(listOf(PlayerDto("bob", "Bob", 2), PlayerDto("me", "Ann", 0)), PlayerDto("cleo", "Cleo", 1))
         val hers = assertNotNull(seasonRecapUi(state, nov, cleo, nov.finalAtMs))
         assertEquals(recap.awards.map { it.kind }, hers.awards.map { it.kind })
-        assertFalse(hers.awards.any { it.mine })
+        assertFalse(hers.awards.any { a -> a.winners.flatten().any { it.isMe } })
         assertNull(hers.myBestAward)
     }
 

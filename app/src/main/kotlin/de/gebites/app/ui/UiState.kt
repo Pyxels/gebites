@@ -333,8 +333,8 @@ data class UiState(
 
     /**
      * Recording shows the Run screen; else First start until registered; else a pending summary; else "Update
-     * required" while the server no longer serves this app; else a season's recap; else "How it works"; else the open Import screen; else a
-     * run's detail; else "My runs"; else my devices (over the settings); else the settings; else the open
+     * required" while the server no longer serves this app; else "How it works"; else a season's recap; else the open
+     * Import screen; else a run's detail; else "My runs"; else my devices (over the settings); else the settings; else the open
      * leaderboard; else the Landmarks screen (a proposal of it shown on the map first); else history; else picking a
      * spot for a landmark; else the Map. Each
      * closes back to the next one open, so Back from "My runs" opened in the settings returns there, and Back from a
@@ -348,8 +348,8 @@ data class UiState(
                 identity == null -> Screen.FirstStart
                 summary != null -> Screen.Summary(summary)
                 update is Verdict.UpdateRequired -> Screen.UpdateRequired
-                recap != null -> Screen.Recap
                 howItWorksOpen -> Screen.HowItWorks
+                recap != null -> Screen.Recap
                 importOpen -> Screen.Import
                 runDetail != null -> Screen.RunDetail(runDetail)
                 otherRun != null -> Screen.OtherRunDetail(otherRun)

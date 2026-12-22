@@ -36,9 +36,9 @@ data class NavState(
     val alreadyImportedId: String? = null,
     /** The past season the leaderboard opened at (expanded and scrolled to), like "2026-11"; null for the top. */
     val standingsSeason: String? = null,
-    /** "How it works", from the settings, the season pill or the map's first card; Back returns there. */
+    /** "How it works", from the settings, the season pill, the map's first card, the leaderboard or a recap; Back returns there. */
     val howItWorks: Boolean = false,
-    /** The section "How it works" opened at (the leaderboard's (i): points and seasons); null for the top. */
+    /** The section "How it works" opened at (the leaderboard's (i): points and seasons, a recap's: the awards); null for the top. */
     val howItWorksAt: HelpTopic? = null,
     /** The Landmarks screen, from the map's Landmarks button or a proposal's notification; Back returns to the map. */
     val landmarks: Boolean = false,
@@ -239,7 +239,7 @@ class NavigationController(
         mutableState.update { it.copy(devices = false) }
     }
 
-    /** "How it works" over the screen it was opened from (the map or the settings). */
+    /** "How it works" over the screen it was opened from (the map, the settings, the leaderboard or a recap). */
     fun openHowItWorks(at: HelpTopic? = null) {
         mutableState.update { it.copy(howItWorks = true, howItWorksAt = at) }
         hooks.closeLand()

@@ -11,6 +11,7 @@ import de.gebites.core.landmark.LANDMARK_M2
 import de.gebites.core.landmark.LANDMARK_REACH_M
 import de.gebites.core.landmark.LandmarkPoint
 import org.locationtech.jts.geom.MultiPolygon
+import org.locationtech.jts.geom.Polygon
 import org.locationtech.jts.geom.prep.PreparedGeometryFactory
 import java.util.TreeMap
 
@@ -350,7 +351,13 @@ class World(
         val parts = TreeMap<OwnerSet, MultiPolygon>()
         for ((owners, land) in lands) {
             if (!land.envelopeInternal.intersects(box)) continue
-            val part = Geo.intersection(land, whole)
+            // Only the polygons near the claim, so large land elsewhere costs nothing
+            val near =
+                (0 until land.numGeometries).map { land.getGeometryN(it) as Polygon }.filter {
+                    it.envelopeInternal.intersects(box)
+                }
+            if (near.isEmpty()) continue
+            val part = Geo.intersection(Geo.FACTORY.createMultiPolygon(near.toTypedArray()), whole)
             if (!part.isEmpty) parts[owners] = part
         }
         val free = if (parts.isEmpty()) whole else Geo.difference(whole, Geo.unionAll(parts.values.toList()))

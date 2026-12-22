@@ -451,15 +451,9 @@ fun rootActions(
                     nav.closeRunToMap()
                     vm.recap.showAging(step)
                 },
-                // The recap covers "How it works": it goes first
-                onHowItWorks = {
-                    nav.closeRecap()
-                    nav.openHowItWorks()
-                },
-                onHowAwards = {
-                    nav.closeRecap()
-                    nav.openHowItWorks(HelpTopic.AWARDS)
-                },
+                // Over the recap: Back returns to it
+                onHowItWorks = { nav.openHowItWorks() },
+                onHowAwards = { nav.openHowItWorks(HelpTopic.AWARDS) },
             ),
     )
 }
