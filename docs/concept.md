@@ -349,7 +349,9 @@ with its own leaderboard.
   for the last few runs, and without an answer only the land shows. Close, Back or a tap
   elsewhere on the map closes the view. Each approved landmark shows as a
   round marker with its icon, filled in its holder's color (co-owners in
-  pie slices, one per owner as in their badge), grey while nobody holds it;
+  pie slices, one per owner as in their badge), grey while nobody holds it,
+  with a small camera on a dark dot on its rim (top right) while its holding
+  has a photo (rule 38; one waiting on the phone counts, so it shows at once);
   pending proposals do not show (one opened from the Landmarks screen shows
   there). Landmarks always show, above the land and
   its badges, which give way to them; zoomed out they shrink. A tap on one
@@ -407,7 +409,8 @@ with its own leaderboard.
   (decided or expired meanwhile, gone) or no answer says so; nothing is
   queued. "All landmarks":
   the approved ones with icon, name and holder since when in the holder's
-  color, as on its card ("Y · since Dec 4"; "Nobody yet"), those I hold first, then by distance from where the
+  color, as on its card ("Y · since Dec 4"; "Nobody yet"), and the holding's
+  photo (rule 38) as a small thumbnail at the row's end when it has one, those I hold first, then by distance from where the
   map was (else where my last run ended); a tap returns to the map, frames
   the landmark and opens its card. "Your past proposals": mine that expired or
   were rejected in the last 30 days, the latest first, greyed out, "Expired"
