@@ -351,6 +351,22 @@ class RunRecorderTest {
     }
 
     @Test
+    fun smallLoopsCloseButAreNotCounted() {
+        val r = recorder()
+        r.start()
+        squareWithSmallLoop().forEach { r.fix(it) }
+        val s = r.recording()
+        // Both close (each buzzes) and claim, one is shown; the same after a restart
+        assertEquals(2, s.loopCount)
+        assertEquals(1, s.shownLoops)
+        assertEquals(43_600.0, s.loopAreaM2, 600.0)
+        val second = recorder()
+        second.restore()
+        assertEquals(2, second.recording().loopCount)
+        assertEquals(1, second.recording().shownLoops)
+    }
+
+    @Test
     fun restoreRebuildsTheLoops() {
         val first = recorder()
         first.start()

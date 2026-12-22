@@ -29,6 +29,22 @@ fun squareLoop(
     return out
 }
 
+/** [squareLoop] with a small loop on its first side: once around a 60 m block (0.36 ha) below it. Two loops, one big. */
+fun squareWithSmallLoop(): List<TrackPoint> {
+    val p = LocalProjection(50.1, 8.6)
+    val block = listOf(70.0 to 0.0, 70.0 to -60.0, 130.0 to -60.0, 130.0 to 0.0, 70.0 to 0.0)
+    val corners = listOf(0.0 to 0.0) + block + listOf(200.0 to 0.0, 200.0 to 200.0, 0.0 to 200.0, 0.0 to 10.0)
+    val metres =
+        corners.zipWithNext().flatMap { (a, b) ->
+            val steps = (kotlin.math.hypot(b.first - a.first, b.second - a.second) / 3).toInt()
+            List(steps) { s ->
+                val f = s.toDouble() / steps
+                a.first + (b.first - a.first) * f to a.second + (b.second - a.second) * f
+            }
+        }
+    return metres.mapIndexed { i, (x, y) -> TrackPoint(p.lat(y), p.lon(x), 1_000L * (i + 1)) }
+}
+
 /**
  * [squareLoop] paused at its last corner ([corner], the index returned too) and resumed 60 m west of it, beyond the
  * closing distance, walking back to the corner at 3 m per second before the last side: no loop across the pause.

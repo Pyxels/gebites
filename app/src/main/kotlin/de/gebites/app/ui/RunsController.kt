@@ -146,7 +146,7 @@ class RunsController(
             val route = open.route
             guarded("Run detail of ${run.id}", null) {
                 val loops =
-                    data.results[run.id]?.loops
+                    data.results[run.id]?.let { cache.syncedLoops(it.loops, route) }
                         ?: route?.let { cache.loopsOf(it) { cache.localClaim(it).first } }
                         ?: cache.cachedLoops(run.id)
                         ?: 0

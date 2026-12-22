@@ -8,6 +8,7 @@ import de.gebites.app.run.RunStore
 import de.gebites.app.run.claimOf
 import de.gebites.app.run.runOf
 import de.gebites.app.run.squareLoop
+import de.gebites.app.run.squareWithSmallLoop
 import de.gebites.app.sync.CloseOutcome
 import de.gebites.app.sync.DeleteOutcome
 import de.gebites.app.sync.DisputeOutcome
@@ -361,6 +362,15 @@ class ControllerWiringTest {
             nav.openRunDetail("r1")
             assertEquals(first.points, detail { it?.runId == "r1" }?.track)
             assertEquals(listOf("r1", "r2", "r1"), loads)
+        }
+
+    @Test
+    fun aRunDetailCountsAnOldResultsLoopsAgain() =
+        wired {
+            store.save(runOf("small", squareWithSmallLoop()))
+            syncData.value = SyncData(results = mapOf("small" to UploadResult("small", 2, claimM2 = 43_600.0)))
+            nav.openRunDetail("small")
+            assertEquals(1, detail { it?.runId == "small" }?.loops)
         }
 
     @Test

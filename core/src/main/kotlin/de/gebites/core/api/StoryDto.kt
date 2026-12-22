@@ -159,7 +159,7 @@ data class DisputeDto(
 /**
  * A run whose loop was closed by hand (rule 21): the line back [line] (two [lon, lat] points, from the run's last
  * point back to its start, drawn dashed), [lineM] long (null when the track is not there), added [addedM2] (its
- * closing claim [seq]) and closed [loops] more loops.
+ * closing claim [seq]) and [loops] to the run's loop count (0 when it only closed small ones beside others).
  */
 @Serializable
 data class ClosedByHandDto(

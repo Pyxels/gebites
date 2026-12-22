@@ -92,6 +92,19 @@ class CloseRunTest {
             ),
         )
 
+    @Test
+    fun closingABigLoopBesideASmallOneMakesOneLoop() {
+        val s = service()
+        val ann = s.player("Ann", 0)
+        val block = listOf(91.0 to 0.0, 91.0 to -60.0, 151.0 to -60.0, 151.0 to 0.0, 91.0 to 0.0)
+        val run = upload(trackM(block + listOf(300.0 to 0.0, 300.0 to 300.0, 0.0 to 300.0, 0.0 to 0.0)))
+        assertEquals(1, s.upload(ann, run).loops)
+        assertEquals(0, s.closeRun(ann, run.id).loops)
+        val view = assertNotNull(s.runView(ann, run.id).body)
+        assertEquals(1, view.loops)
+        assertEquals(0, view.closed?.loops)
+    }
+
     /** [points] five days later: never matched with runs of now. */
     private fun later(points: List<TrackPoint>) = points.map { it.copy(tMs = it.tMs + 5 * DAY) }
 

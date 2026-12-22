@@ -87,6 +87,7 @@ import de.gebites.core.landmark.LandmarkPhotos
 import de.gebites.core.landmark.LandmarkPoint
 import de.gebites.core.landmark.Landmarks
 import de.gebites.core.loop.LoopClosing
+import de.gebites.core.loop.LoopCount
 import de.gebites.core.loop.LoopDetector
 import de.gebites.core.loop.LoopTracker
 import de.gebites.core.loop.RunClosing
@@ -757,6 +758,7 @@ class GameService(
         // CPU only, outside the lock
         val started = System.nanoTime()
         val loops = LoopDetector.detect(req.points, req.segmentStarts)
+        val loopCount = LoopCount.of(loops)
         val geometry = LoopDetector.claimGeometry(loops).takeUnless { it.isEmpty }
         val coords = geometry?.let(GeoCodec::toCoords)
         // The same parse the world and the phones run: a claim they would refuse is refused here, before it is stored
@@ -786,7 +788,7 @@ class GameService(
                     req.endedAtMs,
                     now,
                     req.imported,
-                    loops.size,
+                    loopCount,
                     trackJson,
                     req.segmentStarts,
                     source,
@@ -797,7 +799,7 @@ class GameService(
             if (seq != null) tracks[req.id] = track
             val result =
                 if (seq == null || coords == null) {
-                    UploadResult(req.id, loops.size, acceptedAtMs = now)
+                    UploadResult(req.id, loopCount, acceptedAtMs = now)
                 } else {
                     val dto = ClaimDto(seq, player.id, req.id, now, coords, joint?.root, joint?.kind)
                     val effect =
@@ -812,7 +814,7 @@ class GameService(
                             onDiverged(t)
                             throw t
                         }
-                    result(req.id, loops.size, dto, effect)
+                    result(req.id, loopCount, dto, effect)
                 }
             log.info(
                 "Run from {}: {} loops, seq {}, joint with {} ({}), {} ms, matching {} ms",
@@ -1082,7 +1084,7 @@ class GameService(
         return CloseRunResult(
             runId = claim.runId,
             claim = claim,
-            loops = closing.closingLoops.size,
+            loops = closing.closingLoopCount,
             lineM = closing.line?.lengthM ?: 0.0,
             claimM2 = effect.claimM2,
             gainedM2 = effect.gainedM2,

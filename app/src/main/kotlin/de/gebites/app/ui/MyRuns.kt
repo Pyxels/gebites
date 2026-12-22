@@ -787,7 +787,7 @@ fun runCloseState(
             closed = ClosedByHandUi(answer?.lineM ?: line?.lengthM, done.claimM2),
             offer = null,
             line = line?.let { listOf(it.from, it.to) }.orEmpty(),
-            loops = answer?.loops ?: closing?.closingLoops?.size ?: 0,
+            loops = closing?.takeIf { it.line != null }?.closingLoopCount ?: answer?.loops ?: 0,
         )
     }
     val toStart = if (line != null && route != null) closesToRunStart(route, line) else true

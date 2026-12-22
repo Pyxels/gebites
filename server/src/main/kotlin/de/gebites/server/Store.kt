@@ -1,12 +1,14 @@
 package de.gebites.server
 
 import de.gebites.core.GebitesJson
+import de.gebites.core.TrackPoint
 import de.gebites.core.api.DeviceLimits
 import de.gebites.core.api.LandmarkDto
 import de.gebites.core.api.LandmarkPhotoDto
 import de.gebites.core.api.LandmarkVoteDto
 import de.gebites.core.api.LinkEventDto
 import de.gebites.core.api.nameKey
+import de.gebites.core.loop.LoopCount
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.builtins.serializer
 import org.slf4j.LoggerFactory
@@ -1369,6 +1371,7 @@ class Store private constructor(
             try {
                 transaction {
                     MIGRATIONS.getValue(from).forEach(::execute)
+                    if (from == LOOPS_RECOUNTED_FROM) recountLoops()
                     val broken = query("PRAGMA foreign_key_check") { it.getString(1) }
                     check(broken.isEmpty()) { "migration from $from breaks references in $broken" }
                     execute("PRAGMA user_version = ${from + 1}")
@@ -1378,6 +1381,34 @@ class Store private constructor(
             }
             version = from + 1
         }
+    }
+
+    /**
+     * Counts the loops of the stored runs again as [LoopCount] does now; the claims stay as they are. A run whose
+     * track cannot be replayed keeps its count: it is only shown, and must not keep the server from starting.
+     */
+    private fun recountLoops() {
+        val ids = query("SELECT id FROM runs WHERE loops > 1 AND deleted_at IS NULL") { it.getString(1) }
+        var changed = 0
+        for (id in ids) {
+            val (stored, count) =
+                try {
+                    val run = findRun(id) ?: continue
+                    val points = GebitesJson.decodeFromString(pointsSerializer, run.trackJson)
+                    run.loops to LoopCount.recount(run.loops, points, run.segmentStarts)
+                } catch (e: RuntimeException) {
+                    log.warn("Loops of run {} not counted again", id, e)
+                    continue
+                }
+            if (count == stored) continue
+            connection.prepareStatement("UPDATE runs SET loops = ? WHERE id = ?").use { st ->
+                st.setInt(1, count)
+                st.setString(2, id)
+                st.executeUpdate()
+            }
+            changed++
+        }
+        log.info("Loops counted again: {} of {} runs with several changed", changed, ids.size)
     }
 
     /**
@@ -1400,7 +1431,7 @@ class Store private constructor(
     }
 
     companion object {
-        const val SCHEMA_VERSION = 16
+        const val SCHEMA_VERSION = 17
 
         private val log = LoggerFactory.getLogger(Store::class.java)
 
@@ -1414,6 +1445,7 @@ class Store private constructor(
         ): File = File("$path.before-v$SCHEMA_VERSION-from-v$version")
 
         private val startsSerializer = ListSerializer(Int.serializer())
+        private val pointsSerializer = ListSerializer(TrackPoint.serializer())
 
         /**
          * Append-only: `void` makes a claim solo, `join` links it to `with_seq`, `retract` deletes it (final); the last
@@ -1593,6 +1625,9 @@ class Store private constructor(
                 """.trimIndent(),
             )
 
+        /** The version whose stored loop counts are still all loops of a run, small ones too. */
+        private const val LOOPS_RECOUNTED_FROM = 16
+
         /** The statements that take the schema from version k to k + 1. */
         private val MIGRATIONS =
             mapOf(
@@ -1666,6 +1701,8 @@ class Store private constructor(
                 14 to listOf(FEEDBACK_ADMIN),
                 // Landmark photos: the holders' pictures, and when each holding's photo was set or removed
                 15 to LANDMARK_PHOTOS,
+                // Small loops no longer count: the stored counts are worked out again ([recountLoops])
+                LOOPS_RECOUNTED_FROM to emptyList(),
             )
 
         private val SCHEMA =

@@ -16,7 +16,10 @@ class RunClosing(
     val loops: List<Loop>,
     val line: ClosingLine?,
     val closingLoops: List<Loop>,
-)
+) {
+    /** How many loops the line adds to the run's count ([LoopCount]): 0 when it only closes small ones beside others. */
+    val closingLoopCount: Int get() = LoopCount.of(loops + closingLoops) - LoopCount.of(loops)
+}
 
 /** Closing a run's loop by hand (rule 21), the same answer on the phone (the offer) and the server (the claim). */
 object LoopClosing {

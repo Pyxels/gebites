@@ -32,7 +32,10 @@ with its own leaderboard.
 2. A loop closes when the track comes back to within about 50 m of an earlier
    point of the same run. One run can close several loops. Tiny loops from GPS
    jitter (below about 0.1 ha) are ignored. No loop closes across a pause that
-   resumes more than about 50 m from where it stopped.
+   resumes more than about 50 m from where it stopped. The number of loops
+   shown for a run leaves out small ones (a detour around a block, a wide
+   turn) that add less than 1 ha to it; they still claim their land. A run
+   that closed any loop shows at least one.
 3. Closing a loop gives you the whole enclosed area. Whatever others held
    inside it is now yours, and so are thin strips its edge leaves next to
    it (rule 33). There is no difference between new and old land.

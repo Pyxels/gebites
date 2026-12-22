@@ -6,6 +6,7 @@ import de.gebites.app.run.RunRecorder
 import de.gebites.app.run.RunStore
 import de.gebites.app.run.openSquare
 import de.gebites.app.run.rectClaim
+import de.gebites.app.run.squareWithSmallLoop
 import de.gebites.app.sync.SyncData
 import de.gebites.core.RecordedRun
 import de.gebites.core.api.CloseRunResult
@@ -93,9 +94,10 @@ class SummaryCloseTest {
             closing.value = setOf("open")
             assertTrue(summary { it.closing }.closing)
             closing.value = emptySet()
-            // Closed: the server's answer counts before the claim log has the closing claim
+            // Closed: the server's answer counts before the claim log has the closing claim; its loops are counted here,
+            // as an older server counts small ones too
             val claim = rectClaim(1, 0.0, 0.0, 200.0, 200.0, runId = "open", acceptedAtMs = now, closing = true)
-            val answer = CloseRunResult("open", claim, 1, 91.0, 40_000.0, 40_000.0, acceptedAtMs = now)
+            val answer = CloseRunResult("open", claim, 3, 91.0, 40_000.0, 40_000.0, acceptedAtMs = now)
             syncData.value = syncData.value.copy(closes = mapOf("open" to answer))
             val closed = summary { it.closed != null }
             assertEquals(ClosedByHandUi(91.0, 40_000.0), closed.closed)
@@ -103,6 +105,15 @@ class SummaryCloseTest {
             assertEquals(1, closed.loops)
             assertEquals(40_000.0, closed.facts.claimM2)
             assertEquals(2, closed.closeLine.size)
+            // A server from before small loops stopped counting: its number does not replace the summary's own
+            val small = squareWithSmallLoop()
+            session.showImported(
+                RecordedRun("small", now - 3_600_000, now - 60_000, 1_000.0, small, imported = true),
+                SummaryKind.Imported,
+            )
+            assertEquals(1, summary { it.runId == "small" }.loops)
+            syncData.value = SyncData(results = mapOf("small" to UploadResult("small", 2, acceptedAtMs = now)))
+            assertEquals(1, summary { it.runId == "small" && it.status == SummaryStatus.Synced }.loops)
             scope.cancel()
         }
 }

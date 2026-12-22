@@ -1,9 +1,12 @@
 package de.gebites.server
 
+import de.gebites.core.GebitesJson
+import de.gebites.core.TrackPoint
 import de.gebites.core.api.LandmarkDto
 import de.gebites.core.api.LandmarkPhotoDto
 import de.gebites.core.api.LandmarkVoteDto
 import de.gebites.core.api.LinkEventDto
+import kotlinx.serialization.builtins.ListSerializer
 import org.junit.Rule
 import org.junit.rules.TemporaryFolder
 import java.sql.DriverManager
@@ -388,6 +391,38 @@ class StoreTest {
         store.execute("DROP TABLE landmark_photos")
         store.execute("DROP TABLE landmark_pictures")
     }
+
+    @Test
+    fun version16CountsLoopsAgain() {
+        val small = listOf(150.0 to 0.0, 150.0 to -60.0, 210.0 to -60.0, 210.0 to 0.0, 150.0 to 0.0)
+        val square = listOf(400.0 to 0.0, 400.0 to 400.0, 0.0 to 400.0, 0.0 to 0.0)
+        val track =
+            GebitesJson.encodeToString(
+                ListSerializer(TrackPoint.serializer()),
+                trackM(listOf(0.0 to 0.0) + small + square),
+            )
+        val counts = mapOf("many" to 2, "none" to 0, "broken" to 4, "starts" to 5, "gone" to 3)
+        Store.open(path).use { store ->
+            store.insertPlayer(player, token("hash"))
+            for ((id, loops) in counts) {
+                val json = if (id == "broken") "{" else track
+                store.insertRun(run(id).copy(loops = loops, trackJson = json), ClaimInsert(5, "[]"))
+            }
+            store.markDeleted("gone")
+            store.execute("UPDATE runs SET segment_starts = '[' WHERE id = 'starts'")
+            store.execute("PRAGMA user_version = 16")
+        }
+        Store.open(path).use { store ->
+            assertEquals("${Store.SCHEMA_VERSION}", store.scalar("PRAGMA user_version"))
+            // The claims stay; a run without loops keeps none, one that cannot be read or is deleted keeps its count
+            assertEquals(counts + ("many" to 1), counts.keys.associateWith { store.findRunRef(it)?.loops })
+            assertEquals(counts.size, store.loadClaims().size)
+        }
+        assertTrue(Store.migrationCopy(path, 16).isFile)
+    }
+
+    /** Marks run [id] deleted, its track as it is. */
+    private fun Store.markDeleted(id: String) = execute("UPDATE runs SET deleted_at = 9 WHERE id = '$id'")
 
     @Test
     fun version15IsMigrated() {

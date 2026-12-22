@@ -22,6 +22,7 @@ import de.gebites.core.api.PlayerDto
 import de.gebites.core.geo.Geo
 import de.gebites.core.geo.GeoCodec
 import de.gebites.core.loop.LoopClosing
+import de.gebites.core.loop.LoopCount
 import de.gebites.core.loop.LoopDetector
 import de.gebites.core.loop.RunClosing
 import de.gebites.core.territory.Territory
@@ -104,6 +105,19 @@ class RunClaimCache {
         compute: () -> Int,
     ): Int = loops.getOrPut(run.id, compute)
 
+    /**
+     * The loop count to show for a run the server took with [stored] loops. A result kept from before small loops
+     * stopped counting ([LoopCount]) still counts them: with its points on hand ([run]) it is counted again, never
+     * above [stored] nor down to none. Without them, or when that fails, [stored].
+     */
+    fun syncedLoops(
+        stored: Int,
+        run: RecordedRun?,
+    ): Int {
+        if (stored <= 1 || run == null) return stored
+        return guarded("Loops of run ${run.id}", stored) { loopsOf(run) { localClaim(run).first } }.coerceIn(1, stored)
+    }
+
     /** The geometry of a synced [claim], parsed once per seq. */
     fun landOf(claim: ClaimDto): MultiPolygon = lands.getOrPut(claim.seq) { GeoCodec.fromCoords(claim.coordinates) }
 
@@ -137,8 +151,9 @@ class RunClaimCache {
         if (cachedLoops != null && cachedLand != null) return cachedLoops to cachedLand
         val detected = LoopDetector.detect(run.points, run.segmentStarts)
         val land = claims.getOrPut(run.id) { LoopDetector.claimGeometry(detected) }
-        loops[run.id] = detected.size
-        return detected.size to land
+        val count = LoopCount.of(detected)
+        loops[run.id] = count
+        return count to land
     }
 }
 

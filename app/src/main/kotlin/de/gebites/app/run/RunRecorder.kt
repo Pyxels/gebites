@@ -10,6 +10,7 @@ import de.gebites.core.api.ApiLimits
 import de.gebites.core.geo.Geo
 import de.gebites.core.haversineM
 import de.gebites.core.loop.Loop
+import de.gebites.core.loop.LoopCount
 import de.gebites.core.loop.LoopTracker
 import de.gebites.core.pathLengthM
 import de.gebites.core.track.RunTrack
@@ -36,8 +37,10 @@ sealed interface RecordingState {
         val distanceM: Double,
         /** The GPS provider is off or missing, so no fixes come in. */
         val gpsOff: Boolean = false,
-        /** How many loops closed so far (pending: they claim once the saved run is synced). */
+        /** How many loops closed so far, small ones too (pending: they claim once the saved run is synced). */
         val loopCount: Int = 0,
+        /** How many of them the Run screen counts ([LoopCount]). */
+        val shownLoops: Int = 0,
         /** The union of the loops so far, drawn as one pending area. */
         val loopUnion: MultiPolygon = Geo.EMPTY,
         /** The area of [loopUnion]. */
@@ -311,6 +314,7 @@ class RunRecorder(
                 points = points.toList(),
                 distanceM = pathLengthM(points, starts),
                 loopCount = tracker?.loops?.size ?: 0,
+                shownLoops = LoopCount.of(tracker?.loops.orEmpty()),
                 loopUnion = tracker?.union ?: Geo.EMPTY,
                 loopAreaM2 = tracker?.unionAreaM2 ?: 0.0,
                 pausedAtMs = recovered.pausedAtMs,
@@ -462,6 +466,7 @@ class RunRecorder(
                     points = points.toList(),
                     distanceM = current.distanceM + step,
                     loopCount = loops?.loops?.size ?: 0,
+                    shownLoops = if (added.loop == null) current.shownLoops else LoopCount.of(loops?.loops.orEmpty()),
                     loopUnion =
                         when {
                             loops == null -> Geo.EMPTY

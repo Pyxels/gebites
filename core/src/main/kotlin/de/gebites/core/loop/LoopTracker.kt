@@ -18,7 +18,8 @@ import kotlin.math.sqrt
  * [closedAtMs], informational only: fix times are not guaranteed to increase). [geometry] is the area enclosed by the
  * chain path from [startIndex] to [endIndex], so it can include earlier loops of the run, and index ranges can
  * overlap. Loops closed by hand ([LoopTracker.closeToStart]) end at virtual points of the line back, so their
- * indices can lie beyond the run's real points. Identity equality on purpose.
+ * indices can lie beyond the run's real points. [addedM2] is what it added to the area of the loops before it (0 or a
+ * hair off it inside them), which decides whether it counts ([LoopCount]). Identity equality on purpose.
  */
 class Loop(
     val startIndex: Int,
@@ -26,6 +27,7 @@ class Loop(
     val closedAtMs: Long,
     val geometry: MultiPolygon,
     val areaM2: Double,
+    val addedM2: Double,
 )
 
 /**
@@ -356,10 +358,11 @@ open class LoopTracker(
             posInRing[ring[q]] = q
         }
         relink(a, chainStart, i)
-        val loop = Loop(j, i, tMs, g, area)
-        mutableLoops += loop
+        val beforeM2 = unionAreaM2
         union = Geo.union(union, g)
         unionAreaM2 = Areas.m2(union)
+        val loop = Loop(j, i, tMs, g, area, unionAreaM2 - beforeM2)
+        mutableLoops += loop
         return loop
     }
 

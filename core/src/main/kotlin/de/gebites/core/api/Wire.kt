@@ -73,7 +73,10 @@ data class RunUpload(
     val segmentStarts: List<Int> = emptyList(),
 )
 
-/** What the server did with a run: its loops and, with at least one loop, the accepted claim and its effect. */
+/**
+ * What the server did with a run: its loops (as [de.gebites.core.loop.LoopCount] counts them) and, with at least one
+ * loop, the accepted claim and its effect.
+ */
 @Serializable
 data class UploadResult(
     val runId: String,
@@ -111,7 +114,7 @@ data class DeleteRunResult(
 /**
  * `POST /api/v1/runs/{id}/close`: the loop of run [runId] closed by hand (rule 21). Asked again, the same [claim];
  * the other values are worked out anew then.
- * [claim] is the closing claim ([ClaimDto.closing]), [loops] the loops the line back closed, [lineM] that line's
+ * [claim] is the closing claim ([ClaimDto.closing]), [loops] what the line back added to the run's loop count, [lineM] that line's
  * length; the rest is the claim's effect as in [UploadResult].
  */
 @Serializable

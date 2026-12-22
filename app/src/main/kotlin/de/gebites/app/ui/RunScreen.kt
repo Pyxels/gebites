@@ -221,7 +221,7 @@ private fun StatCard(
         // Without the live detection there is nothing to count; the notice says so
         if (!run.loopPreviewOff) {
             Text(
-                pluralStringResource(R.plurals.loops_stat, run.loopCount, run.loopCount, formatHa(run.loopAreaM2)),
+                pluralStringResource(R.plurals.loops_stat, run.shownLoops, run.shownLoops, formatHa(run.loopAreaM2)),
                 style = MaterialTheme.typography.titleMedium,
                 color = colors.ink,
             )

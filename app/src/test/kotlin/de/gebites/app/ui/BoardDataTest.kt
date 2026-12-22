@@ -6,6 +6,7 @@ import de.gebites.app.run.RunMeta
 import de.gebites.app.run.openSquare
 import de.gebites.app.run.runOf
 import de.gebites.app.run.squareLoop
+import de.gebites.app.run.squareWithSmallLoop
 import de.gebites.app.sync.SyncData
 import de.gebites.app.ui.map.RunsRender
 import de.gebites.core.RecordedRun
@@ -33,6 +34,18 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class BoardDataTest {
+    @Test
+    fun anOldResultsSmallLoopsAreNotCounted() {
+        val cache = RunClaimCache()
+        val run = runOf("small", squareWithSmallLoop())
+        // As the server counted before: with the points at hand counted again, else as stored
+        assertEquals(1, cache.syncedLoops(2, run))
+        assertEquals(2, cache.syncedLoops(2, null))
+        assertEquals(0, cache.syncedLoops(0, run))
+        // Loops the server had stay loops, whatever the phone finds
+        assertEquals(1, cache.syncedLoops(3, runOf("open", openSquare())))
+    }
+
     private fun run(
         id: String,
         startedAtMs: Long,

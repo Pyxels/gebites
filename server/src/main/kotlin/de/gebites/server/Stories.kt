@@ -138,7 +138,7 @@ internal fun playerEntryDto(
  * What a stored run and its track tell, worked out once per run (neither ever changes): its times as uploaded, the
  * loops it closed itself, its [distanceM] (without the jumps between its parts), [pausedMs] (the gaps between them)
  * and [movingMs]; its closing by hand ([LoopClosing], rule 21): the [line] back (null when it ends at its start, or
- * the replay failed), whether that goes to the run's start ([toRunStart]), how many loops it closes ([closingLoops])
+ * the replay failed), whether that goes to the run's start ([toRunStart]), what it adds to the loop count ([closingLoops])
  * and how much land it adds beyond the run's own claim ([addedM2]).
  */
 internal class RunFacts(
@@ -148,7 +148,7 @@ internal class RunFacts(
     val imported: Boolean,
     /** Where the server fetched it from, null for an upload. */
     val source: String?,
-    /** The loops the run closed itself, as stored with it. */
+    /** The count of the loops the run closed itself, as stored with it. */
     val loops: Int,
     val distanceM: Double,
     val movingMs: Long,
@@ -197,7 +197,7 @@ internal fun runFactsOf(
         pausedMs = pausedMs,
         line = line,
         toRunStart = line?.let { LoopClosing.toRunStart(points, segmentStarts, it) } ?: true,
-        closingLoops = closing?.closingLoops?.size ?: 0,
+        closingLoops = closing?.closingLoopCount ?: 0,
         addedM2 = added,
     )
 }

@@ -15,6 +15,7 @@ import de.gebites.core.TrackPoint
 import de.gebites.core.api.ClaimDto
 import de.gebites.core.geo.Geo
 import de.gebites.core.geo.GeoCodec
+import de.gebites.core.loop.LoopCount
 import de.gebites.core.loop.LoopDetector
 import de.gebites.core.territory.ClaimEffect
 import de.gebites.core.territory.World
@@ -283,7 +284,7 @@ class RunSessionController(
                         // The live detection had failed: the loops are found again, as for an import (guarded)
                         showImported(result.run, SummaryKind.Recorded)
                     } else {
-                        showSummary(result.run, result.loops.size, result.claim, SummaryKind.Recorded)
+                        showSummary(result.run, LoopCount.of(result.loops), result.claim, SummaryKind.Recorded)
                     }
                 }
 
@@ -324,7 +325,7 @@ class RunSessionController(
             withContext(Dispatchers.Default) {
                 guarded<Pair<Int?, MultiPolygon>>("Loops of run ${run.id}", null to Geo.EMPTY) {
                     val loops = LoopDetector.detect(run.points, run.segmentStarts)
-                    loops.size to (cache.cachedClaim(run.id) ?: LoopDetector.claimGeometry(loops))
+                    LoopCount.of(loops) to (cache.cachedClaim(run.id) ?: LoopDetector.claimGeometry(loops))
                 }
             }
         showSummary(run, loops, claim, kind)
@@ -390,7 +391,7 @@ private fun SummaryDraft.toSummary(
         runId = run.id,
         distanceM = run.distanceM,
         durationMs = run.movingMs,
-        loops = (result?.loops ?: loops ?: 0) + close.loops,
+        loops = (result?.let { cache.syncedLoops(it.loops, run) } ?: loops ?: 0) + close.loops,
         loopsUnknown = result == null && loops == null,
         facts = facts,
         track = run.points,

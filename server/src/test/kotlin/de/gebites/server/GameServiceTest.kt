@@ -279,6 +279,22 @@ class GameServiceTest {
     }
 
     @Test
+    fun aSmallLoopClaimsButIsNotCounted() {
+        val s = service()
+        val a = assertNotNull(s.authenticate(s.join("Ann", 0).token))
+        // Once around a 60 m block on the way round a 400 m square
+        val small = listOf(150.0 to 0.0, 150.0 to -60.0, 210.0 to -60.0, 210.0 to 0.0, 150.0 to 0.0)
+        val square = listOf(400.0 to 0.0, 400.0 to 400.0, 0.0 to 400.0, 0.0 to 0.0)
+        val run = upload(trackM(listOf(0.0 to 0.0) + small + square))
+        val result = s.upload(a, run)
+        assertEquals(1, result.loops)
+        assertEquals(163_600.0, result.claimM2, 2_000.0)
+        // Asked again: from the stored run
+        assertEquals(1, s.upload(a, run).loops)
+        assertEquals(1, s.runView(a, run.id).body?.loops)
+    }
+
+    @Test
     fun upload() {
         val s = service()
         val a = assertNotNull(s.authenticate(s.join("Ann", 0).token))
