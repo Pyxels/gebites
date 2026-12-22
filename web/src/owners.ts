@@ -1,7 +1,7 @@
 // Who is who, as app/src/main/kotlin/de/gebites/app/ui/Owners.kt: the own player shows as "You", an id nobody knows
-// as "?" in the last palette colour.
+// as "?" in slate.
 import { initialOf } from "./format";
-import { PLAYER_COLORS, playerColor, type PlayerColor } from "./palette";
+import { playerColor, UNKNOWN_COLOR_INDEX, type PlayerColor } from "./palette";
 import type { PlayerDto } from "./types";
 
 export interface Owner {
@@ -48,8 +48,8 @@ export class Owners {
     }
     const p = this.byId.get(id);
     if (!p) {
-      const last = PLAYER_COLORS.length - 1;
-      return { id, name: UNKNOWN_NAME, colorIndex: last, isMe: false, color: playerColor(last) };
+      const colorIndex = UNKNOWN_COLOR_INDEX;
+      return { id, name: UNKNOWN_NAME, colorIndex, isMe: false, color: playerColor(colorIndex) };
     }
     return { id, name: p.name, colorIndex: p.colorIndex, isMe: false, color: playerColor(p.colorIndex) };
   }

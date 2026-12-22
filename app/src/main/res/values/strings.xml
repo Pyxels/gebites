@@ -195,6 +195,8 @@
         <item>Violet</item>
         <item>Cyan</item>
         <item>Slate</item>
+        <item>Brown</item>
+        <item>Orchid</item>
     </string-array>
     <string name="invite_code">Invite code</string>
     <string name="join">Join</string>

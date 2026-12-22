@@ -2,6 +2,7 @@ import { useContext, useEffect, useState } from "preact/hooks";
 import { api, ApiError } from "../api";
 import { ColorChips, Icon, Screen } from "../components";
 import { useEscape } from "../keys";
+import { PLAYER_COLORS, playerColor } from "../palette";
 import { forgetPush, forgetPushOnServer, restorePushOnServer, type Push } from "../push";
 import { clearAccount, savePlayer } from "../storage";
 import type { DeviceDto, PlayerDto } from "../types";
@@ -80,9 +81,9 @@ export function Settings({
   }, [section, sectionReady, scrolled]);
 
   // Who uses which colour, by name (me left out), for the initials on the chips
-  const usedBy: string[][] = Array.from({ length: 8 }, () => []);
+  const usedBy: string[][] = PLAYER_COLORS.map(() => []);
   for (const p of world.view?.players ?? []) {
-    if (p.id !== me.id) usedBy[((p.colorIndex % 8) + 8) % 8]!.push(p.name);
+    if (p.id !== me.id) usedBy[playerColor(p.colorIndex).index]!.push(p.name);
   }
 
   const change = async (index: number) => {

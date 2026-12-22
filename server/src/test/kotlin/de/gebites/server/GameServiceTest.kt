@@ -1,5 +1,6 @@
 package de.gebites.server
 
+import de.gebites.core.PlayerPalette
 import de.gebites.core.TrackPoint
 import de.gebites.core.api.ApiLimits
 import de.gebites.core.api.RegisterRequest
@@ -66,7 +67,7 @@ class GameServiceTest {
         assertApi(409, "name_taken") { s.join("  ANN ", 1) }
         assertApi(400, "bad_name") { s.join("   ", 1) }
         assertApi(400, "bad_name") { s.join("a".repeat(17), 1) }
-        assertApi(400, "bad_color") { s.join("Bob", 8) }
+        assertApi(400, "bad_color") { s.join("Bob", PlayerPalette.size) }
         assertApi(400, "bad_color") { s.join("Bob", -1) }
         val bob = s.join("Bob", 1)
         // Colours may repeat
@@ -78,9 +79,9 @@ class GameServiceTest {
     @Test
     fun noPlayerLimit() {
         val s = service()
-        val joined = (0 until 20).map { s.join("P$it", it % 8).player }
+        val joined = (0 until 20).map { s.join("P$it", it % PlayerPalette.size).player }
         assertEquals(joined, s.players())
-        assertEquals((0 until 20).map { it % 8 }, s.players().map { it.colorIndex })
+        assertEquals((0 until 20).map { it % PlayerPalette.size }, s.players().map { it.colorIndex })
     }
 
     @Test
@@ -103,7 +104,7 @@ class GameServiceTest {
         assertEquals(1, s.authenticate(annToken)?.colorIndex)
         // The same colour again is a no-op, from a stale row too
         assertEquals(changed, s.changeColor(ann, 1))
-        assertApi(400, "bad_color") { s.changeColor(ann, 8) }
+        assertApi(400, "bad_color") { s.changeColor(ann, PlayerPalette.size) }
         assertApi(400, "bad_color") { s.changeColor(ann, -1) }
         s.close()
         val again = service()

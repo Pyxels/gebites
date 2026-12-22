@@ -15,11 +15,14 @@ data class PlayerColor(
 )
 
 /**
- * The 8 player colours. They differ in lightness as well as hue, so they stay apart for colour blind players.
- * Badge text on base passes 4.5:1 (enforced by a test).
+ * The player colours. They differ in lightness as well as hue, so they stay apart for colour blind players.
+ * Badge text on base passes 4.5:1 (enforced by a test). Players store the index, so new colours go at the end.
  */
 object PlayerPalette {
     private const val WHITE = 0xFFFFFFFFL
+
+    /** The colour (slate) of a player nobody knows (yet). */
+    const val UNKNOWN_INDEX = 7
 
     val colors: List<PlayerColor> =
         listOf(
@@ -28,9 +31,11 @@ object PlayerPalette {
             PlayerColor(2, "teal", 0xFF0F766EL, 0xFF9FDCD0L, WHITE),
             PlayerColor(3, "rose", 0xFFBE185DL, 0xFFF9A8D4L, WHITE),
             PlayerColor(4, "lime", 0xFF84CC16L, 0xFFD9F99DL, 0xFF1A2E05L),
-            PlayerColor(5, "violet", 0xFF6D28D9L, 0xFFC4B5FDL, WHITE),
+            PlayerColor(5, "violet", 0xFF6D28D9L, 0xFFB794F6L, WHITE),
             PlayerColor(6, "cyan", 0xFF22D3EEL, 0xFFA5F3FCL, 0xFF083344L),
             PlayerColor(7, "slate", 0xFF334155L, 0xFFCBD5E1L, WHITE),
+            PlayerColor(8, "brown", 0xFF441A00L, 0xFFD6B08CL, WHITE),
+            PlayerColor(9, "orchid", 0xFFE879F9L, 0xFFF5C2FFL, 0xFF3B0764L),
         )
 
     operator fun get(index: Int): PlayerColor = colors[index]

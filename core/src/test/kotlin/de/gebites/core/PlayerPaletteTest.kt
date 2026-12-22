@@ -15,10 +15,11 @@ class PlayerPaletteTest {
 
     @Test
     fun colorsAreDistinctAndIndexed() {
-        assertEquals(8, PlayerPalette.size)
+        assertEquals(10, PlayerPalette.size)
         assertEquals(PlayerPalette.size, PlayerPalette.colors.distinctBy { it.base }.size)
         assertEquals(PlayerPalette.size, PlayerPalette.colors.distinctBy { it.pastel }.size)
         PlayerPalette.colors.forEachIndexed { i, c -> assertEquals(i, c.index) }
+        assertEquals("slate", PlayerPalette[PlayerPalette.UNKNOWN_INDEX].name)
     }
 
     @Test

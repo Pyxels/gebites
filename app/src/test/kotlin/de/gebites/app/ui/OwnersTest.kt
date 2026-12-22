@@ -16,7 +16,7 @@ class OwnersTest {
         val owners = Owners(listOf(ann, me), me)
         assertEquals(OwnerUi("a", "Ann", 1, false), owners.resolve("a"))
         assertEquals(OwnerUi("m", null, 2, true), owners.resolve("m"))
-        assertEquals(OwnerUi("x", "?", PlayerPalette.colors.lastIndex, false), owners.resolve("x"))
+        assertEquals(OwnerUi("x", "?", PlayerPalette.UNKNOWN_INDEX, false), owners.resolve("x"))
         assertEquals(setOf("a", "m"), owners.ids)
         assertEquals("m", owners.meId)
     }

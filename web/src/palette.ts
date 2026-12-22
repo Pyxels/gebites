@@ -20,12 +20,17 @@ export const PLAYER_COLORS: readonly PlayerColor[] = [
   { index: 2, name: "Teal", base: "#0F766E", pastel: "#9FDCD0", badgeText: WHITE },
   { index: 3, name: "Rose", base: "#BE185D", pastel: "#F9A8D4", badgeText: WHITE },
   { index: 4, name: "Lime", base: "#84CC16", pastel: "#D9F99D", badgeText: "#1A2E05" },
-  { index: 5, name: "Violet", base: "#6D28D9", pastel: "#C4B5FD", badgeText: WHITE },
+  { index: 5, name: "Violet", base: "#6D28D9", pastel: "#B794F6", badgeText: WHITE },
   { index: 6, name: "Cyan", base: "#22D3EE", pastel: "#A5F3FC", badgeText: "#083344" },
   { index: 7, name: "Slate", base: "#334155", pastel: "#CBD5E1", badgeText: WHITE },
+  { index: 8, name: "Brown", base: "#441A00", pastel: "#D6B08C", badgeText: WHITE },
+  { index: 9, name: "Orchid", base: "#E879F9", pastel: "#F5C2FF", badgeText: "#3B0764" },
 ];
 
-/** The colour of palette index [index]; any index wraps into the palette (an unknown player is the last colour). */
+/** The colour (slate) of a player nobody knows (yet). */
+export const UNKNOWN_COLOR_INDEX = 7;
+
+/** The colour of palette index [index]; any index wraps into the palette. */
 export function playerColor(index: number): PlayerColor {
   const n = PLAYER_COLORS.length;
   return PLAYER_COLORS[((index % n) + n) % n]!;
