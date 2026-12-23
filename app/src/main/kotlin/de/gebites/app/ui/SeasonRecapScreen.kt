@@ -434,7 +434,7 @@ private fun recapStrings() =
 private val BONUS_BAR = Color(0xFF4ADE80)
 
 /** Above this font scale the tiles stack, so their numbers and labels keep their room. */
-private const val STACK_TILES_FONT_SCALE = 1.4f
+internal const val STACK_TILES_FONT_SCALE = 1.4f
 
 /**
  * My runs that claimed land and my land at month end, side by side in equal heights; under each other with large

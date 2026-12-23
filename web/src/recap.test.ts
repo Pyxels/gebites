@@ -3,7 +3,7 @@ import { ordinal } from "./format";
 import {
   agingLine,
   agingShowable,
-  awardLine,
+  awardAmountText,
   awardWinners,
   didNotScore,
   existed,
@@ -14,7 +14,8 @@ import {
   agingChip,
   monthStartChips,
   monthStartText,
-  myBestAwardLine,
+  myAwardDetail,
+  myBestAward,
   podiumColumns,
   provisionalNote,
   provisionalPill,
@@ -204,19 +205,34 @@ describe("the recap's parts", () => {
   );
 
   it("says what won an award", () => {
-    const line = (kind: string, value: number, more = {}) =>
-      awardLine({ kind, value, winners: [["b"]], ...more }, null, DEC, BERLIN);
-    expect(line("bite", 12_080_000, { atMs: DEC - 48 * HOUR })).toBe("1,208 ha · Nov 29");
-    expect(line("bite", 40_000)).toBe("4.00 ha each");
-    expect(line("thief", 3_400_000)).toBe("340 ha taken");
-    const thief = { kind: "thief", value: 3_400_000, winners: [["b"]] };
-    expect(awardLine(thief, owners.resolve("c"), DEC)).toBe("340 ha · most from Cleo");
-    expect(awardLine(thief, owners.resolve("me"), DEC)).toBe("340 ha · most from you");
-    expect(line("explorer", 8_900_000)).toBe("890 ha of new land");
-    expect(line("gardener", 4_100_000)).toBe("410 ha kept fresh");
-    expect(line("landmarks", 41)).toBe("41 landmark days");
-    expect(line("landmarks", 1)).toBe("1 landmark day");
-    expect(line("team", 2_200_000)).toBe("220 ha together");
+    expect(awardAmountText("bite", 12_080_000)).toBe("1,208 ha");
+    expect(awardAmountText("landmarks", 41)).toBe("41 days");
+    expect(awardAmountText("landmarks", 1)).toBe("1 day");
+  });
+
+  it("says under my award whom I won it with, else what it counts", () => {
+    const detail = (kind: string, winners: string[][], more = {}, from: string | null = null) =>
+      myAwardDetail(
+        { kind, value: 1, winners, ...more },
+        awardWinners(winners, owners),
+        from ? owners.resolve(from) : null,
+        DEC,
+        BERLIN,
+      );
+    expect(detail("bite", [["me"]], { atMs: DEC - 48 * HOUR })).toBe("Nov 29");
+    expect(detail("bite", [["b"], ["me"]])).toBe("shared with Bob");
+    expect(detail("thief", [["me"]], {}, "c")).toBe("most from Cleo");
+    expect(detail("thief", [["me"], ["c"], ["b"]])).toBe("shared with Bob and Cleo");
+    expect(detail("explorer", [["me"]])).toBe("new land");
+    expect(detail("gardener", [["me"]])).toBe("kept fresh");
+    expect(detail("landmarks", [["me"]])).toBe("holding landmarks");
+    expect(detail("team", [["b", "me"]])).toBe("with Bob");
+    expect(
+      detail("team", [
+        ["b", "c"],
+        ["c", "me"],
+      ]),
+    ).toBe("with Cleo · shared with Bob & Cleo");
   });
 
   it("names the winners with me first", () => {
@@ -226,11 +242,25 @@ describe("the recap's parts", () => {
 
   it("tells my best place, not in an award it does not know", () => {
     const place = { kind: "thief", rank: 2, gap: 400_000, winners: [["b"]] };
-    expect(myBestAwardLine(place, owners)).toBe("You: 2nd Land thief · 40.0 ha behind Bob");
-    expect(myBestAwardLine({ ...place, kind: "landmarks", gap: 1 }, owners)).toBe(
-      "You: 2nd Landmark keeper · 1 day behind Bob",
-    );
-    expect(myBestAwardLine({ ...place, kind: "swimmer" }, owners)).toBeNull();
+    const awards = [
+      { kind: "thief", value: 3_404_000, winners: [["b"]] },
+      { kind: "landmarks", value: 4, winners: [["b"]] },
+    ];
+    // 340.4 ha shows as 340, so mine is 300, not 300.4
+    expect(myBestAward(place, awards, owners)).toMatchObject({
+      title: "2nd Land thief",
+      behind: "40.0 ha behind Bob",
+      best: "340 ha",
+      mine: "300 ha",
+      share: 300 / 340,
+    });
+    expect(myBestAward({ ...place, kind: "landmarks", gap: 1 }, awards, owners)).toMatchObject({
+      behind: "1 day behind Bob",
+      best: "4 days",
+      mine: "3 days",
+    });
+    expect(myBestAward({ ...place, kind: "swimmer" }, awards, owners)).toBeNull();
+    expect(myBestAward({ ...place, kind: "explorer" }, awards, owners)).toBeNull();
   });
 
   it("shows the land that ages only when the server sends its shape", () => {

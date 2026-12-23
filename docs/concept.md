@@ -478,16 +478,22 @@ with its own leaderboard.
   standings rank them, each step as high as its rank; first always in the
   middle with a crown in ink and a larger badge; my badge there without the
   word, as my name under it says it; fewer when fewer scored).
-  Then "Awards" (rules 42 to 44) with an (i) that opens "How it works" at
-  the awards: one row each, in the order of rule 42, with an icon, the
-  award, the winner's badge and name ("You" for mine; both players of a
-  Dream team, every winner of a tie) and one line of what won it:
-  "1,208 ha · Dec 10", "340 ha · most from Bob", "890 ha of new land",
-  "410 ha kept fresh", "41 landmark days", "220 ha together". My awards
-  stand out in my color. If I won none, one line below tells my best place
-  ("You: 2nd Land thief · 40.0 ha behind Bob"; of equal places the first in the
-  list; left out when I reached no award's minimum). Without any award the
-  section is left out. A player who did not score sees the awards too.
+  Then the awards (rules 42 to 44), mine first: on my color, "You won 2
+  awards" with an (i) that opens "How it works" at them, and a white card for
+  each, two in a row (a single or odd last one, and all with large fonts, in
+  the full width): its medal (an icon on the winners' colors, split when
+  shared, with a ring and ribbons), what won it in large ("340 ha",
+  "41 days"), its name, and with whom ("with Lena", "shared with Bob") or
+  what for ("Dec 10", "most from Bob", "new land", "kept fresh", "holding
+  landmarks"). If I won none, "Your best place" stands there instead:
+  "2nd Land thief", "40.0 ha behind Bob", and a bar each for the winner's
+  value and mine (of equal places the first in the order of rule 42).
+  Below, "Who won the rest" ("Who won" under my best place) has a row for
+  each award of others, in the order of rule 42: its medal without ribbons,
+  its name, who won it (both players of a Dream team, every winner of a tie)
+  and the value. A player who reached no award's minimum sees only this list,
+  as "Awards" with the (i). Without any award the section is left out. A
+  player who did not score sees the awards too.
   If I scored: "Where your 22,562 came from", a bar split into land (in my
   color), landmarks, the group and the steal bonus with the same parts as
   chips ("Land 21,976", "+475 landmarks", "+111 steal", what aging cost in

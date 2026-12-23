@@ -107,6 +107,22 @@ class SeasonRecapTest {
     }
 
     @Test
+    fun myBestPlaceTellsTheWinnersValueAndMine() {
+        // Bob claims far more than I do; both on land of our own
+        val bobs = claimOf(1, squareLoop(lat0 = 50.2, sideM = 400.0), playerId = "bob", acceptedAtMs = nov.startMs)
+        val state = state(listOf(bobs, claimOf(2, playerId = "me", acceptedAtMs = nov.startMs + DAY)))
+        val recap = assertNotNull(seasonRecapUi(state, nov, owners, nov.finalAtMs))
+        val best = assertNotNull(recap.myBestAward)
+        assertEquals(AwardKind.BITE, best.kind)
+        assertEquals(2, best.rank)
+        assertTrue(best.me.isMe)
+        // As shown: theirs, mine and the gap add up
+        assertEquals(formatHa(recap.awards.first().value), formatHa(best.best))
+        assertEquals(formatHa(state.effects.getValue(2).claimM2), formatHa(best.mine))
+        assertEquals(best.best, best.mine + best.gap, 0.01)
+    }
+
+    @Test
     fun theRecapOpensByItselfOnceLastMonthIsFinalUnlessSeen() {
         assertNull(autoRecapSeason(nov.finalAtMs - 1, null))
         assertEquals(nov, autoRecapSeason(nov.finalAtMs, null))

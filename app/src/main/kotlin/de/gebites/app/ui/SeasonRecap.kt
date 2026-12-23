@@ -18,6 +18,7 @@ import de.gebites.core.story.agingLand
 import de.gebites.core.story.boundsOf
 import de.gebites.core.story.monthStart
 import de.gebites.core.story.seasonRecap
+import de.gebites.core.story.shownCentiHa
 import de.gebites.core.territory.OwnerSet
 import de.gebites.core.territory.TimelineEntry
 import kotlinx.coroutines.CoroutineScope
@@ -51,14 +52,21 @@ data class AwardUi(
     val from: OwnerUi? = null,
 )
 
-/** My best place in an award when I won none (core's [AwardPlace]): [gap] behind the [winners]. */
+/**
+ * My best place in an award when I won none (core's [AwardPlace]): [gap] behind the [winners], who have [best] and I
+ * ([me]) [mine], both as shown, so the three numbers add up.
+ */
 @Immutable
 data class AwardPlaceUi(
     val kind: AwardKind,
     val rank: Int,
     val gap: Double,
     val winners: List<List<OwnerUi>>,
-)
+    val best: Double,
+    val me: OwnerUi,
+) {
+    val mine: Double get() = (best - gap).coerceAtLeast(0.0)
+}
 
 /**
  * A final season looked back on (core's [seasonRecap]): the [podium] (up to three that scored), [mine] (null when I
@@ -298,6 +306,8 @@ fun monthAgeDays(nowMs: Long): Int = Math.floorDiv(nowMs - Season.of(nowMs).star
 
 private const val DAY_MS = 24 * 60 * 60 * 1000L
 
+private const val M2_PER_CENTI_HA = 100.0
+
 /** The recap of [season] for me ([Owners.meId]) as of [nowMs]; null while it is not final or without an account. */
 fun seasonRecapUi(
     state: ClaimState,
@@ -320,7 +330,21 @@ fun seasonRecapUi(
                 AwardUi(it.kind, it.value, winnersUi(it.winners, owners), it.atMs, it.from?.let(owners::resolve))
             },
         myBestAward =
-            recap.awards.myBest?.let { AwardPlaceUi(it.kind, it.rank, it.gap, winnersUi(it.winners, owners)) },
+            recap.awards.myBest?.let { place ->
+                val value =
+                    recap.awards.awards
+                        .first { it.kind == place.kind }
+                        .value
+                val best = if (place.kind == AwardKind.LANDMARKS) value else shownCentiHa(value) * M2_PER_CENTI_HA
+                AwardPlaceUi(
+                    place.kind,
+                    place.rank,
+                    place.gap,
+                    winnersUi(place.winners, owners),
+                    best,
+                    owners.resolve(me),
+                )
+            },
     )
 }
 

@@ -76,7 +76,7 @@ data class SeasonAwards(
  * [m2] as the apps show it, in hundredths of a hectare: two decimals below 10 ha, one below 100 ha, else whole
  * hectares. Awards compare this, so players whose values read the same share one.
  */
-internal fun shownCentiHa(m2: Double): Long {
+fun shownCentiHa(m2: Double): Long {
     val ha = m2 / M2_PER_HA
     return when {
         ha < 10 -> (ha * CENTI).roundToLong()

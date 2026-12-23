@@ -235,22 +235,44 @@ export const AWARDS: Record<string, { title: string; help: string }> = {
   team: { title: "Dream team", help: "The two players with the most land run together." },
 };
 
-/** What won [award]: "1,208 ha · Dec 10", "340 ha · most from Bob", "41 landmark days"; [from] names the player. */
-export function awardLine(award: AwardDto, from: Owner | null, nowMs: number, timeZone?: string): string {
-  const ha = `${formatHa(award.value)} ha`;
+/** [value] of an award of [kind] with its unit: "1,208" "ha", or "41" "days" for the landmark keeper. */
+export function awardAmount(kind: string, value: number): { value: string; unit: string } {
+  if (kind === "landmarks") return { value: String(value), unit: value === 1 ? "day" : "days" };
+  return { value: formatHa(value), unit: "ha" };
+}
+
+/** [awardAmount] as one text: "340 ha", "1 day". */
+export function awardAmountText(kind: string, value: number): string {
+  const a = awardAmount(kind, value);
+  return `${a.value} ${a.unit}`;
+}
+
+/**
+ * The line under an award of mine: whom I won it with or share it with ("with Lena", "shared with Bob and Cleo"), else
+ * what it counts: "Nov 9", "most from Lena" ([from]), "new land". [winners] as [awardWinners] gives them, me first.
+ */
+export function myAwardDetail(
+  award: AwardDto,
+  winners: Owner[][],
+  from: Owner | null,
+  nowMs: number,
+  timeZone?: string,
+): string {
+  const partner = winners[0]?.filter((o) => !o.isMe) ?? [];
+  const parts = partner.length ? [`with ${joinNames(partner.map((o) => o.name))}`] : [];
+  if (winners.length > 1) parts.push(`shared with ${winnerNames(winners.slice(1))}`);
+  if (parts.length) return parts.join(" · ");
   switch (award.kind) {
     case "bite":
-      return award.atMs == null ? `${ha} each` : `${ha} · ${formatShortDay(award.atMs, nowMs, timeZone)}`;
+      return award.atMs == null ? "in one claim" : formatShortDay(award.atMs, nowMs, timeZone);
     case "thief":
-      return from ? `${ha} · most from ${from.isMe ? "you" : from.name}` : `${ha} taken`;
+      return from ? `most from ${from.name}` : "taken from others";
     case "explorer":
-      return `${ha} of new land`;
+      return "new land";
     case "gardener":
-      return `${ha} kept fresh`;
-    case "landmarks":
-      return award.value === 1 ? "1 landmark day" : `${award.value} landmark days`;
+      return "kept fresh";
     default:
-      return `${ha} together`;
+      return "holding landmarks";
   }
 }
 
@@ -269,13 +291,45 @@ export function winnerNames(winners: Owner[][]): string {
   return joinNames(winners.map((w) => w.map((o) => o.name).join(" & ")));
 }
 
-/** My best place when I won no award: "You: 2nd Land thief · 40.0 ha behind Bob"; null for an award not known here. */
-export function myBestAwardLine(place: AwardPlaceDto, owners: Owners): string | null {
-  const award = AWARDS[place.kind];
-  if (!award) return null;
-  const days = place.gap === 1 ? "1 day" : `${place.gap} days`;
-  const gap = place.kind === "landmarks" ? days : `${formatHa(place.gap)} ha`;
-  return `You: ${ordinal(place.rank)} ${award.title} · ${gap} behind ${winnerNames(awardWinners(place.winners, owners))}`;
+/** My best place when I won no award, as [myBestAward] says it. */
+export interface BestAward {
+  kind: string;
+  /** "2nd Land thief" */
+  title: string;
+  /** "40.0 ha behind Bob" */
+  behind: string;
+  winners: Owner[][];
+  /** The winners' value and mine, each "340 ha", and my bar's share of theirs (0 to 1). */
+  best: string;
+  mine: string;
+  share: number;
+}
+
+/**
+ * My best place [place] next to the award of its kind in [awards]; null without that award or for one not known here.
+ * Mine is what the winners' value as shown leaves after the gap, so the three numbers add up.
+ */
+export function myBestAward(place: AwardPlaceDto, awards: AwardDto[], owners: Owners): BestAward | null {
+  const known = AWARDS[place.kind];
+  const award = awards.find((a) => a.kind === place.kind);
+  if (!known || !award) return null;
+  const best = place.kind === "landmarks" ? award.value : shownM2(award.value);
+  const mine = Math.max(0, best - place.gap);
+  const winners = awardWinners(place.winners, owners);
+  return {
+    kind: place.kind,
+    title: `${ordinal(place.rank)} ${known.title}`,
+    behind: `${awardAmountText(place.kind, place.gap)} behind ${winnerNames(winners)}`,
+    winners,
+    best: awardAmountText(place.kind, best),
+    mine: awardAmountText(place.kind, mine),
+    share: best > 0 ? mine / best : 0,
+  };
+}
+
+/** [m2] as its hectares show ([formatHa]). */
+function shownM2(m2: number): number {
+  return Math.round(Number(formatHa(m2).replaceAll(",", "")) * 10_000);
 }
 
 /**
