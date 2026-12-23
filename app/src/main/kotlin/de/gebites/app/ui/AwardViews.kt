@@ -6,6 +6,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
@@ -51,6 +52,9 @@ import de.gebites.core.story.AwardKind
 private val AwardsCardShape = RoundedCornerShape(20.dp)
 
 private val MyAwardShape = RoundedCornerShape(16.dp)
+
+/** Below this width of my awards (a 320 dp screen) "1,208 ha" in half of it needs a smaller number. */
+private val NARROW_AWARDS = 300.dp
 
 /** The most colours a medal is split into; the names beside it say all its winners. */
 private const val MAX_MEDAL_COLORS = 3
@@ -184,29 +188,48 @@ private fun MyAwards(
     nowMs: Long,
 ) {
     val perRow = if (LocalDensity.current.fontScale > STACK_TILES_FONT_SCALE) 1 else 2
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        awards.chunked(perRow).forEach { row ->
-            if (row.size == 1) {
-                Row(
-                    Modifier.myAwardCard(),
-                    horizontalArrangement = Arrangement.spacedBy(16.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    WonMedal(row[0])
-                    MyAwardText(row[0], nowMs, Modifier.weight(1f))
-                }
-            } else {
-                Row(Modifier.height(IntrinsicSize.Max), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    row.forEach { award ->
-                        Column(
-                            Modifier.weight(1f).fillMaxHeight().myAwardCard(),
-                            verticalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            WonMedal(award)
-                            MyAwardText(award, nowMs)
-                        }
-                    }
-                }
+    BoxWithConstraints {
+        val narrow = maxWidth < NARROW_AWARDS
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            awards.chunked(perRow).forEach { row ->
+                if (row.size == 1) MyAwardWide(row[0], nowMs, narrow) else MyAwardPair(row, nowMs, narrow)
+            }
+        }
+    }
+}
+
+/** An award of mine in the full width, its medal beside the text. */
+@Composable
+private fun MyAwardWide(
+    award: AwardUi,
+    nowMs: Long,
+    narrow: Boolean,
+) {
+    Row(
+        Modifier.myAwardCard(),
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        WonMedal(award)
+        MyAwardText(award, nowMs, narrow, Modifier.weight(1f))
+    }
+}
+
+/** Two awards of mine side by side in equal heights, each medal above its text. */
+@Composable
+private fun MyAwardPair(
+    awards: List<AwardUi>,
+    nowMs: Long,
+    narrow: Boolean,
+) {
+    Row(Modifier.height(IntrinsicSize.Max), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        awards.forEach { award ->
+            Column(
+                Modifier.weight(1f).fillMaxHeight().myAwardCard(),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                WonMedal(award)
+                MyAwardText(award, nowMs, narrow)
             }
         }
     }
@@ -220,11 +243,12 @@ private fun Modifier.myAwardCard(): Modifier =
         .padding(14.dp)
         .semantics(mergeDescendants = true) {}
 
-/** What won me [award] in large, its name, and with whom or what for. */
+/** What won me [award] in large (less so on a [narrow] screen), its name, and with whom or what for. */
 @Composable
 private fun MyAwardText(
     award: AwardUi,
     nowMs: Long,
+    narrow: Boolean,
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalGebitesColors.current
@@ -232,9 +256,11 @@ private fun MyAwardText(
         Text(
             buildAnnotatedString {
                 append(awardNumber(award.kind, award.value))
-                withStyle(SpanStyle(fontSize = 17.sp)) { append(" " + awardUnit(award.kind, award.value)) }
+                withStyle(SpanStyle(fontSize = if (narrow) 14.sp else 17.sp)) {
+                    append(" " + awardUnit(award.kind, award.value))
+                }
             },
-            style = boardText(30.sp, FontWeight.W900),
+            style = boardText(if (narrow) 24.sp else 30.sp, FontWeight.W900),
             color = colors.ink,
         )
         Text(stringResource(award.kind.title), style = boardText(15.sp, FontWeight.W900), color = colors.ink)
@@ -313,6 +339,9 @@ private fun AwardRow(award: AwardUi) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Medal(award.kind, award.winners)
+        val value = awardAmount(award.kind, award.value)
+        // With large fonts the value goes under the names, which then keep the width
+        val stacked = LocalDensity.current.fontScale > STACK_TILES_FONT_SCALE
         Column(Modifier.weight(1f)) {
             Text(
                 stringResource(award.kind.title),
@@ -320,8 +349,9 @@ private fun AwardRow(award: AwardUi) {
                 color = colors.inkSecondary,
             )
             Text(winnerNames(award.winners), style = boardText(15.sp, FontWeight.W900), color = colors.ink)
+            if (stacked) Text(value, style = boardText(15.sp, FontWeight.W800), color = colors.ink)
         }
-        Text(awardAmount(award.kind, award.value), style = boardText(15.sp, FontWeight.W900), color = colors.ink)
+        if (!stacked) Text(value, style = boardText(15.sp, FontWeight.W900), color = colors.ink)
     }
 }
 
@@ -433,12 +463,10 @@ private fun myAwardDetail(
     award: AwardUi,
     nowMs: Long,
 ): String {
-    // Me first, as the winners are sorted
-    val partner = award.winners.first().filterNot { it.isMe }
-    val others = award.winners.drop(1)
+    val (partners, others) = awardCompany(award.winners)
     val parts =
         listOfNotNull(
-            partner.takeIf { it.isNotEmpty() }?.let { stringResource(R.string.award_with, ownerNames(it)) },
+            partners.takeIf { it.isNotEmpty() }?.let { stringResource(R.string.award_with, ownerNames(it)) },
             others.takeIf { it.isNotEmpty() }?.let { stringResource(R.string.award_shared, winnerNames(it)) },
         )
     if (parts.isNotEmpty()) return parts.joinToString(" · ")

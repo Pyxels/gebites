@@ -53,8 +53,8 @@ data class AwardUi(
 )
 
 /**
- * My best place in an award when I won none (core's [AwardPlace]): [gap] behind the [winners], who have [best] and I
- * ([me]) [mine], both as shown, so the three numbers add up.
+ * My best place in an award when I won none (core's [AwardPlace]): [gap] behind the [winners], who have [best]. I
+ * ([me]) have [mine]: what [best] as shown leaves after the gap, so the three numbers add up.
  */
 @Immutable
 data class AwardPlaceUi(
@@ -63,9 +63,36 @@ data class AwardPlaceUi(
     val gap: Double,
     val winners: List<List<OwnerUi>>,
     val best: Double,
+    val mine: Double,
     val me: OwnerUi,
-) {
-    val mine: Double get() = (best - gap).coerceAtLeast(0.0)
+)
+
+/** [place] of the player [me] as shown, in the award its winners won with [best]. */
+internal fun awardPlaceUi(
+    place: AwardPlace,
+    best: Double,
+    owners: Owners,
+    me: String,
+): AwardPlaceUi {
+    val shown = if (place.kind == AwardKind.LANDMARKS) best else shownCentiHa(best) * M2_PER_CENTI_HA
+    return AwardPlaceUi(
+        place.kind,
+        place.rank,
+        place.gap,
+        winnersUi(place.winners, owners),
+        best,
+        (shown - place.gap).coerceAtLeast(0.0),
+        owners.resolve(me),
+    )
+}
+
+/**
+ * With whom I won an award of [winners]: my partners, one from each winning pair of mine, and the others it is tied
+ * with.
+ */
+internal fun awardCompany(winners: List<List<OwnerUi>>): Pair<List<OwnerUi>, List<List<OwnerUi>>> {
+    val (mine, others) = winners.partition { w -> w.any { it.isMe } }
+    return mine.flatten().filterNot { it.isMe } to others
 }
 
 /**
@@ -331,19 +358,8 @@ fun seasonRecapUi(
             },
         myBestAward =
             recap.awards.myBest?.let { place ->
-                val value =
-                    recap.awards.awards
-                        .first { it.kind == place.kind }
-                        .value
-                val best = if (place.kind == AwardKind.LANDMARKS) value else shownCentiHa(value) * M2_PER_CENTI_HA
-                AwardPlaceUi(
-                    place.kind,
-                    place.rank,
-                    place.gap,
-                    winnersUi(place.winners, owners),
-                    best,
-                    owners.resolve(me),
-                )
+                val award = recap.awards.awards.first { it.kind == place.kind }
+                awardPlaceUi(place, award.value, owners, me)
             },
     )
 }

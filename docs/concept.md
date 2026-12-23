@@ -491,7 +491,7 @@ with its own leaderboard.
   Below, "Who won the rest" ("Who won" under my best place) has a row for
   each award of others, in the order of rule 42: its medal without ribbons,
   its name, who won it (both players of a Dream team, every winner of a tie)
-  and the value. A player who reached no award's minimum sees only this list,
+  and the value (under the names with large fonts). A player who reached no award's minimum sees only this list,
   as "Awards" with the (i). Without any award the section is left out. A
   player who did not score sees the awards too.
   If I scored: "Where your 22,562 came from", a bar split into land (in my

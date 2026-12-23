@@ -237,7 +237,7 @@ function Medal({ kind, winners, won = false }: { kind: string; winners: Owner[][
       <span
         class="medal-disc"
         style={{
-          background: `linear-gradient(135deg, ${stops.join(", ")})`,
+          backgroundImage: `linear-gradient(135deg, ${stops.join(", ")})`,
           ...(won ? { borderColor: left } : {}),
         }}
       >
@@ -253,7 +253,7 @@ function Medal({ kind, winners, won = false }: { kind: string; winners: Owner[][
  */
 function Awards({ recap, owners, now, onHow }: { recap: RecapDto; owners: Owners; now: number; onHow: () => void }) {
   const awards = (recap.awards ?? [])
-    .filter((a) => AWARDS[a.kind])
+    .filter((a) => AWARDS[a.kind] && a.winners.length)
     .map((award) => ({ award, winners: awardWinners(award.winners, owners) }));
   if (!awards.length) return null;
   const mine = awards.filter((a) => a.winners.flat().some((o) => o.isMe));

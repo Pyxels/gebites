@@ -247,6 +247,12 @@ export function awardAmountText(kind: string, value: number): string {
   return `${a.value} ${a.unit}`;
 }
 
+/** With whom I won an award of [winners]: my [partners], one from each winning pair of mine, and the [others] it is tied with. */
+function awardCompany(winners: Owner[][]): { partners: Owner[]; others: Owner[][] } {
+  const mine = winners.filter((w) => w.some((o) => o.isMe));
+  return { partners: mine.flat().filter((o) => !o.isMe), others: winners.filter((w) => !mine.includes(w)) };
+}
+
 /**
  * The line under an award of mine: whom I won it with or share it with ("with Lena", "shared with Bob and Cleo"), else
  * what it counts: "Nov 9", "most from Lena" ([from]), "new land". [winners] as [awardWinners] gives them, me first.
@@ -258,9 +264,9 @@ export function myAwardDetail(
   nowMs: number,
   timeZone?: string,
 ): string {
-  const partner = winners[0]?.filter((o) => !o.isMe) ?? [];
-  const parts = partner.length ? [`with ${joinNames(partner.map((o) => o.name))}`] : [];
-  if (winners.length > 1) parts.push(`shared with ${winnerNames(winners.slice(1))}`);
+  const { partners, others } = awardCompany(winners);
+  const parts = partners.length ? [`with ${joinNames(partners.map((o) => o.name))}`] : [];
+  if (others.length) parts.push(`shared with ${winnerNames(others)}`);
   if (parts.length) return parts.join(" · ");
   switch (award.kind) {
     case "bite":
@@ -312,7 +318,7 @@ export interface BestAward {
 export function myBestAward(place: AwardPlaceDto, awards: AwardDto[], owners: Owners): BestAward | null {
   const known = AWARDS[place.kind];
   const award = awards.find((a) => a.kind === place.kind);
-  if (!known || !award) return null;
+  if (!known || !award || !place.winners.length) return null;
   const best = place.kind === "landmarks" ? award.value : shownM2(award.value);
   const mine = Math.max(0, best - place.gap);
   const winners = awardWinners(place.winners, owners);
@@ -321,7 +327,8 @@ export function myBestAward(place: AwardPlaceDto, awards: AwardDto[], owners: Ow
     title: `${ordinal(place.rank)} ${known.title}`,
     behind: `${awardAmountText(place.kind, place.gap)} behind ${winnerNames(winners)}`,
     winners,
-    best: awardAmountText(place.kind, best),
+    // As in the list below: a value rounded up to 100 ha reads "100.0 ha" there
+    best: awardAmountText(place.kind, award.value),
     mine: awardAmountText(place.kind, mine),
     share: best > 0 ? mine / best : 0,
   };

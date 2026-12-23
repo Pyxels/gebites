@@ -233,6 +233,13 @@ describe("the recap's parts", () => {
         ["c", "me"],
       ]),
     ).toBe("with Cleo · shared with Bob & Cleo");
+    // Both tied pairs are mine
+    expect(
+      detail("team", [
+        ["b", "me"],
+        ["c", "me"],
+      ]),
+    ).toBe("with Bob and Cleo");
   });
 
   it("names the winners with me first", () => {
@@ -259,6 +266,10 @@ describe("the recap's parts", () => {
       best: "4 days",
       mine: "3 days",
     });
+    // The winner's value reads as in the list, also where rounding reaches the next format
+    const near = [{ kind: "thief", value: 999_600, winners: [["b"]] }];
+    expect(myBestAward({ ...place, gap: 100_000 }, near, owners)).toMatchObject({ best: "100.0 ha", mine: "90.0 ha" });
+    expect(myBestAward({ ...place, winners: [] }, awards, owners)).toBeNull();
     expect(myBestAward({ ...place, kind: "swimmer" }, awards, owners)).toBeNull();
     expect(myBestAward({ ...place, kind: "explorer" }, awards, owners)).toBeNull();
   });

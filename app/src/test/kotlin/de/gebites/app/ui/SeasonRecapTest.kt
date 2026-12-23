@@ -9,7 +9,9 @@ import de.gebites.core.api.PlayerDto
 import de.gebites.core.score.Season
 import de.gebites.core.score.ShownBreakdown
 import de.gebites.core.story.AwardKind
+import de.gebites.core.story.AwardPlace
 import de.gebites.core.story.nextAgingStep
+import de.gebites.core.story.shownCentiHa
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
@@ -119,7 +121,37 @@ class SeasonRecapTest {
         // As shown: theirs, mine and the gap add up
         assertEquals(formatHa(recap.awards.first().value), formatHa(best.best))
         assertEquals(formatHa(state.effects.getValue(2).claimM2), formatHa(best.mine))
-        assertEquals(best.best, best.mine + best.gap, 0.01)
+        assertEquals(shownCentiHa(best.best) * 100.0, best.mine + best.gap, 0.01)
+    }
+
+    @Test
+    fun aBestPlaceCountsInTheUnitOfItsAward() {
+        fun place(
+            kind: AwardKind,
+            gap: Double,
+            best: Double,
+            winners: List<String> = listOf("bob"),
+        ) = awardPlaceUi(AwardPlace(kind, 2, gap, listOf(winners)), best, owners, "me")
+        val days = place(AwardKind.LANDMARKS, 1.0, 4.0)
+        assertEquals(4.0 to 3.0, days.best to days.mine)
+        val team = place(AwardKind.TEAM, 400_000.0, 3_404_000.0, listOf("cleo", "bob"))
+        assertEquals(listOf("bob", "cleo"), team.winners.single().map { it.id })
+        // 340.4 ha shows as 340, so mine is 300; theirs keeps its value, to read as in the list
+        assertEquals("300", formatHa(team.mine))
+        assertEquals(3_404_000.0, team.best)
+    }
+
+    @Test
+    fun myAwardNamesMyPartnersAndWhoSharesIt() {
+        val (me, bob, cleo) = listOf("me", "bob", "cleo").map(owners::resolve)
+        assertEquals(emptyList<OwnerUi>() to emptyList(), awardCompany(listOf(listOf(me))))
+        assertEquals(emptyList<OwnerUi>() to listOf(listOf(bob)), awardCompany(listOf(listOf(me), listOf(bob))))
+        assertEquals(
+            listOf(bob) to listOf(listOf(bob, cleo)),
+            awardCompany(listOf(listOf(me, bob), listOf(bob, cleo))),
+        )
+        // Both tied pairs are mine: nobody else shares it
+        assertEquals(listOf(bob, cleo) to emptyList(), awardCompany(listOf(listOf(me, bob), listOf(me, cleo))))
     }
 
     @Test
