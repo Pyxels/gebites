@@ -4,10 +4,14 @@ import de.gebites.core.RecordedRun
 import de.gebites.core.TrackPoint
 import de.gebites.core.api.UploadResult
 import de.gebites.core.api.toUpload
+import de.gebites.core.geo.Geo
+import de.gebites.core.geo.GeoCodec
 import de.gebites.core.imports.FetchOutcomes
 import de.gebites.core.imports.ImportOutcome
 import de.gebites.core.imports.Imports
 import de.gebites.core.imports.RunChecks
+import de.gebites.core.notify.ImportNotices
+import de.gebites.core.notify.OpenLoop
 
 /** What became of a fetched activity's track: see [FetchedImport.importFetched]. */
 sealed interface FetchResult {
@@ -33,7 +37,8 @@ sealed interface FetchResult {
 
 /**
  * A run a background check of player [playerId]'s [source] (`garmin`, `polar`) fetched by itself, for the pushes:
- * imported as [runId] with [claimM2] of land (null without), or skipped ([skipped], one of [FetchOutcomes.SKIPPED],
+ * imported as [runId] with [claimM2] of land (null without; [noLoop] when it closed no loop) and the loop it left open
+ * ([openLoop], null without one worth telling), or skipped ([skipped], one of [FetchOutcomes.SKIPPED],
  * with [kmh]) and importable by hand until [untilMs]. Activity [key] at the source; [distanceM] of the run.
  */
 data class FetchNotice(
@@ -43,6 +48,8 @@ data class FetchNotice(
     val distanceM: Double,
     val runId: String? = null,
     val claimM2: Double? = null,
+    val noLoop: Boolean = false,
+    val openLoop: OpenLoop? = null,
     val skipped: String? = null,
     val kmh: Int? = null,
     val untilMs: Long? = null,
@@ -84,6 +91,7 @@ fun fetchNotice(
             if (done.result.deleted) {
                 null
             } else {
+                val own = done.result.claim?.let { GeoCodec.fromCoords(it.coordinates) } ?: Geo.EMPTY
                 FetchNotice(
                     playerId,
                     source,
@@ -91,6 +99,8 @@ fun fetchNotice(
                     done.run.distanceM,
                     runId = done.result.runId,
                     claimM2 = done.result.claimM2.takeIf { it > 0 },
+                    noLoop = done.result.loops == 0,
+                    openLoop = ImportNotices.openLoop(done.run, own),
                 )
             }
         }

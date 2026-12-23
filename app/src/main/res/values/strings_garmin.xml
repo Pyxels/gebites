@@ -70,6 +70,20 @@
     <string name="garmin_imported_title">Garmin run imported</string>
     <string name="garmin_imported_text">%1$s km</string>
     <string name="garmin_imported_text_land">%1$s km · +%2$s ha</string>
+    <string name="garmin_imported_text_no_loop">%1$s km · no loop closed</string>
+    <!-- What the run took, after its distance and land -->
+    <string name="garmin_imported_taken">%1$s · %2$s ha from %3$s</string>
+    <!-- What the run changed, after the sentence before it -->
+    <string name="garmin_imported_rank">%1$s. You\'re now %2$s.</string>
+    <string name="garmin_imported_holds">%1$s. You now hold %2$s.</string>
+    <string name="garmin_imported_rank_holds">%1$s. You\'re now %2$s and hold %3$s.</string>
+    <plurals name="garmin_imported_landmarks">
+        <item quantity="one">%d landmark</item>
+        <item quantity="other">%d landmarks</item>
+    </plurals>
+    <string name="garmin_open_title">Close the loop of your Garmin run?</string>
+    <string name="garmin_open_text">%1$s. You ended %2$s from your start. Closing it adds %3$s ha.</string>
+    <string name="garmin_open_text_part">%1$s. You ended %2$s from where the last part began. Closing it adds %3$s ha.</string>
     <string name="garmin_skipped_title">Garmin run skipped</string>
     <string name="garmin_skipped_text">%1$s. You can still import it until %2$s.</string>
 </resources>

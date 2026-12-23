@@ -15,10 +15,12 @@ import de.gebites.core.imports.FetchOutcomes
 import de.gebites.core.imports.Imports
 import de.gebites.core.notify.AcceptedNotice
 import de.gebites.core.notify.FeedbackNotices
+import de.gebites.core.notify.ImportNotices
 import de.gebites.core.notify.JoinNotice
 import de.gebites.core.notify.JoinNotices
 import de.gebites.core.notify.LandmarkNotice
 import de.gebites.core.notify.LandmarkNotices
+import de.gebites.core.notify.OpenLoop
 import de.gebites.core.notify.SeasonNotice
 import de.gebites.core.notify.SeasonResult
 import de.gebites.core.notify.SharedNotice
@@ -54,6 +56,7 @@ import java.util.concurrent.Executors
 import java.util.concurrent.ScheduledExecutorService
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.math.roundToInt
 
 private val log = LoggerFactory.getLogger(PushService::class.java)
 
@@ -463,7 +466,9 @@ class PushService(
                 }
             }
             // Runs fetched by the server's checks (GarminNotifier): not to a device with the map on screen
-            if (!allOnScreen) news.forEach { notice -> fetchMessage(notice, now)?.let(offScreen) }
+            if (!allOnScreen) {
+                news.forEach { notice -> fetchMessage(notice, state, names, now)?.let(offScreen) }
+            }
             // Feedback reports of others to an admin (SyncEngine.notifyFeedback): to every device, nothing on the map
             // says it. The first pass as an admin starts at the server's start; one no longer an admin drops the set
             val reports = feedback?.takeIf { player.feedbackAdmin }?.notices(me, now, names)
@@ -729,18 +734,24 @@ class PushService(
         )
     }
 
-    /** "Polar run imported", or "Garmin run skipped" with why; null for a skip too old to import by hand now. */
+    /**
+     * "Polar run imported" with what the run did, "Close the loop of your Polar run?" for one that left its loop open,
+     * or "Garmin run skipped" with why; null for a skip too old to import by hand now.
+     */
     private fun fetchMessage(
         notice: FetchNotice,
+        state: ClaimState,
+        names: Map<String, String>,
         nowMs: Long,
     ): PushMessageDto? {
         val source = if (notice.source == Imports.SOURCE_POLAR) "Polar" else "Garmin"
         if (notice.skipped == null) {
             val runId = notice.runId ?: return null
-            val km = formatKm(notice.distanceM)
+            // Not once it is closed by hand already
+            val open = notice.openLoop?.takeIf { state.closingByRun[runId] == null }
             return PushMessageDto(
-                title = "$source run imported",
-                body = notice.claimM2?.let { "$km km · +${formatHa(it)} ha" } ?: "$km km",
+                title = if (open == null) "$source run imported" else "Close the loop of your $source run?",
+                body = importedText(notice, open, state, names, nowMs),
                 tag = "import-$runId",
                 open = PushOpenDto(PushScreens.RUN, runId = runId),
             )
@@ -759,6 +770,51 @@ class PushService(
             tag = "skipped-${notice.source}-${notice.key}",
             open = PushOpenDto(PushScreens.IMPORT),
         )
+    }
+
+    /**
+     * The words about an imported run, the phone's: its distance and land, then the loop it left [open]
+     * ("You ended 91 m from your start. Closing it adds 9.00 ha."), else what its claim changed
+     * ("· 5.00 ha from Bob. You're now 2nd and hold Westertoren.", see [ImportNotices.news]).
+     */
+    private fun importedText(
+        notice: FetchNotice,
+        open: OpenLoop?,
+        state: ClaimState,
+        names: Map<String, String>,
+        nowMs: Long,
+    ): String {
+        val km = "${formatKm(notice.distanceM)} km"
+        val run =
+            when {
+                notice.claimM2 != null -> "$km · +${formatHa(notice.claimM2)} ha"
+                notice.noLoop -> "$km · no loop closed"
+                else -> km
+            }
+        if (open != null) {
+            val to = if (open.toRunStart) "your start" else "where the last part began"
+            return "$run. You ended ${open.lineM.roundToInt()} m from $to. Closing it adds ${formatHa(
+                open.addedM2,
+            )} ha."
+        }
+        val claim = state.claims.lastOrNull { it.runId == notice.runId && !it.closing && state.counts(it) }
+        val news = claim?.let { ImportNotices.news(state, it.seq, notice.playerId, nowMs) } ?: return run
+        val taken = news.taken?.let { " · ${formatHa(it.m2)} ha from ${namesOf(listOf(it.playerId), names)}" }.orEmpty()
+        val holds =
+            when {
+                news.landmarkIds.isEmpty() -> null
+                news.landmarkIds.size > MAX_LANDMARK_NAMES -> "${news.landmarkIds.size} landmarks"
+                else -> namesOf(news.landmarkIds, game.landmarks().associate { it.id to it.name })
+            }
+        val rank = news.rank?.let(::formatOrdinal)
+        val now =
+            when {
+                rank != null && holds != null -> ". You're now $rank and hold $holds."
+                rank != null -> ". You're now $rank."
+                holds != null -> ". You now hold $holds."
+                else -> ""
+            }
+        return run + taken + now
     }
 
     /** A moment as the apps write it: "Dec 5, 18:30", with the year outside the year of [nowMs]; in [zone]. */
@@ -884,6 +940,22 @@ class PushService(
             }
 
         private const val M2_PER_HA = 10_000.0
+
+        /** More landmarks than this taken by one run are counted, not named. */
+        private const val MAX_LANDMARK_NAMES = 2
+
+        /** "1st", "2nd", "11th", as the apps show a rank. */
+        fun formatOrdinal(n: Int): String {
+            val suffix =
+                when {
+                    n % 100 in 11..13 -> "th"
+                    n % 10 == 1 -> "st"
+                    n % 10 == 2 -> "nd"
+                    n % 10 == 3 -> "rd"
+                    else -> "th"
+                }
+            return "$n$suffix"
+        }
 
         /** "Ann", "Ann and Bob", "Ann, Bob and Cat" of [ids]; an unknown one is "Someone". */
         fun namesOf(

@@ -1,6 +1,8 @@
 package de.gebites.server
 
 import de.gebites.core.GebitesJson
+import de.gebites.core.RecordedRun
+import de.gebites.core.TrackPoint
 import de.gebites.core.api.FeedbackKind
 import de.gebites.core.api.LandmarkProposal
 import de.gebites.core.api.PairRequest
@@ -13,6 +15,7 @@ import de.gebites.core.api.RegisterRequest
 import de.gebites.core.geo.LocalProjection
 import de.gebites.core.imports.FetchOutcomes
 import de.gebites.core.imports.Imports
+import de.gebites.core.pathLengthM
 import de.gebites.core.push.WebPush
 import de.gebites.core.score.Season
 import org.junit.After
@@ -691,6 +694,65 @@ class PushServiceTest {
         assertEquals(emptyList(), messages())
     }
 
+    /** What a background check tells about [points] uploaded for [caller]. */
+    private fun GameService.fetch(
+        caller: Caller,
+        points: List<TrackPoint>,
+    ): FetchNotice {
+        val up = upload(points)
+        val run = RecordedRun(up.id, up.startedAtMs, up.endedAtMs, pathLengthM(points), points)
+        val result = upload(caller.player, up)
+        return assertNotNull(
+            fetchNotice(caller.player.id, Imports.SOURCE_POLAR, "k", FetchResult.Imported(run, result)),
+        )
+    }
+
+    @Test
+    fun aFetchedRunThatLeftItsLoopOpenAsksToCloseIt() {
+        val game = game()
+        val push = push(game)
+        val ann = game.caller("Ann", 0)
+        push.subscribe(ann)
+        val notice = game.fetch(ann, lateStart())
+        push.fetched(notice)
+        push.runPass()
+        val message = messages().single()
+        assertEquals("Close the loop of your Polar run?", message.title)
+        assertEquals(
+            "1.11 km · no loop closed. You ended 91 m from your start. Closing it adds 9.00 ha.",
+            message.body,
+        )
+        assertEquals(PushOpenDto(PushScreens.RUN, runId = assertNotNull(notice.runId)), message.open)
+        // Closed by hand meanwhile: nothing to ask
+        game.closeRun(ann.player, assertNotNull(notice.runId))
+        push.fetched(notice)
+        push.runPass()
+        assertEquals(
+            "Polar run imported" to "1.11 km · no loop closed",
+            messages().single().let { it.title to it.body },
+        )
+    }
+
+    @Test
+    fun aFetchedRunSaysWhatItTook() {
+        val game = game()
+        val push = push(game)
+        val ann = game.caller("Ann", 0)
+        val bob = game.caller("Bob", 1)
+        game.upload(bob.player, upload(square().map { it.copy(tMs = it.tMs - 5 * DAY) }))
+        now += DAY
+        push.subscribe(ann)
+        push.fetched(game.fetch(ann, square()))
+        push.runPass()
+        val message = messages().single()
+        assertEquals("Polar run imported", message.title)
+        assertTrue(message.body.startsWith("0.80 km · +4.00 ha · 4.00 ha from Bob"), message.body)
+        // An out and back has no loop to close
+        push.fetched(game.fetch(ann, outAndBack()))
+        push.runPass()
+        assertEquals("0.60 km · no loop closed", messages().single().body)
+    }
+
     @Test
     fun textsAreTheApps() {
         assertEquals("0.42", PushService.formatHa(4_200.0))
@@ -698,6 +760,10 @@ class PushServiceTest {
         assertEquals("123", PushService.formatHa(1_230_000.0))
         assertEquals("9.9", PushService.formatPoints(99))
         assertEquals("1,284", PushService.formatPoints(12_845))
+        assertEquals(
+            listOf("1st", "2nd", "3rd", "11th", "22nd"),
+            listOf(1, 2, 3, 11, 22).map(PushService::formatOrdinal),
+        )
         val names = mapOf("a" to "Ann", "b" to "Bob", "c" to "Cat")
         assertEquals("Ann", PushService.namesOf(listOf("a"), names))
         assertEquals("Ann and Bob", PushService.namesOf(listOf("a", "b"), names))
