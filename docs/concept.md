@@ -694,7 +694,8 @@ The rules are the same; what differs:
   phone posts: land taken (the totals add up until the map is opened),
   shared land, "says you ran together" and accepted, a landmark proposal
   that needs my vote and one of mine rejected, the season being final (a tap opens its recap), a run the server fetched
-  from Garmin or Polar (imported or skipped), and for a feedback admin the reports of others (rule 16). The server works them out as
+  from Garmin or Polar (imported, with the open loop or what it changed as
+  on the phone, or skipped), and for a feedback admin the reports of others (rule 16). The server works them out as
   the phone's sync does: nothing from before turning them on, each once, and
   land taken, proposals and fetched runs not to a device that has the map
   open (the other devices still get them); a rejection goes to every device,
@@ -1017,8 +1018,18 @@ is the oldest one the server serves (rule 17).
   Each new activity is downloaded once as a FIT file, read by gebites' own
   decoder, and saved like a GPX import; a deleted one comes back only with
   Import again on the Import screen's Garmin card (rule 15). A
-  background import posts "Garmin run imported" with the distance and the
-  land once claimed; a tap opens the run. An activity the background check
+  background import posts "Garmin run imported" with the distance and, once
+  claimed, the land and what the run changed ("8.20 km · +12.4 ha · 5.00 ha
+  from Bob. You now hold Westertoren."): at most two of a better rank, the
+  landmarks it took and whom it took the most land from, in this order, a
+  rank or landmark only while it still holds. A run that claimed nothing says "no loop closed".
+  One that left its main loop open asks "Close the loop of your Garmin run?"
+  instead ("8.20 km · no loop closed. You ended 140 m from your start.
+  Closing it adds 12.4 ha."): its line back (rule 21) is at most 500 m and a
+  quarter of the run's distance, and adds at least 1 ha and more than the
+  run claimed itself, counting only land at least 30 m wide (the strip
+  between the ways out and back is no loop). A tap opens the run, where "Close the loop" is. An
+  activity the background check
   skips (a ride, or a run the phone recorded too) posts "Garmin run skipped"
   with the reason and until when it can still be imported, once per
   activity; a tap opens the Import screen, and the notification goes when

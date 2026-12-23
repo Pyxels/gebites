@@ -17,29 +17,78 @@ import de.gebites.app.imports.garmin.GarminOutcome
 import de.gebites.app.imports.garmin.GarminSeen
 import de.gebites.app.imports.garmin.GarminSync
 import de.gebites.app.run.ClaimState
+import de.gebites.app.sync.SyncData
+import de.gebites.app.ui.formatDistance
 import de.gebites.app.ui.formatHa
 import de.gebites.app.ui.formatKm
+import de.gebites.app.ui.formatOrdinal
 import de.gebites.app.ui.formatRunTime
+import de.gebites.app.ui.joinNames
+import de.gebites.app.ui.serverCanClose
 import de.gebites.core.RecordedRun
+import de.gebites.core.RunDeletion
+import de.gebites.core.geo.Geo
+import de.gebites.core.geo.GeoCodec
 import de.gebites.core.imports.Imports
+import de.gebites.core.notify.ImportNotices
+import de.gebites.core.notify.OpenLoop
 
-/** What a notification about a Garmin import says: the run's distance and, once its claim is in, the land. */
+/**
+ * What a notification about a Garmin import says: the run's distance and, once its claim is in, the land. [noLoop]
+ * when the server took it and it closed none. Then either the loop it left open ([openLoop]) or what its claim changed:
+ * the new [rank], the names of the [landmarks] it took, and whom it took the most land from ([takenFrom] with
+ * [takenM2]; no name for a player this phone does not know).
+ */
 data class GarminImportNotice(
     val runId: String,
     val distanceM: Double,
     val claimM2: Double?,
+    val noLoop: Boolean = false,
+    val openLoop: OpenLoop? = null,
+    val rank: Int? = null,
+    val landmarks: List<String> = emptyList(),
+    val takenM2: Double? = null,
+    val takenFrom: String? = null,
 )
 
-/** The notice for [run] given the claim log [state]: the land of its claim when the sync brought one back. */
+/**
+ * The notice for [run] of [meId] at [nowMs] given the claim log [state] and the sync's [data]: the land of its claim
+ * when the sync brought one back, and what [ImportNotices] says about it. The open loop only for a run the server took
+ * and can still close. Replays the run: off the main thread.
+ */
 fun garminImportNotice(
     run: RecordedRun,
     state: ClaimState,
+    data: SyncData = SyncData(),
+    meId: String? = null,
+    nowMs: Long = 0,
 ): GarminImportNotice {
     // The land of the import itself, not of closing its loop by hand later (rule 21)
     val claim = state.claims.lastOrNull { it.runId == run.id && !it.closing && it.seq !in state.retracted }
     val m2 = claim?.let { state.effects[it.seq]?.claimM2 }?.takeIf { it > 0 }
-    return GarminImportNotice(run.id, run.distanceM, m2)
+    val result = data.results[run.id]?.takeIf { !it.deleted }
+    val closed = state.closingByRun[run.id] != null
+    val plain = GarminImportNotice(run.id, run.distanceM, m2, noLoop = result?.loops == 0 && !closed)
+    val acceptedAtMs = result?.claim?.acceptedAtMs ?: result?.acceptedAtMs
+    val closable =
+        serverCanClose(data) && acceptedAtMs != null && RunDeletion.isOpen(acceptedAtMs, nowMs) && !closed
+    if (closable) {
+        val own = result?.claim?.let { GeoCodec.fromCoords(it.coordinates) } ?: Geo.EMPTY
+        ImportNotices.openLoop(run, own)?.let { return plain.copy(openLoop = it) }
+    }
+    if (claim == null || meId == null) return plain
+    val news = ImportNotices.news(state, claim.seq, meId, nowMs) ?: return plain
+    val names = data.landmarks.associate { it.id to it.name }
+    return plain.copy(
+        rank = news.rank,
+        landmarks = news.landmarkIds.mapNotNull(names::get),
+        takenM2 = news.taken?.m2,
+        takenFrom = news.taken?.let { t -> data.players.firstOrNull { it.id == t.playerId }?.name },
+    )
 }
+
+/** More landmarks than this taken by one run are counted, not named. */
+private const val MAX_LANDMARK_NAMES = 2
 
 /**
  * What a notification about a skipped Garmin activity says: why it was not imported ([ride] at [kmh], else a run on
@@ -75,8 +124,9 @@ fun garminSkipNotice(
 /**
  * The Garmin check's notifications, posted by the background job on one channel: not while the app is on screen and
  * not without the permission.
- * - "Garmin run imported" with the distance (and the land once claimed) for each run the check imported (on screen
- *   the map tells); a tap opens the run's detail.
+ * - "Garmin run imported" with the distance (and once claimed the land and what it changed), or "Close the loop of your
+ *   Garmin run?" for one that left its loop open, for each run the check imported (on screen the map tells); a tap
+ *   opens the run's detail.
  * - "Garmin run skipped" with the reason, in the words of the Import screen's Garmin card, for each activity the
  *   check did not import by itself; a tap opens the Import screen. It goes when Import opens, and by itself once the
  *   activity is too old for Import anyway.
@@ -145,10 +195,8 @@ class GarminNotifier(
                 open,
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
             )
-        val km = formatKm(notice.distanceM)
-        val text =
-            notice.claimM2?.let { context.getString(R.string.garmin_imported_text_land, km, formatHa(it)) }
-                ?: context.getString(R.string.garmin_imported_text, km)
+        val text = importedText(notice)
+        val title = if (notice.openLoop == null) R.string.garmin_imported_title else R.string.garmin_open_title
         val n =
             NotificationCompat
                 .Builder(context, CHANNEL_ID)
@@ -157,13 +205,70 @@ class GarminNotifier(
                 .setContentIntent(tap)
                 .setAutoCancel(true)
                 .setCategory(NotificationCompat.CATEGORY_STATUS)
-                .setContentTitle(context.getString(R.string.garmin_imported_title))
+                .setContentTitle(context.getString(title))
                 .setContentText(text)
+                .setStyle(NotificationCompat.BigTextStyle().bigText(text))
                 .build()
         try {
             manager.notify(TAG_PREFIX + notice.runId, NOTIFICATION_ID, n)
         } catch (_: SecurityException) {
             // The permission was taken away in between
+        }
+    }
+
+    /** The words about an imported run; the server's push says the same (`PushService`). */
+    private fun importedText(notice: GarminImportNotice): String {
+        val km = formatKm(notice.distanceM)
+        val run =
+            when {
+                notice.claimM2 != null -> {
+                    context.getString(R.string.garmin_imported_text_land, km, formatHa(notice.claimM2))
+                }
+
+                notice.noLoop -> {
+                    context.getString(R.string.garmin_imported_text_no_loop, km)
+                }
+
+                else -> {
+                    context.getString(R.string.garmin_imported_text, km)
+                }
+            }
+        notice.openLoop?.let {
+            val text = if (it.toRunStart) R.string.garmin_open_text else R.string.garmin_open_text_part
+            return context.getString(text, run, formatDistance(it.lineM), formatHa(it.addedM2))
+        }
+        val taken =
+            notice.takenM2?.let {
+                val name = notice.takenFrom ?: context.getString(R.string.land_taken_someone)
+                context.getString(R.string.garmin_imported_taken, run, formatHa(it), name)
+            } ?: run
+        val holds =
+            if (notice.landmarks.size > MAX_LANDMARK_NAMES) {
+                context.resources.getQuantityString(
+                    R.plurals.garmin_imported_landmarks,
+                    notice.landmarks.size,
+                    notice.landmarks.size,
+                )
+            } else {
+                joinNames(notice.landmarks) { a, b -> context.getString(R.string.names_pair, a, b) }
+            }
+        val rank = notice.rank?.let(::formatOrdinal)
+        return when {
+            rank != null && holds.isNotEmpty() -> {
+                context.getString(R.string.garmin_imported_rank_holds, taken, rank, holds)
+            }
+
+            rank != null -> {
+                context.getString(R.string.garmin_imported_rank, taken, rank)
+            }
+
+            holds.isNotEmpty() -> {
+                context.getString(R.string.garmin_imported_holds, taken, holds)
+            }
+
+            else -> {
+                taken
+            }
         }
     }
 

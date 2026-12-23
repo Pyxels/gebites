@@ -111,10 +111,20 @@ class SyncJobService : JobService() {
                         graph.garminNotifier.postSkipped(skips, graph.foreground, now)
                     }
                     graph.sync.syncNow()
-                    // "Garmin run imported", with its land once this sync brought the claim back
+                    // "Garmin run imported", with what it did once this sync brought the claim back
                     guarded("Garmin notification", Unit) {
                         val claims = graph.claimLog.state.value
-                        val notices = garmin.imported.map { garminImportNotice(it, claims) }
+                        val notices =
+                            garmin.imported.map {
+                                garminImportNotice(
+                                    it,
+                                    claims,
+                                    graph.syncStore.state.value,
+                                    graph.identity.identity.value
+                                        ?.playerId,
+                                    graph.clock(),
+                                )
+                            }
                         graph.garminNotifier.post(notices, graph.foreground)
                     }
                     // Last month final: "November is final", once
