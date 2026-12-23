@@ -67,11 +67,11 @@ fun garminImportNotice(
     val claim = state.claims.lastOrNull { it.runId == run.id && !it.closing && it.seq !in state.retracted }
     val m2 = claim?.let { state.effects[it.seq]?.claimM2 }?.takeIf { it > 0 }
     val result = data.results[run.id]?.takeIf { !it.deleted }
-    val plain = GarminImportNotice(run.id, run.distanceM, m2, noLoop = result?.loops == 0)
+    val closed = state.closingByRun[run.id] != null
+    val plain = GarminImportNotice(run.id, run.distanceM, m2, noLoop = result?.loops == 0 && !closed)
     val acceptedAtMs = result?.claim?.acceptedAtMs ?: result?.acceptedAtMs
     val closable =
-        serverCanClose(data) && acceptedAtMs != null && RunDeletion.isOpen(acceptedAtMs, nowMs) &&
-            state.closingByRun[run.id] == null
+        serverCanClose(data) && acceptedAtMs != null && RunDeletion.isOpen(acceptedAtMs, nowMs) && !closed
     if (closable) {
         val own = result?.claim?.let { GeoCodec.fromCoords(it.coordinates) } ?: Geo.EMPTY
         ImportNotices.openLoop(run, own)?.let { return plain.copy(openLoop = it) }

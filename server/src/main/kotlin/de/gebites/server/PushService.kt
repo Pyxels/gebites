@@ -748,10 +748,11 @@ class PushService(
         if (notice.skipped == null) {
             val runId = notice.runId ?: return null
             // Not once it is closed by hand already
-            val open = notice.openLoop?.takeIf { state.closingByRun[runId] == null }
+            val closed = state.closingByRun[runId] != null
+            val open = notice.openLoop?.takeUnless { closed }
             return PushMessageDto(
                 title = if (open == null) "$source run imported" else "Close the loop of your $source run?",
-                body = importedText(notice, open, state, names, nowMs),
+                body = importedText(if (closed) notice.copy(noLoop = false) else notice, open, state, names, nowMs),
                 tag = "import-$runId",
                 open = PushOpenDto(PushScreens.RUN, runId = runId),
             )

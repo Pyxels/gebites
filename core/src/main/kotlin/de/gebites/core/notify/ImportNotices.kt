@@ -2,6 +2,8 @@ package de.gebites.core.notify
 
 import de.gebites.core.RecordedRun
 import de.gebites.core.geo.Areas
+import de.gebites.core.geo.Metric
+import de.gebites.core.geo.OWN_STRIP_HALF_WIDTH_M
 import de.gebites.core.loop.LoopClosing
 import de.gebites.core.loop.LoopCount
 import de.gebites.core.score.MS_PER_MINUTE
@@ -58,7 +60,8 @@ object ImportNotices {
     /**
      * The loop [run] left open, null when there is none worth telling: its line back is short ([MAX_LINE_M],
      * [MAX_LINE_PART]) and adds at least [MIN_ADDED_M2], and more than the land the run claimed itself ([own], empty
-     * without a claim), so it is the main loop that stayed open. Null too when the geometry fails. Replays the run:
+     * without a claim), so it is the main loop that stayed open. Only land at least 30 m wide counts for that
+     * ([wideM2]): the strip between the two ways of a run out and back is no loop. Null too when the geometry fails. Replays the run:
      * off the main thread.
      */
     fun openLoop(
@@ -69,14 +72,22 @@ object ImportNotices {
             val closing = LoopClosing.of(run.points, run.segmentStarts)
             val line = closing.line ?: return null
             if (line.lengthM > minOf(MAX_LINE_M, run.distanceM * MAX_LINE_PART)) return null
-            val addedM2 = Areas.m2(LoopClosing.addedLand(closing, own))
-            if (addedM2 < MIN_ADDED_M2 || addedM2 <= Areas.m2(own)) return null
-            OpenLoop(line.lengthM, addedM2, LoopClosing.toRunStart(run.points, run.segmentStarts, line))
+            val added = LoopClosing.addedLand(closing, own)
+            val wide = wideM2(added)
+            if (wide < MIN_ADDED_M2 || wide <= Areas.m2(own)) return null
+            OpenLoop(line.lengthM, Areas.m2(added), LoopClosing.toRunStart(run.points, run.segmentStarts, line))
         }.getOrNull()
 
+    /** The area of [land] without its parts narrower than twice [OWN_STRIP_HALF_WIDTH_M] (as rule 33 calls thin). */
+    private fun wideM2(land: MultiPolygon): Double {
+        if (land.isEmpty) return 0.0
+        val metres = Metric(land.envelopeInternal).toMetres(land)
+        return metres.buffer(-OWN_STRIP_HALF_WIDTH_M).buffer(OWN_STRIP_HALF_WIDTH_M).area
+    }
+
     /**
-     * What claim [seq] of [meId] changed, as [state] stands at [nowMs]. Only what still holds is told (a rank or
-     * landmark lost again to a later claim is not), so "now" is true. Null for a claim that does not count.
+     * What claim [seq] of [meId] changed, as [state] stands at [nowMs]. A rank or landmark
+     * lost again to a later claim is not told, so "now" is true; land taken is, whoever holds it now. Null for a claim that does not count.
      */
     fun news(
         state: ClaimState,

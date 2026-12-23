@@ -728,7 +728,7 @@ class PushServiceTest {
         push.fetched(notice)
         push.runPass()
         assertEquals(
-            "Polar run imported" to "1.11 km · no loop closed",
+            "Polar run imported" to "1.11 km",
             messages().single().let { it.title to it.body },
         )
     }

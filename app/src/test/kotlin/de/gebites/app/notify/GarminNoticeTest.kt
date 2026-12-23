@@ -59,7 +59,10 @@ class GarminNoticeTest {
         val old = synced(UploadResult("g", 0, acceptedAtMs = 1_000), server = "0.6.0")
         assertNull(garminImportNotice(run, stateOf(emptyList()), old, "p1", 2_000).openLoop)
         val closing = stateOf(listOf(rectClaim(2, 0.0, 0.0, 200.0, 200.0, runId = "g", closing = true)))
-        assertNull(garminImportNotice(run, closing, data, "p1", 2_000).openLoop)
+        assertEquals(
+            GarminImportNotice("g", run.distanceM, null),
+            garminImportNotice(run, closing, data, "p1", 2_000),
+        )
         assertEquals(
             GarminImportNotice("g", run.distanceM, null),
             garminImportNotice(run, stateOf(emptyList()), SyncData(), "p1", 2_000),

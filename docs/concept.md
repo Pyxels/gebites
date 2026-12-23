@@ -1021,13 +1021,14 @@ is the oldest one the server serves (rule 17).
   background import posts "Garmin run imported" with the distance and, once
   claimed, the land and what the run changed ("8.20 km · +12.4 ha · 5.00 ha
   from Bob. You now hold Westertoren."): at most two of a better rank, the
-  landmarks it took and whom it took the most land from, in this order, and
-  only what still holds. A run that claimed nothing says "no loop closed".
+  landmarks it took and whom it took the most land from, in this order, a
+  rank or landmark only while it still holds. A run that claimed nothing says "no loop closed".
   One that left its main loop open asks "Close the loop of your Garmin run?"
   instead ("8.20 km · no loop closed. You ended 140 m from your start.
   Closing it adds 12.4 ha."): its line back (rule 21) is at most 500 m and a
   quarter of the run's distance, and adds at least 1 ha and more than the
-  run claimed itself. A tap opens the run, where "Close the loop" is. An
+  run claimed itself, counting only land at least 30 m wide (the strip
+  between the ways out and back is no loop). A tap opens the run, where "Close the loop" is. An
   activity the background check
   skips (a ride, or a run the phone recorded too) posts "Garmin run skipped"
   with the reason and until when it can still be imported, once per

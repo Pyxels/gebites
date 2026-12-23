@@ -16,6 +16,7 @@ import de.gebites.core.territory.CheckpointPolicy
 import de.gebites.core.territory.World
 import de.gebites.core.territory.land
 import kotlin.math.hypot
+import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -78,6 +79,36 @@ class ImportNoticesTest {
         assertNotNull(ImportNotices.openLoop(withBlock, own))
         // A run that claimed more than closing adds has its main loop
         assertNull(ImportNotices.openLoop(withBlock, GeoCodec.fromCoords(GeoCodec.toCoords(land(600.0, 5_000.0)))))
+    }
+
+    /** [metres] with the slow drift of a GPS, a few metres to each side. */
+    private fun drifting(metres: List<Pair<Double, Double>>): RecordedRun {
+        val random = Random(1)
+        var drift = 0.0
+        val points =
+            metres.mapIndexed { i, (x, y) ->
+                drift = drift * 0.95 + (random.nextDouble() - 0.5) * 3
+                TrackPoint(p.lat(y + drift), p.lon(x), 1_000L * (i + 1))
+            }
+        return RecordedRun("r", 0, 1_000L * points.size, pathLengthM(points), points)
+    }
+
+    /** From [from] to [to] metres east, 3 m per step, [y] metres north. */
+    private fun leg(
+        from: Int,
+        to: Int,
+        y: Double,
+    ) = (if (from < to) from..to step 3 else from downTo to step 3).map { it.toDouble() to y }
+
+    @Test
+    fun theStripBetweenTheWaysOutAndBackIsNoLoop() {
+        for (apart in listOf(0.0, 4.0, 8.0, 12.0, 20.0)) {
+            val run = drifting(leg(0, 4_000, 0.0) + leg(4_000, 150, apart))
+            assertNull(ImportNotices.openLoop(run, Geo.EMPTY), "$apart m apart")
+        }
+        // Streets 100 m apart are a loop
+        val block = drifting(leg(0, 4_000, 0.0) + leg(4_000, 150, 100.0))
+        assertNotNull(ImportNotices.openLoop(block, Geo.EMPTY))
     }
 
     private val start = Season(2026, 11).startMs
