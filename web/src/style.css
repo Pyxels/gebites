@@ -2270,11 +2270,178 @@ a:focus-visible {
   background: var(--ground);
 }
 
-/* Three tiles side by side, in one column once large text no longer fits them */
-/* Three in a row, as on the phone app */
+/* The awards: mine as cards on my colour (or my best place), then who won the others, a row each */
+.awards-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.my-awards {
+  padding: 4px 12px 12px;
+  border-radius: var(--card-radius);
+  box-shadow: 0 3px 0 var(--shadow);
+}
+
+.my-awards .awards-header {
+  min-height: 48px;
+  padding-left: 6px;
+}
+
+.my-awards h2 {
+  margin: 0;
+}
+
+.my-awards .info-button {
+  color: var(--ink);
+}
+
+.my-awards ul {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.my-awards li,
+.best-award {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+  border-radius: 16px;
+  background: var(--surface);
+}
+
+/* A single one, or the last of an odd number, takes the full width */
+.my-awards li:last-child:nth-child(odd) {
+  flex-direction: row;
+  grid-column: 1 / -1;
+  align-items: center;
+  gap: 16px;
+}
+
+.my-award-value {
+  margin-bottom: 4px;
+  font-weight: 900;
+  font-size: 30px;
+  line-height: 1.05;
+  font-variant-numeric: tabular-nums;
+}
+
+.my-award-value small {
+  font-size: 17px;
+}
+
+/* "1,208 ha" on one line in half of a narrow screen */
+@media (max-width: 359px) {
+  .my-award-value {
+    font-size: 24px;
+  }
+
+  .my-award-value small {
+    font-size: 14px;
+  }
+}
+
+.awards ul {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.awards li,
+.best-award-title {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.award-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.award-value {
+  flex: none;
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+}
+
+.medal {
+  display: block;
+  position: relative;
+  flex: none;
+}
+
+.medal-won {
+  width: 64px;
+  height: 80px;
+}
+
+.medal-ribbons {
+  position: absolute;
+  top: 47px;
+  left: 8px;
+}
+
+.medal-disc {
+  display: grid;
+  position: relative;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  color: var(--ink);
+}
+
+.medal-won .medal-disc {
+  box-sizing: border-box;
+  width: 64px;
+  height: 64px;
+  border: 4px solid;
+  background-origin: border-box;
+  box-shadow: 0 3px 0 rgba(27, 36, 64, 0.25);
+}
+
+.award-bar-label {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 4px;
+  font-weight: 800;
+}
+
+.award-bar-label > :last-child {
+  flex: none;
+}
+
+.award-bar-track {
+  display: block;
+  overflow: hidden;
+  height: 14px;
+  border-radius: 7px;
+  background: var(--ground);
+}
+
+.award-bar-track > span {
+  display: block;
+  height: 100%;
+  border-radius: 7px;
+}
+
+/* Two in a row, as on the phone app */
 .recap-tiles {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
 }
 

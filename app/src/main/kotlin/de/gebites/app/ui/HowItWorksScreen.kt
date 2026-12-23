@@ -71,16 +71,17 @@ import de.gebites.app.ui.theme.PlayerColors
 import de.gebites.app.ui.theme.boardCard
 import de.gebites.app.ui.theme.boardText
 import de.gebites.core.PlayerPalette
+import de.gebites.core.story.AwardKind
 
 private val HelpCardShape = RoundedCornerShape(20.dp)
 private val SampleShape = RoundedCornerShape(14.dp)
 
 /** A section of "How it works" that another screen can open directly, folded open and scrolled to. */
-enum class HelpTopic { LOOPS, POINTS, TOGETHER, MAP, HISTORY, LANDMARKS, DELETE, CLOSE, IMPORT }
+enum class HelpTopic { LOOPS, POINTS, AWARDS, TOGETHER, MAP, HISTORY, LANDMARKS, DELETE, CLOSE, IMPORT }
 
 /**
  * "How it works": the rules in four lines ("In short"), then folded sections: loops and taking land, points and
- * seasons (aging as a bar of its steps, the group bonus as chips), running together, a legend of the map drawn with
+ * seasons (aging as a bar of its steps, the group bonus as chips), the season awards, running together, a legend of the map drawn with
  * its own badges and stripes in [myColorIndex], history, landmarks, deleting runs, closing a loop by hand and imports.
  * [open] is folded open and scrolled to (the leaderboard's (i) opens points and seasons).
  * Opaque over the map, scrolls; Back returns to where it was opened.
@@ -116,6 +117,11 @@ fun HowItWorksScreen(
                 GroupBonus()
                 HelpText(R.string.help_steal_text)
                 HelpText(R.string.help_seasons_text)
+            }
+            HelpSection(R.string.help_awards_title, HelpTopic.AWARDS, unfolded, open, toggle) {
+                HelpText(R.string.help_awards_text)
+                Awards()
+                HelpText(R.string.help_awards_rules)
             }
             HelpSection(R.string.help_together_title, HelpTopic.TOGETHER, unfolded, open, toggle) {
                 HelpText(R.string.help_together_text)
@@ -214,6 +220,27 @@ private fun AgingSteps() {
 private val AGING_STEPS = listOf(100, 75, 50, 25, 10)
 
 private val StepShape = RoundedCornerShape(6.dp)
+
+/** The season awards (rule 42), each with its icon, name and what it goes to. */
+@Composable
+private fun Awards() {
+    val colors = LocalGebitesColors.current
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        AwardKind.entries.forEach { kind ->
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(painterResource(kind.icon), contentDescription = null, Modifier.size(22.dp), tint = colors.ink)
+                Column {
+                    Text(stringResource(kind.title), style = boardText(15.sp, FontWeight.W900), color = colors.ink)
+                    Text(
+                        stringResource(kind.help),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = colors.inkSecondary,
+                    )
+                }
+            }
+        }
+    }
+}
 
 /** The group bonus by the number of runners, as green chips. */
 @OptIn(ExperimentalLayoutApi::class)

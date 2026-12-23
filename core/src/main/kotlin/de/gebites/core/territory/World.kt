@@ -11,6 +11,7 @@ import de.gebites.core.landmark.LANDMARK_M2
 import de.gebites.core.landmark.LANDMARK_REACH_M
 import de.gebites.core.landmark.LandmarkPoint
 import org.locationtech.jts.geom.MultiPolygon
+import org.locationtech.jts.geom.Polygon
 import org.locationtech.jts.geom.prep.PreparedGeometryFactory
 import java.util.TreeMap
 
@@ -149,6 +150,9 @@ class World(
      */
     private val stealRecords = TreeMap<Long, StealRecord>()
 
+    /** The land recent claims cover as it was before them (rule 43), by seq: kept as long as [stealRecords]. */
+    private val landRecords = TreeMap<Long, LandBefore>()
+
     /** The land of the last timeline entry, shared by the next while no claim changes it. */
     private var currentLand: Map<String, LandEarning> = emptyMap()
     private val policy = checkpoints
@@ -256,10 +260,10 @@ class World(
         val root = target?.takeIf { it < c.seq && it in refs }?.let(::rootOf)
         val players = root?.let(::groupPlayers)
         var joint: JointTarget? = null
-        val landBefore = if (approvals.isEmpty()) null else HashMap(territory.byOwner)
-        evictStealRecords(c.acceptedAtMs)
+        val landBefore = TreeMap(territory.byOwner)
+        evictRecords(c.acceptedAtMs)
         val trace: StealTrace
-        val effect =
+        val applied =
             if (root == null || players == null || c.playerId in players) {
                 trace = StealTrace(null)
                 territory.apply(c.seq, c.playerId, g, atMs = c.acceptedAtMs, steal = trace)
@@ -292,20 +296,15 @@ class World(
         }
         refs[c.seq] = c
         lastSeq = c.seq
-        mutableEffects[c.seq] = effect
-        // Rule 33 may have moved land next to the claim: landmarks there may change hands too
+        // Rule 33 may have moved land next to the claim: it is part of it, and landmarks there may change hands too
         val moved = territory.lastMoved
-        landBefore?.let {
-            updateHolders(
-                c,
-                if (moved.isEmpty()) {
-                    g
-                } else {
-                    Geo.unionAll(listOf(g) + moved.map { m -> m.second })
-                },
-                it,
-            )
-        }
+        val whole = if (moved.isEmpty()) g else Geo.unionAll(listOf(g) + moved.map { m -> m.second })
+        val before = landBefore(whole, landBefore, if (joint == null) null else root)
+        landRecords[c.seq] = before
+        val effect =
+            applied.copy(newM2 = Areas.m2(before.free), ownM2 = before.held[c.playerId]?.let(Areas::m2) ?: 0.0)
+        mutableEffects[c.seq] = effect
+        if (approvals.isNotEmpty()) updateHolders(c, whole, landBefore)
         mutableTimeline +=
             TimelineEntry(
                 c.acceptedAtMs,
@@ -325,17 +324,64 @@ class World(
     }
 
     /**
-     * Drops the steal records of groups whose newest claim is more than [GROUP_STEAL_WINDOW_MS] before [nowMs]: no
-     * claim joins them any more.
+     * Drops the steal and land records of groups whose newest claim is more than [GROUP_STEAL_WINDOW_MS] before
+     * [nowMs]: no claim joins them any more.
      */
-    private fun evictStealRecords(nowMs: Long) {
+    private fun evictRecords(nowMs: Long) {
         val newest = HashMap<Long, Long>()
-        stealRecords.keys.removeIf { seq ->
+        val over = { seq: Long ->
             val root = rootOf(seq)
             val last = newest.getOrPut(root) { group(root).maxOf { refs.getValue(it).acceptedAtMs } }
             last < nowMs - GROUP_STEAL_WINDOW_MS
         }
+        stealRecords.keys.removeIf(over)
+        landRecords.keys.removeIf(over)
     }
+
+    /**
+     * The land of [whole], a claim with what rule 33 moved to it, as it was before it, given the land per owner set
+     * then ([lands]). For a joint claim, land the earlier claims of [root]'s group cover is taken from their records.
+     */
+    private fun landBefore(
+        whole: MultiPolygon,
+        lands: Map<OwnerSet, MultiPolygon>,
+        root: Long?,
+    ): LandBefore {
+        val box = whole.envelopeInternal
+        val parts = TreeMap<OwnerSet, MultiPolygon>()
+        for ((owners, land) in lands) {
+            if (!land.envelopeInternal.intersects(box)) continue
+            // Only the polygons near the claim, so large land elsewhere costs nothing
+            val near =
+                (0 until land.numGeometries).map { land.getGeometryN(it) as Polygon }.filter {
+                    it.envelopeInternal.intersects(box)
+                }
+            if (near.isEmpty()) continue
+            val part = Geo.intersection(Geo.FACTORY.createMultiPolygon(near.toTypedArray()), whole)
+            if (!part.isEmpty) parts[owners] = part
+        }
+        val free = if (parts.isEmpty()) whole else Geo.difference(whole, Geo.unionAll(parts.values.toList()))
+        val held = TreeMap<String, MutableList<MultiPolygon>>()
+        for ((owners, part) in parts) for (id in owners.ids) held.getOrPut(id) { ArrayList() } += part
+        val now = LandBefore(free, held.mapValuesTo(TreeMap()) { (_, list) -> joined(list) })
+        val group = root?.let(::group).orEmpty().mapNotNull(landRecords::get)
+        if (group.isEmpty()) return now
+        val covered = Geo.unionAll(group.map { it.free } + group.flatMap { it.held.values })
+
+        /** [then], what the group's records say, within the claim, and [today] outside what they cover. */
+        fun merged(
+            then: List<MultiPolygon>,
+            today: MultiPolygon,
+        ) = Geo.union(Geo.intersection(Geo.unionAll(then), whole), Geo.difference(today, covered))
+        val out = TreeMap<String, MultiPolygon>()
+        for (id in now.held.keys + group.flatMap { it.held.keys }) {
+            val land = merged(group.mapNotNull { it.held[id] }, now.held[id] ?: Geo.EMPTY)
+            if (!land.isEmpty) out[id] = land
+        }
+        return LandBefore(merged(group.map { it.free }, now.free), out)
+    }
+
+    private fun joined(parts: List<MultiPolygon>): MultiPolygon = parts.singleOrNull() ?: Geo.unionAll(parts)
 
     /** What the claims of [root]'s group were paid for, by player, without the players of [owners]. */
     private fun groupTaken(
@@ -540,6 +586,8 @@ class World(
             out.optionalLong(e.jointWith)
             out.double(e.stolenM2)
             out.doubles(e.stolenFrom)
+            out.double(e.newM2)
+            out.double(e.ownM2)
         }
         out.sorted(rootOfMember) { seq, root ->
             out.long(seq)
@@ -564,7 +612,13 @@ class World(
         for ((seq, record) in stealRecords) {
             out.long(seq)
             out.count(record.entry)
-            writeTaken(out, record.paid)
+            writeByPlayer(out, record.paid)
+        }
+        out.count(landRecords.size)
+        for ((seq, record) in landRecords) {
+            out.long(seq)
+            out.geometry(record.free)
+            writeByPlayer(out, record.held)
         }
         out.sorted(holders) { k, owners ->
             out.count(k)
@@ -665,6 +719,8 @@ class World(
                     jointWith = input.optionalLong(),
                     stolenM2 = input.double(),
                     stolenFrom = input.doubles(),
+                    newM2 = input.double(),
+                    ownM2 = input.double(),
                 )
             input.expect(effect.seq == c.seq) { "the effect of claim ${effect.seq} for claim ${c.seq}" }
             mutableEffects[effect.seq] = effect
@@ -677,8 +733,9 @@ class World(
             val seq = input.long()
             val entry = input.number()
             input.expect(entry < mutableTimeline.size) { "a steal record of entry $entry" }
-            stealRecords[seq] = StealRecord(entry, readTaken(input))
+            stealRecords[seq] = StealRecord(entry, readByPlayer(input))
         }
+        repeat(input.count()) { landRecords[input.long()] = LandBefore(input.geometry(), readByPlayer(input)) }
         repeat(input.count()) { holders[landmarkIndex(input)] = input.owners() }
         repeat(input.count()) { heldFrom[landmarkIndex(input)] = input.long() }
         repeat(input.count()) { tied[landmarkIndex(input)] = List(input.count()) { input.owners() } }
@@ -706,18 +763,18 @@ class World(
         keeper?.read(input, applied)
     }
 
-    private fun writeTaken(
+    private fun writeByPlayer(
         out: SnapshotWriter,
-        taken: Map<String, MultiPolygon>,
+        lands: Map<String, MultiPolygon>,
     ) {
-        out.count(taken.size)
-        for ((id, land) in taken) {
+        out.count(lands.size)
+        for ((id, land) in lands) {
             out.string(id)
             out.geometry(land)
         }
     }
 
-    private fun readTaken(input: SnapshotReader): Map<String, MultiPolygon> {
+    private fun readByPlayer(input: SnapshotReader): Map<String, MultiPolygon> {
         val out = TreeMap<String, MultiPolygon>()
         repeat(input.count()) { out[input.string()] = input.geometry() }
         return out

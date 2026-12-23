@@ -38,6 +38,12 @@ const ui = [
   "replay",
   "recenter",
   "photo",
+  "award_bite",
+  "award_thief",
+  "award_explorer",
+  "award_gardener",
+  "award_landmarks",
+  "award_team",
 ];
 
 function attr(tag, name) {

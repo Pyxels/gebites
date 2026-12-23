@@ -10,11 +10,16 @@ import de.gebites.core.notify.wrapUpSeason
 import de.gebites.core.score.Season
 import de.gebites.core.score.ShownBreakdown
 import de.gebites.core.story.AgingStep
+import de.gebites.core.story.Award
+import de.gebites.core.story.AwardKind
+import de.gebites.core.story.AwardPlace
 import de.gebites.core.story.PODIUM_SIZE
 import de.gebites.core.story.agingLand
 import de.gebites.core.story.boundsOf
 import de.gebites.core.story.monthStart
 import de.gebites.core.story.seasonRecap
+import de.gebites.core.story.shownCentiHa
+import de.gebites.core.territory.OwnerSet
 import de.gebites.core.territory.TimelineEntry
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -33,18 +38,67 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.Locale
 
-/** The biggest single claim of a season: [owner] ran it, [m2] of land, at [atMs]. */
+/**
+ * An award of a season (core's [Award]): [kind], its [value] in m² or whole landmark days, and the [winners] (each one
+ * player, or the two of the dream team with me first; several on a tie). [atMs] is when the biggest bite was claimed,
+ * [from] whom the thief took most from.
+ */
 @Immutable
-data class BiggestClaimUi(
-    val owner: OwnerUi,
-    val m2: Double,
-    val atMs: Long,
+data class AwardUi(
+    val kind: AwardKind,
+    val value: Double,
+    val winners: List<List<OwnerUi>>,
+    val atMs: Long? = null,
+    val from: OwnerUi? = null,
 )
 
 /**
+ * My best place in an award when I won none (core's [AwardPlace]): [gap] behind the [winners], who have [best]. I
+ * ([me]) have [mine]: what [best] as shown leaves after the gap, so the three numbers add up.
+ */
+@Immutable
+data class AwardPlaceUi(
+    val kind: AwardKind,
+    val rank: Int,
+    val gap: Double,
+    val winners: List<List<OwnerUi>>,
+    val best: Double,
+    val mine: Double,
+    val me: OwnerUi,
+)
+
+/** [place] of the player [me] as shown, in the award its winners won with [best]. */
+internal fun awardPlaceUi(
+    place: AwardPlace,
+    best: Double,
+    owners: Owners,
+    me: String,
+): AwardPlaceUi {
+    val shown = if (place.kind == AwardKind.LANDMARKS) best else shownCentiHa(best) * M2_PER_CENTI_HA
+    return AwardPlaceUi(
+        place.kind,
+        place.rank,
+        place.gap,
+        winnersUi(place.winners, owners),
+        best,
+        (shown - place.gap).coerceAtLeast(0.0),
+        owners.resolve(me),
+    )
+}
+
+/**
+ * With whom I won an award of [winners]: my partners, one from each winning pair of mine, and the others it is tied
+ * with.
+ */
+internal fun awardCompany(winners: List<List<OwnerUi>>): Pair<List<OwnerUi>, List<List<OwnerUi>>> {
+    val (mine, others) = winners.partition { w -> w.any { it.isMe } }
+    return mine.flatten().filterNot { it.isMe } to others
+}
+
+/**
  * A final season looked back on (core's [seasonRecap]): the [podium] (up to three that scored), [mine] (null when I
- * did not score), my [runsClaimed] in it, its [biggest] claim, how many [scorers] it had and the [nextAging] step of
- * my land as of [nowMs].
+ * did not score), my [runsClaimed] in it, its [awards] and my best place when I won none ([myBestAward]), how many
+ * [scorers] it had and the [nextAging] step of my land as of [nowMs].
  */
 @Immutable
 data class SeasonRecapUi(
@@ -52,10 +106,11 @@ data class SeasonRecapUi(
     val podium: List<StandingUi>,
     val mine: StandingUi?,
     val runsClaimed: Int,
-    val biggest: BiggestClaimUi?,
     val nextAging: AgingStep?,
     val nowMs: Long,
     val scorers: Int = podium.size,
+    val awards: List<AwardUi> = emptyList(),
+    val myBestAward: AwardPlaceUi? = null,
 )
 
 /** What the recap says first about my result (see [recapHeadline]). */
@@ -278,6 +333,8 @@ fun monthAgeDays(nowMs: Long): Int = Math.floorDiv(nowMs - Season.of(nowMs).star
 
 private const val DAY_MS = 24 * 60 * 60 * 1000L
 
+private const val M2_PER_CENTI_HA = 100.0
+
 /** The recap of [season] for me ([Owners.meId]) as of [nowMs]; null while it is not final or without an account. */
 fun seasonRecapUi(
     state: ClaimState,
@@ -292,12 +349,31 @@ fun seasonRecapUi(
         podium = recap.podium.map { standingUi(it, owners::resolve) },
         mine = recap.mine?.let { standingUi(it, owners::resolve) },
         runsClaimed = recap.runsClaimed,
-        biggest = recap.biggest?.let { BiggestClaimUi(owners.resolve(it.playerId), it.m2, it.acceptedAtMs) },
         nextAging = recap.nextAging,
         nowMs = nowMs,
         scorers = recap.scorers,
+        awards =
+            recap.awards.awards.map {
+                AwardUi(it.kind, it.value, winnersUi(it.winners, owners), it.atMs, it.from?.let(owners::resolve))
+            },
+        myBestAward =
+            recap.awards.myBest?.let { place ->
+                val award = recap.awards.awards.first { it.kind == place.kind }
+                awardPlaceUi(place, award.value, owners, me)
+            },
     )
 }
+
+/** The [winners] of an award as shown: me first, then by name, within a pair and among those who share it. */
+private fun winnersUi(
+    winners: List<List<String>>,
+    owners: Owners,
+): List<List<OwnerUi>> =
+    winners
+        .map { ids -> owners.resolveGroup(OwnerSet.of(ids)).members }
+        .sortedWith(
+            compareBy({ w -> w.none { it.isMe } }, { it.first().name?.lowercase(Locale.ROOT) }, { it.first().id }),
+        )
 
 /** The new month's card at [nowMs], unless [dismissedKey] covers last month; null outside its 48 hours. */
 fun monthStartUi(

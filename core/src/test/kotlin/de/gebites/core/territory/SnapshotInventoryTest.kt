@@ -54,6 +54,7 @@ class SnapshotInventoryTest {
                     "unions" to How.WRITTEN,
                     "linkTimes" to How.WRITTEN,
                     "stealRecords" to How.WRITTEN,
+                    "landRecords" to How.WRITTEN,
                     // The last entry's land
                     "currentLand" to How.WORKED_OUT,
                     // The claims that say so themselves
@@ -87,6 +88,7 @@ class SnapshotInventoryTest {
                     "lastMoved" to How.WORKED_OUT,
                 ),
             StealRecord::class.java to mapOf("entry" to How.WRITTEN, "paid" to How.WRITTEN),
+            LandBefore::class.java to mapOf("free" to How.WRITTEN, "held" to How.WRITTEN),
             LandPiece::class.java to
                 mapOf(
                     "seq" to How.WRITTEN,
@@ -134,6 +136,8 @@ class SnapshotInventoryTest {
                     "jointWith" to How.WRITTEN,
                     "stolenM2" to How.WRITTEN,
                     "stolenFrom" to How.WRITTEN,
+                    "newM2" to How.WRITTEN,
+                    "ownM2" to How.WRITTEN,
                 ),
             Holding::class.java to
                 mapOf(

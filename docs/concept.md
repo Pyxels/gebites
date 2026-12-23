@@ -478,13 +478,28 @@ with its own leaderboard.
   standings rank them, each step as high as its rank; first always in the
   middle with a crown in ink and a larger badge; my badge there without the
   word, as my name under it says it; fewer when fewer scored).
+  Then the awards (rules 42 to 44), mine first: on my color, "You won 2
+  awards" with an (i) that opens "How it works" at them, and a white card for
+  each, two in a row (a single or odd last one, and all with large fonts, in
+  the full width): its medal (an icon on the winners' colors, split when
+  shared, with a ring and ribbons), what won it in large ("340 ha",
+  "41 days"), its name, and with whom ("with Lena", "shared with Bob") or
+  what for ("Dec 10", "most from Bob", "new land", "kept fresh", "holding
+  landmarks"). If I won none, "Your best place" stands there instead:
+  "2nd Land thief", "40.0 ha behind Bob", and a bar each for the winner's
+  value and mine (of equal places the first in the order of rule 42).
+  Below, "Who won the rest" ("Who won" under my best place) has a row for
+  each award of others, in the order of rule 42: its medal without ribbons,
+  its name, who won it (both players of a Dream team, every winner of a tie)
+  and the value (under the names with large fonts). A player who reached no award's minimum sees only this list,
+  as "Awards" with the (i). Without any award the section is left out. A
+  player who did not score sees the awards too.
   If I scored: "Where your 22,562 came from", a bar split into land (in my
   color), landmarks, the group and the steal bonus with the same parts as
   chips ("Land 21,976", "+475 landmarks", "+111 steal", what aging cost in
-  amber, as in the leaderboard), and three tiles of equal height: my runs
-  that claimed land in it (not deleted), the month's biggest loop, anyone's,
-  with whose and its date ("1,208 ha · Bob's, Dec 10"; "yours" for mine), and
-  my land at month end. If I did not, the result line invites instead:
+  amber, as in the leaderboard), and two tiles of equal height: my runs
+  that claimed land in it (not deleted) and my land at month end (the
+  month's biggest loop is the award Biggest bite). If I did not, the result line invites instead:
   "January is wide open" and that one closed loop puts me on the board (from
   the 8th of the month: how many days of it are left, and that the land keeps
   scoring the month after), then "How it works"; who won shows on the podium
@@ -630,15 +645,16 @@ with its own leaderboard.
   plain words under its field. "I already play" takes the server address and
   a code from another device of mine instead (rule 23).
 - How it works (from the settings, the season pill, the first card, the
-  leaderboard's (i) and the recap of a player who did not score): "In short",
+  leaderboard's (i), the (i) of a recap's awards and the recap of a player who
+  did not score; Back returns there): "In short",
   four lines with an icon each (a closed loop makes the land inside yours,
   1 ha scores 1 point per day, a loop around land takes it, each month starts
   at 0 points while land stays), then folded sections (the (i) opens its
   own): loops and taking land (the later run wins the overlap), points and
   monthly seasons with the 48 hour grace, aging (a bar of its steps, full
   points neutral, the aged steps amber), the
-  group bonus (chips) and the steal bonus, running together (shared land,
-  stripes, disputes, "Ran with someone?"), a legend of the map drawn like the
+  group bonus (chips) and the steal bonus, the six season awards, running
+  together (shared land, stripes, disputes, "Ran with someone?"), a legend of the map drawn like the
   map (land with its badge, striped shared land, the dashed outline of land
   lost lately, the outline of tapped land, land waiting to upload), the land
   story, history, landmarks (the bonus, the long press, the two approvals, the holder's photo),
@@ -850,6 +866,34 @@ Phone and server count aging, both bonuses and the strips with
 the same code (rule 20).
 Since older apps would count differently, the app version that brings them
 is the oldest one the server serves (rule 17).
+
+## Season awards
+
+42. A season has six awards, always the same, so players can aim for them.
+    They pay no points and never change the standings:
+
+    | Award | Goes to |
+    |---|---|
+    | Biggest bite | the largest single claim |
+    | Land thief | the most land taken from others, as the steal bonus counts it (rule 32) |
+    | Explorer | the most land claimed that nobody held |
+    | Gardener | the most own land claimed again (co-owned land included), whatever its age |
+    | Landmark keeper | the most landmark days: one per landmark and day held, to the minute, each co-owner in full (rule 18) |
+    | Dream team | the two players with the most land run together |
+
+43. Awards count the claims accepted within the season, and landmark days
+    within it. All but Biggest bite add up over the season, so the same land
+    counts each time it is run. For runs together, Explorer and Gardener see
+    land an earlier run of the group covers as it stood before that run, so
+    each runner gets credit for their own loop whoever syncs first. For Dream
+    team a run that joins a group counts its shared land once for its runner
+    with each partner; a group of three is three pairs.
+44. An award needs at least 1 ha, or one landmark day; one nobody reached is
+    left out. Players whose shown values are equal share it. One player can
+    win several. Awards show only once the season is final (rule 6), so
+    disputes, joins and deletions never take one back. Every final season has
+    them, also those from before there were awards. Phone and server work
+    them out from the claim log with the same code.
 
 ## Polar on the server
 

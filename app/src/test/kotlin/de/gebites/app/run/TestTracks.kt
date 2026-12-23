@@ -8,13 +8,17 @@ import de.gebites.core.geo.LocalProjection
 import de.gebites.core.loop.LoopDetector
 import de.gebites.core.pathLengthM
 
-/** A 200 m square around ([lat0], [lon0]) at 1 Hz and 3 m per step, closing 10 m short of the start: one 4 ha loop. */
+/**
+ * A square of [sideM] around ([lat0], [lon0]) at 1 Hz and 3 m per step, closing 10 m short of the start: one loop, 4 ha
+ * for 200 m.
+ */
 fun squareLoop(
     lat0: Double = 50.1,
     lon0: Double = 8.6,
+    sideM: Double = 200.0,
 ): List<TrackPoint> {
     val p = LocalProjection(lat0, lon0)
-    val corners = listOf(0.0 to 0.0, 200.0 to 0.0, 200.0 to 200.0, 0.0 to 200.0, 0.0 to 10.0)
+    val corners = listOf(0.0 to 0.0, sideM to 0.0, sideM to sideM, 0.0 to sideM, 0.0 to 10.0)
     val out = ArrayList<TrackPoint>()
     for (k in 0 until corners.lastIndex) {
         val (x0, y0) = corners[k]

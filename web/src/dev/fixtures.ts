@@ -8,6 +8,7 @@ import type {
   HistoryFrameDto,
   JoinRequestDto,
   LandStoryDto,
+  RecapDto,
   MyRunDto,
   MyUnclaimedRunDto,
   PlayerEntryDto,
@@ -249,6 +250,29 @@ export function standings(season: string, now: number, w: MockWorld = mockWorld(
     .map(({ exact: _, ...r }, i) => ({ ...r, rank: i + 1 }));
   const ended = seasonEndMs(s) <= now;
   return { season, final: ended && now >= seasonEndMs(s) + FINAL_AFTER_MS, ended, rows };
+}
+
+/** The recap of a final [season], its awards made up (Jonas won some); null while it is not final. */
+export function recap(season: string, now: number, w: MockWorld = mockWorld(now)): RecapDto | null {
+  const { rows, final } = standings(season, now, w);
+  if (!final) return null;
+  const scored = rows.filter((r) => (r.shownTenths ?? 0) > 0);
+  const startMs = seasonStartMs(parseSeason(season)!);
+  return {
+    season,
+    podium: scored.slice(0, 3),
+    mine: scored.find((r) => r.playerId === ME.id),
+    runsClaimed: 4,
+    scorers: scored.length,
+    awards: [
+      { kind: "bite", value: 12_080_000, winners: [["p-tom"]], atMs: startMs + 9 * DAY },
+      { kind: "thief", value: 3_400_000, winners: [[ME.id]], from: "p-lena" },
+      { kind: "explorer", value: 8_900_000, winners: [["p-tom"]] },
+      { kind: "gardener", value: 412_000, winners: [["p-lena"], ["p-mia"]] },
+      { kind: "landmarks", value: 41, winners: [["p-ole"]] },
+      { kind: "team", value: 2_200_000, winners: [["p-lena", ME.id]] },
+    ],
+  };
 }
 
 export function currentSeasonKey(now: number): string {

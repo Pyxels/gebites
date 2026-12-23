@@ -408,6 +408,7 @@ function Game({
               toast(agingChip(step, Date.now()));
             }}
             onHowItWorks={() => open("howto")}
+            onHowAwards={() => setStack((st) => [...st, { kind: "howto", section: "awards" }])}
           />
         );
       case "settings":

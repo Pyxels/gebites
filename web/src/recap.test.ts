@@ -3,7 +3,8 @@ import { ordinal } from "./format";
 import {
   agingLine,
   agingShowable,
-  biggestLabel,
+  awardAmountText,
+  awardWinners,
   didNotScore,
   existed,
   foldedMine,
@@ -13,6 +14,8 @@ import {
   agingChip,
   monthStartChips,
   monthStartText,
+  myAwardDetail,
+  myBestAward,
   podiumColumns,
   provisionalNote,
   provisionalPill,
@@ -22,7 +25,9 @@ import {
   recapParts,
   runsLabel,
   shownMonthStart,
+  winnerNames,
 } from "./recap";
+import { Owners } from "./owners";
 import type { MonthStartDto, RecapDto, StandingDto } from "./types";
 
 const BERLIN = "Europe/Berlin";
@@ -189,8 +194,84 @@ describe("the recap's parts", () => {
   it("names the tiles", () => {
     expect(runsLabel(1)).toBe("run that claimed land");
     expect(runsLabel(4)).toBe("runs that claimed land");
-    expect(biggestLabel("You", true, "Dec 10")).toBe("biggest loop · yours, Dec 10");
-    expect(biggestLabel("Ann", false, "Dec 10")).toBe("biggest loop · Ann's, Dec 10");
+  });
+
+  const owners = new Owners(
+    [
+      { id: "b", name: "Bob", colorIndex: 1 },
+      { id: "c", name: "Cleo", colorIndex: 2 },
+    ],
+    { id: "me", name: "Ann", colorIndex: 0 },
+  );
+
+  it("says what won an award", () => {
+    expect(awardAmountText("bite", 12_080_000)).toBe("1,208 ha");
+    expect(awardAmountText("landmarks", 41)).toBe("41 days");
+    expect(awardAmountText("landmarks", 1)).toBe("1 day");
+  });
+
+  it("says under my award whom I won it with, else what it counts", () => {
+    const detail = (kind: string, winners: string[][], more = {}, from: string | null = null) =>
+      myAwardDetail(
+        { kind, value: 1, winners, ...more },
+        awardWinners(winners, owners),
+        from ? owners.resolve(from) : null,
+        DEC,
+        BERLIN,
+      );
+    expect(detail("bite", [["me"]], { atMs: DEC - 48 * HOUR })).toBe("Nov 29");
+    expect(detail("bite", [["b"], ["me"]])).toBe("shared with Bob");
+    expect(detail("thief", [["me"]], {}, "c")).toBe("most from Cleo");
+    expect(detail("thief", [["me"], ["c"], ["b"]])).toBe("shared with Bob and Cleo");
+    expect(detail("explorer", [["me"]])).toBe("new land");
+    expect(detail("gardener", [["me"]])).toBe("kept fresh");
+    expect(detail("landmarks", [["me"]])).toBe("holding landmarks");
+    expect(detail("team", [["b", "me"]])).toBe("with Bob");
+    expect(
+      detail("team", [
+        ["b", "c"],
+        ["c", "me"],
+      ]),
+    ).toBe("with Cleo · shared with Bob & Cleo");
+    // Both tied pairs are mine
+    expect(
+      detail("team", [
+        ["b", "me"],
+        ["c", "me"],
+      ]),
+    ).toBe("with Bob and Cleo");
+  });
+
+  it("names the winners with me first", () => {
+    expect(winnerNames(awardWinners([["c"], ["b"], ["me"]], owners))).toBe("You, Bob and Cleo");
+    expect(winnerNames(awardWinners([["b", "me"]], owners))).toBe("You & Bob");
+  });
+
+  it("tells my best place, not in an award it does not know", () => {
+    const place = { kind: "thief", rank: 2, gap: 400_000, winners: [["b"]] };
+    const awards = [
+      { kind: "thief", value: 3_404_000, winners: [["b"]] },
+      { kind: "landmarks", value: 4, winners: [["b"]] },
+    ];
+    // 340.4 ha shows as 340, so mine is 300, not 300.4
+    expect(myBestAward(place, awards, owners)).toMatchObject({
+      title: "2nd Land thief",
+      behind: "40.0 ha behind Bob",
+      best: "340 ha",
+      mine: "300 ha",
+      share: 300 / 340,
+    });
+    expect(myBestAward({ ...place, kind: "landmarks", gap: 1 }, awards, owners)).toMatchObject({
+      behind: "1 day behind Bob",
+      best: "4 days",
+      mine: "3 days",
+    });
+    // The winner's value reads as in the list, also where rounding reaches the next format
+    const near = [{ kind: "thief", value: 999_600, winners: [["b"]] }];
+    expect(myBestAward({ ...place, gap: 100_000 }, near, owners)).toMatchObject({ best: "100.0 ha", mine: "90.0 ha" });
+    expect(myBestAward({ ...place, winners: [] }, awards, owners)).toBeNull();
+    expect(myBestAward({ ...place, kind: "swimmer" }, awards, owners)).toBeNull();
+    expect(myBestAward({ ...place, kind: "explorer" }, awards, owners)).toBeNull();
   });
 
   it("shows the land that ages only when the server sends its shape", () => {

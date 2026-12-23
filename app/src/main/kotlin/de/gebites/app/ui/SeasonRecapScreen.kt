@@ -89,12 +89,13 @@ class RecapActions(
     val onShowAging: (AgingStep) -> Unit = {},
     /** "How it works", for a player who did not score. */
     val onHowItWorks: () -> Unit = {},
+    /** The (i) of the awards: "How it works" at them. */
+    val onHowAwards: () -> Unit = {},
 )
 
 /**
  * The recap of a final season, full screen: my result (or, when I did not score, that the new month is open to me),
- * the podium, where my points came from with my runs, the season's biggest loop and my land, the next aging step of my
- * land, and the season's standings, my land (or "Start a run") and Close.
+ * the podium, the awards, where my points came from with my runs and my land, the next aging step of my land, and the season's standings, my land (or "Start a run") and Close.
  */
 @Composable
 fun SeasonRecapScreen(
@@ -192,6 +193,7 @@ private fun RecapBody(
             Invite(recap, actions.onHowItWorks)
         }
         if (recap.podium.isNotEmpty()) Podium(recap.podium)
+        if (recap.awards.isNotEmpty()) Awards(recap, actions.onHowAwards)
         if (mine != null) {
             MyPoints(mine)
             Tiles(recap, mine)
@@ -432,11 +434,11 @@ private fun recapStrings() =
 private val BONUS_BAR = Color(0xFF4ADE80)
 
 /** Above this font scale the tiles stack, so their numbers and labels keep their room. */
-private const val STACK_TILES_FONT_SCALE = 1.4f
+internal const val STACK_TILES_FONT_SCALE = 1.4f
 
 /**
- * My runs that claimed land, the season's biggest loop and my land at month end, in that order (the month's story in
- * time), side by side in equal heights; under each other with large fonts.
+ * My runs that claimed land and my land at month end, side by side in equal heights; under each other with large
+ * fonts.
  */
 @Composable
 private fun Tiles(
@@ -444,17 +446,8 @@ private fun Tiles(
     mine: StandingUi,
 ) {
     val tiles: List<Pair<String, String>> =
-        listOfNotNull(
+        listOf(
             recap.runsClaimed.toString() to pluralStringResource(R.plurals.recap_runs, recap.runsClaimed),
-            recap.biggest?.let { biggest ->
-                val day = formatShortDay(biggest.atMs, recap.nowMs)
-                stringResource(R.string.recap_ha, formatHa(biggest.m2)) to
-                    if (biggest.owner.isMe) {
-                        stringResource(R.string.recap_biggest_mine, day)
-                    } else {
-                        stringResource(R.string.recap_biggest, ownerName(biggest.owner), day)
-                    }
-            },
             stringResource(R.string.recap_ha, formatHa(mine.areaM2)) to stringResource(R.string.recap_land_end),
         )
     if (LocalDensity.current.fontScale > STACK_TILES_FONT_SCALE) {

@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Season award: a mask (Land thief) -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M3,8Q7.5,6 12,8.5Q16.5,6 21,8Q21.5,16.5 16.5,16.5Q13.8,16.5 12,13.8Q10.2,16.5 7.5,16.5Q2.5,16.5 3,8Z"
+        android:strokeWidth="2.4"
+        android:strokeColor="#FF1B2440"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <path
+        android:fillColor="#FF1B2440"
+        android:pathData="M6.4,11.6A1.5,1.5 0 1,0 9.4,11.6A1.5,1.5 0 1,0 6.4,11.6ZM14.6,11.6A1.5,1.5 0 1,0 17.6,11.6A1.5,1.5 0 1,0 14.6,11.6Z" />
+</vector>

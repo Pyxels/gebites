@@ -76,8 +76,11 @@ class RecapViewTest {
         assertEquals(790L, mine.shownTenths)
         assertEquals(mine.shownTenths, assertNotNull(mine.breakdown).landTenths)
         assertEquals(1, recap.runsClaimed)
-        val biggest = assertNotNull(recap.biggest)
-        assertEquals(ann.id to nov.startMs + 10 * DAY, biggest.playerId to biggest.acceptedAtMs)
+        // Ann alone claimed land, all of it nobody's
+        assertEquals(listOf("bite", "explorer"), recap.awards.map { it.kind })
+        assertTrue(recap.awards.all { it.winners == listOf(listOf(ann.id)) })
+        assertEquals(nov.startMs + 10 * DAY, recap.awards.first().atMs)
+        assertNull(recap.myBestAward)
         // Claimed Nov 11: 75 % from Dec 11, within the month ahead
         val aging = assertNotNull(recap.nextAging)
         assertEquals(75 to nov.startMs + 40 * DAY, aging.percent to aging.atMs)

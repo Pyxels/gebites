@@ -69,12 +69,11 @@ class SeasonRecapTest {
         // Two runs in November; the December one is not counted
         assertEquals(2, recap.runsClaimed)
         // Ann's 4 ha, not Cleo's deleted 9 ha
-        val biggest = assertNotNull(recap.biggest)
-        assertEquals(1L, biggest.seq)
-        assertEquals("ann", biggest.playerId)
-        assertEquals("run-1", biggest.runId)
-        assertEquals(nov.startMs, biggest.acceptedAtMs)
-        assertEquals(40_000.0, biggest.m2, 200.0)
+        val biggest = recap.awards.awards.first()
+        assertEquals(AwardKind.BITE, biggest.kind)
+        assertEquals(listOf(listOf("ann")), biggest.winners)
+        assertEquals(nov.startMs, biggest.atMs)
+        assertEquals(40_000.0, biggest.value, 200.0)
         // On Dec 3 the 1 ha of Nov 21 is next to age: to 75 % on Dec 21 (the 4 ha did on Dec 1, to 50 % on Dec 31)
         val aging = assertNotNull(recap.nextAging)
         assertEquals(75, aging.percent)

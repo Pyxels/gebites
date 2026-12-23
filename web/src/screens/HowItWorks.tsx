@@ -4,6 +4,7 @@ import { Icon, Screen } from "../components";
 import { drawLegendSample, SAMPLE_HEIGHT, SAMPLE_WIDTH, type LegendKind } from "../map/legend";
 import { YOU, type Owner } from "../owners";
 import { playerColor } from "../palette";
+import { AWARDS } from "../recap";
 
 /** The aging steps of land (rule 30): what it earns, 30 days each, then the floor. */
 const AGING_STEPS = [100, 75, 50, 25, 10];
@@ -80,6 +81,30 @@ const sections = (colorIndex: number): { id: string; title: string; body: Compon
           Each month is a season: on the 1st everyone starts again at 0 points, and the land stays. For 48 hours after a
           month ends its standings are provisional: deleting a run or a dispute can still change them. Then they are
           final.
+        </p>
+      </>
+    ),
+  },
+  {
+    id: "awards",
+    title: "Season awards",
+    body: (
+      <>
+        <p>Once a month is final, its recap gives out six awards. They are for the glory: no points.</p>
+        <ul class="in-short">
+          {Object.entries(AWARDS).map(([kind, award]) => (
+            <li key={kind}>
+              <Icon name={`award_${kind}`} size={22} />
+              <span>
+                <strong>{award.title}</strong>
+                <br />
+                {award.help}
+              </span>
+            </li>
+          ))}
+        </ul>
+        <p>
+          Land counts each time you run it. An award takes at least 1 ha, or one landmark day; equal values share it.
         </p>
       </>
     ),

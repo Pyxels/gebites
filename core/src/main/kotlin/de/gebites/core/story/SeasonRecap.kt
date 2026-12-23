@@ -1,11 +1,13 @@
 package de.gebites.core.story
 
+import de.gebites.core.api.ClaimDto
 import de.gebites.core.geo.Geo
 import de.gebites.core.score.Aging
 import de.gebites.core.score.MS_PER_MINUTE
 import de.gebites.core.score.Scoring
 import de.gebites.core.score.Season
 import de.gebites.core.score.Standing
+import de.gebites.core.territory.ClaimEffect
 import de.gebites.core.territory.Territory
 import de.gebites.core.territory.TimelineEntry
 import org.locationtech.jts.geom.MultiPolygon
@@ -77,40 +79,23 @@ fun agingLand(
     return runCatching { Geo.unionAll(parts) }.getOrDefault(Geo.EMPTY)
 }
 
-/** The biggest single claim of a season: claim [seq] of [playerId]'s run [runId], [m2] of land, at [acceptedAtMs]. */
-data class BiggestClaim(
-    val seq: Long,
-    val playerId: String,
-    val runId: String,
-    val m2: Double,
-    val acceptedAtMs: Long,
-)
-
-/** The biggest claim accepted within [season] that counts (deleted runs left out; the earlier on a tie). */
-fun biggestClaim(
-    state: ClaimState,
-    season: Season,
-): BiggestClaim? =
-    state.claims
-        .asSequence()
-        .filter { it.acceptedAtMs >= season.startMs && it.acceptedAtMs < season.endMs && state.counts(it) }
-        .mapNotNull { c -> state.effects[c.seq]?.let { c to it } }
-        .sortedBy { it.first.seq }
-        .maxByOrNull { it.second.claimM2 }
-        ?.let { (c, e) -> BiggestClaim(c.seq, c.playerId, c.runId, e.claimM2, c.acceptedAtMs) }
+/** The claims accepted within [season] that count (deleted runs left out), each with its effect, in seq order. */
+internal fun ClaimState.effectsIn(season: Season): List<Pair<ClaimDto, ClaimEffect>> =
+    claims
+        .filter { it.acceptedAtMs >= season.startMs && it.acceptedAtMs < season.endMs && counts(it) }
+        .mapNotNull { c -> effects[c.seq]?.let { c to it } }
 
 /**
  * A final season looked back on: the [podium] (the first [PODIUM_SIZE] rows that scored, in standings order, ties as
  * the standings rank them), [mine] (my row, null when I did not score), the [runsClaimed] of mine (my runs not deleted
- * with a claim that counts accepted in it), its [biggest] claim (anyone's), how many players scored in it
- * ([scorers]), and, worked out at view time, the [nextAging] step of my land now.
+ * with a claim that counts accepted in it), its [awards], how many players scored in it ([scorers]), and, worked out at view time, the [nextAging] step of my land now.
  */
 data class SeasonRecap(
     val season: Season,
     val podium: List<Standing>,
     val mine: Standing?,
     val runsClaimed: Int,
-    val biggest: BiggestClaim?,
+    val awards: SeasonAwards,
     val nextAging: AgingStep?,
     val scorers: Int = podium.size,
 )
@@ -124,18 +109,13 @@ fun seasonRecap(
 ): SeasonRecap? {
     if (!season.isFinal(nowMs)) return null
     val rows = Scoring.standings(state.timeline, season, nowMs).rows.filter { it.shownTenths > 0 }
-    val runs =
-        state.claims
-            .filter {
-                it.playerId == meId && it.acceptedAtMs >= season.startMs && it.acceptedAtMs < season.endMs &&
-                    state.counts(it) && state.effects[it.seq] != null
-            }.mapTo(HashSet()) { it.runId }
+    val runs = state.effectsIn(season).filter { (c, _) -> c.playerId == meId }.mapTo(HashSet()) { (c, _) -> c.runId }
     return SeasonRecap(
         season = season,
         podium = rows.take(PODIUM_SIZE),
         mine = rows.firstOrNull { it.playerId == meId },
         runsClaimed = runs.size,
-        biggest = biggestClaim(state, season),
+        awards = seasonAwards(state, season, rows, meId),
         nextAging = nextAgingStep(state.timeline, meId, nowMs),
         scorers = rows.size,
     )
