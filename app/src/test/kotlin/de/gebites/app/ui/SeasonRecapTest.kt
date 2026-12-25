@@ -9,17 +9,21 @@ import de.gebites.app.sync.RecapSource
 import de.gebites.core.api.AwardDto
 import de.gebites.core.api.AwardPlaceDto
 import de.gebites.core.api.BreakdownDto
+import de.gebites.core.api.CircleLandDto
 import de.gebites.core.api.ClaimDto
 import de.gebites.core.api.PlayerDto
 import de.gebites.core.api.RecapDto
 import de.gebites.core.api.SeasonOpeningDto
+import de.gebites.core.api.SketchCircleDto
 import de.gebites.core.api.SketchDto
 import de.gebites.core.api.SketchShapeDto
 import de.gebites.core.api.StandingDto
 import de.gebites.core.score.Season
 import de.gebites.core.score.ShownBreakdown
 import de.gebites.core.story.AwardKind
+import de.gebites.core.story.CircleLand
 import de.gebites.core.story.Sketch
+import de.gebites.core.story.SketchCircle
 import de.gebites.core.story.SketchShape
 import de.gebites.core.story.nextAgingStep
 import kotlinx.coroutines.CoroutineScope
@@ -140,6 +144,21 @@ class SeasonRecapTest {
     }
 
     @Test
+    fun fullCircleShowsARunInItsCircleAndMyLandNextToCircles() {
+        val shape = SketchShapeDto("bob", listOf(listOf(1, 2, 3, 4, 5, 6)))
+        val sent =
+            award("circle", 39.1, listOf("bob")).copy(
+                sketch = SketchDto(1_000, 1_000, listOf(shape), SketchCircleDto(500, 500, 450)),
+                circles = CircleLandDto(21_860_000.0, 61_030_000.0),
+            )
+        val ui = seasonRecapUi(told.copy(awards = listOf(sent)), nov, owners, emptyList(), nov.finalAtMs)
+        val circle = assertNotNull(ui).awards.single()
+        assertEquals(AwardKind.CIRCLE to 39.1, circle.kind to circle.value)
+        assertEquals(SketchCircle(500, 500, 450), circle.sketch?.circle)
+        assertEquals(CircleLand(21_860_000.0, 61_030_000.0), circle.circles)
+    }
+
+    @Test
     fun awardsNameTheirWinnersWithMeFirst() {
         val recap =
             told.copy(
@@ -179,6 +198,14 @@ class SeasonRecapTest {
         ) = awardPlaceUi(kind, AwardPlaceDto(kind.key, 2, gap, listOf(winners)), best, owners, "me")
         val days = place(AwardKind.LANDMARKS, 1.0, 4.0)
         assertEquals(4.0 to 3.0, days.best to days.mine)
+        // As shown, to one decimal
+        val circle = place(AwardKind.CIRCLE, 1.8, 39.1)
+        assertEquals(
+            listOf("39.1", "37.3", "1.8"),
+            listOf(circle.best, circle.mine, circle.gap).map {
+                awardNumber(circle.kind, it)
+            },
+        )
         val team = place(AwardKind.TEAM, 400_000.0, 3_404_000.0, listOf("cleo", "bob"))
         assertEquals(listOf("bob", "cleo"), team.winners.single().map { it.id })
         // 340.4 ha shows as 340, so mine is 300; theirs keeps its value, to read as in the list

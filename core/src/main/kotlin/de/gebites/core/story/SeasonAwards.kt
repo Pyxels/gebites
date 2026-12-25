@@ -23,12 +23,19 @@ private const val DAYS_EPSILON = 1e-6
 /** Hundredths of a hectare in one hectare: the unit [shownCentiHa] counts in. */
 private const val CENTI = 100L
 
+/** Percent show with one decimal. */
+private const val PER_PERCENT = 10
+
 /** How many places of an award the recap's story shows. */
 const val AWARD_TOP = 3
 
-/** The awards in the order they show, each with its [key] on the wire. */
+/** What an award counts: land in m², whole landmark days, or percent with one decimal. */
+enum class AwardUnit { M2, DAYS, PERCENT }
+
+/** The awards in the order they show, each with its [key] on the wire and the [unit] of its values. */
 enum class AwardKind(
     val key: String,
+    val unit: AwardUnit = AwardUnit.M2,
 ) {
     /** The largest single claim. */
     BITE("bite"),
@@ -42,8 +49,11 @@ enum class AwardKind(
     /** The most own land claimed again. */
     GARDENER("gardener"),
 
-    /** The most landmark days; the only award counted in days, the others are in m². */
-    LANDMARKS("landmarks"),
+    /** The most landmark days. */
+    LANDMARKS("landmarks", AwardUnit.DAYS),
+
+    /** The roundest runs: the average share of the circle of their distance ([RoundRuns]). */
+    CIRCLE("circle", AwardUnit.PERCENT),
 
     /** The two players with the most land run together. */
     TEAM("team"),
@@ -71,10 +81,11 @@ data class AwardRanking(
 )
 
 /**
- * Who won [kind]: the [winners] (each one player, or the two of a [AwardKind.TEAM]; several on a tie) with [value], in
- * m² or whole landmark days. [atMs] is when the biggest bite was claimed and [from] whom the thief took most from,
- * both null on a tie and for the other awards. [ranking] has the places behind them, and [sketch] the land of the
- * biggest bite (of the first winner on a tie), null for the other awards.
+ * Who won [kind]: the [winners] (each one player, or the two of a [AwardKind.TEAM]; several on a tie) with [value] in
+ * the kind's unit. [atMs] is when the biggest bite was claimed and [from] whom the thief took most from, both null on a
+ * tie and for the other awards. [ranking] has the places behind them, and [sketch] the land of the biggest bite, or the
+ * run that counts most for [AwardKind.CIRCLE] in its circle (of the first winner on a tie), null for the other awards.
+ * [circles] is what my runs claimed next to circles, only for [AwardKind.CIRCLE] and when I ran.
  */
 data class Award(
     val kind: AwardKind,
@@ -84,6 +95,7 @@ data class Award(
     val from: String? = null,
     val ranking: AwardRanking = AwardRanking(winners.size, emptyList()),
     val sketch: Sketch? = null,
+    val circles: CircleLand? = null,
 )
 
 /** A player's place [rank] (2 or lower) in [kind], [gap] behind the [winners] (in the unit of [Award.value]). */
@@ -113,12 +125,13 @@ fun shownCentiHa(m2: Double): Long {
     }
 }
 
-/** The awards of [season] from [state] and its standings' [rows], with the best place of [meId]. */
+/** The awards of [season] from [state], its standings' [rows] and its [runs], with the best place of [meId]. */
 fun seasonAwards(
     state: ClaimState,
     season: Season,
     rows: List<Standing>,
     meId: String,
+    runs: List<RunLength> = emptyList(),
 ): SeasonAwards {
     val bites = TreeMap<String, Pair<Double, ClaimDto>>()
     val sums = AwardKind.entries.associateWith { HashMap<List<String>, Double>() }
@@ -157,6 +170,8 @@ fun seasonAwards(
         val days = floor(row.breakdown.landmarks / POINTS_PER_LANDMARK_DAY + DAYS_EPSILON)
         add(AwardKind.LANDMARKS, listOf(row.playerId), days)
     }
+    val round = RoundRuns(state, runs)
+    for ((id, percent) in round.averages()) add(AwardKind.CIRCLE, listOf(id), percent)
 
     val awards = ArrayList<Award>()
     var myBest: AwardPlace? = null
@@ -180,9 +195,14 @@ fun seasonAwards(
                         ?.key,
                 ranking = ranking(kind, places, meId),
                 sketch =
-                    winners.first().first().takeIf { kind == AwardKind.BITE }?.let {
-                        claimSketch(bites.getValue(it).second)
+                    winners.first().first().let {
+                        when (kind) {
+                            AwardKind.BITE -> claimSketch(bites.getValue(it).second)
+                            AwardKind.CIRCLE -> round.sketchOf(it)
+                            else -> null
+                        }
                     },
+                circles = if (kind == AwardKind.CIRCLE) round.landOf(meId) else null,
             )
         val mine = places.firstOrNull { meId in it.who } ?: continue
         val rank = places.count { it.shown > mine.shown } + 1
@@ -207,7 +227,11 @@ private fun gapOf(
     behind: Place,
 ): Double {
     val gap = (ahead.shown - behind.shown).toDouble()
-    return if (kind == AwardKind.LANDMARKS) gap else gap * M2_PER_HA / CENTI
+    return when (kind.unit) {
+        AwardUnit.M2 -> gap * M2_PER_HA / CENTI
+        AwardUnit.DAYS -> gap
+        AwardUnit.PERCENT -> gap / PER_PERCENT
+    }
 }
 
 /** The [AwardRanking] of [places] (best first, not empty) for [meId]. */
@@ -230,15 +254,28 @@ private fun ranking(
     return AwardRanking(places.size, top, stand(mine), rival?.let(::stand), gap)
 }
 
-/** The [values] that reach the award's least (1 ha as shown, or one landmark day), best first, equal ones by id. */
+/** [value] in [unit] as whole steps of what shows: hundredths of a hectare, days, or tenths of a percent. */
+private fun shown(
+    unit: AwardUnit,
+    value: Double,
+): Long =
+    when (unit) {
+        AwardUnit.M2 -> shownCentiHa(value)
+        AwardUnit.DAYS -> value.toLong()
+        AwardUnit.PERCENT -> (value * PER_PERCENT).roundToLong()
+    }
+
+/**
+ * The [values] that reach the award's least (1 ha as shown, one landmark day, or any roundness of those who ran far
+ * enough), best first, equal ones by id.
+ */
 private fun places(
     kind: AwardKind,
     values: Map<List<String>, Double>,
 ): List<Place> {
-    val days = kind == AwardKind.LANDMARKS
-    val least = if (days) 1L else CENTI
+    val least = if (kind.unit == AwardUnit.M2) CENTI else 1L
     return values
-        .map { (who, v) -> Place(who, v, if (days) v.toLong() else shownCentiHa(v)) }
+        .map { (who, v) -> Place(who, v, shown(kind.unit, v)) }
         .filter { it.shown >= least }
         .sortedWith(compareByDescending<Place> { it.shown }.thenBy { it.who.joinToString("+") })
 }

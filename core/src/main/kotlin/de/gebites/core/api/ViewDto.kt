@@ -183,11 +183,12 @@ data class AgingStepDto(
 
 /**
  * One award of a season (`Award` in core, rules 42 to 44): its [kind] (`AwardKind.key`: bite, thief, explorer,
- * gardener, landmarks, team; the apps leave out one they do not know), its [value] in m², or in whole days for
- * landmarks, and the [winners] (player ids; two each for team, several on a tie). [atMs] is when the biggest bite was
+ * gardener, landmarks, circle, team; the apps leave out one they do not know), its [value] in m², in whole days for
+ * landmarks or in percent with one decimal for circle, and the [winners] (player ids; two each for team, several on a tie). [atMs] is when the biggest bite was
  * claimed, [from] whom the thief took most from. For the recap's story (`AwardRanking` in core): how many [reached] it,
  * its first three places ([top]), my best place ([mine]), and the [rival] I am [gap] behind (ahead of when I won); the
- * [sketch] is the land of the biggest bite.
+ * [sketch] is the land of the biggest bite, or for circle the winner's run that counts most, in its circle. [circles]
+ * (circle only) is what my runs of the month claimed next to circles of their distances, absent when I did not run.
  */
 @Serializable
 data class AwardDto(
@@ -202,6 +203,14 @@ data class AwardDto(
     val rival: AwardStandDto? = null,
     val gap: Double? = null,
     val sketch: SketchDto? = null,
+    val circles: CircleLandDto? = null,
+)
+
+/** What my runs of a month claimed in all, and what circles of their distances hold (`CircleLand` in core). */
+@Serializable
+data class CircleLandDto(
+    val claimedM2: Double,
+    val circleM2: Double,
 )
 
 /** A place in an award: [who] (one player id, two for team) on [rank] with [value] in the unit of [AwardDto.value]. */
@@ -212,12 +221,24 @@ data class AwardStandDto(
     val value: Double,
 )
 
-/** Land drawn without a map (`Sketch` in core): [shapes] to draw in order in a box of [width] x [height] units. */
+/**
+ * Land drawn without a map (`Sketch` in core): [shapes] to draw in order in a box of [width] x [height] units, and the
+ * [circle] as long as the run whose land it is, for the award circle.
+ */
 @Serializable
 data class SketchDto(
     val width: Int,
     val height: Int,
     val shapes: List<SketchShapeDto>,
+    val circle: SketchCircleDto? = null,
+)
+
+/** A circle around [x], [y] of radius [r], in the units of its [SketchDto]. */
+@Serializable
+data class SketchCircleDto(
+    val x: Int,
+    val y: Int,
+    val r: Int,
 )
 
 /** Land of [playerId]: closed [rings] of x, y, x, y, … (y down), filled even-odd. */

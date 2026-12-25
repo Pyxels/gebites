@@ -90,7 +90,7 @@ const sections = (colorIndex: number): { id: string; title: string; body: Compon
     title: "Season awards",
     body: (
       <>
-        <p>Once a month is final, its recap gives out six awards. They are for the glory: no points.</p>
+        <p>Once a month is final, its recap gives out seven awards. They are for the glory: no points.</p>
         <ul class="in-short">
           {Object.entries(AWARDS).map(([kind, award]) => (
             <li key={kind}>
@@ -104,7 +104,8 @@ const sections = (colorIndex: number): { id: string; title: string; body: Compon
           ))}
         </ul>
         <p>
-          Land counts each time you run it. An award takes at least 1 ha, or one landmark day; equal values share it.
+          Land counts each time you run it. An award takes at least 1 ha, or one landmark day. Full circle takes 10 km
+          of runs and averages them all, longer ones counting more. Equal values share an award.
         </p>
       </>
     ),

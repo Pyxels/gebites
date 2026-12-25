@@ -5,6 +5,7 @@ import de.gebites.core.api.AwardDto
 import de.gebites.core.api.AwardStandDto
 import de.gebites.core.story.AWARD_TOP
 import de.gebites.core.story.AwardKind
+import de.gebites.core.story.AwardUnit
 import de.gebites.core.story.SeasonOpening
 import de.gebites.core.territory.OwnerSet
 import kotlin.math.pow
@@ -179,4 +180,4 @@ fun countedAward(
     kind: AwardKind,
     value: Double,
     f: Float,
-): Double = if (kind == AwardKind.LANDMARKS) Math.round(value * f).toDouble() else value * f
+): Double = if (kind.unit == AwardUnit.DAYS) Math.round(value * f).toDouble() else value * f

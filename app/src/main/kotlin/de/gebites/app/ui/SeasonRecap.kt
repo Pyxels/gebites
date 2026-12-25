@@ -17,9 +17,12 @@ import de.gebites.core.score.Season
 import de.gebites.core.score.ShownBreakdown
 import de.gebites.core.story.AgingStep
 import de.gebites.core.story.AwardKind
+import de.gebites.core.story.AwardUnit
+import de.gebites.core.story.CircleLand
 import de.gebites.core.story.PODIUM_SIZE
 import de.gebites.core.story.SeasonOpening
 import de.gebites.core.story.Sketch
+import de.gebites.core.story.SketchCircle
 import de.gebites.core.story.SketchShape
 import de.gebites.core.story.agingLand
 import de.gebites.core.story.boundsOf
@@ -48,9 +51,10 @@ import kotlinx.coroutines.withContext
 import java.util.Locale
 
 /**
- * An award of a season ([AwardDto]): [kind], its [value] in m² or whole landmark days, and the [winners] (each one
+ * An award of a season ([AwardDto]): [kind], its [value] in the kind's unit, and the [winners] (each one
  * player, or the two of the dream team with me first; several on a tie). [atMs] is when the biggest bite was claimed,
- * [from] whom the thief took most from. [ranking] has the places for the story, [sketch] the land of the biggest bite.
+ * [from] whom the thief took most from. [ranking] has the places for the story, [sketch] the land of the biggest bite
+ * or a run in its circle, [circles] what my runs claimed next to circles as long (Full circle only).
  */
 @Immutable
 data class AwardUi(
@@ -61,6 +65,7 @@ data class AwardUi(
     val from: OwnerUi? = null,
     val ranking: AwardRankingUi = AwardRankingUi(winners.size, emptyList()),
     val sketch: Sketch? = null,
+    val circles: CircleLand? = null,
 )
 
 /**
@@ -86,7 +91,7 @@ internal fun awardPlaceUi(
     owners: Owners,
     me: String,
 ): AwardPlaceUi {
-    val shown = if (kind == AwardKind.LANDMARKS) best else shownCentiHa(best) * M2_PER_CENTI_HA
+    val shown = if (kind.unit == AwardUnit.M2) shownCentiHa(best) * M2_PER_CENTI_HA else best
     return AwardPlaceUi(
         kind,
         place.rank,
@@ -404,9 +409,16 @@ private fun awardUi(
     award.from?.let(owners::resolve),
     awardRankingUi(award, owners),
     award.sketch?.toSketch(),
+    award.circles?.let { CircleLand(it.claimedM2, it.circleM2) },
 )
 
-internal fun SketchDto.toSketch() = Sketch(width, height, shapes.map { SketchShape(it.playerId, it.rings) })
+private fun SketchDto.toSketch() =
+    Sketch(
+        width,
+        height,
+        shapes.map { SketchShape(it.playerId, it.rings) },
+        circle?.let { SketchCircle(it.x, it.y, it.r) },
+    )
 
 /** [row] of the server as shown. */
 private fun standingUi(

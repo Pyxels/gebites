@@ -48,6 +48,8 @@ import de.gebites.app.ui.theme.boardCard
 import de.gebites.app.ui.theme.boardText
 import de.gebites.app.ui.theme.flatShadow
 import de.gebites.core.story.AwardKind
+import de.gebites.core.story.AwardUnit
+import java.util.Locale
 
 private val AwardsCardShape = RoundedCornerShape(20.dp)
 
@@ -69,6 +71,7 @@ internal val AwardKind.title: Int
             AwardKind.EXPLORER -> R.string.award_explorer
             AwardKind.GARDENER -> R.string.award_gardener
             AwardKind.LANDMARKS -> R.string.award_landmarks
+            AwardKind.CIRCLE -> R.string.award_circle
             AwardKind.TEAM -> R.string.award_team
         }
 
@@ -82,6 +85,7 @@ internal val AwardKind.help: Int
             AwardKind.EXPLORER -> R.string.help_award_explorer
             AwardKind.GARDENER -> R.string.help_award_gardener
             AwardKind.LANDMARKS -> R.string.help_award_landmarks
+            AwardKind.CIRCLE -> R.string.help_award_circle
             AwardKind.TEAM -> R.string.help_award_team
         }
 
@@ -94,6 +98,7 @@ internal val AwardKind.icon: Int
             AwardKind.EXPLORER -> R.drawable.ic_award_explorer
             AwardKind.GARDENER -> R.drawable.ic_award_gardener
             AwardKind.LANDMARKS -> R.drawable.ic_award_landmarks
+            AwardKind.CIRCLE -> R.drawable.ic_award_circle
             AwardKind.TEAM -> R.drawable.ic_award_team
         }
 
@@ -430,24 +435,29 @@ private fun DrawScope.ribbon(
     drawPath(path, color)
 }
 
-/** [value] of an award of [kind] without its unit: "1,208", or whole days for the landmark keeper. */
-private fun awardNumber(
+/** [value] of an award of [kind] without its unit: "1,208" (ha), "41" (days) or "39.1" (percent). */
+internal fun awardNumber(
     kind: AwardKind,
     value: Double,
-): String = if (kind == AwardKind.LANDMARKS) value.toInt().toString() else formatHa(value)
+): String =
+    when (kind.unit) {
+        AwardUnit.M2 -> formatHa(value)
+        AwardUnit.DAYS -> value.toInt().toString()
+        AwardUnit.PERCENT -> String.format(Locale.ENGLISH, "%.1f", value)
+    }
 
 @Composable
 private fun awardUnit(
     kind: AwardKind,
     value: Double,
 ): String =
-    if (kind == AwardKind.LANDMARKS) {
-        pluralStringResource(R.plurals.award_days, value.toInt())
-    } else {
-        stringResource(R.string.award_ha)
+    when (kind.unit) {
+        AwardUnit.M2 -> stringResource(R.string.award_ha)
+        AwardUnit.DAYS -> pluralStringResource(R.plurals.award_days, value.toInt())
+        AwardUnit.PERCENT -> stringResource(R.string.award_percent)
     }
 
-/** "340 ha", "41 days". */
+/** "340 ha", "41 days", "39.1 %". */
 @Composable
 internal fun awardAmount(
     kind: AwardKind,
@@ -488,6 +498,10 @@ private fun myAwardDetail(
             stringResource(R.string.award_gardener_detail)
         }
 
+        AwardKind.CIRCLE -> {
+            stringResource(R.string.award_circle_detail)
+        }
+
         AwardKind.LANDMARKS, AwardKind.TEAM -> {
             stringResource(R.string.award_landmarks_detail)
         }
@@ -506,5 +520,5 @@ internal fun winnerNames(winners: List<List<OwnerUi>>): String {
             }
         }
     val pairFormat = stringResource(R.string.names_pair)
-    return joinNames(names) { a, b -> String.format(java.util.Locale.ROOT, pairFormat, a, b) }
+    return joinNames(names) { a, b -> String.format(Locale.ROOT, pairFormat, a, b) }
 }

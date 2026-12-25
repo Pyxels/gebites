@@ -716,7 +716,10 @@ private fun StoryBadge(
     }
 }
 
-/** How I did on the page: "You came 3rd of 3" over "205 ha behind Ole on 2nd"; nothing on the opening. */
+/**
+ * How I did on the page: "You came 3rd of 3" over "205 ha behind Ole on 2nd", for Full circle also what circles would
+ * have got me; nothing on the opening.
+ */
 @Composable
 private fun MineCard(
     page: StoryPage,
@@ -740,7 +743,11 @@ private fun MineCard(
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Text(title, style = boardText(18.sp, FontWeight.W900), color = colors.ink, textAlign = TextAlign.Center)
-        line?.let {
+        val circles =
+            (page as? StoryPage.OfAward)?.award?.circles?.let {
+                stringResource(R.string.story_circles, formatHa(it.claimedM2), formatHa(it.circleM2))
+            }
+        listOfNotNull(line, circles).forEach {
             Text(
                 it,
                 style = boardText(14.sp, FontWeight.W700),
@@ -768,6 +775,7 @@ private fun mineText(award: AwardUi): Pair<String, String?>? {
                 stringResource(
                     when (award.kind) {
                         AwardKind.LANDMARKS -> R.string.story_takes_day
+                        AwardKind.CIRCLE -> R.string.story_takes_circle
                         AwardKind.TEAM -> R.string.story_takes_team
                         else -> R.string.story_takes_ha
                     },

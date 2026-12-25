@@ -42,6 +42,56 @@ class RecapViewTest {
         assertEquals(status to code, e.status to e.code)
     }
 
+    /** [side] metres square around, 4 [side] long. */
+    private fun block(side: Double) = trackM(listOf(0.0 to 0.0, side to 0.0, side to side, 0.0 to side, 0.0 to 0.0))
+
+    @Test
+    fun fullCircleTakesTheLengthOfEveryRunOfTheMonth() {
+        val ann = player("Ann", 0)
+        val bob = player("Bob", 1)
+        // Of October: not hers in November
+        now = nov.startMs - HOUR
+        service.upload(ann, upload(outAndBack()))
+        now = nov.startMs + 10 * DAY
+        service.upload(ann, upload(block(3_000.0)))
+        now += 2 * DAY
+        service.upload(bob, upload(block(3_000.0)))
+        // Out and back, and one he deletes
+        now += 2 * DAY
+        service.upload(bob, upload(outAndBack()))
+        val deleted = upload(block(100.0))
+        service.upload(bob, deleted)
+        service.deleteRun(bob, deleted.id)
+        // One on the last day, closed by hand after it: 1,109 m and the line back of 91 m, all of it November's
+        now = nov.endMs - HOUR
+        val late = upload(lateStart())
+        service.upload(bob, late)
+        now = nov.endMs + HOUR
+        service.closeRun(bob, late.id)
+        now = nov.finalAtMs
+        val recap = assertNotNull(service.recapView(bob).body)
+        val circle = recap.awards.single { it.kind == "circle" }
+        assertEquals(listOf(listOf(ann.id)), circle.winners)
+        // pi / 4 of a circle, a little under (the corners)
+        assertEquals(78.5, circle.value, 0.5)
+        val mine = assertNotNull(circle.mine)
+        // Of his 13,800 m the 600 m out and back got nothing
+        assertEquals(circle.value * 13_200 / 13_800, mine.value, 0.2)
+        assertEquals(circle.value - mine.value, assertNotNull(circle.gap), 1e-9)
+        assertEquals(2, circle.reached)
+        val land = assertNotNull(circle.circles)
+        assertEquals(9_090_000.0, land.claimedM2, 60_000.0)
+        assertEquals((12_000.0 * 12_000 + 1_200 * 1_200 + 600 * 600) / (4 * Math.PI), land.circleM2, 60_000.0)
+        val sketch = assertNotNull(circle.sketch)
+        assertEquals(ann.id, sketch.shapes.single().playerId)
+        assertTrue(assertNotNull(sketch.circle).r > 400)
+        // Nobody asked who did not run
+        val cleo = player("Cleo", 2)
+        val hers = assertNotNull(service.recapView(cleo).body).awards.single { it.kind == "circle" }
+        assertNull(hers.circles)
+        assertEquals(circle.value, hers.value)
+    }
+
     @Test
     fun aFinalSeasonIsRecappedForEveryPlayer() {
         val ann = player("Ann", 0)

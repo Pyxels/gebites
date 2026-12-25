@@ -208,6 +208,7 @@ describe("the recap's parts", () => {
     expect(awardAmountText("bite", 12_080_000)).toBe("1,208 ha");
     expect(awardAmountText("landmarks", 41)).toBe("41 days");
     expect(awardAmountText("landmarks", 1)).toBe("1 day");
+    expect(awardAmountText("circle", 39)).toBe("39.0 %");
   });
 
   it("says under my award whom I won it with, else what it counts", () => {
@@ -226,6 +227,7 @@ describe("the recap's parts", () => {
     expect(detail("explorer", [["me"]])).toBe("new land");
     expect(detail("gardener", [["me"]])).toBe("kept fresh");
     expect(detail("landmarks", [["me"]])).toBe("holding landmarks");
+    expect(detail("circle", [["me"]])).toBe("of a perfect circle");
     expect(detail("team", [["b", "me"]])).toBe("with Bob");
     expect(
       detail("team", [

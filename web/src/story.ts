@@ -75,21 +75,33 @@ export function storyPlaces(award: AwardDto, owners: Owners): StoryPlace[] {
   }));
 }
 
+/** What an award of [kind] takes to get in (rule 44). */
+function takes(kind: string): string {
+  switch (kind) {
+    case "landmarks":
+      return "It takes 1 landmark day.";
+    case "circle":
+      return "It takes 10 km and a closed loop.";
+    case "team":
+      return "It takes 1 ha run together.";
+    default:
+      return "It takes 1 ha.";
+  }
+}
+
+/** My runs for Full circle: "Your runs: 2,186 ha · as circles: 6,103 ha"; null for another award or without a run. */
+export function circleText(award: AwardDto): string | null {
+  const c = award.circles;
+  return c ? `Your runs: ${formatHa(c.claimedM2)} ha · as circles: ${formatHa(c.circleM2)} ha` : null;
+}
+
 /** How I did in [award]: "You came 3rd of 3" over "6.0 ha behind Lena on 2nd", or what it takes; null when the server does not say. */
 export function storyMine(award: AwardDto, owners: Owners): { title: string; sub: string } | null {
   const mine = award.mine;
   const team = award.kind === "team";
   if (!mine) {
     if (!award.reached) return null;
-    return {
-      title: "You did not get in",
-      sub:
-        award.kind === "landmarks"
-          ? "It takes 1 landmark day."
-          : team
-            ? "It takes 1 ha run together."
-            : "It takes 1 ha.",
-    };
+    return { title: "You did not get in", sub: takes(award.kind) };
   }
   const rival = award.rival ? winnerNames([owners.group(award.rival.who).members]) : null;
   const gap = awardAmountText(award.kind, award.gap ?? 0);

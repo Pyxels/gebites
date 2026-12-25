@@ -93,6 +93,7 @@ import de.gebites.core.loop.LoopDetector
 import de.gebites.core.loop.LoopTracker
 import de.gebites.core.loop.RunClosing
 import de.gebites.core.notify.TakenNotices
+import de.gebites.core.pathLengthM
 import de.gebites.core.score.Aging
 import de.gebites.core.score.GraphKind
 import de.gebites.core.score.MS_PER_MINUTE
@@ -105,6 +106,7 @@ import de.gebites.core.story.AgingStep
 import de.gebites.core.story.ClaimState
 import de.gebites.core.story.MonthStart
 import de.gebites.core.story.PlaybackLand
+import de.gebites.core.story.RunLength
 import de.gebites.core.story.RunStory
 import de.gebites.core.story.agingLand
 import de.gebites.core.story.boundsOf
@@ -309,6 +311,9 @@ class GameService(
      * is fine).
      */
     private val storyLock = Any()
+
+    /** What [runLengths] worked out, by final season; guards itself, never taken under [lock]. */
+    private val lengthsBySeason = HashMap<Season, List<RunLength>>()
 
     /** The log replayed with history for the stories ([storyState]), by the key of the log it was replayed from. */
     private var story: Pair<String, ClaimState>? = null
@@ -2223,7 +2228,7 @@ class GameService(
                 if (tag in known) return TaggedView.notModified(tag)
                 Triple(tag, players.toMap(), aging?.let { agingStepDto(it, player.id) })
             }
-        val recap = checkNotNull(seasonRecap(storyState(), s, player.id, now))
+        val recap = checkNotNull(seasonRecap(storyState(), s, player.id, now, runLengths(s)))
         val view =
             RecapDto(
                 season = s.key,
@@ -2244,6 +2249,26 @@ class GameService(
             )
         return TaggedView(tag, view)
     }
+
+    /**
+     * The runs of the final [season] and how long each was, for the award Full circle. Read from their tracks, so kept:
+     * no run of a final season is added, closed by hand or deleted any more. One track at a time, outside the lock.
+     */
+    private fun runLengths(season: Season): List<RunLength> =
+        synchronized(lengthsBySeason) {
+            lengthsBySeason.getOrPut(season) {
+                lock
+                    .withLock { store.runIdsUploaded(season.startMs, season.endMs) }
+                    .mapNotNull { id ->
+                        val (run, closed) =
+                            lock.withLock { store.findRun(id) to (closeByRun[id]?.retracted == false) }
+                        if (run == null) return@mapNotNull null
+                        val points = GebitesJson.decodeFromString(pointsSerializer, run.trackJson)
+                        val line = if (closed) LoopClosing.of(points, run.segmentStarts).line?.lengthM else null
+                        RunLength(id, run.playerId, pathLengthM(points, run.segmentStarts) + (line ?: 0.0))
+                    }
+            }
+        }
 
     /**
      * `GET /view/taken` for [player]: the land others took from them after claim [since], as the notification of land

@@ -43,6 +43,7 @@ const ui = [
   "award_explorer",
   "award_gardener",
   "award_landmarks",
+  "award_circle",
   "award_team",
 ];
 

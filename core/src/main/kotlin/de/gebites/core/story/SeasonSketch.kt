@@ -6,11 +6,12 @@ import de.gebites.core.score.Season
 import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.roundToInt
 
 /*
- * Land drawn as shapes without a map, for the recap's story: the month's claims where most of them are, and the
- * biggest bite. Pure; worked out by the server, drawn alike by the phone and the web app.
+ * Land drawn as shapes without a map, for the recap's story: the month's claims where most of them are, the biggest
+ * bite, and a run in the circle of its distance. Pure; worked out by the server, drawn alike by the phone and the web app.
  */
 
 /** The longer side of a [Sketch] in its units. */
@@ -43,11 +44,22 @@ data class SketchShape(
     val rings: List<List<Int>>,
 )
 
-/** Shapes to draw in order in a box of [width] x [height] (the longer is [SKETCH_SIZE]); some may reach out of it. */
+/** A circle in a [Sketch]: its middle and its radius [r], in the sketch's units. */
+data class SketchCircle(
+    val x: Int,
+    val y: Int,
+    val r: Int,
+)
+
+/**
+ * Shapes to draw in order in a box of [width] x [height] (the longer is [SKETCH_SIZE]); some may reach out of it. The
+ * [circle] around a run's land is as long as the run ([circleSketch]).
+ */
 data class Sketch(
     val width: Int,
     val height: Int,
     val shapes: List<SketchShape>,
+    val circle: SketchCircle? = null,
 )
 
 /**
@@ -114,6 +126,29 @@ fun seasonOpening(
 /** [claim] alone, filling the sketch; null without land. */
 fun claimSketch(claim: ClaimDto): Sketch? = boxOf(claim.coordinates)?.let { sketchOf(listOf(claim), it) }
 
+/** The land of a run's [claims] with the circle of its [distanceM] around their middle; null without land. */
+internal fun circleSketch(
+    claims: List<ClaimDto>,
+    distanceM: Double,
+): Sketch? {
+    val boxes = claims.mapNotNull { boxOf(it.coordinates) }
+    if (boxes.isEmpty()) return null
+    val land = Box(boxes.minOf { it.west }, boxes.minOf { it.south }, boxes.maxOf { it.east }, boxes.maxOf { it.north })
+    val r = distanceM / (2 * Math.PI)
+    val lon = r / metresPerLon(land.lat)
+    val lat = r / METRES_PER_DEGREE
+    val frame =
+        Box(
+            min(land.west, land.lon - lon),
+            min(land.south, land.lat - lat),
+            max(land.east, land.lon + lon),
+            max(land.north, land.lat + lat),
+        )
+    val sketch = sketchOf(claims, frame)
+    val circle = SketchCircle(sketch.width / 2, sketch.height / 2, (r * scaleOf(frame)).roundToInt())
+    return sketch.copy(circle = circle)
+}
+
 /**
  * Where most of the claims with these [boxes] are, in a frame in which a typical one still reads: of the squares
  * [CLAIMS_ACROSS] median claims wide around each claim, the one with the most claims' middles in it (the first of equal
@@ -140,13 +175,16 @@ private fun frameOf(boxes: List<Box>): Box {
     )
 }
 
+/** Sketch units per metre for land in [frame], with room around it. */
+private fun scaleOf(frame: Box): Double =
+    SKETCH_SIZE * (1 - 2 * PADDING) / max(frame.widthM, frame.heightM).coerceAtLeast(1.0)
+
 /** [claims] drawn in [frame] with room around it. */
 private fun sketchOf(
     claims: List<ClaimDto>,
     frame: Box,
 ): Sketch {
-    val longer = max(frame.widthM, frame.heightM).coerceAtLeast(1.0)
-    val scale = SKETCH_SIZE * (1 - 2 * PADDING) / longer
+    val scale = scaleOf(frame)
     val pad = SKETCH_SIZE * PADDING
     val perLon = metresPerLon(frame.lat) * scale
     val perLat = METRES_PER_DEGREE * scale

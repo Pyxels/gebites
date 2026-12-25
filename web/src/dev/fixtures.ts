@@ -303,6 +303,22 @@ export function recap(season: string, now: number, w: MockWorld = mockWorld(now)
         [[ME.id], 38],
         [["p-tom"], 12],
       ]),
+      award(
+        "circle",
+        [
+          [["p-mia"], 62.4],
+          [[ME.id], 41.8],
+          [["p-ole"], 38.5],
+          [["p-tom"], 21.7],
+        ],
+        {
+          sketch: {
+            ...sketchOf([{ playerId: "p-mia", ring: blob(C, 1_900, 0.45, 60) }]),
+            circle: { x: 500, y: 500, r: 490 },
+          },
+          circles: { claimedM2: 21_860_000, circleM2: 61_030_000 },
+        },
+      ),
       award("team", [
         [["p-lena", ME.id], 2_200_000],
         [["p-mia", "p-tom"], 1_600_000],

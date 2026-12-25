@@ -103,12 +103,16 @@ data class SeasonRecap(
     val opening: SeasonOpening? = null,
 )
 
-/** The recap of [season] for [meId] as of [nowMs] from [state]; null while [season] is not final. */
+/**
+ * The recap of [season] for [meId] as of [nowMs] from [state] and the [lengths] of its runs (without them no
+ * [AwardKind.CIRCLE]); null while [season] is not final.
+ */
 fun seasonRecap(
     state: ClaimState,
     season: Season,
     meId: String,
     nowMs: Long,
+    lengths: List<RunLength> = emptyList(),
 ): SeasonRecap? {
     if (!season.isFinal(nowMs)) return null
     val rows = Scoring.standings(state.timeline, season, nowMs).rows.filter { it.shownTenths > 0 }
@@ -118,7 +122,7 @@ fun seasonRecap(
         podium = rows.take(PODIUM_SIZE),
         mine = rows.firstOrNull { it.playerId == meId },
         runsClaimed = runs.size,
-        awards = seasonAwards(state, season, rows, meId),
+        awards = seasonAwards(state, season, rows, meId, lengths),
         nextAging = nextAgingStep(state.timeline, meId, nowMs),
         scorers = rows.size,
         opening = seasonOpening(state, season),

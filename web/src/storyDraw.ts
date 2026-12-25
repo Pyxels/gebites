@@ -141,6 +141,9 @@ export function drawAward(c: Ctx, w: number, h: number, t: number, scene: AwardS
     case "landmarks":
       drawLandmarks(c, w, h, t, scene);
       break;
+    case "circle":
+      drawCircle(c, w, h, t, scene);
+      break;
     case "team":
       drawTeam(c, w, h, t, scene);
       break;
@@ -166,10 +169,15 @@ const ROUND: SketchDto = {
   ],
 };
 
+/** Whose land [sketch] is: of a tie it draws one winner's. */
+function runnerOf(scene: AwardScene, sketch: SketchDto): Owner {
+  return scene.winners.find((o) => o.id === sketch.shapes[0]!.playerId) ?? scene.winners[0]!;
+}
+
 /** Biggest bite: the loop is run once around, then its land falls in. */
 function drawBite(c: Ctx, w: number, h: number, t: number, scene: AwardScene) {
   const sketch = scene.sketch?.shapes.length ? scene.sketch : ROUND;
-  const winner = scene.winners[0]!;
+  const winner = runnerOf(scene, sketch);
   const { scale, x, y } = fit(sketch, w, h, 6);
   const rings = sketch.shapes[0]!.rings;
   const land = progress(t, REVEAL_MS, 450);
@@ -199,7 +207,11 @@ function drawBite(c: Ctx, w: number, h: number, t: number, scene: AwardScene) {
   const points: Point[] = [];
   for (let i = 0; i + 1 < ring.length; i += 2) points.push(at(ring[i]!, ring[i + 1]!));
   points.push(points[0]!);
-  const run = along(points, easeOut(progress(t, 250, REVEAL_MS - 350)));
+  drawRunner(c, along(points, easeOut(progress(t, 250, REVEAL_MS - 350))));
+}
+
+/** The way run so far, its runner at the end. */
+function drawRunner(c: Ctx, run: Point[]) {
   c.beginPath();
   run.forEach(([px, py], i) => (i ? c.lineTo(px, py) : c.moveTo(px, py)));
   c.lineWidth = 5;
@@ -210,6 +222,57 @@ function drawBite(c: Ctx, w: number, h: number, t: number, scene: AwardScene) {
   const [hx, hy] = run[run.length - 1]!;
   circle(c, hx, hy, 9, WHITE);
   circle(c, hx, hy, 6, INK);
+}
+
+/** A round loop in the circle of its distance, for a run whose land is not known. */
+const ROUND_IN_CIRCLE: SketchDto = { ...ROUND, circle: { x: 500, y: 500, r: 480 } };
+
+/** Full circle: the circle of the run's distance is run once around, then the land the run got comes down inside it. */
+function drawCircle(c: Ctx, w: number, h: number, t: number, scene: AwardScene) {
+  const sketch = scene.sketch?.shapes.length && scene.sketch.circle ? scene.sketch : ROUND_IN_CIRCLE;
+  const color = runnerOf(scene, sketch).color.base;
+  const { scale, x, y } = fit(sketch, w, h, 6);
+  const [mx, my, r] = [x + sketch.circle!.x * scale, y + sketch.circle!.y * scale, sketch.circle!.r * scale];
+  const land = progress(t, REVEAL_MS, 450);
+  if (land <= 0) {
+    const f = easeOut(progress(t, 250, REVEAL_MS - 350));
+    const steps = Math.max(1, Math.ceil(f * 72));
+    drawRunner(
+      c,
+      Array.from({ length: steps + 1 }, (_, i): Point => {
+        const a = (f * i * 2 * Math.PI) / steps - Math.PI / 2;
+        return [mx + r * Math.cos(a), my + r * Math.sin(a)];
+      }),
+    );
+    return;
+  }
+  c.save();
+  c.globalAlpha = 0.6 * land;
+  circle(c, mx, my, r, WHITE);
+  c.globalAlpha = 1;
+  c.beginPath();
+  c.arc(mx, my, r, 0, 2 * Math.PI);
+  c.setLineDash([9, 7]);
+  c.lineWidth = 3.5;
+  c.strokeStyle = HIDDEN_DARK;
+  c.stroke();
+  c.restore();
+  c.save();
+  c.globalAlpha = Math.min(1, land * 2);
+  const size = scale * (1 + 0.18 * (1 - overshoot(land)));
+  c.translate(mx, my);
+  c.scale(size, size);
+  c.translate(-sketch.circle!.x, -sketch.circle!.y);
+  c.fillStyle = color;
+  c.strokeStyle = WHITE;
+  c.lineWidth = 3 / size;
+  c.lineJoin = "round";
+  for (const p of pathsOf(sketch)) {
+    c.fill(p.path, "evenodd");
+    c.stroke(p.path);
+  }
+  c.restore();
+  pulse(c, mx, my, Math.max(w, h) * 0.6, progress(t, REVEAL_MS, 700), color);
 }
 
 /** The start of the line through [points], [f] of its length. */

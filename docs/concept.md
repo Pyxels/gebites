@@ -483,9 +483,9 @@ with its own leaderboard.
   each, two in a row (a single or odd last one, and all with large fonts, in
   the full width): its medal (an icon on the winners' colors, split when
   shared, with a ring and ribbons), what won it in large ("340 ha",
-  "41 days"), its name, and with whom ("with Lena", "shared with Bob") or
-  what for ("Dec 10", "most from Bob", "new land", "kept fresh", "holding
-  landmarks"). If I won none, "Your best place" stands there instead:
+  "41 days", "39.1 %"), its name, and with whom ("with Lena", "shared with
+  Bob") or what for ("Dec 10", "most from Bob", "new land", "kept fresh",
+  "holding landmarks", "of a perfect circle"). If I won none, "Your best place" stands there instead:
   "2nd Land thief", "40.0 ha behind Bob", and a bar each for the winner's
   value and mine (of equal places the first in the order of rule 42).
   Below, "Who won the rest" ("Who won" under my best place) has a row for
@@ -548,7 +548,9 @@ with its own leaderboard.
     "205 ha behind Ole on 2nd", "You won it" with "50.0 ha ahead of Lena",
     "Shared with Mia" or "Nobody else got in.", or "You did not get in" with
     the award's least ("It takes 1 ha."). My place always shows, also when
-    it is the last of a few.
+    it is the last of a few. Full circle adds, also when I did not get in,
+    what my runs of the month claimed next to circles as long as them ("Your
+    runs: 2,186 ha · as circles: 6,103 ha").
   - The podium: "And the winner is…", then third, second and first come up in
     turn, the winner with a crown, "Tom wins November" and my result in the
     words of the overview.
@@ -694,7 +696,7 @@ with its own leaderboard.
   own): loops and taking land (the later run wins the overlap), points and
   monthly seasons with the 48 hour grace, aging (a bar of its steps, full
   points neutral, the aged steps amber), the
-  group bonus (chips) and the steal bonus, the six season awards, running
+  group bonus (chips) and the steal bonus, the seven season awards, running
   together (shared land, stripes, disputes, "Ran with someone?"), a legend of the map drawn like the
   map (land with its badge, striped shared land, the dashed outline of land
   lost lately, the outline of tapped land, land waiting to upload), the land
@@ -912,7 +914,7 @@ is the oldest one the server serves (rule 17).
 
 ## Season awards
 
-42. A season has six awards, always the same, so players can aim for them.
+42. A season has seven awards, always the same, so players can aim for them.
     They pay no points and never change the standings:
 
     | Award | Goes to |
@@ -922,6 +924,7 @@ is the oldest one the server serves (rule 17).
     | Explorer | the most land claimed that nobody held |
     | Gardener | the most own land claimed again (co-owned land included), whatever its age |
     | Landmark keeper | the most landmark days: one per landmark and day held, to the minute, each co-owner in full (rule 18) |
+    | Full circle | the roundest runs for their distance, averaged over all of a player's runs |
     | Dream team | the two players with the most land run together |
 
 43. Awards count the claims accepted within the season, and landmark days
@@ -930,9 +933,16 @@ is the oldest one the server serves (rule 17).
     land an earlier run of the group covers as it stood before that run, so
     each runner gets credit for their own loop whoever syncs first. For Dream
     team a run that joins a group counts its shared land once for its runner
-    with each partner; a group of three is three pairs.
-44. An award needs at least 1 ha, or one landmark day; one nobody reached is
-    left out. Players whose shown values are equal share it. One player can
+    with each partner; a group of three is three pairs. Full circle: a run's
+    roundness is the land it claimed (its loop closed by hand included, the
+    line back then part of its distance) as a share of a circle as long as
+    the run, the most it could have claimed. A player's value is the average
+    over all their runs of the month that were not deleted, weighted by
+    distance, in percent with one decimal; a run without a loop counts as 0.
+    A run counts for the month it was uploaded in, with all its land, also
+    when its loop was closed by hand in the first days of the next.
+44. An award needs at least 1 ha, or one landmark day, or for Full circle
+    10 km run in the month and at least 0.1 %; one nobody reached is left out. Players whose shown values are equal share it. One player can
     win several. Awards show only once the season is final (rule 6), so
     disputes, joins and deletions never take one back. Every final season has
     them, also those from before there were awards. The server works them
@@ -1216,6 +1226,8 @@ and aging. The map stays still otherwise. On both apps, moving the same way.
   - Explorer: a compass spins in the fog, settles, and the fog lifts.
   - Gardener: a row of seedlings comes up, then flowers.
   - Landmark keeper: pins drop onto the map one by one, then light up.
+  - Full circle: the circle of the winner's run that counts most for them is
+    run once around, then the land that run got comes down inside it.
   - Dream team: two unknown runners come from either side, meet in the
     middle, and show who they are.
   Confetti falls in the winner's colors, and more of it in everybody's

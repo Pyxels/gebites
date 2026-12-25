@@ -36,14 +36,15 @@
     <string name="help_seasons_text">Each month is a season: on the 1st everyone starts again at 0 points, and the land stays. For 48 hours after a month ends its standings are provisional: deleting a run or a dispute can still change them. Then they are final.</string>
 
     <string name="help_awards_title">Season awards</string>
-    <string name="help_awards_text">Once a month is final, its recap gives out six awards. They are for the glory: no points.</string>
+    <string name="help_awards_text">Once a month is final, its recap gives out seven awards. They are for the glory: no points.</string>
     <string name="help_award_bite">The largest single claim.</string>
     <string name="help_award_thief">The most land taken from others.</string>
     <string name="help_award_explorer">The most land claimed that nobody held.</string>
     <string name="help_award_gardener">The most of your own land run again.</string>
     <string name="help_award_landmarks">The most days holding landmarks, each landmark counted.</string>
+    <string name="help_award_circle">The roundest runs for their distance, on average.</string>
     <string name="help_award_team">The two players with the most land run together.</string>
-    <string name="help_awards_rules">Land counts each time you run it. An award takes at least 1 ha, or one landmark day; equal values share it.</string>
+    <string name="help_awards_rules">Land counts each time you run it. An award takes at least 1 ha, or one landmark day. Full circle takes 10 km of runs and averages them all, longer ones counting more. Equal values share an award.</string>
     <string name="help_together_title">Running together</string>
     <string name="help_together_text">Run with friends and the server notices by itself, also on the same course within 3 hours. Where your loops overlap, the land is shared and each of you scores it in full. Shared land is striped in your colours.</string>
     <string name="help_dispute_text">Not together after all? Open the run in My runs and tap "We didn\'t run together" within 24 hours. A run together that was missed: tap "Ran with someone?" there.</string>

@@ -7,6 +7,7 @@ import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.PathFillType
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
@@ -23,6 +24,7 @@ import androidx.compose.ui.unit.dp
 import de.gebites.app.ui.theme.boardText
 import de.gebites.core.story.AwardKind
 import de.gebites.core.story.Sketch
+import de.gebites.core.story.SketchCircle
 import de.gebites.core.story.SketchShape
 import kotlin.math.PI
 import kotlin.math.abs
@@ -52,7 +54,10 @@ private val SOIL = Color(0xFFD6B08C)
 private val OwnerUi.base get() = Color(color.base)
 private val OwnerUi.pastel get() = Color(color.pastel)
 
-/** What a picture is drawn with: [winners] (all of a tie, both of a team), whom a thief took [from] and the bite's land. */
+/**
+ * What a picture is drawn with: [winners] (all of a tie, both of a team), whom a thief took [from] and the land of the
+ * biggest bite or of a round run.
+ */
 class AwardScene(
     val kind: AwardKind,
     val winners: List<OwnerUi>,
@@ -64,6 +69,16 @@ class AwardScene(
 ) {
     internal val sketch = sketch?.takeIf { it.shapes.isNotEmpty() } ?: ROUND
     internal val land by lazy { ringsPath(this.sketch.shapes.first()) }
+    internal val all by lazy { this.sketch.shapes.map(::ringsPath) }
+
+    /** Whose land the sketch is: of a tie it draws one winner's. */
+    internal val runner =
+        winners.firstOrNull {
+            it.id ==
+                this.sketch.shapes
+                    .first()
+                    .playerId
+        } ?: winners.first()
 }
 
 /** The month's land ready to draw: each claim's path and its middle. */
@@ -183,6 +198,7 @@ internal fun DrawScope.drawAward(
         AwardKind.EXPLORER -> drawExplorer(t, scene)
         AwardKind.GARDENER -> drawGardener(t, scene)
         AwardKind.LANDMARKS -> drawLandmarks(t, scene)
+        AwardKind.CIRCLE -> drawCircle(t, scene)
         AwardKind.TEAM -> drawTeam(t, scene)
     }
 }
@@ -211,7 +227,7 @@ private fun DrawScope.drawBite(
     t: Float,
     scene: AwardScene,
 ) {
-    val winner = scene.winners.first()
+    val winner = scene.runner
     val (scale, start) = fit(scene.sketch, 6.dp.toPx())
     val landed = progress(t, STORY_REVEAL_MS, 450f)
     if (landed > 0f) {
@@ -241,10 +257,62 @@ private fun DrawScope.drawBite(
             .maxBy { it.size }
     val points = ring.chunked(2).map { (x, y) -> Offset(x * scale + start.x, y * scale + start.y) }
     val run = along(points + points.first(), easeOut(progress(t, 250f, STORY_REVEAL_MS - 350)))
+    drawRunner(run)
+}
+
+/** The way [run] so far, its runner at the end. */
+private fun DrawScope.drawRunner(run: List<Offset>) {
     val line = Path().apply { run.forEachIndexed { i, p -> if (i == 0) moveTo(p.x, p.y) else lineTo(p.x, p.y) } }
     drawPath(line, HIDDEN_DARK, style = Stroke(5.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
     disc(Color.White, 9.dp.toPx(), run.last())
     disc(INK, 6.dp.toPx(), run.last())
+}
+
+/** The circle around [ROUND], for a run whose land is too small to draw. */
+private val ROUND_CIRCLE = SketchCircle(500, 500, 480)
+
+private const val CIRCLE_STEPS = 72
+
+/** Full circle: the circle of the run's distance is run once around, then the land the run got comes down inside it. */
+private fun DrawScope.drawCircle(
+    t: Float,
+    scene: AwardScene,
+) {
+    val winner = scene.runner
+    val circle = scene.sketch.circle ?: ROUND_CIRCLE
+    val (scale, start) = fit(scene.sketch, 6.dp.toPx())
+    val middle = Offset(circle.x.toFloat(), circle.y.toFloat())
+    val at = start + middle * scale
+    val r = circle.r * scale
+    val landed = progress(t, STORY_REVEAL_MS, 450f)
+    if (landed <= 0f) {
+        val f = easeOut(progress(t, 250f, STORY_REVEAL_MS - 350))
+        val steps = max(1, (f * CIRCLE_STEPS).toInt())
+        drawRunner(
+            (0..steps).map { i ->
+                val a = f * TURN * i / steps - TURN / 4
+                at + Offset(cos(a), sin(a)) * r
+            },
+        )
+        return
+    }
+    disc(Color.White, r, at, alpha = 0.6f * landed)
+    val dashes = PathEffect.dashPathEffect(floatArrayOf(9.dp.toPx(), 7.dp.toPx()))
+    drawCircle(HIDDEN_DARK, r, at, style = Stroke(3.5f.dp.toPx(), pathEffect = dashes))
+    val stamp = 1 + 0.18f * (1 - overshoot(landed))
+    withTransform({
+        translate(start.x, start.y)
+        scale(scale, scale, Offset.Zero)
+        scale(stamp, stamp, middle)
+    }) {
+        val alpha = min(1f, landed * 2)
+        val edge = Stroke(3.dp.toPx() / scale, join = StrokeJoin.Round)
+        for (land in scene.all) {
+            drawPath(land, winner.base, alpha = alpha)
+            drawPath(land, Color.White, alpha = alpha, style = edge)
+        }
+    }
+    pulse(at, max(size.width, size.height) * 0.6f, progress(t, STORY_REVEAL_MS, 700f), winner.base)
 }
 
 /** The start of the line through [points], [f] of its length. */

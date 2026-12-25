@@ -167,6 +167,7 @@ class RecapStoryTest {
             assertEquals(1f, f(1f), 1e-4f)
         }
         assertEquals(21.0, countedAward(AwardKind.LANDMARKS, 41.0, 0.5f))
+        assertEquals(19.55, countedAward(AwardKind.CIRCLE, 39.1, 0.5f), 1e-6)
         val line = listOf(Offset(0f, 0f), Offset(10f, 0f), Offset(10f, 30f))
         assertEquals(listOf(Offset(0f, 0f)), along(line, 0f))
         assertEquals(Offset(10f, 10f), along(line, 0.5f).last())

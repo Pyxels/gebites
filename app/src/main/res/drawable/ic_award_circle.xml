@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Season award: a round run, the runner on its line (Full circle) -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M3.2,12.8A8,8 0 1,0 19.2,12.8A8,8 0 1,0 3.2,12.8Z"
+        android:strokeWidth="2.4"
+        android:strokeColor="#FF1B2440"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <path
+        android:fillColor="#FF1B2440"
+        android:pathData="M13.6,6.9A3.6,3.6 0 1,0 20.8,6.9A3.6,3.6 0 1,0 13.6,6.9Z" />
+</vector>

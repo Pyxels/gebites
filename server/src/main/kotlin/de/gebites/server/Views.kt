@@ -4,9 +4,11 @@ import de.gebites.core.TrackPoint
 import de.gebites.core.api.AwardDto
 import de.gebites.core.api.AwardStandDto
 import de.gebites.core.api.BadgeDto
+import de.gebites.core.api.CircleLandDto
 import de.gebites.core.api.LandDto
 import de.gebites.core.api.LandmarkDto
 import de.gebites.core.api.LandmarkHolderDto
+import de.gebites.core.api.SketchCircleDto
 import de.gebites.core.api.SketchDto
 import de.gebites.core.api.SketchShapeDto
 import de.gebites.core.geo.LocalProjection
@@ -71,7 +73,7 @@ internal fun polygonsOf(land: MultiPolygon): List<List<List<List<Double>>>> =
 
 private fun ringOf(r: LinearRing): List<List<Double>> = r.coordinates.map { listOf(round6(it.x), round6(it.y)) }
 
-/** [award] with its places as the web app's recap reads it. */
+/** [award] with its places as the recap of the apps reads it. */
 internal fun awardDto(award: Award): AwardDto =
     AwardDto(
         kind = award.kind.key,
@@ -85,11 +87,18 @@ internal fun awardDto(award: Award): AwardDto =
         rival = award.ranking.rival?.let(::awardStandDto),
         gap = award.ranking.gap,
         sketch = award.sketch?.let(::sketchDto),
+        circles = award.circles?.let { CircleLandDto(it.claimedM2, it.circleM2) },
     )
 
 private fun awardStandDto(s: AwardStand) = AwardStandDto(s.rank, s.who, s.value)
 
-internal fun sketchDto(s: Sketch) = SketchDto(s.width, s.height, s.shapes.map { SketchShapeDto(it.playerId, it.rings) })
+internal fun sketchDto(s: Sketch) =
+    SketchDto(
+        s.width,
+        s.height,
+        s.shapes.map { SketchShapeDto(it.playerId, it.rings) },
+        s.circle?.let { SketchCircleDto(it.x, it.y, it.r) },
+    )
 
 /**
  * The track of [points] as lines of [lon, lat], one per segment (split at [segmentStarts]), each simplified to within

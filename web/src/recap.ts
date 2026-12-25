@@ -232,11 +232,13 @@ export const AWARDS: Record<string, { title: string; help: string }> = {
   explorer: { title: "Explorer", help: "The most land claimed that nobody held." },
   gardener: { title: "Gardener", help: "The most of your own land run again." },
   landmarks: { title: "Landmark keeper", help: "The most days holding landmarks, each landmark counted." },
+  circle: { title: "Full circle", help: "The roundest runs for their distance, on average." },
   team: { title: "Dream team", help: "The two players with the most land run together." },
 };
 
-/** [value] of an award of [kind] with its unit: "1,208" "ha", or "41" "days" for the landmark keeper. */
+/** [value] of an award of [kind] with its unit: "1,208" "ha", "41" "days" for the landmark keeper, "39.1" "%" for Full circle. */
 export function awardAmount(kind: string, value: number): { value: string; unit: string } {
+  if (kind === "circle") return { value: value.toFixed(1), unit: "%" };
   if (kind === "landmarks") return { value: String(value), unit: value === 1 ? "day" : "days" };
   return { value: formatHa(value), unit: "ha" };
 }
@@ -277,6 +279,8 @@ export function myAwardDetail(
       return "new land";
     case "gardener":
       return "kept fresh";
+    case "circle":
+      return "of a perfect circle";
     default:
       return "holding landmarks";
   }
@@ -319,7 +323,7 @@ export function myBestAward(place: AwardPlaceDto, awards: AwardDto[], owners: Ow
   const known = AWARDS[place.kind];
   const award = awards.find((a) => a.kind === place.kind);
   if (!known || !award || !place.winners.length) return null;
-  const best = place.kind === "landmarks" ? award.value : shownM2(award.value);
+  const best = ["landmarks", "circle"].includes(place.kind) ? award.value : shownM2(award.value);
   const mine = Math.max(0, best - place.gap);
   const winners = awardWinners(place.winners, owners);
   return {

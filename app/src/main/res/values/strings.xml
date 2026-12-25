@@ -83,6 +83,8 @@
     <string name="story_takes_ha">It takes 1 ha.</string>
     <string name="story_takes_day">It takes 1 landmark day.</string>
     <string name="story_takes_team">It takes 1 ha run together.</string>
+    <string name="story_takes_circle">It takes 10 km and a closed loop.</string>
+    <string name="story_circles">Your runs: %1$s ha · as circles: %2$s ha</string>
     <string name="recap_podium">Top three</string>
     <string name="recap_nobody">Nobody scored in %1$s.</string>
     <string name="recap_points_from">Where your %1$s came from</string>
@@ -103,6 +105,7 @@
     <string name="award_explorer">Explorer</string>
     <string name="award_gardener">Gardener</string>
     <string name="award_landmarks">Landmark keeper</string>
+    <string name="award_circle">Full circle</string>
     <string name="award_team">Dream team</string>
     <string name="award_pair">%1$s &amp; %2$s</string>
     <plurals name="awards_won">
@@ -116,6 +119,7 @@
     <string name="award_best_behind">%1$s %2$s behind %3$s</string>
     <string name="award_your_team">Your team</string>
     <string name="award_ha">ha</string>
+    <string name="award_percent" formatted="false">%</string>
     <plurals name="award_days">
         <item quantity="one">day</item>
         <item quantity="other">days</item>
@@ -128,6 +132,7 @@
     <string name="award_explorer_detail">new land</string>
     <string name="award_gardener_detail">kept fresh</string>
     <string name="award_landmarks_detail">holding landmarks</string>
+    <string name="award_circle_detail">of a perfect circle</string>
     <string name="recap_won">You won %1$s</string>
     <plurals name="recap_ahead">
         <item quantity="one">%1$s point ahead of %2$s</item>

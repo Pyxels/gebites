@@ -169,7 +169,7 @@ export interface TakerDto {
 /** One award of a season (rule 42); [kind] is one of `AWARDS` in recap.ts, or one of a newer server. */
 export interface AwardDto {
   kind: string;
-  /** m², or whole days for `landmarks`. */
+  /** m², whole days for `landmarks`, or percent with one decimal for `circle`. */
   value: number;
   /** Player ids: one each, two for `team`; several on a tie. */
   winners: string[][];
@@ -186,8 +186,10 @@ export interface AwardDto {
   /** Whom I am [gap] behind (the place next above mine), or ahead of when I won alone. */
   rival?: AwardStandDto;
   gap?: number;
-  /** The land of the biggest bite. */
+  /** The land of the biggest bite; for `circle` the winner's run that counts most, in its circle. */
   sketch?: SketchDto;
+  /** For `circle`: what my runs of the month claimed, and circles of their distances would have; absent without a run. */
+  circles?: { claimedM2: number; circleM2: number };
 }
 
 /** A place in an award: [who] is one player id, two for `team`; ties share a rank. */
@@ -203,6 +205,8 @@ export interface SketchDto {
   height: number;
   /** Closed rings of x, y, x, y, …, filled even-odd; some reach out of the box. */
   shapes: { playerId: string; rings: number[][] }[];
+  /** The circle as long as the run whose land this is (Full circle). */
+  circle?: { x: number; y: number; r: number };
 }
 
 /** How the recap's story opens: the month in numbers, and its claims where most of them are. */

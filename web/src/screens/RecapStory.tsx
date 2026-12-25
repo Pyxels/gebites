@@ -9,6 +9,7 @@ import type { Owner, Owners } from "../owners";
 import { PLAYER_COLORS } from "../palette";
 import { AWARDS, awardAmountText, awardWinners, podiumColumns, recapHeadline, tenthsOf, winnerNames } from "../recap";
 import {
+  circleText,
   easeOut,
   elsewhereText,
   MINE_MS,
@@ -140,6 +141,7 @@ export function RecapStory({
 
   const heroes = heroesOf(page, recap, owners);
   const me = mineOf(page, recap, owners, month);
+  const circles = page.kind === "award" ? circleText(page.award) : null;
   const mine = heroes.some((o) => o.isMe);
   const reveal = t >= REVEAL_MS && heroes.length > 0;
   useEffect(() => {
@@ -207,6 +209,7 @@ export function RecapStory({
           <p class="card story-me" style={rise(t, MINE_MS)}>
             <strong>{me.title}</strong>
             {me.sub ? <span class="secondary">{me.sub}</span> : null}
+            {circles ? <span class="secondary">{circles}</span> : null}
           </p>
         ) : null}
         <div class="story-turn">

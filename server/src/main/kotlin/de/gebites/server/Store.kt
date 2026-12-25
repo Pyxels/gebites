@@ -284,6 +284,21 @@ class Store private constructor(
             }
         }
 
+    /** The ids of the runs uploaded from [fromMs] up to before [toMs] that are not deleted, in upload order. */
+    fun runIdsUploaded(
+        fromMs: Long,
+        toMs: Long,
+    ): List<String> =
+        connection
+            .prepareStatement(
+                "SELECT id FROM runs WHERE uploaded_at >= ? AND uploaded_at < ? AND deleted_at IS NULL " +
+                    "ORDER BY uploaded_at, id",
+            ).use { st ->
+                st.setLong(1, fromMs)
+                st.setLong(2, toMs)
+                st.executeQuery().use { rs -> buildList { while (rs.next()) add(rs.getString(1)) } }
+            }
+
     fun findRun(id: String): RunRow? =
         connection
             .prepareStatement(

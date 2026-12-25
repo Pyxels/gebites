@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { Owners } from "./owners";
 import {
+  circleText,
   elsewhereText,
   MINE_MS,
   overshoot,
@@ -114,6 +115,16 @@ describe("how I did", () => {
     expect(mine({})).toEqual({ title: "You did not get in", sub: "It takes 1 ha." });
     expect(mine({ kind: "landmarks" })?.sub).toBe("It takes 1 landmark day.");
     expect(mine({ kind: "team" })?.sub).toBe("It takes 1 ha run together.");
+    expect(mine({ kind: "circle" })?.sub).toBe("It takes 10 km and a closed loop.");
+  });
+
+  it("shows for Full circle what circles would have got me, also when I did not get in", () => {
+    const circle = { kind: "circle", mine: stand(2, 37.3, "me"), rival: stand(1, 39.1, "bob"), gap: 1.8 };
+    expect(mine(circle)?.sub).toBe("1.8 % behind Bob");
+    expect(circleText(award({ kind: "circle", circles: { claimedM2: 2_186 * HA, circleM2: 6_103 * HA } }))).toBe(
+      "Your runs: 2,186 ha · as circles: 6,103 ha",
+    );
+    expect(circleText(award({}))).toBeNull();
   });
 
   it("speaks of the team in a dream team", () => {
