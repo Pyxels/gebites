@@ -23,6 +23,7 @@ import de.gebites.app.run.RunStore
 import de.gebites.app.sync.DisputeOutcome
 import de.gebites.app.sync.JoinOutcome
 import de.gebites.app.sync.JoinResult
+import de.gebites.app.sync.RecapSource
 import de.gebites.app.sync.ShownMarks
 import de.gebites.app.sync.SyncEngine
 import de.gebites.app.sync.SyncStatus
@@ -77,6 +78,8 @@ class MainViewModel(
     updateNotice: UpdateNotice,
     /** The season recap's memory (see [SeasonRecapStore]). */
     seasonRecaps: SeasonRecapStore,
+    /** The recaps of final seasons, from the server. */
+    recaps: RecapSource,
     /** Whether notifications were asked for already, and how to mark it (see [RunNotificationAsk]). */
     notificationsDecided: () -> Boolean = { true },
     decideNotifications: () -> Unit = {},
@@ -404,6 +407,7 @@ class MainViewModel(
             board.score,
             claims,
             board.owners,
+            recaps,
             opened = nav.state.map { it.recap }.distinctUntilChanged(),
             seen = seasonRecaps.dismissed,
             monthStartSeen = seasonRecaps.monthStartDismissed,
@@ -412,6 +416,7 @@ class MainViewModel(
             dismissMonthStart = seasonRecaps::dismissMonthStart,
             openRecap = { nav.openRecap(it, story = true) },
             openStandings = { nav.openStandings(it) },
+            dropRecap = nav::dropRecap,
             showMessage = messages::show,
         )
 
@@ -520,6 +525,10 @@ class MainViewModel(
                 historyAvailable = detail.history.available,
                 standingsSeason = screens.nav.standingsSeason,
                 recap = detail.history.recap.open,
+                recapLoading =
+                    screens.nav.recap
+                        ?.takeIf { detail.history.recap.open == null }
+                        ?.let(Season::parse),
                 recapStory = screens.nav.recapStory,
                 autoRecap = detail.history.recap.auto,
                 monthStart = detail.history.recap.monthStart,
@@ -631,6 +640,7 @@ class MainViewModel(
                         graph.appVersion,
                         graph.updateNotice,
                         graph.seasonRecaps,
+                        graph.recaps,
                         notificationsDecided = { graph.notificationAsk.decided.value },
                         decideNotifications = graph.notificationAsk::decide,
                         deviceLabel = graph.deviceLabel,

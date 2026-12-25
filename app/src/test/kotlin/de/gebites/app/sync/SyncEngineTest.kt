@@ -40,6 +40,7 @@ import de.gebites.core.api.MyRunDto
 import de.gebites.core.api.MyViewDto
 import de.gebites.core.api.PairRequest
 import de.gebites.core.api.PlayerDto
+import de.gebites.core.api.RecapDto
 import de.gebites.core.api.RegisterRequest
 import de.gebites.core.api.RegisterResponse
 import de.gebites.core.api.RunTrackDto
@@ -55,6 +56,7 @@ import de.gebites.core.notify.AcceptedNotice
 import de.gebites.core.notify.JoinNotice
 import de.gebites.core.notify.LandmarkNotice
 import de.gebites.core.notify.SharedNotice
+import de.gebites.core.score.Season
 import de.gebites.core.territory.CheckpointPolicy
 import de.gebites.core.territory.ReplayInputs
 import de.gebites.core.territory.World
@@ -299,6 +301,16 @@ private class FakeApi : GebitesApi {
         val runs = myRuns.getOrThrow()
         val tag = "\"${runs.hashCode()}\""
         return if (etag == tag) null else Tagged(tag, MyViewDto(runs))
+    }
+
+    val recapCalls = ArrayList<String>()
+
+    override fun recap(
+        seasonKey: String,
+        etag: String?,
+    ): Tagged<RecapDto>? {
+        recapCalls += seasonKey
+        return Tagged("\"v1\"", RecapDto(seasonKey, emptyList()))
     }
 
     override fun health() = Unit
@@ -606,6 +618,36 @@ class SyncEngineTest {
         assertEquals(listOf("a"), api.uploaded)
         assertEquals(SyncStatus.Idle, withOld.status.value)
         assertEquals(listOf(run.id), runStore.runs.value.map { it.id })
+    }
+
+    @Test
+    fun aSyncBringsLastMonthsRecapOnceItIsFinal() {
+        val recaps =
+            Recaps(tmp.root, identity.identity, { _, _ -> api }, CoroutineScope(Dispatchers.Unconfined), "1.0.0")
+        val withRecaps =
+            SyncEngine(
+                identity,
+                { _, _ -> api },
+                runStore,
+                claimLog,
+                syncStore,
+                tombstones,
+                { now },
+                CoroutineScope(Dispatchers.Unconfined),
+                Dispatchers.Unconfined,
+                notifier,
+                recaps = recaps,
+            )
+        val nov = Season(2026, 11)
+        now = nov.finalAtMs - 1
+        withRecaps.syncOnce()
+        assertEquals(emptyList(), api.recapCalls)
+        now = nov.finalAtMs
+        withRecaps.syncOnce()
+        withRecaps.syncOnce()
+        assertEquals(listOf("2026-11"), api.recapCalls)
+        assertEquals(setOf("2026-11"), runBlocking { recaps.recaps.first() }.keys)
+        assertEquals(SyncStatus.Idle, withRecaps.status.value)
     }
 
     @Test

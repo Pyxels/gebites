@@ -10,7 +10,7 @@ import kotlin.math.roundToInt
 
 /*
  * Land drawn as shapes without a map, for the recap's story: the month's claims where most of them are, and the
- * biggest bite. Pure; the phone and the server (for the web app) draw the same.
+ * biggest bite. Pure; worked out by the server, drawn alike by the phone and the web app.
  */
 
 /** The longer side of a [Sketch] in its units. */

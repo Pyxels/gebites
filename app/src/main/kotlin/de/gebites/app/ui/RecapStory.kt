@@ -1,9 +1,10 @@
 package de.gebites.app.ui
 
 import androidx.compose.runtime.Immutable
+import de.gebites.core.api.AwardDto
+import de.gebites.core.api.AwardStandDto
+import de.gebites.core.story.AWARD_TOP
 import de.gebites.core.story.AwardKind
-import de.gebites.core.story.AwardRanking
-import de.gebites.core.story.AwardStand
 import de.gebites.core.story.SeasonOpening
 import de.gebites.core.territory.OwnerSet
 import kotlin.math.pow
@@ -24,9 +25,9 @@ data class StoryPlaceUi(
 }
 
 /**
- * The places of an award (core's [AwardRanking]): the first three and mine below them when it is not among them
- * ([places]), my best place ([mine], null when I did not get in) of the [reached], and the [rival] I am [gap] behind,
- * or ahead of when I won alone.
+ * The places of an award ([AwardDto]): the first three and mine below them when it is not among them ([places]), my
+ * best place ([mine], null when I did not get in) of the [reached] (0: an older server, which does not say), and the
+ * [rival] I am [gap] behind, or ahead of when I won alone.
  */
 @Immutable
 data class AwardRankingUi(
@@ -38,17 +39,20 @@ data class AwardRankingUi(
 )
 
 internal fun awardRankingUi(
-    ranking: AwardRanking,
+    award: AwardDto,
     owners: Owners,
 ): AwardRankingUi {
-    fun place(s: AwardStand) = StoryPlaceUi(s.rank, owners.resolveGroup(OwnerSet.of(s.who)).members, s.value)
-    val below = ranking.mine?.takeIf { it !in ranking.top }
+    // An older server sends only who won
+    val top = award.top.ifEmpty { award.winners.take(AWARD_TOP).map { AwardStandDto(1, it, award.value) } }
+
+    fun place(s: AwardStandDto) = StoryPlaceUi(s.rank, owners.resolveGroup(OwnerSet.of(s.who)).members, s.value)
+    val below = award.mine?.takeIf { it !in top }
     return AwardRankingUi(
-        ranking.reached,
-        (ranking.top + listOfNotNull(below)).map(::place),
-        ranking.mine?.let(::place),
-        ranking.rival?.let(::place),
-        ranking.gap,
+        award.reached,
+        (top + listOfNotNull(below)).map(::place),
+        award.mine?.let(::place),
+        award.rival?.let(::place),
+        award.gap,
     )
 }
 
@@ -114,8 +118,10 @@ sealed interface StoryMine {
     ) : StoryMine
 }
 
-fun storyMine(award: AwardUi): StoryMine {
+/** How I did in [award]; null when the server does not say. */
+fun storyMine(award: AwardUi): StoryMine? {
     val ranking = award.ranking
+    if (ranking.reached == 0) return null
     val mine = ranking.mine ?: return StoryMine.NotIn
     val gap = ranking.gap ?: 0.0
     val rival = ranking.rival

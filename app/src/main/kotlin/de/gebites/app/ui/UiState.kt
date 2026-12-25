@@ -31,6 +31,9 @@ sealed interface UiMessage {
 
     data object StartFailed : UiMessage
 
+    /** A season recap this phone does not hold yet could not be fetched (offline). */
+    data object RecapFailed : UiMessage
+
     /** The server did not take the new colour (offline, or an older server). */
     data object ColorChangeFailed : UiMessage
 
@@ -306,6 +309,8 @@ data class UiState(
     val standingsSeason: String? = null,
     /** The recap sheet of a final season open (see [NavState.recap]), null when none is. */
     val recap: SeasonRecapUi? = null,
+    /** The season whose recap is open but not there yet: it comes from the server; else null. */
+    val recapLoading: Season? = null,
     /** The open recap tells its story first (see [NavState.recapStory]). */
     val recapStory: Boolean = false,
     /** Last month's recap opens by itself on the map (see [RecapController.auto]), null when it does not. */
@@ -351,7 +356,7 @@ data class UiState(
                 summary != null -> Screen.Summary(summary)
                 update is Verdict.UpdateRequired -> Screen.UpdateRequired
                 howItWorksOpen -> Screen.HowItWorks
-                recap != null -> Screen.Recap
+                recap != null || recapLoading != null -> Screen.Recap
                 importOpen -> Screen.Import
                 runDetail != null -> Screen.RunDetail(runDetail)
                 otherRun != null -> Screen.OtherRunDetail(otherRun)

@@ -14,6 +14,7 @@ import de.gebites.core.api.MyRunDto
 import de.gebites.core.api.PairRequest
 import de.gebites.core.api.PairingCodeDto
 import de.gebites.core.api.PlayerDto
+import de.gebites.core.api.RecapDto
 import de.gebites.core.api.RegisterRequest
 import de.gebites.core.api.RegisterResponse
 import de.gebites.core.api.RunTrackDto
@@ -217,6 +218,30 @@ class ApiClientTest {
         )
         assertEquals(null, ApiClient(url, "tok").myView("\"v1\""))
         assertEquals(listOf(null, "\"v1\""), asked)
+    }
+
+    @Test
+    fun aRecapIsAskedForByItsSeasonWithTheTagOfTheLast() {
+        val asked = ArrayList<Pair<String?, String?>>()
+        server.createContext("/api/v1/view/recap") { exchange ->
+            val known = exchange.requestHeaders.getFirst("If-None-Match")
+            asked += exchange.requestURI.query to known
+            exchange.responseHeaders.add("ETag", "\"v1\"")
+            if (known == "\"v1\"") {
+                exchange.sendResponseHeaders(304, -1)
+                exchange.close()
+                return@createContext
+            }
+            val bytes = """{"season":"2026-11","podium":[],"runsClaimed":3,"existed":true,"scorers":2}""".toByteArray()
+            exchange.sendResponseHeaders(200, bytes.size.toLong())
+            exchange.responseBody.use { it.write(bytes) }
+        }
+        server.start()
+        val first = ApiClient(url, "tok").recap("2026-11", null)
+        assertEquals("\"v1\"", first?.etag)
+        assertEquals(RecapDto("2026-11", emptyList(), runsClaimed = 3, scorers = 2), first?.body)
+        assertEquals(null, ApiClient(url, "tok").recap("2026-11", "\"v1\""))
+        assertEquals(listOf<Pair<String?, String?>>("season=2026-11" to null, "season=2026-11" to "\"v1\""), asked)
     }
 
     @Test

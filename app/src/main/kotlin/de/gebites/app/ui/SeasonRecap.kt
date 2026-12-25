@@ -3,22 +3,28 @@ package de.gebites.app.ui
 import androidx.compose.runtime.Immutable
 import de.gebites.app.LastGood
 import de.gebites.app.run.ClaimState
+import de.gebites.app.sync.RecapSource
 import de.gebites.app.ui.map.outlineFeatures
 import de.gebites.core.PlayerPalette
+import de.gebites.core.api.AwardDto
+import de.gebites.core.api.AwardPlaceDto
+import de.gebites.core.api.RecapDto
+import de.gebites.core.api.SketchDto
+import de.gebites.core.api.StandingDto
 import de.gebites.core.notify.isAfterSeen
 import de.gebites.core.notify.wrapUpSeason
 import de.gebites.core.score.Season
 import de.gebites.core.score.ShownBreakdown
 import de.gebites.core.story.AgingStep
-import de.gebites.core.story.Award
 import de.gebites.core.story.AwardKind
-import de.gebites.core.story.AwardPlace
 import de.gebites.core.story.PODIUM_SIZE
+import de.gebites.core.story.SeasonOpening
 import de.gebites.core.story.Sketch
+import de.gebites.core.story.SketchShape
 import de.gebites.core.story.agingLand
 import de.gebites.core.story.boundsOf
 import de.gebites.core.story.monthStart
-import de.gebites.core.story.seasonRecap
+import de.gebites.core.story.nextAgingStep
 import de.gebites.core.story.shownCentiHa
 import de.gebites.core.territory.OwnerSet
 import de.gebites.core.territory.TimelineEntry
@@ -30,8 +36,10 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -40,7 +48,7 @@ import kotlinx.coroutines.withContext
 import java.util.Locale
 
 /**
- * An award of a season (core's [Award]): [kind], its [value] in m² or whole landmark days, and the [winners] (each one
+ * An award of a season ([AwardDto]): [kind], its [value] in m² or whole landmark days, and the [winners] (each one
  * player, or the two of the dream team with me first; several on a tie). [atMs] is when the biggest bite was claimed,
  * [from] whom the thief took most from. [ranking] has the places for the story, [sketch] the land of the biggest bite.
  */
@@ -56,7 +64,7 @@ data class AwardUi(
 )
 
 /**
- * My best place in an award when I won none (core's [AwardPlace]): [gap] behind the [winners], who have [best]. I
+ * My best place in an award when I won none ([AwardPlaceDto]): [gap] behind the [winners], who have [best]. I
  * ([me]) have [mine]: what [best] as shown leaves after the gap, so the three numbers add up.
  */
 @Immutable
@@ -72,14 +80,15 @@ data class AwardPlaceUi(
 
 /** [place] of the player [me] as shown, in the award its winners won with [best]. */
 internal fun awardPlaceUi(
-    place: AwardPlace,
+    kind: AwardKind,
+    place: AwardPlaceDto,
     best: Double,
     owners: Owners,
     me: String,
 ): AwardPlaceUi {
-    val shown = if (place.kind == AwardKind.LANDMARKS) best else shownCentiHa(best) * M2_PER_CENTI_HA
+    val shown = if (kind == AwardKind.LANDMARKS) best else shownCentiHa(best) * M2_PER_CENTI_HA
     return AwardPlaceUi(
-        place.kind,
+        kind,
         place.rank,
         place.gap,
         winnersUi(place.winners, owners),
@@ -99,10 +108,10 @@ internal fun awardCompany(winners: List<List<OwnerUi>>): Pair<List<OwnerUi>, Lis
 }
 
 /**
- * A final season looked back on (core's [seasonRecap]): the [podium] (up to three that scored), [mine] (null when I
- * did not score), my [runsClaimed] in it, its [awards] and my best place when I won none ([myBestAward]), how many
- * [scorers] it had, how its story opens ([opening], null without a claim) and the [nextAging] step of my land as of
- * [nowMs].
+ * A final season looked back on, as the server worked it out ([RecapDto]): the [podium] (up to three that scored),
+ * [mine] (null when I did not score), my [runsClaimed] in it, its [awards] and my best place when I won none
+ * ([myBestAward]), how many [scorers] it had, how its story opens ([opening], null without a claim) and the
+ * [nextAging] step of my land as of [nowMs].
  */
 @Immutable
 data class SeasonRecapUi(
@@ -340,45 +349,39 @@ private const val DAY_MS = 24 * 60 * 60 * 1000L
 
 private const val M2_PER_CENTI_HA = 100.0
 
-/** The recap of [season] for me ([Owners.meId]) as of [nowMs]; null while it is not final or without an account. */
+/**
+ * The recap of [season] as the server gave it ([recap]) for me ([Owners.meId]), with the next aging step of my land
+ * (the end of [timeline]) as of [nowMs]; null without an account. An award this app does not know is left out.
+ */
 fun seasonRecapUi(
-    state: ClaimState,
+    recap: RecapDto,
     season: Season,
     owners: Owners,
+    timeline: List<TimelineEntry>,
     nowMs: Long,
 ): SeasonRecapUi? {
     val me = owners.meId ?: return null
-    val recap = seasonRecap(state, season, me, nowMs) ?: return null
     return SeasonRecapUi(
         season = season,
-        podium = recap.podium.map { standingUi(it, owners::resolve) },
-        mine = recap.mine?.let { standingUi(it, owners::resolve) },
+        podium = recap.podium.map { standingUi(it, owners) },
+        mine = recap.mine?.let { standingUi(it, owners) },
         runsClaimed = recap.runsClaimed,
-        nextAging = recap.nextAging,
+        nextAging = nextAgingStep(timeline, me, nowMs),
         nowMs = nowMs,
         scorers = recap.scorers,
-        awards =
-            recap.awards.awards.map {
-                AwardUi(
-                    it.kind,
-                    it.value,
-                    winnersUi(it.winners, owners),
-                    it.atMs,
-                    it.from?.let(owners::resolve),
-                    awardRankingUi(it.ranking, owners),
-                    it.sketch,
-                )
-            },
+        awards = recap.awards.mapNotNull { a -> awardKind(a.kind)?.let { awardUi(it, a, owners) } },
         myBestAward =
-            recap.awards.myBest?.let { place ->
-                val award = recap.awards.awards.first { it.kind == place.kind }
-                awardPlaceUi(place, award.value, owners, me)
+            recap.myBestAward?.let { place ->
+                val kind = awardKind(place.kind) ?: return@let null
+                val award = recap.awards.firstOrNull { it.kind == place.kind } ?: return@let null
+                awardPlaceUi(kind, place, award.value, owners, me)
             },
         opening =
             recap.opening?.let { o ->
+                val sketch = o.sketch.toSketch()
                 SeasonOpeningUi(
-                    o,
-                    o.sketch.shapes
+                    SeasonOpening(o.runs, o.players, o.claimedM2, sketch, o.elsewhere),
+                    sketch.shapes
                         .map { it.playerId }
                         .distinct()
                         .associateWith(owners::resolve),
@@ -386,6 +389,46 @@ fun seasonRecapUi(
             },
     )
 }
+
+private fun awardKind(key: String): AwardKind? = AwardKind.entries.firstOrNull { it.key == key }
+
+private fun awardUi(
+    kind: AwardKind,
+    award: AwardDto,
+    owners: Owners,
+) = AwardUi(
+    kind,
+    award.value,
+    winnersUi(award.winners, owners),
+    award.atMs,
+    award.from?.let(owners::resolve),
+    awardRankingUi(award, owners),
+    award.sketch?.toSketch(),
+)
+
+internal fun SketchDto.toSketch() = Sketch(width, height, shapes.map { SketchShape(it.playerId, it.rings) })
+
+/** [row] of the server as shown. */
+private fun standingUi(
+    row: StandingDto,
+    owners: Owners,
+): StandingUi =
+    StandingUi(
+        row.rank,
+        owners.resolve(row.playerId),
+        row.shownTenths ?: (row.points * 10),
+        row.areaM2,
+        row.bonusM2,
+        row.breakdown?.let {
+            ShownBreakdown(
+                it.landTenths,
+                it.agingCostTenths,
+                it.groupBonusTenths,
+                it.stealBonusTenths,
+                it.landmarksTenths,
+            )
+        },
+    )
 
 /** The [winners] of an award as shown: me first, then by name, within a pair and among those who share it. */
 private fun winnersUi(
@@ -434,17 +477,19 @@ fun autoRecapSeason(
 ): Season? = wrapUpSeason(nowMs)?.takeIf { isAfterSeen(it, seenKey) }
 
 /**
- * The season recap and the new month's card. The recap of the season [opened] (the key [NavState.recap] holds) is
- * worked out while it is open ([ui]), its aging line as of the score's minute. Last month's opens by itself once it is
- * final ([auto], see [autoOpen]): that remembers it ([markSeen]) and counts it as notified ([markNotified]), so no
- * notification repeats it. A player who joined after a season ended has it remembered from joining
- * ([joinedAfterLastMonth]), so theirs never opens by itself. The new month's card ([monthStart]) shows until put away ([dismissMonthStart]).
+ * The season recap and the new month's card. The recap of the season [opened] (the key [NavState.recap] holds) comes
+ * from [recaps] and shows once it is there ([ui]), its aging line as of the score's minute; when it cannot be had it
+ * closes ([dropRecap]) with a message. Last month's opens by itself once it is final and there ([auto], see
+ * [autoOpen]): that remembers it ([markSeen]) and counts it as notified ([markNotified]), so no notification repeats
+ * it. A player who joined after a season ended has it remembered from joining ([joinedAfterLastMonth]), so theirs
+ * never opens by itself. The new month's card ([monthStart]) shows until put away ([dismissMonthStart]).
  */
 class RecapController(
     private val scope: CoroutineScope,
     score: StateFlow<ScoreUi>,
     private val claims: StateFlow<ClaimState>,
     private val owners: StateFlow<Owners>,
+    private val recaps: RecapSource,
     opened: Flow<String?>,
     seen: Flow<String?>,
     monthStartSeen: Flow<String?>,
@@ -453,6 +498,8 @@ class RecapController(
     private val dismissMonthStart: (String) -> Unit,
     private val openRecap: (String) -> Unit,
     private val openStandings: (String) -> Unit,
+    /** Closes the recap of a season that cannot be had now. */
+    private val dropRecap: (String) -> Unit = {},
     /** Says on the map what an aging step's land is while it shows ([UiMessage.AgingShown]). */
     private val showMessage: (UiMessage, Long) -> Unit = { _, _ -> },
 ) {
@@ -461,22 +508,28 @@ class RecapController(
     /** The land of an aging step shown on the map ([showAging]), for a few seconds; null when none is. */
     val agingFocus: StateFlow<AgingFocus?> = mutableAgingFocus.asStateFlow()
 
+    /** The season whose notification was tapped last. */
+    private val noticed = MutableStateFlow<String?>(null)
+
     private val lastRecap = LastGood<Holder<SeasonRecapUi>>()
     private val lastStart = LastGood<Holder<MonthStartUi>>()
     private val minute = score.map { it.nowMs }.distinctUntilChanged()
 
-    /** The open recap, null when none is (or its season is not final). */
+    /** The open recap, null when none is or it is not there yet. */
     val ui: StateFlow<SeasonRecapUi?> =
-        combine(opened, claims, owners, minute) { key, c, o, now ->
+        combine(opened, recaps.recaps, claims, owners, minute) { key, held, c, o, now ->
             val season = key?.let(Season::parse) ?: return@combine null
-            lastRecap.of("Season recap", { Holder(null) }) { Holder(seasonRecapUi(c, season, o, now)) }.value
+            val recap = held[key] ?: return@combine null
+            lastRecap
+                .of("Season recap", { Holder(null) }) { Holder(seasonRecapUi(recap, season, o, c.timeline, now)) }
+                .value
         }.distinctUntilChanged()
             .flowOn(Dispatchers.Default)
             .stateIn(scope, SharingStarted.WhileSubscribed(5_000), null)
 
-    /** The season whose recap opens by itself on the map, null when none. */
+    /** The season whose recap opens by itself on the map, null when none (or it is not there yet: a sync brings it). */
     val auto: StateFlow<Season?> =
-        combine(minute, seen) { now, s -> autoRecapSeason(now, s) }
+        combine(minute, seen, recaps.recaps) { now, s, held -> autoRecapSeason(now, s)?.takeIf { it.key in held } }
             .distinctUntilChanged()
             .stateIn(scope, SharingStarted.WhileSubscribed(5_000), null)
 
@@ -488,6 +541,29 @@ class RecapController(
             .flowOn(Dispatchers.Default)
             .stateIn(scope, SharingStarted.WhileSubscribed(5_000), null)
 
+    init {
+        // Opened: from this phone, else from the server
+        scope.launch {
+            opened.collectLatest { key ->
+                val season = key?.let(Season::parse) ?: return@collectLatest
+                if (!recaps.ensure(season)) {
+                    dropRecap(key)
+                    showMessage(UiMessage.RecapFailed, RECAP_FAILED_MS)
+                }
+            }
+        }
+        // It counts as seen only once it showed: one that could not be had still opens by itself when a sync brings it
+        scope.launch {
+            combine(opened, noticed, recaps.recaps) { key, n, held -> n?.takeIf { it == key && it in held } }
+                .filterNotNull()
+                .collect(markSeen)
+        }
+        // Last month's from an earlier start: known without waiting for a sync
+        scope.launch {
+            minute.map(::wrapUpSeason).distinctUntilChanged().collect { season -> season?.let { recaps.ensure(it) } }
+        }
+    }
+
     /** The recap of [season] opens by itself (the map is on screen): once. */
     fun autoOpen(season: Season) {
         markSeen(season.key)
@@ -495,10 +571,12 @@ class RecapController(
         openRecap(season.key)
     }
 
-    /** The recap of [seasonKey] was opened from its notification: it does not open by itself again. */
+    /**
+     * The recap of [seasonKey] is opened from its notification: once it shows it does not open by itself again. One
+     * that cannot be had now, or is closed before it came, still does.
+     */
     fun openedFromNotice(seasonKey: String) {
-        if (Season.parse(seasonKey) == null) return
-        markSeen(seasonKey)
+        if (Season.parse(seasonKey) != null) noticed.value = seasonKey
     }
 
     /** Got it on the new month's card: it does not come back. */
@@ -558,6 +636,9 @@ class AgingFocus(
     /** What the map frames: anew for each [id]. */
     val frame: MapFrame get() = MapFrame("aging-$id", bounds)
 }
+
+/** How long the message shows that a recap could not be fetched. */
+private const val RECAP_FAILED_MS = 4_000L
 
 /** How long the land of an aging step shows outlined before it fades. */
 private const val AGING_OUTLINE_MS = 3_000L

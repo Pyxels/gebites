@@ -9,7 +9,7 @@ import kotlin.math.floor
 import kotlin.math.roundToLong
 
 /*
- * The season awards (rules 42 to 44), as the phone works them out from its replay and the server for the web app. Pure.
+ * The season awards (rules 42 to 44), as the server works them out for the phone and the web app. Pure.
  */
 
 private const val M2_PER_HA = 10_000.0

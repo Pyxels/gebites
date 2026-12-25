@@ -2205,7 +2205,7 @@ class GameService(
     }
 
     /**
-     * `GET /view/recap` for [player]: the recap of [season] (default: last month) as the phone shows it ([seasonRecap]);
+     * `GET /view/recap` for [player]: the recap of [season] (default: last month, [seasonRecap]);
      * 404 `not_final` while it is not final. The next aging step is worked out now, so the tag changes with it.
      */
     fun recapView(

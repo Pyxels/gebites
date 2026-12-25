@@ -1,23 +1,35 @@
 package de.gebites.app.ui
 
+import de.gebites.app.account.Identity
 import de.gebites.app.run.ClaimLog
 import de.gebites.app.run.ClaimState
 import de.gebites.app.run.claimOf
 import de.gebites.app.run.squareLoop
+import de.gebites.app.sync.RecapSource
+import de.gebites.core.api.AwardDto
+import de.gebites.core.api.AwardPlaceDto
+import de.gebites.core.api.BreakdownDto
 import de.gebites.core.api.ClaimDto
 import de.gebites.core.api.PlayerDto
+import de.gebites.core.api.RecapDto
+import de.gebites.core.api.SeasonOpeningDto
+import de.gebites.core.api.SketchDto
+import de.gebites.core.api.SketchShapeDto
+import de.gebites.core.api.StandingDto
 import de.gebites.core.score.Season
 import de.gebites.core.score.ShownBreakdown
 import de.gebites.core.story.AwardKind
-import de.gebites.core.story.AwardPlace
+import de.gebites.core.story.Sketch
+import de.gebites.core.story.SketchShape
 import de.gebites.core.story.nextAgingStep
-import de.gebites.core.story.shownCentiHa
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.yield
 import org.junit.Rule
 import org.junit.rules.TemporaryFolder
 import kotlin.test.Test
@@ -28,6 +40,23 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 private const val DAY = 86_400_000L
+
+/** Has [told] once asked for it while [online]. */
+private class FakeRecaps(
+    private val told: RecapDto,
+) : RecapSource {
+    var online = true
+
+    /** False: the server never answers, so [ensure] does not return. */
+    var answers = true
+    override val recaps = MutableStateFlow<Map<String, RecapDto>>(emptyMap())
+
+    override suspend fun ensure(season: Season): Boolean {
+        if (online && season.key == told.season) recaps.value += told.season to told
+        if (!answers) awaitCancellation()
+        return season.key in recaps.value
+    }
+}
 
 class SeasonRecapTest {
     @get:Rule
@@ -48,80 +77,96 @@ class SeasonRecapTest {
             claimOf(2, playerId = "me", acceptedAtMs = nov.startMs + 10 * DAY),
         )
 
-    @Test
-    fun theRecapOfAFinalSeasonHasThePodiumMyRowAndTheBiggestLoop() {
-        val state = state(claims)
-        assertNull(seasonRecapUi(state, nov, owners, nov.finalAtMs - 1))
-        val recap = assertNotNull(seasonRecapUi(state, nov, owners, nov.finalAtMs))
-        // Bob held his land 10 days longer: first; me second; Cleo scored nothing
-        assertEquals(listOf("bob", "me"), recap.podium.map { it.owner.id })
-        assertEquals(
-            "Bob",
-            recap.podium
-                .first()
-                .owner.name,
+    private fun row(
+        id: String,
+        rank: Int,
+        tenths: Long,
+    ) = StandingDto(rank, id, "", 0, tenths / 10, 40_000.0, shownTenths = tenths)
+
+    private fun award(
+        kind: String,
+        value: Double,
+        vararg winners: List<String>,
+    ) = AwardDto(kind, value, winners.toList(), reached = winners.size)
+
+    /** November as the server tells it: Bob first, me second. */
+    private val told =
+        RecapDto(
+            "2026-11",
+            podium = listOf(row("bob", 1, 1_160), row("me", 2, 765)),
+            mine = row("me", 2, 765).copy(breakdown = BreakdownDto(70.0, 2.5, 4.0, 2.0, 0.5, 700, 25, 40, 20, 5)),
+            runsClaimed = 1,
+            awards =
+                listOf(
+                    award("bite", 40_000.0, listOf("bob")).copy(
+                        atMs = nov.startMs,
+                        sketch = SketchDto(10, 20, listOf(SketchShapeDto("bob", listOf(listOf(1, 2, 3, 4, 5, 6))))),
+                    ),
+                ),
+            scorers = 2,
+            opening = SeasonOpeningDto(2, 2, 80_000.0, SketchDto(1, 1, listOf(SketchShapeDto("me", emptyList()))), 1),
         )
+
+    @Test
+    fun theServersRecapShowsWithWhatOfMyLandAgesNext() {
+        val timeline = state(claims).timeline
+        val recap = assertNotNull(seasonRecapUi(told, nov, owners, timeline, nov.finalAtMs))
+        assertEquals(listOf("bob" to 1, "me" to 2), recap.podium.map { it.owner.id to it.rank })
         val mine = assertNotNull(recap.mine)
-        assertEquals(2, mine.rank)
-        assertEquals(true, mine.owner.isMe)
-        assertEquals(1, recap.runsClaimed)
-        val bite = recap.awards.first()
-        assertEquals(AwardKind.BITE, bite.kind)
-        assertEquals(state.effects.values.maxOf { it.claimM2 }, bite.value)
-        // My land, claimed Nov 11, ages to 75 % on Dec 11
+        assertEquals(
+            listOf(true, false),
+            listOf(
+                mine.owner.isMe,
+                recap.podium
+                    .first()
+                    .owner.isMe,
+            ),
+        )
+        assertEquals(765, mine.pointsTenths)
+        assertEquals(ShownBreakdown(700, 25, 40, 20, 5), mine.breakdown)
+        assertEquals(listOf(1, 2), listOf(recap.runsClaimed, recap.scorers))
+        val bite = recap.awards.single()
+        assertEquals(AwardKind.BITE to 40_000.0, bite.kind to bite.value)
+        assertEquals(nov.startMs, bite.atMs)
+        assertEquals(Sketch(10, 20, listOf(SketchShape("bob", listOf(listOf(1, 2, 3, 4, 5, 6))))), bite.sketch)
+        val opening = assertNotNull(recap.opening)
+        assertEquals(listOf(2, 2, 1), opening.opening.run { listOf(runs, players, elsewhere) })
+        assertEquals(setOf("me"), opening.owners.keys)
+        // My land, claimed Nov 11, ages to 75 % on Dec 11: from the phone's own claims
         assertEquals(nov.startMs + 40 * DAY, recap.nextAging?.atMs)
         assertEquals(nov.finalAtMs, recap.nowMs)
-        // Cleo's recap: no row of hers, the same podium
-        val forCleo =
-            Owners(listOf(PlayerDto("bob", "Bob", 2), PlayerDto("me", "Ann", 0)), PlayerDto("cleo", "Cleo", 1))
-        val hers = assertNotNull(seasonRecapUi(state, nov, forCleo, nov.finalAtMs))
-        assertNull(hers.mine)
-        assertEquals(0, hers.runsClaimed)
-        assertEquals(listOf("bob", "me"), hers.podium.map { it.owner.id })
-        assertNull(hers.nextAging)
+        // Without an account there is no "me" to tell it to
+        assertNull(seasonRecapUi(told, nov, Owners(emptyList(), null), timeline, nov.finalAtMs))
     }
 
     @Test
     fun awardsNameTheirWinnersWithMeFirst() {
-        // Bob's 4 ha, then mine far smaller; and the same land run together by the two of us
-        val state =
-            state(
-                listOf(
-                    claimOf(1, squareLoop(lat0 = 50.2), playerId = "bob", acceptedAtMs = nov.startMs),
-                    claimOf(2, squareLoop(lat0 = 50.2), playerId = "me", acceptedAtMs = nov.startMs + 1)
-                        .copy(jointWith = 1),
-                ),
+        val recap =
+            told.copy(
+                awards =
+                    listOf(
+                        award("bite", 40_000.0, listOf("bob"), listOf("me")),
+                        award("team", 40_000.0, listOf("bob", "me")),
+                        // Of a server newer than this app
+                        award("night_owl", 3.0, listOf("bob")),
+                    ),
             )
-        val recap = assertNotNull(seasonRecapUi(state, nov, owners, nov.finalAtMs))
-        val team = recap.awards.single { it.kind == AwardKind.TEAM }
-        assertEquals(listOf(listOf("me", "bob")), team.winners.map { w -> w.map { it.id } })
-        // The same land claimed: we share the biggest bite, me first
-        val bite = recap.awards.single { it.kind == AwardKind.BITE }
-        assertEquals(listOf("me", "bob"), bite.winners.map { it.single().id })
-        assertNull(bite.atMs)
-        // Cleo sees them too, without a place of hers
-        val cleo =
-            Owners(listOf(PlayerDto("bob", "Bob", 2), PlayerDto("me", "Ann", 0)), PlayerDto("cleo", "Cleo", 1))
-        val hers = assertNotNull(seasonRecapUi(state, nov, cleo, nov.finalAtMs))
-        assertEquals(recap.awards.map { it.kind }, hers.awards.map { it.kind })
-        assertFalse(hers.awards.any { a -> a.winners.flatten().any { it.isMe } })
-        assertNull(hers.myBestAward)
+        val awards = assertNotNull(seasonRecapUi(recap, nov, owners, emptyList(), nov.finalAtMs)).awards
+        assertEquals(listOf(AwardKind.BITE, AwardKind.TEAM), awards.map { it.kind })
+        assertEquals(listOf("me", "bob"), awards[0].winners.map { it.single().id })
+        assertEquals(listOf(listOf("me", "bob")), awards[1].winners.map { w -> w.map { it.id } })
     }
 
     @Test
     fun myBestPlaceTellsTheWinnersValueAndMine() {
-        // Bob claims far more than I do; both on land of our own
-        val bobs = claimOf(1, squareLoop(lat0 = 50.2, sideM = 400.0), playerId = "bob", acceptedAtMs = nov.startMs)
-        val state = state(listOf(bobs, claimOf(2, playerId = "me", acceptedAtMs = nov.startMs + DAY)))
-        val recap = assertNotNull(seasonRecapUi(state, nov, owners, nov.finalAtMs))
-        val best = assertNotNull(recap.myBestAward)
-        assertEquals(AwardKind.BITE, best.kind)
-        assertEquals(2, best.rank)
+        val recap = told.copy(myBestAward = AwardPlaceDto("bite", 2, 30_000.0, listOf(listOf("bob"))))
+        val best = assertNotNull(seasonRecapUi(recap, nov, owners, emptyList(), nov.finalAtMs)?.myBestAward)
+        assertEquals(AwardKind.BITE to 2, best.kind to best.rank)
         assertTrue(best.me.isMe)
-        // As shown: theirs, mine and the gap add up
-        assertEquals(formatHa(recap.awards.first().value), formatHa(best.best))
-        assertEquals(formatHa(state.effects.getValue(2).claimM2), formatHa(best.mine))
-        assertEquals(shownCentiHa(best.best) * 100.0, best.mine + best.gap, 0.01)
+        assertEquals(listOf("4.00", "1.00"), listOf(best.best, best.mine).map(::formatHa))
+        // Of an award this app does not know: left out
+        val unknown = recap.copy(myBestAward = recap.myBestAward?.copy(kind = "night_owl"))
+        assertNull(seasonRecapUi(unknown, nov, owners, emptyList(), nov.finalAtMs)?.myBestAward)
     }
 
     @Test
@@ -131,7 +176,7 @@ class SeasonRecapTest {
             gap: Double,
             best: Double,
             winners: List<String> = listOf("bob"),
-        ) = awardPlaceUi(AwardPlace(kind, 2, gap, listOf(winners)), best, owners, "me")
+        ) = awardPlaceUi(kind, AwardPlaceDto(kind.key, 2, gap, listOf(winners)), best, owners, "me")
         val days = place(AwardKind.LANDMARKS, 1.0, 4.0)
         assertEquals(4.0 to 3.0, days.best to days.mine)
         val team = place(AwardKind.TEAM, 400_000.0, 3_404_000.0, listOf("cleo", "bob"))
@@ -244,6 +289,7 @@ class SeasonRecapTest {
                     MutableStateFlow(score),
                     MutableStateFlow(state),
                     MutableStateFlow(owners),
+                    FakeRecaps(told),
                     open,
                     MutableStateFlow(null),
                     MutableStateFlow(null),
@@ -278,6 +324,63 @@ class SeasonRecapTest {
             assertEquals("aging-${focus.id}", focus.frame.key)
             scope.cancel()
         }
+
+    @Test
+    fun aRecapThatCannotBeHadClosesWithAMessageAndStillOpensByItselfLater() =
+        runBlocking {
+            val scope = CoroutineScope(coroutineContext + Job())
+            val now = nov.finalAtMs + DAY
+            val state = state(claims)
+            val score = buildScoreUi(state.timeline, now, owners.meId, owners::resolve, owners.ids)
+            val recaps = FakeRecaps(told).also { it.online = false }
+            val open = MutableStateFlow<String?>(null)
+            val message = MutableStateFlow<UiMessage?>(null)
+            val seen = MutableStateFlow<String?>(null)
+            val controller =
+                RecapController(
+                    scope,
+                    MutableStateFlow(score),
+                    MutableStateFlow(state),
+                    MutableStateFlow(owners),
+                    recaps,
+                    open,
+                    seen,
+                    MutableStateFlow(null),
+                    markSeen = { seen.value = it },
+                    markNotified = {},
+                    dismissMonthStart = {},
+                    openRecap = {},
+                    openStandings = {},
+                    dropRecap = { key -> open.compareAndSet(key, null) },
+                    showMessage = { m, _ -> message.value = m },
+                )
+            // Tapped on the notification without a connection
+            controller.openedFromNotice("2026-11")
+            open.value = "2026-11"
+            assertEquals(UiMessage.RecapFailed, message.first { it != null })
+            assertNull(open.value)
+            assertNull(seen.value)
+            assertNull(controller.auto.value)
+            // A sync brings it: now it opens by itself
+            recaps.online = true
+            recaps.ensure(nov)
+            assertEquals(nov, controller.auto.first { it != null })
+            yield()
+            assertNull(seen.value)
+            // Tapped again, now it shows: seen, however long the server takes to say whether it is still the same
+            recaps.answers = false
+            controller.openedFromNotice("2026-11")
+            open.value = "2026-11"
+            assertEquals("2026-11", seen.first { it != null })
+            scope.cancel()
+        }
+
+    @Test
+    fun aRecapOnItsWayIsOpenAlreadySoBackLeavesIt() {
+        val me = Identity("http://server", "me", "tok", "Ann", 0)
+        assertEquals(Screen.Recap, UiState(identity = me, leaderboardOpen = true, recapLoading = nov).screen)
+        assertEquals(Screen.Leaderboard, UiState(identity = me, leaderboardOpen = true).screen)
+    }
 
     @Test
     fun theHeadlineSaysMyResult() {

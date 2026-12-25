@@ -727,7 +727,7 @@ private fun MineCard(
     val (title, line) =
         when (page) {
             is StoryPage.Opening -> return
-            is StoryPage.OfAward -> mineText(page.award)
+            is StoryPage.OfAward -> mineText(page.award) ?: return
             StoryPage.Podium -> recapHeadlineText(recapHeadline(recap) ?: return, formatMonth(recap.season))
         }
     Column(
@@ -751,11 +751,18 @@ private fun MineCard(
     }
 }
 
-/** How I did in [award]: a line, and how far ahead or behind, with whom I share it or what it takes. */
+/**
+ * How I did in [award]: a line, and how far ahead or behind, with whom I share it or what it takes; null when the
+ * server does not say.
+ */
 @Composable
-private fun mineText(award: AwardUi): Pair<String, String?> {
+private fun mineText(award: AwardUi): Pair<String, String?>? {
     val team = award.kind == AwardKind.TEAM
     return when (val mine = storyMine(award)) {
+        null -> {
+            null
+        }
+
         StoryMine.NotIn -> {
             stringResource(R.string.story_not_in) to
                 stringResource(

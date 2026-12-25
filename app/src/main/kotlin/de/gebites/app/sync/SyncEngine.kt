@@ -259,6 +259,8 @@ class SyncEngine(
     private val appVersion: AppVersion? = null,
     /** Gives up the points of old runs the server holds, after each sync that got through; null never (tests). */
     private val oldRuns: OldRunPoints? = null,
+    /** The recaps of final seasons: last month's is fetched once it is final (tests: null, none). */
+    private val recaps: Recaps? = null,
     /** Last in each sync that got through, on its thread: what else the server should hear (the Garmin key's place). */
     private val afterSync: (() -> Unit)? = null,
     /** True while the app is on screen: land taken then shows in the app ([takenWhileOpen]), not as a notification. */
@@ -470,6 +472,7 @@ class SyncEngine(
             // Last: what is fetched here is never what the sync is for
             notifyFeedback(api, now)
             pullServerRuns(api, me.playerId)
+            recaps?.pullLast(clock())
             dropOldPoints(api, me.playerId)
             afterSyncQuietly()
         } catch (e: ApiError) {

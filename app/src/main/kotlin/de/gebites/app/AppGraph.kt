@@ -34,6 +34,7 @@ import de.gebites.app.run.RunStore
 import de.gebites.app.run.Tombstones
 import de.gebites.app.run.WorldSnapshotFile
 import de.gebites.app.sync.OldRunPoints
+import de.gebites.app.sync.Recaps
 import de.gebites.app.sync.SyncEngine
 import de.gebites.app.sync.SyncStore
 import de.gebites.app.ui.serverServesTracks
@@ -177,6 +178,9 @@ class AppGraph(
             identity.identity.value?.let { apiFor(it.serverUrl, it.token) }
         }
 
+    /** The recaps of final seasons, from the server. */
+    val recaps = Recaps(filesDir, identity.identity, apiFor, appScope, BuildConfig.VERSION_NAME)
+
     val sync =
         SyncEngine(
             identity,
@@ -193,6 +197,7 @@ class AppGraph(
             feedback = feedbackQueue,
             photos = photoQueue,
             photoCache = photoCache,
+            recaps = recaps,
             appVersion = appVersion,
             oldRuns =
                 OldRunPoints(

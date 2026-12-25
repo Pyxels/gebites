@@ -255,6 +255,8 @@
     <string name="strip_card_spoken">%1$s, rank %2$d, %3$s points</string>
     <string name="strip_card_spoken_unranked">%1$s, no rank yet, %2$s points</string>
     <string name="map_description">Map of everyone\'s land</string>
+    <string name="recap_loading">Loading the recap</string>
+    <string name="error_recap">The recap could not be loaded. Try again when online.</string>
     <string name="error_color_change">Your colour could not be changed. Try again when online.</string>
     <string-array name="color_names">
         <item>Blue</item>

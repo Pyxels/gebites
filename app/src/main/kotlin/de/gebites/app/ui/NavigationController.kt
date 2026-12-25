@@ -158,6 +158,11 @@ class NavigationController(
         mutableState.update { it.copy(recap = null, recapStory = false) }
     }
 
+    /** The recap of [seasonKey] cannot be had: it closes, unless another one is open by now. */
+    fun dropRecap(seasonKey: String) {
+        mutableState.update { if (it.recap == seasonKey) it.copy(recap = null, recapStory = false) else it }
+    }
+
     /**
      * "November standings" on a recap: opened from the leaderboard, back there with that month expanded; else the
      * leaderboard at that month over the map, and Back from it returns to the recap.

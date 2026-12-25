@@ -24,18 +24,24 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -71,6 +77,7 @@ import de.gebites.app.ui.theme.boardCard
 import de.gebites.app.ui.theme.boardText
 import de.gebites.core.score.Season
 import de.gebites.core.story.AgingStep
+import kotlinx.coroutines.delay
 
 private val RecapCardShape = RoundedCornerShape(20.dp)
 private val TileShape = RoundedCornerShape(16.dp)
@@ -112,7 +119,9 @@ fun SeasonRecapScreen(
 ) {
     val pages = remember(recap) { storyPages(recap) }
     if (story && pages.isNotEmpty()) {
-        RecapStoryScreen(recap, pages, onDone = { actions.onStory(false) }, modifier, feedback)
+        // One the server sends meanwhile may have another page: the story goes on as it began
+        val told = remember(recap.season) { recap to pages }
+        RecapStoryScreen(told.first, told.second, onDone = { actions.onStory(false) }, modifier, feedback)
         return
     }
     val colors = LocalGebitesColors.current
@@ -187,6 +196,51 @@ fun SeasonRecapScreen(
         }
     }
 }
+
+/** The recap of [season] while it comes from the server: its title and the X, and a spinner unless it is there at once. */
+@Composable
+fun RecapLoadingScreen(
+    season: Season,
+    onClose: () -> Unit,
+    modifier: Modifier = Modifier,
+    feedback: (@Composable () -> Unit)? = null,
+) {
+    val colors = LocalGebitesColors.current
+    var slow by remember(season) { mutableStateOf(false) }
+    LaunchedEffect(season) {
+        delay(LOADING_AFTER_MS)
+        slow = true
+    }
+    Box(
+        modifier
+            .fillMaxSize()
+            .background(colors.ground)
+            .pointerInput(Unit) {}
+            .safeDrawingPadding()
+            .padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 16.dp),
+    ) {
+        if (slow) {
+            Text(
+                formatSeason(season),
+                Modifier.padding(end = 56.dp).semantics { heading() },
+                style = boardText(28.sp, FontWeight.W900),
+                color = colors.ink,
+            )
+            val label = stringResource(R.string.recap_loading)
+            CircularProgressIndicator(
+                Modifier.align(Alignment.Center).semantics { contentDescription = label },
+                color = colors.ink,
+            )
+        }
+        Row(Modifier.align(Alignment.TopEnd), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            HeaderButton(R.drawable.ic_close, stringResource(R.string.recap_close), onClose)
+        }
+        if (slow && feedback != null) Box(Modifier.align(Alignment.BottomEnd)) { feedback() }
+    }
+}
+
+/** A recap the phone holds shows before this, so nothing flashes up in between. */
+private const val LOADING_AFTER_MS = 400L
 
 /** The recap under its title: my result or the invite, the podium, my points and tiles, the next aging step. */
 @Composable

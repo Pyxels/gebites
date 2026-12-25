@@ -438,6 +438,8 @@ fun GebitesRoot(
                     }
                 } else if (screen == Screen.Recap && ui.recap != null) {
                     SeasonRecapScreen(ui.recap, actions.recap, story = ui.recapStory, feedback = inlineFeedback)
+                } else if (screen == Screen.Recap && ui.recapLoading != null) {
+                    RecapLoadingScreen(ui.recapLoading, actions.recap.onClose, feedback = inlineFeedback)
                 } else if (screen == Screen.HowItWorks) {
                     HowItWorksScreen(
                         ui.identity?.colorIndex ?: 0,

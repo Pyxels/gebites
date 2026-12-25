@@ -183,7 +183,7 @@ data class AgingStepDto(
 
 /**
  * One award of a season (`Award` in core, rules 42 to 44): its [kind] (`AwardKind.key`: bite, thief, explorer,
- * gardener, landmarks, team; the web app leaves out one it does not know), its [value] in m², or in whole days for
+ * gardener, landmarks, team; the apps leave out one they do not know), its [value] in m², or in whole days for
  * landmarks, and the [winners] (player ids; two each for team, several on a tie). [atMs] is when the biggest bite was
  * claimed, [from] whom the thief took most from. For the recap's story (`AwardRanking` in core): how many [reached] it,
  * its first three places ([top]), my best place ([mine]), and the [rival] I am [gap] behind (ahead of when I won); the
@@ -250,13 +250,14 @@ data class AwardPlaceDto(
 )
 
 /**
- * `GET /api/v1/view/recap?season=2026-11` (default: last month): the recap of a final season as the phone shows it
- * (`seasonRecap` in core); 404 `not_final` for a season that is not final. [podium] is the first three rows that
- * scored, [mine] my row (absent when I did not score), [runsClaimed] my runs that claimed in it, [awards] its awards
- * in the order they show and [myBestAward] my best place when I won none of them, [nextAging] the next aging step of my land now (absent without one within about 30 days), [scorers] how many
- * players scored in it (0 from an older server), [opening] how its story opens (absent without a claim). [existed]: I joined before the season ended, so it opens by itself
- * once. [runsClaimed], [existed] and [scorers] are always encoded (the web app reads them as they are). Carries an
- * `ETag`.
+ * `GET /api/v1/view/recap?season=2026-11` (default: last month): the recap of a final season (`seasonRecap` in core),
+ * for the web app and the phone (which works out [nextAging] itself); 404 `not_final` for a season that is not final.
+ * [podium] is the first three rows that scored, [mine] my row (absent when I did not score), [runsClaimed] my runs that
+ * claimed in it, [awards] its awards in the order they show and [myBestAward] my best place when I won none of them,
+ * [nextAging] the next aging step of my land now (absent without one within about 30 days), [scorers] how many players
+ * scored in it (0 from an older server), [opening] how its story opens (absent without a claim). [existed]: I joined
+ * before the season ended, so it opens by itself once. [runsClaimed], [existed] and [scorers] are always encoded (the
+ * web app reads them as they are). Carries an `ETag`.
  */
 @OptIn(ExperimentalSerializationApi::class)
 @Serializable

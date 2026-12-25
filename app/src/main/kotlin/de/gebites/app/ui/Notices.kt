@@ -344,6 +344,10 @@ private fun messageText(message: UiMessage): String =
             stringResource(R.string.run_start_failed)
         }
 
+        UiMessage.RecapFailed -> {
+            stringResource(R.string.error_recap)
+        }
+
         UiMessage.ColorChangeFailed -> {
             stringResource(R.string.error_color_change)
         }

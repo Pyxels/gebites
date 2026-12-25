@@ -512,6 +512,12 @@ with its own leaderboard.
   the leaderboard (Back there returns to the recap), "Show my land" my player
   view on the map ("Start a run" instead for a player who did not score;
   "Import a run" in the web app), Close and Back put it away.
+  The recap comes from the server: the phone fetches last month's with the
+  first sync after it is final and keeps every recap it fetched, so it shows
+  offline too. An older month opened for the first time needs a connection:
+  its name and a spinner show until it is there (the X or Back leaves), and
+  without one: "The recap could not be loaded. Try again when online."
+  What of my land ages next is the phone's own.
 - The recap's story: when a recap opens by itself or from its notification,
   it is told one screen at a time before the overview above; from the
   leaderboard it opens at the overview, where a play button beside the X
@@ -929,8 +935,8 @@ is the oldest one the server serves (rule 17).
     left out. Players whose shown values are equal share it. One player can
     win several. Awards show only once the season is final (rule 6), so
     disputes, joins and deletions never take one back. Every final season has
-    them, also those from before there were awards. Phone and server work
-    them out from the claim log with the same code.
+    them, also those from before there were awards. The server works them
+    out; the phone and the web app show the same.
 
 ## Polar on the server
 

@@ -26,6 +26,7 @@ import de.gebites.core.api.MyViewDto
 import de.gebites.core.api.PairRequest
 import de.gebites.core.api.PairingCodeDto
 import de.gebites.core.api.PlayerDto
+import de.gebites.core.api.RecapDto
 import de.gebites.core.api.RegisterRequest
 import de.gebites.core.api.RegisterResponse
 import de.gebites.core.api.RunTrackDto
@@ -194,6 +195,15 @@ interface GebitesApi {
      * answers 404 (the default, so fakes need not have it).
      */
     fun myView(etag: String?): Tagged<MyViewDto>? = throw ApiError.Http(404, "not_found")
+
+    /**
+     * The recap of the final season [seasonKey] ("2026-11", `GET /view/recap`), as [myView] with the [etag] of the
+     * last answer; 404 `not_final` for one that is not final.
+     */
+    fun recap(
+        seasonKey: String,
+        etag: String?,
+    ): Tagged<RecapDto>? = throw ApiError.Http(404, "not_found")
 }
 
 /** An answer [body] with the `ETag` the server sent along (null without one). */
@@ -332,6 +342,20 @@ class ApiClient(
         request("GET", "/view/me", null, ifNoneMatch = etag, notModified = { null }) { bytes, tag ->
             val text = bytes.decodeToString()
             Tagged(tag, GebitesJson.decodeFromString(MyViewDto.serializer(), text))
+        }
+
+    override fun recap(
+        seasonKey: String,
+        etag: String?,
+    ): Tagged<RecapDto>? =
+        request(
+            "GET",
+            "/view/recap?season=${pathSegment(seasonKey)}",
+            null,
+            ifNoneMatch = etag,
+            notModified = { null },
+        ) { bytes, tag ->
+            Tagged(tag, GebitesJson.decodeFromString(RecapDto.serializer(), bytes.decodeToString()))
         }
 
     override fun setLandmarkPhoto(
