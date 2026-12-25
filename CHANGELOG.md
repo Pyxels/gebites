@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.17.0](https://github.com/Pyxels/gebites/compare/v0.16.0...v0.17.0) (2026-12-25)
+
+
+### Features
+
+* **app:** take a final month's recap from the server ([84830c9](https://github.com/Pyxels/gebites/commit/84830c92b85a83c2edeea3c95ebdfbef4de353a6))
+* **core:** add brown and orchid player colors ([211e4f7](https://github.com/Pyxels/gebites/commit/211e4f7695bc8d4c25cae7df2a3c8bbde8955c0e))
+* **notify:** say what an imported run did or left open ([6884d83](https://github.com/Pyxels/gebites/commit/6884d83613f0e2c34ca8d453a15fda3f30303942))
+* **recap:** add the award Full circle for the roundest runs ([c7697e2](https://github.com/Pyxels/gebites/commit/c7697e2074cbaf27e928ccd9cfb62ed66abbeb37))
+* **recap:** give out six season awards ([f9920fa](https://github.com/Pyxels/gebites/commit/f9920fad51eac4186506ad917c504a0254b6a40c))
+* **recap:** tell the season recap as a story ([380fdfd](https://github.com/Pyxels/gebites/commit/380fdfde083b079acc92a00f48cf83cb0e4ba133))
+
+
+### Bug Fixes
+
+* **core:** leave small loops out of a run's loop count ([1df85d3](https://github.com/Pyxels/gebites/commit/1df85d3fdba32f8157f58148597e8095f7ead492))
+
 ## [0.16.0](https://github.com/Pyxels/gebites/compare/v0.15.0...v0.16.0) (2026-12-22)
 
 
