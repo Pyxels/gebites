@@ -35,6 +35,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -91,6 +92,8 @@ class RecapActions(
     val onHowItWorks: () -> Unit = {},
     /** The (i) of the awards: "How it works" at them. */
     val onHowAwards: () -> Unit = {},
+    /** The story plays (again), or was told or skipped: the overview shows. */
+    val onStory: (Boolean) -> Unit = {},
 )
 
 /**
@@ -102,7 +105,16 @@ fun SeasonRecapScreen(
     recap: SeasonRecapUi,
     actions: RecapActions,
     modifier: Modifier = Modifier,
+    /** Its story plays, one screen at a time, before the overview shows. */
+    story: Boolean = false,
+    /** The Feedback button, in the story's header and beside the overview's result; null while feedback mode is off. */
+    feedback: (@Composable () -> Unit)? = null,
 ) {
+    val pages = remember(recap) { storyPages(recap) }
+    if (story && pages.isNotEmpty()) {
+        RecapStoryScreen(recap, pages, onDone = { actions.onStory(false) }, modifier, feedback)
+        return
+    }
     val colors = LocalGebitesColors.current
     val insets = WindowInsets.safeDrawing.asPaddingValues()
     val direction = LocalLayoutDirection.current
@@ -132,7 +144,7 @@ fun SeasonRecapScreen(
                     .heightIn(min = if (short) maxHeight else 0.dp),
                 verticalArrangement = if (short) Arrangement.SpaceBetween else Arrangement.spacedBy(14.dp),
             ) {
-                Column(Modifier.padding(end = 56.dp)) {
+                Column(Modifier.padding(end = if (pages.isEmpty()) 56.dp else 108.dp)) {
                     Text(
                         stringResource(R.string.recap_kicker, formatFinalDay(recap.season.finalAtMs)),
                         style = boardText(13.sp, FontWeight.W800),
@@ -144,15 +156,15 @@ fun SeasonRecapScreen(
                         color = colors.ink,
                     )
                 }
-                RecapBody(recap, actions, month)
+                RecapBody(recap, actions, month, feedback)
                 if (short) Spacer(Modifier.height(0.dp))
             }
-            HeaderButton(
-                R.drawable.ic_close,
-                stringResource(R.string.recap_close),
-                actions.onClose,
-                Modifier.align(Alignment.TopEnd),
-            )
+            Row(Modifier.align(Alignment.TopEnd), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (pages.isNotEmpty()) {
+                    HeaderButton(R.drawable.ic_play, stringResource(R.string.story_play), { actions.onStory(true) })
+                }
+                HeaderButton(R.drawable.ic_close, stringResource(R.string.recap_close), actions.onClose)
+            }
             if (scroll.canScrollForward) {
                 Box(
                     Modifier
@@ -182,15 +194,21 @@ private fun RecapBody(
     recap: SeasonRecapUi,
     actions: RecapActions,
     month: String,
+    feedback: (@Composable () -> Unit)?,
 ) {
     val colors = LocalGebitesColors.current
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
         val mine = recap.mine
         val headline = recapHeadline(recap)
-        if (mine != null && headline != null) {
-            Result(headline, month)
-        } else {
-            Invite(recap, actions.onHowItWorks)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Box(Modifier.weight(1f)) {
+                if (mine != null && headline != null) {
+                    Result(headline, month)
+                } else {
+                    Invite(recap, actions.onHowItWorks)
+                }
+            }
+            feedback?.invoke()
         }
         if (recap.podium.isNotEmpty()) Podium(recap.podium)
         if (recap.awards.isNotEmpty()) Awards(recap, actions.onHowAwards)
@@ -218,53 +236,7 @@ private fun Result(
     month: String,
 ) {
     val colors = LocalGebitesColors.current
-    val (title, line) =
-        when (headline) {
-            is RecapHeadline.Won -> {
-                stringResource(R.string.recap_won, month) to
-                    headline.second?.let { second ->
-                        val margin = headline.marginTenths ?: 0L
-                        pluralStringResource(
-                            R.plurals.recap_ahead,
-                            pointsQuantity(margin),
-                            formatPoints(margin),
-                            ownerName(second),
-                        )
-                    }
-            }
-
-            is RecapHeadline.TiedFirst -> {
-                stringResource(R.string.recap_won, month) to
-                    stringResource(R.string.recap_tied, ownerNames(headline.others))
-            }
-
-            is RecapHeadline.Placed -> {
-                stringResource(R.string.recap_finished, formatOrdinal(headline.rank)) to
-                    pluralStringResource(
-                        R.plurals.recap_behind,
-                        pointsQuantity(headline.gapTenths),
-                        formatPoints(headline.gapTenths),
-                        ownerName(headline.first),
-                    )
-            }
-
-            is RecapHeadline.Below -> {
-                val title =
-                    if (headline.scorers > 0) {
-                        stringResource(R.string.recap_finished_of, formatOrdinal(headline.rank), headline.scorers)
-                    } else {
-                        stringResource(R.string.recap_finished, formatOrdinal(headline.rank))
-                    }
-                title to
-                    pluralStringResource(
-                        R.plurals.recap_behind_on,
-                        pointsQuantity(headline.gapTenths),
-                        formatPoints(headline.gapTenths),
-                        ownerName(headline.third),
-                        formatOrdinal(headline.thirdRank),
-                    )
-            }
-        }
+    val (title, line) = recapHeadlineText(headline, month)
     Column(
         Modifier.semantics(mergeDescendants = true) { heading() },
         verticalArrangement = Arrangement.spacedBy(2.dp),
@@ -273,6 +245,59 @@ private fun Result(
         line?.let { Text(it, style = boardText(15.sp, FontWeight.W800), color = colors.inkSecondary) }
     }
 }
+
+/** [headline] in words: "You won December" and "10,971 points ahead of Bob" (null when nobody else scored). */
+@Composable
+internal fun recapHeadlineText(
+    headline: RecapHeadline,
+    month: String,
+): Pair<String, String?> =
+    when (headline) {
+        is RecapHeadline.Won -> {
+            stringResource(R.string.recap_won, month) to
+                headline.second?.let { second ->
+                    val margin = headline.marginTenths ?: 0L
+                    pluralStringResource(
+                        R.plurals.recap_ahead,
+                        pointsQuantity(margin),
+                        formatPoints(margin),
+                        ownerName(second),
+                    )
+                }
+        }
+
+        is RecapHeadline.TiedFirst -> {
+            stringResource(R.string.recap_won, month) to
+                stringResource(R.string.recap_tied, ownerNames(headline.others))
+        }
+
+        is RecapHeadline.Placed -> {
+            stringResource(R.string.recap_finished, formatOrdinal(headline.rank)) to
+                pluralStringResource(
+                    R.plurals.recap_behind,
+                    pointsQuantity(headline.gapTenths),
+                    formatPoints(headline.gapTenths),
+                    ownerName(headline.first),
+                )
+        }
+
+        is RecapHeadline.Below -> {
+            val title =
+                if (headline.scorers > 0) {
+                    stringResource(R.string.recap_finished_of, formatOrdinal(headline.rank), headline.scorers)
+                } else {
+                    stringResource(R.string.recap_finished, formatOrdinal(headline.rank))
+                }
+            title to
+                pluralStringResource(
+                    R.plurals.recap_behind_on,
+                    pointsQuantity(headline.gapTenths),
+                    formatPoints(headline.gapTenths),
+                    ownerName(headline.third),
+                    formatOrdinal(headline.thirdRank),
+                )
+        }
+    }
 
 /** The plural quantity for points shown as [tenths]: "1 point" only for exactly one whole point. */
 private fun pointsQuantity(tenths: Long): Int = if (tenths == 10L) 1 else 2

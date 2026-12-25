@@ -175,6 +175,9 @@ class NavigationControllerTest {
         withNav { nav, history, calls ->
             nav.openMyRuns()
             nav.openRecapFromNotice("2026-11")
+            // With its story, until it is told
+            assertEquals(NavState(recap = "2026-11", recapStory = true), nav.state.value)
+            nav.showRecapStory(false)
             assertEquals(NavState(recap = "2026-11"), nav.state.value)
             assertEquals(Screen.Recap, screenOf(nav.state.value, history))
             assertTrue("leftMyRuns" in calls.calls)

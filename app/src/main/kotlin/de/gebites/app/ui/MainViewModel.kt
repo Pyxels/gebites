@@ -410,7 +410,7 @@ class MainViewModel(
             markSeen = seasonRecaps::dismiss,
             markNotified = seasonRecaps::notified,
             dismissMonthStart = seasonRecaps::dismissMonthStart,
-            openRecap = { nav.openRecap(it) },
+            openRecap = { nav.openRecap(it, story = true) },
             openStandings = { nav.openStandings(it) },
             showMessage = messages::show,
         )
@@ -520,6 +520,7 @@ class MainViewModel(
                 historyAvailable = detail.history.available,
                 standingsSeason = screens.nav.standingsSeason,
                 recap = detail.history.recap.open,
+                recapStory = screens.nav.recapStory,
                 autoRecap = detail.history.recap.auto,
                 monthStart = detail.history.recap.monthStart,
                 synced = detail.history.onboarding.synced,

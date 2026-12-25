@@ -18,6 +18,7 @@ const FILES = [
     "components.tsx",
     "format.ts",
     "recap.ts",
+    "story.ts",
     "landmarks.ts",
     "onboarding.ts",
     "garmin.ts",

@@ -306,6 +306,8 @@ data class UiState(
     val standingsSeason: String? = null,
     /** The recap sheet of a final season open (see [NavState.recap]), null when none is. */
     val recap: SeasonRecapUi? = null,
+    /** The open recap tells its story first (see [NavState.recapStory]). */
+    val recapStory: Boolean = false,
     /** Last month's recap opens by itself on the map (see [RecapController.auto]), null when it does not. */
     val autoRecap: Season? = null,
     /** The new month's card on the map while last month is provisional (see [RecapController.monthStart]). */

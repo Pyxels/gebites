@@ -1,12 +1,19 @@
 package de.gebites.server
 
 import de.gebites.core.TrackPoint
+import de.gebites.core.api.AwardDto
+import de.gebites.core.api.AwardStandDto
 import de.gebites.core.api.BadgeDto
 import de.gebites.core.api.LandDto
 import de.gebites.core.api.LandmarkDto
 import de.gebites.core.api.LandmarkHolderDto
+import de.gebites.core.api.SketchDto
+import de.gebites.core.api.SketchShapeDto
 import de.gebites.core.geo.LocalProjection
 import de.gebites.core.landmark.LandmarkPhotos
+import de.gebites.core.story.Award
+import de.gebites.core.story.AwardStand
+import de.gebites.core.story.Sketch
 import de.gebites.core.territory.World
 import org.locationtech.jts.geom.Coordinate
 import org.locationtech.jts.geom.GeometryFactory
@@ -63,6 +70,26 @@ internal fun polygonsOf(land: MultiPolygon): List<List<List<List<Double>>>> =
     }
 
 private fun ringOf(r: LinearRing): List<List<Double>> = r.coordinates.map { listOf(round6(it.x), round6(it.y)) }
+
+/** [award] with its places as the web app's recap reads it. */
+internal fun awardDto(award: Award): AwardDto =
+    AwardDto(
+        kind = award.kind.key,
+        value = award.value,
+        winners = award.winners,
+        atMs = award.atMs,
+        from = award.from,
+        reached = award.ranking.reached,
+        top = award.ranking.top.map(::awardStandDto),
+        mine = award.ranking.mine?.let(::awardStandDto),
+        rival = award.ranking.rival?.let(::awardStandDto),
+        gap = award.ranking.gap,
+        sketch = award.sketch?.let(::sketchDto),
+    )
+
+private fun awardStandDto(s: AwardStand) = AwardStandDto(s.rank, s.who, s.value)
+
+internal fun sketchDto(s: Sketch) = SketchDto(s.width, s.height, s.shapes.map { SketchShapeDto(it.playerId, it.rings) })
 
 /**
  * The track of [points] as lines of [lon, lat], one per segment (split at [segmentStarts]), each simplified to within

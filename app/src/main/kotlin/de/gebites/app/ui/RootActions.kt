@@ -290,7 +290,7 @@ fun rootActions(
                 onBack = nav::back,
                 onOpenLeaderboard = nav::openLeaderboard,
                 onOpenSeason = nav::openStandings,
-                onOpenRecap = nav::openRecap,
+                onOpenRecap = { nav.openRecap(it) },
                 onCloseLeaderboard = nav::closeLeaderboard,
                 onOpenSettings = {
                     nav.openSettings()
@@ -454,6 +454,7 @@ fun rootActions(
                 // Over the recap: Back returns to it
                 onHowItWorks = { nav.openHowItWorks() },
                 onHowAwards = { nav.openHowItWorks(HelpTopic.AWARDS) },
+                onStory = nav::showRecapStory,
             ),
     )
 }

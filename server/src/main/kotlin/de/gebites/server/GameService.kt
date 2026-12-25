@@ -10,7 +10,6 @@ import de.gebites.core.api.AgedLandDto
 import de.gebites.core.api.AgingStepDto
 import de.gebites.core.api.ApiLimits
 import de.gebites.core.api.AskJoinDto
-import de.gebites.core.api.AwardDto
 import de.gebites.core.api.AwardPlaceDto
 import de.gebites.core.api.BreakdownDto
 import de.gebites.core.api.ClaimDto
@@ -60,6 +59,7 @@ import de.gebites.core.api.RunDetailDto
 import de.gebites.core.api.RunPlaybackDto
 import de.gebites.core.api.RunTrackDto
 import de.gebites.core.api.RunUpload
+import de.gebites.core.api.SeasonOpeningDto
 import de.gebites.core.api.StandingDto
 import de.gebites.core.api.StandingsDto
 import de.gebites.core.api.StandingsGraphDto
@@ -2230,13 +2230,17 @@ class GameService(
                 podium = recap.podium.map { standingDto(it, rows[it.playerId]) },
                 mine = recap.mine?.let { standingDto(it, rows[it.playerId]) },
                 runsClaimed = recap.runsClaimed,
-                awards = recap.awards.awards.map { AwardDto(it.kind.key, it.value, it.winners, it.atMs, it.from) },
+                awards = recap.awards.awards.map(::awardDto),
                 myBestAward =
                     recap.awards.myBest?.let { AwardPlaceDto(it.kind.key, it.rank, it.gap, it.winners) },
                 // As of the lock above, with its land; the recap's own is the same step
                 nextAging = agingDto,
                 existed = (rows[player.id]?.createdAtMs ?: player.createdAtMs) < s.endMs,
                 scorers = recap.scorers,
+                opening =
+                    recap.opening?.let {
+                        SeasonOpeningDto(it.runs, it.players, it.claimedM2, sketchDto(it.sketch), it.elsewhere)
+                    },
             )
         return TaggedView(tag, view)
     }

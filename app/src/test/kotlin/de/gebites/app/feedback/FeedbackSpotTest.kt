@@ -30,6 +30,7 @@ class FeedbackSpotTest {
                 Screen.Run,
                 Screen.FirstStart,
                 Screen.Leaderboard,
+                Screen.Recap,
                 Screen.History,
                 Screen.Import,
                 Screen.MyRuns,
@@ -45,6 +46,8 @@ class FeedbackSpotTest {
         // The Map and history hold it in their row of pills, so notices flow below it
         assertNull(feedbackSpot(Screen.Map))
         assertNull(feedbackSpot(Screen.History))
+        // As does a recap in its story's header and beside its result, clear of its Play button
+        assertNull(feedbackSpot(Screen.Recap))
         assertEquals(FeedbackCorner.BottomStart, feedbackSpot(Screen.Run)?.corner)
         assertEquals(FeedbackCorner.TopEnd, feedbackSpot(summary)?.corner)
         assertEquals(FeedbackCorner.TopEnd, feedbackSpot(Screen.Leaderboard)?.corner)

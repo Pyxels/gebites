@@ -48,6 +48,8 @@ data class NavState(
     val settingsAtGarmin: Boolean = false,
     /** The season ("2026-11") whose recap is open over the map or the leaderboard; Back returns there. */
     val recap: String? = null,
+    /** The open recap tells its story first: when it opened by itself or from its notification, or was asked to. */
+    val recapStory: Boolean = false,
     /** The recap the leaderboard was opened from (its standings, the recap over the map): Back returns there. */
     val recapUnder: String? = null,
 ) {
@@ -121,10 +123,21 @@ class NavigationController(
         hooks.leftMyRuns()
     }
 
-    /** The recap of the final season [seasonKey] (by itself on the map, or from the leaderboard): Back returns there. */
-    fun openRecap(seasonKey: String) {
-        mutableState.update { it.copy(recap = seasonKey) }
+    /**
+     * The recap of the final season [seasonKey] (by itself on the map with its [story], or from the leaderboard at its
+     * overview): Back returns there.
+     */
+    fun openRecap(
+        seasonKey: String,
+        story: Boolean = false,
+    ) {
+        mutableState.update { it.copy(recap = seasonKey, recapStory = story) }
         hooks.closeLand()
+    }
+
+    /** The open recap's story plays, or ends in its overview. */
+    fun showRecapStory(play: Boolean) {
+        mutableState.update { it.copy(recapStory = play && it.recap != null) }
     }
 
     /**
@@ -134,7 +147,7 @@ class NavigationController(
     fun openRecapFromNotice(seasonKey: String) {
         if (!joined()) return
         history.close()
-        mutableState.value = NavState(recap = seasonKey)
+        mutableState.value = NavState(recap = seasonKey, recapStory = true)
         hooks.closeImport()
         hooks.closeLand()
         hooks.leftRunDetail()
@@ -142,7 +155,7 @@ class NavigationController(
     }
 
     fun closeRecap() {
-        mutableState.update { it.copy(recap = null) }
+        mutableState.update { it.copy(recap = null, recapStory = false) }
     }
 
     /**

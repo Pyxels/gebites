@@ -390,7 +390,7 @@ private fun Medal(
 
 /** The medal of an [award] of mine: larger, with a ring in my colour and ribbons in its winners' colours. */
 @Composable
-private fun WonMedal(award: AwardUi) {
+internal fun WonMedal(award: AwardUi) {
     val colors = LocalGebitesColors.current
     val owners = medalOwners(award.winners)
     val left = Color(owners.first().color.base)
@@ -449,7 +449,7 @@ private fun awardUnit(
 
 /** "340 ha", "41 days". */
 @Composable
-private fun awardAmount(
+internal fun awardAmount(
     kind: AwardKind,
     value: Double,
 ): String = awardNumber(kind, value) + " " + awardUnit(kind, value)
@@ -496,7 +496,7 @@ private fun myAwardDetail(
 
 /** The winners of an award: "Bob", "Bob and Cleo" on a tie, a pair as "You & Bob". */
 @Composable
-private fun winnerNames(winners: List<List<OwnerUi>>): String {
+internal fun winnerNames(winners: List<List<OwnerUi>>): String {
     val names =
         winners.map { w ->
             if (w.size == 2) {

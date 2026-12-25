@@ -142,7 +142,7 @@ type Screen =
   /** The leaderboard with a past [season] ("2026-11") open, from its recap or the new month's card. */
   | { kind: "leaderboard"; season: string }
   /** The recap of the final [season]: by itself once, from its notification or the leaderboard. */
-  | { kind: "recap"; season: string }
+  | { kind: "recap"; season: string; /** Told one screen at a time first. */ story?: boolean }
   /** "How it works" opened at one [section] (its id), from an (i) button. */
   | { kind: "howto"; section: string }
   /** The settings scrolled to one [section] ("garmin", "polar"), from the Import screen. */
@@ -286,7 +286,8 @@ function Game({
   };
   const votes = useVotes(world, toast);
 
-  useEscape(screen.kind !== "map" && back);
+  // A recap takes Escape itself: its story ends in its overview first
+  useEscape(screen.kind !== "map" && screen.kind !== "recap" && back);
 
   useEffect(() => {
     if (!polarReturn) return;
@@ -306,7 +307,7 @@ function Game({
         break;
       case "recap":
         if (t.season && isAfterSeen(t.season, loadRecapSeen())) saveRecapSeen(t.season);
-        setStack([MAP, t.season ? { kind: "recap", season: t.season } : { kind: "leaderboard" }]);
+        setStack([MAP, t.season ? { kind: "recap", season: t.season, story: true } : { kind: "leaderboard" }]);
         break;
       case "landmarks":
       case "import":
@@ -341,7 +342,7 @@ function Game({
         if (gone || !recap || stackRef.current.length > 1) return;
         // Remembered either way: opened now, or never this player's to open by itself
         saveRecapSeen(due);
-        if (existed(recap)) setStack([MAP, { kind: "recap", season: due }]);
+        if (existed(recap)) setStack([MAP, { kind: "recap", season: due, story: true }]);
       },
       () => {},
     );
@@ -387,6 +388,8 @@ function Game({
             season={s.season}
             owners={world.owners}
             version={world.version}
+            story={s.story}
+            onStory={(story) => setStack((st) => st.map((x) => (x === s ? { ...s, story } : x)))}
             onClose={back}
             onOpenStandings={(season) => {
               // From the leaderboard's month: back there, that month open; else the leaderboard over the recap, so

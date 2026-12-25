@@ -437,7 +437,7 @@ fun GebitesRoot(
                         UpdateRequiredScreen(it.min, BuildConfig.VERSION_NAME, app.onDownloadUpdate)
                     }
                 } else if (screen == Screen.Recap && ui.recap != null) {
-                    SeasonRecapScreen(ui.recap, actions.recap)
+                    SeasonRecapScreen(ui.recap, actions.recap, story = ui.recapStory, feedback = inlineFeedback)
                 } else if (screen == Screen.HowItWorks) {
                     HowItWorksScreen(
                         ui.identity?.colorIndex ?: 0,
@@ -681,7 +681,7 @@ fun GebitesRoot(
                 }
             }
         }
-        // The Map and History screens hold the button in their row of pills, clear of their notices
+        // The Map and History screens hold the button in their row of pills, clear of their notices, the recap in its page
         val spot = feedbackSpot(screen)
         if (feedbackOn && spot != null) {
             FeedbackButton(

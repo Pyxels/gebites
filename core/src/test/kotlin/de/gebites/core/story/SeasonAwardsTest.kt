@@ -185,6 +185,32 @@ class SeasonAwardsTest {
     }
 
     @Test
+    fun anotherPairOfMineIsNoRivalOfMyTeam() {
+        fun teams(vararg more: ClaimDto) =
+            assertNotNull(
+                awards(
+                    listOf(
+                        claim(1, "ann", 300.0, 0.0, 1),
+                        claim(2, "bob", 300.0, 0.0, 1, jointWith = 1, hour = 1),
+                        claim(3, "ann", 200.0, 1_000.0, 2),
+                        claim(4, "cleo", 200.0, 1_000.0, 2, jointWith = 3, hour = 1),
+                    ) + more,
+                    "ann",
+                ).of(AwardKind.TEAM),
+            ).ranking
+        val mine = teams()
+        assertEquals(1 to 2, mine.mine?.rank to mine.reached)
+        assertNull(mine.rival)
+        val others =
+            teams(
+                claim(5, "dan", 100.0, 3_000.0, 3),
+                claim(6, "eve", 100.0, 3_000.0, 3, jointWith = 5, hour = 1),
+            )
+        assertEquals(listOf("dan", "eve"), others.rival?.who)
+        assertEquals(80_000.0, assertNotNull(others.gap), 800.0)
+    }
+
+    @Test
     fun landmarkDaysAddUpInWholeDays() {
         val at = land(200.0, 0.0).centroid
         val landmark = LandmarkPoint("l1", at.x, at.y, nov.startMs + 2 * DAY)
@@ -213,5 +239,46 @@ class SeasonAwardsTest {
         assertEquals(99, shownCentiHa(9_940.0))
         assertEquals(1_230, shownCentiHa(123_400.0))
         assertEquals(34_000, shownCentiHa(3_404_000.0))
+    }
+
+    @Test
+    fun theStoryShowsTheFirstThreeMyPlaceAndWhoIsNextToMe() {
+        val claims =
+            listOf(
+                claim(1, "bob", 400.0, 0.0, 1),
+                claim(2, "cleo", 300.0, 1_000.0, 2),
+                claim(3, "eve", 300.0, 3_000.0, 2),
+                claim(4, "ann", 200.0, 2_000.0, 3),
+                claim(5, "dan", 50.0, 4_000.0, 3),
+            )
+
+        fun bite(me: String) = assertNotNull(awards(claims, me).of(AwardKind.BITE)).ranking
+        val anns = bite("ann")
+        // Dan's 0.25 ha do not count
+        assertEquals(4, anns.reached)
+        assertEquals(listOf(1 to "bob", 2 to "cleo", 2 to "eve"), anns.top.map { it.rank to it.who.single() })
+        assertEquals(4, anns.mine?.rank)
+        // Behind the place next above, not the winner
+        assertEquals(2 to listOf("cleo"), anns.rival?.let { it.rank to it.who })
+        assertEquals(50_000.0, assertNotNull(anns.gap), 500.0)
+        // The winner hears how far ahead they are
+        val bobs = bite("bob")
+        assertEquals(1 to listOf("cleo"), bobs.mine?.rank to bobs.rival?.who)
+        assertEquals(70_000.0, assertNotNull(bobs.gap), 700.0)
+        val dans = bite("dan")
+        assertNull(dans.mine)
+        assertNull(dans.gap)
+        // Who shares the first place is ahead of nobody
+        val tied = assertNotNull(awards(claims.drop(1), "cleo").of(AwardKind.BITE)).ranking
+        assertEquals(1, tied.mine?.rank)
+        assertNull(tied.rival)
+    }
+
+    @Test
+    fun onlyTheBiggestBiteIsDrawn() {
+        val a = awards(listOf(claim(1, "bob", 200.0, 0.0, 1), claim(2, "bob", 400.0, 1_000.0, 2)))
+        val sketch = assertNotNull(a.of(AwardKind.BITE)?.sketch)
+        assertEquals("bob", sketch.shapes.single().playerId)
+        assertNull(a.of(AwardKind.EXPLORER)?.sketch)
     }
 }

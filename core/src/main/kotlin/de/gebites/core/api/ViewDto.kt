@@ -185,7 +185,9 @@ data class AgingStepDto(
  * One award of a season (`Award` in core, rules 42 to 44): its [kind] (`AwardKind.key`: bite, thief, explorer,
  * gardener, landmarks, team; the web app leaves out one it does not know), its [value] in m², or in whole days for
  * landmarks, and the [winners] (player ids; two each for team, several on a tie). [atMs] is when the biggest bite was
- * claimed, [from] whom the thief took most from.
+ * claimed, [from] whom the thief took most from. For the recap's story (`AwardRanking` in core): how many [reached] it,
+ * its first three places ([top]), my best place ([mine]), and the [rival] I am [gap] behind (ahead of when I won); the
+ * [sketch] is the land of the biggest bite.
  */
 @Serializable
 data class AwardDto(
@@ -194,6 +196,48 @@ data class AwardDto(
     val winners: List<List<String>>,
     val atMs: Long? = null,
     val from: String? = null,
+    val reached: Int = 0,
+    val top: List<AwardStandDto> = emptyList(),
+    val mine: AwardStandDto? = null,
+    val rival: AwardStandDto? = null,
+    val gap: Double? = null,
+    val sketch: SketchDto? = null,
+)
+
+/** A place in an award: [who] (one player id, two for team) on [rank] with [value] in the unit of [AwardDto.value]. */
+@Serializable
+data class AwardStandDto(
+    val rank: Int,
+    val who: List<String>,
+    val value: Double,
+)
+
+/** Land drawn without a map (`Sketch` in core): [shapes] to draw in order in a box of [width] x [height] units. */
+@Serializable
+data class SketchDto(
+    val width: Int,
+    val height: Int,
+    val shapes: List<SketchShapeDto>,
+)
+
+/** Land of [playerId]: closed [rings] of x, y, x, y, … (y down), filled even-odd. */
+@Serializable
+data class SketchShapeDto(
+    val playerId: String,
+    val rings: List<List<Int>>,
+)
+
+/**
+ * How the recap's story opens (`SeasonOpening` in core): the [runs] that claimed land, their [players] and the land
+ * claimed in all, the [sketch] of the claims where most of them are and how many runs were [elsewhere].
+ */
+@Serializable
+data class SeasonOpeningDto(
+    val runs: Int,
+    val players: Int,
+    val claimedM2: Double,
+    val sketch: SketchDto,
+    val elsewhere: Int = 0,
 )
 
 /** My best place (2 or lower) in the award [kind], [gap] behind its [winners], in the unit of [AwardDto.value]. */
@@ -210,7 +254,7 @@ data class AwardPlaceDto(
  * (`seasonRecap` in core); 404 `not_final` for a season that is not final. [podium] is the first three rows that
  * scored, [mine] my row (absent when I did not score), [runsClaimed] my runs that claimed in it, [awards] its awards
  * in the order they show and [myBestAward] my best place when I won none of them, [nextAging] the next aging step of my land now (absent without one within about 30 days), [scorers] how many
- * players scored in it (0 from an older server). [existed]: I joined before the season ended, so it opens by itself
+ * players scored in it (0 from an older server), [opening] how its story opens (absent without a claim). [existed]: I joined before the season ended, so it opens by itself
  * once. [runsClaimed], [existed] and [scorers] are always encoded (the web app reads them as they are). Carries an
  * `ETag`.
  */
@@ -226,6 +270,7 @@ data class RecapDto(
     val nextAging: AgingStepDto? = null,
     @EncodeDefault val existed: Boolean = true,
     @EncodeDefault val scorers: Int = 0,
+    val opening: SeasonOpeningDto? = null,
 )
 
 /**

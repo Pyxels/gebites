@@ -2113,6 +2113,19 @@ a:focus-visible {
   padding: calc(var(--safe-top) + 16px) calc(var(--safe-right) + 16px) 4px calc(var(--safe-left) + 16px);
 }
 
+/* Narrow, with the feedback button: the buttons above the title instead of over it */
+@media (max-width: 359px) {
+  .recap-header:has(> :nth-child(4)) {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+  }
+
+  .recap-header:has(> :nth-child(4)) > .grow {
+    order: 1;
+    flex-basis: 100%;
+  }
+}
+
 .recap-header h1 {
   margin: 0;
   font-size: 28px;
@@ -2481,6 +2494,245 @@ a:focus-visible {
   gap: 2px;
   color: var(--primary);
   font-weight: 800;
+}
+
+/* The recap's story: one screen at a time, the winner's colour washing over it */
+.story {
+  overflow: hidden;
+  cursor: pointer;
+  outline: none;
+  user-select: none;
+}
+
+.story-wash,
+.story-confetti {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.story-header,
+.story-body,
+.story-footer {
+  position: relative;
+  width: 100%;
+  max-width: 520px;
+  margin: 0 auto;
+}
+
+.story-header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: calc(var(--safe-top) + 8px) calc(var(--safe-right) + 8px) 0 calc(var(--safe-left) + 16px);
+}
+
+.story-steps {
+  flex: 1;
+  display: flex;
+  gap: 4px;
+}
+
+.story-steps > span {
+  flex: 1;
+  height: 5px;
+  border-radius: 3px;
+  background: rgba(27, 36, 64, 0.16);
+  overflow: hidden;
+}
+
+.story-steps > span > span {
+  display: block;
+  height: 100%;
+  border-radius: 3px;
+  background: var(--ink);
+}
+
+.story-skip {
+  color: var(--ink);
+}
+
+.story-body {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden auto;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 10px;
+  padding: 4px calc(var(--safe-right) + 16px) 8px calc(var(--safe-left) + 16px);
+}
+
+.story-footer {
+  padding: 4px calc(var(--safe-right) + 16px) calc(var(--safe-bottom) + 16px) calc(var(--safe-left) + 16px);
+}
+
+.story-turn {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.story-turn > .primary-button {
+  flex: 1;
+}
+
+.story-previous {
+  background: var(--surface);
+  box-shadow: inset 0 0 0 2px var(--line);
+}
+
+/* The chevron points on; this one goes back */
+.story-previous > svg {
+  transform: rotate(180deg);
+}
+
+.story-title {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+}
+
+.story-title h1 {
+  font-size: 28px;
+  line-height: 1.15;
+}
+
+.story-kicker {
+  font-weight: 800;
+}
+
+.story-help {
+  font-weight: 700;
+}
+
+.story-medal-hidden {
+  border-color: #7b8499;
+  background: #cbd5e1;
+}
+
+/* The pictures take the room that is left */
+.story-picture,
+.story-land {
+  flex: 1 1 200px;
+  min-height: 130px;
+  max-height: 300px;
+  width: 100%;
+}
+
+.story-land {
+  max-height: none;
+  border-radius: 20px;
+  background: #dfe7ef;
+}
+
+.story-elsewhere {
+  align-self: center;
+}
+
+.story-winner {
+  font-size: 26px;
+  font-weight: 900;
+  line-height: 1.15;
+  text-align: center;
+}
+
+.story-places {
+  list-style: none;
+  margin: 0;
+  padding: 12px 14px;
+  gap: 8px;
+}
+
+.story-places li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.story-rank {
+  width: 22px;
+  font-size: 20px;
+  font-weight: 900;
+  text-align: center;
+}
+
+.story-mine .award-bar-label {
+  font-weight: 900;
+}
+
+.story-me {
+  margin: 0 0 10px;
+  gap: 0;
+  padding: 10px 16px;
+  align-items: center;
+  text-align: center;
+}
+
+.story-me strong {
+  font-size: 18px;
+  font-weight: 900;
+}
+
+/* Short screens: the places matter more than the medal */
+@media (max-height: 640px) {
+  .story-title .medal {
+    display: none;
+  }
+
+  .story-picture {
+    min-height: 96px;
+    flex-basis: 96px;
+  }
+}
+
+.story-numbers {
+  display: flex;
+  margin: 0;
+  gap: 8px;
+}
+
+.story-numbers > div {
+  flex: 1;
+  display: flex;
+  flex-direction: column-reverse;
+  align-items: center;
+}
+
+.story-numbers dd {
+  margin: 0;
+  font-size: 28px;
+  font-weight: 900;
+}
+
+.story-numbers dt {
+  font-weight: 800;
+  color: var(--ink-secondary);
+}
+
+.story-podium {
+  flex: 1;
+  min-height: 300px;
+}
+
+.story-stand {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+}
+
+.story-stand .owner-badge {
+  font-size: 24px;
+}
+
+.story-podium .podium-step {
+  overflow: hidden;
+  box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.7);
 }
 
 .recap-actions {

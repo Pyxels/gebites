@@ -512,6 +512,41 @@ with its own leaderboard.
   the leaderboard (Back there returns to the recap), "Show my land" my player
   view on the map ("Start a run" instead for a player who did not score;
   "Import a run" in the web app), Close and Back put it away.
+- The recap's story: when a recap opens by itself or from its notification,
+  it is told one screen at a time before the overview above; from the
+  leaderboard it opens at the overview, where a play button beside the X
+  ("Play the story") tells it again. Its pages: how the month opens, one for
+  each award somebody won (in the order of rule 42), and the podium last, as
+  the finale. A month without points or awards has no story.
+  - A bar per page at the top shows where I am, "Skip" beside it goes to the
+    overview at any time. Nothing moves on by itself: "Next" (on the last
+    page "See the overview") and a tap anywhere go on, a tap while a page
+    still builds up shows all of it first. A small "Previous" (a chevron) left
+    of "Next", from the second page on, goes one page back, and that page
+    shows complete, without confetti or buzz. On the first page its room
+    stays empty and takes no tap, so a double tap on it does not go on
+    again. Back on the phone does too, and
+    from the first page goes to the overview; in the browser the arrow keys
+    turn pages and Escape skips.
+  - The opening: "Season recap" over "November 2026", the month's claims
+    coming down one after the other in their claimers' colors, and the
+    month's runs, hectares claimed and players counting up. The picture never
+    shows the whole map: it is a square around where most of the claims are,
+    6 times as wide as the middle one of them (1.5 to 40 km), so a run on
+    vacation cannot shrink the rest to dots. Runs outside it are counted
+    below ("2 more runs elsewhere"). It draws at most 150 claims.
+  - An award: its medal (grey until the winner shows), its name and what it
+    is for, a picture of its own (see Motion), "Tom wins", then the first
+    three places with their values as bars, and my place below them when it
+    is not among them. A card says how I did: "You came 3rd of 3" with
+    "205 ha behind Ole on 2nd", "You won it" with "50.0 ha ahead of Lena",
+    "Shared with Mia" or "Nobody else got in.", or "You did not get in" with
+    the award's least ("It takes 1 ha."). My place always shows, also when
+    it is the last of a few.
+  - The podium: "And the winner is…", then third, second and first come up in
+    turn, the winner with a crown, "Tom wins November" and my result in the
+    words of the overview.
+  - The winner's color fills the page when they show.
 - Run: live track, distance, time, loops closed so far. A closed loop buzzes
   the phone (as a notification would, at most every 2 s) and shows "Loop
   closed +4.99 ha"; after 10 s without a GPS fix the screen and the recording
@@ -708,8 +743,8 @@ The rules are the same; what differs:
   they are about. They belong to the device that turned them on (rule 25).
 - The new month's card and the season recap are the phone's, from the
   server: the recap opens by itself once per final month on each device (for a
-  player who joined before that month ended), and from the leaderboard's final
-  months. The card sits at the top under the strip, as on the phone, and the
+  player who joined before that month ended), with its story as on the phone,
+  and from the leaderboard's final months. The card sits at the top under the strip, as on the phone, and the
   season and "final in" pills under the strip; so does the first card for a
   player who never claimed land, as on the phone.
 - With no Run, the bottom buttons are Landmarks on the left (a button as
@@ -735,7 +770,8 @@ The rules are the same; what differs:
   ("No loop", to close by hand or delete), since the web app keeps no runs
   of its own; the run summary opens any imported run with "Show run".
 - In feedback mode the Feedback button sits in the map's pills under the
-  strip, as on the phone, and in the header of every other screen.
+  strip, as on the phone, and in the header of every other screen, a recap's
+  story included.
 - The web app always comes from the server it talks to, so it never needs an
   update card or "Update required".
 
@@ -1138,7 +1174,8 @@ and aging. The map stays still otherwise. On both apps, moving the same way.
 - Points and rank: when my points change on screen (the standings strip, the
   leaderboard), the number counts up or down to the new value in about
   600 ms; a changed rank slides into place in about 300 ms, up when better,
-  down when worse. The season recap counts my points up once when it opens.
+  down when worse. The season recap's overview counts my points up once when
+  it opens.
   Points first known (loading, a new phone) and those in history just show.
 - Aging: land that reached its next aging step (rule 30) since the map last
   showed it fades to its lighter fill, and the border between it and fresher
@@ -1162,6 +1199,22 @@ and aging. The map stays still otherwise. On both apps, moving the same way.
   records, on the run summary right after recording (its land stamps in
   instead) or on the web app's import summary; a run not synced yet plays
   only its dot.
+- The recap's story (see Screens) is the one exception to all of the above:
+  it celebrates a month that is over, so it may be flashy, and only there may
+  something move that is no change in the game. Each page builds up in under
+  3 s: third place, second, then who won, then how I did; the confetti is down
+  after 4.3 s, and from then on the page is still. The awards' pictures:
+  - Biggest bite: its loop is run once around, then its land comes down.
+  - Land thief: tiles in the color of who lost the most to them tremble, then
+    turn over to the thief's color in a wave.
+  - Explorer: a compass spins in the fog, settles, and the fog lifts.
+  - Gardener: a row of seedlings comes up, then flowers.
+  - Landmark keeper: pins drop onto the map one by one, then light up.
+  - Dream team: two unknown runners come from either side, meet in the
+    middle, and show who they are.
+  Confetti falls in the winner's colors, and more of it in everybody's
+  colors when I won, with a short buzz on a phone. Nothing outside the story
+  takes this as its measure.
 - What moves is what the map has not shown yet, not what just arrived: each
   device remembers the last claim its map showed, as the open map does for
   land taken. When the map comes on screen or a sync brings claims, every
@@ -1185,13 +1238,14 @@ and aging. The map stays still otherwise. On both apps, moving the same way.
 - What changes the past (a dispute, a deleted run, a landmark) is redrawn,
   not animated; so is history, whose outline already marks each claim.
   Land added by closing a loop by hand stamps in like a new claim.
-- Timing: ease out, 150 to 600 ms except run playback; a new change cuts a
+- Timing: ease out, 150 to 600 ms except run playback and the recap's story; a new change cuts a
   running one short to its end state, never queues behind it. Taps never wait
-  for motion.
+  for motion (in the story a tap ends the build-up).
 - Reduced motion (Android's "Remove animations", the browser's
   prefers-reduced-motion): changes show at once, run playback shows only the
   start and end markers, without a replay button, numbers jump to their
-  value. Motion is never the
+  value, the pages of the recap's story show complete at once, without
+  confetti or buzz. Motion is never the
   only cue: everything it shows also shows still.
 - Battery: nothing moves while a run records; the map's live track and
   location dot stay as they are.

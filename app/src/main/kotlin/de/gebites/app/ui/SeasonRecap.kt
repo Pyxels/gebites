@@ -14,6 +14,7 @@ import de.gebites.core.story.Award
 import de.gebites.core.story.AwardKind
 import de.gebites.core.story.AwardPlace
 import de.gebites.core.story.PODIUM_SIZE
+import de.gebites.core.story.Sketch
 import de.gebites.core.story.agingLand
 import de.gebites.core.story.boundsOf
 import de.gebites.core.story.monthStart
@@ -41,7 +42,7 @@ import java.util.Locale
 /**
  * An award of a season (core's [Award]): [kind], its [value] in m² or whole landmark days, and the [winners] (each one
  * player, or the two of the dream team with me first; several on a tie). [atMs] is when the biggest bite was claimed,
- * [from] whom the thief took most from.
+ * [from] whom the thief took most from. [ranking] has the places for the story, [sketch] the land of the biggest bite.
  */
 @Immutable
 data class AwardUi(
@@ -50,6 +51,8 @@ data class AwardUi(
     val winners: List<List<OwnerUi>>,
     val atMs: Long? = null,
     val from: OwnerUi? = null,
+    val ranking: AwardRankingUi = AwardRankingUi(winners.size, emptyList()),
+    val sketch: Sketch? = null,
 )
 
 /**
@@ -98,7 +101,8 @@ internal fun awardCompany(winners: List<List<OwnerUi>>): Pair<List<OwnerUi>, Lis
 /**
  * A final season looked back on (core's [seasonRecap]): the [podium] (up to three that scored), [mine] (null when I
  * did not score), my [runsClaimed] in it, its [awards] and my best place when I won none ([myBestAward]), how many
- * [scorers] it had and the [nextAging] step of my land as of [nowMs].
+ * [scorers] it had, how its story opens ([opening], null without a claim) and the [nextAging] step of my land as of
+ * [nowMs].
  */
 @Immutable
 data class SeasonRecapUi(
@@ -111,6 +115,7 @@ data class SeasonRecapUi(
     val scorers: Int = podium.size,
     val awards: List<AwardUi> = emptyList(),
     val myBestAward: AwardPlaceUi? = null,
+    val opening: SeasonOpeningUi? = null,
 )
 
 /** What the recap says first about my result (see [recapHeadline]). */
@@ -354,12 +359,30 @@ fun seasonRecapUi(
         scorers = recap.scorers,
         awards =
             recap.awards.awards.map {
-                AwardUi(it.kind, it.value, winnersUi(it.winners, owners), it.atMs, it.from?.let(owners::resolve))
+                AwardUi(
+                    it.kind,
+                    it.value,
+                    winnersUi(it.winners, owners),
+                    it.atMs,
+                    it.from?.let(owners::resolve),
+                    awardRankingUi(it.ranking, owners),
+                    it.sketch,
+                )
             },
         myBestAward =
             recap.awards.myBest?.let { place ->
                 val award = recap.awards.awards.first { it.kind == place.kind }
                 awardPlaceUi(place, award.value, owners, me)
+            },
+        opening =
+            recap.opening?.let { o ->
+                SeasonOpeningUi(
+                    o,
+                    o.sketch.shapes
+                        .map { it.playerId }
+                        .distinct()
+                        .associateWith(owners::resolve),
+                )
             },
     )
 }

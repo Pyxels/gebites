@@ -43,6 +43,46 @@
     <string name="wrap_up_title">%1$s is final</string>
     <string name="recap_kicker">Season recap · final since %1$s</string>
     <string name="recap_close">Close</string>
+    <string name="story_play">Play the story</string>
+    <string name="story_skip">Skip</string>
+    <string name="story_next">Next</string>
+    <string name="story_previous">Previous</string>
+    <string name="story_end">See the overview</string>
+    <string name="story_page">Season recap, %1$d of %2$d</string>
+    <string name="story_kicker">Season recap</string>
+    <plurals name="story_runs">
+        <item quantity="one">run</item>
+        <item quantity="other">runs</item>
+    </plurals>
+    <string name="story_claimed">ha claimed</string>
+    <plurals name="story_players">
+        <item quantity="one">player</item>
+        <item quantity="other">players</item>
+    </plurals>
+    <plurals name="story_elsewhere">
+        <item quantity="one">%1$d more run elsewhere</item>
+        <item quantity="other">%1$d more runs elsewhere</item>
+    </plurals>
+    <string name="story_wins">%1$s wins</string>
+    <string name="story_win">%1$s win</string>
+    <string name="story_share">%1$s share it</string>
+    <string name="story_wins_month">%1$s wins %2$s</string>
+    <string name="story_win_month">%1$s win %2$s</string>
+    <string name="story_share_month">%1$s share %2$s</string>
+    <string name="story_winner_is">And the winner is…</string>
+    <string name="story_i_won">You won it</string>
+    <string name="story_team_won">Your team won it</string>
+    <string name="story_i_came">You came %1$s of %2$d</string>
+    <string name="story_team_came">Your team came %1$s of %2$d</string>
+    <string name="story_ahead">%1$s ahead of %2$s</string>
+    <string name="story_behind">%1$s behind %2$s</string>
+    <string name="story_behind_on">%1$s behind %2$s on %3$s</string>
+    <string name="story_shared">Shared with %1$s</string>
+    <string name="story_alone">Nobody else got in.</string>
+    <string name="story_not_in">You did not get in</string>
+    <string name="story_takes_ha">It takes 1 ha.</string>
+    <string name="story_takes_day">It takes 1 landmark day.</string>
+    <string name="story_takes_team">It takes 1 ha run together.</string>
     <string name="recap_podium">Top three</string>
     <string name="recap_nobody">Nobody scored in %1$s.</string>
     <string name="recap_points_from">Where your %1$s came from</string>

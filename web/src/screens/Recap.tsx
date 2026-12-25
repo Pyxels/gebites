@@ -37,12 +37,15 @@ import {
   winnerNames,
 } from "../recap";
 import type { AgingStepDto, AwardDto, MonthStartDto, RecapDto, StandingDto } from "../types";
+import { useEscape } from "../keys";
 import { useView } from "../view";
 import { useCounted } from "../count";
+import { storyPages } from "../story";
 import { FeedbackButton } from "./Feedback";
+import { RecapStory } from "./RecapStory";
 
 /** The owner of a row: its name from the row when the player list does not know them yet. */
-function ownerOf(owners: Owners, row: StandingDto): Owner {
+export function ownerOf(owners: Owners, row: StandingDto): Owner {
   const o = owners.resolve(row.playerId);
   return o.isMe || o.name !== "?" ? o : { ...o, name: row.name };
 }
@@ -52,6 +55,8 @@ export function Recap({
   season,
   owners,
   version,
+  story = false,
+  onStory,
   onClose,
   onOpenStandings,
   onShowMyLand,
@@ -63,6 +68,10 @@ export function Recap({
   season: string;
   owners: Owners;
   version: unknown;
+  /** Its story plays, one screen at a time, before the overview shows. */
+  story?: boolean;
+  /** The story was told or skipped (false), or is to play again (true). */
+  onStory: (play: boolean) => void;
   onClose: () => void;
   onOpenStandings: (season: string) => void;
   onShowMyLand: () => void;
@@ -78,6 +87,22 @@ export function Recap({
   const month = s ? formatMonth(s) : season;
   const now = Date.now();
   const finalSince = s ? ` since ${formatFinalDay(seasonEndMs(s) + FINAL_AFTER_MS, now)}` : "";
+  const pages = data ? storyPages(data) : [];
+  const telling = story && pages.length > 0;
+  // Its own Escape, not the stack's (app.tsx): from the story to the overview, from there away
+  useEscape(telling ? () => onStory(false) : onClose);
+  if (telling && data) {
+    return (
+      <RecapStory
+        recap={data}
+        pages={pages}
+        owners={owners}
+        title={s ? `${month} ${s.year}` : season}
+        month={month}
+        onDone={() => onStory(false)}
+      />
+    );
+  }
   return (
     <div class="screen recap">
       <header class="recap-header">
@@ -86,6 +111,11 @@ export function Recap({
           <h1>{s ? `${month} ${s.year}` : season}</h1>
         </div>
         <FeedbackButton />
+        {pages.length ? (
+          <button class="icon-button recap-close" onClick={() => onStory(true)} aria-label="Play the story">
+            <Icon name="play" size={24} />
+          </button>
+        ) : null}
         <button class="icon-button recap-close" onClick={onClose} aria-label="Close">
           <Icon name="close" size={24} />
         </button>
@@ -219,7 +249,7 @@ function Podium({ rows, owners }: { rows: StandingDto[]; owners: Owners }) {
 const MAX_MEDAL_COLORS = 3;
 
 /** An award's medal in its [winners]' colours, split when they share it; an award of mine ([won]) has a ring and ribbons. */
-function Medal({ kind, winners, won = false }: { kind: string; winners: Owner[][]; won?: boolean }) {
+export function Medal({ kind, winners, won = false }: { kind: string; winners: Owner[][]; won?: boolean }) {
   const all = winners.flat().filter((o, i, list) => list.findIndex((x) => x.id === o.id) === i);
   const shown = all.slice(0, MAX_MEDAL_COLORS);
   const stops = shown.map(

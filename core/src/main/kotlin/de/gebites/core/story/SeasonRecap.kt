@@ -88,7 +88,8 @@ internal fun ClaimState.effectsIn(season: Season): List<Pair<ClaimDto, ClaimEffe
 /**
  * A final season looked back on: the [podium] (the first [PODIUM_SIZE] rows that scored, in standings order, ties as
  * the standings rank them), [mine] (my row, null when I did not score), the [runsClaimed] of mine (my runs not deleted
- * with a claim that counts accepted in it), its [awards], how many players scored in it ([scorers]), and, worked out at view time, the [nextAging] step of my land now.
+ * with a claim that counts accepted in it), its [awards], how many players scored in it ([scorers]), its
+ * [opening] (null without a claim), and, worked out at view time, the [nextAging] step of my land now.
  */
 data class SeasonRecap(
     val season: Season,
@@ -98,6 +99,7 @@ data class SeasonRecap(
     val awards: SeasonAwards,
     val nextAging: AgingStep?,
     val scorers: Int = podium.size,
+    val opening: SeasonOpening? = null,
 )
 
 /** The recap of [season] for [meId] as of [nowMs] from [state]; null while [season] is not final. */
@@ -118,6 +120,7 @@ fun seasonRecap(
         awards = seasonAwards(state, season, rows, meId),
         nextAging = nextAgingStep(state.timeline, meId, nowMs),
         scorers = rows.size,
+        opening = seasonOpening(state, season),
     )
 }
 

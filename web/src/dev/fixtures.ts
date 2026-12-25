@@ -9,6 +9,8 @@ import type {
   JoinRequestDto,
   LandStoryDto,
   RecapDto,
+  AwardDto,
+  SketchDto,
   MyRunDto,
   MyUnclaimedRunDto,
   PlayerEntryDto,
@@ -265,13 +267,100 @@ export function recap(season: string, now: number, w: MockWorld = mockWorld(now)
     runsClaimed: 4,
     scorers: scored.length,
     awards: [
-      { kind: "bite", value: 12_080_000, winners: [["p-tom"]], atMs: startMs + 9 * DAY },
-      { kind: "thief", value: 3_400_000, winners: [[ME.id]], from: "p-lena" },
-      { kind: "explorer", value: 8_900_000, winners: [["p-tom"]] },
-      { kind: "gardener", value: 412_000, winners: [["p-lena"], ["p-mia"]] },
-      { kind: "landmarks", value: 41, winners: [["p-ole"]] },
-      { kind: "team", value: 2_200_000, winners: [["p-lena", ME.id]] },
+      award(
+        "bite",
+        [
+          [["p-tom"], 12_080_000],
+          [["p-lena"], 7_400_000],
+          [["p-mia"], 5_100_000],
+          [[ME.id], 3_300_000],
+        ],
+        {
+          atMs: startMs + 9 * DAY,
+          sketch: sketchOf([{ playerId: "p-tom", ring: blob(C, 1_900, 0.35, 60) }]),
+        },
+      ),
+      award(
+        "thief",
+        [
+          [[ME.id], 3_400_000],
+          [["p-lena"], 2_900_000],
+          [["p-tom"], 400_000],
+        ],
+        { from: "p-lena" },
+      ),
+      award("explorer", [
+        [["p-tom"], 8_900_000],
+        [["p-ole"], 8_100_000],
+        [[ME.id], 6_050_000],
+      ]),
+      award("gardener", [
+        [["p-lena"], 412_000],
+        [["p-mia"], 412_000],
+      ]),
+      award("landmarks", [
+        [["p-ole"], 41],
+        [[ME.id], 38],
+        [["p-tom"], 12],
+      ]),
+      award("team", [
+        [["p-lena", ME.id], 2_200_000],
+        [["p-mia", "p-tom"], 1_600_000],
+      ]),
     ],
+    opening: {
+      runs: 27,
+      players: 6,
+      claimedM2: 48_300_000,
+      elsewhere: 2,
+      sketch: sketchOf(
+        Array.from({ length: 25 }, (_, i) => ({
+          playerId: PLAYERS[(i * 5 + (i % 3)) % PLAYERS.length]!.id,
+          ring: blob(
+            at(((i * 1_709) % 5_200) - 2_600, ((i * 2_311) % 6_400) - 3_200),
+            350 + ((i * 157) % 600),
+            0.3,
+            40,
+          ),
+        })),
+      ),
+    },
+  };
+}
+
+/** An award with its [places] (who and what with, best first), ranked and told for me as the server does. */
+function award(kind: string, places: [string[], number][], extra: Partial<AwardDto> = {}): AwardDto {
+  const all = places.map(([who, value]) => ({ rank: places.filter((p) => p[1] > value).length + 1, who, value }));
+  const mine = all.find((s) => s.who.includes(ME.id));
+  const rival = mine && (mine.rank === 1 ? all.find((s) => s.rank > 1) : all.findLast((s) => s.rank < mine.rank));
+  return {
+    kind,
+    value: all[0]!.value,
+    winners: all.filter((s) => s.rank === 1).map((s) => s.who),
+    reached: all.length,
+    top: all.slice(0, 3),
+    mine,
+    rival,
+    gap: mine && rival && Math.abs(mine.value - rival.value),
+    ...extra,
+  };
+}
+
+/** [lands] drawn without a map, as the server sends them. */
+function sketchOf(lands: { playerId: string; ring: LonLat[] }[]): SketchDto {
+  const k = Math.cos((C[1] * Math.PI) / 180);
+  const xs = lands.flatMap((l) => l.ring.map((p) => p[0] * k));
+  const ys = lands.flatMap((l) => l.ring.map((p) => -p[1]));
+  const [x0, y0] = [Math.min(...xs), Math.min(...ys)];
+  const [w, h] = [Math.max(...xs) - x0, Math.max(...ys) - y0];
+  const scale = 900 / Math.max(w, h);
+  return {
+    width: Math.round(w * scale + 100),
+    height: Math.round(h * scale + 100),
+    shapes: lands.map((l) => ({
+      playerId: l.playerId,
+      rings: [l.ring.flatMap((p) => [Math.round((p[0] * k - x0) * scale + 50), Math.round((-p[1] - y0) * scale + 50)])],
+    })),
   };
 }
 

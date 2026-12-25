@@ -1,5 +1,6 @@
 package de.gebites.core.story
 
+import de.gebites.core.api.ClaimDto
 import de.gebites.core.landmark.LANDMARK_M2
 import de.gebites.core.score.Season
 import de.gebites.core.score.Standing
@@ -21,6 +22,9 @@ private const val DAYS_EPSILON = 1e-6
 
 /** Hundredths of a hectare in one hectare: the unit [shownCentiHa] counts in. */
 private const val CENTI = 100L
+
+/** How many places of an award the recap's story shows. */
+const val AWARD_TOP = 3
 
 /** The awards in the order they show, each with its [key] on the wire. */
 enum class AwardKind(
@@ -45,10 +49,32 @@ enum class AwardKind(
     TEAM("team"),
 }
 
+/** A place in an award: [who] (one player, or the two of a [AwardKind.TEAM]) on [rank] with [value]; ties share a rank. */
+data class AwardStand(
+    val rank: Int,
+    val who: List<String>,
+    val value: Double,
+)
+
+/**
+ * Where everyone came in an award: how many [reached] its least (players, or pairs for a [AwardKind.TEAM]), the first
+ * [AWARD_TOP] places ([top]) and my best place ([mine], null when I did not reach it). [rival] is whom I am [gap] (in the
+ * unit of [Award.value], as shown) behind: the place next above mine; when I won, the best place without me (another pair
+ * of mine is no rival), which I am ahead of. Both are null when I share the first place with it or there is none.
+ */
+data class AwardRanking(
+    val reached: Int,
+    val top: List<AwardStand>,
+    val mine: AwardStand? = null,
+    val rival: AwardStand? = null,
+    val gap: Double? = null,
+)
+
 /**
  * Who won [kind]: the [winners] (each one player, or the two of a [AwardKind.TEAM]; several on a tie) with [value], in
  * m² or whole landmark days. [atMs] is when the biggest bite was claimed and [from] whom the thief took most from,
- * both null on a tie and for the other awards.
+ * both null on a tie and for the other awards. [ranking] has the places behind them, and [sketch] the land of the
+ * biggest bite (of the first winner on a tie), null for the other awards.
  */
 data class Award(
     val kind: AwardKind,
@@ -56,6 +82,8 @@ data class Award(
     val winners: List<List<String>>,
     val atMs: Long? = null,
     val from: String? = null,
+    val ranking: AwardRanking = AwardRanking(winners.size, emptyList()),
+    val sketch: Sketch? = null,
 )
 
 /** A player's place [rank] (2 or lower) in [kind], [gap] behind the [winners] (in the unit of [Award.value]). */
@@ -92,7 +120,7 @@ fun seasonAwards(
     rows: List<Standing>,
     meId: String,
 ): SeasonAwards {
-    val bites = TreeMap<String, Pair<Double, Long>>()
+    val bites = TreeMap<String, Pair<Double, ClaimDto>>()
     val sums = AwardKind.entries.associateWith { HashMap<List<String>, Double>() }
     val stolenFrom = HashMap<String, TreeMap<String, Double>>()
 
@@ -107,7 +135,7 @@ fun seasonAwards(
         val (claim, effect) = e
         val id = claim.playerId
         val best = bites[id]
-        if (best == null || effect.claimM2 > best.first) bites[id] = effect.claimM2 to claim.acceptedAtMs
+        if (best == null || effect.claimM2 > best.first) bites[id] = effect.claimM2 to claim
         add(AwardKind.THIEF, listOf(id), effect.stolenM2)
         for ((other, m2) in effect.stolenFrom) {
             stolenFrom.getOrPut(id) { TreeMap() }.merge(other, m2, Double::plus)
@@ -143,19 +171,23 @@ fun seasonAwards(
                 kind,
                 won.first().value,
                 winners,
-                atMs = alone?.takeIf { kind == AwardKind.BITE }?.let { bites.getValue(it).second },
+                atMs = alone?.takeIf { kind == AwardKind.BITE }?.let { bites.getValue(it).second.acceptedAtMs },
                 from =
                     alone
                         ?.takeIf { kind == AwardKind.THIEF }
                         ?.let { stolenFrom[it] }
                         ?.maxByOrNull { it.value }
                         ?.key,
+                ranking = ranking(kind, places, meId),
+                sketch =
+                    winners.first().first().takeIf { kind == AwardKind.BITE }?.let {
+                        claimSketch(bites.getValue(it).second)
+                    },
             )
         val mine = places.firstOrNull { meId in it.who } ?: continue
         val rank = places.count { it.shown > mine.shown } + 1
         if (rank < (myBest?.rank ?: Int.MAX_VALUE)) {
-            val gap = (won.first().shown - mine.shown).toDouble()
-            myBest = AwardPlace(kind, rank, if (kind == AwardKind.LANDMARKS) gap else gap * M2_PER_HA / CENTI, winners)
+            myBest = AwardPlace(kind, rank, gapOf(kind, won.first(), mine), winners)
         }
     }
     return SeasonAwards(awards, myBest?.takeIf { it.rank > 1 })
@@ -167,6 +199,36 @@ private class Place(
     val value: Double,
     val shown: Long,
 )
+
+/** How far [behind] is behind [ahead] in an award of [kind] as shown, in the unit of [Award.value]. */
+private fun gapOf(
+    kind: AwardKind,
+    ahead: Place,
+    behind: Place,
+): Double {
+    val gap = (ahead.shown - behind.shown).toDouble()
+    return if (kind == AwardKind.LANDMARKS) gap else gap * M2_PER_HA / CENTI
+}
+
+/** The [AwardRanking] of [places] (best first, not empty) for [meId]. */
+private fun ranking(
+    kind: AwardKind,
+    places: List<Place>,
+    meId: String,
+): AwardRanking {
+    fun stand(p: Place) = AwardStand(places.count { it.shown > p.shown } + 1, p.who, p.value)
+    val top = places.take(AWARD_TOP).map(::stand)
+    val mine = places.firstOrNull { meId in it.who } ?: return AwardRanking(places.size, top)
+    val above = places.filter { it.shown > mine.shown }
+    val rival =
+        if (above.isNotEmpty()) {
+            above.first { it.shown == above.last().shown }
+        } else {
+            places.firstOrNull { meId !in it.who }?.takeIf { it.shown < mine.shown }
+        }
+    val gap = rival?.let { if (above.isEmpty()) gapOf(kind, mine, it) else gapOf(kind, it, mine) }
+    return AwardRanking(places.size, top, stand(mine), rival?.let(::stand), gap)
+}
 
 /** The [values] that reach the award's least (1 ha as shown, or one landmark day), best first, equal ones by id. */
 private fun places(

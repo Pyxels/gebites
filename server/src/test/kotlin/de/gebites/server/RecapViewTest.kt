@@ -81,6 +81,17 @@ class RecapViewTest {
         assertTrue(recap.awards.all { it.winners == listOf(listOf(ann.id)) })
         assertEquals(nov.startMs + 10 * DAY, recap.awards.first().atMs)
         assertNull(recap.myBestAward)
+        // The story: Ann alone in each award, the bite with its land, and the month's one run in the picture
+        val bite = recap.awards.first()
+        assertEquals(1, bite.reached)
+        assertEquals(listOf(1 to listOf(ann.id)), bite.top.map { it.rank to it.who })
+        assertEquals(bite.top.single(), bite.mine)
+        assertNull(bite.rival)
+        assertEquals(ann.id, assertNotNull(bite.sketch).shapes.single().playerId)
+        assertNull(recap.awards.last().sketch)
+        val opening = assertNotNull(recap.opening)
+        assertEquals(listOf(1, 1, 0), listOf(opening.runs, opening.players, opening.elsewhere))
+        assertEquals(1, opening.sketch.shapes.size)
         // Claimed Nov 11: 75 % from Dec 11, within the month ahead
         val aging = assertNotNull(recap.nextAging)
         assertEquals(75 to nov.startMs + 40 * DAY, aging.percent to aging.atMs)

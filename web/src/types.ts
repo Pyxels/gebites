@@ -177,6 +177,42 @@ export interface AwardDto {
   atMs?: number;
   /** Whom the thief took most from. */
   from?: string;
+  /** For the recap's story, from here on absent from an older server: how many players (pairs for `team`) got in. */
+  reached?: number;
+  /** The first three places, best first. */
+  top?: AwardStandDto[];
+  /** My best place; absent when I did not get in. */
+  mine?: AwardStandDto;
+  /** Whom I am [gap] behind (the place next above mine), or ahead of when I won alone. */
+  rival?: AwardStandDto;
+  gap?: number;
+  /** The land of the biggest bite. */
+  sketch?: SketchDto;
+}
+
+/** A place in an award: [who] is one player id, two for `team`; ties share a rank. */
+export interface AwardStandDto {
+  rank: number;
+  who: string[];
+  value: number;
+}
+
+/** Land drawn without a map: [shapes] to draw in order in a box of [width] x [height] units (y down). */
+export interface SketchDto {
+  width: number;
+  height: number;
+  /** Closed rings of x, y, x, y, …, filled even-odd; some reach out of the box. */
+  shapes: { playerId: string; rings: number[][] }[];
+}
+
+/** How the recap's story opens: the month in numbers, and its claims where most of them are. */
+export interface SeasonOpeningDto {
+  runs: number;
+  players: number;
+  claimedM2: number;
+  sketch: SketchDto;
+  /** Runs outside the sketch; absent at 0. */
+  elsewhere?: number;
 }
 
 /** My best place (2 or lower) in an award, [gap] behind its [winners], in the unit of `AwardDto.value`. */
@@ -206,6 +242,8 @@ export interface RecapDto {
   existed?: boolean;
   /** How many players scored in it; 0 or absent from an older server (not known). */
   scorers?: number;
+  /** How its story opens; absent without a claim or from an older server. */
+  opening?: SeasonOpeningDto;
 }
 
 /** `GET /api/v1/view/month-start`: the new month's card while last month is provisional (404 otherwise). */
