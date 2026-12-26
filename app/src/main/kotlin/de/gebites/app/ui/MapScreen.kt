@@ -150,6 +150,7 @@ fun MapScreen(
                     message = ui.message,
                     monthStart = ui.monthStart,
                     welcome = ui.showsWelcome,
+                    news = ui.news,
                 ),
                 notices,
             )
@@ -173,6 +174,7 @@ fun MapScreen(
                 playerView,
                 standing = standingOf(score, playerView.player.id),
                 actions = player,
+                following = ui.follows?.takeIf { !playerView.player.isMe }?.contains(playerView.player.id),
                 modifier =
                     Modifier
                         .align(Alignment.BottomCenter)

@@ -76,4 +76,21 @@ object JoinNotices {
                             e.withSeq?.let { state.claimsBySeq[it]?.playerId } == meId
                     )
             }.map { AcceptedNotice(it.seq, it.playerId) }
+
+    /** [accepted] for the card on the map: only while that join still holds (not disputed since). */
+    fun acceptedStanding(
+        state: ClaimState,
+        meId: String,
+        afterSeq: Long,
+    ): List<AcceptedNotice> {
+        // The last join or dispute of a claim is the one in force
+        val inForce =
+            state.links
+                .filter { it.kind == LinkEvents.JOIN || it.kind == LinkEvents.VOID }
+                .groupBy { it.claimSeq }
+                .mapNotNull { (claim, events) ->
+                    events.maxBy { it.seq }.seq.takeIf { state.effects[claim]?.jointWith != null }
+                }.toSet()
+        return accepted(state, meId, afterSeq).filter { it.eventSeq in inForce }
+    }
 }

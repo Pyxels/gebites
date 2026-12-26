@@ -330,6 +330,7 @@ class MainActivity : ComponentActivity() {
             onBatterySettings = ::openBatterySettings,
             onBackgroundHelp = ::openBackgroundHelp,
             onOpenUrl = { open(Intent(Intent.ACTION_VIEW, it.toUri())) },
+            onAskNotifications = ::askNotifications,
         )
 
     private val feedbackActions by lazy {
@@ -401,6 +402,8 @@ class MainActivity : ComponentActivity() {
                 vm.imports.closeImport()
                 vm.nav.openRunDetail(it)
             }
+        } else if (action == ACTION_OTHER_RUN) {
+            intent.getStringExtra(EXTRA_RUN_ID)?.let(vm::openOtherRunFromNotice)
         } else if (action == ACTION_IMPORT) {
             vm.nav.openImportFromNotice()
         } else {
@@ -440,6 +443,18 @@ class MainActivity : ComponentActivity() {
             vm.onBackground()
         }
         super.onStop()
+    }
+
+    /** Following a player asks for what it needs: Android's question while notifications are not allowed. */
+    private fun askNotifications() {
+        if (!graph.notificationAsk.needed()) {
+            // Not a question of the permission: turned off in the system settings
+            if (!graph.notifier.allowed()) vm.messages.show(UiMessage.NotificationsOff, NOTIFICATIONS_OFF_MS)
+            return
+        }
+        // Asked now, so the question about my land need not follow
+        graph.notificationAsk.decide()
+        launchNotificationRequest()
     }
 
     /** Android's notification question; false when it could not open (Android below 13, or no such screen). */
@@ -655,6 +670,9 @@ class MainActivity : ComponentActivity() {
         const val ACTION_RUN = "de.gebites.app.action.RUN"
         const val EXTRA_RUN_ID = "de.gebites.app.extra.RUN_ID"
 
+        /** The notification of a followed player's run: opens the detail of run [EXTRA_RUN_ID], as the server knows it. */
+        const val ACTION_OTHER_RUN = "de.gebites.app.action.OTHER_RUN"
+
         /** A skipped Garmin activity's notification: opens the Import screen, where its row has Import anyway. */
         const val ACTION_IMPORT = "de.gebites.app.action.IMPORT"
 
@@ -673,6 +691,7 @@ class MainActivity : ComponentActivity() {
                 ACTION_SEASON,
                 ACTION_LANDMARKS,
                 ACTION_RUN,
+                ACTION_OTHER_RUN,
                 ACTION_IMPORT,
             )
     }

@@ -12,6 +12,8 @@ import de.gebites.core.api.ErrorDto
 import de.gebites.core.api.FeedbackNoticesDto
 import de.gebites.core.api.FeedbackResult
 import de.gebites.core.api.FeedbackUpload
+import de.gebites.core.api.FollowChange
+import de.gebites.core.api.FollowsDto
 import de.gebites.core.api.GarminPhoneRequest
 import de.gebites.core.api.GarminStateDto
 import de.gebites.core.api.JoinProposal
@@ -59,6 +61,15 @@ interface GebitesApi {
 
     /** Sets this player's colour; the answer is the player as the server now has it. */
     fun setColor(colorIndex: Int): PlayerDto
+
+    /** The players I follow (rule 45); an older server answers 404 (the default, so fakes need not have it). */
+    fun follows(): FollowsDto = throw ApiError.Http(404, "not_found")
+
+    /** Follows player [playerId] ([follow]) or no longer; the answer is everyone I follow then. */
+    fun setFollow(
+        playerId: String,
+        follow: Boolean,
+    ): FollowsDto = throw ApiError.Http(404, "not_found")
 
     fun claims(
         after: Long,
@@ -297,6 +308,19 @@ class ApiClient(
 
     override fun setColor(colorIndex: Int): PlayerDto =
         call("POST", "/me/color", encode(ColorChange.serializer(), ColorChange(colorIndex)), PlayerDto.serializer())
+
+    override fun follows(): FollowsDto = call("GET", "/me/follows", null, FollowsDto.serializer())
+
+    override fun setFollow(
+        playerId: String,
+        follow: Boolean,
+    ): FollowsDto =
+        call(
+            "POST",
+            "/me/follows",
+            encode(FollowChange.serializer(), FollowChange(playerId, follow)),
+            FollowsDto.serializer(),
+        )
 
     override fun claims(
         after: Long,

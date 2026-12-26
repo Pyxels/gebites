@@ -9,6 +9,7 @@ import de.gebites.app.AppGraph
 import de.gebites.app.BuildConfig
 import de.gebites.app.account.Identity
 import de.gebites.app.account.IdentityStore
+import de.gebites.app.guarded
 import de.gebites.app.imports.HealthReader
 import de.gebites.app.imports.RunImporter
 import de.gebites.app.imports.garmin.GarminKeyPlace
@@ -43,12 +44,15 @@ import de.gebites.core.version.AppVersion
 import de.gebites.core.version.Verdict
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -87,7 +91,7 @@ class MainViewModel(
     /** This phone's name in the list of my devices, sent when it joins. */
     deviceLabel: String = DeviceLimits.DEFAULT_LABEL,
     /** Whether the claim log, the sync file and the runs are loaded from disk (false at first after a cold start). */
-    loaded: Flow<Boolean> = flowOf(true),
+    private val loaded: Flow<Boolean> = flowOf(true),
     /** Where my Garmin key is (rule 27); null tells the server nothing (tests). */
     garminPlace: GarminKeyPlace? = null,
     /** Landmark photo changes waiting for the sync; null changes nothing (tests). */
@@ -96,6 +100,8 @@ class MainViewModel(
     photoCache: PhotoCache? = null,
     /** Whether the app is on screen now (between onStart and onStop). */
     private val onScreen: () -> Boolean = { true },
+    /** Whether Android shows this app's notifications now. */
+    notificationsOn: () -> Boolean = { true },
 ) : ViewModel() {
     private val scope = viewModelScope
     private val claims = claimLog.state
@@ -103,6 +109,9 @@ class MainViewModel(
     private val identity = identityStore.identity
 
     val messages = MessageController(scope)
+
+    /** A run's notification was tapped and waits for the claim log (see [openOtherRunFromNotice]). */
+    private val openingRun = MutableStateFlow(false)
 
     /** The photos of the landmarks I hold: add, use again, remove (rules 38 to 41). */
     val photos =
@@ -199,6 +208,16 @@ class MainViewModel(
 
     val join =
         JoinController(scope, claims, syncData, board.owners, identity, clock, SyncJoinServer(sync), messages)
+
+    /** The bell on a player's card. */
+    val follow = FollowController(scope, syncData, board.owners, messages, notificationsOn, sync::setFollow)
+
+    /** What the notifications told, on the map until it is put away. */
+    private val news: Flow<List<MapNews>> =
+        combine(claims, syncData, board.owners, minuteTicks(clock)) { log, data, owners, now ->
+            guarded("News on the map", emptyList()) { mapNewsOf(log, data, owners, now) }
+        }.distinctUntilChanged()
+            .flowOn(Dispatchers.Default)
 
     /** Proposing a landmark: picking its spot on the map, then its name and icon. */
     val propose =
@@ -418,6 +437,8 @@ class MainViewModel(
             openStandings = { nav.openStandings(it) },
             dropRecap = nav::dropRecap,
             showMessage = messages::show,
+            // Also until the run's detail, worked out in the background, is there
+            hold = combine(openingRun, nav.state) { opening, state -> opening || state.otherRunId != null },
         )
 
     /** The notification question before the first run; here so its step outlives the activity. */
@@ -464,7 +485,7 @@ class MainViewModel(
                 board.pendingRuns,
                 board.pendingLand,
                 board.players,
-                combine(join.ui, landmarks.needsVote, ::Pair),
+                combine(join.ui, landmarks.needsVote, news, follow.follows, ::PlayersPart),
                 ::SyncPart,
             ),
             combine(
@@ -504,6 +525,8 @@ class MainViewModel(
                 pendingCount = syncPart.pending.size,
                 pendingLand = syncPart.land,
                 players = syncPart.players,
+                news = syncPart.others.news,
+                follows = syncPart.others.follows,
                 disputeConfirm = syncPart.join.disputeConfirm,
                 joinRequests = syncPart.join.requests,
                 joinPrompt = syncPart.join.prompt,
@@ -519,8 +542,7 @@ class MainViewModel(
                 landmarkFrame = detail.cards.landmarkFrame,
                 propose = detail.cards.propose,
                 proposalView = proposalView,
-                lostJson = detail.lostLand.json,
-                lostBounds = detail.lostLand.bounds,
+                lostJson = detail.lostJson,
                 history = detail.history.shown,
                 historyAvailable = detail.history.available,
                 standingsSeason = screens.nav.standingsSeason,
@@ -553,9 +575,11 @@ class MainViewModel(
         scope.launch { claims.collect { history.logChanged(it.history) } }
         // A photo change refused while the app is on screen: told at once; else when it comes back (onResume)
         photos.watchRefused(onScreen)
-        // Land taken while the app is open: a notice on the map instead of a notification
+        // Land taken while the app is open: a message on the screens but the map, which has its card for it
         scope.launch {
             sync.takenWhileOpen.collect { totals ->
+                // Nothing shows on the map, so what does must not go for it
+                if (ui.value.screen == Screen.Map) return@collect
                 landTakenMessage(totals, board.owners.value)?.let { messages.show(it, LAND_MESSAGE_MS) }
             }
         }
@@ -578,6 +602,19 @@ class MainViewModel(
     /** "My runs" opened: a sync, which lists my runs on the server again (those this phone does not have show too). */
     fun refreshServerRuns() = sync.refreshServerRuns()
 
+    /**
+     * The detail of a followed player's run [runId] from its notification, once the claim log is loaded: a run it does
+     * not know has no detail. Here, so it outlives an activity made anew meanwhile.
+     */
+    fun openOtherRunFromNotice(runId: String) {
+        openingRun.value = true
+        scope.launch {
+            loaded.first { it }
+            nav.openOtherRunFromNotice(runId)
+            openingRun.value = false
+        }
+    }
+
     /** The map's marks, written for the account they were shown in only. */
     private val marks = ShownMarks(syncStore) { identity.value }
 
@@ -594,6 +631,33 @@ class MainViewModel(
                 marks.write(ask) { if (it.stampSeen == seq) it else it.copy(stampSeen = seq) }
             } catch (_: IOException) {
                 // Then it stamps in again next time; nothing worse
+            }
+        }
+    }
+
+    /** Show on the card of land taken: the map shows the land it tells of, and the card goes. */
+    fun showTaken(news: MapNews.Taken) {
+        dismissNews(news)
+        // An open card would keep the camera
+        player.close()
+        landmark.close()
+        land.close()
+        recap.showTaken(news.seqs)
+    }
+
+    /** The X (or Show) on a news card: it does not come back, and its notification goes. */
+    fun dismissNews(news: MapNews) {
+        val ask = marks.ask()
+        when (news) {
+            is MapNews.Taken -> Unit
+            is MapNews.Shared -> sync.forgetShared(news.claimSeq)
+            is MapNews.Accepted -> sync.forgetJoined(news.eventSeq)
+        }
+        scope.launch(Dispatchers.IO) {
+            try {
+                marks.write(ask) { it.without(news) }
+            } catch (_: IOException) {
+                // Then the card stays; nothing worse
             }
         }
     }
@@ -648,6 +712,7 @@ class MainViewModel(
                         photoQueue = graph.photoQueue,
                         photoCache = graph.photoCache,
                         onScreen = { graph.foreground },
+                        notificationsOn = graph.notifier::allowed,
                         loaded =
                             flow {
                                 emit(false)
@@ -817,29 +882,37 @@ private class ScreensPart(
     val interruptedRun: InterruptedRunUi? = session.second
 }
 
+/** What other players do: join requests, votes to cast, the news on the map and whom I follow. */
+private class PlayersPart(
+    val join: JoinUi,
+    val landmarkVotes: Int,
+    val news: List<MapNews>,
+    val follows: Set<String>?,
+)
+
 private class SyncPart(
     statusAndLoading: Pair<SyncStatus, Boolean>,
     val pending: List<RunInfo>,
     val land: List<MultiPolygon>,
     val players: List<PlayerDto>,
-    joinAndVotes: Pair<JoinUi, Int>,
+    val others: PlayersPart,
 ) {
     val status: SyncStatus = statusAndLoading.first
 
     /** A new phone pulls its first claims (see [SyncEngine.loadingMap]). */
     val loadingMap: Boolean = statusAndLoading.second
 
-    val join: JoinUi = joinAndVotes.first
+    val join: JoinUi = others.join
 
     /** How many landmark proposals need my vote. */
-    val landmarkVotes: Int = joinAndVotes.second
+    val landmarkVotes: Int = others.landmarkVotes
 }
 
 private class DetailPart(
     val update: Verdict,
     detailAndClose: Triple<RunDetailUi?, OtherRunUi?, RunCloseUi?>,
     val cards: MapCards,
-    val lostLand: LostLand,
+    val lostJson: String,
     val history: HistoryPart,
 ) {
     val runDetail: RunDetailUi? = detailAndClose.first

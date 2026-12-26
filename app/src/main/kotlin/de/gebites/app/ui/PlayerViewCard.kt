@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
@@ -54,11 +55,14 @@ class PlayerViewActions(
     val onSelectRun: (Long) -> Unit = {},
     val onClose: () -> Unit = {},
     val onCardSpace: (Dp) -> Unit = {},
+    /** The bell: follow the player of that id, or no longer. */
+    val onFollow: (playerId: String, follow: Boolean) -> Unit = { _, _ -> },
 )
 
 /**
  * The player view's card: the player's badge, name, rank, points and land now ([standing], their row of this season's
- * standings; without one the land alone), Close, and their runs that claimed land and the land others took from them,
+ * standings; without one the land alone), the bell that follows them ([following], null without one: my own card, or
+ * an older server), Close, and their runs that claimed land and the land others took from them,
  * newest first, in a list that scrolls; a tap on an entry frames it on the map.
  */
 @Composable
@@ -67,6 +71,7 @@ fun PlayerViewCard(
     standing: StandingUi?,
     actions: PlayerViewActions,
     modifier: Modifier = Modifier,
+    following: Boolean? = null,
 ) {
     val colors = LocalGebitesColors.current
     val density = LocalDensity.current
@@ -104,6 +109,14 @@ fun PlayerViewCard(
                     },
                     style = MaterialTheme.typography.bodyMedium,
                     color = colors.inkSecondary,
+                )
+            }
+            following?.let { on ->
+                FollowBell(
+                    ownerName(view.player),
+                    on,
+                    onChange = { actions.onFollow(view.player.id, it) },
+                    Modifier.align(Alignment.Top),
                 )
             }
             Icon(
@@ -147,6 +160,29 @@ fun PlayerViewCard(
             }
         }
     }
+}
+
+/** The bell that follows the player called [name]: filled while [on]. A switch for a screen reader. */
+@Composable
+private fun FollowBell(
+    name: String,
+    on: Boolean,
+    onChange: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = LocalGebitesColors.current
+    Icon(
+        painterResource(if (on) R.drawable.ic_bell_on else R.drawable.ic_bell),
+        contentDescription = stringResource(R.string.follow_player, name),
+        modifier =
+            modifier
+                .clip(CircleShape)
+                .toggleable(value = on, role = Role.Switch, onValueChange = onChange)
+                // 48 dp to tap
+                .padding(14.dp)
+                .size(20.dp),
+        tint = if (on) colors.primary else colors.inkSecondary,
+    )
 }
 
 /**

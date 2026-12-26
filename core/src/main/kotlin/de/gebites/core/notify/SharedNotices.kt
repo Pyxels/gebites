@@ -1,5 +1,6 @@
 package de.gebites.core.notify
 
+import de.gebites.core.joint.LinkEvents
 import de.gebites.core.story.ClaimState
 
 /**
@@ -46,6 +47,25 @@ object SharedNotices {
                     disputable = isDisputable(state, target, nowMs),
                 )
             }
+
+    /**
+     * [collect] for the card on the map: without the claims joined by consent of [meId], whose request and answer said
+     * it already. One that others of the group joined is told.
+     */
+    fun matched(
+        state: ClaimState,
+        meId: String,
+        afterSeq: Long,
+        nowMs: Long,
+    ): List<SharedNotice> {
+        val joined =
+            state.links
+                .filter { e ->
+                    e.kind == LinkEvents.JOIN &&
+                        (e.playerId == meId || e.withSeq?.let { state.claimsBySeq[it]?.playerId } == meId)
+                }.mapTo(HashSet()) { it.claimSeq }
+        return collect(state, meId, afterSeq, nowMs).filter { it.claimSeq !in joined }
+    }
 
     /** See [de.gebites.core.story.disputeTarget]. */
     fun disputeTarget(

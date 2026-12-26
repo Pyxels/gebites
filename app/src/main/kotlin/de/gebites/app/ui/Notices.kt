@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -88,6 +87,11 @@ sealed interface MapNotice {
         val message: UiMessage,
     ) : MapNotice
 
+    /** What a notification told: land taken or shared, a join accepted; stays until put away. */
+    data class News(
+        val news: MapNews,
+    ) : MapNotice
+
     /** A new month has begun and last month is provisional: once. */
     data class MonthStart(
         val start: MonthStartUi,
@@ -99,8 +103,9 @@ sealed interface MapNotice {
 
 /**
  * The map's notices by importance: no account first, then the transient [message] (it is gone in seconds, so it
- * never waits behind "+N"), then an update, a problem with what a run needs (location permission), join requests
- * (newest first, they expire), the new month's card ([monthStart]), and last the first steps for a player without land or runs
+ * never waits behind "+N"), then the first of the [news] (what a notification told, so tapping one never leads to a
+ * bare map; land taken shows as this card, not as a message), then an update, a problem with what a run needs (location permission), join requests
+ * (newest first, they expire), the rest of the news, the new month's card ([monthStart]), and last the first steps for a player without land or runs
  * ([welcome]; not next to a new month's card for a player without land, see [MonthStartUi.welcome], which says it). The map shows them up to [foldedCount] and folds the rest
  * behind "+N".
  */
@@ -112,14 +117,17 @@ fun mapNotices(
     message: UiMessage?,
     monthStart: MonthStartUi? = null,
     welcome: Boolean = false,
+    news: List<MapNews> = emptyList(),
 ): List<MapNotice> =
     buildList {
         if (unauthorized) add(MapNotice.Unauthorized)
-        message?.let { add(MapNotice.Message(it)) }
+        message?.takeIf { it !is UiMessage.LandTaken }?.let { add(MapNotice.Message(it)) }
+        news.firstOrNull()?.let { add(MapNotice.News(it)) }
         (update as? Verdict.UpdateAvailable)?.let { add(MapNotice.Update(it)) }
         permission?.let { add(MapNotice.Permission(it)) }
         // Oldest first from the server: the newest on top
         joinRequests.asReversed().forEach { add(MapNotice.Join(it)) }
+        news.drop(1).forEach { add(MapNotice.News(it)) }
         monthStart?.let { add(MapNotice.MonthStart(it)) }
         // Without land and last month's points the new month's card says how to start: the first card's place
         if (welcome && monthStart?.welcome != true) add(MapNotice.Welcome)
@@ -127,10 +135,11 @@ fun mapNotices(
 
 /**
  * How many of [notices] (from [mapNotices]) show while folded: those that never fold (no account, the transient
- * message) and the first of the others.
+ * message, the first news) and the first of the others.
  */
 fun foldedCount(notices: List<MapNotice>): Int {
-    val pinned = notices.takeWhile { it == MapNotice.Unauthorized || it is MapNotice.Message }.size
+    val first = notices.takeWhile { it == MapNotice.Unauthorized || it is MapNotice.Message }.size
+    val pinned = if (notices.getOrNull(first) is MapNotice.News) first + 1 else first
     return minOf(notices.size, pinned + 1)
 }
 
@@ -142,8 +151,8 @@ class NoticeActions(
     val onOpenAppSettings: () -> Unit,
     val onAcceptJoin: (String) -> Unit,
     val onDeclineJoin: (String) -> Unit,
-    /** A tap on "X took land from you": the camera shows the land lost; null while its outline is not known. */
-    val onShowLost: (() -> Unit)?,
+    /** The news cards; Show on land taken moves the camera to the land lost. */
+    val news: NewsActions = NewsActions(),
     /** "November standings" on the new month's card: that month in the leaderboard. */
     val onOpenMonthStart: (MonthStartUi) -> Unit = {},
     /** Got it on the new month's card: it does not come back. */
@@ -232,8 +241,11 @@ private fun MapNoticeCard(
         }
 
         is MapNotice.Message -> {
-            val onClick = actions.onShowLost?.takeIf { notice.message is UiMessage.LandTaken }
-            MessageCard(notice.message, modifier, onClick)
+            MessageCard(notice.message, modifier)
+        }
+
+        is MapNotice.News -> {
+            MapNewsCard(notice.news, actions.news, modifier)
         }
 
         is MapNotice.MonthStart -> {
@@ -283,54 +295,19 @@ private fun MorePill(
     )
 }
 
-/**
- * A one-shot notice card, read out politely when it appears. With [onClick] (land taken) the card is a button that
- * shows the land on the map.
- */
+/** A one-shot notice card, read out politely when it appears. */
 @Composable
 fun MessageCard(
     message: UiMessage,
     modifier: Modifier = Modifier,
-    onClick: (() -> Unit)? = null,
 ) {
-    val text = messageText(message)
-    if (onClick == null) {
-        // A deletion done says so with a check, apart from the cards of what is still to do
-        NoticeCard(text, modifier, icon = R.drawable.ic_check.takeIf { message == UiMessage.RunDeleted })
-        return
-    }
-    val colors = LocalGebitesColors.current
-    val label = stringResource(R.string.land_taken_show)
-    Row(
-        modifier
-            .fillMaxWidth()
-            .boardCard(colors)
-            .clip(RoundedCards)
-            .clickable(role = Role.Button, onClickLabel = label, onClick = onClick)
-            .semantics { liveRegion = LiveRegionMode.Polite }
-            .padding(start = 20.dp, end = 12.dp, top = 6.dp, bottom = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            text,
-            Modifier.weight(1f).padding(vertical = 8.dp),
-            style = MaterialTheme.typography.titleMedium,
-            color = colors.ink,
-        )
-        Text(
-            label,
-            Modifier.padding(start = 12.dp, end = 8.dp),
-            style = MaterialTheme.typography.labelLarge,
-            color = colors.primary,
-        )
-    }
+    // A deletion done says so with a check, apart from the cards of what is still to do
+    NoticeCard(messageText(message), modifier, icon = R.drawable.ic_check.takeIf { message == UiMessage.RunDeleted })
 }
-
-private val RoundedCards = RoundedCornerShape(18.dp)
 
 /** The words of [message]. */
 @Composable
-private fun messageText(message: UiMessage): String =
+internal fun messageText(message: UiMessage): String =
     when (message) {
         UiMessage.TooShort -> {
             stringResource(R.string.run_too_short)
@@ -378,6 +355,14 @@ private fun messageText(message: UiMessage): String =
                     formatHa(message.m2),
                 )
             }
+        }
+
+        is UiMessage.Following -> {
+            stringResource(R.string.following_message, message.name ?: stringResource(R.string.land_taken_someone))
+        }
+
+        UiMessage.FollowFailed -> {
+            stringResource(R.string.follow_failed_message)
         }
 
         UiMessage.Disputed -> {

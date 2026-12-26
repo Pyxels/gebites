@@ -2,6 +2,7 @@ package de.gebites.app.ui
 
 import androidx.compose.runtime.Immutable
 import de.gebites.app.LastGood
+import de.gebites.app.guarded
 import de.gebites.app.run.ClaimState
 import de.gebites.app.sync.RecapSource
 import de.gebites.app.ui.map.outlineFeatures
@@ -11,6 +12,7 @@ import de.gebites.core.api.AwardPlaceDto
 import de.gebites.core.api.RecapDto
 import de.gebites.core.api.SketchDto
 import de.gebites.core.api.StandingDto
+import de.gebites.core.geo.Geo
 import de.gebites.core.notify.isAfterSeen
 import de.gebites.core.notify.wrapUpSeason
 import de.gebites.core.score.Season
@@ -29,6 +31,7 @@ import de.gebites.core.story.boundsOf
 import de.gebites.core.story.monthStart
 import de.gebites.core.story.nextAgingStep
 import de.gebites.core.story.shownCentiHa
+import de.gebites.core.story.takenLandOf
 import de.gebites.core.territory.OwnerSet
 import de.gebites.core.territory.TimelineEntry
 import kotlinx.coroutines.CoroutineScope
@@ -43,11 +46,13 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.locationtech.jts.geom.MultiPolygon
 import java.util.Locale
 
 /**
@@ -514,10 +519,12 @@ class RecapController(
     private val dropRecap: (String) -> Unit = {},
     /** Says on the map what an aging step's land is while it shows ([UiMessage.AgingShown]). */
     private val showMessage: (UiMessage, Long) -> Unit = { _, _ -> },
+    /** True while something else is about to open over the map: the recap waits, or it would be seen and gone. */
+    hold: Flow<Boolean> = flowOf(false),
 ) {
     private val mutableAgingFocus = MutableStateFlow<AgingFocus?>(null)
 
-    /** The land of an aging step shown on the map ([showAging]), for a few seconds; null when none is. */
+    /** The land of an aging step ([showAging]) or land taken ([showTaken]) shown on the map, for a few seconds; null when none is. */
     val agingFocus: StateFlow<AgingFocus?> = mutableAgingFocus.asStateFlow()
 
     /** The season whose notification was tapped last. */
@@ -541,8 +548,9 @@ class RecapController(
 
     /** The season whose recap opens by itself on the map, null when none (or it is not there yet: a sync brings it). */
     val auto: StateFlow<Season?> =
-        combine(minute, seen, recaps.recaps) { now, s, held -> autoRecapSeason(now, s)?.takeIf { it.key in held } }
-            .distinctUntilChanged()
+        combine(minute, seen, recaps.recaps, hold) { now, s, held, wait ->
+            autoRecapSeason(now, s)?.takeIf { it.key in held && !wait }
+        }.distinctUntilChanged()
             .stateIn(scope, SharingStarted.WhileSubscribed(5_000), null)
 
     /** The new month's card, null when it does not show. */
@@ -609,11 +617,26 @@ class RecapController(
      * ([agingFocus]), with the step as a notice ("115 ha → 75 % on Jan 7"). Nothing when none of it is left.
      */
     fun showAging(step: AgingStep) {
+        showLand(UiMessage.AgingShown(step)) { state, me -> agingLand(state.territory, me, step) }
+    }
+
+    /** Show on the card of land taken: the land the claims [seqs] took from me, the same way, without a notice. */
+    fun showTaken(seqs: List<Long>) {
+        showLand(null) { state, me ->
+            guarded("Land taken to show", Geo.EMPTY) { takenLandOf(me, seqs.takeLast(MAX_TAKEN_SHOWN), state) }
+        }
+    }
+
+    /** Frames and outlines the land [landOf] works out off the main thread, with [message] when there is any. */
+    private fun showLand(
+        message: UiMessage?,
+        landOf: (state: ClaimState, meId: String) -> MultiPolygon,
+    ) {
         val o = owners.value
         val me = o.meId ?: return
         val state = claims.value
         scope.launch {
-            val land = withContext(Dispatchers.Default) { agingLand(state.territory, me, step) }
+            val land = withContext(Dispatchers.Default) { landOf(state, me) }
             val bounds = boundsOf(listOf(land)) ?: return@launch
             val color = PlayerPalette[o.resolve(me).colorIndex.mod(PlayerPalette.size)]
             val id = ++shown
@@ -621,7 +644,7 @@ class RecapController(
             // Below the ids of history (which count up from 1), and new after a restart too: the map plays each id once
             val outlineId = -System.currentTimeMillis() - id
             mutableAgingFocus.value = AgingFocus(id, HistoryOutline(outlineId, json, AGING_OUTLINE_MS), bounds)
-            showMessage(UiMessage.AgingShown(step), AGING_FOCUS_MS)
+            message?.let { showMessage(it, AGING_FOCUS_MS) }
             delay(AGING_FOCUS_MS)
             if (mutableAgingFocus.value?.id == id) mutableAgingFocus.value = null
         }
@@ -636,7 +659,7 @@ class RecapController(
 }
 
 /**
- * The land of an aging step on the map (see [RecapController.showAging]): its [outline], held a few seconds, and the
+ * The land of an aging step, or land taken, on the map (see [RecapController.showAging]): its [outline], held a few seconds, and the
  * [bounds] (west, south, east, north) the camera frames once per [id].
  */
 @Immutable
@@ -654,6 +677,9 @@ private const val RECAP_FAILED_MS = 4_000L
 
 /** How long the land of an aging step shows outlined before it fades. */
 private const val AGING_OUTLINE_MS = 3_000L
+
+/** Working out the land of more claims would take long; as the server's `GET /view/taken`. */
+private const val MAX_TAKEN_SHOWN = 20
 
 /** How long it counts as shown: past the outline's fade, then the camera is the player's again. */
 private const val AGING_FOCUS_MS = 4_500L

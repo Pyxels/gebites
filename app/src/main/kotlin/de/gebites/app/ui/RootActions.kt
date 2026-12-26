@@ -71,6 +71,8 @@ class NavActions(
     /** A run in the player view's list: framed and outlined on the map. */
     val onSelectPlayerRun: (Long) -> Unit,
     val onClosePlayer: () -> Unit,
+    /** The bell on a player's card: follow them, or no longer. */
+    val onFollow: (playerId: String, follow: Boolean) -> Unit,
     val onCloseLandmark: () -> Unit,
 )
 
@@ -154,8 +156,13 @@ class DevicesActions(
     val onClosePairing: () -> Unit,
 )
 
-/** "We didn't run together", join requests and "Ran with someone?". */
+/** The news cards on the map, "We didn't run together", join requests and "Ran with someone?". */
 class JoinActions(
+    val onDismissNews: (MapNews) -> Unit,
+    /** Show on land taken: the map shows it. */
+    val onShowTaken: (MapNews.Taken) -> Unit,
+    /** "We didn't run together" on the card of a run found to be shared. */
+    val onDisputeNews: (MapNews.Shared) -> Unit,
     val onRequestDispute: (Long) -> Unit,
     val onConfirmDispute: () -> Unit,
     val onCancelDispute: () -> Unit,
@@ -253,6 +260,8 @@ class SystemActions(
     val onBatterySettings: () -> Unit,
     val onBackgroundHelp: () -> Unit,
     val onOpenUrl: (String) -> Unit,
+    /** Following turned on: Android's notification question when they are not allowed. */
+    val onAskNotifications: () -> Unit,
 )
 
 /** The screens' actions: the controllers of [vm], and [system] for what only the activity can do. */
@@ -321,6 +330,10 @@ fun rootActions(
                 onOpenPlayer = nav::openPlayer,
                 onSelectPlayerRun = vm.player::select,
                 onClosePlayer = vm.player::close,
+                onFollow = { id, follow ->
+                    vm.follow.set(id, follow)
+                    if (follow) system.onAskNotifications()
+                },
                 onCloseLandmark = vm.landmark::close,
             ),
         imports =
@@ -341,6 +354,9 @@ fun rootActions(
             ),
         join =
             JoinActions(
+                onDismissNews = vm::dismissNews,
+                onShowTaken = vm::showTaken,
+                onDisputeNews = { news -> news.disputeSeq?.let { join.requestDispute(it, news.claimSeq) } },
                 onRequestDispute = { join.requestDispute(it) },
                 onConfirmDispute = join::confirmDispute,
                 onCancelDispute = join::cancelDispute,

@@ -29,6 +29,8 @@ import de.gebites.core.api.FeedbackNoticeDto
 import de.gebites.core.api.FeedbackNoticesDto
 import de.gebites.core.api.FeedbackResult
 import de.gebites.core.api.FeedbackUpload
+import de.gebites.core.api.FollowedDto
+import de.gebites.core.api.FollowsDto
 import de.gebites.core.api.JoinRequestDto
 import de.gebites.core.api.JoinStatus
 import de.gebites.core.api.LandmarkDto
@@ -53,6 +55,7 @@ import de.gebites.core.geo.MAX_CLAIM_POLYGONS
 import de.gebites.core.landmark.LANDMARK_M2
 import de.gebites.core.landmark.Landmarks
 import de.gebites.core.notify.AcceptedNotice
+import de.gebites.core.notify.FollowNotice
 import de.gebites.core.notify.JoinNotice
 import de.gebites.core.notify.LandmarkNotice
 import de.gebites.core.notify.SharedNotice
@@ -152,6 +155,20 @@ private class FakeNotifier(
         players: List<PlayerDto>,
     ) {
         joinAccepted += notice
+    }
+
+    val cancelledJoined = ArrayList<Long>()
+    val followed = ArrayList<FollowNotice>()
+
+    override fun cancelJoined(eventSeq: Long) {
+        cancelledJoined += eventSeq
+    }
+
+    override fun showFollowed(
+        notice: FollowNotice,
+        players: List<PlayerDto>,
+    ) {
+        followed += notice
     }
 
     override fun cancelJoinRequest(id: String) {
@@ -357,6 +374,34 @@ private class FakeApi : GebitesApi {
     }
 
     var links: List<LinkEventDto> = emptyList()
+
+    /** Whom I follow; null: an older server. */
+    var follows: List<String>? = null
+    var failFollows: ApiError? = null
+
+    /** Runs while the follows are on their way. */
+    var duringFollows: (() -> Unit)? = null
+
+    override fun follows(): FollowsDto {
+        failFollows?.let { throw it }
+        val answer = FollowsDto((follows ?: throw ApiError.Http(404, "http_404")).map { FollowedDto(it, 7) })
+        duringFollows?.invoke()
+        return answer
+    }
+
+    override fun setFollow(
+        playerId: String,
+        follow: Boolean,
+    ): FollowsDto {
+        follows =
+            follows()
+                .since()
+                .keys
+                .let { if (follow) it + playerId else it - playerId }
+                .toList()
+        return follows()
+    }
+
     val linkCalls = ArrayList<Long>()
 
     /** An older server has no link events. */
@@ -2015,6 +2060,110 @@ class SyncEngineTest {
         assertEquals(2L, syncStore.state.value.lastNotifiedSeq)
         val told = runBlocking { withTimeoutOrNull(1_000) { engine.takenWhileOpen.first() } }
         assertEquals(40_000.0, told?.get("p2") ?: 0.0, 400.0)
+    }
+
+    @Test
+    fun theNewsMarksStartWithTheNotificationsAndStayWhenTheAppOpens() {
+        api.claims = listOf(claimOf(1))
+        engine.syncOnce()
+        assertEquals(1L, syncStore.state.value.newsTakenSeq)
+        assertEquals(1L, syncStore.state.value.newsSharedSeq)
+        assertEquals(0L, syncStore.state.value.newsLinkSeq)
+        bobTakes(2)
+        engine.syncOnce()
+        runBlocking { engine.appOpened() }
+        assertEquals(1L, syncStore.state.value.newsTakenSeq)
+        // Updated from an app without the cards: they start at what was notified, not at the end of the log
+        syncStore.update { it.copy(newsTakenSeq = null, newsSharedSeq = null, newsLinkSeq = null) }
+        engine.syncOnce()
+        meRetakes(3)
+        bobTakes(4)
+        engine.syncOnce()
+        assertEquals(2L, syncStore.state.value.newsTakenSeq)
+        assertEquals(2L, syncStore.state.value.newsSharedSeq)
+        assertEquals(0L, syncStore.state.value.newsLinkSeq)
+    }
+
+    @Test
+    fun aFollowedPlayersRunIsToldOnceAlsoOnScreen() {
+        api.players = listOf(PlayerDto("p1", "Ann", 0), bob, PlayerDto("p3", "Cat", 2))
+        api.follows = listOf("p2")
+        engine.syncOnce()
+        assertEquals(mapOf("p2" to 7L), syncStore.state.value.follows)
+        foreground = true
+        val away = squareLoop(50.2, 8.6)
+        api.claims = listOf(claimOf(1, away, "p2", acceptedAtMs = now), claimOf(2, playerId = "p3", acceptedAtMs = now))
+        engine.syncOnce()
+        val told = notifier.followed.single()
+        assertEquals("r1", told.runId)
+        assertEquals("p2", told.playerId)
+        engine.syncOnce()
+        assertEquals(1, notifier.followed.size)
+    }
+
+    @Test
+    fun aBellTurnedOnAnotherDeviceHoldsForTheNextRun() {
+        api.follows = emptyList()
+        engine.syncOnce()
+        // The players are fresh, so this sync does not ask for them
+        api.follows = listOf("p2")
+        api.claims = listOf(claimOf(1, playerId = "p2", acceptedAtMs = now))
+        engine.syncOnce()
+        assertEquals("r1", notifier.followed.single().runId)
+    }
+
+    @Test
+    fun aFollowedRunWaitsWhileTheFollowsCannotBeAskedFor() {
+        api.follows = emptyList()
+        engine.syncOnce()
+        api.follows = listOf("p2")
+        api.failFollows = ApiError.Http(500, "internal")
+        api.claims = listOf(claimOf(1, playerId = "p2", acceptedAtMs = now))
+        engine.syncOnce()
+        assertEquals(emptyList(), notifier.followed)
+        api.failFollows = null
+        engine.syncOnce()
+        engine.syncOnce()
+        assertEquals("r1", notifier.followed.single().runId)
+    }
+
+    @Test
+    fun aBellTurnedWhileASyncAsksForTheFollowsStays() {
+        api.follows = emptyList()
+        engine.syncOnce()
+        engine.wantFullSync()
+        // The sync's list is read on the server before the bell's change, and answered after it
+        api.duringFollows = {
+            api.duringFollows = null
+            assertTrue(runBlocking { engine.setFollow("p2", true) })
+        }
+        engine.syncOnce()
+        assertEquals(
+            setOf("p2"),
+            syncStore.state.value.follows
+                ?.keys,
+        )
+    }
+
+    @Test
+    fun followsAreKeptWhenTheyCannotBeAskedForAndGoneWithAnOlderServer() {
+        api.follows = listOf("p2")
+        engine.syncOnce()
+        api.failFollows = ApiError.Http(500, "internal")
+        engine.wantFullSync()
+        engine.syncOnce()
+        assertEquals(SyncStatus.Idle, engine.status.value)
+        assertEquals(mapOf("p2" to 7L), syncStore.state.value.follows)
+        assertFalse(runBlocking { engine.setFollow("p3", true) })
+        api.failFollows = null
+        assertTrue(runBlocking { engine.setFollow("p3", true) })
+        assertEquals(mapOf("p2" to 7L, "p3" to 7L), syncStore.state.value.follows)
+        assertTrue(runBlocking { engine.setFollow("p2", false) })
+        assertEquals(mapOf("p3" to 7L), syncStore.state.value.follows)
+        api.follows = null
+        engine.wantFullSync()
+        engine.syncOnce()
+        assertNull(syncStore.state.value.follows)
     }
 
     @Test

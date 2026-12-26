@@ -21,6 +21,7 @@ import de.gebites.core.api.FeedbackKind
 import de.gebites.core.api.FeedbackNoticeDto
 import de.gebites.core.api.PlayerDto
 import de.gebites.core.notify.AcceptedNotice
+import de.gebites.core.notify.FollowNotice
 import de.gebites.core.notify.JoinNotice
 import de.gebites.core.notify.LandmarkNotice
 import de.gebites.core.notify.SharedNotice
@@ -57,6 +58,18 @@ interface LandNotifier {
     /** "Bob accepted": a request of this player was accepted, the runs are shared now. */
     fun showJoinAccepted(
         notice: AcceptedNotice,
+        players: List<PlayerDto>,
+    )
+
+    /** Removes the "accepted" notification of link event [eventSeq] (put away on the map). */
+    fun cancelJoined(eventSeq: Long)
+
+    /**
+     * "Lena ran" with the land it claimed (rule 45), whether or not the app is open: nothing on the map says it. A tap
+     * opens the run's detail.
+     */
+    fun showFollowed(
+        notice: FollowNotice,
         players: List<PlayerDto>,
     )
 
@@ -100,7 +113,7 @@ interface LandNotifier {
 
 /**
  * [LandNotifier] with local notifications on the `land_taken` channel: one per taker, plus a summary for two or more;
- * shared land and join requests on `land_shared`, landmark proposals and rejections on `landmarks`, feedback reports
+ * shared land and join requests on `land_shared`, runs of followed players on `followed`, landmark proposals and rejections on `landmarks`, feedback reports
  * for a feedback admin on `feedback`.
  */
 class AndroidLandNotifier(
@@ -123,6 +136,12 @@ class AndroidLandNotifier(
                 context.getString(R.string.shared_channel_name),
                 NotificationManager.IMPORTANCE_DEFAULT,
             ).apply { description = context.getString(R.string.shared_channel_description) }
+        val followed =
+            NotificationChannel(
+                FOLLOWED_CHANNEL_ID,
+                context.getString(R.string.followed_channel_name),
+                NotificationManager.IMPORTANCE_DEFAULT,
+            ).apply { description = context.getString(R.string.followed_channel_description) }
         val landmarks =
             NotificationChannel(
                 LANDMARK_CHANNEL_ID,
@@ -137,11 +156,11 @@ class AndroidLandNotifier(
             ).apply { description = context.getString(R.string.feedback_channel_description) }
         context
             .getSystemService(NotificationManager::class.java)
-            .createNotificationChannels(listOf(channel, shared, landmarks, feedback))
+            .createNotificationChannels(listOf(channel, shared, followed, landmarks, feedback))
     }
 
     /** Whether notifications may be posted; not allowed or turned off is skipped silently (nothing piles up). */
-    private fun allowed(): Boolean {
+    fun allowed(): Boolean {
         val granted =
             Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
                 ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) ==
@@ -346,6 +365,44 @@ class AndroidLandNotifier(
         }
     }
 
+    override fun cancelJoined(eventSeq: Long) {
+        manager.cancel(JOINED_TAG_PREFIX + eventSeq, SHARED_ID)
+    }
+
+    override fun showFollowed(
+        notice: FollowNotice,
+        players: List<PlayerDto>,
+    ) {
+        if (!allowed()) return
+        val tap =
+            PendingIntent.getActivity(
+                context,
+                // The run is an extra, which does not count for telling PendingIntents apart
+                notice.runId.hashCode(),
+                Intent(context, MainActivity::class.java)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                    .setAction(MainActivity.ACTION_OTHER_RUN)
+                    .putExtra(MainActivity.EXTRA_RUN_ID, notice.runId),
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+            )
+        val n =
+            NotificationCompat
+                .Builder(context, FOLLOWED_CHANNEL_ID)
+                .setSmallIcon(R.drawable.ic_notification_land)
+                .setColor(ContextCompat.getColor(context, R.color.primary))
+                .setContentIntent(tap)
+                .setAutoCancel(true)
+                .setCategory(NotificationCompat.CATEGORY_SOCIAL)
+                .setContentTitle(context.getString(R.string.followed_ran, namesOf(listOf(notice.playerId), players)))
+                .setContentText(context.getString(R.string.followed_claimed, formatHa(notice.m2)))
+                .build()
+        try {
+            manager.notify(FOLLOWED_TAG_PREFIX + notice.runId, FOLLOWED_ID, n)
+        } catch (_: SecurityException) {
+            // The permission was taken away in between
+        }
+    }
+
     override fun cancelJoinRequest(id: String) {
         manager.cancel(JOIN_TAG_PREFIX + id, SHARED_ID)
     }
@@ -527,6 +584,9 @@ class AndroidLandNotifier(
         const val JOIN_TAG_PREFIX = "join:"
         const val JOINED_TAG_PREFIX = "joined:"
         const val SHARED_ID = 1002
+        const val FOLLOWED_CHANNEL_ID = "followed"
+        const val FOLLOWED_TAG_PREFIX = "followed:"
+        const val FOLLOWED_ID = 1007
         const val LANDMARK_CHANNEL_ID = "landmarks"
         const val LANDMARK_TAG_PREFIX = "landmark:"
         const val LANDMARK_ID = 1005

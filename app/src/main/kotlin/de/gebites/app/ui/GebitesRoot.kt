@@ -118,8 +118,6 @@ fun GebitesRoot(
     // The same for history's panel, above which the map frames a run picked in Recent runs
     val historyOpen = screen == Screen.History
     var historyCardSpace by remember(historyOpen) { mutableStateOf<Dp?>(null) }
-    // Taps on "X took land from you": each one frames the land lost
-    var showLost by remember { mutableIntStateOf(0) }
     // Replay run on a run's detail (Look > Motion): the map plays the run again each time it goes up
     var playbackKey by remember { mutableIntStateOf(0) }
     // Taps on "My location": each one goes to the last known position, keyed by the time of the tap (so the same spot
@@ -166,8 +164,6 @@ fun GebitesRoot(
             detailCardSpace,
             summaryCardSpace,
             ui.lostJson,
-            ui.lostBounds,
-            showLost,
             myLocation,
             ui.landStory,
             ui.playerView,
@@ -315,7 +311,7 @@ fun GebitesRoot(
                     val player = ui.playerView.takeIf { screen == Screen.Map }
                     // A landmark card opened from the Landmarks screen frames its landmark above the card
                     val landmarkFrame = ui.landmarkFrame.takeIf { screen == Screen.Map && ui.landmarkView != null }
-                    // The land of an aging step tapped (on the recap or the new month's card): framed and outlined
+                    // The land of an aging step tapped (on the recap or the new month's card), or land taken: framed and outlined
                     val aging = agingFocus.takeIf { screen == Screen.Map && player == null && landmarkFrame == null }
                     BoardMapState(
                         MapMode.Home,
@@ -324,8 +320,6 @@ fun GebitesRoot(
                         territory = ui.territory,
                         pending = ui.pendingLand,
                         lostJson = ui.lostJson,
-                        lostBounds = ui.lostBounds,
-                        showLost = showLost,
                         selectedLand = player?.selection ?: story?.selection ?: Geo.EMPTY,
                         selectedColorIndex =
                             player?.player?.colorIndex ?: story
@@ -587,7 +581,12 @@ fun GebitesRoot(
                             onOpenAppSettings = app.onOpenAppSettings,
                             onAcceptJoin = join.onAccept,
                             onDeclineJoin = join.onDecline,
-                            onShowLost = if (ui.lostBounds != null) ({ showLost++ }) else null,
+                            news =
+                                NewsActions(
+                                    onDismiss = join.onDismissNews,
+                                    onShow = join.onShowTaken,
+                                    onDispute = join.onDisputeNews,
+                                ),
                             onOpenMonthStart = app.onOpenMonthStart,
                             onCloseMonthStart = app.onCloseMonthStart,
                             onShowMonthStartAging = app.onShowMonthStartAging,
@@ -604,6 +603,7 @@ fun GebitesRoot(
                                 onSelectRun = nav.onSelectPlayerRun,
                                 onClose = nav.onClosePlayer,
                                 onCardSpace = { playerCardSpace = it },
+                                onFollow = nav.onFollow,
                             ),
                         onOpenHistory = nav.onOpenHistory,
                         onOpenPlayer = nav.onOpenPlayer,

@@ -54,6 +54,31 @@ class NoticesTest {
     }
 
     @Test
+    fun theFirstNewsNeverFoldsAndLandTakenIsNoMessageOnTheMap() {
+        val lost = UiMessage.LandTaken(listOf("Bob"), 40_000.0, 1)
+        val taken = MapNews.Taken(lost, listOf(2))
+        val shared = MapNews.Shared(listOf(OwnerUi("p2", "Bob", 1, false)), 1.0, 3, null)
+        val notices =
+            mapNotices(false, update, null, listOf(join("a")), UiMessage.JoinSent, news = listOf(taken, shared))
+        assertEquals(
+            listOf(
+                MapNotice.Message(UiMessage.JoinSent),
+                MapNotice.News(taken),
+                MapNotice.Update(update),
+                MapNotice.Join(join("a")),
+                MapNotice.News(shared),
+            ),
+            notices,
+        )
+        assertEquals(3, foldedCount(notices))
+        // The card says it
+        assertEquals(
+            listOf(MapNotice.News(taken)),
+            mapNotices(false, Verdict.Ok, null, emptyList(), lost, news = listOf(taken)),
+        )
+    }
+
+    @Test
     fun theNewMonthsCardComesAfterTheJoinRequests() {
         val me = StandingUi(2, OwnerUi("me", null, 0, true), 120, 10_000.0)
         val start = MonthStartUi(Season(2026, 11), Season(2026, 11).finalAtMs, me, null)

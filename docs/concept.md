@@ -278,9 +278,16 @@ with its own leaderboard.
   location permission): the map goes to my last known position and shows it as a dot
   for a minute ("Your location is not known yet" without one). While I hold no land (as soon as that
   is known) Import wears the primary look, a blue border, icon and label, so
-  the two ways to add a run stand out. A message of the moment always shows under the strip; other
-  notices one at a time, by importance: an update ("Update to 0.5.0"), a missing permission, join
-  requests (newest first), the new month's card, and last, once a sync went
+  the two ways to add a run stand out. A message of the moment always shows under the strip, and so does
+  the first news card: what a notification told is there when its tap opens
+  the map, and stays until put away with its X, on each phone. There are three:
+  land taken ("Bob took 1.20 ha from you", all of it since the card was last
+  put away; Show frames the land lost, outlines it for a few
+  seconds and puts the card away), a run found
+  to be shared with mine ("Shared with Bob", with "We didn't run together"
+  while that is possible) and a request of mine accepted ("Bob accepted"). A
+  run deleted or disputed meanwhile takes its card along. Other
+  notices show one at a time, by importance: an update ("Update to 0.5.0"), a missing permission, join requests (newest first), further news, the new month's card, and last, once a sync went
   through, for a player who never claimed land (a run without a loop does not
   count; a deleted run is as if never run) and holds none, a first card,
   "Claim your first land" ("Run a closed loop or import one. The land inside
@@ -312,9 +319,8 @@ with its own leaderboard.
   that spins while syncing; it has words only when there is something
   to say: red with a warning while it fails ("Sync failed", or the runs
   waiting), an hourglass with the count while runs wait ("2 runs waiting"), "Loading the map…" on a new
-  phone's first sync. "X took land from you" is tappable and moves the map to the land
-  lost. The next aging step of my land, where the new month's card or the
-  recap tells it, is tappable the same way: the map frames that land and
+  phone's first sync. The next aging step of my land, where the new month's card or the
+  recap tells it, is tappable: the map frames that land and
   outlines it for a few seconds, and a toast says the step ("115 ha → 75 % on
   Jan 7"). You show as "You" in your color everywhere (strip, leaderboard,
   badges, land story). Badges do not overlap: your own
@@ -333,7 +339,8 @@ with its own leaderboard.
   the land's story) or their row in the leaderboard (mine too) for the player
   view: their land now (shared land included) stays bright while other land
   dims, the camera frames it, and a card shows their badge, name, rank,
-  points and land, and, without a heading, their runs that claimed land (newest first, deleted
+  points and land, a bell that follows them (rule 45; not on my own), and,
+  without a heading, their runs that claimed land (newest first, deleted
   ones left out; a run without a loop is not known): when, the land claimed,
   from whom ("from you") and shared with whom, and "closed by hand" for the
   land a run's loop closed by hand added (its own row, with its own time and
@@ -735,16 +742,17 @@ The rules are the same; what differs:
 - Notifications come as Web Push from the server (on the iPhone only in the
   web app added to the home screen, iOS 16.4 or later), the same ones the
   phone posts: land taken (the totals add up until the map is opened),
-  shared land, "says you ran together" and accepted, a landmark proposal
+  shared land, "says you ran together" and accepted, a run of a player I
+  follow (rule 45), a landmark proposal
   that needs my vote and one of mine rejected, the season being final (a tap opens its recap), a run the server fetched
   from Garmin or Polar (imported, with the open loop or what it changed as
   on the phone, or skipped), and for a feedback admin the reports of others (rule 16). The server works them out as
   the phone's sync does: nothing from before turning them on, each once, and
   land taken, proposals and fetched runs not to a device that has the map
-  open (the other devices still get them); a rejection goes to every device,
-  since nothing on the map says it. The open map says land
-  taken itself, as the phone's does: once per device, all of it since that
-  device last showed the map (none of what came before joining). They are
+  open (the other devices still get them); a rejection and a followed player's run go to every device,
+  since nothing on the map says them. The map says land taken itself, as the
+  phone's card does: all of it since the card was last put away on that
+  device (none of what came before joining). They are
   asked for once, never right after joining: a card when land of mine first
   shows on the map ("Notify me when my land is taken?", Turn on, Not now),
   and in the settings (one switch, "Notifications on this device"); a tap opens what
@@ -948,6 +956,18 @@ is the oldest one the server serves (rule 17).
     them, also those from before there were awards. The server works them
     out; the phone and the web app show the same.
 
+## Following players
+
+45. Any player can follow any other: a bell on that player's card, off until
+    tapped, tells me when a run of theirs claims land ("Lena ran", "Claimed
+    12.00 ha"; a tap opens the run). A run without a loop is not told, as nobody but its
+    runner knows of it; closing its loop by hand tells it then. Each run is
+    told once, nothing from before following, no run that ended more
+    than 24 hours ago (an old import), and none I am told about anyway, because it took land from
+    me or is shared with me. It comes after the run is synced, never while
+    somebody is out running. Whom I follow is kept on the server for all my
+    devices; nobody is told who follows them.
+
 ## Polar on the server
 
 34. Players with a Polar watch or a Polar app can connect their Polar
@@ -1027,7 +1047,10 @@ is the oldest one the server serves (rule 17).
   rejection of a proposal of mine posts "Westertoren was rejected" ("2
   players voted no.") once per proposal, on that channel, a tap opening the
   Landmarks screen, not on the first sync, and also while the app is on
-  screen, since nothing on the map says it. A feedback admin's sync asks
+  screen, since nothing on the map says it. For the same reason one that
+  brings a run of a followed player (rule 45) posts it on its own channel
+  ("Followed players") on screen too; turning a bell on asks Android for
+  notifications when they are not allowed. A feedback admin's sync asks
   for the reports of others each time (everyone else's every 10 minutes,
   to learn that they became one) and posts them as rule 16 says, also
   while the app is on screen. No Play services, no

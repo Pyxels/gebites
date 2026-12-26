@@ -97,7 +97,8 @@ class OtherRunController(
                         it.copy(mine = serverRunRow(id, runs.value, data, claims, owners, now, busy))
                     }
                 }
-            if (run == null) nav.forgetRunDetail(RunTarget.Other(id))
+            // Only by the log as it is now: opened from a notification at start-up, this may still see it empty
+            if (run == null && claims === claimLog.value) nav.forgetRunDetail(RunTarget.Other(id))
             run
         }.distinctUntilChanged()
             .flowOn(Dispatchers.Default)

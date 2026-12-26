@@ -31,6 +31,7 @@ import de.gebites.core.api.RunRefusals
 import de.gebites.core.api.RunTrackDto
 import de.gebites.core.api.toUpload
 import de.gebites.core.notify.FeedbackNotices
+import de.gebites.core.notify.FollowNotices
 import de.gebites.core.notify.JoinNotices
 import de.gebites.core.notify.LandmarkNotices
 import de.gebites.core.notify.SharedNotices
@@ -54,6 +55,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.IOException
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 
 /** Where the sync with the server stands. */
 sealed interface SyncStatus {
@@ -457,6 +459,8 @@ class SyncEngine(
                 pullPlayers(api, me, now)
             }
             forgetDeletedElsewhere(me.playerId)
+            // Before notifyTaken, whose mark is the first baseline of this one
+            notifyFollowed(api, me.playerId, playersAtMs == now)
             notifyTaken(me.playerId)
             notifyJoins(me.playerId)
             notifyLandmarks(me.playerId)
@@ -720,6 +724,58 @@ class SyncEngine(
         pulledFor = unknownPlayers()
     }
 
+    /**
+     * The players this player follows (rule 45): asked for with the players, and before telling of new claims, so a
+     * bell turned on another device holds here for the next run. An older server has none (404); any other failure
+     * keeps the last ones and never fails the sync: false then.
+     */
+    private fun pullFollows(api: GebitesApi): Boolean {
+        val changes = followChanges.get()
+        val follows =
+            try {
+                api.follows().since()
+            } catch (e: ApiError) {
+                if (e !is ApiError.Http || e.status != NOT_FOUND) {
+                    warn("Followed players not fetched", e)
+                    return false
+                }
+                null
+            }
+        syncStore.update { if (followChanges.get() == changes) it.copy(follows = follows) else it }
+        return true
+    }
+
+    /**
+     * Notifies the runs of followed players that claimed land since [SyncData.followNotifiedSeq] ([FollowNotices]),
+     * also while the app is on screen: nothing on the map says it. Whom this player follows is asked for first
+     * ([refresh] asks also without new claims); while that fails, the claims wait for the next sync. As in
+     * [notifyTaken] the mark is written before anything shows, and the first sync tells nothing.
+     */
+    private fun notifyFollowed(
+        api: GebitesApi,
+        meId: String,
+        refresh: Boolean,
+    ) {
+        val data = syncStore.state.value
+        val last = data.followNotifiedSeq ?: data.lastNotifiedSeq
+        val seq = claimLog.lastSeq
+        val news = last == null || seq > last
+        if (!news && !refresh) return
+        val asked = pullFollows(api)
+        if (!news) return
+        if (last == null || !asked) {
+            syncStore.update { it.copy(followNotifiedSeq = last ?: seq) }
+            return
+        }
+        val follows =
+            syncStore.state.value.follows
+                .orEmpty()
+        val followed = FollowNotices.collect(claimLog.state.value, meId, follows, last, clock())
+        syncStore.update { it.copy(followNotifiedSeq = seq) }
+        val players = syncStore.state.value.players
+        followed.forEach { notifier.showFollowed(it, players) }
+    }
+
     /** The unknown players the last pull was for; only new unknown ones pull again before the regular time. */
     @Volatile
     private var pulledFor: Set<String> = emptySet()
@@ -849,6 +905,7 @@ class SyncEngine(
             it.copy(
                 notifiedRequestIds = it.notifiedRequestIds + fresh.map { n -> n.requestId },
                 lastNotifiedLinkSeq = lastLink,
+                newsLinkSeq = it.newsLinkSeq ?: data.lastNotifiedLinkSeq ?: lastLink,
             )
         }
         fresh.forEach { notifier.showJoinRequest(it, data.players) }
@@ -1028,6 +1085,12 @@ class SyncEngine(
 
     /** Join request [id] is no longer open: its notification goes. */
     fun forgetJoinRequest(id: String) = notifier.cancelJoinRequest(id)
+
+    /** The map's card about shared claim [claimSeq] was put away: its notification goes too. */
+    fun forgetShared(claimSeq: Long) = notifier.cancelShared(claimSeq)
+
+    /** The map's card about the join accepted with link event [eventSeq] was put away: its notification goes too. */
+    fun forgetJoined(eventSeq: Long) = notifier.cancelJoined(eventSeq)
 
     /** After a join call went through: links and requests, best effort (the next sync pulls them anyway). */
     private fun refreshAfterJoin(api: GebitesApi) {
@@ -1499,6 +1562,38 @@ class SyncEngine(
     }
 
     /**
+     * Follows player [playerId] (rule 45) or no longer ([follow]), on the server and then here, without waiting for a
+     * running sync (whose own answer is dropped when it may be older, see [followChanges]). False when there is no
+     * account or the server did not take it (nothing is queued); a 401 also sets [SyncStatus.Unauthorized].
+     */
+    suspend fun setFollow(
+        playerId: String,
+        follow: Boolean,
+    ): Boolean =
+        withContext(io) {
+            val resets = syncStore.resets
+            val me = identity.identity.value ?: return@withContext false
+            followChanges.incrementAndGet()
+            try {
+                val follows = apiFor(me.serverUrl, me.token).setFollow(playerId, follow).since()
+                followChanges.incrementAndGet()
+                // This player only: the answers of two bells may come out of order
+                val mine = follows.filterKeys { it == playerId }
+                syncStore.updateSince(resets) { it.copy(follows = it.follows.orEmpty() - playerId + mine) }
+                true
+            } catch (e: ApiError) {
+                if (e is ApiError.Http && e.status == UNAUTHORIZED) mutableStatus.value = SyncStatus.Unauthorized
+                false
+            } catch (_: IOException) {
+                // Taken, but not written here: the next pull brings it
+                true
+            }
+        }
+
+    /** Goes up before and after each change of a follow: a list asked for before that may miss it. */
+    private val followChanges = AtomicInteger()
+
+    /**
      * Tells the player about land other players took since [SyncData.lastNotifiedSeq], from the replayed log, and
      * about runs of others found to be shared with theirs.
      *
@@ -1510,12 +1605,13 @@ class SyncEngine(
      *   until the app is opened, and the notifier shows them.
      * - Shared land is notified whether or not the app is on screen: for the runner whose run came first, the
      *   notification is the one place to say "we didn't run together".
+     * - The map's news cards start where the notifications did (see [SyncData.newsTakenSeq]).
      */
     private fun notifyTaken(meId: String) {
         val last = syncStore.state.value.lastNotifiedSeq
         val seq = claimLog.lastSeq
         if (last == null) {
-            syncStore.update { it.copy(lastNotifiedSeq = seq) }
+            syncStore.update { it.copy(lastNotifiedSeq = seq, newsTakenSeq = seq, newsSharedSeq = seq) }
             return
         }
         if (seq <= last) return
@@ -1527,6 +1623,8 @@ class SyncEngine(
             it.copy(
                 lastNotifiedSeq = seq,
                 unseenTaken = if (open) emptyMap() else TakenNotices.merge(it.unseenTaken, taken),
+                newsTakenSeq = it.newsTakenSeq ?: last,
+                newsSharedSeq = it.newsSharedSeq ?: last,
             )
         }
         val players = syncStore.state.value.players

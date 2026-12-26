@@ -33,6 +33,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.yield
 import org.junit.Rule
 import org.junit.rules.TemporaryFolder
@@ -349,6 +350,44 @@ class SeasonRecapTest {
             assertTrue(west < east && south < north)
             assertTrue(focus.outline.holdMs > OUTLINE_HOLD_MS)
             assertEquals("aging-${focus.id}", focus.frame.key)
+            scope.cancel()
+        }
+
+    @Test
+    fun landTakenShowsFramedAndOutlinedHoweverLongAgo() =
+        runBlocking {
+            val scope = CoroutineScope(coroutineContext + Job())
+            val now = nov.finalAtMs + DAY
+            val state = state(claims + claimOf(3, playerId = "bob", acceptedAtMs = nov.startMs + 11 * DAY))
+            val hold = MutableStateFlow(true)
+            val score = buildScoreUi(state.timeline, now, owners.meId, owners::resolve, owners.ids)
+            val controller =
+                RecapController(
+                    scope,
+                    MutableStateFlow(score),
+                    MutableStateFlow(state),
+                    MutableStateFlow(owners),
+                    FakeRecaps(told),
+                    MutableStateFlow(null),
+                    MutableStateFlow(null),
+                    MutableStateFlow(null),
+                    markSeen = {},
+                    markNotified = {},
+                    dismissMonthStart = {},
+                    openRecap = {},
+                    openStandings = {},
+                    hold = hold,
+                )
+            // The recap of last month waits while something else opens
+            assertNull(withTimeoutOrNull(200) { controller.auto.first { it != null } })
+            hold.value = false
+            assertEquals(nov, controller.auto.first { it != null })
+            controller.showTaken(listOf(3L))
+            val focus = assertNotNull(controller.agingFocus.first { it != null })
+            // The test square: 200 m from 50.1, 8.6 on
+            assertEquals(8.6, focus.bounds[0], 1e-3)
+            assertEquals(50.1, focus.bounds[1], 1e-3)
+            assertTrue("coordinates" in focus.outline.json)
             scope.cancel()
         }
 

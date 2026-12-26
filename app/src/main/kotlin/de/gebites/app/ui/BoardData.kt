@@ -54,12 +54,6 @@ import java.util.concurrent.atomic.AtomicLong
 /** Land lost within this window shows as a dashed outline. */
 const val LOST_WINDOW_MS = 7 * 24 * 60 * 60_000L
 
-/** My land lost lately: GeoJSON for its dashed outline, and its [bounds] (west, south, east, north; null without). */
-data class LostLand(
-    val json: String = EMPTY_COLLECTION,
-    val bounds: List<Double>? = null,
-)
-
 /** The run the home map's camera frames, and whether the runs are [loaded]. */
 data class HomeRuns(
     val cameraRun: RunMeta?,
@@ -348,19 +342,15 @@ class BoardData(
      * My land lost lately (land my runs not uploaded yet cover again is not lost), recomputed on each change of the
      * log, my colour or those runs, and every hour.
      */
-    val lostLand: Flow<LostLand> =
+    val lostLand: Flow<String> =
         combine(claimLog, owners, pendingLand, hourTicks(clock)) { claims, owners, pending, now ->
-            val me = owners.meId ?: return@combine LostLand()
-            guarded("Land lost", LostLand()) {
+            val me = owners.meId ?: return@combine EMPTY_COLLECTION
+            guarded("Land lost", EMPTY_COLLECTION) {
                 val lost = claims.history.lostLand(me, now - LOST_WINDOW_MS, claims.territory, pending)
                 if (lost.isEmpty) {
-                    LostLand()
+                    EMPTY_COLLECTION
                 } else {
-                    val env = lost.envelopeInternal
-                    LostLand(
-                        lostFeatures(lostOutline(lost, claims.territory), owners.resolve(me).color).toJson(),
-                        listOf(env.minX, env.minY, env.maxX, env.maxY),
-                    )
+                    lostFeatures(lostOutline(lost, claims.territory), owners.resolve(me).color).toJson()
                 }
             }
         }.distinctUntilChanged()

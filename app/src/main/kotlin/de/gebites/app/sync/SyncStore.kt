@@ -93,6 +93,23 @@ data class SyncData(
      * fades to its lighter fill. Null: never yet, the map's first land only sets it.
      */
     val agingSeen: Long? = null,
+    /**
+     * The news cards on the map (land taken, land shared, a join accepted) tell of what came after these marks: claims
+     * for the first two, link events for the last. Putting a card away moves its mark. Null: no baseline yet, no card.
+     */
+    val newsTakenSeq: Long? = null,
+    val newsSharedSeq: Long? = null,
+    val newsLinkSeq: Long? = null,
+    /**
+     * The players this player follows (rule 45) and since when (server time), as the server last said; null: not known,
+     * or an older server.
+     */
+    val follows: Map<String, Long>? = null,
+    /**
+     * Claims up to this one were looked at for runs of followed players; apart from [lastNotifiedSeq] (which it starts
+     * from), as it waits while [follows] cannot be asked for.
+     */
+    val followNotifiedSeq: Long? = null,
 )
 
 /**

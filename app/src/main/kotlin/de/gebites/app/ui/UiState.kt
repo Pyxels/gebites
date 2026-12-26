@@ -47,6 +47,14 @@ sealed interface UiMessage {
         val takers: Int,
     ) : UiMessage
 
+    /** The bell of the player called [name] is on (null: not known): their runs that claim land are told. */
+    data class Following(
+        val name: String?,
+    ) : UiMessage
+
+    /** The server did not take a change of whom I follow (offline, say). */
+    data object FollowFailed : UiMessage
+
     /** "We didn't run together" went through: both runs count as run alone. */
     data object Disputed : UiMessage
 
@@ -275,6 +283,10 @@ data class UiState(
     val closeConfirm: RunCloseUi? = null,
     /** Incoming open join requests, oldest first. */
     val joinRequests: List<JoinRequestUi> = emptyList(),
+    /** What the notifications told, for the map's cards (see [mapNewsOf]). */
+    val news: List<MapNews> = emptyList(),
+    /** The players I follow (rule 45), null while not known or with an older server. */
+    val follows: Set<String>? = null,
     /** The request a notification opened: accept or decline it. */
     val joinPrompt: JoinRequestUi? = null,
     /** "Ran with someone?" is open. */
@@ -299,8 +311,6 @@ data class UiState(
     val propose: ProposeUi = ProposeUi(),
     /** My land lost in the last [LOST_WINDOW_MS], as GeoJSON for its dashed outline. */
     val lostJson: String = EMPTY_COLLECTION,
-    /** Their bounds (west, south, east, north), for "X took land from you"; null without. */
-    val lostBounds: List<Double>? = null,
     /** The map in history, null when it shows now. */
     val history: HistoryUi? = null,
     /** There is history to look at (the log has a claim). */

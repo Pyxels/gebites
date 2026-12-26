@@ -377,6 +377,13 @@
     <string name="shared_channel_description">Tells you when a run of others was run together with yours</string>
     <string name="shared_with">Shared with %1$s</string>
     <string name="shared_text">%1$s ha is yours together</string>
+    <string name="followed_channel_name">Followed players</string>
+    <string name="followed_channel_description">Tells you when a player you follow claims land</string>
+    <string name="followed_ran">%1$s ran</string>
+    <string name="followed_claimed">Claimed %1$s ha</string>
+    <string name="follow_player">Notify me when %1$s claims land</string>
+    <string name="following_message">You will hear when %1$s claims land</string>
+    <string name="follow_failed_message">That did not work. Try again when online.</string>
     <string name="dispute_action">We didn\'t run together</string>
     <string name="dispute_confirm_title">Didn\'t run together?</string>
     <string name="dispute_action_with">Not with %1$s</string>

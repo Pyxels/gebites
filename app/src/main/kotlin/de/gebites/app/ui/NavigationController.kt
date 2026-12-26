@@ -213,6 +213,16 @@ class NavigationController(
         hooks.leftMyRuns()
     }
 
+    /**
+     * The detail of run [runId] of a followed player from its notification: over everything, as
+     * [openLandmarksFromNotice], so Back returns to the map. Ignored before joining (First start).
+     */
+    fun openOtherRunFromNotice(runId: String) {
+        if (!joined()) return
+        closeRunToMap()
+        openRun(RunTarget.Other(runId))
+    }
+
     fun closeLandmarks() {
         mutableState.update { it.copy(landmarks = false) }
     }
