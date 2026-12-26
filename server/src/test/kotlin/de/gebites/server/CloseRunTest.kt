@@ -125,7 +125,10 @@ class CloseRunTest {
         assertEquals(91.0, result.lineM, 0.5)
         assertEquals(now, result.acceptedAtMs)
         val claim = result.claim
-        assertEquals(ClaimDto(1, ann.id, run.id, now, claim.coordinates, closing = true), claim)
+        assertEquals(
+            ClaimDto(1, ann.id, run.id, now, claim.coordinates, closing = true, runEndedAtMs = run.endedAtMs),
+            claim,
+        )
         // Exactly the land the phone works out with the same function
         val predicted = LoopClosing.addedLand(LoopClosing.of(points), Geo.EMPTY)
         assertEquals(GeoCodec.toCoords(predicted), claim.coordinates)

@@ -22,6 +22,9 @@ import de.gebites.core.api.DeviceDto
 import de.gebites.core.api.DeviceErrors
 import de.gebites.core.api.DeviceLimits
 import de.gebites.core.api.DisputeDto
+import de.gebites.core.api.FollowChange
+import de.gebites.core.api.FollowErrors
+import de.gebites.core.api.FollowsDto
 import de.gebites.core.api.FreshDto
 import de.gebites.core.api.FreshLandDto
 import de.gebites.core.api.GpxPreviewDto
@@ -562,6 +565,26 @@ class GameService(
         }
     }
 
+    /** The players [player] follows (rule 45). */
+    fun follows(player: PlayerRow): FollowsDto = withStore { FollowsDto(it.loadFollows(player.id)) }
+
+    /** [player] follows another player, or no longer (rule 45); the answer is everyone they follow then. */
+    fun setFollow(
+        player: PlayerRow,
+        change: FollowChange,
+    ): FollowsDto =
+        lock.withLock {
+            ensureOpen()
+            if (change.playerId == player.id) throw ApiException(400, FollowErrors.OWN_PLAYER, "That is you")
+            if (change.playerId !in players) throw ApiException(404, FollowErrors.NO_PLAYER, "No such player")
+            if (change.follow) {
+                store.insertFollow(player.id, change.playerId, clock())
+            } else {
+                store.deleteFollow(player.id, change.playerId)
+            }
+            FollowsDto(store.loadFollows(player.id))
+        }
+
     /** How many players use each palette colour, by palette index. */
     fun colorUsage(): ColorUsageDto =
         lock.withLock {
@@ -807,7 +830,17 @@ class GameService(
                 if (seq == null || coords == null) {
                     UploadResult(req.id, loopCount, acceptedAtMs = now)
                 } else {
-                    val dto = ClaimDto(seq, player.id, req.id, now, coords, joint?.root, joint?.kind)
+                    val dto =
+                        ClaimDto(
+                            seq,
+                            player.id,
+                            req.id,
+                            now,
+                            coords,
+                            joint?.root,
+                            joint?.kind,
+                            runEndedAtMs = req.endedAtMs,
+                        )
                     val effect =
                         try {
                             (world.apply(dto) ?: error("new claim $seq is retracted")).also {
@@ -1032,7 +1065,7 @@ class GameService(
             val geometry = checkNotNull(coords) { "run $runId lost its closing claim" }
             val now = clock()
             val seq = store.insertClosingClaim(runId, player.id, now, encode(geometry))
-            val dto = ClaimDto(seq, player.id, runId, now, geometry, closing = true)
+            val dto = ClaimDto(seq, player.id, runId, now, geometry, closing = true, runEndedAtMs = run.endedAtMs)
             try {
                 checkNotNull(world.apply(dto)) { "new closing claim $seq is retracted" }
                 claims += dto
@@ -2892,6 +2925,7 @@ internal fun claimDto(row: ClaimRow): ClaimDto {
         row.jointKind,
         row.retracted,
         row.closing,
+        row.runEndedAtMs,
     )
 }
 

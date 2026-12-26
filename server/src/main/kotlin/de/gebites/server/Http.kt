@@ -13,6 +13,8 @@ import de.gebites.core.api.ErrorDto
 import de.gebites.core.api.FeedbackNoticesDto
 import de.gebites.core.api.FeedbackResult
 import de.gebites.core.api.FeedbackUpload
+import de.gebites.core.api.FollowChange
+import de.gebites.core.api.FollowsDto
 import de.gebites.core.api.FreshDto
 import de.gebites.core.api.GarminErrors
 import de.gebites.core.api.GarminIntervalRequest
@@ -171,6 +173,20 @@ fun Application.module(
                     val player = call.requirePlayer(service)
                     val req = call.decode(ColorChange.serializer(), ApiLimits.MAX_SMALL_BYTES)
                     blocking { service.changeColor(player, req.colorIndex) }
+                }
+            }
+            // The players I am told about when they claim land (rule 45)
+            get("/me/follows") {
+                call.api(FollowsDto.serializer()) {
+                    val player = call.requirePlayer(service)
+                    blocking { service.follows(player) }
+                }
+            }
+            post("/me/follows") {
+                call.api(FollowsDto.serializer()) {
+                    val player = call.requirePlayer(service)
+                    val req = call.decode(FollowChange.serializer(), ApiLimits.MAX_SMALL_BYTES)
+                    blocking { service.setFollow(player, req) }
                 }
             }
             post("/runs") {

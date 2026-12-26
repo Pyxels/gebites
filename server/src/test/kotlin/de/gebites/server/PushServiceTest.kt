@@ -4,6 +4,7 @@ import de.gebites.core.GebitesJson
 import de.gebites.core.RecordedRun
 import de.gebites.core.TrackPoint
 import de.gebites.core.api.FeedbackKind
+import de.gebites.core.api.FollowChange
 import de.gebites.core.api.LandmarkProposal
 import de.gebites.core.api.PairRequest
 import de.gebites.core.api.PushMessageDto
@@ -12,6 +13,7 @@ import de.gebites.core.api.PushScreens
 import de.gebites.core.api.PushSubscriptionDto
 import de.gebites.core.api.PushUnsubscribeDto
 import de.gebites.core.api.RegisterRequest
+import de.gebites.core.api.RunUpload
 import de.gebites.core.geo.LocalProjection
 import de.gebites.core.imports.FetchOutcomes
 import de.gebites.core.imports.Imports
@@ -191,6 +193,50 @@ class PushServiceTest {
         game.upload(bob.player, upload(square(100.0)))
         push.runPass()
         assertEquals(before.title, messages().single().title)
+    }
+
+    @Test
+    fun aFollowedPlayersRunIsPushedOnceWhenItClaimsLandAlsoOnScreen() {
+        val game = game()
+        val push = push(game)
+        val ann = game.caller("Ann", 0)
+        val bob = game.caller("Bob", 1)
+        val cleo = game.caller("Cleo", 2)
+        game.setFollow(ann.player, FollowChange(bob.player.id, true))
+        push.subscribe(ann)
+        push.subscribe(bob)
+        push.runPass()
+
+        // Run so that it ended [agoMs] ago
+        fun ended(
+            dx: Double,
+            agoMs: Long = 0,
+        ): RunUpload {
+            val points = square(dx)
+            val shift = now - agoMs - points.last().tMs
+            return upload(points.map { it.copy(tMs = it.tMs + shift) })
+        }
+        val run = ended(0.0)
+        game.upload(bob.player, run)
+        // Nobody follows Cleo
+        game.upload(cleo.player, ended(2_000.0))
+        push.mapViewed(ann)
+        push.runPass()
+        val told = messages().single()
+        assertEquals("Bob ran", told.title)
+        assertTrue(told.body.startsWith("Claimed ") && told.body.endsWith(" ha"), told.body)
+        assertEquals(PushOpenDto(PushScreens.RUN, runId = run.id), told.open)
+        push.runPass()
+        assertEquals(emptyList(), messages())
+        // An old import is no news
+        game.upload(bob.player, ended(4_000.0, agoMs = 2 * 86_400_000L))
+        push.runPass()
+        assertEquals(emptyList(), messages())
+        // No longer followed
+        game.setFollow(ann.player, FollowChange(bob.player.id, false))
+        game.upload(bob.player, ended(6_000.0))
+        push.runPass()
+        assertEquals(emptyList(), messages())
     }
 
     @Test

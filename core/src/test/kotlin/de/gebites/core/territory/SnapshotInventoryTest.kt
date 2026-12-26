@@ -159,6 +159,8 @@ class SnapshotInventoryTest {
                     "jointKind" to How.DIGESTED,
                     "retracted" to How.DIGESTED,
                     "closing" to How.DIGESTED,
+                    // Only for telling followers (rule 45)
+                    "runEndedAtMs" to How.NOT_READ,
                 ),
             // Digested as replay settles them (LinkEvents): the seq orders them, the rest says what a claim becomes
             LinkEventDto::class.java to

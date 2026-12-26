@@ -15,6 +15,8 @@ import de.gebites.core.imports.FetchOutcomes
 import de.gebites.core.imports.Imports
 import de.gebites.core.notify.AcceptedNotice
 import de.gebites.core.notify.FeedbackNotices
+import de.gebites.core.notify.FollowNotice
+import de.gebites.core.notify.FollowNotices
 import de.gebites.core.notify.ImportNotices
 import de.gebites.core.notify.JoinNotice
 import de.gebites.core.notify.JoinNotices
@@ -149,7 +151,8 @@ data class PushState(
 /**
  * Web Push to the web app (see `PushDto`): the server tells subscribed web apps what the Android app's background sync
  * notifies, in the same words, worked out with the same core rules (`core.notify`) from the server's state: land
- * taken (one push per taker, the totals adding up until the map is on screen again), runs shared, join requests and
+ * taken (one push per taker, the totals adding up until the map is on screen again), runs shared, runs of followed
+ * players that claimed land, join requests and
  * accepted joins, landmark proposals that need the player's vote and the player's own rejected ones, the season's
  * final standings, the runs the server's Garmin and Polar checks imported or skipped by themselves, and to a feedback
  * admin ([PlayerRow.feedbackAdmin]) the reports of others in [feedback].
@@ -406,6 +409,7 @@ class PushService(
         val now = clock()
         val requests = game.joinRequests(player)
         val landmarks = game.landmarks(me)
+        val follows = game.follows(player).since()
         val out = ArrayList<Outgoing>()
         val toAll = { m: PushMessageDto -> out += Outgoing(m, offScreenOnly = false) }
         val offScreen = { m: PushMessageDto -> out += Outgoing(m, offScreenOnly = true) }
@@ -417,12 +421,15 @@ class PushService(
             if (seq > st.lastSeq) {
                 val taken = TakenNotices.collect(state.effects.values, me, st.lastSeq)
                 val shared = SharedNotices.collect(state, me, st.lastSeq, now)
+                val followed = FollowNotices.collect(state, me, follows, st.lastSeq, now)
                 st =
                     st.copy(
                         lastSeq = seq,
                         unseenTaken = if (allOnScreen) emptyMap() else TakenNotices.merge(st.unseenTaken, taken),
                     )
                 shared.forEach { toAll(sharedMessage(it, state, me, names)) }
+                // Runs of followed players: to every device, nothing on the map says it
+                followed.forEach { toAll(followMessage(it, names)) }
                 if (!allOnScreen) taken.keys.forEach { offScreen(takenMessage(it, st.unseenTaken.getValue(it), names)) }
             }
             // Join requests and accepted joins (SyncEngine.notifyJoins)
@@ -652,6 +659,17 @@ class PushService(
             open = runOrMap(mine?.let { state.claimsBySeq[it]?.runId }),
         )
     }
+
+    /** "Lena ran" with the land it claimed (rule 45); a tap opens the run. */
+    private fun followMessage(
+        notice: FollowNotice,
+        names: Map<String, String>,
+    ) = PushMessageDto(
+        title = "${namesOf(listOf(notice.playerId), names)} ran",
+        body = "Claimed ${formatHa(notice.m2)} ha",
+        tag = "follow-${notice.runId}",
+        open = PushOpenDto(PushScreens.RUN, runId = notice.runId),
+    )
 
     private fun joinMessage(
         notice: JoinNotice,

@@ -2,6 +2,7 @@ package de.gebites.server
 
 import de.gebites.core.GebitesJson
 import de.gebites.core.TrackPoint
+import de.gebites.core.api.FollowedDto
 import de.gebites.core.api.LandmarkDto
 import de.gebites.core.api.LandmarkPhotoDto
 import de.gebites.core.api.LandmarkVoteDto
@@ -53,6 +54,7 @@ class StoreTest {
             dropGarmin(store)
             dropDevices(store)
             dropFeedbackAdmins(store)
+            dropFollows(store)
             dropLandmarkPhotos(store)
             store.execute("PRAGMA user_version = 6")
         }
@@ -112,7 +114,7 @@ class StoreTest {
             assertEquals(run("r1"), store.findRun("r1"))
             assertEquals(RunRef("p1", 1, 3), store.findRunRef("r1"))
             assertNull(store.findRunRef("nope"))
-            assertEquals(listOf(ClaimRow(1, "p1", "r1", 5, "[]")), store.loadClaims())
+            assertEquals(listOf(ClaimRow(1, "p1", "r1", 5, "[]", runEndedAtMs = 2)), store.loadClaims())
             assertEquals(2L, store.insertRun(run("r3"), ClaimInsert(6, "[]")))
         }
     }
@@ -152,7 +154,7 @@ class StoreTest {
             assertEquals(listOf(player), store.loadPlayers())
             assertEquals(listOf(token("hash")).withoutIds(), store.loadTokens().withoutIds())
             assertEquals(run("r1"), store.findRun("r1"))
-            assertEquals(listOf(ClaimRow(1, "p1", "r1", 5, "[]")), store.loadClaims())
+            assertEquals(listOf(ClaimRow(1, "p1", "r1", 5, "[]", runEndedAtMs = 2)), store.loadClaims())
             assertEquals(2L, store.insertRun(run("r2").copy(segmentStarts = listOf(1)), ClaimInsert(6, "[]")))
         }
         Store.open(path).use { assertEquals(listOf(1), it.findRun("r2")?.segmentStarts) }
@@ -240,7 +242,7 @@ class StoreTest {
                 store.loadTokens().withoutIds(),
             )
             assertEquals(run("r1").copy(segmentStarts = listOf(4)), store.findRun("r1"))
-            assertEquals(listOf(ClaimRow(1, "p1", "r1", 5, "[]")), store.loadClaims())
+            assertEquals(listOf(ClaimRow(1, "p1", "r1", 5, "[]", runEndedAtMs = 2)), store.loadClaims())
             assertEquals("0", store.scalar("SELECT count(*) FROM pragma_foreign_key_check"))
             assertEquals("0", store.scalar("SELECT count(*) FROM sqlite_master WHERE name = 'players_new'"))
             // The same colour now fits; name key and registration hash stay unique
@@ -270,7 +272,10 @@ class StoreTest {
         }
         Store.open(path).use { store ->
             assertEquals(
-                listOf(ClaimRow(1, "p1", "r1", 5, "[]"), ClaimRow(2, "p2", "r2", 6, "[]", 1, "together")),
+                listOf(
+                    ClaimRow(1, "p1", "r1", 5, "[]", runEndedAtMs = 2),
+                    ClaimRow(2, "p2", "r2", 6, "[]", 1, "together", runEndedAtMs = 2),
+                ),
                 store.loadClaims(),
             )
         }
@@ -319,7 +324,7 @@ class StoreTest {
         }
         Store.open(path).use { store ->
             assertEquals("${Store.SCHEMA_VERSION}", store.scalar("PRAGMA user_version"))
-            assertEquals(listOf(ClaimRow(1, "p1", "r1", 5, "[]")), store.loadClaims())
+            assertEquals(listOf(ClaimRow(1, "p1", "r1", 5, "[]", runEndedAtMs = 2)), store.loadClaims())
             assertEquals(emptyList(), store.loadLinkEvents())
             assertEquals(2L, store.insertRun(run("r2"), ClaimInsert(6, "[]", 1, "together")))
             assertEquals(1L, store.insertLinkEvent("void", 2, null, "p1", 7))
@@ -373,6 +378,7 @@ class StoreTest {
             dropGarmin(store)
             dropDevices(store)
             dropFeedbackAdmins(store)
+            dropFollows(store)
             dropLandmarkPhotos(store)
             store.execute("PRAGMA user_version = 4")
         }
@@ -383,6 +389,31 @@ class StoreTest {
             store.insertJoinRequest(JoinRequestRow("q1", "p1", 1, "p1", 1, 10, "open"))
             assertEquals("1", store.scalar("SELECT count(*) FROM join_requests"))
         }
+    }
+
+    /** Back before version 18: nobody follows anybody. */
+    private fun dropFollows(store: Store) = store.execute("DROP TABLE follows")
+
+    @Test
+    fun version17IsMigrated() {
+        Store.open(path).use { store ->
+            store.insertPlayer(player, token("hash"))
+            store.insertPlayer(player.copy(id = "p2", name = "Bob"), token("hash2"))
+            dropFollows(store)
+            store.execute("PRAGMA user_version = 17")
+        }
+        Store.open(path).use { store ->
+            assertEquals("${Store.SCHEMA_VERSION}", store.scalar("PRAGMA user_version"))
+            assertEquals(emptyList(), store.loadFollows("p1"))
+            store.insertFollow("p1", "p2", 5)
+            // Already: kept as it is
+            store.insertFollow("p1", "p2", 6)
+            assertEquals(listOf(FollowedDto("p2", 5)), store.loadFollows("p1"))
+            assertEquals(emptyList(), store.loadFollows("p2"))
+            store.deleteFollow("p1", "p2")
+            assertEquals(emptyList(), store.loadFollows("p1"))
+        }
+        assertTrue(Store.migrationCopy(path, 17).isFile)
     }
 
     /** Back before version 16: no landmark photos. */
@@ -410,6 +441,7 @@ class StoreTest {
             }
             store.markDeleted("gone")
             store.execute("UPDATE runs SET segment_starts = '[' WHERE id = 'starts'")
+            dropFollows(store)
             store.execute("PRAGMA user_version = 16")
         }
         Store.open(path).use { store ->
@@ -432,6 +464,7 @@ class StoreTest {
                 "INSERT INTO landmarks(id, name, icon, lon, lat, proposed_by, proposed_at, approved_at) " +
                     "VALUES ('l1', 'Mill', 'windmill', 13.4, 52.5, 'p1', 10, 20)",
             )
+            dropFollows(store)
             dropLandmarkPhotos(store)
             store.execute("PRAGMA user_version = 15")
         }
@@ -455,6 +488,7 @@ class StoreTest {
         Store.open(path).use { store ->
             store.insertPlayer(player, token("hash"))
             dropFeedbackAdmins(store)
+            dropFollows(store)
             dropLandmarkPhotos(store)
             store.execute("PRAGMA user_version = 14")
         }
@@ -496,6 +530,7 @@ class StoreTest {
                     "VALUES ('l1', 'Mill', 'windmill', 13.4, 52.5, 'p1', 10)",
             )
             dropFeedbackAdmins(store)
+            dropFollows(store)
             dropLandmarkPhotos(store)
             store.execute("PRAGMA user_version = 13")
         }
@@ -534,6 +569,7 @@ class StoreTest {
             dropPush(store)
             dropRejections(store)
             dropFeedbackAdmins(store)
+            dropFollows(store)
             dropLandmarkPhotos(store)
             store.execute("PRAGMA user_version = 12")
         }
@@ -618,6 +654,7 @@ class StoreTest {
             dropRejections(store)
             dropPolar(store)
             dropFeedbackAdmins(store)
+            dropFollows(store)
             dropLandmarkPhotos(store)
             store.execute("PRAGMA user_version = 11")
         }
@@ -641,6 +678,7 @@ class StoreTest {
             dropRejections(store)
             dropPolar(store)
             dropFeedbackAdmins(store)
+            dropFollows(store)
             dropLandmarkPhotos(store)
             store.execute("PRAGMA user_version = 11")
         }
@@ -710,6 +748,7 @@ class StoreTest {
             dropPolar(store)
             dropGarmin(store)
             dropFeedbackAdmins(store)
+            dropFollows(store)
             dropLandmarkPhotos(store)
             store.execute("PRAGMA user_version = 10")
         }
@@ -771,6 +810,7 @@ class StoreTest {
             dropGarmin(store)
             dropDevices(store)
             dropFeedbackAdmins(store)
+            dropFollows(store)
             dropLandmarkPhotos(store)
             store.execute("PRAGMA user_version = 9")
         }
@@ -853,6 +893,7 @@ class StoreTest {
             dropGarmin(store)
             dropDevices(store)
             dropFeedbackAdmins(store)
+            dropFollows(store)
             dropLandmarkPhotos(store)
             store.execute("PRAGMA user_version = 7")
         }
@@ -897,13 +938,17 @@ class StoreTest {
             dropGarmin(store)
             dropDevices(store)
             dropFeedbackAdmins(store)
+            dropFollows(store)
             dropLandmarkPhotos(store)
             store.execute("PRAGMA user_version = 8")
         }
         Store.open(path).use { store ->
             assertEquals("${Store.SCHEMA_VERSION}", store.scalar("PRAGMA user_version"))
             assertEquals(
-                listOf(ClaimRow(1, "p1", "r1", 5, "[]"), ClaimRow(2, "p2", "r2", 6, "[]", 1, "together")),
+                listOf(
+                    ClaimRow(1, "p1", "r1", 5, "[]", runEndedAtMs = 2),
+                    ClaimRow(2, "p2", "r2", 6, "[]", 1, "together", runEndedAtMs = 2),
+                ),
                 store.loadClaims(),
             )
             assertEquals(listOf(LinkEventDto(1, "void", 2, null, "p2", 7)), store.loadLinkEvents())
@@ -922,7 +967,10 @@ class StoreTest {
                     "INSERT INTO claims(player_id, run_id, accepted_at, geometry_json) VALUES ('p1', 'r1', 11, '[]')",
                 )
             }
-            assertEquals(ClaimRow(12, "p1", "r1", 10, "[]", closing = true), store.loadClaims().last())
+            assertEquals(
+                ClaimRow(12, "p1", "r1", 10, "[]", closing = true, runEndedAtMs = 2),
+                store.loadClaims().last(),
+            )
             assertEquals(listOf("r1" to listOf(1L, 12L), "r3" to listOf(11L)), store.liveRunsOf("p1"))
             assertEquals(listOf(2L, 3L), store.deleteRun("r1", listOf(1, 12), "p1", 12))
             assertEquals(listOf("r3" to listOf(11L)), store.liveRunsOf("p1"))
@@ -1010,6 +1058,7 @@ class StoreTest {
             dropGarmin(store)
             dropDevices(store)
             dropFeedbackAdmins(store)
+            dropFollows(store)
             dropLandmarkPhotos(store)
             store.execute("PRAGMA user_version = 5")
         }

@@ -30,6 +30,8 @@ data class ClaimDto(
      * app takes it as an ordinary claim of its player.
      */
     val closing: Boolean = false,
+    /** When the run ended, so its followers are not told of an old import (rule 45); null from an older server. */
+    val runEndedAtMs: Long? = null,
 )
 
 /** How a joint claim was matched. */

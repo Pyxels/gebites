@@ -2,6 +2,7 @@ package de.gebites.server
 
 import de.gebites.core.GebitesJson
 import de.gebites.core.api.ErrorDto
+import de.gebites.core.api.FollowsDto
 import de.gebites.core.api.PushKeyDto
 import de.gebites.core.api.RegisterRequest
 import de.gebites.core.push.WebPush
@@ -102,6 +103,32 @@ class PushHttpTest {
         assertEquals(204, call(port, "/push/subscription", "DELETE", ann.token, unsubscribe).first)
         assertEquals(204, call(port, "/push/subscription", "DELETE", ann.token, unsubscribe).first)
         assertEquals(emptyList(), service.withStore { it.loadPushSubscriptions() })
+    }
+
+    @Test
+    fun followingIsKeptPerPlayer() {
+        val ann = service.register(RegisterRequest("Ann", 0, "code"))
+        val bob = service.register(RegisterRequest("Bob", 1, "code"))
+        val port = start(null)
+
+        fun follow(
+            id: String,
+            on: Boolean,
+        ) = call(port, "/me/follows", "POST", ann.token, "{\"playerId\":\"$id\",\"follow\":$on}")
+
+        fun ids(answer: Pair<Int, String>): List<String> {
+            assertEquals(200, answer.first)
+            return GebitesJson.decodeFromString(FollowsDto.serializer(), answer.second).players.map { it.playerId }
+        }
+        assertEquals(401, call(port, "/me/follows").first)
+        assertEquals(emptyList(), ids(call(port, "/me/follows", token = ann.token)))
+        assertEquals(listOf(bob.player.id), ids(follow(bob.player.id, true)))
+        assertEquals(listOf(bob.player.id), ids(follow(bob.player.id, true)))
+        assertEquals(listOf(bob.player.id), ids(call(port, "/me/follows", token = ann.token)))
+        assertEquals(emptyList(), ids(call(port, "/me/follows", token = bob.token)))
+        assertEquals(400 to "own_player", code(follow(ann.player.id, true)))
+        assertEquals(404 to "no_player", code(follow("nobody", true)))
+        assertEquals(emptyList(), ids(follow(bob.player.id, false)))
     }
 
     @Test

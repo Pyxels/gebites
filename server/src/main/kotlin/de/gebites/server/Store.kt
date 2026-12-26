@@ -3,6 +3,7 @@ package de.gebites.server
 import de.gebites.core.GebitesJson
 import de.gebites.core.TrackPoint
 import de.gebites.core.api.DeviceLimits
+import de.gebites.core.api.FollowedDto
 import de.gebites.core.api.LandmarkDto
 import de.gebites.core.api.LandmarkPhotoDto
 import de.gebites.core.api.LandmarkVoteDto
@@ -95,6 +96,8 @@ data class ClaimRow(
     val retracted: Boolean = false,
     /** It closes the loop of its run by hand (rule 21), besides the run's own claim; as in `ClaimDto`. */
     val closing: Boolean = false,
+    /** When its run ended; as in `ClaimDto`. */
+    val runEndedAtMs: Long? = null,
 )
 
 /** How long a landmark picture's upload is noted: the daily limit looks back a day. */
@@ -384,7 +387,7 @@ class Store private constructor(
     fun loadClaims(): List<ClaimRow> =
         query(
             "SELECT c.seq, c.player_id, c.run_id, c.accepted_at, c.geometry_json, c.joint_with, c.joint_kind, " +
-                "r.deleted_at IS NOT NULL, c.closing FROM claims c JOIN runs r ON r.id = c.run_id ORDER BY c.seq",
+                "r.deleted_at IS NOT NULL, c.closing, r.ended_at FROM claims c JOIN runs r ON r.id = c.run_id ORDER BY c.seq",
         ) {
             ClaimRow(
                 it.getLong(1),
@@ -396,6 +399,7 @@ class Store private constructor(
                 it.getString(7),
                 it.getInt(8) != 0,
                 it.getInt(9) != 0,
+                it.getLong(10),
             )
         }
 
@@ -1271,6 +1275,43 @@ class Store private constructor(
         }
     }
 
+    /** The players [followerId] follows (rule 45), the one followed longest first. */
+    fun loadFollows(followerId: String): List<FollowedDto> =
+        connection
+            .prepareStatement("SELECT player_id, at FROM follows WHERE follower_id = ? ORDER BY at, player_id")
+            .use { st ->
+                st.setString(1, followerId)
+                st.executeQuery().use { rs ->
+                    buildList { while (rs.next()) add(FollowedDto(rs.getString(1), rs.getLong(2))) }
+                }
+            }
+
+    /** [followerId] follows [playerId] from [atMs] on; kept since when it is when they do already. */
+    fun insertFollow(
+        followerId: String,
+        playerId: String,
+        atMs: Long,
+    ) {
+        connection.prepareStatement("INSERT OR IGNORE INTO follows(follower_id, player_id, at) VALUES (?, ?, ?)").use {
+            it.setString(1, followerId)
+            it.setString(2, playerId)
+            it.setLong(3, atMs)
+            it.executeUpdate()
+        }
+    }
+
+    /** [followerId] no longer follows [playerId]. */
+    fun deleteFollow(
+        followerId: String,
+        playerId: String,
+    ) {
+        connection.prepareStatement("DELETE FROM follows WHERE follower_id = ? AND player_id = ?").use {
+            it.setString(1, followerId)
+            it.setString(2, playerId)
+            it.executeUpdate()
+        }
+    }
+
     /** The server's key pair named [name] (the VAPID keys), null before it was made. */
     fun serverKey(name: String): ServerKeyRow? =
         connection
@@ -1446,7 +1487,7 @@ class Store private constructor(
     }
 
     companion object {
-        const val SCHEMA_VERSION = 17
+        const val SCHEMA_VERSION = 18
 
         private val log = LoggerFactory.getLogger(Store::class.java)
 
@@ -1640,6 +1681,14 @@ class Store private constructor(
                 """.trimIndent(),
             )
 
+        /** Who is told when whom claims land (rule 45): `follower_id` follows `player_id` since `at`. */
+        private val FOLLOWS =
+            """
+            CREATE TABLE follows(follower_id TEXT NOT NULL REFERENCES players(id),
+              player_id TEXT NOT NULL REFERENCES players(id), at INTEGER NOT NULL,
+              PRIMARY KEY(follower_id, player_id))
+            """.trimIndent()
+
         /** The version whose stored loop counts are still all loops of a run, small ones too. */
         private const val LOOPS_RECOUNTED_FROM = 16
 
@@ -1718,6 +1767,8 @@ class Store private constructor(
                 15 to LANDMARK_PHOTOS,
                 // Small loops no longer count: the stored counts are worked out again ([recountLoops])
                 LOOPS_RECOUNTED_FROM to emptyList(),
+                // Following players: told when they claim land
+                17 to listOf(FOLLOWS),
             )
 
         private val SCHEMA =
@@ -1742,7 +1793,7 @@ class Store private constructor(
                 LINK_EVENTS,
                 HANDOVERS,
             ) + JOIN_REQUESTS + LANDMARKS + LANDMARKS_REJECTED + DEVICES + GARMIN + POLAR + PUSH +
-                FEEDBACK_ADMIN + LANDMARK_PHOTOS
+                FEEDBACK_ADMIN + LANDMARK_PHOTOS + FOLLOWS
 
         /** Opens (or creates) the database at [path] in WAL mode and brings its schema up to date. */
         fun open(path: String): Store {
