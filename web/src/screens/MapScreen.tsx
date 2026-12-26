@@ -563,8 +563,8 @@ export function MapScreen({
   const { data: mine } = useView<MyViewDto>(render ? paths.me() : null, world.version);
   const myAreaM2 = render?.myAreaM2 ?? 0;
   const welcome = !!render && showsWelcome(mine?.runs, myAreaM2);
-  // Land taken: told once the map shows with nothing over it, so it is not missed under a card or another screen
-  const taken = useLandTaken(me.id, view?.lastSeq ?? null, world.lastOkMs, owners, home);
+  // Land taken: on the map with nothing over it, until it is put away
+  const taken = useLandTaken(me.id, view?.lastSeq ?? null, world.version, world.lastOkMs, owners, home);
   const showLost = (t: LandTaken) => {
     taken.dismiss();
     const b = board.current;
@@ -744,9 +744,11 @@ export function MapScreen({
             ) : null}
             {!card && !history ? (
               <>
-                {/* Land taken first: it is gone in seconds, so it never waits behind the others */}
+                {/* Land taken first: what a notification told is there when its tap opens the map */}
                 <div class="notices">
-                  {taken.message ? <LandTakenCard taken={taken.message} onShow={showLost} /> : null}
+                  {taken.message ? (
+                    <LandTakenCard taken={taken.message} onShow={showLost} onDismiss={taken.dismiss} />
+                  ) : null}
                   {incoming.length ? (
                     <JoinNotices requests={incoming} world={world} toast={toast} />
                   ) : monthStart ? null : mayAskPush && shouldAsk(push.state, pushAsked, myAreaM2 > 0) ? (
@@ -857,13 +859,28 @@ function JoinNotices({
   );
 }
 
-/** "Bob took 1.20 ha from you" on the map's notices: the whole card is a button that shows the land lost. */
-function LandTakenCard({ taken, onShow }: { taken: LandTaken; onShow: (t: LandTaken) => void }) {
+/** "Bob took 1.20 ha from you" on the map's notices, until Show (the map goes to the land lost) or its X. */
+function LandTakenCard({
+  taken,
+  onShow,
+  onDismiss,
+}: {
+  taken: LandTaken;
+  onShow: (t: LandTaken) => void;
+  onDismiss: () => void;
+}) {
   return (
-    <button class="card notice-card taken-card" aria-live="polite" onClick={() => onShow(taken)}>
+    <div class="card notice-card taken-card" role="status">
       <strong class="grow">{landTakenText(taken)}</strong>
-      <span class="taken-show">Show</span>
-    </button>
+      {taken.bounds ? (
+        <button class="link" onClick={() => onShow(taken)}>
+          Show
+        </button>
+      ) : null}
+      <button class="icon-button" onClick={onDismiss} aria-label="Close">
+        <Icon name="close" size={22} />
+      </button>
+    </div>
   );
 }
 

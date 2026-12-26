@@ -1,6 +1,5 @@
-// "X took land from you" on the map, as the app says it for land taken while it is open: the land others took from me
-// since this device last showed it, counted on the server as the notification counts it (`GET /view/taken`). A tap
-// frames the land lost.
+// "X took land from you" on the map, as the app's card: the land others took from me since the card was last put away on
+// this device, counted on the server as the notification counts it (`GET /view/taken`). Show frames the land lost.
 import { useEffect, useRef, useState } from "preact/hooks";
 import { api } from "./api";
 import { formatHa, joinNames } from "./format";
@@ -9,16 +8,13 @@ import type { Owners } from "./owners";
 import { loadTakenSeen, saveTakenSeen } from "./storage";
 import type { PolygonCoords, TakenDto } from "./types";
 
-/** Land taken is news worth a longer look (the app's LAND_MESSAGE_MS). */
-export const LAND_MESSAGE_MS = 6_000;
-
-/** The land lost stays outlined this long once the message is tapped. */
+/** The land lost stays outlined this long after Show. */
 export const LAND_OUTLINE_MS = 3_000;
 
 /**
  * Land others took from me: [takers] players (or groups of a joint run) took [m2] in all; with one taker, [names]
  * are theirs (empty when the player list does not know them yet). [polygons] and [bounds] are the land, [seen] the
- * newest claim the message covers (the device's baseline once it showed).
+ * newest claim the card covers (the device's baseline once it is put away).
  */
 export interface LandTaken {
   names: string[];
@@ -55,7 +51,7 @@ export function landTakenText(t: LandTaken): string {
 }
 
 /**
- * What a map view at [lastSeq] means for the baseline [seen] (the newest claim this device showed): "start" when
+ * What a map view at [lastSeq] means for the baseline [seen] (the newest claim this device put away): "start" when
  * there is none yet or the log went back (another server, a reset), so old losses are not told; "check" when claims
  * came since; "none" otherwise.
  */
@@ -65,14 +61,15 @@ export function takenStep(seen: number | null, lastSeq: number): "start" | "chec
 }
 
 /**
- * The land-taken message of the map. It is asked for while [active] (the map on screen with nothing over it) when
- * the map's [lastSeq] passed the baseline, again after each poll ([pollMs]) until an answer comes. It shows only
- * while [active], for [LAND_MESSAGE_MS] each time, and becomes the baseline once shown: kept per device, so a reload
- * does not tell it again, and the first load after joining tells nothing.
+ * The land-taken card of the map. It is asked for while [active] (the map on screen with nothing over it) when the
+ * map's [lastSeq] passed the baseline: once for each [version] of the map, again after a poll ([pollMs]) that got no
+ * answer. It stays, over reloads too, until it is put away ([dismiss]), which makes what it covers the baseline; land
+ * given back meanwhile (a run deleted) takes it away. The first load after joining tells nothing.
  */
 export function useLandTaken(
   meId: string,
   lastSeq: number | null,
+  version: string,
   pollMs: number | null,
   owners: Owners,
   active: boolean,
@@ -80,37 +77,43 @@ export function useLandTaken(
   const [message, setMessage] = useState<LandTaken | null>(null);
   const ownersRef = useRef(owners);
   ownersRef.current = owners;
+  /** What was answered last: the same question is not asked with every poll while the card stays. */
+  const answered = useRef<string | null>(null);
+  /** The map's last claim when the card was put away: older than what the card covered, that is no log gone back. */
+  const putAwayAt = useRef<number | null>(null);
 
   useEffect(() => {
-    if (lastSeq === null || !active) return;
+    if (lastSeq === null || !active || lastSeq === putAwayAt.current) return;
     const seen = loadTakenSeen(meId);
     const step = takenStep(seen, lastSeq);
     if (step === "start") saveTakenSeen(meId, lastSeq);
+    // Put away in another tab, or told by a log that went back
+    setMessage((m) => (m && step !== "start" && m.seen > (seen ?? 0) ? m : null));
     if (step !== "check" || seen === null) return;
+    const question = `${meId}:${seen}:${version}`;
+    if (answered.current === question) return;
     let gone = false;
     api.taken(seen).then(
       (taken) => {
-        if (gone || !taken) return;
+        // Put away while this was on its way: it would count that land again
+        if (gone || !taken || loadTakenSeen(meId) !== seen) return;
+        answered.current = question;
         const t = landTakenOf(taken, ownersRef.current);
-        // All of it since the baseline: in place of one not shown yet
-        if (t) setMessage(t);
-        else saveTakenSeen(meId, Math.max(seen, taken.lastSeq));
+        setMessage(t);
+        if (!t) saveTakenSeen(meId, Math.max(seen, taken.lastSeq));
       },
-      // The baseline stays: the next poll asks again
+      // The next poll asks again
       () => {},
     );
     return () => {
       gone = true;
     };
-  }, [meId, lastSeq, pollMs, active]);
+  }, [meId, lastSeq, version, pollMs, active]);
 
-  // Shown: it is the baseline now, and goes after its time; hidden under a card it waits and has its full time again
-  useEffect(() => {
-    if (!message || !active) return;
-    if (message.seen > (loadTakenSeen(meId) ?? -1)) saveTakenSeen(meId, message.seen);
-    const timer = setTimeout(() => setMessage(null), LAND_MESSAGE_MS);
-    return () => clearTimeout(timer);
-  }, [message, active]);
-
-  return { message: active ? message : null, dismiss: () => setMessage(null) };
+  const dismiss = () => {
+    if (message && message.seen > (loadTakenSeen(meId) ?? -1)) saveTakenSeen(meId, message.seen);
+    if (message && lastSeq !== null && message.seen >= lastSeq) putAwayAt.current = lastSeq;
+    setMessage(null);
+  };
+  return { message: active ? message : null, dismiss };
 }

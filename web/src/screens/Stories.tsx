@@ -14,6 +14,7 @@ import {
   runRowLabel,
   stealEffect,
 } from "../format";
+import { FollowBell } from "../follow";
 import { boxBounds, NO_OVERLAY, trackLines, type Overlay } from "../map/features";
 import { groupKey, type Owner } from "../owners";
 import type { LandStoryDto, LonLat, PlayerEntryDto, PlayerViewDto } from "../types";
@@ -188,8 +189,8 @@ export function PlayerViewCard({
   }, [view]);
 
   const owner = ownerOf(world.owners, id, view ?? undefined);
-  const head = (
-    <span class="owner-line">
+  const line = (
+    <span class="owner-line grow">
       <OwnerBadge owner={owner} />
       <span class="grow">
         <strong class="card-title ellipsis">{owner.name}</strong>
@@ -201,6 +202,14 @@ export function PlayerViewCard({
           </span>
         ) : null}
       </span>
+    </span>
+  );
+  const head = owner.isMe ? (
+    line
+  ) : (
+    <span class="head-with-action">
+      {line}
+      <FollowBell id={id} name={owner.name} toast={ctx.toast} />
     </span>
   );
   return (

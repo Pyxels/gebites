@@ -79,6 +79,8 @@ export function mockApi(): Plugin {
     }),
   });
   let version = 1;
+  // Whom I follow (the bell on a player's card)
+  const follows = new Set<string>();
   let devices: DeviceDto[] | null = null;
   // Deleted runs, a loop closed by hand, disputes and join requests
   const world = mockWorld(now);
@@ -405,6 +407,14 @@ export function mockApi(): Plugin {
             200,
             standings(url.searchParams.get("season") ?? currentSeasonKey(Date.now()), Date.now(), world),
           );
+        }
+        if (path === "/me/follows") {
+          if (req.method === "POST") {
+            const { playerId, follow } = JSON.parse(await body(req)) as { playerId: string; follow: boolean };
+            if (follow) follows.add(playerId);
+            else follows.delete(playerId);
+          }
+          return send(200, { players: [...follows].map((playerId) => ({ playerId, sinceMs: now })) });
         }
         if (path === "/me/color") {
           const { colorIndex } = JSON.parse(await body(req)) as { colorIndex: number };

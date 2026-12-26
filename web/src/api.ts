@@ -11,6 +11,7 @@ import type {
   ErrorDto,
   FeedbackResult,
   FeedbackUpload,
+  FollowsDto,
   FreshDto,
   GarminKeyRequest,
   GarminStateDto,
@@ -271,6 +272,10 @@ export const api = {
   /** A new one-time code for another device to join as me. */
   newPairingCode: () => json<PairingCodeDto>("/me/pairing", { method: "POST" }),
   changeColor: (colorIndex: number) => json<PlayerDto>("/me/color", { json: { colorIndex } }),
+  /** The players I follow; an older server has no such route (404). */
+  follows: () => json<FollowsDto>("/me/follows"),
+  /** Follows a player or no longer; the answer is everyone I follow then. */
+  setFollow: (playerId: string, follow: boolean) => json<FollowsDto>("/me/follows", { json: { playerId, follow } }),
   mapView: (etag: string | null) => fresh<MapViewDto>("/view/map", etag),
   myView: () => json<MyViewDto>("/view/me"),
   /** Any of the story views by its path (see [paths]); null for 204. */

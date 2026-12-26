@@ -38,6 +38,8 @@ const ui = [
   "replay",
   "recenter",
   "photo",
+  "bell",
+  "bell_on",
   "award_bite",
   "award_thief",
   "award_explorer",
