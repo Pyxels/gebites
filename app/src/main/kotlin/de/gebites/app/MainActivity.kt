@@ -184,6 +184,7 @@ class MainActivity : ComponentActivity() {
                         agingFocus = agingFocus,
                         stampSeen = stampSeen,
                         agingSeen = agingSeen,
+                        allWhatsNew = vm.allWhatsNew,
                     )
                 }
                 FeedbackSheet(feedbackUi, feedbackActions)

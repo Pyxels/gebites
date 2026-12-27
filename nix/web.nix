@@ -19,8 +19,8 @@ in
       else "0.1.0";
     inherit nodejs;
 
-    # web/ without what npm and Vite make, the few files of app/ it shares (vite-app-assets.ts): the map style with
-    # its glyphs, and the Nunito fonts with the font licences, and version.txt (its version, sent with feedback)
+    # web/ without what npm and Vite make, the few files of app/ it shares: whats-new.json (src/whatsNew.ts), and
+    # (vite-app-assets.ts) the map style with its glyphs, and the Nunito fonts with the font licences, and version.txt (its version, sent with feedback)
     src = lib.fileset.toSource {
       inherit root;
       fileset = lib.fileset.unions [
@@ -30,6 +30,7 @@ in
           (lib.fileset.maybeMissing ../web/dev-dist)
         ]))
         (app + "/assets/board-style.json")
+        (app + "/assets/whats-new.json")
         (app + "/assets/glyphs")
         (app + "/assets/licenses/nunito-OFL.txt")
         (app + "/assets/licenses/noto-OFL.txt")

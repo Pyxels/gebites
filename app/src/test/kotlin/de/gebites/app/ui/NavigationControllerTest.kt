@@ -2,6 +2,7 @@ package de.gebites.app.ui
 
 import de.gebites.app.account.Identity
 import de.gebites.app.run.claimOf
+import de.gebites.app.whatsnew.WhatsNewTarget
 import de.gebites.core.score.Season
 import de.gebites.core.territory.CheckpointPolicy
 import de.gebites.core.territory.World
@@ -49,6 +50,10 @@ class NavigationControllerTest {
 
         override fun leftMyRuns() {
             calls += "leftMyRuns"
+        }
+
+        override fun leftWhatsNew() {
+            calls += "leftWhatsNew"
         }
 
         override fun backFromPicking() {
@@ -107,6 +112,7 @@ class NavigationControllerTest {
             settingsOpen = nav.settings,
             devicesOpen = nav.devices,
             howItWorksOpen = nav.howItWorks,
+            whatsNewOpen = nav.whatsNew,
             myRunsOpen = nav.myRuns,
             landmarksOpen = nav.landmarks,
             runDetail = nav.runDetailId?.let(::runDetailOf),
@@ -380,6 +386,54 @@ class NavigationControllerTest {
             assertEquals(Screen.Recap, screenOf(nav.state.value, history))
             nav.back(Screen.Recap, landStory = false)
             assertEquals(Screen.Map, screenOf(nav.state.value, history))
+        }
+
+    @Test
+    fun whatsNewReturnsToWhereItWasOpenedAndIsSeen() =
+        withNav { nav, history, calls ->
+            nav.openWhatsNew(WhatsNewList.New)
+            assertEquals(Screen.WhatsNew, screenOf(nav.state.value, history))
+            assertTrue(NavigationController.handlesBack(Screen.WhatsNew, landStory = false))
+            nav.back(Screen.WhatsNew, landStory = false)
+            assertEquals(Screen.Map, screenOf(nav.state.value, history))
+            assertEquals(listOf("closeLand", "leftWhatsNew"), calls.calls)
+            nav.openLeaderboard()
+            nav.openSettings()
+            nav.openWhatsNew(WhatsNewList.All)
+            assertEquals(Screen.WhatsNew, screenOf(nav.state.value, history))
+            nav.back(Screen.WhatsNew, landStory = false)
+            assertEquals(Screen.Settings, screenOf(nav.state.value, history))
+        }
+
+    @Test
+    fun anEntrysButtonOpensItsScreen() =
+        withNav(history = { historyOf(1_000) }) { nav, history, calls ->
+            // "How it works" over the list: Back returns to it
+            nav.openWhatsNew(WhatsNewList.New)
+            nav.openFromWhatsNew(WhatsNewTarget.HowLandmarks)
+            assertEquals(Screen.HowItWorks, screenOf(nav.state.value, history))
+            assertEquals(HelpTopic.LANDMARKS, nav.state.value.howItWorksAt)
+            nav.back(Screen.HowItWorks, landStory = false)
+            assertEquals(Screen.WhatsNew, screenOf(nav.state.value, history))
+            // Import too, which keeps its own state
+            nav.openFromWhatsNew(WhatsNewTarget.Import)
+            assertEquals("openImport", calls.calls.last())
+            assertEquals(WhatsNewList.New, nav.state.value.whatsNew)
+            // Its "Connect Garmin" leads to the settings, not back to the list
+            nav.openGarminSettings()
+            assertEquals(Screen.Settings, screenOf(nav.state.value, history))
+            // The others over the map, the settings under the list gone
+            nav.openWhatsNew(WhatsNewList.All)
+            nav.openFromWhatsNew(WhatsNewTarget.Standings)
+            assertEquals(NavState(leaderboard = true), nav.state.value)
+            nav.openWhatsNew(WhatsNewList.New)
+            nav.openFromWhatsNew(WhatsNewTarget.Landmarks)
+            assertEquals(NavState(landmarks = true), nav.state.value)
+            nav.openWhatsNew(WhatsNewList.New)
+            nav.openFromWhatsNew(WhatsNewTarget.History)
+            assertEquals(Screen.History, screenOf(nav.state.value, history))
+            // Left this way the list is not seen yet: its card stays
+            assertFalse("leftWhatsNew" in calls.calls)
         }
 
     @Test

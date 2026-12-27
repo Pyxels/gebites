@@ -1,5 +1,7 @@
 package de.gebites.app.ui
 
+import de.gebites.app.whatsnew.WhatsNewEntry
+import de.gebites.app.whatsnew.WhatsNewPlatform
 import de.gebites.core.score.Season
 import de.gebites.core.version.AppVersion
 import de.gebites.core.version.Verdict
@@ -97,6 +99,26 @@ class NoticesTest {
         assertEquals(1, foldedCount(notices))
         val alone = mapNotices(false, Verdict.Ok, null, emptyList(), null, start)
         assertEquals(listOf(MapNotice.MonthStart(start)), alone)
+    }
+
+    @Test
+    fun whatsNewComesAfterTheNewMonthsCard() {
+        val me = StandingUi(2, OwnerUi("me", null, 0, true), 120, 10_000.0)
+        val start = MonthStartUi(Season(2026, 11), Season(2026, 11).finalAtMs, me, null)
+        val entry =
+            WhatsNewEntry(
+                1,
+                "0.17.0",
+                "2026-12-26",
+                listOf(WhatsNewPlatform.App),
+                icon = "bell",
+                title = "A",
+                text = "B.",
+            )
+        assertEquals(
+            listOf(MapNotice.MonthStart(start), MapNotice.WhatsNew(listOf(entry)), MapNotice.Welcome),
+            mapNotices(false, Verdict.Ok, null, emptyList(), null, start, welcome = true, whatsNew = listOf(entry)),
+        )
     }
 
     @Test

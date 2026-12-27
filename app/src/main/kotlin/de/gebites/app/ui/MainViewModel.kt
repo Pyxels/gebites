@@ -33,6 +33,8 @@ import de.gebites.app.ui.map.LandmarkRender
 import de.gebites.app.ui.map.RunsRender
 import de.gebites.app.ui.map.TerritoryRender
 import de.gebites.app.update.UpdateNotice
+import de.gebites.app.whatsnew.WhatsNew
+import de.gebites.app.whatsnew.WhatsNewEntry
 import de.gebites.core.RecordedRun
 import de.gebites.core.RunInfo
 import de.gebites.core.api.DeviceDto
@@ -102,6 +104,8 @@ class MainViewModel(
     private val onScreen: () -> Boolean = { true },
     /** Whether Android shows this app's notifications now. */
     notificationsOn: () -> Boolean = { true },
+    /** What changed for the player; null shows nothing (tests). */
+    private val whatsNew: WhatsNew? = null,
 ) : ViewModel() {
     private val scope = viewModelScope
     private val claims = claimLog.state
@@ -337,6 +341,7 @@ class MainViewModel(
                 { propose },
                 { closeLoop },
                 { proposal },
+                whatsNewSeen = ::dismissWhatsNew,
             ),
             joined = { identity.value != null },
         )
@@ -444,10 +449,10 @@ class MainViewModel(
     /** The notification question before the first run; here so its step outlives the activity. */
     val runAsk = RunNotificationAsk(notificationsDecided, decideNotifications)
 
-    /** Whether a sync went through this session, and whether the log ever had a claim of mine (first card). */
+    /** Whether a sync went through this session, and whether the log ever had a claim of mine (first card); what changed since. */
     private val onboarding =
-        combine(sync.lastOkMs, claims, identity) { ok, log, me ->
-            OnboardingPart(synced = ok != null, everClaimed = everClaimed(log, me?.playerId))
+        combine(sync.lastOkMs, claims, identity, whatsNew?.unseen ?: flowOf(emptyList())) { ok, log, me, unseen ->
+            OnboardingPart(synced = ok != null, everClaimed = everClaimed(log, me?.playerId), whatsNew = unseen)
         }.distinctUntilChanged()
 
     /** First start fields: the last server, name and colour, else the build's server address. */
@@ -517,6 +522,7 @@ class MainViewModel(
                 settingsAtGarmin = screens.nav.settingsAtGarmin,
                 howItWorksOpen = screens.nav.howItWorks,
                 howItWorksAt = screens.nav.howItWorksAt,
+                whatsNewOpen = screens.nav.whatsNew,
                 myRunsOpen = screens.nav.myRuns,
                 importOpen = screens.importOpen,
                 identity = screens.identity,
@@ -555,6 +561,7 @@ class MainViewModel(
                 autoRecap = detail.history.recap.auto,
                 monthStart = detail.history.recap.monthStart,
                 synced = detail.history.onboarding.synced,
+                whatsNew = detail.history.onboarding.whatsNew,
                 everClaimed = detail.history.onboarding.everClaimed,
             )
         }.stateIn(
@@ -583,6 +590,14 @@ class MainViewModel(
                 landTakenMessage(totals, board.owners.value)?.let { messages.show(it, LAND_MESSAGE_MS) }
             }
         }
+    }
+
+    /** Every What's new entry, for the settings. */
+    val allWhatsNew: List<WhatsNewEntry> get() = whatsNew?.entries.orEmpty()
+
+    /** The X on the What's new card, or its list closed. */
+    fun dismissWhatsNew() {
+        whatsNew?.markSeen()
     }
 
     /** Back in the app (for example from installing Health Connect): Import's state may have changed. */
@@ -713,6 +728,7 @@ class MainViewModel(
                         photoCache = graph.photoCache,
                         onScreen = { graph.foreground },
                         notificationsOn = graph.notifier::allowed,
+                        whatsNew = graph.whatsNew,
                         loaded =
                             flow {
                                 emit(false)
@@ -740,6 +756,7 @@ internal fun navigationHooks(
     propose: () -> LandmarkProposeController,
     closeLoop: () -> CloseLoopController,
     proposal: () -> ProposalViewController,
+    whatsNewSeen: () -> Unit = {},
 ): NavigationHooks =
     object : NavigationHooks {
         override fun closeLand() {
@@ -767,6 +784,8 @@ internal fun navigationHooks(
         }
 
         override fun leftMyRuns() = runs().cancelDelete()
+
+        override fun leftWhatsNew() = whatsNewSeen()
     }
 
 /** What starting a run and showing a summary do to the other features (see [RunSessionHooks]). */
@@ -956,4 +975,5 @@ private class RecapCards(
 private data class OnboardingPart(
     val synced: Boolean,
     val everClaimed: Boolean,
+    val whatsNew: List<WhatsNewEntry>,
 )

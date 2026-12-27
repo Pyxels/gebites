@@ -1,5 +1,6 @@
 package de.gebites.app.ui
 
+import de.gebites.app.whatsnew.WhatsNewTarget
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -40,6 +41,8 @@ data class NavState(
     val howItWorks: Boolean = false,
     /** The section "How it works" opened at (the leaderboard's (i): points and seasons, a recap's: the awards); null for the top. */
     val howItWorksAt: HelpTopic? = null,
+    /** The What's new list, from the map's card (the new entries) or the settings (all); null when closed. Back returns there. */
+    val whatsNew: WhatsNewList? = null,
     /** The Landmarks screen, from the map's Landmarks button or a proposal's notification; Back returns to the map. */
     val landmarks: Boolean = false,
     /** My devices, from the settings; Back returns there. */
@@ -87,6 +90,9 @@ interface NavigationHooks {
 
     /** "My runs" closed: its delete question goes with it. */
     fun leftMyRuns()
+
+    /** The What's new list closed: its entries are seen. */
+    fun leftWhatsNew()
 }
 
 /**
@@ -247,10 +253,10 @@ class NavigationController(
 
     /**
      * The settings at Garmin, from the Import screen's "Connect Garmin": Import closes (it would show over the
-     * settings), so Back from the settings returns to the map.
+     * settings), and so does a What's new list under it; Back from the settings returns to the map.
      */
     fun openGarminSettings() {
-        mutableState.update { it.copy(settings = true, settingsAtGarmin = true) }
+        mutableState.update { it.copy(settings = true, settingsAtGarmin = true, whatsNew = null) }
         hooks.closeImport()
     }
 
@@ -275,6 +281,44 @@ class NavigationController(
 
     fun closeHowItWorks() {
         mutableState.update { it.copy(howItWorks = false, howItWorksAt = null) }
+    }
+
+    /** The What's new [list], over the map (its card) or the settings. */
+    fun openWhatsNew(list: WhatsNewList) {
+        mutableState.update { it.copy(whatsNew = list) }
+        hooks.closeLand()
+    }
+
+    fun closeWhatsNew() {
+        mutableState.update { it.copy(whatsNew = null) }
+        hooks.leftWhatsNew()
+    }
+
+    /**
+     * An entry's button on the What's new list. "How it works" and Import open over the list, so Back returns to it. The
+     * other screens take its place over the map (the settings under it close too); the list is not left as seen then,
+     * so its card is still on the map after.
+     */
+    fun openFromWhatsNew(target: WhatsNewTarget) {
+        val topic = target.howItWorks
+        when {
+            topic != null -> {
+                openHowItWorks(topic)
+            }
+
+            target == WhatsNewTarget.Import -> {
+                hooks.openImport()
+            }
+
+            else -> {
+                mutableState.value = NavState()
+                when (target) {
+                    WhatsNewTarget.Standings -> openLeaderboard()
+                    WhatsNewTarget.Landmarks -> openLandmarks()
+                    else -> openHistory()
+                }
+            }
+        }
     }
 
     /** "My runs": the saved runs, newest first, with their status. */
@@ -389,6 +433,7 @@ class NavigationController(
             Screen.Settings -> closeSettings()
             Screen.Devices -> closeDevices()
             Screen.HowItWorks -> closeHowItWorks()
+            Screen.WhatsNew -> closeWhatsNew()
             Screen.Recap -> closeRecap()
             Screen.Leaderboard -> closeLeaderboard()
             Screen.Landmarks -> closeLandmarks()

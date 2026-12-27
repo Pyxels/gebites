@@ -69,6 +69,8 @@ import { HistoryPanel, RecentRuns, type RunPick } from "./History";
 import { useNow, type MapContext } from "./mapContext";
 import { ProposeSheet } from "./ProposeSheet";
 import { MonthStartCard } from "./Recap";
+import { WhatsNewCard } from "./WhatsNew";
+import type { WhatsNewEntry } from "../whatsNew";
 import { LandmarkPhoto } from "./LandmarkPhoto";
 import { Progress, type Votes } from "./Landmarks";
 import { JoinRequestCard, RunDetail } from "./RunDetail";
@@ -91,6 +93,8 @@ const INSETS = { top: 150, bottom: 200 };
 export type MapIntent =
   | { kind: "landmark"; id: string }
   | { kind: "pick" }
+  /** History, from a What's new entry. */
+  | { kind: "history" }
   /** A leaderboard row: that player's view. */
   | { kind: "player"; id: string }
   /** The next aging step of my land (from the recap or the new month's card): framed and outlined for a moment. */
@@ -152,6 +156,10 @@ export function MapScreen({
   onOpenSeason = () => {},
   onShowAging = () => {},
   onHowItWorks = () => {},
+  whatsNew = [],
+  whatsNewOpen = false,
+  onOpenWhatsNew = () => {},
+  onWhatsNewDone = () => {},
   onMode = () => {},
 }: {
   world: World;
@@ -189,6 +197,12 @@ export function MapScreen({
   onShowAging?: (step: AgingStepDto) => void;
   /** "How it works", from the season pill and the newcomer's card. */
   onHowItWorks?: () => void;
+  /** What changed for the player that this browser has not shown yet: a card, until seen or put away. */
+  whatsNew?: WhatsNewEntry[];
+  /** Its list is open beside the map: no card, and none takes its place meanwhile. */
+  whatsNewOpen?: boolean;
+  onOpenWhatsNew?: () => void;
+  onWhatsNewDone?: () => void;
   /** What the map shows besides itself, for the feedback trail: history, pick-landmark (with its proposal) or null. */
   onMode?: (mode: string | null) => void;
 }) {
@@ -428,6 +442,9 @@ export function MapScreen({
     if (!intent || !visible) return;
     if (intent.kind === "pick") {
       startPicking(null);
+    } else if (intent.kind === "history") {
+      setCard(null);
+      if (view && view.lastSeq > 0) setHistory(true);
     } else if (intent.kind === "player") {
       setHistory(false);
       setCard({ kind: "player", id: intent.id, selected: null });
@@ -665,6 +682,10 @@ export function MapScreen({
                   onShowAging={onShowAging}
                   onHowItWorks={onHowItWorks}
                 />
+              ) : !card && !history && !incoming.length && (whatsNew.length || whatsNewOpen) ? (
+                whatsNewOpen ? null : (
+                  <WhatsNewCard entries={whatsNew} onShow={onOpenWhatsNew} onDone={onWhatsNewDone} />
+                )
               ) : !card && !history && !incoming.length && welcome ? (
                 <WelcomeCard onHowItWorks={onHowItWorks} />
               ) : null}
@@ -751,7 +772,8 @@ export function MapScreen({
                   ) : null}
                   {incoming.length ? (
                     <JoinNotices requests={incoming} world={world} toast={toast} />
-                  ) : monthStart ? null : mayAskPush && shouldAsk(push.state, pushAsked, myAreaM2 > 0) ? (
+                  ) : monthStart || whatsNew.length || whatsNewOpen ? null : mayAskPush &&
+                    shouldAsk(push.state, pushAsked, myAreaM2 > 0) ? (
                     <PushAsk
                       push={push}
                       onAnswered={(text) => {

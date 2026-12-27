@@ -177,6 +177,15 @@
     </plurals>
     <string name="month_start_rank_chip">You %1$s · %2$s</string>
     <string name="month_start_done">Got it</string>
+    <string name="whats_new">What\'s new</string>
+    <plurals name="whats_new_more">
+        <item quantity="one">%1$s, and %2$d more</item>
+        <item quantity="other">%1$s, and %2$d more</item>
+    </plurals>
+    <string name="whats_new_show">Show</string>
+    <string name="whats_new_version">Version %1$s</string>
+    <string name="whats_new_rule">Rule change</string>
+    <string name="whats_new_try">Try it</string>
     <string name="wrap_up_notification_text">Your rank: %1$d. Your points: %2$s.</string>
     <string name="season_channel_name">Season results</string>
     <string name="season_channel_description">The final standings when a month is over</string>

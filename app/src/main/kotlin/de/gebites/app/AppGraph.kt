@@ -39,6 +39,7 @@ import de.gebites.app.sync.SyncEngine
 import de.gebites.app.sync.SyncStore
 import de.gebites.app.ui.serverServesTracks
 import de.gebites.app.update.UpdateNotice
+import de.gebites.app.whatsnew.whatsNewOf
 import de.gebites.core.garmin.HttpGarminApi
 import de.gebites.core.landmark.Landmarks
 import de.gebites.core.version.AppVersion
@@ -46,6 +47,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import java.io.File
 
@@ -154,6 +156,9 @@ class AppGraph(
     /** The season wrap-up: which card was closed, which season notified. */
     val seasonRecaps = SeasonRecapStore(context)
 
+    /** What changed for the player since they last looked. */
+    val whatsNew = whatsNewOf(context)
+
     /** Whether notifications were asked for (first run or first land). */
     val notificationAsk = NotificationAsk(context)
 
@@ -170,6 +175,7 @@ class AppGraph(
         // A camera's original (with its location) left behind when the app stopped while the camera was open: its
         // result is lost with the card that asked for it
         appScope.launch { File(context.cacheDir, "camera").listFiles()?.forEach { it.delete() } }
+        appScope.launch { whatsNew.watch(identity.identity.map { it != null }) }
     }
 
     /** The landmark pictures seen, from the server with this player's token. */

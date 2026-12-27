@@ -54,6 +54,8 @@ export default defineConfig(({ mode }) => ({
     }),
   ],
   server: {
+    // src/whatsNew.ts imports the app's whats-new.json from outside web/
+    fs: { allow: [".", "../app/src/main/assets/whats-new.json"] },
     proxy: mode === "mock" ? undefined : { "/api": "http://127.0.0.1:8473" },
   },
   build: {

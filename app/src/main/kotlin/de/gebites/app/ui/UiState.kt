@@ -9,6 +9,7 @@ import de.gebites.app.ui.map.EMPTY_COLLECTION
 import de.gebites.app.ui.map.LandmarkRender
 import de.gebites.app.ui.map.RunsRender
 import de.gebites.app.ui.map.TerritoryRender
+import de.gebites.app.whatsnew.WhatsNewEntry
 import de.gebites.core.api.LandmarkRefusals
 import de.gebites.core.api.PlayerDto
 import de.gebites.core.geo.Geo
@@ -204,6 +205,9 @@ sealed interface Screen {
     /** "How it works": the rules in short and a legend of the map. */
     data object HowItWorks : Screen
 
+    /** What changed for the player: the new entries (from the map's card) or all (from the settings). */
+    data object WhatsNew : Screen
+
     /** The proposals to vote on, the approved landmarks, my proposals, and how to propose one. */
     data object Landmarks : Screen
 
@@ -256,6 +260,8 @@ data class UiState(
     val howItWorksOpen: Boolean = false,
     /** The section "How it works" opens at; null for the top. */
     val howItWorksAt: HelpTopic? = null,
+    /** The What's new list, from the map's card or the settings; null when closed. */
+    val whatsNewOpen: WhatsNewList? = null,
     /** "My runs", opened from the settings. */
     val myRunsOpen: Boolean = false,
     /** My devices, opened from the settings. */
@@ -329,6 +335,8 @@ data class UiState(
     val monthStart: MonthStartUi? = null,
     /** A sync went through since the app started, so the claim log is the server's (see [showsWelcome]). */
     val synced: Boolean = false,
+    /** What changed for the player that this phone has not shown yet: a card on the map (see [WhatsNewList.New]). */
+    val whatsNew: List<WhatsNewEntry> = emptyList(),
     /** The claim log holds a claim of mine (see [everClaimed]). */
     val everClaimed: Boolean = false,
 ) {
@@ -351,7 +359,8 @@ data class UiState(
     /**
      * Recording shows the Run screen; else First start until registered; else a pending summary; else "Update
      * required" while the server no longer serves this app; else "How it works"; else a season's recap; else the open
-     * Import screen; else a run's detail; else "My runs"; else my devices (over the settings); else the settings; else the open
+     * Import screen; else a run's detail; else "My runs"; else the What's new list (over the map or the
+     * settings); else my devices (over the settings); else the settings; else the open
      * leaderboard; else the Landmarks screen (a proposal of it shown on the map first); else history; else picking a
      * spot for a landmark; else the Map. Each
      * closes back to the next one open, so Back from "My runs" opened in the settings returns there, and Back from a
@@ -371,6 +380,7 @@ data class UiState(
                 runDetail != null -> Screen.RunDetail(runDetail)
                 otherRun != null -> Screen.OtherRunDetail(otherRun)
                 myRunsOpen -> Screen.MyRuns
+                whatsNewOpen != null -> Screen.WhatsNew
                 settingsOpen && devicesOpen -> Screen.Devices
                 settingsOpen -> Screen.Settings
                 leaderboardOpen -> Screen.Leaderboard

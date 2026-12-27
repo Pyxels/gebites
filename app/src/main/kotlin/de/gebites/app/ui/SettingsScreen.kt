@@ -89,6 +89,8 @@ class SettingsActions(
     val onCheckGarmin: () -> Unit,
     val onRemoveGarminKey: () -> Unit,
     val onDevices: () -> Unit,
+    /** "What's new": every entry. */
+    val onWhatsNew: () -> Unit,
 )
 
 /** The place of the Garmin section in the settings' list: after the account and the links. */
@@ -223,6 +225,8 @@ fun SettingsScreen(
             item(key = "about") {
                 SettingsSection(stringResource(R.string.settings_about)) {
                     ValueRow(stringResource(R.string.settings_version), BuildConfig.VERSION_NAME)
+                    SettingsDivider()
+                    LinkRow(stringResource(R.string.whats_new), onClick = actions.onWhatsNew)
                     SettingsDivider()
                     ValueRow(stringResource(R.string.settings_license), stringResource(R.string.settings_license_value))
                     SettingsDivider()

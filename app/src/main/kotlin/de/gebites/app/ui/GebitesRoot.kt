@@ -47,6 +47,7 @@ import de.gebites.app.ui.map.EMPTY_COLLECTION
 import de.gebites.app.ui.map.LandmarkRender
 import de.gebites.app.ui.map.MapMode
 import de.gebites.app.ui.theme.LocalGebitesColors
+import de.gebites.app.whatsnew.WhatsNewEntry
 import de.gebites.core.geo.Geo
 import de.gebites.core.version.Verdict
 import kotlinx.coroutines.async
@@ -79,6 +80,8 @@ fun GebitesRoot(
     stampSeen: Long? = null,
     /** When the map last showed the aging steps of its land (Look > Motion): land that stepped down since fades. */
     agingSeen: Long? = null,
+    /** Every What's new entry (the settings' list); those not seen yet are in [ui]. */
+    allWhatsNew: List<WhatsNewEntry> = emptyList(),
 ) {
     val run = ui.recording as? RecordingState.Recording
     val nav = actions.nav
@@ -127,7 +130,7 @@ fun GebitesRoot(
         screen == Screen.Leaderboard || screen == Screen.FirstStart || screen == Screen.Import ||
             screen == Screen.MyRuns || screen == Screen.Settings || screen == Screen.Devices ||
             screen == Screen.UpdateRequired || screen == Screen.HowItWorks || screen == Screen.Landmarks ||
-            screen == Screen.Recap
+            screen == Screen.Recap || screen == Screen.WhatsNew
     val ground = LocalGebitesColors.current.ground.toArgb()
     val onFeedbackTap = {
         val picture = scope.async { capturePicture(layer, mapCapture, ground, needsMap = !opaque) }
@@ -306,6 +309,7 @@ fun GebitesRoot(
 
                 Screen.Map, Screen.Leaderboard, Screen.FirstStart, Screen.Import, Screen.MyRuns, Screen.Settings,
                 Screen.Devices, Screen.UpdateRequired, Screen.HowItWorks, Screen.Landmarks, Screen.Recap,
+                Screen.WhatsNew,
                 -> {
                     val story = ui.landStory.takeIf { screen == Screen.Map }
                     val player = ui.playerView.takeIf { screen == Screen.Map }
@@ -440,6 +444,12 @@ fun GebitesRoot(
                         onBack = nav.onCloseHowItWorks,
                         open = ui.howItWorksAt,
                     )
+                } else if (screen == Screen.WhatsNew) {
+                    WhatsNewScreen(
+                        if (ui.whatsNewOpen == WhatsNewList.New) ui.whatsNew else allWhatsNew,
+                        actions.whatsNew,
+                        byVersion = ui.whatsNewOpen == WhatsNewList.All,
+                    )
                 } else if (screen == Screen.Import) {
                     val imports = actions.imports
                     ImportScreen(
@@ -509,6 +519,7 @@ fun GebitesRoot(
                             onCheckGarmin = actions.garmin.onCheckNow,
                             onRemoveGarminKey = actions.garmin.onRemoveKey,
                             onDevices = actions.devices.onOpen,
+                            onWhatsNew = actions.whatsNew.onOpenAll,
                         ),
                         atGarmin = ui.settingsAtGarmin,
                     )
@@ -591,6 +602,7 @@ fun GebitesRoot(
                             onCloseMonthStart = app.onCloseMonthStart,
                             onShowMonthStartAging = app.onShowMonthStartAging,
                             onHowItWorks = nav.onOpenHowItWorks,
+                            whatsNew = actions.whatsNew,
                         ),
                         onOpenRun = nav.onOpenStoryRun,
                         onCloseLand = nav.onCloseLand,

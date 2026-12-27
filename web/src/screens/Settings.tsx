@@ -23,6 +23,7 @@ export function Settings({
   section,
   onBack,
   onHowItWorks,
+  onWhatsNew,
   onMyRuns,
   onPlayerChanged,
   onLeft,
@@ -35,6 +36,7 @@ export function Settings({
   section?: string;
   onBack: () => void;
   onHowItWorks: () => void;
+  onWhatsNew: () => void;
   onMyRuns: () => void;
   onPlayerChanged: (p: PlayerDto) => void;
   onLeft: () => void;
@@ -151,6 +153,10 @@ export function Settings({
             <span class="secondary small">{version ?? "…"}</span>
           </span>
         </div>
+        <button class="list-row" onClick={onWhatsNew}>
+          <strong class="grow">What's new</strong>
+          <Icon name="chevron_end" size={20} />
+        </button>
         <div class="list-row">
           <span class="grow">
             <strong>Licence</strong>

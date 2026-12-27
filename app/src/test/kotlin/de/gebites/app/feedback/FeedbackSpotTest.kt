@@ -37,6 +37,7 @@ class FeedbackSpotTest {
                 Screen.Settings,
                 Screen.Devices,
                 Screen.HowItWorks,
+                Screen.WhatsNew,
                 Screen.UpdateRequired,
                 summary,
                 Screen.RunDetail(emptyRunDetail()),

@@ -2764,6 +2764,31 @@ a:focus-visible {
   color: var(--ink);
 }
 
+/* What's new: the map's card (its X in the corner) and an entry of the list */
+.whats-new-card {
+  padding-top: 8px;
+  padding-right: 4px;
+}
+
+.whats-new-entry {
+  flex-direction: row;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+/* Its button brings its own room */
+.whats-new-entry:has(.card-actions) {
+  padding-bottom: 4px;
+}
+
+.whats-new-entry .icon {
+  flex: none;
+}
+
+.whats-new-entry p {
+  margin: 4px 0 6px;
+}
+
 /* Numbers and states as chips: a neutral one in grey (time left, a rank), a row of them wrapping */
 .chip-row {
   display: flex;

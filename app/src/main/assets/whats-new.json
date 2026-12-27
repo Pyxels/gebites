@@ -1,0 +1,63 @@
+[
+  {
+    "id": 6,
+    "version": "0.18.0",
+    "date": "2026-12-27",
+    "on": ["app", "web"],
+    "rule": true,
+    "icon": "award_landmarks",
+    "title": "Pass a landmark to take it",
+    "text": "Land you claim within 10 m of a landmark now takes it, even when a rival's land covers its pin.",
+    "open": "how-landmarks"
+  },
+  {
+    "id": 5,
+    "version": "0.17.0",
+    "date": "2026-12-26",
+    "on": ["app", "web"],
+    "icon": "bell",
+    "title": "Follow players",
+    "text": "Tap a player in the standings, then the bell on their card, to hear when a run of theirs claims land.",
+    "open": "standings"
+  },
+  {
+    "id": 4,
+    "version": "0.17.0",
+    "date": "2026-12-25",
+    "on": ["app", "web"],
+    "icon": "crown",
+    "title": "Season recaps with awards",
+    "text": "Once a month is final, its recap tells it as a story: everyone's runs, the awards and the podium.",
+    "open": "how-awards"
+  },
+  {
+    "id": 3,
+    "version": "0.16.0",
+    "date": "2026-12-22",
+    "on": ["app", "web"],
+    "rule": true,
+    "icon": "check",
+    "title": "Small gaps in your land close",
+    "text": "A new claim also takes unowned gaps narrower than 30 m between it and land you already hold."
+  },
+  {
+    "id": 2,
+    "version": "0.15.0",
+    "date": "2026-12-21",
+    "on": ["app", "web"],
+    "icon": "history",
+    "title": "Recent runs in History",
+    "text": "The list button in History shows every run that claimed land. Tap one to see it on the map.",
+    "open": "history"
+  },
+  {
+    "id": 1,
+    "version": "0.15.0",
+    "date": "2026-12-21",
+    "on": ["app", "web"],
+    "icon": "photo",
+    "title": "Photos of your landmarks",
+    "text": "Hold a landmark? Add a photo to its card. Everyone sees it until someone else takes the landmark.",
+    "open": "landmarks"
+  }
+]

@@ -151,6 +151,7 @@ fun MapScreen(
                     monthStart = ui.monthStart,
                     welcome = ui.showsWelcome,
                     news = ui.news,
+                    whatsNew = ui.whatsNew,
                 ),
                 notices,
             )

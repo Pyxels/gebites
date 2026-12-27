@@ -158,7 +158,7 @@ fun MapNewsCard(
 }
 
 @Composable
-private fun NewsCard(
+internal fun NewsCard(
     title: String,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,

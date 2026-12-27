@@ -93,6 +93,7 @@ export function ImportScreen({
   onDroppedTaken = () => {},
   active = true,
   onBack,
+  onDone,
   onImported,
   onChanged = onImported,
   onOpenRun,
@@ -107,6 +108,8 @@ export function ImportScreen({
   /** The screen shows (not hidden under a run's detail): the Garmin and Polar cards ask the server only then. */
   active?: boolean;
   onBack: () => void;
+  /** Done with an imported run: the map, which shows its land. */
+  onDone: () => void;
   onImported: () => void;
   /** Runs came in by Garmin or Polar (by hand, or a check that ended): the map and the story views follow. */
   onChanged?: () => void;
@@ -192,7 +195,7 @@ export function ImportScreen({
         version={version}
         toast={toast}
         onChanged={onChanged}
-        onDone={onBack}
+        onDone={onDone}
         onOpenRun={onOpenRun}
       />
     );

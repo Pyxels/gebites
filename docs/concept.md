@@ -169,6 +169,21 @@ with its own leaderboard.
     code works with, raised in the code when the wire format breaks; the host
     can set it higher.
 
+46. After an update the app says what changed for the player ("What's new"), a
+    few highlights in the player's words, never every change: one title and
+    one sentence each, a "Rule change" chip on a changed game rule, and a
+    button where there is something to see ("Try it", or "How it works" at
+    its section). They are written with the change into
+    `app/src/main/assets/whats-new.json`, which the phone and the web app
+    share; an entry names the apps it is for. A card on the map ("What's new",
+    the first title "and 2 more") opens the entries this device has not shown
+    yet, changed rules first, without versions; closing that list or the
+    card's X puts them away, while an entry's button leaves the card there.
+    Each device remembers the newest entry it saw. A device without an
+    account counts all as seen, so a new player is never told of the past. An
+    update without entries shows nothing. Settings lists every entry under
+    its version.
+
 ## Landmarks
 
 18. A landmark is a point on the map with a name (1 to 40 characters) and an
@@ -295,7 +310,7 @@ with its own leaderboard.
   to be shared with mine ("Shared with Bob", with "We didn't run together"
   while that is possible) and a request of mine accepted ("Bob accepted"). A
   run deleted or disputed meanwhile takes its card along. Other
-  notices show one at a time, by importance: an update ("Update to 0.5.0"), a missing permission, join requests (newest first), further news, the new month's card, and last, once a sync went
+  notices show one at a time, by importance: an update ("Update to 0.5.0"), a missing permission, join requests (newest first), further news, the new month's card, what's new after an update (rule 46), and last, once a sync went
   through, for a player who never claimed land (a run without a loop does not
   count; a deleted run is as if never run) and holds none, a first card,
   "Claim your first land" ("Run a closed loop or import one. The land inside
@@ -634,7 +649,7 @@ with its own leaderboard.
   switch, "Notifications on this device", over what they tell); whether Android lets a run
   record with the screen off (one row with a check when it does, which
   unfolds the details; else why it matters, what is in the way and links to
-  fix it); "Feedback button on every screen"; version,
+  fix it); "Feedback button on every screen"; version, What's new (rule 46),
   licenses and map attribution.
 - My runs (from the settings): the runs
   on the phone with their status when it is not the usual one (waiting,
@@ -797,7 +812,9 @@ The rules are the same; what differs:
   strip, as on the phone, and in the header of every other screen, a recap's
   story included.
 - The web app always comes from the server it talks to, so it never needs an
-  update card or "Update required".
+  update card or "Update required". What's new (rule 46) shows once the new
+  version runs in the browser; its card sits where the new month's card does,
+  after that one and before the first card.
 
 Web milestones:
 

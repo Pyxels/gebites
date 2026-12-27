@@ -4,7 +4,7 @@ plugins {
     // AGP 9 compiles Kotlin itself (built-in Kotlin); no kotlin-android plugin
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
-    // sync.json (SyncData) is the one @Serializable class of the app
+    // The app's own @Serializable classes: sync.json (SyncData) and whats-new.json (WhatsNewEntry)
     alias(libs.plugins.kotlin.serialization)
 }
 
@@ -142,6 +142,14 @@ val checkReleaseKey =
 tasks
     .matching { it.name == "preReleaseBuild" || it.name == "validateSigningRelease" }
     .configureEach { dependsOn(checkReleaseKey) }
+
+// WhatsNewTest reads these itself: a change to them alone runs the tests again
+tasks.withType<Test>().configureEach {
+    inputs
+        .files("src/main/assets/whats-new.json", rootProject.file("version.txt"))
+        .withPropertyName("whatsNew")
+        .withPathSensitivity(PathSensitivity.RELATIVE)
+}
 
 dependencies {
     implementation(project(":core"))

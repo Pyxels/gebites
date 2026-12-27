@@ -227,6 +227,7 @@ class RootActions(
     val landmarks: LandmarksActions,
     val devices: DevicesActions,
     val recap: RecapActions,
+    val whatsNew: WhatsNewActions,
 )
 
 /**
@@ -471,6 +472,14 @@ fun rootActions(
                 onHowItWorks = { nav.openHowItWorks() },
                 onHowAwards = { nav.openHowItWorks(HelpTopic.AWARDS) },
                 onStory = nav::showRecapStory,
+            ),
+        whatsNew =
+            WhatsNewActions(
+                onOpen = { nav.openWhatsNew(WhatsNewList.New) },
+                onOpenAll = { nav.openWhatsNew(WhatsNewList.All) },
+                onDismiss = vm::dismissWhatsNew,
+                onClose = nav::closeWhatsNew,
+                onTry = nav::openFromWhatsNew,
             ),
     )
 }

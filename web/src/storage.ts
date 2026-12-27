@@ -17,6 +17,7 @@ const KEY = {
   takenSeen: "gebites.takenSeen",
   stampSeen: "gebites.stampSeen",
   agingSeen: "gebites.agingSeen",
+  whatsNewSeen: "gebites.whatsNewSeen",
 } as const;
 
 function get(key: string): string | null {
@@ -122,6 +123,10 @@ export const saveRecapSeen = (season: string) => set(KEY.recapSeen, season);
 /** The newest season whose new month's card was put away here. */
 export const loadMonthStartSeen = (): string | null => get(KEY.monthStartSeen);
 export const saveMonthStartSeen = (season: string) => set(KEY.monthStartSeen, season);
+
+/** The newest What's new entry seen in this browser; 0 when it played before there were any. Outlives the account. */
+export const loadWhatsNewSeen = (): number => Number(get(KEY.whatsNewSeen)) || 0;
+export const saveWhatsNewSeen = (id: number) => set(KEY.whatsNewSeen, String(Math.max(id, loadWhatsNewSeen())));
 
 /** Feedback mode (rule 16): on unless switched off in this browser's settings. */
 export const loadFeedbackOn = (): boolean => get(KEY.feedbackOff) !== "1";

@@ -41,6 +41,7 @@ import de.gebites.app.ui.theme.blocksMap
 import de.gebites.app.ui.theme.boardCard
 import de.gebites.app.ui.theme.boardText
 import de.gebites.app.ui.theme.flatShadow
+import de.gebites.app.whatsnew.WhatsNewEntry
 import de.gebites.core.api.LandmarkRefusals
 import de.gebites.core.landmark.Landmarks
 import de.gebites.core.version.Verdict
@@ -97,6 +98,11 @@ sealed interface MapNotice {
         val start: MonthStartUi,
     ) : MapNotice
 
+    /** What changed for the player since they last looked (after an update). */
+    data class WhatsNew(
+        val entries: List<WhatsNewEntry>,
+    ) : MapNotice
+
     /** No land and no run yet: what to do first, and "How it works" (see [showsWelcome]). */
     data object Welcome : MapNotice
 }
@@ -105,7 +111,7 @@ sealed interface MapNotice {
  * The map's notices by importance: no account first, then the transient [message] (it is gone in seconds, so it
  * never waits behind "+N"), then the first of the [news] (what a notification told, so tapping one never leads to a
  * bare map; land taken shows as this card, not as a message), then an update, a problem with what a run needs (location permission), join requests
- * (newest first, they expire), the rest of the news, the new month's card ([monthStart]), and last the first steps for a player without land or runs
+ * (newest first, they expire), the rest of the news, the new month's card ([monthStart]), what changed with an update ([whatsNew]), and last the first steps for a player without land or runs
  * ([welcome]; not next to a new month's card for a player without land, see [MonthStartUi.welcome], which says it). The map shows them up to [foldedCount] and folds the rest
  * behind "+N".
  */
@@ -118,6 +124,7 @@ fun mapNotices(
     monthStart: MonthStartUi? = null,
     welcome: Boolean = false,
     news: List<MapNews> = emptyList(),
+    whatsNew: List<WhatsNewEntry> = emptyList(),
 ): List<MapNotice> =
     buildList {
         if (unauthorized) add(MapNotice.Unauthorized)
@@ -129,6 +136,7 @@ fun mapNotices(
         joinRequests.asReversed().forEach { add(MapNotice.Join(it)) }
         news.drop(1).forEach { add(MapNotice.News(it)) }
         monthStart?.let { add(MapNotice.MonthStart(it)) }
+        if (whatsNew.isNotEmpty()) add(MapNotice.WhatsNew(whatsNew))
         // Without land and last month's points the new month's card says how to start: the first card's place
         if (welcome && monthStart?.welcome != true) add(MapNotice.Welcome)
     }
@@ -161,6 +169,7 @@ class NoticeActions(
     val onShowMonthStartAging: (MonthStartUi) -> Unit = {},
     /** "How it works" on the first card. */
     val onHowItWorks: () -> Unit = {},
+    val whatsNew: WhatsNewActions = WhatsNewActions(),
 )
 
 /**
@@ -260,6 +269,10 @@ private fun MapNoticeCard(
                 ),
                 modifier = modifier,
             )
+        }
+
+        is MapNotice.WhatsNew -> {
+            WhatsNewCard(notice.entries, actions.whatsNew, modifier)
         }
 
         MapNotice.Welcome -> {

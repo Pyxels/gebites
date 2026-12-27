@@ -61,8 +61,8 @@ fun feedbackSpot(screen: Screen): FeedbackSpot? =
             FeedbackSpot(FeedbackCorner.TopEnd, 72, 20)
         }
 
-        Screen.Import, Screen.MyRuns, Screen.Settings, Screen.Devices, Screen.HowItWorks, Screen.Landmarks,
-        is Screen.RunDetail, is Screen.OtherRunDetail, Screen.Proposal,
+        Screen.Import, Screen.MyRuns, Screen.Settings, Screen.Devices, Screen.HowItWorks, Screen.WhatsNew,
+        Screen.Landmarks, is Screen.RunDetail, is Screen.OtherRunDetail, Screen.Proposal,
         -> {
             FeedbackSpot(
                 FeedbackCorner.TopEnd,

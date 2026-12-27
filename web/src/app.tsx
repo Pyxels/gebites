@@ -12,8 +12,10 @@ import {
   loadPlayer,
   loadRecapSeen,
   loadToken,
+  loadWhatsNewSeen,
   saveMonthStartSeen,
   saveRecapSeen,
+  saveWhatsNewSeen,
   wasSignedOut,
 } from "./storage";
 import type { MonthStartDto, PlayerDto, PushTarget, RecapDto } from "./types";
@@ -32,9 +34,15 @@ import { MapScreen, type MapIntent } from "./screens/MapScreen";
 import { MyRuns } from "./screens/MyRuns";
 import { Recap } from "./screens/Recap";
 import { Settings } from "./screens/Settings";
+import { WhatsNew } from "./screens/WhatsNew";
+import { ENTRIES, helpSection, NEWEST_ID, unseenEntries, type WhatsNewTarget } from "./whatsNew";
 
 export function App() {
   const [player, setPlayer] = useState<PlayerDto | null>(() => (loadToken() ? loadPlayer() : null));
+  // Without an account nothing is new: a player who joins now is not told what changed before
+  useEffect(() => {
+    if (!player) saveWhatsNewSeen(NEWEST_ID);
+  }, [player]);
   const [signedOut, setSignedOut] = useState(wasSignedOut);
   const [browserOk, setBrowserOk] = useState(() => !needsInstallPage() || loadBrowserOk());
   // Back from Polar's page (`#polar=connected`): taken out of the address before anything else reads it
@@ -143,6 +151,8 @@ type Screen =
   | { kind: "leaderboard"; season: string }
   /** The recap of the final [season]: by itself once, from its notification or the leaderboard. */
   | { kind: "recap"; season: string; /** Told one screen at a time first. */ story?: boolean }
+  /** What changed for the player: the new entries (from the map's card) or [all] (from the settings). */
+  | { kind: "whatsnew"; all: boolean }
   /** "How it works" opened at one [section] (its id), from an (i) button. */
   | { kind: "howto"; section: string }
   /** The settings scrolled to one [section] ("garmin", "polar"), from the Import screen. */
@@ -167,6 +177,8 @@ function trailName(s: Screen, mapMode: string | null): string {
       return "how-it-works";
     case "myruns":
       return "my-runs";
+    case "whatsnew":
+      return "whats-new";
     default:
       return s.kind;
   }
@@ -257,7 +269,26 @@ function Game({
 
   const open = (s: Screen["kind"]) => setStack((st) => [...st, { kind: s } as Screen]);
   const openRun = (runId: string) => setStack((st) => [...st, { kind: "run", runId }]);
-  const back = () => setStack((st) => (st.length > 1 ? st.slice(0, -1) : st));
+  const [whatsNewSeen, setWhatsNewSeen] = useState(loadWhatsNewSeen);
+  const whatsNew = unseenEntries(ENTRIES, whatsNewSeen);
+  const seeWhatsNew = () => {
+    saveWhatsNewSeen(NEWEST_ID);
+    setWhatsNewSeen(NEWEST_ID);
+  };
+  const back = () => {
+    // Its list closed: seen. Left through an entry's button it is not, so its card stays on the map
+    if (screen.kind === "whatsnew") seeWhatsNew();
+    setStack((st) => (st.length > 1 ? st.slice(0, -1) : st));
+  };
+  /** An entry's button on the What's new list: its screen over the list, history on the map. */
+  const openFromWhatsNew = (target: WhatsNewTarget) => {
+    const section = helpSection(target);
+    if (section) setStack((st) => [...st, { kind: "howto", section }]);
+    else if (target === "history") {
+      setIntent({ kind: "history" });
+      home();
+    } else open(target === "standings" ? "leaderboard" : (target as "landmarks" | "import"));
+  };
   // A vote taken and the proposal approved by it both close the view of [id]: once, and never another one
   const closeProposal = (id: string) =>
     setStack((st) => {
@@ -423,6 +454,7 @@ function Game({
             onBack={back}
             section={"section" in s ? s.section : undefined}
             onHowItWorks={() => open("howto")}
+            onWhatsNew={() => setStack((st) => [...st, { kind: "whatsnew", all: true }])}
             onMyRuns={() => open("myruns")}
             onPlayerChanged={onPlayerChanged}
             onLeft={onLeft}
@@ -430,6 +462,10 @@ function Game({
         );
       case "howto":
         return <HowItWorks onBack={back} section={"section" in s ? s.section : undefined} colorIndex={me.colorIndex} />;
+      case "whatsnew":
+        return (
+          <WhatsNew entries={s.all ? ENTRIES : whatsNew} versions={s.all} onBack={back} onTry={openFromWhatsNew} />
+        );
       case "myruns":
         return <MyRuns owners={world.owners} version={world.version} onBack={back} onOpen={openRun} />;
       case "import":
@@ -439,7 +475,8 @@ function Game({
             version={world.version}
             dropped={dropped}
             onDroppedTaken={() => setDropped(null)}
-            onBack={home}
+            onBack={back}
+            onDone={home}
             active={s === screen}
             onImported={() => {
               recordTrail({ kind: "action", what: "imported" });
@@ -502,6 +539,10 @@ function Game({
           setMonthStartSeen(monthStart?.season ?? null);
         }}
         onOpenSeason={openStandings}
+        whatsNew={whatsNew}
+        whatsNewOpen={stack.some((s) => s.kind === "whatsnew")}
+        onOpenWhatsNew={() => setStack([MAP, { kind: "whatsnew", all: false }])}
+        onWhatsNewDone={seeWhatsNew}
         onShowAging={(step) => {
           // Acted on: the card is put away, the land shown
           if (monthStart) saveMonthStartSeen(monthStart.season);
