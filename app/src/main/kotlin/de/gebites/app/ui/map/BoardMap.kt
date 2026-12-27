@@ -168,6 +168,8 @@ data class BoardMapState(
     val frame: MapFrame? = null,
     /** The room the player view's card (in history: its panel) takes at the bottom; null until it is measured. */
     val frameBottom: Dp? = null,
+    /** The room from the top of the screen that cards over the framed land take, when it is more than the strip's. */
+    val frameTop: Dp = 0.dp,
     val historic: Boolean = false,
     /**
      * In history: the claim the time shown last passed or landed on, outlined and faded out; each one anew. At home:
@@ -238,7 +240,7 @@ data class BoardMapState(
  * [onCentre] with the position at its centre when the camera comes to rest (settled) and at most every
  * [PICK_REPORT_MS] while it moves, and [onReachTarget] once it went to a [BoardMapState.pickTarget] (so a new map
  * view does not go there again). At home it calls [onHomeIdle] with the camera's target each time the camera comes to
- * rest.
+ * rest, and [onFrame] once it went to a [BoardMapState.frame].
  *
  * At home the camera follows [homeCameraAction]: it frames the [BoardMapState.cameraRun] (all land without one) when
  * the map first shows and for a newer run; else it stays where it was at home, also after another screen, a new map
@@ -266,6 +268,7 @@ fun BoardMap(
     agingSeen: Long? = null,
     /** The map showed the land's aging steps as of a time: faded, or out of view. */
     onAgingMark: (Long) -> Unit = {},
+    onFrame: (MapFrame) -> Unit = {},
 ) {
     val context = LocalContext.current
     val density = LocalDensity.current
@@ -697,6 +700,7 @@ fun BoardMap(
     }
     // A player view: all their land, or the run selected in their list, between the strip and the card; the camera
     // stays there when it closes
+    val currentOnFrame by rememberUpdatedState(onFrame)
     val frameKey = state.frame?.key
     val frameMeasured = state.frameBottom != null
     LaunchedEffect(style, frameKey, frameMeasured) {
@@ -704,12 +708,13 @@ fun BoardMap(
         val b = state.frame?.bounds
         val cardSpace = state.frameBottom
         if (style == null || b == null || cardSpace == null || !atHome) return@LaunchedEffect
-        val top = with(density) { systemTop.toDp() } + HOME_TOP_SPACE
+        val top = maxOf(with(density) { systemTop.toDp() } + HOME_TOP_SPACE, state.frameTop + 16.dp)
         val corners = listOf(LatLng(b[3], b[2]), LatLng(b[1], b[0]))
         fitCamera(emptyList(), density, mapView, top, cardSpace + 16.dp, extra = corners)?.let {
             m.animateCamera(it, FOLLOW_ANIMATION_MS)
             userMoved = true
         }
+        state.frame?.let(currentOnFrame)
     }
     // History: a run picked in Recent runs, between the strip and history's panel, once per pick (not again after
     // another screen or a rotation); every other move in history leaves the camera

@@ -38,6 +38,7 @@ import de.gebites.core.territory.OwnerSet
 import de.gebites.core.territory.TimelineEntry
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -49,10 +50,12 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.locationtech.jts.geom.MultiPolygon
@@ -537,6 +540,9 @@ class RecapController(
     private var newsFocus: AgingFocus? = null
     private var newsJob: Job? = null
 
+    /** The claims whose land [showNews] outlines; null when none. */
+    private val newsShown = MutableStateFlow<Set<Long>?>(null)
+
     /** The season whose notification was tapped last. */
     private val noticed = MutableStateFlow<String?>(null)
 
@@ -644,13 +650,16 @@ class RecapController(
         taken: List<Long>,
         claimed: List<Long> = emptyList(),
     ) {
-        newsJob?.cancel()
+        clearNews()
+        val lostTo = taken.takeLast(MAX_TAKEN_SHOWN)
+        val claims = claimed.takeLast(MAX_TAKEN_SHOWN)
+        newsShown.value = (lostTo + claims).toSet()
         newsJob =
             showLand(null, held = true) { state, me ->
                 guarded("Land of the news to show", emptyList()) {
-                    val lost = takenLandOf(me, taken.takeLast(MAX_TAKEN_SHOWN), state) to colorOf(me)
+                    val lost = takenLandOf(me, lostTo, state) to colorOf(me)
                     val others =
-                        claimed.takeLast(MAX_TAKEN_SHOWN).mapNotNull { state.claimsBySeq[it] }.map {
+                        claims.mapNotNull { state.claimsBySeq[it] }.map {
                             GeoCodec.fromCoords(it.coordinates) to colorOf(it.playerId)
                         }
                     others + lost
@@ -660,11 +669,40 @@ class RecapController(
 
     /** The news card went, or a run starts: the land it showed is no longer outlined. */
     fun clearNews() {
+        newsShown.value = null
         newsJob?.cancel()
         newsJob = null
         val id = newsFocus?.id
         newsFocus = null
         if (id != null && mutableAgingFocus.value?.id == id) mutableAgingFocus.value = null
+    }
+
+    /**
+     * Clears the land shown ([clearNews]) once I am [running], or the cards ([news]) no longer tell of all of it: put
+     * away, or a run deleted or disputed.
+     */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    fun watchNews(
+        news: Flow<List<MapNews>>,
+        running: Flow<Boolean>,
+    ) {
+        scope.launch {
+            newsShown
+                .flatMapLatest { shown ->
+                    if (shown == null) {
+                        flowOf(false)
+                    } else {
+                        combine(news, running) { cards, runs ->
+                            runs || !cards.flatMap { it.landSeqs }.containsAll(shown)
+                        }
+                    }
+                }.collect { over -> if (over) clearNews() }
+        }
+    }
+
+    /** The map's camera went to [frame]: not again, back from another screen or after a rotation. */
+    fun framed(frame: MapFrame) {
+        mutableAgingFocus.update { if (it != null && it.framing && it.frame == frame) it.framed() else it }
     }
 
     private fun colorOf(playerId: String): PlayerColor =

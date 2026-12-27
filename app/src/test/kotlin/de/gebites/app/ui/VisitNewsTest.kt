@@ -87,6 +87,73 @@ class VisitNewsTest {
     }
 
     @Test
+    fun aRunThatTookLittleFromMeStillTellsTheRestOfItsLand() {
+        val s = state(mine, claim(2, "p2", DAY + HOUR, sideM = 600.0))
+        val visit = assertIs<MapNews.Visit>(news(s, mark, 2 * DAY).single())
+        assertEquals(listOf(2L), assertNotNull(visit.taken).seqs)
+        val claimed = assertNotNull(visit.claimed)
+        assertEquals(listOf(2L), claimed.seqs)
+        assertEquals(320_000.0, claimed.m2, 5_000.0)
+    }
+
+    @Test
+    fun landTwoOthersTookFromMeTogetherIsToldOnce() {
+        val s =
+            state(
+                mine,
+                claim(2, "p2", DAY + HOUR),
+                claim(3, "p3", DAY + HOUR + 60_000).copy(jointWith = 2, jointKind = "course"),
+            )
+        val visit = assertIs<MapNews.Visit>(news(s, mark, 2 * DAY).single())
+        assertNotNull(visit.taken)
+        assertNull(visit.claimed)
+    }
+
+    @Test
+    fun aFormerPartnerTakingOurSharedLandStillTellsTheirNewLand() {
+        // Bob and I hold 4 ha together; he runs it again alone, in a loop of 36 ha
+        val ours = claim(2, "p2", HOUR + 60_000).copy(jointWith = 1, jointKind = "course")
+        val s = state(mine, ours, claim(3, "p2", DAY + HOUR, sideM = 600.0))
+        val visit = assertIs<MapNews.Visit>(news(s, VisitMark(start + DAY, 2), 2 * DAY).single())
+        assertNotNull(visit.taken)
+        assertEquals(320_000.0, assertNotNull(visit.claimed).m2, 5_000.0)
+    }
+
+    @Test
+    fun aPartnersLandRunTogetherIsToldWhoeverSyncsFirst() {
+        // Cat's land, run again with Bob: new to him
+        val cats = claim(2, "p3", 2 * HOUR, place = 1)
+        for ((first, second) in listOf("p2" to "p3", "p3" to "p2")) {
+            val s =
+                state(
+                    mine,
+                    cats,
+                    claim(3, first, DAY + HOUR, place = 1),
+                    claim(4, second, DAY + HOUR + 60_000, place = 1).copy(jointWith = 3, jointKind = "course"),
+                )
+            val visit = assertIs<MapNews.Visit>(news(s, VisitMark(start + DAY, 2), 2 * DAY).single())
+            val claimed = assertNotNull(visit.claimed, "$first first")
+            assertEquals(setOf("Bob", "Cat"), claimed.names.toSet())
+            assertEquals(40_000.0, claimed.m2, 800.0)
+        }
+    }
+
+    @Test
+    fun twoFormerPartnersTakingTheLandOfAllThreeStillTellTheirNewLand() {
+        val s =
+            state(
+                mine,
+                claim(2, "p2", HOUR + 60_000).copy(jointWith = 1, jointKind = "course"),
+                claim(3, "p3", HOUR + 120_000).copy(jointWith = 1, jointKind = "course"),
+                claim(4, "p2", DAY + HOUR, sideM = 250.0),
+                claim(5, "p3", DAY + HOUR + 60_000, sideM = 250.0).copy(jointWith = 4, jointKind = "course"),
+            )
+        val visit = assertIs<MapNews.Visit>(news(s, VisitMark(start + DAY, 3), 2 * DAY).single())
+        assertNotNull(visit.taken)
+        assertEquals(22_500.0, assertNotNull(visit.claimed).m2, 800.0)
+    }
+
+    @Test
     fun nothingChangedOrNeverClaimedTellsNothing() {
         // My points grew, that alone is no news
         assertEquals(emptyList(), news(state(mine), mark, 5 * DAY))
@@ -126,17 +193,23 @@ class VisitNewsTest {
         val s = state(mine)
         val now = start + 3 * DAY
         val moved = VisitMark(now, 1)
-        assertEquals(moved, visitMarkLeaving(null, s, told = false, syncedAtMs = now, nowMs = now))
-        assertEquals(moved, visitMarkLeaving(mark, s, told = false, syncedAtMs = now, nowMs = now))
-        assertEquals(mark, visitMarkLeaving(mark, s, told = true, syncedAtMs = now, nowMs = now))
+        val taken = MapNews.Taken(UiMessage.LandTaken(listOf("Bob"), 12_000.0, 1), listOf(1L))
+        assertEquals(moved, visitMarkLeaving(null, s, news = emptyList(), syncedAtMs = now, nowMs = now))
+        assertEquals(moved, visitMarkLeaving(mark, s, news = emptyList(), syncedAtMs = now, nowMs = now))
+        assertEquals(mark, visitMarkLeaving(mark, s, news = listOf(taken), syncedAtMs = now, nowMs = now))
+        // Land taken that waits is older than now: no mark that would date it wrongly
+        assertNull(visitMarkLeaving(null, s, news = listOf(taken), syncedAtMs = now, nowMs = now))
         // Looks in short succession add up; offline nobody knows; an empty log says nothing
         val young = VisitMark(now - HOUR, 1)
-        assertEquals(young, visitMarkLeaving(young, s, told = false, syncedAtMs = now, nowMs = now))
-        assertEquals(mark, visitMarkLeaving(mark, s, told = false, syncedAtMs = null, nowMs = now))
-        assertEquals(mark, visitMarkLeaving(mark, s, told = false, syncedAtMs = now - HOUR, nowMs = now))
-        assertNull(visitMarkLeaving(null, state(), told = false, syncedAtMs = now, nowMs = now))
+        assertEquals(young, visitMarkLeaving(young, s, news = emptyList(), syncedAtMs = now, nowMs = now))
+        assertEquals(mark, visitMarkLeaving(mark, s, news = emptyList(), syncedAtMs = null, nowMs = now))
+        assertEquals(mark, visitMarkLeaving(mark, s, news = emptyList(), syncedAtMs = now - HOUR, nowMs = now))
+        assertNull(visitMarkLeaving(null, state(), news = emptyList(), syncedAtMs = now, nowMs = now))
         // The clock was set back
-        assertEquals(moved, visitMarkLeaving(VisitMark(now + DAY, 1), s, told = false, syncedAtMs = now, nowMs = now))
+        assertEquals(
+            moved,
+            visitMarkLeaving(VisitMark(now + DAY, 1), s, news = emptyList(), syncedAtMs = now, nowMs = now),
+        )
     }
 
     @Test

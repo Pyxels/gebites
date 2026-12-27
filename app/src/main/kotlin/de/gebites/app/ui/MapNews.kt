@@ -88,6 +88,15 @@ sealed interface MapNews {
     ) : MapNews
 }
 
+/** The claims whose land the card outlines on Show (see [RecapController.showNews]). */
+val MapNews.landSeqs: List<Long>
+    get() =
+        when (this) {
+            is MapNews.Visit -> taken?.seqs.orEmpty() + claimed?.seqs.orEmpty()
+            is MapNews.Taken -> seqs
+            is MapNews.Shared, is MapNews.Accepted -> emptyList()
+        }
+
 /** My rank went from [from] (null: none yet) to [to]. */
 @Immutable
 data class RankChange(

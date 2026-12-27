@@ -198,6 +198,8 @@ class AppActions(
     val onLaterUpdate: () -> Unit,
     /** Last month's recap opens by itself (the map is on screen): once, and no notification follows. */
     val onAutoRecap: (Season) -> Unit,
+    /** The map's camera went to that frame. */
+    val onFrame: (MapFrame) -> Unit,
     val onOpenMonthStart: (MonthStartUi) -> Unit,
     val onCloseMonthStart: (MonthStartUi) -> Unit,
     /** The aging step on the new month's card: the card goes, the map shows that land. */
@@ -394,6 +396,7 @@ fun rootActions(
                 onDownloadUpdate = system.onDownloadUpdate,
                 onLaterUpdate = vm.update::later,
                 onAutoRecap = vm.recap::autoOpen,
+                onFrame = vm.recap::framed,
                 onOpenMonthStart = { vm.recap.openMonthStartStandings(it.season) },
                 onCloseMonthStart = { vm.recap.closeMonthStart(it.season) },
                 onShowMonthStartAging = vm.recap::showMonthStartAging,

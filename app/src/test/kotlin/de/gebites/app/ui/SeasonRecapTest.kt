@@ -33,6 +33,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.yield
 import org.junit.Rule
@@ -358,7 +359,12 @@ class SeasonRecapTest {
         runBlocking {
             val scope = CoroutineScope(coroutineContext + Job())
             val now = nov.finalAtMs + DAY
-            val state = state(claims + claimOf(3, playerId = "bob", acceptedAtMs = nov.startMs + 11 * DAY))
+            // Bob takes my land; I still hold some elsewhere
+            val state =
+                state(
+                    claims + claimOf(3, playerId = "bob", acceptedAtMs = nov.startMs + 11 * DAY) +
+                        claimOf(4, squareLoop(50.3), "me", acceptedAtMs = nov.startMs + 12 * DAY),
+                )
             val hold = MutableStateFlow(true)
             val score = buildScoreUi(state.timeline, now, owners.meId, owners::resolve, owners.ids)
             val controller =
@@ -392,8 +398,69 @@ class SeasonRecapTest {
             assertTrue(focus.outline.held)
             val still = assertNotNull(controller.agingFocus.first { it?.framing == false })
             assertEquals(focus.id, still.id)
+            // An aging step over it, and the news land again once that is done
+            val me = assertNotNull(owners.meId)
+            controller.showAging(assertNotNull(nextAgingStep(state.timeline, me, now)))
+            val step = assertNotNull(controller.agingFocus.first { it?.id != focus.id })
+            assertFalse(step.outline.held)
+            assertEquals(focus.id, controller.agingFocus.first { it?.id != step.id }?.id)
             controller.clearNews()
             assertNull(controller.agingFocus.value)
+            // Framed: the camera does not go there again
+            controller.showNews(listOf(3L))
+            val again = assertNotNull(controller.agingFocus.first { it != null })
+            controller.framed(MapFrame("aging-other", again.bounds))
+            assertEquals(true, controller.agingFocus.value?.framing)
+            controller.framed(again.frame)
+            assertEquals(false, controller.agingFocus.value?.framing)
+            controller.clearNews()
+            scope.cancel()
+        }
+
+    @Test
+    fun theLandOfNewsGoesWithItsCardOrWhenIRun() =
+        runBlocking {
+            val scope = CoroutineScope(coroutineContext + Job())
+            val now = nov.finalAtMs + DAY
+            val state = state(claims + claimOf(3, playerId = "bob", acceptedAtMs = nov.startMs + 11 * DAY))
+            val score = buildScoreUi(state.timeline, now, owners.meId, owners::resolve, owners.ids)
+            val controller =
+                RecapController(
+                    scope,
+                    MutableStateFlow(score),
+                    MutableStateFlow(state),
+                    MutableStateFlow(owners),
+                    FakeRecaps(told),
+                    MutableStateFlow(null),
+                    MutableStateFlow(null),
+                    MutableStateFlow(null),
+                    markSeen = {},
+                    markNotified = {},
+                    dismissMonthStart = {},
+                    openRecap = {},
+                    openStandings = {},
+                )
+            val card = MapNews.Taken(UiMessage.LandTaken(listOf("Bob"), 12_000.0, 1), listOf(3L))
+            val news = MutableStateFlow<List<MapNews>>(listOf(card))
+            val running = MutableStateFlow(false)
+            controller.watchNews(news, running)
+
+            suspend fun shown() = withTimeout(10_000) { controller.agingFocus.first { it != null } }
+
+            suspend fun gone() = withTimeout(10_000) { controller.agingFocus.first { it == null } }
+            controller.showNews(listOf(3L))
+            shown()
+            // More on the card leaves it
+            news.value = listOf(card.copy(seqs = listOf(3L, 4L)))
+            assertNull(withTimeoutOrNull(200) { controller.agingFocus.first { it == null } })
+            // Its run deleted, the card tells of another only
+            news.value = listOf(card.copy(seqs = listOf(4L)))
+            gone()
+            news.value = listOf(card)
+            controller.showNews(listOf(3L))
+            shown()
+            running.value = true
+            gone()
             scope.cancel()
         }
 

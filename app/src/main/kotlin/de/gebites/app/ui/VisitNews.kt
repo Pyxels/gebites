@@ -2,12 +2,12 @@ package de.gebites.app.ui
 
 import de.gebites.app.run.ClaimState
 import de.gebites.app.sync.VisitMark
-import de.gebites.core.notify.TakenNotices
 import de.gebites.core.score.Scoring
 import de.gebites.core.score.Season
 import de.gebites.core.story.AGING_MIN_M2
 import de.gebites.core.story.AgingStep
 import de.gebites.core.story.nextAgingStep
+import de.gebites.core.territory.ClaimEffect
 import de.gebites.core.territory.OwnerSet
 import de.gebites.core.territory.TimelineEntry
 
@@ -57,18 +57,19 @@ fun visitNews(
 
 /**
  * The mark when the app leaves the screen: moved to [nowMs] when it is old enough for a card and there was none
- * ([told] false), so the next card tells of what came after; also when there is none yet. It stays while a card waits
- * to be put away, while it is young (looks in short succession add up), without claims, and unless a sync went
+ * ([news] are the cards), so the next card tells of what came after; also when there is none yet. It stays while a card
+ * of what changed or of land taken waits to be put away (a later mark would date that land wrongly), while it is young (looks in short succession add up), without claims, and unless a sync went
  * through lately ([syncedAtMs]).
  */
 fun visitMarkLeaving(
     mark: VisitMark?,
     claims: ClaimState,
-    told: Boolean,
+    news: List<MapNews>,
     syncedAtMs: Long?,
     nowMs: Long,
 ): VisitMark? {
     val last = claims.claims.lastOrNull()?.seq ?: return mark
+    val told = news.any { it is MapNews.Visit || it is MapNews.Taken }
     if (told || syncedAtMs == null || nowMs - syncedAtMs > VISIT_FRESH_MS) return mark
     // Also a mark of the future (the clock was set back)
     if (mark != null && nowMs - mark.atMs in 0 until VISIT_GAP_MS) return mark
@@ -117,7 +118,7 @@ private fun standingThen(
 }
 
 /**
- * The land others claimed after claim [after]: new to them, a run run together once. Without what took land from me
+ * The land others claimed after claim [after]: new to them, a run run together once. Without the land taken from me
  * (told apart), what was run with me, and what gained less than a loop's least.
  */
 private fun claimedSince(
@@ -126,7 +127,6 @@ private fun claimedSince(
     after: Long,
     owners: Owners,
 ): MapNews.Claimed? {
-    val taking = TakenNotices.claimSeqs(claims.effects.values, meId, after).toSet()
     val runs =
         claims.claims
             .filter { it.seq > after && claims.counts(it) }
@@ -135,8 +135,8 @@ private fun claimedSince(
             .mapNotNull { (root, effects) ->
                 val group = claims.groups[root].orEmpty() + root
                 val mine = group.any { claims.claimsBySeq[it]?.playerId == meId } || effects.any { meId in it.owners }
-                val gained = effects.maxOf { it.gainedM2 }
-                if (mine || effects.any { it.seq in taking } || gained < AGING_MIN_M2) return@mapNotNull null
+                val gained = effects.maxOf { gainedElsewhere(it, meId) }
+                if (mine || gained < AGING_MIN_M2) return@mapNotNull null
                 ClaimedRun(OwnerSet.of(effects.flatMap { it.owners }.distinct()), gained, effects.map { it.seq })
             }
     if (runs.isEmpty()) return null
@@ -148,6 +148,20 @@ private fun claimedSince(
         m2 = runs.sumOf { it.m2 },
         seqs = runs.flatMap { it.seqs }.sorted(),
     )
+}
+
+/**
+ * What the claim [e] gained but from [meId]: the larger of two counts, as each leaves out land the other has. What is
+ * new to its player without the land taken from me falls short where they held that land with me already. The land
+ * nobody held and the land taken (as before its group's claims) lacks a partner's land, which pays no steal bonus. So
+ * land two players took from me together counts in neither.
+ */
+private fun gainedElsewhere(
+    e: ClaimEffect,
+    meId: String,
+): Double {
+    val fromMe = e.stolenFrom[meId] ?: 0.0
+    return maxOf(e.gainedM2 - fromMe, minOf(e.gainedM2, e.newM2 + e.stolenM2 - fromMe))
 }
 
 private class ClaimedRun(

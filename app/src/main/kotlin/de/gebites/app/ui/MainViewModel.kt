@@ -582,12 +582,14 @@ class MainViewModel(
 
     init {
         garmin.refresh()
-        // The land a news card showed stays outlined until that card goes (also by itself, its run deleted) or I run
-        scope.launch {
-            combine(news, recorder.state) { cards, run ->
-                run is RecordingState.Recording || cards.none { it is MapNews.Taken || it is MapNews.Visit }
-            }.distinctUntilChanged().collect { over -> if (over) recap.clearNews() }
-        }
+        // Without the minute: time alone takes no land off a card
+        recap.watchNews(
+            news =
+                combine(claims, syncData, board.owners) { log, data, owners ->
+                    guarded("News shown", emptyList()) { mapNewsOf(log, data, owners, clock()) }
+                }.flowOn(Dispatchers.Default),
+            running = recorder.state.map { it is RecordingState.Recording },
+        )
         // The background job imported while the app is open: a line on the map (its notification waits for closed)
         scope.launch {
             garminSync.backgroundImports.collect { imported ->
@@ -633,8 +635,8 @@ class MainViewModel(
             val now = clock()
             val mark =
                 guarded("Visit", data.visit) {
-                    val told = mapNewsOf(log, data, board.owners.value, now).any { it is MapNews.Visit }
-                    visitMarkLeaving(data.visit, log, told, syncedAt, now)
+                    val news = mapNewsOf(log, data, board.owners.value, now)
+                    visitMarkLeaving(data.visit, log, news, syncedAt, now)
                 }
             if (mark == data.visit) return@launch
             try {
