@@ -340,12 +340,9 @@ class RunSessionController(
         if (claim.isEmpty) return null
         return try {
             val state = claimLog.value
-            val claims = state.claims
-            val seq = (claims.lastOrNull()?.seq ?: 0) + 1
+            val seq = (state.claims.lastOrNull()?.seq ?: 0) + 1
             // Solo: only the server can match a joint run
-            World
-                .replay(claims, state.links)
-                .apply(ClaimDto(seq, me, runId, clock(), GeoCodec.toCoords(claim)))
+            World.preview(state.territory, ClaimDto(seq, me, runId, clock(), GeoCodec.toCoords(claim)))
         } catch (_: RuntimeException) {
             // Geometry trouble: no preview, the server's numbers follow
             null

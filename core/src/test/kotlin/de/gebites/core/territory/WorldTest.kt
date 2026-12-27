@@ -31,6 +31,25 @@ class WorldTest {
     }
 
     @Test
+    fun aPreviewIsWhatTheNextClaimDoes() {
+        for (seed in 1L..3L) {
+            val log = RandomLogs.log(seed, count = 30)
+            val inputs = log.inputs(null, upTo = 20)
+            val world = inputs.replay()
+            // After every claim a link event of the log names
+            val seq = log.claims.last().seq + 1
+            for (next in log.claims.drop(20).filter { !it.retracted }) {
+                // Alone, as a preview takes it
+                val c = next.copy(seq = seq, jointWith = null)
+                val before = world.territory.snapshot()
+                val preview = World.preview(world.territory, c)
+                assertEquals(before.byOwner, world.territory.byOwner, "the land itself stays")
+                assertEquals(inputs.replay().apply(c), preview, "log $seed, claim ${next.seq}")
+            }
+        }
+    }
+
+    @Test
     fun laterSeqWinsTheOverlap() {
         val w = World.replay(listOf(claim(2, "b", 100.0, 50.0), claim(1, "a", 100.0)))
         assertEquals(5_000.0, w.territory.areaM2("a"), 50.0)
