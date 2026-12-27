@@ -12,7 +12,6 @@ import org.locationtech.jts.geom.util.PolygonExtracter
 import org.locationtech.jts.operation.buffer.BufferParameters
 import org.locationtech.jts.operation.buffer.GridBuffer
 import org.locationtech.jts.operation.overlayng.OverlayNG
-import org.locationtech.jts.operation.overlayng.UnaryUnionNG
 
 /** Strips of a runner's or group's own land narrower than twice this go to a claim that leaves them (rule 33). */
 const val OWN_STRIP_HALF_WIDTH_M = 15.0
@@ -302,18 +301,18 @@ object ThinStrips {
     fun intersection(
         a: Geometry,
         b: Geometry,
-    ): MultiPolygon = polygonal(OverlayNG.overlay(a, b, OverlayNG.INTERSECTION, PRECISION))
+    ): MultiPolygon = polygonal(overlay(a, b, OverlayNG.INTERSECTION, PRECISION))
 
     fun difference(
         a: Geometry,
         b: Geometry,
-    ): MultiPolygon = polygonal(OverlayNG.overlay(a, b, OverlayNG.DIFFERENCE, PRECISION))
+    ): MultiPolygon = polygonal(overlay(a, b, OverlayNG.DIFFERENCE, PRECISION))
 
     /** The union of [gs] (in metres) on the grid. */
     fun unionAll(gs: List<MultiPolygon>): MultiPolygon {
         val parts = gs.filter { !it.isEmpty }
         if (parts.isEmpty()) return EMPTY
-        return polygonal(UnaryUnionNG.union(FACTORY.buildGeometry(parts), PRECISION))
+        return polygonal(unaryUnion(FACTORY.buildGeometry(parts), PRECISION))
     }
 
     private fun buffer(

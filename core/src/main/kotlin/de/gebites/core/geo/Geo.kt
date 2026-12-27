@@ -8,12 +8,11 @@ import org.locationtech.jts.geom.PrecisionModel
 import org.locationtech.jts.geom.util.GeometryFixer
 import org.locationtech.jts.geom.util.PolygonExtracter
 import org.locationtech.jts.operation.overlayng.OverlayNG
-import org.locationtech.jts.operation.overlayng.UnaryUnionNG
 import org.locationtech.jts.precision.GeometryPrecisionReducer
 
 /**
  * The one geometry setup of gebites: planar JTS in WGS84 degrees (x = lon, y = lat) on a fixed 1e-7 degree grid
- * (about 1 cm). Overlays use OverlayNG with that precision model, so they snap-round: robust, and the output is on
+ * (about 1 cm). Overlays use OverlayNG with that precision model, so they snap-round (by [GridNoder]): robust, and the output is on
  * the grid. Results are always reduced to polygons. Never use `jts.awt`, `jts.io.kml` or `jts.io.gml2`: they need
  * java.awt or StAX, which Android lacks. Antimeridian and poles are unsupported.
  */
@@ -33,22 +32,22 @@ object Geo {
     fun union(
         a: Geometry,
         b: Geometry,
-    ): MultiPolygon = polygonal(OverlayNG.overlay(a, b, OverlayNG.UNION, PRECISION))
+    ): MultiPolygon = polygonal(overlay(a, b, OverlayNG.UNION, PRECISION))
 
     fun difference(
         a: Geometry,
         b: Geometry,
-    ): MultiPolygon = polygonal(OverlayNG.overlay(a, b, OverlayNG.DIFFERENCE, PRECISION))
+    ): MultiPolygon = polygonal(overlay(a, b, OverlayNG.DIFFERENCE, PRECISION))
 
     fun intersection(
         a: Geometry,
         b: Geometry,
-    ): MultiPolygon = polygonal(OverlayNG.overlay(a, b, OverlayNG.INTERSECTION, PRECISION))
+    ): MultiPolygon = polygonal(overlay(a, b, OverlayNG.INTERSECTION, PRECISION))
 
     fun unionAll(gs: List<Geometry>): MultiPolygon {
         val parts = gs.filter { !it.isEmpty }
         if (parts.isEmpty()) return EMPTY
-        return polygonal(UnaryUnionNG.union(FACTORY.buildGeometry(parts), PRECISION))
+        return polygonal(unaryUnion(FACTORY.buildGeometry(parts), PRECISION))
     }
 
     /**

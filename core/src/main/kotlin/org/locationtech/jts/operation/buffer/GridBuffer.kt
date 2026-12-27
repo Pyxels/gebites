@@ -1,9 +1,9 @@
 package org.locationtech.jts.operation.buffer
 
+import de.gebites.core.geo.GridNoder
 import org.locationtech.jts.geom.Geometry
 import org.locationtech.jts.geom.PrecisionModel
 import org.locationtech.jts.noding.ScaledNoder
-import org.locationtech.jts.noding.snapround.SnapRoundingNoder
 
 /**
  * gebites' way into JTS's package-private [BufferBuilder] (hence this package): a buffer on the fixed grid [precision]
@@ -21,7 +21,7 @@ object GridBuffer {
     ): Geometry {
         val builder = BufferBuilder(params)
         builder.setWorkingPrecisionModel(precision)
-        builder.setNoder(ScaledNoder(SnapRoundingNoder(PrecisionModel(1.0)), precision.scale))
+        builder.setNoder(ScaledNoder(GridNoder(PrecisionModel(1.0)), precision.scale))
         return builder.buffer(g, distance)
     }
 }
