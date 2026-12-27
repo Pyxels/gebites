@@ -9,11 +9,13 @@ import de.gebites.core.geo.NearPoint
 import de.gebites.core.joint.LinkEvents
 import de.gebites.core.landmark.LANDMARK_M2
 import de.gebites.core.landmark.LANDMARK_REACH_M
+import de.gebites.core.landmark.LANDMARK_TAKE_M
 import de.gebites.core.landmark.LandmarkPoint
 import org.locationtech.jts.geom.MultiPolygon
 import org.locationtech.jts.geom.Polygon
 import org.locationtech.jts.geom.prep.PreparedGeometryFactory
 import java.util.TreeMap
+import java.util.TreeSet
 
 /**
  * How long a claim's takings are kept for a group it may become the root of (rule 32): a claim joins another synced
@@ -114,11 +116,13 @@ data class LandmarkHolder(
  * joint target, and a territory snapshot every few claims. Without one (the server) it keeps none of it.
  *
  * Approved [landmarks] earn their holder a bonus from their approval on (see [TimelineEntry.bonusM2]). The holder of a
- * landmark follows the territory: the owners of the land nearest to its point, if within [LANDMARK_REACH_M] (land
- * covering the point is 0 m away), measured by [NearPoint] in whole millimetres. Of lands equally near (the same
- * millimetre), the one with the newer gain ([Territory.lastGainSeq]) holds it, then the first by key. With no land
- * that near, nobody holds it. A claim looks again only at the landmarks near the claim itself, and at those held or
- * tied for by owners whose land it rewrote. Each approval is an entry of the timeline
+ * landmark follows the claims: one whose land comes within [LANDMARK_TAKE_M] of its point takes it for the owners of
+ * that land (see [takers]), even from land covering the point, and they hold it while they have land that near. Else
+ * it follows the territory: the owners of the land nearest to its point, if within [LANDMARK_REACH_M] (land
+ * covering the point is 0 m away). Distances are measured by [NearPoint] in whole millimetres. Of lands equally near
+ * (the same millimetre), the one with the newer gain ([Territory.lastGainSeq]) holds it, then the first by key. With no
+ * land that near, nobody holds it. A claim looks again only at the landmarks near the claim itself, and at those held
+ * or tied for by owners whose land it rewrote. Each approval is an entry of the timeline
  * of its own, placed before the first claim accepted after it; approvals after the last claim end the timeline. So
  * replaying the same claims and landmarks gives the same timeline, at once or claim by claim.
  *
@@ -162,6 +166,9 @@ class World(
     private val approvals = approvalOrder(landmarks)
     private val landmarkPoints: List<NearPoint> = approvals.map { NearPoint(it.lon, it.lat, LANDMARK_REACH_M) }
 
+    /** The same points with the reach of a claim that takes them. */
+    private val takePoints: List<NearPoint> = approvals.map { NearPoint(it.lon, it.lat, LANDMARK_TAKE_M) }
+
     /** The box of each of [landmarkPoints] as a polygon, to test claims against. */
     private val landmarkBoxes = landmarkPoints.map { Geo.FACTORY.toGeometry(it.envelope) }
 
@@ -173,6 +180,9 @@ class World(
 
     /** The owners tied for nearest to a landmark (by index in [approvals]) when its holder won by the newer gain. */
     private val tied = HashMap<Int, List<OwnerSet>>()
+
+    /** The landmarks (by index in [approvals]) whose holder took them with a claim within [LANDMARK_TAKE_M]. */
+    private val passed = TreeSet<Int>()
 
     /** The holdings of each landmark (by index in [approvals]) for [history]; null without a [CheckpointPolicy]. */
     private val holdingLog: HashMap<Int, ArrayList<Holding>>? = checkpoints?.let { HashMap() }
@@ -304,7 +314,7 @@ class World(
         val effect =
             applied.copy(newM2 = Areas.m2(before.free), ownM2 = before.held[c.playerId]?.let(Areas::m2) ?: 0.0)
         mutableEffects[c.seq] = effect
-        if (approvals.isNotEmpty()) updateHolders(c, whole, landBefore)
+        if (approvals.isNotEmpty()) updateHolders(c, whole, landBefore, joint?.owners)
         mutableTimeline +=
             TimelineEntry(
                 c.acceptedAtMs,
@@ -432,15 +442,17 @@ class World(
     }
 
     /**
-     * Sets the holder of each landmark claim [c] (parsed as [g], just applied; the land per owner set before it in
-     * [landBefore]) may have changed: those whose box meets the claim (land changes hands only there), and those held
-     * or tied for by an owner set whose land the claim rewrote (a gain elsewhere turns a tie, and snap rounding may
-     * move a border far from the claim by a centimetre).
+     * Sets the holder of each landmark claim [c] (its land [g], just applied; the land per owner set before it in
+     * [landBefore]; [shared] the owners of its shared land when it is joint) may have changed: those whose box meets
+     * the claim (land changes hands only there), and those held or tied for by an owner set whose land the claim
+     * rewrote (a gain elsewhere turns a tie, and snap rounding may move a border far from the claim by a
+     * centimetre).
      */
     private fun updateHolders(
         c: ClaimDto,
         g: MultiPolygon,
         landBefore: Map<OwnerSet, MultiPolygon>,
+        shared: OwnerSet?,
     ) {
         val envelope = g.envelopeInternal
         val changed = HashSet<OwnerSet>()
@@ -452,8 +464,7 @@ class World(
             val near = box.intersects(envelope) && claim.value.intersects(landmarkBoxes[k])
             val touched = holders[k]?.let { it in changed } == true || tied[k]?.any { it in changed } == true
             if (!near && !touched) continue
-            val (owners, ties) = nearestOwners(territory, landmarkPoints[k])
-            if (ties.size > 1) tied[k] = ties else tied.remove(k)
+            val owners = holderAfter(k, OwnerSet.solo(c.playerId), shared, g.takeIf { near })
             val before = if (owners == null) holders.remove(k) else holders.put(k, owners)
             // The same holder staying keeps it since the first time
             if (before == owners) continue
@@ -466,6 +477,55 @@ class World(
                 if (owners != null) log += Holding(owners, c.seq, c.acceptedAtMs, c.seq)
             }
         }
+    }
+
+    /**
+     * The holder of landmark [k] after a claim of [runner], keeping [passed] and [tied]: the owners of the claim's land
+     * [g] (null: not near) when it takes the landmark, else those who took it while they have land as near, else the
+     * owners of the nearest land.
+     */
+    private fun holderAfter(
+        k: Int,
+        runner: OwnerSet,
+        shared: OwnerSet?,
+        g: MultiPolygon?,
+    ): OwnerSet? {
+        val point = takePoints[k]
+        if (g != null && point.distanceMm(g) != null) {
+            passed += k
+            tied.remove(k)
+            return takers(k, runner, shared, g)
+        }
+        if (k in passed) {
+            val holder = holders[k]
+            // Land that near only goes to a claim that takes the landmark itself, so this ends by snap rounding alone
+            if (holder != null && territory.byOwner[holder]?.let(point::distanceMm) != null) return holder
+            passed -= k
+        }
+        val (owners, ties) = nearestOwners(territory, landmarkPoints[k])
+        if (ties.size > 1) tied[k] = ties else tied.remove(k)
+        return owners
+    }
+
+    /**
+     * Who takes landmark [k] with a claim of [runner] whose land is [g]: the runner, or for a joint claim the owners
+     * of the part of it nearest to the point, the [shared] land or the runner's own (the shared when equally near).
+     * Only the claim's land counts, not what they held there before.
+     */
+    private fun takers(
+        k: Int,
+        runner: OwnerSet,
+        shared: OwnerSet?,
+        g: MultiPolygon,
+    ): OwnerSet {
+        if (shared == null) return runner
+        // Within the landmark's box, so large land costs little
+        val part = Geo.intersection(g, landmarkBoxes[k])
+        val mm = { owners: OwnerSet ->
+            val land = territory.byOwner[owners] ?: Geo.EMPTY
+            landmarkPoints[k].distanceMm(Geo.intersection(land, part)) ?: Long.MAX_VALUE
+        }
+        return if (mm(shared) <= mm(runner)) shared else runner
     }
 
     /**
@@ -633,6 +693,8 @@ class World(
             out.count(ties.size)
             ties.forEach(out::owners)
         }
+        out.count(passed.size)
+        passed.forEach(out::count)
         out.bool(holdingLog != null)
         holdingLog?.let { log ->
             out.sorted(log) { k, holdings ->
@@ -739,6 +801,7 @@ class World(
         repeat(input.count()) { holders[landmarkIndex(input)] = input.owners() }
         repeat(input.count()) { heldFrom[landmarkIndex(input)] = input.long() }
         repeat(input.count()) { tied[landmarkIndex(input)] = List(input.count()) { input.owners() } }
+        repeat(input.count()) { passed += landmarkIndex(input) }
         input.expect(input.bool() == (holdingLog != null)) { "holdings kept by another policy" }
         if (holdingLog != null) {
             repeat(input.count()) {
@@ -790,8 +853,9 @@ class World(
             landmarks.sortedWith(compareBy<LandmarkPoint>({ it.approvedAtMs }, { it.id }))
 
         /**
-         * Who holds the landmark at [point] in [territory]: the owners of the nearest land within its reach (see
-         * [World]), null for nobody, and all owners at that least distance (the holder among them).
+         * Who holds the landmark at [point] in [territory] when no claim took it: the owners of the nearest land
+         * within its reach (see [World]), null for nobody, and all owners at that least distance (the holder among
+         * them).
          */
         internal fun nearestOwners(
             territory: Territory,

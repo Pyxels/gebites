@@ -102,7 +102,7 @@ export function ProposeSheet({
           </div>
         </div>
         <div class="chip-row">
-          <span class="sr-only">Needs 2 approvals within 7 days. Then it gives +20 ha to the nearest land.</span>
+          <span class="sr-only">Needs 2 approvals within 7 days. Then it gives its holder +20 ha.</span>
           <span class="info-chip" aria-hidden="true">
             2 approvals
           </span>

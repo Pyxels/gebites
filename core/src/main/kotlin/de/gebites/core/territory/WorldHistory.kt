@@ -184,9 +184,9 @@ class WorldHistory internal constructor(
     val landmarkIds: Set<String> get() = landmarks.keys
 
     /**
-     * Who held landmark [id] among the first [upTo] claims, oldest first, by the rule of [World] (the nearest land
-     * within reach): kept by the world as it replayed, so empty for a landmark it was not replayed with. A holding that
-     * ended after those claims is open.
+     * Who held landmark [id] among the first [upTo] claims, oldest first, by the rule of [World]: kept by the world
+     * as it replayed, so empty for a landmark it was not replayed with. A holding that ended after those claims is
+     * open.
      */
     fun landmarkHoldings(
         id: String,

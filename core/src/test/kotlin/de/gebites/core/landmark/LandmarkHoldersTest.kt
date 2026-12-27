@@ -21,8 +21,8 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
- * Who holds a landmark and since when, as the world tells it now and the history at any time: the owners of the land
- * nearest to its point, within reach.
+ * Who holds a landmark and since when, as the world tells it now and the history at any time: the owners of the last
+ * claim that passed close to its point, else of the land nearest to it, within reach.
  */
 class LandmarkHoldersTest {
     private val proj = LocalProjection(50.1, 8.6)
@@ -231,16 +231,129 @@ class LandmarkHoldersTest {
     }
 
     @Test
-    fun coveringBeatsNear() {
+    fun aClaimPassingWithin10MetresTakesItFromLandCoveringIt() {
+        // b's newer land starts 2 m east of the point, in a's land
         val claims =
             listOf(
                 claim(1, "a", "2026-12-02T00:00:00Z"),
-                // b's newer land starts 2 m east of the point
-                claim(2, "b", "2026-12-04T00:00:00Z", xM = 100.0),
+                claim(2, "b", "2026-12-04T00:00:00Z", xM = 50.0),
             )
-        val l = listOf(landmark("2026-12-03T00:00:00Z", xM = 98.0))
+        val l = listOf(landmark("2026-12-03T00:00:00Z", xM = 48.0))
+        assertEquals(LandmarkHolder(OwnerSet.solo("b"), ms("2026-12-04T00:00:00Z")), holders(claims, l)["l1"])
+        assertSameAsHistory(claims, l)
+        // Either's gains elsewhere leave it with b, though a's land still covers the point
+        val more =
+            claims + claim(3, "a", "2026-12-05T00:00:00Z", xM = 2_000.0) +
+                claim(4, "b", "2026-12-06T00:00:00Z", xM = 3_000.0) +
+                claim(5, "a", "2026-12-07T00:00:00Z", xM = 2_050.0)
+        assertEquals(LandmarkHolder(OwnerSet.solo("b"), ms("2026-12-04T00:00:00Z")), holders(more, l)["l1"])
+        assertSameAsHistory(more, l)
+        // a runs past it again
+        val again = more + claim(6, "a", "2026-12-08T00:00:00Z", xM = -45.0)
+        assertEquals(LandmarkHolder(OwnerSet.solo("a"), ms("2026-12-08T00:00:00Z")), holders(again, l)["l1"])
+        assertSameAsHistory(again, l)
+        // b deletes the run: a's all along
+        val retract = LinkEventDto(1, LinkEvents.RETRACT, 2, null, "b", ms("2026-12-08T00:00:00Z"))
+        assertEquals(
+            LandmarkHolder(OwnerSet.solo("a"), ms("2026-12-03T00:00:00Z")),
+            World.replay(more, listOf(retract), landmarks = l).landmarkHolders()["l1"],
+        )
+        assertSameAsHistory(again, l, listOf(retract))
+    }
+
+    @Test
+    fun aClaimPassingBeforeTheApprovalHoldsItFromTheApprovalOn() {
+        val claims =
+            listOf(
+                claim(1, "a", "2026-12-02T00:00:00Z"),
+                claim(2, "b", "2026-12-04T00:00:00Z", xM = 50.0),
+            )
+        val l = listOf(landmark("2026-12-06T00:00:00Z", xM = 48.0))
+        assertEquals(LandmarkHolder(OwnerSet.solo("b"), ms("2026-12-06T00:00:00Z")), holders(claims, l)["l1"])
+        assertSameAsHistory(claims, l)
+    }
+
+    @Test
+    fun coveringBeatsAClaimMoreThan10MetresAway() {
+        val claims =
+            listOf(
+                claim(1, "a", "2026-12-02T00:00:00Z"),
+                // b's newer land starts 12 m east of the point
+                claim(2, "b", "2026-12-04T00:00:00Z", xM = 50.0),
+            )
+        val l = listOf(landmark("2026-12-03T00:00:00Z", xM = 38.0))
         assertEquals(LandmarkHolder(OwnerSet.solo("a"), ms("2026-12-03T00:00:00Z")), holders(claims, l)["l1"])
         assertSameAsHistory(claims, l)
+    }
+
+    @Test
+    fun exactly10MetresTakesItAndAMillimetreMoreDoesNot() {
+        val west = land(100.0, 50.0).envelopeInternal.minX
+        val kx = LocalProjection(proj.lat(50.0), 0.0).x(1.0)
+        val claims =
+            listOf(
+                claim(1, "a", "2026-12-02T00:00:00Z"),
+                claim(2, "b", "2026-12-04T00:00:00Z", xM = 50.0),
+            )
+        val at = { m: Double -> LandmarkPoint("l1", west - m / kx, proj.lat(50.0), ms("2026-12-03T00:00:00Z")) }
+        assertEquals(OwnerSet.solo("b"), holders(claims, listOf(at(10.0)))["l1"]?.owners)
+        assertEquals(OwnerSet.solo("b"), holders(claims, listOf(at(10.0009)))["l1"]?.owners)
+        assertEquals(OwnerSet.solo("a"), holders(claims, listOf(at(10.0011)))["l1"]?.owners)
+        assertSameAsHistory(claims, listOf(at(10.0)))
+        assertSameAsHistory(claims, listOf(at(10.0011)))
+    }
+
+    @Test
+    fun aStripMovedByRule33TakesItWithTheClaim() {
+        val claims =
+            listOf(
+                claim(1, "a", "2026-12-02T00:00:00Z"),
+                // b passes 2 m east of the point
+                claim(2, "b", "2026-12-04T00:00:00Z", xM = 50.0),
+                // c takes b's land from 24 m east of the point on: the strip left is b's, 2 to 24 m away
+                claim(3, "c", "2026-12-05T00:00:00Z", xM = 72.0),
+                // c again, from 60 on: b's strip of 10 m is too thin and goes to c, 2 m from the point
+                claim(4, "c", "2026-12-06T00:00:00Z", xM = 60.0),
+            )
+        val l = listOf(landmark("2026-12-03T00:00:00Z", xM = 48.0))
+        assertEquals(LandmarkHolder(OwnerSet.solo("b"), ms("2026-12-04T00:00:00Z")), holders(claims.take(3), l)["l1"])
+        assertEquals(LandmarkHolder(OwnerSet.solo("c"), ms("2026-12-06T00:00:00Z")), holders(claims, l)["l1"])
+        assertSameAsHistory(claims, l)
+    }
+
+    @Test
+    fun aJointClaimPassingByTakesItForTheOwnersOfItsNearestPart() {
+        val a = claim(1, "a", "2026-12-02T00:00:00Z", sideM = 300.0)
+        val l = listOf(landmark("2026-12-03T00:00:00Z", xM = 48.0))
+        // b and c run together past it, 2 m east: both hold it
+        val together =
+            listOf(
+                a,
+                claim(2, "b", "2026-12-04T00:00:00Z", xM = 50.0),
+                claim(3, "c", "2026-12-04T01:00:00Z", xM = 50.0, jointWith = 2),
+            )
+        assertEquals(LandmarkHolder(OwnerSet.of("b", "c"), ms("2026-12-04T01:00:00Z")), holders(together, l)["l1"])
+        assertSameAsHistory(together, l)
+        // Only c's own part passes it, the shared land starts 52 m east: c's alone
+        val ownPart =
+            listOf(
+                a,
+                claim(2, "b", "2026-12-04T00:00:00Z", xM = 100.0),
+                claim(3, "c", "2026-12-04T01:00:00Z", xM = 50.0, jointWith = 2),
+            )
+        assertEquals(LandmarkHolder(OwnerSet.solo("c"), ms("2026-12-04T01:00:00Z")), holders(ownPart, l)["l1"])
+        assertSameAsHistory(ownPart, l)
+        // c's older land covering the point does not count for the claim: they share it
+        val older = listOf(a.copy(playerId = "c")) + together.drop(1)
+        assertEquals(OwnerSet.of("b", "c"), holders(older, l)["l1"]?.owners)
+        assertSameAsHistory(older, l)
+        // "We didn't run together": c's alone
+        val void = LinkEventDto(1, LinkEvents.VOID, 3, null, "b", ms("2026-12-05T00:00:00Z"))
+        assertEquals(
+            OwnerSet.solo("c"),
+            World.replay(together, listOf(void), landmarks = l).landmarkHolders()["l1"]?.owners,
+        )
+        assertSameAsHistory(together, l, listOf(void))
     }
 
     @Test
@@ -265,7 +378,7 @@ class LandmarkHoldersTest {
     }
 
     @Test
-    fun aTieGoesToTheNewerGain() {
+    fun aBorderThroughThePointGoesToTheLastClaimThere() {
         val claims =
             listOf(
                 claim(1, "a", "2026-12-02T00:00:00Z"),
@@ -276,9 +389,9 @@ class LandmarkHoldersTest {
         assertEquals(border, land(100.0).envelopeInternal.maxX)
         val l = listOf(LandmarkPoint("l1", border, proj.lat(50.0), ms("2026-12-03T00:00:00Z")))
         assertEquals(LandmarkHolder(OwnerSet.solo("b"), ms("2026-12-04T00:00:00Z")), holders(claims, l)["l1"])
-        // a gains land far away: a's gain is newer now
+        // a gains land far away: b's claim took it, so it stays b's
         val more = claims + claim(3, "a", "2026-12-05T00:00:00Z", xM = 2_000.0)
-        assertEquals(LandmarkHolder(OwnerSet.solo("a"), ms("2026-12-05T00:00:00Z")), holders(more, l)["l1"])
+        assertEquals(LandmarkHolder(OwnerSet.solo("b"), ms("2026-12-04T00:00:00Z")), holders(more, l)["l1"])
         assertSameAsHistory(more, l)
     }
 
@@ -513,17 +626,19 @@ class LandmarkHoldersTest {
     }
 
     /**
-     * After every prefix of [claims], the world's holders are the rule applied to the territory then (the nearest land
-     * within reach, all of it looked at), and those the history of the whole log gives: from the holdings up to then
-     * ([LandmarkHolder.of], without retracted claims, as the history leaves them out) and from the whole holdings at
-     * the prefix's last seq ([LandmarkHolder.at]).
+     * After every prefix of [claims], the world's holders are the rule worked out from the territory then (see
+     * [byTheRule], every landmark looked at after every claim), and those the history of the whole log gives: from the
+     * holdings up to then ([LandmarkHolder.of], without retracted claims, as the history leaves them out) and from the
+     * whole holdings at the prefix's last seq ([LandmarkHolder.at]).
      */
     private fun assertSameAsHistory(
         claims: List<ClaimDto>,
         points: List<LandmarkPoint>,
         links: List<LinkEventDto> = emptyList(),
     ) {
-        val history = World.replay(claims, links, CheckpointPolicy(), points).history()
+        val whole = World.replay(claims, links, CheckpointPolicy(), points)
+        val history = whole.history()
+        val rules = points.associate { it.id to byTheRule(whole, it) }
         val retracted = LinkEvents.retracted(links) + claims.filter { it.retracted }.map { it.seq }
         for (upTo in 0..claims.size) {
             val prefix = claims.take(upTo)
@@ -532,8 +647,8 @@ class LandmarkHoldersTest {
             for (p in points) {
                 val holdings = history.landmarkHoldings(p.id)
                 val upToNow = history.landmarkHoldings(p.id, applied)
-                val rule = World.nearestOwners(history.territoryAt(applied), NearPoint(p.lon, p.lat, LANDMARK_REACH_M))
-                assertEquals(rule.first, world[p.id]?.owners, "${p.id} after $upTo claims, by the territory")
+                val rule = rules.getValue(p.id)[applied]
+                assertEquals(rule, world[p.id]?.owners, "${p.id} after $upTo claims, by the rule")
                 assertEquals(world[p.id], LandmarkHolder.of(upToNow, p.approvedAtMs), "${p.id} after $upTo claims")
                 assertEquals(
                     world[p.id],
@@ -542,5 +657,34 @@ class LandmarkHoldersTest {
                 )
             }
         }
+    }
+
+    /** Who holds [p] after each number of claims applied to [world], worked out claim by claim without shortcuts. */
+    private fun byTheRule(
+        world: World,
+        p: LandmarkPoint,
+    ): List<OwnerSet?> {
+        val history = world.history()
+        val reach = NearPoint(p.lon, p.lat, LANDMARK_REACH_M)
+        val take = NearPoint(p.lon, p.lat, LANDMARK_TAKE_M)
+        val out = arrayListOf<OwnerSet?>(null)
+        var taker: OwnerSet? = null
+        for (n in 1..history.size) {
+            val c = world.claim(history.seqAt(n - 1))!!
+            val now = history.territoryAt(n)
+            val g = Geo.union(GeoCodec.fromCoords(c.coordinates), history.movedLand(c.seq))
+            if (take.distanceMm(g) != null) {
+                // Only a group's claim makes land of its runner with others
+                val group = OwnerSet.of(world.effects.getValue(c.seq).owners + c.playerId)
+                taker =
+                    listOf(group, OwnerSet.solo(c.playerId)).distinct().minByOrNull { o ->
+                        now.byOwner[o]?.let { reach.distanceMm(Geo.intersection(it, g)) } ?: Long.MAX_VALUE
+                    }
+            } else if (taker != null && now.byOwner[taker]?.let(take::distanceMm) == null) {
+                taker = null
+            }
+            out += taker ?: World.nearestOwners(now, reach).first
+        }
+        return out
     }
 }

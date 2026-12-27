@@ -449,6 +449,15 @@ class WorldSnapshotTest {
                 val point = NearPoint(l.lon, l.lat, LANDMARK_REACH_M)
                 (1 until h.size).any { World.nearestOwners(h.territoryAt(it), point).second.size > 1 }
             }
+        val passed =
+            log.landmarks.any { l ->
+                val point = NearPoint(l.lon, l.lat, LANDMARK_REACH_M)
+                val holdings = h.landmarkHoldings(l.id)
+                (1..h.size).any { n ->
+                    val held = LandmarkHolder.at(holdings, h.seqAt(n - 1), l.approvedAtMs)?.owners
+                    held != World.nearestOwners(h.territoryAt(n), point).first
+                }
+            }
         val fixed = claims.mapNotNull { w.claim(it.seq) }.any { it.coordinates != cleaned(it.coordinates) }
         val lands = w.territory.byOwner
         return mapOf(
@@ -465,6 +474,7 @@ class WorldSnapshotTest {
             "a landmark held" to w.landmarkHolders().isNotEmpty(),
             "a landmark lost" to log.landmarks.any { l -> h.landmarkHoldings(l.id).any { it.untilSeq != null } },
             "a landmark two are equally near to" to tied,
+            "a landmark held by a claim that passed it" to passed,
             "a claim replay has to fix" to fixed,
             "land with a hole" to lands.values.any { land -> bits(land).any { it.size > 1 } },
             "a time that goes back" to (1 until h.size).any { h.timeAt(it) < h.timeAt(it - 1) },

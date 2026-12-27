@@ -64,10 +64,12 @@ class SnapshotInventoryTest {
                     // The landmarks in their order, and their points and boxes
                     "approvals" to How.FROM_INPUTS,
                     "landmarkPoints" to How.FROM_INPUTS,
+                    "takePoints" to How.FROM_INPUTS,
                     "landmarkBoxes" to How.FROM_INPUTS,
                     "holders" to How.WRITTEN,
                     "heldFrom" to How.WRITTEN,
                     "tied" to How.WRITTEN,
+                    "passed" to How.WRITTEN,
                     "holdingLog" to How.WRITTEN,
                     "approvalsIn" to How.WRITTEN,
                     // The timeline with the approvals after the last claim, made when asked for

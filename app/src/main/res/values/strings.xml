@@ -565,7 +565,7 @@
     <string name="landmark_name">Name</string>
     <string name="landmark_name_count">%1$d/%2$d</string>
     <string name="landmark_icon">Icon</string>
-    <string name="landmark_note">Needs 2 approvals within 7 days. Then it gives +20 ha to the nearest land.</string>
+    <string name="landmark_note">Needs 2 approvals within 7 days. Then it gives its holder +20 ha.</string>
     <plurals name="landmark_note_approvals">
         <item quantity="one">%1$d approval</item>
         <item quantity="other">%1$d approvals</item>

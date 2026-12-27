@@ -192,18 +192,26 @@ with its own leaderboard.
     server's clock steps back. The server enforces all of it. A player the
     admin removes loses their pending proposals and their votes on pending
     ones; approved landmarks and rejected proposals stay.
-20. At any moment a landmark's holder is whoever's land is nearest to its
-    point (a solo player, or the co-owners of co-owned land), if that land is
-    within 25 m; land covering the point is 0 m away, so it always wins.
+20. A claim whose land comes within 10 m of a landmark's point takes the
+    landmark, even when someone else's land covers the point: which side of
+    the point a run past it falls on is GPS jitter, not the runner's choice.
+    The last such claim wins, and its owners (a solo player, or the
+    co-owners of co-owned land; for a joint run, those of the part of its
+    claim nearest to the point) hold it while they have land within 10 m,
+    whatever others claim elsewhere. When no claim holds it so, its holder is
+    whoever's land is nearest to its point, if that land is within 25 m;
+    land covering the point is 0 m away, so it wins then.
     Distances count in whole millimetres, rounded down. Of lands equally near
     (such as two whose shared border runs through the point) the one that
     gained land last wins. With no land within 25 m nobody
     holds it. So a loop that passes by within 25 m takes it without enclosing
-    the point, and a pin on the edge of a loop does not hang on GPS jitter.
-    The holder follows the current land: a claim that brings land nearer than
-    the holder's takes the landmark, and losing land hands it to the next
-    nearest land within 25 m, or to nobody. Disputes, joins and deletions move
-    it as they move the land, from the start. The holder holds it since they
+    the point when no one holds land nearer, and a pin on the edge of a loop
+    does not hang on GPS jitter.
+    The holder follows the current land: when no claim holds it, one that
+    brings land nearer than the holder's takes it, and losing the land that
+    holds it hands it to the nearest land within 25 m, or to nobody.
+    Disputes, joins and deletions move it as they move the land, from the
+    start. Claims before its approval count too. The holder holds it since they
     became its holder (or its approval, if later). An approval always falls
     in the current season, so a final season never changes (rule 6). Phone
     and server score it with the same code, so they show the same standings.
@@ -366,7 +374,7 @@ with its own leaderboard.
   there). Landmarks always show, above the land and
   its badges, which give way to them; zoomed out they shrink. A tap on one
   opens its card: icon, name, "Y · since Dec 4", the day Y
-  became its holder (the claim that made their land the nearest, or its
+  became its holder (the claim that made them its holder, or its
   approval when they held it already), or "Nobody yet", and a green "+20 ha"
   chip, with the holding's photo (rule 38) above them, "by Y" in a corner
   for a co-owned holding; a tap opens it full screen. A holder whose holding

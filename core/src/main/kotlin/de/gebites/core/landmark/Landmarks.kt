@@ -15,10 +15,17 @@ const val LANDMARK_HA = 20.0
 const val LANDMARK_M2 = LANDMARK_HA * 10_000
 
 /**
- * How near land must come to a landmark's point to hold it: the owners of the nearest land within this many metres
- * hold it (land covering the point is 0 m away).
+ * How near land must come to a landmark's point to hold it: unless a claim took it ([LANDMARK_TAKE_M]), the owners of
+ * the nearest land within this many metres hold it (land covering the point is 0 m away).
  */
 const val LANDMARK_REACH_M = 25.0
+
+/**
+ * How near a claim's land must come to a landmark's point to take it whoever's land covers the point: the edge of a
+ * loop run past the point lies a few metres to either side of it, which GPS decides and not the runner. Those who took
+ * it so hold it while they have land this near. Less than [LANDMARK_REACH_M].
+ */
+const val LANDMARK_TAKE_M = 10.0
 
 /** An approved landmark as scoring sees it: its point, and from when it counts. */
 data class LandmarkPoint(
