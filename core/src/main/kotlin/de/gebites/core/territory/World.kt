@@ -308,11 +308,10 @@ class World(
         lastSeq = c.seq
         // Rule 33 may have moved land next to the claim: it is part of it, and landmarks there may change hands too
         val moved = territory.lastMoved
-        val whole = if (moved.isEmpty()) g else Geo.unionAll(listOf(g) + moved.map { m -> m.second })
+        val whole = withMoved(g, moved)
         val before = landBefore(whole, landBefore, if (joint == null) null else root)
         landRecords[c.seq] = before
-        val effect =
-            applied.copy(newM2 = Areas.m2(before.free), ownM2 = before.held[c.playerId]?.let(Areas::m2) ?: 0.0)
+        val effect = withLandBefore(applied, before)
         mutableEffects[c.seq] = effect
         if (approvals.isNotEmpty()) updateHolders(c, whole, landBefore, joint?.owners)
         mutableTimeline +=
@@ -357,23 +356,7 @@ class World(
         lands: Map<OwnerSet, MultiPolygon>,
         root: Long?,
     ): LandBefore {
-        val box = whole.envelopeInternal
-        val parts = TreeMap<OwnerSet, MultiPolygon>()
-        for ((owners, land) in lands) {
-            if (!land.envelopeInternal.intersects(box)) continue
-            // Only the polygons near the claim, so large land elsewhere costs nothing
-            val near =
-                (0 until land.numGeometries).map { land.getGeometryN(it) as Polygon }.filter {
-                    it.envelopeInternal.intersects(box)
-                }
-            if (near.isEmpty()) continue
-            val part = Geo.intersection(Geo.FACTORY.createMultiPolygon(near.toTypedArray()), whole)
-            if (!part.isEmpty) parts[owners] = part
-        }
-        val free = if (parts.isEmpty()) whole else Geo.difference(whole, Geo.unionAll(parts.values.toList()))
-        val held = TreeMap<String, MutableList<MultiPolygon>>()
-        for ((owners, part) in parts) for (id in owners.ids) held.getOrPut(id) { ArrayList() } += part
-        val now = LandBefore(free, held.mapValuesTo(TreeMap()) { (_, list) -> joined(list) })
+        val now = landWithin(whole, lands)
         val group = root?.let(::group).orEmpty().mapNotNull(landRecords::get)
         if (group.isEmpty()) return now
         val covered = Geo.unionAll(group.map { it.free } + group.flatMap { it.held.values })
@@ -390,8 +373,6 @@ class World(
         }
         return LandBefore(merged(group.map { it.free }, now.free), out)
     }
-
-    private fun joined(parts: List<MultiPolygon>): MultiPolygon = parts.singleOrNull() ?: Geo.unionAll(parts)
 
     /** What the claims of [root]'s group were paid for, by player, without the players of [owners]. */
     private fun groupTaken(
@@ -848,6 +829,62 @@ class World(
         input.number().also { input.expect(it < approvals.size) { "landmark $it of ${approvals.size}" } }
 
     companion object {
+        /**
+         * What claim [c], taken as a run alone, would do on top of [territory] (which stays as it is): the effect
+         * [apply] would give as the next claim of the world that land is of, for the cost of that one claim.
+         */
+        fun preview(
+            territory: Territory,
+            c: ClaimDto,
+        ): ClaimEffect {
+            val land = territory.snapshot()
+            val g = GeoCodec.fromCoords(c.coordinates)
+            val effect = land.apply(c.seq, c.playerId, g, atMs = c.acceptedAtMs, steal = StealTrace(null))
+            return withLandBefore(effect, landWithin(withMoved(g, land.lastMoved), territory.byOwner))
+        }
+
+        /** The land [g] of a claim with what rule 33 [moved] to it. */
+        private fun withMoved(
+            g: MultiPolygon,
+            moved: List<Pair<OwnerSet, MultiPolygon>>,
+        ): MultiPolygon = if (moved.isEmpty()) g else Geo.unionAll(listOf(g) + moved.map { it.second })
+
+        /** [applied] with what the claim covers of the land nobody held and of its player's own ([before]). */
+        private fun withLandBefore(
+            applied: ClaimEffect,
+            before: LandBefore,
+        ): ClaimEffect =
+            applied.copy(
+                newM2 = Areas.m2(before.free),
+                ownM2 = before.held[applied.playerId]?.let(Areas::m2) ?: 0.0,
+            )
+
+        /** The land of [whole] by who holds it in [lands], the land per owner set. */
+        private fun landWithin(
+            whole: MultiPolygon,
+            lands: Map<OwnerSet, MultiPolygon>,
+        ): LandBefore {
+            val box = whole.envelopeInternal
+            val parts = TreeMap<OwnerSet, MultiPolygon>()
+            for ((owners, land) in lands) {
+                if (!land.envelopeInternal.intersects(box)) continue
+                // Only the polygons near the claim, so large land elsewhere costs nothing
+                val near =
+                    (0 until land.numGeometries).map { land.getGeometryN(it) as Polygon }.filter {
+                        it.envelopeInternal.intersects(box)
+                    }
+                if (near.isEmpty()) continue
+                val part = Geo.intersection(Geo.FACTORY.createMultiPolygon(near.toTypedArray()), whole)
+                if (!part.isEmpty) parts[owners] = part
+            }
+            val free = if (parts.isEmpty()) whole else Geo.difference(whole, Geo.unionAll(parts.values.toList()))
+            val held = TreeMap<String, MutableList<MultiPolygon>>()
+            for ((owners, part) in parts) for (id in owners.ids) held.getOrPut(id) { ArrayList() } += part
+            return LandBefore(free, held.mapValuesTo(TreeMap()) { (_, list) -> joined(list) })
+        }
+
+        private fun joined(parts: List<MultiPolygon>): MultiPolygon = parts.singleOrNull() ?: Geo.unionAll(parts)
+
         /** [landmarks] by approval, oldest first (ties by id): the order replay goes through them. */
         internal fun approvalOrder(landmarks: List<LandmarkPoint>): List<LandmarkPoint> =
             landmarks.sortedWith(compareBy<LandmarkPoint>({ it.approvedAtMs }, { it.id }))
