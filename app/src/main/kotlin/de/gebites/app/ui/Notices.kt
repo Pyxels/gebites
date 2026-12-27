@@ -88,7 +88,7 @@ sealed interface MapNotice {
         val message: UiMessage,
     ) : MapNotice
 
-    /** What a notification told: land taken or shared, a join accepted; stays until put away. */
+    /** What changed since the last look, or what a notification told: land taken or shared, a join accepted; stays until put away. */
     data class News(
         val news: MapNews,
     ) : MapNotice
@@ -159,7 +159,7 @@ class NoticeActions(
     val onOpenAppSettings: () -> Unit,
     val onAcceptJoin: (String) -> Unit,
     val onDeclineJoin: (String) -> Unit,
-    /** The news cards; Show on land taken moves the camera to the land lost. */
+    /** The news cards; Show moves the camera to the land one tells of. */
     val news: NewsActions = NewsActions(),
     /** "November standings" on the new month's card: that month in the leaderboard. */
     val onOpenMonthStart: (MonthStartUi) -> Unit = {},
@@ -192,7 +192,10 @@ fun NoticeStack(
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         val shown = if (expanded) notices else notices.take(folded)
         shown.forEach { notice ->
-            MapNoticeCard(notice, actions, Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+            // Not the card of what changed: its points grow while it shows, and each time would be read out
+            val quiet = notice is MapNotice.News && notice.news is MapNews.Visit
+            val live = if (quiet) Modifier else Modifier.semantics { liveRegion = LiveRegionMode.Polite }
+            MapNoticeCard(notice, actions, live)
         }
         if (hidden > 0) {
             MorePill(

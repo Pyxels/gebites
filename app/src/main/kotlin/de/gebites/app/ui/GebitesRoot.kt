@@ -335,7 +335,7 @@ fun GebitesRoot(
                         // A run picked in a player view stands out as in its detail
                         focusLand = player?.focus ?: Geo.EMPTY,
                         focusColorIndex = player?.player?.colorIndex ?: 0,
-                        frame = player?.frame ?: landmarkFrame ?: aging?.frame,
+                        frame = player?.frame ?: landmarkFrame ?: aging?.takeIf { it.framing }?.frame,
                         frameBottom =
                             when {
                                 player != null -> playerCardSpace
@@ -595,7 +595,7 @@ fun GebitesRoot(
                             news =
                                 NewsActions(
                                     onDismiss = join.onDismissNews,
-                                    onShow = join.onShowTaken,
+                                    onShow = join.onShowNews,
                                     onDispute = join.onDisputeNews,
                                 ),
                             onOpenMonthStart = app.onOpenMonthStart,
@@ -624,6 +624,7 @@ fun GebitesRoot(
                         onMyLocation = { lon, lat ->
                             myLocation = PickTarget(SystemClock.elapsedRealtime(), lon, lat)
                         },
+                        onShowAging = app.onShowAgingSoon,
                         feedback = inlineFeedback,
                     )
                 }

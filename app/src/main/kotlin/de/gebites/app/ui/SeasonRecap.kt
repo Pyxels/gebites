@@ -6,6 +6,7 @@ import de.gebites.app.guarded
 import de.gebites.app.run.ClaimState
 import de.gebites.app.sync.RecapSource
 import de.gebites.app.ui.map.outlineFeatures
+import de.gebites.core.PlayerColor
 import de.gebites.core.PlayerPalette
 import de.gebites.core.api.AwardDto
 import de.gebites.core.api.AwardPlaceDto
@@ -13,6 +14,7 @@ import de.gebites.core.api.RecapDto
 import de.gebites.core.api.SketchDto
 import de.gebites.core.api.StandingDto
 import de.gebites.core.geo.Geo
+import de.gebites.core.geo.GeoCodec
 import de.gebites.core.notify.isAfterSeen
 import de.gebites.core.notify.wrapUpSeason
 import de.gebites.core.score.Season
@@ -36,6 +38,7 @@ import de.gebites.core.territory.OwnerSet
 import de.gebites.core.territory.TimelineEntry
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -524,8 +527,15 @@ class RecapController(
 ) {
     private val mutableAgingFocus = MutableStateFlow<AgingFocus?>(null)
 
-    /** The land of an aging step ([showAging]) or land taken ([showTaken]) shown on the map, for a few seconds; null when none is. */
+    /**
+     * The land shown on the map: of an aging step ([showAging]) for a few seconds, or of a news card ([showNews]) until
+     * [clearNews]; null when none is.
+     */
     val agingFocus: StateFlow<AgingFocus?> = mutableAgingFocus.asStateFlow()
+
+    /** The land of a news card, which comes back once an aging step shown over it is done; null when none shows. */
+    private var newsFocus: AgingFocus? = null
+    private var newsJob: Job? = null
 
     /** The season whose notification was tapped last. */
     private val noticed = MutableStateFlow<String?>(null)
@@ -614,39 +624,82 @@ class RecapController(
 
     /**
      * Shows the land of [step] (mine, as it is now) on the map: framed and outlined in my colour for a few seconds
-     * ([agingFocus]), with the step as a notice ("115 ha → 75 % on Jan 7"). Nothing when none of it is left.
+     * ([agingFocus]), with the step as a notice ("115 ha → 75 % on Jan 7") unless what was tapped says it already
+     * ([tell] false). Nothing when none of it is left.
      */
-    fun showAging(step: AgingStep) {
-        showLand(UiMessage.AgingShown(step)) { state, me -> agingLand(state.territory, me, step) }
-    }
-
-    /** Show on the card of land taken: the land the claims [seqs] took from me, the same way, without a notice. */
-    fun showTaken(seqs: List<Long>) {
-        showLand(null) { state, me ->
-            guarded("Land taken to show", Geo.EMPTY) { takenLandOf(me, seqs.takeLast(MAX_TAKEN_SHOWN), state) }
+    fun showAging(
+        step: AgingStep,
+        tell: Boolean = true,
+    ) {
+        showLand(UiMessage.AgingShown(step).takeIf { tell }, held = false) { state, me ->
+            listOf(agingLand(state.territory, me, step) to colorOf(me))
         }
     }
 
-    /** Frames and outlines the land [landOf] works out off the main thread, with [message] when there is any. */
+    /**
+     * Show on a news card: the land the claims [taken] took from me in my colour, and that of the claims [claimed] in
+     * their claimers', framed once and outlined until [clearNews].
+     */
+    fun showNews(
+        taken: List<Long>,
+        claimed: List<Long> = emptyList(),
+    ) {
+        newsJob?.cancel()
+        newsJob =
+            showLand(null, held = true) { state, me ->
+                guarded("Land of the news to show", emptyList()) {
+                    val lost = takenLandOf(me, taken.takeLast(MAX_TAKEN_SHOWN), state) to colorOf(me)
+                    val others =
+                        claimed.takeLast(MAX_TAKEN_SHOWN).mapNotNull { state.claimsBySeq[it] }.map {
+                            GeoCodec.fromCoords(it.coordinates) to colorOf(it.playerId)
+                        }
+                    others + lost
+                }
+            }
+    }
+
+    /** The news card went, or a run starts: the land it showed is no longer outlined. */
+    fun clearNews() {
+        newsJob?.cancel()
+        newsJob = null
+        val id = newsFocus?.id
+        newsFocus = null
+        if (id != null && mutableAgingFocus.value?.id == id) mutableAgingFocus.value = null
+    }
+
+    private fun colorOf(playerId: String): PlayerColor =
+        PlayerPalette[
+            owners.value
+                .resolve(playerId)
+                .colorIndex
+                .mod(PlayerPalette.size),
+        ]
+
+    /**
+     * Frames and outlines the lands [landsOf] works out off the main thread, each in its colour, with [message] when
+     * there is any; [held] until [clearNews], else for a few seconds.
+     */
     private fun showLand(
         message: UiMessage?,
-        landOf: (state: ClaimState, meId: String) -> MultiPolygon,
-    ) {
-        val o = owners.value
-        val me = o.meId ?: return
+        held: Boolean,
+        landsOf: (state: ClaimState, meId: String) -> List<Pair<MultiPolygon, PlayerColor>>,
+    ): Job? {
+        val me = owners.value.meId ?: return null
         val state = claims.value
-        scope.launch {
-            val land = withContext(Dispatchers.Default) { landOf(state, me) }
-            val bounds = boundsOf(listOf(land)) ?: return@launch
-            val color = PlayerPalette[o.resolve(me).colorIndex.mod(PlayerPalette.size)]
+        return scope.launch {
+            val lands = withContext(Dispatchers.Default) { landsOf(state, me) }
+            val bounds = boundsOf(lands.map { it.first }) ?: return@launch
             val id = ++shown
-            val json = withContext(Dispatchers.Default) { outlineFeatures(land, color).toJson() }
+            val json = withContext(Dispatchers.Default) { outlineFeatures(lands).toJson() }
             // Below the ids of history (which count up from 1), and new after a restart too: the map plays each id once
             val outlineId = -System.currentTimeMillis() - id
-            mutableAgingFocus.value = AgingFocus(id, HistoryOutline(outlineId, json, AGING_OUTLINE_MS), bounds)
+            val focus = AgingFocus(id, HistoryOutline(outlineId, json, AGING_OUTLINE_MS, held = held), bounds)
+            // Framed once: back from another screen the outline shows again, but the camera is the player's
+            if (held) newsFocus = focus.framed()
+            mutableAgingFocus.value = focus
             message?.let { showMessage(it, AGING_FOCUS_MS) }
             delay(AGING_FOCUS_MS)
-            if (mutableAgingFocus.value?.id == id) mutableAgingFocus.value = null
+            if (mutableAgingFocus.value?.id == id) mutableAgingFocus.value = newsFocus
         }
     }
 
@@ -659,17 +712,21 @@ class RecapController(
 }
 
 /**
- * The land of an aging step, or land taken, on the map (see [RecapController.showAging]): its [outline], held a few seconds, and the
- * [bounds] (west, south, east, north) the camera frames once per [id].
+ * The land of an aging step, or of a news card, on the map (see [RecapController.agingFocus]): its [outline] and the
+ * [bounds] (west, south, east, north) the camera frames once per [id], while [framing].
  */
 @Immutable
 class AgingFocus(
     val id: Long,
     val outline: HistoryOutline,
     val bounds: List<Double>,
+    val framing: Boolean = true,
 ) {
     /** What the map frames: anew for each [id]. */
     val frame: MapFrame get() = MapFrame("aging-$id", bounds)
+
+    /** The same land once the camera went there. */
+    fun framed() = AgingFocus(id, outline, bounds, framing = false)
 }
 
 /** How long the message shows that a recap could not be fetched. */

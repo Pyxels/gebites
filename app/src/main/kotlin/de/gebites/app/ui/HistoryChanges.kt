@@ -50,6 +50,7 @@ class ReachedClaim(
  * A [ReachedClaim] as the map outlines it for a moment: the claim's land in its claimer's colour as GeoJSON ([json],
  * see [outlineFeatures]), held [holdMs] before it fades. The same reach ([id]) is the same outline however often it
  * is made again; the map plays each id once. The land of an aging step shows the same way (see [AgingFocus]).
+ * One that is [held] stays until the map gets another or none, and shows again after another screen.
  * With [bounds] (west, south, east, north; a run picked in Recent runs) the camera frames them, once per id too.
  */
 @Immutable
@@ -58,6 +59,7 @@ class HistoryOutline(
     val json: String,
     val holdMs: Long = OUTLINE_HOLD_MS,
     val bounds: List<Double>? = null,
+    val held: Boolean = false,
 ) {
     override fun equals(other: Any?): Boolean = other is HistoryOutline && other.id == id
 

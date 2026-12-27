@@ -305,11 +305,22 @@ with its own leaderboard.
   the first news card: what a notification told is there when its tap opens
   the map, and stays until put away with its X, on each phone. There are three:
   land taken ("Bob took 1.20 ha from you", all of it since the card was last
-  put away; Show frames the land lost, outlines it for a few
-  seconds and puts the card away), a run found
+  put away; Show frames the land lost and, in the app, outlines it until the
+  card is put away or a run starts; in the web app for a few seconds, and
+  puts the card away), a run found
   to be shared with mine ("Shared with Bob", with "We didn't run together"
   while that is possible) and a request of mine accepted ("Bob accepted"). A
-  run deleted or disputed meanwhile takes its card along. Other
+  run deleted or disputed meanwhile takes its card along. In the app (not in
+  the web app yet) land taken is part of a larger card once the last look is 4
+  hours or more ago, "Since Dec 24, 21:47": my new rank and the points won
+  this season ("Up to 4th · +38 points"), the land taken from me, and the land
+  others claimed ("Cleo and 2 others claimed 24.1 ha"; runs with me and gains
+  under 0.1 ha left out). Show frames and outlines all of that land the same
+  way (the newest 20 claims of each kind). It shows only to a player who
+  claimed land before, and only when the rank changed or land was taken or
+  claimed: points alone always grow. The last look is when the card was put
+  away, or when the app was left, freshly synced, with nothing to tell; looks
+  less than 4 hours apart add up. Other
   notices show one at a time, by importance: an update ("Update to 0.5.0"), a missing permission, join requests (newest first), further news, the new month's card, what's new after an update (rule 46), and last, once a sync went
   through, for a player who never claimed land (a run without a loop does not
   count; a deleted run is as if never run) and holds none, a first card,
@@ -342,7 +353,11 @@ with its own leaderboard.
   that spins while syncing; it has words only when there is something
   to say: red with a warning while it fails ("Sync failed", or the runs
   waiting), an hourglass with the count while runs wait ("2 runs waiting"), "Loading the map…" on a new
-  phone's first sync. The next aging step of my land, where the new month's card or the
+  phone's first sync. In the app (not in the web app yet) an amber pill
+  follows while land of mine steps down within 3 days ("12.4 ha → 75 % on
+  Jan 7"): at least 1 ha of it, or a quarter of my land when that is less. A
+  tap shows that land; the new month's card takes its place while it tells of
+  a step. The next aging step of my land, where the new month's card or the
   recap tells it, is tappable: the map frames that land and
   outlines it for a few seconds, and a toast says the step ("115 ha → 75 % on
   Jan 7"). You show as "You" in your color everywhere (strip, leaderboard,

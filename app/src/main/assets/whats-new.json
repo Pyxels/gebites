@@ -1,5 +1,14 @@
 [
   {
+    "id": 7,
+    "version": "0.18.0",
+    "date": "2026-12-27",
+    "on": ["app"],
+    "icon": "history",
+    "title": "What changed since your last visit",
+    "text": "Back after a while? A card on the map tells your new rank, the land you lost and what others claimed."
+  },
+  {
     "id": 6,
     "version": "0.18.0",
     "date": "2026-12-27",

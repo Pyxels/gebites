@@ -382,12 +382,18 @@ class SeasonRecapTest {
             assertNull(withTimeoutOrNull(200) { controller.auto.first { it != null } })
             hold.value = false
             assertEquals(nov, controller.auto.first { it != null })
-            controller.showTaken(listOf(3L))
+            controller.showNews(listOf(3L))
             val focus = assertNotNull(controller.agingFocus.first { it != null })
             // The test square: 200 m from 50.1, 8.6 on
             assertEquals(8.6, focus.bounds[0], 1e-3)
             assertEquals(50.1, focus.bounds[1], 1e-3)
             assertTrue("coordinates" in focus.outline.json)
+            // It stays past the framing, until the card goes
+            assertTrue(focus.outline.held)
+            val still = assertNotNull(controller.agingFocus.first { it?.framing == false })
+            assertEquals(focus.id, still.id)
+            controller.clearNews()
+            assertNull(controller.agingFocus.value)
             scope.cancel()
         }
 

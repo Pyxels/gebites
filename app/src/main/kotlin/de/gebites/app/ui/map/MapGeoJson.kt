@@ -240,11 +240,12 @@ fun lostFeatures(
 fun outlineFeatures(
     land: JtsMultiPolygon,
     color: PlayerColor,
-): FeatureCollection =
+): FeatureCollection = outlineFeatures(listOf(land to color))
+
+/** An outline of each of [lands] in its colour as `base`, one feature each (none for an empty one). */
+fun outlineFeatures(lands: List<Pair<JtsMultiPolygon, PlayerColor>>): FeatureCollection =
     FeatureCollection.fromFeatures(
-        if (land.isEmpty) {
-            emptyList()
-        } else {
-            listOf(Feature.fromGeometry(land.toGeoJson()).apply { addStringProperty("base", argbToHex(color.base)) })
+        lands.filterNot { (land, _) -> land.isEmpty }.map { (land, color) ->
+            Feature.fromGeometry(land.toGeoJson()).apply { addStringProperty("base", argbToHex(color.base)) }
         },
     )

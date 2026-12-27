@@ -171,7 +171,7 @@ data class BoardMapState(
     val historic: Boolean = false,
     /**
      * In history: the claim the time shown last passed or landed on, outlined and faded out; each one anew. At home:
-     * the land of an aging step tapped, the same way.
+     * the land of an aging step tapped, the same way; the land a news card shows, until the card goes.
      */
     val reached: HistoryOutline? = null,
     /** The run the camera frames at home (never a deleted or refused one); null frames all land, else the default view. */
@@ -473,7 +473,7 @@ fun BoardMap(
     LaunchedEffect(style, reached?.id) {
         val s = style ?: return@LaunchedEffect
         val source = s.getSourceAs<GeoJsonSource>("reached") ?: return@LaunchedEffect
-        if (reached == null || reached.id == playedReach) {
+        if (reached == null || (reached.id == playedReach && !reached.held)) {
             source.setGeoJson(EMPTY_COLLECTION)
             return@LaunchedEffect
         }
@@ -481,6 +481,8 @@ fun BoardMap(
         val layers = listOfNotNull(s.getLayerAs<LineLayer>("reached-casing"), s.getLayerAs<LineLayer>("reached-line"))
         layers.forEach { it.setProperties(PropertyFactory.lineOpacity(1f)) }
         source.setGeoJson(reached.json)
+        // Until another or none takes its place
+        if (reached.held) return@LaunchedEffect
         delay(reached.holdMs)
         animate(1f, 0f, animationSpec = tween(REACHED_FADE_MS)) { v, _ ->
             layers.forEach { it.setProperties(PropertyFactory.lineOpacity(v)) }

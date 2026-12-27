@@ -38,14 +38,14 @@ class MapNewsTest {
         assertEquals(2, news.message.takers)
         assertEquals(80_000.0, news.message.m2, 800.0)
         assertEquals(listOf(2L, 4L), news.seqs)
-        val seen = marks.without(news)
+        val seen = marks.without(news, 5_000)
         assertEquals(emptyList(), mapNewsOf(state(claims), seen, owners, 5_000))
         // What came after the card was shown still shows
         val more = claims + claimOf(5) + claimOf(6, playerId = "p2")
         val next = assertIs<MapNews.Taken>(mapNewsOf(state(more), seen, owners, 7_000).single())
         assertEquals(listOf("Bob"), next.message.names)
         // Put away twice, or an older card late: the mark never goes back
-        assertEquals(6L, seen.without(next).without(news).newsTakenSeq)
+        assertEquals(6L, seen.without(next, 5_000).without(news, 5_000).newsTakenSeq)
     }
 
     @Test
@@ -62,7 +62,7 @@ class MapNewsTest {
         assertEquals(2L, first.claimSeq)
         assertEquals(2L, first.disputeSeq)
         assertEquals(listOf("Bob"), first.partners.map { it.name })
-        val second = assertIs<MapNews.Shared>(mapNewsOf(s, marks.without(first), owners, 5_000).single())
+        val second = assertIs<MapNews.Shared>(mapNewsOf(s, marks.without(first, 5_000), owners, 5_000).single())
         assertEquals(3L, second.claimSeq)
         val late = mapNewsOf(s, marks, owners, 5_000 + ApiLimits.DISPUTE_WINDOW_MS).single()
         assertNull(assertIs<MapNews.Shared>(late).disputeSeq)
@@ -75,7 +75,7 @@ class MapNewsTest {
         // Bob's run took my land before we joined them: the replay has it shared from the start
         val news = assertIs<MapNews.Accepted>(mapNewsOf(state(claims, listOf(join)), marks, owners, 5_000).single())
         assertEquals("Bob", news.partner.name)
-        assertEquals(emptyList(), mapNewsOf(state(claims, listOf(join)), marks.without(news), owners, 5_000))
+        assertEquals(emptyList(), mapNewsOf(state(claims, listOf(join)), marks.without(news, 5_000), owners, 5_000))
         val void = LinkEventDto(2, "void", 2, null, "p2", 4_000)
         val after = mapNewsOf(state(claims, listOf(join, void)), marks, owners, 5_000)
         assertIs<MapNews.Taken>(after.single())
