@@ -96,11 +96,11 @@ private fun RunRow(
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 // Uploaded is the usual state: only the others show
-                statusLabel(run.status, run.uploadFailedStatus)?.let { RunPill(it) }
+                statusLabel(run.status, run.uploadFailedStatus)?.let { RunPill(it, onPale = true) }
                 if (run.sharedWith.isNotEmpty()) {
-                    RunPill(stringResource(R.string.run_shared_with, ownerNames(run.sharedWith)))
+                    RunPill(stringResource(R.string.run_shared_with, ownerNames(run.sharedWith)), onPale = true)
                 }
-                if (run.closedByHand) RunPill(stringResource(R.string.closed_by_hand))
+                if (run.closedByHand) RunPill(stringResource(R.string.closed_by_hand), onPale = true)
             }
         }
         if (run.deleting) {

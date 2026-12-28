@@ -90,12 +90,14 @@ class OpeningScene(
         val path: Path,
         val middle: Offset,
         val pastel: Color,
+        val base: Color,
     )
 
     internal val claims =
         sketch.shapes.map { s ->
             val path = ringsPath(s)
-            Claim(path, path.getBounds().center, ownerOf(s.playerId)?.pastel ?: HIDDEN)
+            val owner = ownerOf(s.playerId)
+            Claim(path, path.getBounds().center, owner?.pastel ?: HIDDEN, owner?.base ?: HIDDEN_DARK)
         }
 }
 
@@ -177,12 +179,10 @@ internal fun DrawScope.drawOpening(
             scale(stamp, stamp, claim.middle)
         }) {
             drawPath(claim.path, claim.pastel, alpha = f)
-            drawPath(
-                claim.path,
-                Color.White,
-                alpha = f,
-                style = Stroke(2.5f.dp.toPx() / scale, join = StrokeJoin.Round),
-            )
+            // A white rim, then the edge land has on the map
+            for ((color, width) in listOf(Color.White to 5.dp, claim.base to 1.75f.dp)) {
+                drawPath(claim.path, color, alpha = f, style = Stroke(width.toPx() / scale, join = StrokeJoin.Round))
+            }
         }
     }
 }

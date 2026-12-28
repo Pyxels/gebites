@@ -65,8 +65,8 @@ class StampsTest {
         val down = assertNotNull(stampFrame(STAMP_DROP_MS))
         assertEquals(1.0, down.scale, 1e-9)
         assertEquals(0.88, down.fill, 1e-9)
-        assertEquals(6.0, down.casing, 1e-9)
-        assertTrue(assertNotNull(stampFrame(STAMP_DROP_MS + 80)).casing > 11)
+        assertEquals(10.0, down.casing, 1e-9)
+        assertTrue(assertNotNull(stampFrame(STAMP_DROP_MS + 80)).casing > 15)
         assertTrue(assertNotNull(stampFrame(STAMP_MS - 1)).fill < 0.01)
         assertNull(stampFrame(STAMP_MS))
     }

@@ -42,12 +42,12 @@ import kotlin.math.sin
 
 /*
  * The claim stamp and land changing hands (Look > Motion): land the map has not shown yet comes down onto its place,
- * from slightly larger and faint to its size, and its border pulses once; land it took from others fades from
+ * from slightly larger and faint to its size, and its glow pulses once; land it took from others fades from
  * the look the map last showed to its own instead, its badge swapping halfway. The timing is the web app's
  * (web/src/stamp.ts).
  */
 
-/** The land comes down for this long, then its border pulses for [STAMP_SETTLE_MS]. */
+/** The land comes down for this long, then its glow pulses for [STAMP_SETTLE_MS]. */
 const val STAMP_DROP_MS = 260L
 const val STAMP_SETTLE_MS = 160L
 const val STAMP_MS = STAMP_DROP_MS + STAMP_SETTLE_MS
@@ -58,9 +58,9 @@ const val CHANGE_MS = 400L
 /** How much larger the land starts. */
 const val STAMP_SCALE = 1.18
 
-/** The land's own fill opacity and the width its border pulses from (board style). */
+/** The land's own fill opacity and the width of its glow, which pulses (board style). */
 private const val LAND_FILL = 0.88
-private const val CASING_WIDTH = 6.0
+private const val CASING_WIDTH = 10.0
 private const val PULSE_WIDTH = 6.0
 
 /** How one stamp looks some time after it started (see [stampFrame]). */
@@ -80,7 +80,7 @@ fun stampFrame(t: Long): StampLook? {
         val e = easeOut(t.toDouble() / STAMP_DROP_MS)
         return StampLook(STAMP_SCALE + (1 - STAMP_SCALE) * e, LAND_FILL * e, e, CASING_WIDTH)
     }
-    // Down: the overlay gives way to the land under it as the border pulses
+    // Down: the overlay gives way to the land under it as its glow pulses
     val q = (t - STAMP_DROP_MS).toDouble() / STAMP_SETTLE_MS
     return StampLook(1.0, LAND_FILL * (1 - q), 1 - q * q, CASING_WIDTH + PULSE_WIDTH * sin(PI * q))
 }

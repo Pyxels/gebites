@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- What a number counts, under it, on the cards of a run and a player -->
+    <string name="figure_km">km</string>
+    <string name="figure_time">time</string>
+    <string name="figure_moving">moving</string>
+    <string name="figure_paused">paused</string>
+    <string name="figure_per_km">per km</string>
+    <plurals name="figure_loops">
+        <item quantity="one">loop</item>
+        <item quantity="other">loops</item>
+    </plurals>
+    <string name="figure_rank">rank</string>
+    <string name="figure_points">points</string>
+    <string name="figure_land">ha of land</string>
+    <!-- A run -->
+    <string name="run_held_part">%1$s of %2$s ha</string>
+    <string name="run_held">%1$s still yours</string>
+    <string name="run_taken_from">Taken from %1$s</string>
+    <string name="run_steal">For land taken</string>
+    <string name="run_landmark_bonus">+%1$d ha landmark</string>
+    <!-- A player: whom a run took land from and who ran along, whom it lost land to -->
+    <string name="player_run_with">With %1$s</string>
+    <string name="player_run_from_with">From %1$s, with %2$s</string>
+    <string name="player_run_closed_too">%1$s, closed by hand</string>
+    <!-- A piece of land -->
+    <string name="land_yours">Your land</string>
+    <string name="land_of">%1$s\'s land</string>
+    <string name="land_since_closed">since %1$s, loop closed by hand</string>
+    <string name="land_run_ha">%1$s, %2$s ha</string>
+    <string name="land_strip_now">now</string>
+</resources>

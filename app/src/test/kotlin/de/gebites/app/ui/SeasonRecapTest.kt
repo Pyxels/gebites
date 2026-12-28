@@ -244,6 +244,9 @@ class SeasonRecapTest {
         // "December standings" at a large font
         assertFalse(fitsSideBySide(listOf(196, 120), 400, 10))
         assertTrue(fitsSideBySide(emptyList(), 400, 10))
+        // The main one wider: 173 and 216
+        assertTrue(fitsSideBySide(listOf(170, 210), 400, 10, listOf(1f, 1.25f)))
+        assertFalse(fitsSideBySide(listOf(195, 120), 400, 10, listOf(1f, 1.25f)))
     }
 
     @Test

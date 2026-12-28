@@ -33,7 +33,6 @@
     <string name="rank_none">–</string>
     <string name="rank_none_description">No rank yet</string>
     <string name="wrap_up_title">%1$s is final</string>
-    <string name="recap_kicker">Season recap · final since %1$s</string>
     <string name="recap_close">Close</string>
     <string name="story_play">Play the story</string>
     <string name="story_skip">Skip</string>
@@ -84,7 +83,6 @@
     <string name="recap_part_landmarks">+%1$s landmarks</string>
     <string name="recap_part_group">+%1$s group</string>
     <string name="recap_part_steal">+%1$s steal</string>
-    <string name="recap_ha">%1$s ha</string>
     <string name="recap_land_end">land at month end</string>
     <plurals name="recap_runs">
         <item quantity="one">run that claimed land</item>
@@ -231,18 +229,11 @@
     </plurals>
     <string name="summary_title">Run saved</string>
     <string name="ha_gained">+%1$s ha</string>
-    <plurals name="summary_stats">
-        <item quantity="one">%1$s km · %2$s · %3$d loop</item>
-        <item quantity="other">%1$s km · %2$s · %3$d loops</item>
-    </plurals>
     <string name="already_yours">Already yours: %1$s ha</string>
     <string name="summary_all_yours">All yours already</string>
-    <string name="taken_from">Taken from</string>
-    <string name="shared_heading">Shared with</string>
     <string name="ha_value">%1$s ha</string>
     <string name="no_loop">No loop closed</string>
     <string name="loops_on_upload">Loops are worked out when the run uploads</string>
-    <string name="summary_stats_plain">%1$s km · %2$s</string>
     <string name="no_loop_hint">Come back within 50 m of your track to claim the land inside.</string>
     <string name="done">Done</string>
     <string name="first_start_title">Join gebites</string>
@@ -489,12 +480,6 @@
     <string name="run_detail_claimed">%1$s ha claimed</string>
     <string name="run_detail_preview">%1$s ha (preview)</string>
     <string name="run_detail_deleted">Its land went back</string>
-    <string name="run_detail_paused">paused %1$s</string>
-    <plurals name="run_loops">
-        <item quantity="one">%d loop</item>
-        <item quantity="other">%d loops</item>
-    </plurals>
-    <string name="run_detail_held">%1$s of %2$s ha still yours</string>
     <string name="run_route_loading">Loading the route…</string>
     <string name="run_route_missing">The route is not available</string>
     <string name="replay_run">Replay run</string>
@@ -517,7 +502,6 @@
     <string name="closed_by_hand_line">Loop closed by hand · %1$s back · +%2$s ha</string>
     <string name="closed_by_hand_line_plain">Loop closed by hand · +%1$s ha</string>
     <string name="closed_by_hand">closed by hand</string>
-    <string name="story_closed_by_hand">Loop closed by hand</string>
     <string name="loop_closed_by_hand">Loop closed: +%1$s ha</string>
     <string name="close_nothing">The line back adds no land</string>
     <string name="close_closed">Too late to close this loop</string>
@@ -527,24 +511,16 @@
     <string name="import_error_deleted">You deleted this run, so it can\'t be imported again</string>
     <string name="health_deleted">Deleted</string>
     <string name="land_since">since %1$s</string>
-    <string name="land_run_yours">Your run · %1$s</string>
-    <string name="land_run_of">%1$s\'s run · %2$s</string>
     <string name="land_run_yours_plain">Your run</string>
     <string name="land_run_of_plain">%1$s\'s run</string>
-    <string name="land_run_row">Run · %1$s</string>
-    <string name="land_run_row_plain">Run</string>
     <string name="open_run">Open run</string>
     <string name="land_before">Before</string>
     <string name="land_pending">not uploaded yet</string>
-    <string name="player_stats">Rank %1$d · %2$s pts · %3$s ha</string>
-    <string name="player_stats_unranked">No points yet · %1$s ha</string>
     <string name="player_runs">Land claimed and lost</string>
     <string name="player_runs_empty">No land claimed or lost yet</string>
     <string name="player_run_land">+%1$s ha</string>
     <string name="player_run_from">From %1$s</string>
-    <string name="player_run_from_shared">From %1$s · shared with %2$s</string>
     <string name="player_run_closed">Closed by hand</string>
-    <string name="player_run_closed_after">%1$s · closed by hand</string>
     <string name="player_loss_land">−%1$s ha</string>
     <string name="player_loss_by">Taken by %1$s</string>
     <string name="player_run_show">Show on map</string>

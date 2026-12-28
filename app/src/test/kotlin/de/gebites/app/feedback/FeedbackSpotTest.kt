@@ -32,7 +32,7 @@ class FeedbackSpotTest {
     }
 
     @Test
-    fun itFloatsOverTheOthers() {
+    fun aRunHoldsItAmongItsRoundButtons() {
         val summary =
             Screen.Summary(
                 RunSummary(
@@ -45,8 +45,13 @@ class FeedbackSpotTest {
                     status = SummaryStatus.Pending,
                 ),
             )
+        for (screen in listOf(summary, Screen.RunDetail(emptyRunDetail()))) assertNull(feedbackSpot(screen))
+    }
+
+    @Test
+    fun itFloatsOverTheOthers() {
         assertEquals(FeedbackCorner.BottomStart, feedbackSpot(Screen.Run)?.corner)
-        for (screen in listOf(summary, Screen.RunDetail(emptyRunDetail()), Screen.UpdateRequired, Screen.FirstStart)) {
+        for (screen in listOf(Screen.Proposal, Screen.UpdateRequired, Screen.FirstStart)) {
             assertEquals(FeedbackCorner.TopEnd, feedbackSpot(screen)?.corner)
         }
     }

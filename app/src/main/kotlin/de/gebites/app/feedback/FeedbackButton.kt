@@ -29,13 +29,15 @@ data class FeedbackSpot(
 
 /**
  * The Feedback button's place on [screen] where it floats over it, clear of the screen's own buttons and notices; null
- * where the screen holds it in its header (see [FeedbackIcon]). On the Run screen it mirrors the Recenter button.
+ * where the screen holds it in its header or among its own round buttons (see [FeedbackIcon]). On the Run screen it
+ * mirrors the Recenter button.
  */
 fun feedbackSpot(screen: Screen): FeedbackSpot? =
     when (screen) {
         Screen.Map, Screen.History, Screen.PickLandmark, Screen.Recap, Screen.Leaderboard, Screen.Import,
         Screen.MyRuns, Screen.You, Screen.About, Screen.ImportSettings, Screen.Devices, Screen.HowItWorks,
         Screen.WhatsNew, Screen.Landmarks,
+        is Screen.Summary, is Screen.RunDetail, is Screen.OtherRunDetail,
         -> {
             null
         }
@@ -44,9 +46,7 @@ fun feedbackSpot(screen: Screen): FeedbackSpot? =
             FeedbackSpot(FeedbackCorner.BottomStart, 16, 156)
         }
 
-        is Screen.Summary, is Screen.RunDetail, is Screen.OtherRunDetail, Screen.Proposal, Screen.FirstStart,
-        Screen.UpdateRequired,
-        -> {
+        Screen.Proposal, Screen.FirstStart, Screen.UpdateRequired -> {
             FeedbackSpot(FeedbackCorner.TopEnd, 16, 16)
         }
     }

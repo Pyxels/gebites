@@ -136,6 +136,7 @@ fun GebitesRoot(
     var historyCardSpace by remember(historyOpen) { mutableStateOf<Dp?>(null) }
     // How far down the map's notices reach: the land a news card shows is framed below it
     var noticesBottom by remember { mutableStateOf(0.dp) }
+    var headerBottom by remember { mutableStateOf(0.dp) }
     // Replay run on a run's detail (Look > Motion): the map plays the run again each time it goes up
     var playbackKey by remember { mutableIntStateOf(0) }
     // Taps on "My location": each one goes to the last known position, keyed by the time of the tap (so the same spot
@@ -209,6 +210,7 @@ fun GebitesRoot(
             proposalCardSpace,
             agingFocus,
             noticesBottom,
+            headerBottom,
             playbackKey,
         ) {
             val myColorIndex = ui.identity?.colorIndex ?: 0
@@ -374,7 +376,14 @@ fun GebitesRoot(
                                 else -> AGING_FRAME_BOTTOM
                             },
                         // A news card stays while its land shows
-                        frameTop = if (player == null && landmarkFrame == null) noticesBottom else 0.dp,
+                        frameTop =
+                            if (player == null && landmarkFrame == null &&
+                                dueCard == null
+                            ) {
+                                noticesBottom
+                            } else {
+                                headerBottom
+                            },
                         playerTrack = player?.track,
                         reached = aging?.outline,
                         // Only the bare map: not under a card, a player view or the opaque screens
@@ -466,9 +475,15 @@ fun GebitesRoot(
                         UpdateRequiredScreen(it.min, BuildConfig.VERSION_NAME, app.onDownloadUpdate)
                     }
                 } else if (screen == Screen.Recap && ui.recap != null) {
-                    SeasonRecapScreen(ui.recap, actions.recap, story = ui.recapStory, feedback = inlineFeedback)
+                    SeasonRecapScreen(
+                        ui.recap,
+                        actions.recap,
+                        story = ui.recapStory,
+                        me = ui.me,
+                        feedback = inlineFeedback,
+                    )
                 } else if (screen == Screen.Recap && ui.recapLoading != null) {
-                    RecapLoadingScreen(ui.recapLoading, actions.recap.onClose, feedback = inlineFeedback)
+                    RecapLoadingScreen(ui.recapLoading, actions.recap.onClose, me = ui.me, feedback = inlineFeedback)
                 } else if (screen == Screen.HowItWorks) {
                     HowItWorksScreen(
                         ui.identity?.colorIndex ?: 0,
@@ -521,6 +536,7 @@ fun GebitesRoot(
                     key(detailRunId) {
                         RunDetailScreen(
                             screen.detail,
+                            me = ui.me,
                             onBack = nav.onCloseRunDetail,
                             onCloseToMap = nav.onCloseRunToMap,
                             onDelete = actions.delete.onDelete,
@@ -688,6 +704,7 @@ fun GebitesRoot(
                                 onCardSpace = { agingCardSpace = it },
                             ),
                         onNoticesBottom = { noticesBottom = it },
+                        onHeaderBottom = { headerBottom = it },
                     )
                     if (ui.runMenuOpen && screen == Screen.Map) {
                         RunMenu(myRuns, garmin, garminServer, polar, runMenuActions(actions))

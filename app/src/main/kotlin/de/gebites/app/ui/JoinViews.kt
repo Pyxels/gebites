@@ -2,24 +2,26 @@ package de.gebites.app.ui
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import de.gebites.app.R
 import de.gebites.app.ui.theme.InfoChip
 import de.gebites.app.ui.theme.LocalGebitesColors
 import de.gebites.app.ui.theme.boardCard
+import de.gebites.app.ui.theme.boardText
 import de.gebites.core.api.JoinStatus
 
 /** An incoming "we ran together" request on the map: who, which run of mine, the overlap, Accept and Decline. */
@@ -36,14 +38,14 @@ fun JoinRequestCard(
         modifier
             .fillMaxWidth()
             .boardCard(colors)
-            .padding(start = 20.dp, end = 20.dp, top = 14.dp),
+            .padding(start = 18.dp, end = 10.dp, top = 16.dp, bottom = 4.dp),
     ) {
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
             OwnerBadge(request.from)
             Column(Modifier.weight(1f)) {
                 Text(
                     stringResource(R.string.join_request_title, name),
-                    style = MaterialTheme.typography.titleMedium,
+                    style = boardText(16.sp, FontWeight.W900),
                     color = colors.ink,
                 )
                 Text(
@@ -52,18 +54,14 @@ fun JoinRequestCard(
                         formatRunTime(request.myRunAtMs),
                         formatHa(request.overlapM2),
                     ),
-                    style = MaterialTheme.typography.bodyMedium,
+                    style = boardText(14.sp, FontWeight.W600),
                     color = colors.inkSecondary,
                 )
             }
         }
-        Row(Modifier.align(Alignment.End)) {
-            TextButton(onClick = onDecline) {
-                Text(stringResource(R.string.join_decline), style = MaterialTheme.typography.labelLarge)
-            }
-            TextButton(onClick = onAccept) {
-                Text(stringResource(R.string.join_accept), style = MaterialTheme.typography.labelLarge)
-            }
+        Row(Modifier.align(Alignment.End), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            TextAction(stringResource(R.string.join_decline), onDecline)
+            TextAction(stringResource(R.string.join_accept), onAccept)
         }
     }
 }
@@ -82,15 +80,17 @@ fun JoinPromptDialog(
         stringResource(R.string.join_prompt_title, name),
         onDismiss,
         buttons = {
-            DialogButton(stringResource(R.string.join_later), onDismiss)
-            DialogButton(stringResource(R.string.join_decline), onDecline)
-            DialogButton(stringResource(R.string.join_accept), onAccept)
+            CardButtons {
+                TextAction(stringResource(R.string.join_later), onDismiss)
+                SmallButton(stringResource(R.string.join_decline), onDecline)
+                SmallButton(stringResource(R.string.join_accept), onAccept, look = ButtonLook.MAIN)
+            }
         },
     ) {
         InfoChip(stringResource(R.string.join_request_text, formatHa(request.overlapM2)))
         Text(
             stringResource(R.string.join_prompt_text),
-            style = MaterialTheme.typography.bodyMedium,
+            style = boardText(16.sp, FontWeight.W600),
             color = colors.ink,
         )
     }
@@ -107,14 +107,14 @@ fun JoinCandidatesDialog(
     AppDialog(
         stringResource(R.string.join_ask),
         onDismiss,
-        buttons = { DialogButton(stringResource(R.string.cancel), onDismiss) },
+        buttons = { SmallButton(stringResource(R.string.cancel), onDismiss) },
     ) {
         val candidates = sheet.candidates
         // The rule only with someone to ask; else the empty line alone
         if (!candidates.isNullOrEmpty()) {
             Text(
                 stringResource(R.string.join_sheet_text),
-                style = MaterialTheme.typography.bodyMedium,
+                style = boardText(16.sp, FontWeight.W600),
                 color = colors.inkSecondary,
             )
         }
@@ -122,7 +122,7 @@ fun JoinCandidatesDialog(
             candidates == null -> {
                 Text(
                     stringResource(R.string.join_sheet_looking),
-                    style = MaterialTheme.typography.bodyLarge,
+                    style = boardText(16.sp, FontWeight.W600),
                     color = colors.ink,
                 )
             }
@@ -130,7 +130,7 @@ fun JoinCandidatesDialog(
             candidates.isEmpty() -> {
                 Text(
                     stringResource(R.string.join_sheet_empty),
-                    style = MaterialTheme.typography.bodyLarge,
+                    style = boardText(16.sp, FontWeight.W600),
                     color = colors.ink,
                 )
             }
@@ -164,7 +164,7 @@ private fun CandidateRow(
         Column(Modifier.weight(1f)) {
             Text(
                 candidate.owner.name ?: stringResource(R.string.you),
-                style = MaterialTheme.typography.bodyLarge,
+                style = boardText(16.sp, FontWeight.W600),
                 color = colors.ink,
             )
             Text(
@@ -173,13 +173,11 @@ private fun CandidateRow(
                     formatRunTime(candidate.atMs),
                     formatHa(candidate.overlapM2),
                 ),
-                style = MaterialTheme.typography.bodyMedium,
+                style = boardText(14.sp, FontWeight.W600),
                 color = colors.inkSecondary,
             )
         }
-        TextButton(onClick = onAsk) {
-            Text(stringResource(R.string.join_ask_send), style = MaterialTheme.typography.labelLarge)
-        }
+        TextAction(stringResource(R.string.join_ask_send), onAsk)
     }
 }
 
@@ -189,7 +187,6 @@ fun OutgoingJoinRow(
     outgoing: OutgoingJoinUi,
     modifier: Modifier = Modifier,
 ) {
-    val colors = LocalGebitesColors.current
     val name = outgoing.to.name ?: stringResource(R.string.you)
     val text =
         when (outgoing.status) {
@@ -197,5 +194,14 @@ fun OutgoingJoinRow(
             JoinStatus.EXPIRED -> stringResource(R.string.join_status_expired, name)
             else -> stringResource(R.string.join_status_open, name)
         }
-    Text(text, modifier, style = MaterialTheme.typography.bodyMedium, color = colors.inkSecondary)
+    RunLine(text, modifier)
+}
+
+/** The buttons of a question at its end, side by side; they wrap when they do not fit on one line. */
+@Composable
+internal fun CardButtons(buttons: @Composable () -> Unit) {
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) { buttons() }
 }

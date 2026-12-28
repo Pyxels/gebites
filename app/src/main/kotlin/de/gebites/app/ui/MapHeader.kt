@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -168,8 +167,8 @@ fun MapHeader(
             .padding(start = 20.dp, top = 4.dp, end = 8.dp, bottom = 34.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            SeasonTitle(season, nowMs, onHowItWorks)
-            Spacer(Modifier.weight(1f))
+            // Feedback and my badge keep their room with large fonts
+            Box(Modifier.weight(1f)) { SeasonTitle(season, nowMs, onHowItWorks) }
             FeedbackIcon()
             YouButton(myName, me.colorIndex, syncing, onYou)
         }
@@ -206,7 +205,14 @@ private fun SeasonTitle(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(month, style = boardText(16.sp, FontWeight.W800), color = colors.ink, maxLines = 1)
-        Text(left, style = boardText(16.sp, FontWeight.W600), color = colors.inkSecondary, maxLines = 1)
+        Text(
+            left,
+            Modifier.weight(1f, fill = false),
+            style = boardText(16.sp, FontWeight.W600),
+            color = colors.inkSecondary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
         HelpMark()
     }
 }

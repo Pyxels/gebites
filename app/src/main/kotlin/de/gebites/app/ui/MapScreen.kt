@@ -56,7 +56,8 @@ val CARD_SIDES = 12.dp
  * line each for a failed sync, runs waiting, last month's end (its standings through [onOpenSeason]) and land about to
  * age; the notices (the most important one, the rest behind "+N"; the first card for a new player last); and the
  * [Dock]. While a player view, a landmark card, a land story or land about to age is open its card takes the dock's place.
- * [onNoticesBottom] gets the room the header and the notices take from the top of the screen.
+ * [onNoticesBottom] gets the room the header and the notices take from the top of the screen, [onHeaderBottom] that of
+ * the header alone.
  */
 @Composable
 fun MapScreen(
@@ -83,6 +84,7 @@ fun MapScreen(
     onOpenAging: () -> Unit = {},
     aging: AgingCardActions = AgingCardActions(),
     onNoticesBottom: (Dp) -> Unit = {},
+    onHeaderBottom: (Dp) -> Unit = {},
 ) {
     val density = LocalDensity.current
     Box(modifier.fillMaxSize()) {
@@ -96,6 +98,8 @@ fun MapScreen(
                 live = true,
                 onYou = onYou,
                 onHowItWorks = onHowItWorks,
+                modifier =
+                    Modifier.onGloballyPositioned { onHeaderBottom(with(density) { it.boundsInRoot().bottom.toDp() }) },
                 onOpen = { if (scoreOpensPlayer(it)) onOpenPlayer(it.owner.id) else onOpenLeaderboard() },
                 syncing = ui.syncStatus == SyncStatus.Running,
                 loading = ui.scoresLoading(score),
