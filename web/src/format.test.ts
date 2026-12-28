@@ -31,10 +31,11 @@ import {
   seasonEndMs,
   seasonDaysChip,
   seasonDaysSpoken,
-  seasonPill,
   seasonKey,
   seasonOf,
   seasonStartMs,
+  gapText,
+  rivalsOf,
   stripOpensPlayer,
   timeLeft,
 } from "./format";
@@ -163,8 +164,6 @@ describe("seasons", () => {
     expect(seasonDaysChip(dec, Date.UTC(2026, 11, 14, 12))).toBe("17 d left");
     expect(seasonDaysSpoken(dec, Date.UTC(2026, 11, 14, 12))).toBe("17 days left");
     expect(seasonDaysSpoken(dec, Date.UTC(2026, 11, 30, 12))).toBe("1 day left");
-    expect(seasonPill(dec, Date.UTC(2026, 11, 14, 12))).toBe("December · 17 d");
-    expect(seasonPill(dec, Date.UTC(2026, 11, 31, 12))).toBe("December · last day");
   });
 });
 
@@ -289,5 +288,38 @@ describe("standings columns", () => {
     expect(stripOpensPlayer({ areaM2: 10_000 })).toBe(true);
     expect(stripOpensPlayer({ areaM2: 0 })).toBe(false);
     expect(stripOpensPlayer({ areaM2: 10 })).toBe(false);
+  });
+});
+
+describe("the map's header", () => {
+  const row = (playerId: string, points: number, shownTenths?: number) => ({
+    playerId,
+    name: playerId === "me" ? "Kim" : playerId,
+    points,
+    shownTenths,
+  });
+
+  it("says how far the next rank is", () => {
+    expect(gapText([row("Tom", 2395), row("Lena", 1023), row("me", 1002)], "me")).toBe("21 behind Lena");
+    expect(gapText([row("me", 64), row("Tom", 58)], "me")).toBe("6 ahead of Tom");
+    expect(gapText([row("Tom", 58), row("me", 58)], "me")).toBe("level with Tom");
+  });
+
+  it("counts from the points as shown", () => {
+    // 12.9 shows as 12, 9.4 as 9.4
+    expect(gapText([row("Tom", 12.9, 129), row("me", 9.4, 94)], "me")).toBe("2.6 behind Tom");
+  });
+
+  it("has words without a rival or without points", () => {
+    expect(gapText([row("me", 5), row("Tom", 0)], "me")).toBe("In the lead");
+    expect(gapText([row("me", 5)], "me")).toBe("In the lead");
+    expect(gapText([row("Tom", 5), row("me", 0)], "me")).toBe("No points yet");
+    expect(gapText([row("Tom", 5)], "me")).toBe("No points yet");
+  });
+
+  it("shows the best two others, whatever my rank", () => {
+    const rows = [row("Tom", 9), row("me", 8), row("Mia", 7), row("Ole", 6)];
+    expect(rivalsOf(rows, "me").map((r) => r.playerId)).toEqual(["Tom", "Mia"]);
+    expect(rivalsOf(rows, "Ole").map((r) => r.playerId)).toEqual(["Tom", "me"]);
   });
 });

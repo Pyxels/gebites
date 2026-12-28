@@ -1,21 +1,15 @@
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { api, cachedView, paths } from "../api";
-import { Icon, LandmarkBadge, RankCircle } from "../components";
+import { Icon, LandmarkBadge } from "../components";
 import { useEscape } from "../keys";
 import {
   FINAL_AFTER_MS,
-  formatMonth,
-  formatPointsCompact,
-  formatRowPoints,
   formatShortDay,
   joinNames,
   previousSeason,
-  rankText,
-  seasonDaysSpoken,
   seasonEndMs,
   seasonKey,
   seasonOf,
-  seasonPill,
   stripOpensPlayer,
 } from "../format";
 import { showsWelcome, WELCOME_TEXT, WELCOME_TITLE } from "../onboarding";
@@ -57,16 +51,16 @@ import type {
   MonthStartDto,
   MyViewDto,
   RunDetailDto,
-  StandingDto,
 } from "../types";
 import { landTakenText, useLandTaken, LAND_OUTLINE_MS, type LandTaken } from "../taken";
 import { useMapMotion } from "../motion";
-import { countedRow, rowTenths, useCounted } from "../count";
 import { useView } from "../view";
 import type { World } from "../world";
+import { Dock } from "./Dock";
 import { FeedbackButton } from "./Feedback";
 import { HistoryPanel, RecentRuns, type RunPick } from "./History";
 import { useNow, type MapContext } from "./mapContext";
+import { MapHeader } from "./MapHeader";
 import { ProposeSheet } from "./ProposeSheet";
 import { MonthStartCard } from "./Recap";
 import { WhatsNewCard } from "./WhatsNew";
@@ -86,8 +80,8 @@ const LOCATION_GRACE_MS = 5_000;
 /** How long the dot of "My location" shows. */
 const MY_LOCATION_DOT_MS = 60_000;
 
-/** Room the strip (top) and the buttons (bottom) leave for framed land. */
-const INSETS = { top: 150, bottom: 200 };
+/** Room the header (top) and the dock (bottom) leave for framed land. */
+const INSETS = { top: 170, bottom: 140 };
 
 /** What the map is asked to do when it comes back from another screen. */
 export type MapIntent =
@@ -146,7 +140,7 @@ export function MapScreen({
   onCloseLeaderboard = () => {},
   standingsOpen = false,
   onOpenPlayer = () => {},
-  onOpenImport,
+  onOpenRunMenu,
   onOpenLandmarks,
   toast,
   push,
@@ -177,11 +171,12 @@ export function MapScreen({
   onOpenLeaderboard: () => void;
   /** The Standings button while their panel is open: closes it. */
   onCloseLeaderboard?: () => void;
-  /** The standings are open as a panel beside the map (a wide window): the strip hides, Standings shows selected. */
+  /** The standings are open as a panel beside the map (a wide window): the header leaves its scores out, Standings shows selected. */
   standingsOpen?: boolean;
-  /** A strip card of a player with land: their view on the map (my own card: my land). */
+  /** A score in the header of a player with land: their view on the map (my own card: my land). */
   onOpenPlayer?: (playerId: string) => void;
-  onOpenImport: () => void;
+  /** The Run button: the menu of everything about runs. */
+  onOpenRunMenu: () => void;
   onOpenLandmarks: () => void;
   toast: (text: string) => void;
   push: Push;
@@ -191,11 +186,11 @@ export function MapScreen({
   monthStart?: MonthStartDto | null;
   /** Got it on the new month's card. */
   onMonthStartDone?: () => void;
-  /** Last month's standings, from the new month's card or the provisional pill. */
+  /** Last month's standings, from the new month's card or the header. */
   onOpenSeason?: (season: string) => void;
   /** The aging note on the new month's card tapped: the card is put away and the land shown. */
   onShowAging?: (step: AgingStepDto) => void;
-  /** "How it works", from the season pill and the newcomer's card. */
+  /** "How it works", from the header's season and the newcomer's card. */
   onHowItWorks?: () => void;
   /** What changed for the player that this browser has not shown yet: a card, until seen or put away. */
   whatsNew?: WhatsNewEntry[];
@@ -506,7 +501,7 @@ export function MapScreen({
         return;
       }
       const phoneCard = !asPanel ? (cardArea.current?.getBoundingClientRect().height ?? 0) : 0;
-      void b.fit(bounds, { top: 120, bottom: phoneCard + 24 });
+      void b.fit(bounds, { top: INSETS.top, bottom: phoneCard + 24 });
     },
     flash: (polygons, color) => void board.current?.flashReached(polygons, color),
     play: (p) => void board.current?.playRun(p),
@@ -569,7 +564,6 @@ export function MapScreen({
   const nowMs = useNow();
   const votes = needsMyVote(landmarks, me.id).length;
   const refusal = picking && center ? pickRefusal(center, landmarks, me.id) : null;
-  const stripRows = history ? (frame?.standings ?? []) : (standings?.rows ?? []);
   const season = seasonOf(nowMs);
   const last = previousSeason(season);
   const lastProvisional = nowMs < seasonEndMs(last) + FINAL_AFTER_MS;
@@ -635,59 +629,60 @@ export function MapScreen({
             />
           ) : null}
           <div class="map-layer" style={{ display: detail || proposal ? "none" : "contents" }}>
-            <div class="top-area">
-              {/* Beside the open standings the strip would say their top rows again */}
-              {standingsOpen && !history ? null : (
-                <StandingsStrip
-                  // Anew on going into history and back, so its numbers there and on return just show
-                  key={history ? "history" : "live"}
-                  rows={stripRows}
-                  meId={me.id}
-                  owners={owners}
-                  onOpen={
-                    history
-                      ? undefined
-                      : (row) => (stripOpensPlayer(row) ? onOpenPlayer(row.playerId) : onOpenLeaderboard())
-                  }
-                />
-              )}
-              <div class="pill-row">
-                <button
-                  class="pill season-pill"
-                  onClick={onHowItWorks}
-                  aria-label={`${formatMonth(season)} season, ${seasonDaysSpoken(season, nowMs)}. How it works`}
-                >
-                  {seasonPill(season, nowMs)}{" "}
-                  <span class="pill-help" aria-hidden="true">
-                    ?
-                  </span>
-                </button>
-                {lastProvisional && !history ? (
-                  <button class="pill season-pill" onClick={() => onOpenSeason(seasonKey(last))}>
-                    <Icon name="clock" size={15} />
-                    {provisionalPill(last, nowMs)}
-                  </button>
-                ) : null}
-                {/* Beside a screen's panel that screen has its own */}
-                {panel ? null : <FeedbackButton />}
-                <SyncButton failed={world.failed} syncing={world.syncing} onSync={world.refresh} />
-              </div>
-              {/* The new month's card, under the strip as on the phone; join requests come first */}
-              {!card && !history && !incoming.length && monthStart ? (
-                <MonthStartCard
-                  start={monthStart}
-                  holdsLand={myAreaM2 > 0}
-                  onDone={onMonthStartDone}
-                  onOpenStandings={onOpenSeason}
-                  onShowAging={onShowAging}
-                  onHowItWorks={onHowItWorks}
-                />
-              ) : !card && !history && !incoming.length && (whatsNew.length || whatsNewOpen) ? (
-                whatsNewOpen ? null : (
-                  <WhatsNewCard entries={whatsNew} onShow={onOpenWhatsNew} onDone={onWhatsNewDone} />
-                )
-              ) : !card && !history && !incoming.length && welcome ? (
-                <WelcomeCard onHowItWorks={onHowItWorks} />
+            <div class="top-area map-top">
+              <MapHeader
+                season={history && frame ? seasonOf(frame.atMs) : season}
+                nowMs={history && frame ? frame.atMs : nowMs}
+                // Beside the open standings the scores would say their top rows again
+                rows={history ? frame?.standings : standingsOpen ? null : standings?.rows}
+                meId={me.id}
+                owners={owners}
+                live={!history}
+                final={
+                  lastProvisional && !history
+                    ? { text: provisionalPill(last, nowMs), onOpen: () => onOpenSeason(seasonKey(last)) }
+                    : null
+                }
+                // Beside a screen's panel that screen has its own
+                feedback={!panel}
+                failed={world.failed}
+                syncing={world.syncing}
+                onSync={world.refresh}
+                onHowItWorks={onHowItWorks}
+                onOpenRow={(row) => (stripOpensPlayer(row) ? onOpenPlayer(row.playerId) : onOpenLeaderboard())}
+              />
+              {!card && !history ? (
+                <div class="notices">
+                  {/* Land taken first: what a notification told is there when its tap opens the map */}
+                  {taken.message ? (
+                    <LandTakenCard taken={taken.message} onShow={showLost} onDismiss={taken.dismiss} />
+                  ) : null}
+                  {incoming.length ? (
+                    <JoinNotices requests={incoming} world={world} toast={toast} />
+                  ) : monthStart ? (
+                    <MonthStartCard
+                      start={monthStart}
+                      holdsLand={myAreaM2 > 0}
+                      onDone={onMonthStartDone}
+                      onOpenStandings={onOpenSeason}
+                      onShowAging={onShowAging}
+                      onHowItWorks={onHowItWorks}
+                    />
+                  ) : whatsNewOpen ? null : whatsNew.length ? (
+                    <WhatsNewCard entries={whatsNew} onShow={onOpenWhatsNew} onDone={onWhatsNewDone} />
+                  ) : welcome ? (
+                    <WelcomeCard onHowItWorks={onHowItWorks} />
+                  ) : mayAskPush && shouldAsk(push.state, pushAsked, myAreaM2 > 0) ? (
+                    <PushAsk
+                      push={push}
+                      onAnswered={(text) => {
+                        savePushAsked();
+                        setPushAsked(true);
+                        if (text) toast(text);
+                      }}
+                    />
+                  ) : null}
+                </div>
               ) : null}
             </div>
             {history ? (
@@ -764,40 +759,19 @@ export function MapScreen({
               </div>
             ) : null}
             {!card && !history ? (
-              <>
-                {/* Land taken first: what a notification told is there when its tap opens the map */}
-                <div class="notices">
-                  {taken.message ? (
-                    <LandTakenCard taken={taken.message} onShow={showLost} onDismiss={taken.dismiss} />
-                  ) : null}
-                  {incoming.length ? (
-                    <JoinNotices requests={incoming} world={world} toast={toast} />
-                  ) : monthStart || whatsNew.length || whatsNewOpen ? null : mayAskPush &&
-                    shouldAsk(push.state, pushAsked, myAreaM2 > 0) ? (
-                    <PushAsk
-                      push={push}
-                      onAnswered={(text) => {
-                        savePushAsked();
-                        setPushAsked(true);
-                        if (text) toast(text);
-                      }}
-                    />
-                  ) : null}
-                </div>
-                <BottomBar
-                  onMyLocation={canLocate ? locate : null}
-                  votes={votes}
-                  historyEnabled={!!view && view.lastSeq > 0}
-                  standingsOpen={standingsOpen}
-                  onOpenLeaderboard={standingsOpen ? onCloseLeaderboard : onOpenLeaderboard}
-                  onOpenImport={onOpenImport}
-                  onOpenLandmarks={onOpenLandmarks}
-                  onOpenHistory={() => {
-                    setCard(null);
-                    setHistory(true);
-                  }}
-                />
-              </>
+              <Dock
+                onMyLocation={canLocate ? locate : null}
+                votes={votes}
+                historyEnabled={!!view && view.lastSeq > 0}
+                standingsOpen={standingsOpen}
+                onOpenLandmarks={onOpenLandmarks}
+                onOpenHistory={() => {
+                  setCard(null);
+                  setHistory(true);
+                }}
+                onOpenLeaderboard={standingsOpen ? onCloseLeaderboard : onOpenLeaderboard}
+                onOpenRunMenu={onOpenRunMenu}
+              />
             ) : null}
           </div>
         </>
@@ -819,7 +793,7 @@ export function MapScreen({
 }
 
 /**
- * Join requests addressed to me, on the map's notices above its buttons (newest first): one at a time, "+N" unfolds
+ * Join requests addressed to me, on the map's notices under its header (newest first): one at a time, "+N" unfolds
  * the rest. Accept or Decline asks the server at once.
  */
 function JoinNotices({
@@ -964,125 +938,6 @@ function WelcomeCard({ onHowItWorks }: { onHowItWorks: () => void }) {
   );
 }
 
-/** The first three; when I am not among them, the third is my row with my real rank (app's `stripOf`). */
-export function stripOf(rows: StandingDto[], meId: string): StandingDto[] {
-  const top = rows.slice(0, 3);
-  if (top.some((r) => r.playerId === meId)) return top;
-  const mine = rows.find((r) => r.playerId === meId);
-  return mine ? [...rows.slice(0, 2), mine] : top;
-}
-
-/** A strip card's points, compact; mine count to a new value on the map (Look > Motion), not in history. */
-function StripPoints({ row, counts }: { row: StandingDto; counts: boolean }) {
-  const shown = countedRow(row, useCounted(rowTenths(row), counts));
-  return (
-    <span class="strip-points">{shown.points < 10 ? formatRowPoints(shown) : formatPointsCompact(shown.points)}</span>
-  );
-}
-
-function StandingsStrip({
-  rows,
-  meId,
-  owners,
-  onOpen,
-}: {
-  rows: StandingDto[];
-  meId: string;
-  owners: World["owners"];
-  /** A tap on a card, with its row; none in history. */
-  onOpen?: (row: StandingDto) => void;
-}) {
-  const strip = stripOf(rows, meId);
-  return (
-    <div class="strip">
-      {[0, 1, 2].map((i) => {
-        const row = strip[i];
-        if (!row) return <div key={i} class="strip-slot" />;
-        const owner = owners.resolve(row.playerId);
-        const named = owner.name === "?" ? { ...owner, name: row.name } : owner;
-        return (
-          <button
-            key={row.playerId}
-            class={`strip-card${owner.isMe ? " strip-me" : ""}`}
-            style={owner.isMe ? { borderColor: owner.color.base } : undefined}
-            onClick={onOpen ? () => onOpen(row) : undefined}
-            aria-label={`${named.name}, ${rankText(row) === "–" ? "no rank" : `rank ${row.rank}`}, ${formatRowPoints(row)} points${onOpen ? (stripOpensPlayer(row) ? ". Show land" : ". Open standings") : ""}`}
-          >
-            <RankCircle rank={rankText(row)} owner={named} slides={!!onOpen} />
-            <span class="strip-text">
-              <span class="strip-name">{named.name}</span>
-              <StripPoints row={row} counts={owner.isMe && !!onOpen} />
-            </span>
-          </button>
-        );
-      })}
-    </div>
-  );
-}
-
-/**
- * Landmarks (its badge counting the proposals that need my vote), the round Import, and History (greyed out while there
- * is no claim to look back on) above Standings, and "My location" ([onMyLocation], where the browser can locate) just
- * above Import; each keeps its side as in the app. While the standings are open as a
- * panel ([standingsOpen]) Standings shows selected and a click closes them.
- */
-function BottomBar({
-  onMyLocation,
-  votes,
-  historyEnabled,
-  standingsOpen,
-  onOpenLeaderboard,
-  onOpenImport,
-  onOpenLandmarks,
-  onOpenHistory,
-}: {
-  onMyLocation: (() => void) | null;
-  votes: number;
-  historyEnabled: boolean;
-  standingsOpen: boolean;
-  onOpenLeaderboard: () => void;
-  onOpenImport: () => void;
-  onOpenLandmarks: () => void;
-  onOpenHistory: () => void;
-}) {
-  const landmarksLabel =
-    votes > 0 ? `Landmarks, ${votes} ${votes === 1 ? "proposal needs" : "proposals need"} your vote` : "Landmarks";
-  return (
-    <div class="bottom-bar">
-      <div class="bottom-pills">
-        {onMyLocation ? (
-          <button class="my-location-button" onClick={onMyLocation} aria-label="My location" title="My location">
-            <Icon name="recenter" size={22} />
-          </button>
-        ) : null}
-        <button class="pill-button" disabled={!historyEnabled} onClick={onOpenHistory}>
-          <Icon name="history" size={18} />
-          History
-        </button>
-      </div>
-      <div class="bottom-row">
-        <button class="bar-button" onClick={onOpenLandmarks} aria-label={landmarksLabel}>
-          <Icon name="tower" size={22} />
-          <span>Landmarks</span>
-          {votes > 0 ? <span class="count-badge">{votes > 9 ? "9+" : votes}</span> : null}
-        </button>
-        <button class="round-button" onClick={onOpenImport}>
-          <Icon name="import" size={30} />
-          <span>Import</span>
-        </button>
-        <button
-          class={`bar-button${standingsOpen ? " bar-button-on" : ""}`}
-          aria-pressed={standingsOpen}
-          onClick={onOpenLeaderboard}
-        >
-          <Icon name="standings" size={22} />
-          <span>Standings</span>
-        </button>
-      </div>
-    </div>
-  );
-}
-
 /**
  * A pending proposal's card on the map: hollow marker, name, who proposed it, its approvals and time left; for one of
  * others also the vote. A vote the server took returns to the list; a refusal or no answer says why here.
@@ -1190,49 +1045,5 @@ function LandmarkCard({
         </div>
       ) : null}
     </div>
-  );
-}
-
-/**
- * The sync button, always in the pills; a click polls now. On its own a round sync icon that spins while a poll
- * runs; red with a warning and "Sync failed" while polls fail. A poll started by a click that works shows a green
- * check for a moment (the automatic ones do not, to stay calm).
- */
-function SyncButton({ failed, syncing, onSync }: { failed: boolean; syncing: boolean; onSync: () => Promise<void> }) {
-  const [done, setDone] = useState(false);
-  const [asked, setAsked] = useState(false);
-  useEffect(() => {
-    if (!done) return;
-    const t = setTimeout(() => setDone(false), 2000);
-    return () => clearTimeout(t);
-  }, [done]);
-  const sync = () => {
-    setDone(false);
-    setAsked(true);
-    void onSync().finally(() => {
-      setAsked(false);
-      setDone(true);
-    });
-  };
-  if (failed) {
-    return (
-      <button class="pill sync-chip sync-failed" onClick={sync} aria-label="Sync now">
-        <Icon name="warning" size={16} />
-        Sync failed
-      </button>
-    );
-  }
-  const spinning = syncing || asked;
-  const checked = done && !spinning;
-  return (
-    <button
-      class={`pill sync-chip sync-icon${checked ? " sync-done" : ""}`}
-      onClick={sync}
-      aria-label={spinning ? "Syncing" : checked ? "Synced" : "Sync now"}
-    >
-      <span class={spinning ? "sync-spin" : undefined}>
-        <Icon name={checked ? "check" : "sync"} size={16} />
-      </span>
-    </button>
   );
 }

@@ -31,6 +31,7 @@ import { InstallPage } from "./screens/InstallPage";
 import { Landmarks, useVotes } from "./screens/Landmarks";
 import { Leaderboard } from "./screens/Leaderboard";
 import { MapScreen, type MapIntent } from "./screens/MapScreen";
+import { RunMenu } from "./screens/Dock";
 import { MyRuns } from "./screens/MyRuns";
 import { Recap } from "./screens/Recap";
 import { Settings } from "./screens/Settings";
@@ -261,6 +262,7 @@ function Game({
   const [toastText, setToastText] = useState<string | null>(null);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [dropped, setDropped] = useState<DroppedFile | null>(null);
+  const [runMenu, setRunMenu] = useState(false);
   const screen = stack[stack.length - 1]!;
   // On a wide window the screens open as a panel beside the map, which stays in use; a run's detail is the map's
   const wide = useWide();
@@ -347,6 +349,7 @@ function Game({
       default:
         setStack([MAP]);
     }
+    setRunMenu(false);
     // What it tells about happened since the last poll
     void world.refresh();
   };
@@ -389,10 +392,19 @@ function Game({
   const monthStart = shownMonthStart(start, startDue);
   const openStandings = (season: string) => setStack((st) => [...st, { kind: "leaderboard", season }]);
 
-  const dragging = useFileDrop((file) => {
+  /** A GPX file dropped on the window or chosen in the Run menu: the Import screen reads it. */
+  const importFile = (file: File) => {
+    setRunMenu(false);
     setDropped({ file, n: Date.now() });
     setStack([MAP, { kind: "import" }]);
-  });
+  };
+  const dragging = useFileDrop(importFile);
+
+  /** A row of the Run menu: its screen over the map, the menu closed. */
+  const leaveMenu = (s: Screen) => {
+    setRunMenu(false);
+    setStack([MAP, s]);
+  };
 
   /** The screen of [s] (not the map, not a run's detail). */
   const render = (s: Screen) => {
@@ -531,7 +543,7 @@ function Game({
           setIntent({ kind: "player", id });
           home();
         }}
-        onOpenImport={() => open("import")}
+        onOpenRunMenu={() => setRunMenu(true)}
         onOpenLandmarks={() => open("landmarks")}
         monthStart={monthStart}
         onMonthStartDone={() => {
@@ -568,6 +580,19 @@ function Game({
           </div>
         ),
       )}
+      {runMenu ? (
+        <RunMenu
+          owners={world.owners}
+          version={world.version}
+          onClose={() => setRunMenu(false)}
+          onFile={importFile}
+          onOpenRun={(id) => leaveMenu({ kind: "run", runId: id })}
+          onOpenMyRuns={() => leaveMenu({ kind: "myruns" })}
+          onOpenImport={() => leaveMenu({ kind: "import" })}
+          onOpenSettings={(section) => leaveMenu({ kind: "settings", section })}
+          onChanged={world.changed}
+        />
+      ) : null}
       <Toast text={toastText} />
       {dragging ? (
         <div class="drop-overlay" aria-hidden="true">

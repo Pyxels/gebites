@@ -5,7 +5,7 @@
 // The timing is the app's (core FreshLand.kt, app ui/map/Stamps.kt).
 import type { ExpressionSpecification, FilterSpecification } from "maplibre-gl";
 import { badgeImageId, stripeImageId, type Bounds, type Collection, type ImageMakers } from "./map/features";
-import { groupBadge, stripes } from "./map/images";
+import { landName, stripes } from "./map/images";
 import type { Owners } from "./owners";
 import { agedPastel, agedWhite } from "./palette";
 import type { FreshDto, LonLat, PolygonCoords } from "./types";
@@ -247,7 +247,7 @@ export function stampLandsOf(
           .filter((b) => b.length >= 2)
           .map((b) => ({ at: [b[0]!, b[1]!] as LonLat, area: b[2] ?? 0, icon })),
       };
-      if (from.badges.length && !images.has(icon)) images.set(icon, () => groupBadge(fg));
+      if (from.badges.length && !images.has(icon)) images.set(icon, () => landName(fg));
       if (fg.members.length > 1) {
         const id = stripeImageId(fg, l.fromAgingPercent);
         if (!images.has(id)) images.set(id, () => stripes(fg, agedWhite(l.fromAgingPercent)));

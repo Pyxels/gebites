@@ -36,6 +36,27 @@ export function Icon({ name, size = 20, color = "currentColor" }: { name: string
   );
 }
 
+/** Someone running, for the Run button. */
+export function RunIcon({ size = 24 }: { size?: number }) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      aria-hidden="true"
+      class="icon"
+      fill="none"
+      stroke="currentColor"
+      stroke-width="2.2"
+      stroke-linecap="round"
+      stroke-linejoin="round"
+    >
+      <circle cx="14.5" cy="4.5" r="1.9" fill="currentColor" />
+      <path d="M8 9l4-2 3 3.5 3.5 1M12 7.5l-1.5 6 4 2.5-.5 5M10.5 13.5L9 17l-4.5.5" />
+    </svg>
+  );
+}
+
 /** A landmark icon on a round marker: filled in the holder's colours (pie slices), grey for nobody, hollow pending. */
 export function LandmarkBadge({
   icon,

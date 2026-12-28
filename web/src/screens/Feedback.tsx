@@ -16,6 +16,7 @@ import {
   type TrailView,
 } from "../feedback";
 import { formatRunTime } from "../format";
+import { Icon } from "../components";
 import { useEscape } from "../keys";
 import { loadFeedbackOn, loadPlayer, saveFeedbackOn } from "../storage";
 import type { FeedbackDiagnostics, FeedbackKind, FeedbackRun, MyViewDto, RunDetailDto } from "../types";
@@ -168,6 +169,38 @@ export function FeedbackButton({ extraClass = "" }: { extraClass?: string }) {
   return (
     <button type="button" class={`pill feedback-pill ${extraClass}`.trim()} onClick={open}>
       {saved ? "Saved" : "Feedback"}
+    </button>
+  );
+}
+
+/** Feedback in the map's header: the same as an icon, a check once a report was saved. */
+export function FeedbackIconButton() {
+  const { on, saved, open } = useContext(FeedbackContext);
+  if (!on) return null;
+  return (
+    <button
+      type="button"
+      class={`map-icon${saved ? " sync-done" : ""}`}
+      onClick={open}
+      aria-label={saved ? "Feedback saved" : "Feedback"}
+    >
+      {saved ? (
+        <Icon name="check" size={22} />
+      ) : (
+        <svg
+          width="22"
+          height="22"
+          viewBox="0 0 24 24"
+          aria-hidden="true"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+        >
+          <path d="M20 15a3 3 0 0 1-3 3h-6l-5 3.5V18a3 3 0 0 1-2-3V7a3 3 0 0 1 3-3h10a3 3 0 0 1 3 3zM8 9.5h8M8 13h5" />
+        </svg>
+      )}
     </button>
   );
 }

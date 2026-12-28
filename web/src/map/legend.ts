@@ -1,8 +1,8 @@
 // The samples of "How it works"'s map legend (app/.../ui/HowItWorksScreen.kt's Legend): a little piece of map each,
-// drawn with the map's own badges and stripes and its line widths (board-style.json).
-import { GROUND } from "../palette";
+// drawn with the map's own names and stripes and its line widths.
+import { GLOW_OPACITY, GLOW_WIDTH, MAP_GROUND } from "../palette";
 import { groupKey, type Owner, type OwnerGroup } from "../owners";
-import { groupBadge, soloBadge, stripes, type MapImage } from "./images";
+import { landName, stripes, type MapImage } from "./images";
 
 /** What a sample shows: my land, land shared with another player, another's land tapped. */
 export type LegendKind = "land" | "shared" | "selected";
@@ -10,12 +10,11 @@ export type LegendKind = "land" | "shared" | "selected";
 export const SAMPLE_WIDTH = 116;
 export const SAMPLE_HEIGHT = 80;
 
-/** As the map's territory layers: the fill's opacity, the white border, the owner's edge, the tapped land's outline. */
+/** As the map's territory layers: the fill's opacity, the owner's edge, the tapped land's outline. */
 const LAND_OPACITY = 0.88;
-const BORDER_WIDTH = 6;
 const EDGE_WIDTH = 2;
 const SELECTED_WIDTH = 4;
-const STREET_WIDTH = 7;
+const STREET_WIDTH = 4;
 const WHITE = "#FFFFFF";
 
 /** A piece of land: a five-corner shape, in parts of the sample's size. */
@@ -56,8 +55,8 @@ function stroke(ctx: CanvasRenderingContext2D, color: string, width: number) {
   ctx.stroke();
 }
 
-/** The badge in the middle of the land, a little low as on the map. */
-function badge(ctx: CanvasRenderingContext2D, image: MapImage) {
+/** The name in the middle of the land, a little low as on the map. */
+function name(ctx: CanvasRenderingContext2D, image: MapImage) {
   const c = source(image);
   if (!c) return;
   const w = c.width / image.pixelRatio;
@@ -67,7 +66,7 @@ function badge(ctx: CanvasRenderingContext2D, image: MapImage) {
 
 /**
  * Draws the sample of [kind] on [canvas] for [me] and [other] (another player in another colour): the ground with a
- * street, the land filled (pastel or striped) with its white border and owner's edge, the tapped outline, the badge.
+ * street, the land filled (pastel or striped) with its glow and owner's edge, the tapped outline, the name.
  */
 export function drawLegendSample(canvas: HTMLCanvasElement, kind: LegendKind, me: Owner, other: Owner) {
   const ctx = canvas.getContext("2d");
@@ -76,7 +75,7 @@ export function drawLegendSample(canvas: HTMLCanvasElement, kind: LegendKind, me
   canvas.width = Math.ceil(SAMPLE_WIDTH * ratio);
   canvas.height = Math.ceil(SAMPLE_HEIGHT * ratio);
   ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
-  ctx.fillStyle = GROUND;
+  ctx.fillStyle = MAP_GROUND;
   ctx.fillRect(0, 0, SAMPLE_WIDTH, SAMPLE_HEIGHT);
   // A street under the land, as on the map
   ctx.beginPath();
@@ -102,9 +101,11 @@ export function drawLegendSample(canvas: HTMLCanvasElement, kind: LegendKind, me
   }
   ctx.fill();
   ctx.globalAlpha = 1;
-  stroke(ctx, WHITE, BORDER_WIDTH);
+  ctx.globalAlpha = GLOW_OPACITY;
+  stroke(ctx, kind === "shared" ? me.color.base : owner.color.base, GLOW_WIDTH);
+  ctx.globalAlpha = 1;
   // The edge is in the first owner's colour, as the map's territory-edge
   stroke(ctx, kind === "shared" ? me.color.base : owner.color.base, EDGE_WIDTH);
   if (kind === "selected") stroke(ctx, owner.color.base, SELECTED_WIDTH);
-  badge(ctx, kind === "shared" ? groupBadge(group) : soloBadge(owner));
+  name(ctx, kind === "shared" ? landName(group) : landName({ key: owner.id, members: [owner] }));
 }

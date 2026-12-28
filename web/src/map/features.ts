@@ -4,7 +4,7 @@ import type { Feature, FeatureCollection, Geometry } from "geojson";
 import { Owners, type OwnerGroup } from "../owners";
 import { agedPastel, agedWhite, type PlayerColor } from "../palette";
 import type { LandmarkDto, LonLat, MapViewDto, PolygonCoords, RunTrackDto } from "../types";
-import { groupBadge, markerImageId, markerOf, pendingMarkerOf, stripes, marker, type MapImage } from "./images";
+import { landName, markerImageId, markerOf, pendingMarkerOf, stripes, marker, type MapImage } from "./images";
 
 export type Collection = FeatureCollection<Geometry>;
 
@@ -81,7 +81,7 @@ export function renderView(view: MapViewDto, owners: Owners): Render {
   const badges: Feature[] = view.badges.map((b) => {
     const g = owners.group(b.owners);
     const id = badgeImageId(g);
-    if (!images.has(id)) images.set(id, () => groupBadge(g));
+    if (!images.has(id)) images.set(id, () => landName(g));
     const mine = !!meId && b.owners.includes(meId);
     const keep = mine && b.areaM2 === largest.get(g.key);
     const step = keep ? -BADGE_SORT_STEP : mine ? 0 : BADGE_SORT_STEP;

@@ -42,6 +42,11 @@ export const PRIMARY = "#1E40AF";
 export const DANGER = "#B91C1C";
 export const GROUND = "#EEF3F8";
 export const LINE = "#D5DCE6";
+/** The map's ground in the new look (concept, Look > Dock). */
+export const MAP_GROUND = "#F3F6FA";
+/** The soft glow around land, in its owner's colour. */
+export const GLOW_WIDTH = 10;
+export const GLOW_OPACITY = 0.2;
 
 /** How much white each aging step (rule 30) mixes into the land's pastel: 100, 75, 50, 25 and 10 %. */
 const AGED_WHITE: Record<number, number> = { 100: 0, 75: 0.17, 50: 0.31, 25: 0.42, 10: 0.52 };

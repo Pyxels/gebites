@@ -27,7 +27,8 @@ import {
 } from "./features";
 import type { AgedDto, PlaybackLoopDto, PolygonCoords, RunTrackDto } from "../types";
 import type { Owners } from "../owners";
-import type { PlayerColor } from "../palette";
+import { GLOW_OPACITY, type PlayerColor } from "../palette";
+import { withLook } from "./look";
 import {
   grownLand,
   loopsDown,
@@ -112,7 +113,7 @@ async function loadStyle(): Promise<StyleSpecification> {
   if (typeof style.glyphs === "string") {
     style.glyphs = style.glyphs.replace("asset://", `${location.origin}/`);
   }
-  return style;
+  return withLook(style);
 }
 
 /** [loadStyle] until it works: every few seconds, at most every 30 s, so a failed first load does not blank the map. */
@@ -253,6 +254,7 @@ export class BoardMap {
       m.setPaintProperty(id, "fill-opacity", opacity(LAND_OPACITY, LAND_DIMMED_OPACITY));
     }
     m.setPaintProperty("territory-edge", "line-opacity", opacity(1, LAND_DIMMED_OPACITY));
+    m.setPaintProperty("territory-line", "line-opacity", opacity(GLOW_OPACITY, GLOW_OPACITY * LAND_DIMMED_OPACITY));
     for (const id of ["badges", "landmarks"]) {
       m.setPaintProperty(id, "icon-opacity", opacity(1, BADGE_DIMMED_OPACITY));
     }

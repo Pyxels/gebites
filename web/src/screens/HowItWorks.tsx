@@ -219,7 +219,7 @@ const IN_SHORT: [string, string][] = [
 
 /** The legend's entries: a sample drawn as the map draws it, then its words. */
 const LEGEND: [LegendKind, string][] = [
-  ["land", 'Your land is pastel in your colour with a "You" badge. Others show their initial.'],
+  ["land", 'Your land is pastel in your colour and says "You". Others show their name.'],
   ["shared", "Shared land is striped in the owners' colours."],
   ["selected", "Tap land for its story: who holds it, since when, and the run that took it."],
 ];
