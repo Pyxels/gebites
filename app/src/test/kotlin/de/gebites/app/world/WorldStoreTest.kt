@@ -276,6 +276,25 @@ class WorldStoreTest {
     }
 
     @Test
+    fun filesDoNotPileUpWhileSavingFails() {
+        store.pull(api, withLost = true)
+        // Not empty, so it stays in the way
+        File(tmp.root, "world/index.tmp/x").apply { parentFile!!.mkdir() }.writeText("")
+        for (seq in 3L..12L) {
+            api.claims += claimOf(seq, squareLoop(50.0 + seq / 10.0))
+            store.pull(api, withLost = true)
+        }
+        // At most those of the index and of the last sync
+        assertTrue(File(tmp.root, "world").listFiles()!!.size <= 2 * api.server.parts(true).size + 2)
+        assertEquals(
+            2L,
+            WorldStore(tmp.root, "1")
+                .also { it.load() }
+                .state.value.lastSeq,
+        )
+    }
+
+    @Test
     fun aFileThatCannotBeWrittenStillShowsTheWorld() {
         File(tmp.root, "world").writeText("in the way")
         store.pull(api, withLost = true)

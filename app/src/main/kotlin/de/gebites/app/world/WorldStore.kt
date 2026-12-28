@@ -223,12 +223,19 @@ class WorldStore(
             if (index == written) return
             write(INDEX, indexSerializer, index)
             written = index
-            val kept = index.mapTo(hashSetOf(INDEX)) { (name, tag) -> fileOf(name, tag) }
-            dir.listFiles { f -> f.name !in kept }?.forEach { it.delete() }
-            onDisk.retainAll(kept)
+            keepOnly(index.map { (name, tag) -> fileOf(name, tag) } + INDEX)
         } catch (e: IOException) {
             logWarn(TAG, "The world is not kept", e)
+            // Not piled up while saving fails: only what the index on disk or the next save can use stays
+            val named = next.map { (name, part) -> fileOf(name, part.tag) }
+            keepOnly(named + INDEX + written.orEmpty().map { (name, tag) -> fileOf(name, tag) })
         }
+    }
+
+    private fun keepOnly(files: Collection<String>) {
+        val kept = files.toHashSet()
+        dir.listFiles { f -> f.name !in kept }?.forEach { it.delete() }
+        onDisk.retainAll(kept)
     }
 
     private fun <T> readFile(

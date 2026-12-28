@@ -836,6 +836,7 @@ class PolarService(
         if (slot.live) return seen(FetchOutcomes.IMPORTED, slot.id)
         if (!listed.hasRoute) return seen(FetchOutcomes.NO_GPS)
         if (!Imports.isFresh(listed.endMs, nowMs)) return seen(FetchOutcomes.STALE)
+        if (fetched.waits(slot.id, nowMs)) return Look.Skip
         val track =
             try {
                 track(token, id)

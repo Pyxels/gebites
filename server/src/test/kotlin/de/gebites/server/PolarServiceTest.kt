@@ -195,11 +195,21 @@ class PolarServiceTest {
         val done = service.state(player)
         assertEquals(PolarStatus.OK, done.status)
         assertEquals(listOf("open" to FetchOutcomes.IMPORTED), done.activities.map { it.id to it.outcome })
-        // Once it can be, the next check brings it
+        // Tried less and less often: after 1, 2, 4, then every 6 hours
+        val tries = { fake.calls.count { it == "GET /v3/exercises/loop/fit" } }
+        assertEquals(1, tries())
+        repeat(13) {
+            now += HOUR_MS
+            assertTrue(service.runDue())
+        }
+        assertEquals(5, tries())
+        // Once it can be, the next try brings it
         failing = false
         broken.replayFromStart()
-        now += HOUR_MS
-        assertTrue(service.runDue())
+        repeat(6) {
+            now += HOUR_MS
+            assertTrue(service.runDue())
+        }
         assertEquals(
             FetchOutcomes.IMPORTED,
             service
