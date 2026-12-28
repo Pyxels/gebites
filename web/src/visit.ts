@@ -1,6 +1,6 @@
 // What the map tells on coming back (concept, Screens > Map), as the app does (core's Visit.kt decides both): "Since
-// Dec 24, 21:47" with my new rank and points, the land taken from me and the land others claimed, and land of mine
-// that ages within three days. This device keeps when its map was last looked at (storage.ts).
+// Dec 24, 21:47" with my new rank and points, the land taken from me and the land others claimed (land of
+// mine that ages soon: agingSoon.ts). This device keeps when its map was last looked at (storage.ts).
 import { useEffect, useRef, useState } from "preact/hooks";
 import { paths } from "./api";
 import { formatHa, formatPoints, joinNames, ordinal } from "./format";
@@ -8,6 +8,7 @@ import { boxBounds, type Bounds } from "./map/features";
 import type { Owners } from "./owners";
 import { loadTakenSeen, loadVisitMark, saveVisitMark, type VisitMark } from "./storage";
 import type { LandTaken } from "./taken";
+import { stepsOf } from "./agingSoon";
 import type { AgingStepDto, NewsDto, PolygonCoords } from "./types";
 import { useView } from "./view";
 
@@ -91,8 +92,8 @@ export function markLeaving(
 }
 
 /**
- * The news of the map as of [nowMs]: the [visit] card with the land [taken] from me in it, and the land that [aging]
- * takes within three days. [waiting] while the server was not heard on what changed, so that land taken does not first
+ * The news of the map as of [nowMs]: the [visit] card with the land [taken] from me in it, and the steps of my land
+ * within three days ([aging], the soonest first). [waiting] while the server was not heard on what changed, so that land taken does not first
  * show a card of its own.
  */
 export function useNews(
@@ -103,7 +104,7 @@ export function useNews(
   nowMs: number,
   owners: Owners,
   taken: LandTaken | null,
-): { visit: Visit | null; aging: AgingStepDto | null; waiting: boolean; dismiss: () => void } {
+): { visit: Visit | null; aging: AgingStepDto[]; waiting: boolean; dismiss: () => void } {
   const [mark, setMark] = useState(() => loadVisitMark(meId));
   const known = lastSeq !== null;
   // Land ages without any call, so it is asked again every hour too
@@ -140,7 +141,7 @@ export function useNews(
 
   return {
     visit,
-    aging: soon?.aging && soon.aging.atMs > nowMs ? soon.aging : null,
+    aging: stepsOf(soon, nowMs),
     waiting: due && back === undefined && !error,
     dismiss: () => {
       if (visit) move({ atMs: Date.now(), claimSeq: Math.max(mark?.claimSeq ?? 0, visit.lastSeq) });

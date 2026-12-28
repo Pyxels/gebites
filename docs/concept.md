@@ -358,9 +358,15 @@ with its own leaderboard.
   waiting), an hourglass with the count while runs wait ("2 runs waiting"), "Loading the map…" on a new
   phone's first sync. The web app has my badge there instead (Look > Dock). An amber pill (in the web app a line under the score)
   follows while land of mine steps down within 3 days ("12.4 ha → 75 % on
-  Jan 7"): at least 1 ha of it, or a quarter of my land when that is less. A
-  tap shows that land; the new month's card takes its place while it tells of
-  a step. The next aging step of my land, where the new month's card or the
+  Jan 7"): at least 1 ha of it. In the web app that land has a dashed amber edge on the
+  map, and more than one step reads "… and 2 more". A tap opens "About to age":
+  each piece with its shape, what it drops to and when, the map framing the
+  first (or the one tapped) with my land bright. "Let it age" on a piece, for
+  land far away or not worth the run, takes its edge and its line away until it
+  is claimed again, on this device; Undo next to it brings them back. "Aging
+  reminders" on You turns the line and the edges off. In the Android app a tap
+  shows that land, until it follows. The new month's card takes the line's
+  place while it tells of a step. The next aging step of my land, where the new month's card or the
   recap tells it, is tappable: the map frames that land and
   outlines it for a few seconds, and a toast says the step ("115 ha → 75 % on
   Jan 7"). You show as "You" in your color everywhere (strip, leaderboard,
@@ -667,7 +673,7 @@ with its own leaderboard.
   switch, "Notifications on this device", over what they tell); whether Android lets a run
   record with the screen off (one row with a check when it does, which
   unfolds the details; else why it matters, what is in the way and links to
-  fix it); "Feedback button on every screen"; version, What's new (rule 46),
+  fix it); "Aging reminders" (web app: the map's line and edges of land about to age); "Feedback button on every screen"; version, What's new (rule 46),
   licenses and map attribution.
   In the web app this is the screen "You", opened by my badge on the map: my
   badge, name and color; This device (notifications, the feedback button,
@@ -1227,8 +1233,9 @@ It is moving to a calmer look, see Dock below.
   that claim's land. A piece under 0.1 ha (a strip left by re-running the
   same loop) draws as part of the owner's land next to it, and scores with
   its own age all the same. Badges stay one per connected
-  land of an owner. Aged land is drawn slightly lighter at each step, so it
-  shows which land wants a run. The white border and the initial keep owners in the
+  land of an owner. Aged land is drawn lighter at each step, so it
+  shows which land wants a run (in the web app clearly so, almost white at
+  10 %). The white border and the initial keep owners in the
   same color apart; the colored line keeps land apart from the white streets.
 - UI: white rounded cards and pills with a flat drop shadow straight down, no
   blur. Big round Run button in the primary blue with a white ring. Primary

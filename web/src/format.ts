@@ -217,6 +217,9 @@ export function formatShortDay(ms: number, nowMs: number = Date.now(), timeZone?
   return `${shortMonth(at.month)} ${at.day}${yearOf(ms, at, nowMs)}`;
 }
 
+/** "Tue" */
+export const formatWeekday = (ms: number, timeZone?: string): string => partsOf(ms, timeZone).weekday;
+
 /** A day for headers, for example "Sun, Dec 6, 2026". */
 export function formatDay(ms: number, timeZone?: string): string {
   const at = partsOf(ms, timeZone);

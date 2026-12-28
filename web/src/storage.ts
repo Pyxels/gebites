@@ -18,6 +18,8 @@ const KEY = {
   visitSeen: "gebites.visitSeen",
   stampSeen: "gebites.stampSeen",
   agingSeen: "gebites.agingSeen",
+  agingQuiet: "gebites.agingQuiet",
+  agingOff: "gebites.agingOff",
   whatsNewSeen: "gebites.whatsNewSeen",
 } as const;
 
@@ -77,6 +79,7 @@ export function clearAccount(unknown = true) {
   set(KEY.visitSeen, null);
   set(KEY.stampSeen, null);
   set(KEY.agingSeen, null);
+  set(KEY.agingQuiet, null);
 }
 
 /** The server forgot this device's token: First start says so once. */
@@ -172,3 +175,16 @@ export function loadAgingSeen(playerId: string): number | null {
 }
 
 export const saveAgingSeen = (playerId: string, ms: number) => set(KEY.agingSeen, JSON.stringify({ playerId, ms }));
+
+/** The land [playerId] lets age, by what it ages from (AgingStepDto.fromMs): the map tells no step of it. */
+export function loadAgingQuiet(playerId: string): number[] {
+  const saved = getJson<{ playerId: string; fromMs: number[] }>(KEY.agingQuiet);
+  return saved?.playerId === playerId && Array.isArray(saved.fromMs) ? saved.fromMs : [];
+}
+
+export const saveAgingQuiet = (playerId: string, fromMs: number[]) =>
+  set(KEY.agingQuiet, JSON.stringify({ playerId, fromMs }));
+
+/** The map tells of land about to age (You): on unless switched off in this browser. */
+export const loadAgingOn = (): boolean => get(KEY.agingOff) !== "1";
+export const saveAgingOn = (on: boolean) => set(KEY.agingOff, on ? null : "1");

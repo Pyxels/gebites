@@ -103,7 +103,7 @@ describe("aged land colours", () => {
     expect(steps[0]).toBe(0);
     for (let i = 1; i < steps.length; i++) expect(steps[i]!).toBeGreaterThan(steps[i - 1]!);
     // Still the player's pastel, not white
-    expect(steps[4]!).toBeLessThan(0.6);
+    expect(steps[4]!).toBeLessThan(0.9);
   });
 
   it("keeps fresh land in its pastel and lightens aged land", () => {

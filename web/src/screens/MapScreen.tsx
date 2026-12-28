@@ -15,7 +15,9 @@ import {
   stripOpensPlayer,
 } from "../format";
 import { showsWelcome, WELCOME_TEXT, WELCOME_TITLE } from "../onboarding";
-import { agingChip, provisionalPill } from "../recap";
+import { agingLineOf, useAgingSoon } from "../agingSoon";
+import { provisionalPill } from "../recap";
+import { AgingCard } from "./AgingCard";
 import {
   myPending,
   myVote,
@@ -103,11 +105,15 @@ export type MapIntent =
 /** The land that ages next stays outlined this long when shown from the recap or the new month's card. */
 const AGING_OUTLINE_MS = 3_000;
 
+const NO_STEPS: AgingStepDto[] = [];
+
 type Card =
   /** The story of the land at [at]; in history up to claim [seq]. */
   | { kind: "land"; at: LonLat; seq?: number }
   | { kind: "player"; id: string; selected: number | null }
   | { kind: "landmark"; id: string }
+  /** My land about to age, behind the line under the header. */
+  | { kind: "aging" }
   | null;
 
 /** A pending proposal shown on the map ([id]), from its row on the Landmarks screen. */
@@ -153,6 +159,7 @@ export function MapScreen({
   monthStart = null,
   onMonthStartDone = () => {},
   onOpenSeason = () => {},
+  agingOn = true,
   onShowAging = () => {},
   onOpenYou,
   onHowItWorks = () => {},
@@ -194,6 +201,8 @@ export function MapScreen({
   onMonthStartDone?: () => void;
   /** Last month's standings, from the new month's card or the header. */
   onOpenSeason?: (season: string) => void;
+  /** The map tells of my land about to age (You's switch). */
+  agingOn?: boolean;
   /** The aging note on the new month's card tapped: the card is put away and the land shown. */
   onShowAging?: (step: AgingStepDto) => void;
   /** "How it works", from the header's season and the newcomer's card. */
@@ -233,7 +242,7 @@ export function MapScreen({
   const landmarks = view?.landmarks ?? [];
 
   // A card of the map's own as a panel beside it: on a wide window without a screen's panel there
-  const storyCard = card?.kind === "land" || card?.kind === "player";
+  const storyCard = card?.kind === "land" || card?.kind === "player" || card?.kind === "aging";
   const asPanel = wide && panel === 0;
   // On a wide window Recent runs is the panel beside the map, giving way to a land story opened from history
   const runsPanel = history && runsOpen && asPanel && !storyCard;
@@ -608,8 +617,15 @@ export function MapScreen({
     if (v.taken) lands.push({ polygons: v.taken.polygons, color: colorOf(me.id) });
     void b.flashLands(lands, LAND_OUTLINE_MS);
   };
+  const agingSteps = agingOn ? news.aging : NO_STEPS;
+  const aging = useAgingSoon(me.id, agingSteps);
   // The new month's card tells of a step itself
-  const agingStep = monthStart?.nextAging ? null : news.aging;
+  const agingLine = monthStart?.nextAging || history ? null : agingLineOf(aging.told, nowMs);
+  // Land about to age has its edge on the map of now, but not under another story
+  const dueShown = !history && !detail && !proposal && !picking && card?.kind !== "land" && card?.kind !== "player";
+  const due = dueShown ? aging.told : NO_STEPS;
+  const dueKey = due.map((s) => `${s.fromMs}:${s.atMs}:${s.m2}`).join();
+  useEffect(() => void board.current?.setDue(due.flatMap((s) => s.polygons ?? [])), [dueKey]);
 
   return (
     <div
@@ -670,11 +686,7 @@ export function MapScreen({
                     ? { text: provisionalPill(last, nowMs), onOpen: () => onOpenSeason(seasonKey(last)) }
                     : null
                 }
-                aging={
-                  agingStep && !history
-                    ? { text: agingChip(agingStep, nowMs), onShow: () => onShowAging(agingStep) }
-                    : null
-                }
+                aging={agingLine && { ...agingLine, onShow: () => setCard({ kind: "aging" }) }}
                 // Beside a screen's panel that screen has its own
                 feedback={!panel}
                 failed={world.failed}
@@ -780,6 +792,18 @@ export function MapScreen({
                 id={card.id}
                 selected={card.selected}
                 onSelect={(selected) => setCard({ ...card, selected })}
+                onClose={() => setCard(null)}
+              />
+            ) : card?.kind === "aging" ? (
+              <AgingCard
+                ctx={ctx}
+                steps={agingSteps}
+                quiet={aging.quiet}
+                mine={(view?.lands ?? [])
+                  .filter((l) => l.owners.includes(me.id))
+                  .map((l) => owners.group(l.owners).key)}
+                nowMs={nowMs}
+                onQuiet={aging.setQuiet}
                 onClose={() => setCard(null)}
               />
             ) : card?.kind === "landmark" && !history && view ? (

@@ -14,7 +14,7 @@ import { FeedbackContext } from "./Feedback";
 import { AddDeviceSheet, DevicesCard, SignOutDeviceSheet, type DevicesState } from "./Devices";
 
 /**
- * What the badge on the map opens: my name and colour, this device (notifications, feedback mode, syncing, my devices),
+ * What the badge on the map opens: my name and colour, this device (notifications, aging reminders, feedback mode, syncing, my devices),
  * help, and signing out.
  */
 export function You({
@@ -28,6 +28,8 @@ export function You({
   onAbout,
   onPlayerChanged,
   onLeft,
+  agingOn,
+  onAgingOn,
 }: {
   world: World;
   push: Push;
@@ -40,6 +42,9 @@ export function You({
   onAbout: () => void;
   onPlayerChanged: (p: PlayerDto) => void;
   onLeft: () => void;
+  /** The map tells of my land about to age. */
+  agingOn: boolean;
+  onAgingOn: (on: boolean) => void;
 }) {
   const me = world.owners.me!;
   const current = world.owners.resolve(me.id);
@@ -107,6 +112,20 @@ export function You({
       <h2 class="section-heading">This device</h2>
       <section class="menu-group">
         <NotificationRow push={push} />
+        <label class="list-row">
+          <Icon name="hourglass" size={22} />
+          <span class="grow">
+            <strong>Aging reminders</strong>
+            <span class="secondary small">3 days before land earns less</span>
+          </span>
+          <input
+            type="checkbox"
+            role="switch"
+            class="switch-input"
+            checked={agingOn}
+            onChange={() => onAgingOn(!agingOn)}
+          />
+        </label>
         <FeedbackRow />
         <button class="list-row" onClick={() => void world.refresh()} disabled={world.syncing}>
           <Icon name="sync" size={22} />

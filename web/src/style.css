@@ -1034,6 +1034,95 @@ button:disabled {
   color: var(--aging-ink);
 }
 
+.map-aging-more {
+  font-weight: 600;
+}
+
+/* My land about to age, behind that line */
+.aging-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.aging-list li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 0;
+}
+
+.aging-list li + li {
+  border-top: 1px solid #e3e8ef;
+}
+
+.aging-land {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex: 1;
+  min-width: 0;
+  border: none;
+  background: none;
+  padding: 0;
+  color: inherit;
+  text-align: left;
+}
+
+.aging-land svg {
+  flex: none;
+}
+
+.aging-land path {
+  stroke-width: 2;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+
+.aging-land .aging-due {
+  stroke: #b45309;
+  stroke-width: 3;
+  stroke-dasharray: 5 5.5;
+}
+
+.aging-land strong,
+.aging-land .small {
+  display: block;
+}
+
+.aging-land strong {
+  font-size: 18px;
+  white-space: nowrap;
+}
+
+@media (max-width: 380px) {
+  .aging-land {
+    gap: 6px;
+  }
+
+  .aging-land svg {
+    width: 44px;
+    height: 44px;
+  }
+
+  .aging-land strong {
+    font-size: 16px;
+  }
+
+  .aging-list .show-button {
+    padding: 0 12px;
+  }
+}
+
+.aging-list .show-button,
+.aging-list .text-button {
+  flex: none;
+}
+
+.aging-note {
+  margin: 8px 0 0;
+}
+
 .map-scores {
   display: flex;
   align-items: flex-start;

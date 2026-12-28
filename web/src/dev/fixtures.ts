@@ -928,7 +928,7 @@ export function taken(w: MockWorld, since: number): TakenDto {
 
 /**
  * `GET /view/news`: since the claim [since] of a last look (null: no look to compare with) a rank won, points and what
- * others claimed; my smallest land ages in two days.
+ * others claimed; my two smallest lands age in one and two days.
  */
 export function news(w: MockWorld, since: number | null, atMs: number): NewsDto {
   const box = (polygons: PolygonCoords[]) => {
@@ -938,19 +938,21 @@ export function news(w: MockWorld, since: number | null, atMs: number): NewsDto 
   };
   const mine = alive(w)
     .filter((r) => r.player === ME.id && !takerOf(w, r))
-    .sort((a, b) => a.r - b.r)[0];
-  const aging = mine && [[blob(mine.c, mine.r)]];
+    .sort((a, b) => a.r - b.r)
+    .slice(0, 2);
+  const agingSoon = mine.map((r, i) => {
+    const polygons = [[blob(r.c, r.r)]];
+    const next = atMs - (atMs % 86_400_000) + (i + 1) * 86_400_000;
+    const percent = i ? 75 : 50;
+    const fromMs = next - (i ? 30 : 60) * 86_400_000;
+    return { m2: area(r.r), percent, atMs: next, polygons, bounds: box(polygons), fromMs };
+  });
   const others = since === null ? [] : alive(w).filter((r) => r.seq > since && !r.owners.includes(ME.id));
   const lands = others.map((r) => ({ playerId: r.player, polygons: [[blob(r.c, r.r)]] }));
   return {
     lastSeq: lastSeqOf(w),
-    aging: aging && {
-      m2: area(mine.r),
-      percent: 75,
-      atMs: atMs + 2 * 86_400_000,
-      polygons: aging,
-      bounds: box(aging),
-    },
+    aging: agingSoon[0],
+    agingSoon,
     visit:
       since === null
         ? undefined

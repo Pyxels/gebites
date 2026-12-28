@@ -28,7 +28,7 @@ import {
 import type { AgedDto, PlaybackLoopDto, PolygonCoords, RunTrackDto } from "../types";
 import type { Owners } from "../owners";
 import { GLOW_OPACITY, type PlayerColor } from "../palette";
-import { withLook } from "./look";
+import { withDueEdge, withLook } from "./look";
 import {
   grownLand,
   loopsDown,
@@ -113,7 +113,7 @@ async function loadStyle(): Promise<StyleSpecification> {
   if (typeof style.glyphs === "string") {
     style.glyphs = style.glyphs.replace("asset://", `${location.origin}/`);
   }
-  return withLook(style);
+  return withDueEdge(withLook(style));
 }
 
 /** [loadStyle] until it works: every few seconds, at most every 30 s, so a failed first load does not blank the map. */
@@ -229,6 +229,12 @@ export class BoardMap {
     this.updateLandmarks();
   }
 
+  /** My land about to age gets a dashed amber edge; [] takes it away. */
+  async setDue(polygons: PolygonCoords[]) {
+    await this.ready;
+    this.setData("due", polygonFeatures(polygons, {}));
+  }
+
   /**
    * What shows over the land for a story: land kept bright (the rest dimmed), a run's land in pastel, an outline, a
    * run's track with its line back dashed, my own tracks hidden. [NO_OVERLAY] is the plain map.
@@ -238,7 +244,8 @@ export class BoardMap {
     await this.ready;
     if (this.overlay !== overlay) return;
     const m = this.map;
-    const { bright } = overlay;
+    // Each set once: land in several aging steps has several entries, and the style takes no key twice
+    const bright = overlay.bright && [...new Set(overlay.bright)];
     const opacity = (on: number, off: number): DataDrivenPropertyValueSpecification<number> => {
       if (bright === null) return on;
       if (bright.length === 0) return off;

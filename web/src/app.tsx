@@ -17,6 +17,8 @@ import {
   saveRecapSeen,
   saveWhatsNewSeen,
   wasSignedOut,
+  loadAgingOn,
+  saveAgingOn,
 } from "./storage";
 import type { MonthStartDto, PlayerDto, PushTarget, RecapDto } from "./types";
 import { useView } from "./view";
@@ -391,6 +393,7 @@ function Game({
   }, [world.version, stack.length]);
 
   // The new month's card, while last month is provisional, until put away
+  const [agingOn, setAgingOn] = useState(loadAgingOn);
   const [monthStartSeen, setMonthStartSeen] = useState(loadMonthStartSeen);
   const startDue = monthStartDue(Date.now(), monthStartSeen);
   const { data: start } = useView<MonthStartDto>(startDue ? paths.monthStart() : null, world.version);
@@ -467,6 +470,11 @@ function Game({
             world={world}
             push={push}
             active={s === screen}
+            agingOn={agingOn}
+            onAgingOn={(on) => {
+              saveAgingOn(on);
+              setAgingOn(on);
+            }}
             onBack={back}
             onDevices={() => open("devices")}
             onHowItWorks={() => open("howto")}
@@ -563,6 +571,7 @@ function Game({
         whatsNewOpen={stack.some((s) => s.kind === "whatsnew")}
         onOpenWhatsNew={() => setStack([MAP, { kind: "whatsnew", all: false }])}
         onWhatsNewDone={seeWhatsNew}
+        agingOn={agingOn}
         onShowAging={(step) => {
           // Acted on: the card is put away, the land shown
           if (monthStart) saveMonthStartSeen(monthStart.season);

@@ -2,7 +2,7 @@
 // (board-style.json): paler ground, thinner streets, and land with a soft glow in its owner's colour in place of the
 // white border. It moves into the shared style when the app follows.
 import type { StyleSpecification } from "maplibre-gl";
-import { GLOW_OPACITY, GLOW_WIDTH, MAP_GROUND } from "../palette";
+import { AGING_EDGE, GLOW_OPACITY, GLOW_WIDTH, MAP_GROUND } from "../palette";
 
 /** Paint properties per layer, set over what the shared style says. */
 const PAINT: Record<string, Record<string, unknown>> = {
@@ -39,5 +39,30 @@ export function withLook(style: StyleSpecification): StyleSpecification {
         ? ({ ...layer, paint: { ...("paint" in layer ? layer.paint : {}), ...PAINT[layer.id] } } as typeof layer)
         : layer,
     ),
+  };
+}
+
+/**
+ * [style] with the edge of my land about to age: dashed amber on white, over the land and what a story shows of it,
+ * under the tracks and badges.
+ */
+export function withDueEdge(style: StyleSpecification): StyleSpecification {
+  const layout = { "line-cap": "round", "line-join": "round" } as const;
+  const edge: StyleSpecification["layers"] = [
+    { id: "due-casing", type: "line", source: "due", layout, paint: { "line-color": "#FFFFFF", "line-width": 6 } },
+    {
+      id: "due-line",
+      type: "line",
+      source: "due",
+      layout,
+      paint: { "line-color": AGING_EDGE, "line-width": 3.4, "line-dasharray": [2, 2] },
+    },
+  ];
+  const at = style.layers.findIndex((l) => l.id === "player-track-casing");
+  const before = at < 0 ? style.layers.length : at;
+  return {
+    ...style,
+    sources: { ...style.sources, due: { type: "geojson", data: { type: "FeatureCollection", features: [] } } },
+    layers: [...style.layers.slice(0, before), ...edge, ...style.layers.slice(before)],
   };
 }
