@@ -242,7 +242,7 @@ services.gebites.garmin.secretFile = "/run/secrets/gebites-garmin";
 
 ### Polar on the server
 
-Players can connect their Polar account in the web app, and the server then
+Players can connect their Polar account in either app, and the server then
 fetches their runs ([rules 34 to 37](docs/concept.md#polar-on-the-server)).
 Register one client per gebites server at <https://admin.polaraccesslink.com>
 with the redirect URL `https://gebites.example.org/api/v1/polar/callback`,

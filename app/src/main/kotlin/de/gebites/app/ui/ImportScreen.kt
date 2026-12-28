@@ -44,12 +44,13 @@ import de.gebites.app.ui.theme.LocalGebitesColors
 import de.gebites.app.ui.theme.boardCard
 import de.gebites.app.ui.theme.boardText
 
-private val ImportCardShape = RoundedCornerShape(20.dp)
+internal val ImportCardShape = RoundedCornerShape(20.dp)
 private val RowShape = RoundedCornerShape(14.dp)
 
 /**
- * Import a run: from a GPX file, from Health Connect, or (with a Garmin key) what the Garmin check found; without a key
- * "Connect Garmin" opens the settings there ([onConnectGarmin]). Opaque over the map, like the leaderboard.
+ * Import a run: from a GPX file, from Health Connect, or what the Garmin check (with a key) and the server's Polar
+ * checks (when connected) found; without them "Connect Garmin" and "Connect Polar" (when the host offers it) open the
+ * settings there ([onConnect]). Opaque over the map, like the leaderboard.
  */
 @Composable
 fun ImportScreen(
@@ -66,10 +67,15 @@ fun ImportScreen(
     onGarminAnyway: (Long) -> Unit,
     onGarminAgain: (Long) -> Unit,
     onOpenRun: (String) -> Unit,
+    onConnect: (SettingsPlace) -> Unit,
+    polar: PolarUi,
+    polarActions: PolarActions,
     modifier: Modifier = Modifier,
-    onConnectGarmin: () -> Unit = {},
 ) {
     state.confirm?.let { ImportConfirmDialog(it, onConfirm, onCancel) }
+    if (polar.confirmAgain != null) {
+        ImportConfirmDialog(ImportWarning.DeletedBefore, polarActions.onConfirmAgain, polarActions.onCancelAgain)
+    }
     HeaderedScreen(stringResource(R.string.import_title), onBack, modifier) { padding ->
         LazyColumn(
             Modifier.fillMaxSize(),
@@ -83,7 +89,20 @@ fun ImportScreen(
                 HealthCard(state.health, !state.working, onInstallHealth, onAllowHealth, onRetryHealth, onSession)
             }
             if (!garmin.hasKey && !garmin.keyOnServer) {
-                item(key = "connect") { ConnectCard(stringResource(R.string.import_connect_garmin), onConnectGarmin) }
+                item(key = "connect") {
+                    ConnectCard(
+                        stringResource(R.string.import_connect_garmin),
+                        onClick = { onConnect(SettingsPlace.Garmin) },
+                    )
+                }
+            }
+            if (polar.connectable) {
+                item(key = "connect-polar") {
+                    ConnectCard(
+                        stringResource(R.string.polar_connect),
+                        onClick = { onConnect(SettingsPlace.Polar) },
+                    )
+                }
             }
             if (garmin.hasKey) {
                 item(key = "garmin") {
@@ -95,6 +114,9 @@ fun ImportScreen(
                         onOpenRun,
                     )
                 }
+            }
+            if (polar.connected) {
+                item(key = "polar") { PolarCard(polar, enabled = !state.working, polarActions) }
             }
         }
     }
@@ -353,32 +375,43 @@ private fun GarminCard(
         SecondaryText(garminStatusText(garmin))
         if (garmin.rows.isEmpty()) SecondaryText(stringResource(R.string.garmin_card_empty))
         garmin.rows.forEach { row ->
-            GarminRowView(
-                row,
+            FetchedRowView(
+                stringResource(garminTypeLabel(row.typeKey)),
+                row.startMs,
+                row.endMs,
+                row.distanceM,
+                garminOutcomeText(row),
                 enabled,
-                onAnyway = { onAnyway(row.id) },
-                onAgain = { onAgain(row.id) },
+                onAnyway = { onAnyway(row.id) }.takeIf { row.canImportAnyway },
+                onAgain = { onAgain(row.id) }.takeIf { row.canImportAgain },
                 onOpen = row.runId?.takeIf { row.outcome == GarminOutcome.Imported }?.let { { onOpenRun(it) } },
             )
         }
     }
 }
 
+/**
+ * A run fetched from a watch maker's service ([type]: run, walk or hike) with what became of it ([outcome]); a tap
+ * opens its run ([onOpen]), and Import anyway or Import again show when they are possible.
+ */
 @Composable
-private fun GarminRowView(
-    row: GarminRow,
+internal fun FetchedRowView(
+    type: String,
+    startMs: Long,
+    endMs: Long,
+    distanceM: Double?,
+    outcome: String,
     enabled: Boolean,
-    onAnyway: () -> Unit,
-    onAgain: () -> Unit,
+    onAnyway: (() -> Unit)?,
+    onAgain: (() -> Unit)?,
     onOpen: (() -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalGebitesColors.current
-    val type = stringResource(garminTypeLabel(row.typeKey))
-    val start = formatRunTime(row.startMs)
-    val end = formatClock(row.endMs)
+    val start = formatRunTime(startMs)
+    val end = formatClock(endMs)
     val title =
-        row.distanceM?.let { stringResource(R.string.garmin_row_distance, type, start, end, formatKm(it)) }
+        distanceM?.let { stringResource(R.string.garmin_row_distance, type, start, end, formatKm(it)) }
             ?: stringResource(R.string.garmin_row, type, start, end)
     Column(
         modifier
@@ -399,7 +432,7 @@ private fun GarminRowView(
             Column(Modifier.weight(1f)) {
                 Text(title, style = MaterialTheme.typography.titleMedium, color = colors.ink)
                 Text(
-                    garminOutcomeText(row),
+                    outcome,
                     style = boardText(12.sp, FontWeight.W700),
                     color = colors.inkSecondary,
                 )
@@ -413,7 +446,7 @@ private fun GarminRowView(
                 )
             }
         }
-        if (row.canImportAnyway) {
+        if (onAnyway != null) {
             PrimaryPillButton(
                 stringResource(R.string.garmin_import_anyway),
                 onAnyway,
@@ -421,7 +454,7 @@ private fun GarminRowView(
                 compact = true,
             )
         }
-        if (row.canImportAgain) {
+        if (onAgain != null) {
             PrimaryPillButton(
                 stringResource(R.string.garmin_import_again),
                 onAgain,
@@ -479,7 +512,7 @@ private fun garminOutcomeText(row: GarminRow): String =
     }
 
 @Composable
-private fun CardTitle(
+internal fun CardTitle(
     icon: Int,
     title: String,
     modifier: Modifier = Modifier,
@@ -496,7 +529,7 @@ private fun CardTitle(
 }
 
 @Composable
-private fun SecondaryText(
+internal fun SecondaryText(
     text: String,
     modifier: Modifier = Modifier,
 ) {

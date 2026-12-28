@@ -42,6 +42,8 @@ import de.gebites.core.api.DeviceDto
 import de.gebites.core.api.DeviceLimits
 import de.gebites.core.api.PairingCodeDto
 import de.gebites.core.api.PlayerDto
+import de.gebites.core.api.PolarStateDto
+import de.gebites.core.api.UploadResult
 import de.gebites.core.score.Season
 import de.gebites.core.story.AgingStep
 import de.gebites.core.version.AppVersion
@@ -53,6 +55,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
@@ -335,6 +338,47 @@ class MainViewModel(
             messages.show(UiMessage.GarminImported(imported.size, imported.last().distanceM))
         }
 
+    /** Polar on the server: its section of the settings and its card on the Import screen. */
+    val polar =
+        PolarController(
+            scope,
+            SyncPolar(sync),
+            clock,
+            object : PolarHooks {
+                override fun imported() = sync.refreshServerRuns()
+
+                override fun connected() = messages.show(UiMessage.PolarConnected)
+
+                override fun importedByHand(distanceM: Double?) = messages.show(UiMessage.PolarImported(distanceM))
+            },
+        )
+
+    /** [polar] with its rows, as of this minute: what they open and cover depends on the claims and my runs here. */
+    val polarUi: StateFlow<PolarUi> =
+        combine(polar.ui, claims, runStore.runs, syncData, minuteTicks(clock)) { ui, log, mine, data, _ ->
+            // The clock now, not the tick's: a check that just ended is newer than the minute
+            val now = clock()
+            ui.copy(
+                nowMs = now,
+                rows =
+                    guarded("Polar rows", emptyList()) {
+                        polarRows(
+                            ui.state,
+                            now,
+                            hasClaim = { id -> log.claims.any { it.runId == id && log.counts(it) } },
+                            startOf = { id ->
+                                mine.firstOrNull { it.id == id }?.startedAtMs
+                                    ?: data.serverRuns
+                                        ?.runs
+                                        ?.firstOrNull { it.runId == id }
+                                        ?.startedAtMs
+                            },
+                        )
+                    },
+            )
+        }.flowOn(Dispatchers.Default)
+            .stateIn(scope, SharingStarted.WhileSubscribed(5_000), PolarUi())
+
     val nav: NavigationController =
         NavigationController(
             history,
@@ -528,7 +572,7 @@ class MainViewModel(
                 landmarksOpen = screens.nav.landmarks,
                 settingsOpen = screens.nav.settings,
                 devicesOpen = screens.nav.devices,
-                settingsAtGarmin = screens.nav.settingsAtGarmin,
+                settingsAt = screens.nav.settingsAt,
                 howItWorksOpen = screens.nav.howItWorks,
                 howItWorksAt = screens.nav.howItWorksAt,
                 whatsNewOpen = screens.nav.whatsNew,
@@ -580,8 +624,20 @@ class MainViewModel(
             UiState(recorder.state.value, runStore.runs.value, identity = identity.value),
         )
 
+    /** A screen with Polar on it shows: the settings or Import. */
+    val polarShown: Flow<Boolean> =
+        ui.map { it.screen == Screen.Settings || it.screen == Screen.Import }.distinctUntilChanged()
+
     init {
         garmin.refresh()
+        // Another account's Polar must not show (the server forgot this phone, joined anew)
+        scope.launch {
+            identity
+                .map { it?.playerId }
+                .distinctUntilChanged()
+                .drop(1)
+                .collect { polar.forget() }
+        }
         // Without the minute: time alone takes no land off a card
         recap.watchNews(
             news =
@@ -928,6 +984,24 @@ private class SyncDevices(
     override suspend fun revoke(id: String): List<DeviceDto> = sync.withAccount { it.revokeDevice(id) }
 
     override suspend fun pairingCode(): PairingCodeDto = sync.withAccount { it.pairingCode() }
+}
+
+/** Polar's calls with the account of the sync engine. */
+private class SyncPolar(
+    private val sync: SyncEngine,
+) : PolarServer {
+    override suspend fun state(): PolarStateDto = sync.withAccount { it.polarState() }
+
+    override suspend fun connect(): String = sync.withAccount { it.polarConnect() }.authorizationUrl
+
+    override suspend fun check(): PolarStateDto = sync.withAccount { it.polarCheck() }
+
+    override suspend fun disconnect(): PolarStateDto = sync.withAccount { it.polarDisconnect() }
+
+    override suspend fun import(
+        exerciseId: String,
+        again: Boolean,
+    ): UploadResult = sync.withAccount { it.polarImport(exerciseId, again) }
 }
 
 /** The land, the landmarks and the lines of my runs for the map. */

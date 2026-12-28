@@ -1,5 +1,15 @@
 [
   {
+    "id": 8,
+    "version": "0.18.0",
+    "date": "2026-12-28",
+    "on": ["app"],
+    "icon": "import",
+    "title": "Connect Polar",
+    "text": "If your group's server offers it, connect Polar here too: runs from your watch then come in by themselves.",
+    "open": "import"
+  },
+  {
     "id": 7,
     "version": "0.18.0",
     "date": "2026-12-27",

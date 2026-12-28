@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Polar on the server: the settings section, "Connect Polar", the Import card and messages -->
+    <string name="polar_title">Polar</string>
+    <string name="polar_connect">Connect Polar</string>
+    <string name="polar_connect_again">Connect again</string>
+    <string name="polar_intro">Import runs, walks and hikes from your Polar watch or app by themselves.</string>
+    <string name="polar_load_failed">Could not load Polar settings.</string>
+    <string name="polar_retry">Retry</string>
+    <string name="polar_check_now">Check now</string>
+    <string name="polar_check_again_at">Check now works again at %1$s</string>
+    <string name="polar_disconnect">Disconnect</string>
+    <string name="polar_disconnect_title">Disconnect Polar?</string>
+    <string name="polar_disconnect_text">The server deletes its access to your Polar account and stops importing from Polar. Runs already imported stay.</string>
+    <string name="polar_not_offered">This server no longer fetches Polar runs. Disconnect to end it.</string>
+    <string name="polar_not_offered_import">This server no longer fetches Polar runs. You can disconnect in the settings.</string>
+    <string name="polar_status_checking">Checking Polar…</string>
+    <string name="polar_status_not_checked">Connected, not checked yet</string>
+    <string name="polar_status_revoked">Polar withdrew the access. Connect again to go on importing.</string>
+    <string name="polar_status_consents">Polar\'s consents are not accepted. Accept them in Polar Flow, then connect again.</string>
+    <string name="polar_status_busy">Polar is busy, trying again later</string>
+    <string name="polar_status_busy_until">Polar is busy, trying again at %1$s</string>
+    <string name="polar_status_failing">Polar did not answer</string>
+    <string name="polar_status_failing_until">Polar did not answer, trying again at %1$s</string>
+    <string name="polar_connect_fetches">The server fetches new Polar exercises from now on.</string>
+    <string name="polar_connect_land">Runs, walks and hikes become land that every player sees.</string>
+    <string name="polar_connect_stop">Disconnect any time; imported runs stay.</string>
+    <string name="polar_connect_browser">Polar asks you in the browser. Come back here when it is done.</string>
+    <string name="polar_privacy">Read Polar\'s privacy notice</string>
+    <string name="polar_continue">Continue to Polar</string>
+    <string name="polar_opening">Opening Polar…</string>
+    <string name="polar_connected_message">Polar is connected. New runs come in by themselves.</string>
+    <string name="polar_card_empty">Nothing from Polar in the last 8 days</string>
+    <string name="polar_importing">Importing…</string>
+    <string name="polar_outcome_duplicate_plain">Covers one of your runs</string>
+    <string name="polar_imported_message">Polar run imported</string>
+    <string name="polar_imported_km_message">Polar run imported: %1$s km</string>
+    <string name="polar_error_offline">No connection. Try again later.</string>
+    <string name="polar_error_off">This server does not fetch Polar runs.</string>
+    <string name="polar_error_connected">Polar is connected already.</string>
+    <string name="polar_error_not_connected">Polar is no longer connected.</string>
+    <string name="polar_error_too_soon">Polar was checked a moment ago. Try again in a few minutes.</string>
+    <string name="polar_error_no_activity">This exercise can no longer be imported.</string>
+    <string name="polar_error_too_old">This run ended more than 7 days ago, so it can\'t claim land.</string>
+    <string name="polar_error_not_importable">This exercise holds no run that can be imported.</string>
+    <string name="polar_error_failed">Polar did not answer. Try again later.</string>
+    <string name="polar_error_busy">Polar is being checked for you. Try again in a moment.</string>
+    <string name="polar_error_other">That did not work. Try again in a moment.</string>
+</resources>

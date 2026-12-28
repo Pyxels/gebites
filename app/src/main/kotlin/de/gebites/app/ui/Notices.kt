@@ -511,6 +511,15 @@ internal fun messageText(message: UiMessage): String =
                 pluralStringResource(R.plurals.garmin_imported_many_message, message.count, message.count)
             }
         }
+
+        UiMessage.PolarConnected -> {
+            stringResource(R.string.polar_connected_message)
+        }
+
+        is UiMessage.PolarImported -> {
+            message.distanceM?.let { stringResource(R.string.polar_imported_km_message, formatKm(it)) }
+                ?: stringResource(R.string.polar_imported_message)
+        }
     }
 
 /** A white card with one notice, read out politely when it appears; with [icon] before it (a check for one done). */

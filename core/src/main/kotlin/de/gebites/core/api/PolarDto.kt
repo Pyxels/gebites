@@ -7,7 +7,7 @@ import kotlinx.serialization.Serializable
 
 /*
  * Polar on the server (concept rules 34 to 37): a player connects their Polar account (OAuth with Polar AccessLink)
- * in the web app, and the server fetches their runs, walks and hikes from then on, if the host registered the server
+ * in the app or the web app, and the server fetches their runs, walks and hikes from then on, if the host registered the server
  * with Polar. The access Polar grants stays sealed on the server and is never sent to any device.
  */
 

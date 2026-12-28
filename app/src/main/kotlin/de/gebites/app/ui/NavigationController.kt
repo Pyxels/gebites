@@ -22,6 +22,9 @@ sealed interface RunTarget {
     ) : RunTarget
 }
 
+/** A section the settings can open at. */
+enum class SettingsPlace { Garmin, Polar }
+
 /**
  * The screens opened on top of the map: the leaderboard, the settings (opened from it), "My runs" (from the
  * settings), the Landmarks screen and a run's detail ([runDetail], from "My runs", a land story or a tap on land while
@@ -47,8 +50,8 @@ data class NavState(
     val landmarks: Boolean = false,
     /** My devices, from the settings; Back returns there. */
     val devices: Boolean = false,
-    /** The settings opened at Garmin (from the Import screen's "Connect Garmin"). */
-    val settingsAtGarmin: Boolean = false,
+    /** The section the settings opened at (the Import screen's "Connect Garmin" or "Connect Polar"); null for the top. */
+    val settingsAt: SettingsPlace? = null,
     /** The season ("2026-11") whose recap is open over the map or the leaderboard; Back returns there. */
     val recap: String? = null,
     /** The open recap tells its story first: when it opened by itself or from its notification, or was asked to. */
@@ -252,16 +255,16 @@ class NavigationController(
     }
 
     /**
-     * The settings at Garmin, from the Import screen's "Connect Garmin": Import closes (it would show over the
+     * The settings at [place], from the Import screen's "Connect Garmin" or "Connect Polar": Import closes (it would show over the
      * settings), and so does a What's new list under it; Back from the settings returns to the map.
      */
-    fun openGarminSettings() {
-        mutableState.update { it.copy(settings = true, settingsAtGarmin = true, whatsNew = null) }
+    fun openSettingsAt(place: SettingsPlace) {
+        mutableState.update { it.copy(settings = true, settingsAt = place, whatsNew = null) }
         hooks.closeImport()
     }
 
     fun closeSettings() {
-        mutableState.update { it.copy(settings = false, devices = false, settingsAtGarmin = false) }
+        mutableState.update { it.copy(settings = false, devices = false, settingsAt = null) }
     }
 
     /** My devices, from the settings: Back returns there. */

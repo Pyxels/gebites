@@ -420,7 +420,7 @@ class NavigationControllerTest {
             assertEquals("openImport", calls.calls.last())
             assertEquals(WhatsNewList.New, nav.state.value.whatsNew)
             // Its "Connect Garmin" leads to the settings, not back to the list
-            nav.openGarminSettings()
+            nav.openSettingsAt(SettingsPlace.Garmin)
             assertEquals(Screen.Settings, screenOf(nav.state.value, history))
             // The others over the map, the settings under the list gone
             nav.openWhatsNew(WhatsNewList.All)
@@ -457,10 +457,10 @@ class NavigationControllerTest {
     @Test
     fun connectGarminOpensTheSettingsAtGarminInPlaceOfImport() =
         withNav { nav, history, calls ->
-            nav.openGarminSettings()
+            nav.openSettingsAt(SettingsPlace.Garmin)
             assertEquals(listOf("closeImport"), calls.calls)
             assertEquals(Screen.Settings, screenOf(nav.state.value, history))
-            assertTrue(nav.state.value.settingsAtGarmin)
+            assertEquals(SettingsPlace.Garmin, nav.state.value.settingsAt)
             // Back returns to the map, and the settings open at the top next time
             nav.back(Screen.Settings, landStory = false)
             assertEquals(Screen.Map, screenOf(nav.state.value, history))

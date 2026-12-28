@@ -14,6 +14,8 @@ import de.gebites.core.api.MyRunDto
 import de.gebites.core.api.PairRequest
 import de.gebites.core.api.PairingCodeDto
 import de.gebites.core.api.PlayerDto
+import de.gebites.core.api.PolarConnectRequest
+import de.gebites.core.api.PolarStateDto
 import de.gebites.core.api.RecapDto
 import de.gebites.core.api.RegisterRequest
 import de.gebites.core.api.RegisterResponse
@@ -91,6 +93,21 @@ class ApiClientTest {
         val request = RegisterRequest("Ann", 1, "code")
         assertEquals(response, ApiClient(url, null).register(request))
         assertEquals(request, GebitesJson.decodeFromString(RegisterRequest.serializer(), body!!))
+    }
+
+    @Test
+    fun polarConnectsChecksAndImports() {
+        respond("/me/polar", 200, """{"offered":true,"connected":true,"status":"ok"}""")
+        respond("/me/polar/connect", 200, """{"authorizationUrl":"https://polar.example/x"}""")
+        respond("/me/polar/import/e1", 200, """{"runId":"r1","loops":1}""")
+        server.start()
+        val client = ApiClient(url, "tok")
+        assertEquals(PolarStateDto(offered = true, connected = true, status = "ok"), client.polarState())
+        assertEquals("Bearer tok", authorization)
+        assertEquals("https://polar.example/x", client.polarConnect().authorizationUrl)
+        assertEquals(PolarConnectRequest(true), GebitesJson.decodeFromString(PolarConnectRequest.serializer(), body!!))
+        assertEquals("r1", client.polarImport("e1", again = true).runId)
+        assertEquals("", body)
     }
 
     @Test

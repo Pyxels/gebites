@@ -41,8 +41,8 @@ class NavActions(
     val onOpenRecap: (String) -> Unit,
     val onCloseLeaderboard: () -> Unit,
     val onOpenSettings: () -> Unit,
-    /** "Connect Garmin" on the Import screen: the settings at Garmin. */
-    val onOpenGarminSettings: () -> Unit,
+    /** "Connect Garmin" or "Connect Polar" on the Import screen: the settings there. */
+    val onOpenSettingsAt: (SettingsPlace) -> Unit,
     val onCloseSettings: () -> Unit,
     val onOpenMyRuns: () -> Unit,
     val onCloseMyRuns: () -> Unit,
@@ -144,6 +144,27 @@ class GarminActions(
     val onOpenUrl: (String) -> Unit,
 )
 
+/** Polar in the settings and on the Import screen (see [PolarController]). */
+class PolarActions(
+    val onRetry: () -> Unit,
+    /** "Connect Polar" or "Connect again": what it means first. */
+    val onConnect: () -> Unit,
+    val onContinue: () -> Unit,
+    val onCloseConnect: () -> Unit,
+    val onCheckNow: () -> Unit,
+    val onDisconnect: () -> Unit,
+    /** Import anyway on a skipped exercise. */
+    val onAnyway: (String) -> Unit,
+    /** Import again on an exercise whose run was deleted (asks first). */
+    val onAgain: (String) -> Unit,
+    val onConfirmAgain: () -> Unit,
+    val onCancelAgain: () -> Unit,
+    /** An imported exercise: its run's detail. */
+    val onOpenRun: (String) -> Unit,
+    /** Polar's privacy notice, in the browser. */
+    val onOpenUrl: (String) -> Unit,
+)
+
 /** My devices in the settings (see [DevicesController]). */
 class DevicesActions(
     val onOpen: () -> Unit,
@@ -228,6 +249,7 @@ class RootActions(
     val history: HistoryActions,
     val app: AppActions,
     val garmin: GarminActions,
+    val polar: PolarActions,
     val propose: ProposeActions,
     val landmarks: LandmarksActions,
     val devices: DevicesActions,
@@ -311,8 +333,8 @@ fun rootActions(
                     nav.openSettings()
                     vm.garmin.refresh()
                 },
-                onOpenGarminSettings = {
-                    nav.openGarminSettings()
+                onOpenSettingsAt = {
+                    nav.openSettingsAt(it)
                     vm.garmin.refresh()
                 },
                 onCloseSettings = nav::closeSettings,
@@ -415,6 +437,25 @@ fun rootActions(
                 onCloseKeyDialog = vm.garmin::closeKeyDialog,
                 onCheckNow = vm.garmin::checkNow,
                 onRemoveKey = vm.garmin::removeKey,
+                onOpenUrl = system.onOpenUrl,
+            ),
+        polar =
+            PolarActions(
+                onRetry = vm.polar::reload,
+                onConnect = vm.polar::openConnect,
+                onContinue = vm.polar::connect,
+                onCloseConnect = vm.polar::closeConnect,
+                onCheckNow = vm.polar::checkNow,
+                onDisconnect = vm.polar::disconnect,
+                onAnyway = vm.polar::importAnyway,
+                onAgain = vm.polar::requestAgain,
+                onConfirmAgain = vm.polar::confirmAgain,
+                onCancelAgain = vm.polar::cancelAgain,
+                // The run is on the server only: the detail of a land story's run
+                onOpenRun = {
+                    imports.closeImport()
+                    nav.openRun(RunTarget.Other(it))
+                },
                 onOpenUrl = system.onOpenUrl,
             ),
         propose =

@@ -65,6 +65,7 @@ import de.gebites.core.score.Season
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -148,6 +149,7 @@ class MainActivity : ComponentActivity() {
                 val garminOnServer by vm.garmin.keyOnServer.collectAsStateWithLifecycle()
                 val garminUi = remember(garminState, garminOnServer) { garminState.copy(keyOnServer = garminOnServer) }
                 val garminKey by vm.garmin.keyDialog.collectAsStateWithLifecycle()
+                val polarUi by vm.polarUi.collectAsStateWithLifecycle()
                 val myRuns by vm.runs.myRuns.collectAsStateWithLifecycle()
                 val landmarks by vm.landmarks.ui.collectAsStateWithLifecycle()
                 val devices by vm.devices.ui.collectAsStateWithLifecycle()
@@ -168,6 +170,7 @@ class MainActivity : ComponentActivity() {
                         importUi = importUi,
                         garmin = garminUi,
                         garminKey = garminKey,
+                        polar = polarUi,
                         myRuns = myRuns,
                         landmarks = landmarks,
                         devices = devices,
@@ -253,6 +256,17 @@ class MainActivity : ComponentActivity() {
                 vm.imports.routeConsentRequests.collect { id ->
                     if (!launchSafely { routeConsent.launch(id) }) vm.imports.onRouteConsent(null)
                 }
+            }
+        }
+        // Polar's state while the settings or Import show it: also anew when back from Polar's page in the browser
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                vm.polarShown.collectLatest { shown -> if (shown) vm.polar.watch() else vm.polar.left() }
+            }
+        }
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                vm.polar.pages.collect { page -> open(Intent(Intent.ACTION_VIEW, page.toUri())) }
             }
         }
         // The Import screen lists what the Garmin check skipped: its "Garmin run skipped" notifications go when it

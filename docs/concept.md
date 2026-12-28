@@ -659,8 +659,8 @@ with its own leaderboard.
   Connect (Add key, off by default: where to create a key, that it stays on
   the phone and goes only to Garmin, Garmin's terms; with a key a status
   line, "Checked Dec 7, 21:47 · 3 imported, 1 skipped" or what is wrong,
-  Check now and Remove key); Polar, when the host offers it (web app only:
-  Connect Polar with what it means, then Polar's own page; once connected a
+  Check now and Remove key); Polar, when the host offers it (Connect
+  Polar with what it means, then Polar's own page, on the phone in the browser; once connected a
   status line, Check now and Disconnect); Notifications (web app only: one
   switch, "Notifications on this device", over what they tell); whether Android lets a run
   record with the screen off (one row with a check when it does, which
@@ -723,9 +723,9 @@ with its own leaderboard.
   stop the import: nobody is asked there, and the same run twice costs no
   land while a skip can. Garmin is not checked while a run records, so the
   phone's own run is saved first and the watch's copy skipped.
-  With Polar connected (web app) a Polar card, headed "From Polar", lists
+  With Polar connected a Polar card, headed "From Polar", lists
   Polar's exercises of the last week in the same way. Without them, a row
-  "Connect Garmin" (and in the web app "Connect Polar", when the host offers
+  "Connect Garmin" (and "Connect Polar", when the host offers
   it) opens that section of the settings, so the way runs get in by
   themselves is found where runs come in.
 - Feedback sheet (feedback mode): kind, words, picture with marks, run.
@@ -1014,9 +1014,10 @@ is the oldest one the server serves (rule 17).
 34. Players with a Polar watch or a Polar app can connect their Polar
     account, and the server then fetches their runs from Polar itself. The
     host switches this on by registering their server with Polar; it is off
-    unless the host does, and then not shown. The Android app has no Polar of
-    its own: an Android player adds the web app as a device (rule 23) and
-    connects Polar there.
+    unless the host does, and then not shown. They connect it in the
+    Android app or in the web app, once for all their devices: the server
+    does the fetching either way. From the Android app Polar's page opens in
+    the browser, which then says to go back to the app.
 35. "Connect Polar" first says what it does: from then on the server fetches
     the exercises the player syncs to Polar (Polar hands out none from
     before), keeps their runs, walks and hikes with their route as runs of

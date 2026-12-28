@@ -163,6 +163,14 @@ sealed interface UiMessage {
         val count: Int,
         val distanceM: Double,
     ) : UiMessage
+
+    /** Back from Polar's page: the account is connected. */
+    data object PolarConnected : UiMessage
+
+    /** The server imported a Polar exercise asked for by hand, [distanceM] long when known. */
+    data class PolarImported(
+        val distanceM: Double?,
+    ) : UiMessage
 }
 
 /** Location permission is missing or only approximate; [openSettings] when asking again will not help. */
@@ -266,8 +274,8 @@ data class UiState(
     val myRunsOpen: Boolean = false,
     /** My devices, opened from the settings. */
     val devicesOpen: Boolean = false,
-    /** The settings opened at Garmin, from the Import screen. */
-    val settingsAtGarmin: Boolean = false,
+    /** The section the settings opened at, from the Import screen; null for the top. */
+    val settingsAt: SettingsPlace? = null,
     /** The run detail open (from "My runs"), null when none or its run is gone. */
     val runDetail: RunDetailUi? = null,
     /** The detail of another player's run open (see [RunTarget.Other]), null when none or its run is gone. */

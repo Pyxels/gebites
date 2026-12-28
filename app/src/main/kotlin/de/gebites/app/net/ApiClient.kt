@@ -28,6 +28,9 @@ import de.gebites.core.api.MyViewDto
 import de.gebites.core.api.PairRequest
 import de.gebites.core.api.PairingCodeDto
 import de.gebites.core.api.PlayerDto
+import de.gebites.core.api.PolarConnectDto
+import de.gebites.core.api.PolarConnectRequest
+import de.gebites.core.api.PolarStateDto
 import de.gebites.core.api.RecapDto
 import de.gebites.core.api.RegisterRequest
 import de.gebites.core.api.RegisterResponse
@@ -201,6 +204,26 @@ interface GebitesApi {
     fun garminPhone(holds: Boolean): GarminStateDto = throw ApiError.Http(404, "not_found")
 
     /**
+     * Polar on the server (rules 34 to 37): whether the host offers it, and my account there. A server without it
+     * answers 404 (the default, so fakes need not have it).
+     */
+    fun polarState(): PolarStateDto = throw ApiError.Http(404, "not_found")
+
+    /** "Connect Polar", its notice shown and accepted: the address of Polar's page, for the browser. */
+    fun polarConnect(): PolarConnectDto = throw ApiError.Http(404, "not_found")
+
+    /** Check now; 429 `too_soon` within a few minutes of the last check. */
+    fun polarCheck(): PolarStateDto = throw ApiError.Http(404, "not_found")
+
+    fun polarDisconnect(): PolarStateDto = throw ApiError.Http(404, "not_found")
+
+    /** Import anyway on a skipped exercise, or with [again] Import again on one whose run I deleted. */
+    fun polarImport(
+        exerciseId: String,
+        again: Boolean,
+    ): UploadResult = throw ApiError.Http(404, "not_found")
+
+    /**
      * My runs that claimed land, as the server has them (from every device and the server's own imports), asked with
      * the [etag] of the last answer: null when the server answers that it still holds (`304`). An older server
      * answers 404 (the default, so fakes need not have it).
@@ -301,6 +324,32 @@ class ApiClient(
             "/me/garmin/phone",
             encode(GarminPhoneRequest.serializer(), GarminPhoneRequest(holds)),
             GarminStateDto.serializer(),
+        )
+
+    override fun polarState(): PolarStateDto = call("GET", "/me/polar", null, PolarStateDto.serializer())
+
+    override fun polarConnect(): PolarConnectDto =
+        call(
+            "POST",
+            "/me/polar/connect",
+            encode(PolarConnectRequest.serializer(), PolarConnectRequest(acceptedConsent = true)),
+            PolarConnectDto.serializer(),
+        )
+
+    override fun polarCheck(): PolarStateDto = call("POST", "/me/polar/check", ByteArray(0), PolarStateDto.serializer())
+
+    override fun polarDisconnect(): PolarStateDto =
+        call("POST", "/me/polar/disconnect", ByteArray(0), PolarStateDto.serializer())
+
+    override fun polarImport(
+        exerciseId: String,
+        again: Boolean,
+    ): UploadResult =
+        call(
+            "POST",
+            "/me/polar/import/${pathSegment(exerciseId)}${if (again) "?again=true" else ""}",
+            ByteArray(0),
+            UploadResult.serializer(),
         )
 
     override fun uploadRun(u: RunUpload): UploadResult =

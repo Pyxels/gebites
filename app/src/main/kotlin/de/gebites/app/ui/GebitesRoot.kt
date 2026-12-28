@@ -68,6 +68,7 @@ fun GebitesRoot(
     importUi: ImportUi,
     garmin: GarminUi,
     garminKey: GarminKeyDialog?,
+    polar: PolarUi,
     myRuns: MyRunsUi,
     landmarks: LandmarksUi,
     devices: DevicesUi,
@@ -472,7 +473,9 @@ fun GebitesRoot(
                         onGarminAnyway = imports.onGarminAnyway,
                         onGarminAgain = imports.onGarminAgain,
                         onOpenRun = imports.onOpenRun,
-                        onConnectGarmin = nav.onOpenGarminSettings,
+                        onConnect = nav.onOpenSettingsAt,
+                        polar = polar,
+                        polarActions = actions.polar,
                     )
                 } else if (screen is Screen.OtherRunDetail) {
                     // Anew for each run (a tap on land opens another in its place), so its card is measured again
@@ -508,6 +511,7 @@ fun GebitesRoot(
                     SettingsScreen(
                         ui.identity,
                         garmin,
+                        polar,
                         background,
                         feedbackOn,
                         feedback.waiting,
@@ -527,7 +531,8 @@ fun GebitesRoot(
                             onDevices = actions.devices.onOpen,
                             onWhatsNew = actions.whatsNew.onOpenAll,
                         ),
-                        atGarmin = ui.settingsAtGarmin,
+                        actions.polar,
+                        at = ui.settingsAt,
                     )
                     garminKey?.let {
                         GarminKeyDialogView(

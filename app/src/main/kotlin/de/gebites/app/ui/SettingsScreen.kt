@@ -96,25 +96,38 @@ class SettingsActions(
 /** The place of the Garmin section in the settings' list: after the account and the links. */
 private const val GARMIN_ITEM = 2
 
+/** The place of the Polar section: after Garmin (the settings open there only while it is offered). */
+private const val POLAR_ITEM = 3
+
 /**
  * The settings, opened from the standings: the account (name, colour, server, my devices), "How it works", "My runs", the Garmin
- * import ([garmin]), whether Android lets a run record with the screen off ([background], read again whenever the app
+ * import ([garmin]), Polar when the host offers it ([polar]), whether Android lets a run record with the screen off ([background], read again whenever the app
  * comes back), feedback mode, and about.
  */
 @Composable
 fun SettingsScreen(
     identity: Identity,
     garmin: GarminUi,
+    polar: PolarUi,
     background: BackgroundStatus?,
     feedbackOn: Boolean,
     feedbackWaiting: Int,
     actions: SettingsActions,
+    polarActions: PolarActions,
     modifier: Modifier = Modifier,
-    atGarmin: Boolean = false,
+    at: SettingsPlace? = null,
 ) {
     val colors = LocalGebitesColors.current
-    // From the Import screen's "Connect Garmin": opened at Garmin
-    val listState = rememberLazyListState(initialFirstVisibleItemIndex = if (atGarmin) GARMIN_ITEM else 0)
+    // From the Import screen's "Connect Garmin" or "Connect Polar": opened there
+    val listState =
+        rememberLazyListState(
+            initialFirstVisibleItemIndex =
+                when (at) {
+                    SettingsPlace.Garmin -> GARMIN_ITEM
+                    SettingsPlace.Polar -> POLAR_ITEM
+                    null -> 0
+                },
+        )
     var licenses by rememberSaveable { mutableStateOf(false) }
     var removeGarmin by rememberSaveable { mutableStateOf(false) }
     HeaderedScreen(stringResource(R.string.settings_title), actions.onBack, modifier) { padding ->
@@ -211,6 +224,9 @@ fun SettingsScreen(
                         )
                     }
                 }
+            }
+            if (polar.showsSettings) {
+                item(key = "polar") { PolarSection(polar, polarActions) }
             }
             item(key = "background") {
                 SettingsSection(stringResource(R.string.settings_background)) {
