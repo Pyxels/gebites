@@ -65,10 +65,11 @@ settings) explains them in short.
 3. Enter the invite code from your host.
 
 There is no password: the account lives on your devices. To add another
-device, open Settings, Devices, **Add a device** on a signed-in one. It shows
-a one-time code and a QR code. On the new device choose **I already play** and
-enter the code ([devices](docs/concept.md#devices)). Lost every device? Ask
-your host for a handover code (see [Admin](#admin)).
+device, tap your badge on the map, then Devices, **Add a device** on a
+signed-in one. It shows a one-time code and a QR code. On the new device
+choose **I already play** and enter the code
+([devices](docs/concept.md#devices)). Lost every device? Ask your host for a
+handover code (see [Admin](#admin)).
 
 ### Garmin Connect
 
@@ -77,7 +78,7 @@ Personal API key. Create one in Garmin Connect on the web under Settings,
 Personal API Key (<https://connect.garmin.com/app/settings/personalApiToken>).
 Garmin shows it once and lets it expire after 30 to 365 days.
 
-- **Android**: Settings, Garmin Connect, **Add key**. The key stays on the
+- **Android**: Run on the map, **Connect Garmin**, **Add key**. The key stays on the
   phone and goes only to Garmin.
 - **Web app**: only if your host switched on
   [Garmin on the server](#garmin-on-the-server). The key then goes to the
@@ -521,6 +522,6 @@ inside the Health Connect client (BSD 3-Clause); the Public Suffix List inside O
 the libraries built into MapLibre Native's map library (kdbush, Boost, RapidJSON, FreeType, HarfBuzz and others, under
 ISC, BSD, MIT, Boost, FreeType and Apache 2.0 licenses, as MapLibre Native lists them); JTS (dual EPL 2.0 and EDL 1.0,
 used under the EDL); the Nunito font and the Noto Sans glyphs of the map labels (both SIL Open Font License 1.1).
-Their texts ship in `app/src/main/assets/licenses/` and show in the app under Settings, Open-source licences. Map data
+Their texts ship in `app/src/main/assets/licenses/` and show in the app under You, About, Open-source licences. Map data
 © OpenStreetMap contributors under the ODbL, vector tiles by OpenFreeMap in the OpenMapTiles schema. The server uses
 Ktor and SQLite JDBC (Apache License 2.0) and SLF4J (MIT) besides kotlinx and JTS. The web app ships MapLibre GL JS (BSD 3-Clause), Preact and uqr (MIT).
