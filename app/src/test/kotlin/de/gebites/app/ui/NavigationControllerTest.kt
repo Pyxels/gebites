@@ -158,8 +158,23 @@ class NavigationControllerTest {
                 seen,
             )
             assertEquals(NavState(), nav.state.value)
-            // Opening the leaderboard and "My runs" closed the land story; leaving the detail and the list their dialogs
-            assertEquals(listOf("closeLand", "closeLand", "leftRunDetail", "leftMyRuns"), calls.calls)
+            // Opening each closed the land story; leaving the detail and the list their dialogs
+            assertEquals(
+                listOf("closeLand", "closeLand", "closeLand", "leftRunDetail", "leftMyRuns"),
+                calls.calls,
+            )
+        }
+
+    @Test
+    fun theRunMenuOpensOverTheMapAndCloses() =
+        withNav { nav, history, calls ->
+            nav.openRunMenu()
+            assertTrue(nav.state.value.runMenu)
+            // A sheet over the map, not a screen; the card in the dock's place closes
+            assertEquals(Screen.Map, screenOf(nav.state.value, history))
+            assertEquals(listOf("closeLand"), calls.calls)
+            nav.closeRunMenu()
+            assertEquals(NavState(), nav.state.value)
         }
 
     @Test
@@ -359,7 +374,7 @@ class NavigationControllerTest {
     @Test
     fun howItWorksReturnsToWhereItWasOpened() =
         withNav { nav, history, calls ->
-            // From the map (the season pill or the first card)
+            // From the map (its header or the first card)
             nav.openHowItWorks()
             assertEquals(Screen.HowItWorks, screenOf(nav.state.value, history))
             nav.back(Screen.HowItWorks, landStory = false)
@@ -372,7 +387,7 @@ class NavigationControllerTest {
             assertTrue(NavigationController.handlesBack(Screen.HowItWorks, landStory = false))
             nav.back(Screen.HowItWorks, landStory = false)
             assertEquals(Screen.Settings, screenOf(nav.state.value, history))
-            assertEquals(listOf("closeLand", "closeLand", "closeLand"), calls.calls)
+            assertEquals(listOf("closeLand", "closeLand", "closeLand", "closeLand"), calls.calls)
             // The leaderboard's (i) opens it at points and seasons; closing forgets the section
             nav.openHowItWorks(HelpTopic.POINTS)
             assertEquals(HelpTopic.POINTS, nav.state.value.howItWorksAt)

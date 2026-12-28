@@ -108,9 +108,14 @@ private fun DetailScaffold(
             .safeDrawingPadding()
             .padding(16.dp),
     ) {
-        HeaderButton(R.drawable.ic_back, stringResource(R.string.back), onBack, Modifier.align(Alignment.TopStart))
+        FloatingIconButton(
+            R.drawable.ic_back,
+            stringResource(R.string.back),
+            onBack,
+            Modifier.align(Alignment.TopStart),
+        )
         if (onReplay != null) {
-            HeaderButton(
+            FloatingIconButton(
                 R.drawable.ic_replay,
                 stringResource(R.string.replay_run),
                 onReplay,

@@ -33,7 +33,7 @@ import de.gebites.app.ui.theme.LocalGebitesColors
 import de.gebites.app.ui.theme.boardCard
 import de.gebites.app.ui.theme.boardText
 
-private val AppDialogShape = RoundedCornerShape(20.dp)
+private val AppDialogShape = RoundedCornerShape(30.dp)
 
 /** A disabled primary button that dims shows at this opacity. */
 private const val DISABLED_ALPHA = 0.4f
@@ -58,7 +58,7 @@ fun AppDialog(
                 .padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Text(title, style = boardText(22.sp, FontWeight.W900), color = colors.ink)
+            Text(title, style = boardText(20.sp, FontWeight.W900), color = colors.ink)
             content()
             Row(Modifier.align(Alignment.End), content = buttons)
         }

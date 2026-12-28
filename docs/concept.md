@@ -1266,8 +1266,8 @@ It is moving to a calmer look, see Dock below.
 The look both apps move to, step by step: "Board" made calmer, with more map
 and fewer boxes. The web app starts; until a part has moved, what is above
 and under Screens holds for it. Moved so far: the web app, and
-the map of the Android app. Next the rest of the Android app, where the Run menu also starts a run and holds GPX, Health
-Connect and Garmin.
+of the Android app the map with its header, dock and Run menu, which there also starts a run and holds GPX, Health
+Connect and Garmin. Next the rest of the Android app.
 
 - Header: text on a white fade over the map, no cards or pills. Its first
   line says the month and the days left ("December 4 days left ?") and opens

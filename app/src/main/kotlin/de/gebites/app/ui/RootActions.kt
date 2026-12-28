@@ -34,6 +34,9 @@ class RunActions(
 /** Opening and closing the screens over the map, and Back (see [NavigationController.back]). */
 class NavActions(
     val onBack: (screen: Screen, landStory: Boolean) -> Unit,
+    /** The Run button: the Run menu. */
+    val onOpenRunMenu: () -> Unit,
+    val onCloseRunMenu: () -> Unit,
     val onOpenLeaderboard: () -> Unit,
     /** The leaderboard at a past season (the "provisional" pill). */
     val onOpenSeason: (String) -> Unit,
@@ -329,6 +332,12 @@ fun rootActions(
         nav =
             NavActions(
                 onBack = nav::back,
+                onOpenRunMenu = {
+                    nav.openRunMenu()
+                    vm.refreshServerRuns()
+                    vm.garmin.refresh()
+                },
+                onCloseRunMenu = nav::closeRunMenu,
                 onOpenLeaderboard = nav::openLeaderboard,
                 onOpenSeason = nav::openStandings,
                 onOpenRecap = { nav.openRecap(it) },

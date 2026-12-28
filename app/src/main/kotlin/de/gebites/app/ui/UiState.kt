@@ -264,7 +264,9 @@ data class UiState(
     /** The approved landmarks for the map, with their holders now. */
     val landmarks: LandmarkRender = LandmarkRender.EMPTY,
     val leaderboardOpen: Boolean = false,
-    /** Settings, opened from the leaderboard. */
+    /** The Run menu is open over the map (see [NavState.runMenu]). */
+    val runMenuOpen: Boolean = false,
+    /** The settings, opened from my badge or the Run menu. */
     val settingsOpen: Boolean = false,
     /** "How it works", from the settings, the season pill or the map's first card. */
     val howItWorksOpen: Boolean = false,
@@ -352,6 +354,9 @@ data class UiState(
     /** The claim log holds a claim of mine (see [everClaimed]). */
     val everClaimed: Boolean = false,
 ) {
+    /** Me, as the standings and badges name me ("You"). */
+    val me: OwnerUi get() = OwnerUi(identity?.playerId.orEmpty(), null, identity?.colorIndex ?: 0, isMe = true)
+
     /** The runs and the land are loaded, so the home camera can decide where to look. */
     val homeReady: Boolean get() = homeLoaded && territory.version > 0
 

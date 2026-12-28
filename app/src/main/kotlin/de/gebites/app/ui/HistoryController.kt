@@ -266,12 +266,12 @@ class HistoryView(
             .conflate()
             .stateIn(scope, SharingStarted.Eagerly, null)
 
-    /** The standings strip at the history time, every player with a row as on the live map (empty out of history). */
+    /** The standings at the history time, every player with a row as on the live map (empty out of history). */
     private val standings: Flow<List<StandingUi>> =
         combine(shown, controller.at, claimLog, owners) { open, at, state, owners ->
             if (open) {
                 guarded("History standings", emptyList()) {
-                    historyStrip(state.timeline, at, owners.meId, owners::resolve, owners.ids)
+                    historyRows(state.timeline, at, owners.meId, owners::resolve, owners.ids)
                 }
             } else {
                 emptyList()
@@ -330,7 +330,7 @@ class HistoryView(
             range,
             combine(frame, standings, landmarkCard, ::Triple),
             combine(changes, outline, runs, ::Triple),
-        ) { open, (at, play), range, (frame, strip, card), (changes, outline, runs) ->
+        ) { open, (at, play), range, (frame, rows, card), (changes, outline, runs) ->
             if (!open || range == null) {
                 null
             } else {
@@ -341,7 +341,7 @@ class HistoryView(
                     range.marks,
                     play,
                     frame?.render,
-                    strip,
+                    rows,
                     changes,
                     outline,
                     frame?.landmarks,

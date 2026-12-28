@@ -1,7 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="settings_title">Settings</string>
-    <string name="settings_open">Settings</string>
     <string name="settings_account">Account</string>
     <string name="settings_change_color">Change colour</string>
     <string name="settings_server">Server</string>

@@ -3,8 +3,14 @@ package de.gebites.app.ui
 import android.os.SystemClock
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -17,6 +23,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.graphics.toArgb
@@ -29,7 +36,9 @@ import androidx.compose.ui.unit.dp
 import de.gebites.app.BuildConfig
 import de.gebites.app.R
 import de.gebites.app.account.Prefill
-import de.gebites.app.feedback.FeedbackButton
+import de.gebites.app.feedback.FeedbackIcon
+import de.gebites.app.feedback.FeedbackSlot
+import de.gebites.app.feedback.LocalFeedback
 import de.gebites.app.feedback.MapCapture
 import de.gebites.app.feedback.alignment
 import de.gebites.app.feedback.capturePicture
@@ -140,9 +149,11 @@ fun GebitesRoot(
         val picture = scope.async { capturePicture(layer, mapCapture, ground, needsMap = !opaque) }
         feedback.onFeedback(screen.trailName(), picture)
     }
+    val feedbackSlot = if (feedbackOn) FeedbackSlot(feedback.saved, onFeedbackTap) else null
+    // For the screens that place it among their own buttons
     val inlineFeedback: (@Composable () -> Unit)? =
         if (feedbackOn) {
-            { FeedbackButton(saved = feedback.saved, onClick = onFeedbackTap) }
+            { FeedbackIcon(floating = true) }
         } else {
             null
         }
@@ -391,9 +402,6 @@ fun GebitesRoot(
             onCentre = actions.propose.onMoved,
             onReachTarget = actions.propose.onTargetApplied,
             onHomeIdle = actions.landmarks.onMapIdle,
-            // The map's (i) sits in the gutter under the map's own cards; a run's detail and summary leave too little
-            // room under theirs, so it goes above them
-            cardSpace = detailCardSpace ?: summaryCardSpace,
             stampSeen = stampSeen,
             onStampMark = app.onStampMark,
             agingSeen = agingSeen,
@@ -403,7 +411,7 @@ fun GebitesRoot(
         // The screens only, so a feedback picture has them over the map's own picture; recorded while the mode is on
         Box(Modifier.fillMaxSize().then(if (feedbackOn) Modifier.captured(layer) else Modifier)) {
             // The Map, History and Run screens place the message themselves; the others in their own layout
-            CompositionLocalProvider(LocalScreenMessage provides ui.message) {
+            CompositionLocalProvider(LocalScreenMessage provides ui.message, LocalFeedback provides feedbackSlot) {
                 // The land story, or on the map the player view or the landmark card: Back closes it first (picking a
                 // landmark spot handles Back itself)
                 val landStoryOpen =
@@ -560,7 +568,6 @@ fun GebitesRoot(
                         refreshing = ui.syncStatus == SyncStatus.Running,
                         onRefresh = app.onSync,
                         onBack = nav.onCloseLeaderboard,
-                        onOpenSettings = nav.onOpenSettings,
                         focusSeason = ui.standingsSeason,
                         onOpenPlayer = nav.onOpenPlayer,
                         onOpenRecap = nav.onOpenRecap,
@@ -590,7 +597,8 @@ fun GebitesRoot(
                         ui,
                         actions.history,
                         onCardSpace = { historyCardSpace = it },
-                        feedback = inlineFeedback,
+                        onYou = nav.onOpenSettings,
+                        onHowItWorks = nav.onOpenHowItWorks,
                     )
                 } else if (screen == Screen.PickLandmark && pickSpot != null) {
                     LandmarkPickingScreen(pickSpot, actions.propose, feedback = inlineFeedback)
@@ -602,9 +610,8 @@ fun GebitesRoot(
                     MapScreen(
                         ui,
                         score,
-                        actions.run.onRun,
+                        nav.onOpenRunMenu,
                         nav.onOpenLeaderboard,
-                        nav.onOpenImport,
                         app.onSync,
                         NoticeActions(
                             onJoinAgain = app.onJoinAgain,
@@ -625,6 +632,7 @@ fun GebitesRoot(
                             onHowItWorks = nav.onOpenHowItWorks,
                             whatsNew = actions.whatsNew,
                         ),
+                        onYou = nav.onOpenSettings,
                         onOpenRun = nav.onOpenStoryRun,
                         onCloseLand = nav.onCloseLand,
                         onCloseLandmark = nav.onCloseLandmark,
@@ -647,8 +655,10 @@ fun GebitesRoot(
                         },
                         onShowAging = app.onShowAgingSoon,
                         onNoticesBottom = { noticesBottom = it },
-                        feedback = inlineFeedback,
                     )
+                    if (ui.runMenuOpen && screen == Screen.Map) {
+                        RunMenu(myRuns, garmin, garminServer, polar, runMenuActions(actions))
+                    }
                 }
                 val me = ui.identity
                 // The colour is chosen in the settings only
@@ -718,20 +728,62 @@ fun GebitesRoot(
                 }
             }
         }
-        // The Map and History screens hold the button in their row of pills, clear of their notices, the recap in its page
+        // Whose data the map shows: in the gutter under the map's own cards; a run's detail and summary leave too little
+        // room under theirs, so there it stands above them
+        val cardSpace = detailCardSpace ?: summaryCardSpace
+        if (!opaque) {
+            MapAttribution(
+                Modifier
+                    .align(Alignment.BottomStart)
+                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
+                    .then(
+                        if (cardSpace != null) {
+                            Modifier.padding(bottom = cardSpace)
+                        } else {
+                            Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))
+                        },
+                    ).padding(start = 8.dp),
+            )
+        }
+        // Most screens hold the button in their header (see [FeedbackIcon]), clear of their notices
         val spot = feedbackSpot(screen)
         if (feedbackOn && spot != null) {
-            FeedbackButton(
-                saved = feedback.saved,
-                onClick = onFeedbackTap,
-                modifier =
+            CompositionLocalProvider(LocalFeedback provides feedbackSlot) {
+                FeedbackIcon(
                     Modifier
                         .align(spot.corner.alignment())
                         .safeDrawingPadding()
                         .placedAt(spot),
-            )
+                    floating = true,
+                )
+            }
         }
     }
+}
+
+/** What the Run menu does: it closes, then the entry's screen opens over the map. */
+private fun runMenuActions(actions: RootActions): RunMenuActions {
+    val nav = actions.nav
+
+    fun leaving(go: () -> Unit): () -> Unit =
+        {
+            nav.onCloseRunMenu()
+            go()
+        }
+    return RunMenuActions(
+        onStart = leaving(actions.run.onRun),
+        onOpenRun = { run -> leaving { nav.onOpenRun(run) }() },
+        onOpenMyRuns = leaving(nav.onOpenMyRuns),
+        // The chooser over the Import screen, which says what became of the file
+        onChooseGpx =
+            leaving {
+                nav.onOpenImport()
+                actions.imports.onChooseGpx()
+            },
+        onOpenImport = leaving(nav.onOpenImport),
+        onOpenSettingsAt = { place -> leaving { nav.onOpenSettingsAt(place) }() },
+        onClose = nav.onCloseRunMenu,
+    )
 }
 
 /** The room under the land of an aging step framed on the map: the bottom bar's. */

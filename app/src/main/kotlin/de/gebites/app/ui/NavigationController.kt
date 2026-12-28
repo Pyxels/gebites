@@ -26,13 +26,15 @@ sealed interface RunTarget {
 enum class SettingsPlace { Garmin, Polar }
 
 /**
- * The screens opened on top of the map: the leaderboard, the settings (opened from it), "My runs" (from the
- * settings), the Landmarks screen and a run's detail ([runDetail], from "My runs", a land story or a tap on land while
+ * The screens opened on top of the map: the leaderboard, the settings (from my badge), the Run menu, "My runs" (from
+ * it), the Landmarks screen and a run's detail ([runDetail], from "My runs", a land story or a tap on land while
  * a detail shows; [alreadyImportedId] when an import of a run imported already opened it). Import, history, the
  * summary, the land story and a proposal shown on the map keep their own state; see [UiState.screen] for which one
  * shows.
  */
 data class NavState(
+    /** What the Run button opens, a sheet over the map: each of its entries closes it. */
+    val runMenu: Boolean = false,
     val leaderboard: Boolean = false,
     val settings: Boolean = false,
     val myRuns: Boolean = false,
@@ -113,6 +115,16 @@ class NavigationController(
     private val mutableState = MutableStateFlow(NavState())
 
     val state: StateFlow<NavState> = mutableState.asStateFlow()
+
+    /** The Run menu over the map; a land story or a player's card under it closes. */
+    fun openRunMenu() {
+        mutableState.update { it.copy(runMenu = true) }
+        hooks.closeLand()
+    }
+
+    fun closeRunMenu() {
+        mutableState.update { it.copy(runMenu = false) }
+    }
 
     fun openLeaderboard() {
         mutableState.update { it.copy(leaderboard = true, standingsSeason = null) }
@@ -249,9 +261,11 @@ class NavigationController(
         hooks.openImport()
     }
 
-    /** The settings, opened from the leaderboard; Back returns there. */
+    /** The settings, opened from my badge on the map or in history; Back returns there. */
     fun openSettings() {
+        history.stop()
         mutableState.update { it.copy(settings = true) }
+        hooks.closeLand()
     }
 
     /**

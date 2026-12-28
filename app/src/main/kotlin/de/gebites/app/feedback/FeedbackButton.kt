@@ -1,26 +1,18 @@
 package de.gebites.app.feedback
 
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Text
-import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import de.gebites.app.R
+import de.gebites.app.ui.FloatingIconButton
+import de.gebites.app.ui.IconTap
 import de.gebites.app.ui.Screen
 import de.gebites.app.ui.theme.LocalGebitesColors
-import de.gebites.app.ui.theme.boardCard
-import de.gebites.app.ui.theme.boardText
 
 /** The corner of the screen the Feedback button sits in. */
 enum class FeedbackCorner {
@@ -36,16 +28,14 @@ data class FeedbackSpot(
 )
 
 /**
- * The Feedback button's place on [screen], clear of each screen's own buttons and notices; null on the Map and in
- * history, which hold it in their row of pills under the standings strip (so notices flow below it), and while picking
- * a landmark spot, which holds it in its top card, and on a recap, which holds it in its story's header or beside its
- * result. On the Run
- * screen it mirrors the Recenter button; over the opaque screens and a run's detail it sits level with their header
- * (Back), in the same corner over a proposal shown on the map, and on the standings left of the Settings button.
+ * The Feedback button's place on [screen] where it floats over it, clear of the screen's own buttons and notices; null
+ * where the screen holds it in its header (see [FeedbackIcon]). On the Run screen it mirrors the Recenter button.
  */
 fun feedbackSpot(screen: Screen): FeedbackSpot? =
     when (screen) {
-        Screen.Map, Screen.History, Screen.PickLandmark, Screen.Recap -> {
+        Screen.Map, Screen.History, Screen.PickLandmark, Screen.Recap, Screen.Leaderboard, Screen.Import,
+        Screen.MyRuns, Screen.Settings, Screen.Devices, Screen.HowItWorks, Screen.WhatsNew, Screen.Landmarks,
+        -> {
             null
         }
 
@@ -53,25 +43,9 @@ fun feedbackSpot(screen: Screen): FeedbackSpot? =
             FeedbackSpot(FeedbackCorner.BottomStart, 16, 156)
         }
 
-        is Screen.Summary -> {
-            FeedbackSpot(FeedbackCorner.TopEnd, 14, 16)
-        }
-
-        Screen.Leaderboard -> {
-            FeedbackSpot(FeedbackCorner.TopEnd, 72, 20)
-        }
-
-        Screen.Import, Screen.MyRuns, Screen.Settings, Screen.Devices, Screen.HowItWorks, Screen.WhatsNew,
-        Screen.Landmarks, is Screen.RunDetail, is Screen.OtherRunDetail, Screen.Proposal,
+        is Screen.Summary, is Screen.RunDetail, is Screen.OtherRunDetail, Screen.Proposal, Screen.FirstStart,
+        Screen.UpdateRequired,
         -> {
-            FeedbackSpot(
-                FeedbackCorner.TopEnd,
-                16,
-                20,
-            )
-        }
-
-        Screen.FirstStart, Screen.UpdateRequired -> {
             FeedbackSpot(FeedbackCorner.TopEnd, 16, 16)
         }
     }
@@ -90,31 +64,32 @@ fun FeedbackCorner.alignment(): Alignment =
         FeedbackCorner.TopEnd -> Alignment.TopEnd
     }
 
-private val PillShape = RoundedCornerShape(18.dp)
+/** Feedback mode is on: what a tap on the button does, and whether a report was just [saved] (a tick shows). */
+@Immutable
+class FeedbackSlot(
+    val saved: Boolean,
+    val onTap: () -> Unit,
+)
 
-/** "Feedback" (or "Saved" right after a report was saved): opens the Feedback sheet. */
+/** Feedback mode for the headers that hold its button; null while it is off. */
+val LocalFeedback = compositionLocalOf<FeedbackSlot?> { null }
+
+/**
+ * The Feedback button of a header: a speech bubble, a green tick for a moment once a report is saved. Bare in a white
+ * header, round and white where it is [floating] over the map or a pale screen. Nothing while feedback mode is off.
+ */
 @Composable
-fun FeedbackButton(
-    saved: Boolean,
-    onClick: () -> Unit,
+fun FeedbackIcon(
     modifier: Modifier = Modifier,
+    floating: Boolean = false,
 ) {
+    val slot = LocalFeedback.current ?: return
     val colors = LocalGebitesColors.current
-    Box(
-        modifier
-            // 48 dp to tap, the pill itself stays small
-            .minimumInteractiveComponentSize()
-            .height(36.dp)
-            .boardCard(colors, PillShape)
-            .clip(PillShape)
-            .clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = 14.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            stringResource(if (saved) R.string.feedback_saved else R.string.feedback_button),
-            style = boardText(12.sp, FontWeight.W800),
-            color = colors.ink,
-        )
+    val icon = if (slot.saved) R.drawable.ic_check else R.drawable.ic_feedback
+    val description = stringResource(if (slot.saved) R.string.feedback_saved else R.string.feedback_button)
+    if (floating) {
+        FloatingIconButton(icon, description, slot.onTap, modifier, if (slot.saved) colors.bonus else colors.ink)
+    } else {
+        IconTap(icon, description, slot.onTap, modifier, if (slot.saved) colors.bonus else colors.inkSecondary)
     }
 }

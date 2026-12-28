@@ -599,6 +599,7 @@ class MainViewModel(
                 territory = screens.land.territory,
                 landmarks = screens.land.landmarks,
                 mapRuns = screens.land.runs,
+                runMenuOpen = screens.nav.runMenu,
                 leaderboardOpen = screens.nav.leaderboard,
                 landmarksOpen = screens.nav.landmarks,
                 settingsOpen = screens.nav.settings,
@@ -655,9 +656,13 @@ class MainViewModel(
             UiState(recorder.state.value, runStore.runs.value, identity = identity.value),
         )
 
-    /** A screen with Polar on it shows: the settings or Import. */
+    /** Something with Polar on it shows: the settings, Import or the Run menu. */
     val polarShown: Flow<Boolean> =
-        ui.map { it.screen == Screen.Settings || it.screen == Screen.Import }.distinctUntilChanged()
+        ui
+            .map {
+                it.screen == Screen.Settings || it.screen == Screen.Import ||
+                    (it.screen == Screen.Map && it.runMenuOpen)
+            }.distinctUntilChanged()
 
     /** The same for Garmin on the server, only while it holds my key. */
     val garminServerShown: Flow<Boolean> =

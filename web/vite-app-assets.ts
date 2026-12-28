@@ -13,7 +13,7 @@ function appFiles(): Map<string, string> {
   const files = new Map<string, string>();
   const add = (served: string, file: string) => files.set(served, file);
   add("board-style.json", join(app, "assets/board-style.json"));
-  for (const font of ["nunito_semibold", "nunito_bold", "nunito_extrabold", "nunito_black"]) {
+  for (const font of ["nunito_light", "nunito_semibold", "nunito_bold", "nunito_extrabold", "nunito_black"]) {
     add(`fonts/${font}.ttf`, join(app, `res/font/${font}.ttf`));
   }
   add("licenses/nunito-OFL.txt", join(app, "assets/licenses/nunito-OFL.txt"));

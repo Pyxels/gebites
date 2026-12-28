@@ -66,6 +66,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import de.gebites.app.R
+import de.gebites.app.sync.SyncStatus
 import de.gebites.app.ui.theme.GebitesColors
 import de.gebites.app.ui.theme.LocalGebitesColors
 import de.gebites.app.ui.theme.blocksMap
@@ -106,8 +107,7 @@ private val LossMarkHeight = 4.5.dp
 private val BarGap = LossMarkWidth + 0.5.dp
 
 /**
- * The map in history: the standings strip at the time shown, that time's season with [feedback] in feedback mode, the
- * message, and the panel with the date, Recent runs, "Back to now" ("Close" at now), Play, the previous and next change
+ * The map in history: the header with the standings and the season at the time shown, the message, and the panel with the date, Recent runs, "Back to now" ("Close" at now), Play, the previous and next change
  * and the time slider; a land story's card sits above the panel. Recent runs opens as a sheet over the map, so the
  * panel keeps its height; a tap on a run closes it and moves the slider and the map to that run.
  * [onCardSpace] gets the room the panel (and a card above it) takes at the bottom of the screen.
@@ -119,30 +119,31 @@ fun HistoryScreen(
     actions: HistoryActions,
     onCardSpace: (Dp) -> Unit,
     modifier: Modifier = Modifier,
-    feedback: (@Composable () -> Unit)? = null,
+    onYou: () -> Unit = {},
+    onHowItWorks: () -> Unit = {},
 ) {
     val density = LocalDensity.current
     var runsOpen by rememberSaveable { mutableStateOf(false) }
-    Box(
-        modifier
-            .fillMaxSize()
-            .safeDrawingPadding(),
-    ) {
-        Column(
-            Modifier.padding(start = 14.dp, end = 14.dp, top = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            StandingsStrip(history.strip, onOpen = null)
-            PillRow(Modifier.align(Alignment.CenterHorizontally)) {
-                SeasonPill(history.season)
-                feedback?.invoke()
-            }
-            ui.message?.let { MessageCard(it, Modifier.padding(top = 4.dp)) }
+    Box(modifier.fillMaxSize()) {
+        Column {
+            MapHeader(
+                season = history.season,
+                nowMs = history.atMs,
+                rows = history.rows,
+                me = ui.me,
+                myName = ui.identity?.name.orEmpty(),
+                live = false,
+                onYou = onYou,
+                onHowItWorks = onHowItWorks,
+                syncing = ui.syncStatus == SyncStatus.Running,
+            )
+            ui.message?.let { MessageCard(it, Modifier.padding(horizontal = CARD_SIDES)) }
         }
         Column(
             Modifier
                 .align(Alignment.BottomCenter)
-                .padding(start = 14.dp, end = 14.dp, bottom = 26.dp)
+                .safeDrawingPadding()
+                .padding(start = CARD_SIDES, end = CARD_SIDES, bottom = DOCK_GUTTER)
                 .onGloballyPositioned { cards ->
                     // From the top of the cards to the bottom of the screen: the map frames a run picked above them
                     val below = cards.findRootCoordinates().size.height - cards.positionInRoot().y
