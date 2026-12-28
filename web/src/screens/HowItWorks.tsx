@@ -41,8 +41,8 @@ const sections = (colorIndex: number): { id: string; title: string; body: Compon
       <>
         <p>Every hectare you hold scores 1 point per day, counted to the minute.</p>
         <p>
-          Land earns less as it ages, in steps of 30 days. Run a loop around it again to make it fresh. Aged land is
-          drawn a little lighter.
+          Land earns less as it ages, in steps of 30 days. Run a loop around it again to make it fresh. The older the
+          land, the lighter it is drawn.
         </p>
         <div
           class="aging-bar"
