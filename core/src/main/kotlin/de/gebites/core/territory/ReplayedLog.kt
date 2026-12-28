@@ -98,7 +98,7 @@ class ReplayedLog private constructor(
             val territory = copies[i].world.territory
             for (land in territory.byOwner.values) if (seen.add(land)) coords += land.numPoints
             for (piece in territory.pieces) if (seen.add(piece.land)) coords += piece.land.numPoints
-            if (coords > maxCoords && copies.size - i > NEWEST) {
+            if (coords > maxCoords && copies.size - i > NEWEST + 1) {
                 copies.subList(0, i + 1).clear()
                 return
             }

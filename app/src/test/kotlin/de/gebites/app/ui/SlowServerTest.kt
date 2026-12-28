@@ -224,6 +224,39 @@ class SlowServerTest {
         }
 
     @Test
+    fun anOutlineWaitedForIsDroppedOnceItsRowIsLeft() =
+        history(slow) { h ->
+            h.controller.open()
+            h.view.ui.first { it?.render != null }
+            val outlines = LinkedHashSet<HistoryOutline>()
+            val job = launch { h.view.ui.collect { u -> u?.outline?.let { outlines += it } } }
+            // A row picked, then away from it
+            slow.gate = CompletableDeferred()
+            h.controller.showClaim(2)
+            delay(100)
+            h.controller.previousChange()
+            slow.gate.complete(Unit)
+            delay(700)
+            assertEquals(1, outlines.size)
+            assertNull(outlines.single().bounds)
+            // Any claim, then closed and opened again
+            outlines.clear()
+            slow.gate = CompletableDeferred()
+            h.controller.nextChange()
+            delay(100)
+            val left = assertNotNull(h.controller.reached.value).id
+            h.controller.close()
+            delay(100)
+            h.controller.open()
+            h.controller.previousChange()
+            slow.gate.complete(Unit)
+            delay(700)
+            assertTrue(outlines.isNotEmpty())
+            assertTrue(outlines.none { it.id == left })
+            job.cancel()
+        }
+
+    @Test
     fun aRunDeletedEarlierChangesTheStandingsAtRest() {
         val before =
             listOf(

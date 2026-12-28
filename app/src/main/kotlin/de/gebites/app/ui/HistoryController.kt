@@ -494,25 +494,10 @@ class HistoryView(
      * one. Made again (on a new collection) it keeps its reach id, so the map does not play it again.
      */
     private val outline: Flow<HistoryOutline?> =
-        combine(shown, controller.reached) { open, reached -> reached?.takeIf { open } }
-            .distinctUntilChanged()
-            .conflate()
-            .transform { reached ->
-                val held = lastOutline
-                if (reached == null) {
-                    emit(null)
-                } else if (held?.id == reached.id) {
-                    emit(held)
-                } else {
-                    val outline = outlineOf(reached)
-                    // The server took its time: closed or a row picked by now. Play going on to the next claim still
-                    // shows this one, or a slow connection would show none
-                    val now = controller.reached.value
-                    if (now == null || (now.id != reached.id && now.picked)) return@transform
-                    lastOutline = outline
-                    emit(outline)
-                    delay(OUTLINE_GAP_MS)
-                }
+        shown
+            .flatMapLatest { open ->
+                // Closing drops the answer waited for, also when history opens again before it comes
+                if (open) outlines() else flowOf(null)
             }.onStart { emit(lastOutline?.takeIf { it.id == controller.reached.value?.id }) }
             .flowOn(Dispatchers.Default)
 
@@ -548,6 +533,27 @@ class HistoryView(
 
     /** There is history to look at (the log has a claim). */
     val available: Flow<Boolean> = world.map { it.historyIndex.size > 0 }.distinctUntilChanged()
+
+    /** The outlines of the claims reached while history stays open. */
+    private fun outlines(): Flow<HistoryOutline?> =
+        controller.reached
+            .transform { reached ->
+                val held = lastOutline
+                if (reached == null) {
+                    emit(null)
+                } else if (held?.id == reached.id) {
+                    emit(held)
+                } else {
+                    val outline = outlineOf(reached)
+                    // The server took its time. Play going on to the next claim still shows this one, or a slow
+                    // connection would show none; a row picked before or since does not (the camera goes to it)
+                    val now = controller.reached.value
+                    if (now == null || (now.id != reached.id && (now.picked || reached.picked))) return@transform
+                    lastOutline = outline
+                    emit(outline)
+                    delay(OUTLINE_GAP_MS)
+                }
+            }
 
     /** The land of [reached] in its claimer's colour; null when it does not count any more, or without an answer. */
     private suspend fun outlineOf(reached: ReachedClaim): HistoryOutline? {

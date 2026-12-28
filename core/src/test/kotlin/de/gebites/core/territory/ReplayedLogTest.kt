@@ -100,7 +100,7 @@ class ReplayedLogTest {
         assertEquals(listOf(32, 64, 96, 112, 120, 128, 136, 140, 144), held.copySizes.dropLast(5))
         // Too much land in them: the newest stay only
         val few = ReplayedLog.of(log.claims, log.links, log.landmarks, maxCoords = 1)
-        assertEquals(listOf(147, 148, 149, 150), few.copySizes)
+        assertEquals(listOf(146, 147, 148, 149, 150), few.copySizes)
         assertEquals(few.copySizes, few.replayed(log.claims, log.links, log.landmarks).copySizes)
     }
 }
