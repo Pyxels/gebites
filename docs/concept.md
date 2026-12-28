@@ -1355,7 +1355,8 @@ holds.
   left of it and leave the dock in use. On a phone on its side the header is
   that card too, the news beside it (away while a panel is open), and a card
   opened in history takes the slider's place until it is closed. In the app it
-  does so on a low screen or with large fonts.
+  does so on a low screen or with large fonts, and a tap on the map there
+  pauses Play.
 - A card is never taller than the map leaves room for: its top with the X
   stays, what is below scrolls.
 

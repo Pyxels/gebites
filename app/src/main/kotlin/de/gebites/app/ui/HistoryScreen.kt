@@ -139,12 +139,14 @@ fun HistoryScreen(
     modifier: Modifier = Modifier,
     /** Where the header ends, without its fade into the map. */
     onHeaderBottom: (Dp) -> Unit = {},
+    /** Where a header ended last, until this one is measured. */
+    headerBottom: Dp = 0.dp,
     onYou: () -> Unit = {},
     onHowItWorks: () -> Unit = {},
 ) {
     val density = LocalDensity.current
     var runsOpen by rememberSaveable { mutableStateOf(false) }
-    var headerEnd by remember { mutableStateOf(0.dp) }
+    var headerEnd by remember { mutableStateOf(headerBottom) }
     Box(modifier.fillMaxSize()) {
         Column {
             MapHeader(
@@ -211,7 +213,7 @@ fun HistoryScreen(
 private const val BOTH_FROM_DP = 850f
 
 /** What the history screen can do. */
-class HistoryActions(
+data class HistoryActions(
     val onBackToNow: () -> Unit,
     val onTogglePlay: () -> Unit,
     val onScrub: (Long) -> Unit,

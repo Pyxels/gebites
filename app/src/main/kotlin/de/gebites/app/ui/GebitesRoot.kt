@@ -147,8 +147,17 @@ fun GebitesRoot(
     // How far down the map's notices reach: the land a news card shows is framed below it
     var noticesBottom by remember { mutableStateOf(0.dp) }
     var headerBottom by remember { mutableStateOf(0.dp) }
-    // The spot tapped on the map, until the map is moved or history shows another time: a story's card must not cover it
-    var tapped by remember(ui.history?.atMs) { mutableStateOf<PickTarget?>(null) }
+    // The spot tapped on the map, until the map is moved or goes to a run of history: a story's card must not cover it
+    var tapped by remember { mutableStateOf<PickTarget?>(null) }
+    val historyActions =
+        remember(actions.history) {
+            actions.history.copy(
+                onShowRun = {
+                    tapped = null
+                    actions.history.onShowRun(it)
+                },
+            )
+        }
     var storyCardSpace by remember(ui.landStory != null) { mutableStateOf<Dp?>(null) }
     // Replay run on a run's detail (Look > Motion): the map plays the run again each time it goes up
     var playbackKey by remember { mutableIntStateOf(0) }
@@ -688,9 +697,10 @@ fun GebitesRoot(
                     HistoryScreen(
                         ui.history,
                         ui,
-                        actions.history,
+                        historyActions,
                         onCardSpace = { historyCardSpace = it },
                         onHeaderBottom = { headerBottom = it },
+                        headerBottom = headerBottom,
                         onYou = nav.onOpenYou,
                         onHowItWorks = nav.onOpenHowItWorks,
                     )
@@ -698,8 +708,8 @@ fun GebitesRoot(
                     LandmarkPickingScreen(pickSpot, actions.propose, feedback = inlineFeedback)
                     ui.propose.sheet?.let { ProposeLandmarkSheet(it, actions.propose) }
                 } else {
-                    // Last month's recap opens by itself over the map, once
-                    val auto = ui.autoRecap.takeIf { screen == Screen.Map }
+                    // Last month's recap opens by itself over the map, once; not over the Run menu
+                    val auto = ui.autoRecap.takeIf { screen == Screen.Map && !ui.runMenuOpen }
                     LaunchedEffect(auto) { auto?.let(app.onAutoRecap) }
                     MapScreen(
                         ui,
@@ -758,6 +768,7 @@ fun GebitesRoot(
                             ),
                         onNoticesBottom = { noticesBottom = it },
                         onHeaderBottom = { headerBottom = it },
+                        headerBottom = headerBottom,
                     )
                     if (ui.runMenuOpen && screen == Screen.Map) {
                         RunMenu(myRuns, garmin, garminServer, polar, runMenuActions(actions))

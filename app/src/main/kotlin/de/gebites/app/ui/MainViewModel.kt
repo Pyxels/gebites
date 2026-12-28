@@ -478,6 +478,8 @@ class MainViewModel(
             otherRun.tap(lon, lat)
         } else {
             aging.close()
+            // Play rests while the player reads a card, which may stand where Pause is
+            if (screen == Screen.History) history.stop()
             this.landmark.tapMap(lon, lat, badge, landmark)
         }
     }

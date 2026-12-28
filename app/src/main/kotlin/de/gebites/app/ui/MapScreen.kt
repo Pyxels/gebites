@@ -81,12 +81,14 @@ fun MapScreen(
     aging: AgingCardActions = AgingCardActions(),
     onNoticesBottom: (Dp) -> Unit = {},
     onHeaderBottom: (Dp) -> Unit = {},
+    /** Where the header ended last: a card open as this screen comes back has its height at once. */
+    headerBottom: Dp = 0.dp,
 ) {
     val density = LocalDensity.current
     val story = ui.landStory
     val playerView = ui.playerView
     val landmark = ui.landmarkView
-    var headerEnd by remember { mutableStateOf(0.dp) }
+    var headerEnd by remember { mutableStateOf(headerBottom) }
     Box(modifier.fillMaxSize()) {
         Column(Modifier.onGloballyPositioned { onNoticesBottom(with(density) { it.boundsInRoot().bottom.toDp() }) }) {
             MapHeader(

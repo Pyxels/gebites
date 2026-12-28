@@ -107,17 +107,23 @@ fun LeaderboardScreen(
     loading: Boolean = false,
 ) {
     val colors = LocalGebitesColors.current
-    var expanded by rememberSaveable(focusSeason) { mutableStateOf(listOfNotNull(focusSeason)) }
+    var expanded by rememberSaveable { mutableStateOf(listOfNotNull(focusSeason)) }
     val listState = rememberLazyListState()
     val focusIndex = score.history.indexOfFirst { it.season.key == focusSeason }
     // The current season and the "Past seasons" heading come first
-    // Once: coming back from another screen keeps the place
-    var focused by rememberSaveable(focusSeason) { mutableStateOf(false) }
+    // Once per season: coming back from another screen keeps the place and what is unfolded
+    var focusedOn by rememberSaveable { mutableStateOf<String?>(null) }
     LaunchedEffect(focusSeason, focusIndex >= 0) {
-        if (focusIndex >= 0 && !focused) {
+        if (focusSeason != null && focusIndex >= 0 && focusSeason != focusedOn) {
+            focusedOn = focusSeason
+            if (focusSeason !in expanded) expanded = expanded + focusSeason
             listState.scrollToItem(2 + focusIndex)
-            focused = true
         }
+    }
+    val openRecap = { season: String ->
+        // "Standings" on that recap comes back to its month, also when it was folded meanwhile
+        if (season == focusedOn) focusedOn = null
+        onOpenRecap(season)
     }
     HeaderedScreen(stringResource(R.string.standings), onBack, modifier, pale = true) { padding ->
         PullToRefreshBox(
@@ -160,7 +166,7 @@ fun LeaderboardScreen(
                         nowMs = score.nowMs,
                         expanded = key in expanded,
                         onToggle = { expanded = if (key in expanded) expanded - key else expanded + key },
-                        onOpenRecap = { onOpenRecap(key) },
+                        onOpenRecap = { openRecap(key) },
                     )
                 }
             }
