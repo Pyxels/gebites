@@ -207,7 +207,7 @@ function JoinForm({
   );
 }
 
-/** "I already play": the code another device of mine shows under Settings, Devices, Add a device. */
+/** "I already play": the code another device of mine shows under Devices, Add a device. */
 function PairForm({
   signedOut,
   initialCode,
@@ -252,7 +252,9 @@ function PairForm({
     <form class="page first-start" onSubmit={submit} noValidate>
       <h1>I already play</h1>
       <SignedOutNotice shown={signedOut} />
-      <p class="secondary">Get a code on a device where you play: Settings, Devices, Add a device.</p>
+      <p class="secondary">
+        Get a code on a device where you play: your badge on the map (in the app, Settings), then Devices.
+      </p>
       <label class="field">
         <span>Code</span>
         <input

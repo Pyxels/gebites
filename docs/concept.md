@@ -356,7 +356,7 @@ with its own leaderboard.
   that spins while syncing; it has words only when there is something
   to say: red with a warning while it fails ("Sync failed", or the runs
   waiting), an hourglass with the count while runs wait ("2 runs waiting"), "Loading the map…" on a new
-  phone's first sync. An amber pill (in the web app a line under the score)
+  phone's first sync. The web app has my badge there instead (Look > Dock). An amber pill (in the web app a line under the score)
   follows while land of mine steps down within 3 days ("12.4 ha → 75 % on
   Jan 7"): at least 1 ha of it, or a quarter of my land when that is less. A
   tap shows that land; the new month's card takes its place while it tells of
@@ -653,7 +653,7 @@ with its own leaderboard.
   it); each final month "Final since Jan 3", with a Recap button that
   opens its recap (for every final month ever) and, unfolded, after its
   rows who was in it without scoring ("Dan and Eve did not score in
-  December."); a button to the settings.
+  December."); in the Android app a button to the settings.
   Opened from the recap or the new month's card, that month shows expanded.
 - Settings: your name, color (the only place to change it; the chips show who
   uses which color by initials) and server; one card of plain rows: Devices
@@ -669,7 +669,14 @@ with its own leaderboard.
   unfolds the details; else why it matters, what is in the way and links to
   fix it); "Feedback button on every screen"; version, What's new (rule 46),
   licenses and map attribution.
-- My runs (from the settings): the runs
+  In the web app this is the screen "You", opened by my badge on the map: my
+  badge, name and color; This device (notifications, the feedback button,
+  "Sync now" with when it last synced, Devices as a screen of its own); Help
+  (How it works, What's new with its version, About with the version,
+  licenses and map attribution); "Sign out this device" last. Garmin and
+  Polar are on "Import settings", opened from the Run menu and the Import
+  screen; My runs is only in the Run menu.
+- My runs (from the settings, in the web app from the Run menu): the runs
   on the phone with their status when it is not the usual one (waiting,
   upload failed, not accepted, deleted), with
   whom they are shared and "closed by hand", and my runs only on
@@ -851,7 +858,7 @@ Web milestones:
     signed in as the same player: every device is a token of its own on the
     server, with a name ("Pixel 8", "Firefox on Linux") and when it was last
     used.
-23. A signed-in device adds another: "Add a device" in the settings shows a
+23. A signed-in device adds another: "Add a device" under Devices shows a
     one-time code (8 characters, valid 10 minutes) and a QR code of a link that
     holds it, with its time left as a chip and one line on what to do on the
     other device. On the new device First start has "I already play", where the
@@ -1253,20 +1260,24 @@ It is moving to a calmer look, see Dock below.
 The look both apps move to, step by step: "Board" made calmer, with more map
 and fewer boxes. The web app starts; until a part has moved, what is above
 and under Screens holds for it. Moved so far: the web app's map (header,
-dock, Run menu, land, news) and its What's new list. Still to move there: the cards, run detail,
+dock, Run menu, land, news), What's new, You with its screens, and Import settings. Still to move there: the cards, run detail,
 leaderboard, history and recap. Then the Android app, where the Run menu also
 starts a run and holds GPX, Health Connect and Garmin.
 
 - Header: text on a white fade over the map, no cards or pills. Its first
   line says the month and the days left ("December 4 days left ?") and opens
-  How it works; at its end feedback (feedback mode) and sync, bare icons.
-  Sync turns to a red "Sync failed" while it fails. Below, my rank and how
+  How it works; at its end feedback (feedback mode), a bare icon, and my
+  badge, my initial in my color, which opens You. While the map syncs a thin
+  ring turns around the badge; while that fails a red line under the score
+  says "Sync failed", with "Try again". Below, my rank and how
   far the next one is ("21 behind Lena", "6 ahead of Tom" on rank 1) over my
   score, by far the largest thing on the screen in a light weight, and beside
   it the best two others with rank, name and points. In a month's first 48
   hours a blue line under the score says when last month is final. When land
   of mine is about to age, an amber line there says how much and when
   ("12.4 ha → 75 % on Jan 7").
+- You: all that is about me and this device, not about the group, so the
+  leaderboard has no way to the settings (Screens > Settings).
 - News sits right under the header, white with a soft shadow, one card at a
   time as under Screens.
 - Dock: one white row at the bottom with Landmarks (its badge the proposals

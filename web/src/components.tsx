@@ -6,7 +6,7 @@ import { LANDMARK_ICONS, UI_ICONS, type IconPath } from "./icons.gen";
 import { chipInitials, initialOf, type Effect } from "./format";
 import { PLAYER_COLORS, playerColor, UNHELD_LANDMARK_FILL } from "./palette";
 import type { Owner } from "./owners";
-import { FeedbackButton } from "./screens/Feedback";
+import { FeedbackButton, FeedbackIconButton } from "./screens/Feedback";
 
 function Paths({ paths, color }: { paths: IconPath[]; color: string }) {
   return (
@@ -32,6 +32,34 @@ export function Icon({ name, size = 20, color = "currentColor" }: { name: string
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden="true" class="icon">
       <Paths paths={paths} color={color} />
+    </svg>
+  );
+}
+
+/** Line icons only the web app has (24 x 24, 2 wide). */
+const LINE_ICONS = {
+  talk: "M20 15a3 3 0 0 1-3 3h-6l-5 3.5V18a3 3 0 0 1-2-3V7a3 3 0 0 1 3-3h10a3 3 0 0 1 3 3zM8 9.5h8M8 13h5",
+  phone:
+    "M9.5 3h5A2.5 2.5 0 0 1 17 5.5v13a2.5 2.5 0 0 1-2.5 2.5h-5A2.5 2.5 0 0 1 7 18.5v-13A2.5 2.5 0 0 1 9.5 3zM11 18h2",
+  spark: "M12 4l2.2 5.3L20 11.5l-5.8 2.2L12 19l-2.2-5.3L4 11.5l5.8-2.2z",
+  info: "M3.5 12a8.5 8.5 0 1 0 17 0a8.5 8.5 0 1 0-17 0zM12 11v5M12 7.8v.2",
+};
+
+export function LineIcon({ name, size = 22 }: { name: keyof typeof LINE_ICONS; size?: number }) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      aria-hidden="true"
+      class="icon"
+      fill="none"
+      stroke="currentColor"
+      stroke-width="2"
+      stroke-linecap="round"
+      stroke-linejoin="round"
+    >
+      <path d={LINE_ICONS[name]} />
     </svg>
   );
 }
@@ -114,7 +142,7 @@ export function Screen({
           <Icon name="back" size={24} />
         </button>
         <h1>{title}</h1>
-        <FeedbackButton />
+        {plain ? <FeedbackIconButton /> : <FeedbackButton />}
         <div class="screen-action">{action}</div>
       </header>
       <main class="screen-body">{children}</main>
@@ -148,7 +176,7 @@ export function RankCircle({ rank, owner, slides = false }: { rank: number | str
 
 /**
  * The colour chips: one per palette colour, [selected] ringed; [usedBy] (names per colour) shows who uses which by
- * initials, as the app's settings do.
+ * initials, as the Android app's settings do.
  */
 export function ColorChips({
   selected,
@@ -218,6 +246,28 @@ export function OwnerBadge({
       aria-hidden="true"
     >
       {owner.isMe ? (label ? "You" : null) : initialOf(owner.name)}
+    </span>
+  );
+}
+
+/** Me on the map and on the You screen: my initial in my colour, with a white rim and a soft ring. */
+export function YouBadge({ name, colorIndex, size }: { name: string; colorIndex: number; size: number }) {
+  const color = playerColor(colorIndex);
+  const rim = size > 40 ? 4 : 2;
+  return (
+    <span
+      class="you-badge"
+      style={{
+        background: color.base,
+        color: color.badgeText,
+        width: `${size}px`,
+        height: `${size}px`,
+        fontSize: `${Math.round(size * 0.47)}px`,
+        boxShadow: `0 0 0 ${rim}px var(--surface), 0 0 0 ${2 * rim}px ${color.pastel}`,
+      }}
+      aria-hidden="true"
+    >
+      {initialOf(name)}
     </span>
   );
 }

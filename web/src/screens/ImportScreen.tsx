@@ -84,7 +84,7 @@ type Step =
 /**
  * Import a GPX file: the server reads it, asks "Import anyway?" when it looks like a ride or a run I have, saves it.
  * A file [dropped] on the window is read at once ([onDroppedTaken] then forgets it). Garmin and Polar, where the host
- * offers them and they are not connected, as rows that open their place in the settings ([onConnect]).
+ * offers them and they are not connected, as rows that open their place in Import settings ([onConnect]).
  */
 export function ImportScreen({
   owners,
@@ -115,7 +115,7 @@ export function ImportScreen({
   onChanged?: () => void;
   /** The run's detail, from its summary. */
   onOpenRun: (runId: string) => void;
-  /** "Connect Garmin" or "Connect Polar": the settings at that section. */
+  /** "Connect Garmin" or "Connect Polar": Import settings at that section. */
   onConnect?: (section: "garmin" | "polar") => void;
   /** How an action on the run's summary went ("Loop closed: +0.62 ha"). */
   toast?: (text: string) => void;

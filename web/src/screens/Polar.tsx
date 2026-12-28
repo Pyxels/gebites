@@ -129,7 +129,7 @@ export function PolarSettings({ polar }: { polar: Polar }) {
         ) : null}
         {errorLine}
         <div class="card-actions garmin-actions">
-          <button class="secondary-button" disabled={busy} onClick={() => setDisconnecting(true)}>
+          <button class="text-button action-danger" disabled={busy} onClick={() => setDisconnecting(true)}>
             Disconnect
           </button>
           {state.offered && stopped ? (

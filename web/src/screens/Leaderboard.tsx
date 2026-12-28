@@ -37,7 +37,6 @@ export function Leaderboard({
   season: opened,
   owners,
   onBack,
-  onOpenSettings,
   onOpenPlayer,
   onOpenRecap,
   onHowPoints,
@@ -47,7 +46,6 @@ export function Leaderboard({
   season?: string;
   owners: Owners;
   onBack: () => void;
-  onOpenSettings: () => void;
   /** A row of this month: that player's view on the map. */
   onOpenPlayer: (playerId: string) => void;
   /** Recap on a final month: its recap sheet. */
@@ -95,15 +93,7 @@ export function Leaderboard({
   const now = Date.now();
   const season = parseSeason(current?.season ?? "") ?? seasonOf(now);
   return (
-    <Screen
-      title="Standings"
-      onBack={onBack}
-      action={
-        <button class="icon-button" onClick={onOpenSettings} aria-label="Settings">
-          <Icon name="settings" size={24} />
-        </button>
-      }
-    >
+    <Screen title="Standings" onBack={onBack}>
       <section class="card">
         <div class="season-title">
           <h2>{formatSeason(season)}</h2>

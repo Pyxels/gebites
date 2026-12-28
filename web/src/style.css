@@ -791,11 +791,6 @@ button:disabled {
   border-radius: 0 10px 10px 0;
 }
 
-.settings-name {
-  font-weight: 900;
-  font-size: 20px;
-}
-
 .summary {
   display: flex;
   flex-direction: column;
@@ -997,12 +992,42 @@ button:disabled {
   color: var(--bonus-ink);
 }
 
-.map-header .sync-failed {
-  padding: 0 12px 0 4px;
-  color: var(--danger);
-  font-size: 15px;
+/* My badge, which opens You; a ring turns around it while the map syncs */
+.map-header .map-you {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 48px;
+  height: 48px;
+}
+
+.you-badge {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
   font-weight: 800;
-  white-space: nowrap;
+}
+
+.map-you-ring {
+  position: absolute;
+  inset: 2px;
+  border-radius: 999px;
+  border: 3px solid var(--primary-tint);
+  border-top-color: var(--primary);
+  animation: sync-spin 1s linear infinite;
+}
+
+.map-header .map-failed {
+  color: var(--danger);
+}
+
+.map-retry {
+  margin-left: 6px;
+  color: var(--primary);
+  font-weight: 800;
 }
 
 .map-header .map-aging {
@@ -1084,12 +1109,6 @@ button:disabled {
   color: var(--primary);
 }
 
-.sync-spin {
-  display: inline-flex;
-  color: var(--primary);
-  animation: sync-spin 1s linear infinite;
-}
-
 @keyframes sync-spin {
   to {
     transform: rotate(360deg);
@@ -1097,9 +1116,8 @@ button:disabled {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .sync-spin {
+  .map-you-ring {
     animation: none;
-    opacity: 0.5;
   }
 }
 
@@ -3044,6 +3062,103 @@ a:focus-visible {
   font-size: 34px;
   font-weight: 300;
   letter-spacing: -0.02em;
+}
+
+/* Its header's icons: 48 px to tap, as on the map */
+.screen-header .map-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 48px;
+  height: 48px;
+  border: none;
+  background: none;
+  color: var(--ink-secondary);
+}
+
+.screen-header .sync-done {
+  color: var(--bonus-ink);
+}
+
+.screen-plain .screen-action {
+  min-width: 0;
+}
+
+.screen-plain .section-heading {
+  font-weight: 600;
+  margin: 6px 4px -6px;
+}
+
+.screen-plain .card {
+  background: #f3f6fa;
+  border-radius: 24px;
+  box-shadow: none;
+}
+
+.screen-plain .menu-group .list-row {
+  min-height: 60px;
+}
+
+.screen-plain .chips {
+  display: grid;
+  grid-template-columns: repeat(5, 48px);
+  justify-content: space-between;
+  row-gap: 14px;
+  max-width: 380px;
+  padding: 0 4px;
+}
+
+.screen-plain .chip {
+  border: none;
+  box-shadow: none;
+}
+
+.screen-plain .chip-selected {
+  outline-offset: 3px;
+}
+
+/* The interval choice: as wide as its card, its actions apart */
+.screen-plain .switch-wrap {
+  align-self: stretch;
+  background: #e6ebf3;
+}
+
+.screen-plain .switch-option {
+  flex: 1;
+  min-height: 44px;
+}
+
+.screen-plain .garmin-actions {
+  flex-direction: row-reverse;
+  justify-content: space-between;
+}
+
+.screen-plain .card .primary-button {
+  background: var(--primary-tint);
+  color: var(--primary);
+  box-shadow: none;
+}
+
+.action-danger {
+  color: var(--danger);
+}
+
+.you-name {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  padding: 10px 12px 4px;
+}
+
+.you-name h2 {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: 27px;
+}
+
+.you-leave {
+  align-self: center;
+  color: var(--danger);
 }
 
 .whats-new-entry {

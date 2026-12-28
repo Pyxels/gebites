@@ -1,7 +1,6 @@
-// The map's header (concept, Look > Dock): the month as its title line with feedback and sync as bare icons, below it
+// The map's header (concept, Look > Dock): the month as its title line with feedback as a bare icon and my badge (it opens You), below it
 // my score, large, and the two best others. Text on a white fade over the map, no cards or pills.
-import { useEffect, useState } from "preact/hooks";
-import { Icon, RankCircle } from "../components";
+import { Icon, RankCircle, YouBadge } from "../components";
 import { countedRow, rowTenths, useCounted } from "../count";
 import {
   formatMonth,
@@ -32,6 +31,7 @@ export function MapHeader({
   failed,
   syncing,
   onSync,
+  onYou,
   onHowItWorks,
   onOpenRow,
 }: {
@@ -53,10 +53,12 @@ export function MapHeader({
   failed: boolean;
   syncing: boolean;
   onSync: () => Promise<void>;
+  onYou: () => void;
   onHowItWorks: () => void;
   onOpenRow: (row: StandingDto) => void;
 }) {
   const left = seasonDaysSpoken(season, nowMs);
+  const me = owners.resolve(meId);
   return (
     <header class="map-header">
       <div class="map-header-line">
@@ -73,7 +75,14 @@ export function MapHeader({
         </button>
         <span class="map-header-icons">
           {feedback ? <FeedbackIconButton /> : null}
-          <SyncButton failed={failed} syncing={syncing} onSync={onSync} />
+          <button
+            class="map-you"
+            onClick={onYou}
+            aria-label={syncing ? "You and settings, syncing" : "You and settings"}
+          >
+            <YouBadge name={owners.me?.name ?? me.name} colorIndex={me.colorIndex} size={32} />
+            {syncing ? <span class="map-you-ring" aria-hidden="true" /> : null}
+          </button>
         </span>
       </div>
       {rows === null ? null : (
@@ -84,6 +93,7 @@ export function MapHeader({
           ) : null}
         </div>
       )}
+      {failed ? <SyncFailed syncing={syncing} onSync={onSync} /> : null}
       {final ? (
         <button class="map-final" onClick={final.onOpen}>
           <Icon name="clock" size={17} />
@@ -155,46 +165,13 @@ function Scores({
   );
 }
 
-/**
- * The sync button, always in the header; a click polls now. On its own a sync icon that spins while a poll runs; red
- * with a warning and "Sync failed" while polls fail. A poll started by a click that works shows a green check for a
- * moment (the automatic ones do not, to stay calm).
- */
-function SyncButton({ failed, syncing, onSync }: { failed: boolean; syncing: boolean; onSync: () => Promise<void> }) {
-  const [done, setDone] = useState(false);
-  const [asked, setAsked] = useState(false);
-  useEffect(() => {
-    if (!done) return;
-    const t = setTimeout(() => setDone(false), 2000);
-    return () => clearTimeout(t);
-  }, [done]);
-  const sync = () => {
-    setDone(false);
-    setAsked(true);
-    void onSync().finally(() => {
-      setAsked(false);
-      setDone(true);
-    });
-  };
-  if (failed) {
-    return (
-      <button class="map-icon sync-failed" onClick={sync} aria-label="Sync failed. Sync now">
-        <Icon name="warning" size={18} />
-        Sync failed
-      </button>
-    );
-  }
-  const spinning = syncing || asked;
-  const checked = done && !spinning;
+/** "Sync failed" with "Try again", which polls now; it goes once a poll works. */
+function SyncFailed({ syncing, onSync }: { syncing: boolean; onSync: () => Promise<void> }) {
   return (
-    <button
-      class={`map-icon${checked ? " sync-done" : ""}`}
-      onClick={sync}
-      aria-label={spinning ? "Syncing" : checked ? "Synced" : "Sync now"}
-    >
-      <span class={spinning ? "sync-spin" : undefined}>
-        <Icon name={checked ? "check" : "sync"} size={22} />
-      </span>
+    <button class="map-final map-failed" onClick={() => void onSync()} disabled={syncing}>
+      <Icon name="warning" size={18} />
+      Sync failed
+      <span class="map-retry">{syncing ? "Trying…" : "Try again"}</span>
     </button>
   );
 }

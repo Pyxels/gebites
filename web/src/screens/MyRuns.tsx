@@ -7,7 +7,7 @@ import { myRunRows } from "../runActions";
 import { useView } from "../view";
 
 /**
- * "My runs" (from the settings): my runs on the server, newest first, those without land ("No loop") too, so they can
+ * "My runs" (from the Run menu): my runs on the server, newest first, those without land ("No loop") too, so they can
  * still be closed by hand or deleted; a tap opens the run's detail.
  */
 export function MyRuns({

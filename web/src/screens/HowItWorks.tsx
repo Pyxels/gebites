@@ -179,9 +179,9 @@ const sections = (colorIndex: number): { id: string; title: string; body: Compon
       <>
         <p>
           This web app records nothing itself: on the iPhone it gets no location once the screen is off. Export a GPX
-          from your watch or running app and tap Import on the map, or drop the file on the window.
+          from your watch or running app and tap Run on the map, or drop the file on the window.
         </p>
-        <p>With Garmin or Polar connected in the settings, runs come in by themselves.</p>
+        <p>With Garmin or Polar connected under Run, runs come in by themselves.</p>
         <p>A run claims land when you import it, so it has to have ended less than 7 days ago.</p>
       </>
     ),
@@ -191,9 +191,9 @@ const sections = (colorIndex: number): { id: string; title: string; body: Compon
     title: "Several devices",
     body: (
       <p>
-        Play on your phone and your computer as the same player: Settings, Devices, Add a device shows a code. On the
-        other device choose I already play and type it, or scan its QR code. Any of your devices can sign out another
-        one.
+        Play on your phone and your computer as the same player: tap your badge on the map, then Devices, Add a device
+        for a code. On the other device choose I already play and type it, or scan its QR code. Any of your devices can
+        sign out another one.
       </p>
     ),
   },
@@ -202,8 +202,8 @@ const sections = (colorIndex: number): { id: string; title: string; body: Compon
     title: "Notifications",
     body: (
       <p>
-        Turn them on in Settings: land taken, run requests, landmark votes and month results come as notifications on
-        this device.
+        Tap your badge on the map to turn them on: land taken, run requests, landmark votes and month results come as
+        notifications on this device.
       </p>
     ),
   },

@@ -154,6 +154,7 @@ export function MapScreen({
   onMonthStartDone = () => {},
   onOpenSeason = () => {},
   onShowAging = () => {},
+  onOpenYou,
   onHowItWorks = () => {},
   whatsNew = [],
   whatsNewOpen = false,
@@ -196,6 +197,8 @@ export function MapScreen({
   /** The aging note on the new month's card tapped: the card is put away and the land shown. */
   onShowAging?: (step: AgingStepDto) => void;
   /** "How it works", from the header's season and the newcomer's card. */
+  /** The You screen, from my badge in the header. */
+  onOpenYou: () => void;
   onHowItWorks?: () => void;
   /** What changed for the player that this browser has not shown yet: a card, until seen or put away. */
   whatsNew?: WhatsNewEntry[];
@@ -677,6 +680,7 @@ export function MapScreen({
                 failed={world.failed}
                 syncing={world.syncing}
                 onSync={world.refresh}
+                onYou={onOpenYou}
                 onHowItWorks={onHowItWorks}
                 onOpenRow={(row) => (stripOpensPlayer(row) ? onOpenPlayer(row.playerId) : onOpenLeaderboard())}
               />
@@ -983,7 +987,7 @@ function VisitCard({
 
 /**
  * The one-time question about notifications (as the Android app asks once), when land of mine first shows: Turn on
- * asks the browser, Not now hides it. Either answer is kept, so it does not come back; the settings turn them on later.
+ * asks the browser, Not now hides it. Either answer is kept, so it does not come back; the You screen turns them on later.
  */
 function PushAsk({ push, onAnswered }: { push: Push; onAnswered: (toast: string | null) => void }) {
   const turnOn = async () => {
@@ -994,7 +998,7 @@ function PushAsk({ push, onAnswered }: { push: Push; onAnswered: (toast: string 
       state === "on"
         ? "Notifications are on"
         : state === "blocked"
-          ? "Notifications are blocked. Settings tells how to allow them."
+          ? "Notifications are blocked. Your badge on the map leads to how to allow them."
           : null,
     );
   };

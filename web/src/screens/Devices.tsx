@@ -1,4 +1,4 @@
-// My devices in the settings (concept rules 22 to 24): the list with "This device" first, signing out another device,
+// My devices, from the You screen (concept rules 22 to 24): the list with "This device" first, signing out another device,
 // and "Add a device" with a one-time code, its QR code and how long it still works.
 import { useEffect, useMemo, useState } from "preact/hooks";
 import { encode } from "uqr";

@@ -34,7 +34,8 @@ import { MapScreen, type MapIntent } from "./screens/MapScreen";
 import { RunMenu } from "./screens/Dock";
 import { MyRuns } from "./screens/MyRuns";
 import { Recap } from "./screens/Recap";
-import { Settings } from "./screens/Settings";
+import { ImportSettings } from "./screens/ImportSettings";
+import { About, Devices, You } from "./screens/You";
 import { WhatsNew } from "./screens/WhatsNew";
 import { ENTRIES, helpSection, NEWEST_ID, unseenEntries, type WhatsNewTarget } from "./whatsNew";
 
@@ -147,17 +148,17 @@ function PolarReturnPage({ value, onDone }: { value: string; onDone: () => void 
 }
 
 type Screen =
-  | { kind: "map" | "leaderboard" | "settings" | "howto" | "import" | "landmarks" | "myruns" }
+  | { kind: "map" | "leaderboard" | "you" | "devices" | "about" | "howto" | "import" | "landmarks" | "myruns" }
   /** The leaderboard with a past [season] ("2026-11") open, from its recap or the new month's card. */
   | { kind: "leaderboard"; season: string }
   /** The recap of the final [season]: by itself once, from its notification or the leaderboard. */
   | { kind: "recap"; season: string; /** Told one screen at a time first. */ story?: boolean }
-  /** What changed for the player: the new entries (from the map's card) or [all] (from the settings). */
+  /** What changed for the player: the new entries (from the map's card) or [all] (from the You screen). */
   | { kind: "whatsnew"; all: boolean }
   /** "How it works" opened at one [section] (its id), from an (i) button. */
   | { kind: "howto"; section: string }
-  /** The settings scrolled to one [section] ("garmin", "polar"), from the Import screen. */
-  | { kind: "settings"; section: string }
+  /** Import settings scrolled to one [section] ("garmin", "polar"). */
+  | { kind: "importsettings"; section: string }
   /** A run's detail: over the map, which shows the run. */
   | { kind: "run"; runId: string }
   /** A pending proposal on the map, opened from the Landmarks screen, which Back returns to. */
@@ -180,6 +181,10 @@ function trailName(s: Screen, mapMode: string | null): string {
       return "my-runs";
     case "whatsnew":
       return "whats-new";
+    case "you":
+      return "settings";
+    case "importsettings":
+      return "import-settings";
     default:
       return s.kind;
   }
@@ -245,7 +250,7 @@ function Game({
   onLeft,
 }: {
   me: PlayerDto;
-  /** Back from Polar's page: the settings open with how it went. */
+  /** Back from Polar's page: Import settings open with how it went. */
   polarReturn: string | null;
   onPolarReturnShown: () => void;
   /** Opened from a notification: the screen it leads to. */
@@ -324,7 +329,7 @@ function Game({
 
   useEffect(() => {
     if (!polarReturn) return;
-    setStack([MAP, { kind: "settings" }]);
+    setStack([MAP, { kind: "importsettings", section: "polar" }]);
     toast(polarReturnText(polarReturn));
     onPolarReturnShown();
   }, [polarReturn]);
@@ -416,7 +421,6 @@ function Game({
             season={"season" in s ? s.season : undefined}
             owners={world.owners}
             onBack={back}
-            onOpenSettings={() => open("settings")}
             onOpenPlayer={(id) => {
               setIntent({ kind: "player", id });
               home();
@@ -457,21 +461,27 @@ function Game({
             onHowAwards={() => setStack((st) => [...st, { kind: "howto", section: "awards" }])}
           />
         );
-      case "settings":
+      case "you":
         return (
-          <Settings
+          <You
             world={world}
             push={push}
             active={s === screen}
             onBack={back}
-            section={"section" in s ? s.section : undefined}
+            onDevices={() => open("devices")}
             onHowItWorks={() => open("howto")}
             onWhatsNew={() => setStack((st) => [...st, { kind: "whatsnew", all: true }])}
-            onMyRuns={() => open("myruns")}
+            onAbout={() => open("about")}
             onPlayerChanged={onPlayerChanged}
             onLeft={onLeft}
           />
         );
+      case "devices":
+        return <Devices onBack={back} />;
+      case "about":
+        return <About onBack={back} />;
+      case "importsettings":
+        return <ImportSettings world={world} active={s === screen} section={s.section} onBack={back} />;
       case "howto":
         return <HowItWorks onBack={back} section={"section" in s ? s.section : undefined} colorIndex={me.colorIndex} />;
       case "whatsnew":
@@ -495,7 +505,7 @@ function Game({
             }}
             onChanged={world.changed}
             onOpenRun={openRun}
-            onConnect={(section) => setStack((st) => [...st, { kind: "settings", section }])}
+            onConnect={(section) => setStack((st) => [...st, { kind: "importsettings", section }])}
             toast={toast}
           />
         );
@@ -560,6 +570,8 @@ function Game({
           setIntent({ kind: "aging", step });
           toast(agingChip(step, Date.now()));
         }}
+        // Its panel beside the map open already: nothing on top of it
+        onOpenYou={() => (screen.kind === "you" ? undefined : setStack([MAP, { kind: "you" }]))}
         onHowItWorks={() => open("howto")}
         onMode={setMapMode}
         toast={toast}
@@ -587,7 +599,7 @@ function Game({
           onOpenRun={(id) => leaveMenu({ kind: "run", runId: id })}
           onOpenMyRuns={() => leaveMenu({ kind: "myruns" })}
           onOpenImport={() => leaveMenu({ kind: "import" })}
-          onOpenSettings={(section) => leaveMenu({ kind: "settings", section })}
+          onOpenSettings={(section) => leaveMenu({ kind: "importsettings", section })}
           onChanged={world.changed}
         />
       ) : null}

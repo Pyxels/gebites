@@ -1,4 +1,4 @@
-// What's new (rule 46): the card on the map after an update, and the list it and the settings open.
+// What's new (rule 46): the card on the map after an update, and the list it and the You screen open.
 import { Fragment } from "preact";
 import { Icon, Screen } from "../components";
 import { formatShortDay } from "../format";
