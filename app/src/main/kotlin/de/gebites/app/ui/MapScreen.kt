@@ -204,12 +204,12 @@ private fun MapLines(
             stringResource(R.string.aging_chip, ha, step.percent, day),
             colors.aging,
             onClick = onOpenAging,
-            more = if (others > 0) stringResource(R.string.aging_more, others) else null,
+            more = if (others > 0) pluralStringResource(R.plurals.aging_more, others, others) else null,
             chevron = true,
             onClickLabel = stringResource(R.string.aging_open),
             spoken =
                 if (others > 0) {
-                    stringResource(R.string.aging_step_more, ha, step.percent, day, others)
+                    pluralStringResource(R.plurals.aging_step_more, others, ha, step.percent, day, others)
                 } else {
                     stringResource(R.string.aging_step, ha, step.percent, day)
                 },

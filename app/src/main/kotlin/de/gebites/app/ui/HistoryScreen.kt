@@ -317,7 +317,7 @@ private fun Steps(
     Row(
         modifier,
         horizontalArrangement =
-            Arrangement.spacedBy(if (LocalConfiguration.current.screenWidthDp < NARROW_DP) 8.dp else 12.dp),
+            Arrangement.spacedBy(if (screenWidth() < NARROW_DP.dp) 8.dp else 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         IconTap(

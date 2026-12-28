@@ -87,7 +87,7 @@ fun LandmarkViewCard(
         onCardSpace = onCardSpace,
         modifier = modifier,
     ) {
-        val photoHeight = (LocalConfiguration.current.screenHeightDp * PHOTO_SHARE).dp.coerceAtLeast(MinPhotoHeight)
+        val photoHeight = (screenHeight() * PHOTO_SHARE).coerceAtLeast(MinPhotoHeight)
         LandmarkPhoto(landmark, height = photoHeight, menu = false)
         Block {
             landmarkPhotoRows(landmark)

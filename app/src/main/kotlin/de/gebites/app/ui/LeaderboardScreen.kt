@@ -84,15 +84,8 @@ import de.gebites.core.score.ShownBreakdown
 
 private val RowShape = RoundedCornerShape(24.dp)
 
-/** Below this width at the usual font size (large fonts count as a narrower screen) rows and the month are smaller. */
-internal const val COMPACT_DP = 380f
-
 /** Below this the switch stands under the month, and a row's land under its name, so names keep their room. */
 private const val NARROW_DP = 340f
-
-/** The screen's width in dp as the text sees it: less with large fonts. */
-@Composable
-internal fun textWidthDp(): Float = LocalConfiguration.current.screenWidthDp / LocalDensity.current.fontScale
 
 /**
  * The standings: the current season with all rows, then completed seasons, collapsed until tapped (last month says

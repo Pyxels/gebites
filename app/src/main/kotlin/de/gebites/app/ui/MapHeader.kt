@@ -308,7 +308,7 @@ private fun Scores(
 ) {
     val mine = rows.firstOrNull { it.owner.id == me.id } ?: StandingUi(0, me, 0, 0.0)
     // With large fonts on a narrow screen one other player, so the names keep their room
-    val width = LocalConfiguration.current.screenWidthDp / LocalDensity.current.fontScale
+    val width = textWidthDp()
     val rivals = rivalsOf(rows, me.id, if (width < RIVALS_NARROW_DP) 1 else 2)
     Row(
         Modifier.fillMaxWidth().padding(end = 12.dp),

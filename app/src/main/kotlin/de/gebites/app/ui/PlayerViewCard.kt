@@ -116,7 +116,7 @@ fun PlayerViewCard(
                     color = colors.inkSecondary,
                 )
             } else {
-                val most = minOf(EntriesMax, LocalConfiguration.current.screenHeightDp.dp * ENTRIES_MAX_SHARE)
+                val most = minOf(EntriesMax, screenHeight() * ENTRIES_MAX_SHARE)
                 LazyColumn(
                     Modifier
                         .fillMaxWidth()
@@ -159,7 +159,7 @@ private fun PlayerTop(
             .padding(bottom = 14.dp),
     ) {
         // With large fonts on a narrow screen the name goes below the buttons, so it keeps its room
-        val width = LocalConfiguration.current.screenWidthDp / LocalDensity.current.fontScale
+        val width = textWidthDp()
         val beside = width >= NAME_BESIDE_DP
         Column(Modifier.heightIn(min = 76.dp).padding(start = 122.dp, end = 10.dp, top = 4.dp)) {
             Row(verticalAlignment = Alignment.Top) {

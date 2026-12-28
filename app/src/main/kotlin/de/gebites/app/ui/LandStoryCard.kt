@@ -134,7 +134,7 @@ fun LandStoryCard(
                 Modifier
                     // Whatever the room, the button below keeps its own
                     .weight(1f, fill = false)
-                    .heightIn(max = LocalConfiguration.current.screenHeightDp.dp * MIDDLE_MAX_SHARE)
+                    .heightIn(max = screenHeight() * MIDDLE_MAX_SHARE)
                     .verticalScroll(rememberScrollState())
                     .padding(horizontal = 18.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),

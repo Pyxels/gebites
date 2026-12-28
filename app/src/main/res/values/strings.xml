@@ -149,13 +149,19 @@
     <string name="recap_start_run">Start a run</string>
     <string name="recap_next_for_land">Next for your land</string>
     <string name="aging_step">%1$s ha of your land drop to %2$d %% on %3$s.</string>
-    <string name="aging_step_more">%1$s ha of your land drop to %2$d %% on %3$s, and %4$d more soon.</string>
+    <plurals name="aging_step_more">
+        <item quantity="one">%1$s ha of your land drop to %2$d %% on %3$s, and %4$d more soon.</item>
+        <item quantity="other">%1$s ha of your land drop to %2$d %% on %3$s, and %4$d more soon.</item>
+    </plurals>
     <string name="aging_chip">%1$s ha → %2$d %% on %3$s</string>
     <string name="aging_keep">Run a loop around them again to keep full points.</string>
     <string name="aging_back">Run a loop around them again to get back to full points.</string>
     <string name="aging_show">Show on map</string>
     <string name="aging_open">Show the land about to age</string>
-    <string name="aging_more">and %1$d more</string>
+    <plurals name="aging_more">
+        <item quantity="one">and %1$d more</item>
+        <item quantity="other">and %1$d more</item>
+    </plurals>
     <string name="aging_title">About to age</string>
     <string name="aging_land">%1$s ha → %2$d %%</string>
     <string name="aging_quiet">Quiet until you claim it again</string>
@@ -178,7 +184,10 @@
     <string name="month_start_done">Got it</string>
     <string name="whats_new">What\'s new</string>
     <string name="whats_new_in">What\'s new in v%1$s</string>
-    <string name="whats_new_more">and %1$d more</string>
+    <plurals name="whats_new_more">
+        <item quantity="one">and %1$d more</item>
+        <item quantity="other">and %1$d more</item>
+    </plurals>
     <string name="whats_new_show">Show</string>
     <string name="whats_new_rule">Rule change</string>
     <string name="whats_new_try">Try it</string>

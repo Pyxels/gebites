@@ -35,6 +35,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -58,6 +60,29 @@ import de.gebites.app.ui.theme.softShadow
  * The parts every screen of the new look is made of (concept, Look > Dock): light titles, pale blocks of rows, big and
  * small buttons, bare and floating icon buttons, bottom sheets.
  */
+
+/** Below this [textWidthDp] rows and titles are smaller. */
+internal const val COMPACT_DP = 380f
+
+/** The window's width. */
+@Composable
+internal fun screenWidth(): Dp =
+    with(LocalDensity.current) {
+        LocalWindowInfo.current.containerSize.width
+            .toDp()
+    }
+
+/** The window's height. */
+@Composable
+internal fun screenHeight(): Dp =
+    with(LocalDensity.current) {
+        LocalWindowInfo.current.containerSize.height
+            .toDp()
+    }
+
+/** The window's width in dp as the text sees it: less with large fonts. */
+@Composable
+internal fun textWidthDp(): Float = screenWidth().value / LocalDensity.current.fontScale
 
 /** Disabled things show at this opacity. */
 internal const val DISABLED = 0.45f
