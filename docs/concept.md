@@ -1266,12 +1266,10 @@ It is moving to a calmer look, see Dock below.
 
 The look both apps move to, step by step: "Board" made calmer, with more map
 and fewer boxes. The web app starts; until a part has moved, what is above
-and under Screens holds for it. Moved so far: the web app's map (header,
-dock, Run menu, land, news), What's new, You with its screens, Import
-settings, the cards of a run, a person, land and a landmark, and the
-leaderboard. Still to move there: history and recap. Then the Android app,
-where the Run menu also
-starts a run and holds GPX, Health Connect and Garmin.
+and under Screens holds for it. Moved so far: the web app, but for the
+Landmarks list, Import and How it works, which keep the look above. Next the
+Android app, where the Run menu also starts a run and holds GPX, Health
+Connect and Garmin.
 
 - Header: text on a white fade over the map, no cards or pills. Its first
   line says the month and the days left ("December 4 days left ?") and opens
@@ -1333,6 +1331,21 @@ starts a run and holds GPX, Health Connect and Garmin.
   points work, the Points | Land switch beside it, the graph's lines with the
   soft glow of land, then the rows. Mine lies on a light blue ground. The past
   seasons follow, each a card of its own with its Recap button.
+- A proposal's card is a landmark's with a hollow marker: "Proposed by Mia, 5 d
+  left", its approvals and rejections as rows of pips ("1 of 2", "with yours"
+  under the one my vote counts in), then Reject and Approve.
+- History: the date in large light numbers over a slider with a bar per run, in
+  its runners' colors and as tall as the land it claimed, standing on the
+  track; close ones merge, later ones than the time shown are pale, and a red
+  mark stands above one that took land from me. Previous, Play and Next are
+  below in the middle, Recent runs at the right; "Now" goes back and is "Close"
+  when there. Recent runs has the same bars and marks the run the map shows.
+- The recap is one white page with my color fading out at its top: the month in
+  large light letters over "2026, final since Dec 3", my result, the podium,
+  my awards as cards in my color, everyone else's as rows. Only the X and the
+  two buttons at the bottom stay while it scrolls. Its story has titles at the
+  left, the winner's amount in large light numbers beside "Tom wins", and the
+  winner's color fading to the bottom.
 - On a wide window the header is a floating card in the corner with the news
   below it, and the dock stands centered on the free map. Cards float at the
   left of it and leave the dock in use.

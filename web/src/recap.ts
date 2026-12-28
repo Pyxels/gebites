@@ -208,7 +208,7 @@ export interface PodiumPlace {
 }
 
 /** The podium's steps by rank: first, second, third and below. */
-export const PODIUM_STEPS = [96, 64, 40] as const;
+export const PODIUM_STEPS = [112, 74, 46] as const;
 
 /**
  * The podium's three columns from its [rows] (the first three that scored): second on the left, first in the middle,

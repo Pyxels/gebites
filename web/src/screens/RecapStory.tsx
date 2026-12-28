@@ -7,7 +7,16 @@ import { countedAt } from "../count";
 import { formatPoints } from "../format";
 import type { Owner, Owners } from "../owners";
 import { PLAYER_COLORS } from "../palette";
-import { AWARDS, awardAmountText, awardWinners, podiumColumns, recapHeadline, tenthsOf, winnerNames } from "../recap";
+import {
+  AWARDS,
+  awardAmount,
+  awardAmountText,
+  awardWinners,
+  podiumColumns,
+  recapHeadline,
+  tenthsOf,
+  winnerNames,
+} from "../recap";
 import {
   circleText,
   easeOut,
@@ -27,7 +36,7 @@ import {
 } from "../story";
 import { drawAward, drawConfetti, drawOpening } from "../storyDraw";
 import type { AwardDto, RecapDto, SeasonOpeningDto, StandingDto } from "../types";
-import { FeedbackButton } from "./Feedback";
+import { FeedbackIconButton } from "./Feedback";
 import { Medal, ownerOf } from "./Recap";
 
 const reducedMotion = () => typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -177,7 +186,7 @@ export function RecapStory({
         class="story-wash"
         aria-hidden="true"
         style={{
-          background: heroes[0]?.color.pastel,
+          backgroundColor: heroes[0]?.color.pastel,
           clipPath: `circle(${wash * 120}% at 50% 38%)`,
         }}
       />
@@ -189,14 +198,14 @@ export function RecapStory({
             </span>
           ))}
         </span>
-        <FeedbackButton />
+        <FeedbackIconButton />
         <button class="text-button story-skip" onClick={onDone}>
           Skip
         </button>
       </header>
       <main class="story-body" key={index}>
         {page.kind === "opening" ? (
-          <Opening opening={page.opening} owners={owners} title={title} t={t} />
+          <Opening opening={page.opening} owners={owners} title={title} month={month} t={t} />
         ) : page.kind === "award" ? (
           <AwardPage award={page.award} owners={owners} t={t} />
         ) : (
@@ -214,13 +223,13 @@ export function RecapStory({
         ) : null}
         <div class="story-turn">
           {index > 0 ? (
-            <button class="icon-button story-previous" onClick={previous} aria-label="Previous">
+            <button class="story-previous" onClick={previous} aria-label="Previous">
               <Icon name="chevron_end" size={24} />
             </button>
           ) : (
-            <span class="icon-button" aria-hidden="true" />
+            <span class="story-previous" aria-hidden="true" />
           )}
-          <button class="primary-button" onClick={next}>
+          <button class="big-button" onClick={next}>
             {last ? "See the overview" : "Next"}
           </button>
         </div>
@@ -251,29 +260,28 @@ function Opening({
   opening,
   owners,
   title,
+  month,
   t,
 }: {
   opening: SeasonOpeningDto;
   owners: Owners;
   title: string;
+  month: string;
   t: number;
 }) {
   const elsewhere = elsewhereText(opening);
   return (
     <>
       <div class="story-title" style={rise(t, 0)}>
-        <span class="secondary story-kicker">Season recap</span>
-        <h1>{title}</h1>
+        <span class="secondary">Season recap</span>
+        <h1 class="story-month" aria-label={title}>
+          {month}
+        </h1>
       </div>
       <Picture
         class="story-land"
         draw={(c, w, h) => drawOpening(c, w, h, t, opening.sketch, (id) => owners.resolve(id))}
       />
-      {elsewhere ? (
-        <span class="info-chip story-elsewhere" style={rise(t, 2200)}>
-          {elsewhere}
-        </span>
-      ) : null}
       <dl class="story-numbers">
         {openingNumbers(opening).map((n, i) => (
           <div key={n.label} style={rise(t, 300 + i * 150)}>
@@ -282,6 +290,11 @@ function Opening({
           </div>
         ))}
       </dl>
+      {elsewhere ? (
+        <span class="secondary" style={rise(t, 2200)}>
+          {elsewhere}
+        </span>
+      ) : null}
     </>
   );
 }
@@ -298,36 +311,44 @@ function AwardPage({ award, owners, t }: { award: AwardDto; owners: Owners; t: n
     sketch: award.sketch ?? null,
   };
   const shown = t >= REVEAL_MS;
+  const amount = awardAmount(award.kind, award.value);
   return (
     <>
-      <div class="story-title">
+      <div class="story-award">
         <span style={{ transform: `scale(${drop})` }}>
           <StoryMedal kind={award.kind} winners={winners} shown={shown} />
         </span>
-        <h1 style={rise(t, 100)}>{known.title}</h1>
-        <span class="story-help" style={rise(t, 200)}>
-          {known.help}
-        </span>
+        <div class="story-title">
+          <h1 style={rise(t, 100)}>{known.title}</h1>
+          <span style={rise(t, 200)}>{known.help}</span>
+        </div>
       </div>
       <Picture class="story-picture" draw={(c, w, h) => drawAward(c, w, h, t, scene)} />
-      <strong class="story-winner" style={rise(t, REVEAL_MS)}>
-        {storyWinner(winners)}
-        {winners.length > 1 ? " it" : ""}
-      </strong>
+      <div class="story-winner" style={rise(t, REVEAL_MS)}>
+        <strong>
+          {storyWinner(winners)}
+          {winners.length > 1 ? " it" : ""}
+        </strong>
+        <span class="story-amount">
+          {amount.value} <small>{amount.unit}</small>
+        </span>
+      </div>
       <ol class="card story-places">
         {places.map((p, i) => {
           const at = placeMs(i, p.rank);
           const f = easeOut(progress(t, at, 600));
           return (
             <li key={p.owners.map((o) => o.id).join("+")} class={p.isMine ? "story-mine" : ""} style={rise(t, at)}>
-              <span class="story-rank">{p.rank}</span>
+              <span class="story-rank" style={{ background: barFill(p.owners), color: p.owners[0]!.color.badgeText }}>
+                {p.rank}
+              </span>
               <span class="grow">
                 <span class="award-bar-label">
                   <span>{winnerNames([p.owners])}</span>
                   <span aria-label={p.amount}>{awardAmountText(award.kind, countedValue(award.kind, p.value, f))}</span>
                 </span>
                 <span class="award-bar-track" aria-hidden="true">
-                  <span style={{ width: `${p.share * f * 100}%`, background: barFill(p.owners) }} />
+                  <span style={{ width: `${p.share * f * 100}%`, background: barFill(p.owners, true) }} />
                 </span>
               </span>
             </li>
@@ -355,9 +376,11 @@ function countedValue(kind: string, value: number, f: number): number {
   return kind === "landmarks" ? Math.round(value * f) : value * f;
 }
 
-function barFill(owners: Owner[]): string {
-  if (owners.length < 2) return owners[0]!.color.base;
-  return `linear-gradient(90deg, ${owners[0]!.color.base} 50%, ${owners[1]!.color.base} 50%)`;
+/** The colours of [owners] side by side; a [soft] bar of one player starts in their pastel. */
+function barFill(owners: Owner[], soft = false): string {
+  const [first, second] = owners;
+  if (!second) return soft ? `linear-gradient(90deg, ${first!.color.pastel}, ${first!.color.base})` : first!.color.base;
+  return `linear-gradient(90deg, ${first!.color.base} 50%, ${second.color.base} 50%)`;
 }
 
 /** When a podium's step for [row] rises: third, second, then the winner. */
@@ -380,7 +403,7 @@ function PodiumPage({
   return (
     <>
       <div class="story-title" style={rise(t, 0)}>
-        <span class="secondary story-kicker">{title}</span>
+        <span>{title}</span>
         <h1>{t < REVEAL_MS ? "And the winner is…" : `${storyWinner(firsts)} ${month}`}</h1>
       </div>
       <section class="podium story-podium" aria-label="Top three">
@@ -412,9 +435,9 @@ function PodiumPage({
               <span
                 class="podium-step"
                 style={{
-                  background: owner.color.base,
-                  color: owner.color.badgeText,
-                  height: `${place.step * 1.7 * up}px`,
+                  // On the winner's own colour theirs would not show
+                  background: first ? "rgba(255, 255, 255, 0.72)" : owner.color.pastel,
+                  height: `${place.step * 1.9 * up}px`,
                 }}
                 aria-label={`Rank ${r.rank}`}
               >

@@ -1,6 +1,7 @@
+import type { Ref } from "preact";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { api, cachedView, paths } from "../api";
-import { Icon, LandmarkBadge, MapPanel, OverlappingBadges } from "../components";
+import { Icon, LandmarkBadge, MapAttribution, MapPanel, OverlappingBadges } from "../components";
 import { useEscape } from "../keys";
 import {
   FINAL_AFTER_MS,
@@ -13,20 +14,26 @@ import {
   seasonKey,
   seasonOf,
   stripOpensPlayer,
+  timeLeft,
 } from "../format";
 import { showsWelcome, WELCOME_TEXT, WELCOME_TITLE } from "../onboarding";
 import { agingLineOf, useAgingSoon } from "../agingSoon";
 import { provisionalPill } from "../recap";
 import { AgingCard } from "./AgingCard";
 import {
+  expiresAtMs,
   myPending,
   myVote,
   needsMyVote,
+  noVotes,
   pickRefusal,
   stateOf,
   tooManyText,
+  yesVotes,
   LANDMARK_HA,
   MAX_PENDING,
+  NO_VOTES,
+  YES_VOTES,
 } from "../landmarks";
 import { PANEL_WIDTH } from "../layout";
 import { shouldAsk, type Push } from "../push";
@@ -73,7 +80,7 @@ import { MonthStartCard } from "./Recap";
 import { WhatsNewCard } from "./WhatsNew";
 import type { WhatsNewEntry } from "../whatsNew";
 import { LandmarkPhoto } from "./LandmarkPhoto";
-import { Progress, type Votes } from "./Landmarks";
+import type { Votes } from "./Landmarks";
 import { JoinRequestCard, RunDetail } from "./RunDetail";
 import { LandStoryCard, PlayerViewCard } from "./Stories";
 
@@ -672,9 +679,7 @@ export function MapScreen({
         <>
           {proposal ? <FeedbackButton extraClass="map-feedback" /> : null}
           {proposal && shownProposal ? (
-            <div class="card-area" ref={proposalArea}>
-              <ProposalCard l={shownProposal} nav={proposal} world={world} />
-            </div>
+            <ProposalCard l={shownProposal} nav={proposal} world={world} cardRef={proposalArea} />
           ) : null}
           {detail ? (
             <RunDetail
@@ -781,12 +786,14 @@ export function MapScreen({
                   }}
                   pick={runPick}
                 />
+                <MapAttribution />
               </div>
             ) : null}
             {history && runsOpen && (!asPanel || runsPanel) && !detail ? (
               <RecentRuns
                 ctx={ctx}
                 wide={asPanel}
+                atMs={frame?.atMs}
                 onPick={(seq) => setRunPick((p) => ({ seq, n: (p?.n ?? 0) + 1 }))}
                 onClose={() => setRunsOpen(false)}
               />
@@ -1085,7 +1092,17 @@ function WelcomeCard({ onHowItWorks }: { onHowItWorks: () => void }) {
  * A pending proposal's card on the map: hollow marker, name, who proposed it, its approvals and time left; for one of
  * others also the vote. A vote the server took returns to the list; a refusal or no answer says why here.
  */
-function ProposalCard({ l, nav, world }: { l: LandmarkDto; nav: ProposalNav; world: World }) {
+function ProposalCard({
+  l,
+  nav,
+  world,
+  cardRef,
+}: {
+  l: LandmarkDto;
+  nav: ProposalNav;
+  world: World;
+  cardRef: Ref<HTMLDivElement>;
+}) {
   const me = world.owners.me!;
   const { sending, errors, vote } = nav.votes;
   const mine = l.proposedBy === me.id;
@@ -1095,42 +1112,76 @@ function ProposalCard({ l, nav, world }: { l: LandmarkDto; nav: ProposalNav; wor
     if (await vote(l, yes)) nav.onBack();
   };
   return (
-    <div class="card map-card">
-      <div class="card-head">
-        <span class="owner-line">
-          <LandmarkBadge icon={l.icon} pending size={40} />
-          <strong class="landmark-name">{l.name}</strong>
+    <MapPanel
+      wide={false}
+      label="Proposed landmark"
+      kind="landmark"
+      head={
+        <span class="landmark-head">
+          <LandmarkBadge icon={l.icon} pending size={44} />
+          <span class="grow">
+            <span class="landmark-title">
+              <strong class="card-title">{l.name}</strong>
+              <span class="effect-chip effect-bonus">+{LANDMARK_HA} ha</span>
+            </span>
+            <span class="secondary card-sub">
+              Proposed by {mine ? "you" : world.owners.resolve(l.proposedBy).name},{" "}
+              {timeLeft(expiresAtMs(l), Date.now())}
+            </span>
+          </span>
         </span>
-        <button class="icon-button" onClick={nav.onBack} aria-label="Close">
-          <Icon name="close" size={22} />
-        </button>
-      </div>
-      <p class="secondary small">Proposed by {world.owners.resolve(l.proposedBy).name}</p>
-      <Progress l={l} now={Date.now()} vote={mineVote ? mineVote.yes : null} />
+      }
+      onClose={nav.onBack}
+      cardRef={cardRef}
+    >
+      <VoteCounts l={l} vote={mineVote ? mineVote.yes : null} />
       {busy ? <p class="secondary small">Sending your vote…</p> : null}
       {errors[l.id] ? (
         <p class="field-error" role="alert">
           {errors[l.id]}
         </p>
       ) : null}
-      {mine ? null : (
-        <div class="card-actions">
-          {mineVote ? (
-            <button class="text-button" disabled={busy} onClick={() => void send(!mineVote.yes)}>
-              {mineVote.yes ? "Reject instead" : "Approve instead"}
-            </button>
-          ) : (
-            <>
-              <button class="secondary-button" disabled={busy} onClick={() => void send(false)}>
-                Reject
-              </button>
-              <button class="primary-button" disabled={busy} onClick={() => void send(true)}>
-                Approve
-              </button>
-            </>
-          )}
+      {mine ? null : mineVote ? (
+        <button class="tint-button" disabled={busy} onClick={() => void send(!mineVote.yes)}>
+          {mineVote.yes ? "Reject instead" : "Approve instead"}
+        </button>
+      ) : (
+        <div class="vote-buttons">
+          <button class="tint-button" disabled={busy} onClick={() => void send(false)}>
+            Reject
+          </button>
+          <button class="big-button" disabled={busy} onClick={() => void send(true)}>
+            Approve
+          </button>
         </div>
       )}
+    </MapPanel>
+  );
+}
+
+/** A proposal's approvals and rejections as rows, the one my [vote] counts in marked. */
+function VoteCounts({ l, vote }: { l: LandmarkDto; vote: boolean | null }) {
+  const row = (yes: boolean, n: number, needed: number) => (
+    <div class="vote-row">
+      <Icon name={yes ? "check" : "close"} size={20} />
+      <span class="grow">
+        <strong>{yes ? "Approvals" : "Rejections"}</strong>
+        {vote === yes ? <span class="secondary small">with yours</span> : null}
+      </span>
+      <span class="pips" aria-hidden="true">
+        {Array.from({ length: needed }, (_, i) => (
+          <span key={i} class={`pip${yes ? "" : " pip-no"}${i < n ? " pip-on" : ""}`} />
+        ))}
+      </span>
+      <span class="vote-count">
+        {n} of {needed}
+      </span>
+    </div>
+  );
+  return (
+    <div class="menu-group vote-counts">
+      {row(true, yesVotes(l), YES_VOTES)}
+      {row(false, noVotes(l), NO_VOTES)}
     </div>
   );
 }

@@ -69,73 +69,75 @@ export function nearestClaimTime(marks: Mark[], ms: number, toleranceMs: number)
   return best;
 }
 
-/** A claim as the slider draws it: its minute, its claimer, whether it took land from me and whether it is mine. */
-export interface ChangeMark extends Mark {
-  playerId: string;
+/** A run as the slider draws it: when it claimed how much land, who ran it and whether it took land from me. */
+export interface SkylineRun extends Mark {
+  m2: number;
+  runners: string[];
   takesFromMe?: boolean;
-  mine?: boolean;
 }
 
 /**
- * One bar on the track, [x] px from its start: [count] claims merged. [playerId] is the player with the most of them
- * (the newest such claim's on a tie), [otherPlayerId] the runner-up's when they are of several players, so the bar
- * shows both; [lost] when one of them took land from me; [mine] when one of them is mine (a full height bar).
+ * One bar on the track, [x] px from its start: [count] runs merged, together [m2] of land, in [players]' colours from
+ * the most land to the least (a tie: the later first; runners of one run share its land); [lost] when one of them took
+ * land from me.
  */
-export interface ChangeBar {
+export interface SkylineBar {
   x: number;
   count: number;
-  playerId: string;
-  otherPlayerId: string | null;
+  m2: number;
+  players: string[];
   lost: boolean;
-  mine: boolean;
 }
 
+/** The most colours a bar is split into. */
+const MAX_BAR_PLAYERS = 3;
+
 /**
- * The bars for [changes] (in time order) on a track [widthPx] wide from [startMs] to [endMs]: a bar sits midway
- * between its first and last claim, and a claim closer than [gapPx] to the bar before (where it is drawn) joins it.
- * So no two bars are closer than [gapPx]. As the app's `mergeChanges`.
+ * The bars for [runs] (in time order) on a track [widthPx] wide from [startMs] to [endMs]: a bar sits midway between
+ * its first and last run, and a run closer than [gapPx] to the bar before (where it is drawn) joins it. So no two bars
+ * are closer than [gapPx].
  */
-export function mergeChanges(
-  changes: ChangeMark[],
+export function skyline(
+  runs: SkylineRun[],
   startMs: number,
   endMs: number,
   widthPx: number,
   gapPx: number,
-): ChangeBar[] {
-  if (!changes.length || widthPx <= 0) return [];
+): SkylineBar[] {
+  if (!runs.length || widthPx <= 0) return [];
   const span = Math.max(1, endMs - startMs);
   const xOf = (ms: number) => Math.min(widthPx, Math.max(0, (widthPx * (ms - startMs)) / span));
-  const bars: ChangeBar[] = [];
+  const bars: SkylineBar[] = [];
   let first = 0;
-  while (first < changes.length) {
-    const x0 = xOf(changes[first]!.ms);
+  while (first < runs.length) {
+    const x0 = xOf(runs[first]!.ms);
     let last = first;
     // Joining moves the bar on (never back), so the gap to the bar before only grows
-    while (last + 1 < changes.length && xOf(changes[last + 1]!.ms) - (x0 + xOf(changes[last]!.ms)) / 2 < gapPx) last++;
-    const group = changes.slice(first, last + 1);
-    const [top, second] = leadingPlayers(group);
+    while (last + 1 < runs.length && xOf(runs[last + 1]!.ms) - (x0 + xOf(runs[last]!.ms)) / 2 < gapPx) last++;
+    const group = runs.slice(first, last + 1);
     bars.push({
       x: (x0 + xOf(group[group.length - 1]!.ms)) / 2,
       count: group.length,
-      playerId: top,
-      otherPlayerId: second,
-      lost: group.some((c) => c.takesFromMe === true),
-      mine: group.some((c) => c.mine === true),
+      m2: group.reduce((sum, r) => sum + r.m2, 0),
+      players: leadingPlayers(group),
+      lost: group.some((r) => r.takesFromMe === true),
     });
     first = last + 1;
   }
   return bars;
 }
 
-/** The player with the most claims in [group] and the runner-up (null for one player only); a tie goes to the later. */
-function leadingPlayers(group: ChangeMark[]): [string, string | null] {
-  const byPlayer = new Map<string, { count: number; last: number }>();
-  group.forEach((c, i) => {
-    const p = byPlayer.get(c.playerId);
-    byPlayer.set(c.playerId, { count: (p?.count ?? 0) + 1, last: i });
-  });
-  const ranked = [...byPlayer.entries()].sort((a, b) => b[1].count - a[1].count || b[1].last - a[1].last);
-  return [ranked[0]![0], ranked[1]?.[0] ?? null];
+function leadingPlayers(group: SkylineRun[]): string[] {
+  const land = new Map<string, { m2: number; last: number }>();
+  group.forEach((run, i) =>
+    run.runners.forEach((id) => {
+      land.set(id, { m2: (land.get(id)?.m2 ?? 0) + run.m2 / run.runners.length, last: i });
+    }),
+  );
+  return [...land.entries()]
+    .sort((a, b) => b[1].m2 - a[1].m2 || b[1].last - a[1].last)
+    .slice(0, MAX_BAR_PLAYERS)
+    .map(([id]) => id);
 }
 
 /** Label positions for values at [ys], at least [gap] apart, kept within [min, max] (the graph's end names). */

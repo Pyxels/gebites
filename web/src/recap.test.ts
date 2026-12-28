@@ -172,12 +172,12 @@ describe("the podium", () => {
   it("puts second left, first in the middle and third right, steps by rank", () => {
     const cols = podiumColumns([row("Ann", 1, 30), row("Bob", 2, 20), row("Cat", 3, 10)]);
     expect(cols.map((c) => c?.row.playerId)).toEqual(["Bob", "Ann", "Cat"]);
-    expect(cols.map((c) => c?.step)).toEqual([64, 96, 40]);
+    expect(cols.map((c) => c?.step)).toEqual([74, 112, 46]);
   });
 
   it("stands ties equally high", () => {
     const cols = podiumColumns([row("Ann", 1, 30), row("Bob", 1, 30), row("Cat", 3, 10)]);
-    expect(cols.map((c) => c?.step)).toEqual([96, 96, 40]);
+    expect(cols.map((c) => c?.step)).toEqual([112, 112, 46]);
   });
 
   it("keeps first in the middle with fewer scorers", () => {

@@ -5,10 +5,10 @@ import {
   claimReached,
   floorMinute,
   indexAt,
-  mergeChanges,
   nearestClaimTime,
   playStep,
   PLAY_STEP_MS,
+  skyline,
   spreadLabels,
   valuesAt,
 } from "./historyMath";
@@ -48,44 +48,39 @@ describe("history time", () => {
     expect(playStep(0, PLAY_STEP_MS / 2 + 30_000)).toBe(floorMinute(PLAY_STEP_MS / 2 + 30_000));
   });
 
-  it("merges close claims into one bar in the colours of their leading players", () => {
-    const bars = mergeChanges(
+  it("merges close runs into one bar as tall as their land, in the colours of who claimed the most", () => {
+    const bars = skyline(
       [
-        { ms: 0, playerId: "a" },
-        { ms: 1, playerId: "b", takesFromMe: true },
-        { ms: 100, playerId: "a" },
+        { ms: 0, m2: 100, runners: ["a"] },
+        { ms: 1, m2: 300, runners: ["b"], takesFromMe: true },
+        { ms: 100, m2: 50, runners: ["a"] },
       ],
       0,
       100,
       100,
       9,
     );
-    expect(bars).toHaveLength(2);
-    // Two players, one claim each: the newest leads, the other shows too; one took land from me
-    expect(bars[0]).toMatchObject({ count: 2, playerId: "b", otherPlayerId: "a", lost: true, mine: false });
-    expect(bars[1]).toMatchObject({ count: 1, playerId: "a", otherPlayerId: null, lost: false, x: 100 });
+    expect(bars).toEqual([
+      { x: 0.5, count: 2, m2: 400, players: ["b", "a"], lost: true },
+      { x: 100, count: 1, m2: 50, players: ["a"], lost: false },
+    ]);
   });
 
-  it("leads a merged bar with the player of most claims and stands it tall with one of mine", () => {
+  it("shares a run's land among its runners and shows three players at most", () => {
     const group = [
-      { ms: 0, playerId: "p2" },
-      { ms: 1, playerId: "p2" },
-      { ms: 2, playerId: "p3" },
-      { ms: 3, playerId: "me", mine: true },
+      { ms: 0, m2: 90, runners: ["a", "b", "c"] },
+      { ms: 1, m2: 40, runners: ["d"] },
+      { ms: 2, m2: 10, runners: ["c"] },
     ];
-    expect(mergeChanges(group, 0, 1000, 1000, 10)).toEqual([
-      { x: 1.5, count: 4, playerId: "p2", otherPlayerId: "me", lost: false, mine: true },
-    ]);
-    expect(mergeChanges(group.slice(0, 3), 0, 1000, 1000, 10)).toEqual([
-      { x: 1, count: 3, playerId: "p2", otherPlayerId: "p3", lost: false, mine: false },
-    ]);
+    // c 40 and d 40: the later first; then b and a with 30 each
+    expect(skyline(group, 0, 1000, 1000, 10)[0]!.players).toEqual(["c", "d", "a"]);
   });
 
   it("keeps bars at least the gap apart", () => {
     const times = Array.from({ length: 200 }, (_, i) => Math.floor((i * i * 7) % 1000));
     times.sort((a, b) => a - b);
-    const bars = mergeChanges(
-      times.map((ms) => ({ ms, playerId: ms % 2 ? "a" : "b" })),
+    const bars = skyline(
+      times.map((ms) => ({ ms, m2: 1, runners: [ms % 2 ? "a" : "b"] })),
       0,
       1000,
       300,
