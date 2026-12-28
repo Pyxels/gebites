@@ -12,7 +12,7 @@ import de.gebites.core.geo.LocalProjection
 import de.gebites.core.joint.LinkEvents
 import de.gebites.core.loop.LoopClosing
 import de.gebites.core.score.Season
-import de.gebites.core.territory.World
+import de.gebites.core.territory.ReplayedLog
 import org.junit.After
 import org.junit.Rule
 import org.junit.rules.TemporaryFolder
@@ -381,8 +381,8 @@ class CloseRunTest {
     fun aClosingClaimThatCannotBeAppliedStopsTheServer() {
         // A world that has seen a later seq already refuses the next claim, after it was stored
         val s =
-            GameService(Store.open(tmp.root.resolve("g.db").path), "code", { now }, { diverged = it }, { c, l, m ->
-                World.replay(c + ClaimDto(1_000, "x", "x", 0, emptyList(), retracted = true), l, landmarks = m)
+            GameService(Store.open(tmp.root.resolve("g.db").path), "code", { now }, { diverged = it }, { c, l, m, _ ->
+                ReplayedLog.of(c + ClaimDto(1_000, "x", "x", 0, emptyList(), retracted = true), l, m)
             }).also { open += it }
         val ann = s.player("Ann", 0)
         val run = upload(lateStart())

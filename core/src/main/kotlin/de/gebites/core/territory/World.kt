@@ -129,14 +129,22 @@ data class LandmarkHolder(
  * A replayed world can be kept as bytes and taken back as it was, to go on from there instead of replaying again (see
  * [WorldSnapshot]).
  */
-class World(
-    private val overrides: Map<Long, Long?> = emptyMap(),
-    private val joinedAtMs: Map<Long, Long> = emptyMap(),
-    private val retracted: Set<Long> = emptySet(),
-    checkpoints: CheckpointPolicy? = null,
-    landmarks: List<LandmarkPoint> = emptyList(),
+class World private constructor(
+    private val overrides: Map<Long, Long?>,
+    private val joinedAtMs: Map<Long, Long>,
+    private val retracted: Set<Long>,
+    checkpoints: CheckpointPolicy?,
+    landmarks: List<LandmarkPoint>,
+    val territory: Territory,
 ) {
-    val territory = Territory()
+    constructor(
+        overrides: Map<Long, Long?> = emptyMap(),
+        joinedAtMs: Map<Long, Long> = emptyMap(),
+        retracted: Set<Long> = emptySet(),
+        checkpoints: CheckpointPolicy? = null,
+        landmarks: List<LandmarkPoint> = emptyList(),
+    ) : this(overrides, joinedAtMs, retracted, checkpoints, landmarks, Territory())
+
     private val mutableTimeline = ArrayList<TimelineEntry>()
     private val mutableEffects = LinkedHashMap<Long, ClaimEffect>()
     private var lastSeq = 0L
@@ -555,6 +563,57 @@ class World(
     ): Boolean =
         overrides == this.overrides && joinedAtMs == this.joinedAtMs && retracted == this.retracted &&
             checkpoints == policy && landmarks == approvals
+
+    /**
+     * Whether going on from this world with link events settled to [overrides], [joinedAtMs] and [retracted] and with
+     * [landmarks] is the same as replaying with them from the start: the landmarks are the same and the events settle
+     * the claims taken so far as they did.
+     */
+    internal fun agreesWith(
+        overrides: Map<Long, Long?>,
+        joinedAtMs: Map<Long, Long>,
+        retracted: Set<Long>,
+        landmarks: List<LandmarkPoint>,
+    ): Boolean {
+        val taken = { seq: Long -> seq <= lastSeq }
+        return overrides.filterKeys(taken) == this.overrides.filterKeys(taken) &&
+            joinedAtMs.filterKeys(taken) == this.joinedAtMs.filterKeys(taken) &&
+            retracted.filterTo(HashSet(), taken) == this.retracted.filterTo(HashSet(), taken) &&
+            approvalOrder(landmarks) == approvals
+    }
+
+    /** A copy that claims applied to this world do not change, and the other way round. */
+    internal fun copy(): World = copyWith(overrides, joinedAtMs, retracted)
+
+    /** A [copy] that goes on with other link events; only for ones it [agreesWith]. */
+    internal fun copyWith(
+        overrides: Map<Long, Long?>,
+        joinedAtMs: Map<Long, Long>,
+        retracted: Set<Long>,
+    ): World = World(overrides, joinedAtMs, retracted, policy, approvals, territory.snapshot()).also { it.take(this) }
+
+    /** Takes over what replaying built in [from], all but its territory; the geometries are shared, nothing changes them. */
+    private fun take(from: World) {
+        mutableTimeline += from.mutableTimeline
+        mutableEffects += from.mutableEffects
+        lastSeq = from.lastSeq
+        refs += from.refs
+        rootOfMember += from.rootOfMember
+        from.members.mapValuesTo(members) { (_, seqs) -> ArrayList(seqs) }
+        unions += from.unions
+        linkTimes += from.linkTimes
+        markedRetracted += from.markedRetracted
+        stealRecords += from.stealRecords
+        landRecords += from.landRecords
+        currentLand = from.currentLand
+        holders += from.holders
+        heldFrom += from.heldFrom
+        tied += from.tied
+        passed += from.passed
+        from.holdingLog?.mapValuesTo(checkNotNull(holdingLog)) { (_, holdings) -> ArrayList(holdings) }
+        approvalsIn = from.approvalsIn
+        from.keeper?.let { checkNotNull(keeper).take(it) }
+    }
 
     /** Whether the claims this world took are exactly [claims] (in seq order), the skipped ones among them. */
     internal fun hasTaken(claims: List<ClaimDto>): Boolean {

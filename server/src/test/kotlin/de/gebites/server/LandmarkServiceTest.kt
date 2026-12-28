@@ -43,13 +43,13 @@ class LandmarkServiceTest {
     private val proj = LocalProjection(52.5, 13.4)
 
     private fun service(): GameService =
-        GameService(Store.open(tmp.root.resolve("g.db").path), "code", { now }, { diverged = it }, { c, l, m ->
+        GameService(Store.open(tmp.root.resolve("g.db").path), "code", { now }, { diverged = it }, { c, l, m, before ->
             if (failReplayWithLandmarks &&
                 m.isNotEmpty()
             ) {
                 error("replay refused")
             } else {
-                World.replay(c, l, landmarks = m)
+                replayOf(c, l, m, before)
             }
         }).also { open += it }
 

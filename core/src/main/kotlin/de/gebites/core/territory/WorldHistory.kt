@@ -370,6 +370,18 @@ internal class CheckpointKeeper(
         while (checkpoints.size > keep && (checkpoints.size > policy.maxCount || coords > policy.maxCoords)) thin(keep)
     }
 
+    /** Takes over what [from] keeps; only for a keeper that is still empty. */
+    fun take(from: CheckpointKeeper) {
+        check(applied.isEmpty() && checkpoints.isEmpty()) { "only an empty keeper takes over" }
+        applied += from.applied
+        envelopes += from.envelopes
+        jointTargets += from.jointTargets
+        moved += from.moved
+        checkpoints += from.checkpoints
+        refs += from.refs
+        coords = from.coords
+    }
+
     /**
      * Drops one checkpoint other than the [keep] newest: the one whose gap after dropping, relative to its age
      * (claims since it), is smallest, the oldest on a tie. So gaps grow with age and recent states stay cheap.

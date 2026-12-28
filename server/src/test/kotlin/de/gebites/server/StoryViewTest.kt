@@ -418,7 +418,6 @@ class StoryViewTest {
         val cleo = player("Cleo", 2)
         val (a, _) = aTake(ann, bob)
         service.historyView(ann)
-        assertEquals(1, service.storyReplays)
 
         // The views that read the stories' state, as JSON so two answers compare as a whole
         fun views(): List<String> =
@@ -443,24 +442,24 @@ class StoryViewTest {
             service.upload(if (k % 2 == 0) cleo else ann, upload(square(50.0 * k)))
             assertNotNull(service.freshView(ann, 0).body)
         }
-        assertEquals(1, service.storyReplays)
+        assertEquals(0, service.claimsReplayed, "only the replay at the start")
         assertEquals(22, assertNotNull(service.historyView(ann).body).marks.size)
         val incremental = views()
-        service.dropStoryState()
+        service.replayFromStart()
         val replayed = views()
-        assertEquals(2, service.storyReplays)
+        assertEquals(22, service.claimsReplayed)
         assertEquals(replayed, incremental)
-        // A link event (a deletion) replays the whole log, the claims after it are added again
+        // A link event (a deletion) replays from the claim it is about, the claims after it are added again
         val last = upload(square(5_000.0))
         service.upload(bob, last)
         service.deleteRun(bob, last.id)
         assertNotNull(service.freshView(ann, 0).body)
-        assertEquals(3, service.storyReplays)
+        assertEquals(1, service.claimsReplayed)
         now += HOUR
         service.upload(cleo, upload(square(25.0)))
         val after = views()
-        assertEquals(3, service.storyReplays)
-        service.dropStoryState()
+        assertEquals(1, service.claimsReplayed)
+        service.replayFromStart()
         assertEquals(views(), after)
     }
 
@@ -510,16 +509,13 @@ class StoryViewTest {
     }
 
     /**
-     * Asserts [views] read from the stories' state as it stands (built from the one before by the claims added since,
-     * not replayed) are those of a full replay of the log, and returns them.
+     * Asserts [views] read from the world as it stands (grown claim by claim, replayed from a claim on by link events)
+     * are those of a full replay of the log, and returns them.
      */
     private fun assertAsReplayed(views: () -> List<Any?>): List<Any?> {
-        val replays = service.storyReplays
         val incremental = views()
-        assertEquals(replays, service.storyReplays, "the new claims were applied, not the log replayed")
-        service.dropStoryState()
+        service.replayFromStart()
         val replayed = views()
-        assertEquals(replays + 1, service.storyReplays)
         assertEquals(replayed, incremental)
         return incremental
     }
@@ -577,7 +573,6 @@ class StoryViewTest {
         val cleo = player("Cleo", 2)
         val (a, b) = aTake(ann, bob)
         service.claimState()
-        val before = service.storyReplays
         // A landmark in Bob's part, approved after the last claim: an approval replays the whole log
         now += MINUTE
         val id = UUID.randomUUID().toString()
@@ -586,7 +581,7 @@ class StoryViewTest {
         service.voteLandmark(ann, id, true)
         service.voteLandmark(bob, id, true)
         val approved = service.claimState()
-        assertEquals(before + 1, service.storyReplays)
+        assertEquals(2, service.claimsReplayed)
         assertEquals(
             listOf(bob.id),
             approved.landmarkHolders
