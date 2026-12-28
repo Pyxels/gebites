@@ -8,6 +8,7 @@ import de.gebites.app.sync.VisitMark
 import de.gebites.core.api.ClaimDto
 import de.gebites.core.api.PlayerDto
 import de.gebites.core.score.Season
+import de.gebites.core.story.agingSoon
 import de.gebites.core.territory.CheckpointPolicy
 import de.gebites.core.territory.World
 import kotlin.test.Test
