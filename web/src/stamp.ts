@@ -1,5 +1,5 @@
 // The claim stamp and land changing hands (Look > Motion): land the map has not shown yet comes down onto its place,
-// from slightly larger and faint to its size, and its white border pulses once; land a claim took from others fades
+// from slightly larger and faint to its size, and its glow pulses once; land a claim took from others fades
 // from the look the map showed to its own instead, its badges swapping halfway. What the map showed is kept per device (the newest claim), so
 // claims from the server, Garmin or Polar and other devices stamp in too; the first map after joining stamps nothing.
 // The timing is the app's (core FreshLand.kt, app ui/map/Stamps.kt).
@@ -7,7 +7,7 @@ import type { ExpressionSpecification, FilterSpecification } from "maplibre-gl";
 import { badgeImageId, stripeImageId, type Bounds, type Collection, type ImageMakers } from "./map/features";
 import { landName, stripes } from "./map/images";
 import type { Owners } from "./owners";
-import { agedPastel, agedWhite } from "./palette";
+import { agedPastel, agedWhite, GLOW_WIDTH } from "./palette";
 import type { FreshDto, LonLat, PolygonCoords } from "./types";
 
 /** At most this many claims stamp in at once, the newest; the others just show. As many as the server sends. */
@@ -22,9 +22,9 @@ export const STAMP_MS = STAMP_DROP_MS + STAMP_SETTLE_MS;
 export const CHANGE_MS = 400;
 /** How much larger the land starts. */
 export const STAMP_SCALE = 1.18;
-/** The land's own fill opacity and white border (board style). */
+/** The land's own fill opacity (board style) and the width of its glow, which its border ends as. */
 const LAND_FILL = 0.88;
-const CASING_WIDTH = 6;
+const CASING_WIDTH = GLOW_WIDTH;
 const PULSE_WIDTH = 6;
 
 /** A badge of the old owners of land changing hands: image [icon] at [at], in land of [area] m². */

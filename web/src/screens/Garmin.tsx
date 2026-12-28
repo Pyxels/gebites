@@ -677,7 +677,7 @@ export function GarminCard({
       note={
         !state.offered ? (
           <p class="secondary small">
-            This server no longer fetches Garmin runs. You can remove the key in the settings.
+            This server no longer fetches Garmin runs. You can remove the key in Import settings.
           </p>
         ) : null
       }

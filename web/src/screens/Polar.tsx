@@ -268,7 +268,9 @@ export function PolarCard({
       status={polarStatusText(state, nowMs)}
       note={
         !state.offered ? (
-          <p class="secondary small">This server no longer fetches Polar runs. You can disconnect in the settings.</p>
+          <p class="secondary small">
+            This server no longer fetches Polar runs. You can disconnect in Import settings.
+          </p>
         ) : null
       }
       empty="Nothing from Polar in the last 8 days"

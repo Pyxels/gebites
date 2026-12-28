@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { GLOW_WIDTH } from "./palette";
 import { Owners } from "./owners";
 import {
   badgesFilter,
@@ -63,8 +64,8 @@ describe("stampFrame", () => {
     const down = stampFrame(STAMP_DROP_MS)!;
     expect(down.scale).toBe(1);
     expect(down.fill).toBeCloseTo(0.88);
-    expect(down.casing).toBeCloseTo(6);
-    expect(stampFrame(STAMP_DROP_MS + 80)!.casing).toBeGreaterThan(11);
+    expect(down.casing).toBeCloseTo(GLOW_WIDTH);
+    expect(stampFrame(STAMP_DROP_MS + 80)!.casing).toBeGreaterThan(GLOW_WIDTH + 5);
     expect(stampFrame(STAMP_MS - 1)!.fill).toBeLessThan(0.01);
     expect(stampFrame(STAMP_MS)).toBeNull();
   });

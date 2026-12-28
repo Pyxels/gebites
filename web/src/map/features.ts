@@ -51,8 +51,8 @@ export function renderView(view: MapViewDto, owners: Owners): Render {
   for (const land of view.lands) {
     const g = owners.group(land.owners);
     const first = g.members[0]!;
-    // One entry per owner set and aging step: the white border between entries keeps the steps apart, and aged land
-    // is drawn slightly lighter at each step
+    // One entry per owner set and aging step: the edge between entries keeps the steps apart, and aged land
+    // is drawn clearly lighter at each step
     const props: Record<string, unknown> = {
       key: g.key,
       pastel: agedPastel(first.color, land.agingPercent),

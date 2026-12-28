@@ -457,7 +457,7 @@ export function MapPanel({
   return (
     <>
       {wide ? null : bar}
-      <div class={wide ? "map-panel" : `card-area${kind === "run" ? " card-area-run" : ""}`} ref={cardRef}>
+      <div class={wide ? "map-panel" : `card-area card-area-${kind}`} ref={cardRef}>
         <div class={`card map-card card-${kind}`} role="region" aria-label={label}>
           {wide ? bar : null}
           {kind === "run" ? (
@@ -472,7 +472,8 @@ export function MapPanel({
               {under}
             </div>
           )}
-          {children}
+          {/* A run's card scrolls whole, a person's in its list; of the others what is below the top, its X in sight */}
+          {kind === "run" || kind === "person" ? children : <div class="card-body">{children}</div>}
         </div>
         {wide || kind === "run" ? null : <MapAttribution />}
       </div>

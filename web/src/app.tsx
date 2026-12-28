@@ -270,13 +270,20 @@ function Game({
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [dropped, setDropped] = useState<DroppedFile | null>(null);
   const [runMenu, setRunMenu] = useState(false);
+  const runMenuRef = useRef(runMenu);
+  runMenuRef.current = runMenu;
   const screen = stack[stack.length - 1]!;
   // On a wide window the screens open as a panel beside the map, which stays in use; a run's detail is the map's
   const wide = useWide();
   const onMap = screen.kind === "map" || screen.kind === "run" || screen.kind === "proposal";
   const panelOpen = wide && !onMap;
 
-  const open = (s: Screen["kind"]) => setStack((st) => [...st, { kind: s } as Screen]);
+  /** The screen [s] on top; open already (the dock beside a panel), back to it instead of a second one. */
+  const open = (s: Screen["kind"]) =>
+    setStack((st) => {
+      const at = st.findIndex((x) => x.kind === s && !("season" in x) && !("section" in x));
+      return at > 0 ? st.slice(0, at + 1) : [...st, { kind: s } as Screen];
+    });
   const openRun = (runId: string) => setStack((st) => [...st, { kind: "run", runId }]);
   const [whatsNewSeen, setWhatsNewSeen] = useState(loadWhatsNewSeen);
   const whatsNew = unseenEntries(ENTRIES, whatsNewSeen);
@@ -374,13 +381,15 @@ function Game({
   // joined after it ended
   const stackRef = useRef(stack);
   stackRef.current = stack;
+  // Nor under the open Run menu, whose rows would replace it
+  const plainMap = () => stackRef.current.length === 1 && !runMenuRef.current;
   useEffect(() => {
     const due = recapDue(Date.now(), loadRecapSeen());
-    if (!due || stackRef.current.length > 1) return;
+    if (!due || !plainMap()) return;
     let gone = false;
     api.view<RecapDto>(paths.recap(due)).then(
       (recap) => {
-        if (gone || !recap || stackRef.current.length > 1) return;
+        if (gone || !recap || !plainMap()) return;
         // Remembered either way: opened now, or never this player's to open by itself
         saveRecapSeen(due);
         if (existed(recap)) setStack([MAP, { kind: "recap", season: due, story: true }]);
@@ -390,7 +399,7 @@ function Game({
     return () => {
       gone = true;
     };
-  }, [world.version, stack.length]);
+  }, [world.version, stack.length, runMenu]);
 
   // The new month's card, while last month is provisional, until put away
   const [agingOn, setAgingOn] = useState(loadAgingOn);

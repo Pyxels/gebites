@@ -109,12 +109,16 @@ export function useNews(
   const known = lastSeq !== null;
   // Land ages without any call, so it is asked again every hour too
   const hourly = `${version}:${Math.floor(nowMs / 3_600_000)}`;
-  const { data: soon } = useView<NewsDto>(known ? paths.news() : null, hourly);
+  const { data: soon, error, reload } = useView<NewsDto>(known ? paths.news() : null, hourly);
   const due = known && !!mark && nowMs - mark.atMs >= VISIT_GAP_MS;
-  const { data: back, error, reload } = useView<NewsDto>(due ? paths.news(mark) : null, version);
+  // Rank and points move without a claim, so what changed is asked again after every poll that works; an answer from
+  // before the last one (the tab lay hidden for hours, land came in) does not say yet what there is to tell
+  const asked = `${version}:${syncedAtMs}`;
+  const { data: back, error: backError, answered } = useView<NewsDto>(due ? paths.news(mark) : null, asked);
+  const unheard = due && answered !== asked;
   const visit = due ? visitOf(back, mark, taken, owners) : null;
 
-  // No answer: asked again after the next poll that works
+  // No answer on what ages soon: asked again after the next poll that works
   const failed = useRef(false);
   failed.current = !!error;
   useEffect(() => {
@@ -124,7 +128,7 @@ export function useNews(
   const latest = useRef<() => void>(() => {});
   latest.current = () => {
     const told = !!visit || !!taken || (lastSeq ?? 0) > (loadTakenSeen(meId) ?? -1);
-    const next = markLeaving(mark, lastSeq, !told && (!due || back !== undefined), syncedAtMs, Date.now());
+    const next = markLeaving(mark, lastSeq, !told && !unheard, syncedAtMs, Date.now());
     if (next && next !== mark) move(next);
   };
   const move = (next: VisitMark) => {
@@ -142,7 +146,7 @@ export function useNews(
   return {
     visit,
     aging: stepsOf(soon, nowMs),
-    waiting: due && back === undefined && !error,
+    waiting: unheard && !backError,
     dismiss: () => {
       if (visit) move({ atMs: Date.now(), claimSeq: Math.max(mark?.claimSeq ?? 0, visit.lastSeq) });
     },

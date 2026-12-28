@@ -339,7 +339,15 @@ function AwardPage({ award, owners, t }: { award: AwardDto; owners: Owners; t: n
           const f = easeOut(progress(t, at, 600));
           return (
             <li key={p.owners.map((o) => o.id).join("+")} class={p.isMine ? "story-mine" : ""} style={rise(t, at)}>
-              <span class="story-rank" style={{ background: barFill(p.owners), color: p.owners[0]!.color.badgeText }}>
+              <span
+                class="story-rank"
+                // On two colours at once no digit reads: a pair's stands on the plain ground
+                style={
+                  p.owners.length > 1
+                    ? { background: "var(--ground)", color: "var(--ink)" }
+                    : { background: barFill(p.owners), color: p.owners[0]!.color.badgeText }
+                }
+              >
                 {p.rank}
               </span>
               <span class="grow">
@@ -437,7 +445,7 @@ function PodiumPage({
                 style={{
                   // On the winner's own colour theirs would not show
                   background: first ? "rgba(255, 255, 255, 0.72)" : owner.color.pastel,
-                  height: `${place.step * 1.9 * up}px`,
+                  height: `calc(${place.step * up}px * var(--step))`,
                 }}
                 aria-label={`Rank ${r.rank}`}
               >
