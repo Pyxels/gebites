@@ -121,6 +121,7 @@ fun GebitesRoot(
     // The same for the player view's card, measured anew each time it opens (not per player: switching players
     // keeps the card in place, which may not measure it again)
     val playerViewOpen = ui.playerView != null
+    var agingCardSpace by remember(ui.aging.open) { mutableStateOf<Dp?>(null) }
     var playerCardSpace by remember(playerViewOpen) { mutableStateOf<Dp?>(null) }
     // The same for the landmark card opened from the Landmarks screen, which frames its landmark above it
     val landmarkCardOpen = ui.landmarkView != null
@@ -189,6 +190,8 @@ fun GebitesRoot(
             ui.landStory,
             ui.playerView,
             playerCardSpace,
+            agingCardSpace,
+            ui.aging,
             ui.landmarkView,
             ui.landmarkFrame,
             landmarkCardSpace,
@@ -340,6 +343,9 @@ fun GebitesRoot(
                     val landmarkFrame = ui.landmarkFrame.takeIf { screen == Screen.Map && ui.landmarkView != null }
                     // The land of an aging step tapped (on the recap or the new month's card), or land taken: framed and outlined
                     val aging = agingFocus.takeIf { screen == Screen.Map && player == null && landmarkFrame == null }
+                    // My land about to age: dashed on the map, and behind its line the card with my land bright
+                    val due = ui.aging.takeIf { screen == Screen.Map && player == null && story == null }
+                    val dueCard = due?.takeIf { it.open }
                     BoardMapState(
                         MapMode.Home,
                         runs = ui.mapRuns,
@@ -354,15 +360,17 @@ fun GebitesRoot(
                                 ?.members
                                 ?.first()
                                 ?.colorIndex ?: 0,
-                        highlightKeys = player?.brightKeys,
+                        highlightKeys = player?.brightKeys ?: dueCard?.myKeys,
+                        dueLand = due?.told.orEmpty().map { it.land },
                         // A run picked in a player view stands out as in its detail
                         focusLand = player?.focus ?: Geo.EMPTY,
                         focusColorIndex = player?.player?.colorIndex ?: 0,
-                        frame = player?.frame ?: landmarkFrame ?: aging?.takeIf { it.framing }?.frame,
+                        frame = player?.frame ?: landmarkFrame ?: dueCard?.frame ?: aging?.takeIf { it.framing }?.frame,
                         frameBottom =
                             when {
                                 player != null -> playerCardSpace
                                 landmarkFrame != null -> landmarkCardSpace
+                                dueCard != null -> agingCardSpace
                                 else -> AGING_FRAME_BOTTOM
                             },
                         // A news card stays while its land shows
@@ -372,7 +380,7 @@ fun GebitesRoot(
                         // Only the bare map: not under a card, a player view or the opaque screens
                         stamps =
                             screen == Screen.Map && story == null && player == null && landmarkFrame == null &&
-                                ui.landmarkView == null,
+                                ui.landmarkView == null && dueCard == null,
                     )
                 }
             }.let { state ->
@@ -419,7 +427,7 @@ fun GebitesRoot(
                 // landmark spot handles Back itself)
                 val landStoryOpen =
                     ui.landStory != null ||
-                        (screen == Screen.Map && (ui.playerView != null || ui.landmarkView != null)) ||
+                        (screen == Screen.Map && (ui.playerView != null || ui.landmarkView != null || ui.aging.open)) ||
                         (screen == Screen.History && ui.history?.landmark != null)
                 BackHandler(enabled = NavigationController.handlesBack(screen, landStoryOpen)) {
                     nav.onBack(screen, landStoryOpen)
@@ -533,6 +541,7 @@ fun GebitesRoot(
                         DeviceUi(
                             notifications = notificationsOn,
                             background = background,
+                            agingOn = ui.aging.on,
                             feedbackOn = feedbackOn,
                             feedbackWaiting = feedback.waiting,
                             sync = ui.syncStatus,
@@ -548,6 +557,7 @@ fun GebitesRoot(
                             onBatterySettings = app.onBatterySettings,
                             onAppSettings = app.onOpenAppSettings,
                             onBackgroundHelp = app.onBackgroundHelp,
+                            onToggleAging = app.onToggleAgingReminders,
                             onToggleFeedback = feedback.onToggle,
                             onSync = app.onSync,
                             onDevices = actions.devices.onOpen,
@@ -670,7 +680,14 @@ fun GebitesRoot(
                         onMyLocation = { lon, lat ->
                             myLocation = PickTarget(SystemClock.elapsedRealtime(), lon, lat)
                         },
-                        onShowAging = app.onShowAgingSoon,
+                        onOpenAging = app.onOpenAging,
+                        aging =
+                            AgingCardActions(
+                                onShow = app.onShowAging,
+                                onLetAge = app.onLetAge,
+                                onClose = app.onCloseAging,
+                                onCardSpace = { agingCardSpace = it },
+                            ),
                         onNoticesBottom = { noticesBottom = it },
                     )
                     if (ui.runMenuOpen && screen == Screen.Map) {

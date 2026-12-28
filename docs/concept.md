@@ -350,22 +350,17 @@ with its own leaderboard.
   good moment to start, and how land is claimed; "How it works" and Got it. No
   notification comes for it. Once last month is final its recap (below)
   opens once by itself over the map, for every player who was in that
-  month, whether they scored or not (remembered per season). The sync button sits
-  in the pills, always there; a tap syncs now, and a green check shows for
-  a moment once that sync went through. On its own it is a round sync icon
-  that spins while syncing; it has words only when there is something
-  to say: red with a warning while it fails ("Sync failed", or the runs
-  waiting), an hourglass with the count while runs wait ("2 runs waiting"), "Loading the map…" on a new
-  phone's first sync. The web app has my badge there instead (Look > Dock). An amber pill (in the web app a line under the score)
-  follows while land of mine steps down within 3 days ("12.4 ha → 75 % on
-  Jan 7"): at least 1 ha of it. In the web app that land has a dashed amber edge on the
-  map, and more than one step reads "… and 2 more". A tap opens "About to age":
-  each piece with its shape, what it drops to and when, the map framing the
-  first (or the one tapped) with my land bright. "Let it age" on a piece, for
-  land far away or not worth the run, takes its edge and its line away until it
-  is claimed again, on this device; Undo next to it brings them back. "Aging
-  reminders" on You turns the line and the edges off. In the Android app a tap
-  shows that land, until it follows. The new month's card takes the line's
+  month, whether they scored or not (remembered per season). My badge in the
+  header shows a sync, and lines under the score say when one failed or runs
+  wait ("2 runs waiting"), a tap syncs now (Look > Dock). An amber line under
+  the score follows while land of mine steps down within 3 days ("12.4 ha →
+  75 % on Jan 7"): at least 1 ha of it. That land has a dashed amber edge on
+  the map, and more than one step reads "… and 2 more". A tap opens "About to
+  age": each piece with its shape, what it drops to and when, the map framing
+  the first (or the one tapped) with my land bright. "Let it age" on a piece,
+  for land far away or not worth the run, takes its edge and its line away
+  until it is claimed again, on this device; Undo next to it brings them
+  back. "Aging reminders" on You turns the line and the edges off. The new month's card takes the line's
   place while it tells of a step. The next aging step of my land, where the new month's card or the
   recap tells it, is tappable: the map frames that land and
   outlines it for a few seconds, and a toast says the step ("115 ha → 75 % on
@@ -667,7 +662,7 @@ with its own leaderboard.
   Android app whether they are on, a tap opens Android's page for them),
   whether Android lets a run record with the screen off (with a check when it
   does; a tap says why it matters, what is in the way and links to fix it),
-  "Aging reminders" (web app: the map's line and edges of land about to age),
+  "Aging reminders" (the map's line and edges of land about to age),
   "Feedback button" (on every screen), "Sync now" with when it last synced,
   and Devices (rule 24), a screen of its own with "Add a device" as its last
   row. Help: How it works, What's new with its version (rule 46), About with
@@ -1265,8 +1260,8 @@ The look both apps move to, step by step: "Board" made calmer, with more map
 and fewer boxes. The web app starts; until a part has moved, what is above
 and under Screens holds for it. Moved so far: the web app, and
 of the Android app the map with its header, dock and Run menu (which there
-also starts a run and holds GPX, Health Connect and Garmin) and You with
-what it opens. Next the rest of the Android app.
+also starts a run and holds GPX, Health Connect and Garmin), You with what
+it opens, and the land about to age. Next the rest of the Android app.
 
 - Header: text on a white fade over the map, no cards or pills. Its first
   line says the month and the days left ("December 4 days left ?") and opens

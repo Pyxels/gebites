@@ -162,6 +162,8 @@ data class BoardMapState(
     /** The room the summary's card takes at the bottom; null until it is measured (the map waits to frame the run). */
     val summaryBottom: Dp? = null,
     val lostJson: String = EMPTY_COLLECTION,
+    /** At home: my land about to age, its edge dashed in amber. */
+    val dueLand: List<MultiPolygon> = emptyList(),
     val selectedLand: MultiPolygon = Geo.EMPTY,
     val selectedColorIndex: Int = 0,
     /** At home: the owner set keys of the land a player view keeps bright; the other land is dimmed. Null dims nothing. */
@@ -439,6 +441,11 @@ fun BoardMap(
         val s = style ?: return@LaunchedEffect
         val json = if (state.mode == MapMode.Home && !state.runFocusedAtHome) state.lostJson else EMPTY_COLLECTION
         s.getSourceAs<GeoJsonSource>("lost")?.setGeoJson(json)
+    }
+    val due = if (state.mode == MapMode.Home && !state.historic) state.dueLand else emptyList()
+    LaunchedEffect(style, due) {
+        val s = style ?: return@LaunchedEffect
+        s.getSourceAs<GeoJsonSource>("due")?.setGeoJson(pendingFeatures(due))
     }
     LaunchedEffect(style, state.selectedLand, state.selectedColorIndex, state.mode) {
         val s = style ?: return@LaunchedEffect

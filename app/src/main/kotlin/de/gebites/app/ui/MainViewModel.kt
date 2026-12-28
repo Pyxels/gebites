@@ -53,7 +53,6 @@ import de.gebites.core.api.PlayerDto
 import de.gebites.core.api.UploadResult
 import de.gebites.core.score.Season
 import de.gebites.core.story.AgingStep
-import de.gebites.core.story.agingSoon
 import de.gebites.core.version.AppVersion
 import de.gebites.core.version.Verdict
 import kotlinx.coroutines.Dispatchers
@@ -119,6 +118,8 @@ class MainViewModel(
     notificationsOn: () -> Boolean = { true },
     /** What changed for the player; null shows nothing (tests). */
     private val whatsNew: WhatsNew? = null,
+    /** The "Aging reminders" switch and the land let age. */
+    agingReminders: AgingReminders = AgingReminders(),
 ) : ViewModel() {
     private val scope = viewModelScope
     private val claims = claimLog.state
@@ -236,12 +237,8 @@ class MainViewModel(
         }.distinctUntilChanged()
             .flowOn(Dispatchers.Default)
 
-    /** The aging step of my land the map tells of. */
-    private val aging: Flow<AgingStep?> =
-        combine(claims, identity, minuteTicks(clock)) { log, me, now ->
-            guarded("Aging soon", null) { agingSoon(log.timeline, me?.playerId, now) }
-        }.distinctUntilChanged()
-            .flowOn(Dispatchers.Default)
+    /** My land about to age: the line and the edges on the map, and the card behind them. */
+    val aging = AgingSoonController(claims, identity, minuteTicks(clock), agingReminders, clock)
 
     /** Proposing a landmark: picking its spot on the map, then its name and icon. */
     val propose =
@@ -312,6 +309,7 @@ class MainViewModel(
                 { closeLoop },
                 { proposal },
                 sync = { sync.requestSync() },
+                closeAging = { aging.close() },
             ),
             closeLoop.closing,
         )
@@ -326,6 +324,7 @@ class MainViewModel(
             clock,
             object : ImportHooks {
                 override fun closeLand() {
+                    aging.close()
                     land.close()
                     player.close()
                     landmark.close()
@@ -424,6 +423,7 @@ class MainViewModel(
                 { closeLoop },
                 { proposal },
                 whatsNewSeen = ::dismissWhatsNew,
+                closeAging = { aging.close() },
             ),
             joined = { identity.value != null },
         )
@@ -478,6 +478,7 @@ class MainViewModel(
         if (screen is Screen.RunDetail || screen is Screen.OtherRunDetail) {
             otherRun.tap(lon, lat)
         } else {
+            aging.close()
             this.landmark.tapMap(lon, lat, badge, landmark)
         }
     }
@@ -574,7 +575,7 @@ class MainViewModel(
                 board.pendingRuns,
                 board.pendingLand,
                 board.players,
-                combine(join.ui, landmarks.needsVote, news, follow.follows, aging, ::PlayersPart),
+                combine(join.ui, landmarks.needsVote, news, follow.follows, aging.ui, ::PlayersPart),
                 ::SyncPart,
             ),
             combine(
@@ -619,7 +620,7 @@ class MainViewModel(
                 players = syncPart.players,
                 news = syncPart.others.news,
                 follows = syncPart.others.follows,
-                agingSoon = syncPart.others.agingSoon,
+                aging = syncPart.others.aging,
                 disputeConfirm = syncPart.join.disputeConfirm,
                 joinRequests = syncPart.join.requests,
                 joinPrompt = syncPart.join.prompt,
@@ -823,14 +824,15 @@ class MainViewModel(
         }
     }
 
-    /** The aging pill tapped: the map shows that land; the pill says the step already. */
-    fun showAgingSoon(step: AgingStep) {
+    /** The line about land that ages soon tapped: its card opens. */
+    fun openAging() {
         closeCards()
-        recap.showAging(step, tell = false)
+        aging.open()
     }
 
     /** An open card would keep the camera. */
     private fun closeCards() {
+        aging.close()
         player.close()
         landmark.close()
         land.close()
@@ -906,6 +908,7 @@ class MainViewModel(
                         onScreen = { graph.foreground },
                         notificationsOn = graph.notifier::allowed,
                         whatsNew = graph.whatsNew,
+                        agingReminders = graph.agingReminders,
                         loaded =
                             flow {
                                 emit(false)
@@ -934,9 +937,11 @@ internal fun navigationHooks(
     closeLoop: () -> CloseLoopController,
     proposal: () -> ProposalViewController,
     whatsNewSeen: () -> Unit = {},
+    closeAging: () -> Unit = {},
 ): NavigationHooks =
     object : NavigationHooks {
         override fun closeLand() {
+            closeAging()
             land().close()
             player().close()
             landmark().close()
@@ -946,7 +951,10 @@ internal fun navigationHooks(
 
         override fun backFromPicking() = propose().back()
 
-        override fun openPlayer(playerId: String) = player().open(playerId)
+        override fun openPlayer(playerId: String) {
+            closeAging()
+            player().open(playerId)
+        }
 
         override fun dismissSummary() = session().dismissSummary()
 
@@ -976,11 +984,13 @@ internal fun runSessionHooks(
     closeLoop: () -> CloseLoopController,
     proposal: () -> ProposalViewController,
     sync: () -> Unit,
+    closeAging: () -> Unit = {},
 ): RunSessionHooks =
     object : RunSessionHooks {
         override fun closeHistory() = nav().closeHistory()
 
         override fun closeLand() {
+            closeAging()
             land().close()
             player().close()
             landmark().close()
@@ -1120,7 +1130,7 @@ private class PlayersPart(
     val landmarkVotes: Int,
     val news: List<MapNews>,
     val follows: Set<String>?,
-    val agingSoon: AgingStep?,
+    val aging: AgingSoonUi,
 )
 
 private class SyncPart(

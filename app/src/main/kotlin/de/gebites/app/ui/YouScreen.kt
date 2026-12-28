@@ -50,6 +50,7 @@ class YouActions(
     val onBatterySettings: () -> Unit,
     val onAppSettings: () -> Unit,
     val onBackgroundHelp: () -> Unit,
+    val onToggleAging: () -> Unit,
     val onToggleFeedback: () -> Unit,
     val onSync: () -> Unit,
     val onDevices: () -> Unit,
@@ -66,6 +67,7 @@ data class DeviceUi(
     val notifications: Boolean? = null,
     /** Whether Android lets a run record with the screen off; null until looked up. */
     val background: BackgroundStatus? = null,
+    val agingOn: Boolean = true,
     val feedbackOn: Boolean = false,
     /** Reports still to be sent. */
     val feedbackWaiting: Int = 0,
@@ -219,6 +221,15 @@ private fun DeviceBlock(
                 onClick = onRecording,
                 chevron = true,
             ) { if (ok == false) StatusIcon(ok = false) }
+        }
+        item {
+            SwitchRow(
+                stringResource(R.string.you_aging),
+                stringResource(R.string.you_aging_text),
+                R.drawable.ic_hourglass,
+                device.agingOn,
+                actions.onToggleAging,
+            )
         }
         item {
             SwitchRow(

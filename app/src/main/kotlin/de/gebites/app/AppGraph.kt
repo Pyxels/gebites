@@ -37,6 +37,7 @@ import de.gebites.app.sync.OldRunPoints
 import de.gebites.app.sync.Recaps
 import de.gebites.app.sync.SyncEngine
 import de.gebites.app.sync.SyncStore
+import de.gebites.app.ui.AgingReminders
 import de.gebites.app.ui.serverServesTracks
 import de.gebites.app.update.UpdateNotice
 import de.gebites.app.whatsnew.whatsNewOf
@@ -146,6 +147,9 @@ class AppGraph(
     /** Feedback mode: on by default; while on, the trail records and every screen has a Feedback button. */
     val feedbackSettings = FeedbackSettings(context)
     val feedbackTrail = FeedbackTrail(clock)
+
+    /** The "Aging reminders" switch and the land let age. */
+    val agingReminders = AgingReminders(context.getSharedPreferences("aging", Context.MODE_PRIVATE))
 
     /** This app's version for the version check (version.txt, checked by the build). */
     val appVersion: AppVersion? = AppVersion.parse(BuildConfig.VERSION_NAME)

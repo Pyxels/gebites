@@ -235,8 +235,12 @@ class AppActions(
     val onCloseMonthStart: (MonthStartUi) -> Unit,
     /** The aging step on the new month's card: the card goes, the map shows that land. */
     val onShowMonthStartAging: (MonthStartUi) -> Unit,
-    /** The aging pill on the map: the map shows that land. */
-    val onShowAgingSoon: (AgingStep) -> Unit,
+    /** The line about land that ages soon: its card opens. */
+    val onOpenAging: () -> Unit,
+    val onShowAging: (AgingLandUi) -> Unit,
+    val onLetAge: (AgingLandUi, Boolean) -> Unit,
+    val onCloseAging: () -> Unit,
+    val onToggleAgingReminders: () -> Unit,
     val onOpenAppSettings: () -> Unit,
     val onAllowBackground: () -> Unit,
     val onBatterySettings: () -> Unit,
@@ -446,7 +450,11 @@ fun rootActions(
                 onOpenMonthStart = { vm.recap.openMonthStartStandings(it.season) },
                 onCloseMonthStart = { vm.recap.closeMonthStart(it.season) },
                 onShowMonthStartAging = vm.recap::showMonthStartAging,
-                onShowAgingSoon = vm::showAgingSoon,
+                onOpenAging = vm::openAging,
+                onShowAging = vm.aging::show,
+                onLetAge = vm.aging::letAge,
+                onCloseAging = vm.aging::close,
+                onToggleAgingReminders = vm.aging::toggleReminders,
                 onOpenAppSettings = system.onOpenAppSettings,
                 onAllowBackground = system.onAllowBackground,
                 onBatterySettings = system.onBatterySettings,
@@ -468,7 +476,10 @@ fun rootActions(
         garminServer = fetchActions(vm.garminServer, vm, system),
         propose =
             ProposeActions(
-                onLongPress = vm.propose::longPress,
+                onLongPress = { lon, lat ->
+                    vm.aging.close()
+                    vm.propose.longPress(lon, lat)
+                },
                 onOpen = vm.propose::openHere,
                 onMoved = vm.propose::moved,
                 onTargetApplied = vm.propose::targetApplied,
