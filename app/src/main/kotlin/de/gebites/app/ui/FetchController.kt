@@ -76,6 +76,9 @@ class FetchController(
     /** Counts what was asked for: an answer that a later ask or action overtook is dropped. */
     private var asked = 0
 
+    /** Counts the accounts ([forget]): what was under way for the one before changes nothing any more. */
+    private var account = 0
+
     /** Polar's page was opened: the account connected next is what the player came back with. */
     private var awaitingReturn = false
 
@@ -160,9 +163,11 @@ class FetchController(
     fun connect() {
         if (mutableUi.value.connect?.opening != false) return
         mutableUi.update { it.copy(connect = FetchConnectDialog(opening = true)) }
+        val mine = account
         scope.launch {
             try {
                 val page = server.connect()
+                if (mine != account) return@launch
                 // Only ever a web page: nothing else of what an address can open
                 if (page.startsWith("https://")) {
                     awaitingReturn = true
@@ -172,6 +177,7 @@ class FetchController(
                     mutableUi.update { it.copy(connect = FetchConnectDialog(problem = FetchProblem.Other)) }
                 }
             } catch (e: ApiError) {
+                if (mine != account) return@launch
                 val problem = FetchProblem.of(e)
                 if (problem == FetchProblem.Connected || problem == FetchProblem.Off) {
                     // The server's state changed under the dialog
@@ -197,17 +203,20 @@ class FetchController(
     private fun act(call: suspend () -> ServerFetch) {
         if (mutableUi.value.acting) return
         mutableUi.update { it.copy(acting = true, problem = null) }
+        val mine = account
         scope.launch {
             try {
                 val state = call()
+                if (mine != account) return@launch
                 asked++
                 accept(state)
             } catch (e: ApiError) {
+                if (mine != account) return@launch
                 mutableUi.update { it.copy(problem = FetchProblem.of(e)) }
                 // What the server knows now (disconnected elsewhere, a check under way)
                 load()
             } finally {
-                mutableUi.update { it.copy(acting = false) }
+                if (mine == account) mutableUi.update { it.copy(acting = false) }
             }
         }
     }
@@ -237,11 +246,14 @@ class FetchController(
     ) {
         if (mutableUi.value.importing != null) return
         mutableUi.update { it.copy(importing = activityId, importProblem = null) }
+        val mine = account
         scope.launch {
             try {
                 server.import(activityId, again)
+                if (mine != account) return@launch
                 // The row as imported, with the run's distance; its new outcome asks for the sync
                 load()
+                if (mine != account) return@launch
                 hooks.imported()
                 val row =
                     mutableUi.value.state
@@ -249,11 +261,12 @@ class FetchController(
                         ?.firstOrNull { it.id == activityId }
                 hooks.importedByHand(row?.distanceM)
             } catch (e: ApiError) {
+                if (mine != account) return@launch
                 mutableUi.update { it.copy(importProblem = FetchProblem.of(e)) }
                 // The row's outcome may say why now
                 load()
             } finally {
-                mutableUi.update { it.copy(importing = null) }
+                if (mine == account) mutableUi.update { it.copy(importing = null) }
             }
         }
     }
@@ -265,6 +278,7 @@ class FetchController(
 
     /** Another account on this phone (or none): nothing of the one before shows. */
     fun forget() {
+        account++
         asked++
         awaitingReturn = false
         mutableUi.value = FetchUi(source)

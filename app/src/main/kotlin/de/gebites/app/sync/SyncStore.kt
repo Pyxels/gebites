@@ -115,8 +115,8 @@ data class SyncData(
      */
     val followNotifiedSeq: Long? = null,
     /**
-     * Polar exercises the server imported or skipped that this player was told about or saw on screen, as long as the
-     * server lists them; null: no baseline yet, the next look takes those listed as told.
+     * Polar exercises the server imported or skipped that this player was told about or saw on screen (the newest
+     * of them, also once the server lists them no more); null: no baseline yet, the next look takes those listed as told.
      */
     val notifiedPolarIds: Set<String>? = null,
     /** The same for the Garmin activities the server fetched with my key there. */

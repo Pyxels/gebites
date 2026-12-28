@@ -120,7 +120,7 @@ fun ImportScreen(
                 }
             }
             // My Garmin key on the server: what it found, in place of this phone's own checks
-            if (garminServer.connected) {
+            if (garmin.keyOnServer && garminServer.connected) {
                 item(key = "garmin-server") {
                     FetchCard(garminServer, enabled = !state.working, garminServerActions)
                 }

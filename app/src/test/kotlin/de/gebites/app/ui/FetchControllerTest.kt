@@ -14,6 +14,7 @@ import de.gebites.core.api.PolarErrors
 import de.gebites.core.api.PolarStatus
 import de.gebites.core.api.UploadResult
 import de.gebites.core.imports.FetchOutcomes
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
@@ -21,6 +22,8 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.yield
 import java.io.IOException
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -60,17 +63,22 @@ class FetchControllerTest {
         val imports = ArrayList<Pair<String, Boolean>>()
         var onImport: () -> Unit = {}
 
+        /** Holds the answers of actions back until it completes. */
+        var hold: CompletableDeferred<Unit>? = null
+
         override suspend fun state(): ServerFetch {
             fail?.let { throw it }
             return state
         }
 
         override suspend fun connect(): String {
+            hold?.await()
             actFail?.let { throw it }
             return page
         }
 
         override suspend fun check(): ServerFetch {
+            hold?.await()
             actFail?.let { throw it }
             state = state.copy(checking = true)
             return state
@@ -131,6 +139,25 @@ class FetchControllerTest {
 
     private suspend fun FetchController.until(what: (FetchUi) -> Boolean): FetchUi =
         withTimeout(10_000) { ui.first(what) }
+
+    @Test
+    fun anAnswerForTheAccountBeforeChangesNothing() =
+        withPolar { c, server, calls ->
+            val hold = CompletableDeferred<Unit>()
+            server.hold = hold
+            server.state = connected
+            c.checkNow()
+            c.openConnect()
+            c.connect()
+            yield()
+            c.forget()
+            hold.complete(Unit)
+            repeat(10) { yield() }
+            assertEquals(FetchUi(ImportSource.Polar), c.ui.value)
+            assertTrue(calls.seen.isEmpty())
+            // And nothing of it opens Polar's page
+            assertNull(withTimeoutOrNull(50) { c.pages.first() })
+        }
 
     @Test
     fun anOlderServerOffersNothingAndNoAnswerOffersRetry() =

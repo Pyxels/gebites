@@ -352,6 +352,12 @@ class MainViewModel(
     val garminServer =
         FetchController(ImportSource.Garmin, scope, SyncGarmin(sync), clock, FetchedHooks(ImportSource.Garmin))
 
+    /** A tap on an activity the server imported: my run when this phone has it too, else the one on the server. */
+    fun openFetchedRun(id: String) {
+        imports.closeImport()
+        nav.openRun(if (runStore.runs.value.any { it.id == id }) RunTarget.Mine(id) else RunTarget.Other(id))
+    }
+
     private inner class FetchedHooks(
         private val source: ImportSource,
     ) : FetchHooks {
@@ -386,7 +392,7 @@ class MainViewModel(
                         fetchRows(
                             ui.state,
                             now,
-                            known = { id -> knownOnServer(id, log, data) },
+                            known = { id -> mine.any { it.id == id } || knownOnServer(id, log, data) },
                             startOf = { id -> myRunStart(id, mine, data) },
                         )
                     },
@@ -757,12 +763,12 @@ class MainViewModel(
 
     /** The activities in [state] showed on screen: the background job tells of none of them. */
     private fun fetchSeen(state: ServerFetch) {
-        val told = fetchTold(state)
-        if (told == syncData.value.toldOf(state.source)) return
+        val before = syncData.value.toldOf(state.source)
+        if (fetchTold(state, before) == before) return
         val ask = marks.ask()
         scope.launch(Dispatchers.IO) {
             try {
-                marks.write(ask) { it.withTold(state.source, told) }
+                marks.write(ask) { it.withTold(state.source, fetchTold(state, it.toldOf(state.source))) }
             } catch (_: IOException) {
                 // Then a notification tells it again; nothing worse
             }

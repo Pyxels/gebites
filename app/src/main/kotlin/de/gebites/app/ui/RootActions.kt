@@ -535,10 +535,6 @@ private fun fetchActions(
     onAgain = fetch::requestAgain,
     onConfirmAgain = fetch::confirmAgain,
     onCancelAgain = fetch::cancelAgain,
-    // The run is on the server only: the detail of a land story's run
-    onOpenRun = {
-        vm.imports.closeImport()
-        vm.nav.openRun(RunTarget.Other(it))
-    },
+    onOpenRun = vm::openFetchedRun,
     onOpenUrl = system.onOpenUrl,
 )

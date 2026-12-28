@@ -201,10 +201,17 @@ class SyncJobService : JobService() {
         val now = graph.clock()
         val data = graph.syncStore.state.value
         val claims = graph.claimLog.state.value
+        val mine = graph.runStore.runs.value
         val notices =
-            fetchNotices(fetched, claims, data, me.playerId, now) { id ->
-                myRunStart(id, graph.runStore.runs.value, data)
-            }
+            fetchNotices(
+                fetched,
+                claims,
+                data,
+                me.playerId,
+                now,
+                onPhone = { id -> mine.any { it.id == id } },
+                startOf = { id -> myRunStart(id, mine, data) },
+            )
         val imported =
             if (graph.foreground || notices.imported.isEmpty()) {
                 emptyList()

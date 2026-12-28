@@ -57,7 +57,8 @@ class FetchNoticeTest {
         state: ServerFetch,
         data: SyncData,
         claims: ClaimState = none,
-    ) = fetchNotices(state, claims, data, "p1", now) { if (it == "mine") 7L else null }
+        onPhone: Set<String> = emptySet(),
+    ) = fetchNotices(state, claims, data, "p1", now, { it in onPhone }) { if (it == "mine") 7L else null }
 
     private val nothingTold = SyncData(players = listOf(PlayerDto("p2", "Bob", 1)), notifiedPolarIds = emptySet())
 
@@ -75,6 +76,29 @@ class FetchNoticeTest {
         assertTrue(again.imported.isEmpty() && again.skipped.isEmpty())
         // Not connected yet: the first run after connecting is news
         assertEquals(emptySet(), notices(ServerFetch(ImportSource.Polar, offered = true), SyncData()).toldAfter)
+    }
+
+    @Test
+    fun whatWasToldStaysToldWhenTheAccessGoesAndComesBack() {
+        val state = polar(exercise("a", FetchOutcomes.IMPORTED, "r1"))
+        val told = notices(state, nothingTold).toldAfter
+        val gone = notices(ServerFetch(ImportSource.Polar, offered = true), SyncData(notifiedPolarIds = told)).toldAfter
+        // Connected again, before the first check: nothing listed yet
+        val back = notices(polar(), SyncData(notifiedPolarIds = gone)).toldAfter
+        assertEquals(emptyList(), notices(state, SyncData(notifiedPolarIds = back)).imported)
+        // The oldest go first, what is listed never
+        val many = (1..300).mapTo(LinkedHashSet()) { "old$it" }
+        val kept = notices(state, SyncData(notifiedPolarIds = many)).toldAfter
+        assertEquals(200, kept.size)
+        assertTrue("a" in kept && "old300" in kept && "old1" !in kept)
+    }
+
+    @Test
+    fun aRunThisPhoneImportedItselfIsNoNews() {
+        val state = polar(exercise("a", FetchOutcomes.IMPORTED, "r1"), exercise("b", FetchOutcomes.IMPORTED, "r2"))
+        val told = notices(state, nothingTold, onPhone = setOf("r1"))
+        assertEquals(listOf("r2"), told.imported.map { it.runId })
+        assertEquals(setOf("a", "b"), told.toldAfter)
     }
 
     @Test

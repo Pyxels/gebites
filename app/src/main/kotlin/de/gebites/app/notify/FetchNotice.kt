@@ -42,11 +42,21 @@ fun SyncData.withTold(
 private fun tellable(state: ServerFetch): List<FetchedActivity> =
     state.activities.filter { it.outcome == FetchOutcomes.IMPORTED || it.outcome in FetchOutcomes.SKIPPED }
 
+/** Ids kept as told beyond those listed now; far more than the server lists of its last 8 days. */
+private const val MAX_TOLD = 200
+
 /**
- * The activities that count as told once [state] was seen on screen, or without a baseline yet. Only those still
- * listed, so the set stays small.
+ * The activities that count as told once [state] was seen on screen, or without a baseline yet. Those told [before]
+ * stay: a server whose key or access went and came back lists them again, as new. The newest [MAX_TOLD] are kept.
  */
-fun fetchTold(state: ServerFetch): Set<String> = tellable(state).mapTo(HashSet()) { it.id }
+fun fetchTold(
+    state: ServerFetch,
+    before: Set<String>?,
+): Set<String> {
+    val listed = tellable(state).mapTo(LinkedHashSet()) { it.id }
+    val gone = before.orEmpty().filter { it !in listed }
+    return gone.takeLast((MAX_TOLD - listed.size).coerceAtLeast(0)).toSet() + listed
+}
 
 /** [state] lists an import this player was not told about: its run may be one the claim log cannot tell of. */
 fun hasNewImports(
@@ -61,7 +71,8 @@ fun hasNewImports(
  * What to tell [meId] at [nowMs] about the activities in [state], as the server's push does: each once ([toldOf]),
  * nothing from before the first look. [claims] and [data] are those of a sync made after [state] was asked for, so an
  * imported run without a claim closed no loop. A run whose claim the map showed when the app was last left
- * ([SyncData.visit]) is told already. [startOf] is when a run of mine started, if known.
+ * ([SyncData.visit]) is told already, and so is one [onPhone]: this phone imported it itself, before my key moved to
+ * the server. [startOf] is when a run of mine started, if known.
  */
 fun fetchNotices(
     state: ServerFetch,
@@ -69,15 +80,17 @@ fun fetchNotices(
     data: SyncData,
     meId: String,
     nowMs: Long,
+    onPhone: (String) -> Boolean,
     startOf: (String) -> Long?,
 ): FetchNotices {
-    val after = fetchTold(state)
-    val told = data.toldOf(state.source) ?: return FetchNotices(toldAfter = after)
+    val before = data.toldOf(state.source)
+    val after = fetchTold(state, before)
+    val told = before ?: return FetchNotices(toldAfter = after)
     val fresh = tellable(state).filter { it.id !in told }
     return FetchNotices(
         imported =
             fresh
-                .filter { it.outcome == FetchOutcomes.IMPORTED }
+                .filter { it.outcome == FetchOutcomes.IMPORTED && it.runId?.let(onPhone) != true }
                 .mapNotNull { importNotice(it, state.source, claims, data, meId, nowMs) },
         skipped =
             fresh.filter { it.outcome in FetchOutcomes.SKIPPED }.mapNotNull { a ->
