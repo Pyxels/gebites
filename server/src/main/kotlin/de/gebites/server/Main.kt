@@ -38,7 +38,7 @@ fun main(args: Array<String>) {
     }
     val service =
         try {
-            GameService(Store.open(config.db), config.inviteCode)
+            GameService(Store.open(config.db), config.inviteCode, snapshotFile = File(config.db + ".world"))
         } catch (e: UnreadableDataException) {
             log.error(
                 "Cannot start: {}. Fix or remove that row in {} (stop the server, copy the database first), or " +

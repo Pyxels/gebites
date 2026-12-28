@@ -34,16 +34,14 @@ class LandmarkPhotoTest {
     /** 2026-12-06 12:00 UTC */
     private var now = 1_796_558_400_000L
     private val open = ArrayList<GameService>()
-    private var diverged: Throwable? = null
     private val proj = LocalProjection(52.5, 13.4)
 
     private fun service(): GameService =
-        GameService(Store.open(tmp.root.resolve("g.db").path), "code", { now }, { diverged = it }).also { open += it }
+        GameService(Store.open(tmp.root.resolve("g.db").path), "code", { now }).also { open += it }
 
     @After
     fun close() {
         open.forEach { it.close() }
-        assertNull(diverged)
     }
 
     private fun GameService.player(

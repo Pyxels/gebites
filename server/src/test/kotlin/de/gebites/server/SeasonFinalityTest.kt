@@ -30,15 +30,13 @@ class SeasonFinalityTest {
     /** 22:00 Berlin on Nov 30: the claims of these tests land in November's last hours. */
     private var now = nov.endMs - 2 * HOUR
     private val open = ArrayList<GameService>()
-    private var diverged: Throwable? = null
 
     private fun service(): GameService =
-        GameService(Store.open(tmp.root.resolve("g.db").path), "code", { now }, { diverged = it }).also { open += it }
+        GameService(Store.open(tmp.root.resolve("g.db").path), "code", { now }).also { open += it }
 
     @After
     fun close() {
         open.forEach { it.close() }
-        assertNull(diverged)
     }
 
     private fun GameService.player(

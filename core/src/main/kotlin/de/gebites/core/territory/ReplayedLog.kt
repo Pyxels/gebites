@@ -18,7 +18,7 @@ import java.util.IdentityHashMap
  * land no later claim changed, but large land that changes often is there many times over, so the oldest copies go when
  * all of them hold more than [MAX_COORDS] coordinates.
  *
- * Not thread-safe. [replayed] leaves the world of this log as it is, so a change that is not stored after all is dropped with the
+ * A log and its worlds stay as they are once made: every change gives another log. [replayed] leaves the world of this log as it is, so a change that is not stored after all is dropped with the
  * log it gave.
  */
 class ReplayedLog private constructor(
@@ -35,12 +35,55 @@ class ReplayedLog private constructor(
         val world: World,
     )
 
-    /** Applies the next claim, see [World.apply]. After a failure this log is of no use. */
-    fun apply(c: ClaimDto): ClaimEffect? {
-        val effect = world.apply(c)
-        taken += c
-        keep(taken.size)
-        return effect
+    /**
+     * This log with the next claim applied, and what it did ([World.apply]). Worked out on a copy: a claim that cannot
+     * be applied throws and leaves this log as it is.
+     */
+    fun with(c: ClaimDto): Pair<ReplayedLog, ClaimEffect?> {
+        val next = world.copy()
+        val effect = next.apply(c)
+        val log = ReplayedLog(next, ArrayList(taken), ArrayList(copies), appliedClaims, maxCoords)
+        log.taken += c
+        log.copies += Copy(log.taken.size, next)
+        log.thin()
+        return log to effect
+    }
+
+    /**
+     * This log with [landmark] approved after its last claim, the same as replaying it with the landmark, but without
+     * replaying the land. [trace] must have gone through [world]'s history. Null when a claim or another approval is
+     * later than it: only a replay gives that.
+     */
+    fun approved(
+        landmark: LandmarkPoint,
+        trace: LandmarkTrace,
+    ): ReplayedLog? {
+        require(trace.covers(world.history())) { "a trace of other claims" }
+        val next = world.withApproved(landmark, trace) ?: return null
+        val nextCopies = ArrayList<Copy>()
+        for (copy in copies) {
+            val with = if (copy.world === world) next else copy.world.withApproved(landmark, trace) ?: return null
+            nextCopies += Copy(copy.size, with)
+        }
+        return ReplayedLog(next, ArrayList(taken), nextCopies, 0, maxCoords)
+    }
+
+    /** The oldest copy, for [snapshot]; null without one. The same object until another is the oldest. */
+    val oldest: World? get() = copies.firstOrNull()?.world
+
+    /**
+     * The [oldest] copy to write down, as a function that makes the bytes ([restored] takes them): it may run on
+     * another thread later, as nothing changes a copy. From there a start applies the claims after it, which makes the
+     * copies of recent claims again. Null without a copy. [links] and [landmarks] are those of this log.
+     */
+    fun snapshot(
+        links: List<LinkEventDto>,
+        landmarks: List<LandmarkPoint>,
+    ): (() -> ByteArray)? {
+        val copy = copies.firstOrNull() ?: return null
+        val inputs =
+            ReplayInputs(ArrayList(taken.subList(0, copy.size)), ArrayList(links), SERVER_CHECKPOINTS, landmarks)
+        return { WorldSnapshot.encode(copy.world, inputs, BUILD) }
     }
 
     /**
@@ -88,11 +131,6 @@ class ReplayedLog private constructor(
         thin()
     }
 
-    private fun keep(size: Int) {
-        copies += Copy(size, world.copy())
-        thin()
-    }
-
     /** Drops the copies that no longer stay, and the oldest while all hold too much land; the newest ([NEWEST] and one) stay. */
     private fun thin() {
         copies.removeAll { !staysAt(it.size, taken.size) }
@@ -137,6 +175,37 @@ class ReplayedLog private constructor(
                 age <= SPAN -> size % 32 == 0
                 else -> false
             }
+        }
+
+        /** Snapshots are bound to [WorldSnapshot.REPLAY], not to a release, so they outlive updates. */
+        private const val BUILD = "server"
+
+        /**
+         * The log of [claims] (in seq order) from the [bytes] of a [snapshot] and the claims after it; null, with
+         * [onMiss] told why, when they are not of these claims, [links] and [landmarks]: then replay from the start.
+         */
+        fun restored(
+            bytes: ByteArray,
+            claims: List<ClaimDto>,
+            links: List<LinkEventDto>,
+            landmarks: List<LandmarkPoint>,
+            onMiss: (WorldSnapshot.MissReason) -> Unit = {},
+        ): ReplayedLog? {
+            val inputs = ReplayInputs(claims, links, SERVER_CHECKPOINTS, landmarks)
+            val hit =
+                when (val r = WorldSnapshot.restore(bytes, inputs, BUILD)) {
+                    is WorldSnapshot.Hit -> {
+                        r
+                    }
+
+                    is WorldSnapshot.Miss -> {
+                        onMiss(r.reason)
+                        return null
+                    }
+                }
+            val copies = arrayListOf(Copy(hit.covered, hit.world))
+            val taken = ArrayList(claims.subList(0, hit.covered))
+            return ReplayedLog(hit.world.copy(), taken, copies, hit.tail.size, MAX_COORDS).also { it.take(claims) }
         }
 
         /** [claims] (in seq order) replayed from the start, with history by the [checkpoints] policy. */

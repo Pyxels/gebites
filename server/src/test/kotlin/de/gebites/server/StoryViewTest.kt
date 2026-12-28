@@ -573,7 +573,7 @@ class StoryViewTest {
         val cleo = player("Cleo", 2)
         val (a, b) = aTake(ann, bob)
         service.claimState()
-        // A landmark in Bob's part, approved after the last claim: an approval replays the whole log
+        // A landmark in Bob's part, approved after the last claim: no claim is replayed
         now += MINUTE
         val id = UUID.randomUUID().toString()
         val (lon, lat) = at(175.0, 100.0)
@@ -581,7 +581,7 @@ class StoryViewTest {
         service.voteLandmark(ann, id, true)
         service.voteLandmark(bob, id, true)
         val approved = service.claimState()
-        assertEquals(2, service.claimsReplayed)
+        assertEquals(0, service.claimsReplayed)
         assertEquals(
             listOf(bob.id),
             approved.landmarkHolders

@@ -65,6 +65,7 @@ import de.gebites.core.api.RegisterRequest
 import de.gebites.core.api.RegisterResponse
 import de.gebites.core.api.RunDetailDto
 import de.gebites.core.api.RunPlaybackDto
+import de.gebites.core.api.RunRefusals
 import de.gebites.core.api.RunTrackDto
 import de.gebites.core.api.RunUpload
 import de.gebites.core.api.ScoresDto
@@ -142,6 +143,7 @@ import de.gebites.core.story.visitChange
 import de.gebites.core.territory.AGED_BACK_MS
 import de.gebites.core.territory.ClaimEffect
 import de.gebites.core.territory.LandmarkHolder
+import de.gebites.core.territory.LandmarkTrace
 import de.gebites.core.territory.MAX_STAMPS
 import de.gebites.core.territory.OwnerSet
 import de.gebites.core.territory.ReplayedLog
@@ -152,20 +154,29 @@ import de.gebites.core.territory.agedSinceOf
 import de.gebites.core.territory.freshBefore
 import de.gebites.core.territory.freshLandOf
 import de.gebites.core.validSegmentStarts
+import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.builtins.serializer
+import org.locationtech.jts.geom.Envelope
+import org.slf4j.LoggerFactory
+import java.io.File
+import java.io.FileOutputStream
 import java.io.IOException
 import java.net.InetAddress
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
+import java.nio.file.attribute.PosixFilePermissions
 import java.security.MessageDigest
 import java.security.SecureRandom
 import java.sql.SQLException
 import java.util.Base64
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
+import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.withLock
-import kotlinx.serialization.builtins.ListSerializer
-import kotlinx.serialization.builtins.serializer
-import org.locationtech.jts.geom.Envelope
-import org.slf4j.LoggerFactory
 
 /** A call after [GameService.close]: the server is stopping. */
 class ClosedException : IllegalStateException("The game is closed")
@@ -200,9 +211,6 @@ private val pointsSerializer = ListSerializer(TrackPoint.serializer())
 private val coordsSerializer =
     ListSerializer(ListSerializer(ListSerializer(ListSerializer(Double.serializer()))))
 
-/** Exit status when memory can no longer follow the database; systemd restarts the server, which replays. */
-const val EXIT_DIVERGED = 70
-
 /**
  * The truth of the shared world, in memory: players, the claim log, the link events and the [World] replayed from
  * them at start (and again after each link event). The database is written first, then memory. Every method holds one
@@ -211,15 +219,18 @@ const val EXIT_DIVERGED = 70
  * Joint runs: an upload's claim is matched under the lock against other players' claims of the last
  * [JointMatcher.CLAIM_WINDOW_MS] (see [findJoint]), so two partners uploading at once always see each other.
  *
- * When applying a claim fails after it was committed, memory and database would diverge: [onDiverged] is called
- * (in production it halts the process, so the restart replays the database; tests inject their own). A link event is
- * replayed before it is committed instead ([appendLink]), so one that cannot be applied is never stored.
+ * A claim, a link event and an approval are worked out before they are committed, on another world than the one in
+ * use, so what cannot be applied is never stored: memory and database stay the same, and a restart replays all of it.
  *
  * Closing a run by hand (rule 21, [closeRun]) adds a second claim to a run, marked [ClaimDto.closing]: [claimByRun]
  * holds the runs' own claims, [closeByRun] their closing claims.
  *
- * Landmarks: players propose them and vote on the proposals ([proposeLandmark], [voteLandmark]); an approval replays
- * the world with the approved landmarks before it is committed, as a link event does, since it changes the scores.
+ * Landmarks: players propose them and vote on the proposals ([proposeLandmark], [voteLandmark]); an approval
+ * changes the scores, but no land. Who held the landmark is worked out from the proposal on, away from the lock
+ * ([LandmarkTrace]), and [approve] puts it into the world (null: only a replay can).
+ *
+ * With a [snapshotFile] the world as it was some claims ago is kept there ([ReplayedLog.snapshot]), so a start only
+ * replays the claims since. It can go any time: without it, or when it is of another log, all of it is replayed.
  *
  * [replay] builds the world from claims, link events and approved landmarks, given the log replayed before them if any
  * ([ReplayedLog.replayed], so a link event replays only from the claim it is about; tests inject failures).
@@ -237,9 +248,10 @@ class GameService(
     private val store: Store,
     private val inviteCode: String,
     private val clock: () -> Long = System::currentTimeMillis,
-    private val onDiverged: (Throwable) -> Unit = { Runtime.getRuntime().halt(EXIT_DIVERGED) },
     private val replay: (List<ClaimDto>, List<LinkEventDto>, List<LandmarkPoint>, ReplayedLog?) -> ReplayedLog =
         { c, l, m, before -> before?.replayed(c, l, m) ?: ReplayedLog.of(c, l, m) },
+    private val approve: (ReplayedLog, LandmarkPoint, LandmarkTrace) -> ReplayedLog? = ReplayedLog::approved,
+    private val snapshotFile: File? = null,
 ) : AutoCloseable {
     private val lock = ReentrantLock()
     private val inviteLimits = InviteLimits(clock)
@@ -282,6 +294,19 @@ class GameService(
     /** New landmark pictures each player is sending now (being decoded), by player id; under [lock]. */
     private val uploadsInFlight = HashMap<String, Int>()
     private var replayed: ReplayedLog
+
+    /** Who held the pending landmarks ([LandmarkTrace]), by id; what is missing or old is made up for on approval. */
+    private val traces = ConcurrentHashMap<String, LandmarkTrace>()
+
+    /** One [trace] at a time, so a vote waits for the one under way instead of doing it again. Never under [lock]. */
+    private val tracing = Any()
+    private val tracer = background("landmarks")
+
+    /** Writes [snapshotFile]. */
+    private val saver = background("snapshot")
+
+    /** The world last written to [snapshotFile], or read from it; only on [saver] once the server started. */
+    private var saved: World? = null
 
     /** The world as it is now; under [lock]. */
     private val world: World get() = replayed.world
@@ -383,18 +408,151 @@ class GameService(
         store.loadJoinRequests().forEach { requests[it.id] = it }
         store.loadLandmarks().forEach { landmarks[it.id] = it }
         replayed =
-            try {
+            restored() ?: try {
                 replay(claims, links, scored(), null)
             } catch (e: RuntimeException) {
                 throw UnreadableDataException(replayFailure(e), e)
             }
+        saveSoon()
+        landmarks.keys.forEach(::traceSoon)
         log.info(
-            "Replayed {} claims and {} link events of {} players in {} ms",
+            "Replayed {} of {} claims and {} link events of {} players in {} ms",
+            replayed.appliedClaims,
             claims.size,
             links.size,
             players.size,
             (System.nanoTime() - started) / 1_000_000,
         )
+    }
+
+    /** The log from [snapshotFile] and the claims since; null when there is none or it is of another log. */
+    private fun restored(): ReplayedLog? {
+        val file = snapshotFile?.takeIf { it.isFile } ?: return null
+        return try {
+            ReplayedLog
+                .restored(file.readBytes(), claims, links, scored()) { log.info("{} is not used: {}", file.name, it) }
+                ?.also { saved = it.oldest }
+        } catch (e: IOException) {
+            log.warn("{} cannot be read; replaying all claims", file, e)
+            null
+        } catch (e: RuntimeException) {
+            // The replay from the start says which claim it is
+            log.warn("The claims after {} cannot be applied; replaying all of them", file.name, e)
+            null
+        }
+    }
+
+    /** Writes [snapshotFile] in the background when another world is the one to keep. After every change of the log. */
+    private fun saveSoon() {
+        if (snapshotFile != null) inBackground(saver) { save(snapshotFile) }
+    }
+
+    private fun save(file: File) {
+        val (oldest, encode) =
+            lock.withLock {
+                val oldest = replayed.oldest ?: return
+                if (oldest === saved) return
+                oldest to (replayed.snapshot(links, scored()) ?: return)
+            }
+        val started = System.nanoTime()
+        val bytes = encode()
+        // Whole or not at all, and like the database for the server's user only
+        val next = File(file.path + ".new")
+        try {
+            next.delete()
+            Files.createFile(next.toPath(), PosixFilePermissions.asFileAttribute(OWNER_ONLY))
+            FileOutputStream(next).use {
+                it.write(bytes)
+                it.fd.sync()
+            }
+            Files.move(
+                next.toPath(),
+                file.toPath(),
+                StandardCopyOption.ATOMIC_MOVE,
+                StandardCopyOption.REPLACE_EXISTING,
+            )
+            saved = oldest
+            log.info(
+                "Wrote {}: {} KB in {} ms",
+                file.name,
+                bytes.size / 1024,
+                (System.nanoTime() - started) / 1_000_000,
+            )
+        } catch (e: IOException) {
+            log.warn("{} cannot be written; the next start replays more", file, e)
+        }
+    }
+
+    /** Works out in the background who held landmark [id], if it is pending: the approval then takes no time. */
+    private fun traceSoon(id: String) {
+        if (landmarks[id]?.let { it.stateAt(clock()).state == LandmarkState.PENDING } == true) {
+            inBackground(tracer) { trace(id) }
+        }
+    }
+
+    /** Brings the trace of landmark [id] up to the log as it is now. Not under [lock]. */
+    private fun trace(id: String) {
+        synchronized(tracing) {
+            val (l, history) =
+                lock.withLock {
+                    val now = clock()
+                    traces.keys.removeIf { landmarks[it]?.stateAt(now)?.state != LandmarkState.PENDING }
+                    val l = landmarks[id] ?: return
+                    if (l.stateAt(now).state != LandmarkState.PENDING) return
+                    l to world.history()
+                }
+            traces[id] = LandmarkTrace.of(history, l.lon, l.lat, traces[id])
+        }
+    }
+
+    private fun background(name: String): ExecutorService =
+        Executors.newSingleThreadExecutor { Thread(it, name).apply { isDaemon = true } }
+
+    /** Runs [work] on [executor]; a failure is logged, as nothing waits for it. Ignored once closed. */
+    private fun inBackground(
+        executor: ExecutorService,
+        work: () -> Unit,
+    ) {
+        try {
+            executor.execute {
+                try {
+                    work()
+                } catch (e: RuntimeException) {
+                    log.warn("Background work failed", e)
+                }
+            }
+        } catch (_: RejectedExecutionException) {
+            // Closing
+        }
+    }
+
+    /**
+     * Stores a claim with [insert], which returns its seq (null: the run claims nothing), and applies it as [claim]
+     * makes it of the seq: both or neither. A claim that cannot be worked out is refused as `bad_run`, which the phone
+     * does not send again. Call under the lock; the caller adds the claim to [claims].
+     */
+    private fun <T : Long?> claiming(
+        insert: () -> T,
+        claim: (Long) -> ClaimDto,
+    ): Triple<T, ClaimDto?, ClaimEffect?> {
+        val (seq, dto, next) =
+            store.transaction {
+                val seq = insert()
+                val dto = seq?.let(claim)
+                val next =
+                    try {
+                        dto?.let(replayed::with)
+                    } catch (e: RuntimeException) {
+                        log.error("The claim of run {} cannot be applied; not stored", dto?.runId, e)
+                        throw ApiException(400, RunRefusals.BAD_RUN, "The land of this run cannot be worked out")
+                    }
+                Triple(seq, dto, next)
+            }
+        if (dto == null || next == null) return Triple(seq, null, null)
+        replayed = next.first
+        claims += dto
+        saveSoon()
+        return Triple(seq, dto, checkNotNull(next.second) { "new claim $seq is retracted" })
     }
 
     /**
@@ -832,36 +990,26 @@ class GameService(
                     source,
                 )
             val claimInsert = coords?.let { ClaimInsert(now, encode(it), joint?.root, joint?.kind) }
-            val seq = store.insertRun(run, claimInsert)
+            val (seq, dto, effect) =
+                claiming({ store.insertRun(run, claimInsert) }) {
+                    ClaimDto(
+                        it,
+                        player.id,
+                        req.id,
+                        now,
+                        checkNotNull(coords),
+                        joint?.root,
+                        joint?.kind,
+                        runEndedAtMs = req.endedAtMs,
+                    )
+                }
             bumpView()
             if (seq != null) tracks[req.id] = track
             val result =
-                if (seq == null || coords == null) {
+                if (dto == null || effect == null) {
                     UploadResult(req.id, loopCount, acceptedAtMs = now)
                 } else {
-                    val dto =
-                        ClaimDto(
-                            seq,
-                            player.id,
-                            req.id,
-                            now,
-                            coords,
-                            joint?.root,
-                            joint?.kind,
-                            runEndedAtMs = req.endedAtMs,
-                        )
-                    val effect =
-                        try {
-                            (replayed.apply(dto) ?: error("new claim $seq is retracted")).also {
-                                claims += dto
-                                claimByRun[dto.runId] = dto
-                            }
-                        } catch (t: Throwable) {
-                            // Committed but not in memory: only a restart (replay) brings the two together again
-                            log.error("Claim {} is stored but could not be applied; stopping", seq, t)
-                            onDiverged(t)
-                            throw t
-                        }
+                    claimByRun[dto.runId] = dto
                     result(req.id, loopCount, dto, effect)
                 }
             log.info(
@@ -1073,19 +1221,13 @@ class GameService(
             checkCloseWindow(ref)
             val geometry = checkNotNull(coords) { "run $runId lost its closing claim" }
             val now = clock()
-            val seq = store.insertClosingClaim(runId, player.id, now, encode(geometry))
-            val dto = ClaimDto(seq, player.id, runId, now, geometry, closing = true, runEndedAtMs = run.endedAtMs)
-            try {
-                checkNotNull(replayed.apply(dto)) { "new closing claim $seq is retracted" }
-                claims += dto
-                closeByRun[runId] = dto
-                bumpView()
-            } catch (t: Throwable) {
-                // Committed but not in memory: only a restart (replay) brings the two together again
-                log.error("Closing claim {} is stored but could not be applied; stopping", seq, t)
-                onDiverged(t)
-                throw t
-            }
+            val (seq, dto) =
+                claiming({ store.insertClosingClaim(runId, player.id, now, encode(geometry)) }) {
+                    ClaimDto(it, player.id, runId, now, geometry, closing = true, runEndedAtMs = run.endedAtMs)
+                }
+            checkNotNull(dto)
+            closeByRun[runId] = dto
+            bumpView()
             val result = closeResult(dto, closing)
             log.info(
                 "{} closed run {} by hand: seq {}, line {} m, {} m²",
@@ -1205,6 +1347,7 @@ class GameService(
             }
         links += events
         replayed = next
+        saveSoon()
         log.info("Replayed {} of {} claims for link events", next.appliedClaims, claims.size)
         forgetPlaybacks()
         bumpView()
@@ -1397,6 +1540,7 @@ class GameService(
             store.insertLandmark(row)
             landmarks[row.id] = row
             bumpView()
+            traceSoon(row.id)
             log.info("{} proposed landmark {} ({})", player.name, row.id, row.icon)
             row.stateAt(now)
         }
@@ -1405,8 +1549,7 @@ class GameService(
     /**
      * [player] votes [yes] or no on the pending landmark [id], replacing an earlier vote of theirs. The vote that makes
      * [Landmarks.YES_VOTES] yes votes approves it as of now (or of the last claim, should the clock have stepped back
-     * before it): the world is replayed with it before the commit, so an
-     * approval that cannot be replayed is not stored. The vote that makes [Landmarks.NO_VOTES] no votes rejects it as
+     * before it): it is put into the world before the commit, so an approval that cannot be is not stored. The vote that makes [Landmarks.NO_VOTES] no votes rejects it as
      * of now; the scores stay as they are. Votes are taken one at a time, so of two that race the later finds the
      * proposal decided: 404 `no_landmark`, 403 `own_proposal`, 409 `not_pending` (approved, expired or rejected).
      */
@@ -1414,8 +1557,10 @@ class GameService(
         player: PlayerRow,
         id: String,
         yes: Boolean,
-    ): LandmarkDto =
-        lock.withLock {
+    ): LandmarkDto {
+        // What the approval needs, before the lock: at once when it was worked out since the proposal
+        if (yes && lock.withLock { decides(player, id) }) trace(id)
+        return lock.withLock {
             val now = clock()
             val l = landmarks[id] ?: throw ApiException(404, LandmarkRefusals.NO_LANDMARK, "No such landmark")
             when (Landmarks.voteRefusal(l, player.id, now)) {
@@ -1437,14 +1582,18 @@ class GameService(
                 store.putLandmarkVote(id, vote, null, next.rejectedAtMs)
                 if (next.rejectedAtMs != null) log.info("Landmark {} rejected by {}'s vote", id, player.name)
             } else {
-                val approved = Landmarks.scored(landmarks.values.map { if (it.id == id) next else it })
-                // As in [appendLinks]
-                story = null
+                val point = LandmarkPoint(id, next.lon, next.lat, approveAt)
+                // Only the claims since the trace above, mostly none
+                val trace = LandmarkTrace.of(world.history(), point.lon, point.lat, traces.remove(id))
                 replayed =
                     store.transaction {
                         store.putLandmarkVote(id, vote, next.approvedAtMs)
                         try {
-                            replay(claims, links, approved, replayed)
+                            approve(replayed, point, trace) ?: run {
+                                // As in [appendLinks]
+                                story = null
+                                replay(claims, links, scored() + point, replayed)
+                            }
                         } catch (e: RuntimeException) {
                             log.error("Landmark {} cannot be approved; not stored", id, e)
                             throw e
@@ -1454,9 +1603,21 @@ class GameService(
                 log.info("Landmark {} approved by {}'s vote", id, player.name)
             }
             landmarks[id] = next
+            if (next.approvedAtMs != null) saveSoon()
             bumpView()
             next.stateAt(now)
         }
+    }
+
+    /** Whether a yes of [player] approves landmark [id] now. Call under the lock. */
+    private fun decides(
+        player: PlayerRow,
+        id: String,
+    ): Boolean {
+        val now = clock()
+        val l = landmarks[id]?.takeIf { Landmarks.voteRefusal(it, player.id, now) == null } ?: return false
+        return Landmarks.withVote(l, player.id, true, now).approvedAtMs != null
+    }
 
     /**
      * [player] changes the photo of their holding of landmark [id] (rules 38 to 41): a new picture ([req] `jpeg`,
@@ -2826,6 +2987,9 @@ class GameService(
 
     /** Closes the store once no call is running. */
     override fun close() {
+        tracer.shutdownNow()
+        saver.shutdown()
+        if (!saver.awaitTermination(SAVE_WAIT_S, TimeUnit.SECONDS)) log.warn("The snapshot is not written in time")
         lock.withLock {
             closed = true
             store.close()
@@ -2985,6 +3149,11 @@ class GameService(
         /** How many history frames' land ([frameLand]) stays in memory, and at most how many characters of it. */
         private const val FRAME_CACHE = 48
         private const val FRAME_CHARS = 24_000_000L
+
+        /** How long closing waits for the snapshot being written; without it the next start replays more. */
+        private const val SAVE_WAIT_S = 5L
+
+        private val OWNER_ONLY = PosixFilePermissions.fromString("rw-------")
 
         /** How many runs' [RunFacts] stay in memory. */
         private const val RUN_FACTS_CACHE = 512

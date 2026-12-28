@@ -321,7 +321,7 @@ class World private constructor(
         landRecords[c.seq] = before
         val effect = withLandBefore(applied, before)
         mutableEffects[c.seq] = effect
-        if (approvals.isNotEmpty()) updateHolders(c, whole, landBefore, joint?.owners)
+        if (approvals.isNotEmpty()) updateHolders(territory, c, whole, landBefore, joint?.owners)
         mutableTimeline +=
             TimelineEntry(
                 c.acceptedAtMs,
@@ -435,9 +435,10 @@ class World private constructor(
      * [landBefore]; [shared] the owners of its shared land when it is joint) may have changed: those whose box meets
      * the claim (land changes hands only there), and those held or tied for by an owner set whose land the claim
      * rewrote (a gain elsewhere turns a tie, and snap rounding may move a border far from the claim by a
-     * centimetre).
+     * centimetre). [territory] is this world's, or the one a [LandmarkTrace] goes through.
      */
     private fun updateHolders(
+        territory: Territory,
         c: ClaimDto,
         g: MultiPolygon,
         landBefore: Map<OwnerSet, MultiPolygon>,
@@ -453,7 +454,7 @@ class World private constructor(
             val near = box.intersects(envelope) && claim.value.intersects(landmarkBoxes[k])
             val touched = holders[k]?.let { it in changed } == true || tied[k]?.any { it in changed } == true
             if (!near && !touched) continue
-            val owners = holderAfter(k, OwnerSet.solo(c.playerId), shared, g.takeIf { near })
+            val owners = holderAfter(territory, k, OwnerSet.solo(c.playerId), shared, g.takeIf { near })
             val before = if (owners == null) holders.remove(k) else holders.put(k, owners)
             // The same holder staying keeps it since the first time
             if (before == owners) continue
@@ -474,6 +475,7 @@ class World private constructor(
      * owners of the nearest land.
      */
     private fun holderAfter(
+        territory: Territory,
         k: Int,
         runner: OwnerSet,
         shared: OwnerSet?,
@@ -483,7 +485,7 @@ class World private constructor(
         if (g != null && point.distanceMm(g) != null) {
             passed += k
             tied.remove(k)
-            return takers(k, runner, shared, g)
+            return takers(territory, k, runner, shared, g)
         }
         if (k in passed) {
             val holder = holders[k]
@@ -502,6 +504,7 @@ class World private constructor(
      * Only the claim's land counts, not what they held there before.
      */
     private fun takers(
+        territory: Territory,
         k: Int,
         runner: OwnerSet,
         shared: OwnerSet?,
@@ -550,19 +553,8 @@ class World private constructor(
         return k.history(HashMap(rootOfMember), holdings)
     }
 
-    /**
-     * Whether this world was made with these arguments: link events settled to [overrides], [joinedAtMs] and
-     * [retracted], the [checkpoints] policy and the [landmarks] in [approvalOrder].
-     */
-    internal fun isMadeWith(
-        overrides: Map<Long, Long?>,
-        joinedAtMs: Map<Long, Long>,
-        retracted: Set<Long>,
-        checkpoints: CheckpointPolicy?,
-        landmarks: List<LandmarkPoint>,
-    ): Boolean =
-        overrides == this.overrides && joinedAtMs == this.joinedAtMs && retracted == this.retracted &&
-            checkpoints == policy && landmarks == approvals
+    /** Whether this world keeps history by [checkpoints]. */
+    internal fun hasPolicy(checkpoints: CheckpointPolicy?): Boolean = checkpoints == policy
 
     /**
      * Whether going on from this world with link events settled to [overrides], [joinedAtMs] and [retracted] and with
@@ -591,6 +583,46 @@ class World private constructor(
         joinedAtMs: Map<Long, Long>,
         retracted: Set<Long>,
     ): World = World(overrides, joinedAtMs, retracted, policy, approvals, territory.snapshot()).also { it.take(this) }
+
+    /**
+     * This world with [landmark] approved too, the same as replaying with it from the start, given its [trace] through
+     * (at least) the claims of this world. Null when the approval is not the last thing that happened: then the
+     * timeline changes, and only a replay gives it.
+     */
+    internal fun withApproved(
+        landmark: LandmarkPoint,
+        trace: LandmarkTrace,
+    ): World? {
+        val order = approvalOrder(approvals + landmark)
+        if (order.last() != landmark || order.count { it.id == landmark.id } > 1) return null
+        if (refs.values.any { it.acceptedAtMs > landmark.approvedAtMs }) return null
+        val next = World(overrides, joinedAtMs, retracted, policy, order, territory.snapshot())
+        next.take(this)
+        trace.stateAfter(lastSeq)?.let { next.put(approvals.size, it) }
+        return next
+    }
+
+    /** What this world keeps of landmark [k]. */
+    private fun stateOf(k: Int) =
+        LandmarkTrace.State(
+            lastSeq,
+            holders[k],
+            heldFrom[k],
+            tied[k],
+            k in passed,
+            holdingLog?.get(k)?.toList().orEmpty(),
+        )
+
+    private fun put(
+        k: Int,
+        state: LandmarkTrace.State,
+    ) {
+        state.holder?.let { holders[k] = it }
+        state.heldFromMs?.let { heldFrom[k] = it }
+        state.tied?.let { tied[k] = it }
+        if (state.passed) passed += k
+        if (state.holdings.isNotEmpty()) holdingLog?.put(k, ArrayList(state.holdings))
+    }
 
     /** Takes over what replaying built in [from], all but its territory; the geometries are shared, nothing changes them. */
     private fun take(from: World) {
@@ -888,6 +920,44 @@ class World private constructor(
         input.number().also { input.expect(it < approvals.size) { "landmark $it of ${approvals.size}" } }
 
     companion object {
+        /**
+         * Who held the point ([lon], [lat]) after each claim of [history] from number [from] on, going on from
+         * [start]: a state wherever it changed, for [LandmarkTrace]. The land is replayed only from the first claim
+         * near the point.
+         */
+        internal fun landmarkStates(
+            history: WorldHistory,
+            lon: Double,
+            lat: Double,
+            from: Int,
+            start: LandmarkTrace.State?,
+        ): List<LandmarkTrace.State> {
+            val watcher = World(checkpoints = CheckpointPolicy(), landmarks = listOf(LandmarkPoint("", lon, lat, 0)))
+            start?.let { watcher.put(0, it) }
+            val box = watcher.landmarkPoints[0].envelope
+            val cursor = history.cursor()
+            val out = ArrayList<LandmarkTrace.State>()
+            var last = start
+            for (i in from until history.size) {
+                // Nobody holds it: only a claim near it changes that
+                val idle = watcher.holders.isEmpty() && watcher.tied.isEmpty() && watcher.passed.isEmpty()
+                if (idle && !history.envelopeOf(i).intersects(box)) continue
+                cursor.seek(i)
+                while (cursor.step()) Unit
+                val before = TreeMap(cursor.byOwner)
+                val land = cursor.applyNext()
+                val c = history.claimOf(i)
+                val whole = withMoved(GeoCodec.fromCoords(c.coordinates), land.lastMoved)
+                watcher.updateHolders(land, c, whole, before, history.jointOf(i)?.owners)
+                watcher.lastSeq = c.seq
+                val state = watcher.stateOf(0)
+                if (last?.sameAs(state) == true) continue
+                out += state
+                last = state
+            }
+            return out
+        }
+
         /**
          * What claim [c], taken as a run alone, would do on top of [territory] (which stays as it is): the effect
          * [apply] would give as the next claim of the world that land is of, for the cost of that one claim.

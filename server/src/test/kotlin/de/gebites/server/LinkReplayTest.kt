@@ -22,7 +22,6 @@ class LinkReplayTest {
     /** 2026-12-06 12:00 UTC */
     private var now = 1_796_558_400_000L
     private val open = ArrayList<GameService>()
-    private var diverged: Throwable? = null
     private var failReplay = false
 
     /** A replay with this claim fails. */
@@ -31,14 +30,13 @@ class LinkReplayTest {
     private val path get() = tmp.root.resolve("g.db").path
 
     private fun service(): GameService =
-        GameService(Store.open(path), "code", { now }, { diverged = it }, { c, l, m, before ->
+        GameService(Store.open(path), "code", { now }, { c, l, m, before ->
             if (failReplay || c.any { it.seq == badSeq }) error("replay refused") else replayOf(c, l, m, before)
         }).also { open += it }
 
     @After
     fun close() {
         open.forEach { it.close() }
-        assertNull(diverged)
     }
 
     private fun restart(s: GameService): GameService {

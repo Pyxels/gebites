@@ -86,6 +86,15 @@ class WorldHistory internal constructor(
     /** The seq of the claim applied as number [index] (from 0). */
     fun seqAt(index: Int): Long = applied[index].seq
 
+    /** The claim applied as number [index], with its joint target, its group's root and the box of its land. */
+    internal fun claimOf(index: Int): ClaimDto = applied[index]
+
+    internal fun jointOf(index: Int): JointTarget? = jointTargets[applied[index].seq]
+
+    internal fun rootOf(index: Int): Long? = roots[applied[index].seq]
+
+    internal fun envelopeOf(index: Int): Envelope = envelopes[index]
+
     /** The number (from 0) the claim [seq] was applied as, so [territoryAt] it is the land just before it; -1 if not applied. */
     fun indexOf(seq: Long): Int = applied.binarySearch { it.seq.compareTo(seq) }.coerceAtLeast(-1)
 
@@ -310,6 +319,13 @@ class TerritoryCursor internal constructor(
         history.applyTo(territory, index)
         index++
         return true
+    }
+
+    /** Applies claim number [index] and returns the territory itself after it, for reading before the next move. */
+    internal fun applyNext(): Territory {
+        history.applyTo(territory, index)
+        index++
+        return territory
     }
 
     /** The land by owner set at [index]; for reading before the next [seek] or [step]. */

@@ -7,6 +7,7 @@ import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 
 /** A log replayed from a copy before the change is the log replayed from the start, to the last bit. */
@@ -33,7 +34,7 @@ class ReplayedLogTest {
                 val what = "seed $seed, step $step"
                 // A few claims come in
                 for (c in log.claims.drop(claims.size).take(random.nextInt(4))) {
-                    held.apply(c)
+                    held = held.with(c).first
                     claims = claims + c
                 }
                 assertContentEquals(
@@ -88,9 +89,9 @@ class ReplayedLogTest {
     @Test
     fun copiesThinOutWithAgeAndGoWhenTheyHoldTooMuchLand() {
         val log = RandomLogs.log(4, count = 150, landmarks = 0)
-        val held = ReplayedLog.of(emptyList(), log.links, log.landmarks)
+        var held = ReplayedLog.of(emptyList(), log.links, log.landmarks)
         for ((i, c) in log.claims.withIndex()) {
-            held.apply(c)
+            held = held.with(c).first
             val sizes = held.copySizes
             assertEquals((maxOf(i - 3, 1)..i + 1).toList(), sizes.takeLast(minOf(5, i + 1)))
             assertTrue(sizes.size <= 14, "$sizes")
@@ -102,5 +103,97 @@ class ReplayedLogTest {
         val few = ReplayedLog.of(log.claims, log.links, log.landmarks, maxCoords = 1)
         assertEquals(listOf(146, 147, 148, 149, 150), few.copySizes)
         assertEquals(few.copySizes, few.replayed(log.claims, log.links, log.landmarks).copySizes)
+    }
+
+    @Test
+    fun aLandmarkApprovedWithItsTraceIsTheFullReplay() {
+        var attached = 0
+        for (seed in 1L..12L) {
+            val log = RandomLogs.log(seed, count = 45)
+            val random = Random(seed)
+            val last = log.claims.maxOf { it.acceptedAtMs }
+            // Approved one after the other, after the log's claims so far
+            val points = log.landmarks.mapIndexed { i, l -> l.copy(approvedAtMs = last + i / 2) }
+            var claims = log.claims.take(30)
+            var links = log.links.filter { e -> claims.any { it.seq == e.claimSeq } }
+            var held = ReplayedLog.of(claims, links, emptyList())
+            val traces = points.map { LandmarkTrace.of(held.world.history(), it.lon, it.lat) }
+            // Claims and a link event since the traces were made
+            for (c in log.claims.drop(30).take(random.nextInt(8))) {
+                held = held.with(c).first
+                claims = claims + c
+            }
+            val c = claims[claims.size - 1 - random.nextInt(12)]
+            val kind = if (seed % 2 == 0L) LinkEvents.VOID else LinkEvents.RETRACT
+            links = links + LinkEventDto(10_000, kind, c.seq, null, c.playerId, last)
+            held = held.replayed(claims, links, emptyList())
+            for (n in 1..points.size) {
+                val what = "seed $seed, $n landmarks"
+                val p = points[n - 1]
+                val before = held
+                val trace = LandmarkTrace.of(held.world.history(), p.lon, p.lat, traces[n - 1])
+                val approved = held.approved(p, trace)
+                held = approved ?: held.replayed(claims, links, points.take(n))
+                val inputs = ReplayInputs(claims, links, policy, points.take(n))
+                val full = WorldSnapshot.encode(inputs.replay(), inputs, "t")
+                assertContentEquals(full, WorldSnapshot.encode(held.world, inputs, "t"), what)
+                if (approved == null) continue
+                attached++
+                assertEquals(before.copySizes, held.copySizes, what)
+            }
+            // The copies have the landmarks too: a change of a recent claim still replays only from there
+            val event = LinkEventDto(10_001, LinkEvents.RETRACT, claims[claims.size - 2].seq, null, "x", last)
+            val next = held.replayed(claims, links + event, points)
+            assertEquals(2, next.appliedClaims)
+            val inputs = ReplayInputs(claims, links + event, policy, points)
+            val full = WorldSnapshot.encode(inputs.replay(), inputs, "t")
+            assertContentEquals(full, WorldSnapshot.encode(next.world, inputs, "t"), "seed $seed")
+        }
+        assertTrue(attached >= 48, "$attached of 72 without a replay")
+    }
+
+    @Test
+    fun anApprovalBeforeAClaimNeedsAReplay() {
+        val log = RandomLogs.log(5, count = 20, landmarks = 1)
+        val held = ReplayedLog.of(log.claims, log.links, emptyList())
+        val p = log.landmarks.single().copy(approvedAtMs = log.claims.minOf { it.acceptedAtMs })
+        assertEquals(null, held.approved(p, LandmarkTrace.of(held.world.history(), p.lon, p.lat)))
+    }
+
+    @Test
+    fun aLogFromItsSnapshotIsTheFullReplayWithTheCopiesOfRecentClaims() {
+        for (seed in 1L..4L) {
+            val log = RandomLogs.log(seed, count = 60)
+            val first = log.claims.take(40)
+            val held = ReplayedLog.of(first, log.links, log.landmarks)
+            val bytes = checkNotNull(held.snapshot(log.links, log.landmarks))()
+            val restored = checkNotNull(ReplayedLog.restored(bytes, log.claims, log.links, log.landmarks))
+            assertTrue(restored.appliedClaims in 21..59, "${restored.appliedClaims}")
+            val inputs = ReplayInputs(log.claims, log.links, policy, log.landmarks)
+            assertContentEquals(
+                WorldSnapshot.encode(inputs.replay(), inputs, "t"),
+                WorldSnapshot.encode(restored.world, inputs, "t"),
+            )
+            val c = log.claims[50]
+            val event = LinkEventDto(10_000, LinkEvents.RETRACT, c.seq, null, c.playerId, c.acceptedAtMs)
+            assertTrue(restored.replayed(log.claims, log.links + event, log.landmarks).appliedClaims <= 16)
+            // An event about a claim after the snapshot keeps it, one about a claim in it does not
+            var why: WorldSnapshot.MissReason? = null
+            val after = log.links + event
+            assertTrue(ReplayedLog.restored(bytes, log.claims, after, log.landmarks) { why = it } != null)
+            val early = event.copy(claimSeq = log.claims.first { !it.retracted }.seq)
+            assertEquals(null, ReplayedLog.restored(bytes, log.claims, after + early, log.landmarks) { why = it })
+            assertEquals(WorldSnapshot.MissReason.LINKS, why)
+        }
+    }
+
+    @Test
+    fun aClaimThatCannotBeAppliedLeavesTheLogAsItWas() {
+        val log = RandomLogs.log(6, count = 12)
+        val held = ReplayedLog.of(log.claims, log.links, log.landmarks)
+        val before = bytes(held.world, log.claims, log.links, log)
+        val bad = log.claims.last().copy(seq = 1)
+        assertFailsWith<RuntimeException> { held.with(bad) }
+        assertContentEquals(before, bytes(held.world, log.claims, log.links, log))
     }
 }
