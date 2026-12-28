@@ -109,8 +109,12 @@ class FetchNoticeTest {
         val told = data.withPhoneGarminTold(listOf("7"))
         assertEquals(emptyList(), notices(server, told).skipped)
         assertTrue(told.withPhoneGarminTold(listOf("7")) === told)
-        // No baseline yet: the first look still tells nothing
-        assertNull(nothingTold.withPhoneGarminTold(listOf("7")).notifiedGarminIds)
+        // Nothing found, no baseline
+        assertNull(nothingTold.withPhoneGarminTold(emptyList()).notifiedGarminIds)
+        // The key moves: a look between, while the server lists nothing yet, keeps what the phone told
+        val phone = nothingTold.withPhoneGarminTold(listOf("7"))
+        val between = notices(ServerFetch(ImportSource.Garmin, offered = true), phone).toldAfter
+        assertEquals(emptyList(), notices(server, phone.withTold(ImportSource.Garmin, between)).skipped)
     }
 
     @Test

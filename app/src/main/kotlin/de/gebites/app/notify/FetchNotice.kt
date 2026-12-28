@@ -61,10 +61,10 @@ private fun Set<String>.toldToo(ids: Collection<String>): Set<String> {
 
 /**
  * With the Garmin activities this phone's own check knows ([ids]) as told: should my key move to the server, its first
- * check finds the same ones again. Without a baseline nothing changes, as the first look tells nothing anyway.
+ * check finds the same ones again. They are a baseline too: the first look at the server can come before it lists any.
  */
 fun SyncData.withPhoneGarminTold(ids: Collection<String>): SyncData {
-    val told = notifiedGarminIds ?: return this
+    val told = notifiedGarminIds.orEmpty()
     return if (told.containsAll(ids)) this else copy(notifiedGarminIds = told.toldToo(ids))
 }
 
