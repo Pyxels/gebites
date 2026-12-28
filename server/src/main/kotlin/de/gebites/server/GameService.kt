@@ -117,13 +117,13 @@ import de.gebites.core.score.Standing
 import de.gebites.core.score.Standings
 import de.gebites.core.score.StealBonus
 import de.gebites.core.score.seasonGraph
+import de.gebites.core.story.AGING_TOLD_MS
 import de.gebites.core.story.AgingStep
 import de.gebites.core.story.ClaimState
 import de.gebites.core.story.MonthStart
 import de.gebites.core.story.PlaybackLand
 import de.gebites.core.story.RunLength
 import de.gebites.core.story.RunStory
-import de.gebites.core.story.AGING_TOLD_MS
 import de.gebites.core.story.VISIT_GAP_MS
 import de.gebites.core.story.VisitChange
 import de.gebites.core.story.agingLand

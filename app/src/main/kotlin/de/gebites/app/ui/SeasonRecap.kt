@@ -440,7 +440,8 @@ private fun winnersUi(
         )
 
 /** An aging step as the server told it; the land it is comes along ([AgingStepDto.polygons]). */
-fun agingStepOf(step: AgingStepDto?): AgingStep? = step?.let { AgingStep(it.m2, it.percent, it.atMs, setOfNotNull(it.fromMs?.div(MS_PER_MINUTE))) }
+fun agingStepOf(step: AgingStepDto?): AgingStep? =
+    step?.let { AgingStep(it.m2, it.percent, it.atMs, setOfNotNull(it.fromMs?.div(MS_PER_MINUTE))) }
 
 /** The new month's card at [nowMs] from the standings told, unless [dismissedKey] covers last month; null outside its 48 hours. */
 fun monthStartUi(

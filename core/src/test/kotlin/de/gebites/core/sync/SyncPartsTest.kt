@@ -1,7 +1,7 @@
 package de.gebites.core.sync
 
-import de.gebites.core.api.ClaimDto
 import de.gebites.core.api.AgingStepDto
+import de.gebites.core.api.ClaimDto
 import de.gebites.core.api.ClaimFactsDto
 import de.gebites.core.api.EffectDto
 import de.gebites.core.api.LandDto
