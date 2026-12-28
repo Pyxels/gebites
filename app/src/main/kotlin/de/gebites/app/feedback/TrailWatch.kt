@@ -77,6 +77,8 @@ fun trailView(
             if (ui.joinSheet != null) add("ran-with")
             if (myRunsConfirm && (screen == Screen.MyRuns || screen is Screen.RunDetail)) add("delete-run")
             if (ui.landStory != null && (screen == Screen.Map || screen == Screen.History)) add("land")
+            if (ui.runMenuOpen && screen == Screen.Map) add("run-menu")
+            if (ui.aging.open && screen == Screen.Map) add("aging")
             if (backgroundNotice) add("background")
             if (ui.interruptedRun != null && screen == Screen.Run) add("run-interrupted")
         }

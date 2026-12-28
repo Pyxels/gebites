@@ -28,8 +28,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
@@ -51,7 +49,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -77,7 +74,6 @@ import de.gebites.app.R
 import de.gebites.app.ui.theme.LocalGebitesColors
 import de.gebites.app.ui.theme.boardCard
 import de.gebites.app.ui.theme.boardText
-import de.gebites.app.ui.theme.softShadow
 import de.gebites.app.ui.theme.textOf
 import de.gebites.core.score.Season
 import de.gebites.core.score.ShownBreakdown

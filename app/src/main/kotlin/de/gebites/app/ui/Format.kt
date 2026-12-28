@@ -91,7 +91,7 @@ private const val COMPACT_FROM = 100_000L
 private const val THOUSAND = 1_000L
 private const val MILLION = 1_000_000L
 
-/** Points from tenths for the narrow strip: as [formatPoints] below 100,000, else floored to 0.1k ("123.4k") or 0.1M. */
+/** Points from tenths for the narrow header: as [formatPoints] below 100,000, else floored to 0.1k ("123.4k") or 0.1M. */
 fun formatPointsCompact(tenths: Long): String {
     val points = tenths / 10
     val (unit, suffix) =

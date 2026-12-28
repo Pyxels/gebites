@@ -153,7 +153,7 @@
         <item quantity="one">%1$s ha of your land drop to %2$d %% on %3$s, and %4$d more soon.</item>
         <item quantity="other">%1$s ha of your land drop to %2$d %% on %3$s, and %4$d more soon.</item>
     </plurals>
-    <string name="aging_chip">%1$s ha → %2$d %% on %3$s</string>
+    <string name="aging_chip">%1$s\u00A0ha → %2$d\u00A0%% on %3$s</string>
     <string name="aging_keep">Run a loop around them again to keep full points.</string>
     <string name="aging_back">Run a loop around them again to get back to full points.</string>
     <string name="aging_show">Show on map</string>
@@ -163,7 +163,7 @@
         <item quantity="other">and %1$d more</item>
     </plurals>
     <string name="aging_title">About to age</string>
-    <string name="aging_land">%1$s ha → %2$d %%</string>
+    <string name="aging_land">%1$s\u00A0ha → %2$d\u00A0%%</string>
     <string name="aging_quiet">Quiet until you claim it again</string>
     <string name="aging_let">Let it age</string>
     <string name="aging_undo">Undo</string>
@@ -352,9 +352,11 @@
     <string name="import_error_save">The run could not be saved</string>
     <string name="import_error_no_route">This session has no route in Health Connect. Export a GPX in its app and import it here.</string>
     <string name="import_error_no_route_app">%1$s shared no route with Health Connect. Export a GPX there and import it here.</string>
-    <string name="import_fast_confirm">This looks like a ride (%1$d km/h). Import anyway?</string>
-    <string name="import_deleted_confirm">You deleted this run before. Import it again? It counts as a new run and claims its land as of now.</string>
-    <string name="import_duplicate_confirm">You already recorded a run at this time (%1$s). Import anyway?</string>
+    <string name="import_anyway_title">Import anyway?</string>
+    <string name="import_again_title">Import it again?</string>
+    <string name="import_fast_confirm">This looks like a ride (%1$d km/h).</string>
+    <string name="import_deleted_confirm">You deleted this run before. It counts as a new run and claims its land as of now.</string>
+    <string name="import_duplicate_confirm">You already recorded a run at this time (%1$s).</string>
     <string name="import_error_route_denied">Route access was not allowed</string>
     <string name="import_error_health">Health Connect did not answer. Try again.</string>
     <string name="health_rationale_title">Health Connect in gebites</string>
@@ -696,6 +698,7 @@
     </plurals>
     <string name="history">History</string>
     <string name="history_back_to_now">Back to now</string>
+    <string name="history_now">Now</string>
     <string name="history_play">Play</string>
     <string name="history_pause">Pause</string>
     <string name="history_slider">Time shown</string>

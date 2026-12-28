@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -48,7 +47,6 @@ import androidx.compose.ui.layout.findRootCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInRoot
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -165,10 +163,16 @@ fun HistoryScreen(
                 },
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            ui.landStory?.let { LandStoryCard(it, onOpenRun = actions.onOpenRun, onClose = actions.onCloseLand) }
+            // The panel keeps its height, a card above it gets what is left
+            val card = Modifier.weight(1f, fill = false)
+            ui.landStory?.let { LandStoryCard(it, actions.onOpenRun, actions.onCloseLand, card) }
             // A landmark tapped: its card as it was then, with the photo of that holding; nothing to change or propose
-            history.landmark?.let { LandmarkViewCard(it, onClose = actions.onCloseLandmark, proposes = false) }
-            HistoryPanel(history, ui.me, actions, onOpenRuns = { runsOpen = true })
+            history.landmark?.let { LandmarkViewCard(it, actions.onCloseLandmark, card, proposes = false) }
+            // On a low screen (or with large fonts) the card takes the panel's place until it is closed, so some map stays
+            val low = screenHeight().value / density.fontScale < BOTH_FROM_DP
+            if (!low || (ui.landStory == null && history.landmark == null)) {
+                HistoryPanel(history, ui.me, actions, onOpenRuns = { runsOpen = true })
+            }
         }
     }
     if (runsOpen) {
@@ -183,6 +187,9 @@ fun HistoryScreen(
         )
     }
 }
+
+/** From this height of the screen over the font scale on, a card fits above the panel. */
+private const val BOTH_FROM_DP = 600f
 
 /** What the history screen can do. */
 class HistoryActions(
@@ -293,17 +300,18 @@ private fun ShownTime(
     }
 }
 
-/** "Back to now", or "Close" when already there; its words wrap with large fonts, so the date keeps its room. */
+/** "Now" (read out as "Back to now"), or "Close" when already there. */
 @Composable
 private fun NowButton(
     history: HistoryUi,
     onBackToNow: () -> Unit,
 ) {
     val atNow = history.atMs >= floorMinute(history.nowMs)
+    val spoken = stringResource(if (atNow) R.string.close else R.string.history_back_to_now)
     SmallButton(
-        stringResource(if (atNow) R.string.close else R.string.history_back_to_now),
+        stringResource(if (atNow) R.string.close else R.string.history_now),
         onBackToNow,
-        Modifier.widthIn(max = 136.dp),
+        Modifier.semantics { contentDescription = spoken },
     )
 }
 

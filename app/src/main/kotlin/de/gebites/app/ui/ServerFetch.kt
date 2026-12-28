@@ -96,7 +96,7 @@ data class FetchConnectDialog(
 
 /**
  * What the server fetches for me from Polar (rules 34 to 37) or, with my key on the server, from Garmin (rules 26 to
- * 29): its section of the settings and its card on the Import screen. [state] is the server's, null until it answered
+ * 29): its section of the import settings and its card on the Import screen. [state] is the server's, null until it answered
  * ([loadFailed] when it did not).
  */
 @Immutable

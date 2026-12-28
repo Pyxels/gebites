@@ -3,7 +3,6 @@ package de.gebites.app.ui.map
 import de.gebites.app.ui.OwnerGroupUi
 import de.gebites.app.ui.OwnerUi
 import de.gebites.app.ui.argbToHex
-import de.gebites.core.PlayerPalette
 import de.gebites.core.geo.GeoCodec
 import de.gebites.core.territory.BadgePoint
 import de.gebites.core.territory.FreshLand

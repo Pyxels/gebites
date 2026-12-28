@@ -13,12 +13,9 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.dropShadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.graphics.drawOutline
-import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.shadow.Shadow
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -51,7 +48,7 @@ data class GebitesColors(
     val primaryTint: Color = Color(0xFFDFE8FD),
     /** Destructive actions (Delete); 6.5:1 on white. */
     val danger: Color = Color(0xFFB91C1C),
-    /** Behind [danger] where something failed (the sync chip): 5.4:1. */
+    /** Behind [danger] where something failed (the sync chip): 5.3:1. */
     val dangerTint: Color = Color(0xFFFEE2E2),
     /** Quiet fills and lines: chips, tracks of switches. */
     val line: Color = Color(0xFFD5DCE6),
@@ -65,7 +62,6 @@ data class GebitesColors(
     /** Aging (Look, "Effects"): dark amber on [agingTint], 6.2:1 (6.9:1 on white); apart from [danger]'s red. */
     val aging: Color = Color(0xFF854D0E),
     val agingTint: Color = Color(0xFFFEF3C7),
-    val park: Color = Color(0xFFE0F1DD),
     val water: Color = Color(0xFFD3E9FB),
     val players: List<PlayerColors> = PlayerPalette.colors.map(::PlayerColors),
 )
@@ -110,7 +106,7 @@ fun EffectChip(
 
 /**
  * A small neutral chip for a value that is no effect: time left ("4 d left", "9:41"), an overlap ("2.3 ha overlap").
- * Ink on the pale ground colour; [spoken] replaces the text for screen readers when the short form needs words.
+ * Grey on the pale ground colour; [spoken] replaces the text for screen readers when the short form needs words.
  */
 @Composable
 fun InfoChip(
@@ -185,7 +181,7 @@ private val typography =
     }
 
 /**
- * Figures of one width, so numbers in a column (standings, the strip, run stats, the recap) line up digit under digit.
+ * Figures of one width, so numbers in a column (standings, the header, run stats, the recap) line up digit under digit.
  * The bundled Nunito's figures are of one width already; asked for all the same, so a font with proportional default
  * figures keeps them aligned.
  */

@@ -8,17 +8,14 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
-import androidx.compose.material3.Button
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -100,18 +97,21 @@ fun MarkupView(
             ) {
                 Drawing(picture, marks.strokes, onDraw)
             }
-            Row(
+            // On two lines with large fonts
+            FlowRow(
                 Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 12.dp, vertical = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                TextAction(stringResource(R.string.feedback_mark_undo), onUndo, enabled = marks.canUndo)
-                TextAction(stringResource(R.string.feedback_mark_clear), onClear, enabled = marks.canClear)
-                Spacer(Modifier.weight(1f))
-                TextAction(stringResource(R.string.cancel), onCancel)
-                SmallButton(stringResource(R.string.feedback_mark_done), onDone, look = ButtonLook.MAIN)
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    TextAction(stringResource(R.string.feedback_mark_undo), onUndo, enabled = marks.canUndo)
+                    TextAction(stringResource(R.string.feedback_mark_clear), onClear, enabled = marks.canClear)
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    TextAction(stringResource(R.string.cancel), onCancel)
+                    SmallButton(stringResource(R.string.feedback_mark_done), onDone, look = ButtonLook.MAIN)
+                }
             }
         }
     }

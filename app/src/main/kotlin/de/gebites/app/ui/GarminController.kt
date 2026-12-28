@@ -25,7 +25,7 @@ data class GarminKeyDialog(
 )
 
 /**
- * The Garmin section of the settings: Add key (checked with Garmin before it is stored), Check now and Remove key.
+ * The Garmin section of the import settings: Add key (checked with Garmin before it is stored), Check now and Remove key.
  * Runs a check imported go to [onImported] (the sync uploads them; the map says so). A key saved or removed is told to
  * the server ([place], rule 27); while the server holds my key ([keyOnServer]) the phone keeps none. Main thread only.
  */
@@ -39,13 +39,13 @@ class GarminController(
 
     val ui: StateFlow<GarminUi> = garmin.ui
 
-    /** The server holds my Garmin key: the settings offer no key of the phone's own. */
+    /** The server holds my Garmin key: the import settings offer no key of the phone's own. */
     val keyOnServer: StateFlow<Boolean> = place?.onServer ?: MutableStateFlow(false)
 
     /** The Add key dialog, null when closed. */
     val keyDialog: StateFlow<GarminKeyDialog?> = mutableDialog.asStateFlow()
 
-    /** Reads the stored state, and where my key is (the settings or Import opened). */
+    /** Reads the stored state, and where my key is (the import settings or Import opened). */
     fun refresh() {
         scope.launch { guarded("Garmin state", Unit) { garmin.refresh() } }
         if (place != null) scope.launch { guarded("Garmin place", Unit) { place.refresh() } }

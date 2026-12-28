@@ -52,7 +52,6 @@ import de.gebites.core.api.PairingCodeDto
 import de.gebites.core.api.PlayerDto
 import de.gebites.core.api.UploadResult
 import de.gebites.core.score.Season
-import de.gebites.core.story.AgingStep
 import de.gebites.core.version.AppVersion
 import de.gebites.core.version.Verdict
 import kotlinx.coroutines.Dispatchers
@@ -338,14 +337,14 @@ class MainViewModel(
             garminSync,
         )
 
-    /** The Garmin section of the settings; runs Check now imported upload with the next sync. */
+    /** The Garmin section of the import settings; runs Check now imported upload with the next sync. */
     val garmin =
         GarminController(scope, garminSync, garminPlace) { imported ->
             sync.requestSync()
             messages.show(UiMessage.GarminImported(imported.size, imported.last().distanceM))
         }
 
-    /** Polar on the server: its section of the settings and its card on the Import screen. */
+    /** Polar on the server: its section of the import settings and its card on the Import screen. */
     val polar = FetchController(ImportSource.Polar, scope, SyncPolar(sync), clock, FetchedHooks(ImportSource.Polar))
 
     /** Garmin with my key on the server: the same; asked for only while the server holds it ([garminServerShown]). */
@@ -501,7 +500,7 @@ class MainViewModel(
             deviceLabel,
         )
 
-    /** My devices in the settings: Sign out on another one, and "Add a device". */
+    /** My devices, from the You screen: Sign out on another one, and "Add a device". */
     val devices = DevicesController(scope, SyncDevices(sync), clock)
 
     val update = UpdateCheck(syncData, appVersion, updateNotice.dismissed, updateNotice::dismiss)
@@ -672,7 +671,7 @@ class MainViewModel(
 
     init {
         garmin.refresh()
-        // The Import screen lists what the server fetched; the settings only count it, so there nothing is seen
+        // The Import screen lists what the server fetched; the import settings only count it, so there nothing is seen
         for (fetch in listOf(polar, garminServer)) {
             scope.launch {
                 combine(imports.open, fetch.ui.map { it.state }.distinctUntilChanged()) { open, state ->
@@ -719,7 +718,7 @@ class MainViewModel(
         }
     }
 
-    /** Every What's new entry, for the settings. */
+    /** Every What's new entry, for the You screen. */
     val allWhatsNew: List<WhatsNewEntry> get() = whatsNew?.entries.orEmpty()
 
     /** The X on the What's new card, or its list closed. */
@@ -872,10 +871,16 @@ class MainViewModel(
         }
     }
 
-    /** Changes this player's colour; a notice says so when the server did not take it. */
-    fun changeColor(colorIndex: Int) {
+    /** Changes this player's colour; a notice says so when the server did not take it, and [onFailed] is told. */
+    fun changeColor(
+        colorIndex: Int,
+        onFailed: () -> Unit,
+    ) {
         scope.launch {
-            if (!sync.changeColor(colorIndex)) messages.show(UiMessage.ColorChangeFailed)
+            if (!sync.changeColor(colorIndex)) {
+                messages.show(UiMessage.ColorChangeFailed)
+                onFailed()
+            }
         }
     }
 

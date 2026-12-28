@@ -7,14 +7,16 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
@@ -35,6 +37,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.findRootCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.painterResource
@@ -79,6 +84,33 @@ internal fun screenHeight(): Dp =
         LocalWindowInfo.current.containerSize.height
             .toDp()
     }
+
+/** The least map that stays free between the header and a card with a list, and the least of the list that shows. */
+private val MapRoom = 160.dp
+private val ListLeast = 96.dp
+
+/**
+ * How high the list in a card in the dock's place may be, so the map keeps room for the land the card is about:
+ * [headerBottom] is where the map's header ends, [around] what the card takes besides its list.
+ */
+@Composable
+internal fun mapCardListMax(
+    headerBottom: Dp,
+    around: Dp,
+): Dp {
+    val below = WindowInsets.safeDrawing.asPaddingValues().calculateBottomPadding() + DOCK_GUTTER
+    return (screenHeight() - headerBottom - MapRoom - around - below).coerceAtLeast(ListLeast)
+}
+
+/** Tells [onSpace] the room from this one's top to the bottom of the screen, each time it is placed. */
+@Composable
+internal fun Modifier.reportsSpace(onSpace: (Dp) -> Unit): Modifier {
+    val density = LocalDensity.current
+    return onGloballyPositioned { card ->
+        val below = card.findRootCoordinates().size.height - card.positionInRoot().y
+        onSpace(with(density) { below.toDp() })
+    }
+}
 
 /** The window's width in dp as the text sees it: less with large fonts. */
 @Composable
@@ -347,15 +379,6 @@ internal fun TextAction(
 /** Room at the sides of a [TextAction]'s text. */
 internal val ActionSides = 8.dp
 
-/** The buttons of a question at its end, side by side; they wrap when they do not fit on one line. */
-@Composable
-internal fun CardButtons(buttons: @Composable () -> Unit) {
-    FlowRow(
-        horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) { buttons() }
-}
-
 /** One of a few [options] to choose, on a pale track, the chosen one white; 48 dp to tap. */
 @Composable
 internal fun <T> Segments(
@@ -449,7 +472,7 @@ fun HelpMark(modifier: Modifier = Modifier) {
     }
 }
 
-private val SheetShape = RoundedCornerShape(topStart = 30.dp, topEnd = 30.dp)
+internal val SheetShape = RoundedCornerShape(topStart = 30.dp, topEnd = 30.dp)
 
 /** A white bottom sheet over the dimmed map, its [title] beside an X; it scrolls when it is higher than the screen. */
 @OptIn(ExperimentalMaterial3Api::class)

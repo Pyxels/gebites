@@ -30,7 +30,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
@@ -98,10 +97,6 @@ import java.util.Locale
 import kotlin.math.hypot
 
 private val StoryCard = RoundedCornerShape(28.dp)
-
-/** The medal's fill and ring until its winner shows. */
-private val MEDAL_HIDDEN = Color(0xFFCBD5E1)
-private val MEDAL_RING = Color(0xFF7B8499)
 
 /** Screens up to this height leave the medal out, as the web app's: the places matter more. */
 private val LOW_SCREEN = 640.dp
@@ -323,13 +318,6 @@ private fun StoryBody(
         }
     }
 }
-
-/** Reaches [by] past its place on both sides. */
-private fun Modifier.outset(by: Dp): Modifier =
-    layout { measurable, constraints ->
-        val placeable = measurable.measure(Constraints.fixedWidth(constraints.maxWidth + 2 * by.roundToPx()))
-        layout(constraints.maxWidth, placeable.height) { placeable.place(-by.roundToPx(), 0) }
-    }
 
 /** One page back: a round white button beside the large one that goes on. */
 @Composable
@@ -590,7 +578,7 @@ private fun Winner(
 private fun HiddenMedal(kind: AwardKind) {
     Box(Modifier.size(64.dp, 80.dp)) {
         Box(
-            Modifier.size(64.dp).background(MEDAL_HIDDEN, CircleShape).border(3.dp, MEDAL_RING, CircleShape),
+            Modifier.size(64.dp).background(HIDDEN, CircleShape).border(3.dp, HIDDEN_DARK, CircleShape),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
@@ -627,7 +615,6 @@ private fun PlaceRow(
     ) {
         // On two colours at once no digit reads: a pair's stands on the plain ground
         val owner = place.owners.singleOrNull()
-        val colors = LocalGebitesColors.current
         Box(
             Modifier
                 .circleAround(24.dp)

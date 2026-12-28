@@ -1,10 +1,7 @@
 package de.gebites.app.ui
 
 import android.content.Context
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -26,13 +23,11 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.GenericShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -45,11 +40,9 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -70,7 +63,6 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import de.gebites.app.R
 import de.gebites.app.ui.map.LandmarkDrawables
 import de.gebites.app.ui.map.hasLocationPermission
-import de.gebites.app.ui.map.lastKnownLocation
 import de.gebites.app.ui.theme.InfoChip
 import de.gebites.app.ui.theme.LocalGebitesColors
 import de.gebites.app.ui.theme.boardCard
@@ -79,7 +71,6 @@ import de.gebites.app.ui.theme.softShadow
 import de.gebites.core.api.LandmarkRefusals
 import de.gebites.core.landmark.LandmarkIcons
 import de.gebites.core.landmark.Landmarks
-import kotlinx.coroutines.delay
 
 private val PickCardShape = RoundedCornerShape(24.dp)
 private val PillShape = RoundedCornerShape(24.dp)
@@ -151,7 +142,7 @@ fun LandmarkPickingScreen(
                 horizontalAlignment = Alignment.End,
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
-                PickLocation(actions.onMyLocation)
+                MyLocation(actions.onMyLocation)
                 ButtonRow {
                     FloatingButton(stringResource(R.string.cancel), actions.onCancel)
                     BigButton(
@@ -204,48 +195,6 @@ private fun PickHint(
             reason ?: stringResource(R.string.landmark_pick_hint),
             style = boardText(16.sp, FontWeight.W600),
             color = if (reason != null) colors.danger else colors.ink,
-        )
-    }
-}
-
-/** "My location" as over the dock, with the short line while no position is known; nothing without permission. */
-@Composable
-private fun PickLocation(onMyLocation: (lon: Double, lat: Double) -> Unit) {
-    val colors = LocalGebitesColors.current
-    val context = LocalContext.current
-    if (!locationPermission(context)) return
-    var noFix by remember { mutableIntStateOf(0) }
-    LaunchedEffect(noFix) {
-        if (noFix > 0) {
-            delay(NO_FIX_MS)
-            noFix = 0
-        }
-    }
-    Row(
-        Modifier.padding(end = 4.dp),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        if (noFix > 0) {
-            Text(
-                stringResource(R.string.landmark_no_location),
-                Modifier
-                    .weight(1f, fill = false)
-                    .semantics { liveRegion = LiveRegionMode.Polite }
-                    .boardCard(colors, PillShape)
-                    .padding(horizontal = 16.dp, vertical = 10.dp),
-                style = boardText(14.sp, FontWeight.W700),
-                color = colors.ink,
-            )
-        }
-        FloatingIconButton(
-            R.drawable.ic_recenter,
-            stringResource(R.string.landmark_my_location),
-            onClick = {
-                val fix = lastKnownLocation(context)
-                if (fix == null) noFix++ else onMyLocation(fix.longitude, fix.latitude)
-            },
-            tint = colors.primary,
         )
     }
 }

@@ -34,9 +34,7 @@ import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -649,7 +647,7 @@ private fun MyPoints(
             ) {
                 split.parts.forEach { part ->
                     if (part.kind == RecapPartKind.LAND) {
-                        RecapChip(part.text, colors.primaryTint, colors.primary)
+                        RecapChip(part.text, colors.ground, colors.ink)
                     } else {
                         RecapChip(part.text, colors.bonusTint, colors.bonus)
                     }
@@ -963,7 +961,7 @@ class MonthStartActions(
 /**
  * The new month's card on the map while last month is provisional: one sentence that a new season began, then chips:
  * my place in last month so far, and what of my land ages next (tappable: the map shows it); when last month is final
- * only the pill next to the season says. Got it
+ * only the line under the scores says. Got it
  * puts it away; "December standings" opens last month. A player without land and last month's points
  * ([MonthStartUi.welcome]) gets how to start instead, with "How it works".
  */
@@ -1011,7 +1009,7 @@ fun MonthStartCard(
             color = colors.ink,
         )
         // The numbers as chips: my place in last month so far, and the next aging step. When last month is final the
-        // pill next to the season says, so not again here.
+        // line under the scores says so, so not again here.
         if (start.mine != null || start.nextAging != null) {
             FlowRow(
                 Modifier.padding(end = 6.dp),

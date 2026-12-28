@@ -67,7 +67,7 @@ data class DevicesUi(
 )
 
 /**
- * My devices in the settings (rules 22 to 24): the list, "Sign out" on another device (asked first) and "Add a device"
+ * My devices, from the You screen (rules 22 to 24): the list, "Sign out" on another device (asked first) and "Add a device"
  * with a one-time code. Main thread only; [clock] is this phone's.
  */
 class DevicesController(

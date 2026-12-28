@@ -5,11 +5,13 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Composable
@@ -55,6 +57,7 @@ import de.gebites.app.ui.map.BoardMapState
 import de.gebites.app.ui.map.EMPTY_COLLECTION
 import de.gebites.app.ui.map.LandmarkRender
 import de.gebites.app.ui.map.MapMode
+import de.gebites.app.ui.map.MapReveal
 import de.gebites.app.ui.theme.LocalGebitesColors
 import de.gebites.app.whatsnew.WhatsNewEntry
 import de.gebites.core.geo.Geo
@@ -137,11 +140,15 @@ fun GebitesRoot(
     // How far down the map's notices reach: the land a news card shows is framed below it
     var noticesBottom by remember { mutableStateOf(0.dp) }
     var headerBottom by remember { mutableStateOf(0.dp) }
+    // The spot tapped on the map, until the map is moved: a story's card must not cover it
+    var tapped by remember { mutableStateOf<PickTarget?>(null) }
+    var storyCardSpace by remember(ui.landStory != null) { mutableStateOf<Dp?>(null) }
     // Replay run on a run's detail (Look > Motion): the map plays the run again each time it goes up
     var playbackKey by remember { mutableIntStateOf(0) }
     // Taps on "My location": each one goes to the last known position, keyed by the time of the tap (so the same spot
     // goes again); shown on every map at home, the camera goes there once
     var myLocation by remember { mutableStateOf<PickTarget?>(null) }
+    val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val opaque =
         screen == Screen.Leaderboard || screen == Screen.FirstStart || screen == Screen.Import ||
             screen == Screen.MyRuns || screen == Screen.You || screen == Screen.About ||
@@ -191,6 +198,8 @@ fun GebitesRoot(
             ui.landStory,
             ui.playerView,
             playerCardSpace,
+            storyCardSpace,
+            tapped,
             agingCardSpace,
             ui.aging,
             ui.landmarkView,
@@ -198,6 +207,7 @@ fun GebitesRoot(
             landmarkCardSpace,
             ui.history?.render,
             ui.history?.landmarks,
+            ui.history?.landmark,
             ui.history?.outline,
             historyCardSpace,
             ui.identity?.colorIndex,
@@ -211,6 +221,7 @@ fun GebitesRoot(
             agingFocus,
             noticesBottom,
             headerBottom,
+            statusTop,
             playbackKey,
         ) {
             val myColorIndex = ui.identity?.colorIndex ?: 0
@@ -297,9 +308,11 @@ fun GebitesRoot(
                                 ?.members
                                 ?.first()
                                 ?.colorIndex ?: 0,
+                        highlightKeys = brightFor(story, ui.history?.landmark),
                         historic = true,
                         reached = ui.history?.outline,
                         frameBottom = historyCardSpace,
+                        reveal = revealOf(tapped, story, ui.history?.landmark, historyCardSpace),
                     )
                 }
 
@@ -331,6 +344,8 @@ fun GebitesRoot(
                         landmarks = proposal?.render ?: ui.landmarks,
                         frame = proposal?.frame,
                         frameBottom = proposalCardSpace,
+                        // Only the feedback button is over the map here, no header
+                        frameTop = statusTop + FEEDBACK_ROOM,
                     )
                 }
 
@@ -341,6 +356,7 @@ fun GebitesRoot(
                 -> {
                     val story = ui.landStory.takeIf { screen == Screen.Map }
                     val player = ui.playerView.takeIf { screen == Screen.Map }
+                    val landmark = ui.landmarkView.takeIf { screen == Screen.Map }
                     // A landmark card opened from the Landmarks screen frames its landmark above the card
                     val landmarkFrame = ui.landmarkFrame.takeIf { screen == Screen.Map && ui.landmarkView != null }
                     // The land of an aging step tapped (on the recap or the new month's card), or land taken: framed and outlined
@@ -362,7 +378,8 @@ fun GebitesRoot(
                                 ?.members
                                 ?.first()
                                 ?.colorIndex ?: 0,
-                        highlightKeys = player?.brightKeys ?: dueCard?.myKeys,
+                        highlightKeys =
+                            player?.brightKeys ?: brightFor(story, landmark) ?: dueCard?.myKeys,
                         dueLand = due?.told.orEmpty().map { it.land },
                         // A run picked in a player view stands out as in its detail
                         focusLand = player?.focus ?: Geo.EMPTY,
@@ -384,6 +401,14 @@ fun GebitesRoot(
                             } else {
                                 headerBottom
                             },
+                        // One opened from the Landmarks screen is framed
+                        reveal =
+                            revealOf(
+                                tapped,
+                                story,
+                                landmark.takeIf { landmarkFrame == null },
+                                if (landmark != null) landmarkCardSpace else storyCardSpace,
+                            ),
                         playerTrack = player?.track,
                         reached = aging?.outline,
                         // Only the bare map: not under a card, a player view or the opaque screens
@@ -414,10 +439,16 @@ fun GebitesRoot(
         BoardMap(
             mapState,
             follow,
-            onGesture = { follow = false },
+            onGesture = {
+                follow = false
+                tapped = null
+            },
             mapModifier,
             capture = mapCapture,
-            onTap = nav.onTapMap,
+            onTap = { lon, lat, badge, landmark ->
+                tapped = PickTarget(SystemClock.elapsedRealtime(), lon, lat)
+                nav.onTapMap(lon, lat, badge, landmark)
+            },
             onLongPress = actions.propose.onLongPress,
             onCentre = actions.propose.onMoved,
             onReachTarget = actions.propose.onTargetApplied,
@@ -677,6 +708,7 @@ fun GebitesRoot(
                         onYou = nav.onOpenYou,
                         onOpenRun = nav.onOpenStoryRun,
                         onCloseLand = nav.onCloseLand,
+                        onLandCardSpace = { storyCardSpace = it },
                         onCloseLandmark = nav.onCloseLandmark,
                         onProposeLandmark = actions.propose.onOpen,
                         onOpenLandmarks = actions.landmarks.onOpen,
@@ -821,5 +853,34 @@ private fun runMenuActions(actions: RootActions): RunMenuActions {
     )
 }
 
-/** The room under the land of an aging step framed on the map: the bottom bar's. */
+/** The room the feedback button over the map takes below the status bar. */
+private val FEEDBACK_ROOM = 56.dp
+
+/** Tapped land stays at least this far above its card, clear of the shape that breaks out of it. */
+private val REVEAL_ABOVE = 65.dp
+
+/** A landmark's marker needs less: its card is flat on top, and with a photo leaves little map. */
+private val MARKER_ABOVE = 40.dp
+
+/** The land a [story]'s or a [landmark]'s card keeps bright: its owners'; null (nothing dims) for a landmark nobody holds. */
+private fun brightFor(
+    story: LandStoryUi?,
+    landmark: LandmarkUi?,
+): List<String>? = (story?.owners ?: landmark?.holder)?.let { listOf(it.key) }
+
+/** What the card of the [tapped] land or landmark, [cardSpace] high, must not cover. */
+private fun revealOf(
+    tapped: PickTarget?,
+    story: LandStoryUi?,
+    landmark: LandmarkUi?,
+    cardSpace: Dp?,
+): MapReveal? =
+    when {
+        tapped == null || cardSpace == null -> null
+        landmark != null -> MapReveal(tapped.key, landmark.lon, landmark.lat, cardSpace + MARKER_ABOVE)
+        story != null -> MapReveal(tapped.key, tapped.lon, tapped.lat, cardSpace + REVEAL_ABOVE)
+        else -> null
+    }
+
+/** The room under the land of an aging step framed on the map: the dock's. */
 private val AGING_FRAME_BOTTOM = 150.dp

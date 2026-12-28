@@ -30,6 +30,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import de.gebites.app.R
 import de.gebites.app.feedback.FeedbackIcon
 import de.gebites.app.ui.theme.LocalGebitesColors
@@ -69,6 +70,8 @@ fun HeaderedScreen(
     ) {
         Row(
             Modifier
+                // The body must not cut off the round buttons' shadows
+                .zIndex(1f)
                 .fillMaxWidth()
                 .padding(
                     start = left + headerSides,

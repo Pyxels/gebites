@@ -93,6 +93,8 @@ fun ProposalViewCard(
         modifier = modifier,
     ) {
         val vote = p.myVote.takeUnless { p.mine }
+        val votedYes = stringResource(R.string.landmark_voted_yes)
+        val votedNo = stringResource(R.string.landmark_voted_no)
         Block {
             item {
                 VoteRow(
@@ -105,10 +107,7 @@ fun ProposalViewCard(
                     spoken =
                         listOfNotNull(
                             approvals(p),
-                            stringResource(R.string.landmark_voted_yes).takeIf {
-                                vote ==
-                                    true
-                            },
+                            votedYes.takeIf { vote == true },
                         ),
                 )
             }
@@ -123,10 +122,7 @@ fun ProposalViewCard(
                     spoken =
                         listOfNotNull(
                             rejections(p),
-                            stringResource(R.string.landmark_voted_no).takeIf {
-                                vote ==
-                                    false
-                            },
+                            votedNo.takeIf { vote == false },
                         ),
                 )
             }

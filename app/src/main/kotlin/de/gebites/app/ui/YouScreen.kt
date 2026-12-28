@@ -43,7 +43,7 @@ import kotlinx.coroutines.delay
 /** What the You screen does: each opens another screen or a system settings page, or changes something at once. */
 class YouActions(
     val onBack: () -> Unit,
-    val onPickColor: (Int) -> Unit,
+    val onPickColor: (index: Int, onFailed: () -> Unit) -> Unit,
     /** Android's page for this app's notifications. */
     val onNotifications: () -> Unit,
     val onAllowBackground: () -> Unit,
@@ -93,19 +93,27 @@ fun YouScreen(
     modifier: Modifier = Modifier,
 ) {
     var recording by rememberSaveable { mutableStateOf(false) }
+    // The colour tapped shows at once, until the server took it or not
+    var picked by remember(identity.colorIndex) { mutableStateOf<Int?>(null) }
     HeaderedScreen(stringResource(R.string.you), actions.onBack, modifier) { padding ->
         LazyColumn(
             Modifier.fillMaxSize(),
             contentPadding = padding,
             verticalArrangement = Arrangement.spacedBy(22.dp),
         ) {
-            item(key = "me") { Me(identity) }
+            item(key = "me") { Me(identity.name, picked ?: identity.colorIndex) }
             item(key = "colour") {
                 Titled(stringResource(R.string.you_colour)) {
                     ColorChips(
-                        selected = identity.colorIndex,
+                        selected = picked ?: identity.colorIndex,
                         usedBy = usedBy(players, exceptId = identity.playerId),
-                        onSelect = { if (it != identity.colorIndex) actions.onPickColor(it) },
+                        onSelect = {
+                            if (it != identity.colorIndex) {
+                                picked = it
+                                actions.onPickColor(it) { picked = null }
+                            }
+                        },
+                        enabled = picked == null,
                     )
                 }
             }
@@ -163,19 +171,20 @@ private fun Titled(
 /** My badge, large with a pale ring, beside my name. */
 @Composable
 private fun Me(
-    identity: Identity,
+    name: String,
+    colorIndex: Int,
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalGebitesColors.current
-    val player = colors.players[identity.colorIndex.mod(colors.players.size)]
+    val player = colors.players[colorIndex.mod(colors.players.size)]
     Row(
         modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(18.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         InitialBadge(
-            identity.name,
-            identity.colorIndex,
+            name,
+            colorIndex,
             Modifier
                 .border(4.dp, player.pastel, CircleShape)
                 .padding(4.dp)
@@ -184,7 +193,7 @@ private fun Me(
             size = 68.dp,
         )
         Text(
-            identity.name,
+            name,
             Modifier.weight(1f).semantics { heading() },
             style = boardText(27.sp, FontWeight.W900),
             color = colors.ink,
@@ -302,7 +311,8 @@ private fun SyncRow(
     }
     BlockRow(
         stringResource(R.string.sync_now),
-        modifier.semantics { liveRegion = LiveRegionMode.Polite },
+        // Read out for a sync asked for here only: the others change the words every minute
+        modifier.semantics { if (askedAt != null || done) liveRegion = LiveRegionMode.Polite },
         icon = R.drawable.ic_sync,
         text = syncText(status, lastMs),
         onClick = {

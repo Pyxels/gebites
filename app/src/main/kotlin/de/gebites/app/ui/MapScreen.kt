@@ -1,14 +1,12 @@
 package de.gebites.app.ui
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
@@ -17,9 +15,6 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.TextAutoSize
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -44,7 +39,6 @@ import androidx.compose.ui.unit.sp
 import de.gebites.app.R
 import de.gebites.app.sync.SyncStatus
 import de.gebites.app.ui.theme.LocalGebitesColors
-import de.gebites.app.ui.theme.boardCard
 import de.gebites.app.ui.theme.boardText
 import de.gebites.app.ui.theme.softShadow
 
@@ -58,7 +52,7 @@ val CARD_SIDES = 12.dp
  * age; the notices (the most important one, the rest behind "+N"; the first card for a new player last); and the
  * [Dock]. While a player view, a landmark card, a land story or land about to age is open its card takes the dock's place.
  * [onNoticesBottom] gets the room the header and the notices take from the top of the screen, [onHeaderBottom] that of
- * the header alone.
+ * the header alone, without its fade into the map.
  */
 @Composable
 fun MapScreen(
@@ -72,6 +66,7 @@ fun MapScreen(
     onYou: () -> Unit = {},
     onOpenRun: (RunTarget) -> Unit = {},
     onCloseLand: () -> Unit = {},
+    onLandCardSpace: (Dp) -> Unit = {},
     onCloseLandmark: () -> Unit = {},
     onProposeLandmark: () -> Unit = {},
     onOpenLandmarks: () -> Unit = {},
@@ -88,6 +83,10 @@ fun MapScreen(
     onHeaderBottom: (Dp) -> Unit = {},
 ) {
     val density = LocalDensity.current
+    val story = ui.landStory
+    val playerView = ui.playerView
+    val landmark = ui.landmarkView
+    var headerEnd by remember { mutableStateOf(0.dp) }
     Box(modifier.fillMaxSize()) {
         Column(Modifier.onGloballyPositioned { onNoticesBottom(with(density) { it.boundsInRoot().bottom.toDp() }) }) {
             MapHeader(
@@ -100,7 +99,10 @@ fun MapScreen(
                 onYou = onYou,
                 onHowItWorks = onHowItWorks,
                 modifier =
-                    Modifier.onGloballyPositioned { onHeaderBottom(with(density) { it.boundsInRoot().bottom.toDp() }) },
+                    Modifier.onGloballyPositioned {
+                        headerEnd = with(density) { it.boundsInRoot().bottom.toDp() } - HEADER_FADE
+                        onHeaderBottom(headerEnd)
+                    },
                 onOpen = { if (scoreOpensPlayer(it)) onOpenPlayer(it.owner.id) else onOpenLeaderboard() },
                 syncing = ui.syncStatus == SyncStatus.Running,
                 loading = ui.scoresLoading(score),
@@ -118,22 +120,24 @@ fun MapScreen(
                     welcome = ui.showsWelcome,
                     news = ui.news,
                     whatsNew = ui.whatsNew,
-                ),
+                ).let {
+                    val cardOpen = story != null || playerView != null || landmark != null || ui.aging.open
+                    if (cardOpen) besideCard(it) else it
+                },
                 notices,
                 Modifier
                     .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
                     .padding(horizontal = CARD_SIDES),
             )
         }
-        val story = ui.landStory
-        val playerView = ui.playerView
-        val landmark = ui.landmarkView
-        // In the dock's place, over the gutter with the map's attribution
+        // In the dock's place, over the gutter with the map's attribution and never over the header
         val card =
             Modifier
                 .align(Alignment.BottomCenter)
-                .windowInsetsPadding(WindowInsets.safeDrawing)
-                .padding(start = CARD_SIDES, end = CARD_SIDES, bottom = DOCK_GUTTER)
+                .padding(top = headerEnd.coerceAtLeast(0.dp))
+                .windowInsetsPadding(
+                    WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal),
+                ).padding(start = CARD_SIDES, end = CARD_SIDES, bottom = DOCK_GUTTER)
         if (landmark != null) {
             LandmarkViewCard(
                 landmark,
@@ -149,11 +153,19 @@ fun MapScreen(
                 actions = player,
                 following = ui.follows?.takeIf { !playerView.player.isMe }?.contains(playerView.player.id),
                 modifier = card,
+                myName = ui.identity?.name.orEmpty(),
+                headerBottom = headerEnd,
             )
         } else if (story != null) {
-            LandStoryCard(story, onOpenRun = onOpenRun, onClose = onCloseLand, modifier = card)
+            LandStoryCard(
+                story,
+                onOpenRun = onOpenRun,
+                onClose = onCloseLand,
+                modifier = card,
+                onCardSpace = onLandCardSpace,
+            )
         } else if (ui.aging.open) {
-            AgingCard(ui.aging.lands, ui.me.colorIndex, score.nowMs, aging, card)
+            AgingCard(ui.aging.lands, ui.me.colorIndex, score.nowMs, aging, card, headerBottom = headerEnd)
         } else {
             Dock(
                 votes = ui.landmarkVotes,
@@ -201,7 +213,8 @@ private fun MapLines(
         val day = formatShortDay(step.atMs, score.nowMs)
         HeaderLine(
             R.drawable.ic_hourglass,
-            stringResource(R.string.aging_chip, ha, step.percent, day),
+            // The day stays on one line
+            stringResource(R.string.aging_chip, ha, step.percent, day.replace(' ', '\u00A0')),
             colors.aging,
             onClick = onOpenAging,
             more = if (others > 0) pluralStringResource(R.plurals.aging_more, others, others) else null,

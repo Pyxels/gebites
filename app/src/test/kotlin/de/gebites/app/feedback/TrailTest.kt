@@ -4,6 +4,7 @@ import de.gebites.app.account.Identity
 import de.gebites.app.run.RecordingState
 import de.gebites.app.sync.SyncFailure
 import de.gebites.app.sync.SyncStatus
+import de.gebites.app.ui.AgingSoonUi
 import de.gebites.app.ui.DisputeConfirmUi
 import de.gebites.app.ui.HistoryUi
 import de.gebites.app.ui.InterruptedRunUi
@@ -98,6 +99,8 @@ class TrailTest {
         val land = view(map.copy(landStory = landStory()))
         assertEquals(listOf(TrailEvent.Dialog("land", true)), trailEvents(start, land))
         assertEquals(listOf(TrailEvent.Dialog("land", false)), trailEvents(land, start))
+        assertEquals(setOf("run-menu"), view(map.copy(runMenuOpen = true)).dialogs)
+        assertEquals(setOf("aging"), view(map.copy(aging = AgingSoonUi(open = true))).dialogs)
         // Kept under a run detail opened from it, but not shown there
         assertEquals(setOf(), view(detailUi.copy(landStory = landStory())).dialogs)
         // History over the map, with a land story at the time shown

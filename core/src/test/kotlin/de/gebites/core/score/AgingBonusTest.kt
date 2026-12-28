@@ -10,7 +10,6 @@ import de.gebites.core.story.ClaimState
 import de.gebites.core.story.runStoryOf
 import de.gebites.core.territory.CheckpointPolicy
 import de.gebites.core.territory.ReplayInputs
-import de.gebites.core.territory.TimelineEntry
 import de.gebites.core.territory.World
 import de.gebites.core.territory.WorldSnapshot
 import de.gebites.core.territory.land

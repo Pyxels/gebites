@@ -1,7 +1,6 @@
 package de.gebites.app.ui
 
 import androidx.annotation.DrawableRes
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -38,7 +37,6 @@ import androidx.compose.ui.unit.sp
 import de.gebites.app.R
 import de.gebites.app.imports.ImportSource
 import de.gebites.app.ui.theme.LocalGebitesColors
-import de.gebites.app.ui.theme.blocksMap
 import de.gebites.app.ui.theme.boardCard
 import de.gebites.app.ui.theme.boardText
 import de.gebites.app.whatsnew.WhatsNewEntry
@@ -140,6 +138,10 @@ fun mapNotices(
         // Without land and last month's points the new month's card says how to start: the first card's place
         if (welcome && monthStart?.welcome != true) add(MapNotice.Welcome)
     }
+
+/** The [notices] (from [mapNotices]) that stay while a card is open on the map: no account and the passing message. */
+fun besideCard(notices: List<MapNotice>): List<MapNotice> =
+    notices.filter { it == MapNotice.Unauthorized || it is MapNotice.Message }
 
 /**
  * How many of [notices] (from [mapNotices]) show while folded: those that never fold (no account, the transient

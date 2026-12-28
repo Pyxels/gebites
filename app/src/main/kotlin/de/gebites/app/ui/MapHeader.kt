@@ -39,8 +39,6 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -133,8 +131,14 @@ fun scoreOpensPlayer(standing: StandingUi): Boolean = formatHa(standing.areaM2) 
 /** Over this font scale beside a narrow screen the header shows one other player, so names keep their room. */
 private const val RIVALS_NARROW_DP = 300f
 
+/** From this width on the others' names get more room; below it my own line needs it. */
+private const val NAMES_WIDE_DP = 400f
+
 /** The header's fade into the map at its lower end. */
 private val FadeHeight = 44.dp
+
+/** The part of the fade below the header's last line: cards and framed land may stand in it. */
+internal val HEADER_FADE = 34.dp
 
 /**
  * The map's header (concept, Look > Dock): the month as its title line with feedback and my badge ([onYou]; a ring
@@ -167,7 +171,7 @@ fun MapHeader(
                 val solid = ((size.height - FadeHeight.toPx()) / size.height).coerceIn(0f, 1f)
                 drawRect(Brush.verticalGradient(0f to white, solid to white, 1f to white.copy(alpha = 0f)))
             }.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
-            .padding(start = 20.dp, top = 4.dp, end = 8.dp, bottom = 34.dp),
+            .padding(start = 20.dp, top = 4.dp, end = 8.dp, bottom = HEADER_FADE),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             // Feedback and my badge keep their room with large fonts
@@ -207,14 +211,16 @@ private fun SeasonTitle(
         horizontalArrangement = Arrangement.spacedBy(7.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(month, style = boardText(16.sp, FontWeight.W800), color = colors.ink, maxLines = 1)
-        Text(
-            left,
+        // One text: smaller where the width does not hold it, the days are never cut
+        BasicText(
+            buildAnnotatedString {
+                withStyle(SpanStyle(colors.ink, fontWeight = FontWeight.W800)) { append(month) }
+                append("  $left")
+            },
             Modifier.weight(1f, fill = false),
-            style = boardText(16.sp, FontWeight.W600),
-            color = colors.inkSecondary,
+            style = boardText(16.sp, FontWeight.W600).copy(color = colors.inkSecondary),
             maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
+            autoSize = TextAutoSize.StepBased(minFontSize = 9.sp, maxFontSize = 16.sp),
         )
         HelpMark()
     }
@@ -381,7 +387,16 @@ private fun MyScore(
     val apart = if (loading) stringResource(R.string.sync_loading_map) else gapText(gap)
     val spoken = "${spokenScore(standing, loading)}, $apart"
     Column(modifier.opens(standing, live, onOpen, spoken)) {
-        ScoreLine(standing, apart, live, loading)
+        ScoreLine(standing, live, loading) {
+            // The name at its end tells who: smaller where the width does not hold it
+            BasicText(
+                apart,
+                style = boardText(15.sp, FontWeight.W600).copy(color = colors.inkSecondary),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                autoSize = TextAutoSize.StepBased(minFontSize = 9.sp, maxFontSize = 15.sp),
+            )
+        }
         BasicText(
             if (loading) UNKNOWN_NUMBER else formatPointsCompact(counted),
             style = lightText(56.sp).copy(color = colors.ink),
@@ -402,7 +417,16 @@ private fun RivalScore(
         Modifier.opens(standing, live, onOpen, spokenScore(standing, loading)).heightIn(min = 60.dp),
         verticalArrangement = Arrangement.spacedBy(5.dp),
     ) {
-        ScoreLine(standing, ownerName(standing.owner), live, loading, maxTextWidth = 84.dp)
+        ScoreLine(standing, live, loading) {
+            Text(
+                ownerName(standing.owner),
+                Modifier.widthIn(max = if (textWidthDp() < NAMES_WIDE_DP) 52.dp else 84.dp),
+                style = boardText(15.sp, FontWeight.W600),
+                color = LocalGebitesColors.current.inkSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
         Text(
             if (loading) UNKNOWN_NUMBER else formatPointsCompact(standing.pointsTenths),
             style = boardText(23.sp, FontWeight.W600),
@@ -413,14 +437,13 @@ private fun RivalScore(
     }
 }
 
-/** The rank circle with [text] beside it. */
+/** The rank circle with its [text] beside it. */
 @Composable
 private fun ScoreLine(
     standing: StandingUi,
-    text: String,
     live: Boolean,
     loading: Boolean,
-    maxTextWidth: Dp = Dp.Unspecified,
+    text: @Composable () -> Unit,
 ) {
     Row(horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically) {
         RankCircle(
@@ -431,14 +454,7 @@ private fun ScoreLine(
             size = 24.dp,
             textSize = 13.sp,
         )
-        Text(
-            text,
-            Modifier.widthIn(max = maxTextWidth),
-            style = boardText(15.sp, FontWeight.W600),
-            color = LocalGebitesColors.current.inkSecondary,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
+        text()
     }
 }
 
@@ -466,7 +482,7 @@ fun HeaderLine(
             .clip(ScoreShape)
             .clickable(enabled = enabled, role = Role.Button, onClickLabel = onClickLabel, onClick = onClick)
             .then(if (spoken != null) Modifier.clearAndSetSemantics { contentDescription = spoken } else Modifier)
-            .heightIn(min = 44.dp),
+            .heightIn(min = 48.dp),
         horizontalArrangement = Arrangement.spacedBy(7.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

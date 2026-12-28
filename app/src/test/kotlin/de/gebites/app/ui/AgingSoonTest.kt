@@ -146,8 +146,8 @@ class AgingSoonTest {
 
     @Test
     fun theOutlineFillsItsSquareInTheMiddle() {
-        val ring = outlineOf(of().lands.first().land).single()
-        val (xs, ys) = ring.map { it.first } to ring.map { it.second }
+        val ring = shapeRings(of().lands.first().land).single().toList()
+        val (xs, ys) = ring.chunked(2).let { points -> points.map { it[0] } to points.map { it[1] } }
         assertTrue(xs.min() >= 0f && xs.max() <= 1.0001f && ys.min() >= 0f && ys.max() <= 1.0001f)
         assertEquals(1f, maxOf(xs.max() - xs.min(), ys.max() - ys.min()), 0.001f)
         assertEquals(1f, xs.min() + xs.max(), 0.001f)

@@ -67,13 +67,6 @@ fun visitChange(
     )
 }
 
-/** The next aging step of my land the map tells of, the first of [agingStepsSoon]; null when there is none. */
-fun agingSoon(
-    timeline: List<TimelineEntry>,
-    meId: String?,
-    nowMs: Long,
-): AgingStep? = agingStepsSoon(timeline, meId ?: return null, nowMs).firstOrNull()
-
 /** The aging steps of my land the map tells of: within [AGING_SOON_MS], of at least 1 ha, the soonest first. */
 fun agingStepsSoon(
     timeline: List<TimelineEntry>,

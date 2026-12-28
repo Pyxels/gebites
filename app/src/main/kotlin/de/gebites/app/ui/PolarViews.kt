@@ -17,7 +17,7 @@ import de.gebites.app.imports.ImportSource
 import de.gebites.app.ui.theme.LocalGebitesColors
 
 /**
- * The Polar section of the settings: "Connect Polar", or once connected the status with Check now and Disconnect;
+ * The Polar section of the import settings: "Connect Polar", or once connected the status with Check now and Disconnect;
  * Connect again in place of Check now when Polar stopped the checks.
  */
 @Composable
@@ -39,14 +39,14 @@ fun PolarSection(
                 else -> stringResource(R.string.polar_intro)
             },
             line,
-            style = MaterialTheme.typography.bodyMedium,
+            style = SectionText,
             color = if (polar.connected) colors.ink else colors.inkSecondary,
         )
         if (state?.connected == true && !state.offered) {
             Text(
                 stringResource(R.string.polar_not_offered),
                 Modifier.padding(start = 18.dp, end = 18.dp, bottom = 8.dp),
-                style = MaterialTheme.typography.bodyMedium,
+                style = SectionText,
                 color = colors.inkSecondary,
             )
         }

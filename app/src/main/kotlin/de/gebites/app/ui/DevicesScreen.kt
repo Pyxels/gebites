@@ -93,10 +93,10 @@ fun DevicesScreen(
                                 BlockDivider()
                                 ErrorLine(it)
                             }
-                            BlockDivider()
-                            SettingsActionRow(stringResource(R.string.devices_add), onClick = actions.onNewCode)
                         }
                     }
+                    BlockDivider()
+                    SettingsActionRow(stringResource(R.string.devices_add), onClick = actions.onNewCode)
                 }
             }
         }

@@ -23,11 +23,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.findRootCoordinates
-import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.positionInRoot
-import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -107,7 +102,7 @@ fun LandmarkViewCard(
 
 /**
  * The frame of a landmark's or a proposal's card on the map: its [marker], its [name] with the bonus as a chip, a
- * [line] below (read out as [spokenLine]) and Close, then the [content]. Higher than the screen (large fonts) it scrolls. [onCardSpace] gets the
+ * [line] below (read out as [spokenLine]) and Close, then the [content]. Higher than its room (large fonts) the [content] scrolls. [onCardSpace] gets the
  * room from the card's top to the bottom of the screen: the map frames the spot above it.
  */
 @OptIn(ExperimentalLayoutApi::class)
@@ -123,18 +118,14 @@ internal fun LandmarkCard(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val colors = LocalGebitesColors.current
-    val density = LocalDensity.current
     Column(
         modifier
             .widthIn(max = 520.dp)
             .fillMaxWidth()
-            .onGloballyPositioned { card ->
-                val below = card.findRootCoordinates().size.height - card.positionInRoot().y
-                onCardSpace(with(density) { below.toDp() })
-            }.boardCard(colors, MapCardShape)
+            .reportsSpace(onCardSpace)
+            .boardCard(colors, MapCardShape)
             .clip(MapCardShape)
-            .verticalScroll(rememberScrollState())
-            .padding(start = 18.dp, end = 18.dp, top = 4.dp, bottom = 16.dp),
+            .padding(start = 18.dp, end = 18.dp, top = 4.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -164,7 +155,12 @@ internal fun LandmarkCard(
             // Its 48 dp reach into the card's padding, so the X lines up with the rows below
             IconTap(R.drawable.ic_close, stringResource(R.string.close), onClose, Modifier.offset(x = 10.dp))
         }
-        content()
+        // Close stays in reach
+        Column(
+            Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(bottom = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+            content = content,
+        )
     }
 }
 

@@ -2,7 +2,6 @@ package de.gebites.app.ui
 
 import androidx.annotation.StringRes
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -24,7 +23,6 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.verticalScroll
@@ -51,7 +49,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -232,8 +229,6 @@ internal fun RunPill(
 internal fun WaitingPill(modifier: Modifier = Modifier) {
     RunPill(stringResource(R.string.waiting_for_upload), modifier)
 }
-
-private val SheetShape = RoundedCornerShape(topStart = 30.dp, topEnd = 30.dp)
 
 /**
  * A run over the map (concept, Look > Dock): [tools], round buttons floating at the top, and a white sheet at the
@@ -683,7 +678,7 @@ internal fun ColumnScope.ClaimFactsBlock(
 }
 
 /** Reaches [by] past the width given on both sides. */
-private fun Modifier.outset(by: Dp): Modifier =
+internal fun Modifier.outset(by: Dp): Modifier =
     layout { measurable, constraints ->
         val extra = by.roundToPx()
         val placeable = measurable.measure(constraints.offset(horizontal = 2 * extra))

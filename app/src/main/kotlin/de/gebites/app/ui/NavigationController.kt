@@ -26,7 +26,7 @@ sealed interface RunTarget {
 enum class SettingsPlace { Garmin, Polar }
 
 /**
- * The screens opened on top of the map: the leaderboard, the settings (from my badge), the Run menu, "My runs" (from
+ * The screens opened on top of the map: the leaderboard, the You screen (from my badge), the Run menu, "My runs" (from
  * it), the Landmarks screen and a run's detail ([runDetail], from "My runs", a land story or a tap on land while
  * a detail shows; [alreadyImportedId] when an import of a run imported already opened it). Import, history, the
  * summary, the land story and a proposal shown on the map keep their own state; see [UiState.screen] for which one
@@ -43,11 +43,11 @@ data class NavState(
     val alreadyImportedId: String? = null,
     /** The past season the leaderboard opened at (expanded and scrolled to), like "2026-11"; null for the top. */
     val standingsSeason: String? = null,
-    /** "How it works", from the settings, the season pill, the map's first card, the leaderboard or a recap; Back returns there. */
+    /** "How it works", from the You screen, the header's month, the map's first card, the leaderboard or a recap; Back returns there. */
     val howItWorks: Boolean = false,
     /** The section "How it works" opened at (the leaderboard's (i): points and seasons, a recap's: the awards); null for the top. */
     val howItWorksAt: HelpTopic? = null,
-    /** The What's new list, from the map's card (the new entries) or the settings (all); null when closed. Back returns there. */
+    /** The What's new list, from the map's card (the new entries) or the You screen (all); null when closed. Back returns there. */
     val whatsNew: WhatsNewList? = null,
     /** The Landmarks screen, from the map's Landmarks button or a proposal's notification; Back returns to the map. */
     val landmarks: Boolean = false,
@@ -105,7 +105,7 @@ interface NavigationHooks {
 
 /**
  * Opens and closes the screens of [NavState] and history, and decides what Back does on each screen ([back]): each
- * screen closes back to the next one open, so Back from "My runs" opened in the settings returns there, and Back
+ * screen closes back to the next one open, so Back from "My runs" opened in the Run menu returns there, and Back
  * from a run's detail to "My runs" (or to history, when it was opened from a land story there). Main thread only.
  */
 class NavigationController(
@@ -303,7 +303,7 @@ class NavigationController(
         mutableState.update { it.copy(devices = false) }
     }
 
-    /** "How it works" over the screen it was opened from (the map, the settings, the leaderboard or a recap). */
+    /** "How it works" over the screen it was opened from (the map, the You screen, the leaderboard or a recap). */
     fun openHowItWorks(at: HelpTopic? = null) {
         mutableState.update { it.copy(howItWorks = true, howItWorksAt = at) }
         hooks.closeLand()
@@ -313,7 +313,7 @@ class NavigationController(
         mutableState.update { it.copy(howItWorks = false, howItWorksAt = null) }
     }
 
-    /** The What's new [list], over the map (its card) or the settings. */
+    /** The What's new [list], over the map (its card) or the You screen. */
     fun openWhatsNew(list: WhatsNewList) {
         mutableState.update { it.copy(whatsNew = list) }
         hooks.closeLand()
@@ -326,7 +326,7 @@ class NavigationController(
 
     /**
      * An entry's button on the What's new list. "How it works" and Import open over the list, so Back returns to it. The
-     * other screens take its place over the map (the settings under it close too); the list is not left as seen then,
+     * other screens take its place over the map (the You screen under it closes too); the list is not left as seen then,
      * so its card is still on the map after.
      */
     fun openFromWhatsNew(target: WhatsNewTarget) {

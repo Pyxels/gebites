@@ -28,8 +28,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -130,11 +128,7 @@ fun RecentRunsSheet(
         // Opens at the run marked, with the heading or the row before it above
         val opensAt = items.indexOfFirst { it is RecentItem.Run && it.run.seq == shownSeq }
         val listState = rememberLazyListState(initialFirstVisibleItemIndex = (opensAt - 1).coerceAtLeast(0))
-        val window =
-            with(LocalDensity.current) {
-                LocalWindowInfo.current.containerSize.height
-                    .toDp()
-            }
+        val window = screenHeight()
         val bar = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
         // A height of its own: the sheet around it scrolls too, and only the rows in sight are made
         LazyColumn(

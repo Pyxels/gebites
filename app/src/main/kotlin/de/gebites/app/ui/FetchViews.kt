@@ -18,7 +18,6 @@ import de.gebites.app.R
 import de.gebites.app.imports.ImportSource
 import de.gebites.app.imports.ServerFetch
 import de.gebites.app.ui.theme.LocalGebitesColors
-import de.gebites.app.ui.theme.boardCard
 import de.gebites.core.api.GarminCheckStatus
 import de.gebites.core.api.PolarStatus
 import de.gebites.core.imports.FetchOutcomes

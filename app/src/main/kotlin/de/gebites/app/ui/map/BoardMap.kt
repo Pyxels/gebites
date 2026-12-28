@@ -98,8 +98,8 @@ private val DETAIL_TOP_SPACE = 96.dp
 private const val LAND_MIN_ZOOM = 11.0
 
 /**
- * Room above and below the land framed at home (besides the system bars): the standings strip, the bottom bar with
- * its pills and "My location" stacked at the sides (as the web app's insets).
+ * Room above and below the land framed at home (besides the system bars): the header, and the dock with "My location"
+ * over it (as the web app's insets).
  */
 private val HOME_TOP_SPACE = 180.dp
 private val HOME_BOTTOM_SPACE = 200.dp
@@ -125,6 +125,15 @@ private val BADGE_TAP_SLOP = 12.dp
 /** Which screen the map is under: it decides the camera and what is drawn. */
 enum class MapMode { Home, Recording, Summary, Detail }
 
+/** A spot that stays [bottom] above the lower edge of the map: once per tap ([key]) and room. */
+@Immutable
+data class MapReveal(
+    val key: Long,
+    val lon: Double,
+    val lat: Double,
+    val bottom: Dp,
+)
+
 /**
  * What the map draws: the territory always; while recording the live track, position and pending loops; on the
  * summary the run's track; at home the [runs] (uploaded ones only); at home and on the summary the [pending] land of runs not yet
@@ -132,7 +141,7 @@ enum class MapMode { Home, Recording, Summary, Detail }
  * of [focusColorIndex] over the dimmed territory. At home the [lostJson] land shows dashed and the [selectedLand]
  * (the land whose story is open, or what the loss picked in a player view took) outlined in the colours of
  * [selectedColorIndex].
- * A player view keeps the land of [highlightKeys] bright and dims the rest (all of it while a run is picked there: that
+ * A player view, a land story and a landmark keep the land of [highlightKeys] bright and dim the rest (all of it while a run is picked there: that
  * run's land shows as [focusLand], as in its detail, without my saved runs, pending and lost land), and the camera
  * goes to its [frame] above its card ([frameBottom]). In history ([historic]) the [territory] is the land at the time shown, and nothing of now (saved runs, pending and lost land) is drawn;
  * the claim reached there ([reached]) shows outlined in its claimer's colours for a moment (at home the land of an
@@ -172,8 +181,10 @@ data class BoardMapState(
     val frame: MapFrame? = null,
     /** The room the player view's card (in history: its panel) takes at the bottom; null until it is measured. */
     val frameBottom: Dp? = null,
-    /** The room from the top of the screen that cards over the framed land take, when it is more than the strip's. */
+    /** The room from the top of the screen that the header and the cards under it take; 0 until it is measured. */
     val frameTop: Dp = 0.dp,
+    /** At home and in history: a spot tapped that the card it opened must not cover. */
+    val reveal: MapReveal? = null,
     val historic: Boolean = false,
     /**
      * In history: the claim the time shown last passed or landed on, outlined and faded out; each one anew. At home:
@@ -517,9 +528,9 @@ fun BoardMap(
             s.getLayerAs<CircleLayer>(id)?.setProperties(PropertyFactory.circleColor(base))
         }
     }
-    // A run's detail: the other land steps back; a player view: all but the player's land
+    // A run's detail: the other land steps back; a player view, a land story and a landmark: all but their owners' land
     val dimmed = state.mode == MapMode.Detail
-    val highlight = state.highlightKeys.takeIf { state.mode == MapMode.Home && !state.historic }
+    val highlight = state.highlightKeys.takeIf { state.mode == MapMode.Home }
     LaunchedEffect(style, dimmed, highlight) {
         val s = style ?: return@LaunchedEffect
         val land = opacityOf(dimmed, highlight, LAND_OPACITY, LAND_DIMMED_OPACITY)
@@ -696,7 +707,7 @@ fun BoardMap(
         m.animateCamera(CameraUpdateFactory.newCameraPosition(camera), FOLLOW_ANIMATION_MS)
         userMoved = true
     }
-    // A player view: all their land, or the run selected in their list, between the strip and the card; the camera
+    // A player view: all their land, or the run selected in their list, between the header and the card; the camera
     // stays there when it closes
     val currentOnFrame by rememberUpdatedState(onFrame)
     val frameKey = state.frame?.key
@@ -706,7 +717,12 @@ fun BoardMap(
         val b = state.frame?.bounds
         val cardSpace = state.frameBottom
         if (style == null || b == null || cardSpace == null || !atHome) return@LaunchedEffect
-        val top = maxOf(with(density) { systemTop.toDp() } + HOME_TOP_SPACE, state.frameTop + 16.dp)
+        val top =
+            if (state.frameTop > 0.dp) {
+                state.frameTop + 16.dp
+            } else {
+                with(density) { systemTop.toDp() } + HOME_TOP_SPACE
+            }
         val corners = listOf(LatLng(b[3], b[2]), LatLng(b[1], b[0]))
         fitCamera(emptyList(), density, mapView, top, cardSpace + 16.dp, extra = corners)?.let {
             m.animateCamera(it, FOLLOW_ANIMATION_MS)
@@ -714,7 +730,20 @@ fun BoardMap(
         }
         state.frame?.let(currentOnFrame)
     }
-    // History: a run picked in Recent runs, between the strip and history's panel, once per pick (not again after
+    // Land or a landmark tapped: the map slides up when the card covers the spot, its zoom stays; again when the card
+    // grows, until the map is moved by hand
+    LaunchedEffect(style, state.reveal) {
+        val m = map ?: return@LaunchedEffect
+        val spot = state.reveal ?: return@LaunchedEffect
+        if (style == null) return@LaunchedEffect
+        val at = m.projection.toScreenLocation(LatLng(spot.lat, spot.lon))
+        val hidden = at.y - (mapView.height - with(density) { spot.bottom.toPx() })
+        if (hidden <= 0) return@LaunchedEffect
+        val target = m.projection.fromScreenLocation(PointF(mapView.width / 2f, mapView.height / 2f + hidden))
+        m.animateCamera(CameraUpdateFactory.newLatLng(target), FOLLOW_ANIMATION_MS)
+        userMoved = true
+    }
+    // History: a run picked in Recent runs, between the header and history's panel, once per pick (not again after
     // another screen or a rotation); every other move in history leaves the camera
     var framedReach by rememberSaveable { mutableLongStateOf(Long.MIN_VALUE) }
     val picked = reached?.takeIf { state.historic && it.bounds != null }

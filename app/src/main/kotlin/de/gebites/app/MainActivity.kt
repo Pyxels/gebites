@@ -76,7 +76,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var feedback: FeedbackViewModel
     private var resumeJob: Job? = null
 
-    /** Battery optimisation and background restriction as of the last resume, for the settings. */
+    /** Battery optimisation and background restriction as of the last resume, for the You screen. */
     private var backgroundStatus by mutableStateOf<BackgroundStatus?>(null)
 
     /** Whether Android needs asking for notifications, as of the last resume or answer (see [NotificationAsk]). */
@@ -266,7 +266,7 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
-        // Polar's state while the settings or Import show it: also anew when back from Polar's page in the browser
+        // Polar's state while the import settings or Import show it: also anew when back from Polar's page in the browser
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 vm.polarShown.collectLatest { shown ->
@@ -507,7 +507,7 @@ class MainActivity : ComponentActivity() {
         // Allowed or taken away in the system settings meanwhile
         notificationsNeeded = graph.notificationAsk.needed()
         notificationsOn = graph.notifier.allowed()
-        // Back from the settings the notice and the settings screen link to: show what changed
+        // Back from the settings the notice and the You screen link to: show what changed
         val status = graph.backgroundCheck.status()
         backgroundStatus = status
         if (vm.messages.backgroundNotice.value != null) vm.messages.refreshBackgroundNotice(status)

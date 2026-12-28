@@ -1,14 +1,8 @@
 package de.gebites.app.ui
 
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import androidx.compose.foundation.layout.offset
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -16,10 +10,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.dp
 import de.gebites.app.R
 import de.gebites.app.run.BackgroundStatus
-import de.gebites.app.ui.theme.LocalGebitesColors
 
 /** The battery and background notice: before a run ([beforeRun]: it starts on Continue), or just to read. */
 data class BackgroundNoticeUi(
@@ -70,7 +62,8 @@ fun BackgroundNoticeDialog(
             )
         }
         if (more) {
-            Column {
+            // In line with the text around it
+            Column(Modifier.offset(x = -ActionSides)) {
                 TextAction(stringResource(R.string.background_battery_settings), onBatterySettings)
                 if (status.backgroundRestricted) {
                     TextAction(stringResource(R.string.background_app_settings), onAppSettings)
@@ -78,7 +71,11 @@ fun BackgroundNoticeDialog(
                 TextAction(stringResource(R.string.background_help), onHelp)
             }
         } else {
-            TextAction(stringResource(R.string.background_more), onClick = { more = true })
+            TextAction(
+                stringResource(R.string.background_more),
+                onClick = { more = true },
+                Modifier.offset(x = -ActionSides),
+            )
         }
     }
 }

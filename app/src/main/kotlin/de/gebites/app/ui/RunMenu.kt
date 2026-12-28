@@ -151,7 +151,7 @@ private fun BlockScope.polarSource(
     }
 }
 
-/** A run: when, whom its land is shared with or how it stands, and its hectares. */
+/** A run: when, whom its land is from and shared with or how it stands, and its hectares. */
 @Composable
 private fun MenuRun(
     run: MyRunUi,
@@ -161,9 +161,29 @@ private fun MenuRun(
     val text =
         statusLabel(run.status, run.uploadFailedStatus)
             ?: when {
-                claimed == null -> stringResource(R.string.run_menu_no_loop)
-                run.sharedWith.isNotEmpty() -> stringResource(R.string.run_shared_with, ownerNames(run.sharedWith))
-                else -> stringResource(R.string.run_menu_claimed)
+                claimed == null -> {
+                    stringResource(R.string.run_menu_no_loop)
+                }
+
+                run.sharedWith.isEmpty() && run.takenFrom.isEmpty() -> {
+                    stringResource(R.string.run_menu_claimed)
+                }
+
+                run.sharedWith.isEmpty() -> {
+                    stringResource(R.string.player_run_from, ownerNames(run.takenFrom))
+                }
+
+                run.takenFrom.isEmpty() -> {
+                    stringResource(R.string.run_shared_with, ownerNames(run.sharedWith))
+                }
+
+                else -> {
+                    stringResource(
+                        R.string.player_run_from_with,
+                        ownerNames(run.takenFrom),
+                        ownerNames(run.sharedWith),
+                    )
+                }
             }
     BlockRow(
         formatRunTime(run.startedAtMs),

@@ -22,6 +22,10 @@ import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -31,10 +35,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.layout.findRootCoordinates
-import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.positionInRoot
-import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -60,9 +61,11 @@ private val PlayerCardShape = RoundedCornerShape(30.dp)
 private val PlayerTopShape = RoundedCornerShape(topStart = 30.dp, topEnd = 30.dp)
 private val EntryShape = RoundedCornerShape(14.dp)
 
-/** The list scrolls within this height, or this share of a small screen, so the map keeps room for the player's land. */
+/** The list scrolls within this height, less where the map would not keep room for the player's land. */
 private val EntriesMax = 240.dp
-private const val ENTRIES_MAX_SHARE = 0.36f
+
+/** The room between the list and the bottom of the card. */
+private val EntriesBelow = 16.dp
 
 /** The player's large initial and its white edge, and how far they stand out over the card's top. */
 private val FaceSide = 78.dp
@@ -92,20 +95,24 @@ fun PlayerViewCard(
     actions: PlayerViewActions,
     modifier: Modifier = Modifier,
     following: Boolean? = null,
+    /** My own name, for the initial on my card. */
+    myName: String = "",
+    /** Where the map's header ends. */
+    headerBottom: Dp = 0.dp,
 ) {
     val colors = LocalGebitesColors.current
+    var top by remember { mutableStateOf(0.dp) }
     val density = LocalDensity.current
-    Box(
-        modifier
-            .fillMaxWidth()
-            .onGloballyPositioned { card ->
-                // From the top of the initial to the bottom of the screen: the map frames the land above it
-                val below = card.findRootCoordinates().size.height - card.positionInRoot().y
-                actions.onCardSpace(with(density) { below.toDp() })
-            }.padding(top = FaceAbove),
-    ) {
-        Column(Modifier.fillMaxWidth().boardCard(colors, PlayerCardShape).padding(bottom = 16.dp)) {
-            PlayerTop(view, standing, actions, following)
+    // From the top of the initial to the bottom of the screen: the map frames the land above it
+    Box(modifier.fillMaxWidth().reportsSpace(actions.onCardSpace).padding(top = FaceAbove)) {
+        Column(Modifier.fillMaxWidth().boardCard(colors, PlayerCardShape).padding(bottom = EntriesBelow)) {
+            PlayerTop(
+                view,
+                standing,
+                actions,
+                following,
+                Modifier.onSizeChanged { top = with(density) { it.height.toDp() } },
+            )
             // The signed rows say what they are; the list keeps "Land claimed and lost" as its spoken name
             val listName = stringResource(R.string.player_runs)
             if (view.entries.isEmpty()) {
@@ -116,7 +123,7 @@ fun PlayerViewCard(
                     color = colors.inkSecondary,
                 )
             } else {
-                val most = minOf(EntriesMax, screenHeight() * ENTRIES_MAX_SHARE)
+                val most = minOf(EntriesMax, mapCardListMax(headerBottom, FaceAbove + top + EntriesBelow))
                 LazyColumn(
                     Modifier
                         .fillMaxWidth()
@@ -137,7 +144,7 @@ fun PlayerViewCard(
                 }
             }
         }
-        Face(view.player, Modifier.offset(x = 20.dp, y = -FaceAbove))
+        Face(view.player, myName, Modifier.offset(x = 20.dp, y = -FaceAbove))
     }
 }
 
@@ -148,12 +155,13 @@ private fun PlayerTop(
     standing: StandingUi?,
     actions: PlayerViewActions,
     following: Boolean?,
+    modifier: Modifier = Modifier,
 ) {
     val colors = LocalGebitesColors.current
     val name = ownerName(view.player)
     val pastel = Color(view.player.color.pastel)
     Column(
-        Modifier
+        modifier
             .fillMaxWidth()
             .background(Brush.linearGradient(listOf(pastel, lerp(pastel, Color.White, 0.45f))), PlayerTopShape)
             .padding(bottom = 14.dp),
@@ -204,16 +212,17 @@ private fun playerFigures(
         Figure(formatHa(view.heldM2), stringResource(R.string.figure_land)),
     )
 
-/** [player]'s large initial ("You" for me) on their colour with a white edge; only a picture, their name is beside it. */
+/** [player]'s large initial (of [myName] for me) on their colour with a white edge; only a picture, their name is beside it. */
 @Composable
 private fun Face(
     player: OwnerUi,
+    myName: String,
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalGebitesColors.current
-    val text = if (player.isMe) stringResource(R.string.you) else initialOf(player.name.orEmpty())
+    val text = initialOf(if (player.isMe) myName else player.name.orEmpty())
     // As large as the circle holds, whatever the font size: it is read from the name
-    val size = with(LocalDensity.current) { (FaceSide * if (player.isMe) 0.34f else 0.47f).toSp() }
+    val size = with(LocalDensity.current) { (FaceSide * 0.47f).toSp() }
     Box(
         modifier
             .size(FaceSide + FaceEdge * 2)

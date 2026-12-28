@@ -8,7 +8,6 @@ import de.gebites.app.sync.VisitMark
 import de.gebites.core.api.ClaimDto
 import de.gebites.core.api.PlayerDto
 import de.gebites.core.score.Season
-import de.gebites.core.story.agingSoon
 import de.gebites.core.story.agingStepsSoon
 import de.gebites.core.territory.CheckpointPolicy
 import de.gebites.core.territory.World
@@ -218,8 +217,8 @@ class VisitNewsTest {
     fun landThatAgesWithinThreeDaysIsToldFromOneHectareOn() {
         val s = state(mine, claim(2, "p1", 2 * DAY, place = 1, sideM = 1_000.0))
         // The 4 ha of the first claim age on day 30, of 104 ha in all
-        assertNull(agingSoon(s.timeline, "p1", start + 26 * DAY))
-        val step = assertNotNull(agingSoon(s.timeline, "p1", start + 28 * DAY))
+        assertEquals(emptyList(), agingStepsSoon(s.timeline, "p1", start + 26 * DAY))
+        val step = agingStepsSoon(s.timeline, "p1", start + 28 * DAY).first()
         assertEquals(75, step.percent)
         assertEquals(40_000.0, step.m2, 800.0)
         // Both claims age within three days: the soonest first
@@ -227,7 +226,7 @@ class VisitNewsTest {
         val both = agingStepsSoon(s.timeline, "p1", start + 30 * DAY)
         assertEquals(listOf(30, 32), both.map { ((it.atMs - start) / DAY).toInt() })
         // 0.36 ha is not told, even when it is all I have
-        assertNull(agingSoon(state(claim(1, "p1", HOUR, sideM = 60.0)).timeline, "p1", start + 28 * DAY))
-        assertNull(agingSoon(s.timeline, null, start + 28 * DAY))
+        val small = state(claim(1, "p1", HOUR, sideM = 60.0)).timeline
+        assertEquals(emptyList(), agingStepsSoon(small, "p1", start + 28 * DAY))
     }
 }

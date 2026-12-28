@@ -4,7 +4,6 @@ import de.gebites.app.feedback.Picture
 import de.gebites.app.imports.HealthSession
 import de.gebites.core.api.DeviceDto
 import de.gebites.core.score.Season
-import de.gebites.core.story.AgingStep
 import kotlinx.coroutines.Deferred
 
 /** First start: check the server address, and join, or "I already play" with a code from another device. */
@@ -38,7 +37,7 @@ class NavActions(
     val onOpenRunMenu: () -> Unit,
     val onCloseRunMenu: () -> Unit,
     val onOpenLeaderboard: () -> Unit,
-    /** The leaderboard at a past season (the "provisional" pill). */
+    /** The standings at a past season (the header's line about last month's end). */
     val onOpenSeason: (String) -> Unit,
     /** Recap on a final month of the leaderboard: its recap over it. */
     val onOpenRecap: (String) -> Unit,
@@ -63,7 +62,7 @@ class NavActions(
     val onOpenImport: () -> Unit,
     val onCloseImport: () -> Unit,
     val onOpenHistory: () -> Unit,
-    /** "How it works" (the settings, the season pill, the map's first card); Back returns there. */
+    /** "How it works" (You, the header's month, the map's first card); Back returns there. */
     val onOpenHowItWorks: () -> Unit,
     val onCloseHowItWorks: () -> Unit,
     /** The leaderboard's (i): "How it works" at points and seasons. */
@@ -140,7 +139,7 @@ class ImportActions(
     val onOpenRun: (String) -> Unit,
 )
 
-/** The Garmin import in the settings: the key and Check now. */
+/** The Garmin import in the import settings: the key and Check now. */
 class GarminActions(
     val onAddKey: () -> Unit,
     val onSaveKey: (String) -> Unit,
@@ -151,7 +150,7 @@ class GarminActions(
     val onOpenUrl: (String) -> Unit,
 )
 
-/** Polar, or Garmin on the server, in the settings and on the Import screen (see [FetchController]). */
+/** Polar, or Garmin on the server, in the import settings and on the Import screen (see [FetchController]). */
 class FetchActions(
     val onRetry: () -> Unit,
     /** "Connect Polar" or "Connect again": what it means first. */
@@ -175,7 +174,7 @@ class FetchActions(
     val onOpenUrl: (String) -> Unit,
 )
 
-/** My devices in the settings (see [DevicesController]). */
+/** My devices, from the You screen (see [DevicesController]). */
 class DevicesActions(
     val onOpen: () -> Unit,
     val onClose: () -> Unit,
@@ -224,7 +223,7 @@ class CloseActions(
 class AppActions(
     val onSync: () -> Unit,
     val onJoinAgain: () -> Unit,
-    val onChangeColor: (Int) -> Unit,
+    val onChangeColor: (index: Int, onFailed: () -> Unit) -> Unit,
     val onDownloadUpdate: () -> Unit,
     val onLaterUpdate: () -> Unit,
     /** Last month's recap opens by itself (the map is on screen): once, and no notification follows. */
@@ -477,8 +476,8 @@ fun rootActions(
         propose =
             ProposeActions(
                 onLongPress = { lon, lat ->
-                    vm.aging.close()
-                    vm.propose.longPress(lon, lat)
+                    // As with every other card open
+                    if (!vm.aging.isOpen) vm.propose.longPress(lon, lat)
                 },
                 onOpen = vm.propose::openHere,
                 onMoved = vm.propose::moved,

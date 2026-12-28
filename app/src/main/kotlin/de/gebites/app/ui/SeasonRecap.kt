@@ -13,7 +13,6 @@ import de.gebites.core.api.AwardPlaceDto
 import de.gebites.core.api.RecapDto
 import de.gebites.core.api.SketchDto
 import de.gebites.core.api.StandingDto
-import de.gebites.core.geo.Geo
 import de.gebites.core.geo.GeoCodec
 import de.gebites.core.notify.isAfterSeen
 import de.gebites.core.notify.wrapUpSeason

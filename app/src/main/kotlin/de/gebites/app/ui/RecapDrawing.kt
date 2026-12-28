@@ -44,8 +44,8 @@ import kotlin.math.sin
 private const val TURN = 2 * PI.toFloat()
 
 /** What the winner's colours are before the reveal. */
-private val HIDDEN = Color(0xFFCBD5E1)
-private val HIDDEN_DARK = Color(0xFF7B8499)
+internal val HIDDEN = Color(0xFFCBD5E1)
+internal val HIDDEN_DARK = Color(0xFF7B8499)
 private val INK = Color(0xFF1B2440)
 private val STEM = Color(0xFF166534)
 private val LEAF = Color(0xFF4ADE80)

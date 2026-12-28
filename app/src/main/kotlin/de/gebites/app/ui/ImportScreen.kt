@@ -1,36 +1,21 @@
 package de.gebites.app.ui
 
-import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import de.gebites.app.R
@@ -42,7 +27,6 @@ import de.gebites.app.imports.garmin.GarminOutcome
 import de.gebites.app.imports.garmin.GarminRow
 import de.gebites.app.imports.garmin.GarminUi
 import de.gebites.app.ui.theme.LocalGebitesColors
-import de.gebites.app.ui.theme.boardCard
 import de.gebites.app.ui.theme.boardText
 
 /**
@@ -273,7 +257,7 @@ private const val MS_PER_MINUTE = 60_000L
 
 /**
  * What the Garmin check found in the last 8 days: imported (a tap opens the run), skipped with Import anyway, or
- * why it was not imported. The status line on top as in the settings.
+ * why it was not imported. The status line on top as in the import settings.
  */
 @Composable
 private fun GarminSection(
@@ -426,8 +410,9 @@ private fun ImportConfirmDialog(
                 stringResource(R.string.import_deleted_confirm)
             }
         }
+    val again = warning == ImportWarning.DeletedBefore
     AppDialog(
-        stringResource(R.string.import_title),
+        stringResource(if (again) R.string.import_again_title else R.string.import_anyway_title),
         onCancel,
         buttons = {
             DialogButton(stringResource(R.string.cancel), onCancel)

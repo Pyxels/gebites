@@ -7,13 +7,13 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -26,10 +26,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.liveRegion
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
@@ -139,7 +136,12 @@ fun GarminKeyDialogView(
         },
     ) {
         DialogText(stringResource(R.string.garmin_key_help))
-        TextAction(stringResource(R.string.garmin_key_open), onClick = { onOpenUrl(GARMIN_KEY_URL) })
+        TextAction(
+            stringResource(R.string.garmin_key_open),
+            onClick = { onOpenUrl(GARMIN_KEY_URL) },
+            // In line with the text around it
+            Modifier.offset(x = -ActionSides),
+        )
         AppTextField(
             key,
             onValueChange = { key = it },
@@ -161,7 +163,12 @@ fun GarminKeyDialogView(
             style = MaterialTheme.typography.bodySmall,
             color = colors.inkSecondary,
         )
-        TextAction(stringResource(R.string.garmin_key_terms), onClick = { onOpenUrl(GARMIN_TERMS_URL) })
+        TextAction(
+            stringResource(R.string.garmin_key_terms),
+            onClick = { onOpenUrl(GARMIN_TERMS_URL) },
+            // In line with the text around it
+            Modifier.offset(x = -ActionSides),
+        )
     }
 }
 
@@ -192,7 +199,7 @@ fun GarminRemoveDialog(
 }
 
 /**
- * My Garmin key on the server (rules 26 to 29), in the Garmin section of the settings: the status, how often the server
+ * My Garmin key on the server (rules 26 to 29), in the Garmin section of the import settings: the status, how often the server
  * checks, Check now and Remove key, as the web app has them. [onPhone] when this phone holds a key too: then the
  * section offers the phone's own Remove key as well, and this one says which key it means.
  */

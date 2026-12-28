@@ -55,7 +55,7 @@ interface FetchHooks {
 }
 
 /**
- * What the server fetches from [source], in the settings and on the Import screen: Polar (rules 34 to 37), or Garmin
+ * What the server fetches from [source], in the import settings and on the Import screen: Polar (rules 34 to 37), or Garmin
  * with my key on the server (rules 26 to 29). The server does it all: this phone shows its state ([watch] while a
  * screen with it is open) and asks for checks and imports; for Polar it sends the player to Polar's page in the
  * browser ([pages]). The access Polar grants and the key on the server never come here. Main thread only.
@@ -271,7 +271,7 @@ class FetchController(
         }
     }
 
-    /** Leaving the settings or Import: an error there is not shown again, nor a question left open. */
+    /** Leaving the import settings or Import: an error there is not shown again, nor a question left open. */
     fun left() {
         mutableUi.update { it.copy(problem = null, importProblem = null, connect = null, confirmAgain = null) }
     }

@@ -43,7 +43,7 @@ enum class WhatsNewList { New, All }
 class WhatsNewActions(
     /** Show on the map's card. */
     val onOpen: () -> Unit = {},
-    /** "What's new" in the settings: every entry. */
+    /** "What's new" on the You screen: every entry. */
     val onOpenAll: () -> Unit = {},
     /** The card's X. */
     val onDismiss: () -> Unit = {},

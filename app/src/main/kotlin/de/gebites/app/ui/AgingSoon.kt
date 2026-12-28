@@ -203,6 +203,8 @@ class AgingSoonController(
         card.update { it?.let { Card(land.step, ++frames) } }
     }
 
+    val isOpen: Boolean get() = card.value != null
+
     fun close() {
         card.value = null
     }

@@ -86,15 +86,6 @@ fun Dock(
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalGebitesColors.current
-    val context = LocalContext.current
-    val located = locationPermission(context)
-    var noFix by remember { mutableIntStateOf(0) }
-    LaunchedEffect(noFix) {
-        if (noFix > 0) {
-            delay(NO_FIX_MS)
-            noFix = 0
-        }
-    }
     Column(
         modifier
             .fillMaxWidth()
@@ -104,35 +95,7 @@ fun Dock(
         verticalArrangement = Arrangement.spacedBy(16.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        if (located) {
-            Row(
-                Modifier.align(Alignment.End).padding(end = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                if (noFix > 0) {
-                    Text(
-                        stringResource(R.string.landmark_no_location),
-                        Modifier
-                            .weight(1f, fill = false)
-                            .semantics { liveRegion = LiveRegionMode.Polite }
-                            .boardCard(colors, CircleShape)
-                            .padding(horizontal = 16.dp, vertical = 10.dp),
-                        style = boardText(14.sp, FontWeight.W700),
-                        color = colors.ink,
-                    )
-                }
-                FloatingIconButton(
-                    R.drawable.ic_recenter,
-                    stringResource(R.string.landmark_my_location),
-                    onClick = {
-                        val fix = lastKnownLocation(context)
-                        if (fix == null) noFix++ else onMyLocation(fix.longitude, fix.latitude)
-                    },
-                    tint = colors.primary,
-                )
-            }
-        }
+        MyLocation(onMyLocation, Modifier.align(Alignment.End))
         Row(
             Modifier
                 .widthIn(max = 520.dp)
@@ -170,6 +133,54 @@ fun Dock(
     }
 }
 
+/**
+ * "My location" floating over the map: [onMyLocation] gets the last known position, a short line says when there is
+ * none; nothing without permission.
+ */
+@Composable
+internal fun MyLocation(
+    onMyLocation: (lon: Double, lat: Double) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = LocalGebitesColors.current
+    val context = LocalContext.current
+    if (!locationPermission(context)) return
+    var noFix by remember { mutableIntStateOf(0) }
+    LaunchedEffect(noFix) {
+        if (noFix > 0) {
+            delay(NO_FIX_MS)
+            noFix = 0
+        }
+    }
+    Row(
+        modifier.padding(end = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (noFix > 0) {
+            Text(
+                stringResource(R.string.landmark_no_location),
+                Modifier
+                    .weight(1f, fill = false)
+                    .semantics { liveRegion = LiveRegionMode.Polite }
+                    .boardCard(colors, CircleShape)
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                style = boardText(14.sp, FontWeight.W700),
+                color = colors.ink,
+            )
+        }
+        FloatingIconButton(
+            R.drawable.ic_recenter,
+            stringResource(R.string.landmark_my_location),
+            onClick = {
+                val fix = lastKnownLocation(context)
+                if (fix == null) noFix++ else onMyLocation(fix.longitude, fix.latitude)
+            },
+            tint = colors.primary,
+        )
+    }
+}
+
 /** An icon over its name; a [count] above 0 stands in a blue bubble on the icon. */
 @Composable
 private fun DockButton(
@@ -189,13 +200,14 @@ private fun DockButton(
             .semantics(mergeDescendants = true) { contentDescription = spoken }
             .alpha(if (enabled) 1f else DISABLED)
             .heightIn(min = 62.dp)
-            .padding(horizontal = 2.dp),
+            // Room for the bubble, which stands out over the icon, with large fonts too
+            .padding(horizontal = 2.dp, vertical = 7.dp),
         verticalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterVertically),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Box {
             Icon(painterResource(icon), contentDescription = null, Modifier.size(24.dp), tint = colors.ink)
-            if (count > 0) CountBubble(count, Modifier.offset(x = 14.dp, y = (-9).dp))
+            if (count > 0) CountBubble(count, Modifier.offset(x = 14.dp, y = (-7).dp))
         }
         DockLabel(label)
     }

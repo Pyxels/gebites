@@ -108,6 +108,8 @@ data class MyRunUi(
     val deleting: Boolean = false,
     /** The partners of its group, as its detail lists them ("with Ann"); empty when run alone. */
     val sharedWith: List<OwnerUi> = emptyList(),
+    /** Whom its land was taken from, most first; empty when from nobody. */
+    val takenFrom: List<OwnerUi> = emptyList(),
     /** Its loop was closed by hand (rule 21): [claimM2] counts the land that added. */
     val closedByHand: Boolean = false,
     /** The HTTP status of the server's error answer to its last upload while it waits for the next try; else null. */
@@ -246,12 +248,26 @@ private fun serverRows(
             deletable = RunDeletion.isOpen(run.acceptedAtMs, nowMs),
             deleting = run.runId in deleting,
             sharedWith = run.sharedWith.map(owners::resolve),
+            takenFrom = takenFromOf(counted.map { claims.effects[it.seq]?.takenFrom.orEmpty() }, owners),
             closedByHand = counted.any { it.closing },
             onPhone = false,
             acceptedAtMs = run.acceptedAtMs,
         )
     }
 }
+
+/** The players of all [taken] (player id to land), the one who lost most first. */
+private fun takenFromOf(
+    taken: List<Map<String, Double>>,
+    owners: Owners,
+): List<OwnerUi> =
+    taken
+        .flatMap { it.entries }
+        .groupingBy { it.key }
+        .fold(0.0) { sum, e -> sum + e.value }
+        .entries
+        .sortedByDescending { it.value }
+        .map { owners.resolve(it.key) }
 
 private fun localRows(
     runs: List<RunInfo>,
@@ -268,7 +284,8 @@ private fun localRows(
             val claim = result?.claim
             val closing =
                 if (status == RunStatus.Uploaded) closingClaim(run.id, data, claims, owners.meId) else null
-            val closingM2 = closing?.let { closingFactsOf(it, data, claims).claimM2 } ?: 0.0
+            val closed = closing?.let { closingFactsOf(it, data, claims) }
+            val closingM2 = closed?.claimM2 ?: 0.0
             val claimM2 =
                 when {
                     status != RunStatus.Uploaded || result == null -> null
@@ -287,6 +304,13 @@ private fun localRows(
                 sharedWith =
                     if (status == RunStatus.Uploaded) {
                         sharedWithOf(run.id, data, owners, claims)
+                    } else {
+                        emptyList()
+                    },
+                takenFrom =
+                    if (claimM2 != null && result != null) {
+                        val taken = claim?.let { claims.effects[it.seq]?.takenFrom } ?: result.takenFrom
+                        takenFromOf(listOf(taken, closed?.takenFrom.orEmpty()), owners)
                     } else {
                         emptyList()
                     },

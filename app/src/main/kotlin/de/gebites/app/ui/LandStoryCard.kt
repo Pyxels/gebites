@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
@@ -16,8 +15,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicText
-import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -40,11 +37,9 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.shadow.Shadow
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layout
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
@@ -102,10 +97,12 @@ fun LandStoryCard(
     onOpenRun: (RunTarget) -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
+    /** The room from the top of the land's shape to the bottom of the screen: the map keeps the spot tapped above it. */
+    onCardSpace: (Dp) -> Unit = {},
 ) {
     val colors = LocalGebitesColors.current
     val nowMs = story.shownMs ?: System.currentTimeMillis()
-    Box(modifier.fillMaxWidth().padding(top = ShapeAbove)) {
+    Box(modifier.fillMaxWidth().reportsSpace(onCardSpace).padding(top = ShapeAbove)) {
         Column(
             Modifier
                 .fillMaxWidth()
@@ -204,10 +201,12 @@ internal fun shapeRings(land: MultiPolygon): List<FloatArray> {
     }
 }
 
-/** The land of [shapeRings] as wide as asked for, for its picture and its shadow. */
-private class LandOutline(
-    private val rings: List<FloatArray>,
+/** [land] ([shapeRings]) as wide as asked for, for its picture and its shadow. */
+internal class LandOutline(
+    land: MultiPolygon,
 ) : Shape {
+    private val rings = shapeRings(land)
+
     fun path(side: Float): Path =
         Path().apply {
             fillType = PathFillType.EvenOdd
@@ -232,7 +231,7 @@ private fun LandShape(
     story: LandStoryUi,
     modifier: Modifier = Modifier,
 ) {
-    val outline = remember(story.selection) { LandOutline(shapeRings(story.selection)) }
+    val outline = remember(story.selection) { LandOutline(story.selection) }
     val members = story.owners.members
     val aged = story.aging?.percent ?: FRESH_PERCENT
     val fills = members.map { Color(agedPastel(it.color, aged).toColorInt()) }

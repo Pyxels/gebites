@@ -11,6 +11,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -21,18 +23,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
-import androidx.compose.ui.layout.findRootCoordinates
-import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.positionInRoot
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -49,9 +45,6 @@ import de.gebites.app.ui.theme.LocalGebitesColors
 import de.gebites.app.ui.theme.boardCard
 import de.gebites.app.ui.theme.boardText
 import de.gebites.core.PlayerPalette
-import org.locationtech.jts.geom.MultiPolygon
-import org.locationtech.jts.geom.Polygon
-import kotlin.math.cos
 import kotlin.math.max
 
 private val AgingCardShape = RoundedCornerShape(28.dp)
@@ -80,22 +73,17 @@ fun AgingCard(
     nowMs: Long,
     actions: AgingCardActions,
     modifier: Modifier = Modifier,
+    /** Where the map's header ends. */
+    headerBottom: Dp = 0.dp,
 ) {
     val colors = LocalGebitesColors.current
-    val density = LocalDensity.current
-    val listMax =
-        with(density) {
-            LocalWindowInfo.current.containerSize.height
-                .toDp()
-        } * LIST_PART
+    val listMax = minOf(ListMax, mapCardListMax(headerBottom, CARD_AROUND_LIST))
+    // The map frames the land above the card
     Column(
         modifier
             .fillMaxWidth()
-            .onGloballyPositioned { card ->
-                // From the card's top to the bottom of the screen: the map frames the land above it
-                val below = card.findRootCoordinates().size.height - card.positionInRoot().y
-                actions.onCardSpace(with(density) { below.toDp() })
-            }.boardCard(colors, AgingCardShape)
+            .reportsSpace(actions.onCardSpace)
+            .boardCard(colors, AgingCardShape)
             .padding(start = 18.dp, end = 18.dp, top = 6.dp, bottom = 16.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -145,10 +133,13 @@ private fun AgingLandRow(
         ) {
             LandShape(land, colorIndex)
             Column(Modifier.weight(1f)) {
-                Text(
+                BasicText(
                     name,
-                    style = boardText(18.sp, FontWeight.W900),
-                    color = if (land.quiet) colors.inkSecondary else colors.ink,
+                    style =
+                        boardText(18.sp, FontWeight.W900)
+                            .copy(color = if (land.quiet) colors.inkSecondary else colors.ink),
+                    maxLines = 1,
+                    autoSize = TextAutoSize.StepBased(minFontSize = 12.sp, maxFontSize = 18.sp),
                 )
                 Text(
                     if (land.quiet) {
@@ -193,9 +184,9 @@ private fun AgingLandRow(
 }
 
 /** Below this width (at the font's size) a row's button stands under its words. */
-private const val STACKED_DP = 300f
+private const val STACKED_DP = 340f
 
-/** The outer lines of [land] filled as on the map now, its edge dashed unless it is quiet. */
+/** [land] filled as on the map now, its edge dashed unless it is quiet. */
 @Composable
 private fun LandShape(
     land: AgingLandUi,
@@ -203,7 +194,7 @@ private fun LandShape(
 ) {
     val color = PlayerPalette[colorIndex.mod(PlayerPalette.size)]
     val fill = Color(agedPastel(color, land.percentNow).toColorInt())
-    val outline = remember(land.land) { outlineOf(land.land).toPath() }
+    val outline = remember(land.land) { LandOutline(land.land).path(1f) }
     Canvas(Modifier.size(SHAPE + SHAPE_EDGE * 2)) {
         val edge = SHAPE_EDGE.toPx()
         val size = SHAPE.toPx()
@@ -231,36 +222,12 @@ private fun LandShape(
     }
 }
 
-/** The outer rings of [land] as x and y between 0 and 1, north up, in the middle. */
-internal fun outlineOf(land: MultiPolygon): List<List<Pair<Float, Float>>> {
-    if (land.isEmpty) return emptyList()
-    val box = land.envelopeInternal
-    val squeeze = cos(Math.toRadians((box.minY + box.maxY) / 2))
-    val width = box.width * squeeze
-    val side = max(max(width, box.height), MIN_SIDE)
-    return (0 until land.numGeometries).map { i ->
-        (land.getGeometryN(i) as Polygon).exteriorRing.coordinates.map { at ->
-            val x = (1 - width / side) / 2 + (at.x - box.minX) * squeeze / side
-            val y = (1 - box.height / side) / 2 + (box.maxY - at.y) / side
-            x.toFloat() to y.toFloat()
-        }
-    }
-}
-
-private fun List<List<Pair<Float, Float>>>.toPath(): Path =
-    Path().also { path ->
-        for (ring in this) {
-            ring.forEachIndexed { i, (x, y) -> if (i == 0) path.moveTo(x, y) else path.lineTo(x, y) }
-            path.close()
-        }
-    }
-
 /** The land's shape, and around it room for its edge. */
 private val SHAPE = 44.dp
 private val SHAPE_EDGE = 4.dp
 
-/** Degrees: keeps a point from dividing by nothing. */
-private const val MIN_SIDE = 1e-9
+/** The list scrolls within this height, less where the map would not keep room for the land. */
+private val ListMax = 290.dp
 
-/** How much of the screen the list takes before it scrolls. */
-private const val LIST_PART = 0.36f
+/** The card's title and its edges. */
+private val CARD_AROUND_LIST = 70.dp

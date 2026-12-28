@@ -12,7 +12,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -90,6 +89,6 @@ fun UpdateRequiredScreen(
             style = MaterialTheme.typography.bodyMedium,
             color = colors.inkSecondary,
         )
-        BigButton(stringResource(R.string.update_download), onDownload, Modifier.padding(top = 6.dp))
+        BigButton(stringResource(R.string.update_download), onDownload, Modifier.fillMaxWidth().padding(top = 6.dp))
     }
 }

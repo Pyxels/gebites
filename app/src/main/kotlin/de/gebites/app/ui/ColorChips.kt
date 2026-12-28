@@ -50,6 +50,7 @@ fun ColorChips(
     usedBy: Map<Int, List<String>>,
     onSelect: (Int) -> Unit,
     modifier: Modifier = Modifier,
+    enabled: Boolean = true,
 ) {
     val colors = LocalGebitesColors.current
     val names = stringArrayResource(R.array.color_names)
@@ -62,6 +63,7 @@ fun ColorChips(
                         name = names.getOrElse(i) { "" },
                         users = usedBy[i].orEmpty(),
                         selected = i == selected,
+                        enabled = enabled,
                         onSelect = { onSelect(i) },
                     )
                 }
@@ -85,6 +87,7 @@ private fun ColorChip(
     name: String,
     users: List<String>,
     selected: Boolean,
+    enabled: Boolean,
     onSelect: () -> Unit,
 ) {
     val description = if (users.isEmpty()) name else stringResource(R.string.color_used_by, name, users.joinToString())
@@ -96,7 +99,7 @@ private fun ColorChip(
             .padding(5.dp)
             .clip(CircleShape)
             .background(player.base)
-            .selectable(selected = selected, role = Role.RadioButton, onClick = onSelect)
+            .selectable(selected = selected, enabled = enabled, role = Role.RadioButton, onClick = onSelect)
             .semantics { contentDescription = description },
         contentAlignment = Alignment.Center,
     ) {

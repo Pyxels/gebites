@@ -2,7 +2,6 @@ package de.gebites.app.ui
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -80,11 +79,9 @@ fun JoinPromptDialog(
         stringResource(R.string.join_prompt_title, name),
         onDismiss,
         buttons = {
-            CardButtons {
-                TextAction(stringResource(R.string.join_later), onDismiss)
-                SmallButton(stringResource(R.string.join_decline), onDecline)
-                SmallButton(stringResource(R.string.join_accept), onAccept, look = ButtonLook.MAIN)
-            }
+            DialogButton(stringResource(R.string.join_later), onDismiss)
+            DialogButton(stringResource(R.string.join_decline), onDecline)
+            DialogButton(stringResource(R.string.join_accept), onAccept, look = ButtonLook.MAIN)
         },
     ) {
         InfoChip(stringResource(R.string.join_request_text, formatHa(request.overlapM2)))
@@ -107,7 +104,7 @@ fun JoinCandidatesDialog(
     AppDialog(
         stringResource(R.string.join_ask),
         onDismiss,
-        buttons = { SmallButton(stringResource(R.string.cancel), onDismiss) },
+        buttons = { DialogButton(stringResource(R.string.cancel), onDismiss) },
     ) {
         val candidates = sheet.candidates
         // The rule only with someone to ask; else the empty line alone

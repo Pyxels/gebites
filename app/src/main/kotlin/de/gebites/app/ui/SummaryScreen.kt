@@ -148,10 +148,8 @@ fun CloseLoopDialog(
         stringResource(R.string.close_loop_title),
         onDismiss,
         buttons = {
-            CardButtons {
-                SmallButton(stringResource(R.string.cancel), onDismiss)
-                SmallButton(stringResource(R.string.close_loop_confirm), onConfirm, look = ButtonLook.MAIN)
-            }
+            DialogButton(stringResource(R.string.cancel), onDismiss)
+            DialogButton(stringResource(R.string.close_loop_confirm), onConfirm, look = ButtonLook.MAIN)
         },
     ) {
         // The numbers as chips: the line back, the land it adds
@@ -182,10 +180,8 @@ fun DisputeDialog(
         stringResource(R.string.dispute_confirm_title),
         onDismiss,
         buttons = {
-            CardButtons {
-                SmallButton(stringResource(R.string.cancel), onDismiss)
-                SmallButton(stringResource(R.string.dispute_confirm), onConfirm, look = ButtonLook.MAIN)
-            }
+            DialogButton(stringResource(R.string.cancel), onDismiss)
+            DialogButton(stringResource(R.string.dispute_confirm), onConfirm, look = ButtonLook.MAIN)
         },
     ) {
         val keeper = confirm.keeper

@@ -26,7 +26,7 @@
 
     <string name="help_points_title">Points and seasons</string>
     <string name="help_points_text">Every hectare you hold scores 1 point per day, counted to the minute.</string>
-    <string name="help_aging_text" formatted="false">Land earns less as it ages, in steps of 30 days. Run a loop around it again to make it fresh. Aged land is drawn a little lighter.</string>
+    <string name="help_aging_text" formatted="false">Land earns less as it ages, in steps of 30 days. Run a loop around it again to make it fresh. The older the land, the lighter it is drawn.</string>
     <string name="help_aging_step">%1$d %%</string>
     <string name="help_aging_days">30 d</string>
     <string name="help_aging_then">then</string>
@@ -69,5 +69,5 @@
     <string name="help_close_text">Watch started late and the run ended away from its start? Close the loop on its summary or in My runs: it counts as if you ran straight back, claimed as of now. Works for 7 days like deleting, and everyone sees it. Only for runs that really came back.</string>
 
     <string name="help_import_title">Importing runs</string>
-    <string name="help_import_text">Import on the map takes a GPX file, or a run, walk or hike from Health Connect, that ended in the last 7 days. With Garmin or Polar connected in Import settings, runs come in by themselves.</string>
+    <string name="help_import_text">Tap Run on the map to import a GPX file, or a run, walk or hike from Health Connect, that ended in the last 7 days. With Garmin or Polar connected there, runs come in by themselves.</string>
 </resources>

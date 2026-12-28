@@ -22,8 +22,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.error
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -84,15 +82,10 @@ internal fun AppTextField(
     val focused by source.collectIsFocusedAsState()
     val style = boardText(17.sp, FontWeight.W600).copy(color = colors.ink)
     Column(modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        // The field itself says its name to a screen reader
-        FieldLabel(label, Modifier.clearAndSetSemantics {})
         BasicTextField(
             value,
             onValueChange,
-            Modifier.fillMaxWidth().semantics {
-                contentDescription = label
-                error?.let { error(it) }
-            },
+            Modifier.fillMaxWidth().semantics { error?.let { error(it) } },
             enabled = enabled,
             textStyle = if (monospace) style.copy(fontFamily = FontFamily.Monospace) else style,
             keyboardOptions = keyboardOptions,
@@ -109,14 +102,19 @@ internal fun AppTextField(
                     focused -> colors.primary
                     else -> colors.line
                 }
-            Box(
-                Modifier
-                    .alpha(if (enabled) 1f else DISABLED)
-                    .border(2.dp, edge, FieldShape)
-                    .heightIn(min = 48.dp)
-                    .padding(horizontal = 16.dp, vertical = if (minLines == 1) 8.dp else 12.dp),
-                contentAlignment = if (minLines == 1) Alignment.CenterStart else Alignment.TopStart,
-            ) { field() }
+            // The label is part of the field, so a screen reader reads both as one
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                FieldLabel(label)
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .alpha(if (enabled) 1f else DISABLED)
+                        .border(2.dp, edge, FieldShape)
+                        .heightIn(min = 48.dp)
+                        .padding(horizontal = 16.dp, vertical = if (minLines == 1) 8.dp else 12.dp),
+                    contentAlignment = if (minLines == 1) Alignment.CenterStart else Alignment.TopStart,
+                ) { field() }
+            }
         }
         when {
             error != null -> FieldError(error)
