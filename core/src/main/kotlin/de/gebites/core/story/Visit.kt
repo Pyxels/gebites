@@ -7,8 +7,8 @@ import de.gebites.core.territory.OwnerSet
 import de.gebites.core.territory.TimelineEntry
 
 /*
- * What the map tells a player who comes back ("Since Dec 24, 21:47") and of land that ages soon, as the phone works it
- * out from its replay and the server for the web app. Pure.
+ * What the map tells a player who comes back ("Since Dec 24, 21:47") and of land that ages soon, as the server
+ * works it out for the web app; the phone does so itself from what the server told it, but for the points. Pure.
  */
 
 /** The card of what changed looks back at least this far: a look at the map every hour is no visit of its own. */
@@ -16,6 +16,9 @@ const val VISIT_GAP_MS = 4 * 60 * 60_000L
 
 /** The map tells of land that ages within this. */
 const val AGING_SOON_MS = 3L * 24 * 60 * 60_000
+
+/** The phone is told of land that ages within this, so it can tell of it for some days without a connection. */
+const val AGING_TOLD_MS = 7L * 24 * 60 * 60_000
 
 /** Land from this on (1 ha) is worth telling when it ages soon. */
 private const val AGING_SOON_M2 = 10_000.0
@@ -67,12 +70,13 @@ fun visitChange(
     )
 }
 
-/** The aging steps of my land the map tells of: within [AGING_SOON_MS], of at least 1 ha, the soonest first. */
+/** The aging steps of my land the map tells of: within [withinMs], of at least 1 ha, the soonest first. */
 fun agingStepsSoon(
     timeline: List<TimelineEntry>,
     meId: String,
     nowMs: Long,
-): List<AgingStep> = agingSteps(timeline, meId, nowMs, AGING_SOON_MS, AGING_SOON_M2)
+    withinMs: Long = AGING_SOON_MS,
+): List<AgingStep> = agingSteps(timeline, meId, nowMs, withinMs, AGING_SOON_M2)
 
 private class RankAndPoints(
     val rank: Int,
@@ -106,8 +110,8 @@ private fun standingThen(
  * The land others claimed after claim [after]: new to them, a run run together once. Without the land taken from me
  * (told apart), what was run with me, and what gained less than a loop's least.
  */
-private fun claimedSince(
-    claims: ClaimState,
+fun claimedSince(
+    claims: ClaimFacts,
     meId: String,
     after: Long,
 ): ClaimedSince? {

@@ -1,7 +1,6 @@
 package de.gebites.app.ui
 
 import androidx.compose.runtime.Immutable
-import de.gebites.app.run.ClaimState
 import de.gebites.app.sync.SyncData
 import de.gebites.core.RecordedRun
 import de.gebites.core.RunDeletion
@@ -13,8 +12,8 @@ import de.gebites.core.loop.LoopClosing
 import de.gebites.core.pathLengthM
 import de.gebites.core.score.Season
 import de.gebites.core.segmentGapsMs
+import de.gebites.core.story.ClaimFacts
 import de.gebites.core.story.countedClaimsOf
-import de.gebites.core.story.runLandOf
 import de.gebites.core.story.runStoryOf
 import org.locationtech.jts.geom.MultiPolygon
 
@@ -45,7 +44,7 @@ sealed interface OtherTrackUi {
 }
 
 /**
- * The detail of another player's run (or of mine when this phone does not have it), from the synced claim log: its
+ * The detail of another player's run (or of mine when this phone does not have it), from the world as last synced: its
  * [runner], when the server took it ([acceptedAtMs], the day shown until the track tells the run's own times), the land
  * it claimed ([claimM2], its closing by hand counted in) and the [facts] as my own run's detail shows them (from whom,
  * shared with, "we didn't run together" when I ran it with them), [closed] when its loop was closed by hand, its whole
@@ -78,11 +77,11 @@ data class OtherRunUi(
 
 /**
  * The run whose track the detail of run [runId] draws, in its runner's colour, closed when its loop was closed by hand;
- * null when the run is not (or no longer) in the claim log. Cheap: no geometry.
+ * null when the run is not (or no longer) among the claims. Cheap: no geometry.
  */
 fun otherTrackRunOf(
     runId: String,
-    claims: ClaimState,
+    claims: ClaimFacts,
     owners: Owners,
 ): PlayerTrackRun? {
     val counted = countedClaimsOf(runId, claims)
@@ -91,7 +90,7 @@ fun otherTrackRunOf(
 }
 
 /**
- * The detail of run [runId] from the claim log at [nowMs], with its [track] as it stands; null when no claim of the run
+ * The detail of run [runId] from the [claims] at [nowMs], with its [land] and [track] as they stand; null when no claim of the run
  * counts (deleted, or never known). The facts are those of [runClaimFacts] for my own runs, seen from its runner: whom
  * the run (with its closing by hand) took land from, with whom it is shared (me as "You"), and who keeps the land in
  * common after a dispute. "We didn't run together" shows only when I am one of its runners: the disputes my own run of
@@ -99,10 +98,11 @@ fun otherTrackRunOf(
  */
 fun buildOtherRun(
     runId: String,
-    claims: ClaimState,
+    claims: ClaimFacts,
     owners: Owners,
     nowMs: Long,
     track: OtherTrackUi = OtherTrackUi.Loading,
+    land: MultiPolygon = Geo.EMPTY,
 ): OtherRunUi? {
     val story = runStoryOf(runId, claims, owners.meId, nowMs) { owners.resolve(it).name.orEmpty() } ?: return null
     val facts =
@@ -127,7 +127,7 @@ fun buildOtherRun(
                         story.group == null &&
                         claims.effects[seq] != null &&
                         claims.claimsBySeq[seq]?.let { Season.isOpenFor(it.acceptedAtMs, nowMs) } == true &&
-                        joinCandidatesOf(claims, seq, owners.meId, nowMs).isNotEmpty()
+                        joinCandidatesOf(claims, seq, nowMs).isNotEmpty()
                 },
         )
     val closeLine = (track as? OtherTrackUi.Loaded)?.track?.closeLine.orEmpty()
@@ -138,12 +138,12 @@ fun buildOtherRun(
         claimM2 = facts.claimM2,
         facts = facts,
         closed = story.closing?.let { ClosedByHandUi(lineLengthM(closeLine), it.claimM2) },
-        land = runLandOf(story.claims, claims.history),
+        land = land,
         track = track,
     )
 }
 
-/** The detail of my run [row] that is only on the server and claimed no land, so the claim log does not know it. */
+/** The detail of my run [row] that is only on the server and claimed no land, so the claims do not tell of it. */
 fun buildUnclaimedRun(
     row: MyRunUi,
     meId: String,
@@ -165,12 +165,12 @@ fun buildUnclaimedRun(
 /**
  * "Close the loop" on [run], mine and only on the server, at [nowMs] (see [closeOffer]): worked out from its loaded
  * track as for a run on this phone, with the replay kept in [cache]. Null while it is deleted, without its track, or
- * for another player's run. Off the main thread: the first call replays the run.
+ * for another player's run, and until the [land] it claimed is there (null: not told yet; empty without a claim). Off the main thread: the first call replays the run.
  */
 fun serverRunClose(
     run: OtherRunUi,
     data: SyncData,
-    claims: ClaimState,
+    land: MultiPolygon?,
     nowMs: Long,
     cache: RunClaimCache,
 ): RunCloseUi? {
@@ -193,8 +193,9 @@ fun serverRunClose(
         )
     val closing = cache.closingOf(route)
     val line = closing.line ?: return null
-    val claim = run.facts.seq?.let { claims.claimsBySeq[it] }
-    val added = cache.addedLandOf(route, claim?.seq, claim?.let(cache::landOf) ?: Geo.EMPTY)
+    val seq = run.facts.seq
+    val claimed = if (seq == null) Geo.EMPTY else land ?: return null
+    val added = cache.addedLandOf(route, seq, claimed)
     return closeOffer(
         run.runId,
         mine.status,

@@ -1,13 +1,14 @@
 package de.gebites.app.ui
 
 import de.gebites.app.account.Identity
-import de.gebites.app.run.ClaimState
 import de.gebites.app.run.claimOf
 import de.gebites.app.run.squareLoop
 import de.gebites.app.sync.ProposeOutcome
 import de.gebites.app.sync.SyncData
 import de.gebites.app.ui.map.landmarkImage
 import de.gebites.app.ui.map.pendingMarkerOf
+import de.gebites.app.world.TestServer
+import de.gebites.app.world.replayed
 import de.gebites.core.RecordedRun
 import de.gebites.core.api.LandmarkDto
 import de.gebites.core.api.LandmarkProposal
@@ -15,8 +16,6 @@ import de.gebites.core.api.LandmarkRefusals
 import de.gebites.core.api.PlayerDto
 import de.gebites.core.geo.LocalProjection
 import de.gebites.core.landmark.Landmarks
-import de.gebites.core.territory.CheckpointPolicy
-import de.gebites.core.territory.World
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -178,9 +177,8 @@ class LandmarkProposeTest {
         block: suspend Env.() -> Unit,
     ) = runBlocking {
         val scope = CoroutineScope(coroutineContext + Job())
-        val world = World.replay(listOf(claimOf(1, squareLoop())), checkpoints = CheckpointPolicy())
-        val claims =
-            MutableStateFlow(ClaimState(emptyList(), world.territory.snapshot(), emptyMap(), emptyList(), 1))
+        val views = TestServer(replayed(listOf(claimOf(1, squareLoop()))))
+        val claims = MutableStateFlow(views.world)
         val owners = MutableStateFlow(Owners(listOf(PlayerDto("p1", "Ann", 0), PlayerDto("p2", "Bob", 1)), null))
         lateinit var e: Env
         val land =
@@ -191,6 +189,7 @@ class LandmarkProposeTest {
                 flowOf(emptyList()),
                 MutableStateFlow(null),
                 MutableStateFlow(false),
+                views,
             ) { e.onMap }
         val player = PlayerViewController(claims, owners, { e.onMap }, { e.onMap }, land)
         val landmark = LandmarkViewController(MutableStateFlow(listOf(landmarkUi("l1"))), { e.onMap }, land, player)

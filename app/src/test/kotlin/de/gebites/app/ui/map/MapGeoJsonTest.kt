@@ -5,7 +5,10 @@ import de.gebites.app.run.squareLoop
 import de.gebites.app.ui.OwnerGroupUi
 import de.gebites.app.ui.OwnerUi
 import de.gebites.app.ui.Owners
+import de.gebites.app.world.LandMap
+import de.gebites.app.world.servedWorld
 import de.gebites.core.PlayerPalette
+import de.gebites.core.api.ClaimDto
 import de.gebites.core.api.PlayerDto
 import de.gebites.core.geo.Geo
 import de.gebites.core.geo.GeoCodec
@@ -24,11 +27,11 @@ import kotlin.math.roundToInt
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotEquals
-import kotlin.test.assertNotSame
-import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class MapGeoJsonTest {
+    private fun landsOf(claims: List<ClaimDto>) = servedWorld(claims).lands
+
     private fun group(name: String?) =
         OwnerGroupUi("me+bob", listOf(OwnerUi("me", null, 0, true), OwnerUi("bob", name, 2, false)))
 
@@ -70,7 +73,7 @@ class MapGeoJsonTest {
                 GeoCodec.fromCoords(mine.coordinates),
                 territory.byOwner.getValue(OwnerSet.solo("p1")),
             )
-        val outline = lostOutline(lost, territory)
+        val outline = lostOutline(lost, landsOf(listOf(mine, bob)))
 
         // Its west and south sides are Bob's border: gone. Its north and east sides cross Bob's land: kept
         fun metres(g: Geometry) = g.coordinates.map { p.x(it.x) to p.y(it.y) }
@@ -93,9 +96,8 @@ class MapGeoJsonTest {
         assertTrue(features.isNotEmpty())
         assertTrue(features.all { it.geometry() is LineString && it.hasProperty("base") })
         // No other land around: the whole outline
-        val alone = World.replay(listOf(bob)).territory
-        assertEquals(lost.boundary.length, lostOutline(lost, World.replay(emptyList()).territory).length, 1e-9)
-        assertTrue(lostOutline(lost, alone).length < lost.boundary.length)
+        assertEquals(lost.boundary.length, lostOutline(lost, LandMap.EMPTY).length, 1e-9)
+        assertTrue(lostOutline(lost, landsOf(listOf(bob))).length < lost.boundary.length)
     }
 
     @Test
@@ -112,7 +114,7 @@ class MapGeoJsonTest {
                 claimOf(5, squareLoop(50.3009, 8.6), playerId = "p3"),
             )
         val territory = World.replay(claims).territory
-        val features = badgeFeatures(territory, owners::resolveGroup, "p1").features().orEmpty()
+        val features = badgeFeatures(territory.badgePoints(), owners::resolveGroup, "p1").features().orEmpty()
         val sorted = features.sortedBy { it.getNumberProperty("sort").toDouble() }
 
         // Badge images are named "badge-<owner key>-<look>"
@@ -142,7 +144,7 @@ class MapGeoJsonTest {
         val territory = World.replay(claims).territory
         val land = territoryFeatures(mapLandsOf(territory, 0L), owners::resolveGroup).features().orEmpty()
         assertEquals(setOf("p1+p2", "p2"), land.map { it.getStringProperty("key") }.toSet())
-        val badges = badgeFeatures(territory, owners::resolveGroup, "p1").features().orEmpty()
+        val badges = badgeFeatures(territory.badgePoints(), owners::resolveGroup, "p1").features().orEmpty()
         assertEquals(setOf("p1+p2", "p2"), badges.map { it.getStringProperty("key") }.toSet())
     }
 
@@ -169,20 +171,5 @@ class MapGeoJsonTest {
         // Both at the floor: one piece
         val old = territoryFeatures(mapLandsOf(territory, start + 10 * step), owners::resolveGroup).features().orEmpty()
         assertEquals(listOf(fill(10)), old.map { it.getStringProperty("pastel") })
-    }
-
-    @Test
-    fun theMemoUnionsAgainOnlyWhenTheLandOrItsStepsChange() {
-        val start = 1_800_000_000_000L
-        val step = Aging.STEP_MINUTES * MS_PER_MINUTE
-        val claims = listOf(claimOf(1, acceptedAtMs = start), claimOf(2, squareLoop(50.2, 8.6), acceptedAtMs = start))
-        val territory = World.replay(claims).territory
-        val memo = MapLandsMemo()
-        val first = memo.of(territory, start + 1)
-        assertSame(first, memo.of(territory, start + 2), "no step changed")
-        assertNotSame(first, memo.of(territory, start + step + 1), "a step changed")
-        val again = memo.of(territory, start + step + 2)
-        val other = World.replay(claims).territory
-        assertNotSame(again, memo.of(other, start + step + 2), "another territory")
     }
 }

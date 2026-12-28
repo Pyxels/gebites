@@ -3,214 +3,187 @@ package de.gebites.app.ui
 import de.gebites.app.guarded
 import de.gebites.app.ui.map.LandmarkRender
 import de.gebites.app.ui.map.TerritoryRender
+import de.gebites.app.world.Fetched
+import de.gebites.app.world.LandMap
+import de.gebites.app.world.ServerViews
+import de.gebites.core.api.HistoryFrameDto
 import de.gebites.core.api.LandmarkDto
-import de.gebites.core.territory.Holding
+import de.gebites.core.api.StandingDto
+import de.gebites.core.story.HistoryIndex
 import de.gebites.core.territory.LandmarkHolder
-import de.gebites.core.territory.TerritoryCursor
-import de.gebites.core.territory.WorldHistory
-import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.conflate
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.flatMapLatest
-import kotlinx.coroutines.flow.flowOf
-import kotlinx.coroutines.flow.onEach
-import kotlinx.coroutines.flow.onStart
-import kotlinx.coroutines.flow.transform
-import kotlinx.coroutines.yield
-import java.util.concurrent.atomic.AtomicReference
+import de.gebites.core.territory.OwnerSet
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.async
 
-/**
- * The approved ones of [landmarks] with who held each one over all of [history] (as the world kept it when it
- * replayed, see [WorldHistory.landmarkHoldings]): looked up once, when a frame first needs it, so each frame only
- * looks its holder up by binary search (see [LandmarkHolder.at]).
- */
-internal class LandmarkHistory(
-    val history: WorldHistory,
+/** The approved ones of [landmarks] through the past: which showed by a time, and with which photos. */
+internal class LandmarkPast(
     landmarks: List<LandmarkDto>,
 ) {
-    /** Those approved, and known to [history] (a newer approval shows once the log is replayed with it). */
-    val approved: List<LandmarkDto> =
-        landmarks.filter { it.approvedAtMs != null && it.id in history.landmarkIds }
-
-    /** How often the holdings were worked out (once at most), for the tests. */
-    @Volatile
-    var builds = 0
-        private set
-
-    private val holdings: Map<String, List<Holding>> by lazy {
-        builds++
-        approved.associate { it.id to history.landmarkHoldings(it.id) }
-    }
+    val approved: List<LandmarkDto> = landmarks.filter { it.approvedAtMs != null }
 
     /** The ids of the landmarks approved by the minute [atMs] (a landmark shows from the minute of its approval). */
     fun shownAt(atMs: Long): List<String> =
         approved.filter { l -> l.approvedAtMs?.let { floorMinute(it) <= atMs } == true }.map { it.id }
 
+    /** The minute of the last approval after the minute [fromMs] up to [atMs]; null for none. */
+    fun approvalBetween(
+        fromMs: Long,
+        atMs: Long,
+    ): Long? =
+        approved
+            .mapNotNull { l ->
+                l.approvedAtMs?.let(::floorMinute)
+            }.filter { it in (fromMs + 1)..atMs }
+            .maxOrNull()
+
     /** The times of every photo change of the approved landmarks, oldest first. */
-    private val photoTimes: LongArray by lazy {
-        approved.flatMap { l -> l.photos.map { it.atMs } }.sorted().toLongArray()
-    }
+    private val photoTimes: List<Long> by lazy { approved.flatMap { l -> l.photos.map { it.atMs } }.sorted() }
 
     /**
      * The time of the last photo change at or before [atMs] ([Long.MIN_VALUE] for none): the photos as of it are the
      * photos as of [atMs], so a frame keyed by it changes only when the time shown passes a photo change.
      */
-    fun photosAt(atMs: Long): Long {
-        var lo = 0
-        var hi = photoTimes.size
-        while (lo < hi) {
-            val mid = (lo + hi) ushr 1
-            if (photoTimes[mid] <= atMs) lo = mid + 1 else hi = mid
-        }
-        return if (lo == 0) Long.MIN_VALUE else photoTimes[lo - 1]
-    }
-
-    /** The holder of landmark [l] after the first [index] claims of [history]; null for nobody. */
-    fun holderAt(
-        l: LandmarkDto,
-        index: Int,
-    ): LandmarkHolder? {
-        val approvedAt = l.approvedAtMs ?: return null
-        val seq = if (index > 0) history.seqAt(index - 1) else null
-        return LandmarkHolder.at(holdings[l.id].orEmpty(), seq, approvedAt)
-    }
+    fun photosAt(atMs: Long): Long = photoTimes.lastOrNull { it <= atMs } ?: Long.MIN_VALUE
 }
 
 /**
- * What the map shows in history: the first [index] claims of [history], and of [landmarks] those [shown] then (by
- * id), drawn by [owners].
+ * The land the server is asked for: right after claim [seq] (0: before the first), at the time [atMs] of a landmark
+ * approved after it (its holder shows from then), null at the claim itself.
  */
-internal class FrameKey(
-    val history: WorldHistory,
-    val index: Int,
-    val owners: Owners,
-    val landmarks: LandmarkHistory? = null,
-    val shown: List<String> = emptyList(),
-    /** The photos of the landmarks as of this time ([LandmarkHistory.photosAt]). */
-    val photosAt: Long = Long.MAX_VALUE,
+internal data class FrameSpot(
+    val seq: Long,
+    val atMs: Long? = null,
 ) {
-    override fun equals(other: Any?): Boolean =
-        other is FrameKey && other.history === history && other.index == index && other.owners === owners &&
-            other.landmarks === landmarks && other.shown == shown && other.photosAt == photosAt
-
-    override fun hashCode(): Int =
-        (
-            ((System.identityHashCode(history) * 31 + index) * 31 + System.identityHashCode(owners)) * 31 +
-                shown.hashCode()
-        ) * 31 + photosAt.hashCode()
+    companion object {
+        /** The spot of the time [atMs] in [history]: the same for every minute that shows the same land and holders. */
+        fun of(
+            history: HistoryIndex,
+            landmarks: LandmarkPast,
+            atMs: Long,
+        ): FrameSpot {
+            val index = history.indexAt(atMs)
+            if (index == 0) return FrameSpot(0)
+            return FrameSpot(history.seqAt(index - 1), landmarks.approvalBetween(history.shownFrom(index - 1), atMs))
+        }
+    }
 }
 
-/**
- * The land at a time in history, ready for the map: the [render] of the first [index] claims of [history], and the
- * [landmarks] approved by then with their holders after those claims (made with it, so they always match).
- */
-class HistoryFrame internal constructor(
-    val history: WorldHistory,
-    val index: Int,
-    val render: TerritoryRender,
-    val landmarks: LandmarkRender = LandmarkRender.EMPTY,
+/** What the map shows in history: the land of [spot], and of the landmarks those [shown] then, drawn by [owners]. */
+internal data class FrameKey(
+    val spot: FrameSpot,
+    val owners: Owners,
+    val landmarks: LandmarkPast,
+    val shown: List<String>,
+    /** The photos of the landmarks as of this time ([LandmarkPast.photosAt]). */
+    val photosAt: Long,
 )
 
-/**
- * Makes history frames with one [TerritoryCursor] per history, so moving a little steps a few claims on instead of
- * rebuilding. While it steps it follows the newest key ([latest]) of the same history, so a drag never waits for
- * a frame nobody wants any more; with no newest key (closed) or one of another history (the log changed) it gives
- * up. One caller at a time.
- */
-internal class HistoryFrames(
-    private val version: () -> Long,
+/** The world at a time in history as the server told it: the land, who held which landmark, and the standings. */
+internal class FrameLand(
+    val lands: LandMap,
+    val holders: Map<String, LandmarkHolder>,
+    val standings: List<StandingDto>,
 ) {
-    private var cursor: TerritoryCursor? = null
-    private var cursorOf: WorldHistory? = null
-    private var last: FrameKey? = null
+    companion object {
+        fun of(frame: HistoryFrameDto): FrameLand =
+            FrameLand(
+                LandMap.of(frame.lands, frame.badges, frame.atMs),
+                holdersOf(frame),
+                frame.standings,
+            )
+    }
+}
 
-    /** The frame for [key] (or the newest), null when that frame was the last one made or it gave up. */
-    suspend fun make(
-        key: FrameKey,
-        latest: () -> FrameKey?,
-    ): HistoryFrame? {
-        if (key == last) return null
-        val history = key.history
-        val c =
-            cursor.takeIf { cursorOf === history } ?: history.cursor().also {
-                cursor = it
-                cursorOf = history
-            }
-        var target = key
-        c.seek(target.index)
-        while (true) {
-            // History closed meanwhile, or the log changed: this frame is not wanted, the next key follows
-            val newest = latest() ?: return null
-            if (newest.history !== history) return null
-            if (newest != target) {
-                target = newest
-                c.seek(target.index)
-            }
-            if (!c.step()) break
-            yield()
-        }
-        last = target
-        // Aged as of the minute the frame's last claim shows from, as the server's frames are
-        val agedAt = if (target.index > 0) history.shownFrom(target.index - 1) else 0L
-        val render = TerritoryRender.of(c.snapshot(), target.owners, version(), agedAt)
-        val lm = target.landmarks
-        val shown = target.shown.toSet()
-        val landmarks =
-            if (lm == null || shown.isEmpty()) {
-                LandmarkRender.EMPTY
-            } else {
+internal fun holdersOf(frame: HistoryFrameDto): Map<String, LandmarkHolder> =
+    frame.holders.associate { it.landmarkId to LandmarkHolder(OwnerSet.of(it.owners), it.sinceMs) }
+
+/**
+ * The land at a time in history, ready for the map: the [render] of the land right after claim [seq], and the
+ * [landmarks] approved by then with their [holders] (made with it, so they always match).
+ */
+class HistoryFrame internal constructor(
+    val seq: Long,
+    val render: TerritoryRender,
+    val landmarks: LandmarkRender = LandmarkRender.EMPTY,
+    val holders: Map<String, LandmarkHolder> = emptyMap(),
+    val standings: List<StandingDto> = emptyList(),
+) {
+    internal companion object {
+        /** The frame of [key] from its [land]. Off the main thread. */
+        fun of(
+            key: FrameKey,
+            land: FrameLand,
+            version: Long,
+        ): HistoryFrame {
+            val shown = key.shown.toSet()
+            val landmarks =
                 guarded("History landmarks", LandmarkRender.EMPTY) {
                     LandmarkRender.of(
                         buildLandmarks(
-                            lm.approved.filter { it.id in shown },
-                            target.owners,
-                            photosAtMs = target.photosAt,
-                        ) { lm.holderAt(it, target.index) },
+                            key.landmarks.approved.filter { it.id in shown },
+                            key.owners,
+                            photosAtMs = key.photosAt,
+                        ) { land.holders[it.id] },
                     )
                 }
-            }
-        return HistoryFrame(history, target.index, render, landmarks)
-    }
-
-    /** Out of history: the cursor goes (its territory can be large). */
-    fun reset() {
-        cursor = null
-        cursorOf = null
-        last = null
+            val render = TerritoryRender.of(land.lands, key.owners, version)
+            return HistoryFrame(key.spot.seq, render, landmarks, land.holders, land.standings)
+        }
     }
 }
 
 /**
- * The frames of history while [shown]: null at once when it opens or closes, then a frame for each new key of [keys]
- * (only collected while shown, so nothing is built while closed). Keys are conflated while a frame is made and frames
- * come at most every [gapMs], so a drag never queues stale frames. Each opening starts with a new cursor.
+ * The land of history's moments from the server, the last [capacity] kept: Play and a drag back and forth ask once.
+ * A moment that could not be had is asked for again.
  */
-@OptIn(ExperimentalCoroutinesApi::class)
-internal fun historyFrames(
-    shown: Flow<Boolean>,
-    keys: Flow<FrameKey>,
-    version: () -> Long,
-    gapMs: Long,
-): Flow<HistoryFrame?> =
-    shown.distinctUntilChanged().flatMapLatest { open ->
-        if (!open) {
-            flowOf(null)
-        } else {
-            val frames = HistoryFrames(version)
-            val latest = AtomicReference<FrameKey?>()
-            keys
-                .distinctUntilChanged()
-                .onEach { latest.set(it) }
-                .conflate()
-                .transform<FrameKey, HistoryFrame?> { key ->
-                    // A frame whose geometry fails is skipped; the next key tries again
-                    val frame = guarded("History frame", null) { frames.make(key) { latest.get() } }
-                    if (frame != null) {
-                        emit(frame)
-                        delay(gapMs)
-                    }
-                }.onStart { emit(null) }
-        }
+internal class FrameCache(
+    private val scope: CoroutineScope,
+    private val views: ServerViews,
+    private val capacity: Int = FRAMES_KEPT,
+) {
+    private val frames = LinkedHashMap<FrameSpot, Deferred<Fetched<FrameLand>>>(capacity, LOAD_FACTOR, true)
+
+    /** The land of [spot], asked for when it is not kept. */
+    suspend fun get(spot: FrameSpot): Fetched<FrameLand> {
+        val answer = ask(spot).await()
+        if (answer is Fetched.Failed) synchronized(frames) { frames.remove(spot) }
+        return answer
     }
+
+    /** Asks for [spot] ahead of its time. */
+    fun ask(spot: FrameSpot): Deferred<Fetched<FrameLand>> =
+        synchronized(frames) {
+            frames
+                .getOrPut(spot) {
+                    scope.async {
+                        when (val frame = views.historyAt(spot.seq, spot.atMs)) {
+                            is Fetched.Ok -> {
+                                guarded(
+                                    "History frame",
+                                    Fetched.Failed,
+                                ) { Fetched.Ok(FrameLand.of(frame.value)) }
+                            }
+
+                            Fetched.Failed -> {
+                                Fetched.Failed
+                            }
+                        }
+                    }
+                }.also {
+                    val eldest = frames.entries.iterator()
+                    while (frames.size > capacity) {
+                        eldest.next()
+                        eldest.remove()
+                    }
+                }
+        }
+
+    /** The past changed (a run deleted, a new claim), or history closed. */
+    fun clear() = synchronized(frames) { frames.clear() }
+
+    private companion object {
+        const val FRAMES_KEPT = 24
+        const val LOAD_FACTOR = 0.75f
+    }
+}

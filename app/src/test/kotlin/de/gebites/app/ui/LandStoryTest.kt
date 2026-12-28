@@ -1,9 +1,10 @@
 package de.gebites.app.ui
 
-import de.gebites.app.run.ClaimState
 import de.gebites.app.run.claimOf
 import de.gebites.app.run.squareLoop
 import de.gebites.app.ui.theme.Effect
+import de.gebites.app.world.TestServer
+import de.gebites.app.world.replayed
 import de.gebites.core.RecordedRun
 import de.gebites.core.api.ClaimDto
 import de.gebites.core.api.PlayerDto
@@ -14,9 +15,7 @@ import de.gebites.core.geo.LocalProjection
 import de.gebites.core.score.Aging
 import de.gebites.core.score.MS_PER_MINUTE
 import de.gebites.core.story.STORY_PREVIOUS_MAX
-import de.gebites.core.territory.CheckpointPolicy
 import de.gebites.core.territory.OwnerSet
-import de.gebites.core.territory.World
 import org.locationtech.jts.geom.Coordinate
 import org.locationtech.jts.geom.MultiPolygon
 import java.time.ZoneId
@@ -34,11 +33,6 @@ private val owners = Owners(listOf(ann, bob), ann)
 private const val LON = 8.601
 private const val LAT = 50.1009
 
-private fun stateOf(claims: List<ClaimDto>): ClaimState {
-    val w = World.replay(claims, checkpoints = CheckpointPolicy())
-    return ClaimState(claims, w.territory.snapshot(), w.effects, w.timeline, 1, history = w.history())
-}
-
 private fun story(
     claims: List<ClaimDto>,
     runs: List<RecordedRun> = emptyList(),
@@ -47,9 +41,9 @@ private fun story(
     pending: List<Pair<RecordedRun, MultiPolygon>> = emptyList(),
     atMs: Long? = null,
 ): LandStoryUi? {
-    val state = stateOf(claims)
-    val holdings = state.history.pointHistory(lon, lat)
-    return buildLandStory(holdings, state, runs, owners, state.territory, lon, lat, pending, atMs)
+    val server = TestServer(replayed(claims))
+    val told = server.storyAt(lon, lat, atMs = atMs)
+    return pendingStory(told, owners, pending, lon, lat) ?: told?.let { landStoryUi(it, server.world, runs, owners) }
 }
 
 private fun run(id: String) = RecordedRun(id, 0, 1_000, 3_200.0, emptyList())
@@ -147,7 +141,7 @@ class LandStoryTest {
     fun theSelectionIsTheRunsPartStillHeld() {
         // My second square overlaps the east half of the first: one piece of my land, 6 ha
         val claims = listOf(claimOf(1), claimOf(2, squareLoop(50.1, 8.6014)))
-        val state = stateOf(claims)
+        val state = replayed(claims)
         assertEquals(60_000.0, Areas.m2(state.territory.byOwner.getValue(OwnerSet.solo("p1"))), 1_500.0)
         // Tapped where only the first run went: its 4 ha, as "Since" and the run line say
         val s = story(claims)!!
@@ -177,24 +171,6 @@ class LandStoryTest {
         assertEquals("Bob", s.run.claimer.name)
         assertEquals(63 * min, s.run.atMs)
         assertTrue(s.previous.isEmpty())
-    }
-
-    @Test
-    fun anUnknownEffectShowsNoArea() {
-        val claims = listOf(claimOf(1))
-        val state = stateOf(claims)
-        val bare = ClaimState(claims, state.territory, emptyMap(), state.timeline, 1, history = state.history)
-        val s =
-            buildLandStory(
-                state.history.pointHistory(LON, LAT),
-                bare,
-                emptyList(),
-                owners,
-                state.territory,
-                LON,
-                LAT,
-            )!!
-        assertNull(s.run.claimM2)
     }
 
     @Test

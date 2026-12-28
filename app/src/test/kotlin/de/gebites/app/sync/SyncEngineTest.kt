@@ -9,17 +9,18 @@ import de.gebites.app.net.ApiError
 import de.gebites.app.net.GebitesApi
 import de.gebites.app.net.Tagged
 import de.gebites.app.notify.LandNotifier
-import de.gebites.app.run.ClaimLog
 import de.gebites.app.run.RunStore
 import de.gebites.app.run.Tombstones
-import de.gebites.app.run.WorldSnapshotFile
 import de.gebites.app.run.claimOf
 import de.gebites.app.run.squareLoop
 import de.gebites.app.run.squareResumedAway
 import de.gebites.app.ui.serverServesTracks
+import de.gebites.app.world.TestServer
+import de.gebites.app.world.WorldStore
+import de.gebites.app.world.replayed
 import de.gebites.core.RecordedRun
-import de.gebites.core.api.ApiLimits
 import de.gebites.core.api.ClaimDto
+import de.gebites.core.api.ClaimFactsDto
 import de.gebites.core.api.CloseRunResult
 import de.gebites.core.api.ColorUsageDto
 import de.gebites.core.api.DeleteRunResult
@@ -38,6 +39,8 @@ import de.gebites.core.api.LandmarkProposal
 import de.gebites.core.api.LandmarkRefusals
 import de.gebites.core.api.LandmarkVoteDto
 import de.gebites.core.api.LinkEventDto
+import de.gebites.core.api.LostDto
+import de.gebites.core.api.MapViewDto
 import de.gebites.core.api.MyRunDto
 import de.gebites.core.api.MyUnclaimedRunDto
 import de.gebites.core.api.MyViewDto
@@ -48,12 +51,11 @@ import de.gebites.core.api.RegisterRequest
 import de.gebites.core.api.RegisterResponse
 import de.gebites.core.api.RunTrackDto
 import de.gebites.core.api.RunUpload
+import de.gebites.core.api.ScoresDto
 import de.gebites.core.api.UploadResult
 import de.gebites.core.api.VersionDto
 import de.gebites.core.api.toUpload
 import de.gebites.core.geo.LocalProjection
-import de.gebites.core.geo.MAX_CLAIM_POLYGONS
-import de.gebites.core.landmark.LANDMARK_M2
 import de.gebites.core.landmark.Landmarks
 import de.gebites.core.notify.AcceptedNotice
 import de.gebites.core.notify.FollowNotice
@@ -61,33 +63,30 @@ import de.gebites.core.notify.JoinNotice
 import de.gebites.core.notify.LandmarkNotice
 import de.gebites.core.notify.SharedNotice
 import de.gebites.core.score.Season
-import de.gebites.core.territory.CheckpointPolicy
-import de.gebites.core.territory.ReplayInputs
-import de.gebites.core.territory.World
 import de.gebites.core.version.AppVersion
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.Rule
 import org.junit.rules.TemporaryFolder
 import java.io.File
 import java.io.IOException
-import java.nio.file.Files
-import java.nio.file.attribute.BasicFileAttributes
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 private class FakeIdentity(
@@ -223,15 +222,21 @@ private class FakeNotifier(
     }
 }
 
-private class FakeApi : GebitesApi {
+private class FakeApi(
+    private val clock: () -> Long = { 0 },
+) : GebitesApi {
     val uploaded = ArrayList<String>()
     val uploads = ArrayList<RunUpload>()
     var claims: List<ClaimDto> = emptyList()
-    val claimCalls = ArrayList<Long>()
+
+    /** The tags the map was asked for with, sync by sync. */
+    val mapCalls = CopyOnWriteArrayList<String?>()
     var players = listOf(PlayerDto("p1", "Ann", 0))
     var failUpload: (String) -> ApiError? = { null }
-    var failPlayers: ApiError? = null
-    var failClaims: (Long) -> ApiError? = { null }
+
+    /** Why the server does not say what the world is; asked for each part of it. */
+    var failPull: () -> ApiError? = { null }
+    var failScores: ApiError? = null
     var lastRegister: RegisterRequest? = null
     var register: (
         RegisterRequest,
@@ -278,10 +283,41 @@ private class FakeApi : GebitesApi {
         return version.getOrThrow()
     }
 
-    /** The answer to [landmarks]: a list, or an error (default 404, an older server). */
-    var landmarks: Result<List<LandmarkDto>> = Result.failure(ApiError.Http(404, "not_found"))
+    var landmarks: List<LandmarkDto> = emptyList()
 
-    override fun landmarks(): List<LandmarkDto> = landmarks.getOrThrow()
+    /** What the server tells of its log now, and the tag of it. */
+    private fun told(): Pair<TestServer, String> {
+        failPull()?.let { throw it }
+        val server = TestServer(replayed(claims, links, landmarks), "p1", landmarks, requests, players, clock())
+        return server to "\"${listOf(claims, links, landmarks, requests, players).hashCode()}\""
+    }
+
+    private fun <T> tagged(
+        etag: String?,
+        body: (TestServer) -> T,
+    ): Tagged<T>? {
+        val (server, tag) = told()
+        return if (etag == tag) null else Tagged(tag, body(server))
+    }
+
+    override fun mapView(etag: String?): Tagged<MapViewDto>? {
+        mapCalls += etag
+        return tagged(etag) { it.map }
+    }
+
+    override fun factsView(etag: String?): Tagged<ClaimFactsDto>? = tagged(etag) { it.facts }
+
+    override fun scoresView(etag: String?): Tagged<ScoresDto>? {
+        failScores?.let { throw it }
+        return tagged(etag) { it.scores }
+    }
+
+    var lostCalls = 0
+
+    override fun lostView(etag: String?): Tagged<LostDto>? {
+        lostCalls++
+        return tagged(etag) { it.lost }
+    }
 
     /** The error a vote answers with; null applies it to [landmarks] at [voteAtMs] as player p1, as the server does. */
     var failVote: ApiError? = null
@@ -294,9 +330,9 @@ private class FakeApi : GebitesApi {
     ): LandmarkDto {
         failVote?.let { throw it }
         votes += id to yes
-        val l = landmarks.getOrThrow().first { it.id == id }
+        val l = landmarks.first { it.id == id }
         val next = Landmarks.withVote(l, "p1", yes, voteAtMs)
-        landmarks = Result.success(landmarks.getOrThrow().map { if (it.id == id) next else it })
+        landmarks = landmarks.map { if (it.id == id) next else it }
         return next
     }
 
@@ -336,14 +372,6 @@ private class FakeApi : GebitesApi {
 
     override fun colors(): ColorUsageDto = ColorUsageDto(emptyList())
 
-    var playersCalls = 0
-
-    override fun players(): List<PlayerDto> {
-        playersCalls++
-        failPlayers?.let { throw it }
-        return players
-    }
-
     override fun register(r: RegisterRequest): RegisterResponse {
         lastRegister = r
         return register.invoke(r)
@@ -359,20 +387,17 @@ private class FakeApi : GebitesApi {
     var failSetColor: ApiError? = null
     val colorCalls = ArrayList<Int>()
 
+    /** One at a time, for the outline of a claim. */
+    override fun claims(
+        after: Long,
+        limit: Int,
+    ): List<ClaimDto> = claims.filter { it.seq > after }.take(limit)
+
     override fun setColor(colorIndex: Int): PlayerDto {
         colorCalls += colorIndex
         failSetColor?.let { throw it }
         players = players.map { if (it.id == "p1") it.copy(colorIndex = colorIndex) else it }
         return players.first { it.id == "p1" }
-    }
-
-    override fun claims(
-        after: Long,
-        limit: Int,
-    ): List<ClaimDto> {
-        claimCalls += after
-        failClaims(after)?.let { throw it }
-        return claims.filter { it.seq > after }.take(limit)
     }
 
     var links: List<LinkEventDto> = emptyList()
@@ -404,21 +429,8 @@ private class FakeApi : GebitesApi {
         return follows()
     }
 
-    val linkCalls = ArrayList<Long>()
-
-    /** An older server has no link events. */
-    var linksMissing = false
     var failVoid: ApiError? = null
     val voided = ArrayList<Long>()
-
-    override fun links(
-        after: Long,
-        limit: Int,
-    ): List<LinkEventDto> {
-        linkCalls += after
-        if (linksMissing) throw ApiError.Http(404, "http_404")
-        return links.filter { it.seq > after }.take(limit)
-    }
 
     override fun voidLink(claimSeq: Long): LinkEventDto {
         failVoid?.let { throw it }
@@ -430,18 +442,9 @@ private class FakeApi : GebitesApi {
 
     var requests: List<JoinRequestDto> = emptyList()
 
-    /** An older server has no join requests. */
-    var requestsMissing = false
-    var failRequests: ApiError? = null
     var failJoin: ApiError? = null
     val proposed = ArrayList<Pair<Long, Long>>()
     val answered = ArrayList<String>()
-
-    override fun joinRequests(): List<JoinRequestDto> {
-        if (requestsMissing) throw ApiError.Http(404, "http_404")
-        failRequests?.let { throw it }
-        return requests
-    }
 
     override fun proposeJoin(
         fromClaimSeq: Long,
@@ -531,7 +534,7 @@ class SyncEngineTest {
     val tmp = TemporaryFolder()
 
     private var now = 10_000L
-    private val api = FakeApi()
+    private val api = FakeApi { now }
     private val me = Identity("http://server", "p1", "tok", "Ann", 0)
     private val identity = FakeIdentity(me)
 
@@ -548,36 +551,11 @@ class SyncEngineTest {
         })
     }
 
-    /** True makes every replay of the whole log fail, as link events the phone cannot replay do. */
-    private var failReplay = false
-    private val snapshotFile by lazy { File(tmp.root, "world.snapshot") }
-    private val claimLog by lazy {
-        ClaimLog(
-            tmp.root,
-            {
-                syncStore.load()
-                Landmarks.scored(syncStore.state.value.landmarks)
-            },
-            { c, l, points ->
-                check(!failReplay) { "cannot replay" }
-                World.replay(c, l, CheckpointPolicy(), points)
-            },
-            WorldSnapshotFile(snapshotFile, "test-build"),
-        ) { now }
-    }
+    private val world by lazy { WorldStore(tmp.root, "test-build") }
 
-    /** How many claims the snapshot file covers, as the world of what the log holds now; null when it is not. */
-    private fun snapshotCovers(): Int? {
-        if (!snapshotFile.isFile) return null
-        val state = claimLog.state.value
-        val copy = File(tmp.root, "world.snapshot.copy").also { snapshotFile.copyTo(it, overwrite = true) }
-        val landmarks = Landmarks.scored(syncStore.state.value.landmarks)
-        val inputs = ReplayInputs(state.claims, state.links, CheckpointPolicy(), landmarks)
-        return WorldSnapshotFile(copy, "test-build").restore(inputs)?.covered.also { copy.delete() }
-    }
-
-    /** Which file the snapshot is: another one after each save, as a save puts a new file in its place. */
-    private fun snapshotKey() = Files.readAttributes(snapshotFile.toPath(), BasicFileAttributes::class.java).fileKey()
+    private fun areaM2(playerId: String) =
+        world.state.value.lands
+            .areaM2(playerId)
 
     private val syncStore by lazy { SyncStore(tmp.root) { now } }
     private val tombstones by lazy { Tombstones(tmp.root) { now } }
@@ -598,7 +576,7 @@ class SyncEngineTest {
                 api
             },
             runStore,
-            claimLog,
+            world,
             syncStore,
             tombstones,
             { now },
@@ -619,7 +597,7 @@ class SyncEngineTest {
             identity,
             { _, _ -> api },
             runStore,
-            claimLog,
+            world,
             syncStore,
             tombstones,
             { now },
@@ -676,7 +654,7 @@ class SyncEngineTest {
                 identity,
                 { _, _ -> api },
                 runStore,
-                claimLog,
+                world,
                 syncStore,
                 tombstones,
                 { now },
@@ -781,7 +759,7 @@ class SyncEngineTest {
                 identity,
                 { _, _ -> api },
                 runStore,
-                claimLog,
+                world,
                 syncStore,
                 tombstones,
                 { now },
@@ -803,46 +781,12 @@ class SyncEngineTest {
         assertEquals(emptyList(), queue.ids())
     }
 
-    @Test
-    fun feedbackStillGoesWhileAClaimThePhoneCannotReplayFailsEverySync() {
-        val queue = FeedbackQueue(tmp.newFolder())
-        val withFeedback =
-            SyncEngine(
-                identity,
-                { _, _ -> api },
-                runStore,
-                claimLog,
-                syncStore,
-                tombstones,
-                { now },
-                CoroutineScope(Dispatchers.Unconfined),
-                Dispatchers.Unconfined,
-                notifier,
-                feedback = queue,
-            )
-        api.claims = listOf(claimOf(1), ClaimDto(2, "p2", "r2", 2_000, List(MAX_CLAIM_POLYGONS + 1) { emptyList() }))
-        val first = report()
-        queue.add(first)
-        withFeedback.syncOnce()
-        // The sync fails as before, but the report went
-        assertEquals(SyncStatus.Failed(SyncFailure.Unexpected, 10_000), withFeedback.status.value)
-        assertEquals(listOf(first.id), api.feedbackSent)
-        assertEquals(emptyList(), queue.ids())
-        // No answer to the next report changes nothing about the failure, and keeps the report
-        val second = report()
-        queue.add(second)
-        api.feedbackError = ApiError.Network(IOException("down"))
-        withFeedback.syncOnce()
-        assertEquals(SyncStatus.Failed(SyncFailure.Unexpected, 10_000), withFeedback.status.value)
-        assertEquals(listOf(second.id), queue.ids())
-    }
-
     private fun engineAt(app: String) =
         SyncEngine(
             identity,
             { _, _ -> api },
             runStore,
-            claimLog,
+            world,
             syncStore,
             tombstones,
             { now },
@@ -862,7 +806,7 @@ class SyncEngineTest {
         assertEquals(VersionDto("0.4.0", "0.3.0"), syncStore.state.value.serverVersion)
         assertTrue(engine.updateRequired())
         assertEquals(emptyList(), api.uploaded)
-        assertEquals(emptyList(), api.claimCalls)
+        assertTrue(api.mapCalls.isEmpty())
         assertEquals(SyncStatus.Idle, engine.status.value)
         // Offline the last answer stays: still blocked, and still nothing else is tried
         api.version = Result.failure(ApiError.Network(IOException("down")))
@@ -875,7 +819,7 @@ class SyncEngineTest {
         engine.syncOnce()
         assertFalse(engine.updateRequired())
         assertEquals(listOf("a"), api.uploaded)
-        assertEquals(listOf(0L), api.claimCalls)
+        assertEquals(1, api.mapCalls.size)
     }
 
     @Test
@@ -904,39 +848,23 @@ class SyncEngineTest {
     }
 
     @Test
-    fun aQuietSyncSkipsTheVersionAndPlayersWhileFresh() {
+    fun aQuietSyncSkipsTheVersionWhileFresh() {
         val engine = engineAt("0.2.0")
         api.version = Result.success(VersionDto("0.2.0", "0.1.0"))
         engine.syncOnce()
-        assertEquals(1 to 1, api.versionCalls to api.playersCalls)
-        // A minute later: claims, links and join requests only
+        assertEquals(1, api.versionCalls)
         now += 60_000
         engine.syncOnce()
-        assertEquals(1 to 1, api.versionCalls to api.playersCalls)
-        // A claim by a player not on the list: the players at once
-        api.claims = listOf(claimOf(1, playerId = "p9"))
-        now += 60_000
-        engine.syncOnce()
-        assertEquals(1 to 2, api.versionCalls to api.playersCalls)
-        // A link event by a player not on the list: the same
-        api.players = api.players + PlayerDto("p9", "Ida", 2)
-        api.links = listOf(LinkEventDto(1, "void", 1, null, "p8", now))
-        now += 60_000
-        engine.syncOnce()
-        assertEquals(1 to 3, api.versionCalls to api.playersCalls)
-        // Still not on the list: not pulled again every minute
-        now += 60_000
-        engine.syncOnce()
-        assertEquals(1 to 3, api.versionCalls to api.playersCalls)
-        // Due again after their time
+        assertEquals(1, api.versionCalls)
+        // Due again after its time
         now += 15 * 60_000
         engine.syncOnce()
-        assertEquals(2 to 4, api.versionCalls to api.playersCalls)
+        assertEquals(2, api.versionCalls)
         // Sync now asks for everything
         now += 1_000
         engine.wantFullSync()
         engine.syncOnce()
-        assertEquals(3 to 5, api.versionCalls to api.playersCalls)
+        assertEquals(3, api.versionCalls)
     }
 
     @Test
@@ -957,142 +885,6 @@ class SyncEngineTest {
         api.failUpload = { null }
         engine.syncOnce()
         assertEquals(SyncStatus.Idle, engine.status.value)
-    }
-
-    @Test
-    fun claimsArePaged() {
-        val coords = claimOf(1).coordinates
-        api.claims = (1L..503L).map { ClaimDto(it, "p1", "r$it", it, coords) }
-        engine.syncOnce()
-        assertEquals(listOf(0L, 500L), api.claimCalls)
-        assertEquals(503, claimLog.lastSeq)
-        api.claims += ClaimDto(504, "p2", "r504", 504, claimOf(1, squareLoop(50.2)).coordinates)
-        engine.syncOnce()
-        assertEquals(listOf(0L, 500L, 503L), api.claimCalls)
-        assertEquals(504, claimLog.lastSeq)
-        assertTrue(
-            claimLog.state.value.territory
-                .areaM2("p2") > 0,
-        )
-    }
-
-    @Test
-    fun aClaimThePhoneCannotReplayFailsEverySyncAndIsAskedForAgain() {
-        // Claim 2 has more polygons than core takes
-        val bad = ClaimDto(2, "p2", "r2", 2_000, List(MAX_CLAIM_POLYGONS + 1) { emptyList() })
-        val third = claimOf(3, squareLoop(50.2))
-        api.claims = listOf(claimOf(1), bad, third)
-        engine.syncOnce()
-        assertEquals(SyncStatus.Failed(SyncFailure.Unexpected, 10_000), engine.status.value)
-        assertNull(engine.lastOkMs.value)
-        // The claim before it is kept, none after it
-        assertEquals(1L, claimLog.lastSeq)
-        // Not once: every sync asks for the claims after the last one that applied, and fails on the same one
-        now = 20_000
-        engine.syncOnce()
-        engine.syncOnce()
-        assertEquals(listOf(0L, 1L, 1L), api.claimCalls)
-        assertEquals(SyncStatus.Failed(SyncFailure.Unexpected, 10_000), engine.status.value)
-        assertEquals(1L, claimLog.lastSeq)
-        // A new log on the same files starts where this one stands: nothing is set aside, nothing fetched twice
-        val restarted = ClaimLog(tmp.root).also { it.load() }
-        assertEquals(1L, restarted.lastSeq)
-        assertTrue(
-            tmp.root
-                .list()
-                .orEmpty()
-                .none { ".corrupt-" in it },
-        )
-        // Once it applies (an app update that can replay it), the sync goes through from there
-        api.claims = listOf(claimOf(1), claimOf(2, squareLoop(50.3), playerId = "p2"), third)
-        engine.syncOnce()
-        assertEquals(listOf(0L, 1L, 1L, 1L), api.claimCalls)
-        assertEquals(SyncStatus.Idle, engine.status.value)
-        assertEquals(3L, claimLog.lastSeq)
-    }
-
-    @Test
-    fun aSyncSavesTheWorldForTheNextStart() {
-        api.claims = listOf(claimOf(1), claimOf(2, squareLoop(50.2), playerId = "p2"))
-        engine.syncOnce()
-        assertEquals(SyncStatus.Idle, engine.status.value)
-        assertEquals(2, snapshotCovers())
-        // A sync that brings nothing saves nothing
-        val saved = assertNotNull(snapshotKey())
-        engine.syncOnce()
-        assertEquals(saved, snapshotKey())
-        // One that brings a claim does
-        api.claims = api.claims + claimOf(3, squareLoop(50.3))
-        engine.syncOnce()
-        assertEquals(3, snapshotCovers())
-        // And link events: the log replays with them, and that is what the next start takes
-        api.links = listOf(LinkEventDto(1, "retract", 2, null, "p2", 5))
-        engine.syncOnce()
-        assertEquals(SyncStatus.Idle, engine.status.value)
-        assertEquals(3, snapshotCovers())
-        val state = claimLog.state.value
-        assertEquals(setOf(2L), state.retracted)
-        val restarted =
-            ClaimLog(
-                tmp.root,
-                { Landmarks.scored(syncStore.state.value.landmarks) },
-                snapshot = WorldSnapshotFile(snapshotFile, "test-build"),
-            )
-        val taken = snapshotKey()
-        restarted.load()
-        // Taken as it is: a start that had to replay the log would have saved another
-        assertEquals(taken, snapshotKey())
-        assertEquals(state.timeline, restarted.state.value.timeline)
-        assertEquals(state.effects, restarted.state.value.effects)
-        assertEquals(state.groups, restarted.state.value.groups)
-    }
-
-    @Test
-    fun aSyncThatFailsStillSavesWhatItKept() {
-        // Claim 2 has more polygons than core takes
-        val bad = ClaimDto(2, "p2", "r2", 2_000, List(MAX_CLAIM_POLYGONS + 1) { emptyList() })
-        api.claims = listOf(claimOf(1), bad, claimOf(3, squareLoop(50.2)))
-        engine.syncOnce()
-        assertEquals(SyncStatus.Failed(SyncFailure.Unexpected, 10_000), engine.status.value)
-        assertEquals(1L, claimLog.lastSeq)
-        assertEquals(1, snapshotCovers())
-        // A snapshot that cannot be saved fails no sync
-        File(tmp.root, "world.snapshot.tmp/x").mkdirs()
-        api.claims = listOf(claimOf(1), claimOf(2, squareLoop(50.3), playerId = "p2"))
-        engine.syncOnce()
-        assertEquals(SyncStatus.Idle, engine.status.value)
-        assertEquals(2L, claimLog.lastSeq)
-        // The file still holds the world of one claim: the next start takes it and applies the second
-        assertEquals(1, snapshotCovers())
-    }
-
-    @Test
-    fun linkEventsThePhoneCannotReplayFailEverySyncButNotTheCallThatBroughtThem() {
-        api.claims = listOf(claimOf(1))
-        bobRunsWithMe()
-        engine.syncOnce()
-        assertEquals(SyncStatus.Idle, engine.status.value)
-        // The server voids the link, but the log does not replay with the event
-        failReplay = true
-        assertEquals(DisputeOutcome.Ok, runBlocking { engine.dispute(2) })
-        assertEquals(0L, claimLog.lastLinkSeq)
-        assertEquals(1, claimLog.state.value.groups.size)
-        // The sync that follows asks for the event again and says so, every time
-        engine.syncOnce()
-        engine.syncOnce()
-        assertEquals(listOf(0L, 0L, 0L, 0L), api.linkCalls)
-        assertEquals(SyncStatus.Failed(SyncFailure.Unexpected, 10_000), engine.status.value)
-        assertEquals(0L, claimLog.lastLinkSeq)
-        assertFalse(File(tmp.root, "links.json").exists())
-        // Once it replays, the event is taken
-        failReplay = false
-        engine.syncOnce()
-        assertEquals(SyncStatus.Idle, engine.status.value)
-        assertEquals(1L, claimLog.lastLinkSeq)
-        assertTrue(
-            claimLog.state.value.groups
-                .isEmpty(),
-        )
     }
 
     @Test
@@ -1178,7 +970,7 @@ class SyncEngineTest {
         // A 4xx the server did not mean as "never": refused, the run waits for the next try
         assertEquals(SyncStatus.Failed(SyncFailure.Refused, 10_000), engine.status.value)
         // The pull still ran
-        assertEquals(1, claimLog.lastSeq)
+        assertEquals(1, world.state.value.lastSeq)
         assertEquals(api.players, syncStore.state.value.players)
         now += UploadFailure.FIRST_DELAY_MS
         api.failUpload = { null }
@@ -1195,7 +987,7 @@ class SyncEngineTest {
         api.claims = listOf(claimOf(1))
         engine.syncOnce()
         assertEquals(listOf("b"), api.uploaded)
-        assertEquals(1, claimLog.lastSeq)
+        assertEquals(1, world.state.value.lastSeq)
         assertEquals(
             listOf("a"),
             syncStore.state.value
@@ -1236,7 +1028,7 @@ class SyncEngineTest {
         api.claims = listOf(claimOf(1))
         engine.syncOnce()
         assertEquals(1, tries.count)
-        assertEquals(1, claimLog.lastSeq)
+        assertEquals(1, world.state.value.lastSeq)
         assertEquals(now, engine.lastOkMs.value)
         assertEquals(SyncStatus.Failed(SyncFailure.Server, 10_000), engine.status.value)
         assertEquals(listOf("a"), pendingIds())
@@ -1286,7 +1078,7 @@ class SyncEngineTest {
         // Nothing of "a" went to the server, least of all a run without points; the rest of the sync went through
         assertEquals(listOf("b"), api.uploaded)
         assertTrue(api.uploads.all { it.points.isNotEmpty() })
-        assertEquals(1, claimLog.lastSeq)
+        assertEquals(1, world.state.value.lastSeq)
         // It is no failed upload: nothing to wait for, nothing refused, the sync is fine and the run still waits
         assertEquals(emptyMap(), syncStore.state.value.uploadFailures)
         assertEquals(emptyMap(), syncStore.state.value.rejected)
@@ -1462,7 +1254,7 @@ class SyncEngineTest {
                 identity,
                 { _, _ -> api },
                 runStore,
-                claimLog,
+                world,
                 store,
                 tombstones,
                 { now },
@@ -1531,7 +1323,7 @@ class SyncEngineTest {
         saveRun("a", 1_000)
         // The whole server is down behind its proxy: a 502 to the upload and to the pulls
         val tries = Tries(api, ApiError.Http(502, "http_502"))
-        api.failClaims = { ApiError.Http(502, "http_502") }
+        api.failPull = { ApiError.Http(502, "http_502") }
         engine.syncOnce()
         assertEquals(1, tries.count)
         assertEquals(SyncStatus.Failed(SyncFailure.Server, 10_000), engine.status.value)
@@ -1548,7 +1340,7 @@ class SyncEngineTest {
                 .isEmpty(),
         )
         now += 1_000
-        api.failClaims = { null }
+        api.failPull = { null }
         api.failUpload = { null }
         engine.syncOnce()
         assertEquals(listOf("a"), api.uploaded)
@@ -1560,7 +1352,7 @@ class SyncEngineTest {
         saveRun("a", 1_000)
         saveRun("b", 2_000)
         val tries = Tries(api, ApiError.Http(502, "http_502"))
-        api.failClaims = { ApiError.Http(502, "http_502") }
+        api.failPull = { ApiError.Http(502, "http_502") }
         engine.syncOnce()
         assertTrue(
             syncStore.state.value.uploadFailures
@@ -1568,7 +1360,7 @@ class SyncEngineTest {
         )
         // The same answers, but the pulls work: the server is up, it is these runs it does not take
         now += 1_000
-        api.failClaims = { null }
+        api.failPull = { null }
         engine.syncOnce()
         assertEquals(4, tries.count)
         val kept = mapOf("a" to UploadFailure(1, now, 502), "b" to UploadFailure(1, now, 502))
@@ -1584,7 +1376,7 @@ class SyncEngineTest {
         assertEquals(4, tries.count)
         // A wait that is over and a try that fails while the pulls fail too: not one more, it stays due
         now += UploadFailure.FIRST_DELAY_MS
-        api.failClaims = { ApiError.Http(502, "http_502") }
+        api.failPull = { ApiError.Http(502, "http_502") }
         engine.syncOnce()
         assertEquals(6, tries.count)
         assertEquals(kept, syncStore.state.value.uploadFailures)
@@ -1738,8 +1530,8 @@ class SyncEngineTest {
     }
 
     @Test
-    fun unauthorizedOnPlayersToo() {
-        api.failPlayers = ApiError.Http(401, "unauthorized")
+    fun unauthorizedOnThePullToo() {
+        api.failPull = { ApiError.Http(401, "unauthorized") }
         engine.syncOnce()
         assertEquals(SyncStatus.Unauthorized, engine.status.value)
     }
@@ -1754,23 +1546,20 @@ class SyncEngineTest {
     }
 
     @Test
-    fun registerMigratesTheSoloLog() {
+    fun registerForgetsTheOldServersWorld() {
         identity.clear()
-        // A solo log (M2/M3) and its runs, synced to nothing yet
-        claimLog.append(listOf(claimOf(1, playerId = "local")))
+        // Another server's world, and a run synced to nothing yet
+        api.claims = listOf(claimOf(1, playerId = "p9"))
+        world.pull(api, withLost = false)
         saveRun("a", 1_000)
         syncStore.update { it.copy(results = mapOf("old" to UploadResult("old", 0))) }
         val result = runBlocking { engine.register("http://server", "Ann", 0, "code", "reg-1") }
         assertEquals(JoinResult.Joined(), result)
         assertEquals("reg-1", api.lastRegister?.registrationId)
+        assertFalse(world.state.value.known)
+        assertNull(world.scores.value)
         assertTrue(
-            tmp.root
-                .list()
-                .orEmpty()
-                .any { it.startsWith("claims-solo-") },
-        )
-        assertTrue(
-            claimLog.state.value.claims
+            world.state.value.claims
                 .isEmpty(),
         )
         assertEquals(
@@ -1793,7 +1582,8 @@ class SyncEngineTest {
     @Test
     fun pairingSwitchesOverAsRegisteringDoes() {
         identity.clear()
-        claimLog.append(listOf(claimOf(1, playerId = "local")))
+        api.claims = listOf(claimOf(1, playerId = "p9"))
+        world.pull(api, withLost = false)
         saveRun("a", 1_000)
         // When the player joined comes along: another phone of a player who was in last month
         api.pair = { RegisterResponse(PlayerDto("p1", "Ann", 3), "tok2", 500) }
@@ -1801,7 +1591,7 @@ class SyncEngineTest {
         assertEquals(JoinResult.Joined(500), result)
         assertEquals(PairRequest("abcd2345", "Pixel 8", "pair-1"), api.lastPair)
         assertTrue(
-            claimLog.state.value.claims
+            world.state.value.claims
                 .isEmpty(),
         )
         assertEquals(
@@ -1836,19 +1626,15 @@ class SyncEngineTest {
     @Test
     fun registerErrorLeavesEverything() {
         identity.clear()
-        claimLog.append(listOf(claimOf(1, playerId = "local")))
-        val before = File(tmp.root, "claims.json").readText()
+        api.claims = listOf(claimOf(1, playerId = "p9"))
+        world.pull(api, withLost = false)
+        val before = world.state.value
         api.register = { throw ApiError.Http(403, "bad_invite") }
         val result = runBlocking { engine.register("http://server", "Ann", 0, "nope") }
         assertEquals(403, assertIs<ApiError.Http>(assertIs<JoinResult.Failed>(result).error).status)
         assertNull(identity.identity.value)
-        assertEquals(before, File(tmp.root, "claims.json").readText())
-        assertTrue(
-            tmp.root
-                .list()
-                .orEmpty()
-                .none { it.startsWith("claims-solo-") },
-        )
+        assertSame(before, world.state.value)
+        assertTrue(File(tmp.root, "world/map.json").isFile)
     }
 
     @Test
@@ -1859,7 +1645,7 @@ class SyncEngineTest {
         runBlocking { engine.rejoin() }
         assertNull(identity.identity.value)
         assertTrue(
-            claimLog.state.value.claims
+            world.state.value.claims
                 .isEmpty(),
         )
         assertEquals(SyncData(), syncStore.state.value)
@@ -1877,7 +1663,7 @@ class SyncEngineTest {
         api.players = listOf(PlayerDto("p1", "Ann", 0), PlayerDto("p2", "Bob", 1))
         engine.syncOnce()
         engine.start()
-        val callsBefore = api.claimCalls.size
+        val callsBefore = api.mapCalls.size
         assertTrue(runBlocking { engine.changeColor(1) })
         assertEquals(listOf(1), api.colorCalls)
         assertEquals(me.copy(colorIndex = 1), identity.identity.value)
@@ -1887,7 +1673,7 @@ class SyncEngineTest {
                 .map { it.colorIndex },
         )
         // The requested sync ran
-        assertTrue(api.claimCalls.size > callsBefore)
+        assertTrue(api.mapCalls.size > callsBefore)
     }
 
     @Test
@@ -1939,6 +1725,75 @@ class SyncEngineTest {
 
     private fun meRetakes(seq: Long) {
         api.claims = api.claims + claimOf(seq)
+    }
+
+    /** `sync.json` and the claim log as the app before the server told the world left them, after [lastSeq]. */
+    private fun oldAppsFiles(lastSeq: Long) {
+        File(tmp.root, "claims.json").writeText("[]")
+        File(tmp.root, "links.json").writeText("[]")
+        File(tmp.root, "world.snapshot").writeText("old")
+        syncStore.update {
+            it.copy(
+                players = listOf(PlayerDto("p1", "Ann", 0), bob),
+                follows = mapOf("p2" to 7L),
+                lastNotifiedSeq = lastSeq,
+                followNotifiedSeq = lastSeq,
+                lastNotifiedLinkSeq = 0,
+                newsTakenSeq = lastSeq,
+                newsSharedSeq = lastSeq,
+                notifiedRequestIds = setOf("told"),
+                notifiedLandmarkIds = setOf("told"),
+                notifiedRejectedIds = emptySet(),
+            )
+        }
+    }
+
+    @Test
+    fun theFirstSyncAfterTheUpdateTellsNothingAgain() {
+        api.players = listOf(PlayerDto("p1", "Ann", 0), bob)
+        api.follows = listOf("p2")
+        api.claims = listOf(claimOf(1))
+        bobTakes(2)
+        api.landmarks = listOf(proposalInMySquare("told"))
+        api.requests = listOf(bobAsks("told"))
+        oldAppsFiles(lastSeq = 2)
+        engine.syncOnce()
+        engine.syncOnce()
+        assertEquals(SyncStatus.Idle, engine.status.value)
+        assertTrue(notifier.shown.isEmpty())
+        assertTrue(notifier.followed.isEmpty())
+        assertTrue(notifier.shared.isEmpty())
+        assertTrue(notifier.joinRequests.isEmpty())
+        assertTrue(notifier.landmarkProposals.isEmpty())
+        assertFalse(File(tmp.root, "claims.json").exists())
+    }
+
+    @Test
+    fun theFirstSyncAfterTheUpdateTellsWhatCameSinceTheLastOne() {
+        api.players = listOf(PlayerDto("p1", "Ann", 0), bob)
+        api.follows = listOf("p2")
+        api.claims = listOf(claimOf(1), claimOf(2, squareLoop(50.2), playerId = "p2"))
+        // Since the old app's last sync: Bob took my land, asks to join, and there is a proposal
+        bobTakes(3)
+        api.landmarks = listOf(proposalInMySquare("told"), proposalInMySquare("new"))
+        api.requests = listOf(bobAsks("told"), bobAsks("new"))
+        oldAppsFiles(lastSeq = 2)
+        engine.syncOnce()
+        engine.syncOnce()
+        val totals = notifier.shown.single().totals
+        assertEquals(setOf("p2"), totals.keys)
+        assertEquals(40_000.0, totals.getValue("p2"), 400.0)
+        assertEquals(listOf("new"), notifier.joinRequests.map { it.requestId })
+        assertEquals(listOf("new"), notifier.landmarkProposals.map { it.landmarkId })
+    }
+
+    @Test
+    fun aRunWaitingInTheOldAppIsUploadedByTheNewOne() {
+        saveRun("waiting", 1_000)
+        api.claims = listOf(claimOf(1))
+        oldAppsFiles(lastSeq = 1)
+        engine.syncOnce()
+        assertEquals(listOf("waiting"), api.uploaded)
     }
 
     @Test
@@ -2179,178 +2034,54 @@ class SyncEngineTest {
     }
 
     @Test
-    fun aNewPhoneShowsTheClaimsOnlyWithTheirNamesAndLandmarksAndAllAtOnce() {
-        // A backlog of two pages: my square, then Bob's claims over it; a landmark approved in it; Bob on the list
+    fun aNewPhoneShowsTheWorldAllAtOnceAndLoadsMeanwhile() {
+        // A backlog: my square, then Bob's claims over it; a landmark approved in it; Bob on the list
         api.players = listOf(PlayerDto("p1", "Ann", 0), bob)
-        val p = LocalProjection(50.1, 8.6)
-        api.landmarks =
-            Result.success(
-                listOf(
-                    LandmarkDto(
-                        "l1",
-                        "Mill",
-                        "windmill",
-                        p.lon(100.0),
-                        p.lat(100.0),
-                        "p2",
-                        1_000,
-                        approvedAtMs = 2_000,
-                    ),
-                ),
-            )
+        api.landmarks = listOf(proposalInMySquare("l1").copy(approvedAtMs = 6_000))
         api.claims = listOf(claimOf(1))
-        bobTakes(*(2L..ApiLimits.CLAIMS_PAGE + 2L).toList().toLongArray())
-        val published = ArrayList<Int>()
-        val loading = ArrayList<Boolean>()
-        api.failClaims = { _ ->
-            // Whenever claims are asked for, the names and landmarks are in, and no page of claims is published yet
-            assertEquals(
-                listOf("p1", "p2"),
-                syncStore.state.value.players
-                    .map { it.id },
-            )
-            assertEquals(setOf("l1"), claimLog.state.value.landmarkIds)
-            published += claimLog.state.value.claims.size
-            loading += engine.loadingMap.value
+        bobTakes(2, 3)
+        val seen = ArrayList<Boolean>()
+        api.failPull = {
+            // Asked for part by part, but none of it shows before all of it is in
+            assertFalse(world.state.value.known)
+            seen += engine.loadingMap.value
+            null
+        }
+        assertFalse(engine.loadingMap.value)
+        engine.syncOnce()
+        assertTrue(seen.isNotEmpty() && seen.all { it })
+        assertFalse(engine.loadingMap.value)
+        val state = world.state.value
+        assertEquals(3, state.claims.size)
+        assertEquals(api.players, state.players)
+        assertEquals(setOf("l1"), state.landmarkHolders.keys)
+        // With a world on the map, a sync does not say it is loading
+        seen.clear()
+        api.failPull = {
+            seen += engine.loadingMap.value
             null
         }
         engine.syncOnce()
-        assertEquals(listOf(0, 0), published)
-        // The map says it is loading once the first page brought claims, until all are in
-        assertEquals(listOf(false, true), loading)
-        assertFalse(engine.loadingMap.value)
-        // Then all of it at once, scored with the landmark
-        val state = claimLog.state.value
-        assertEquals(ApiLimits.CLAIMS_PAGE + 2, state.claims.size)
-        assertEquals(setOf("l1"), state.landmarkIds)
-        assertTrue("l1" in state.landmarkHolders)
+        assertTrue(seen.none { it })
     }
 
     @Test
-    fun playersThatFailBeforeTheClaimsHoldThemNotUp() {
+    fun aPullThatFailsHalfwayKeepsTheLastWorldAsAWhole() {
         api.claims = listOf(claimOf(1))
-        api.failPlayers = ApiError.Http(500, "http_500")
         engine.syncOnce()
-        // The claims came; the players were tried again after them, and the sync failed on them
-        assertEquals(1L, claimLog.lastSeq)
-        assertEquals(1, claimLog.state.value.claims.size)
-        assertEquals(2, api.playersCalls)
-        assertEquals(SyncStatus.Failed(SyncFailure.Server, 10_000), engine.status.value)
-        // Once they answer, one pull a sync
-        api.failPlayers = null
+        val held = world.state.value
+        bobTakes(2)
+        api.failScores = ApiError.Http(500, "internal")
         now += 60_000
         engine.syncOnce()
-        assertEquals(SyncStatus.Idle, engine.status.value)
-        assertEquals(3, api.playersCalls)
-        // A 401 before the claims ends the sync at once
-        api.failPlayers = ApiError.Http(401, "unauthorized")
-        engine.wantFullSync()
-        api.claims = api.claims + claimOf(2, squareLoop(50.2), playerId = "p2")
-        engine.syncOnce()
-        assertEquals(SyncStatus.Unauthorized, engine.status.value)
-        assertEquals(1L, claimLog.lastSeq)
-    }
-
-    @Test
-    fun aLinkEventThatDoesNotReplayHoldsTheClaimsNotUp() {
-        api.claims = listOf(claimOf(1))
-        bobRunsWithMe()
-        engine.syncOnce()
-        // The server voids the link and has a new claim; the log does not replay with the event
-        failReplay = true
-        api.links = listOf(LinkEventDto(1, "void", 2, null, "p2", 5))
-        api.claims = api.claims + claimOf(3, squareLoop(50.2), playerId = "p2")
-        engine.syncOnce()
-        assertEquals(3L, claimLog.lastSeq)
-        assertEquals(0L, claimLog.lastLinkSeq)
-        assertEquals(SyncStatus.Failed(SyncFailure.Unexpected, 10_000), engine.status.value)
-        // Once it replays, the event is taken
-        failReplay = false
-        engine.syncOnce()
-        assertEquals(1L, claimLog.lastLinkSeq)
-        assertEquals(SyncStatus.Idle, engine.status.value)
-    }
-
-    @Test
-    fun aLandmarkTheLogDoesNotReplayWithHoldsTheClaimsNotUp() {
-        api.claims = listOf(claimOf(1))
-        api.landmarks = Result.success(emptyList())
-        engine.syncOnce()
-        val p = LocalProjection(50.1, 8.6)
-        api.landmarks =
-            Result.success(
-                listOf(
-                    LandmarkDto("l1", "Mill", "windmill", p.lon(100.0), p.lat(100.0), "p2", 1_000, approvedAtMs = 2),
-                ),
-            )
-        api.claims = api.claims + claimOf(2, squareLoop(50.2), playerId = "p2")
-        failReplay = true
-        // The sync fails as before (a bug or a landmark it cannot take), but after the claims
-        assertFailsWith<IllegalStateException> { engine.syncOnce() }
-        assertEquals(2L, claimLog.lastSeq)
-        assertEquals(2, claimLog.state.value.claims.size)
-        assertTrue(
-            claimLog.state.value.landmarkIds
-                .isEmpty(),
-        )
-        failReplay = false
-        engine.syncOnce()
-        assertEquals(setOf("l1"), claimLog.state.value.landmarkIds)
-    }
-
-    @Test
-    fun linkEventsBeforeTheirClaimsGiveWhatAFullReplayGives() {
-        api.claims = listOf(claimOf(1))
-        engine.syncOnce()
-        // Bob runs with me, and runs alone further north; the server voids our link and Bob deletes the other run,
-        // all before this phone syncs again: the events come before their claims
-        bobRunsWithMe()
-        api.claims = api.claims + claimOf(3, squareLoop(50.2), playerId = "p2", runId = "r3")
-        api.links = listOf(LinkEventDto(1, "void", 2, null, "p2", 5), LinkEventDto(2, "retract", 3, null, "p2", 6))
-        engine.syncOnce()
-        assertEquals(SyncStatus.Idle, engine.status.value)
-        // The same as a log that took the claims first and then replayed with the events
-        val full = ClaimLog(tmp.newFolder("full"))
-        full.append(api.claims)
-        full.addLinkEvents(api.links)
-        val held = claimLog.state.value
-        val expected = full.state.value
-        assertEquals(expected.retracted, held.retracted)
-        assertEquals(expected.groups, held.groups)
-        assertEquals(setOf(3L), held.retracted)
-        assertTrue(held.groups.isEmpty())
-        for (player in listOf("p1", "p2")) {
-            assertEquals(expected.territory.areaM2(player), held.territory.areaM2(player), 1e-6)
-        }
-        assertEquals(expected.timeline, held.timeline)
-    }
-
-    @Test
-    fun claimsFromAFailedSyncNotifyOnceLater() {
-        api.claims = listOf(claimOf(1))
-        engine.syncOnce()
-        // A full first page (Bob takes my land at seq 2), then the network fails on the second page
-        bobTakes(*(2L..ApiLimits.CLAIMS_PAGE + 2L).toList().toLongArray())
-        val pageTwo = 1L + ApiLimits.CLAIMS_PAGE
-        api.failClaims = { after -> if (after == pageTwo) ApiError.Network(IOException("gone")) else null }
-        engine.syncOnce()
-        assertEquals(pageTwo, claimLog.lastSeq)
+        assertEquals(SyncStatus.Failed(SyncFailure.Server, now), engine.status.value)
+        assertSame(held, world.state.value)
         assertTrue(notifier.shown.isEmpty())
-        assertEquals(1L, syncStore.state.value.lastNotifiedSeq)
-        // The next sync fetches the rest; the claims appended before the failure count once
-        api.failClaims = { null }
+        // The next one brings and tells it, once
+        api.failScores = null
         engine.syncOnce()
-        assertEquals(1, notifier.shown.size)
-        assertEquals(
-            40_000.0,
-            notifier.shown
-                .single()
-                .totals
-                .getValue("p2"),
-            400.0,
-        )
-        assertEquals(ApiLimits.CLAIMS_PAGE + 2L, syncStore.state.value.lastNotifiedSeq)
         engine.syncOnce()
+        assertEquals(2L, world.state.value.lastSeq)
         assertEquals(1, notifier.shown.size)
     }
 
@@ -2364,31 +2095,19 @@ class SyncEngineTest {
         api.claims = listOf(claimOf(1))
         bobRunsWithMe()
         engine.syncOnce()
-        assertEquals(1, claimLog.state.value.groups.size)
+        assertEquals(1, world.state.value.groups.size)
         api.links = listOf(LinkEventDto(1, "void", 2, null, "p2", 5))
         engine.syncOnce()
-        assertEquals(listOf(0L, 0L), api.linkCalls)
         assertTrue(
-            claimLog.state.value.groups
+            world.state.value.groups
                 .isEmpty(),
         )
-        assertEquals(1L, claimLog.lastLinkSeq)
+        assertEquals(1L, world.state.value.lastLinkSeq)
         // Bob's later claim wins the overlap again
         assertTrue(
-            claimLog.state.value.territory
-                .areaM2("p1") < 1_000,
+            areaM2("p1") < 1_000,
         )
         assertEquals(SyncStatus.Idle, engine.status.value)
-    }
-
-    @Test
-    fun anOlderServerWithoutLinksIsFine() {
-        api.linksMissing = true
-        api.claims = listOf(claimOf(1))
-        engine.syncOnce()
-        assertEquals(SyncStatus.Idle, engine.status.value)
-        assertEquals(now, engine.lastOkMs.value)
-        assertEquals(1L, claimLog.lastSeq)
     }
 
     @Test
@@ -2402,15 +2121,14 @@ class SyncEngineTest {
         val pending = LandmarkDto("l2", "Fountain", "fountain", p.lon(1_000.0), p.lat(0.0), "p2", 1_500)
         val approved =
             LandmarkDto("l1", "Mill", "no-such-icon", p.lon(100.0), p.lat(100.0), "p2", 1_000, approvedAtMs = 2_000)
-        api.landmarks = Result.success(listOf(approved, pending))
+        api.landmarks = (listOf(approved, pending))
         engine.syncOnce()
         assertEquals(listOf(approved, pending), syncStore.state.value.landmarks)
         // The approved one in my square adds to my score
         assertEquals(
-            mapOf("p1" to LANDMARK_M2),
-            claimLog.state.value.timeline
-                .last()
-                .bonusM2,
+            listOf(listOf("p1")),
+            world.state.value.landmarkHolders.values
+                .map { it.owners.ids },
         )
         // Kept in sync.json, unknown icon and all
         assertEquals(
@@ -2422,7 +2140,7 @@ class SyncEngineTest {
         // Another error answer fails the sync, as for the links, and keeps the last list
         val okAt = engine.lastOkMs.value
         now += 60_000
-        api.landmarks = Result.failure(ApiError.Http(500, "internal"))
+        api.failPull = { ApiError.Http(500, "internal") }
         engine.syncOnce()
         assertEquals(SyncFailure.Server, assertIs<SyncStatus.Failed>(engine.status.value).reason)
         assertEquals(okAt, engine.lastOkMs.value)
@@ -2433,7 +2151,7 @@ class SyncEngineTest {
     fun aProposalJoinsTheLandmarksAtOnceAndRefusalsMapToOutcomes() {
         api.claims = listOf(claimOf(1))
         val approved = LandmarkDto("l1", "Mill", "windmill", 8.6, 50.1, "p2", 1_000, approvedAtMs = 2_000)
-        api.landmarks = Result.success(listOf(approved))
+        api.landmarks = (listOf(approved))
         engine.syncOnce()
         val proposal = LandmarkProposal("n1", "Tower", "tower", 8.7, 50.1)
         val ok = assertIs<ProposeOutcome.Ok>(runBlocking { engine.proposeLandmark(proposal) })
@@ -2488,7 +2206,7 @@ class SyncEngineTest {
     fun aProposalDoesNotWaitForARunningSync() {
         val inSync = CountDownLatch(1)
         val release = CountDownLatch(1)
-        api.failClaims = {
+        api.failPull = {
             inSync.countDown()
             release.await()
             null
@@ -2517,7 +2235,7 @@ class SyncEngineTest {
     @Test
     fun aVoteJoinsTheLandmarksAtOnceAndAnApprovalCountsAtOnce() {
         api.claims = listOf(claimOf(1))
-        api.landmarks = Result.success(listOf(proposalInMySquare(votes = listOf(LandmarkVoteDto("p3", true, 6_000)))))
+        api.landmarks = (listOf(proposalInMySquare(votes = listOf(LandmarkVoteDto("p3", true, 6_000)))))
         engine.syncOnce()
         // No first: kept here at once, not approved, its notification goes
         val no = assertIs<VoteOutcome.Ok>(runBlocking { engine.voteLandmark("n1", false) })
@@ -2529,10 +2247,10 @@ class SyncEngineTest {
         assertNull(stored.approvedAtMs)
         assertEquals(listOf("n1"), notifier.cancelledLandmarks)
         assertTrue(
-            claimLog.state.value.landmarkIds
+            world.state.value.landmarkIds
                 .isEmpty(),
         )
-        // Changed to yes: the second yes approves it, and it counts in the scores before any sync
+        // Changed to yes: the second yes approves it, and the sync that follows at once counts it
         val yes = assertIs<VoteOutcome.Ok>(runBlocking { engine.voteLandmark("n1", true) })
         assertTrue(yes.approved)
         assertEquals(
@@ -2541,12 +2259,12 @@ class SyncEngineTest {
                 .single()
                 .approvedAtMs,
         )
-        assertEquals(setOf("n1"), claimLog.state.value.landmarkIds)
+        engine.syncOnce()
+        assertEquals(setOf("n1"), world.state.value.landmarkIds)
         assertEquals(
-            mapOf("p1" to LANDMARK_M2),
-            claimLog.state.value.timeline
-                .last()
-                .bonusM2,
+            listOf(listOf("p1")),
+            world.state.value.landmarkHolders.values
+                .map { it.owners.ids },
         )
         assertEquals(listOf("n1" to false, "n1" to true), api.votes)
         // Kept in sync.json
@@ -2563,7 +2281,7 @@ class SyncEngineTest {
     @Test
     fun voteRefusalsMapToOutcomesAndChangeNothingHere() {
         api.claims = listOf(claimOf(1))
-        api.landmarks = Result.success(listOf(proposalInMySquare()))
+        api.landmarks = (listOf(proposalInMySquare()))
         engine.syncOnce()
         val before = syncStore.state.value
         for ((status, code) in listOf(
@@ -2591,10 +2309,10 @@ class SyncEngineTest {
 
     @Test
     fun aVoteDoesNotWaitForARunningSync() {
-        api.landmarks = Result.success(listOf(proposalInMySquare()))
+        api.landmarks = (listOf(proposalInMySquare()))
         val inSync = CountDownLatch(1)
         val release = CountDownLatch(1)
-        api.failClaims = {
+        api.failPull = {
             inSync.countDown()
             release.await()
             null
@@ -2613,7 +2331,7 @@ class SyncEngineTest {
     fun aNewProposalToVoteOnNotifiesOnceButNotOnTheFirstSync() {
         api.claims = listOf(claimOf(1))
         val old = proposalInMySquare("old")
-        api.landmarks = Result.success(listOf(old))
+        api.landmarks = (listOf(old))
         // The first sync after joining: what is there already shows in the badge only
         engine.syncOnce()
         assertTrue(notifier.landmarkProposals.isEmpty())
@@ -2622,7 +2340,7 @@ class SyncEngineTest {
         val fresh = proposalInMySquare("fresh", by = "p3")
         val mine = proposalInMySquare("mine", by = "p1")
         val voted = proposalInMySquare("voted", votes = listOf(LandmarkVoteDto("p1", false, 6_000)))
-        api.landmarks = Result.success(listOf(old, fresh, mine, voted))
+        api.landmarks = (listOf(old, fresh, mine, voted))
         now += 60_000
         engine.syncOnce()
         assertEquals(listOf(LandmarkNotice("fresh", "Tower fresh", "p3")), notifier.landmarkProposals)
@@ -2633,7 +2351,7 @@ class SyncEngineTest {
         // On screen the badge says it: no notification, and none later either
         foreground = true
         val seen = proposalInMySquare("seen")
-        api.landmarks = Result.success(listOf(old, fresh, mine, voted, seen))
+        api.landmarks = (listOf(old, fresh, mine, voted, seen))
         now += 60_000
         engine.syncOnce()
         foreground = false
@@ -2650,7 +2368,7 @@ class SyncEngineTest {
     fun anOwnProposalRejectedNotifiesOnceAlsoOnScreenButNotOnTheFirstSync() {
         api.claims = listOf(claimOf(1))
         val before = proposalInMySquare("before", by = "p1").copy(rejectedAtMs = now)
-        api.landmarks = Result.success(listOf(before))
+        api.landmarks = (listOf(before))
         // The first sync: a rejection from before only shows on the Landmarks screen
         engine.syncOnce()
         assertTrue(notifier.landmarkRejections.isEmpty())
@@ -2658,11 +2376,11 @@ class SyncEngineTest {
         // Mine rejected since: told once, not one of others
         val mine = proposalInMySquare("mine", by = "p1")
         val theirs = proposalInMySquare("theirs", by = "p3").copy(rejectedAtMs = now)
-        api.landmarks = Result.success(listOf(before, mine, theirs))
+        api.landmarks = (listOf(before, mine, theirs))
         now += 60_000
         engine.syncOnce()
         assertTrue(notifier.landmarkRejections.isEmpty())
-        api.landmarks = Result.success(listOf(before, mine.copy(rejectedAtMs = now), theirs))
+        api.landmarks = (listOf(before, mine.copy(rejectedAtMs = now), theirs))
         now += 60_000
         engine.syncOnce()
         assertEquals(listOf(LandmarkNotice("mine", "Tower mine", "p1")), notifier.landmarkRejections)
@@ -2672,13 +2390,13 @@ class SyncEngineTest {
         // On screen too: nothing on the map says it
         foreground = true
         val other = proposalInMySquare("other", by = "p1").copy(rejectedAtMs = now)
-        api.landmarks = Result.success(listOf(before, mine.copy(rejectedAtMs = now), theirs, other))
+        api.landmarks = (listOf(before, mine.copy(rejectedAtMs = now), theirs, other))
         now += 60_000
         engine.syncOnce()
         assertEquals(listOf("mine", "other"), notifier.landmarkRejections.map { it.landmarkId })
         foreground = false
         // No longer listed by the server: forgotten
-        api.landmarks = Result.success(emptyList())
+        api.landmarks = (emptyList())
         now += 60_000
         engine.syncOnce()
         assertEquals(emptySet(), syncStore.state.value.notifiedRejectedIds)
@@ -2687,36 +2405,33 @@ class SyncEngineTest {
     @Test
     fun aBackgroundSyncPostsANewProposalAndAForegroundSyncDoesNot() {
         api.claims = listOf(claimOf(1))
-        api.landmarks = Result.success(emptyList())
+        api.landmarks = (emptyList())
         engine.syncOnce()
         // On screen: marked as told, nothing posted
         foreground = true
-        api.landmarks = Result.success(listOf(proposalInMySquare("a")))
+        api.landmarks = (listOf(proposalInMySquare("a")))
         now += 60_000
         engine.syncOnce()
         assertTrue(notifier.landmarkProposals.isEmpty())
         assertEquals(setOf("a"), syncStore.state.value.notifiedLandmarkIds)
         // In the background: posted
         foreground = false
-        api.landmarks = Result.success(listOf(proposalInMySquare("a"), proposalInMySquare("b")))
+        api.landmarks = (listOf(proposalInMySquare("a"), proposalInMySquare("b")))
         now += 60_000
         engine.syncOnce()
         assertEquals(listOf("b"), notifier.landmarkProposals.map { it.landmarkId })
     }
 
     @Test
-    fun aProposalByAPlayerNotOnTheListPullsThePlayersBeforeItIsPosted() {
+    fun aProposalByANewPlayerNamesThem() {
         api.claims = listOf(claimOf(1))
-        api.landmarks = Result.success(emptyList())
         engine.syncOnce()
-        val calls = api.playersCalls
         // A player who joined since the last pull proposes
         val newcomer = PlayerDto("p9", "Lena", 1)
         api.players = api.players + newcomer
-        api.landmarks = Result.success(listOf(proposalInMySquare("a", by = "p9")))
+        api.landmarks = listOf(proposalInMySquare("a", by = "p9"))
         now += 60_000
         engine.syncOnce()
-        assertEquals(calls + 1, api.playersCalls)
         assertEquals(listOf("p9"), notifier.landmarkProposals.map { it.proposerId })
         assertTrue(newcomer in notifier.landmarkPlayers.single())
     }
@@ -2724,17 +2439,16 @@ class SyncEngineTest {
     @Test
     fun aProposalOthersDecidedLosesItsNotificationAndJoiningAgainClearsThemAll() {
         api.claims = listOf(claimOf(1))
-        api.landmarks = Result.success(emptyList())
+        api.landmarks = (emptyList())
         engine.syncOnce()
         val a = proposalInMySquare("a")
         val b = proposalInMySquare("b")
-        api.landmarks = Result.success(listOf(a, b))
+        api.landmarks = (listOf(a, b))
         now += 60_000
         engine.syncOnce()
         assertEquals(listOf("a", "b"), notifier.landmarkProposals.map { it.landmarkId })
         // Approved by others, and gone (its proposer removed)
-        api.landmarks =
-            Result.success(listOf(a.copy(votes = listOf(yes("p2"), yes("p3")), approvedAtMs = now)))
+        api.landmarks = (listOf(a.copy(votes = listOf(yes("p2"), yes("p3")), approvedAtMs = now)))
         now += 60_000
         engine.syncOnce()
         assertEquals(setOf("a", "b"), notifier.cancelledLandmarks.toSet())
@@ -2824,23 +2538,20 @@ class SyncEngineTest {
 
     @Test
     fun registeringForgetsTheOldServersLandmarks() {
-        val p = LocalProjection(50.1, 8.6)
         api.claims = listOf(claimOf(1))
-        val approved =
-            LandmarkDto("l1", "Mill", "windmill", p.lon(100.0), p.lat(100.0), "p2", 1_000, approvedAtMs = 2_000)
-        api.landmarks = Result.success(listOf(approved))
+        api.landmarks = listOf(proposalInMySquare("l1").copy(approvedAtMs = 6_000))
         engine.syncOnce()
-        assertEquals(
-            1,
-            claimLog.state.value.timeline
-                .count { it.bonusM2.isNotEmpty() },
-        )
+        assertEquals(setOf("l1"), world.state.value.landmarkHolders.keys)
         assertEquals(JoinResult.Joined(), runBlocking { engine.register("http://other", "Ann", 0, "code") })
-        // The new server's first claim in the same place earns nothing from the old server's landmark
-        claimLog.append(listOf(claimOf(1)))
+        api.landmarks = emptyList()
+        engine.syncOnce()
         assertTrue(
-            claimLog.state.value.timeline
-                .all { it.bonusM2.isEmpty() },
+            world.state.value.landmarkHolders
+                .isEmpty(),
+        )
+        assertTrue(
+            syncStore.state.value.landmarks
+                .isEmpty(),
         )
     }
 
@@ -2873,7 +2584,7 @@ class SyncEngineTest {
         assertEquals(DisputeOutcome.Ok, runBlocking { engine.dispute(2) })
         assertEquals(listOf(2L), api.voided)
         assertTrue(
-            claimLog.state.value.groups
+            world.state.value.groups
                 .isEmpty(),
         )
         api.failVoid = ApiError.Http(409, "dispute_closed")
@@ -2894,17 +2605,17 @@ class SyncEngineTest {
         val other = { seq: Long -> LinkEventDto(seq, "void", 99, null, "p3", seq) }
         api.links = (1L..5L).map(other)
         engine.syncOnce()
-        assertEquals(5L, claimLog.lastLinkSeq)
+        assertEquals(5L, world.state.value.lastLinkSeq)
         // Others disputed meanwhile (6, 7); the server answers the void with 8
         api.links = api.links + other(6) + other(7)
         assertEquals(DisputeOutcome.Ok, runBlocking { engine.dispute(2, noticeSeq = 2) })
         assertEquals(
             (1L..8L).toList(),
-            claimLog.state.value.links
+            world.state.value.links
                 .map { it.seq },
         )
         assertTrue(
-            claimLog.state.value.groups
+            world.state.value.groups
                 .isEmpty(),
         )
         assertEquals(listOf(2L), notifier.cancelledShared)
@@ -2936,38 +2647,6 @@ class SyncEngineTest {
     }
 
     @Test
-    fun aFailingJoinRequestsCallKeepsTheListAndTheSyncGoesOn() {
-        api.players = listOf(PlayerDto("p1", "Ann", 0), bob)
-        api.claims = listOf(claimOf(1))
-        api.requests = listOf(bobAsks())
-        engine.syncOnce()
-        api.failRequests = ApiError.Http(500, "http_500")
-        // Bob takes my land meanwhile: still told
-        bobTakes(2)
-        engine.syncOnce()
-        assertEquals(SyncStatus.Idle, engine.status.value)
-        assertEquals(now, engine.lastOkMs.value)
-        assertEquals(listOf(bobAsks()), syncStore.state.value.joinRequests)
-        assertEquals(1, notifier.shown.size)
-        // No answer at all is a network failure, as before
-        api.failRequests = ApiError.Network(IOException("gone"))
-        engine.syncOnce()
-        assertEquals(SyncFailure.Network, assertIs<SyncStatus.Failed>(engine.status.value).reason)
-    }
-
-    @Test
-    fun anOlderServerWithoutJoinRequestsIsFine() {
-        api.requestsMissing = true
-        api.claims = listOf(claimOf(1))
-        engine.syncOnce()
-        assertEquals(SyncStatus.Idle, engine.status.value)
-        assertTrue(
-            syncStore.state.value.joinRequests
-                .isEmpty(),
-        )
-    }
-
-    @Test
     fun acceptingPullsTheEventsBeforeAndIncludingItsOwn() {
         api.claims = listOf(claimOf(1), claimOf(2, playerId = "p2"))
         val other = { seq: Long -> LinkEventDto(seq, "void", 99, null, "p3", seq) }
@@ -2975,7 +2654,7 @@ class SyncEngineTest {
         api.requests = listOf(bobAsks())
         engine.syncOnce()
         assertTrue(
-            claimLog.state.value.groups
+            world.state.value.groups
                 .isEmpty(),
         )
         // Others meanwhile (4); the server answers the accept with 5
@@ -2983,10 +2662,10 @@ class SyncEngineTest {
         assertEquals(JoinOutcome.Ok, runBlocking { engine.acceptJoin("j1") })
         assertEquals(
             (1L..5L).toList(),
-            claimLog.state.value.links
+            world.state.value.links
                 .map { it.seq },
         )
-        assertEquals(mapOf(1L to listOf(2L)), claimLog.state.value.groups)
+        assertEquals(mapOf(1L to listOf(2L)), world.state.value.groups)
         assertEquals(listOf("j1"), notifier.cancelledJoins)
         assertEquals(
             JoinStatus.ACCEPTED,
@@ -3043,8 +2722,7 @@ class SyncEngineTest {
         assertEquals(setOf("mine"), syncStore.state.value.results.keys)
         assertEquals(
             0.0,
-            claimLog.state.value.territory
-                .areaM2("p2"),
+            areaM2("p2"),
         )
         return run
     }
@@ -3059,12 +2737,12 @@ class SyncEngineTest {
         api.links = api.links + other(4) + other(5)
         assertEquals(DeleteOutcome.Ok, runBlocking { engine.deleteRun("mine") })
         assertEquals(listOf("mine"), api.deleted)
-        val state = claimLog.state.value
+        val state = world.state.value
         assertEquals((1L..6L).toList(), state.links.map { it.seq })
         assertEquals(setOf(2L), state.retracted)
         // Bob's land is his again, and my run is gone here too
-        assertTrue(state.territory.areaM2("p2") > 30_000, "${state.territory.areaM2("p2")}")
-        assertEquals(0.0, state.territory.areaM2("p1"))
+        assertTrue(areaM2("p2") > 30_000, "${areaM2("p2")}")
+        assertEquals(0.0, areaM2("p1"))
         assertNull(runStore.load("mine"))
         assertTrue(runStore.runs.value.isEmpty())
         assertTrue(tombstones.isDeleted("mine"))
@@ -3086,7 +2764,7 @@ class SyncEngineTest {
         // Deleted elsewhere: this phone learns it from the retract of its claim
         api.links = listOf(LinkEventDto(1, "retract", 2, null, "p1", 5))
         engine.syncOnce()
-        assertEquals(setOf(2L), claimLog.state.value.retracted)
+        assertEquals(setOf(2L), world.state.value.retracted)
         assertNull(runStore.load("mine"))
         assertTrue(runStore.runs.value.isEmpty())
         assertTrue(tombstones.isDeleted("mine"))
@@ -3113,7 +2791,7 @@ class SyncEngineTest {
         }
         api.links = listOf(LinkEventDto(1, "retract", 1, null, "p2", 5))
         engine.syncOnce()
-        assertEquals(setOf(1L), claimLog.state.value.retracted)
+        assertEquals(setOf(1L), world.state.value.retracted)
         assertTrue(runStore.has("mine"))
         assertFalse(tombstones.isDeleted("mine"))
     }
@@ -3131,25 +2809,26 @@ class SyncEngineTest {
         assertEquals(3L, answer.claim.seq)
         // Pulled at once, marked as closing
         val logged =
-            claimLog.state.value.closingByRun
+            world.state.value.closingByRun
                 .getValue("mine")
         assertEquals(3L, logged.seq)
         assertTrue(logged.closing)
         assertTrue(
-            claimLog.state.value.territory
-                .areaM2("p1") > 70_000,
+            areaM2("p1") > 70_000,
         )
         // Asked again: the same claim, nothing new
         assertEquals(outcome, runBlocking { engine.closeRun("mine") })
-        assertEquals(3, claimLog.state.value.claims.size)
+        assertEquals(3, world.state.value.claims.size)
     }
 
     @Test
-    fun theClaimsAfterClosingARunArePublishedOnce() {
+    fun theWorldAfterClosingARunIsPublishedOnce() {
         myUploadedRun()
-        val version = claimLog.state.value.version
+        val seen = ArrayList<Long>()
+        val watching = CoroutineScope(Dispatchers.Unconfined).launch { world.state.collect { seen += it.lastSeq } }
         assertIs<CloseOutcome.Ok>(runBlocking { engine.closeRun("mine") })
-        assertEquals(version + 1, claimLog.state.value.version)
+        watching.cancel()
+        assertEquals(listOf(2L, 3L), seen)
     }
 
     @Test
@@ -3175,7 +2854,7 @@ class SyncEngineTest {
                 .isEmpty(),
         )
         assertTrue(
-            claimLog.state.value.closingByRun
+            world.state.value.closingByRun
                 .isEmpty(),
         )
         assertEquals(SyncStatus.Idle, engine.status.value)
@@ -3186,20 +2865,20 @@ class SyncEngineTest {
     @Test
     fun aClosedRunKeepsTheAnswerWhenTheClaimPullFails() {
         myUploadedRun()
-        api.failClaims = { ApiError.Network(IOException("gone")) }
+        api.failPull = { ApiError.Network(IOException("gone")) }
         val outcome = runBlocking { engine.closeRun("mine") }
         assertIs<CloseOutcome.Ok>(outcome)
         assertEquals(outcome.result, syncStore.state.value.closes["mine"])
         assertTrue(
-            claimLog.state.value.closingByRun
+            world.state.value.closingByRun
                 .isEmpty(),
         )
         // The next sync brings the closing claim
-        api.failClaims = { null }
+        api.failPull = { null }
         engine.syncOnce()
         assertEquals(
             3L,
-            claimLog.state.value.closingByRun["mine"]
+            world.state.value.closingByRun["mine"]
                 ?.seq,
         )
     }
@@ -3217,7 +2896,7 @@ class SyncEngineTest {
         assertIs<CloseOutcome.Ok>(runBlocking { engine.closeRun("open") })
         assertEquals(
             1L,
-            claimLog.state.value.closingByRun["open"]
+            world.state.value.closingByRun["open"]
                 ?.seq,
         )
         // Deleted on another phone: the closing claim is retracted
@@ -3237,7 +2916,7 @@ class SyncEngineTest {
     fun aRefusalForADeletedOrUnknownRunAsksForASync() {
         myUploadedRun()
         engine.start()
-        val syncs = { api.claimCalls.size }
+        val syncs = { api.mapCalls.size }
         val before = syncs()
         api.closeFail = ApiError.Http(409, "close_closed")
         assertEquals(CloseOutcome.Refused("close_closed"), runBlocking { engine.closeRun("mine") })
@@ -3275,7 +2954,7 @@ class SyncEngineTest {
         assertTrue(!tombstones.isDeleted("mine"))
         assertTrue(api.deleted.isEmpty())
         assertTrue(
-            claimLog.state.value.retracted
+            world.state.value.retracted
                 .isEmpty(),
         )
         api.deleteFail = ApiError.Http(401, "unauthorized")
@@ -3339,7 +3018,7 @@ class SyncEngineTest {
                 identity,
                 { _, _ -> deletedApi },
                 runStore,
-                claimLog,
+                world,
                 syncStore,
                 tombstones,
                 { now },
@@ -3377,7 +3056,7 @@ class SyncEngineTest {
         // Bob deletes his run: replay changes the past, but no claim is new, so nothing is told
         api.links = listOf(LinkEventDto(1, "retract", 1, null, "p2", 5))
         engine.syncOnce()
-        assertEquals(setOf(1L), claimLog.state.value.retracted)
+        assertEquals(setOf(1L), world.state.value.retracted)
         assertEquals(1, notifier.shown.size)
         assertTrue(notifier.shared.isEmpty())
         assertTrue(notifier.joinAccepted.isEmpty())
@@ -3406,7 +3085,7 @@ class SyncEngineTest {
         )
         assertEquals(DeleteOutcome.Ok, runBlocking { engine.deleteRun("lost") })
         assertEquals(listOf("lost"), api.deleted)
-        assertEquals(setOf(1L), claimLog.state.value.retracted)
+        assertEquals(setOf(1L), world.state.value.retracted)
         assertNull(runStore.load("lost"))
         assertTrue(tombstones.unconfirmed().isEmpty())
     }
@@ -3430,7 +3109,7 @@ class SyncEngineTest {
         engine.syncOnce()
         assertEquals(listOf("lost"), api.deleted)
         assertTrue(tombstones.unconfirmed().isEmpty())
-        assertEquals(setOf(1L), claimLog.state.value.retracted)
+        assertEquals(setOf(1L), world.state.value.retracted)
         assertTrue(api.uploaded.isEmpty())
         // Too late or unknown there: confirmed as well
         tombstones.add("late", null, serverConfirmed = false)
@@ -3469,28 +3148,19 @@ class SyncEngineTest {
     }
 
     @Test
-    fun aRetractedClaimServedBlankIsSkippedInAnyOrder() {
-        // The server serves the deleted claim without land, before this phone has the retract event
+    fun aRetractedClaimGivesTheLandBack() {
         api.claims = listOf(claimOf(1, playerId = "p2"), claimOf(2).copy(coordinates = emptyList(), retracted = true))
         engine.syncOnce()
-        val state = claimLog.state.value
-        assertEquals(setOf(2L), state.retracted)
-        assertTrue(state.territory.areaM2("p2") > 30_000)
-        assertEquals(0.0, state.territory.areaM2("p1"))
-        // A claim held with its land loses it once the retract arrives
+        assertTrue(areaM2("p2") > 30_000)
+        assertEquals(0.0, areaM2("p1"))
+        assertFalse(world.state.value.let { s -> s.counts(s.claimsBySeq.getValue(2)) })
         api.claims = api.claims + claimOf(3, playerId = "p3")
         engine.syncOnce()
+        assertTrue(areaM2("p3") > 30_000)
         api.links = listOf(LinkEventDto(1, "retract", 3, null, "p3", 7))
         engine.syncOnce()
-        val held = ClaimLog(tmp.root).also { it.load() }.state.value
-        assertTrue(
-            held.claimsBySeq
-                .getValue(3)
-                .coordinates
-                .isEmpty(),
-        )
-        assertEquals(setOf(2L, 3L), held.retracted)
-        assertTrue(held.territory.areaM2("p2") > 30_000)
+        assertEquals(0.0, areaM2("p3"))
+        assertTrue(areaM2("p2") > 30_000)
     }
 
     private fun myRun(runId: String) =
@@ -3591,13 +3261,13 @@ class SyncEngineTest {
         api.deleteFail = ApiError.Http(404, "not_found")
         assertEquals(DeleteOutcome.Failed, runBlocking { engine.deleteRun("web") })
         assertEquals(listOf("web"), serverRunIds())
-        assertTrue(claimLog.state.value.let { s -> s.counts(s.claimsBySeq.getValue(2)) })
+        assertTrue(world.state.value.let { s -> s.counts(s.claimsBySeq.getValue(2)) })
 
         api.deleteFail = null
         assertEquals(DeleteOutcome.Ok, runBlocking { engine.deleteRun("web") })
         assertEquals(listOf("web"), api.deleted)
         // The retract is in: its claim no longer counts; the list lost it; no tombstone, the phone never had it
-        assertFalse(claimLog.state.value.let { s -> s.counts(s.claimsBySeq.getValue(2)) })
+        assertFalse(world.state.value.let { s -> s.counts(s.claimsBySeq.getValue(2)) })
         assertEquals(emptyList(), serverRunIds())
         assertFalse(tombstones.isDeleted("web"))
         // The run on the phone is untouched

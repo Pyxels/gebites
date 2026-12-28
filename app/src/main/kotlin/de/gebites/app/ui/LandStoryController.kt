@@ -1,23 +1,31 @@
 package de.gebites.app.ui
 
 import de.gebites.app.guarded
-import de.gebites.app.run.ClaimState
+import de.gebites.app.world.Fetched
+import de.gebites.app.world.ServerViews
+import de.gebites.app.world.ServerWorld
+import de.gebites.app.world.orNull
 import de.gebites.core.RunInfo
+import de.gebites.core.api.LandStoryDto
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.transformLatest
 import org.locationtech.jts.geom.MultiPolygon
 
 /** What the land story takes from history and the runs waiting: see [LandStoryController.story]. */
 private data class StorySources(
+    val runs: List<RunInfo>,
     val pending: List<Pair<RunInfo, MultiPolygon>>,
-    val frame: HistoryFrame?,
-    val open: Boolean,
-    val at: Long,
+    val historyShown: Boolean,
+    val historyAt: Long,
 )
 
 /** A tapped point on the map. */
@@ -26,21 +34,35 @@ private data class LngLat(
     val lat: Double,
 )
 
+/** What the server is asked: the story of [tap], in history up to claim [seq]. */
+private data class StoryQuestion(
+    val tap: LngLat,
+    val seq: Long?,
+)
+
+/** What came of [asked]: the story [told] (null: nobody holds the point), or [failed] without an answer. */
+private class StoryAnswer(
+    val asked: StoryQuestion,
+    val told: LandStoryDto?,
+    val failed: Boolean = false,
+)
+
 /**
  * The story of the land tapped on the map ([story]): who held it since when, now or (while history shows) at the time
- * shown. The tap is kept while a run detail opened from the story shows.
+ * shown. The server tells it ([views]). The tap is kept while a run detail opened from the story shows.
  */
 class LandStoryController(
-    claimLog: StateFlow<ClaimState>,
+    private val world: StateFlow<ServerWorld>,
     owners: StateFlow<Owners>,
     runs: StateFlow<List<RunInfo>>,
     pendingClaims: Flow<List<Pair<RunInfo, MultiPolygon>>>,
     historyFrame: StateFlow<HistoryFrame?>,
     historyShown: StateFlow<Boolean>,
-    /** Now, for the age of the land tapped (rule 30). */
-    private val clock: () -> Long = System::currentTimeMillis,
+    private val views: ServerViews,
     /** The time history shows (its land story tells no next aging step before it). */
     historyAt: StateFlow<Long> = MutableStateFlow(0L),
+    /** The story could not be asked for: said on the map. */
+    private val onOffline: () -> Unit = {},
     /** Taps count only on the Map and History screens (taps can reach the map under other screens). */
     private val canTap: () -> Boolean,
 ) {
@@ -67,37 +89,68 @@ class LandStoryController(
     }
 
     /**
-     * The story of the land tapped, as it stands: null when none is tapped or nobody holds it now. Then the tap is
-     * forgotten too, so the card never shows up later on its own.
+     * The server's answer for the point tapped, asked for again when the land changes or history shows another claim;
+     * the one before stays until then, and when a later question gets no answer.
+     */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val answer: Flow<StoryAnswer?> =
+        flow {
+            var last: StoryAnswer? = null
+            emitAll(
+                combine(
+                    tapped,
+                    world.distinctUntilChanged { a, b -> a.lands === b.lands && a.lastSeq == b.lastSeq },
+                    historyFrame,
+                    historyShown,
+                ) { tap, state, frame, open ->
+                    // In history the story goes up to the claim shown
+                    tap?.let { StoryQuestion(it, if (open) frame?.seq else null) to state.takeUnless { open } }
+                }.distinctUntilChanged()
+                    .transformLatest { question ->
+                        val asked = question?.first
+                        if (asked == null) {
+                            last = null
+                            emit(null)
+                            return@transformLatest
+                        }
+                        val told = views.landStory(asked.tap.lon, asked.tap.lat, asked.seq)
+                        if (told is Fetched.Failed && last?.asked == asked &&
+                            last?.failed == false
+                        ) {
+                            return@transformLatest
+                        }
+                        last = StoryAnswer(asked, told.orNull(), told is Fetched.Failed)
+                        emit(last)
+                    },
+            )
+        }
+
+    /**
+     * The story of the land tapped, as it stands: null when none is tapped, nobody holds it now or the server did not
+     * answer (then a message says so). Then the tap is forgotten too, so the card never shows up later on its own.
      */
     val story: Flow<LandStoryUi?> =
         combine(
             tapped,
-            claimLog,
+            answer,
+            world,
             owners,
-            runs,
-            combine(pendingClaims, historyFrame, historyShown, historyAt) { p, f, o, at -> StorySources(p, f, o, at) },
-        ) { tap, claims, owners, runs, (pending, shownFrame, open, shownAt) ->
-            tap ?: return@combine null
-            // A frame is used only while history shows; its claims may briefly be older than [claims] after a sync
-            // (the next frame follows within a frame gap), which only shows in names and areas looked up by seq
-            val frame = shownFrame?.takeIf { open }
+            combine(runs, pendingClaims, historyShown, historyAt, ::StorySources),
+        ) { tap, answer, state, owners, sources ->
+            if (tap == null || answer == null) return@combine null
+            // The story of the point tapped before stays until the new one's is there
+            val at = answer.asked.tap
             val story =
                 guarded("Land story", null) {
-                    if (frame != null) {
-                        // In history: the story up to the time shown, on the land shown
-                        val holdings = frame.history.pointHistory(tap.lon, tap.lat, frame.index)
-                        val territory = frame.render.territory
-                        val agedAt = frame.render.agedAtMs
-                        buildLandStory(holdings, claims, runs, owners, territory, tap.lon, tap.lat, atMs = agedAt)
-                            ?.copy(shownMs = shownAt)
+                    val told = answer.told
+                    if (sources.historyShown) {
+                        told?.let { landStoryUi(it, state, sources.runs, owners).copy(shownMs = sources.historyAt) }
                     } else {
-                        val holdings = claims.history.pointHistory(tap.lon, tap.lat)
-                        val territory = claims.territory
-                        buildLandStory(holdings, claims, runs, owners, territory, tap.lon, tap.lat, pending, clock())
+                        pendingStory(told, owners, sources.pending, at.lon, at.lat)
+                            ?: told?.let { landStoryUi(it, state, sources.runs, owners) }
                     }
                 }
-            if (story == null) tapped.compareAndSet(tap, null)
+            if (story == null && tapped.compareAndSet(at, null) && answer.failed) onOffline()
             story
         }.distinctUntilChanged()
             .flowOn(Dispatchers.Default)

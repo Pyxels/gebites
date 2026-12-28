@@ -1110,6 +1110,15 @@ class Territory internal constructor(
         }
     }
 
+    /** Only an empty territory takes [lands] this way; see [ofLands]. */
+    private fun take(lands: List<MapLand>) {
+        for ((key, group) in lands.groupBy { it.owners }) {
+            set(key, group.singleOrNull()?.land ?: Geo.unionAll(group.map { it.land }))
+            gainedAt[key] = group.maxOf { it.lastGainSeq }
+        }
+        for (l in lands) setPiece(LandPiece(l.lastGainSeq, l.owners, 0, l.land, l.areaM2))
+    }
+
     /**
      * Writes the maps as they are: the land, the areas and gains replay worked out for it, and the pieces (their
      * earnings follow from them).
@@ -1201,4 +1210,13 @@ class Territory internal constructor(
                     BadgePoint(owner, c.x, c.y, a)
                 }
         }
+
+    companion object {
+        /**
+         * The territory of [lands] as drawn, for a client that got them from the server and replayed nothing: who holds
+         * what, for a preview of a claim on top ([World.preview]). When the land was claimed is not known here, so
+         * [earnings] say nothing.
+         */
+        fun ofLands(lands: List<MapLand>): Territory = Territory().apply { take(lands.filter { !it.land.isEmpty }) }
+    }
 }

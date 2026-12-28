@@ -2,12 +2,14 @@ package de.gebites.app.ui
 
 import de.gebites.app.LastGood
 import de.gebites.app.guarded
-import de.gebites.app.run.ClaimState
 import de.gebites.app.sync.DeleteOutcome
 import de.gebites.app.sync.SyncData
+import de.gebites.app.world.ServerViews
+import de.gebites.app.world.ServerWorld
 import de.gebites.core.RecordedRun
 import de.gebites.core.RunInfo
 import de.gebites.core.geo.Geo
+import de.gebites.core.geo.LandGeometry
 import de.gebites.core.loop.RunClosing
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -33,7 +35,7 @@ private class DetailBase(
     /** The run with its points; null when its file could not be read. */
     val route: RecordedRun?,
     val data: SyncData,
-    val claims: ClaimState,
+    val claims: ServerWorld,
     val owners: Owners,
     val loops: Int,
     val land: MultiPolygon,
@@ -68,7 +70,7 @@ class RunsController(
     /** The saved run of an id with its points, read from its file; null when it cannot be read. */
     private val loadRun: (String) -> RecordedRun?,
     syncData: StateFlow<SyncData>,
-    claimLog: StateFlow<ClaimState>,
+    world: StateFlow<ServerWorld>,
     owners: StateFlow<Owners>,
     clock: () -> Long,
     private val cache: RunClaimCache,
@@ -86,6 +88,8 @@ class RunsController(
     private val serverRoute: suspend (RunInfo) -> RecordedRun? = { null },
     /** The approved landmarks now, with their holders and photos: those the run's land holds show on its detail. */
     landmarks: Flow<List<LandmarkUi>> = flowOf(emptyList()),
+    /** The land of my run of the open detail as the server counts it; what this phone holds of it shows until then. */
+    views: ServerViews = ServerViews.NONE,
 ) {
     private val lastMyRuns = LastGood<List<MyRunUi>>()
     private val deleteConfirm = MutableStateFlow<String?>(null)
@@ -101,7 +105,7 @@ class RunsController(
         combine(
             runs,
             syncData,
-            claimLog,
+            world,
             minuteTicks(clock),
             combine(deleteConfirm, deleting.ids, owners, ::Triple),
         ) { runs, data, claims, now, (confirm, busy, who) ->
@@ -128,6 +132,17 @@ class RunsController(
                 open?.let { (id, meta) -> OpenRun(id, meta, meta?.let { loadRun(id) ?: serverRoute(it) }) }
             }.flowOn(io)
 
+    /** The land of the run of the open detail from the server, with its id; null until it is there. */
+    private val toldLand: Flow<Pair<String, MultiPolygon>?> =
+        runLands(openUploaded(syncData), world, views)
+            .map { told -> told?.let { (id, polygons) -> id to LandGeometry.of(polygons) } }
+
+    /** The run of the open detail once the server took it with a claim: only then it knows its land. */
+    private fun openUploaded(syncData: Flow<SyncData>): Flow<String?> =
+        combine(nav.state.map { it.runDetailId }.distinctUntilChanged(), syncData) { id, data ->
+            id?.takeIf { data.results[it]?.claim != null || it in data.closes }
+        }.distinctUntilChanged()
+
     /**
      * The parts of the open run detail that do not change with the time: its run, loops, land and the part still mine,
      * and what closing it by hand would add (worked out here, off the main thread).
@@ -136,7 +151,7 @@ class RunsController(
      * and land once it took the run, no loops and no preview before.
      */
     private val runDetailBase: Flow<DetailBase?> =
-        combine(openRun, syncData, claimLog, owners) { open, data, claims, owners ->
+        combine(openRun, syncData, world, owners, toldLand) { open, data, claims, owners, told ->
             open ?: return@combine null
             val run = open.meta
             if (run == null) {
@@ -150,12 +165,13 @@ class RunsController(
                         ?: route?.let { cache.loopsOf(it) { cache.localClaim(it).first } }
                         ?: cache.cachedLoops(run.id)
                         ?: 0
+                val uploaded = statusOf(run, data, claims) == RunStatus.Uploaded
                 val land =
-                    runLand(
+                    told?.takeIf { uploaded && it.first == run.id }?.second ?: runLand(
                         run,
                         data,
                         claims,
-                        synced = { claims.history.claimLand(it, cache.landOf(it)) },
+                        synced = cache::landOf,
                         meId = owners.meId,
                     ) {
                         route?.let { cache.localClaim(it).second } ?: cache.cachedClaim(run.id) ?: Geo.EMPTY

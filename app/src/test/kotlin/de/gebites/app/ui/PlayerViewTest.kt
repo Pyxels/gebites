@@ -1,16 +1,16 @@
 package de.gebites.app.ui
 
-import de.gebites.app.run.ClaimState
 import de.gebites.app.run.claimOf
 import de.gebites.app.run.rectClaim
 import de.gebites.app.run.squareLoop
+import de.gebites.app.world.TestServer
+import de.gebites.app.world.replayed
 import de.gebites.core.RecordedRun
 import de.gebites.core.api.ClaimDto
+import de.gebites.core.api.LinkEventDto
 import de.gebites.core.api.PlayerDto
 import de.gebites.core.api.RunTrackDto
 import de.gebites.core.geo.Areas
-import de.gebites.core.territory.CheckpointPolicy
-import de.gebites.core.territory.World
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
@@ -37,19 +37,26 @@ private const val SQUARE_M2 = 40_000.0
 private fun stateOf(
     claims: List<ClaimDto>,
     retracted: Set<Long> = emptySet(),
-): ClaimState {
-    val w = World.replay(claims, checkpoints = CheckpointPolicy())
-    return ClaimState(
-        claims,
-        w.territory.snapshot(),
-        w.effects,
-        w.timeline,
-        1,
-        groups = w.groups,
-        retracted = retracted,
-        history = w.history(),
+): TestServer =
+    TestServer(
+        replayed(claims, retracted.mapIndexed { i, seq -> LinkEventDto(i + 1L, "retract", seq, null, "p2", 90_000) }),
     )
-}
+
+/** The view with the server's answer for the row selected. */
+private fun buildPlayerView(
+    playerId: String,
+    server: TestServer,
+    owners: Owners,
+    selectedSeq: Long? = null,
+    taps: Int = 0,
+) = buildPlayerView(
+    playerId,
+    server.world,
+    owners,
+    selectedSeq,
+    taps,
+    selectedSeq?.let { server.playerAt(playerId, it) },
+)
 
 /** The runs among the entries. */
 private val PlayerViewUi.runs get() = entries.filterIsInstance<PlayerRunUi>()
@@ -197,7 +204,8 @@ class PlayerViewTest {
             // Either row frames the whole land, claim and closing; tapped again, framed again
             assertEquals("run:$seq:0", view.frame?.key)
             val env = view.focus.envelopeInternal
-            assertEquals(listOf(env.minX, env.minY, env.maxX, env.maxY), view.frame?.bounds)
+            val bounds = assertNotNull(view.frame).bounds
+            listOf(env.minX, env.minY, env.maxX, env.maxY).zip(bounds) { a, b -> assertEquals(a, b, 1e-6) }
             assertNotEquals(view.frame, buildPlayerView("p2", state, owners, selectedSeq = seq, taps = 1).frame)
         }
         // Deleted, the closing adds nothing
@@ -244,17 +252,10 @@ class PlayerViewTest {
         )
         assertEquals(SQUARE_M2, bobsView.losses.single().takenM2, 2_000.0)
         assertEquals(listOf(6L, 5L, 3L), buildPlayerView("p3", state, owners).entries.map { it.seq })
-        // Deleted, the run took nothing
-        assertEquals(
-            listOf(
-                6L,
-                4L,
-                1L,
-            ),
-            buildPlayerView("p1", stateOf(lossClaims, retracted = setOf(2)), owners).entries.map {
-                it.seq
-            },
-        )
+        // Deleted, Bob's run took nothing, and the sliver along all of Ann's land is no longer one
+        val deleted = buildPlayerView("p1", stateOf(lossClaims, retracted = setOf(2)), owners)
+        assertEquals(listOf(6L, 4L, 3L, 1L), deleted.entries.map { it.seq })
+        assertTrue(deleted.losses.single { it.seq == 3L }.takenM2 in 100.0..200.0)
     }
 
     @Test
@@ -275,16 +276,11 @@ class PlayerViewTest {
         assertTrue(
             west.selection.covers(west.selection.factory.createPoint(Coordinate(8.6 + HUNDRED_M_LON * 0.5, 50.1009))),
         )
-        // Without the history the loss still frames its run
-        val bare =
-            buildPlayerView(
-                "p1",
-                ClaimState(lossClaims, state.territory, state.effects, state.timeline, 1, groups = state.groups),
-                owners,
-                selectedSeq = 2,
-            )
+        // Until the server told it, the row is selected and the camera stays with the player
+        val bare = buildPlayerView("p1", state.world, owners, selectedSeq = 2)
+        assertEquals(2L, bare.selectedSeq)
         assertTrue(bare.selection.isEmpty)
-        assertEquals("run:2:0", bare.frame?.key)
+        assertEquals("player:p1", bare.frame?.key)
     }
 
     @Test
@@ -300,10 +296,10 @@ class PlayerViewTest {
         val own = claimOf(1, playerId = "p2", runId = "b", acceptedAtMs = 10_000)
         val closing = rectClaim(2, 300.0, 0.0, 500.0, 200.0, "p2", "b", 20_000, closing = true)
         val closed = stateOf(listOf(own, closing))
-        assertEquals(PlayerTrackRun("b", "p2", 1, closed = true), trackRunOf(1, closed, owners))
-        assertEquals(PlayerTrackRun("b", "p2", 1, closed = true), trackRunOf(2, closed, owners))
+        assertEquals(PlayerTrackRun("b", "p2", 1, closed = true), trackRunOf(1, closed.world, owners))
+        assertEquals(PlayerTrackRun("b", "p2", 1, closed = true), trackRunOf(2, closed.world, owners))
         // Deleted, the closing no longer counts
-        assertEquals(false, trackRunOf(1, stateOf(listOf(own, closing), retracted = setOf(2)), owners)?.closed)
+        assertEquals(false, trackRunOf(1, stateOf(listOf(own, closing), retracted = setOf(2)).world, owners)?.closed)
     }
 
     @Test
@@ -325,7 +321,8 @@ class PlayerViewTest {
         tracks: PlayerTracks? = null,
         block: suspend Controllers.() -> Unit,
     ) = runBlocking {
-        val claims = MutableStateFlow(stateOf(listOf(claimOf(1), claimOf(2, playerId = "p2").copy(jointWith = 1))))
+        val server = stateOf(listOf(claimOf(1), claimOf(2, playerId = "p2").copy(jointWith = 1)))
+        val claims = MutableStateFlow(server.world)
         val ownersFlow = MutableStateFlow(owners)
         lateinit var c: Controllers
         val land =
@@ -336,8 +333,9 @@ class PlayerViewTest {
                 flowOf(emptyList()),
                 MutableStateFlow(null),
                 MutableStateFlow(false),
+                server,
             ) { c.onMap }
-        val player = PlayerViewController(claims, ownersFlow, { c.screenOpen }, { c.onMap }, land, tracks)
+        val player = PlayerViewController(claims, ownersFlow, { c.screenOpen }, { c.onMap }, land, server, tracks)
         c = Controllers(player, land)
         c.block()
     }
@@ -398,15 +396,14 @@ class PlayerViewTest {
                     ?.key,
             )
             player.select(2)
-            val first = player.view.first()
-            assertNotNull(first)
+            val first = assertNotNull(player.view.first { it?.focus?.isEmpty == false })
             assertEquals(2L, first.selectedSeq)
             assertFalse(first.focus.isEmpty)
             player.select(2)
             assertNotEquals(
                 first.frame?.key,
                 player.view
-                    .first()
+                    .first { it?.focus?.isEmpty == false }
                     ?.frame
                     ?.key,
             )

@@ -1,7 +1,6 @@
 package de.gebites.app.ui
 
 import de.gebites.app.account.Identity
-import de.gebites.app.run.ClaimState
 import de.gebites.app.run.RunMeta
 import de.gebites.app.run.openSquare
 import de.gebites.app.run.runOf
@@ -9,10 +8,11 @@ import de.gebites.app.run.squareLoop
 import de.gebites.app.run.squareWithSmallLoop
 import de.gebites.app.sync.SyncData
 import de.gebites.app.ui.map.RunsRender
+import de.gebites.app.world.ServerViews
+import de.gebites.app.world.ServerWorld
 import de.gebites.core.RecordedRun
 import de.gebites.core.api.UploadResult
 import de.gebites.core.geo.Areas
-import de.gebites.core.territory.World
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
@@ -56,8 +56,7 @@ class BoardDataTest {
         startedAtMs: Long,
     ) = RunMeta.of(run(id, startedAtMs))
 
-    private fun noClaims() =
-        MutableStateFlow(ClaimState(emptyList(), World().territory.snapshot(), emptyMap(), emptyList(), 0))
+    private fun noClaims() = MutableStateFlow(ServerWorld.UNKNOWN)
 
     /** The ids of the runs [render] draws, in its order. */
     private fun idsOf(render: RunsRender): List<String> =
@@ -89,6 +88,8 @@ class BoardDataTest {
                 BoardData(
                     scope,
                     claims,
+                    MutableStateFlow(null),
+                    ServerViews.NONE,
                     syncData,
                     runs,
                     MutableStateFlow<Identity?>(null),
@@ -183,6 +184,8 @@ class BoardDataTest {
                 BoardData(
                     scope,
                     noClaims(),
+                    MutableStateFlow(null),
+                    ServerViews.NONE,
                     syncData,
                     runs,
                     MutableStateFlow<Identity?>(null),

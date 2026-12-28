@@ -14,13 +14,14 @@ import androidx.core.content.ContextCompat
 import androidx.core.content.edit
 import de.gebites.app.MainActivity
 import de.gebites.app.R
-import de.gebites.app.run.ClaimState
 import de.gebites.app.ui.formatMonth
 import de.gebites.app.ui.formatPoints
+import de.gebites.core.api.ScoresDto
 import de.gebites.core.notify.SeasonNotice
 import de.gebites.core.notify.SeasonResult
 import de.gebites.core.notify.advanceSeen
 import de.gebites.core.notify.seasonNotice
+import de.gebites.core.score.Season
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -103,11 +104,12 @@ class SeasonNotifier(
     }
 
     /**
-     * After a background sync (the last successful one at [lastSyncOkMs]): tells [meId] about last month once it is
+     * After a background sync (the last successful one at [lastSyncOkMs], which brought the [scores]): tells
+     * [meId] about last month once it is
      * final at [nowMs] (see [seasonNotice]).
      */
     fun check(
-        state: ClaimState,
+        scores: ScoresDto?,
         meId: String?,
         nowMs: Long,
         lastSyncOkMs: Long?,
@@ -116,15 +118,13 @@ class SeasonNotifier(
         val me = meId ?: return
         val notice =
             seasonNotice(
-                state.timeline,
-                me,
                 nowMs,
                 lastSyncOkMs,
                 store.notified,
                 store.dismissed.value,
                 foreground,
                 allowed(),
-            )
+            ) { season -> seasonResultOf(scores, season, me) }
         when (notice) {
             SeasonNotice.Wait -> {
                 Unit
@@ -192,3 +192,16 @@ class SeasonNotifier(
         const val NOTIFICATION_ID = 1003
     }
 }
+
+/** My place in [season] by the standings told ([scores]); null when I scored nothing in it. */
+internal fun seasonResultOf(
+    scores: ScoresDto?,
+    season: Season,
+    meId: String,
+): SeasonResult? =
+    scores
+        ?.past
+        ?.firstOrNull { it.season == season.key }
+        ?.rows
+        ?.firstOrNull { it.playerId == meId }
+        ?.let { SeasonResult(season, it.rank, it.shownTenths ?: (it.points * 10)) }

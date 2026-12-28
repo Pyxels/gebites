@@ -11,8 +11,10 @@ import de.gebites.core.notify.TakenNotices
 import de.gebites.core.score.Scoring
 import de.gebites.core.score.Season
 import de.gebites.core.story.ClaimFacts
+import de.gebites.core.story.historyMarksOf
 import de.gebites.core.story.playerEntriesOf
 import de.gebites.core.story.playerStoryOf
+import de.gebites.core.story.recentRunsOf
 import de.gebites.core.story.runStoryOf
 import org.junit.After
 import org.junit.Rule
@@ -109,6 +111,8 @@ class FactsViewTest {
                 val replayed = runStoryOf(run, state, me.id, now) { it }
                 assertEquals(replayed?.copy(claims = emptyList()), told?.copy(claims = emptyList()))
             }
+            assertEquals(historyMarksOf(state, me.id), historyMarksOf(facts, me.id))
+            assertEquals(recentRunsOf(state, me.id), recentRunsOf(facts, me.id))
             for (after in 0L..state.claims.last().seq) {
                 assertEquals(
                     TakenNotices.collect(state.effects.values, me.id, after),
@@ -124,6 +128,23 @@ class FactsViewTest {
                 )
             }
         }
+    }
+
+    @Test
+    fun theHistoryIndexCountsAsTheReplayedHistory() {
+        val (ann) = aBusyLog()
+        val replayed = service.claimState().history
+        val index = factsOf(ann).second.historyIndex
+        assertEquals(List(replayed.size, replayed::seqAt), List(index.size, index::seqAt))
+        assertEquals(List(replayed.size, replayed::shownFrom), List(index.size, index::shownFrom))
+        for (i in 0 until index.size) {
+            val at = index.shownFrom(i)
+            assertEquals(replayed.indexOf(index.seqAt(i)), index.indexOf(index.seqAt(i)))
+            for (t in listOf(at - 1, at, at + MINUTE - 1, at + MINUTE)) {
+                assertEquals(replayed.indexAt(t), index.indexAt(t))
+            }
+        }
+        assertEquals(-1, index.indexOf(99))
     }
 
     @Test

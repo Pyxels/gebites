@@ -1,8 +1,5 @@
 package de.gebites.core.story
 
-import de.gebites.core.geo.Areas
-import de.gebites.core.geo.Geo
-import de.gebites.core.geo.GeoCodec
 import de.gebites.core.score.Scoring
 import de.gebites.core.score.Season
 import de.gebites.core.score.Standing
@@ -36,10 +33,10 @@ fun takesFromMe(
 
 /** Every claim of the history of [state] in order as a [HistoryMark], seen by [meId]. */
 fun historyMarksOf(
-    state: ClaimState,
+    state: ClaimFacts,
     meId: String?,
 ): List<HistoryMark> {
-    val h = state.history
+    val h = state.historyIndex
     return List(h.size) { i ->
         val seq = h.seqAt(i)
         val playerId = state.claimsBySeq[seq]?.playerId ?: state.effects[seq]?.playerId ?: ""
@@ -85,10 +82,10 @@ data class RecentRun(
  * history, so deleted runs are left out.
  */
 fun recentRunsOf(
-    state: ClaimState,
+    state: ClaimFacts,
     meId: String?,
 ): List<RecentRun> {
-    val h = state.history
+    val h = state.historyIndex
     // Claim indexes by run, in history order: a closing claim on its own, a joint one under its group's root
     val groups = LinkedHashMap<Long, MutableList<Int>>()
     for (i in 0 until h.size) {
@@ -105,11 +102,11 @@ fun recentRunsOf(
 
 /** The row of the claims at [indexes] (in history order) of one run of [state]. */
 private fun recentRunOf(
-    state: ClaimState,
+    state: ClaimFacts,
     indexes: List<Int>,
     meId: String?,
 ): RecentRun {
-    val h = state.history
+    val h = state.historyIndex
     val seqs = indexes.map(h::seqAt)
     val claims = seqs.mapNotNull { state.claimsBySeq[it] }
     val effects = seqs.mapNotNull { state.effects[it] }
@@ -125,8 +122,7 @@ private fun recentRunOf(
         if (claims.size == 1) {
             effects.first().claimM2
         } else {
-            runCatching { Areas.m2(Geo.unionAll(claims.map { GeoCodec.fromCoords(it.coordinates) })) }
-                .getOrElse { effects.maxOf { it.claimM2 } }
+            state.areaOfGroup(state.rootOf(first.seq)) ?: effects.maxOf { it.claimM2 }
         }
     val taken = HashMap<String, Double>()
     effects.forEach { e -> e.takenFrom.forEach { (player, m2) -> taken.merge(player, m2, Double::plus) } }

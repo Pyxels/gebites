@@ -1,12 +1,11 @@
 package de.gebites.app.ui
 
-import de.gebites.app.run.ClaimState
 import de.gebites.app.run.claimOf
 import de.gebites.app.run.squareLoop
+import de.gebites.app.world.TestServer
+import de.gebites.app.world.replayed
 import de.gebites.core.api.ClaimDto
 import de.gebites.core.api.PlayerDto
-import de.gebites.core.territory.CheckpointPolicy
-import de.gebites.core.territory.World
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -28,18 +27,7 @@ private val owners = Owners(listOf(ann, bob), ann)
 
 private const val MINUTE = 60_000L
 
-private fun stateOf(claims: List<ClaimDto>): ClaimState {
-    val w = World.replay(claims, checkpoints = CheckpointPolicy())
-    return ClaimState(
-        claims,
-        w.territory.snapshot(),
-        w.effects,
-        w.timeline,
-        1,
-        groups = w.groups,
-        history = w.history(),
-    )
-}
+private fun stateOf(claims: List<ClaimDto>) = TestServer(replayed(claims))
 
 private fun mark(
     ms: Long,
@@ -74,7 +62,7 @@ class HistoryChangesTest {
                     claimOf(3, squareLoop(50.2, 8.7), playerId = "p2", acceptedAtMs = t0 + 5 * MINUTE),
                 ),
             )
-        val changes = historyChanges(state, owners)
+        val changes = historyChanges(state.world, owners)
         assertEquals(
             listOf(
                 mark(t0, "p1", 0, false),
@@ -195,21 +183,30 @@ class HistoryChangesTest {
     fun aReachKeepsItsIdWhenItsOutlineIsMadeAgain() =
         runBlocking {
             val t0 = 1_000_000 * MINUTE
-            val state =
-                MutableStateFlow(
-                    stateOf(
-                        listOf(
-                            claimOf(1, acceptedAtMs = t0),
-                            claimOf(2, playerId = "p2", acceptedAtMs = t0 + 10 * MINUTE),
-                        ),
+            val server =
+                stateOf(
+                    listOf(
+                        claimOf(1, acceptedAtMs = t0),
+                        claimOf(2, playerId = "p2", acceptedAtMs = t0 + 10 * MINUTE),
                     ),
                 )
+            val state = MutableStateFlow(server.world)
             val job = Job()
             val scope = CoroutineScope(coroutineContext + job)
             try {
                 val clock = { t0 + 60 * MINUTE }
-                val c = HistoryController(scope, clock, { state.value.history }, { true })
-                val view = HistoryView(scope, c, state, flowOf(emptyList()), MutableStateFlow(owners), { 1L }, clock)
+                val c = HistoryController(scope, clock, { state.value.historyIndex }, { true })
+                val view =
+                    HistoryView(
+                        scope,
+                        c,
+                        state,
+                        flowOf(emptyList()),
+                        MutableStateFlow(owners),
+                        server,
+                        { 1L },
+                        clock = clock,
+                    )
                 c.open()
                 c.previousChange()
                 val reach = assertNotNull(c.reached.value)
@@ -230,7 +227,7 @@ class HistoryChangesTest {
                 val pick = assertNotNull(c.reached.value).id
                 val picked = withTimeout(10_000) { view.ui.first { it?.outline?.id == pick } }!!.outline!!
                 val ring =
-                    state.value.claims
+                    server.state.claims
                         .first()
                         .coordinates
                         .flatMap { it.first() }

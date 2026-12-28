@@ -329,6 +329,12 @@ internal fun factsDto(
                 .filterValues { it.isNotEmpty() }
                 .keys
                 .associateWith(state::sharedOfRoot),
+        groupM2 =
+            state.groups
+                .filterValues { it.isNotEmpty() }
+                .keys
+                .mapNotNull { root -> state.areaOfGroup(root)?.let { root to it } }
+                .toMap(),
         joinRequests = requests,
         overlapsM2 =
             requests

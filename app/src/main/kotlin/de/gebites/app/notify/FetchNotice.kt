@@ -3,17 +3,18 @@ package de.gebites.app.notify
 import de.gebites.app.imports.FetchedActivity
 import de.gebites.app.imports.ImportSource
 import de.gebites.app.imports.ServerFetch
-import de.gebites.app.run.ClaimState
 import de.gebites.app.sync.SyncData
 import de.gebites.app.sync.knownOnServer
 import de.gebites.app.ui.serverCanClose
 import de.gebites.core.RecordedRun
 import de.gebites.core.RunDeletion
+import de.gebites.core.api.ClaimDto
 import de.gebites.core.api.RunTrackDto
 import de.gebites.core.geo.Geo
-import de.gebites.core.geo.GeoCodec
 import de.gebites.core.imports.FetchOutcomes
 import de.gebites.core.notify.ImportNotices
+import de.gebites.core.story.ClaimFacts
+import org.locationtech.jts.geom.MultiPolygon
 
 /** What the background job tells about the server's own checks, and the activities told about [toldAfter] it. */
 data class FetchNotices(
@@ -68,7 +69,7 @@ fun SyncData.withPhoneGarminTold(ids: Collection<String>): SyncData {
     return if (told.containsAll(ids)) this else copy(notifiedGarminIds = told.toldToo(ids))
 }
 
-/** [state] lists an import this player was not told about: its run may be one the claim log cannot tell of. */
+/** [state] lists an import this player was not told about: its run may be one the claims cannot tell of. */
 fun hasNewImports(
     state: ServerFetch,
     data: SyncData,
@@ -86,7 +87,7 @@ fun hasNewImports(
  */
 fun fetchNotices(
     state: ServerFetch,
-    claims: ClaimState,
+    claims: ClaimFacts,
     data: SyncData,
     meId: String,
     nowMs: Long,
@@ -101,7 +102,7 @@ fun fetchNotices(
         imported =
             fresh
                 .filter { it.outcome == FetchOutcomes.IMPORTED && it.runId?.let(onPhone) != true }
-                .mapNotNull { importNotice(it, state.source, claims, data, meId, nowMs) },
+                .mapNotNull { importNotice(it, state.source, claims, data, meId) },
         skipped =
             fresh.filter { it.outcome in FetchOutcomes.SKIPPED }.mapNotNull { a ->
                 val until = a.importUntilMs?.takeIf { it > nowMs } ?: return@mapNotNull null
@@ -122,10 +123,9 @@ fun fetchNotices(
 private fun importNotice(
     a: FetchedActivity,
     source: ImportSource,
-    claims: ClaimState,
+    claims: ClaimFacts,
     data: SyncData,
     meId: String,
-    nowMs: Long,
 ): GarminImportNotice? {
     val runId = a.runId ?: return null
     val distanceM = a.distanceM ?: return null
@@ -141,18 +141,20 @@ private fun importNotice(
             source = source,
             opens = if (knownOnServer(runId, claims, data)) NoticeTarget.ServerRun else NoticeTarget.Import,
         )
-    return if (claim == null) plain else plain.withNews(claims, claim.seq, data, meId, nowMs)
+    return if (claim == null) plain else plain.withNews(claims, claim, data, meId)
 }
 
 /**
  * With the loop the run left open, as a run on this phone has it ([garminImportNotice]): from its [track] on the server
- * (null without an answer: nothing is offered then), asked for only while the loop can be closed there.
+ * and the [land] of its claim there (null without an answer: nothing is offered then), asked for only while the loop
+ * can be closed there.
  */
 fun GarminImportNotice.withOpenLoop(
-    claims: ClaimState,
+    claims: ClaimFacts,
     data: SyncData,
     nowMs: Long,
     track: (String) -> RunTrackDto?,
+    land: (ClaimDto) -> MultiPolygon?,
 ): GarminImportNotice {
     val claim = claims.claims.lastOrNull { it.runId == runId && !it.closing && claims.counts(it) }
     val listed = data.serverRuns?.unclaimed?.firstOrNull { it.runId == runId }
@@ -169,6 +171,6 @@ fun GarminImportNotice.withOpenLoop(
             route.points,
             segmentStarts = route.segmentStarts,
         )
-    val own = claim?.let { GeoCodec.fromCoords(it.coordinates) } ?: Geo.EMPTY
+    val own = if (claim == null) Geo.EMPTY else land(claim) ?: return this
     return copy(openLoop = ImportNotices.openLoop(run, own))
 }

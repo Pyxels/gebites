@@ -1,12 +1,11 @@
 package de.gebites.app.ui
 
 import de.gebites.app.account.Identity
-import de.gebites.app.run.ClaimState
 import de.gebites.app.sync.DisputeOutcome
 import de.gebites.app.sync.JoinOutcome
 import de.gebites.app.sync.SyncData
 import de.gebites.core.api.ApiLimits
-import de.gebites.core.territory.World
+import de.gebites.core.story.ClaimFacts
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -24,8 +23,7 @@ class JoinControllerTest {
     private val now = 10L * 24 * 60 * 60_000
     private val me = Identity("https://example.org", "p1", "t", "Me", 0)
 
-    private fun claimsLinkedAt(linkedAt: Map<Long, Long>) =
-        ClaimState(emptyList(), World().territory.snapshot(), emptyMap(), emptyList(), 0, linkedAt = linkedAt)
+    private fun claimsLinkedAt(linkedAt: Map<Long, Long>) = ClaimFacts(emptyList(), emptyMap(), linkedAt = linkedAt)
 
     /** The server: disputes answer [outcome] once [answer] completes, and are recorded. */
     private class Server : JoinServer {
@@ -53,7 +51,7 @@ class JoinControllerTest {
     }
 
     private fun withJoin(
-        claims: ClaimState,
+        claims: ClaimFacts,
         block: suspend (JoinController, Server, MessageController) -> Unit,
     ) = runBlocking {
         val scope = CoroutineScope(coroutineContext + Job())

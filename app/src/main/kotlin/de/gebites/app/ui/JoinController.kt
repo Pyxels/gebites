@@ -3,43 +3,39 @@ package de.gebites.app.ui
 import androidx.compose.runtime.Immutable
 import de.gebites.app.account.Identity
 import de.gebites.app.guarded
-import de.gebites.app.run.ClaimState
 import de.gebites.app.sync.DisputeOutcome
 import de.gebites.app.sync.JoinOutcome
 import de.gebites.app.sync.SyncData
-import de.gebites.core.joint.JoinCandidates
+import de.gebites.core.api.JoinCandidateDto
 import de.gebites.core.notify.JoinNotices
 import de.gebites.core.notify.SharedNotices
-import de.gebites.core.story.disputedPartners
+import de.gebites.core.score.Season
+import de.gebites.core.story.ClaimFacts
 import de.gebites.core.story.overlapKeeper
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOn
-import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 /**
- * The runs of others "Ran with someone?" offers for my claim [mySeq] at [nowMs] ([JoinCandidates]), but not of those I
- * ([meId]) said "we didn't run together" to about it (they still can ask). The action shows only when there are any.
+ * The runs of others "Ran with someone?" offers for my claim [mySeq], as the server told them: not of those I said
+ * "we didn't run together" to about it (they still can ask). The action shows only when there are any.
  */
 fun joinCandidatesOf(
-    state: ClaimState,
+    state: ClaimFacts,
     mySeq: Long,
-    meId: String?,
     nowMs: Long,
-): List<JoinCandidates.Candidate> {
-    val disputed = meId?.let { disputedPartners(state, mySeq, it) }.orEmpty()
-    return JoinCandidates
-        .of(state.claims, state::rootOf, mySeq, nowMs, state.retracted)
-        .filter { it.playerId !in disputed }
-}
+): List<JoinCandidateDto> =
+    state.askJoin[mySeq]
+        // The season may have become final since the last sync
+        ?.takeIf { Season.isOpenFor(state.claimsBySeq[mySeq]?.acceptedAtMs ?: 0, nowMs) }
+        ?.candidates
+        .orEmpty()
 
 /** An incoming "we ran together" request: [from] says my run of [myRunAtMs] was run with theirs; [overlapM2] shared. */
 @Immutable
@@ -59,11 +55,11 @@ data class JoinCandidateUi(
     val overlapM2: Double,
 )
 
-/** "Ran with someone?" for my claim [mySeq]: the [candidates], null while they are looked for. */
+/** "Ran with someone?" for my claim [mySeq]: the [candidates]. */
 @Immutable
 data class JoinSheet(
     val mySeq: Long,
-    val candidates: List<JoinCandidateUi>?,
+    val candidates: List<JoinCandidateUi>,
 )
 
 /**
@@ -122,7 +118,7 @@ interface JoinServer {
  */
 class JoinController(
     private val scope: CoroutineScope,
-    private val claimLog: StateFlow<ClaimState>,
+    private val world: StateFlow<ClaimFacts>,
     private val syncData: StateFlow<SyncData>,
     private val owners: StateFlow<Owners>,
     private val identity: StateFlow<Identity?>,
@@ -136,13 +132,12 @@ class JoinController(
 
     /** Join requests being accepted or declined: their card and prompt are hidden, a second answer is ignored. */
     private val answering = InFlight()
-    private var candidatesJob: Job? = null
 
     /** The "shared" notification the dispute waiting for confirmation came from. */
     private var disputeNotice: Long? = null
 
     private val incoming: Flow<List<JoinRequestUi>> =
-        combine(syncData, claimLog, owners, minuteTicks(clock)) { data, claims, owners, now ->
+        combine(syncData, world, owners, minuteTicks(clock)) { data, claims, owners, now ->
             val me = owners.meId ?: return@combine emptyList()
             JoinNotices.incoming(data.joinRequests, me, now).map { r ->
                 JoinRequestUi(
@@ -156,7 +151,7 @@ class JoinController(
             .flowOn(Dispatchers.Default)
 
     private val disputeConfirm: Flow<DisputeConfirmUi?> =
-        combine(disputeSeq, claimLog, owners) { seq, claims, who ->
+        combine(disputeSeq, world, owners) { seq, claims, who ->
             seq?.let { DisputeConfirmUi(it, overlapKeeper(claims, it)?.let(who::resolve)) }
         }
 
@@ -174,7 +169,7 @@ class JoinController(
         seq: Long,
         noticeSeq: Long? = null,
     ) {
-        val state = claimLog.value
+        val state = world.value
         if (state.linkedAt[seq] != null && !SharedNotices.isDisputable(state, seq, clock())) {
             messages.show(UiMessage.DisputeClosed, LAND_MESSAGE_MS)
             return
@@ -257,23 +252,17 @@ class JoinController(
      * said "we didn't run together" to about it (they still can ask).
      */
     fun openJoinCandidates(mySeq: Long) {
-        sheet.value = JoinSheet(mySeq, null)
-        candidatesJob?.cancel()
-        candidatesJob =
-            scope.launch {
-                val state = claimLog.value
-                val owners = owners.value
-                val list =
-                    withContext(Dispatchers.Default) {
-                        joinCandidatesOf(state, mySeq, owners.meId, clock())
-                            .map { JoinCandidateUi(it.seq, owners.resolve(it.playerId), it.acceptedAtMs, it.overlapM2) }
-                    }
-                sheet.update { if (it?.mySeq == mySeq) it.copy(candidates = list) else it }
-            }
+        val owners = owners.value
+        sheet.value =
+            JoinSheet(
+                mySeq,
+                joinCandidatesOf(world.value, mySeq, clock()).map {
+                    JoinCandidateUi(it.seq, owners.resolve(it.playerId), it.atMs, it.overlapM2)
+                },
+            )
     }
 
     fun closeJoinCandidates() {
-        candidatesJob?.cancel()
         sheet.value = null
     }
 

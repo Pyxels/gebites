@@ -234,24 +234,7 @@ class WorldHistory internal constructor(
                 .values
                 .toList()
         val lost = Geo.difference(Geo.unionAll(held), Geo.unionAll(mine + alsoMine))
-        val kept =
-            (0 until lost.numGeometries)
-                .map { lost.getGeometryN(it) as Polygon }
-                .filter { Areas.m2(it) >= minM2 && wideEnough(it, minHalfWidthM) }
-        return if (kept.size == lost.numGeometries) lost else Geo.FACTORY.createMultiPolygon(kept.toTypedArray())
-    }
-
-    /** Whether [p] keeps some area when shrunk by [halfWidthM] on every side (in a local metric frame). */
-    private fun wideEnough(
-        p: Polygon,
-        halfWidthM: Double,
-    ): Boolean {
-        if (halfWidthM <= 0) return true
-        val centre = p.envelopeInternal.centre()
-        // Degrees of longitude to the length of degrees of latitude, so the buffer is round on the ground
-        val scale = cos(Math.toRadians(centre.y))
-        val local = AffineTransformation.scaleInstance(scale, 1.0).transform(p)
-        return !local.buffer(-halfWidthM / M_PER_DEGREE_LAT).isEmpty
+        return withoutSlivers(lost, minM2, minHalfWidthM)
     }
 
     /** How many claims [territoryAt] ([index]) applies after its checkpoint. */
@@ -498,4 +481,30 @@ internal class CheckpointKeeper(
             HashMap(moved),
         )
     }
+}
+
+/** The polygons of [land] that are no slivers: at least [minM2] and nowhere only narrower than twice [minHalfWidthM]. */
+fun withoutSlivers(
+    land: MultiPolygon,
+    minM2: Double = LOST_MIN_M2,
+    minHalfWidthM: Double = LOST_MIN_HALF_WIDTH_M,
+): MultiPolygon {
+    val kept =
+        (0 until land.numGeometries)
+            .map { land.getGeometryN(it) as Polygon }
+            .filter { Areas.m2(it) >= minM2 && wideEnough(it, minHalfWidthM) }
+    return if (kept.size == land.numGeometries) land else Geo.FACTORY.createMultiPolygon(kept.toTypedArray())
+}
+
+/** Whether [p] keeps some area when shrunk by [halfWidthM] on every side (in a local metric frame). */
+private fun wideEnough(
+    p: Polygon,
+    halfWidthM: Double,
+): Boolean {
+    if (halfWidthM <= 0) return true
+    val centre = p.envelopeInternal.centre()
+    // Degrees of longitude to the length of degrees of latitude, so the buffer is round on the ground
+    val scale = cos(Math.toRadians(centre.y))
+    val local = AffineTransformation.scaleInstance(scale, 1.0).transform(p)
+    return !local.buffer(-halfWidthM / M_PER_DEGREE_LAT).isEmpty
 }

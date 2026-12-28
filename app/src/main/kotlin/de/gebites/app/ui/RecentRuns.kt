@@ -38,10 +38,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import de.gebites.app.R
-import de.gebites.app.run.ClaimState
 import de.gebites.app.ui.theme.LocalGebitesColors
 import de.gebites.app.ui.theme.boardText
 import de.gebites.core.score.Season
+import de.gebites.core.story.ClaimFacts
 import de.gebites.core.story.recentRunsOf
 import java.util.Locale
 
@@ -63,7 +63,7 @@ data class RecentRunUi(
 
 /** Every run of [state] that claimed land as a row of Recent runs, newest first, named by [owners]. Off the main thread. */
 fun recentRuns(
-    state: ClaimState,
+    state: ClaimFacts,
     owners: Owners,
 ): List<RecentRunUi> =
     recentRunsOf(state, owners.meId).map {

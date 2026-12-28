@@ -7,7 +7,7 @@ import kotlin.test.assertTrue
 
 class UiStateTest {
     private fun score(fromClaims: Boolean) =
-        buildScoreUi(emptyList(), 1_796_000_000_000, null, Owners.EMPTY::resolve, fromClaims = fromClaims)
+        buildScoreUi(null, 1_796_000_000_000, null, Owners.EMPTY::resolve).copy(fromClaims = fromClaims)
 
     private fun territory(
         version: Long = 1,

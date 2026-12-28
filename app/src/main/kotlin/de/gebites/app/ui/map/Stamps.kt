@@ -19,9 +19,6 @@ import de.gebites.core.geo.MultiPolygonCoords
 import de.gebites.core.territory.FreshLand
 import de.gebites.core.territory.MAX_STAMPS
 import de.gebites.core.territory.STAMP_STAGGER_MS
-import de.gebites.core.territory.freshBefore
-import de.gebites.core.territory.freshLandOf
-import de.gebites.core.territory.newestPieceSeq
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.locationtech.jts.simplify.TopologyPreservingSimplifier
@@ -386,7 +383,7 @@ const val STAMP_PART = "stamp"
 /**
  * Land not shown yet stamps in or changes hands (Look > Motion) while [stampable] (the map shows with nothing over it,
  * the app is on screen and the home camera is placed): the newest few claims of [render] in view, one after another,
- * the land they took from others fading from the look the map last showed (read from [TerritoryRender.history]) into
+ * the land they took from others fading from the look the map last showed (asked of [TerritoryRender.motion]) into
  * the `fade` source, the rest into the `stamp` source. The map holds the land of [render] back ([gate]) until the
  * first frame is drawn, so the old look shows before the new one. The mark moves on at once ([onStampMark]), land out
  * of view counting as shown; with no mark yet ([stampSeen] null: a new phone, a join) the land only sets it. New land
@@ -425,7 +422,7 @@ fun StampEffect(
             if (!stampable || !render.fromClaims) return@LaunchedEffect
             // No saved mark (a new phone, a join) wins over this map's: it was reset
             val seen = currentStampSeen?.let { marked ?: it }
-            val step = stampStep(seen, newestPieceSeq(render.territory))
+            val step = stampStep(seen, render.lands.newestSeq)
             if (step is StampStep.Mark) {
                 marked = step.seq
                 currentOnStampMark(step.seq)
@@ -440,8 +437,8 @@ fun StampEffect(
             val tolerance = (view.latitudeNorth - view.latitudeSouth) / mapView.height.coerceAtLeast(1) / 2
             val shapes =
                 withContext(Dispatchers.Default) {
-                    val before = freshBefore(render.history, render.territory, step.since)
-                    val fresh = freshLandOf(render.territory, step.since, render.agedAtMs, MAX_STAMPS, before)
+                    // A claim newer than this render stamps in with the render that has it
+                    val fresh = render.motion.fresh(step.since).filter { it.seq <= step.upTo }
                     val shown =
                         stampsInView(
                             fresh,

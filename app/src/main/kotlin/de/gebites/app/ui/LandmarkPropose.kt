@@ -83,7 +83,7 @@ data class PickRender(
 
         /**
          * The render of the [approved] landmarks as the map shows them and the pending proposals of [landmarks] at
-         * [nowMs]. The circles go only around a marker drawn: a landmark approved since the claim log's last replay
+         * [nowMs]. The circles go only around a marker drawn: a landmark approved since the last sync
          * has no marker yet, so no circle either (the pin still names it when it is in the way).
          */
         fun of(

@@ -1,15 +1,14 @@
 package de.gebites.app.ui
 
 import de.gebites.app.account.Identity
-import de.gebites.app.run.ClaimState
 import de.gebites.app.run.claimOf
 import de.gebites.app.run.squareLoop
+import de.gebites.app.world.TestServer
+import de.gebites.app.world.replayed
 import de.gebites.core.api.ClaimDto
 import de.gebites.core.score.MS_PER_MINUTE
 import de.gebites.core.score.Season
 import de.gebites.core.story.AgingStep
-import de.gebites.core.territory.CheckpointPolicy
-import de.gebites.core.territory.World
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -39,14 +38,7 @@ class AgingSoonTest {
     /** Both of mine age within three days. */
     private val soon = start + 29 * DAY
 
-    private fun state(vararg claims: ClaimDto) =
-        ClaimState.of(
-            World.replay(claims.toList(), emptyList(), CheckpointPolicy()),
-            claims.toList(),
-            emptyList(),
-            emptySet(),
-            1,
-        )
+    private fun state(vararg claims: ClaimDto) = TestServer(replayed(claims.toList()), meId = "p1")
 
     private fun claim(
         seq: Long,
@@ -59,7 +51,7 @@ class AgingSoonTest {
     private fun of(
         quiet: Set<Long> = emptySet(),
         nowMs: Long = soon,
-    ) = agingSoonOf(claims, "p1", quiet, nowMs)
+    ) = agingSoonOf(claims.scoresAt(nowMs), claims.world.lands, "p1", quiet, nowMs)
 
     @Test
     fun myLandAboutToAgeComesWithItsShapeTheSoonestFirst() {
@@ -69,7 +61,7 @@ class AgingSoonTest {
         assertEquals(listOf(100, 100), lands.map { it.percentNow })
         assertEquals(1, of().myKeys.size)
         assertEquals(AgingSoonUi(), of(nowMs = start + 5 * DAY))
-        assertEquals(AgingSoonUi(), agingSoonOf(claims, null, emptySet(), soon))
+        assertEquals(AgingSoonUi(), agingSoonOf(claims.scoresAt(soon), claims.world.lands, null, emptySet(), soon))
     }
 
     @Test
@@ -110,11 +102,11 @@ class AgingSoonTest {
     fun theCardFramesTheFirstLandToldOrTheOneTapped() =
         runBlocking {
             val reminders = AgingReminders()
-            val log = MutableStateFlow(claims)
             val minutes = MutableStateFlow(soon)
             val aging =
                 AgingSoonController(
-                    log,
+                    MutableStateFlow(claims.scoresAt(soon)),
+                    MutableStateFlow(claims.world),
                     MutableStateFlow(Identity("http://localhost", "p1", "t", "Ann", 0)),
                     minutes,
                     reminders,

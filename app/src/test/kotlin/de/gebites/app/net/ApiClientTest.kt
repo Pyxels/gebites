@@ -57,11 +57,11 @@ class ApiClientTest {
 
     @Test
     fun bearerHeaderIsSent() {
-        respond("/players", 200, """[{"id":"a","name":"Ann","colorIndex":1}]""")
+        respond("/colors", 200, """{"counts":[1]}""")
         server.start()
-        assertEquals(listOf(PlayerDto("a", "Ann", 1)), ApiClient(url, "tok").players())
+        ApiClient(url, "tok").colors()
         assertEquals("Bearer tok", authorization)
-        ApiClient(url, null).players()
+        ApiClient(url, null).colors()
         assertEquals(null, authorization)
     }
 
@@ -209,18 +209,18 @@ class ApiClientTest {
     @Test
     fun errorBodyBecomesHttpError() {
         respond("/register", 409, """{"code":"name_taken","message":"That name is taken"}""")
-        respond("/players", 502, "<html>bad gateway</html>")
+        respond("/colors", 502, "<html>bad gateway</html>")
         server.start()
         val e = assertFailsWith<ApiError.Http> { ApiClient(url, null).register(RegisterRequest("Ann", 1, "c")) }
         assertEquals(409 to "name_taken", e.status to e.code)
-        val gateway = assertFailsWith<ApiError.Http> { ApiClient(url, null).players() }
+        val gateway = assertFailsWith<ApiError.Http> { ApiClient(url, null).colors() }
         assertEquals(502 to "http_502", gateway.status to gateway.code)
     }
 
     @Test
     fun closedPortIsNetworkError() {
         val port = ServerSocket(0).use { it.localPort }
-        assertFailsWith<ApiError.Network> { ApiClient("http://127.0.0.1:$port", null).players() }
+        assertFailsWith<ApiError.Network> { ApiClient("http://127.0.0.1:$port", null).colors() }
     }
 
     @Test

@@ -16,16 +16,17 @@ import de.gebites.app.imports.garmin.SetKeyResult
 import de.gebites.app.imports.garmin.endingAt
 import de.gebites.app.imports.garmin.fitOf
 import de.gebites.app.notify.garminImportNotice
-import de.gebites.app.run.ClaimState
 import de.gebites.app.run.RunStore
 import de.gebites.app.run.Tombstones
 import de.gebites.app.run.claimOf
 import de.gebites.app.run.squareLoop
+import de.gebites.app.world.ServerWorld
 import de.gebites.core.RecordedRun
 import de.gebites.core.api.GarminPlace
 import de.gebites.core.garmin.GarminActivity
 import de.gebites.core.garmin.GarminActivityType
 import de.gebites.core.garmin.GarminError
+import de.gebites.core.story.ClaimState
 import de.gebites.core.territory.World
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -298,7 +299,7 @@ class GarminControllerTest {
     @Test
     fun theNoticeNamesTheLandOnceClaimed() {
         val run = assertIs<ImportResult.Ready>(importer.prepareGarmin(3, fitOf(endingAt(squareLoop(), now)), "p1")).run
-        val empty = ClaimState(emptyList(), World().territory.snapshot(), emptyMap(), emptyList(), 0)
+        val empty = ServerWorld.UNKNOWN
         assertNull(garminImportNotice(run, empty).claimM2)
         assertEquals(run.distanceM, garminImportNotice(run, empty).distanceM)
         val claim = claimOf(5, runId = run.id)

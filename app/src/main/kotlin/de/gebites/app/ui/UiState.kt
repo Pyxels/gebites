@@ -36,6 +36,9 @@ sealed interface UiMessage {
     /** A season recap this phone does not hold yet could not be fetched (offline). */
     data object RecapFailed : UiMessage
 
+    /** Something only the server knows (the land's story, the past) was asked for and it did not answer. */
+    data object Offline : UiMessage
+
     /** The server did not take the new colour (offline, or an older server). */
     data object ColorChangeFailed : UiMessage
 
@@ -358,11 +361,11 @@ data class UiState(
     val monthStart: MonthStartUi? = null,
     /** My land that ages within three days, and the card about it. */
     val aging: AgingSoonUi = AgingSoonUi(),
-    /** A sync went through since the app started, so the claim log is the server's (see [showsWelcome]). */
+    /** A sync went through since the app started, so the world is the server's (see [showsWelcome]). */
     val synced: Boolean = false,
     /** What changed for the player that this phone has not shown yet: a card on the map (see [WhatsNewList.New]). */
     val whatsNew: List<WhatsNewEntry> = emptyList(),
-    /** The claim log holds a claim of mine (see [everClaimed]). */
+    /** The world holds a claim of mine (see [everClaimed]). */
     val everClaimed: Boolean = false,
 ) {
     /** Me, as the standings and badges name me ("You"). */
@@ -373,7 +376,7 @@ data class UiState(
 
     /**
      * Points, ranks and my land are not known yet, so the map and the standings show placeholders instead of zeros:
-     * before the claim log is loaded from the phone; with claims in the log ([historyAvailable]) until the territory and
+     * before the world is loaded from the phone; with claims in it ([historyAvailable]) until the territory and
      * [score] are made from them; and with none while a new phone pulls its first claims ([loadingMap]) or before any
      * sync went through ([synced]; an offline new phone). After a sync that found no claims, 0 is the truth.
      */

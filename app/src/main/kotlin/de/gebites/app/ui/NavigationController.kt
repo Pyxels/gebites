@@ -7,7 +7,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 
 /**
- * The run a detail shows: my run saved on this phone ([Mine], by its id there) or any player's run the claim log
+ * The run a detail shows: my run saved on this phone ([Mine], by its id there) or any player's run the world
  * knows ([Other], by the server's run id; mine too when this phone does not have it).
  */
 sealed interface RunTarget {

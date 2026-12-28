@@ -119,6 +119,7 @@ import de.gebites.core.story.MonthStart
 import de.gebites.core.story.PlaybackLand
 import de.gebites.core.story.RunLength
 import de.gebites.core.story.RunStory
+import de.gebites.core.story.AGING_TOLD_MS
 import de.gebites.core.story.VISIT_GAP_MS
 import de.gebites.core.story.VisitChange
 import de.gebites.core.story.agingLand
@@ -150,10 +151,6 @@ import de.gebites.core.territory.agedSinceOf
 import de.gebites.core.territory.freshBefore
 import de.gebites.core.territory.freshLandOf
 import de.gebites.core.validSegmentStarts
-import kotlinx.serialization.builtins.ListSerializer
-import kotlinx.serialization.builtins.serializer
-import org.locationtech.jts.geom.Envelope
-import org.slf4j.LoggerFactory
 import java.io.IOException
 import java.net.InetAddress
 import java.security.MessageDigest
@@ -164,6 +161,10 @@ import java.util.UUID
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.withLock
+import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.builtins.serializer
+import org.locationtech.jts.geom.Envelope
+import org.slf4j.LoggerFactory
 
 /** A call after [GameService.close]: the server is stopping. */
 class ClosedException : IllegalStateException("The game is closed")
@@ -2563,8 +2564,13 @@ class GameService(
                         ended = s.ended,
                     )
                 }
-            val aging = nextAgingStep(world.timeline, player.id, now)?.let { agingStepDto(it, player.id) }
-            TaggedView(tag, ScoresDto(now, standings(), past, aging))
+            val step = nextAgingStep(world.timeline, player.id, now)
+            val aging = step?.let { agingStepDto(it, player.id) }
+            val soon =
+                agingStepsSoon(world.timeline, player.id, now, AGING_TOLD_MS).map {
+                    if (it == step && aging != null) aging else agingStepDto(it, player.id)
+                }
+            TaggedView(tag, ScoresDto(now, standings(), past, aging, soon))
         }
 
     /**

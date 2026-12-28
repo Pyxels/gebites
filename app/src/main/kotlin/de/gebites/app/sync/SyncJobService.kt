@@ -23,17 +23,20 @@ import de.gebites.app.notify.withOpenLoop
 import de.gebites.app.notify.withPhoneGarminTold
 import de.gebites.app.notify.withTold
 import de.gebites.app.run.LocationService
+import de.gebites.core.api.ClaimDto
 import de.gebites.core.api.RunTrackDto
+import de.gebites.core.geo.GeoCodec
+import java.io.IOException
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import java.io.IOException
-import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.TimeUnit
+import org.locationtech.jts.geom.MultiPolygon
 
 /**
- * The background sync: uploads waiting runs, pulls the claims and notifies about land taken. Platform JobScheduler
+ * The background sync: uploads waiting runs, pulls the world and notifies about land taken. Platform JobScheduler
  * (no WorkManager): every 15 minutes with any network, kept across reboots, and only while this phone has an account
  * (nothing to sync before).
  */
@@ -130,7 +133,7 @@ class SyncJobService : JobService() {
                     graph.sync.syncNow()
                     // "Garmin run imported", with what it did once this sync brought the claim back
                     guarded("Garmin notification", Unit) {
-                        val claims = graph.claimLog.state.value
+                        val claims = graph.world.state.value
                         val notices =
                             garmin.imported.map {
                                 garminImportNotice(
@@ -152,7 +155,7 @@ class SyncJobService : JobService() {
                     val me = graph.identity.identity.value
                     guarded("Season notification", Unit) {
                         graph.seasonNotifier.check(
-                            graph.claimLog.state.value,
+                            graph.world.scores.value,
                             me?.playerId,
                             graph.clock(),
                             graph.sync.lastOkMs.value,
@@ -216,7 +219,7 @@ class SyncJobService : JobService() {
         val me = graph.identity.identity.value ?: return
         val now = graph.clock()
         val data = graph.syncStore.state.value
-        val claims = graph.claimLog.state.value
+        val claims = graph.world.state.value
         val mine = graph.runStore.runs.value
         val notices =
             fetchNotices(
@@ -235,7 +238,7 @@ class SyncJobService : JobService() {
                 graph.sync.withAccount { api ->
                     notices.imported.map { notice ->
                         guarded("Open loop of ${notice.runId}", notice) {
-                            notice.withOpenLoop(claims, data, now) { trackOf(api, it) }
+                            notice.withOpenLoop(claims, data, now, { trackOf(api, it) }, { landOf(api, it) })
                         }
                     }
                 }
@@ -257,6 +260,20 @@ class SyncJobService : JobService() {
     ): RunTrackDto? =
         try {
             api.runTrack(runId)
+        } catch (_: ApiError) {
+            null
+        }
+
+    /** The land of [claim], which the synced claims come without. */
+    private fun landOf(
+        api: GebitesApi,
+        claim: ClaimDto,
+    ): MultiPolygon? =
+        try {
+            api
+                .claims(claim.seq - 1, 1)
+                .firstOrNull { it.seq == claim.seq }
+                ?.let { GeoCodec.fromCoords(it.coordinates) }
         } catch (_: ApiError) {
             null
         }

@@ -8,6 +8,7 @@ import de.gebites.core.api.JoinRequestDto
 import de.gebites.core.api.LinkEventDto
 import de.gebites.core.api.RunNewsDto
 import de.gebites.core.joint.LinkEvents
+import de.gebites.core.score.MS_PER_MINUTE
 import de.gebites.core.territory.ClaimEffect
 
 /**
@@ -17,7 +18,7 @@ import de.gebites.core.territory.ClaimEffect
  *
  * The phone gets these from the server ([de.gebites.core.api.ClaimFactsDto]) and works out its lists and notices from
  * them, so it replays nothing; [ClaimState] is the same with the land, where the log was replayed. The numbers only
- * the land tells come along: [rootSharedM2] by group root, and the [overlaps] of join requests by their id.
+ * the land tells come along: [rootSharedM2] and [groupM2] by group root, and the [overlaps] of join requests by their id.
  */
 open class ClaimFacts(
     val claims: List<ClaimDto>,
@@ -28,12 +29,28 @@ open class ClaimFacts(
     /** The claims of runs their owner deleted: still in [claims], but they count as never made. */
     val retracted: Set<Long> = emptySet(),
     private val rootSharedM2: Map<Long, Double> = emptyMap(),
+    private val groupM2: Map<Long, Double> = emptyMap(),
     private val overlaps: Map<String, Double> = emptyMap(),
     /** "Ran with someone?" for my claims it is offered for, by claim seq; only as the server told the phone. */
     val askJoin: Map<Long, AskJoinDto> = emptyMap(),
     /** What my newest claims changed, by claim seq; only as the server told the phone. */
     val news: Map<Long, RunNewsDto> = emptyMap(),
 ) {
+    /** The same facts as [facts]; for a class that adds to them. */
+    protected constructor(facts: ClaimFacts) : this(
+        facts.claims,
+        facts.effects,
+        facts.links,
+        facts.groups,
+        facts.linkedAt,
+        facts.retracted,
+        facts.rootSharedM2,
+        facts.groupM2,
+        facts.overlaps,
+        facts.askJoin,
+        facts.news,
+    )
+
     /** The claims by seq. */
     val claimsBySeq: Map<Long, ClaimDto> by lazy { claims.associateBy { it.seq } }
 
@@ -56,6 +73,25 @@ open class ClaimFacts(
     /** The land of the root claim [root] that the members of its group ran around too, m². */
     open fun sharedOfRoot(root: Long): Double = rootSharedM2[root] ?: 0.0
 
+    /** The land the runs of the group of the root claim [root] claimed together, m²; null when it is not known. */
+    open fun areaOfGroup(root: Long): Double? = groupM2[root]
+
+    /**
+     * The claims that count in the order they were applied, each with the minute it shows from in history: that of its
+     * time, never before the claim ahead of it (as scoring counts them).
+     */
+    val historyIndex: HistoryIndex by lazy {
+        val applied = claims.filter { counts(it) && it.seq in effects }
+        var minute = Long.MIN_VALUE
+        HistoryIndex(
+            applied.map { it.seq },
+            applied.map { c ->
+                minute = maxOf(minute, Math.floorDiv(c.acceptedAtMs, MS_PER_MINUTE))
+                minute * MS_PER_MINUTE
+            },
+        )
+    }
+
     /** The land the two claims of [request] have in common, m²; 0 when it is not known. */
     open fun overlapOf(request: JoinRequestDto): Double = overlaps[request.id] ?: 0.0
 
@@ -76,6 +112,7 @@ open class ClaimFacts(
                 linkedAt = dto.linkedAt,
                 retracted = LinkEvents.retracted(dto.links) + dto.claims.filter { it.retracted }.map { it.seq },
                 rootSharedM2 = dto.rootSharedM2,
+                groupM2 = dto.groupM2,
                 overlaps = dto.overlapsM2,
                 askJoin = dto.askJoin.associateBy { it.claimSeq },
                 news = dto.news,
@@ -93,6 +130,8 @@ open class ClaimFacts(
                 sharedM2 = sharedM2,
                 jointWith = jointWith,
                 stolenM2 = stolenM2,
+                stolenFrom = stolenFrom ?: takenFrom,
+                newM2 = newM2,
             )
     }
 }
@@ -108,4 +147,6 @@ fun ClaimEffect.toDto() =
         sharedM2 = sharedM2,
         jointWith = jointWith,
         stolenM2 = stolenM2,
+        stolenFrom = stolenFrom.takeIf { it != takenFrom },
+        newM2 = newM2,
     )

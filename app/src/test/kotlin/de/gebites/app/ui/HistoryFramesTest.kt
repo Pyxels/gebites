@@ -2,186 +2,197 @@ package de.gebites.app.ui
 
 import de.gebites.app.run.claimOf
 import de.gebites.app.ui.map.LandmarkRender
+import de.gebites.app.world.Fetched
+import de.gebites.app.world.TestServer
+import de.gebites.app.world.replayed
 import de.gebites.core.api.LandmarkDto
 import de.gebites.core.api.LandmarkPhotoDto
 import de.gebites.core.api.PlayerDto
 import de.gebites.core.geo.LocalProjection
-import de.gebites.core.landmark.LandmarkPoint
-import de.gebites.core.territory.CheckpointPolicy
+import de.gebites.core.score.MS_PER_MINUTE
 import de.gebites.core.territory.LandmarkHolder
 import de.gebites.core.territory.OwnerSet
-import de.gebites.core.territory.World
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertIs
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
-
-/** A frame for [key] with no newer key meanwhile. */
-private suspend fun HistoryFrames.make(key: FrameKey) = make(key) { key }
 
 class HistoryFramesTest {
     private val owners = Owners(listOf(PlayerDto("p1", "Ann", 0), PlayerDto("p2", "Bob", 1)), null)
 
     private val proj = LocalProjection(50.1, 8.6)
+    private val t0 = 1_000_000 * MS_PER_MINUTE
 
-    // The same square, taken in turns: Ann after odd counts, Bob after even ones; a landmark inside it
-    private val history =
-        World
-            .replay(
-                (1L..10L).map { claimOf(it, playerId = if (it % 2 == 1L) "p1" else "p2") },
-                checkpoints = CheckpointPolicy(every = 4),
-                landmarks = listOf(LandmarkPoint("l1", proj.lon(100.0), proj.lat(100.0), 0)),
-            ).history()
+    private fun at(seq: Long) = t0 + seq * MS_PER_MINUTE
 
-    private fun holder(frame: HistoryFrame?) =
-        frame!!
-            .render.territory.byOwner.keys
-            .single()
+    private fun landmark(
+        id: String,
+        approvedAtMs: Long?,
+        photos: List<LandmarkPhotoDto> = emptyList(),
+    ) = LandmarkDto(
+        id,
+        id,
+        "tower",
+        proj.lon(100.0),
+        proj.lat(100.0),
+        "p3",
+        0,
+        approvedAtMs = approvedAtMs,
+        photos = photos,
+    )
+
+    // The same square, taken in turns, one claim a minute: Ann after odd counts, Bob after even ones
+    private fun server(landmarks: List<LandmarkDto> = listOf(landmark("l1", t0))) =
+        TestServer(
+            replayed(
+                (1L..10L).map { claimOf(it, playerId = if (it % 2 == 1L) "p1" else "p2", acceptedAtMs = at(it)) },
+                landmarks = landmarks,
+            ),
+            landmarks = landmarks,
+        )
+
+    private fun frame(
+        server: TestServer,
+        atMs: Long,
+        landmarks: List<LandmarkDto> = listOf(landmark("l1", t0)),
+    ): HistoryFrame {
+        val past = LandmarkPast(landmarks)
+        val spot = FrameSpot.of(server.world.historyIndex, past, atMs)
+        val key = FrameKey(spot, owners, past, past.shownAt(atMs), past.photosAt(atMs))
+        return HistoryFrame.of(key, FrameLand.of(server.frameAt(spot.seq, spot.atMs)), 1)
+    }
 
     @Test
-    fun aFrameIsTheLandAfterItsClaims() =
-        runBlocking {
-            var version = 0L
-            val frames = HistoryFrames { ++version }
-            val three = frames.make(FrameKey(history, 3, owners))
-            assertEquals(3, three!!.index)
-            assertEquals(OwnerSet.solo("p1"), holder(three))
-            assertEquals(1, three.render.version)
-            // Back and forth with one cursor
-            assertEquals(OwnerSet.solo("p2"), holder(frames.make(FrameKey(history, 8, owners))))
-            assertEquals(OwnerSet.solo("p1"), holder(frames.make(FrameKey(history, 1, owners))))
+    fun everyFrameIsTheLandAndTheHoldersTheReplayGives() {
+        val server = server()
+        val history = server.state.history
+        for (seq in 0L..10L) {
+            val frame = frame(server, if (seq == 0L) t0 else at(seq))
+            assertEquals(seq, frame.seq)
             assertEquals(
-                0,
-                frames
-                    .make(FrameKey(history, 0, owners))!!
-                    .render.territory.byOwner.size,
+                history.territoryAt(seq.toInt()).byOwner.keys,
+                frame.render.lands.byOwner.keys,
             )
-        }
-
-    @Test
-    fun aFrameGoesStraightToTheNewestTimeAndIsNotMadeTwice() =
-        runBlocking {
-            val frames = HistoryFrames { 0 }
-            val newest = FrameKey(history, 7, owners)
-            val frame = frames.make(FrameKey(history, 2, owners)) { newest }!!
-            assertEquals(7, frame.index)
-            assertEquals(OwnerSet.solo("p1"), holder(frame))
-            // The newest was drawn already: the conflated key that follows is skipped
-            assertNull(frames.make(FrameKey(history, 7, owners)) { newest })
-            // After leaving history it is made again
-            frames.reset()
-            assertEquals(7, frames.make(FrameKey(history, 7, owners))!!.index)
-        }
-
-    @Test
-    fun aFrameIsGivenUpWhenHistoryClosesOrTheLogChanges() =
-        runBlocking {
-            val frames = HistoryFrames { 0 }
-            val other =
-                World
-                    .replay(listOf(claimOf(1)), checkpoints = CheckpointPolicy())
-                    .history()
-            // The newest key is of another history: not followed
-            assertNull(frames.make(FrameKey(history, 2, owners)) { FrameKey(other, 1, owners) })
-            // Closed while it is made, after its first step from the checkpoint at 8 (no newest key any more)
-            var calls = 0
-            val key = FrameKey(history, 9, owners)
-            assertNull(frames.make(key) { if (++calls < 2) key else null })
-            // Not counted as made: asked again, it is made
-            assertEquals(9, frames.make(key) { key }!!.index)
-        }
-
-    @Test
-    fun framesAreNullOnceHistoryCloses() =
-        runBlocking {
-            val shown = MutableStateFlow(true)
-            val keys = MutableStateFlow(FrameKey(history, 5, owners))
-            val seen = MutableStateFlow<List<HistoryFrame?>>(emptyList())
-            val job = launch { historyFrames(shown, keys, { 0 }, 0).collect { f -> seen.update { it + f } } }
-            withTimeout(5_000) { seen.first { list -> list.lastOrNull() != null } }
-            assertEquals(5, seen.value.last()!!.index)
-            shown.value = false
-            withTimeout(5_000) { seen.first { list -> list.size > 2 && list.last() == null } }
-            // Reopened: null first (no old frame), then a new one
-            val before = seen.value.size
-            shown.value = true
-            withTimeout(5_000) { seen.first { list -> list.size > before + 1 } }
-            assertNull(seen.value[before])
-            assertEquals(5, seen.value.last()!!.index)
-            job.cancel()
-        }
-
-    @Test
-    fun eachFrameHasTheLandmarkHoldersOfItsOwnClaims() =
-        runBlocking {
-            val landmark =
-                LandmarkDto("l1", "L", "tower", proj.lon(100.0), proj.lat(100.0), "p3", 0, approvedAtMs = 0)
-            val pending = LandmarkDto("l2", "P", "tower", proj.lon(900.0), proj.lat(900.0), "p3", 0)
-            // Approved in the last sync, before the log was replayed with it: not shown rather than unheld
-            val unknown = LandmarkDto("l3", "U", "tower", proj.lon(50.0), proj.lat(50.0), "p3", 0, approvedAtMs = 0)
-            val landmarks = LandmarkHistory(history, listOf(landmark, pending, unknown))
-            assertEquals(listOf("l1"), landmarks.shownAt(60_000))
-            val frames = HistoryFrames { 0 }
-            for (i in listOf(0, 3, 8, 1, 10)) {
-                val frame = frames.make(FrameKey(history, i, owners, landmarks, landmarks.shownAt(60_000)))!!
-                // The same holder the history up to the frame's claims gives, in the frame itself
-                val expected = LandmarkHolder.of(history.landmarkHoldings(landmark.id, i), 0)
-                assertEquals(expected, landmarks.holderAt(landmark, i))
-                val key =
-                    if (i == 0) {
-                        null
-                    } else if (i % 2 == 1) {
-                        "p1"
-                    } else {
-                        "p2"
-                    }
-                assertEquals(key, expected?.owners?.key)
-                val json = frame.landmarks.json
-                if (key == null) assertTrue("\"key\"" !in json) else assertTrue("\"key\":\"$key\"" in json, json)
+            val expected = LandmarkHolder.of(history.landmarkHoldings("l1", seq.toInt()), t0)
+            assertEquals(expected, frame.holders["l1"])
+            val json = frame.landmarks.json
+            if (seq ==
+                0L
+            ) {
+                assertTrue("\"key\"" !in json)
+            } else {
+                assertTrue("\"key\":\"${expected?.owners?.key}\"" in json)
             }
-            // The holdings were worked out once for all frames
-            assertEquals(1, landmarks.builds)
-            // Not approved by then: not drawn
-            val before = frames.make(FrameKey(history, 4, owners, landmarks, emptyList()))!!
-            assertEquals(LandmarkRender.EMPTY, before.landmarks)
+        }
+    }
+
+    @Test
+    fun aSpotIsTheClaimAndTheLastApprovalAfterIt() {
+        val index = server().world.historyIndex
+        val past = LandmarkPast(listOf(landmark("a", at(3) + 30_000), landmark("b", at(40)), landmark("no", null)))
+        assertEquals(FrameSpot(0), FrameSpot.of(index, past, t0))
+        // Approved within the minute the claim shows from: with it
+        assertEquals(FrameSpot(3), FrameSpot.of(index, past, at(3)))
+        assertEquals(FrameSpot(10), FrameSpot.of(index, past, at(39)))
+        // Later on: its own spot, the same for every minute from then on
+        assertEquals(FrameSpot(10, at(40)), FrameSpot.of(index, past, at(40)))
+        assertEquals(FrameSpot(10, at(40)), FrameSpot.of(index, past, at(99)))
+        assertEquals(listOf("a"), past.shownAt(at(39)))
+        assertEquals(listOf("a", "b"), past.shownAt(at(40)))
+    }
+
+    @Test
+    fun aFramesMarkersShowThePhotosAsOfItsTime() {
+        val later = at(30)
+        val landmarks = listOf(landmark("l1", t0, listOf(LandmarkPhotoDto("c1", "p2", later, "pic"))))
+        val past = LandmarkPast(landmarks)
+        assertEquals(Long.MIN_VALUE, past.photosAt(later - 1))
+        assertEquals(later, past.photosAt(later))
+        val server = server(landmarks)
+        // Bob holds it after all ten claims; his photo shows only from its time on
+        assertEquals(OwnerSet.solo("p2"), frame(server, at(29), landmarks).holders["l1"]?.owners)
+        assertTrue("-photo" !in frame(server, at(29), landmarks).landmarks.json)
+        assertTrue("-photo" in frame(server, later, landmarks).landmarks.json)
+        // Not approved by then: not drawn
+        assertEquals(LandmarkRender.EMPTY, frame(server, t0, listOf(landmark("l1", at(5)))).landmarks)
+    }
+
+    @Test
+    fun aMomentIsAskedForOnceAndAgainOnlyAfterNoAnswer() =
+        runBlocking {
+            val server = server()
+            val scope = CoroutineScope(Dispatchers.Default + Job())
+            val cache = FrameCache(scope, server, capacity = 2)
+            assertIs<Fetched.Ok<FrameLand>>(cache.get(FrameSpot(3)))
+            cache.get(FrameSpot(3))
+            assertEquals(listOf("history 3"), server.asked)
+            server.offline = true
+            assertEquals(Fetched.Failed, cache.get(FrameSpot(4)))
+            server.offline = false
+            assertIs<Fetched.Ok<FrameLand>>(cache.get(FrameSpot(4)))
+            assertEquals(listOf("history 3", "history 4", "history 4"), server.asked)
+            // The least used one goes
+            cache.get(FrameSpot(5))
+            cache.get(FrameSpot(4))
+            cache.get(FrameSpot(3))
+            assertEquals(listOf("history 5", "history 3"), server.asked.drop(3))
+            scope.cancel()
         }
 
     @Test
-    fun aFramesMarkersShowThePhotosAsOfItsTime() =
-        runBlocking {
-            val later = 1_000_000_000_000L
-            val photo = LandmarkPhotoDto("c1", "p2", later, "pic")
-            val landmark =
-                LandmarkDto(
-                    "l1",
-                    "L",
-                    "tower",
-                    proj.lon(100.0),
-                    proj.lat(100.0),
-                    "p3",
-                    0,
-                    approvedAtMs = 0,
-                    photos = listOf(photo),
-                )
-            val landmarks = LandmarkHistory(history, listOf(landmark))
-            assertEquals(Long.MIN_VALUE, landmarks.photosAt(later - 1))
-            assertEquals(later, landmarks.photosAt(later))
-            assertEquals(later, landmarks.photosAt(Long.MAX_VALUE))
-            val frames = HistoryFrames { 0 }
-
-            fun frameAt(atMs: Long) =
-                runBlocking {
-                    frames.make(FrameKey(history, 10, owners, landmarks, listOf("l1"), landmarks.photosAt(atMs)))!!
-                }
-            // Bob holds it after all ten claims; his photo shows only from its time on
-            assertEquals("p2", landmarks.holderAt(landmark, 10)?.owners?.key)
-            assertTrue("-photo" !in frameAt(later - 1).landmarks.json)
-            assertTrue("-photo" in frameAt(later).landmarks.json)
+    fun offlineHistoryKeepsWhatItShowsAndSaysSoOnce() =
+        runBlocking<Unit> {
+            val server = server()
+            val job = Job()
+            val scope = CoroutineScope(coroutineContext + job)
+            try {
+                val world = MutableStateFlow(server.world)
+                val clock = { at(60) }
+                var told = 0
+                val c = HistoryController(scope, clock, { world.value.historyIndex }, { true })
+                val view =
+                    HistoryView(
+                        scope,
+                        c,
+                        world,
+                        flowOf(listOf(landmark("l1", t0))),
+                        MutableStateFlow(owners),
+                        server,
+                        { 1L },
+                        { told++ },
+                        clock,
+                    )
+                assertNull(view.frame.value)
+                c.open()
+                withTimeout(10_000) { view.frame.first { it?.seq == 10L } }
+                server.offline = true
+                c.scrubTo(at(4))
+                withTimeout(10_000) { while (told == 0) delay(5) }
+                c.scrubTo(at(3))
+                delay(300)
+                assertEquals(10L, assertNotNull(view.frame.value).seq)
+                assertEquals(1, told)
+                // Back online the next move shows its land
+                server.offline = false
+                c.scrubTo(at(2))
+                withTimeout(10_000) { view.frame.first { it?.seq == 2L } }
+                // Closed: no frame left for the next time
+                c.close()
+                withTimeout(10_000) { view.frame.first { it == null } }
+            } finally {
+                job.cancel()
+            }
         }
 }

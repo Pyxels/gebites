@@ -460,7 +460,7 @@ data class TakerDto(
 
 /**
  * What claim [seq] did, for a client that replays nothing (`ClaimEffect` in core, which says what each number is).
- * [owners] are absent for a run run alone (its player's).
+ * [owners] are absent for a run run alone (its player's), [stolenFrom] when it is [takenFrom].
  */
 @Serializable
 data class EffectDto(
@@ -472,6 +472,8 @@ data class EffectDto(
     val sharedM2: Double = 0.0,
     val jointWith: Long? = null,
     val stolenM2: Double = 0.0,
+    val stolenFrom: Map<String, Double>? = null,
+    val newM2: Double = 0.0,
 )
 
 /**
@@ -492,7 +494,8 @@ data class RunNewsDto(
  * runs' claims included, marked [ClaimDto.retracted]), [effects] what each claim that counts did, [links] the link
  * events, [groups] the runs run together (root seq to member seqs) and [linkedAt] since when each member is linked.
  *
- * Numbers only the land tells: [rootSharedM2] by group root the land of its claim the others ran around too, and
+ * Numbers only the land tells: [rootSharedM2] by group root the land of its claim the others ran around too,
+ * [groupM2] by group root the land its runs claimed together, and
  * [overlapsM2] by id the land the two runs of each of my open [joinRequests] have in common (the requests are those of
  * `GET /api/v1/join-requests`). For my own claims: [askJoin] "Ran with someone?" where it has candidates, and [news] by
  * seq what those accepted in the last day changed. Carries an `ETag`.
@@ -505,6 +508,7 @@ data class ClaimFactsDto(
     val groups: Map<Long, List<Long>> = emptyMap(),
     val linkedAt: Map<Long, Long> = emptyMap(),
     val rootSharedM2: Map<Long, Double> = emptyMap(),
+    val groupM2: Map<Long, Double> = emptyMap(),
     val joinRequests: List<JoinRequestDto> = emptyList(),
     val overlapsM2: Map<String, Double> = emptyMap(),
     val askJoin: List<AskJoinDto> = emptyList(),
@@ -514,7 +518,8 @@ data class ClaimFactsDto(
 /**
  * `GET /api/v1/view/scores`: the standings at [atMs], those of the [current] season with every player and those of the
  * [past] ones (newest first; only who scored), and the [nextAging] step of my land, absent without one within about
- * 30 days. Carries an `ETag`, which changes every minute.
+ * 30 days; [agingSoon] are those within a week large enough for the map to tell
+ * of (`agingStepsSoon` in core), the soonest first. Carries an `ETag`, which changes every minute.
  */
 @Serializable
 data class ScoresDto(
@@ -522,6 +527,7 @@ data class ScoresDto(
     val current: StandingsDto,
     val past: List<StandingsDto> = emptyList(),
     val nextAging: AgingStepDto? = null,
+    val agingSoon: List<AgingStepDto> = emptyList(),
 )
 
 /**

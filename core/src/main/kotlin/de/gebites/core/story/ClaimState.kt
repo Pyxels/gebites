@@ -48,6 +48,15 @@ class ClaimState(
         return Areas.m2(Geo.intersection(GeoCodec.fromCoords(own.coordinates), Geo.unionAll(members)))
     }
 
+    override fun areaOfGroup(root: Long): Double? {
+        val runs =
+            (listOf(root) + groups[root].orEmpty())
+                .distinct()
+                .mapNotNull { claimsBySeq[it] }
+                .filter { counts(it) && !it.closing }
+        return runCatching { Areas.m2(Geo.unionAll(runs.map { GeoCodec.fromCoords(it.coordinates) })) }.getOrNull()
+    }
+
     override fun overlapOf(request: JoinRequestDto): Double {
         val a = claimsBySeq[request.fromClaimSeq] ?: return 0.0
         val b = claimsBySeq[request.toClaimSeq] ?: return 0.0

@@ -1,8 +1,8 @@
 package de.gebites.app.ui
 
 import androidx.compose.runtime.Immutable
-import de.gebites.app.run.ClaimState
 import de.gebites.app.sync.SyncData
+import de.gebites.app.world.ServerWorld
 import de.gebites.core.RecordedRun
 import de.gebites.core.RunDeletion
 import de.gebites.core.RunInfo
@@ -13,6 +13,7 @@ import de.gebites.core.api.JoinStatus
 import de.gebites.core.api.UploadResult
 import de.gebites.core.geo.Areas
 import de.gebites.core.geo.Geo
+import de.gebites.core.geo.GeoCodec
 import de.gebites.core.imports.Imports
 import de.gebites.core.landmark.LANDMARK_REACH_M
 import de.gebites.core.landmark.LandmarkPhotos
@@ -22,11 +23,11 @@ import de.gebites.core.loop.LoopTracker
 import de.gebites.core.loop.RunClosing
 import de.gebites.core.score.Season
 import de.gebites.core.score.StealBonus
+import de.gebites.core.story.ClaimFacts
 import de.gebites.core.story.ClosingFacts
 import de.gebites.core.story.disputedKeeper
 import de.gebites.core.story.disputesOf
 import de.gebites.core.story.groupOf
-import de.gebites.core.story.rootSharedM2
 import de.gebites.core.story.withClosingTaken
 import de.gebites.core.territory.ClaimEffect
 import de.gebites.core.version.AppVersion
@@ -138,7 +139,7 @@ data class MyRunsUi(
 
 /**
  * The rows of "My runs" from the saved [runs], their upload status in [data] and the synced [claims] (the land a
- * claim took as replayed, so it follows disputes and deletions of others), newest first. A run the server took counts
+ * claim took as synced, so it follows disputes and deletions of others), newest first. A run the server took counts
  * as deletable while [RunDeletion.isOpen] at [nowMs] (unknown acceptance, from an older server: the server decides).
  * Its partners are those of [runClaimFacts], named by [owners]. The runs of mine the server lists
  * ([SyncData.serverRuns]) that this phone does not have join them (see [serverRows]).
@@ -146,7 +147,7 @@ data class MyRunsUi(
 fun buildMyRuns(
     runs: List<RunInfo>,
     data: SyncData,
-    claims: ClaimState,
+    claims: ClaimFacts,
     nowMs: Long,
     deleting: Set<String> = emptySet(),
     owners: Owners = Owners.EMPTY,
@@ -165,7 +166,7 @@ fun serverRunRow(
     runId: String,
     runs: List<RunInfo>,
     data: SyncData,
-    claims: ClaimState,
+    claims: ClaimFacts,
     owners: Owners,
     nowMs: Long,
     deleting: Set<String> = emptySet(),
@@ -209,16 +210,16 @@ private fun listedRuns(data: SyncData): List<ListedRun> {
 /**
  * The rows of the runs of mine the server listed last ([SyncData.serverRuns]) that are not in [runs]: a run on the
  * phone wins, it has its points and status. Those with land only while the synced [claims] still count a claim of mine
- * of them (so a run deleted since the list came goes at once); their land is that of those claims as replayed (the
- * closing by hand counted in, as for my own rows), the list's numbers until the log has them. One listed without land
- * has 0, until the log has its closing by hand. When it started, its partners and where
+ * of them (so a run deleted since the list came goes at once); their land is that of those claims as synced (the
+ * closing by hand counted in, as for my own rows), the list's numbers until the phone has them. One listed without
+ * land has 0, until the phone has its closing by hand. When it started, its partners and where
  * it came from are the list's. Deletable while [RunDeletion.isOpen] at [nowMs] for when the server took it (the server
  * decides in the end); [only] keeps just that run.
  */
 private fun serverRows(
     runs: List<RunInfo>,
     data: SyncData,
-    claims: ClaimState,
+    claims: ClaimFacts,
     owners: Owners,
     nowMs: Long,
     deleting: Set<String>,
@@ -272,7 +273,7 @@ private fun takenFromOf(
 private fun localRows(
     runs: List<RunInfo>,
     data: SyncData,
-    claims: ClaimState,
+    claims: ClaimFacts,
     nowMs: Long,
     deleting: Set<String>,
     owners: Owners,
@@ -327,7 +328,7 @@ private fun localRows(
 fun <T : RunInfo> mapRuns(
     runs: List<T>,
     data: SyncData,
-    claims: ClaimState,
+    claims: ClaimFacts,
 ): List<T> = runs.filter { statusOf(it, data, claims) == RunStatus.Uploaded }
 
 /**
@@ -337,14 +338,14 @@ fun <T : RunInfo> mapRuns(
 fun <T : RunInfo> cameraRun(
     runs: List<T>,
     data: SyncData,
-    claims: ClaimState,
+    claims: ClaimFacts,
 ): T? = runs.lastOrNull { statusOf(it, data, claims) != RunStatus.Deleted }
 
 /** A run whose claim is retracted counts as deleted, also before its result says so (deleted on another phone). */
-private fun statusOf(
+internal fun statusOf(
     run: RunInfo,
     data: SyncData,
-    claims: ClaimState,
+    claims: ClaimFacts,
 ): RunStatus {
     val result = data.results[run.id]
     return when {
@@ -363,7 +364,7 @@ private fun statusOf(
  */
 private fun isGone(
     result: UploadResult,
-    claims: ClaimState,
+    claims: ClaimFacts,
     data: SyncData,
 ): Boolean {
     if (result.deleted) return true
@@ -389,7 +390,7 @@ private fun isGone(
 fun closingClaim(
     runId: String,
     data: SyncData,
-    claims: ClaimState,
+    claims: ClaimFacts,
     meId: String?,
 ): ClaimDto? {
     val answered = data.closes[runId]?.claim
@@ -403,7 +404,7 @@ fun closingClaim(
 private fun closingFactsOf(
     claim: ClaimDto,
     data: SyncData,
-    claims: ClaimState,
+    claims: ClaimFacts,
 ): ClosingFactsUi {
     val effect = claims.effects[claim.seq]
     if (effect != null) return ClosingFactsUi(claim.seq, effect.claimM2, effect.gainedM2, effect.takenFrom)
@@ -494,7 +495,7 @@ data class RunClaimFacts(
     val closing: ClosingFactsUi? = null,
     /**
      * The steal bonus the run paid (rule 32), its closing by hand included: points for the land it took. Null while
-     * the claim log does not have its claims (not shown then).
+     * its claims are not synced (not shown then).
      */
     val stealPoints: Double? = null,
 ) {
@@ -507,7 +508,7 @@ fun runClaimFacts(
     runId: String,
     data: SyncData,
     owners: Owners,
-    claims: ClaimState,
+    claims: ClaimFacts,
     nowMs: Long,
     preview: ClaimEffect?,
 ): RunClaimFacts {
@@ -535,7 +536,7 @@ fun runClaimFacts(
         when {
             !joint -> 0.0
             effect == null -> result?.sharedM2 ?: 0.0
-            seq != null && group?.first() == seq -> rootSharedM2(claims, group)
+            seq != null && group?.first() == seq -> claims.sharedOfRoot(seq)
             else -> effect.sharedM2
         }
     val disputes =
@@ -567,7 +568,7 @@ fun runClaimFacts(
                 !joint &&
                     effect != null &&
                     seasonOpen(claims, it, nowMs) &&
-                    joinCandidatesOf(claims, it, owners.meId, nowMs).isNotEmpty()
+                    joinCandidatesOf(claims, it, nowMs).isNotEmpty()
             },
         outgoingJoins = outgoing,
         closing = closing,
@@ -577,7 +578,7 @@ fun runClaimFacts(
 
 /** Whether claim [seq]'s season is not final at [nowMs] (a join or a dispute would change it then). */
 private fun seasonOpen(
-    claims: ClaimState,
+    claims: ClaimFacts,
     seq: Long,
     nowMs: Long,
 ): Boolean = claims.claimsBySeq[seq]?.let { Season.isOpenFor(it.acceptedAtMs, nowMs) } == true
@@ -590,7 +591,7 @@ fun sharedWithOf(
     runId: String,
     data: SyncData,
     owners: Owners,
-    claims: ClaimState,
+    claims: ClaimFacts,
 ): List<OwnerUi> {
     val result = data.results[runId] ?: return emptyList()
     if (isGone(result, claims, data)) return emptyList()
@@ -601,10 +602,10 @@ fun sharedWithOf(
     return partnersOf(result, claims, owners, group, joint, effect?.playerId ?: owners.meId)
 }
 
-/** The partners of a run in [group] (or, not replayed yet, from its [result]) other than [me], sorted by name. */
+/** The partners of a run in [group] (or, not synced yet, from its [result]) other than [me], sorted by name. */
 private fun partnersOf(
     result: UploadResult?,
-    claims: ClaimState,
+    claims: ClaimFacts,
     owners: Owners,
     group: List<Long>?,
     joint: Boolean,
@@ -624,7 +625,7 @@ private fun partnersOf(
  * [owners] name them.
  */
 internal fun disputesOf(
-    claims: ClaimState,
+    claims: ClaimFacts,
     owners: Owners,
     group: List<Long>,
     seq: Long,
@@ -637,7 +638,7 @@ internal fun disputesOf(
 
 /** Who holds the land in common since a dispute left solo claim [seq] alone ([disputedKeeper]), as [owners] name them. */
 internal fun disputedKeeper(
-    claims: ClaimState,
+    claims: ClaimFacts,
     owners: Owners,
     seq: Long,
 ): OwnerUi? = disputedKeeper(claims, seq)?.let(owners::resolve)
@@ -669,7 +670,7 @@ data class RunDetailUi(
     /** Moving time per kilometre; null below 100 m. */
     val paceMsPerKm: Long?,
     val loops: Int,
-    /** The land claimed: the server's (replayed) numbers once it took the run, the preview's while pending, else null. */
+    /** The land claimed: the server's numbers once it took the run, the preview's while pending, else null. */
     val claimM2: Double?,
     val source: RunSource,
     val status: RunStatus,
@@ -793,7 +794,7 @@ private fun acceptedAtOf(
 fun closingInputs(
     run: RecordedRun,
     data: SyncData,
-    claims: ClaimState,
+    claims: ClaimFacts,
     meId: String?,
     cache: RunClaimCache,
     nowMs: Long,
@@ -831,7 +832,7 @@ class RunCloseState(
 fun runCloseState(
     run: RunInfo,
     data: SyncData,
-    claims: ClaimState,
+    claims: ClaimFacts,
     facts: RunClaimFacts,
     nowMs: Long,
     closing: RunClosing?,
@@ -867,17 +868,17 @@ fun runCloseState(
 }
 
 /**
- * The land to show for [run]: the claim's own land once the server took it (its loop with what it moved by rule 33),
- * as [synced] makes it, with that of
- * its closing claim when closed by hand ([closingClaim] of [meId]; nothing once it is retracted, or for a deleted or
- * refused run); while pending this phone's [local] claim geometry (a preview). Both
- * are only called when needed, so a caller can cache them.
+ * The land to show for [run] by what this phone holds: the claim the server took it with, with that of its closing
+ * claim when this phone closed it by hand ([closingClaim] of [meId]; nothing once it is retracted, or for a deleted or
+ * refused run), each as [synced] makes it; while pending this phone's [local] claim geometry (a preview). Both are
+ * only called when needed, so a caller can cache them. What the claim moved besides its loop (rule 33) and a loop
+ * closed elsewhere only the server knows: see [RunsController].
  */
 fun runLand(
     run: RunInfo,
     data: SyncData,
-    claims: ClaimState,
-    synced: (ClaimDto) -> MultiPolygon = { claims.history.claimLand(it) },
+    claims: ClaimFacts,
+    synced: (ClaimDto) -> MultiPolygon = { GeoCodec.fromCoords(it.coordinates) },
     meId: String? = null,
     local: () -> MultiPolygon,
 ): MultiPolygon =
@@ -888,7 +889,14 @@ fun runLand(
 
         RunStatus.Uploaded -> {
             val own = data.results[run.id]?.claim?.let(synced)
-            val closing = closingClaim(run.id, data, claims, meId)?.let(synced)
+            // The claims synced come without their land: the server's answer to the closing has it
+            val closing =
+                closingClaim(run.id, data, claims, meId)?.let { c ->
+                    data.closes[run.id]
+                        ?.claim
+                        ?.takeIf { it.seq == c.seq }
+                        ?.let(synced)
+                }
             when {
                 closing == null -> own ?: Geo.EMPTY
                 own == null -> closing
@@ -914,7 +922,7 @@ fun runLand(
 fun buildRunDetail(
     run: RunInfo,
     data: SyncData,
-    claims: ClaimState,
+    claims: ServerWorld,
     owners: Owners,
     nowMs: Long,
     deleting: Boolean,
@@ -971,13 +979,13 @@ fun buildRunDetail(
 fun heldNowM2(
     run: RunInfo,
     data: SyncData,
-    claims: ClaimState,
+    claims: ServerWorld,
     owners: Owners,
     land: MultiPolygon,
 ): Double? {
     val me = owners.meId
     val uploaded = statusOf(run, data, claims) == RunStatus.Uploaded
-    return if (uploaded && me != null && !land.isEmpty) heldM2(land, claims, me) else null
+    return if (uploaded && me != null && !land.isEmpty) claims.lands.heldM2(land, me) else null
 }
 
 /**
@@ -989,24 +997,12 @@ fun landmarksHeldByRun(
     run: RunInfo,
     land: MultiPolygon,
     data: SyncData,
-    claims: ClaimState,
+    claims: ServerWorld,
     owners: Owners,
 ): Set<String> {
     val me = owners.meId ?: return emptySet()
     if (statusOf(run, data, claims) != RunStatus.Uploaded) return emptySet()
     return LandmarkPhotos
-        .heldThrough(land, me, claims.territory.byOwner, claims.landmarkHolders, data.landmarks)
+        .heldThrough(land, me, claims.lands.byOwner, claims.landmarkHolders, data.landmarks)
         .toSet()
-}
-
-/** The part of [land] held now by owner sets with [me] (they never overlap, so their parts add up). */
-private fun heldM2(
-    land: MultiPolygon,
-    claims: ClaimState,
-    me: String,
-): Double {
-    val envelope = land.envelopeInternal
-    return claims.territory.byOwner.entries
-        .filter { (owners, held) -> me in owners.ids && held.envelopeInternal.intersects(envelope) }
-        .sumOf { (_, held) -> Areas.m2(Geo.intersection(land, held)) }
 }

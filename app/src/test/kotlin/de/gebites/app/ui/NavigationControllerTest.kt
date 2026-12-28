@@ -3,10 +3,9 @@ package de.gebites.app.ui
 import de.gebites.app.account.Identity
 import de.gebites.app.run.claimOf
 import de.gebites.app.whatsnew.WhatsNewTarget
+import de.gebites.app.world.servedWorld
 import de.gebites.core.score.Season
-import de.gebites.core.territory.CheckpointPolicy
-import de.gebites.core.territory.World
-import de.gebites.core.territory.WorldHistory
+import de.gebites.core.story.HistoryIndex
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
@@ -61,10 +60,8 @@ class NavigationControllerTest {
         }
     }
 
-    private fun historyOf(vararg times: Long): WorldHistory =
-        World
-            .replay(times.mapIndexed { i, t -> claimOf(i + 1L, acceptedAtMs = t) }, checkpoints = CheckpointPolicy())
-            .history()
+    private fun historyOf(vararg times: Long): HistoryIndex =
+        servedWorld(times.mapIndexed { i, t -> claimOf(i + 1L, acceptedAtMs = t) }).historyIndex
 
     private fun runDetailOf(id: String): RunDetailUi =
         RunDetailUi(
@@ -124,7 +121,7 @@ class NavigationControllerTest {
         ).screen
 
     private fun withNav(
-        history: () -> WorldHistory = { WorldHistory.EMPTY },
+        history: () -> HistoryIndex = { HistoryIndex.EMPTY },
         block: (NavigationController, HistoryController, Calls) -> Unit,
     ) = runBlocking {
         val scope = CoroutineScope(coroutineContext + Job())
@@ -586,7 +583,7 @@ class NavigationControllerTest {
     fun aProposalsNotificationIsIgnoredBeforeJoining() =
         runBlocking {
             val scope = CoroutineScope(coroutineContext + Job())
-            val history = HistoryController(scope, { 0L }, { WorldHistory.EMPTY }, { true })
+            val history = HistoryController(scope, { 0L }, { HistoryIndex.EMPTY }, { true })
             val calls = Calls()
             val nav = NavigationController(history, { false }, calls, joined = { false })
             nav.openLandmarksFromNotice()
@@ -619,7 +616,7 @@ class NavigationControllerTest {
     fun aSkippedGarminRunsNotificationIsIgnoredBeforeJoining() =
         runBlocking {
             val scope = CoroutineScope(coroutineContext + Job())
-            val history = HistoryController(scope, { 0L }, { WorldHistory.EMPTY }, { true })
+            val history = HistoryController(scope, { 0L }, { HistoryIndex.EMPTY }, { true })
             val calls = Calls()
             val nav = NavigationController(history, { false }, calls, joined = { false })
             nav.openImportFromNotice()

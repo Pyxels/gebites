@@ -6,7 +6,7 @@ import de.gebites.app.run.squareLoop
 import de.gebites.app.ui.map.HomeCameraAction.Frame
 import de.gebites.app.ui.map.HomeCameraAction.Leave
 import de.gebites.app.ui.map.HomeCameraAction.Restore
-import de.gebites.core.territory.World
+import de.gebites.app.world.servedWorld
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -82,12 +82,12 @@ class HomeCameraTest {
                 claimOf(2, squareLoop(52.5, 13.4)),
                 claimOf(3, squareLoop(52.5009, 13.4), playerId = "p2"),
             )
-        val territory = World.replay(claims).territory
-        val near = landFocus(territory, 13.41 to 52.49)!!
+        val lands = servedWorld(claims).lands.lands
+        val near = landFocus(lands, 13.41 to 52.49)!!
         assertTrue(near.y > 52.0)
-        val largest = landFocus(territory)!!
+        val largest = landFocus(lands)!!
         // Two 4 ha pieces: either is the largest, never the 2 ha one
         assertTrue(largest.y < 50.2 || largest.y > 52.5009)
-        assertNull(landFocus(World.replay(emptyList()).territory))
+        assertNull(landFocus(emptyList()))
     }
 }

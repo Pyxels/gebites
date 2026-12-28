@@ -7,15 +7,12 @@ import de.gebites.core.PlayerPalette
 import de.gebites.core.geo.Geo
 import de.gebites.core.geo.GeoCodec
 import de.gebites.core.score.Aging
-import de.gebites.core.score.MS_PER_MINUTE
 import de.gebites.core.territory.AgedLand
-import de.gebites.core.territory.LandPiece
 import de.gebites.core.territory.OwnerSet
 import org.locationtech.jts.geom.Coordinate
 import org.maplibre.geojson.LineString
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -109,21 +106,6 @@ class AgingFadeTest {
         assertEquals(line, trimmed(line, 0.0))
         assertNull(trimmed(line, 1.0))
         assertEquals(0.25, assertNotNull(trimmed(line, 0.75)).length, 1e-9)
-    }
-
-    @Test
-    fun onlyAStepSinceTheMarkIsWorkedOut() {
-        val step = Aging.STEP_MINUTES * MS_PER_MINUTE
-        val land = aged().land
-        val pieces = listOf(LandPiece(1, OwnerSet.solo("ann"), 0, land, 100.0))
-        // Within the first step, and after: nothing, then the step down
-        assertFalse(agingChanged(pieces, step / 3, step / 2))
-        assertTrue(agingChanged(pieces, step / 2, step + 1))
-        assertFalse(agingChanged(pieces, step + 1, step + 2))
-        // A piece newer than the mark (a strip's host, say) counts too
-        val newer = LandPiece(2, OwnerSet.solo("bob"), step, land, 100.0)
-        assertTrue(agingChanged(listOf(newer), step / 2, 2 * step + 1))
-        assertFalse(agingChanged(emptyList(), 0, 10 * step))
     }
 
     @Test

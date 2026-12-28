@@ -108,7 +108,7 @@ fun JoinCandidatesDialog(
     ) {
         val candidates = sheet.candidates
         // The rule only with someone to ask; else the empty line alone
-        if (!candidates.isNullOrEmpty()) {
+        if (candidates.isNotEmpty()) {
             Text(
                 stringResource(R.string.join_sheet_text),
                 style = boardText(16.sp, FontWeight.W600),
@@ -116,14 +116,6 @@ fun JoinCandidatesDialog(
             )
         }
         when {
-            candidates == null -> {
-                Text(
-                    stringResource(R.string.join_sheet_looking),
-                    style = boardText(16.sp, FontWeight.W600),
-                    color = colors.ink,
-                )
-            }
-
             candidates.isEmpty() -> {
                 Text(
                     stringResource(R.string.join_sheet_empty),

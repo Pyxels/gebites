@@ -563,7 +563,7 @@ with its own leaderboard.
   offline too. An older month opened for the first time needs a connection:
   its name and a spinner show until it is there (the X or Back leaves), and
   without one: "The recap could not be loaded. Try again when online."
-  What of my land ages next is the phone's own.
+  What of my land ages next is as of the last sync.
 - The recap's story: when a recap opens by itself or from its notification,
   it is told one screen at a time before the overview above; from the
   leaderboard it opens at the overview, where a play button beside the X
@@ -775,9 +775,8 @@ The rules are the same; what differs:
   before). A web app on the iPhone cannot follow the location once the screen
   is off, so it records nothing itself. The server reads the file with the
   same code as the phone, so an import counts the same from either.
-- The server works out what the phone replays (land, badges, landmark holders,
-  standings) and hands out the result. The web app shows it and keeps nothing
-  but its token, so it needs a connection and has no offline map.
+- The web app shows the same answers of the server as the phone, but keeps
+  nothing but its token, so it needs a connection and has no offline map.
 - A web app added to the home screen keeps its own storage apart from Safari,
   so joining happens there: opened in Safari on an iPhone or iPad, the page
   first says how to add it ("Share, Add to Home Screen"). Other browsers join
@@ -1174,27 +1173,32 @@ is the oldest one the server serves (rule 17).
 - Landmark photos: the server keeps each picture in the database (so it is
   backed up with it), apart from the log, and hands out with the sync only
   what decides where it shows (landmark, adder, the moment it was added, its
-  id); the phone places it with the replayed holdings, so photos change
-  neither the log nor the snapshot. The picture itself is fetched when a
+  id); the phone places it with the holdings the server tells, so photos
+  change nothing in the log. The picture itself is fetched when a
   card shows it and kept (the phone the last 60 on disk, the web app the
   last dozen), as a picture never changes under its id; without an answer
   the card shows without it.
 - Shared logic: loop detection, territory and scoring live in one Kotlin module
   used by both app and server, so offline preview and server truth cannot
   drift apart.
-- The phone's copy of the log: the phone keeps the claims, link events and
-  landmarks the server hands out and replays them with the shared module into
-  the same map and scores the server has. The log only grows, so the phone
-  also keeps the replayed state in a snapshot file: a start takes it and
-  applies only the claims that came after it. The snapshot is taken only when
-  it was made from exactly the claims, link events and landmarks the phone
-  holds, by a version that replays the same way: it outlives app updates
-  unless one changes how claims replay (the shared module carries a replay
-  version for that, and a test fails when the replay of fixed logs changes
-  without it). Anything else (such an update, a damaged file) replays the
-  whole log as before and saves a new snapshot; so does a dispute, a join, a
-  deleted run or a new landmark, which change the past. The snapshot only
-  saves time: with or without it the phone shows the same.
+- Who works out what: the server keeps the log (claims, link events,
+  landmarks), replays it and answers with the result: the land as the map
+  draws it, the standings, land stories, player views and any moment of
+  history. The phone records and imports runs, finds their loops and
+  previews them, queues them until they are uploaded, and shows what the
+  server says. It never replays the log, so an old phone is as quick with a
+  long season as with a short one.
+- What the phone keeps: each sync asks for the land, the standings, my land
+  lost and the facts of every claim (who, when, how much, from whom, run
+  together with whom; no shapes), and only gets what changed since. They are
+  kept in files, so the map, the standings, the player lists and "My runs"
+  open at once and offline, as of the last sync. Whatever needs shapes of the
+  past is asked for when opened and needs a connection: a land story, the
+  land of a selected run, history and the season's graph. Offline a message
+  says so and the map stays. While a run waits to be uploaded its land is a
+  preview; what it took is known once the server has it.
+- Notifications on the phone come from the facts: it remembers the last claim
+  and link event it told about and tells what came after them, each once.
 - Hosting: the flake exports the server package and a NixOS module (systemd
   service, state directory, port). Reverse proxy and TLS are the host's job.
 - Access: APK from GitHub releases, or the web app at the server's address

@@ -15,11 +15,7 @@ import de.gebites.core.geo.Geo
 import de.gebites.core.geo.GeoCodec
 import de.gebites.core.geo.MultiPolygonCoords
 import de.gebites.core.score.Aging
-import de.gebites.core.score.MS_PER_MINUTE
 import de.gebites.core.territory.AgedLand
-import de.gebites.core.territory.LandPiece
-import de.gebites.core.territory.agedLandOf
-import de.gebites.core.territory.agedSinceOf
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.locationtech.jts.geom.Envelope
@@ -116,27 +112,10 @@ fun agingStep(
         else -> AgingStep.None
     }
 
-/**
- * Whether any of [pieces] is in another aging step (rule 30) at [atMs] than at the mark [sinceMs], read as
- * [agedLandOf] reads it ([agedSinceOf]). When none is, no land can fade, not even a strip aging with the piece it draws
- * with: a cheap look over the pieces before [agedLandOf].
- */
-fun agingChanged(
-    pieces: Collection<LandPiece>,
-    sinceMs: Long,
-    atMs: Long,
-): Boolean {
-    val since = agedSinceOf(sinceMs, atMs)
-    if (atMs <= since) return false
-    val sinceMinute = Math.floorDiv(since, MS_PER_MINUTE)
-    val atMinute = Math.floorDiv(atMs, MS_PER_MINUTE)
-    return pieces.any { Aging.step(sinceMinute - it.fromMinute) != Aging.step(atMinute - it.fromMinute) }
-}
-
 /** How much of the view's size [agingBounds] adds on each side: land just out of view as the map moves a little. */
 private const val VIEW_PADDING = 0.25
 
-/** The view [west]..[north] with [VIEW_PADDING] around it, as the bounds of [agedLandOf]. */
+/** The view [west]..[north] with [VIEW_PADDING] around it, as the bounds asked for. */
 fun agingBounds(
     west: Double,
     south: Double,
@@ -249,9 +228,9 @@ const val AGING_PART = "aging"
 
 /**
  * Fades the land of [render] whose aging step changed between the mark [agingSeen] (ms; null: never shown, which only
- * sets it) and [TerritoryRender.agedAtMs], while [stampable] (as [StampEffect]): all of it in view at once, into the
+ * sets it) and the time its land is aged as of, while [stampable] (as [StampEffect]): all of it in view at once, into the
  * `aged` source. The map holds the land of [render] back ([gate]) until the first frame is drawn, so the old look shows
- * before the new one. The mark moves on at once ([onAgingMark]) to [TerritoryRender.agedAtMs], land out of view
+ * before the new one. The mark moves on at once ([onAgingMark]) to that time, land out of view
  * counting as shown; only the land in and near the view is worked out. Land claimed after the mark stamps in instead.
  * A new render cuts a running fade short.
  */
@@ -279,24 +258,21 @@ fun AgingEffect(
             if (!stampable || !render.fromClaims) return@LaunchedEffect
             // No saved mark (a new phone, a join) wins over this map's: it was reset
             val seen = currentAgingSeen?.let { marked ?: it }
-            val step = agingStep(seen, render.agedAtMs)
+            val step = agingStep(seen, render.lands.atMs)
             if (step is AgingStep.Mark) {
                 marked = step.atMs
                 currentOnAgingMark(step.atMs)
             }
             if (step !is AgingStep.Fade) return@LaunchedEffect
-            // Reduced motion: the land just shows as it is. Nothing stepped since the mark: nothing to work out
-            val canFade =
-                ValueAnimator.areAnimatorsEnabled() &&
-                    agingChanged(render.territory.pieces, step.sinceMs, step.atMs)
+            // Reduced motion: the land just shows as it is
             val aged =
-                if (canFade) {
+                if (ValueAnimator.areAnimatorsEnabled()) {
                     // Only the land in and near the view; the rest counts as shown all the same
                     val near = m.projection.visibleRegion.latLngBounds
                     val bounds =
                         agingBounds(near.longitudeWest, near.latitudeSouth, near.longitudeEast, near.latitudeNorth)
                     withContext(Dispatchers.Default) {
-                        agedLandOf(render.territory, step.sinceMs, step.atMs, bounds)
+                        render.motion.aged(step.sinceMs, step.atMs, bounds)
                     }
                 } else {
                     emptyList()

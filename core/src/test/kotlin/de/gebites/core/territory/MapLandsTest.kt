@@ -85,4 +85,21 @@ class MapLandsTest {
         val only = mapLandsOf(t, start + 2 * MS_PER_MINUTE).single()
         assertSame(t.byOwner.getValue(OwnerSet.solo("a")), only.land)
     }
+
+    @Test
+    fun theTerritoryOfTheDrawnLandPreviewsAClaimAsTheReplayedOneDoes() {
+        val t = Territory()
+        t.apply(1, "a", land(200.0), atMs = start)
+        t.apply(2, "b", land(100.0, 50.0), atMs = start + step)
+        t.apply(3, "a", land(100.0, 300.0), atMs = start + step)
+        val drawn = Territory.ofLands(mapLandsOf(t, start + step + MS_PER_MINUTE))
+        for (id in listOf("a", "b")) assertEquals(t.areaM2(id), drawn.areaM2(id), 1.0)
+        // Over land of both: what it gains and takes from whom
+        val preview = t.snapshot().apply(4, "c", land(150.0), atMs = start + 2 * step)
+        val told = drawn.snapshot().apply(4, "c", land(150.0), atMs = start + 2 * step)
+        assertEquals(preview.claimM2, told.claimM2, 1.0)
+        assertEquals(preview.gainedM2, told.gainedM2, 1.0)
+        assertEquals(preview.takenFrom.keys, told.takenFrom.keys)
+        for ((id, m2) in preview.takenFrom) assertEquals(m2, told.takenFrom.getValue(id), 1.0)
+    }
 }

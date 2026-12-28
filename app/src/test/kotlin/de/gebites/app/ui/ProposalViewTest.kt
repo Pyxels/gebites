@@ -1,7 +1,6 @@
 package de.gebites.app.ui
 
 import de.gebites.app.account.Identity
-import de.gebites.app.run.ClaimState
 import de.gebites.app.run.claimOf
 import de.gebites.app.sync.ProposeOutcome
 import de.gebites.app.sync.SyncData
@@ -9,13 +8,13 @@ import de.gebites.app.sync.VoteOutcome
 import de.gebites.app.ui.map.landmarkImage
 import de.gebites.app.ui.map.markerOf
 import de.gebites.app.ui.map.pendingMarkerOf
+import de.gebites.app.world.TestServer
+import de.gebites.app.world.replayed
 import de.gebites.core.api.LandmarkDto
 import de.gebites.core.api.LandmarkVoteDto
 import de.gebites.core.api.PlayerDto
 import de.gebites.core.geo.LocalProjection
 import de.gebites.core.landmark.Landmarks
-import de.gebites.core.territory.CheckpointPolicy
-import de.gebites.core.territory.World
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -175,18 +174,8 @@ class ProposalViewTest {
         block: suspend Harness.() -> Unit,
     ) = runBlocking {
         val scope = CoroutineScope(coroutineContext + Job())
-        val world = World.replay(listOf(claimOf(1)), checkpoints = CheckpointPolicy())
-        val claims =
-            MutableStateFlow(
-                ClaimState(
-                    emptyList(),
-                    world.territory.snapshot(),
-                    emptyMap(),
-                    emptyList(),
-                    0,
-                    history = world.history(),
-                ),
-            )
+        val server = TestServer(replayed(listOf(claimOf(1))))
+        val claims = MutableStateFlow(server.world)
         val syncData = MutableStateFlow(SyncData(landmarks = landmarks))
         val identity = MutableStateFlow<Identity?>(me)
         val owners = MutableStateFlow(viewOwners)
@@ -200,6 +189,7 @@ class ProposalViewTest {
                 flowOf(emptyList()),
                 MutableStateFlow(null),
                 MutableStateFlow(false),
+                server,
             ) { true }
         val player = PlayerViewController(claims, owners, { true }, { true }, land)
         val landmark = LandmarkViewController(onMap, { true }, land, player)

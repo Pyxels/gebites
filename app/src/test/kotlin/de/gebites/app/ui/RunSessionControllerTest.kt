@@ -1,14 +1,13 @@
 package de.gebites.app.ui
 
 import de.gebites.app.account.Identity
-import de.gebites.app.run.ClaimState
 import de.gebites.app.run.RecordingState
 import de.gebites.app.run.RunRecorder
 import de.gebites.app.run.RunStore
 import de.gebites.app.run.STALE_RUN_MS
 import de.gebites.app.sync.SyncData
+import de.gebites.app.world.ServerWorld
 import de.gebites.core.TrackPoint
-import de.gebites.core.territory.World
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
@@ -88,7 +87,7 @@ class RunSessionControllerTest {
             RunSessionController(
                 scope,
                 recorder,
-                MutableStateFlow(ClaimState(emptyList(), World().territory.snapshot(), emptyMap(), emptyList(), 0)),
+                MutableStateFlow(ServerWorld.UNKNOWN),
                 MutableStateFlow(SyncData()),
                 MutableStateFlow(Owners(emptyList(), null)),
                 MutableStateFlow<Identity?>(null),

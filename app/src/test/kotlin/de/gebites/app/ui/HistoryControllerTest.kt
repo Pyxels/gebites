@@ -1,9 +1,8 @@
 package de.gebites.app.ui
 
 import de.gebites.app.run.claimOf
-import de.gebites.core.territory.CheckpointPolicy
-import de.gebites.core.territory.World
-import de.gebites.core.territory.WorldHistory
+import de.gebites.app.world.servedWorld
+import de.gebites.core.story.HistoryIndex
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
@@ -21,15 +20,11 @@ class HistoryControllerTest {
     private val minute = 60_000L
     private val t0 = ms("2026-12-02T10:00:00Z")
 
-    private fun historyOf(vararg times: Long): WorldHistory =
-        World
-            .replay(
-                times.mapIndexed { i, t -> claimOf(i + 1L, acceptedAtMs = t) },
-                checkpoints = CheckpointPolicy(),
-            ).history()
+    private fun historyOf(vararg times: Long): HistoryIndex =
+        servedWorld(times.mapIndexed { i, t -> claimOf(i + 1L, acceptedAtMs = t) }).historyIndex
 
     private fun CoroutineScope.controller(
-        history: () -> WorldHistory,
+        history: () -> HistoryIndex,
         now: Long,
         canPlay: () -> Boolean = { true },
         frameMs: Long = 1,
@@ -90,7 +85,7 @@ class HistoryControllerTest {
             c.showClaim(1)
             assertFalse(c.playing.value)
             assertEquals(t0, c.at.value)
-            assertEquals(0, c.reached.value?.index)
+            assertEquals(1L, c.reached.value?.seq)
             val first = c.reached.value?.id
             c.showClaim(1)
             // Picked again: outlined again
@@ -101,7 +96,7 @@ class HistoryControllerTest {
             assertEquals(false, c.reached.value?.picked)
             c.showClaim(3)
             assertEquals(t0 + 5 * minute, c.at.value)
-            assertEquals(2, c.reached.value?.index)
+            assertEquals(3L, c.reached.value?.seq)
             // A claim the history does not have leaves it where it is
             c.showClaim(99)
             assertEquals(t0 + 5 * minute, c.at.value)
@@ -115,7 +110,7 @@ class HistoryControllerTest {
             c.open()
             c.logChanged(h)
             assertTrue(c.open.value)
-            h = WorldHistory.EMPTY
+            h = HistoryIndex.EMPTY
             c.logChanged(h)
             assertFalse(c.open.value)
             // Nothing to open
@@ -180,19 +175,19 @@ class HistoryControllerTest {
             assertEquals(null, c.reached.value)
             // Back past all three: the first one taken back
             c.scrubTo(t0 - minute)
-            assertEquals(0, c.reached.value?.index)
+            assertEquals(1L, c.reached.value?.seq)
             // On past the first two in one go: only the second
             c.scrubTo(t0 + 15 * minute)
-            assertEquals(1, c.reached.value?.index)
+            assertEquals(2L, c.reached.value?.seq)
             // Between claims nothing new is reached
             val before = c.reached.value
             c.scrubTo(t0 + 16 * minute)
             assertTrue(before === c.reached.value)
             // A step on lands on the third claim, a step back on the second
             c.nextChange()
-            assertEquals(2, c.reached.value?.index)
+            assertEquals(3L, c.reached.value?.seq)
             c.previousChange()
-            assertEquals(1, c.reached.value?.index)
+            assertEquals(2L, c.reached.value?.seq)
             c.close()
             assertEquals(null, c.reached.value)
         }

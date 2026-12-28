@@ -2,7 +2,7 @@ package de.gebites.app.ui.map
 
 import androidx.compose.runtime.saveable.Saver
 import de.gebites.core.geo.Areas
-import de.gebites.core.territory.Territory
+import de.gebites.core.territory.MapLand
 import org.locationtech.jts.algorithm.InteriorPointArea
 import org.locationtech.jts.geom.Coordinate
 import org.locationtech.jts.geom.Polygon
@@ -75,15 +75,15 @@ fun framedAfter(
 
 /**
  * Where to look when all land does not fit at a sensible zoom: the piece of land whose centre is nearest to [near] (lon, lat), else
- * the largest piece; an interior point of it, null without land.
+ * the largest piece; an interior point of it, null without [lands].
  */
 fun landFocus(
-    territory: Territory,
+    lands: List<MapLand>,
     near: Pair<Double, Double>? = null,
 ): Coordinate? {
     val pieces =
-        territory.byOwner.values.flatMap { land ->
-            (0 until land.numGeometries).map { land.getGeometryN(it) as Polygon }
+        lands.flatMap { piece ->
+            (0 until piece.land.numGeometries).map { piece.land.getGeometryN(it) as Polygon }
         }
     if (pieces.isEmpty()) return null
     val piece =

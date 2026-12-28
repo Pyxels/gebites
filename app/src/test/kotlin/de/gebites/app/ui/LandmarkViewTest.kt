@@ -1,8 +1,9 @@
 package de.gebites.app.ui
 
-import de.gebites.app.run.ClaimState
 import de.gebites.app.run.claimOf
 import de.gebites.app.run.squareLoop
+import de.gebites.app.world.TestServer
+import de.gebites.app.world.replayed
 import de.gebites.core.PlayerPalette
 import de.gebites.core.RecordedRun
 import de.gebites.core.api.ClaimDto
@@ -11,12 +12,9 @@ import de.gebites.core.api.LandmarkPhotoDto
 import de.gebites.core.api.LandmarkState
 import de.gebites.core.api.PlayerDto
 import de.gebites.core.geo.LocalProjection
-import de.gebites.core.landmark.Landmarks
 import de.gebites.core.score.MS_PER_MINUTE
-import de.gebites.core.territory.CheckpointPolicy
 import de.gebites.core.territory.LandmarkHolder
 import de.gebites.core.territory.OwnerSet
-import de.gebites.core.territory.World
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -63,24 +61,11 @@ private fun landmark(
 /** A landmark as shown, nobody holding it. */
 internal fun landmarkUi(id: String) = LandmarkUi(id, "Landmark $id", "tower", 8.6, 50.1, owners.resolve("p3"))
 
-/** The claim log of [claims] with [landmarks] scored, as the claim log publishes it. */
+/** The server with the log of [claims] and [landmarks]. */
 private fun stateOf(
     claims: List<ClaimDto>,
     landmarks: List<LandmarkDto>,
-): ClaimState {
-    val w = World.replay(claims, checkpoints = CheckpointPolicy(), landmarks = Landmarks.scored(landmarks))
-    return ClaimState(
-        claims,
-        w.territory.snapshot(),
-        w.effects,
-        w.timeline,
-        1,
-        groups = w.groups,
-        history = w.history(),
-        landmarkHolders = w.landmarkHolders(),
-        landmarkIds = landmarks.filter { it.approvedAtMs != null }.map { it.id }.toSet(),
-    )
-}
+) = TestServer(replayed(claims, landmarks = landmarks), landmarks = landmarks)
 
 class LandmarkViewTest {
     @Test
@@ -188,20 +173,20 @@ class LandmarkViewTest {
     }
 
     @Test
-    fun theLiveHoldersComeFromTheClaimLog() {
+    fun theLiveHoldersComeFromTheServer() {
         val claims = listOf(claimOf(1, acceptedAtMs = 1_000), claimOf(2, playerId = "p2", acceptedAtMs = 9_000))
         val landmarks = listOf(landmark("l1", 5_000), landmark("far", 5_000, xM = 2_000.0))
-        val state = stateOf(claims, landmarks)
+        val state = stateOf(claims, landmarks).world
         val shown = liveLandmarks(state, landmarks, owners).associateBy { it.id }
         // Bob took the square after the approval: his since his claim
         assertEquals("p2", shown.getValue("l1").holder?.key)
         assertEquals(9_000L, shown.getValue("l1").sinceMs)
         assertNull(shown.getValue("far").holder)
-        // One approved in a later sync waits for the replay that knows it, instead of showing grey
+        // One approved in a later sync waits for the sync that knows it, instead of showing grey
         val newer = landmarks + landmark("new", 10_000, xM = 150.0)
         assertEquals(listOf("far", "l1"), liveLandmarks(state, newer, owners).map { it.id })
-        val replayed = liveLandmarks(stateOf(claims, newer), newer, owners).associateBy { it.id }
-        assertEquals("p2", replayed.getValue("new").holder?.key)
+        val synced = liveLandmarks(stateOf(claims, newer).world, newer, owners).associateBy { it.id }
+        assertEquals("p2", synced.getValue("new").holder?.key)
     }
 
     private class Controllers(
@@ -214,7 +199,8 @@ class LandmarkViewTest {
 
     private fun controllers(block: suspend Controllers.() -> Unit) =
         runBlocking {
-            val claims = MutableStateFlow(stateOf(listOf(claimOf(1, squareLoop())), emptyList()))
+            val server = stateOf(listOf(claimOf(1, squareLoop())), emptyList())
+            val claims = MutableStateFlow(server.world)
             val ownersFlow = MutableStateFlow(owners)
             val landmarks = MutableStateFlow(listOf(landmarkUi("l1"), landmarkUi("l2")))
             lateinit var c: Controllers
@@ -226,6 +212,7 @@ class LandmarkViewTest {
                     flowOf(emptyList()),
                     MutableStateFlow(null),
                     MutableStateFlow(false),
+                    server,
                 ) { c.onMap }
             val player = PlayerViewController(claims, ownersFlow, { c.onMap }, { c.onMap }, land)
             val landmark = LandmarkViewController(landmarks, { c.onMap }, land, player)
@@ -298,14 +285,24 @@ class LandmarkViewTest {
                     claimOf(2, playerId = "p2", acceptedAtMs = t0 + 30 * minute),
                 )
             val landmarks = listOf(landmark("early", t0 + 10 * minute), landmark("late", t0 + 50 * minute, xM = 150.0))
-            val state = MutableStateFlow(stateOf(claims, landmarks))
+            val server = stateOf(claims, landmarks)
+            val state = MutableStateFlow(server.world)
             val job = Job()
             val scope = CoroutineScope(coroutineContext + job)
             try {
                 val clock = { t0 + 60 * minute }
-                val c = HistoryController(scope, clock, { state.value.history }, { true })
+                val c = HistoryController(scope, clock, { state.value.historyIndex }, { true })
                 val view =
-                    HistoryView(scope, c, state, flowOf(landmarks), MutableStateFlow(owners), { 1L }, clock)
+                    HistoryView(
+                        scope,
+                        c,
+                        state,
+                        flowOf(landmarks),
+                        MutableStateFlow(owners),
+                        server,
+                        { 1L },
+                        clock = clock,
+                    )
                 c.open()
 
                 /** Shows [ms] and waits for its landmarks to [match] (the frame of a new time comes a little later). */

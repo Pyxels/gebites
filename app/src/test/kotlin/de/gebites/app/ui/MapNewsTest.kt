@@ -1,14 +1,12 @@
 package de.gebites.app.ui
 
-import de.gebites.app.run.ClaimState
 import de.gebites.app.run.claimOf
 import de.gebites.app.sync.SyncData
+import de.gebites.app.world.servedWorld
 import de.gebites.core.api.ApiLimits
 import de.gebites.core.api.ClaimDto
 import de.gebites.core.api.LinkEventDto
 import de.gebites.core.api.PlayerDto
-import de.gebites.core.territory.CheckpointPolicy
-import de.gebites.core.territory.World
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -24,7 +22,7 @@ class MapNewsTest {
     private fun state(
         claims: List<ClaimDto>,
         links: List<LinkEventDto> = emptyList(),
-    ) = ClaimState.of(World.replay(claims, links, CheckpointPolicy()), claims, links, emptySet(), 1)
+    ) = servedWorld(claims, links)
 
     private fun joint(
         seq: Long,

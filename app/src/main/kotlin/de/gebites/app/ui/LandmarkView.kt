@@ -1,7 +1,7 @@
 package de.gebites.app.ui
 
 import androidx.compose.runtime.Immutable
-import de.gebites.app.run.ClaimState
+import de.gebites.app.world.ServerWorld
 import de.gebites.core.PlayerColor
 import de.gebites.core.api.LandmarkDto
 import de.gebites.core.landmark.LandmarkIcons
@@ -145,11 +145,11 @@ private fun photoOf(
 }
 
 /**
- * The approved [landmarks] now, with their holders from the claim log [state]: only those the log was replayed with
- * ([ClaimState.landmarkIds]), so one approved in the last sync shows once its holder is known, never grey before.
+ * The approved [landmarks] now, with their holders from the world [state]: only those the server told the holder of
+ * ([ServerWorld.landmarkIds]), so one approved in the last sync shows once its holder is known, never grey before.
  */
 fun liveLandmarks(
-    state: ClaimState,
+    state: ServerWorld,
     landmarks: List<LandmarkDto>,
     owners: Owners,
     pending: Map<String, PendingPhoto> = emptyMap(),
