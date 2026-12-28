@@ -262,6 +262,9 @@ class FactsViewTest {
         assertTrue(assertNotNull(service.lostView(bob).body).polygons.isEmpty())
         val tag = service.lostView(ann).tag
         assertTrue(service.lostView(ann, setOf(tag)).notModified)
+        // Another color takes no land
+        service.changeColor(bob, 5)
+        assertTrue(service.lostView(ann, setOf(tag)).notModified)
         now += 8 * DAY
         assertNotEquals(tag, service.lostView(ann, setOf(tag)).tag)
         assertTrue(assertNotNull(service.lostView(ann).body).polygons.isEmpty())

@@ -87,7 +87,7 @@ class WorldStore(
     /**
      * Asks the server for what changed and publishes it once all of it is in, so the map, the lists and the notices
      * never show different worlds; an [ApiError] on the way changes nothing. The land lost ([withLost]) is only for
-     * the map on screen.
+     * the map on screen: without an answer the one before stays, and the rest is published.
      */
     fun pull(
         api: GebitesApi,
@@ -105,7 +105,7 @@ class WorldStore(
             nextMap = ask(nextMap) { api.mapView(it) }
         }
         val nextScores = ask(score) { api.scoresView(it) }
-        val nextLost = if (withLost) ask(lost) { api.lostView(it) } else lost
+        val nextLost = if (withLost) askLost(api) else lost
         // Before anything is kept: an answer no world comes of fails this sync and is asked for again
         val next = worldOf(state.value, nextMap, nextFacts, nextLost)
         save(MAP, MapViewDto.serializer(), map, nextMap)
@@ -177,6 +177,15 @@ class WorldStore(
         )
     }
 
+    private fun askLost(api: GebitesApi): SavedView<LostDto>? =
+        try {
+            ask(lost) { api.lostView(it) }
+        } catch (e: ApiError) {
+            if ((e as? ApiError.Http)?.status == UNAUTHORIZED) throw e
+            logWarn(TAG, "Land lost not fetched", e)
+            lost
+        }
+
     /** What [ask] answers to the tag of [old]: [old] itself when the server says it still holds. */
     private fun <T> ask(
         old: SavedView<T>?,
@@ -241,6 +250,7 @@ class WorldStore(
     private companion object {
         /** How often a pull asks again for facts and map that do not go together, before the next sync does. */
         const val AGREE_TRIES = 3
+        const val UNAUTHORIZED = 401
         const val TAG = "WorldStore"
         const val MAP = "map.json"
         const val FACTS = "facts.json"

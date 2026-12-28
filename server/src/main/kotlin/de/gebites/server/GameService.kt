@@ -2610,7 +2610,11 @@ class GameService(
             lock.withLock {
                 // Without a call it changes only when a claim gets older than that
                 val before = claims.count { minuteOf(it.acceptedAtMs) <= minuteOf(since) }
-                viewTag("lost:$before", player, 0).also { if (it in known) return TaggedView.notModified(it) }
+                // Not with viewVersion: a vote or a new color takes no land
+                val parts = listOf("lost", bootId, storyKey(), before, player.id)
+                val tag = "\"" + sha256(parts.joinToString(":")).take(ETAG_CHARS) + "\""
+                if (tag in known) return TaggedView.notModified(tag)
+                tag
             }
         val state = storyState()
         return TaggedView(tag, LostDto(polygonsOf(state.history.lostLand(player.id, since, state.territory))))

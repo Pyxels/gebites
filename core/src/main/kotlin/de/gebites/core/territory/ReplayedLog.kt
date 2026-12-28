@@ -154,9 +154,10 @@ class ReplayedLog private constructor(
         }
 
         /**
-         * The checkpoints of the server's history: a history frame then replays up to 16 claims, a few milliseconds
-         * each, and the history stays far below the heap whatever the log's length.
+         * The checkpoints of the server's history. A history frame or the land lost in a week replays the claims since
+         * the checkpoint before it, on a busy map up to 25 ms each: with these at most about 30 claims in a dense log
+         * of 1000, and the coordinates bound the memory (such a server's world takes about 150 MB in all).
          */
-        val SERVER_CHECKPOINTS = CheckpointPolicy(every = 16, maxCount = 64, maxCoords = 150_000)
+        val SERVER_CHECKPOINTS = CheckpointPolicy(every = 16, maxCount = 128, maxCoords = 2_000_000)
     }
 }

@@ -312,6 +312,9 @@ class TerritoryCursor internal constructor(
         return true
     }
 
+    /** The land by owner set at [index]; for reading before the next [seek] or [step]. */
+    val byOwner: Map<OwnerSet, MultiPolygon> get() = territory.byOwner
+
     /** The territory at [index], a copy later steps do not change. */
     fun snapshot(): Territory = territory.snapshot()
 }

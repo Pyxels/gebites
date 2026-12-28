@@ -165,12 +165,26 @@ class WorldStoreTest {
         val held = store.state.value
         val files = File(tmp.root, "world").listFiles()!!.associate { it.name to it.readText() }
         api.claims += claimOf(3, squareLoop(50.3))
-        for (part in listOf("facts", "map", "scores", "lost")) {
+        for (part in listOf("facts", "map", "scores")) {
             api.before = { if (it == part) throw ApiError.Network(IOException("gone")) }
             assertFailsWith<ApiError.Network> { store.pull(api, withLost = true) }
             assertSame(held, store.state.value)
             assertEquals(files, File(tmp.root, "world").listFiles()!!.associate { it.name to it.readText() })
         }
+    }
+
+    @Test
+    fun theRestIsThereWithoutAnAnswerAboutTheLandLost() {
+        store.pull(api, withLost = true)
+        val held = store.state.value
+        api.claims += claimOf(3, squareLoop(50.3))
+        api.before = { if (it == "lost") throw ApiError.Network(IOException("slow")) }
+        store.pull(api, withLost = true)
+        assertEquals(3L, store.state.value.lastSeq)
+        assertSame(held.lost, store.state.value.lost)
+        // Signed out is signed out, whichever call says so
+        api.before = { if (it == "lost") throw ApiError.Http(401, "unauthorized") }
+        assertFailsWith<ApiError.Http> { store.pull(api, withLost = true) }
     }
 
     @Test
