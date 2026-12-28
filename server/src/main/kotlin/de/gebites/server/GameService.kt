@@ -13,6 +13,8 @@ import de.gebites.core.api.AskJoinDto
 import de.gebites.core.api.AwardPlaceDto
 import de.gebites.core.api.BreakdownDto
 import de.gebites.core.api.ClaimDto
+import de.gebites.core.api.ClaimedLandDto
+import de.gebites.core.api.ClaimedSinceDto
 import de.gebites.core.api.CloseOfferDto
 import de.gebites.core.api.CloseRefusals
 import de.gebites.core.api.CloseRunResult
@@ -49,6 +51,7 @@ import de.gebites.core.api.MonthStartDto
 import de.gebites.core.api.MyRunDto
 import de.gebites.core.api.MyUnclaimedRunDto
 import de.gebites.core.api.MyViewDto
+import de.gebites.core.api.NewsDto
 import de.gebites.core.api.PairRequest
 import de.gebites.core.api.PairingCodeDto
 import de.gebites.core.api.PlaybackLoopDto
@@ -70,6 +73,7 @@ import de.gebites.core.api.StoryTrackDto
 import de.gebites.core.api.TakenDto
 import de.gebites.core.api.TakerDto
 import de.gebites.core.api.UploadResult
+import de.gebites.core.api.VisitDto
 import de.gebites.core.api.nameKey
 import de.gebites.core.api.normalizeName
 import de.gebites.core.api.toUpload
@@ -111,7 +115,10 @@ import de.gebites.core.story.MonthStart
 import de.gebites.core.story.PlaybackLand
 import de.gebites.core.story.RunLength
 import de.gebites.core.story.RunStory
+import de.gebites.core.story.VISIT_GAP_MS
+import de.gebites.core.story.VisitChange
 import de.gebites.core.story.agingLand
+import de.gebites.core.story.agingSoon
 import de.gebites.core.story.boundsOf
 import de.gebites.core.story.countedClaimsOf
 import de.gebites.core.story.disputeClosesAt
@@ -126,6 +133,7 @@ import de.gebites.core.story.runLandOf
 import de.gebites.core.story.runStoryOf
 import de.gebites.core.story.seasonRecap
 import de.gebites.core.story.takenLandOf
+import de.gebites.core.story.visitChange
 import de.gebites.core.territory.AGED_BACK_MS
 import de.gebites.core.territory.CheckpointPolicy
 import de.gebites.core.territory.ClaimEffect
@@ -2334,6 +2342,57 @@ class GameService(
             )
         return TaggedView(tag, view)
     }
+
+    /**
+     * `GET /view/news` for [player]: land of theirs that ages soon ([agingSoon]) and, with [atMs] and [claimSeq] of
+     * their last look at the map, what changed since ([visitChange]), with the land of the newest [MAX_TAKEN_SHOWN]
+     * claims it counts. The tag changes every minute with such a look, as rank and points do.
+     */
+    fun newsView(
+        player: PlayerRow,
+        atMs: Long?,
+        claimSeq: Long?,
+        known: Set<String> = emptySet(),
+    ): TaggedView<NewsDto> {
+        val now = clock()
+        val back = atMs != null && claimSeq != null && now - atMs >= VISIT_GAP_MS
+        val (tag, agingDto, lastSeq) =
+            lock.withLock {
+                val aging = agingSoon(world.timeline, player.id, now)
+                val tag =
+                    viewTag(if (back) "news:$atMs:$claimSeq:${minuteOf(now)}" else "news", player, aging.hashCode())
+                if (tag in known) return TaggedView.notModified(tag)
+                Triple(tag, aging?.let { agingStepDto(it, player.id) }, claims.maxOfOrNull { it.seq } ?: 0L)
+            }
+        if (!back) return TaggedView(tag, NewsDto(lastSeq, agingDto))
+        val state = storyState()
+        val visit = visitChange(state, player.id, atMs, claimSeq, now)?.let { visitDto(it, state) }
+        return TaggedView(tag, NewsDto(state.claims.maxOfOrNull { it.seq } ?: 0L, agingDto, visit))
+    }
+
+    private fun visitDto(
+        change: VisitChange,
+        state: ClaimState,
+    ): VisitDto =
+        VisitDto(
+            pointsTenths = change.pointsTenths,
+            rankFrom = change.rankFrom.takeIf { change.rankTo != null },
+            rankTo = change.rankTo,
+            claimed =
+                change.claimed?.let { c ->
+                    val lands =
+                        c.seqs.takeLast(MAX_TAKEN_SHOWN).mapNotNull { state.claimsBySeq[it] }.map {
+                            it.playerId to GeoCodec.fromCoords(it.coordinates)
+                        }
+                    ClaimedSinceDto(
+                        top = c.top,
+                        others = c.others,
+                        m2 = c.m2,
+                        lands = lands.map { (id, land) -> ClaimedLandDto(id, polygonsOf(land)) },
+                        bounds = boundsOf(lands.map { it.second }),
+                    )
+                },
+        )
 
     /**
      * `GET /view/fresh` for [player]: the land of the claims after [since] as it survives now ([freshLandOf]), of the

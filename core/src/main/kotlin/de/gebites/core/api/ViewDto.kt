@@ -326,6 +326,52 @@ data class TakenDto(
 )
 
 /**
+ * `GET /api/v1/view/news[?at=<ms>&claim=<seq>]`: what the web app's map tells me: the next [aging] step of my land when
+ * it comes within three days and is enough to tell (`agingSoon` in core), and with a mark (I looked at the map at `at`,
+ * knowing the claims up to `claim`) what changed since ([visit]; absent within four hours of it or while I never claimed
+ * land). [lastSeq] is the newest claim it covers. Carries an `ETag`.
+ */
+@Serializable
+data class NewsDto(
+    val lastSeq: Long,
+    val aging: AgingStepDto? = null,
+    val visit: VisitDto? = null,
+)
+
+/**
+ * What changed since a look at the map (`VisitChange` in core): my points of this season grew by [pointsTenths], my rank
+ * went from [rankFrom] (absent: none then) to [rankTo] (absent: it did not change) and others [claimed] land. The land
+ * taken from me is not in it ([TakenDto]).
+ */
+@Serializable
+data class VisitDto(
+    val pointsTenths: Long = 0,
+    val rankFrom: Int? = null,
+    val rankTo: Int? = null,
+    val claimed: ClaimedSinceDto? = null,
+)
+
+/**
+ * Land others claimed, not from me: [m2] in all, by [top] (player ids, who claimed the most) and [others] more players.
+ * [lands] is the land of the newest claims with who ran each, and [bounds] their box: west, south, east, north.
+ */
+@Serializable
+data class ClaimedSinceDto(
+    val top: List<String>,
+    val others: Int,
+    val m2: Double,
+    val lands: List<ClaimedLandDto> = emptyList(),
+    val bounds: List<Double>? = null,
+)
+
+/** The land a claim of [playerId] was made of, [polygons] as in [LandDto.polygons]. */
+@Serializable
+data class ClaimedLandDto(
+    val playerId: String,
+    val polygons: List<List<List<List<Double>>>>,
+)
+
+/**
  * `GET /api/v1/view/fresh?since=<seq>`: the land of the claims after `since` as it survives now, for the map to stamp
  * in or change hands what it has not shown yet (Look > Motion): one entry per claim, owners and previous owners, the
  * oldest first, of at most the newest 50 claims; pieces under 0.1 ha left out. [lastSeq] is the newest claim it

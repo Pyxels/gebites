@@ -142,6 +142,8 @@ class WebHttpTest {
                 "/api/v1/view/standings/graph",
                 "/api/v1/view/recap?season=2026-11",
                 "/api/v1/view/taken?since=0",
+                "/api/v1/view/news",
+                "/api/v1/view/news?at=0&claim=0",
                 "/api/v1/view/fresh?since=0",
                 "/api/v1/view/aged?since=0",
                 "/api/v1/view/aged?since=0&bbox=13.39,52.49,13.41,52.51",
@@ -173,6 +175,8 @@ class WebHttpTest {
         assertEquals(400, call(port, "/api/v1/view/history/at", ann.token).status)
         assertEquals(400, call(port, "/api/v1/view/taken", ann.token).status)
         assertEquals(400, call(port, "/api/v1/view/taken?since=-1", ann.token).status)
+        assertEquals(400, call(port, "/api/v1/view/news?at=x&claim=0", ann.token).status)
+        assertEquals(400, call(port, "/api/v1/view/news?at=0&claim=-1", ann.token).status)
         assertEquals(400, call(port, "/api/v1/view/fresh", ann.token).status)
         assertEquals(400, call(port, "/api/v1/view/fresh?since=-1", ann.token).status)
         assertEquals(400, call(port, "/api/v1/view/aged", ann.token).status)

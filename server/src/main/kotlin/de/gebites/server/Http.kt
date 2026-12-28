@@ -36,6 +36,7 @@ import de.gebites.core.api.LinkEventDto
 import de.gebites.core.api.MapViewDto
 import de.gebites.core.api.MonthStartDto
 import de.gebites.core.api.MyViewDto
+import de.gebites.core.api.NewsDto
 import de.gebites.core.api.PairRequest
 import de.gebites.core.api.PairingCodeDto
 import de.gebites.core.api.PlayerDto
@@ -424,6 +425,16 @@ fun Application.module(
                                 ?.takeIf { it >= 0 }
                                 ?: badQuery("since")
                         blocking { service.takenView(player, since, known) }
+                    }
+                }
+                get("/news") {
+                    call.view(NewsDto.serializer()) { known ->
+                        val player = call.requirePlayer(service)
+                        val params = call.request.queryParameters
+                        val at = params["at"]?.let { it.toLongOrNull()?.takeIf { ms -> ms >= 0 } ?: badQuery("at") }
+                        val claim =
+                            params["claim"]?.let { it.toLongOrNull()?.takeIf { seq -> seq >= 0 } ?: badQuery("claim") }
+                        blocking { service.newsView(player, at, claim, known) }
                     }
                 }
                 get("/fresh") {
