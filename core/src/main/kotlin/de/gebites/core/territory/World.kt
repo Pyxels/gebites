@@ -113,7 +113,7 @@ data class LandmarkHolder(
  * its `retract` event may arrive in either order.
  *
  * With a [checkpoints] policy the world also keeps what [history] needs: each applied claim with its envelope and
- * joint target, and a territory snapshot every few claims. Without one (the server) it keeps none of it.
+ * joint target, and a territory snapshot every few claims. Without one it keeps none of it.
  *
  * Approved [landmarks] earn their holder a bonus from their approval on (see [TimelineEntry.bonusM2]). The holder of a
  * landmark follows the claims: one whose land comes within [LANDMARK_TAKE_M] of its point takes it for the owners of

@@ -18,7 +18,7 @@ import java.util.IdentityHashMap
  * land no later claim changed, but large land that changes often is there many times over, so the oldest copies go when
  * all of them hold more than [MAX_COORDS] coordinates.
  *
- * Not thread-safe. [replayed] leaves this log as it is, so a change that is not stored after all is dropped with the
+ * Not thread-safe. [replayed] leaves the world of this log as it is, so a change that is not stored after all is dropped with the
  * log it gave.
  */
 class ReplayedLog private constructor(
@@ -60,7 +60,12 @@ class ReplayedLog private constructor(
         while (same < taken.size && same < claims.size && taken[same] === claims[same]) same++
         val base =
             copies.lastOrNull { it.size <= same && it.world.agreesWith(overrides, joinedAt, retracted, landmarks) }
-                ?: return of(claims, links, landmarks, maxCoords = maxCoords)
+                ?: run {
+                    // Two worlds that share nothing for a while: this one goes on without its copies, in case the
+                    // change is not stored after all, and only replays more for a later one
+                    copies.clear()
+                    return of(claims, links, landmarks, maxCoords = maxCoords)
+                }
         val next =
             ReplayedLog(
                 base.world.copyWith(overrides, joinedAt, retracted),
@@ -88,7 +93,7 @@ class ReplayedLog private constructor(
         thin()
     }
 
-    /** Drops the copies that no longer stay, and the oldest while all hold too much land; the [NEWEST] always stay. */
+    /** Drops the copies that no longer stay, and the oldest while all hold too much land; the newest ([NEWEST] and one) stay. */
     private fun thin() {
         copies.removeAll { !staysAt(it.size, taken.size) }
         // Newest first; land shared by several counts once, as in the history's checkpoints
@@ -155,9 +160,9 @@ class ReplayedLog private constructor(
 
         /**
          * The checkpoints of the server's history. A history frame or the land lost in a week replays the claims since
-         * the checkpoint before it, on a busy map up to 25 ms each: with these at most about 30 claims in a dense log
-         * of 1000, and the coordinates bound the memory (such a server's world takes about 150 MB in all).
+         * the checkpoint before it, on a busy map up to 25 ms each or more. The coordinates bound the memory: replaying
+         * from the start (a landmark approved) holds two worlds for a while, which must fit the server's 512 MB.
          */
-        val SERVER_CHECKPOINTS = CheckpointPolicy(every = 16, maxCount = 128, maxCoords = 2_000_000)
+        val SERVER_CHECKPOINTS = CheckpointPolicy(every = 16, maxCount = 128, maxCoords = 1_000_000)
     }
 }

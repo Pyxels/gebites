@@ -17,7 +17,10 @@ import org.locationtech.jts.geom.Envelope
 import org.locationtech.jts.geom.MultiPolygon
 import org.locationtech.jts.geom.Point
 import org.locationtech.jts.geom.Polygon
+import org.locationtech.jts.geom.TopologyException
 import org.locationtech.jts.geom.prep.PreparedGeometryFactory
+import org.locationtech.jts.operation.relateng.RelateNG
+import org.locationtech.jts.operation.relateng.RelatePredicate
 import java.util.TreeMap
 
 /** Taken areas below this are snap-rounding slivers along shared borders, not land taken. */
@@ -563,7 +566,7 @@ class Territory internal constructor(
                     val p = land.getGeometryN(n) as Polygon
                     if (!p.envelopeInternal.intersects(box) || Areas.m2(p) >= TAKEN_EPSILON_M2) continue
                     val target =
-                        mine.firstOrNull { it.second.intersects(p) }?.first
+                        mine.firstOrNull { touches(it.second, p) }?.first
                             ?: mine.firstOrNull { crumbWithinGap(p, it.second, metric.value) }?.first
                             ?: continue
                     byTarget.getOrPut(target) { TreeMap() }.getOrPut(set) { ArrayList() } +=
@@ -1220,3 +1223,17 @@ class Territory internal constructor(
         fun ofLands(lands: List<MapLand>): Territory = Territory().apply { take(lands.filter { !it.land.isEmpty }) }
     }
 }
+
+/**
+ * Whether [land] and [p] share a point. The overlays may leave a ring that touches itself, which the plain predicate
+ * refuses on rare occasions; JTS's newer one takes such rings, and a claim must never fail on them.
+ */
+internal fun touches(
+    land: MultiPolygon,
+    p: Polygon,
+): Boolean =
+    try {
+        land.intersects(p)
+    } catch (_: TopologyException) {
+        RelateNG.relate(land, p, RelatePredicate.intersects())
+    }

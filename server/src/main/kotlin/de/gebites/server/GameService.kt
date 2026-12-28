@@ -337,6 +337,7 @@ class GameService(
     private val lengthsBySeason = HashMap<Season, List<RunLength>>()
 
     /** The world as the stories read it ([storyState]), by the key of the log it is of. */
+    @Volatile
     private var story: Pair<String, ClaimState>? = null
 
     /** The land of history frames as JSON ([frameLand]) by claim count, of [story]: the [FRAME_CACHE] used last. */
@@ -1183,6 +1184,8 @@ class GameService(
         nextClaims: List<ClaimDto> = claims,
         write: () -> List<LinkEventDto>,
     ): List<LinkEventDto> {
+        // Out of date in a moment: a replay from the start needs its memory
+        story = null
         val (events, next) =
             store.transaction {
                 val events = write()
@@ -1435,6 +1438,8 @@ class GameService(
                 if (next.rejectedAtMs != null) log.info("Landmark {} rejected by {}'s vote", id, player.name)
             } else {
                 val approved = Landmarks.scored(landmarks.values.map { if (it.id == id) next else it })
+                // As in [appendLinks]
+                story = null
                 replayed =
                     store.transaction {
                         store.putLandmarkVote(id, vote, next.approvedAtMs)
@@ -2979,7 +2984,7 @@ class GameService(
 
         /** How many history frames' land ([frameLand]) stays in memory, and at most how many characters of it. */
         private const val FRAME_CACHE = 48
-        private const val FRAME_CHARS = 48_000_000L
+        private const val FRAME_CHARS = 24_000_000L
 
         /** How many runs' [RunFacts] stay in memory. */
         private const val RUN_FACTS_CACHE = 512
