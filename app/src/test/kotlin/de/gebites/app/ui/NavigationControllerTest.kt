@@ -446,6 +446,12 @@ class NavigationControllerTest {
             nav.openWhatsNew(WhatsNewList.New)
             nav.openFromWhatsNew(WhatsNewTarget.History)
             assertEquals(Screen.History, screenOf(nav.state.value, history))
+            // From history's You screen: history closes under them too
+            nav.openYou()
+            nav.openWhatsNew(WhatsNewList.All)
+            nav.openFromWhatsNew(WhatsNewTarget.Landmarks)
+            assertFalse(history.open.value)
+            assertEquals(Screen.Landmarks, screenOf(nav.state.value, history))
             // Left this way the list is not seen yet: its card stays
             assertFalse("leftWhatsNew" in calls.calls)
         }
@@ -544,6 +550,12 @@ class NavigationControllerTest {
             calls.calls.clear()
             nav.openOtherRunFromNotice("r9")
             assertEquals(NavState(runDetail = RunTarget.Other("r9")), nav.state.value)
+            assertFalse(history.open.value)
+            // An import's run: the import settings left open close too
+            nav.openHistory()
+            nav.openImportSettings(SettingsPlace.Garmin)
+            nav.openRunFromNotice("r2")
+            assertEquals(NavState(runDetail = RunTarget.Mine("r2")), nav.state.value)
             assertFalse(history.open.value)
             nav.openHistory()
             calls.calls.clear()

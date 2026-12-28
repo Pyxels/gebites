@@ -326,8 +326,8 @@ class NavigationController(
 
     /**
      * An entry's button on the What's new list. "How it works" and Import open over the list, so Back returns to it. The
-     * other screens take its place over the map (the You screen under it closes too); the list is not left as seen then,
-     * so its card is still on the map after.
+     * other screens take its place over the map (the You screen and history under it close too); the list is not left as
+     * seen then, so its card is still on the map after.
      */
     fun openFromWhatsNew(target: WhatsNewTarget) {
         val topic = target.howItWorks
@@ -341,6 +341,8 @@ class NavigationController(
             }
 
             else -> {
+                // The You screen may have been opened from history
+                history.close()
                 mutableState.value = NavState()
                 when (target) {
                     WhatsNewTarget.Standings -> openLeaderboard()
@@ -374,6 +376,16 @@ class NavigationController(
         mutableState.update {
             it.copy(runDetail = RunTarget.Mine(runId), alreadyImportedId = runId.takeIf { alreadyImported })
         }
+    }
+
+    /**
+     * My run's detail from the notification of its import: over everything, as [openStandings], so Back returns to the
+     * map. Ignored before joining (First start).
+     */
+    fun openRunFromNotice(runId: String) {
+        if (!joined()) return
+        closeRunToMap()
+        openRunDetail(runId)
     }
 
     /** The detail of [target] (mine or another player's run), from a land story: Back returns there. */

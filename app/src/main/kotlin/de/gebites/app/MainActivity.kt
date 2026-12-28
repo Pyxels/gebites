@@ -437,10 +437,7 @@ class MainActivity : ComponentActivity() {
         } else if (action == ACTION_LANDMARKS) {
             vm.nav.openLandmarksFromNotice()
         } else if (action == ACTION_RUN) {
-            intent.getStringExtra(EXTRA_RUN_ID)?.let {
-                vm.imports.closeImport()
-                vm.nav.openRunDetail(it)
-            }
+            intent.getStringExtra(EXTRA_RUN_ID)?.let(vm.nav::openRunFromNotice)
         } else if (action == ACTION_OTHER_RUN) {
             intent.getStringExtra(EXTRA_RUN_ID)?.let(vm::openOtherRunFromNotice)
         } else if (action == ACTION_IMPORT) {
