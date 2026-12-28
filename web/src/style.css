@@ -2784,6 +2784,14 @@ a:focus-visible {
   }
 }
 
+/* The smallest windows have no place for "My location" beside the news: it waits until that is closed */
+@media (orientation: landscape) and (max-height: 560px) and (max-width: 659px),
+  (orientation: portrait) and (max-height: 600px) {
+  .map-screen:has(.notices > *) .my-location-button {
+    visibility: hidden;
+  }
+}
+
 /* No height for a card in history and its slider: that waits until the card is closed */
 @media (orientation: landscape) and (max-height: 560px) and (max-width: 899px) {
   .history-area:has(> .card-area) > .history-panel {
@@ -3089,6 +3097,11 @@ a:focus-visible {
   color: var(--ink-secondary);
   background: var(--ground);
   white-space: nowrap;
+}
+
+/* A long one in a narrow card of news breaks instead of running out of it */
+.notices :is(.info-chip, .effect-chip) {
+  white-space: normal;
 }
 
 .chip-icon {
