@@ -354,6 +354,64 @@ class StoryViewTest {
     }
 
     @Test
+    fun theNewsTellWhatChangedSinceALookAndWhatAgesSoon() {
+        val ann = player("Ann")
+        val bob = player("Bob", 1)
+        val first = now
+        service.upload(ann, upload(square()))
+        now += HOUR
+        val look = now
+        // Soon after a look, or without one, only aging is told; nothing ages yet
+        val soon = assertNotNull(service.newsView(ann, look, 1).body)
+        assertNull(soon.visit)
+        assertNull(soon.aging)
+        assertEquals(1L, soon.lastSeq)
+        // Bob claims more land elsewhere and passes Ann
+        val bobs =
+            upload(
+                trackM(
+                    listOf(
+                        5_000.0 to 0.0,
+                        5_400.0 to 0.0,
+                        5_400.0 to 400.0,
+                        5_000.0 to 400.0,
+                        5_000.0 to 0.0,
+                    ),
+                ),
+            )
+        service.upload(bob, bobs)
+        now += 2 * DAY
+        val news = assertNotNull(service.newsView(ann, look, 1).body)
+        assertEquals(2L, news.lastSeq)
+        val visit = assertNotNull(news.visit)
+        assertEquals(1 to 2, visit.rankFrom to visit.rankTo)
+        assertTrue(visit.pointsTenths > 0)
+        val claimed = assertNotNull(visit.claimed)
+        assertEquals(listOf(bob.id), claimed.top)
+        assertEquals(0, claimed.others)
+        assertEquals(160_000.0, claimed.m2, 3_000.0)
+        assertEquals(listOf(bob.id), claimed.lands.map { it.playerId })
+        assertEquals(4, assertNotNull(claimed.bounds).size)
+        // Known already: nobody claimed since, and Bob is no news to himself
+        assertNull(assertNotNull(service.newsView(ann, look, 2).body).visit?.claimed)
+        assertNull(assertNotNull(service.newsView(bob, look, 1).body).visit?.claimed)
+        // The answer is kept for the minute, then rank and points may have changed
+        val tag = service.newsView(ann, look, 1).tag
+        assertTrue(service.newsView(ann, look, 1, setOf(tag)).notModified)
+        now += MINUTE
+        assertFalse(service.newsView(ann, look, 1, setOf(tag)).notModified)
+        // Three days before it steps down, with the land
+        now = first + 28 * DAY
+        val soonest = assertNotNull(service.newsView(ann, null, null).body)
+        val aging = assertNotNull(soonest.aging)
+        assertEquals(75, aging.percent)
+        assertTrue(aging.polygons.isNotEmpty())
+        assertEquals(listOf(aging), soonest.agingSoon)
+        // What it ages from, 30 days before it steps down
+        assertEquals(aging.atMs - 30 * DAY, aging.fromMs)
+    }
+
+    @Test
     fun newClaimsExtendTheStoriesAsAFullReplayWould() {
         val ann = player("Ann")
         val bob = player("Bob", 1)

@@ -40,8 +40,8 @@ data class AgingStep(
 
 /**
  * The next aging step of [playerId]'s land as of [nowMs] (the land held after the last entry of [timeline]): the land
- * of the claims that step down first, within [withinMs], what it earns then and when. Land of claims of the same
- * minute steps down together; less than [minM2] is not told. Null when none of it ages within [withinMs].
+ * of the claims that step down first, within [withinMs], what it earns then and when ([agingSteps]). Null when none of
+ * it ages within [withinMs].
  */
 fun nextAgingStep(
     timeline: List<TimelineEntry>,
@@ -49,8 +49,20 @@ fun nextAgingStep(
     nowMs: Long,
     withinMs: Long = AGING_AHEAD_MS,
     minM2: Double = AGING_MIN_M2,
-): AgingStep? {
-    val land = timeline.lastOrNull()?.land?.get(playerId) ?: return null
+): AgingStep? = agingSteps(timeline, playerId, nowMs, withinMs, minM2).firstOrNull()
+
+/**
+ * Every aging step of [playerId]'s land as of [nowMs] within [withinMs], the soonest first. Land of claims of the same
+ * minute steps down together; less than [minM2] is not told.
+ */
+fun agingSteps(
+    timeline: List<TimelineEntry>,
+    playerId: String,
+    nowMs: Long,
+    withinMs: Long,
+    minM2: Double,
+): List<AgingStep> {
+    val land = timeline.lastOrNull()?.land?.get(playerId) ?: return emptyList()
     val steps = HashMap<Pair<Long, Int>, Double>()
     val minutes = HashMap<Pair<Long, Int>, MutableSet<Long>>()
     for (i in 0 until land.size) {
@@ -63,8 +75,8 @@ fun nextAgingStep(
     }
     return steps.entries
         .filter { it.value >= minM2 }
-        .minByOrNull { it.key.first }
-        ?.let { (key, m2) -> AgingStep(m2, key.second, key.first, minutes.getValue(key)) }
+        .sortedWith(compareBy({ it.key.first }, { it.key.second }))
+        .map { (key, m2) -> AgingStep(m2, key.second, key.first, minutes.getValue(key)) }
 }
 
 /**
