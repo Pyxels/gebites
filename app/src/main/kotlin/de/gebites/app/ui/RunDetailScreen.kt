@@ -164,7 +164,8 @@ private val CloseSpace = 32.dp
  * while it loads or when it cannot be had the card says so), the line back of a loop closed by hand, from whom it took
  * land and with whom it is shared. Nothing to change on it but "we didn't run together" ([onDispute]) when I ran it
  * with them; my run only on the server also says where it came from, as my own run's detail does, and has
- * "Ran with someone?" ([onAskJoin]) while someone can be asked and Delete ([onDelete]) while it may be deleted. [onCloseToMap] is the card's X, straight to the map.
+ * "Ran with someone?" ([onAskJoin]) while someone can be asked, "Close the loop" ([onClose]) while offered and Delete
+ * ([onDelete]) while it may be deleted. [onCloseToMap] is the card's X, straight to the map.
  * [onReplay] plays the run again once its track is loaded, as on my own run's detail.
  */
 @Composable
@@ -177,11 +178,12 @@ fun OtherRunDetailScreen(
     onCardSpace: (Dp) -> Unit,
     modifier: Modifier = Modifier,
     onAskJoin: (Long) -> Unit = {},
+    onClose: (RunCloseUi) -> Unit = {},
     onReplay: () -> Unit = {},
 ) {
     val replay = onReplay.takeIf { run.trackUi?.points?.isNotEmpty() == true && replayOffered() }
     DetailScaffold(onBack, onCloseToMap, onCardSpace, modifier, replay) {
-        OtherRunBody(run, onDispute, onAskJoin, onDelete)
+        OtherRunBody(run, onDispute, onAskJoin, onDelete, onClose)
     }
 }
 
@@ -191,6 +193,7 @@ private fun ColumnScope.OtherRunBody(
     onDispute: (Long) -> Unit,
     onAskJoin: (Long) -> Unit,
     onDelete: (String) -> Unit,
+    onClose: (RunCloseUi) -> Unit,
 ) {
     val colors = LocalGebitesColors.current
     val runner = run.runner
@@ -216,11 +219,19 @@ private fun ColumnScope.OtherRunBody(
         style = MaterialTheme.typography.titleMedium,
         color = colors.ink,
     )
-    Text(
-        stringResource(R.string.run_detail_claimed, formatHa(run.claimM2)),
-        style = ButtonTextStyle.copy(fontSize = 32.sp),
-        color = colors.ink,
-    )
+    if (run.noLoop) {
+        Text(
+            stringResource(R.string.no_loop),
+            style = MaterialTheme.typography.headlineMedium,
+            color = colors.ink,
+        )
+    } else {
+        Text(
+            stringResource(R.string.run_detail_claimed, formatHa(run.claimM2)),
+            style = ButtonTextStyle.copy(fontSize = 32.sp),
+            color = colors.ink,
+        )
+    }
     when (run.track) {
         is OtherTrackUi.Loaded -> {
             if (stats != null) TrackStatsLines(stats)
@@ -246,8 +257,11 @@ private fun ColumnScope.OtherRunBody(
     val mine = run.mine
     if (mine != null) RunOriginLines(mine.source, mine.status, null, mine.acceptedAtMs)
     val actions: (@Composable RowScope.() -> Unit)? =
-        if (mine != null && (mine.deleting || mine.deletable)) {
-            { DeleteAction(mine.runId, mine.deleting, onDelete) }
+        if (mine != null && (mine.deleting || mine.deletable || run.close != null || run.closing)) {
+            {
+                CloseLoopAction(run.close, run.closing, onClose)
+                if (mine.deleting || mine.deletable) DeleteAction(mine.runId, mine.deleting, onDelete)
+            }
         } else {
             null
         }

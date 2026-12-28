@@ -10,7 +10,6 @@ import de.gebites.core.TrackPoint
 import de.gebites.core.api.ApiLimits
 import de.gebites.core.api.ClaimDto
 import de.gebites.core.api.JoinStatus
-import de.gebites.core.api.MyRunDto
 import de.gebites.core.api.UploadResult
 import de.gebites.core.geo.Areas
 import de.gebites.core.geo.Geo
@@ -170,11 +169,47 @@ fun serverRunRow(
     deleting: Set<String> = emptySet(),
 ): MyRunUi? = serverRows(runs, data, claims, owners, nowMs, deleting, only = runId).firstOrNull()
 
+/** A run of mine as the server lists it, with land ([landM2]) or without (0). */
+private class ListedRun(
+    val runId: String,
+    val startedAtMs: Long,
+    val acceptedAtMs: Long,
+    val source: RunSource,
+    val landM2: Double,
+    val sharedWith: List<String> = emptyList(),
+    val claimed: Boolean = true,
+)
+
+private fun listedRuns(data: SyncData): List<ListedRun> {
+    val list = data.serverRuns ?: return emptyList()
+    return list.runs.map {
+        ListedRun(
+            it.runId,
+            it.startedAtMs,
+            it.acceptedAtMs,
+            serverSource(it.source, it.imported),
+            it.claimM2 + it.closedM2,
+            it.sharedWith,
+        )
+    } +
+        list.unclaimed.map {
+            ListedRun(
+                it.runId,
+                it.startedAtMs,
+                it.uploadedAtMs,
+                serverSource(it.source, it.imported),
+                landM2 = 0.0,
+                claimed = false,
+            )
+        }
+}
+
 /**
  * The rows of the runs of mine the server listed last ([SyncData.serverRuns]) that are not in [runs]: a run on the
- * phone wins, it has its points and status. Only those the synced [claims] still count a claim of mine of (so a run
- * deleted since the list came goes at once); their land is that of those claims as replayed (the closing by hand
- * counted in, as for my own rows), the list's numbers until the log has them. When it started, its partners and where
+ * phone wins, it has its points and status. Those with land only while the synced [claims] still count a claim of mine
+ * of them (so a run deleted since the list came goes at once); their land is that of those claims as replayed (the
+ * closing by hand counted in, as for my own rows), the list's numbers until the log has them. One listed without land
+ * has 0, until the log has its closing by hand. When it started, its partners and where
  * it came from are the list's. Deletable while [RunDeletion.isOpen] at [nowMs] for when the server took it (the server
  * decides in the end); [only] keeps just that run.
  */
@@ -187,35 +222,33 @@ private fun serverRows(
     deleting: Set<String>,
     only: String? = null,
 ): List<MyRunUi> {
-    val listed =
-        data.serverRuns
-            ?.runs
-            .orEmpty()
-            .filter { only == null || it.runId == only }
+    val listed = listedRuns(data).filter { only == null || it.runId == only }
     val me = owners.meId
     if (listed.isEmpty() || me == null) return emptyList()
     val onPhone = runs.mapTo(HashSet()) { it.id }
     val mine =
         claims.claims
-            .filter { it.playerId == me && (only == null || it.runId == only) && claims.counts(it) }
-            .filter { it.runId !in onPhone }
+            .filter { it.playerId == me && (only == null || it.runId == only) && it.runId !in onPhone }
             .groupBy { it.runId }
-    return listed.mapNotNull { dto ->
-        val counted = mine[dto.runId] ?: return@mapNotNull null
+    return listed.filter { it.runId !in onPhone }.mapNotNull { run ->
+        val logged = mine[run.runId].orEmpty()
+        val counted = logged.filter(claims::counts)
+        // Its claims were retracted (deleted), or are not in the log yet
+        if (counted.isEmpty() && (run.claimed || logged.isNotEmpty())) return@mapNotNull null
         val claimM2 = counted.sumOf { claims.effects[it.seq]?.claimM2 ?: 0.0 }
         MyRunUi(
-            runId = dto.runId,
-            startedAtMs = dto.startedAtMs,
+            runId = run.runId,
+            startedAtMs = run.startedAtMs,
             distanceM = null,
-            claimM2 = if (counted.all { it.seq in claims.effects }) claimM2 else dto.claimM2 + dto.closedM2,
-            source = sourceOf(dto),
+            claimM2 = if (counted.all { it.seq in claims.effects }) claimM2 else run.landM2,
+            source = run.source,
             status = RunStatus.Uploaded,
-            deletable = RunDeletion.isOpen(dto.acceptedAtMs, nowMs),
-            deleting = dto.runId in deleting,
-            sharedWith = dto.sharedWith.map(owners::resolve),
+            deletable = RunDeletion.isOpen(run.acceptedAtMs, nowMs),
+            deleting = run.runId in deleting,
+            sharedWith = run.sharedWith.map(owners::resolve),
             closedByHand = counted.any { it.closing },
             onPhone = false,
-            acceptedAtMs = dto.acceptedAtMs,
+            acceptedAtMs = run.acceptedAtMs,
         )
     }
 }
@@ -376,11 +409,14 @@ private fun sourceOf(run: RunInfo): RunSource =
     }
 
 /** Where a run only on the server came from: the server's own import, else another phone or an import elsewhere. */
-private fun sourceOf(run: MyRunDto): RunSource =
+private fun serverSource(
+    source: String?,
+    imported: Boolean,
+): RunSource =
     when {
-        run.source == Imports.SOURCE_GARMIN -> RunSource.Garmin
-        run.source == Imports.SOURCE_POLAR -> RunSource.Polar
-        run.imported -> RunSource.Elsewhere
+        source == Imports.SOURCE_GARMIN -> RunSource.Garmin
+        source == Imports.SOURCE_POLAR -> RunSource.Polar
+        imported -> RunSource.Elsewhere
         else -> RunSource.OtherPhone
     }
 

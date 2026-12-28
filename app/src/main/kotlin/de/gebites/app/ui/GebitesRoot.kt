@@ -153,6 +153,7 @@ fun GebitesRoot(
         when (screen) {
             is Screen.Summary -> screen.summary.runId
             is Screen.RunDetail -> screen.detail.runId
+            is Screen.OtherRunDetail -> screen.run.runId
             else -> null
         }
     val closeConfirm = ui.closeConfirm?.takeIf { it.runId == screenRunId }
@@ -250,7 +251,10 @@ fun GebitesRoot(
                         focusColorIndex = other.runner.colorIndex,
                         focusId = other.runId,
                         focusBottom = detailCardSpace,
-                        playerTrack = other.trackUi,
+                        playerTrack =
+                            other.trackUi?.let { track ->
+                                closeConfirm?.let { track.copy(closeLine = it.line) } ?: track
+                            },
                         playback = run == null,
                         playbackKey = playbackKey,
                     )
@@ -487,6 +491,7 @@ fun GebitesRoot(
                             onDispute = join.onRequestDispute,
                             onAskJoin = join.onAskJoin,
                             onDelete = actions.delete.onDelete,
+                            onClose = actions.close.onRequest,
                             onCardSpace = { detailCardSpace = it },
                             onReplay = { playbackKey++ },
                         )

@@ -2,8 +2,14 @@ package de.gebites.app.ui
 
 import androidx.compose.runtime.Immutable
 import de.gebites.app.run.ClaimState
+import de.gebites.app.sync.SyncData
+import de.gebites.core.RecordedRun
+import de.gebites.core.RunDeletion
 import de.gebites.core.TrackPoint
+import de.gebites.core.geo.Areas
+import de.gebites.core.geo.Geo
 import de.gebites.core.haversineM
+import de.gebites.core.loop.LoopClosing
 import de.gebites.core.pathLengthM
 import de.gebites.core.score.Season
 import de.gebites.core.segmentGapsMs
@@ -44,7 +50,7 @@ sealed interface OtherTrackUi {
  * it claimed ([claimM2], its closing by hand counted in) and the [facts] as my own run's detail shows them (from whom,
  * shared with, "we didn't run together" when I ran it with them), [closed] when its loop was closed by hand, its whole
  * [land] and its [track] once loaded. For my run that is only on the server, [mine] is its "My runs" row: where it came
- * from and Delete.
+ * from and Delete, and [close] is "Close the loop" while offered ([closing] while it runs).
  */
 @Immutable
 data class OtherRunUi(
@@ -57,7 +63,12 @@ data class OtherRunUi(
     val land: MultiPolygon,
     val track: OtherTrackUi = OtherTrackUi.Loading,
     val mine: MyRunUi? = null,
+    val close: RunCloseUi? = null,
+    val closing: Boolean = false,
 ) {
+    /** My run that closed no loop: no land to tell of. */
+    val noLoop: Boolean get() = mine != null && facts.seq == null && closed == null
+
     /** The run's track as the map draws it, null until loaded. */
     val trackUi: PlayerTrackUi? get() = (track as? OtherTrackUi.Loaded)?.track
 
@@ -129,6 +140,70 @@ fun buildOtherRun(
         closed = story.closing?.let { ClosedByHandUi(lineLengthM(closeLine), it.claimM2) },
         land = runLandOf(story.claims, claims.history),
         track = track,
+    )
+}
+
+/** The detail of my run [row] that is only on the server and claimed no land, so the claim log does not know it. */
+fun buildUnclaimedRun(
+    row: MyRunUi,
+    meId: String,
+    owners: Owners,
+    track: OtherTrackUi = OtherTrackUi.Loading,
+): OtherRunUi =
+    OtherRunUi(
+        runId = row.runId,
+        runner = owners.resolve(meId),
+        acceptedAtMs = row.acceptedAtMs ?: row.startedAtMs,
+        claimM2 = 0.0,
+        facts = RunClaimFacts(),
+        closed = null,
+        land = Geo.EMPTY,
+        track = track,
+        mine = row,
+    )
+
+/**
+ * "Close the loop" on [run], mine and only on the server, at [nowMs] (see [closeOffer]): worked out from its loaded
+ * track as for a run on this phone, with the replay kept in [cache]. Null while it is deleted, without its track, or
+ * for another player's run. Off the main thread: the first call replays the run.
+ */
+fun serverRunClose(
+    run: OtherRunUi,
+    data: SyncData,
+    claims: ClaimState,
+    nowMs: Long,
+    cache: RunClaimCache,
+): RunCloseUi? {
+    val mine = run.mine?.takeUnless { it.deleting } ?: return null
+    val acceptedAtMs = mine.acceptedAtMs ?: return null
+    // Before the replay: most runs opened are too old or closed
+    if (run.closed != null || !serverCanClose(data) || !RunDeletion.isOpen(acceptedAtMs, nowMs)) return null
+    val track = run.track as? OtherTrackUi.Loaded ?: return null
+    val points = track.track.points
+    val starts = track.track.segmentStarts
+    val stats = track.stats
+    val route =
+        RecordedRun(
+            run.runId,
+            stats.startedAtMs,
+            stats.endedAtMs,
+            stats.distanceM,
+            points,
+            segmentStarts = starts,
+        )
+    val closing = cache.closingOf(route)
+    val line = closing.line ?: return null
+    val claim = run.facts.seq?.let { claims.claimsBySeq[it] }
+    val added = cache.addedLandOf(route, claim?.seq, claim?.let(cache::landOf) ?: Geo.EMPTY)
+    return closeOffer(
+        run.runId,
+        mine.status,
+        closed = false,
+        acceptedAtMs,
+        nowMs,
+        closing,
+        Areas.m2(added),
+        toRunStart = LoopClosing.toRunStart(points, starts, line),
     )
 }
 

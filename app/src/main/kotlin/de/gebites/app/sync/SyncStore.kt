@@ -6,6 +6,7 @@ import de.gebites.core.api.CloseRunResult
 import de.gebites.core.api.JoinRequestDto
 import de.gebites.core.api.LandmarkDto
 import de.gebites.core.api.MyRunDto
+import de.gebites.core.api.MyUnclaimedRunDto
 import de.gebites.core.api.PlayerDto
 import de.gebites.core.api.UploadResult
 import de.gebites.core.api.VersionDto
@@ -127,16 +128,18 @@ data class VisitMark(
 )
 
 /**
- * The server's last answer to `GET /view/me`: its [runs] (those that claimed land, deleted ones left out) with the
- * [etag] it came with, asked for again with it. [logSeqs] is where the claim log stood when it was last asked (its
- * last claim and link event, "seq:linkSeq"): a sync asks again only once that moved, or when "My runs" opens. An older
- * server (404) leaves it without runs.
+ * The server's last answer to `GET /view/me`, without the runs on this phone: its [runs] (those that claimed land,
+ * deleted ones left out) and those without land ([unclaimed]), with the [etag] it came with, asked for again with it.
+ * [logSeqs] is where the claim log stood when it was last asked (its last claim and link event, "seq:linkSeq") and
+ * [askedAtMs] when that was (0 from an app that did not keep [unclaimed]). An older server (404) leaves it without runs.
  */
 @Serializable
 data class ServerRuns(
     val etag: String? = null,
     val logSeqs: String = "",
     val runs: List<MyRunDto> = emptyList(),
+    val unclaimed: List<MyUnclaimedRunDto> = emptyList(),
+    val askedAtMs: Long = 0,
 )
 
 /** The runs not yet uploaded: neither a result nor rejected. */
@@ -184,6 +187,10 @@ fun myRunStart(
     runs.firstOrNull { it.id == id }?.startedAtMs
         ?: data.serverRuns
             ?.runs
+            ?.firstOrNull { it.runId == id }
+            ?.startedAtMs
+        ?: data.serverRuns
+            ?.unclaimed
             ?.firstOrNull { it.runId == id }
             ?.startedAtMs
 

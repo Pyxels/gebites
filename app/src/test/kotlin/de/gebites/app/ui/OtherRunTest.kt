@@ -3,14 +3,19 @@ package de.gebites.app.ui
 import de.gebites.app.run.ClaimLog
 import de.gebites.app.run.ClaimState
 import de.gebites.app.run.claimOf
+import de.gebites.app.run.openSquare
 import de.gebites.app.run.rectClaim
 import de.gebites.app.run.squareLoop
+import de.gebites.app.sync.ServerRuns
+import de.gebites.app.sync.SyncData
 import de.gebites.core.RecordedRun
 import de.gebites.core.TrackPoint
 import de.gebites.core.api.ApiLimits
 import de.gebites.core.api.ClaimDto
 import de.gebites.core.api.LinkEventDto
+import de.gebites.core.api.MyUnclaimedRunDto
 import de.gebites.core.api.PlayerDto
+import de.gebites.core.api.VersionDto
 import de.gebites.core.geo.GeoCodec
 import de.gebites.core.imports.ImportOutcome
 import de.gebites.core.imports.Imports
@@ -52,6 +57,37 @@ class OtherRunTest {
                 it.append(claims)
                 if (links.isNotEmpty()) it.addLinkEvents(links)
             }.state.value
+
+    @Test
+    fun myRunOnlyOnTheServerOffersToCloseItsLoop() {
+        val now = DAY_MS
+        val none = state(emptyList())
+        val list = ServerRuns(unclaimed = listOf(MyUnclaimedRunDto("m", 0, 1_000, 2_000, true, "polar")))
+        val data = SyncData(serverRuns = list, serverVersion = VersionDto("0.17.0", "0.1.0"))
+        val row = assertNotNull(serverRunRow("m", emptyList(), data, none, owners, now))
+        val points = openSquare()
+        val stats = trackStatsOf(points, emptyList(), points.first().tMs, points.last().tMs)
+        val track = OtherTrackUi.Loaded(PlayerTrackUi("m", 0, points), stats)
+        val run = buildUnclaimedRun(row, "me", owners, track)
+        assertTrue(run.noLoop)
+        assertTrue(run.runner.isMe)
+
+        fun offer(
+            of: OtherRunUi,
+            data: SyncData,
+            atMs: Long,
+        ) = serverRunClose(of, data, none, atMs, RunClaimCache())
+        val offer = assertNotNull(offer(run, data, now))
+        assertEquals(91.0, offer.lineM, 3.0)
+        assertEquals(SQUARE_M2, offer.addedM2, 2_000.0)
+        assertTrue(offer.toRunStart)
+        // An old server, too late, no track yet, being deleted, or another player's run
+        assertNull(offer(run, data.copy(serverVersion = null), now))
+        assertNull(offer(run, data, 2_000 + ApiLimits.DELETE_WINDOW_MS + 1))
+        assertNull(offer(run.copy(track = OtherTrackUi.Loading), data, now))
+        assertNull(offer(run.copy(mine = row.copy(deleting = true)), data, now))
+        assertNull(offer(run.copy(mine = null), data, now))
+    }
 
     @Test
     fun myRunOnlyOnTheServerOffersRanWithSomeoneWhenSomeoneCanBeAsked() {

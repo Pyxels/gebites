@@ -20,6 +20,7 @@ import de.gebites.core.api.JoinRequestDto
 import de.gebites.core.api.JoinStatus
 import de.gebites.core.api.LinkEventDto
 import de.gebites.core.api.MyRunDto
+import de.gebites.core.api.MyUnclaimedRunDto
 import de.gebites.core.api.PlayerDto
 import de.gebites.core.api.UploadResult
 import de.gebites.core.api.VersionDto
@@ -998,6 +999,26 @@ class MyRunsTest {
             buildMyRuns(listOf(run("local", now - DAY)), data.copy(serverRuns = null), claims, now, owners = owners)
                 .map { it.runId },
         )
+    }
+
+    @Test
+    fun aRunOnTheServerWithoutLandIsListedUntilDeleted() {
+        val open = MyUnclaimedRunDto("open", now - DAY, now - DAY + 1_000, now - DAY, true, "polar")
+        val data = SyncData(serverRuns = ServerRuns(unclaimed = listOf(open, open.copy(runId = "local"))))
+        val local = listOf(run("local", now - DAY))
+        val row = assertNotNull(serverRunRow("open", local, data, state(emptyList()), owners, now))
+        assertEquals(RunSource.Polar, row.source)
+        assertEquals(0.0, row.claimM2)
+        assertTrue(row.deletable)
+        assertNull(serverRunRow("local", local, data, state(emptyList()), owners, now))
+        // Closed by hand since the list came: the log has its land
+        val closing = claimOf(1, playerId = "me", runId = "open").copy(closing = true)
+        val closed = assertNotNull(serverRunRow("open", local, data, state(listOf(closing)), owners, now))
+        assertTrue(closed.closedByHand)
+        assertTrue(assertNotNull(closed.claimM2) > 30_000)
+        // Then deleted
+        val gone = state(listOf(closing), listOf(LinkEventDto(1, "retract", 1, null, "me", now)))
+        assertNull(serverRunRow("open", local, data, gone, owners, now))
     }
 
     @Test

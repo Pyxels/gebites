@@ -39,6 +39,7 @@ import de.gebites.core.api.LandmarkRefusals
 import de.gebites.core.api.LandmarkVoteDto
 import de.gebites.core.api.LinkEventDto
 import de.gebites.core.api.MyRunDto
+import de.gebites.core.api.MyUnclaimedRunDto
 import de.gebites.core.api.MyViewDto
 import de.gebites.core.api.PairRequest
 import de.gebites.core.api.PlayerDto
@@ -311,13 +312,14 @@ private class FakeApi : GebitesApi {
 
     /** The answer to [myView]: my runs, or an error (default 404, an older server); its ETag follows the list. */
     var myRuns: Result<List<MyRunDto>> = Result.failure(ApiError.Http(404, "not_found"))
+    var unclaimed: List<MyUnclaimedRunDto> = emptyList()
     val myViewCalls = ArrayList<String?>()
 
     override fun myView(etag: String?): Tagged<MyViewDto>? {
         myViewCalls += etag
         val runs = myRuns.getOrThrow()
-        val tag = "\"${runs.hashCode()}\""
-        return if (etag == tag) null else Tagged(tag, MyViewDto(runs))
+        val tag = "\"${runs.hashCode()}${unclaimed.joinToString { it.runId }}\""
+        return if (etag == tag) null else Tagged(tag, MyViewDto(runs, unclaimed))
     }
 
     val recapCalls = ArrayList<String>()
@@ -3499,38 +3501,59 @@ class SyncEngineTest {
     private fun serverRunIds() = serverRuns()?.runs?.map { it.runId }
 
     @Test
-    fun myRunsOnTheServerAreListedOnlyWhenTheLogHasRunsThisPhoneLacks() {
+    fun myRunsOnTheServerThisPhoneLacksAreListed() {
         saveRun("here", 5_000)
         api.claims = listOf(claimOf(1, runId = "here"))
         api.myRuns = Result.success(listOf(myRun("here")))
         engine.syncOnce()
-        // Every run of mine in the log is on this phone: nothing to ask for
-        assertEquals(emptyList(), api.myViewCalls)
-        assertNull(serverRuns())
+        // Every run of mine is on this phone: nothing kept but the tag
+        assertEquals(listOf<String?>(null), api.myViewCalls)
+        assertEquals(emptyList(), serverRunIds())
+        val first = serverRuns()?.etag
 
         api.claims = api.claims + claimOf(2, squareLoop(lat0 = 50.12), runId = "web")
         api.myRuns = Result.success(listOf(myRun("web"), myRun("here")))
         engine.syncOnce()
         val tag = "\"${api.myRuns.getOrThrow().hashCode()}\""
-        assertEquals(listOf<String?>(null), api.myViewCalls)
-        assertEquals(listOf("web", "here"), serverRunIds())
+        assertEquals(listOf(null, first), api.myViewCalls)
+        assertEquals(listOf("web"), serverRunIds())
         assertEquals(tag, serverRuns()?.etag)
 
         // The log did not move: not asked again; "My runs" opened: asked with the ETag, a 304 keeps the list
         engine.syncOnce()
-        assertEquals(1, api.myViewCalls.size)
+        assertEquals(2, api.myViewCalls.size)
         engine.refreshServerRuns()
         engine.syncOnce()
-        assertEquals(listOf(null, tag), api.myViewCalls)
-        assertEquals(listOf("web", "here"), serverRunIds())
+        assertEquals(listOf(null, first, tag), api.myViewCalls)
+        assertEquals(listOf("web"), serverRunIds())
+
+        // A run without land moves no log: found within ten minutes
+        api.unclaimed = listOf(MyUnclaimedRunDto("open", 1_000, 2_000, 3_000, true, "polar"))
+        now += 10 * 60_000L - 1
+        engine.syncOnce()
+        assertEquals(3, api.myViewCalls.size)
+        now += 1
+        engine.syncOnce()
+        assertEquals(listOf("open"), serverRuns()?.unclaimed?.map { it.runId })
 
         // Deleted on the web: the log moves
         api.links = listOf(LinkEventDto(1, "retract", 2, null, "p1", 0))
         api.myRuns = Result.success(listOf(myRun("here")))
         engine.syncOnce()
-        // No run of mine left that this phone lacks: the list goes
-        assertEquals(2, api.myViewCalls.size)
-        assertNull(serverRuns())
+        assertEquals(5, api.myViewCalls.size)
+        assertEquals(emptyList(), serverRunIds())
+        // The one without land is deleted there too, and leaves the list
+        assertEquals(DeleteOutcome.Ok, runBlocking { engine.deleteRun("open") })
+        assertEquals(emptyList(), serverRuns()?.unclaimed)
+    }
+
+    @Test
+    fun aListKeptWithoutTheRunsWithoutLandIsAskedForWhole() {
+        syncStore.update { it.copy(serverRuns = ServerRuns(etag = "\"old\"", logSeqs = "0:0")) }
+        now += 10 * 60_000L
+        api.myRuns = Result.success(emptyList())
+        engine.syncOnce()
+        assertEquals(listOf<String?>(null), api.myViewCalls)
     }
 
     @Test
@@ -3558,7 +3581,7 @@ class SyncEngineTest {
         api.claims = listOf(claimOf(1, runId = "here"), claimOf(2, squareLoop(lat0 = 50.12), runId = "web"))
         api.myRuns = Result.success(listOf(myRun("web"), myRun("here")))
         engine.syncOnce()
-        assertEquals(listOf("web", "here"), serverRunIds())
+        assertEquals(listOf("web"), serverRunIds())
 
         // Too late, or no answer: nothing changes
         api.deleteFail = ApiError.Http(409, "delete_closed")
@@ -3567,7 +3590,7 @@ class SyncEngineTest {
         assertEquals(DeleteOutcome.Offline, runBlocking { engine.deleteRun("web") })
         api.deleteFail = ApiError.Http(404, "not_found")
         assertEquals(DeleteOutcome.Failed, runBlocking { engine.deleteRun("web") })
-        assertEquals(listOf("web", "here"), serverRunIds())
+        assertEquals(listOf("web"), serverRunIds())
         assertTrue(claimLog.state.value.let { s -> s.counts(s.claimsBySeq.getValue(2)) })
 
         api.deleteFail = null
@@ -3575,7 +3598,7 @@ class SyncEngineTest {
         assertEquals(listOf("web"), api.deleted)
         // The retract is in: its claim no longer counts; the list lost it; no tombstone, the phone never had it
         assertFalse(claimLog.state.value.let { s -> s.counts(s.claimsBySeq.getValue(2)) })
-        assertEquals(listOf("here"), serverRunIds())
+        assertEquals(emptyList(), serverRunIds())
         assertFalse(tombstones.isDeleted("web"))
         // The run on the phone is untouched
         assertNotNull(runStore.meta("here"))

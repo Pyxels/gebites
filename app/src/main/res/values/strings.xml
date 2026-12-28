@@ -463,9 +463,10 @@
     <string name="my_runs_entry">My runs</string>
     <string name="my_runs_title">My runs</string>
     <string name="run_shared_with">with %1$s</string>
-    <string name="my_runs_empty">No runs on this phone yet.</string>
+    <string name="my_runs_empty">No runs yet.</string>
     <string name="run_details">%1$s km · %2$s</string>
     <string name="run_details_land">%1$s km · %2$s ha · %3$s</string>
+    <string name="run_details_server_no_loop">No loop · %1$s</string>
     <string name="run_details_server">%1$s ha · %2$s</string>
     <string name="run_source_recorded">Recorded</string>
     <string name="run_source_gpx">GPX file</string>

@@ -429,6 +429,8 @@ class MainViewModel(
             nav,
             tracks,
             runs.deletingIds,
+            closeLoop.closing,
+            board.claimCache,
         )
 
     /**

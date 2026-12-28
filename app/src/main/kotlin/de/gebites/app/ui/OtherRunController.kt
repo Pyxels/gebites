@@ -46,6 +46,9 @@ class OtherRunController(
     private val tracks: PlayerTracks? = null,
     /** My runs being deleted (see [RunsController.deletingIds]). */
     private val deletingIds: StateFlow<Set<String>> = MutableStateFlow(emptySet()),
+    /** Runs whose loop is being closed by hand (see [CloseLoopController.closing]). */
+    private val closingIds: StateFlow<Set<String>> = MutableStateFlow(emptySet()),
+    private val cache: RunClaimCache = RunClaimCache(),
 ) {
     private val pending: StateFlow<List<Pair<RunInfo, MultiPolygon>>> =
         pendingClaims.stateIn(scope, SharingStarted.Eagerly, emptyList())
@@ -55,8 +58,12 @@ class OtherRunController(
     /** The track of the run shown, loaded when another run shows; null when none shows. */
     @OptIn(ExperimentalCoroutinesApi::class)
     private val track: Flow<TrackOf?> =
-        combine(shownId, claimLog, owners) { id, claims, owners ->
-            id?.let { guarded("Track of run $id", null) { otherTrackRunOf(it, claims, owners) } }
+        combine(shownId, claimLog, owners, syncData) { id, claims, owners, data ->
+            id?.let {
+                guarded("Track of run $id", null) {
+                    otherTrackRunOf(it, claims, owners) ?: unclaimedTrackRunOf(it, data, owners)
+                }
+            }
         }.distinctUntilChanged()
             .transformLatest { run ->
                 if (run == null) {
@@ -79,7 +86,8 @@ class OtherRunController(
     /**
      * The detail of the other player's run open, as it stands: null when none is open or no claim of its run counts
      * any more (deleted); then the detail is forgotten too. My run only on the server has its "My runs" row along
-     * ([serverRunRow]): where it came from and Delete.
+     * ([serverRunRow]): where it came from and Delete, and "Close the loop" ([serverRunClose]). One of mine that
+     * claimed no land shows by its row alone.
      */
     val detail: Flow<OtherRunUi?> =
         combine(
@@ -87,18 +95,27 @@ class OtherRunController(
             claimLog,
             owners,
             combine(minuteTicks(clock), track, ::Pair),
-            combine(syncData, deletingIds, ::Pair),
-        ) { id, claims, owners, (now, track), (data, busy) ->
+            combine(syncData, deletingIds, closingIds, ::Triple),
+        ) { id, claims, owners, (now, track), (data, busy, closing) ->
             id ?: return@combine null
             val shown = track?.takeIf { it.runId == id }?.track ?: OtherTrackUi.Loading
             val run =
                 guarded("Run detail of $id", null) {
-                    buildOtherRun(id, claims, owners, now, shown)?.let {
-                        it.copy(mine = serverRunRow(id, runs.value, data, claims, owners, now, busy))
-                    }
+                    val row = serverRunRow(id, runs.value, data, claims, owners, now, busy)
+                    val known =
+                        buildOtherRun(id, claims, owners, now, shown)?.copy(mine = row)
+                            ?: owners.meId?.let { me -> row?.let { buildUnclaimedRun(it, me, owners, shown) } }
+                    known?.copy(
+                        close = serverRunClose(known, data, claims, now, cache),
+                        closing = id in closing,
+                    )
                 }
             // Only by the log as it is now: opened from a notification at start-up, this may still see it empty
-            if (run == null && claims === claimLog.value) nav.forgetRunDetail(RunTarget.Other(id))
+            if (run == null && claims === claimLog.value &&
+                data === syncData.value
+            ) {
+                nav.forgetRunDetail(RunTarget.Other(id))
+            }
             run
         }.distinctUntilChanged()
             .flowOn(Dispatchers.Default)
@@ -144,6 +161,17 @@ class OtherRunController(
             if (claim.seq in claims.claimsBySeq || claim.retracted) return@mapNotNull null
             run to GeoCodec.fromCoords(claim.coordinates)
         }
+
+    /** My run [runId] on the server without land, whose track its detail draws; null when it is not listed. */
+    private fun unclaimedTrackRunOf(
+        runId: String,
+        data: SyncData,
+        owners: Owners,
+    ): PlayerTrackRun? {
+        val me = owners.meId ?: return null
+        if (data.serverRuns?.unclaimed?.any { it.runId == runId } != true) return null
+        return PlayerTrackRun(runId, me, owners.resolve(me).colorIndex)
+    }
 
     private fun loadedOf(track: PlayerTrackUi): OtherTrackUi.Loaded {
         val start = track.startedAtMs.takeIf { it > 0 } ?: track.points.first().tMs

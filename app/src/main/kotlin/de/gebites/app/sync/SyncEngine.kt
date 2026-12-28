@@ -10,6 +10,7 @@ import de.gebites.app.landmark.PhotoSender
 import de.gebites.app.logWarn
 import de.gebites.app.net.ApiError
 import de.gebites.app.net.GebitesApi
+import de.gebites.app.net.Tagged
 import de.gebites.app.notify.LandNotifier
 import de.gebites.app.run.ClaimLog
 import de.gebites.app.run.ReplayFailedException
@@ -23,6 +24,7 @@ import de.gebites.core.api.FeedbackNoticesDto
 import de.gebites.core.api.LandmarkDto
 import de.gebites.core.api.LandmarkProposal
 import de.gebites.core.api.LandmarkRefusals
+import de.gebites.core.api.MyViewDto
 import de.gebites.core.api.PairRequest
 import de.gebites.core.api.PlayerDto
 import de.gebites.core.api.RegisterRequest
@@ -475,7 +477,7 @@ class SyncEngine(
             }
             // Last: what is fetched here is never what the sync is for
             notifyFeedback(api, now)
-            pullServerRuns(api, me.playerId)
+            pullServerRuns(api)
             recaps?.pullLast(clock())
             dropOldPoints(api, me.playerId)
             afterSyncQuietly()
@@ -512,36 +514,35 @@ class SyncEngine(
 
     private val serverRunsWanted = AtomicBoolean(false)
 
+    /** The next sync lists my runs on the server again: the server has runs of mine the log cannot tell of. */
+    fun expectServerRuns() {
+        serverRunsWanted.set(true)
+    }
+
     /**
      * My runs as the server lists them, into [SyncData.serverRuns], for "My runs" to show those this phone does not
-     * have. Asked only while the claim log holds a claim of mine (not deleted) of such a run, and only when the log
-     * moved since the last time or [refreshServerRuns] asked; with the last answer's `ETag`, so an unchanged list costs
-     * a `304`. Without such a run the list is dropped. An older server (404) stores none until the log moves; any
-     * other failure keeps the last list and never fails the sync.
+     * have (only these are kept). A run without land moves no log, so the list is asked for not only when the log moved
+     * since the last time or [refreshServerRuns] asked, but every [SERVER_RUNS_EVERY_MS] too; with the last answer's
+     * `ETag`, so an unchanged list costs a `304`. An older server (404) stores none; any other failure keeps the last
+     * list and never fails the sync.
      */
-    private fun pullServerRuns(
-        api: GebitesApi,
-        meId: String,
-    ) {
+    private fun pullServerRuns(api: GebitesApi) {
         val wanted = serverRunsWanted.getAndSet(false)
         val last = syncStore.state.value.serverRuns
+        val now = clock()
+        val seqs = "${claimLog.lastSeq}:${claimLog.lastLinkSeq}"
+        val due = last == null || last.logSeqs != seqs || due(last.askedAtMs, now, SERVER_RUNS_EVERY_MS)
+        if (!wanted && !due) return
         try {
-            val state = claimLog.state.value
-            val onPhone = runStore.runs.value.mapTo(HashSet()) { it.id }
-            val elsewhere = state.claims.any { it.playerId == meId && it.runId !in onPhone && state.counts(it) }
-            if (!elsewhere) {
-                if (last != null) syncStore.update { it.copy(serverRuns = null) }
-                return
-            }
-            val seqs = "${claimLog.lastSeq}:${claimLog.lastLinkSeq}"
-            if (!wanted && last?.logSeqs == seqs) return
+            // Kept by an app that dropped the runs without land: a 304 would leave them out for good
+            val etag = last?.etag?.takeIf { last.askedAtMs > 0 }
             val next =
                 try {
-                    api.myView(last?.etag)?.let { ServerRuns(it.etag, seqs, it.body.runs) }
-                        ?: last?.copy(logSeqs = seqs)
+                    api.myView(etag)?.let { serverRunsOf(it, seqs, now) }
+                        ?: last?.copy(logSeqs = seqs, askedAtMs = now)
                 } catch (e: ApiError.Http) {
                     if (e.status != NOT_FOUND) throw e
-                    ServerRuns(logSeqs = seqs)
+                    ServerRuns(logSeqs = seqs, askedAtMs = now)
                 }
             syncStore.update { it.copy(serverRuns = next) }
         } catch (e: ApiError) {
@@ -549,6 +550,23 @@ class SyncEngine(
         } catch (e: IOException) {
             warn("My runs on the server not kept", e)
         }
+    }
+
+    /** What [view] lists that this phone does not have; a run deleted here whose delete the server still owes is out. */
+    private fun serverRunsOf(
+        view: Tagged<MyViewDto>,
+        seqs: String,
+        nowMs: Long,
+    ): ServerRuns {
+        val without = runStore.runs.value.mapTo(HashSet()) { it.id }
+        without += tombstones.unconfirmed()
+        return ServerRuns(
+            view.etag,
+            seqs,
+            view.body.runs.filter { it.runId !in without },
+            view.body.unclaimed.filter { it.runId !in without },
+            nowMs,
+        )
     }
 
     /** [afterSync]; its failures are its own and never fail the sync. */
@@ -1362,7 +1380,14 @@ class SyncEngine(
         }
         try {
             syncStore.update { d ->
-                d.copy(serverRuns = d.serverRuns?.let { it.copy(runs = it.runs.filterNot { r -> r.runId == runId }) })
+                val left =
+                    d.serverRuns?.let {
+                        it.copy(
+                            runs = it.runs.filterNot { r -> r.runId == runId },
+                            unclaimed = it.unclaimed.filterNot { r -> r.runId == runId },
+                        )
+                    }
+                d.copy(serverRuns = left)
             }
         } catch (_: IOException) {
             // Its claims no longer count once the retract is in: the row goes anyway
@@ -1911,6 +1936,9 @@ class SyncEngine(
 
         /** Whether this player became a feedback admin is asked at most this often by regular syncs. */
         const val FEEDBACK_EVERY_MS = 10 * 60_000L
+
+        /** My runs on the server are listed again at least this often (see [pullServerRuns]). */
+        const val SERVER_RUNS_EVERY_MS = 10 * 60_000L
 
         /**
          * The server's own codes that reject a run for good. Status alone is not enough: a reverse proxy answers 413

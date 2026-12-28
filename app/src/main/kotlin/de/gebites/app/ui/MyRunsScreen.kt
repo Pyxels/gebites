@@ -78,9 +78,21 @@ private fun RunCard(
     val claimM2 = run.claimM2
     val details =
         when {
-            distanceM == null -> stringResource(R.string.run_details_server, formatHa(claimM2 ?: 0.0), source)
-            claimM2 != null -> stringResource(R.string.run_details_land, formatKm(distanceM), formatHa(claimM2), source)
-            else -> stringResource(R.string.run_details, formatKm(distanceM), source)
+            distanceM == null && (claimM2 == null || claimM2 <= 0) -> {
+                stringResource(R.string.run_details_server_no_loop, source)
+            }
+
+            distanceM == null -> {
+                stringResource(R.string.run_details_server, formatHa(claimM2 ?: 0.0), source)
+            }
+
+            claimM2 != null -> {
+                stringResource(R.string.run_details_land, formatKm(distanceM), formatHa(claimM2), source)
+            }
+
+            else -> {
+                stringResource(R.string.run_details, formatKm(distanceM), source)
+            }
         }
     Row(
         modifier
