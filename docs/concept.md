@@ -1153,6 +1153,10 @@ is the oldest one the server serves (rule 17).
   Import opens or the 7 days are over. Neither is posted while the app is
   on screen. A refused key stops the checks until a new key is added; a rate
   limit or failures in a row wait longer.
+  Polar runs come from the server, so the background job asks it what its
+  checks fetched and posts "Polar run imported" (with what the run changed)
+  and "Polar run skipped" in the same way, each once, and none that was on
+  screen already, nor what was there before the first look.
   The key and token are sealed with a key in Android's keystore, kept from
   backups and feedback reports, and never sent to the gebites server.
 - Backend: small Kotlin server (Ktor) with a database. It is the one place that

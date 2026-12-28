@@ -6,17 +6,22 @@ import android.app.job.JobScheduler
 import android.app.job.JobService
 import android.content.ComponentName
 import android.content.Context
+import de.gebites.app.AppGraph
 import de.gebites.app.graph
 import de.gebites.app.guarded
 import de.gebites.app.imports.garmin.GarminCheck
 import de.gebites.app.imports.garmin.GarminTrigger
+import de.gebites.app.net.ApiError
 import de.gebites.app.notify.garminImportNotice
 import de.gebites.app.notify.garminSkipNotice
+import de.gebites.app.notify.polarNotices
 import de.gebites.app.run.LocationService
+import de.gebites.core.api.PolarStateDto
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 
@@ -86,8 +91,8 @@ object RunWatchJob {
 /**
  * Runs [SyncJob] and [RunWatchJob] in the app scope; a thin wrapper. Both first check for a run that still records
  * without its location service ("Run interrupted"); the sync job then, after the start-up loading, checks Garmin
- * (with a key), tells about activities that check skipped, syncs, and tells about Garmin runs it imported and about
- * last month once it is final.
+ * (with a key), tells about activities that check skipped, syncs, and tells about Garmin runs it imported, about
+ * the runs the server's Polar checks fetched and about last month once it is final.
  */
 class SyncJobService : JobService() {
     /** Both jobs can run at once: each by its id. */
@@ -110,6 +115,9 @@ class SyncJobService : JobService() {
                         val skips = garmin.skipsToTell.mapNotNull { garminSkipNotice(it, now) }
                         graph.garminNotifier.postSkipped(skips, graph.foreground, now)
                     }
+                    // Asked for before the sync, so the sync brings the claims of all the runs it lists
+                    val askedAt = graph.clock()
+                    val polar = guarded("Polar state", null) { polarState(graph) }
                     graph.sync.syncNow()
                     // "Garmin run imported", with what it did once this sync brought the claim back
                     guarded("Garmin notification", Unit) {
@@ -127,6 +135,10 @@ class SyncJobService : JobService() {
                             }
                         graph.garminNotifier.post(notices, graph.foreground)
                     }
+                    // "Polar run imported" and "Polar run skipped"; after a sync that failed the next job tells
+                    if (polar != null && (graph.sync.lastOkMs.value ?: 0) >= askedAt) {
+                        guarded("Polar notification", Unit) { tellPolar(graph, polar) }
+                    }
                     // Last month final: "November is final", once
                     val me = graph.identity.identity.value
                     guarded("Season notification", Unit) {
@@ -143,6 +155,37 @@ class SyncJobService : JobService() {
             }
         running.start(params.jobId, job)
         return true
+    }
+
+    /** What the server's Polar checks fetched; null without an answer, or from a server without Polar. */
+    private suspend fun polarState(graph: AppGraph): PolarStateDto? =
+        try {
+            graph.sync.withAccount { it.polarState() }
+        } catch (_: ApiError) {
+            null
+        }
+
+    /** Tells about the runs in [polar] not told yet; while the app is on screen they only count as told. */
+    private fun tellPolar(
+        graph: AppGraph,
+        polar: PolarStateDto,
+    ) {
+        val me = graph.identity.identity.value ?: return
+        val now = graph.clock()
+        val data = graph.syncStore.state.value
+        val notices =
+            polarNotices(polar, graph.claimLog.state.value, data, me.playerId, now) { id ->
+                myRunStart(id, graph.runStore.runs.value, data)
+            }
+        try {
+            // First, so a job cut off never tells twice
+            graph.syncStore.update { it.copy(notifiedPolarIds = notices.toldAfter) }
+        } catch (_: IOException) {
+            // The next job tries again
+            return
+        }
+        graph.garminNotifier.post(notices.imported, graph.foreground)
+        graph.garminNotifier.postSkipped(notices.skipped, graph.foreground, now)
     }
 
     /** The system stops the job (network gone, time up): cancel it (only this one), and run again later. */

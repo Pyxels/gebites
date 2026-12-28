@@ -1,0 +1,111 @@
+package de.gebites.app.notify
+
+import de.gebites.app.run.ClaimState
+import de.gebites.app.run.claimOf
+import de.gebites.app.run.rectClaim
+import de.gebites.app.sync.SyncData
+import de.gebites.app.sync.VisitMark
+import de.gebites.core.api.ClaimDto
+import de.gebites.core.api.PlayerDto
+import de.gebites.core.api.PolarExerciseDto
+import de.gebites.core.api.PolarStateDto
+import de.gebites.core.imports.FetchOutcomes
+import de.gebites.core.territory.World
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+class PolarNoticeTest {
+    private val now = 3_000L
+    private val none = stateOf(emptyList())
+
+    private fun stateOf(claims: List<ClaimDto>): ClaimState {
+        val w = World.replay(claims)
+        return ClaimState(claims, w.territory.snapshot(), w.effects, w.timeline, 1)
+    }
+
+    private fun exercise(
+        id: String,
+        outcome: String,
+        runId: String? = null,
+        untilMs: Long = now + 1,
+    ) = PolarExerciseDto(
+        id,
+        1,
+        2,
+        "RUNNING",
+        outcome,
+        runId,
+        distanceM = 5_200.0,
+        kmh = 24,
+        overlapRunId = "mine",
+        importUntilMs = untilMs,
+    )
+
+    private fun polar(vararg exercises: PolarExerciseDto) =
+        PolarStateDto(offered = true, connected = true, activities = exercises.toList())
+
+    private fun notices(
+        polar: PolarStateDto,
+        data: SyncData,
+        claims: ClaimState = none,
+    ) = polarNotices(polar, claims, data, "p1", now) { if (it == "mine") 7L else null }
+
+    private val nothingTold = SyncData(players = listOf(PlayerDto("p2", "Bob", 1)), notifiedPolarIds = emptySet())
+
+    @Test
+    fun theFirstLookTellsNothingAndLaterOnesOnlyWhatIsNew() {
+        val first = polar(exercise("a", FetchOutcomes.IMPORTED, "r1"), exercise("n", FetchOutcomes.NO_GPS))
+        val baseline = notices(first, SyncData())
+        assertEquals(PolarNotices(toldAfter = setOf("a")), baseline)
+        val later = polar(*first.activities.toTypedArray(), exercise("b", FetchOutcomes.IMPORTED, "r2"))
+        val next = notices(later, SyncData(notifiedPolarIds = baseline.toldAfter))
+        assertEquals(listOf("r2"), next.imported.map { it.runId })
+        assertEquals(setOf("a", "b"), next.toldAfter)
+        // Told once
+        val again = notices(later, SyncData(notifiedPolarIds = next.toldAfter))
+        assertTrue(again.imported.isEmpty() && again.skipped.isEmpty())
+        // Not connected yet: the first run after connecting is news
+        assertEquals(emptySet(), notices(PolarStateDto(offered = true), SyncData()).toldAfter)
+    }
+
+    @Test
+    fun anImportSaysWhatItsClaimDid() {
+        val own = claimOf(2, runId = "r1")
+        val claims = stateOf(listOf(rectClaim(1, 0.0, 0.0, 200.0, 200.0, playerId = "p2"), own))
+        val state = polar(exercise("a", FetchOutcomes.IMPORTED, "r1"))
+        val notice = notices(state, nothingTold, claims).imported.single()
+        assertEquals(ImportSource.Polar, notice.source)
+        assertEquals("Bob", notice.takenFrom)
+        assertNotNull(notice.claimM2)
+        assertEquals(false, notice.noLoop)
+        // The map showed it before the app was left
+        val seen = nothingTold.copy(visit = VisitMark(atMs = 1, claimSeq = 2))
+        assertTrue(notices(state, seen, claims).imported.isEmpty())
+        // The sync brought no claim: no loop
+        val plain = notices(state, nothingTold).imported.single()
+        assertTrue(plain.noLoop)
+        assertNull(plain.claimM2)
+        // Closed by hand since
+        val closed = stateOf(listOf(rectClaim(2, 0.0, 0.0, 200.0, 200.0, runId = "r1", closing = true)))
+        assertEquals(false, notices(state, nothingTold, closed).imported.single().noLoop)
+    }
+
+    @Test
+    fun aSkipSaysWhyUntilItIsTooOld() {
+        val state =
+            polar(
+                exercise("ride", FetchOutcomes.SKIPPED_FAST),
+                exercise("twice", FetchOutcomes.SKIPPED_DUPLICATE),
+                exercise("late", FetchOutcomes.SKIPPED_FAST, untilMs = now),
+            )
+        val skipped = notices(state, nothingTold).skipped
+        assertEquals(listOf("ride" to true, "twice" to false), skipped.map { it.activityId to it.ride })
+        assertEquals(listOf<Long?>(7L, 7L), skipped.map { it.overlapStartMs })
+        // Imported by hand later: told already
+        val byHand = polar(exercise("ride", FetchOutcomes.IMPORTED, "r1"))
+        assertTrue(notices(byHand, nothingTold.copy(notifiedPolarIds = setOf("ride"))).imported.isEmpty())
+    }
+}

@@ -18,6 +18,7 @@ import de.gebites.app.landmark.PhotoCache
 import de.gebites.app.landmark.PhotoQueue
 import de.gebites.app.net.GebitesApi
 import de.gebites.app.notify.SeasonRecapStore
+import de.gebites.app.notify.polarTold
 import de.gebites.app.run.ClaimLog
 import de.gebites.app.run.RecordingState
 import de.gebites.app.run.RunRecorder
@@ -30,6 +31,7 @@ import de.gebites.app.sync.ShownMarks
 import de.gebites.app.sync.SyncEngine
 import de.gebites.app.sync.SyncStatus
 import de.gebites.app.sync.SyncStore
+import de.gebites.app.sync.myRunStart
 import de.gebites.app.ui.map.LandmarkRender
 import de.gebites.app.ui.map.RunsRender
 import de.gebites.app.ui.map.TerritoryRender
@@ -345,6 +347,8 @@ class MainViewModel(
             SyncPolar(sync),
             clock,
             object : PolarHooks {
+                override fun seen(state: PolarStateDto) = polarSeen(state)
+
                 override fun imported() = sync.refreshServerRuns()
 
                 override fun connected() = messages.show(UiMessage.PolarConnected)
@@ -366,13 +370,7 @@ class MainViewModel(
                             ui.state,
                             now,
                             hasClaim = { id -> log.claims.any { it.runId == id && log.counts(it) } },
-                            startOf = { id ->
-                                mine.firstOrNull { it.id == id }?.startedAtMs
-                                    ?: data.serverRuns
-                                        ?.runs
-                                        ?.firstOrNull { it.runId == id }
-                                        ?.startedAtMs
-                            },
+                            startOf = { id -> myRunStart(id, mine, data) },
                         )
                     },
             )
@@ -730,6 +728,20 @@ class MainViewModel(
     /** The newest claim the map showed (Look > Motion): the land of claims after it stamps in. */
     val stampSeen: StateFlow<Long?> =
         syncData.map { it.stampSeen }.stateIn(scope, SharingStarted.Eagerly, syncData.value.stampSeen)
+
+    /** The Polar exercises in [state] showed on screen: the background job tells of none of them. */
+    private fun polarSeen(state: PolarStateDto) {
+        val told = polarTold(state)
+        if (told == syncData.value.notifiedPolarIds) return
+        val ask = marks.ask()
+        scope.launch(Dispatchers.IO) {
+            try {
+                marks.write(ask) { it.copy(notifiedPolarIds = told) }
+            } catch (_: IOException) {
+                // Then a notification tells it again; nothing worse
+            }
+        }
+    }
 
     /** The map showed the claims up to [seq] (stamped in, or out of view): their land never stamps again. */
     fun stampsShown(seq: Long) {

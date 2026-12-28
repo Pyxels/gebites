@@ -112,6 +112,11 @@ data class SyncData(
      * from), as it waits while [follows] cannot be asked for.
      */
     val followNotifiedSeq: Long? = null,
+    /**
+     * Polar exercises the server imported or skipped that this player was told about or saw on screen, as long as the
+     * server lists them; null: no baseline yet, the next look takes those listed as told.
+     */
+    val notifiedPolarIds: Set<String>? = null,
 )
 
 /** The map as last looked at: when ([atMs]), and the newest claim the phone had then ([claimSeq]). */
@@ -169,6 +174,18 @@ data class UploadFailure(
         private const val MAX_SHIFT = 6
     }
 }
+
+/** When my run [id] started: on this phone in [runs], or as the server lists it; null when neither knows it. */
+fun myRunStart(
+    id: String,
+    runs: List<RunInfo>,
+    data: SyncData,
+): Long? =
+    runs.firstOrNull { it.id == id }?.startedAtMs
+        ?: data.serverRuns
+            ?.runs
+            ?.firstOrNull { it.runId == id }
+            ?.startedAtMs
 
 private const val FILE_NAME = "sync.json"
 

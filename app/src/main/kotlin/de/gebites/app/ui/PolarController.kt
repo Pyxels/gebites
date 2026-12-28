@@ -36,6 +36,9 @@ interface PolarServer {
 
 /** What Polar leads to outside its section and card. */
 interface PolarHooks {
+    /** [state] is on screen: what it lists needs no notification. */
+    fun seen(state: PolarStateDto)
+
     /** The server imported Polar runs: a sync brings their land. */
     fun imported()
 
@@ -123,6 +126,7 @@ class PolarController(
         val before = mutableUi.value.state
         mutableUi.update { it.copy(state = state, loadFailed = false) }
         answers.value++
+        hooks.seen(state)
         if (before != null && (importedIds(state) - importedIds(before)).isNotEmpty()) hooks.imported()
         if (awaitingReturn && state.connected && !state.stopped) {
             awaitingReturn = false

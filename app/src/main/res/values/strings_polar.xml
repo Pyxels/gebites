@@ -34,6 +34,7 @@
     <string name="polar_importing">Importing…</string>
     <string name="polar_outcome_duplicate_plain">Covers one of your runs</string>
     <string name="polar_imported_message">Polar run imported</string>
+    <string name="polar_skipped_title">Polar run skipped</string>
     <string name="polar_imported_km_message">Polar run imported: %1$s km</string>
     <string name="polar_error_offline">No connection. Try again later.</string>
     <string name="polar_error_off">This server does not fetch Polar runs.</string>

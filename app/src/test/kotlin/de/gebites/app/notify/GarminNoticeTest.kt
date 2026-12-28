@@ -85,12 +85,12 @@ class GarminNoticeTest {
         val end = 10 * Imports.MAX_AGE_MS
         val ride = GarminSeen(7, end - 600_000, end, "running", GarminOutcome.SkippedFast, kmh = 24)
         assertEquals(
-            GarminSkipNotice(7, ride = true, kmh = 24, overlapStartMs = null, untilMs = end + Imports.MAX_AGE_MS),
+            GarminSkipNotice("7", ride = true, kmh = 24, overlapStartMs = null, untilMs = end + Imports.MAX_AGE_MS),
             garminSkipNotice(ride, end + 60_000),
         )
         val covered = ride.copy(id = 8, outcome = GarminOutcome.SkippedDuplicate, kmh = null, overlapStartMs = 5)
         assertEquals(
-            GarminSkipNotice(8, ride = false, kmh = null, overlapStartMs = 5, untilMs = end + Imports.MAX_AGE_MS),
+            GarminSkipNotice("8", ride = false, kmh = null, overlapStartMs = 5, untilMs = end + Imports.MAX_AGE_MS),
             garminSkipNotice(covered, end + 60_000),
         )
     }
@@ -100,7 +100,7 @@ class GarminNoticeTest {
         val end = 10 * Imports.MAX_AGE_MS
         val ride = GarminSeen(7, end - 600_000, end, "running", GarminOutcome.SkippedFast, kmh = 24)
         // Up to the last millisecond of the 7 days (rule 8), not at them: Import anyway is gone
-        assertEquals(7, garminSkipNotice(ride, end + Imports.MAX_AGE_MS - 1)?.activityId)
+        assertEquals("7", garminSkipNotice(ride, end + Imports.MAX_AGE_MS - 1)?.activityId)
         assertNull(garminSkipNotice(ride, end + Imports.MAX_AGE_MS))
         // Imported anyway meanwhile, or never a skip
         assertNull(garminSkipNotice(ride.copy(outcome = GarminOutcome.Imported), end + 60_000))

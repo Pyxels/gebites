@@ -88,6 +88,11 @@ class PolarControllerTest {
         var imported = 0
         var connected = 0
         val byHand = ArrayList<Double?>()
+        val seen = ArrayList<PolarStateDto>()
+
+        override fun seen(state: PolarStateDto) {
+            seen += state
+        }
 
         override fun imported() {
             imported++
@@ -181,6 +186,7 @@ class PolarControllerTest {
             server.state = connected.copy(activities = listOf(exercise("a", FetchOutcomes.IMPORTED, "r1")))
             c.reload()
             c.until { it.connected }
+            assertEquals(listOf(server.state), calls.seen)
             // What was imported before is no news
             assertEquals(0, calls.imported)
             c.checkNow()

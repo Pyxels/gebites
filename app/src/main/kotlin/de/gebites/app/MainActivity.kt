@@ -269,7 +269,7 @@ class MainActivity : ComponentActivity() {
                 vm.polar.pages.collect { page -> open(Intent(Intent.ACTION_VIEW, page.toUri())) }
             }
         }
-        // The Import screen lists what the Garmin check skipped: its "Garmin run skipped" notifications go when it
+        // The Import screen lists what the Garmin and Polar checks skipped: their notifications go when it
         // opens, and when the app comes back on screen with it open
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {

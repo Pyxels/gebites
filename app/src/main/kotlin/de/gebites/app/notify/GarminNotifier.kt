@@ -33,8 +33,11 @@ import de.gebites.core.imports.Imports
 import de.gebites.core.notify.ImportNotices
 import de.gebites.core.notify.OpenLoop
 
+/** Where an import came from by itself: Garmin (this phone's check) or Polar (the server's). */
+enum class ImportSource { Garmin, Polar }
+
 /**
- * What a notification about a Garmin import says: the run's distance and, once its claim is in, the land. [noLoop]
+ * What a notification about a Garmin or Polar import says: the run's distance and, once its claim is in, the land. [noLoop]
  * when the server took it and it closed none. Then either the loop it left open ([openLoop]) or what its claim changed:
  * the new [rank], the names of the [landmarks] it took, and whom it took the most land from ([takenFrom] with
  * [takenM2]; no name for a player this phone does not know).
@@ -49,6 +52,7 @@ data class GarminImportNotice(
     val landmarks: List<String> = emptyList(),
     val takenM2: Double? = null,
     val takenFrom: String? = null,
+    val source: ImportSource = ImportSource.Garmin,
 )
 
 /**
@@ -76,10 +80,20 @@ fun garminImportNotice(
         val own = result?.claim?.let { GeoCodec.fromCoords(it.coordinates) } ?: Geo.EMPTY
         ImportNotices.openLoop(run, own)?.let { return plain.copy(openLoop = it) }
     }
-    if (claim == null || meId == null) return plain
-    val news = ImportNotices.news(state, claim.seq, meId, nowMs) ?: return plain
+    return if (claim == null || meId == null) plain else plain.withNews(state, claim.seq, data, meId, nowMs)
+}
+
+/** With what claim [seq] of [meId] changed, as [ImportNotices.news] says. */
+internal fun GarminImportNotice.withNews(
+    state: ClaimState,
+    seq: Long,
+    data: SyncData,
+    meId: String,
+    nowMs: Long,
+): GarminImportNotice {
+    val news = ImportNotices.news(state, seq, meId, nowMs) ?: return this
     val names = data.landmarks.associate { it.id to it.name }
-    return plain.copy(
+    return copy(
         rank = news.rank,
         landmarks = news.landmarkIds.mapNotNull(names::get),
         takenM2 = news.taken?.m2,
@@ -91,16 +105,17 @@ fun garminImportNotice(
 private const val MAX_LANDMARK_NAMES = 2
 
 /**
- * What a notification about a skipped Garmin activity says: why it was not imported ([ride] at [kmh], else a run on
+ * What a notification about a skipped Garmin or Polar activity says: why it was not imported ([ride] at [kmh], else a run on
  * the phone started at [overlapStartMs] covers it; the numbers null when unknown), and until when Import anyway works.
  */
 data class GarminSkipNotice(
-    val activityId: Long,
+    val activityId: String,
     val ride: Boolean,
     val kmh: Int?,
     val overlapStartMs: Long?,
     /** 7 days after the activity ended (rule 8): Import anyway is gone then, and so is the notification. */
     val untilMs: Long,
+    val source: ImportSource = ImportSource.Garmin,
 )
 
 /**
@@ -113,7 +128,7 @@ fun garminSkipNotice(
 ): GarminSkipNotice? {
     if (seen.outcome !in GarminSync.SKIPPED || !Imports.isFresh(seen.endMs, nowMs)) return null
     return GarminSkipNotice(
-        activityId = seen.id,
+        activityId = seen.id.toString(),
         ride = seen.outcome == GarminOutcome.SkippedFast,
         kmh = seen.kmh,
         overlapStartMs = seen.overlapStartMs,
@@ -122,11 +137,12 @@ fun garminSkipNotice(
 }
 
 /**
- * The Garmin check's notifications, posted by the background job on one channel: not while the app is on screen and
- * not without the permission.
+ * The notifications about runs that come in by themselves, from this phone's Garmin check and the server's Polar
+ * checks (named so in place of Garmin), posted by the background job on one channel: not while the app is on screen
+ * and not without the permission.
  * - "Garmin run imported" with the distance (and once claimed the land and what it changed), or "Close the loop of your
  *   Garmin run?" for one that left its loop open, for each run the check imported (on screen the map tells); a tap
- *   opens the run's detail.
+ *   opens the run's detail (for a Polar run without land, which only the server has, the Import screen).
  * - "Garmin run skipped" with the reason, in the words of the Import screen's Garmin card, for each activity the
  *   check did not import by itself; a tap opens the Import screen. It goes when Import opens, and by itself once the
  *   activity is too old for Import anyway.
@@ -166,7 +182,7 @@ class GarminNotifier(
         notices.forEach { postSkipped(it, nowMs) }
     }
 
-    /** Removes the "Garmin run skipped" notifications (the Import screen is open: its Garmin card lists them). */
+    /** Removes the "run skipped" notifications (the Import screen is open: its cards list them). */
     fun clearSkipped() {
         for (n in manager.activeNotifications) {
             val tag = n.tag ?: continue
@@ -186,8 +202,16 @@ class GarminNotifier(
         val open =
             Intent(context, MainActivity::class.java)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-                .setAction(MainActivity.ACTION_RUN)
-                .putExtra(MainActivity.EXTRA_RUN_ID, notice.runId)
+                .setAction(
+                    when {
+                        notice.source == ImportSource.Garmin -> MainActivity.ACTION_RUN
+
+                        // On the server only: the detail its claim gives, else its row on the Import screen
+                        notice.claimM2 != null -> MainActivity.ACTION_OTHER_RUN
+
+                        else -> MainActivity.ACTION_IMPORT
+                    },
+                ).putExtra(MainActivity.EXTRA_RUN_ID, notice.runId)
         val tap =
             PendingIntent.getActivity(
                 context,
@@ -196,7 +220,12 @@ class GarminNotifier(
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
             )
         val text = importedText(notice)
-        val title = if (notice.openLoop == null) R.string.garmin_imported_title else R.string.garmin_open_title
+        val title =
+            when {
+                notice.source == ImportSource.Polar -> R.string.polar_imported_message
+                notice.openLoop == null -> R.string.garmin_imported_title
+                else -> R.string.garmin_open_title
+            }
         val n =
             NotificationCompat
                 .Builder(context, CHANNEL_ID)
@@ -289,7 +318,7 @@ class GarminNotifier(
                 open,
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
             )
-        // The words of the Import screen's Garmin card for the row
+        // The words of the Import screen's card for the row
         val reason =
             if (notice.ride) {
                 notice.kmh?.let { context.getString(R.string.garmin_outcome_fast, it) }
@@ -297,7 +326,12 @@ class GarminNotifier(
             } else {
                 notice.overlapStartMs?.let {
                     context.getString(R.string.garmin_outcome_duplicate, formatRunTime(it, nowMs))
-                } ?: context.getString(R.string.garmin_outcome_duplicate_plain)
+                } ?: context.getString(
+                    when (notice.source) {
+                        ImportSource.Garmin -> R.string.garmin_outcome_duplicate_plain
+                        ImportSource.Polar -> R.string.polar_outcome_duplicate_plain
+                    },
+                )
             }
         val text = context.getString(R.string.garmin_skipped_text, reason, formatRunTime(notice.untilMs, nowMs))
         val n =
@@ -308,8 +342,14 @@ class GarminNotifier(
                 .setContentIntent(tap)
                 .setAutoCancel(true)
                 .setCategory(NotificationCompat.CATEGORY_STATUS)
-                .setContentTitle(context.getString(R.string.garmin_skipped_title))
-                .setContentText(text)
+                .setContentTitle(
+                    context.getString(
+                        when (notice.source) {
+                            ImportSource.Garmin -> R.string.garmin_skipped_title
+                            ImportSource.Polar -> R.string.polar_skipped_title
+                        },
+                    ),
+                ).setContentText(text)
                 // Two sentences: shown in full when expanded
                 .setStyle(NotificationCompat.BigTextStyle().bigText(text))
                 // Too old for Import anyway: Android removes it then by itself
