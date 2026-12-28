@@ -24,7 +24,7 @@ class RunMenuActions(
     /** The Import screen, which lists Health Connect's runs and what Garmin and Polar fetched. */
     val onOpenImport: () -> Unit,
     /** Where Garmin or Polar is connected and set up. */
-    val onOpenSettingsAt: (SettingsPlace) -> Unit,
+    val onOpenImportSettings: (SettingsPlace) -> Unit,
     val onClose: () -> Unit,
 )
 
@@ -100,7 +100,7 @@ private fun BlockScope.garminSource(
                     fetchStatusText(state),
                     stringResource(R.string.run_menu_garmin_settings),
                     actions.onOpenImport,
-                ) { actions.onOpenSettingsAt(SettingsPlace.Garmin) }
+                ) { actions.onOpenImportSettings(SettingsPlace.Garmin) }
             }
         }
 
@@ -111,7 +111,7 @@ private fun BlockScope.garminSource(
                     garminStatusText(garmin),
                     stringResource(R.string.run_menu_garmin_settings),
                     actions.onOpenImport,
-                ) { actions.onOpenSettingsAt(SettingsPlace.Garmin) }
+                ) { actions.onOpenImportSettings(SettingsPlace.Garmin) }
             }
         }
 
@@ -123,7 +123,7 @@ private fun BlockScope.garminSource(
         else -> {
             item {
                 ConnectRow(stringResource(R.string.import_connect_garmin)) {
-                    actions.onOpenSettingsAt(SettingsPlace.Garmin)
+                    actions.onOpenImportSettings(SettingsPlace.Garmin)
                 }
             }
         }
@@ -142,11 +142,11 @@ private fun BlockScope.polarSource(
                 fetchStatusText(state),
                 stringResource(R.string.run_menu_polar_settings),
                 actions.onOpenImport,
-            ) { actions.onOpenSettingsAt(SettingsPlace.Polar) }
+            ) { actions.onOpenImportSettings(SettingsPlace.Polar) }
         }
     } else if (polar.connectable) {
         item {
-            ConnectRow(stringResource(R.string.polar_connect)) { actions.onOpenSettingsAt(SettingsPlace.Polar) }
+            ConnectRow(stringResource(R.string.polar_connect)) { actions.onOpenImportSettings(SettingsPlace.Polar) }
         }
     }
 }

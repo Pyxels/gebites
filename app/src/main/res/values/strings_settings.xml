@@ -1,12 +1,31 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="settings_title">Settings</string>
-    <string name="settings_account">Account</string>
-    <string name="settings_change_color">Change colour</string>
+    <!-- The You screen -->
+    <string name="you_colour">Colour</string>
+    <string name="you_device">This device</string>
+    <string name="you_help">Help</string>
+    <string name="you_notifications">Notifications</string>
+    <string name="you_notifications_on">Land taken, run requests, landmark votes, month results</string>
+    <string name="you_notifications_off">Off. Allow them in Android\'s settings.</string>
+    <string name="you_feedback">Feedback button</string>
+    <string name="you_feedback_text">On every screen</string>
+    <string name="you_syncing">Syncing…</string>
+    <string name="you_synced">Last synced %1$s</string>
+    <string name="you_sync_failed_since">Sync failed, last synced %1$s</string>
+    <string name="you_not_synced">Not synced yet</string>
+    <string name="you_devices_one">Only this one</string>
+    <plurals name="you_devices_more">
+        <item quantity="one">This one and %d more</item>
+        <item quantity="other">This one and %d more</item>
+    </plurals>
+    <string name="you_version">v%1$s</string>
+    <string name="you_about_text">Version, licences, map data</string>
+    <!-- Import settings -->
+    <string name="import_settings_title">Import settings</string>
+    <string name="import_settings_text">Runs, walks and hikes from your watch come in by themselves.</string>
     <string name="settings_server">Server</string>
     <string name="settings_background">Recording with the screen off</string>
     <string name="settings_background_text">Android may stop gebites while the screen is off.</string>
-    <string name="settings_more">Show details</string>
     <string name="settings_battery_off">Battery optimisation is off</string>
     <string name="settings_battery_on">Battery optimisation is on</string>
     <string name="settings_restricted_no">Background use is allowed</string>
@@ -15,7 +34,6 @@
     <string name="settings_status_problem">Needs a change</string>
     <string name="settings_help">Steps for your phone</string>
     <string name="settings_help_site">dontkillmyapp.com</string>
-    <string name="settings_feedback_mode">Feedback button on every screen</string>
     <plurals name="settings_feedback_waiting">
         <item quantity="one">%d report waiting to be sent</item>
         <item quantity="other">%d reports waiting to be sent</item>

@@ -1,5 +1,6 @@
 package de.gebites.app.ui
 
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -28,8 +29,8 @@ fun PolarSection(
     val colors = LocalGebitesColors.current
     var disconnect by rememberSaveable { mutableStateOf(false) }
     val state = polar.state
-    val line = Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 8.dp)
-    val button = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 14.dp)
+    val line = Modifier.padding(start = 18.dp, end = 18.dp, top = 14.dp, bottom = 8.dp)
+    val button = Modifier.fillMaxWidth().padding(start = 18.dp, end = 18.dp, top = 6.dp, bottom = 18.dp)
     SettingsSection(stringResource(R.string.polar_title), modifier) {
         Text(
             when {
@@ -44,7 +45,7 @@ fun PolarSection(
         if (state?.connected == true && !state.offered) {
             Text(
                 stringResource(R.string.polar_not_offered),
-                Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
+                Modifier.padding(start = 18.dp, end = 18.dp, bottom = 8.dp),
                 style = MaterialTheme.typography.bodyMedium,
                 color = colors.inkSecondary,
             )
@@ -53,24 +54,23 @@ fun PolarSection(
             ProblemText(
                 it,
                 polar.source,
-                Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
+                Modifier.padding(start = 18.dp, end = 18.dp, bottom = 8.dp),
             )
         }
         if (state == null) {
             SettingsActionRow(stringResource(R.string.fetch_retry), onClick = actions.onRetry)
         } else if (!state.connected) {
-            PrimaryPillButton(stringResource(R.string.polar_connect), actions.onConnect, button, compact = true)
+            BigButton(stringResource(R.string.polar_connect), actions.onConnect, button)
         } else {
             if (state.offered && state.stopped) {
-                PrimaryPillButton(
+                BigButton(
                     stringResource(R.string.polar_connect_again),
                     actions.onConnect,
                     button,
                     enabled = !polar.acting,
-                    compact = true,
                 )
             } else if (state.offered) {
-                SettingsDivider()
+                BlockDivider()
                 SettingsActionRow(
                     stringResource(R.string.garmin_check_now),
                     onClick = actions.onCheckNow,
@@ -85,7 +85,7 @@ fun PolarSection(
                     )
                 }
             }
-            SettingsDivider()
+            BlockDivider()
             SettingsActionRow(
                 stringResource(R.string.polar_disconnect),
                 onClick = { disconnect = true },

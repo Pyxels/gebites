@@ -66,16 +66,16 @@ class TrailTest {
 
         val standings = view(map.copy(leaderboardOpen = true))
         assertEquals(listOf(TrailEvent.ScreenChange("map", "standings")), trailEvents(start, standings))
-        // My runs opened in the settings closes back to them
-        val settings = view(map.copy(leaderboardOpen = true, settingsOpen = true))
-        assertEquals(listOf(TrailEvent.ScreenChange("standings", "settings")), trailEvents(standings, settings))
-        val myRuns = view(map.copy(leaderboardOpen = true, settingsOpen = true, myRunsOpen = true))
-        assertEquals(listOf(TrailEvent.ScreenChange("my-runs", "settings")), trailEvents(myRuns, settings))
+        // My runs opened over the You screen closes back to it
+        val you = view(map.copy(leaderboardOpen = true, youOpen = true))
+        assertEquals(listOf(TrailEvent.ScreenChange("standings", "you")), trailEvents(standings, you))
+        val myRuns = view(map.copy(leaderboardOpen = true, youOpen = true, myRunsOpen = true))
+        assertEquals(listOf(TrailEvent.ScreenChange("my-runs", "you")), trailEvents(myRuns, you))
         // A run's detail opens over My runs and closes back to it; Delete asks there too
         val detailUi =
             map.copy(
                 leaderboardOpen = true,
-                settingsOpen = true,
+                youOpen = true,
                 myRunsOpen = true,
                 runDetail = emptyRunDetail(),
             )

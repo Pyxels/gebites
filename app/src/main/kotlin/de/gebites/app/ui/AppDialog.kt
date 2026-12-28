@@ -80,10 +80,7 @@ fun DialogButton(
     }
 }
 
-/**
- * The primary action: a full-width pill in the primary colour, 52 dp high for a screen's main action, at least 48 dp
- * when [compact] (in a card). Disabled it does nothing, and with [dimWhenDisabled] it fades.
- */
+/** The primary action in the whole width given (see [BigButton]). */
 @Composable
 fun PrimaryPillButton(
     label: String,
@@ -93,22 +90,5 @@ fun PrimaryPillButton(
     compact: Boolean = false,
     dimWhenDisabled: Boolean = false,
 ) {
-    val colors = LocalGebitesColors.current
-    Box(
-        modifier
-            .fillMaxWidth()
-            .then(if (compact) Modifier.heightIn(min = 48.dp) else Modifier.height(52.dp))
-            .then(if (dimWhenDisabled && !enabled) Modifier.alpha(DISABLED_ALPHA) else Modifier)
-            .clip(CircleShape)
-            .background(colors.primary)
-            .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            label,
-            style = MaterialTheme.typography.titleMedium,
-            color = colors.surface,
-            textAlign = TextAlign.Center,
-        )
-    }
+    BigButton(label, onClick, modifier.fillMaxWidth(), enabled = enabled)
 }

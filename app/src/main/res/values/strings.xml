@@ -259,7 +259,6 @@
         <item quantity="one">%1$s has this colour too</item>
         <item quantity="other">%1$s have this colour too</item>
     </plurals>
-    <string name="color_picker_title">Your colour</string>
     <string name="standings_open">Open standings</string>
     <string name="strip_show_land">Show land</string>
     <string name="strip_card_spoken">%1$s, rank %2$d, %3$s points</string>
@@ -455,7 +454,6 @@
     <string name="background_start_run">Start run</string>
     <string name="background_never">Don\'t show again</string>
     <string name="background_more">More options</string>
-    <string name="my_runs_entry">My runs</string>
     <string name="my_runs_title">My runs</string>
     <string name="run_shared_with">with %1$s</string>
     <string name="my_runs_empty">No runs yet.</string>

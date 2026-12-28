@@ -109,7 +109,9 @@ class NavigationControllerTest {
         UiState(
             identity = me,
             leaderboardOpen = nav.leaderboard,
-            settingsOpen = nav.settings,
+            youOpen = nav.you,
+            aboutOpen = nav.about,
+            importSettings = nav.importSettings,
             devicesOpen = nav.devices,
             howItWorksOpen = nav.howItWorks,
             whatsNewOpen = nav.whatsNew,
@@ -137,7 +139,7 @@ class NavigationControllerTest {
     fun backClosesTheScreensInTheOrderTheyOpened() =
         withNav { nav, history, calls ->
             nav.openLeaderboard()
-            nav.openSettings()
+            nav.openYou()
             nav.openMyRuns()
             nav.openRunDetail("r1")
             val seen = mutableListOf<Screen>()
@@ -151,7 +153,7 @@ class NavigationControllerTest {
                 listOf(
                     Screen.RunDetail(runDetailOf("r1")),
                     Screen.MyRuns,
-                    Screen.Settings,
+                    Screen.You,
                     Screen.Leaderboard,
                     Screen.Map,
                 ),
@@ -249,7 +251,7 @@ class NavigationControllerTest {
     fun theXOnARunsDetailClosesStraightToTheMap() =
         withNav(history = { historyOf(1_000) }) { nav, history, calls ->
             nav.openLeaderboard()
-            nav.openSettings()
+            nav.openYou()
             nav.openMyRuns()
             nav.openRunDetail("r1")
             calls.calls.clear()
@@ -270,7 +272,7 @@ class NavigationControllerTest {
     fun tappingLandInARunsDetailReplacesItAndBackReturnsToWhereTheFirstOpened() =
         withNav { nav, history, calls ->
             nav.openLeaderboard()
-            nav.openSettings()
+            nav.openYou()
             nav.openMyRuns()
             nav.openRunDetail("r1", alreadyImported = true)
             calls.calls.clear()
@@ -352,7 +354,7 @@ class NavigationControllerTest {
     fun standingsOpenAtAPastSeasonOverEverythingImportIncluded() =
         withNav(history = { historyOf(1_000) }) { nav, history, calls ->
             nav.openLeaderboard()
-            nav.openSettings()
+            nav.openYou()
             nav.openMyRuns()
             nav.openRunDetail("r1")
             nav.openHistory()
@@ -379,14 +381,14 @@ class NavigationControllerTest {
             assertEquals(Screen.HowItWorks, screenOf(nav.state.value, history))
             nav.back(Screen.HowItWorks, landStory = false)
             assertEquals(Screen.Map, screenOf(nav.state.value, history))
-            // From the settings: Back returns there
+            // From the You screen: Back returns there
             nav.openLeaderboard()
-            nav.openSettings()
+            nav.openYou()
             nav.openHowItWorks()
             assertEquals(Screen.HowItWorks, screenOf(nav.state.value, history))
             assertTrue(NavigationController.handlesBack(Screen.HowItWorks, landStory = false))
             nav.back(Screen.HowItWorks, landStory = false)
-            assertEquals(Screen.Settings, screenOf(nav.state.value, history))
+            assertEquals(Screen.You, screenOf(nav.state.value, history))
             assertEquals(listOf("closeLand", "closeLand", "closeLand", "closeLand"), calls.calls)
             // The leaderboard's (i) opens it at points and seasons; closing forgets the section
             nav.openHowItWorks(HelpTopic.POINTS)
@@ -413,11 +415,11 @@ class NavigationControllerTest {
             assertEquals(Screen.Map, screenOf(nav.state.value, history))
             assertEquals(listOf("closeLand", "leftWhatsNew"), calls.calls)
             nav.openLeaderboard()
-            nav.openSettings()
+            nav.openYou()
             nav.openWhatsNew(WhatsNewList.All)
             assertEquals(Screen.WhatsNew, screenOf(nav.state.value, history))
             nav.back(Screen.WhatsNew, landStory = false)
-            assertEquals(Screen.Settings, screenOf(nav.state.value, history))
+            assertEquals(Screen.You, screenOf(nav.state.value, history))
         }
 
     @Test
@@ -434,10 +436,7 @@ class NavigationControllerTest {
             nav.openFromWhatsNew(WhatsNewTarget.Import)
             assertEquals("openImport", calls.calls.last())
             assertEquals(WhatsNewList.New, nav.state.value.whatsNew)
-            // Its "Connect Garmin" leads to the settings, not back to the list
-            nav.openSettingsAt(SettingsPlace.Garmin)
-            assertEquals(Screen.Settings, screenOf(nav.state.value, history))
-            // The others over the map, the settings under the list gone
+            // The others over the map, the You screen under the list gone
             nav.openWhatsNew(WhatsNewList.All)
             nav.openFromWhatsNew(WhatsNewTarget.Standings)
             assertEquals(NavState(leaderboard = true), nav.state.value)
@@ -452,34 +451,44 @@ class NavigationControllerTest {
         }
 
     @Test
-    fun devicesReturnToTheSettings() =
+    fun devicesReturnToTheYouScreen() =
         withNav { nav, history, _ ->
             nav.openLeaderboard()
-            nav.openSettings()
+            nav.openYou()
             nav.openDevices()
             assertEquals(Screen.Devices, screenOf(nav.state.value, history))
             assertTrue(NavigationController.handlesBack(Screen.Devices, landStory = false))
             nav.back(Screen.Devices, landStory = false)
-            assertEquals(Screen.Settings, screenOf(nav.state.value, history))
-            // Leaving the settings leaves my devices too
+            assertEquals(Screen.You, screenOf(nav.state.value, history))
+            // Leaving the You screen leaves my devices too
             nav.openDevices()
-            nav.closeSettings()
+            nav.closeYou()
             assertEquals(Screen.Leaderboard, screenOf(nav.state.value, history))
-            nav.openSettings()
-            assertEquals(Screen.Settings, screenOf(nav.state.value, history))
+            nav.openYou()
+            assertEquals(Screen.You, screenOf(nav.state.value, history))
         }
 
     @Test
-    fun connectGarminOpensTheSettingsAtGarminInPlaceOfImport() =
+    fun aboutReturnsToTheYouScreen() =
+        withNav { nav, history, _ ->
+            nav.openYou()
+            nav.openAbout()
+            assertEquals(Screen.About, screenOf(nav.state.value, history))
+            nav.back(Screen.About, landStory = false)
+            assertEquals(Screen.You, screenOf(nav.state.value, history))
+        }
+
+    @Test
+    fun garminsSettingsReturnToWhereTheyWereOpened() =
         withNav { nav, history, calls ->
-            nav.openSettingsAt(SettingsPlace.Garmin)
-            assertEquals(listOf("closeImport"), calls.calls)
-            assertEquals(Screen.Settings, screenOf(nav.state.value, history))
-            assertEquals(SettingsPlace.Garmin, nav.state.value.settingsAt)
-            // Back returns to the map, and the settings open at the top next time
-            nav.back(Screen.Settings, landStory = false)
-            assertEquals(Screen.Map, screenOf(nav.state.value, history))
+            // From the Run menu or the Import screen, which stays open under them
+            nav.openImportSettings(SettingsPlace.Garmin)
+            assertFalse("closeImport" in calls.calls)
+            assertEquals(Screen.ImportSettings, screenOf(nav.state.value, history))
+            assertEquals(SettingsPlace.Garmin, nav.state.value.importSettings)
+            nav.back(Screen.ImportSettings, landStory = false)
             assertEquals(NavState(), nav.state.value)
+            assertEquals(Screen.Map, screenOf(nav.state.value, history))
         }
 
     @Test
@@ -528,7 +537,7 @@ class NavigationControllerTest {
     fun aProposalsNotificationOpensTheLandmarksOverEverythingAndBackGoesToTheMap() =
         withNav(history = { historyOf(1_000) }) { nav, history, calls ->
             nav.openLeaderboard()
-            nav.openSettings()
+            nav.openYou()
             nav.openMyRuns()
             nav.openRunDetail("r1")
             nav.openHistory()
@@ -564,7 +573,7 @@ class NavigationControllerTest {
     fun aSkippedGarminRunsNotificationOpensImportOverEverythingAndBackGoesToTheMap() =
         withNav(history = { historyOf(1_000) }) { nav, history, calls ->
             nav.openLeaderboard()
-            nav.openSettings()
+            nav.openYou()
             nav.openHowItWorks()
             nav.openMyRuns()
             nav.openRunDetail("r1")

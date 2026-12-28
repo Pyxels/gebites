@@ -34,7 +34,8 @@ data class FeedbackSpot(
 fun feedbackSpot(screen: Screen): FeedbackSpot? =
     when (screen) {
         Screen.Map, Screen.History, Screen.PickLandmark, Screen.Recap, Screen.Leaderboard, Screen.Import,
-        Screen.MyRuns, Screen.Settings, Screen.Devices, Screen.HowItWorks, Screen.WhatsNew, Screen.Landmarks,
+        Screen.MyRuns, Screen.You, Screen.About, Screen.ImportSettings, Screen.Devices, Screen.HowItWorks,
+        Screen.WhatsNew, Screen.Landmarks,
         -> {
             null
         }

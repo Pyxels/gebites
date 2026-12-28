@@ -68,7 +68,7 @@ class PlayerViewTest {
         assertTrue(PlayerViewController.opensOn(Screen.Leaderboard))
         assertTrue(PlayerViewController.opensOn(Screen.Map))
         assertFalse(PlayerViewController.opensOn(Screen.History))
-        assertFalse(PlayerViewController.opensOn(Screen.Settings))
+        assertFalse(PlayerViewController.opensOn(Screen.You))
     }
 
     @Test

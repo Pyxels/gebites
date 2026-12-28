@@ -136,7 +136,7 @@ class OnboardingTest {
         val summary = RunSummary("r1", 0.0, 0, 0, RunClaimFacts(), emptyList(), status = SummaryStatus.Pending)
         assertTrue(land.notificationAskDue(needed = true, decided = false, otherDialog = false))
         assertFalse(land.copy(summary = summary).notificationAskDue(true, decided = false, otherDialog = false))
-        assertFalse(land.copy(settingsOpen = true).notificationAskDue(true, decided = false, otherDialog = false))
+        assertFalse(land.copy(youOpen = true).notificationAskDue(true, decided = false, otherDialog = false))
         assertFalse(land.copy(howItWorksOpen = true).notificationAskDue(true, decided = false, otherDialog = false))
         assertFalse(land.copy(synced = false).notificationAskDue(true, decided = false, otherDialog = false))
         assertFalse(land.notificationAskDue(needed = true, decided = false, otherDialog = true))

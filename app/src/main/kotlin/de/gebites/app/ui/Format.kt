@@ -145,6 +145,16 @@ fun formatRunTime(
     return (if (nearNow(at, nowMs, zone)) RunTimeFormat else RunTimeYearFormat).format(at)
 }
 
+/** A moment as short as it is clear: "21:47" today, else as [formatRunTime]. */
+fun formatClockOrDay(
+    ms: Long,
+    nowMs: Long = System.currentTimeMillis(),
+    zone: ZoneId = ZoneId.systemDefault(),
+): String {
+    fun day(at: Long) = Instant.ofEpochMilli(at).atZone(zone).toLocalDate()
+    return if (day(ms) == day(nowMs)) formatClock(ms, zone) else formatRunTime(ms, nowMs, zone)
+}
+
 /** How far from now a day goes without its year: a date of the last (or next) 11 months is clear without one. */
 private const val YEARLESS_MONTHS = 11L
 
@@ -190,7 +200,10 @@ fun formatDay(ms: Long): String = DayFormat.format(Instant.ofEpochMilli(ms).atZo
 private val ClockFormat = DateTimeFormatter.ofPattern("HH:mm", Locale.ENGLISH)
 
 /** A time of day in local time, for example "18:42". */
-fun formatClock(ms: Long): String = ClockFormat.format(Instant.ofEpochMilli(ms).atZone(ZoneId.systemDefault()))
+fun formatClock(
+    ms: Long,
+    zone: ZoneId = ZoneId.systemDefault(),
+): String = ClockFormat.format(Instant.ofEpochMilli(ms).atZone(zone))
 
 private val ShortDayFormat = DateTimeFormatter.ofPattern("MMM d", Locale.ENGLISH)
 private val YearDayFormat = DateTimeFormatter.ofPattern("MMM d, yyyy", Locale.ENGLISH)

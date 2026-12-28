@@ -64,7 +64,7 @@ import kotlinx.coroutines.async
 /**
  * One map underneath; on top the Run screen while recording, First start until registered, the summary of a saved
  * run, "Update required" while the server no longer serves this app, the Import screen, a run's detail, "My runs", the
- * settings (my devices over them), the leaderboard, the Landmarks screen, history, or the Map screen. [actions] holds what they do, by feature; Back goes through
+ * import settings, the You screen (my devices and About over it), the leaderboard, the Landmarks screen, history, or the Map screen. [actions] holds what they do, by feature; Back goes through
  * [NavActions.onBack] wherever [NavigationController.handlesBack] says the app handles it. In feedback mode
  * ([RootFeedback.on]) every screen has a Feedback button.
  */
@@ -83,6 +83,8 @@ fun GebitesRoot(
     landmarks: LandmarksUi,
     devices: DevicesUi,
     background: BackgroundStatus?,
+    notificationsOn: Boolean?,
+    lastSyncMs: Long?,
     actions: RootActions,
     modifier: Modifier = Modifier,
     feedback: RootFeedback = RootFeedback(),
@@ -91,7 +93,7 @@ fun GebitesRoot(
     stampSeen: Long? = null,
     /** When the map last showed the aging steps of its land (Look > Motion): land that stepped down since fades. */
     agingSeen: Long? = null,
-    /** Every What's new entry (the settings' list); those not seen yet are in [ui]. */
+    /** Every What's new entry (the You screen's list); those not seen yet are in [ui]. */
     allWhatsNew: List<WhatsNewEntry> = emptyList(),
 ) {
     val run = ui.recording as? RecordingState.Recording
@@ -102,7 +104,6 @@ fun GebitesRoot(
     val screen = ui.screen
     // Every run starts following the position
     var follow by rememberSaveable(run?.id) { mutableStateOf(true) }
-    var picking by rememberSaveable { mutableStateOf(false) }
     val layer = rememberGraphicsLayer()
     val mapCapture = remember { MapCapture() }
     val scope = rememberCoroutineScope()
@@ -141,7 +142,8 @@ fun GebitesRoot(
     var myLocation by remember { mutableStateOf<PickTarget?>(null) }
     val opaque =
         screen == Screen.Leaderboard || screen == Screen.FirstStart || screen == Screen.Import ||
-            screen == Screen.MyRuns || screen == Screen.Settings || screen == Screen.Devices ||
+            screen == Screen.MyRuns || screen == Screen.You || screen == Screen.About ||
+            screen == Screen.ImportSettings || screen == Screen.Devices ||
             screen == Screen.UpdateRequired || screen == Screen.HowItWorks || screen == Screen.Landmarks ||
             screen == Screen.Recap || screen == Screen.WhatsNew
     val ground = LocalGebitesColors.current.ground.toArgb()
@@ -327,7 +329,8 @@ fun GebitesRoot(
                     )
                 }
 
-                Screen.Map, Screen.Leaderboard, Screen.FirstStart, Screen.Import, Screen.MyRuns, Screen.Settings,
+                Screen.Map, Screen.Leaderboard, Screen.FirstStart, Screen.Import, Screen.MyRuns, Screen.You,
+                Screen.About, Screen.ImportSettings,
                 Screen.Devices, Screen.UpdateRequired, Screen.HowItWorks, Screen.Landmarks, Screen.Recap,
                 Screen.WhatsNew,
                 -> {
@@ -486,7 +489,7 @@ fun GebitesRoot(
                         onGarminAnyway = imports.onGarminAnyway,
                         onGarminAgain = imports.onGarminAgain,
                         onOpenRun = imports.onOpenRun,
-                        onConnect = nav.onOpenSettingsAt,
+                        onConnect = nav.onOpenImportSettings,
                         polar = polar,
                         polarActions = actions.polar,
                         garminServer = garminServer,
@@ -523,34 +526,48 @@ fun GebitesRoot(
                     }
                 } else if (screen == Screen.MyRuns) {
                     MyRunsScreen(myRuns, onBack = nav.onCloseMyRuns, onOpen = nav.onOpenRun)
-                } else if (screen == Screen.Settings && ui.identity != null) {
-                    SettingsScreen(
+                } else if (screen == Screen.You && ui.identity != null) {
+                    YouScreen(
                         ui.identity,
-                        garmin,
-                        polar,
-                        background,
-                        feedbackOn,
-                        feedback.waiting,
-                        SettingsActions(
-                            onBack = nav.onCloseSettings,
-                            onChangeColor = { picking = true },
-                            onOpenMyRuns = nav.onOpenMyRuns,
+                        ui.players,
+                        DeviceUi(
+                            notifications = notificationsOn,
+                            background = background,
+                            feedbackOn = feedbackOn,
+                            feedbackWaiting = feedback.waiting,
+                            sync = ui.syncStatus,
+                            lastSyncMs = lastSyncMs,
+                            devices = devices.devices?.size,
+                        ),
+                        newest = allWhatsNew.firstOrNull()?.version,
+                        YouActions(
+                            onBack = nav.onCloseYou,
+                            onPickColor = app.onChangeColor,
+                            onNotifications = app.onNotificationSettings,
                             onAllowBackground = app.onAllowBackground,
                             onBatterySettings = app.onBatterySettings,
                             onAppSettings = app.onOpenAppSettings,
-                            onHelp = app.onBackgroundHelp,
+                            onBackgroundHelp = app.onBackgroundHelp,
                             onToggleFeedback = feedback.onToggle,
-                            onHowItWorks = nav.onOpenHowItWorks,
-                            onAddGarminKey = actions.garmin.onAddKey,
-                            onCheckGarmin = actions.garmin.onCheckNow,
-                            onRemoveGarminKey = actions.garmin.onRemoveKey,
+                            onSync = app.onSync,
                             onDevices = actions.devices.onOpen,
+                            onHowItWorks = nav.onOpenHowItWorks,
                             onWhatsNew = actions.whatsNew.onOpenAll,
+                            onAbout = nav.onOpenAbout,
                         ),
+                    )
+                } else if (screen == Screen.About && ui.identity != null) {
+                    AboutScreen(ui.identity.serverUrl, onBack = nav.onCloseAbout)
+                } else if (screen == Screen.ImportSettings) {
+                    ImportSettingsScreen(
+                        garmin,
+                        actions.garmin,
+                        garminServer,
+                        actions.garminServer,
+                        polar,
                         actions.polar,
-                        garminServer = garminServer,
-                        garminServerActions = actions.garminServer,
-                        at = ui.settingsAt,
+                        at = ui.importSettings ?: SettingsPlace.Garmin,
+                        onBack = nav.onCloseImportSettings,
                     )
                     garminKey?.let {
                         GarminKeyDialogView(
@@ -597,7 +614,7 @@ fun GebitesRoot(
                         ui,
                         actions.history,
                         onCardSpace = { historyCardSpace = it },
-                        onYou = nav.onOpenSettings,
+                        onYou = nav.onOpenYou,
                         onHowItWorks = nav.onOpenHowItWorks,
                     )
                 } else if (screen == Screen.PickLandmark && pickSpot != null) {
@@ -632,7 +649,7 @@ fun GebitesRoot(
                             onHowItWorks = nav.onOpenHowItWorks,
                             whatsNew = actions.whatsNew,
                         ),
-                        onYou = nav.onOpenSettings,
+                        onYou = nav.onOpenYou,
                         onOpenRun = nav.onOpenStoryRun,
                         onCloseLand = nav.onCloseLand,
                         onCloseLandmark = nav.onCloseLandmark,
@@ -659,21 +676,6 @@ fun GebitesRoot(
                     if (ui.runMenuOpen && screen == Screen.Map) {
                         RunMenu(myRuns, garmin, garminServer, polar, runMenuActions(actions))
                     }
-                }
-                val me = ui.identity
-                // The colour is chosen in the settings only
-                val pickScreen = screen == Screen.Settings
-                val canPick = me != null && pickScreen
-                // A run, summary or First start in between closes the picker
-                LaunchedEffect(canPick) { if (!canPick) picking = false }
-                if (picking && me != null && pickScreen) {
-                    ColorPickerDialog(
-                        current = me.colorIndex,
-                        meId = me.playerId,
-                        players = ui.players,
-                        onPick = app.onChangeColor,
-                        onDismiss = { picking = false },
-                    )
                 }
                 // Neither over First start nor over "Update required" (the server would not take it)
                 val blocked = screen == Screen.UpdateRequired
@@ -734,7 +736,7 @@ fun GebitesRoot(
         if (!opaque) {
             MapAttribution(
                 Modifier
-                    .align(Alignment.BottomStart)
+                    .align(if (cardSpace == null) Alignment.BottomCenter else Alignment.BottomStart)
                     .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
                     .then(
                         if (cardSpace != null) {
@@ -742,7 +744,7 @@ fun GebitesRoot(
                         } else {
                             Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))
                         },
-                    ).padding(start = 8.dp),
+                    ).padding(horizontal = 8.dp),
             )
         }
         // Most screens hold the button in their header (see [FeedbackIcon]), clear of their notices
@@ -781,7 +783,7 @@ private fun runMenuActions(actions: RootActions): RunMenuActions {
                 actions.imports.onChooseGpx()
             },
         onOpenImport = leaving(nav.onOpenImport),
-        onOpenSettingsAt = { place -> leaving { nav.onOpenSettingsAt(place) }() },
+        onOpenImportSettings = { place -> leaving { nav.onOpenImportSettings(place) }() },
         onClose = nav.onCloseRunMenu,
     )
 }

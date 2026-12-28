@@ -659,30 +659,28 @@ with its own leaderboard.
   it); each final month "Final since Jan 3", with a Recap button that
   opens its recap (for every final month ever) and, unfolded, after its
   rows who was in it without scoring ("Dan and Eve did not score in
-  December."); in the Android app a button to the settings.
+  December.").
   Opened from the recap or the new month's card, that month shows expanded.
-- Settings: your name, color (the only place to change it; the chips show who
-  uses which color by initials) and server; one card of plain rows: Devices
-  (rule 24) with "Add a device", My runs, How it works; Garmin
+- You (the settings, opened by my badge on the map): my badge, name and
+  color (the only place to change it; the chips show who uses which color by
+  initials). This device: Notifications (in the web app one switch; in the
+  Android app whether they are on, a tap opens Android's page for them),
+  whether Android lets a run record with the screen off (with a check when it
+  does; a tap says why it matters, what is in the way and links to fix it),
+  "Aging reminders" (web app: the map's line and edges of land about to age),
+  "Feedback button" (on every screen), "Sync now" with when it last synced,
+  and Devices (rule 24), a screen of its own with "Add a device" as its last
+  row. Help: How it works, What's new with its version (rule 46), About with
+  the version, the server, licenses and map attribution. In the web app
+  "Sign out this device" comes last.
+- Import settings, opened from the Run menu and the Import screen: Garmin
   Connect (Add key, off by default: where to create a key, that it stays on
   the phone and goes only to Garmin, Garmin's terms; with a key a status
   line, "Checked Dec 7, 21:47 · 3 imported, 1 skipped" or what is wrong,
   Check now and Remove key); Polar, when the host offers it (Connect
-  Polar with what it means, then Polar's own page, on the phone in the browser; once connected a
-  status line, Check now and Disconnect); Notifications (web app only: one
-  switch, "Notifications on this device", over what they tell); whether Android lets a run
-  record with the screen off (one row with a check when it does, which
-  unfolds the details; else why it matters, what is in the way and links to
-  fix it); "Aging reminders" (web app: the map's line and edges of land about to age); "Feedback button on every screen"; version, What's new (rule 46),
-  licenses and map attribution.
-  In the web app this is the screen "You", opened by my badge on the map: my
-  badge, name and color; This device (notifications, the feedback button,
-  "Sync now" with when it last synced, Devices as a screen of its own); Help
-  (How it works, What's new with its version, About with the version,
-  licenses and map attribution); "Sign out this device" last. Garmin and
-  Polar are on "Import settings", opened from the Run menu and the Import
-  screen; My runs is only in the Run menu.
-- My runs (from the settings, in the web app from the Run menu): the runs
+  Polar with what it means, then Polar's own page, on the phone in the
+  browser; once connected a status line, Check now and Disconnect).
+- My runs (from the Run menu): the runs
   on the phone with their status when it is not the usual one (waiting,
   upload failed, not accepted, deleted), with
   whom they are shared and "closed by hand", and my runs only on
@@ -742,7 +740,7 @@ with its own leaderboard.
   With Polar connected a Polar card, headed "From Polar", lists
   Polar's exercises of the last week in the same way. Without them, a row
   "Connect Garmin" (and "Connect Polar", when the host offers
-  it) opens that section of the settings, so the way runs get in by
+  it) opens that section of the import settings, so the way runs get in by
   themselves is found where runs come in.
 - Feedback sheet (feedback mode): kind, words, picture with marks, run.
 - First start: server address, name, color, invite code; the address and the
@@ -1266,8 +1264,9 @@ It is moving to a calmer look, see Dock below.
 The look both apps move to, step by step: "Board" made calmer, with more map
 and fewer boxes. The web app starts; until a part has moved, what is above
 and under Screens holds for it. Moved so far: the web app, and
-of the Android app the map with its header, dock and Run menu, which there also starts a run and holds GPX, Health
-Connect and Garmin. Next the rest of the Android app.
+of the Android app the map with its header, dock and Run menu (which there
+also starts a run and holds GPX, Health Connect and Garmin) and You with
+what it opens. Next the rest of the Android app.
 
 - Header: text on a white fade over the map, no cards or pills. Its first
   line says the month and the days left ("December 4 days left ?") and opens
@@ -1282,7 +1281,7 @@ Connect and Garmin. Next the rest of the Android app.
   of mine is about to age, an amber line there says how much and when
   ("12.4 ha → 75 % on Jan 7").
 - You: all that is about me and this device, not about the group, so the
-  leaderboard has no way to the settings (Screens > Settings).
+  leaderboard has no way to the settings (Screens > You).
 - News sits right under the header, white with a soft shadow, one card at a
   time as under Screens.
 - Dock: one white row at the bottom with Landmarks (its badge the proposals
