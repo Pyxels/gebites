@@ -190,7 +190,7 @@ fun FirstStartScreen(
         }
         error?.takeIf { it.field == null }?.let { FieldError(stringResource(it.text)) }
         BigButton(
-            stringResource(R.string.join),
+            stringResource(if (state.submitting) R.string.joining else R.string.join),
             onClick = { if (pairing) actions.onPair(url, pairCode) else onJoin(url, name, color, code) },
             Modifier.fillMaxWidth(),
             enabled = if (pairing) canPair else canJoin,

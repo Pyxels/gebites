@@ -2,9 +2,12 @@ package de.gebites.app.ui
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -233,15 +236,15 @@ private fun PairingCode(
             )
         }
         pairing.error?.let { ErrorLine(it, Modifier.fillMaxWidth()) }
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             BigButton(
                 stringResource(R.string.devices_new_code),
                 actions.onNewCode,
-                Modifier.weight(1f),
+                Modifier.weight(1f).fillMaxHeight(),
                 look = ButtonLook.TINT,
                 enabled = !pairing.loading,
             )
-            BigButton(stringResource(R.string.done), actions.onClosePairing, Modifier.weight(1f))
+            BigButton(stringResource(R.string.done), actions.onClosePairing, Modifier.weight(1f).fillMaxHeight())
         }
     }
 }

@@ -23,7 +23,9 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.SaveableStateHolder
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -134,6 +136,12 @@ fun GebitesRoot(
     val proposal = ui.proposalView.takeIf { screen == Screen.Proposal }
     var proposalCardSpace by remember(proposal != null) { mutableStateOf<Dp?>(null) }
     val landmarksList = rememberSaveable(ui.landmarksOpen, saver = LazyListState.Saver) { LazyListState() }
+    // The screens other screens open from: Back returns to the place in them; anew each time they open
+    val places = rememberSaveableStateHolder()
+    ForgetsPlace(places, PLACE_STANDINGS, ui.leaderboardOpen)
+    ForgetsPlace(places, PLACE_YOU, ui.youOpen)
+    ForgetsPlace(places, PLACE_MY_RUNS, ui.myRunsOpen)
+    ForgetsPlace(places, PLACE_IMPORT, ui.importOpen)
     // The same for history's panel, above which the map frames a run picked in Recent runs
     val historyOpen = screen == Screen.History
     var historyCardSpace by remember(historyOpen) { mutableStateOf<Dp?>(null) }
@@ -528,26 +536,28 @@ fun GebitesRoot(
                     )
                 } else if (screen == Screen.Import) {
                     val imports = actions.imports
-                    ImportScreen(
-                        importUi,
-                        garmin,
-                        onBack = nav.onCloseImport,
-                        onChooseGpx = imports.onChooseGpx,
-                        onInstallHealth = imports.onInstallHealth,
-                        onAllowHealth = imports.onAllowHealth,
-                        onRetryHealth = imports.onRetryHealth,
-                        onSession = imports.onSession,
-                        onConfirm = imports.onConfirm,
-                        onCancel = imports.onCancel,
-                        onGarminAnyway = imports.onGarminAnyway,
-                        onGarminAgain = imports.onGarminAgain,
-                        onOpenRun = imports.onOpenRun,
-                        onConnect = nav.onOpenImportSettings,
-                        polar = polar,
-                        polarActions = actions.polar,
-                        garminServer = garminServer,
-                        garminServerActions = actions.garminServer,
-                    )
+                    places.SaveableStateProvider(PLACE_IMPORT) {
+                        ImportScreen(
+                            importUi,
+                            garmin,
+                            onBack = nav.onCloseImport,
+                            onChooseGpx = imports.onChooseGpx,
+                            onInstallHealth = imports.onInstallHealth,
+                            onAllowHealth = imports.onAllowHealth,
+                            onRetryHealth = imports.onRetryHealth,
+                            onSession = imports.onSession,
+                            onConfirm = imports.onConfirm,
+                            onCancel = imports.onCancel,
+                            onGarminAnyway = imports.onGarminAnyway,
+                            onGarminAgain = imports.onGarminAgain,
+                            onOpenRun = imports.onOpenRun,
+                            onConnect = nav.onOpenImportSettings,
+                            polar = polar,
+                            polarActions = actions.polar,
+                            garminServer = garminServer,
+                            garminServerActions = actions.garminServer,
+                        )
+                    }
                 } else if (screen is Screen.OtherRunDetail) {
                     // Anew for each run (a tap on land opens another in its place), so its card is measured again
                     key(detailRunId) {
@@ -579,39 +589,43 @@ fun GebitesRoot(
                         )
                     }
                 } else if (screen == Screen.MyRuns) {
-                    MyRunsScreen(myRuns, onBack = nav.onCloseMyRuns, onOpen = nav.onOpenRun)
+                    places.SaveableStateProvider(PLACE_MY_RUNS) {
+                        MyRunsScreen(myRuns, onBack = nav.onCloseMyRuns, onOpen = nav.onOpenRun)
+                    }
                 } else if (screen == Screen.You && ui.identity != null) {
-                    YouScreen(
-                        ui.identity,
-                        ui.players,
-                        DeviceUi(
-                            notifications = notificationsOn,
-                            background = background,
-                            agingOn = ui.aging.on,
-                            feedbackOn = feedbackOn,
-                            feedbackWaiting = feedback.waiting,
-                            sync = ui.syncStatus,
-                            lastSyncMs = lastSyncMs,
-                            devices = devices.devices?.size,
-                        ),
-                        newest = allWhatsNew.firstOrNull()?.version,
-                        YouActions(
-                            onBack = nav.onCloseYou,
-                            onPickColor = app.onChangeColor,
-                            onNotifications = app.onNotificationSettings,
-                            onAllowBackground = app.onAllowBackground,
-                            onBatterySettings = app.onBatterySettings,
-                            onAppSettings = app.onOpenAppSettings,
-                            onBackgroundHelp = app.onBackgroundHelp,
-                            onToggleAging = app.onToggleAgingReminders,
-                            onToggleFeedback = feedback.onToggle,
-                            onSync = app.onSync,
-                            onDevices = actions.devices.onOpen,
-                            onHowItWorks = nav.onOpenHowItWorks,
-                            onWhatsNew = actions.whatsNew.onOpenAll,
-                            onAbout = nav.onOpenAbout,
-                        ),
-                    )
+                    places.SaveableStateProvider(PLACE_YOU) {
+                        YouScreen(
+                            ui.identity,
+                            ui.players,
+                            DeviceUi(
+                                notifications = notificationsOn,
+                                background = background,
+                                agingOn = ui.aging.on,
+                                feedbackOn = feedbackOn,
+                                feedbackWaiting = feedback.waiting,
+                                sync = ui.syncStatus,
+                                lastSyncMs = lastSyncMs,
+                                devices = devices.devices?.size,
+                            ),
+                            newest = allWhatsNew.firstOrNull()?.version,
+                            YouActions(
+                                onBack = nav.onCloseYou,
+                                onPickColor = app.onChangeColor,
+                                onNotifications = app.onNotificationSettings,
+                                onAllowBackground = app.onAllowBackground,
+                                onBatterySettings = app.onBatterySettings,
+                                onAppSettings = app.onOpenAppSettings,
+                                onBackgroundHelp = app.onBackgroundHelp,
+                                onToggleAging = app.onToggleAgingReminders,
+                                onToggleFeedback = feedback.onToggle,
+                                onSync = app.onSync,
+                                onDevices = actions.devices.onOpen,
+                                onHowItWorks = nav.onOpenHowItWorks,
+                                onWhatsNew = actions.whatsNew.onOpenAll,
+                                onAbout = nav.onOpenAbout,
+                            ),
+                        )
+                    }
                 } else if (screen == Screen.About && ui.identity != null) {
                     AboutScreen(ui.identity.serverUrl, onBack = nav.onCloseAbout)
                 } else if (screen == Screen.ImportSettings) {
@@ -636,17 +650,19 @@ fun GebitesRoot(
                 } else if (screen == Screen.Devices && ui.identity != null) {
                     DevicesScreen(devices, ui.identity.serverUrl, actions.devices)
                 } else if (screen == Screen.Leaderboard) {
-                    LeaderboardScreen(
-                        score,
-                        refreshing = ui.syncStatus == SyncStatus.Running,
-                        onRefresh = app.onSync,
-                        onBack = nav.onCloseLeaderboard,
-                        focusSeason = ui.standingsSeason,
-                        onOpenPlayer = nav.onOpenPlayer,
-                        onOpenRecap = nav.onOpenRecap,
-                        onHowPoints = nav.onOpenHowPoints,
-                        loading = ui.scoresLoading(score),
-                    )
+                    places.SaveableStateProvider(PLACE_STANDINGS) {
+                        LeaderboardScreen(
+                            score,
+                            refreshing = ui.syncStatus == SyncStatus.Running,
+                            onRefresh = app.onSync,
+                            onBack = nav.onCloseLeaderboard,
+                            focusSeason = ui.standingsSeason,
+                            onOpenPlayer = nav.onOpenPlayer,
+                            onOpenRecap = nav.onOpenRecap,
+                            onHowPoints = nav.onOpenHowPoints,
+                            loading = ui.scoresLoading(score),
+                        )
+                    }
                 } else if (screen == Screen.Landmarks) {
                     LandmarksScreen(
                         landmarks,
@@ -790,7 +806,8 @@ fun GebitesRoot(
                     )
                 }
                 val sheet = ui.joinSheet
-                if (sheet != null && (screen is Screen.Summary || screen is Screen.RunDetail)) {
+                val onRun = screen is Screen.Summary || screen is Screen.RunDetail || screen is Screen.OtherRunDetail
+                if (sheet != null && onRun) {
                     JoinCandidatesDialog(sheet, onAsk = join.onPropose, onDismiss = join.onCloseCandidates)
                 }
             }
@@ -851,6 +868,21 @@ private fun runMenuActions(actions: RootActions): RunMenuActions {
         onOpenImportSettings = { place -> leaving { nav.onOpenImportSettings(place) }() },
         onClose = nav.onCloseRunMenu,
     )
+}
+
+private const val PLACE_STANDINGS = "standings"
+private const val PLACE_YOU = "you"
+private const val PLACE_MY_RUNS = "my-runs"
+private const val PLACE_IMPORT = "import"
+
+/** Once the screen [name] is not [open] any more, [places] forgets where it stood. */
+@Composable
+private fun ForgetsPlace(
+    places: SaveableStateHolder,
+    name: String,
+    open: Boolean,
+) {
+    LaunchedEffect(open) { if (!open) places.removeState(name) }
 }
 
 /** The room the feedback button over the map takes below the status bar. */

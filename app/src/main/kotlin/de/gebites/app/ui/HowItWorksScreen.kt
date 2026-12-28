@@ -18,6 +18,8 @@ import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -195,16 +197,18 @@ private fun AgingSteps() {
     ) {
         AGING_STEPS.forEachIndexed { i, percent ->
             Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(
+                BasicText(
                     stringResource(R.string.help_aging_step, percent),
                     Modifier
                         .fillMaxWidth()
                         .background(if (i == 0) colors.surface else colors.agingTint, StepShape)
                         .padding(vertical = 4.dp),
-                    style = boardText(13.sp, FontWeight.W900),
-                    color = if (i == 0) colors.ink else colors.aging,
-                    textAlign = TextAlign.Center,
+                    style =
+                        boardText(13.sp, FontWeight.W900)
+                            .copy(color = if (i == 0) colors.ink else colors.aging, textAlign = TextAlign.Center),
                     maxLines = 1,
+                    softWrap = false,
+                    autoSize = TextAutoSize.StepBased(minFontSize = 7.sp, maxFontSize = 13.sp, stepSize = 0.5.sp),
                 )
                 val under = if (i < AGING_STEPS.lastIndex) R.string.help_aging_days else R.string.help_aging_then
                 Text(

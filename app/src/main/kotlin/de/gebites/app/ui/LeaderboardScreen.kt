@@ -111,7 +111,14 @@ fun LeaderboardScreen(
     val listState = rememberLazyListState()
     val focusIndex = score.history.indexOfFirst { it.season.key == focusSeason }
     // The current season and the "Past seasons" heading come first
-    LaunchedEffect(focusSeason, focusIndex >= 0) { if (focusIndex >= 0) listState.scrollToItem(2 + focusIndex) }
+    // Once: coming back from another screen keeps the place
+    var focused by rememberSaveable(focusSeason) { mutableStateOf(false) }
+    LaunchedEffect(focusSeason, focusIndex >= 0) {
+        if (focusIndex >= 0 && !focused) {
+            listState.scrollToItem(2 + focusIndex)
+            focused = true
+        }
+    }
     HeaderedScreen(stringResource(R.string.standings), onBack, modifier, pale = true) { padding ->
         PullToRefreshBox(
             isRefreshing = refreshing,

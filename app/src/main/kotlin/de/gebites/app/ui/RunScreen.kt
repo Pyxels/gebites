@@ -6,6 +6,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -209,11 +210,8 @@ private fun StatCard(
             .padding(horizontal = 20.dp, vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        Row(
-            Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.Bottom,
-        ) {
+        // The time goes under the distance where both do not fit
+        FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Stat(stringResource(R.string.km_value, formatKm(run.distanceM)), stringResource(R.string.stat_distance))
             Stat(formatDuration(movingMs), stringResource(R.string.stat_time))
         }
@@ -298,6 +296,8 @@ private fun Stat(
         modifier.clearAndSetSemantics { contentDescription = "$label $value" },
         style = MaterialTheme.typography.headlineLarge,
         color = colors.ink,
+        maxLines = 1,
+        softWrap = false,
     )
 }
 
