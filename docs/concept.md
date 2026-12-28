@@ -1267,8 +1267,10 @@ It is moving to a calmer look, see Dock below.
 The look both apps move to, step by step: "Board" made calmer, with more map
 and fewer boxes. The web app starts; until a part has moved, what is above
 and under Screens holds for it. Moved so far: the web app's map (header,
-dock, Run menu, land, news), What's new, You with its screens, and Import settings, and the cards of a run, a person and land. Still to move there:
-leaderboard, history and recap. Then the Android app, where the Run menu also
+dock, Run menu, land, news), What's new, You with its screens, Import
+settings, the cards of a run, a person, land and a landmark, and the
+leaderboard. Still to move there: history and recap. Then the Android app,
+where the Run menu also
 starts a run and holds GPX, Health Connect and Garmin.
 
 - Header: text on a white fade over the map, no cards or pills. Its first
@@ -1322,6 +1324,15 @@ starts a run and holds GPX, Health Connect and Garmin.
     Its effects and the earlier holders follow, and one button opens the run
     that took it ("Your run, 30.3 ha"). Other land dims, and
     the map slides up when the card would cover the spot tapped.
+- A landmark's card has its marker, name, "+20 ha" and "You, since Dec 27",
+  the photo, and what I may do as rows: "Add a photo" or "Replace photo", "Use
+  your last photo", "Remove photo", "Propose a landmark". Its holders' land
+  stays bright while the rest dims.
+- The leaderboard is a pale screen with floating cards and round buttons: the
+  month in large light letters over "2026, 4 days left" with a (?) for how
+  points work, the Points | Land switch beside it, the graph's lines with the
+  soft glow of land, then the rows. Mine lies on a light blue ground. The past
+  seasons follow, each a card of its own with its Recap button.
 - On a wide window the header is a floating card in the corner with the news
   below it, and the dock stands centered on the free map. Cards float at the
   left of it and leave the dock in use.

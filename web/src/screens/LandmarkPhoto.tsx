@@ -2,7 +2,8 @@
 // co-owned land, whole on a click; for a holder Add a photo, Use your last photo, Replace and Remove.
 import { useEffect, useRef, useState } from "preact/hooks";
 import { api, holdPicture } from "../api";
-import { ConfirmSheet } from "../components";
+import type { ComponentChildren } from "preact";
+import { ConfirmSheet, Icon, LineIcon } from "../components";
 import { useEscape } from "../keys";
 import { mayChangePhoto, photoError, preparePhoto, reusablePhoto, toBase64 } from "../landmarkPhotos";
 import type { LandmarkDto, LandmarkHolderDto } from "../types";
@@ -57,7 +58,7 @@ export function PhotoThumb({ pictureId }: { pictureId: string }) {
 
 /**
  * The photo of [holder]'s holding of [landmark] and, unless [past] (history) or I do not hold it, what I may do with
- * it. Nothing at all when there is no photo and nothing to do.
+ * it, as buttons in a line or as [rows]. Nothing at all when there is no photo and nothing to do.
  */
 export function LandmarkPhoto({
   landmark,
@@ -65,12 +66,15 @@ export function LandmarkPhoto({
   world,
   toast,
   past = false,
+  rows,
 }: {
   landmark: LandmarkDto;
   holder: LandmarkHolderDto | undefined;
   world: World;
   toast: (text: string) => void;
   past?: boolean;
+  /** On the landmark's card: what I may do as rows in one block, with these after them (null: none). */
+  rows?: ComponentChildren;
 }) {
   const { owners } = world;
   const meId = owners.me?.id ?? "";
@@ -109,7 +113,7 @@ export function LandmarkPhoto({
     await send({ jpeg: toBase64(bytes) }, holder?.photo ? "Photo replaced" : "Photo added");
   };
 
-  if (!holder?.photo && !mine) return null;
+  if (!holder?.photo && !mine && !rows) return null;
   const by = holder?.photoBy && holder.owners.length > 1 ? owners.resolve(holder.photoBy).name : null;
   const description = `Photo of ${landmark.name}`;
   return (
@@ -121,18 +125,45 @@ export function LandmarkPhoto({
         </button>
       ) : null}
       {mine ? (
+        <input
+          ref={file}
+          type="file"
+          accept="image/*"
+          hidden
+          onChange={(e) => {
+            const input = e.currentTarget;
+            void picked(input.files?.[0]);
+            input.value = "";
+          }}
+        />
+      ) : null}
+      {rows !== undefined && (mine || rows) ? (
+        <div class="menu-group">
+          {mine ? (
+            <button class="list-row" disabled={busy} onClick={() => file.current?.click()}>
+              <LineIcon name="camera" />
+              <strong class="grow">{holder?.photo ? "Replace photo" : "Add a photo"}</strong>
+              <Icon name="chevron_end" size={18} />
+            </button>
+          ) : null}
+          {reusable ? (
+            <button class="list-row" disabled={busy} onClick={() => void send({ reuse: reusable }, "Photo added")}>
+              <Icon name="history" size={22} />
+              <strong class="grow">Use your last photo</strong>
+              <Icon name="chevron_end" size={18} />
+            </button>
+          ) : null}
+          {mine && holder?.photo ? (
+            <button class="list-row" disabled={busy} onClick={() => setAskRemove(true)}>
+              <LineIcon name="bin" />
+              <strong class="grow">Remove photo</strong>
+              <Icon name="chevron_end" size={18} />
+            </button>
+          ) : null}
+          {rows}
+        </div>
+      ) : mine ? (
         <div class="card-actions">
-          <input
-            ref={file}
-            type="file"
-            accept="image/*"
-            hidden
-            onChange={(e) => {
-              const input = e.currentTarget;
-              void picked(input.files?.[0]);
-              input.value = "";
-            }}
-          />
           <button class="text-button" disabled={busy} onClick={() => file.current?.click()}>
             {holder?.photo ? "Replace photo" : "Add a photo"}
           </button>

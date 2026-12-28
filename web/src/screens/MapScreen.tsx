@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { api, cachedView, paths } from "../api";
-import { Icon, LandmarkBadge, OverlappingBadges } from "../components";
+import { Icon, LandmarkBadge, MapPanel, OverlappingBadges } from "../components";
 import { useEscape } from "../keys";
 import {
   FINAL_AFTER_MS,
@@ -66,7 +66,7 @@ import type { World } from "../world";
 import { Dock } from "./Dock";
 import { FeedbackButton } from "./Feedback";
 import { HistoryPanel, RecentRuns, type RunPick } from "./History";
-import { useNow, type MapContext } from "./mapContext";
+import { useNow, useOverlay, type MapContext } from "./mapContext";
 import { MapHeader } from "./MapHeader";
 import { ProposeSheet } from "./ProposeSheet";
 import { MonthStartCard } from "./Recap";
@@ -92,6 +92,8 @@ const INSETS = { top: 170, bottom: 140 };
 
 /** Tapped land stays at least this far above its card, clear of the shape that breaks out of it. */
 const REVEAL_ABOVE_PX = 90;
+/** A landmark's marker needs less: its card is flat on top, and with a photo leaves little map. */
+const MARKER_ABOVE_PX = 40;
 
 /** What the map is asked to do when it comes back from another screen. */
 export type MapIntent =
@@ -245,7 +247,11 @@ export function MapScreen({
   const landmarks = view?.landmarks ?? [];
 
   // A card of the map's own as a panel beside it: on a wide window without a screen's panel there
-  const storyCard = card?.kind === "land" || card?.kind === "player" || card?.kind === "aging";
+  const storyCard =
+    card?.kind === "land" ||
+    card?.kind === "player" ||
+    card?.kind === "aging" ||
+    (card?.kind === "landmark" && !history);
   const asPanel = wide && panel === 0;
   // On a wide window Recent runs is the panel beside the map, giving way to a land story opened from history
   const runsPanel = history && runsOpen && asPanel && !storyCard;
@@ -523,10 +529,10 @@ export function MapScreen({
       const phoneCard = !asPanel ? (cardArea.current?.getBoundingClientRect().height ?? 0) : 0;
       void b.fit(bounds, { top: INSETS.top, bottom: phoneCard + 24 });
     },
-    reveal: (at) => {
+    reveal: (at, above = REVEAL_ABOVE_PX) => {
       const area = latest.current.history ? historyArea.current : cardArea.current;
       if (asPanel || !area) return;
-      board.current?.reveal(at, area.getBoundingClientRect().height + REVEAL_ABOVE_PX);
+      board.current?.reveal(at, area.getBoundingClientRect().height + above);
     },
     flash: (polygons, color) => void board.current?.flashReached(polygons, color),
     play: (p) => void board.current?.playRun(p),
@@ -755,10 +761,10 @@ export function MapScreen({
                   />
                 ) : card?.kind === "landmark" && shownView ? (
                   <LandmarkCard
+                    key={card.id}
+                    ctx={{ ...ctx, cardRef: { current: null } }}
                     id={card.id}
                     view={shownView}
-                    world={world}
-                    toast={toast}
                     past
                     onClose={() => setCard(null)}
                   />
@@ -817,16 +823,14 @@ export function MapScreen({
                 onClose={() => setCard(null)}
               />
             ) : card?.kind === "landmark" && !history && view ? (
-              <div class="card-area" ref={cardArea}>
-                <LandmarkCard
-                  id={card.id}
-                  view={view}
-                  world={world}
-                  toast={toast}
-                  onClose={() => setCard(null)}
-                  onPropose={() => startPicking(null)}
-                />
-              </div>
+              <LandmarkCard
+                key={card.id}
+                ctx={ctx}
+                id={card.id}
+                view={view}
+                onClose={() => setCard(null)}
+                onPropose={() => startPicking(null)}
+              />
             ) : null}
             {(!card || (asPanel && storyCard)) && !history ? (
               <Dock
@@ -1132,57 +1136,76 @@ function ProposalCard({ l, nav, world }: { l: LandmarkDto; nav: ProposalNav; wor
 }
 
 /**
- * A landmark's card: icon, name, who holds it since when, the bonus as a green chip, and the holding's photo. [view]
- * is the world shown: now, or a moment of history ([past]: the photo of then, nothing to change or propose).
+ * A landmark's card: icon, name, who holds it since when, the bonus as a green chip, the holding's photo and what I
+ * may do, as rows; its holders' land bright while the rest dims. [view] is the world shown: now, or a moment of
+ * history ([past]: the photo of then, nothing to change or propose).
  */
 function LandmarkCard({
+  ctx,
   id,
   view,
-  world,
-  toast,
   past = false,
   onClose,
   onPropose,
 }: {
+  ctx: MapContext;
   id: string;
   view: MapViewDto;
-  world: World;
-  toast: (text: string) => void;
   past?: boolean;
   onClose: () => void;
   onPropose?: () => void;
 }) {
+  const { world, toast } = ctx;
   const l = view.landmarks.find((x) => x.id === id);
-  if (!l) return null;
   const holder = view.holders.find((h) => h.landmarkId === id);
   const group = holder ? world.owners.group(holder.owners) : null;
+  const overlay = useMemo<Overlay>(() => (group ? { ...NO_OVERLAY, bright: [group.key] } : NO_OVERLAY), [group?.key]);
+  useOverlay(ctx, overlay);
+  useEffect(() => {
+    if (l) ctx.reveal([l.lon, l.lat], MARKER_ABOVE_PX);
+  }, [id]);
+  if (!l) return null;
   return (
-    <div class="card map-card">
-      <div class="card-head">
-        <span class="owner-line">
-          <LandmarkBadge icon={l.icon} holders={group?.members ?? []} size={40} />
-          <strong class="landmark-name">{l.name}</strong>
+    <MapPanel
+      wide={ctx.asPanel && !past}
+      label="Landmark"
+      kind="landmark"
+      head={
+        <span class="landmark-head">
+          <LandmarkBadge icon={l.icon} holders={group?.members ?? []} size={44} />
+          <span class="grow">
+            <span class="landmark-title">
+              <strong class="card-title">{l.name}</strong>
+              <span class="effect-chip effect-bonus">+{LANDMARK_HA} ha</span>
+            </span>
+            <span class="secondary card-sub">
+              {group && holder
+                ? `${joinNames(group.members.map((m) => m.name))}, since ${formatShortDay(holder.sinceMs)}`
+                : "Nobody yet"}
+            </span>
+          </span>
         </span>
-        <button class="icon-button" onClick={onClose} aria-label="Close">
-          <Icon name="close" size={22} />
-        </button>
-      </div>
-      <div class="chip-row">
-        <span class={group && holder ? "holder-line" : "secondary"}>
-          {group && holder
-            ? `${joinNames(group.members.map((m) => m.name))} · since ${formatShortDay(holder.sinceMs)}`
-            : "Nobody yet"}
-        </span>
-        <span class="effect-chip effect-bonus">+{LANDMARK_HA} ha</span>
-      </div>
-      <LandmarkPhoto key={l.id} landmark={l} holder={holder} world={world} toast={toast} past={past} />
-      {onPropose ? (
-        <div class="card-actions">
-          <button class="text-button" onClick={onPropose}>
-            Propose a landmark
-          </button>
-        </div>
-      ) : null}
-    </div>
+      }
+      onClose={onClose}
+      cardRef={ctx.cardRef}
+    >
+      <LandmarkPhoto
+        key={l.id}
+        landmark={l}
+        holder={holder}
+        world={world}
+        toast={toast}
+        past={past}
+        rows={
+          onPropose ? (
+            <button class="list-row" onClick={onPropose}>
+              <Icon name="tower" size={22} />
+              <strong class="grow">Propose a landmark</strong>
+              <Icon name="chevron_end" size={18} />
+            </button>
+          ) : null
+        }
+      />
+    </MapPanel>
   );
 }

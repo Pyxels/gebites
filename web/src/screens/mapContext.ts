@@ -21,8 +21,8 @@ export interface MapContext {
   setOverlay: (overlay: Overlay) => void;
   /** Moves the camera to [bounds] in the part of the map the cards leave free. */
   fit: (bounds: Bounds | null) => void;
-  /** Slides the map up when the cards at the bottom cover [at] or come close to it; the zoom stays. */
-  reveal: (at: LonLat) => void;
+  /** Slides the map up when the cards at the bottom cover [at] or come within [above] pixels; the zoom stays. */
+  reveal: (at: LonLat, above?: number) => void;
   /** History: [polygons] outlined in [color] for a moment. */
   flash: (polygons: PolygonCoords[], color: string) => void;
   /** A run's detail: plays the run back on the map (Look > Motion); a new one cuts a running one short. */

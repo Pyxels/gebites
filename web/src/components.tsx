@@ -38,6 +38,8 @@ export function Icon({ name, size = 20, color = "currentColor" }: { name: string
 
 /** Line icons only the web app has (24 x 24, 2 wide). */
 const LINE_ICONS = {
+  camera: "M4 8h3.500l1.500-2.500h6L16.500 8H20v11H4zM12 10a3.200 3.200 0 1 0 0 6.400a3.200 3.200 0 1 0 0-6.400",
+  bin: "M4 7h16M9 7V4h6v3M6.500 7l1 13h9l1-13M10 11v5M14 11v5",
   talk: "M20 15a3 3 0 0 1-3 3h-6l-5 3.5V18a3 3 0 0 1-2-3V7a3 3 0 0 1 3-3h10a3 3 0 0 1 3 3zM8 9.5h8M8 13h5",
   phone:
     "M9.5 3h5A2.5 2.5 0 0 1 17 5.5v13a2.5 2.5 0 0 1-2.5 2.5h-5A2.5 2.5 0 0 1 7 18.5v-13A2.5 2.5 0 0 1 9.5 3zM11 18h2",
@@ -126,23 +128,26 @@ export function Screen({
   onBack,
   action,
   plain = false,
+  floating = false,
   children,
 }: {
   title: string;
   onBack: () => void;
   /** The new look (concept, Look > Dock): white, with a light title. */
   plain?: boolean;
+  /** The new look for a screen of cards: they and its round buttons float on a pale ground. */
+  floating?: boolean;
   action?: ComponentChildren;
   children: ComponentChildren;
 }) {
   return (
-    <div class={`screen${plain ? " screen-plain" : ""}`}>
+    <div class={`screen${plain ? " screen-plain" : floating ? " screen-floating" : ""}`}>
       <header class="screen-header">
         <button class="icon-button" onClick={onBack} aria-label="Back">
           <Icon name="back" size={24} />
         </button>
         <h1>{title}</h1>
-        {plain ? <FeedbackIconButton /> : <FeedbackButton />}
+        {plain || floating ? <FeedbackIconButton /> : <FeedbackButton />}
         <div class="screen-action">{action}</div>
       </header>
       <main class="screen-body">{children}</main>
@@ -419,7 +424,7 @@ export function MapPanel({
 }: {
   wide: boolean;
   label: string;
-  kind?: "plain" | "run" | "person" | "land";
+  kind?: "plain" | "run" | "person" | "land" | "landmark";
   art?: ComponentChildren;
   head?: ComponentChildren;
   under?: ComponentChildren;

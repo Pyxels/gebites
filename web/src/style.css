@@ -497,23 +497,6 @@ button:disabled {
   }
 }
 
-.standings {
-  list-style: none;
-  margin: 4px 0 0;
-  padding: 0;
-}
-
-.standing-row {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 8px 0;
-}
-
-.standings > li + li {
-  border-top: 1px solid var(--ground);
-}
-
 /* A fact row that opens something: the whole row is the button, a chevron at its end */
 .fact-row.row-button {
   display: flex;
@@ -541,14 +524,6 @@ button:disabled {
 
 .standing-me .standing-name {
   font-weight: 900;
-}
-
-/* The numbers in columns: the land small and grey, then the points, right-aligned (min-width from the widest) */
-.standing-points {
-  font-weight: 900;
-  font-size: 18px;
-  text-align: right;
-  white-space: nowrap;
 }
 
 .standing-land {
@@ -606,17 +581,6 @@ button:disabled {
   transform: rotate(180deg);
 }
 
-/* The month with its days left as a chip and the (i) to how points work */
-.season-title {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.season-title > h2 {
-  margin: 0;
-}
-
 .info-button {
   margin-left: auto;
   color: var(--ink-secondary);
@@ -653,43 +617,8 @@ button:disabled {
   font-size: inherit;
 }
 
-/* The parts' numbers end under the row's points: the chevron's room (18px and the 2px gap) stays free */
-.breakdown {
-  display: grid;
-  grid-template-columns: 1fr auto;
-  column-gap: 8px;
-  row-gap: 2px;
-  margin: -2px 20px 10px 42px;
-  font-size: 14px;
-}
-
-.breakdown-line {
-  display: contents;
-}
-
-.breakdown dt {
-  color: var(--ink-secondary);
-  font-weight: 700;
-}
-
 .breakdown dd {
   margin: 0;
-}
-
-.breakdown-points {
-  font-weight: 800;
-  text-align: right;
-}
-
-.breakdown-note {
-  color: var(--aging-ink);
-  font-weight: 800;
-}
-
-.standing-points small {
-  font-size: 12px;
-  font-weight: 800;
-  color: var(--ink-secondary);
 }
 
 .help p {
@@ -1700,10 +1629,6 @@ button:disabled {
   font-weight: 700;
 }
 
-.landmark-name {
-  font-size: 18px;
-}
-
 .bottom-actions {
   position: absolute;
   left: 0;
@@ -2313,13 +2238,6 @@ button:disabled {
   font-size: 12px;
   font-weight: 800;
   fill: var(--ink);
-}
-
-.graph-block {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  margin: 4px 0;
 }
 
 .graph {
@@ -3675,17 +3593,6 @@ a:focus-visible {
   font-weight: 700;
 }
 
-.recap-pill {
-  min-height: 36px;
-  padding: 0 14px;
-  border-radius: 999px;
-  background: var(--surface);
-  color: var(--primary);
-  font-weight: 800;
-  border: none;
-  box-shadow: inset 0 0 0 2px var(--line);
-}
-
 .season-chevron {
   background: none;
   border: none;
@@ -3938,4 +3845,277 @@ a:focus-visible {
   max-width: 100%;
   max-height: 100%;
   object-fit: contain;
+}
+
+/* The standings (concept, Look > Dock): cards and round buttons floating on a pale ground */
+.screen-floating {
+  background: #f3f6fa;
+}
+
+.screen-floating > .screen-header {
+  gap: 12px;
+  padding-left: calc(var(--safe-left) + 14px);
+  padding-right: calc(var(--safe-right) + 14px);
+}
+
+.screen-floating > .screen-header > button {
+  width: 48px;
+  height: 48px;
+  border-radius: 999px;
+  background: var(--surface);
+  box-shadow: var(--float);
+  color: var(--ink);
+}
+
+.screen-floating .screen-action:empty {
+  display: none;
+}
+
+.screen-floating > .screen-body {
+  padding-left: calc(var(--safe-left) + 12px);
+  padding-right: calc(var(--safe-right) + 12px);
+}
+
+.screen-floating .card {
+  border-radius: 30px;
+  box-shadow: var(--float);
+}
+
+.season-title {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  column-gap: 8px;
+}
+
+.season-title > h2 {
+  margin: 0;
+  font-size: 38px;
+  font-weight: 300;
+  letter-spacing: -0.02em;
+  line-height: 1.1;
+}
+
+.season-title > .switch {
+  grid-column: 2;
+  grid-row: 1 / 3;
+}
+
+.season-days {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  width: fit-content;
+  min-height: 48px;
+  margin: -8px 0;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--ink-secondary);
+  font-size: 15px;
+}
+
+.season-help {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 999px;
+  background: #e9eef6;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.standings-card .graph {
+  margin: 6px 0 2px;
+}
+
+.standings {
+  list-style: none;
+  margin: 0 -8px;
+  padding: 0;
+}
+
+.standing-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 48px;
+  padding: 6px 0;
+}
+
+.standings .standing-row {
+  padding: 6px 8px;
+}
+
+.standings > li + li:not(.standing-mine)::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 8px;
+  right: 8px;
+  height: 1px;
+  background: #e3e8ef;
+}
+
+.standings > .standing-mine + li::before {
+  display: none;
+}
+
+.standing-mine {
+  border-radius: 24px;
+  background: #edf2ff;
+}
+
+.standing-mine .standing-fold::after {
+  border-radius: 24px;
+}
+
+.screen-floating .rank {
+  width: 36px;
+  height: 36px;
+  font-size: 17px;
+}
+
+.standing-name {
+  font-size: 18px;
+}
+
+.standing-points {
+  font-size: 23px;
+  font-weight: 600;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.breakdown {
+  margin: 0;
+  padding: 0 30px 14px 56px;
+  font-size: 15px;
+}
+
+.breakdown-line {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  line-height: 1.7;
+}
+
+.breakdown-points {
+  font-weight: 800;
+}
+
+.breakdown-points.bonus {
+  color: var(--bonus-ink);
+}
+
+.breakdown-note {
+  color: var(--aging-ink);
+}
+
+/* Cards fade out under the title instead of ending at a line */
+.screen-floating > .screen-header::after {
+  content: "";
+  position: absolute;
+  top: 100%;
+  left: 0;
+  right: 0;
+  height: 14px;
+  background: linear-gradient(#f3f6fa, rgba(243, 246, 250, 0));
+  pointer-events: none;
+}
+
+.screen-floating > .screen-header {
+  position: relative;
+  z-index: 1;
+}
+
+.screen-floating .screen-body {
+  padding-top: 10px;
+}
+
+.season-folded > .small {
+  padding-left: 48px;
+}
+
+.past-heading {
+  margin: 12px 8px -2px;
+  font-size: 19px;
+  font-weight: 800;
+}
+
+.recap-pill {
+  min-height: 48px;
+  padding: 0 20px;
+  border: none;
+  border-radius: 999px;
+  background: var(--primary-tint);
+  color: var(--primary);
+  font-size: 16px;
+  font-weight: 800;
+}
+
+@media (max-width: 380px) {
+  .season-title > h2 {
+    font-size: 32px;
+  }
+
+  .season-title .switch-option {
+    padding: 0 12px;
+  }
+
+  .standing-row {
+    gap: 8px;
+  }
+
+  .standing-name {
+    font-size: 16px;
+  }
+
+  .standing-points {
+    font-size: 21px;
+  }
+
+  .breakdown {
+    padding-left: 52px;
+  }
+}
+
+.landmark-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.landmark-head .card-sub {
+  text-wrap: balance;
+}
+
+.landmark-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 10px;
+}
+
+.landmark-head .card-title {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: 22px;
+  font-weight: 800;
+  line-height: 1.2;
+}
+
+.landmark-photo-block > .menu-group:not(:first-child) {
+  margin-top: 10px;
+}
+
+.landmark-name {
+  font-size: 18px;
+}
+
+/* Over the map a photo leaves room for its landmark; a tap shows it whole */
+.card-area .card-landmark .landmark-photo {
+  max-height: 20vh;
 }

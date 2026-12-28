@@ -299,7 +299,7 @@ describe("past months in the standings", () => {
   });
 
   it("adds my place under the winner when folded", () => {
-    expect(foldedMine(row("me", 3, 40_840))).toBe("You: 3rd · 4,084");
+    expect(foldedMine(row("me", 3, 40_840))).toBe("You: 3rd, 4,084");
     expect(foldedMine(row("me", 1, 40_840))).toBeNull();
     expect(foldedMine(undefined)).toBeNull();
   });

@@ -117,7 +117,7 @@ export function StandingsGraph({
         <svg width={width} height={HEIGHT} aria-hidden="true">
           {yTicks.map((t) => (
             <g key={t}>
-              <line x1={left} x2={right} y1={y(t)} y2={y(t)} stroke="#D5DCE6" stroke-width={1} />
+              <line x1={left} x2={right} y1={y(t)} y2={y(t)} stroke="#E3E8EF" stroke-width={1} />
               <text x={left - GAP} y={y(t) + 4} text-anchor="end" class="graph-axis">
                 {formatTick(t, step)}
               </text>
@@ -142,16 +142,27 @@ export function StandingsGraph({
               else d += `L${px},${py}`;
             });
             return (
-              <path
-                key={l.playerId}
-                d={d}
-                fill="none"
-                stroke={colorOf(l.playerId)}
-                stroke-opacity={crowded && !me ? CROWDED_ALPHA : 1}
-                stroke-width={me ? MY_LINE_W : LINE_W}
-                stroke-linecap="round"
-                stroke-linejoin="round"
-              />
+              <g key={l.playerId}>
+                {/* The soft glow land has on the map */}
+                <path
+                  d={d}
+                  fill="none"
+                  stroke={colorOf(l.playerId)}
+                  stroke-opacity={0.14}
+                  stroke-width={me ? 11 : 8}
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                />
+                <path
+                  d={d}
+                  fill="none"
+                  stroke={colorOf(l.playerId)}
+                  stroke-opacity={crowded && !me ? CROWDED_ALPHA : 1}
+                  stroke-width={me ? MY_LINE_W : LINE_W}
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                />
+              </g>
             );
           })}
           {lines.map((l, j) => (
