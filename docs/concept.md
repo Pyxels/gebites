@@ -127,7 +127,7 @@ with its own leaderboard.
 
 ## Feedback
 
-16. Feedback mode is on by default and switched off in the settings. While
+16. Feedback mode is on by default and switched off on the You screen. While
     it is on, every screen has a Feedback button. A report holds its kind
     (bug, idea, other), the player's words, optionally a picture of the
     screen with marks in magenta, optionally the current or last run, and
@@ -182,7 +182,7 @@ with its own leaderboard.
     the card's X puts them away, while an entry's button leaves the card there.
     Each device remembers the newest entry it saw. A device without an
     account counts all as seen, so a new player is never told of the past. An
-    update without entries shows nothing. Settings lists every entry under
+    update without entries shows nothing. The You screen lists every entry under
     its version.
 
 ## Landmarks
@@ -404,7 +404,7 @@ with its own leaderboard.
   has a photo (rule 38; one waiting on the phone counts, so it shows at once);
   pending proposals do not show (one opened from the Landmarks screen shows
   there). Landmarks always show, above the land and
-  its badges, which give way to them; zoomed out they shrink. A tap on one
+  its names, which give way to them; zoomed out they shrink. A tap on one
   opens its card: icon, name, "Y · since Dec 4", the day Y
   became its holder (the claim that made them its holder, or its
   approval when they held it already), or "Nobody yet", and a green "+20 ha"
@@ -416,7 +416,7 @@ with its own leaderboard.
   Back or a tap elsewhere closes it; it never shows with the land story or
   the player view. A long press on the map (no card open) or "Propose a
   landmark" on a landmark's card opens picking mode, with a player who has 3
-  pending proposals told so instead: the cards and the strip go, one line
+  pending proposals told so instead: the header and the dock go, one line
   says "Move the map to place the pin", a pin stands
   fixed at the centre of the map (on the spot pressed) and the map moves under
   it. The approved landmarks and the pending proposals (hollow markers, shown
@@ -484,20 +484,19 @@ with its own leaderboard.
   longer pending (approved, rejected, expired, gone) closes the view; expired
   and rejected ones do not open.
 - History (from the map): a time slider over all seasons with month marks
-  shows land, badges, landmarks (those approved by then, in their holder's
+  shows land, names, landmarks (those approved by then, in their holder's
   color then, a tap opening the card with the photo of that holding) and standings at any past moment (players without land
   or points then are left out, except you), with Play (one day per second)
-  and Back to now ("Close" when at now). Each claim is a thin bar on the slider
-  in its claimer's color, taller for your own claims (claims too close to
-  tell apart merge into one bar in the color of the player with the most of
-  them, the newest on a tie, with the runner-up's color in its lower half),
+  and "Now" ("Close" when at now). Each run is a bar on the slider in its
+  runner's color, as tall as the land it claimed (runs too close to tell apart
+  merge into one bar with the colors of up to three players),
   with a red mark above it when it took land from you; the played part of
   the track is lightly tinted and season starts are notches below it. Previous
   and next change jump from claim to claim; the claim reached by them, a drag
   or Play is outlined on the map in its claimer's color for a moment (the last
-  one when several pass at once). Its panel takes the place of the map's
-  bottom buttons; Back to now ("Close") and Back close history. Tapping land there tells its story up to that
-  moment. A list button in the panel, next to Close, opens "Recent runs", a
+  one when several pass at once). Its panel takes the place of the
+  dock; "Close" and Back close history. Tapping land there tells its story up to that
+  moment. A list button in the panel, at its right, opens "Recent runs", a
   sheet over the map (the panel keeps its height): every claim of everyone,
   newest first, under a heading per month, one row each in its claimer's
   color: who ("You"; a run run together names its runners in one row), when
@@ -712,7 +711,7 @@ with its own leaderboard.
   partners' share of it included); Back returns to where the first
   run was opened, the X on the card straight to the map. A run deleted
   meanwhile closes its detail.
-- Import (from the map): a GPX file ("Choose a GPX file", a button), or a run, walk or hike from Health
+- Import (from the Run menu): a GPX file ("Choose a GPX file", a button), or a run, walk or hike from Health
   Connect (its card titled "Health Connect · last 7 days"; the rule itself is
   in "How it works"). Before saving it asks "Import anyway?" when the run looks like a
   ride (median moving speed above about 20 km/h, pauses left out) or covers
@@ -740,7 +739,7 @@ with its own leaderboard.
   code say what goes in them (from the group's host), and an error shows in
   plain words under its field. "I already play" takes the server address and
   a code from another device of mine instead (rule 23).
-- How it works (from the settings, the season pill, the first card, the
+- How it works (from the You screen, the header's month, the first card, the
   leaderboard's (i), the (i) of a recap's awards and the recap of a player who
   did not score; Back returns there): "In short",
   four lines with an icon each (a closed loop makes the land inside yours,
@@ -751,7 +750,7 @@ with its own leaderboard.
   points neutral, the aged steps amber), the
   group bonus (chips) and the steal bonus, the seven season awards, running
   together (shared land, stripes, disputes, "Ran with someone?"), a legend of the map drawn like the
-  map (land with its badge, striped shared land, the dashed outline of land
+  map (land with its name, striped shared land, the dashed outline of land
   lost lately, the outline of tapped land, land waiting to upload), the land
   story, history, landmarks (the bonus, the long press, the two approvals, the holder's photo),
   deleting runs, closing a loop by hand and imports.
@@ -801,7 +800,7 @@ The rules are the same; what differs:
   device (none of what came before joining). They are
   asked for once, never right after joining: a card when land of mine first
   shows on the map ("Notify me when my land is taken?", Turn on, Not now),
-  and in the settings (one switch, "Notifications on this device"); a tap opens what
+  and on the You screen (one switch, "Notifications on this device"); a tap opens what
   they are about. They belong to the device that turned them on (rule 25).
 - The new month's card and the season recap are the phone's, from the
   server: the recap opens by itself once per final month on each device (for a
@@ -863,7 +862,7 @@ Web milestones:
     player, without the invite code. Nobody confirms it: whoever has the code
     within the 10 minutes is the player. Wrong codes are limited like wrong
     invite codes.
-24. The settings list my devices ("This device" first) with their name and
+24. The You screen leads to my devices ("This device" first) with their name and
     when they were last used; any of them signs out any other ("Sign out"),
     which then shows First start. The host's handover (a code for a player
     without a signed-in device, such as after losing the phone) stays.
@@ -904,7 +903,7 @@ Web milestones:
     device recorded skipped with the reason and "Import anyway" while under
     7 days old, deleted activities not again unless imported again by
     hand (rule 15). In the web app and the Android app alike, the Import
-    screen shows the Garmin card, and the settings show the status
+    screen shows the Garmin card, and the import settings show the status
     ("Checked Dec 7, 21:47 · 3 imported, 1 skipped" or what is wrong), the
     interval, Check now and Remove key. Only the web app gives the server a
     key: on Android a new one stays on the phone (rule 27).
@@ -1032,7 +1031,7 @@ is the oldest one the server serves (rule 17).
     before), keeps their runs, walks and hikes with their route as runs of
     the player's, which every player sees as land, and keeps the access Polar
     grants sealed (rule 37). Polar's own page then asks the player to allow
-    it. Disconnecting in the settings ends it at once. Runs that came from
+    it. Disconnecting in the import settings ends it at once. Runs that came from
     Polar stay, as all runs do, and can be deleted like any other (rule 15).
     Polar can change or end this service at any time; GPX files always work.
 36. Polar tells the server when a new exercise arrives; the server also
@@ -1041,7 +1040,7 @@ is the oldest one the server serves (rule 17).
     ended less than 7 days before, the same run for the same exercise,
     rides and runs another device recorded skipped with the reason and
     "Import anyway" while under 7 days old, deleted exercises not again
-    unless imported again by hand (rule 15). The settings show the status
+    unless imported again by hand (rule 15). The import settings show the status
     ("Checked Dec 7, 21:47 · 3 imported, 1 skipped" or what is wrong), Check
     now and Disconnect. A run from Polar says "from Polar" wherever its
     source shows.
@@ -1280,8 +1279,7 @@ holds.
 - Run menu: everything about runs, from the Run button. My latest two runs
   and "All runs"; where runs come in from, with how the last check went; and
   the one main button, "Start a run" on the phone (which also has rows for a GPX
-  file and Health Connect), "Choose a GPX file" in the web app. While a run
-  records, the Run button shows its time.
+  file and Health Connect), "Choose a GPX file" in the web app.
 - Land: pastel with a thin line in the owner's color and a soft glow in it
   instead of the white border; the owner's name on it ("You", "Tom") instead
   of a badge, short for shared land ("You + T"). A landmark standing there
@@ -1352,11 +1350,12 @@ holds.
 - Dialogs are white cards with their buttons side by side in one width.
 - Buttons: blue for the main one, tinted blue without an outline for the
   others, tinted red for a final one (Delete); no hard lower edge.
-- On a wide window the header is a floating card in the corner with the news
-  below it, and the dock stands centered on the free map. Cards float at the
+- In the web app, on a wide window the header is a floating card in the corner
+  with the news below it, and the dock stands centered on the free map. Cards float at the
   left of it and leave the dock in use. On a phone on its side the header is
   that card too, the news beside it (away while a panel is open), and a card
-  opened in history takes the slider's place until it is closed.
+  opened in history takes the slider's place until it is closed. In the app it
+  does so on a low screen or with large fonts.
 - A card is never taller than the map leaves room for: its top with the X
   stays, what is below scrolls.
 
