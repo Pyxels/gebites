@@ -804,6 +804,14 @@ class SyncEngineTest {
         withFeedback.syncOnce()
         assertEquals(SyncStatus.Failed(SyncFailure.Server, 10_000), withFeedback.status.value)
         assertEquals(listOf(first.id), api.feedbackSent)
+        // An answer this app cannot read
+        api.failPull = { ApiError.Network(IOException("bad json")) }
+        val unread = report()
+        queue.add(unread)
+        withFeedback.syncOnce()
+        assertEquals(listOf(first.id, unread.id), api.feedbackSent)
+        api.failPull = { ApiError.Http(500, "internal") }
+        withFeedback.syncOnce()
         // No answer to the next report changes nothing about the failure, and keeps the report
         val second = report()
         queue.add(second)

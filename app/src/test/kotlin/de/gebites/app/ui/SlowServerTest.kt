@@ -11,6 +11,8 @@ import de.gebites.core.RecordedRun
 import de.gebites.core.RunInfo
 import de.gebites.core.api.ClaimDto
 import de.gebites.core.api.LandStoryDto
+import de.gebites.core.api.LandmarkDto
+import de.gebites.core.api.LinkEventDto
 import de.gebites.core.api.PlayerDto
 import de.gebites.core.api.PlayerViewDto
 import de.gebites.core.geo.GeoCodec
@@ -198,6 +200,93 @@ class SlowServerTest {
             assertEquals(0, told)
         }
 
+    @Test
+    fun playShowsOutlinesOnASlowConnection() =
+        history(
+            object : ServerViews by server {
+                override suspend fun claim(seq: Long): Fetched<ClaimDto?> {
+                    delay(300)
+                    return server.claim(seq)
+                }
+            },
+        ) { h ->
+            h.controller.open()
+            h.view.ui.first { it?.render != null }
+            val outlines = LinkedHashSet<Long>()
+            val job = launch { h.view.ui.collect { u -> u?.outline?.let { outlines += it.id } } }
+            h.controller.previousChange()
+            delay(100)
+            // On to another claim before the first one's answer
+            h.controller.previousChange()
+            delay(1_200)
+            job.cancel()
+            assertEquals(2, outlines.size)
+        }
+
+    @Test
+    fun aRunDeletedEarlierChangesTheStandingsAtRest() {
+        val before =
+            listOf(
+                claimOf(1, playerId = "p1", acceptedAtMs = now - 60 * MS_PER_MINUTE),
+                claimOf(2, squareLoop(50.2), playerId = "p2", acceptedAtMs = now - 30 * MS_PER_MINUTE),
+            )
+        val players = listOf(me, PlayerDto("p2", "Bob", 1))
+        val asked = TestServer(replayed(before), players = players, now = now)
+        val after =
+            TestServer(
+                replayed(before, listOf(LinkEventDto(1, "retract", 1, null, "p1", now - 60_000))),
+                players = players,
+                now = now,
+            )
+        var current = asked
+        val views =
+            object : ServerViews by asked {
+                override suspend fun historyAt(
+                    seq: Long,
+                    atMs: Long?,
+                ) = current.historyAt(seq, atMs)
+
+                override suspend fun standingsAt(
+                    seq: Long,
+                    atMs: Long,
+                ) = current.standingsAt(seq, atMs)
+            }
+        history(views) { h ->
+            h.world.value = asked.world
+            h.controller.open()
+            h.controller.scrubTo(now + 24 * 60 * MS_PER_MINUTE)
+            val job = launch { h.view.ui.collect { } }
+
+            fun mine(u: HistoryUi?) = u?.strip?.firstOrNull { it.owner.id == "p1" }?.pointsTenths ?: 0
+            h.view.ui.first { mine(it) > 0 }
+            delay(1_500)
+            current = after
+            h.world.value = after.world
+            delay(2_000)
+            assertEquals(0, mine(h.view.ui.first()))
+            job.cancel()
+        }
+    }
+
+    @Test
+    fun aFrameOfALandmarksApprovalKeepsItsOwnMonthsPoints() {
+        val approved = dec.endMs + 24 * 60 * MS_PER_MINUTE
+        val mark = LandmarkDto("l1", "l1", "tower", 50.1009, 8.601, "p3", 0, approvedAtMs = approved)
+        history(server, listOf(mark)) { h ->
+            h.controller.open()
+            h.controller.scrubTo(approved + 24 * 60 * MS_PER_MINUTE)
+            h.view.ui.first { it?.strip?.isNotEmpty() == true }
+            val job = launch { h.view.ui.collect { } }
+            delay(1_000)
+            server.offline = true
+            // Back in December the frame held is of January
+            h.controller.scrubTo(dec.endMs - 24 * 60 * MS_PER_MINUTE)
+            delay(700)
+            assertTrue(assertNotNull(h.view.ui.first()).strip.isEmpty())
+            job.cancel()
+        }
+    }
+
     private class History(
         val controller: HistoryController,
         val view: HistoryView,
@@ -206,6 +295,7 @@ class SlowServerTest {
 
     private fun history(
         views: ServerViews,
+        landmarks: List<LandmarkDto> = emptyList(),
         block: suspend CoroutineScope.(History) -> Unit,
     ) = test {
         val job = Job()
@@ -224,7 +314,7 @@ class SlowServerTest {
                     scope,
                     c,
                     world,
-                    flowOf(emptyList()),
+                    flowOf(landmarks),
                     owners,
                     views,
                     { 1L },

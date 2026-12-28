@@ -406,10 +406,16 @@ class HistoryView(
                 if (!open) {
                     flowOf(null)
                 } else {
-                    var had: ExactStandings? = null
+                    // With the world they are of: a run deleted earlier changes them, though not the last claim
+                    var had: Pair<ServerWorld, ExactStandings>? = null
                     combine(past, controller.at, retry, ::Triple)
                         .conflate()
-                        .transform { (w, _) ->
+                        .transform<Triple<ServerWorld, Long, Int>, ExactStandings?> { (w, _) ->
+                            // Of a past that changed since: the frame's stand in again
+                            if (had != null && had?.first !== w) {
+                                had = null
+                                emit(null)
+                            }
                             delay(EXACT_REST_MS)
                             // The time as it is by now
                             val at = controller.at.value
@@ -421,15 +427,19 @@ class HistoryView(
                             }
                             val seq = h.seqAt(index - 1)
                             // Asked again for the land only: these are there
-                            if (had?.seq == seq && had?.atMs == at) {
+                            if (had?.let { (of, it) -> of === w && it.seq == seq && it.atMs == at } == true) {
                                 answered(standings = true)
                                 return@transform
                             }
                             val rows = views.standingsAt(seq, at).orNull()
                             answered(standings = rows != null)
-                            if (rows != null) emit(ExactStandings(seq, at, rows).also { had = it })
+                            if (rows != null) {
+                                val told = ExactStandings(seq, at, rows)
+                                had = w to told
+                                emit(told)
+                            }
                             delay(EXACT_GAP_MS)
-                        }.onStart<ExactStandings?> { emit(null) }
+                        }.onStart { emit(null) }
                 }
             }
 
@@ -437,16 +447,14 @@ class HistoryView(
     private val standings: Flow<List<StandingUi>> =
         combine(frame, exact, controller.at, owners) { frame, exact, at, owners ->
             frame ?: return@combine emptyList()
-            val h = world.value.historyIndex
-            val claimAt = h.indexOf(frame.seq).let { if (it >= 0) h.shownFrom(it) else null }
             val season = Season.of(at)
             val rows =
                 when {
-                    claimAt == floorMinute(at) -> frame.standings
+                    floorMinute(frame.atMs) == floorMinute(at) -> frame.standings
 
                     exact?.seq == frame.seq && Season.of(exact.atMs) == season -> exact.rows
 
-                    claimAt == null || Season.of(claimAt) == season -> frame.standings
+                    Season.of(frame.atMs) == season -> frame.standings
 
                     // Another month's points would be wrong: none until those of this one are there
                     else -> emptyList()
@@ -497,8 +505,10 @@ class HistoryView(
                     emit(held)
                 } else {
                     val outline = outlineOf(reached)
-                    // The server took its time: another claim may be reached by now
-                    if (controller.reached.value?.id != reached.id) return@transform
+                    // The server took its time: closed or a row picked by now. Play going on to the next claim still
+                    // shows this one, or a slow connection would show none
+                    val now = controller.reached.value
+                    if (now == null || (now.id != reached.id && now.picked)) return@transform
                     lastOutline = outline
                     emit(outline)
                     delay(OUTLINE_GAP_MS)

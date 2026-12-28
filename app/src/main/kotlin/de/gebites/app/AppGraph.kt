@@ -176,8 +176,11 @@ class AppGraph(
             identity.identity.value?.let { apiFor(it.serverUrl, it.token) }
         }
 
+    /** The server no longer has what the phone still shows. */
+    private fun syncAsBehind() = sync.requestSync()
+
     /** What is asked of the server when it is looked at: the past, the land's story, a run's land. */
-    val views: ServerViews = ApiViews(appScope, identity.identity, apiFor)
+    val views: ServerViews = ApiViews(appScope, identity.identity, apiFor, onGone = ::syncAsBehind)
 
     /** The recaps of final seasons, from the server. */
     val recaps = Recaps(filesDir, identity.identity, apiFor, appScope, BuildConfig.VERSION_NAME)

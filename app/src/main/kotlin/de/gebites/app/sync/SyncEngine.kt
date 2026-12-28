@@ -436,9 +436,11 @@ class SyncEngine(
             }
             try {
                 pullWorld(api, me)
-            } catch (e: ApiError.Http) {
-                // The server is there: a report (maybe of just this) still goes
-                if (e.status != UNAUTHORIZED) sendFeedbackQuietly(api)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // The server may be there, only its answer no good: a report (maybe of just this) still goes
+                if ((e as? ApiError.Http)?.status != UNAUTHORIZED) sendFeedbackQuietly(api)
                 throw e
             }
             forgetDeletedElsewhere(me.playerId)

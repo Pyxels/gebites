@@ -99,6 +99,8 @@ class ApiViews(
     private val identity: StateFlow<Identity?>,
     private val apiFor: (String, String?) -> GebitesApi,
     private val io: CoroutineDispatcher = Dispatchers.IO,
+    /** The claim or run asked about is gone (deleted): the phone's world is behind the server's. */
+    private val onGone: () -> Unit = {},
 ) : ServerViews {
     override suspend fun landStory(
         lon: Double,
@@ -151,8 +153,13 @@ class ApiViews(
                     if (identity.value?.playerId == me.playerId) Fetched.Ok(answer) else Fetched.Failed
                 } catch (e: ApiError) {
                     logWarn("ServerViews", "$what not fetched", e)
+                    if (e is ApiError.Http && e.code in GONE) onGone()
                     Fetched.Failed
                 }
             }.await()
+    }
+
+    private companion object {
+        val GONE = setOf("no_claim", "no_run")
     }
 }

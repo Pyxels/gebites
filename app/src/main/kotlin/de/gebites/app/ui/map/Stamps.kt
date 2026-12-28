@@ -385,8 +385,8 @@ const val STAMP_PART = "stamp"
  * the app is on screen and the home camera is placed): the newest few claims of [render] in view, one after another,
  * the land they took from others fading from the look the map last showed (asked of [TerritoryRender.motion]) into
  * the `fade` source, the rest into the `stamp` source. The map holds the land of [render] back ([gate]) until the
- * first frame is drawn, so the old look shows before the new one. The mark moves on at once ([onStampMark]), land out
- * of view counting as shown; with no mark yet ([stampSeen] null: a new phone, a join) the land only sets it. New land
+ * first frame is drawn, so the old look shows before the new one. The mark moves on ([onStampMark]) once the server
+ * answered or did not in time (that land just shows), not when cut off before; land out of view counts as shown; with no mark yet ([stampSeen] null: a new phone, a join) the land only sets it. New land
  * cuts a running batch short.
  */
 @Composable

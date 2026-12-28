@@ -84,6 +84,8 @@ internal class FrameLand(
     val lands: LandMap,
     val holders: Map<String, LandmarkHolder>,
     val standings: List<StandingDto>,
+    /** The time of the [standings] and the [holders]. */
+    val atMs: Long,
 ) {
     companion object {
         fun of(frame: HistoryFrameDto): FrameLand =
@@ -91,6 +93,7 @@ internal class FrameLand(
                 LandMap.of(frame.lands, frame.badges, frame.atMs),
                 holdersOf(frame),
                 frame.standings,
+                frame.atMs,
             )
     }
 }
@@ -108,6 +111,8 @@ class HistoryFrame internal constructor(
     val landmarks: LandmarkRender = LandmarkRender.EMPTY,
     val holders: Map<String, LandmarkHolder> = emptyMap(),
     val standings: List<StandingDto> = emptyList(),
+    /** The time of the [standings]: the claim's, or that of a landmark approved after it. */
+    val atMs: Long = 0,
 ) {
     internal companion object {
         /** The frame of [key] from its [land]. Off the main thread. */
@@ -128,7 +133,7 @@ class HistoryFrame internal constructor(
                     )
                 }
             val render = TerritoryRender.of(land.lands, key.owners, version)
-            return HistoryFrame(key.spot.seq, render, landmarks, land.holders, land.standings)
+            return HistoryFrame(key.spot.seq, render, landmarks, land.holders, land.standings, land.atMs)
         }
     }
 }
