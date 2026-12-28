@@ -167,17 +167,6 @@ export function StandingsGraph({
           })}
           {lines.map((l, j) => (
             <g key={l.playerId}>
-              {Math.abs(placed[j]! - ends[j]!) > 1 ? (
-                <line
-                  x1={right + 2}
-                  y1={ends[j]}
-                  x2={right + GAP - 2}
-                  y2={placed[j]}
-                  stroke="#55607A"
-                  stroke-opacity={0.5}
-                  stroke-width={1}
-                />
-              ) : null}
               <text x={right + GAP} y={placed[j]! + 4} class="graph-name">
                 {short(names.get(l.playerId)!)}
               </text>
