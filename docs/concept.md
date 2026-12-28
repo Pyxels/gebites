@@ -78,6 +78,7 @@ with its own leaderboard.
     Only claims synced within 24 hours of each other are matched. The server
     decides, with no tagging. A third runner joins an existing group. Both
     runs must have closed a loop.
+
 11. Where the partners' loops overlap the land is co-owned, and every
     co-owner scores it fully. Each runner's own extra land stays solo,
     except strips of it narrower than 30 m, which are shared (rule 33).
@@ -169,7 +170,7 @@ with its own leaderboard.
     code works with, raised in the code when the wire format breaks; the host
     can set it higher.
 
-46. After an update the app says what changed for the player ("What's new"), a
+18. After an update the app says what changed for the player ("What's new"), a
     few highlights in the player's words, never every change: one title and
     one sentence each, a "Rule change" chip on a changed game rule, and a
     button where there is something to see ("Try it", or "How it works" at
@@ -233,8 +234,7 @@ with its own leaderboard.
 
 ## Landmark photos
 
-38. A holding of a landmark lasts from when its holder became its holder (rule
-    20) until they stop being it; co-owners hold it together, as one holding.
+38. A holding of a landmark lasts from when its holder became its holder (rule 20) until they stop being it; co-owners hold it together, as one holding.
     A holding has at most one photo, shown on the landmark's card while the
     holding lasts. Any of its holders adds it, replaces it or removes it, at
     any time while they hold the landmark: from the landmark's card, or from
@@ -800,16 +800,16 @@ The rules are the same; what differs:
 - The new month's card and the season recap are the phone's, from the
   server: the recap opens by itself once per final month on each device (for a
   player who joined before that month ended), with its story as on the phone,
-  and from the leaderboard's final months. The card sits at the top under the strip, as on the phone, and the
-  season and "final in" pills under the strip; so does the first card for a
-  player who never claimed land, as on the phone.
-- With no Run, the bottom buttons are Landmarks on the left (a button as
-  large as Standings, with its badge), the round Import in the middle and
-  Standings on the right with the History pill above it, and "My location"
-  just above Import (the browser asks for the location the first time); each control keeps
-  its side as on the phone. On a wide window the buttons keep to the map
-  beside a panel; while the leaderboard is open as the panel, the strip hides
-  (its rows say the same) and Standings shows selected, a click closing it.
+  and from the leaderboard's final months. The card sits under the map's header; so does the first card for a
+  player who never claimed land.
+- The map has the new look (Look, Dock): header, dock and Run menu. It
+  records nothing, so the menu's main button is "Choose a GPX file", which
+  imports the file at once; Garmin and Polar are rows to connect, or say how
+  the last check went and open what came in. The browser asks for the location
+  the first time "My location" is used. On a wide window header and dock keep
+  to the map beside a panel; while the leaderboard is open as the panel, the
+  header leaves out the scores (its rows say the same) and Standings shows
+  selected, a click closing it.
 - History's "Recent runs" opens as the panel beside the map on a wide window,
   so the slider and the map stay in sight; a click on a row moves the slider
   and the map and keeps the list open.
@@ -825,8 +825,7 @@ The rules are the same; what differs:
 - My runs lists every run of mine the server holds, those without land too
   ("No loop", to close by hand or delete), since the web app keeps no runs
   of its own; the run summary opens any imported run with "Show run".
-- In feedback mode the Feedback button sits in the map's pills under the
-  strip, as on the phone, and in the header of every other screen, a recap's
+- In feedback mode Feedback is an icon in the map's header, and a button in the header of every other screen, a recap's
   story included.
 - The web app always comes from the server it talks to, so it never needs an
   update card or "Update required". What's new (rule 46) shows once the new
@@ -970,15 +969,15 @@ is the oldest one the server serves (rule 17).
 42. A season has seven awards, always the same, so players can aim for them.
     They pay no points and never change the standings:
 
-    | Award | Goes to |
-    |---|---|
-    | Biggest bite | the largest single claim |
-    | Land thief | the most land taken from others, as the steal bonus counts it (rule 32) |
-    | Explorer | the most land claimed that nobody held |
-    | Gardener | the most own land claimed again (co-owned land included), whatever its age |
+    | Award           | Goes to                                                                                               |
+    | --------------- | ----------------------------------------------------------------------------------------------------- |
+    | Biggest bite    | the largest single claim                                                                              |
+    | Land thief      | the most land taken from others, as the steal bonus counts it (rule 32)                               |
+    | Explorer        | the most land claimed that nobody held                                                                |
+    | Gardener        | the most own land claimed again (co-owned land included), whatever its age                            |
     | Landmark keeper | the most landmark days: one per landmark and day held, to the minute, each co-owner in full (rule 18) |
-    | Full circle | the roundest runs for their distance, averaged over all of a player's runs |
-    | Dream team | the two players with the most land run together |
+    | Full circle     | the roundest runs for their distance, averaged over all of a player's runs                            |
+    | Dream team      | the two players with the most land run together                                                       |
 
 43. Awards count the claims accepted within the season, and landmark days
     within it. All but Biggest bite add up over the season, so the same land
@@ -1204,6 +1203,7 @@ is the oldest one the server serves (rule 17).
 ## Look
 
 Light theme only, direction "Board": the map reads like a friendly board game.
+It is moving to a calmer look, see Dock below.
 
 - Base map: very pale blue-grey ground, thick white rounded streets, soft blue
   water, soft green parks. No label clutter; the land is the loudest thing.
@@ -1245,6 +1245,49 @@ Light theme only, direction "Board": the map reads like a friendly board game.
   color blind players: start with blue #1E40AF, amber #F59E0B, teal #0F766E
   and extend the set the same way. Text is never set in a player color on
   white unless it passes 4.5:1 contrast.
+
+### Dock
+
+The look both apps move to, step by step: "Board" made calmer, with more map
+and fewer boxes. The web app starts; until a part has moved, what is above
+and under Screens holds for it. Moved so far: the web app's map (header,
+dock, Run menu, land). Still to move there: the cards, run detail,
+leaderboard, history and recap. Then the Android app, where the Run menu also
+starts a run and holds GPX, Health Connect and Garmin.
+
+- Header: text on a white fade over the map, no cards or pills. Its first
+  line says the month and the days left ("December 4 days left ?") and opens
+  How it works; at its end feedback (feedback mode) and sync, bare icons.
+  Sync turns to a red "Sync failed" while it fails. Below, my rank and how
+  far the next one is ("21 behind Lena", "6 ahead of Tom" on rank 1) over my
+  score, by far the largest thing on the screen in a light weight, and beside
+  it the best two others with rank, name and points. In a month's first 48
+  hours a blue line under the score says when last month is final. When land
+  of mine is about to age, an amber line there says how much and when
+  ("12.4 ha → 75 % on Jan 7"; not built yet).
+- News sits right under the header, white with a soft shadow, one card at a
+  time as under Screens.
+- Dock: one white row at the bottom with Landmarks (its badge the proposals
+  that need my vote), History, Standings and the blue Run button. "My
+  location" floats above its right end, the map's attribution stands small
+  underneath.
+- Run menu: everything about runs, from the Run button. My latest two runs
+  and "All runs"; where runs come in from, with how the last check went; and
+  the one main button, "Start a run" on the phone, "Choose a GPX file" in the
+  web app. While a run records, the Run button shows its time.
+- Land: pastel with a thin line in the owner's color and a soft glow in it
+  instead of the white border; the owner's name on it ("You", "Tom") instead
+  of a badge, short for shared land ("You + T"). A landmark standing there
+  hides the name. Ground, parks and water are paler and streets thinner, so
+  the land stands out more.
+- Bubbles only for the few things that count something. Shadows are soft, not
+  flat; corners are rounder.
+- Three kinds of card, told apart at a glance: a run is white with one big
+  light number; a person has a header in their soft color with the large
+  initial breaking out of it; land shows its own shape cut out, breaking out
+  of the card.
+- On a wide window the header is a floating card in the corner with the news
+  below it, and the dock stands centered on the free map.
 
 ### Motion
 
@@ -1305,9 +1348,9 @@ and aging. The map stays still otherwise. On both apps, moving the same way.
     run once around, then the land that run got comes down inside it.
   - Dream team: two unknown runners come from either side, meet in the
     middle, and show who they are.
-  Confetti falls in the winner's colors, and more of it in everybody's
-  colors when I won, with a short buzz on a phone. Nothing outside the story
-  takes this as its measure.
+    Confetti falls in the winner's colors, and more of it in everybody's
+    colors when I won, with a short buzz on a phone. Nothing outside the story
+    takes this as its measure.
 - What moves is what the map has not shown yet, not what just arrived: each
   device remembers the last claim its map showed, as the open map does for
   land taken. When the map comes on screen or a sync brings claims, every
