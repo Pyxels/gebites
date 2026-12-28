@@ -14,6 +14,7 @@ import de.gebites.core.api.FeedbackResult
 import de.gebites.core.api.FeedbackUpload
 import de.gebites.core.api.FollowChange
 import de.gebites.core.api.FollowsDto
+import de.gebites.core.api.GarminIntervalRequest
 import de.gebites.core.api.GarminPhoneRequest
 import de.gebites.core.api.GarminStateDto
 import de.gebites.core.api.JoinProposal
@@ -203,6 +204,21 @@ interface GebitesApi {
      */
     fun garminPhone(holds: Boolean): GarminStateDto = throw ApiError.Http(404, "not_found")
 
+    /** Check now with my key on the server; 429 `too_soon` within a few minutes of the last check. */
+    fun garminCheck(): GarminStateDto = throw ApiError.Http(404, "not_found")
+
+    /** How often the server checks, one of [de.gebites.core.api.GarminIntervals.ALLOWED]. */
+    fun garminInterval(minutes: Int): GarminStateDto = throw ApiError.Http(404, "not_found")
+
+    /** Removes my key from the server. */
+    fun garminRemove(): GarminStateDto = throw ApiError.Http(404, "not_found")
+
+    /** Import anyway on an activity the server skipped, or with [again] Import again on one whose run I deleted. */
+    fun garminImport(
+        activityId: String,
+        again: Boolean,
+    ): UploadResult = throw ApiError.Http(404, "not_found")
+
     /**
      * Polar on the server (rules 34 to 37): whether the host offers it, and my account there. A server without it
      * answers 404 (the default, so fakes need not have it).
@@ -324,6 +340,31 @@ class ApiClient(
             "/me/garmin/phone",
             encode(GarminPhoneRequest.serializer(), GarminPhoneRequest(holds)),
             GarminStateDto.serializer(),
+        )
+
+    override fun garminCheck(): GarminStateDto =
+        call("POST", "/me/garmin/check", ByteArray(0), GarminStateDto.serializer())
+
+    override fun garminInterval(minutes: Int): GarminStateDto =
+        call(
+            "POST",
+            "/me/garmin/interval",
+            encode(GarminIntervalRequest.serializer(), GarminIntervalRequest(minutes)),
+            GarminStateDto.serializer(),
+        )
+
+    override fun garminRemove(): GarminStateDto =
+        call("POST", "/me/garmin/remove", ByteArray(0), GarminStateDto.serializer())
+
+    override fun garminImport(
+        activityId: String,
+        again: Boolean,
+    ): UploadResult =
+        call(
+            "POST",
+            "/me/garmin/import/${pathSegment(activityId)}${if (again) "?again=true" else ""}",
+            ByteArray(0),
+            UploadResult.serializer(),
         )
 
     override fun polarState(): PolarStateDto = call("GET", "/me/polar", null, PolarStateDto.serializer())

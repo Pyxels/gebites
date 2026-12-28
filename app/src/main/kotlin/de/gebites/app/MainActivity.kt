@@ -150,6 +150,7 @@ class MainActivity : ComponentActivity() {
                 val garminUi = remember(garminState, garminOnServer) { garminState.copy(keyOnServer = garminOnServer) }
                 val garminKey by vm.garmin.keyDialog.collectAsStateWithLifecycle()
                 val polarUi by vm.polarUi.collectAsStateWithLifecycle()
+                val garminServerUi by vm.garminServerUi.collectAsStateWithLifecycle()
                 val myRuns by vm.runs.myRuns.collectAsStateWithLifecycle()
                 val landmarks by vm.landmarks.ui.collectAsStateWithLifecycle()
                 val devices by vm.devices.ui.collectAsStateWithLifecycle()
@@ -171,6 +172,7 @@ class MainActivity : ComponentActivity() {
                         garmin = garminUi,
                         garminKey = garminKey,
                         polar = polarUi,
+                        garminServer = garminServerUi,
                         myRuns = myRuns,
                         landmarks = landmarks,
                         devices = devices,
@@ -262,6 +264,13 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 vm.polarShown.collectLatest { shown -> if (shown) vm.polar.watch() else vm.polar.left() }
+            }
+        }
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                vm.garminServerShown.collectLatest { shown ->
+                    if (shown) vm.garminServer.watch() else vm.garminServer.left()
+                }
             }
         }
         lifecycleScope.launch {

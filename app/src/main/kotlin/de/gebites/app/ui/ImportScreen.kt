@@ -68,13 +68,17 @@ fun ImportScreen(
     onGarminAgain: (Long) -> Unit,
     onOpenRun: (String) -> Unit,
     onConnect: (SettingsPlace) -> Unit,
-    polar: PolarUi,
-    polarActions: PolarActions,
+    polar: FetchUi,
+    polarActions: FetchActions,
+    garminServer: FetchUi,
+    garminServerActions: FetchActions,
     modifier: Modifier = Modifier,
 ) {
     state.confirm?.let { ImportConfirmDialog(it, onConfirm, onCancel) }
-    if (polar.confirmAgain != null) {
-        ImportConfirmDialog(ImportWarning.DeletedBefore, polarActions.onConfirmAgain, polarActions.onCancelAgain)
+    for ((fetch, actions) in listOf(polar to polarActions, garminServer to garminServerActions)) {
+        if (fetch.confirmAgain != null) {
+            ImportConfirmDialog(ImportWarning.DeletedBefore, actions.onConfirmAgain, actions.onCancelAgain)
+        }
     }
     HeaderedScreen(stringResource(R.string.import_title), onBack, modifier) { padding ->
         LazyColumn(
@@ -115,8 +119,14 @@ fun ImportScreen(
                     )
                 }
             }
+            // My Garmin key on the server: what it found, in place of this phone's own checks
+            if (garminServer.connected) {
+                item(key = "garmin-server") {
+                    FetchCard(garminServer, enabled = !state.working, garminServerActions)
+                }
+            }
             if (polar.connected) {
-                item(key = "polar") { PolarCard(polar, enabled = !state.working, polarActions) }
+                item(key = "polar") { FetchCard(polar, enabled = !state.working, polarActions) }
             }
         }
     }

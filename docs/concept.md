@@ -723,6 +723,7 @@ with its own leaderboard.
   stop the import: nobody is asked there, and the same run twice costs no
   land while a skip can. Garmin is not checked while a run records, so the
   phone's own run is saved first and the watch's copy skipped.
+  With my key on the server (rule 27) that card lists what the server found.
   With Polar connected a Polar card, headed "From Polar", lists
   Polar's exercises of the last week in the same way. Without them, a row
   "Connect Garmin" (and "Connect Polar", when the host offers
@@ -886,7 +887,8 @@ Web milestones:
     player's API access. A second notice says that the Android app keeps the
     key on the phone, shares it with nobody, and is the better choice where
     it can be used. While the server holds a player's key, the app offers no
-    key of its own ("Your Garmin key is on the server"), and while a phone
+    key of its own ("Your Garmin key is on the server") but shows and runs
+    the server's checks (rule 28), and while a phone
     holds one, the server is not offered ("Your Garmin key is on your
     phone"). Removing the key in either place frees the choice.
 28. The server checks Garmin for each such player at the interval the player
@@ -896,10 +898,11 @@ Web milestones:
     before, the same run for the same activity, rides and runs another
     device recorded skipped with the reason and "Import anyway" while under
     7 days old, deleted activities not again unless imported again by
-    hand (rule 15). The web app's Import screen shows the Garmin card as
-    the app does, and its settings show the status ("Checked Dec 7, 21:47 ·
-    3 imported, 1 skipped" or what is wrong), the interval, Check now and
-    Remove key.
+    hand (rule 15). In the web app and the Android app alike, the Import
+    screen shows the Garmin card, and the settings show the status
+    ("Checked Dec 7, 21:47 · 3 imported, 1 skipped" or what is wrong), the
+    interval, Check now and Remove key. Only the web app gives the server a
+    key: on Android a new one stays on the phone (rule 27).
 29. On the server the key is kept sealed with a secret of the host's, never
     sent back to any device, logged or written to a backup unsealed, and
     deleted when the player removes it or is removed. A refused key stops
@@ -1154,8 +1157,10 @@ is the oldest one the server serves (rule 17).
   Import opens or the 7 days are over. Neither is posted while the app is
   on screen. A refused key stops the checks until a new key is added; a rate
   limit or failures in a row wait longer.
-  Polar runs come from the server, so the background job asks it what its
-  checks fetched and posts "Polar run imported" (with what the run changed)
+  Polar runs, and Garmin runs with my key on the server, come from the
+  server, so the background job asks it what its
+  checks fetched and posts "Polar run imported" (with what the run changed, or
+  "Close the loop of your Polar run?")
   and "Polar run skipped" in the same way, each once, and none that was on
   screen already, nor what was there before the first look.
   The key and token are sealed with a key in Android's keystore, kept from

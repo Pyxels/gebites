@@ -144,22 +144,25 @@ class GarminActions(
     val onOpenUrl: (String) -> Unit,
 )
 
-/** Polar in the settings and on the Import screen (see [PolarController]). */
-class PolarActions(
+/** Polar, or Garmin on the server, in the settings and on the Import screen (see [FetchController]). */
+class FetchActions(
     val onRetry: () -> Unit,
     /** "Connect Polar" or "Connect again": what it means first. */
     val onConnect: () -> Unit,
     val onContinue: () -> Unit,
     val onCloseConnect: () -> Unit,
     val onCheckNow: () -> Unit,
+    /** Polar: Disconnect; Garmin: Remove key. */
     val onDisconnect: () -> Unit,
-    /** Import anyway on a skipped exercise. */
+    /** Garmin: how often the server checks. */
+    val onInterval: (Int) -> Unit,
+    /** Import anyway on a skipped activity. */
     val onAnyway: (String) -> Unit,
-    /** Import again on an exercise whose run was deleted (asks first). */
+    /** Import again on an activity whose run was deleted (asks first). */
     val onAgain: (String) -> Unit,
     val onConfirmAgain: () -> Unit,
     val onCancelAgain: () -> Unit,
-    /** An imported exercise: its run's detail. */
+    /** An imported activity: its run's detail. */
     val onOpenRun: (String) -> Unit,
     /** Polar's privacy notice, in the browser. */
     val onOpenUrl: (String) -> Unit,
@@ -249,7 +252,8 @@ class RootActions(
     val history: HistoryActions,
     val app: AppActions,
     val garmin: GarminActions,
-    val polar: PolarActions,
+    val polar: FetchActions,
+    val garminServer: FetchActions,
     val propose: ProposeActions,
     val landmarks: LandmarksActions,
     val devices: DevicesActions,
@@ -439,25 +443,8 @@ fun rootActions(
                 onRemoveKey = vm.garmin::removeKey,
                 onOpenUrl = system.onOpenUrl,
             ),
-        polar =
-            PolarActions(
-                onRetry = vm.polar::reload,
-                onConnect = vm.polar::openConnect,
-                onContinue = vm.polar::connect,
-                onCloseConnect = vm.polar::closeConnect,
-                onCheckNow = vm.polar::checkNow,
-                onDisconnect = vm.polar::disconnect,
-                onAnyway = vm.polar::importAnyway,
-                onAgain = vm.polar::requestAgain,
-                onConfirmAgain = vm.polar::confirmAgain,
-                onCancelAgain = vm.polar::cancelAgain,
-                // The run is on the server only: the detail of a land story's run
-                onOpenRun = {
-                    imports.closeImport()
-                    nav.openRun(RunTarget.Other(it))
-                },
-                onOpenUrl = system.onOpenUrl,
-            ),
+        polar = fetchActions(vm.polar, vm, system),
+        garminServer = fetchActions(vm.garminServer, vm, system),
         propose =
             ProposeActions(
                 onLongPress = vm.propose::longPress,
@@ -531,3 +518,27 @@ fun rootActions(
             ),
     )
 }
+
+private fun fetchActions(
+    fetch: FetchController,
+    vm: MainViewModel,
+    system: SystemActions,
+) = FetchActions(
+    onRetry = fetch::reload,
+    onConnect = fetch::openConnect,
+    onContinue = fetch::connect,
+    onCloseConnect = fetch::closeConnect,
+    onCheckNow = fetch::checkNow,
+    onDisconnect = fetch::disconnect,
+    onInterval = fetch::setInterval,
+    onAnyway = fetch::importAnyway,
+    onAgain = fetch::requestAgain,
+    onConfirmAgain = fetch::confirmAgain,
+    onCancelAgain = fetch::cancelAgain,
+    // The run is on the server only: the detail of a land story's run
+    onOpenRun = {
+        vm.imports.closeImport()
+        vm.nav.openRun(RunTarget.Other(it))
+    },
+    onOpenUrl = system.onOpenUrl,
+)

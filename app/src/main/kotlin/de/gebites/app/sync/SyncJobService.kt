@@ -9,14 +9,20 @@ import android.content.Context
 import de.gebites.app.AppGraph
 import de.gebites.app.graph
 import de.gebites.app.guarded
+import de.gebites.app.imports.ServerFetch
 import de.gebites.app.imports.garmin.GarminCheck
 import de.gebites.app.imports.garmin.GarminTrigger
+import de.gebites.app.imports.toFetch
 import de.gebites.app.net.ApiError
+import de.gebites.app.net.GebitesApi
+import de.gebites.app.notify.fetchNotices
 import de.gebites.app.notify.garminImportNotice
 import de.gebites.app.notify.garminSkipNotice
-import de.gebites.app.notify.polarNotices
+import de.gebites.app.notify.hasNewImports
+import de.gebites.app.notify.withOpenLoop
+import de.gebites.app.notify.withTold
 import de.gebites.app.run.LocationService
-import de.gebites.core.api.PolarStateDto
+import de.gebites.core.api.RunTrackDto
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.first
@@ -92,7 +98,7 @@ object RunWatchJob {
  * Runs [SyncJob] and [RunWatchJob] in the app scope; a thin wrapper. Both first check for a run that still records
  * without its location service ("Run interrupted"); the sync job then, after the start-up loading, checks Garmin
  * (with a key), tells about activities that check skipped, syncs, and tells about Garmin runs it imported, about
- * the runs the server's Polar checks fetched and about last month once it is final.
+ * the runs the server's own checks fetched and about last month once it is final.
  */
 class SyncJobService : JobService() {
     /** Both jobs can run at once: each by its id. */
@@ -117,7 +123,8 @@ class SyncJobService : JobService() {
                     }
                     // Asked for before the sync, so the sync brings the claims of all the runs it lists
                     val askedAt = graph.clock()
-                    val polar = guarded("Polar state", null) { polarState(graph) }
+                    val fetched = guarded("Fetched runs", emptyList()) { serverFetches(graph) }
+                    if (fetched.any { hasNewImports(it, graph.syncStore.state.value) }) graph.sync.expectServerRuns()
                     graph.sync.syncNow()
                     // "Garmin run imported", with what it did once this sync brought the claim back
                     guarded("Garmin notification", Unit) {
@@ -135,9 +142,9 @@ class SyncJobService : JobService() {
                             }
                         graph.garminNotifier.post(notices, graph.foreground)
                     }
-                    // "Polar run imported" and "Polar run skipped"; after a sync that failed the next job tells
-                    if (polar != null && (graph.sync.lastOkMs.value ?: 0) >= askedAt) {
-                        guarded("Polar notification", Unit) { tellPolar(graph, polar) }
+                    // The same for what the server fetched; after a sync that failed the next job tells
+                    if ((graph.sync.lastOkMs.value ?: 0) >= askedAt) {
+                        fetched.forEach { guarded("${it.source} notification", Unit) { tellFetched(graph, it) } }
                     }
                     // Last month final: "November is final", once
                     val me = graph.identity.identity.value
@@ -157,36 +164,79 @@ class SyncJobService : JobService() {
         return true
     }
 
-    /** What the server's Polar checks fetched; null without an answer, or from a server without Polar. */
-    private suspend fun polarState(graph: AppGraph): PolarStateDto? =
+    /**
+     * What the server's own checks fetched: Polar, and Garmin unless only this phone holds my key. A state
+     * the server did not give is left out.
+     */
+    private suspend fun serverFetches(graph: AppGraph): List<ServerFetch> =
+        listOfNotNull(
+            stateOf(graph) { it.polarState().toFetch() },
+            garminOnServer(graph),
+        )
+
+    /** Asked for whenever this phone has no key: one may have been given to the server in the web app since. */
+    private suspend fun garminOnServer(graph: AppGraph): ServerFetch? {
+        if (graph.garmin.ui.value.hasKey && !graph.garminPlace.onServer.value) return null
+        val state = stateOf(graph) { it.garminState().toFetch() }
+        if (state != null && state.connected != graph.garminPlace.onServer.value) graph.garminPlace.refresh()
+        return state
+    }
+
+    private suspend fun stateOf(
+        graph: AppGraph,
+        ask: (GebitesApi) -> ServerFetch,
+    ): ServerFetch? =
         try {
-            graph.sync.withAccount { it.polarState() }
+            graph.sync.withAccount(ask)
         } catch (_: ApiError) {
             null
         }
 
-    /** Tells about the runs in [polar] not told yet; while the app is on screen they only count as told. */
-    private fun tellPolar(
+    /** Tells about the runs in [fetched] not told yet; while the app is on screen they only count as told. */
+    private suspend fun tellFetched(
         graph: AppGraph,
-        polar: PolarStateDto,
+        fetched: ServerFetch,
     ) {
         val me = graph.identity.identity.value ?: return
         val now = graph.clock()
         val data = graph.syncStore.state.value
+        val claims = graph.claimLog.state.value
         val notices =
-            polarNotices(polar, graph.claimLog.state.value, data, me.playerId, now) { id ->
+            fetchNotices(fetched, claims, data, me.playerId, now) { id ->
                 myRunStart(id, graph.runStore.runs.value, data)
+            }
+        val imported =
+            if (graph.foreground || notices.imported.isEmpty()) {
+                emptyList()
+            } else {
+                graph.sync.withAccount { api ->
+                    notices.imported.map { notice ->
+                        guarded("Open loop of ${notice.runId}", notice) {
+                            notice.withOpenLoop(claims, data, now) { trackOf(api, it) }
+                        }
+                    }
+                }
             }
         try {
             // First, so a job cut off never tells twice
-            graph.syncStore.update { it.copy(notifiedPolarIds = notices.toldAfter) }
+            graph.syncStore.update { it.withTold(fetched.source, notices.toldAfter) }
         } catch (_: IOException) {
             // The next job tries again
             return
         }
-        graph.garminNotifier.post(notices.imported, graph.foreground)
+        graph.garminNotifier.post(imported, graph.foreground)
         graph.garminNotifier.postSkipped(notices.skipped, graph.foreground, now)
     }
+
+    private fun trackOf(
+        api: GebitesApi,
+        runId: String,
+    ): RunTrackDto? =
+        try {
+            api.runTrack(runId)
+        } catch (_: ApiError) {
+            null
+        }
 
     /** The system stops the job (network gone, time up): cancel it (only this one), and run again later. */
     override fun onStopJob(params: JobParameters): Boolean {

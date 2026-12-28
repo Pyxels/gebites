@@ -1,19 +1,21 @@
 package de.gebites.app.ui
 
 import androidx.compose.runtime.Immutable
+import de.gebites.app.imports.FetchedActivity
+import de.gebites.app.imports.ImportSource
+import de.gebites.app.imports.ServerFetch
 import de.gebites.app.net.ApiError
+import de.gebites.core.api.GarminErrors
 import de.gebites.core.api.PolarChecks
 import de.gebites.core.api.PolarErrors
-import de.gebites.core.api.PolarExerciseDto
-import de.gebites.core.api.PolarStateDto
-import de.gebites.core.api.PolarStatus
 import de.gebites.core.imports.FetchOutcomes
+import de.gebites.core.imports.FetchStatus
 
 /** Polar's privacy notice, linked from what connecting means. */
 const val POLAR_PRIVACY_URL = "https://www.polar.com/en/legal/privacy-notice"
 
-/** Why a call of a Polar route did not work. */
-enum class PolarProblem {
+/** Why a call of a Polar or Garmin route did not work. */
+enum class FetchProblem {
     /** No answer, or the server failing. */
     Offline,
     Off,
@@ -29,7 +31,7 @@ enum class PolarProblem {
     ;
 
     companion object {
-        fun of(e: ApiError): PolarProblem =
+        fun of(e: ApiError): FetchProblem =
             when (e) {
                 is ApiError.Network -> {
                     Offline
@@ -37,15 +39,25 @@ enum class PolarProblem {
 
                 is ApiError.Http -> {
                     when (e.code) {
-                        PolarErrors.OFF -> Off
+                        PolarErrors.OFF, GarminErrors.OFF -> Off
+
                         PolarErrors.CONNECTED -> Connected
-                        PolarErrors.NOT_CONNECTED -> NotConnected
+
+                        PolarErrors.NOT_CONNECTED, GarminErrors.NO_KEY -> NotConnected
+
+                        // The same code for both, as those of the activities below
                         PolarErrors.TOO_SOON -> TooSoon
+
                         PolarErrors.NO_ACTIVITY -> NoActivity
+
                         PolarErrors.TOO_OLD -> TooOld
+
                         PolarErrors.NOT_IMPORTABLE -> NotImportable
-                        PolarErrors.FAILED -> Failed
-                        PolarErrors.BUSY -> Busy
+
+                        PolarErrors.FAILED, GarminErrors.FAILED -> Failed
+
+                        PolarErrors.BUSY, GarminErrors.BUSY -> Busy
+
                         else -> if (e.status >= SERVER_ERROR) Offline else Other
                     }
                 }
@@ -55,20 +67,21 @@ enum class PolarProblem {
     }
 }
 
-/** An exercise as the Import screen's Polar card lists it. */
+/** An activity as the Import screen's card of what the server fetched lists it. */
 @Immutable
-data class PolarRow(
+data class FetchRow(
     val id: String,
     val startMs: Long,
     val endMs: Long,
-    val sport: String,
+    /** The source's own word for a run, walk or hike. */
+    val kind: String,
     /** One of [FetchOutcomes]. */
     val outcome: String,
     val distanceM: Double?,
     val kmh: Int?,
     /** When my run a skipped duplicate covers started, when known. */
     val overlapStartMs: Long?,
-    /** The run whose detail a tap opens: imported, and its claim is on this phone. */
+    /** The run whose detail a tap opens: imported, and this phone knows it (its claim, or its row of "My runs"). */
     val openRunId: String?,
     val canImportAnyway: Boolean,
     val canImportAgain: Boolean,
@@ -76,29 +89,32 @@ data class PolarRow(
 
 /** "Connect Polar" with what it means: [opening] while the server is asked for Polar's page. */
 @Immutable
-data class PolarConnectDialog(
+data class FetchConnectDialog(
     val opening: Boolean = false,
-    val problem: PolarProblem? = null,
+    val problem: FetchProblem? = null,
 )
 
 /**
- * The Polar section of the settings and the Import screen's card (rules 34 to 37). [state] is the server's, null until
- * it answered ([loadFailed] when it did not).
+ * What the server fetches for me from Polar (rules 34 to 37) or, with my key on the server, from Garmin (rules 26 to
+ * 29): its section of the settings and its card on the Import screen. [state] is the server's, null until it answered
+ * ([loadFailed] when it did not).
  */
 @Immutable
-data class PolarUi(
-    val state: PolarStateDto? = null,
+data class FetchUi(
+    val source: ImportSource,
+    val state: ServerFetch? = null,
     val loadFailed: Boolean = false,
-    /** Check now or Disconnect is under way. */
+    /** Check now, Disconnect (Remove key) or a new interval is under way. */
     val acting: Boolean = false,
-    /** Check now or Disconnect did not work. */
-    val problem: PolarProblem? = null,
-    val connect: PolarConnectDialog? = null,
-    val rows: List<PolarRow> = emptyList(),
-    /** The exercise being imported by hand. */
+    /** What did not work of these. */
+    val problem: FetchProblem? = null,
+    /** Polar only. */
+    val connect: FetchConnectDialog? = null,
+    val rows: List<FetchRow> = emptyList(),
+    /** The activity being imported by hand. */
     val importing: String? = null,
-    val importProblem: PolarProblem? = null,
-    /** The exercise whose Import again waits for confirmation. */
+    val importProblem: FetchProblem? = null,
+    /** The activity whose Import again waits for confirmation. */
     val confirmAgain: String? = null,
     val nowMs: Long = 0,
 ) {
@@ -111,39 +127,34 @@ data class PolarUi(
     val connectable: Boolean get() = state != null && state.offered && !state.connected
 }
 
-/**
- * Polar stopped the checks until I connect again: it withdrew the access, or its consents are not accepted. Connect
- * again is offered then, while still connected.
- */
-val PolarStateDto.stopped: Boolean get() = status == PolarStatus.REVOKED || status == PolarStatus.CONSENTS
-
-/** Polar asked to wait and the wait is not over at [nowMs]. */
-fun PolarStateDto.waiting(nowMs: Long): Boolean =
-    status == PolarStatus.RATE_LIMITED && nextCheckMs.let { it == null || it > nowMs }
+/** The source asked to wait and the wait is not over at [nowMs]. */
+fun ServerFetch.waiting(nowMs: Long): Boolean =
+    status == FetchStatus.RATE_LIMITED && nextCheckMs.let { it == null || it > nowMs }
 
 /** When Check now is taken again after the last check, null when it is now or not by waiting. */
-fun PolarStateDto.checkAgainAtMs(nowMs: Long): Long? =
+fun ServerFetch.checkAgainAtMs(nowMs: Long): Long? =
     lastCheckedMs
+        // The same for Garmin
         ?.let { it + PolarChecks.CHECK_NOW_MIN_GAP_MS }
         ?.takeIf { it > nowMs && offered && !checking && !stopped && !waiting(nowMs) }
 
-/** Check now is taken: connected, no check running, Polar neither stopped nor waiting, the last check not just now. */
-fun PolarStateDto.canCheck(nowMs: Long): Boolean = importsOpen(nowMs) && checkAgainAtMs(nowMs) == null
+/** Check now is taken: connected, no check running, the source neither stopped nor waiting, the last check not just now. */
+fun ServerFetch.canCheck(nowMs: Long): Boolean = importsOpen(nowMs) && checkAgainAtMs(nowMs) == null
 
-/** Exercises can be imported by hand: Polar takes the access and does not ask to wait, no check is under way. */
-fun PolarStateDto.importsOpen(nowMs: Long): Boolean = offered && connected && !checking && !stopped && !waiting(nowMs)
+/** Activities can be imported by hand: the source takes the access or key and does not ask to wait, no check is under way. */
+fun ServerFetch.importsOpen(nowMs: Long): Boolean = offered && connected && !checking && !stopped && !waiting(nowMs)
 
-/** How many of the exercises were imported. */
-val PolarStateDto.importedCount: Int get() = activities.count { it.outcome == FetchOutcomes.IMPORTED }
+/** How many of the activities were imported. */
+val ServerFetch.importedCount: Int get() = activities.count { it.outcome == FetchOutcomes.IMPORTED }
 
-/** How many of the exercises were skipped (Import anyway). */
-val PolarStateDto.skippedCount: Int get() = activities.count { it.outcome in FetchOutcomes.SKIPPED }
+/** How many of the activities were skipped (Import anyway). */
+val ServerFetch.skippedCount: Int get() = activities.count { it.outcome in FetchOutcomes.SKIPPED }
 
 /**
  * How long to wait before asking for this state again, null for not by itself: while a check runs after [polls] asks,
  * longer each time; else shortly after the next check the server planned.
  */
-fun PolarStateDto.pollDelayMs(
+fun ServerFetch.pollDelayMs(
     polls: Int,
     nowMs: Long,
 ): Long? {
@@ -160,29 +171,29 @@ private const val OVERDUE_MS = 2 * 60_000L
 private const val AFTER_CHECK_MS = 5_000L
 
 /**
- * The card's rows at [nowMs]: [hasClaim] says whether a run's claim is on this phone (its detail opens then),
+ * The card's rows at [nowMs]: [known] says whether this phone knows a run (its detail opens then),
  * [startOf] when a run of mine started, if known.
  */
-fun polarRows(
-    state: PolarStateDto?,
+fun fetchRows(
+    state: ServerFetch?,
     nowMs: Long,
-    hasClaim: (String) -> Boolean,
+    known: (String) -> Boolean,
     startOf: (String) -> Long?,
-): List<PolarRow> {
+): List<FetchRow> {
     state ?: return emptyList()
     val open = state.importsOpen(nowMs)
     return state.activities.map { e ->
         val byHand = open && canClaim(e, nowMs)
-        PolarRow(
+        FetchRow(
             id = e.id,
             startMs = e.startMs,
             endMs = e.endMs,
-            sport = e.sport,
+            kind = e.kind,
             outcome = e.outcome,
             distanceM = e.distanceM,
             kmh = e.kmh,
             overlapStartMs = e.overlapRunId?.let(startOf),
-            openRunId = e.runId?.takeIf { e.outcome == FetchOutcomes.IMPORTED && hasClaim(it) },
+            openRunId = e.runId?.takeIf { e.outcome == FetchOutcomes.IMPORTED && known(it) },
             canImportAnyway = byHand && e.outcome in FetchOutcomes.SKIPPED,
             canImportAgain = byHand && e.outcome == FetchOutcomes.DELETED,
         )
@@ -190,6 +201,6 @@ fun polarRows(
 }
 
 private fun canClaim(
-    e: PolarExerciseDto,
+    e: FetchedActivity,
     nowMs: Long,
 ): Boolean = e.importUntilMs.let { it != null && it > nowMs }

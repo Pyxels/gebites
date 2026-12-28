@@ -1,9 +1,16 @@
 package de.gebites.app.ui
 
+import de.gebites.app.imports.FetchedActivity
+import de.gebites.app.imports.ImportSource
+import de.gebites.app.imports.ServerFetch
+import de.gebites.app.imports.toFetch
 import de.gebites.app.net.ApiError
+import de.gebites.core.api.GarminActivityDto
+import de.gebites.core.api.GarminCheckStatus
+import de.gebites.core.api.GarminErrors
+import de.gebites.core.api.GarminPlace
+import de.gebites.core.api.GarminStateDto
 import de.gebites.core.api.PolarErrors
-import de.gebites.core.api.PolarExerciseDto
-import de.gebites.core.api.PolarStateDto
 import de.gebites.core.api.PolarStatus
 import de.gebites.core.api.UploadResult
 import de.gebites.core.imports.FetchOutcomes
@@ -21,10 +28,11 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-class PolarControllerTest {
+class FetchControllerTest {
     private val now = 1_000_000_000_000L
     private val minute = 60_000L
-    private val connected = PolarStateDto(offered = true, connected = true, status = PolarStatus.OK, lastCheckedMs = 0)
+    private val connected =
+        ServerFetch(ImportSource.Polar, offered = true, connected = true, status = PolarStatus.OK, lastCheckedMs = 0)
 
     private fun exercise(
         id: String,
@@ -32,7 +40,7 @@ class PolarControllerTest {
         runId: String? = null,
         overlap: String? = null,
         untilMs: Long = now + minute,
-    ) = PolarExerciseDto(
+    ) = FetchedActivity(
         id,
         now - 2 * minute,
         now - minute,
@@ -44,15 +52,15 @@ class PolarControllerTest {
         importUntilMs = untilMs,
     )
 
-    private class FakeServer : PolarServer {
-        var state = PolarStateDto(offered = true)
+    private class FakeServer : FetchServer {
+        var state = ServerFetch(ImportSource.Polar, offered = true)
         var fail: ApiError? = null
         var actFail: ApiError? = null
         var page = "https://flow.polar.com/oauth2/authorization?state=s"
         val imports = ArrayList<Pair<String, Boolean>>()
         var onImport: () -> Unit = {}
 
-        override suspend fun state(): PolarStateDto {
+        override suspend fun state(): ServerFetch {
             fail?.let { throw it }
             return state
         }
@@ -62,35 +70,40 @@ class PolarControllerTest {
             return page
         }
 
-        override suspend fun check(): PolarStateDto {
+        override suspend fun check(): ServerFetch {
             actFail?.let { throw it }
             state = state.copy(checking = true)
             return state
         }
 
-        override suspend fun disconnect(): PolarStateDto {
-            state = PolarStateDto(offered = true)
+        override suspend fun setInterval(minutes: Int): ServerFetch {
+            state = state.copy(intervalMinutes = minutes)
+            return state
+        }
+
+        override suspend fun disconnect(): ServerFetch {
+            state = ServerFetch(ImportSource.Polar, offered = true)
             return state
         }
 
         override suspend fun import(
-            exerciseId: String,
+            activityId: String,
             again: Boolean,
         ): UploadResult {
             actFail?.let { throw it }
-            imports += exerciseId to again
+            imports += activityId to again
             onImport()
             return UploadResult("r1", 1)
         }
     }
 
-    private class Calls : PolarHooks {
+    private class Calls : FetchHooks {
         var imported = 0
         var connected = 0
         val byHand = ArrayList<Double?>()
-        val seen = ArrayList<PolarStateDto>()
+        val seen = ArrayList<ServerFetch>()
 
-        override fun seen(state: PolarStateDto) {
+        override fun seen(state: ServerFetch) {
             seen += state
         }
 
@@ -107,16 +120,16 @@ class PolarControllerTest {
         }
     }
 
-    private fun withPolar(block: suspend CoroutineScope.(PolarController, FakeServer, Calls) -> Unit) =
+    private fun withPolar(block: suspend CoroutineScope.(FetchController, FakeServer, Calls) -> Unit) =
         runBlocking {
             val scope = CoroutineScope(coroutineContext + Job())
             val server = FakeServer()
             val calls = Calls()
-            scope.block(PolarController(scope, server, { now }, calls), server, calls)
+            scope.block(FetchController(ImportSource.Polar, scope, server, { now }, calls), server, calls)
             scope.cancel()
         }
 
-    private suspend fun PolarController.until(what: (PolarUi) -> Boolean): PolarUi =
+    private suspend fun FetchController.until(what: (FetchUi) -> Boolean): FetchUi =
         withTimeout(10_000) { ui.first(what) }
 
     @Test
@@ -167,7 +180,7 @@ class PolarControllerTest {
             server.page = "intent://evil"
             c.openConnect()
             c.connect()
-            assertEquals(PolarProblem.Other, c.until { it.connect?.problem != null }.connect?.problem)
+            assertEquals(FetchProblem.Other, c.until { it.connect?.problem != null }.connect?.problem)
         }
 
     @Test
@@ -219,7 +232,7 @@ class PolarControllerTest {
             server.state = connected
             server.actFail = ApiError.Http(429, PolarErrors.TOO_SOON)
             c.checkNow()
-            assertEquals(PolarProblem.TooSoon, c.until { it.problem != null }.problem)
+            assertEquals(FetchProblem.TooSoon, c.until { it.problem != null }.problem)
             c.until { !it.acting }
             c.left()
             assertNull(c.ui.value.problem)
@@ -273,8 +286,41 @@ class PolarControllerTest {
             c.reload()
             c.until { it.connected }
             c.forget()
-            assertEquals(PolarUi(), c.ui.value)
+            assertEquals(FetchUi(ImportSource.Polar), c.ui.value)
         }
+
+    @Test
+    fun theIntervalIsTheServers() =
+        withPolar { c, server, _ ->
+            server.state = connected.copy(source = ImportSource.Garmin, intervalMinutes = 60)
+            c.reload()
+            c.until { it.connected }
+            c.setInterval(30)
+            c.until { it.state?.intervalMinutes == 30 && !it.acting }
+        }
+
+    @Test
+    fun garminOnTheServerReadsTheSame() {
+        val activity = GarminActivityDto(7, 1, 2, "running", FetchOutcomes.IMPORTED, "r1", 5_200.0)
+        val state =
+            GarminStateDto(
+                offered = true,
+                place = GarminPlace.SERVER,
+                status = GarminCheckStatus.OK,
+                activities = listOf(activity),
+            )
+        val fetch = state.toFetch()
+        assertTrue(fetch.connected)
+        assertTrue(fetch.canCheck(now))
+        assertEquals("7", fetch.activities.single().id)
+        assertEquals(60, fetch.intervalMinutes)
+        // On a phone, or a key Garmin refused: no checks
+        assertFalse(state.copy(place = GarminPlace.PHONE).toFetch().connected)
+        assertFalse(state.copy(status = GarminCheckStatus.KEY_REJECTED).toFetch().canCheck(now))
+        assertEquals(FetchProblem.NotConnected, FetchProblem.of(ApiError.Http(409, GarminErrors.NO_KEY)))
+        assertEquals(FetchProblem.Busy, FetchProblem.of(ApiError.Http(409, GarminErrors.BUSY)))
+        assertEquals(FetchProblem.Offline, FetchProblem.of(ApiError.Http(503, "unavailable")))
+    }
 
     @Test
     fun checkNowWaitsAfterACheckAndWhilePolarIsBusy() {
@@ -317,7 +363,7 @@ class PolarControllerTest {
                     ),
             )
 
-        fun rows(s: PolarStateDto) = polarRows(s, now, { it == "r1" }, { if (it == "mine") 7L else null })
+        fun rows(s: ServerFetch) = fetchRows(s, now, { it == "r1" }, { if (it == "mine") 7L else null })
         val rows = rows(state).associateBy { it.id }
         assertEquals("r1", rows.getValue("in").openRunId)
         assertNull(rows.getValue("no-land").openRunId)

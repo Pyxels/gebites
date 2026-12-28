@@ -1,5 +1,6 @@
 package de.gebites.app.sync
 
+import de.gebites.app.run.ClaimState
 import de.gebites.core.GebitesJson
 import de.gebites.core.RunInfo
 import de.gebites.core.api.CloseRunResult
@@ -118,6 +119,8 @@ data class SyncData(
      * server lists them; null: no baseline yet, the next look takes those listed as told.
      */
     val notifiedPolarIds: Set<String>? = null,
+    /** The same for the Garmin activities the server fetched with my key there. */
+    val notifiedGarminIds: Set<String>? = null,
 )
 
 /** The map as last looked at: when ([atMs]), and the newest claim the phone had then ([claimSeq]). */
@@ -177,6 +180,15 @@ data class UploadFailure(
         private const val MAX_SHIFT = 6
     }
 }
+
+/** Whether the detail of my run [id] on the server can open: a claim of it counts, or it is listed without land. */
+fun knownOnServer(
+    id: String,
+    claims: ClaimState,
+    data: SyncData,
+): Boolean =
+    claims.claims.any { it.runId == id && claims.counts(it) } ||
+        data.serverRuns?.unclaimed?.any { it.runId == id } == true
 
 /** When my run [id] started: on this phone in [runs], or as the server lists it; null when neither knows it. */
 fun myRunStart(

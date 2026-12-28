@@ -101,19 +101,21 @@ private const val POLAR_ITEM = 3
 
 /**
  * The settings, opened from the standings: the account (name, colour, server, my devices), "How it works", "My runs", the Garmin
- * import ([garmin]), Polar when the host offers it ([polar]), whether Android lets a run record with the screen off ([background], read again whenever the app
+ * import ([garmin], or the server's with my key there, [garminServer]), Polar when the host offers it ([polar]), whether Android lets a run record with the screen off ([background], read again whenever the app
  * comes back), feedback mode, and about.
  */
 @Composable
 fun SettingsScreen(
     identity: Identity,
     garmin: GarminUi,
-    polar: PolarUi,
+    polar: FetchUi,
     background: BackgroundStatus?,
     feedbackOn: Boolean,
     feedbackWaiting: Int,
     actions: SettingsActions,
-    polarActions: PolarActions,
+    polarActions: FetchActions,
+    garminServer: FetchUi,
+    garminServerActions: FetchActions,
     modifier: Modifier = Modifier,
     at: SettingsPlace? = null,
 ) {
@@ -197,6 +199,9 @@ fun SettingsScreen(
                             style = MaterialTheme.typography.bodyMedium,
                             color = if (garmin.hasKey) colors.ink else colors.inkSecondary,
                         )
+                    }
+                    if (garmin.keyOnServer) {
+                        GarminServerRows(garminServer, garminServerActions, onPhone = garmin.hasKey)
                     }
                     if (!garmin.keyOnServer && (!garmin.hasKey || garmin.status == GarminStatus.KeyRejected)) {
                         PrimaryPillButton(

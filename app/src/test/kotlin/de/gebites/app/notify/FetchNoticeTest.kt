@@ -1,14 +1,20 @@
 package de.gebites.app.notify
 
+import de.gebites.app.imports.FetchedActivity
+import de.gebites.app.imports.ImportSource
+import de.gebites.app.imports.ServerFetch
 import de.gebites.app.run.ClaimState
 import de.gebites.app.run.claimOf
+import de.gebites.app.run.openSquare
 import de.gebites.app.run.rectClaim
+import de.gebites.app.sync.ServerRuns
 import de.gebites.app.sync.SyncData
 import de.gebites.app.sync.VisitMark
 import de.gebites.core.api.ClaimDto
+import de.gebites.core.api.MyUnclaimedRunDto
 import de.gebites.core.api.PlayerDto
-import de.gebites.core.api.PolarExerciseDto
-import de.gebites.core.api.PolarStateDto
+import de.gebites.core.api.RunTrackDto
+import de.gebites.core.api.VersionDto
 import de.gebites.core.imports.FetchOutcomes
 import de.gebites.core.territory.World
 import kotlin.test.Test
@@ -17,7 +23,7 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-class PolarNoticeTest {
+class FetchNoticeTest {
     private val now = 3_000L
     private val none = stateOf(emptyList())
 
@@ -31,7 +37,7 @@ class PolarNoticeTest {
         outcome: String,
         runId: String? = null,
         untilMs: Long = now + 1,
-    ) = PolarExerciseDto(
+    ) = FetchedActivity(
         id,
         1,
         2,
@@ -44,14 +50,14 @@ class PolarNoticeTest {
         importUntilMs = untilMs,
     )
 
-    private fun polar(vararg exercises: PolarExerciseDto) =
-        PolarStateDto(offered = true, connected = true, activities = exercises.toList())
+    private fun polar(vararg exercises: FetchedActivity) =
+        ServerFetch(ImportSource.Polar, offered = true, connected = true, activities = exercises.toList())
 
     private fun notices(
-        polar: PolarStateDto,
+        state: ServerFetch,
         data: SyncData,
         claims: ClaimState = none,
-    ) = polarNotices(polar, claims, data, "p1", now) { if (it == "mine") 7L else null }
+    ) = fetchNotices(state, claims, data, "p1", now) { if (it == "mine") 7L else null }
 
     private val nothingTold = SyncData(players = listOf(PlayerDto("p2", "Bob", 1)), notifiedPolarIds = emptySet())
 
@@ -59,7 +65,7 @@ class PolarNoticeTest {
     fun theFirstLookTellsNothingAndLaterOnesOnlyWhatIsNew() {
         val first = polar(exercise("a", FetchOutcomes.IMPORTED, "r1"), exercise("n", FetchOutcomes.NO_GPS))
         val baseline = notices(first, SyncData())
-        assertEquals(PolarNotices(toldAfter = setOf("a")), baseline)
+        assertEquals(FetchNotices(toldAfter = setOf("a")), baseline)
         val later = polar(*first.activities.toTypedArray(), exercise("b", FetchOutcomes.IMPORTED, "r2"))
         val next = notices(later, SyncData(notifiedPolarIds = baseline.toldAfter))
         assertEquals(listOf("r2"), next.imported.map { it.runId })
@@ -68,7 +74,7 @@ class PolarNoticeTest {
         val again = notices(later, SyncData(notifiedPolarIds = next.toldAfter))
         assertTrue(again.imported.isEmpty() && again.skipped.isEmpty())
         // Not connected yet: the first run after connecting is news
-        assertEquals(emptySet(), notices(PolarStateDto(offered = true), SyncData()).toldAfter)
+        assertEquals(emptySet(), notices(ServerFetch(ImportSource.Polar, offered = true), SyncData()).toldAfter)
     }
 
     @Test
@@ -91,6 +97,38 @@ class PolarNoticeTest {
         // Closed by hand since
         val closed = stateOf(listOf(rectClaim(2, 0.0, 0.0, 200.0, 200.0, runId = "r1", closing = true)))
         assertEquals(false, notices(state, nothingTold, closed).imported.single().noLoop)
+    }
+
+    @Test
+    fun garminKeepsItsOwnTold() {
+        val state = polar(exercise("a", FetchOutcomes.IMPORTED, "r1")).copy(source = ImportSource.Garmin)
+        // Told of Polar's "a", not of Garmin's: no baseline for it yet
+        assertEquals(FetchNotices(toldAfter = setOf("a")), notices(state, nothingTold))
+        val data = nothingTold.withTold(ImportSource.Garmin, emptySet())
+        assertTrue(hasNewImports(state, data))
+        assertEquals(ImportSource.Garmin, notices(state, data).imported.single().source)
+        assertEquals(false, hasNewImports(state, data.withTold(ImportSource.Garmin, setOf("a"))))
+    }
+
+    @Test
+    fun aRunThatLeftItsLoopOpenOffersToCloseIt() {
+        val state = polar(exercise("a", FetchOutcomes.IMPORTED, "r1"))
+        // Not listed yet: only the Import screen knows it
+        assertEquals(NoticeTarget.Import, notices(state, nothingTold).imported.single().opens)
+        val listed = ServerRuns(unclaimed = listOf(MyUnclaimedRunDto("r1", 1, 2, 2, true, "polar")))
+        val data = nothingTold.copy(serverRuns = listed, serverVersion = VersionDto("0.17.0", "0.1.0"))
+        val notice = notices(state, data).imported.single()
+        assertEquals(NoticeTarget.ServerRun, notice.opens)
+        val track = RunTrackDto("r1", "p1", 1, 2, openSquare())
+        val open = notice.withOpenLoop(none, data, now) { track }
+        assertEquals(91.0, assertNotNull(open.openLoop).lineM, 3.0)
+        // No answer, or a server that closes none: as it was
+        assertEquals(notice, notice.withOpenLoop(none, data, now) { null })
+        val old = data.copy(serverVersion = null)
+        assertEquals(notice, notice.withOpenLoop(none, old, now) { error("not asked") })
+        // Closed since
+        val closed = stateOf(listOf(rectClaim(2, 0.0, 0.0, 200.0, 200.0, runId = "r1", closing = true)))
+        assertEquals(notice, notice.withOpenLoop(closed, data, now) { error("not asked") })
     }
 
     @Test

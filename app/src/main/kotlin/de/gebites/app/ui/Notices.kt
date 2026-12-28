@@ -36,6 +36,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import de.gebites.app.R
+import de.gebites.app.imports.ImportSource
 import de.gebites.app.ui.theme.LocalGebitesColors
 import de.gebites.app.ui.theme.blocksMap
 import de.gebites.app.ui.theme.boardCard
@@ -516,9 +517,11 @@ internal fun messageText(message: UiMessage): String =
             stringResource(R.string.polar_connected_message)
         }
 
-        is UiMessage.PolarImported -> {
-            message.distanceM?.let { stringResource(R.string.polar_imported_km_message, formatKm(it)) }
-                ?: stringResource(R.string.polar_imported_message)
+        is UiMessage.FetchImported -> {
+            val garmin = message.source == ImportSource.Garmin
+            val withKm = if (garmin) R.string.garmin_imported_message else R.string.polar_imported_km_message
+            val plain = if (garmin) R.string.garmin_imported_title else R.string.polar_imported_message
+            message.distanceM?.let { stringResource(withKm, formatKm(it)) } ?: stringResource(plain)
         }
     }
 

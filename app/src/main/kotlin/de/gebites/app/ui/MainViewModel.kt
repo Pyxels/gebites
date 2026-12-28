@@ -11,14 +11,19 @@ import de.gebites.app.account.Identity
 import de.gebites.app.account.IdentityStore
 import de.gebites.app.guarded
 import de.gebites.app.imports.HealthReader
+import de.gebites.app.imports.ImportSource
 import de.gebites.app.imports.RunImporter
+import de.gebites.app.imports.ServerFetch
 import de.gebites.app.imports.garmin.GarminKeyPlace
 import de.gebites.app.imports.garmin.GarminSync
+import de.gebites.app.imports.toFetch
 import de.gebites.app.landmark.PhotoCache
 import de.gebites.app.landmark.PhotoQueue
 import de.gebites.app.net.GebitesApi
 import de.gebites.app.notify.SeasonRecapStore
-import de.gebites.app.notify.polarTold
+import de.gebites.app.notify.fetchTold
+import de.gebites.app.notify.toldOf
+import de.gebites.app.notify.withTold
 import de.gebites.app.run.ClaimLog
 import de.gebites.app.run.RecordingState
 import de.gebites.app.run.RunRecorder
@@ -31,6 +36,7 @@ import de.gebites.app.sync.ShownMarks
 import de.gebites.app.sync.SyncEngine
 import de.gebites.app.sync.SyncStatus
 import de.gebites.app.sync.SyncStore
+import de.gebites.app.sync.knownOnServer
 import de.gebites.app.sync.myRunStart
 import de.gebites.app.ui.map.LandmarkRender
 import de.gebites.app.ui.map.RunsRender
@@ -44,7 +50,6 @@ import de.gebites.core.api.DeviceDto
 import de.gebites.core.api.DeviceLimits
 import de.gebites.core.api.PairingCodeDto
 import de.gebites.core.api.PlayerDto
-import de.gebites.core.api.PolarStateDto
 import de.gebites.core.api.UploadResult
 import de.gebites.core.score.Season
 import de.gebites.core.story.AgingStep
@@ -75,7 +80,7 @@ import java.io.IOException
  */
 class MainViewModel(
     private val recorder: RunRecorder,
-    runStore: RunStore,
+    private val runStore: RunStore,
     claimLog: ClaimLog,
     private val syncStore: SyncStore,
     private val identityStore: IdentityStore,
@@ -341,41 +346,53 @@ class MainViewModel(
         }
 
     /** Polar on the server: its section of the settings and its card on the Import screen. */
-    val polar =
-        PolarController(
-            scope,
-            SyncPolar(sync),
-            clock,
-            object : PolarHooks {
-                override fun seen(state: PolarStateDto) = polarSeen(state)
+    val polar = FetchController(ImportSource.Polar, scope, SyncPolar(sync), clock, FetchedHooks(ImportSource.Polar))
 
-                override fun imported() = sync.refreshServerRuns()
+    /** Garmin with my key on the server: the same; asked for only while the server holds it ([garminServerShown]). */
+    val garminServer =
+        FetchController(ImportSource.Garmin, scope, SyncGarmin(sync), clock, FetchedHooks(ImportSource.Garmin))
 
-                override fun connected() = messages.show(UiMessage.PolarConnected)
+    private inner class FetchedHooks(
+        private val source: ImportSource,
+    ) : FetchHooks {
+        override fun seen(state: ServerFetch) {
+            fetchSeen(state)
+            // The key went from the server (here or in the web app): the phone may offer one of its own again
+            if (source == ImportSource.Garmin && state.connected != garmin.keyOnServer.value) garmin.refresh()
+        }
 
-                override fun importedByHand(distanceM: Double?) = messages.show(UiMessage.PolarImported(distanceM))
-            },
-        )
+        override fun imported() = sync.refreshServerRuns()
 
-    /** [polar] with its rows, as of this minute: what they open and cover depends on the claims and my runs here. */
-    val polarUi: StateFlow<PolarUi> =
-        combine(polar.ui, claims, runStore.runs, syncData, minuteTicks(clock)) { ui, log, mine, data, _ ->
+        override fun connected() = messages.show(UiMessage.PolarConnected)
+
+        override fun importedByHand(distanceM: Double?) = messages.show(UiMessage.FetchImported(source, distanceM))
+    }
+
+    val polarUi: StateFlow<FetchUi> = withRows(polar.ui, ImportSource.Polar)
+    val garminServerUi: StateFlow<FetchUi> = withRows(garminServer.ui, ImportSource.Garmin)
+
+    /** [fetched] with its rows, as of this minute: what they open and cover depends on the claims and my runs. */
+    private fun withRows(
+        fetched: Flow<FetchUi>,
+        source: ImportSource,
+    ): StateFlow<FetchUi> =
+        combine(fetched, claims, runStore.runs, syncData, minuteTicks(clock)) { ui, log, mine, data, _ ->
             // The clock now, not the tick's: a check that just ended is newer than the minute
             val now = clock()
             ui.copy(
                 nowMs = now,
                 rows =
-                    guarded("Polar rows", emptyList()) {
-                        polarRows(
+                    guarded("Rows of $source", emptyList()) {
+                        fetchRows(
                             ui.state,
                             now,
-                            hasClaim = { id -> log.claims.any { it.runId == id && log.counts(it) } },
+                            known = { id -> knownOnServer(id, log, data) },
                             startOf = { id -> myRunStart(id, mine, data) },
                         )
                     },
             )
         }.flowOn(Dispatchers.Default)
-            .stateIn(scope, SharingStarted.WhileSubscribed(5_000), PolarUi())
+            .stateIn(scope, SharingStarted.WhileSubscribed(5_000), FetchUi(source))
 
     val nav: NavigationController =
         NavigationController(
@@ -628,15 +645,22 @@ class MainViewModel(
     val polarShown: Flow<Boolean> =
         ui.map { it.screen == Screen.Settings || it.screen == Screen.Import }.distinctUntilChanged()
 
+    /** The same for Garmin on the server, only while it holds my key. */
+    val garminServerShown: Flow<Boolean> =
+        combine(polarShown, garmin.keyOnServer) { shown, onServer -> shown && onServer }.distinctUntilChanged()
+
     init {
         garmin.refresh()
-        // Another account's Polar must not show (the server forgot this phone, joined anew)
+        // Another account's Polar or Garmin must not show (the server forgot this phone, joined anew)
         scope.launch {
             identity
                 .map { it?.playerId }
                 .distinctUntilChanged()
                 .drop(1)
-                .collect { polar.forget() }
+                .collect {
+                    polar.forget()
+                    garminServer.forget()
+                }
         }
         // Without the minute: time alone takes no land off a card
         recap.watchNews(
@@ -731,14 +755,14 @@ class MainViewModel(
     val stampSeen: StateFlow<Long?> =
         syncData.map { it.stampSeen }.stateIn(scope, SharingStarted.Eagerly, syncData.value.stampSeen)
 
-    /** The Polar exercises in [state] showed on screen: the background job tells of none of them. */
-    private fun polarSeen(state: PolarStateDto) {
-        val told = polarTold(state)
-        if (told == syncData.value.notifiedPolarIds) return
+    /** The activities in [state] showed on screen: the background job tells of none of them. */
+    private fun fetchSeen(state: ServerFetch) {
+        val told = fetchTold(state)
+        if (told == syncData.value.toldOf(state.source)) return
         val ask = marks.ask()
         scope.launch(Dispatchers.IO) {
             try {
-                marks.write(ask) { it.copy(notifiedPolarIds = told) }
+                marks.write(ask) { it.withTold(state.source, told) }
             } catch (_: IOException) {
                 // Then a notification tells it again; nothing worse
             }
@@ -1003,19 +1027,37 @@ private class SyncDevices(
 /** Polar's calls with the account of the sync engine. */
 private class SyncPolar(
     private val sync: SyncEngine,
-) : PolarServer {
-    override suspend fun state(): PolarStateDto = sync.withAccount { it.polarState() }
+) : FetchServer {
+    override suspend fun state() = sync.withAccount { it.polarState() }.toFetch()
 
     override suspend fun connect(): String = sync.withAccount { it.polarConnect() }.authorizationUrl
 
-    override suspend fun check(): PolarStateDto = sync.withAccount { it.polarCheck() }
+    override suspend fun check() = sync.withAccount { it.polarCheck() }.toFetch()
 
-    override suspend fun disconnect(): PolarStateDto = sync.withAccount { it.polarDisconnect() }
+    override suspend fun disconnect() = sync.withAccount { it.polarDisconnect() }.toFetch()
 
     override suspend fun import(
-        exerciseId: String,
+        activityId: String,
         again: Boolean,
-    ): UploadResult = sync.withAccount { it.polarImport(exerciseId, again) }
+    ): UploadResult = sync.withAccount { it.polarImport(activityId, again) }
+}
+
+/** The calls for my Garmin key on the server, the same way. */
+private class SyncGarmin(
+    private val sync: SyncEngine,
+) : FetchServer {
+    override suspend fun state() = sync.withAccount { it.garminState() }.toFetch()
+
+    override suspend fun check() = sync.withAccount { it.garminCheck() }.toFetch()
+
+    override suspend fun setInterval(minutes: Int) = sync.withAccount { it.garminInterval(minutes) }.toFetch()
+
+    override suspend fun disconnect() = sync.withAccount { it.garminRemove() }.toFetch()
+
+    override suspend fun import(
+        activityId: String,
+        again: Boolean,
+    ): UploadResult = sync.withAccount { it.garminImport(activityId, again) }
 }
 
 /** The land, the landmarks and the lines of my runs for the map. */
