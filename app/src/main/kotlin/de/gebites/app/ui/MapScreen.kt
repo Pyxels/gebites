@@ -46,7 +46,6 @@ import de.gebites.app.ui.theme.ButtonTextStyle
 import de.gebites.app.ui.theme.LocalGebitesColors
 import de.gebites.app.ui.theme.boardCard
 import de.gebites.app.ui.theme.flatShadow
-import de.gebites.core.story.AgingStep
 
 /** Between the map's cards and the sides of the screen. */
 val CARD_SIDES = 12.dp
@@ -56,7 +55,7 @@ val CARD_SIDES = 12.dp
  * score opens that player's view through [onOpenPlayer], or the standings for a player without land), below them one
  * line each for a failed sync, runs waiting, last month's end (its standings through [onOpenSeason]) and land about to
  * age; the notices (the most important one, the rest behind "+N"; the first card for a new player last); and the
- * [Dock]. While a player view, a landmark card or a land story is open its card takes the dock's place.
+ * [Dock]. While a player view, a landmark card, a land story or land about to age is open its card takes the dock's place.
  * [onNoticesBottom] gets the room the header and the notices take from the top of the screen.
  */
 @Composable
@@ -81,7 +80,8 @@ fun MapScreen(
     onOpenSeason: (String) -> Unit = {},
     onHowItWorks: () -> Unit = {},
     onMyLocation: (lon: Double, lat: Double) -> Unit = { _, _ -> },
-    onShowAging: (AgingStep) -> Unit = {},
+    onOpenAging: () -> Unit = {},
+    aging: AgingCardActions = AgingCardActions(),
     onNoticesBottom: (Dp) -> Unit = {},
 ) {
     val density = LocalDensity.current
@@ -100,7 +100,7 @@ fun MapScreen(
                 syncing = ui.syncStatus == SyncStatus.Running,
                 loading = ui.scoresLoading(score),
             ) {
-                MapLines(ui, score, onSyncTap, onOpenSeason, onShowAging)
+                MapLines(ui, score, onSyncTap, onOpenSeason, onOpenAging)
             }
             NoticeStack(
                 mapNotices(
@@ -147,6 +147,8 @@ fun MapScreen(
             )
         } else if (story != null) {
             LandStoryCard(story, onOpenRun = onOpenRun, onClose = onCloseLand, modifier = card)
+        } else if (ui.aging.open) {
+            AgingCard(ui.aging.lands, ui.me.colorIndex, score.nowMs, aging, card)
         } else {
             Dock(
                 votes = ui.landmarkVotes,
@@ -169,7 +171,7 @@ private fun MapLines(
     score: ScoreUi,
     onSync: () -> Unit,
     onOpenSeason: (String) -> Unit,
-    onShowAging: (AgingStep) -> Unit,
+    onOpenAging: () -> Unit,
 ) {
     val colors = LocalGebitesColors.current
     SyncLine(ui.syncStatus, ui.pendingCount, onSync)
@@ -187,16 +189,23 @@ private fun MapLines(
         )
     }
     // The new month's card says it too
-    ui.agingSoon?.takeIf { ui.monthStart?.nextAging == null }?.let { step ->
+    val told = ui.aging.told
+    told.firstOrNull()?.step?.takeIf { ui.monthStart?.nextAging == null }?.let { step ->
+        val more = (told.size - 1).takeIf { it > 0 }?.let { stringResource(R.string.aging_more, it) }
         val day = formatShortDay(step.atMs, score.nowMs)
         HeaderLine(
             R.drawable.ic_hourglass,
             stringResource(R.string.aging_chip, formatHa(step.m2), step.percent, day),
             colors.aging,
-            onClick = { onShowAging(step) },
+            onClick = onOpenAging,
+            more = more,
             chevron = true,
-            onClickLabel = stringResource(R.string.aging_show),
-            spoken = stringResource(R.string.aging_step, formatHa(step.m2), step.percent, day),
+            onClickLabel = stringResource(R.string.aging_open),
+            spoken =
+                listOfNotNull(
+                    stringResource(R.string.aging_step, formatHa(step.m2), step.percent, day),
+                    more,
+                ).joinToString(" "),
         )
     }
 }

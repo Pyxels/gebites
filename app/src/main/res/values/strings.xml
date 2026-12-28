@@ -159,6 +159,14 @@
     <string name="aging_keep">Run a loop around them again to keep full points.</string>
     <string name="aging_back">Run a loop around them again to get back to full points.</string>
     <string name="aging_show">Show on map</string>
+    <string name="aging_open">Show the land about to age</string>
+    <string name="aging_more">and %1$d more</string>
+    <string name="aging_title">About to age</string>
+    <string name="aging_land">%1$s ha → %2$d %%</string>
+    <string name="aging_quiet">Quiet until you claim it again</string>
+    <string name="aging_let">Let it age</string>
+    <string name="aging_undo">Undo</string>
+    <string name="aging_note" formatted="false">A new loop around it earns 100 % again.</string>
     <string name="recap_standings">%1$s standings</string>
     <string name="recap_show_land">Show my land</string>
     <string name="recap_open">Recap</string>

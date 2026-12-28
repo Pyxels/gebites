@@ -176,6 +176,16 @@ fun formatPace(msPerKm: Long): String {
 
 private val HeaderDayFormat = DateTimeFormatter.ofPattern("EEE, MMM d", Locale.ENGLISH)
 
+/** A day soon to come, like "Tue, Dec 29"; more than 11 months from [nowMs] with the year. */
+fun formatComingDay(
+    ms: Long,
+    nowMs: Long,
+    zone: ZoneId = ZoneId.systemDefault(),
+): String {
+    val at = Instant.ofEpochMilli(ms).atZone(zone)
+    return (if (nearNow(at, nowMs, zone)) HeaderDayFormat else DayFormat).format(at)
+}
+
 /**
  * A run's day and times in one line for its detail, "Mon, Dec 7 · 13:36–13:47"; more than 11 months from [nowMs] with
  * the year, "Mon, Dec 7, 2025 · 13:36–13:47".

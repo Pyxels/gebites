@@ -7,6 +7,8 @@
     <string name="you_notifications">Notifications</string>
     <string name="you_notifications_on">Land taken, run requests, landmark votes, month results</string>
     <string name="you_notifications_off">Off. Allow them in Android\'s settings.</string>
+    <string name="you_aging">Aging reminders</string>
+    <string name="you_aging_text">3 days before land earns less</string>
     <string name="you_feedback">Feedback button</string>
     <string name="you_feedback_text">On every screen</string>
     <string name="you_syncing">Syncing…</string>
