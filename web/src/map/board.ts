@@ -28,7 +28,6 @@ import {
 import type { AgedDto, PlaybackLoopDto, PolygonCoords, RunTrackDto } from "../types";
 import type { Owners } from "../owners";
 import { GLOW_OPACITY, type PlayerColor } from "../palette";
-import { withDueEdge, withLook } from "./look";
 import {
   grownLand,
   loopsDown,
@@ -113,7 +112,7 @@ async function loadStyle(): Promise<StyleSpecification> {
   if (typeof style.glyphs === "string") {
     style.glyphs = style.glyphs.replace("asset://", `${location.origin}/`);
   }
-  return withDueEdge(withLook(style));
+  return style;
 }
 
 /** [loadStyle] until it works: every few seconds, at most every 30 s, so a failed first load does not blank the map. */

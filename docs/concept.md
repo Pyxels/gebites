@@ -1234,8 +1234,7 @@ It is moving to a calmer look, see Dock below.
   same loop) draws as part of the owner's land next to it, and scores with
   its own age all the same. Badges stay one per connected
   land of an owner. Aged land is drawn lighter at each step, so it
-  shows which land wants a run (in the web app clearly so, almost white at
-  10 %). The white border and the initial keep owners in the
+  clearly shows which land wants a run, almost white at 10 %. The white border and the initial keep owners in the
   same color apart; the colored line keeps land apart from the white streets.
 - UI: white rounded cards and pills with a flat drop shadow straight down, no
   blur. Big round Run button in the primary blue with a white ring. Primary
@@ -1266,8 +1265,8 @@ It is moving to a calmer look, see Dock below.
 
 The look both apps move to, step by step: "Board" made calmer, with more map
 and fewer boxes. The web app starts; until a part has moved, what is above
-and under Screens holds for it. Moved so far: the web app. Next the
-Android app, where the Run menu also starts a run and holds GPX, Health
+and under Screens holds for it. Moved so far: the web app, and
+the map of the Android app. Next the rest of the Android app, where the Run menu also starts a run and holds GPX, Health
 Connect and Garmin.
 
 - Header: text on a white fade over the map, no cards or pills. Its first

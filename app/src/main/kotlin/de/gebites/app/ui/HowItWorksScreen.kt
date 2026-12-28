@@ -62,7 +62,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import de.gebites.app.R
-import de.gebites.app.ui.map.BadgeIcons
+import de.gebites.app.ui.map.LandNames
 import de.gebites.app.ui.map.StripePatterns
 import de.gebites.app.ui.theme.Effect
 import de.gebites.app.ui.theme.EffectChip
@@ -331,7 +331,7 @@ private fun HelpText(
     )
 }
 
-/** What the map draws, each next to a sample made the way the map makes it (its badges and stripe patterns). */
+/** What the map draws, each next to a sample made the way the map makes it (its names and stripe patterns). */
 @Composable
 private fun Legend(
     myColorIndex: Int,
@@ -343,13 +343,13 @@ private fun Legend(
     val samples =
         remember(myColorIndex, context, meName) {
             val me = OwnerUi("me", meName, myColorIndex, isMe = true)
-            // Another player in the next colour, shown by an initial as the map shows others
-            val other = OwnerUi("other", "A", (myColorIndex + 1).mod(PlayerPalette.size), isMe = false)
+            // Another player in the next colour
+            val other = OwnerUi("other", "Ann", (myColorIndex + 1).mod(PlayerPalette.size), isMe = false)
             val group = OwnerGroupUi("me,other", listOf(me, other))
             LegendImages(
-                myBadge = BadgeIcons.render(context, me).asImageBitmap(),
-                otherBadge = BadgeIcons.render(context, other).asImageBitmap(),
-                groupBadge = BadgeIcons.render(context, group).asImageBitmap(),
+                myName = LandNames.render(context, OwnerGroupUi(me.id, listOf(me))).asImageBitmap(),
+                otherName = LandNames.render(context, OwnerGroupUi(other.id, listOf(other))).asImageBitmap(),
+                groupName = LandNames.render(context, group).asImageBitmap(),
                 stripes = StripePatterns.render(context, group).asImageBitmap(),
             )
         }
@@ -357,31 +357,31 @@ private fun Legend(
     val others = colors.players[(myColorIndex + 1).mod(colors.players.size)]
     Column(modifier, verticalArrangement = Arrangement.spacedBy(14.dp)) {
         LegendRow(R.string.help_legend_land) { size ->
-            land(size, mine.pastel)
-            badge(samples.myBadge, size)
+            land(size, mine)
+            name(samples.myName, size)
         }
         LegendRow(R.string.help_legend_shared) { size ->
-            stripedLand(size, samples.stripes)
-            badge(samples.groupBadge, size)
+            stripedLand(size, samples.stripes, mine.base)
+            name(samples.groupName, size)
         }
         LegendRow(R.string.help_legend_lost) { size ->
-            land(size, others.pastel)
+            land(size, others)
             outline(size, mine.base, 3.dp, dashed = DashLost)
-            badge(samples.otherBadge, size)
+            name(samples.otherName, size)
         }
         LegendRow(R.string.help_legend_selected) { size ->
-            land(size, others.pastel)
+            land(size, others)
             outline(size, others.base, 4.dp)
-            badge(samples.otherBadge, size)
+            name(samples.otherName, size)
         }
         LegendRow(R.string.help_legend_pending) { size -> pendingLand(size, mine) }
     }
 }
 
 private class LegendImages(
-    val myBadge: ImageBitmap,
-    val otherBadge: ImageBitmap,
-    val groupBadge: ImageBitmap,
+    val myName: ImageBitmap,
+    val otherName: ImageBitmap,
+    val groupName: ImageBitmap,
     val stripes: ImageBitmap,
 )
 
@@ -405,7 +405,7 @@ private fun LegendRow(
                 Color.White,
                 Offset(0f, size.height * 0.92f),
                 Offset(size.width, size.height * 0.18f),
-                strokeWidth = 7.dp.toPx(),
+                strokeWidth = 4.dp.toPx(),
                 cap = StrokeCap.Round,
             )
             draw(size)
@@ -439,27 +439,33 @@ private fun DrawScope.landPath(size: Size): Path =
         close()
     }
 
-/** Opaque pastel land with the thick white rounded border of the map. Line widths as in the map's style. */
+/** Pastel land with the map's glow and edge in its owner's colour. Line widths as in the map's style. */
 private fun DrawScope.land(
     size: Size,
-    pastel: Color,
+    owner: PlayerColors,
 ) {
     val path = landPath(size)
-    drawPath(path, pastel, alpha = LAND_OPACITY)
-    whiteBorder(path)
+    drawPath(path, owner.pastel, alpha = LAND_OPACITY)
+    border(path, owner.base)
 }
 
 private fun DrawScope.stripedLand(
     size: Size,
     stripes: ImageBitmap,
+    edge: Color,
 ) {
     val path = landPath(size)
     drawPath(path, ShaderBrush(ImageShader(stripes, TileMode.Repeated, TileMode.Repeated)), alpha = LAND_OPACITY)
-    whiteBorder(path)
+    border(path, edge)
 }
 
-private fun DrawScope.whiteBorder(path: Path) {
-    drawPath(path, Color.White, style = Stroke(6.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+private fun DrawScope.border(
+    path: Path,
+    color: Color,
+) {
+    fun line(width: Dp) = Stroke(width.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+    drawPath(path, color, alpha = GLOW_OPACITY, style = line(10.dp))
+    drawPath(path, color, style = line(2.dp))
 }
 
 /** The land's outline in [color], [width] wide; with [dashed] in that pattern (in line widths). */
@@ -493,8 +499,8 @@ private fun DrawScope.pendingLand(
     outline(size, mine.base, 3.dp, dashed = DashPending)
 }
 
-/** A badge bitmap (made at the display's density, so drawn 1:1) in the middle of the land. */
-private fun DrawScope.badge(
+/** A name's bitmap (made at the display's density, so drawn 1:1) in the middle of the land. */
+private fun DrawScope.name(
     image: ImageBitmap,
     size: Size,
 ) {
@@ -502,4 +508,5 @@ private fun DrawScope.badge(
 }
 
 private const val LAND_OPACITY = 0.88f
+private const val GLOW_OPACITY = 0.2f
 private const val PENDING_OPACITY = 0.5f

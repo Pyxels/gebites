@@ -6,6 +6,7 @@ import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Path
 import android.util.TypedValue
+import androidx.core.graphics.toColorInt
 import de.gebites.app.ui.OwnerGroupUi
 import kotlin.math.ceil
 
@@ -15,16 +16,18 @@ private const val BAND_DP = 8f
 /**
  * Fill patterns for co-owned land: 45 degree stripes in the members' pastel colours, one band each, in a seamless
  * square tile (its side is the stripe period, so the pattern repeats without seams). The bitmap carries the display
- * density, so the stripes keep their dp width on screen at every zoom.
+ * density, so the stripes keep their dp width on screen at every zoom. Land earning less
+ * ([de.gebites.core.score.Aging]) gets lighter stripes.
  */
 object StripePatterns {
     fun render(
         ctx: Context,
         group: OwnerGroupUi,
+        agingPercent: Int = 100,
     ): Bitmap {
         val metrics = ctx.resources.displayMetrics
         val band = ceil(TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, BAND_DP, metrics)).toInt()
-        val colors = group.members.map { it.color.pastel.toInt() }
+        val colors = group.members.map { agedPastel(it.color, agingPercent).toColorInt() }
         val side = band * colors.size
         val bitmap = Bitmap.createBitmap(metrics, side, side, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)

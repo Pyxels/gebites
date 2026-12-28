@@ -50,7 +50,7 @@
     <string name="help_dispute_text">Not together after all? Open the run in My runs and tap "We didn\'t run together" within 24 hours. A run together that was missed: tap "Ran with someone?" there.</string>
 
     <string name="help_map_title">Reading the map</string>
-    <string name="help_legend_land">Your land is pastel in your colour with a \"You\" badge. Others show their initial.</string>
+    <string name="help_legend_land">Your land is pastel in your colour and says \"You\". Others show their name.</string>
     <string name="help_legend_shared">Shared land is striped in the owners\' colours.</string>
     <string name="help_legend_lost">A dashed outline in your colour is land you lost in the last 7 days.</string>
     <string name="help_legend_selected">Tap land for its story: who holds it, since when, and the run that took it.</string>

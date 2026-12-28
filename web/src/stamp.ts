@@ -1,5 +1,5 @@
 // The claim stamp and land changing hands (Look > Motion): land the map has not shown yet comes down onto its place,
-// from slightly larger and faint to its size, and its white border pulses once; land a claim took from others fades
+// from slightly larger and faint to its size, and its border pulses once; land a claim took from others fades
 // from the look the map showed to its own instead, its badges swapping halfway. What the map showed is kept per device (the newest claim), so
 // claims from the server, Garmin or Polar and other devices stamp in too; the first map after joining stamps nothing.
 // The timing is the app's (core FreshLand.kt, app ui/map/Stamps.kt).
@@ -22,7 +22,7 @@ export const STAMP_MS = STAMP_DROP_MS + STAMP_SETTLE_MS;
 export const CHANGE_MS = 400;
 /** How much larger the land starts. */
 export const STAMP_SCALE = 1.18;
-/** The land's own fill opacity and white border (board style). */
+/** The land's own fill opacity and the width its border pulses from (board style). */
 const LAND_FILL = 0.88;
 const CASING_WIDTH = 6;
 const PULSE_WIDTH = 6;
