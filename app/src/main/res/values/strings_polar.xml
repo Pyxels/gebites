@@ -10,7 +10,7 @@
     <string name="polar_disconnect_title">Disconnect Polar?</string>
     <string name="polar_disconnect_text">The server deletes its access to your Polar account and stops importing from Polar. Runs already imported stay.</string>
     <string name="polar_not_offered">This server no longer fetches Polar runs. Disconnect to end it.</string>
-    <string name="polar_not_offered_import">This server no longer fetches Polar runs. You can disconnect in the settings.</string>
+    <string name="polar_not_offered_import">This server no longer fetches Polar runs. You can disconnect in Import settings.</string>
     <string name="polar_status_not_checked">Connected, not checked yet</string>
     <string name="polar_status_revoked">Polar withdrew the access. Connect again to go on importing.</string>
     <string name="polar_status_consents">Polar\'s consents are not accepted. Accept them in Polar Flow, then connect again.</string>

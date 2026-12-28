@@ -2,9 +2,12 @@ package de.gebites.app.ui
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -42,7 +45,7 @@ private val QrSize = 220.dp
 private const val SECOND_MS = 1_000L
 
 /**
- * My devices, from the settings (rules 22 to 24): this one first, the others with "Sign out" (asked first), and "Add a
+ * My devices, from the You screen (rules 22 to 24): this one first, the others with "Sign out" (asked first), and "Add a
  * device" with a one-time code, its countdown and a QR code of the link `[serverUrl]/#pair=CODE`. Online only.
  */
 @Composable
@@ -59,30 +62,20 @@ fun DevicesScreen(
             contentPadding = padding,
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            item(key = "add") {
-                val pairing = ui.pairing
-                if (pairing == null) {
-                    PrimaryPillButton(stringResource(R.string.devices_add), onClick = actions.onNewCode, compact = true)
-                } else {
-                    SettingsSection(null) {
-                        PairingCard(pairing, serverUrl, actions)
-                    }
-                }
-            }
             item(key = "devices") {
                 SettingsSection(null) {
                     val devices = ui.devices
                     when {
                         devices == null && ui.error != null -> {
                             ErrorLine(ui.error)
-                            SettingsDivider()
+                            BlockDivider()
                             SettingsActionRow(stringResource(R.string.devices_try_again), onClick = actions.onRetry)
                         }
 
                         devices == null -> {
                             Text(
                                 stringResource(R.string.devices_loading),
-                                Modifier.padding(16.dp),
+                                Modifier.padding(18.dp),
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = colors.inkSecondary,
                             )
@@ -90,7 +83,7 @@ fun DevicesScreen(
 
                         else -> {
                             devices.forEachIndexed { i, device ->
-                                if (i > 0) SettingsDivider()
+                                if (i > 0) BlockDivider()
                                 DeviceRow(
                                     device,
                                     signingOut = ui.signingOut == device.id,
@@ -100,14 +93,19 @@ fun DevicesScreen(
                                 )
                             }
                             ui.signOutError?.let {
-                                SettingsDivider()
+                                BlockDivider()
                                 ErrorLine(it)
                             }
                         }
                     }
+                    BlockDivider()
+                    SettingsActionRow(stringResource(R.string.devices_add), onClick = actions.onNewCode)
                 }
             }
         }
+    }
+    ui.pairing?.let {
+        AppSheet(stringResource(R.string.devices_add), actions.onClosePairing) { PairingCode(it, serverUrl, actions) }
     }
     ui.confirm?.let { device ->
         AppDialog(
@@ -118,15 +116,11 @@ fun DevicesScreen(
                 DialogButton(
                     stringResource(R.string.devices_sign_out),
                     onClick = actions.onConfirmSignOut,
-                    danger = true,
+                    look = ButtonLook.DANGER,
                 )
             },
         ) {
-            Text(
-                stringResource(R.string.devices_sign_out_text),
-                style = MaterialTheme.typography.bodyLarge,
-                color = colors.ink,
-            )
+            DialogText(stringResource(R.string.devices_sign_out_text))
         }
     }
 }
@@ -145,11 +139,11 @@ private fun DeviceRow(
         modifier
             .fillMaxWidth()
             .heightIn(min = 64.dp)
-            .padding(start = 16.dp, end = 4.dp, top = 10.dp, bottom = 10.dp),
+            .padding(start = 18.dp, end = 6.dp, top = 9.dp, bottom = 9.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(0.dp)) {
             Text(device.label, style = boardText(16.sp, FontWeight.W800), color = colors.ink)
             val seen = device.lastSeenAtMs
             Text(
@@ -158,16 +152,16 @@ private fun DeviceRow(
                     seen != null -> stringResource(R.string.devices_last_used, formatRunTime(seen))
                     else -> stringResource(R.string.devices_added, formatShortDay(device.createdAtMs))
                 },
-                style = boardText(12.sp, FontWeight.W700),
+                style = boardText(14.sp, FontWeight.W600),
                 // Grey as the other lines: it cannot be tapped (primary blue is for actions)
                 color = colors.inkSecondary,
             )
         }
         if (!device.current) {
-            DialogButton(
+            TextAction(
                 stringResource(if (signingOut) R.string.devices_signing_out else R.string.devices_sign_out),
                 onClick = { if (canSignOut) onSignOut() },
-                danger = true,
+                color = colors.danger,
             )
         }
     }
@@ -178,7 +172,7 @@ private fun DeviceRow(
  * the other device, "New code" and Done.
  */
 @Composable
-private fun PairingCard(
+private fun PairingCode(
     pairing: PairingUi,
     serverUrl: String,
     actions: DevicesActions,
@@ -187,10 +181,8 @@ private fun PairingCard(
     val colors = LocalGebitesColors.current
     val code = pairing.code
     Column(
-        modifier
-            .fillMaxWidth()
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         if (code != null) {
@@ -244,14 +236,16 @@ private fun PairingCard(
             )
         }
         pairing.error?.let { ErrorLine(it, Modifier.fillMaxWidth()) }
-        PrimaryPillButton(
-            stringResource(R.string.devices_new_code),
-            onClick = actions.onNewCode,
-            enabled = !pairing.loading,
-            compact = true,
-            dimWhenDisabled = true,
-        )
-        DialogButton(stringResource(R.string.done), onClick = actions.onClosePairing)
+        Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            BigButton(
+                stringResource(R.string.devices_new_code),
+                actions.onNewCode,
+                Modifier.weight(1f).fillMaxHeight(),
+                look = ButtonLook.TINT,
+                enabled = !pairing.loading,
+            )
+            BigButton(stringResource(R.string.done), actions.onClosePairing, Modifier.weight(1f).fillMaxHeight())
+        }
     }
 }
 
@@ -270,7 +264,7 @@ private fun ErrorLine(
             },
         ),
         modifier
-            .padding(16.dp)
+            .padding(18.dp)
             .semantics { liveRegion = LiveRegionMode.Polite },
         style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.W800),
         color = LocalGebitesColors.current.danger,

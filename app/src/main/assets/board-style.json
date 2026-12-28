@@ -147,6 +147,13 @@
         "type": "FeatureCollection",
         "features": []
       }
+    },
+    "due": {
+      "type": "geojson",
+      "data": {
+        "type": "FeatureCollection",
+        "features": []
+      }
     }
   },
   "layers": [
@@ -154,7 +161,7 @@
       "id": "background",
       "type": "background",
       "paint": {
-        "background-color": "#EEF3F8"
+        "background-color": "#F3F6FA"
       }
     },
     {
@@ -176,7 +183,7 @@
         false
       ],
       "paint": {
-        "fill-color": "#CFEFCB"
+        "fill-color": "#E0F1DD"
       }
     },
     {
@@ -199,7 +206,7 @@
         false
       ],
       "paint": {
-        "fill-color": "#CFEFCB"
+        "fill-color": "#E0F1DD"
       }
     },
     {
@@ -208,7 +215,7 @@
       "source": "openmaptiles",
       "source-layer": "park",
       "paint": {
-        "fill-color": "#CFEFCB"
+        "fill-color": "#E0F1DD"
       }
     },
     {
@@ -225,7 +232,7 @@
         "tunnel"
       ],
       "paint": {
-        "fill-color": "#BFE2FF"
+        "fill-color": "#D3E9FB"
       }
     },
     {
@@ -246,7 +253,7 @@
         "line-join": "round"
       },
       "paint": {
-        "line-color": "#BFE2FF",
+        "line-color": "#D3E9FB",
         "line-width": [
           "interpolate",
           [
@@ -311,11 +318,11 @@
             "zoom"
           ],
           13,
-          0.5,
+          0.4,
           15,
-          2.5,
+          1.4,
           18,
-          7
+          5
         ]
       }
     },
@@ -366,9 +373,9 @@
           12,
           0.5,
           15,
-          6,
+          3.5,
           18,
-          20
+          14
         ]
       }
     },
@@ -422,11 +429,11 @@
           8,
           1,
           12,
-          3,
+          2.4,
           15,
-          12,
+          7,
           18,
-          32
+          22
         ]
       }
     },
@@ -494,45 +501,6 @@
       }
     },
     {
-      "id": "territory-aging",
-      "type": "fill",
-      "source": "territory",
-      "filter": [
-        "<",
-        [
-          "to-number",
-          [
-            "get",
-            "aging"
-          ],
-          100
-        ],
-        100
-      ],
-      "paint": {
-        "fill-color": "#FFFFFF",
-        "fill-opacity": [
-          "match",
-          [
-            "to-number",
-            [
-              "get",
-              "aging"
-            ],
-            100
-          ],
-          75,
-          0.08,
-          50,
-          0.16,
-          25,
-          0.24,
-          0.32
-        ],
-        "fill-antialias": false
-      }
-    },
-    {
       "id": "aged-fill",
       "type": "fill",
       "source": "aged",
@@ -584,27 +552,6 @@
       }
     },
     {
-      "id": "aged-aging",
-      "type": "fill",
-      "source": "aged",
-      "filter": [
-        "has",
-        "ao"
-      ],
-      "paint": {
-        "fill-color": "#FFFFFF",
-        "fill-opacity": [
-          "to-number",
-          [
-            "get",
-            "ao"
-          ],
-          0
-        ],
-        "fill-antialias": false
-      }
-    },
-    {
       "id": "territory-line",
       "type": "line",
       "source": "territory",
@@ -613,8 +560,13 @@
         "line-join": "round"
       },
       "paint": {
-        "line-color": "#FFFFFF",
-        "line-width": 6
+        "line-color": [
+          "get",
+          "base"
+        ],
+        "line-width": 10,
+        "line-opacity": 0.2,
+        "line-blur": 3
       }
     },
     {
@@ -835,27 +787,6 @@
       }
     },
     {
-      "id": "fade-aging",
-      "type": "fill",
-      "source": "fade",
-      "filter": [
-        "has",
-        "ao"
-      ],
-      "paint": {
-        "fill-color": "#FFFFFF",
-        "fill-opacity": [
-          "to-number",
-          [
-            "get",
-            "ao"
-          ],
-          0
-        ],
-        "fill-antialias": false
-      }
-    },
-    {
       "id": "fade-cover",
       "type": "line",
       "source": "fade",
@@ -1008,23 +939,31 @@
         "line-join": "round"
       },
       "paint": {
-        "line-color": "#FFFFFF",
+        "line-color": [
+          "get",
+          "base"
+        ],
         "line-width": [
           "to-number",
           [
             "get",
             "w"
           ],
-          6
+          10
         ],
         "line-opacity": [
-          "to-number",
+          "*",
+          0.2,
           [
-            "get",
-            "lo"
-          ],
-          0
-        ]
+            "to-number",
+            [
+              "get",
+              "lo"
+            ],
+            0
+          ]
+        ],
+        "line-blur": 3
       }
     },
     {
@@ -1258,6 +1197,36 @@
         "line-dasharray": [
           2,
           1.5
+        ]
+      }
+    },
+    {
+      "id": "due-casing",
+      "type": "line",
+      "source": "due",
+      "layout": {
+        "line-cap": "round",
+        "line-join": "round"
+      },
+      "paint": {
+        "line-color": "#FFFFFF",
+        "line-width": 6
+      }
+    },
+    {
+      "id": "due-line",
+      "type": "line",
+      "source": "due",
+      "layout": {
+        "line-cap": "round",
+        "line-join": "round"
+      },
+      "paint": {
+        "line-color": "#B45309",
+        "line-width": 3.4,
+        "line-dasharray": [
+          2,
+          2
         ]
       }
     },

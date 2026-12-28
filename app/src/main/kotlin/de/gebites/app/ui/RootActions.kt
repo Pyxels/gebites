@@ -4,7 +4,6 @@ import de.gebites.app.feedback.Picture
 import de.gebites.app.imports.HealthSession
 import de.gebites.core.api.DeviceDto
 import de.gebites.core.score.Season
-import de.gebites.core.story.AgingStep
 import kotlinx.coroutines.Deferred
 
 /** First start: check the server address, and join, or "I already play" with a code from another device. */
@@ -34,16 +33,23 @@ class RunActions(
 /** Opening and closing the screens over the map, and Back (see [NavigationController.back]). */
 class NavActions(
     val onBack: (screen: Screen, landStory: Boolean) -> Unit,
+    /** The Run button: the Run menu. */
+    val onOpenRunMenu: () -> Unit,
+    val onCloseRunMenu: () -> Unit,
     val onOpenLeaderboard: () -> Unit,
-    /** The leaderboard at a past season (the "provisional" pill). */
+    /** The standings at a past season (the header's line about last month's end). */
     val onOpenSeason: (String) -> Unit,
     /** Recap on a final month of the leaderboard: its recap over it. */
     val onOpenRecap: (String) -> Unit,
     val onCloseLeaderboard: () -> Unit,
-    val onOpenSettings: () -> Unit,
-    /** "Connect Garmin" or "Connect Polar" on the Import screen: the settings there. */
-    val onOpenSettingsAt: (SettingsPlace) -> Unit,
-    val onCloseSettings: () -> Unit,
+    /** My badge: the You screen. */
+    val onOpenYou: () -> Unit,
+    val onCloseYou: () -> Unit,
+    val onOpenAbout: () -> Unit,
+    val onCloseAbout: () -> Unit,
+    /** Garmin or Polar in the Run menu or on the Import screen: their settings. */
+    val onOpenImportSettings: (SettingsPlace) -> Unit,
+    val onCloseImportSettings: () -> Unit,
     val onOpenMyRuns: () -> Unit,
     val onCloseMyRuns: () -> Unit,
     /** A run of "My runs": its own detail, or for a run only on the server the one of a land story's run. */
@@ -56,7 +62,7 @@ class NavActions(
     val onOpenImport: () -> Unit,
     val onCloseImport: () -> Unit,
     val onOpenHistory: () -> Unit,
-    /** "How it works" (the settings, the season pill, the map's first card); Back returns there. */
+    /** "How it works" (You, the header's month, the map's first card); Back returns there. */
     val onOpenHowItWorks: () -> Unit,
     val onCloseHowItWorks: () -> Unit,
     /** The leaderboard's (i): "How it works" at points and seasons. */
@@ -133,7 +139,7 @@ class ImportActions(
     val onOpenRun: (String) -> Unit,
 )
 
-/** The Garmin import in the settings: the key and Check now. */
+/** The Garmin import in the import settings: the key and Check now. */
 class GarminActions(
     val onAddKey: () -> Unit,
     val onSaveKey: (String) -> Unit,
@@ -144,7 +150,7 @@ class GarminActions(
     val onOpenUrl: (String) -> Unit,
 )
 
-/** Polar, or Garmin on the server, in the settings and on the Import screen (see [FetchController]). */
+/** Polar, or Garmin on the server, in the import settings and on the Import screen (see [FetchController]). */
 class FetchActions(
     val onRetry: () -> Unit,
     /** "Connect Polar" or "Connect again": what it means first. */
@@ -168,7 +174,7 @@ class FetchActions(
     val onOpenUrl: (String) -> Unit,
 )
 
-/** My devices in the settings (see [DevicesController]). */
+/** My devices, from the You screen (see [DevicesController]). */
 class DevicesActions(
     val onOpen: () -> Unit,
     val onClose: () -> Unit,
@@ -217,7 +223,7 @@ class CloseActions(
 class AppActions(
     val onSync: () -> Unit,
     val onJoinAgain: () -> Unit,
-    val onChangeColor: (Int) -> Unit,
+    val onChangeColor: (index: Int, onFailed: () -> Unit) -> Unit,
     val onDownloadUpdate: () -> Unit,
     val onLaterUpdate: () -> Unit,
     /** Last month's recap opens by itself (the map is on screen): once, and no notification follows. */
@@ -228,12 +234,17 @@ class AppActions(
     val onCloseMonthStart: (MonthStartUi) -> Unit,
     /** The aging step on the new month's card: the card goes, the map shows that land. */
     val onShowMonthStartAging: (MonthStartUi) -> Unit,
-    /** The aging pill on the map: the map shows that land. */
-    val onShowAgingSoon: (AgingStep) -> Unit,
+    /** The line about land that ages soon: its card opens. */
+    val onOpenAging: () -> Unit,
+    val onShowAging: (AgingLandUi) -> Unit,
+    val onLetAge: (AgingLandUi, Boolean) -> Unit,
+    val onCloseAging: () -> Unit,
+    val onToggleAgingReminders: () -> Unit,
     val onOpenAppSettings: () -> Unit,
     val onAllowBackground: () -> Unit,
     val onBatterySettings: () -> Unit,
     val onBackgroundHelp: () -> Unit,
+    val onNotificationSettings: () -> Unit,
     /** The map showed the claims up to a seq (Look > Motion). */
     val onStampMark: (Long) -> Unit = {},
     /** The map showed the aging steps of its land as of a time (Look > Motion). */
@@ -291,6 +302,8 @@ class SystemActions(
     val onAllowBackground: () -> Unit,
     val onBatterySettings: () -> Unit,
     val onBackgroundHelp: () -> Unit,
+    /** Android's page for this app's notifications. */
+    val onNotificationSettings: () -> Unit,
     val onOpenUrl: (String) -> Unit,
     /** Following turned on: Android's notification question when they are not allowed. */
     val onAskNotifications: () -> Unit,
@@ -329,19 +342,29 @@ fun rootActions(
         nav =
             NavActions(
                 onBack = nav::back,
+                onOpenRunMenu = {
+                    nav.openRunMenu()
+                    vm.refreshServerRuns()
+                    vm.garmin.refresh()
+                },
+                onCloseRunMenu = nav::closeRunMenu,
                 onOpenLeaderboard = nav::openLeaderboard,
                 onOpenSeason = nav::openStandings,
                 onOpenRecap = { nav.openRecap(it) },
                 onCloseLeaderboard = nav::closeLeaderboard,
-                onOpenSettings = {
-                    nav.openSettings()
+                onOpenYou = {
+                    nav.openYou()
+                    // The row says how many there are
+                    vm.devices.open()
+                },
+                onCloseYou = nav::closeYou,
+                onOpenAbout = nav::openAbout,
+                onCloseAbout = nav::closeAbout,
+                onOpenImportSettings = {
+                    nav.openImportSettings(it)
                     vm.garmin.refresh()
                 },
-                onOpenSettingsAt = {
-                    nav.openSettingsAt(it)
-                    vm.garmin.refresh()
-                },
-                onCloseSettings = nav::closeSettings,
+                onCloseImportSettings = nav::closeImportSettings,
                 onOpenMyRuns = {
                     nav.openMyRuns()
                     vm.refreshServerRuns()
@@ -426,11 +449,16 @@ fun rootActions(
                 onOpenMonthStart = { vm.recap.openMonthStartStandings(it.season) },
                 onCloseMonthStart = { vm.recap.closeMonthStart(it.season) },
                 onShowMonthStartAging = vm.recap::showMonthStartAging,
-                onShowAgingSoon = vm::showAgingSoon,
+                onOpenAging = vm::openAging,
+                onShowAging = vm.aging::show,
+                onLetAge = vm.aging::letAge,
+                onCloseAging = vm.aging::close,
+                onToggleAgingReminders = vm.aging::toggleReminders,
                 onOpenAppSettings = system.onOpenAppSettings,
                 onAllowBackground = system.onAllowBackground,
                 onBatterySettings = system.onBatterySettings,
                 onBackgroundHelp = system.onBackgroundHelp,
+                onNotificationSettings = system.onNotificationSettings,
                 onStampMark = vm::stampsShown,
                 onAgingMark = vm::agingShown,
             ),
@@ -447,7 +475,10 @@ fun rootActions(
         garminServer = fetchActions(vm.garminServer, vm, system),
         propose =
             ProposeActions(
-                onLongPress = vm.propose::longPress,
+                onLongPress = { lon, lat ->
+                    // As with every other card open
+                    if (!vm.aging.isOpen) vm.propose.longPress(lon, lat)
+                },
                 onOpen = vm.propose::openHere,
                 onMoved = vm.propose::moved,
                 onTargetApplied = vm.propose::targetApplied,

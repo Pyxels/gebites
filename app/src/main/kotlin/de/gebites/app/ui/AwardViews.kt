@@ -4,6 +4,7 @@ import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -20,43 +21,46 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.center
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.LinearGradientShader
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.Shader
+import androidx.compose.ui.graphics.ShaderBrush
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import de.gebites.app.R
 import de.gebites.app.ui.theme.LocalGebitesColors
-import de.gebites.app.ui.theme.boardCard
 import de.gebites.app.ui.theme.boardText
-import de.gebites.app.ui.theme.flatShadow
 import de.gebites.core.story.AwardKind
 import de.gebites.core.story.AwardUnit
 import java.util.Locale
 
-private val AwardsCardShape = RoundedCornerShape(20.dp)
-
-private val MyAwardShape = RoundedCornerShape(16.dp)
+private val MyAwardShape = RoundedCornerShape(26.dp)
 
 /** Below this width of my awards (a 320 dp screen) "1,208 ha" in half of it needs a smaller number. */
-private val NARROW_AWARDS = 300.dp
+private val NARROW_AWARDS = 319.dp
 
 /** The most colours a medal is split into; the names beside it say all its winners. */
 private const val MAX_MEDAL_COLORS = 3
@@ -103,8 +107,8 @@ internal val AwardKind.icon: Int
         }
 
 /**
- * The awards of [recap]: first mine as cards on my colour, or my best place when I won none, then who won the others,
- * a row each. The (i) opens "How it works" at them ([onHow]).
+ * The awards of [recap]: first mine as cards in my colour, or my best place when I won none, then who won the others,
+ * a row each. The (?) opens "How it works" at them ([onHow]).
  */
 @Composable
 internal fun Awards(
@@ -112,31 +116,20 @@ internal fun Awards(
     onHow: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val colors = LocalGebitesColors.current
     val (mine, rest) = recap.awards.partition { a -> a.winners.flatten().any { it.isMe } }
     val best = recap.myBestAward?.takeIf { mine.isEmpty() }
     val me = best?.me ?: mine.firstNotNullOfOrNull { a -> a.winners.flatten().firstOrNull { it.isMe } }
-    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+    Column(modifier.fillMaxWidth()) {
         if (me != null) {
-            Column(
-                Modifier
-                    .fillMaxWidth()
-                    .flatShadow(3.dp, colors.ink.copy(alpha = 0.10f), AwardsCardShape)
-                    .background(Color(me.color.pastel), AwardsCardShape)
-                    .padding(start = 12.dp, end = 12.dp, bottom = 12.dp),
-            ) {
-                AwardsHeader(
-                    if (best != null) {
-                        stringResource(R.string.award_best_title)
-                    } else {
-                        pluralStringResource(R.plurals.awards_won, mine.size, mine.size)
-                    },
-                    onHow,
-                    Modifier.padding(start = 6.dp),
-                    tint = colors.ink,
-                )
-                if (best != null) BestPlace(best) else MyAwards(mine, recap.nowMs)
-            }
+            AwardsHeader(
+                if (best != null) {
+                    stringResource(R.string.award_best_title)
+                } else {
+                    pluralStringResource(R.plurals.awards_won, mine.size, mine.size)
+                },
+                onHow,
+            )
+            if (best != null) BestPlace(best) else MyAwards(mine, me, recap.nowMs)
         }
         if (rest.isNotEmpty()) {
             val title =
@@ -145,42 +138,47 @@ internal fun Awards(
                     best != null -> R.string.awards_who
                     else -> R.string.awards_rest
                 }
-            Column(
-                Modifier
-                    .fillMaxWidth()
-                    .boardCard(colors, AwardsCardShape)
-                    .padding(start = 16.dp, end = 16.dp, bottom = 14.dp),
-            ) {
-                AwardsHeader(stringResource(title), onHow.takeIf { me == null })
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) { rest.forEach { AwardRow(it) } }
+            AwardsHeader(stringResource(title), onHow.takeIf { me == null })
+            rest.forEachIndexed { i, award ->
+                if (i > 0) BlockDivider()
+                AwardRow(award)
             }
         }
     }
 }
 
-/** The title of a part of the awards, with an (i) when it has an [onHow]. */
+/** The title of a part of the awards, with a (?) when it has an [onHow]. */
 @Composable
 private fun AwardsHeader(
     title: String,
     onHow: (() -> Unit)?,
-    modifier: Modifier = Modifier,
-    tint: Color = LocalGebitesColors.current.inkSecondary,
 ) {
-    Row(modifier.heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(
-            title,
-            Modifier.weight(1f).semantics { heading() },
-            style = boardText(16.sp, FontWeight.W900),
-            color = LocalGebitesColors.current.ink,
-        )
+    val colors = LocalGebitesColors.current
+    Row(
+        Modifier.padding(top = RECAP_GAP).heightIn(min = 48.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        RecapHeading(title, Modifier.weight(1f))
         if (onHow != null) {
-            IconButton(onClick = onHow, Modifier.offset(x = 8.dp)) {
-                Icon(
-                    painterResource(R.drawable.ic_help),
-                    stringResource(R.string.awards_how),
-                    Modifier.size(22.dp),
-                    tint = tint,
-                )
+            val how = stringResource(R.string.awards_how)
+            Box(
+                // The circle ends with the cards below, its room to tap reaches past them
+                Modifier
+                    .offset(x = 11.dp)
+                    .size(48.dp)
+                    .clip(CircleShape)
+                    .clickable(role = Role.Button, onClick = onHow)
+                    .semantics { contentDescription = how },
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(Modifier.circleAround(26.dp).background(colors.divider, CircleShape), Alignment.Center) {
+                    Text(
+                        "?",
+                        Modifier.clearAndSetSemantics {},
+                        style = boardText(14.sp, FontWeight.W800),
+                        color = colors.inkSecondary,
+                    )
+                }
             }
         }
     }
@@ -190,6 +188,7 @@ private fun AwardsHeader(
 @Composable
 private fun MyAwards(
     awards: List<AwardUi>,
+    me: OwnerUi,
     nowMs: Long,
 ) {
     val perRow = if (LocalDensity.current.fontScale > STACK_TILES_FONT_SCALE) 1 else 2
@@ -197,7 +196,7 @@ private fun MyAwards(
         val narrow = maxWidth < NARROW_AWARDS
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             awards.chunked(perRow).forEach { row ->
-                if (row.size == 1) MyAwardWide(row[0], nowMs, narrow) else MyAwardPair(row, nowMs, narrow)
+                if (row.size == 1) MyAwardWide(row[0], me, nowMs, narrow) else MyAwardPair(row, me, nowMs, narrow)
             }
         }
     }
@@ -207,12 +206,13 @@ private fun MyAwards(
 @Composable
 private fun MyAwardWide(
     award: AwardUi,
+    me: OwnerUi,
     nowMs: Long,
     narrow: Boolean,
 ) {
     Row(
-        Modifier.myAwardCard(),
-        horizontalArrangement = Arrangement.spacedBy(16.dp),
+        Modifier.myAwardCard(me),
+        horizontalArrangement = Arrangement.spacedBy(18.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         WonMedal(award)
@@ -224,14 +224,15 @@ private fun MyAwardWide(
 @Composable
 private fun MyAwardPair(
     awards: List<AwardUi>,
+    me: OwnerUi,
     nowMs: Long,
     narrow: Boolean,
 ) {
     Row(Modifier.height(IntrinsicSize.Max), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         awards.forEach { award ->
             Column(
-                Modifier.weight(1f).fillMaxHeight().myAwardCard(),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                Modifier.weight(1f).fillMaxHeight().myAwardCard(me),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 WonMedal(award)
                 MyAwardText(award, nowMs, narrow)
@@ -240,13 +241,26 @@ private fun MyAwardPair(
     }
 }
 
-/** A white card on my colour, read out as one. */
-@Composable
-private fun Modifier.myAwardCard(): Modifier =
-    fillMaxWidth()
-        .background(LocalGebitesColors.current.surface, MyAwardShape)
-        .padding(14.dp)
+/** A card in my colour ([me]), paler to its lower end, read out as one. */
+private fun Modifier.myAwardCard(me: OwnerUi): Modifier {
+    val pastel = Color(me.color.pastel)
+    return fillMaxWidth()
+        .background(CardBrush(pastel, lerp(Color.White, pastel, 0.4f)), MyAwardShape)
+        .padding(16.dp)
         .semantics(mergeDescendants = true) {}
+}
+
+/** From [from] at the top to [to] at the bottom, slightly to the right (CSS's 160 degrees). */
+private data class CardBrush(
+    val from: Color,
+    val to: Color,
+) : ShaderBrush() {
+    override fun createShader(size: Size): Shader {
+        val (x, y) = 0.342f to 0.94f
+        val half = Offset(x, y) * ((size.width * x + size.height * y) / 2)
+        return LinearGradientShader(size.center - half, size.center + half, listOf(from, to))
+    }
+}
 
 /** What won me [award] in large (less so on a [narrow] screen), its name, and with whom or what for. */
 @Composable
@@ -258,18 +272,13 @@ private fun MyAwardText(
 ) {
     val colors = LocalGebitesColors.current
     Column(modifier) {
-        Text(
-            buildAnnotatedString {
-                append(awardNumber(award.kind, award.value))
-                withStyle(SpanStyle(fontSize = if (narrow) 14.sp else 17.sp)) {
-                    append(" " + awardUnit(award.kind, award.value))
-                }
-            },
-            style = boardText(if (narrow) 24.sp else 30.sp, FontWeight.W900),
-            color = colors.ink,
+        LightAmount(
+            awardNumber(award.kind, award.value),
+            awardUnit(award.kind, award.value),
+            if (narrow) 34.sp else 42.sp,
         )
-        Text(stringResource(award.kind.title), style = boardText(15.sp, FontWeight.W900), color = colors.ink)
-        Text(myAwardDetail(award, nowMs), style = boardText(13.sp, FontWeight.W700), color = colors.inkSecondary)
+        Text(stringResource(award.kind.title), style = boardText(17.sp, FontWeight.W900), color = colors.ink)
+        Text(myAwardDetail(award, nowMs), style = boardText(13.sp, FontWeight.W600), color = colors.ink)
     }
 }
 
@@ -278,8 +287,8 @@ private fun MyAwardText(
 private fun BestPlace(best: AwardPlaceUi) {
     val colors = LocalGebitesColors.current
     val names = winnerNames(best.winners)
-    Column(Modifier.myAwardCard(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+    Column(Modifier.myAwardCard(best.me), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(13.dp), verticalAlignment = Alignment.CenterVertically) {
             Medal(best.kind, best.winners)
             Column(Modifier.weight(1f)) {
                 Text(
@@ -288,7 +297,7 @@ private fun BestPlace(best: AwardPlaceUi) {
                         formatOrdinal(best.rank),
                         stringResource(best.kind.title),
                     ),
-                    style = boardText(16.sp, FontWeight.W900),
+                    style = boardText(17.sp, FontWeight.W900),
                     color = colors.ink,
                 )
                 Text(
@@ -298,8 +307,8 @@ private fun BestPlace(best: AwardPlaceUi) {
                         awardUnit(best.kind, best.gap),
                         names,
                     ),
-                    style = boardText(13.sp, FontWeight.W700),
-                    color = colors.inkSecondary,
+                    style = boardText(13.sp, FontWeight.W600),
+                    color = colors.ink,
                 )
             }
         }
@@ -323,14 +332,26 @@ private fun AwardBar(
     owner: OwnerUi,
 ) {
     val colors = LocalGebitesColors.current
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text(name, Modifier.weight(1f), style = boardText(15.sp, FontWeight.W800), color = colors.ink)
-            Text(value, style = boardText(15.sp, FontWeight.W800), color = colors.ink)
-        }
-        Box(Modifier.fillMaxWidth().height(14.dp).background(colors.ground, CircleShape)) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        BarLabel(name, value)
+        Box(Modifier.fillMaxWidth().height(7.dp).background(colors.surface.copy(alpha = 0.6f), CircleShape)) {
             Box(Modifier.fillMaxWidth(share).fillMaxHeight().background(Color(owner.color.base), CircleShape))
         }
+    }
+}
+
+/** A name (in bold when it [isMine]) and, at the end, its value, over a bar. */
+@Composable
+internal fun BarLabel(
+    name: String,
+    value: String,
+    isMine: Boolean = false,
+) {
+    val ink = LocalGebitesColors.current.ink
+    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        val weight = if (isMine) FontWeight.W800 else FontWeight.W600
+        Text(name, Modifier.weight(1f), style = boardText(17.sp, weight), color = ink)
+        Text(value, style = boardText(17.sp, FontWeight.W700), color = ink, maxLines = 1)
     }
 }
 
@@ -339,24 +360,24 @@ private fun AwardBar(
 private fun AwardRow(award: AwardUi) {
     val colors = LocalGebitesColors.current
     Row(
-        Modifier.fillMaxWidth().semantics(mergeDescendants = true) {},
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        Modifier.fillMaxWidth().heightIn(min = 66.dp).semantics(mergeDescendants = true) {},
+        horizontalArrangement = Arrangement.spacedBy(13.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Medal(award.kind, award.winners)
         val value = awardAmount(award.kind, award.value)
         // With large fonts the value goes under the names, which then keep the width
         val stacked = LocalDensity.current.fontScale > STACK_TILES_FONT_SCALE
-        Column(Modifier.weight(1f)) {
+        Column(Modifier.weight(1f).padding(vertical = 6.dp)) {
             Text(
                 stringResource(award.kind.title),
-                style = boardText(12.sp, FontWeight.W800),
+                style = boardText(13.sp, FontWeight.W600),
                 color = colors.inkSecondary,
             )
-            Text(winnerNames(award.winners), style = boardText(15.sp, FontWeight.W900), color = colors.ink)
-            if (stacked) Text(value, style = boardText(15.sp, FontWeight.W800), color = colors.ink)
+            Text(winnerNames(award.winners), style = boardText(17.sp, FontWeight.W900), color = colors.ink)
+            if (stacked) Text(value, style = boardText(19.sp, FontWeight.W600), color = colors.ink)
         }
-        if (!stacked) Text(value, style = boardText(15.sp, FontWeight.W900), color = colors.ink)
+        if (!stacked) Text(value, style = boardText(19.sp, FontWeight.W600), color = colors.ink)
     }
 }
 
@@ -381,7 +402,7 @@ private fun Medal(
     winners: List<List<OwnerUi>>,
 ) {
     Box(
-        Modifier.size(40.dp).background(medalFill(medalOwners(winners)), CircleShape),
+        Modifier.size(44.dp).background(medalFill(medalOwners(winners)), CircleShape),
         contentAlignment = Alignment.Center,
     ) {
         Icon(
@@ -393,9 +414,15 @@ private fun Medal(
     }
 }
 
-/** The medal of an [award] of mine: larger, with a ring in my colour and ribbons in its winners' colours. */
+/**
+ * The medal of an [award] won: larger, with a ring in the winner's colour and ribbons in its winners' colours, its
+ * disc [white] on a page in the winner's colour.
+ */
 @Composable
-internal fun WonMedal(award: AwardUi) {
+internal fun WonMedal(
+    award: AwardUi,
+    white: Boolean = false,
+) {
     val colors = LocalGebitesColors.current
     val owners = medalOwners(award.winners)
     val left = Color(owners.first().color.base)
@@ -409,9 +436,8 @@ internal fun WonMedal(award: AwardUi) {
         Box(
             Modifier
                 .size(64.dp)
-                .flatShadow(3.dp, colors.ink.copy(alpha = 0.25f), CircleShape)
-                .background(medalFill(owners), CircleShape)
-                .border(4.dp, left, CircleShape),
+                .background(if (white) SolidColor(colors.surface) else medalFill(owners), CircleShape)
+                .border(3.dp, left, CircleShape),
             contentAlignment = Alignment.Center,
         ) {
             Icon(painterResource(award.kind.icon), contentDescription = null, Modifier.size(32.dp), tint = colors.ink)
@@ -447,7 +473,7 @@ internal fun awardNumber(
     }
 
 @Composable
-private fun awardUnit(
+internal fun awardUnit(
     kind: AwardKind,
     value: Double,
 ): String =

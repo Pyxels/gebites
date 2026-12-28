@@ -12,14 +12,17 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -49,6 +52,11 @@ private val GraphHeight = 180.dp
 private val LineWidth = 2.dp
 private val MyLineWidth = 3.dp
 
+/** Under each line a pale glow in its colour, as land has on the map. */
+private val GlowWidth = 8.dp
+private val MyGlowWidth = 11.dp
+private const val GLOW_ALPHA = 0.14f
+
 /** With more lines than this the others draw lighter, so mine stands out. */
 private const val CROWDED_LINES = 6
 private const val CROWDED_ALPHA = 0.45f
@@ -62,16 +70,13 @@ private val LabelGap = 6.dp
 /** Whole gridline points are written out below this, compact from it. */
 private const val COMPACT_FROM = 10_000L
 
-/** How strongly the hairline from a moved name to its line shows. */
-private const val LEADER_ALPHA = 0.5f
-
 /** Day labels at least this far apart, every 1st, 2nd, 7th or 14th day. */
 private val DayLabelSpacing = 28.dp
 private val DaySteps = listOf(1, 2, 7, 14)
 private const val MS_PER_DAY = 24 * 60 * MS_PER_MINUTE
 
 /**
- * The season's points (or land, in steps) over time: one line per player in their colour (mine thicker), named at its
+ * The season's points (or land, in steps) over time: one line per player in their colour with a pale glow (mine thicker), named at its
  * end ("You" for me, nudged apart when they collide), over a few light gridlines and the days of the month. Touching
  * it shows a crosshair at that time with each player's points (or land) then, most first; letting go hides it. A drag
  * up or down scrolls the screen instead.
@@ -85,7 +90,7 @@ fun StandingsGraph(
     val measurer = rememberTextMeasurer()
     val styles =
         GraphStyles(
-            axis = boardText(11.sp, FontWeight.W700).copy(color = colors.inkSecondary),
+            axis = boardText(12.sp, FontWeight.W700).copy(color = colors.inkSecondary),
             name = boardText(12.sp, FontWeight.W800).copy(color = colors.ink),
             points = boardText(12.sp, FontWeight.W900).copy(color = colors.ink),
         )
@@ -223,7 +228,7 @@ private fun DrawScope.drawGraph(
     // Gridlines with their points
     graph.yTicks.forEachIndexed { i, tick ->
         val y = bounds.y(graph, tick)
-        drawLine(colors.line, Offset(bounds.left, y), Offset(bounds.right, y), 1.dp.toPx())
+        drawLine(colors.divider, Offset(bounds.left, y), Offset(bounds.right, y), 1.dp.toPx())
         val label = tickLabels[i]
         drawText(label, topLeft = Offset(bounds.left - gap - label.size.width, y - label.size.height / 2f))
     }
@@ -261,6 +266,12 @@ private fun DrawScope.drawGraph(
                 }
             }
         }
+        val glow = (if (line.owner.isMe) MyGlowWidth else GlowWidth).toPx()
+        drawPath(
+            path,
+            lineColor(line, colors, crowded = false).copy(alpha = GLOW_ALPHA),
+            style = Stroke(glow, cap = StrokeCap.Round, join = StrokeJoin.Round),
+        )
         val width = (if (line.owner.isMe) MyLineWidth else LineWidth).toPx()
         drawPath(
             path,
@@ -268,20 +279,10 @@ private fun DrawScope.drawGraph(
             style = Stroke(width, cap = StrokeCap.Round, join = StrokeJoin.Round),
         )
     }
-    // Names at the line ends, nudged apart; a short hairline in the axis ink (not the line's colour, which would read
-    // as the score jumping) ties a moved one to its line
+    // Names at the line ends, nudged apart: they stand in the order of the lines
     val ends = graph.lines.map { bounds.y(graph, it.values.last()) }
     val placed = spreadLabels(ends, labelHeight.toFloat(), bounds.top, bounds.bottom)
-    graph.lines.forEachIndexed { j, line ->
-        val label = endLabels[j]
-        if (abs(placed[j] - ends[j]) > 1.dp.toPx()) {
-            drawLine(
-                colors.inkSecondary.copy(alpha = LEADER_ALPHA),
-                Offset(bounds.right + 2.dp.toPx(), ends[j]),
-                Offset(bounds.right + gap - 2.dp.toPx(), placed[j]),
-                1.dp.toPx(),
-            )
-        }
+    endLabels.forEachIndexed { j, label ->
         drawText(label, topLeft = Offset(bounds.right + gap, placed[j] - label.size.height / 2f))
     }
 }
@@ -333,10 +334,7 @@ private fun DrawScope.drawCrosshair(
     val height = title.size.height + rows.size * rowHeight + 2 * pad
     val away = 10.dp.toPx()
     val left = if (x + away + width <= size.width) x + away else (x - away - width).coerceAtLeast(0f)
-    val shape = CornerRadius(10.dp.toPx())
-    drawRoundRect(colors.ink.copy(alpha = 0.10f), Offset(left, 3.dp.toPx()), Size(width, height), shape)
-    drawRoundRect(colors.surface, Offset(left, 0f), Size(width, height), shape)
-    drawRoundRect(colors.line, Offset(left, 0f), Size(width, height), shape, style = Stroke(1.dp.toPx()))
+    drawTooltipCard(Offset(left, 0f), Size(width, height), colors)
     drawText(title, topLeft = Offset(left + pad, pad))
     rows.forEachIndexed { i, (owner, _) ->
         val top = pad + title.size.height + i * rowHeight
@@ -346,5 +344,23 @@ private fun DrawScope.drawCrosshair(
         drawText(name, topLeft = Offset(left + pad + dot + inner, top + (rowHeight - name.size.height) / 2))
         val pts = pointLabels[i]
         drawText(pts, topLeft = Offset(left + width - pad - pts.size.width, top + (rowHeight - pts.size.height) / 2))
+    }
+}
+
+/** The tooltip's white card with the soft shadow, drawn: it lies in the graph's canvas. */
+private fun DrawScope.drawTooltipCard(
+    topLeft: Offset,
+    size: Size,
+    colors: GebitesColors,
+) {
+    val radius = 14.dp.toPx()
+    val paint =
+        Paint().apply {
+            color = colors.surface
+            asFrameworkPaint().setShadowLayer(16.dp.toPx(), 0f, 4.dp.toPx(), colors.ink.copy(alpha = 0.18f).toArgb())
+        }
+    drawIntoCanvas {
+        val card = Rect(topLeft, size)
+        it.drawRoundRect(card.left, card.top, card.right, card.bottom, radius, radius, paint)
     }
 }

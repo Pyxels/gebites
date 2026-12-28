@@ -1,36 +1,35 @@
 package de.gebites.app.ui
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import de.gebites.app.R
 import de.gebites.app.run.ClaimState
 import de.gebites.app.sync.SyncData
 import de.gebites.app.sync.VisitMark
 import de.gebites.app.ui.theme.LocalGebitesColors
 import de.gebites.app.ui.theme.boardCard
+import de.gebites.app.ui.theme.boardText
 import de.gebites.core.notify.JoinNotices
 import de.gebites.core.notify.SharedNotices
 import de.gebites.core.notify.TakenNotices
+import de.gebites.core.territory.OwnerSet
 import java.util.Locale
 
 /**
@@ -43,6 +42,8 @@ sealed interface MapNews {
     data class Taken(
         val message: UiMessage.LandTaken,
         val seqs: List<Long>,
+        /** The badges of the one who took it (or the group run together); empty for several. */
+        val takers: List<OwnerUi> = emptyList(),
     ) : MapNews
 
     /**
@@ -68,6 +69,8 @@ sealed interface MapNews {
         val others: Int,
         val m2: Double,
         val seqs: List<Long>,
+        /** The badges of [names]. */
+        val owners: List<OwnerUi> = emptyList(),
     )
 
     /**
@@ -142,8 +145,14 @@ private fun takenNews(
     owners: Owners,
 ): MapNews.Taken? {
     val effects = claims.effects.values
-    val message = landTakenMessage(TakenNotices.collect(effects, meId, after), owners) ?: return null
-    return MapNews.Taken(message, TakenNotices.claimSeqs(effects, meId, after))
+    val totals = TakenNotices.collect(effects, meId, after)
+    val message = landTakenMessage(totals, owners) ?: return null
+    val takers =
+        totals.keys
+            .singleOrNull()
+            ?.let { OwnerSet.parse(it).ids }
+            .orEmpty()
+    return MapNews.Taken(message, TakenNotices.claimSeqs(effects, meId, after), takers.map(owners::resolve))
 }
 
 /** These marks with [news] put away at [nowMs]: what came after it still shows, and a mark never goes back. */
@@ -187,14 +196,7 @@ fun MapNewsCard(
     val dismiss = { actions.onDismiss(news) }
     when (news) {
         is MapNews.Visit -> {
-            NewsCard(
-                title = stringResource(R.string.visit_title, formatRunTime(news.sinceMs)),
-                onDismiss = dismiss,
-                modifier = modifier,
-                text = visitLines(news).joinToString("\n"),
-                action = stringResource(R.string.land_taken_show).takeIf { news.taken != null || news.claimed != null },
-                onAction = { actions.onShow(news) },
-            )
+            VisitCard(news, dismiss, onShow = { actions.onShow(news) }, modifier)
         }
 
         is MapNews.Taken -> {
@@ -232,9 +234,18 @@ fun MapNewsCard(
     }
 }
 
-/** The lines of [news]: my rank and points, the land taken from me, the land others claimed. */
+/**
+ * What changed since the last look: my rank large with the points gained, then who took land from me and who claimed
+ * land elsewhere, each with their badges and how much.
+ */
 @Composable
-private fun visitLines(news: MapNews.Visit): List<String> {
+private fun VisitCard(
+    news: MapNews.Visit,
+    onDismiss: () -> Unit,
+    onShow: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = LocalGebitesColors.current
     val rank =
         news.rank?.let {
             stringResource(if (it.better) R.string.visit_rank_up else R.string.visit_rank_down, formatOrdinal(it.to))
@@ -243,25 +254,103 @@ private fun visitLines(news: MapNews.Visit): List<String> {
         news.pointsTenths.takeIf { it > 0 }?.let {
             pluralStringResource(R.plurals.visit_points, pointsQuantity(it), formatPoints(it))
         }
-    val claimed =
-        news.claimed?.let { c ->
-            val pair = stringResource(R.string.names_pair)
-            val names =
-                joinNames(c.names) { a, b -> String.format(Locale.ROOT, pair, a, b) }
-                    .ifEmpty { stringResource(R.string.land_taken_someone) }
-            if (c.others == 0) {
-                stringResource(R.string.visit_claimed, names, formatHa(c.m2))
-            } else {
-                pluralStringResource(R.plurals.visit_claimed_more, c.others, names, c.others, formatHa(c.m2))
-            }
+    val shows = news.taken != null || news.claimed != null
+    Column(modifier.fillMaxWidth().boardCard(colors).padding(start = 18.dp, end = 8.dp, top = 4.dp, bottom = 14.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                stringResource(R.string.visit_title, formatRunTime(news.sinceMs)),
+                Modifier.weight(1f),
+                style = MaterialTheme.typography.bodyMedium,
+                color = colors.inkSecondary,
+            )
+            IconTap(R.drawable.ic_close, stringResource(R.string.close), onDismiss, size = 20.dp)
         }
-    return listOfNotNull(
-        listOfNotNull(rank, points).joinToString(" · ").ifEmpty { null },
-        news.taken?.let { messageText(it.message) },
-        claimed,
-    )
+        Row(Modifier.padding(end = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                if (rank != null || points != null) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        itemVerticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        rank?.let { Text(it, style = boardText(25.sp, FontWeight.W900), color = colors.ink) }
+                        points?.let { Text(it, style = boardText(17.sp, FontWeight.W800), color = colors.bonus) }
+                    }
+                } else {
+                    VisitFacts(news)
+                }
+            }
+            if (shows) SmallButton(stringResource(R.string.land_taken_show), onShow)
+        }
+        if (shows && (rank != null || points != null)) VisitFacts(news, Modifier.padding(top = 6.dp, end = 10.dp))
+    }
 }
 
+@Composable
+private fun VisitFacts(
+    news: MapNews.Visit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = LocalGebitesColors.current
+    val pair = stringResource(R.string.names_pair)
+    val someone = stringResource(R.string.land_taken_someone)
+    val named = { names: List<String> ->
+        joinNames(names) { a, b -> String.format(Locale.ROOT, pair, a, b) }.ifEmpty { someone }
+    }
+    Column(modifier) {
+        news.taken?.let { taken ->
+            val m = taken.message
+            val text =
+                if (m.takers == 1) {
+                    stringResource(R.string.visit_took, named(m.names))
+                } else {
+                    pluralStringResource(R.plurals.visit_took_many, m.takers, m.takers)
+                }
+            VisitFact(taken.takers, text, m.m2, colors.danger)
+        }
+        news.claimed?.let { c ->
+            val text =
+                if (c.others == 0) {
+                    stringResource(R.string.visit_claimed, named(c.names))
+                } else {
+                    pluralStringResource(R.plurals.visit_claimed_more, c.others, named(c.names), c.others)
+                }
+            VisitFact(c.owners, text, c.m2, colors.ink)
+        }
+    }
+}
+
+@Composable
+private fun VisitFact(
+    owners: List<OwnerUi>,
+    text: String,
+    m2: Double,
+    color: Color,
+) {
+    Row(
+        Modifier.heightIn(min = 36.dp),
+        horizontalArrangement = Arrangement.spacedBy(9.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (owners.isNotEmpty()) OverlappingBadges(owners)
+        Text(
+            text,
+            Modifier.weight(1f),
+            style = MaterialTheme.typography.bodyLarge,
+            color = LocalGebitesColors.current.ink,
+        )
+        Text(
+            stringResource(R.string.ha_value, formatHa(m2)),
+            style = boardText(16.sp, FontWeight.W900),
+            color = color,
+            maxLines = 1,
+        )
+    }
+}
+
+/**
+ * A card with one thing to tell and an X: [title] over [text], and [action] as a small button, in one row with
+ * the X when there is no [text].
+ */
 @Composable
 internal fun NewsCard(
     title: String,
@@ -277,7 +366,7 @@ internal fun NewsCard(
         modifier
             .fillMaxWidth()
             .boardCard(colors)
-            .padding(start = 20.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+            .padding(start = 18.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
     ) {
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
             owner?.let { OwnerBadge(it) }
@@ -285,24 +374,17 @@ internal fun NewsCard(
                 Text(title, style = MaterialTheme.typography.titleMedium, color = colors.ink)
                 text?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = colors.inkSecondary) }
             }
-            Icon(
-                painterResource(R.drawable.ic_close),
-                contentDescription = stringResource(R.string.close),
-                modifier =
-                    Modifier
-                        .align(Alignment.Top)
-                        .clip(CircleShape)
-                        .clickable(role = Role.Button, onClick = onDismiss)
-                        // 48 dp to tap
-                        .padding(14.dp)
-                        .size(20.dp),
-                tint = colors.inkSecondary,
+            if (text == null) action?.let { SmallButton(it, onAction) }
+            IconTap(
+                R.drawable.ic_close,
+                stringResource(R.string.close),
+                onDismiss,
+                Modifier.align(if (text == null) Alignment.CenterVertically else Alignment.Top),
+                size = 20.dp,
             )
         }
-        action?.let {
-            TextButton(onClick = onAction, Modifier.align(Alignment.End).padding(end = 8.dp)) {
-                Text(it, style = MaterialTheme.typography.labelLarge)
-            }
+        if (text != null) {
+            action?.let { SmallButton(it, onAction, Modifier.align(Alignment.End).padding(end = 10.dp, bottom = 8.dp)) }
         }
     }
 }

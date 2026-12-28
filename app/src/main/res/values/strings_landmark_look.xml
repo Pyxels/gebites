@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- A proposal's row on the Landmarks screen: who proposed it and the time left ("Bob, 5 d left") -->
+    <string name="landmark_by_left">%1$s, %2$s</string>
+    <!-- The card of a proposal on the map ("Proposed by Bob, 5 d left") -->
+    <string name="landmark_proposed_by_left">Proposed by %1$s, %2$s</string>
+    <!-- How the votes on a proposal stand, a row each: "Approvals", "with yours", "1 of 2" -->
+    <string name="landmark_votes_yes">Approvals</string>
+    <string name="landmark_votes_no">Rejections</string>
+    <string name="landmark_votes_mine">with yours</string>
+    <string name="landmark_votes_count">%1$d of %2$d</string>
+    <!-- The card of a landmark on the map ("You and Bob, since Dec 27") -->
+    <string name="landmark_held_since">%1$s, since %2$s</string>
+    <string name="landmark_photo_replace">Replace photo</string>
+    <string name="landmark_photo_remove_row">Remove photo</string>
+</resources>

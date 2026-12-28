@@ -23,7 +23,7 @@ data class SeasonMark(
  * The map in history: the time [atMs] shown on the slider from [startMs] (the first claim's season start) to [nowMs],
  * with the season [marks] and every claim as a change ([changes], in order); Play running ([playing]); the land and
  * badges at that time ([render], null until the first one is made), the landmarks approved by then with their holders
- * then ([landmarks], from the same frame, null with [render]) and the standings strip then ([strip], in the season of [atMs]); the claim
+ * then ([landmarks], from the same frame, null with [render]) and the standings then ([rows], in the season of [atMs]); the claim
  * last reached ([outline]), outlined on the map for a moment; every run that claimed land, newest first, for
  * Recent runs ([runs]); and the card of a landmark tapped ([landmark]).
  */
@@ -35,7 +35,7 @@ data class HistoryUi(
     val marks: List<SeasonMark>,
     val playing: Boolean,
     val render: TerritoryRender?,
-    val strip: List<StandingUi>,
+    val rows: List<StandingUi>,
     val changes: List<ClaimMark> = emptyList(),
     val outline: HistoryOutline? = null,
     val landmarks: LandmarkRender? = null,
@@ -104,27 +104,13 @@ fun nearestClaimTime(
 }
 
 /**
- * The standings strip as of [atMs] in its season: the players of [playerIds] with land or points then, and always
+ * The standings as of [atMs] in its season: the players of [playerIds] with land or points then, and always
  * [meId]; players who had neither (not joined yet, say) are left out.
  */
-fun historyStrip(
+fun historyRows(
     timeline: List<TimelineEntry>,
     atMs: Long,
     meId: String?,
     resolve: (String) -> OwnerUi,
     playerIds: Set<String> = emptySet(),
-): List<StandingUi> {
-    val rows = historyStandings(timeline, atMs, meId, playerIds)
-    val standings =
-        rows.map {
-            StandingUi(
-                it.rank,
-                resolve(it.playerId),
-                it.shownTenths,
-                it.areaM2,
-                it.bonusM2,
-                it.breakdown.shown(it.shownTenths),
-            )
-        }
-    return stripOf(standings, meId)
-}
+): List<StandingUi> = historyStandings(timeline, atMs, meId, playerIds).map { standingUi(it, resolve) }

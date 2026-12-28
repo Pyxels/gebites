@@ -2,6 +2,7 @@ package de.gebites.app.ui.map
 
 import de.gebites.app.ui.OwnerGroupUi
 import de.gebites.app.ui.OwnerUi
+import de.gebites.app.ui.argbToHex
 import de.gebites.core.geo.GeoCodec
 import de.gebites.core.territory.BadgePoint
 import de.gebites.core.territory.FreshLand
@@ -13,6 +14,7 @@ import org.maplibre.geojson.MultiPolygon
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -62,8 +64,8 @@ class StampsTest {
         val down = assertNotNull(stampFrame(STAMP_DROP_MS))
         assertEquals(1.0, down.scale, 1e-9)
         assertEquals(0.88, down.fill, 1e-9)
-        assertEquals(6.0, down.casing, 1e-9)
-        assertTrue(assertNotNull(stampFrame(STAMP_DROP_MS + 80)).casing > 11)
+        assertEquals(10.0, down.casing, 1e-9)
+        assertTrue(assertNotNull(stampFrame(STAMP_DROP_MS + 80)).casing > 15)
         assertTrue(assertNotNull(stampFrame(STAMP_MS - 1)).fill < 0.01)
         assertNull(stampFrame(STAMP_MS))
     }
@@ -175,7 +177,16 @@ class StampsTest {
         assertEquals(2, stampFeatures(shapes, STAMP_STAGGER_MS + 10).features()!!.size)
         val start = fadeFeatures(shapes, 10).features()!!
         assertEquals(listOf("MultiPolygon", "Point"), start.map { it.geometry()!!.type() })
-        assertTrue(start[0].hasProperty("ao"), "aged land keeps its white")
+        assertEquals(from.pastel, start[0].getStringProperty("pastel"))
+        assertNotEquals(
+            argbToHex(
+                bob.members
+                    .first()
+                    .color.pastel,
+            ),
+            from.pastel,
+            "aged land keeps its lighter fill",
+        )
         assertEquals(badgeImage(bob), start[1].getStringProperty("icon"))
         assertEquals(1, fadeFeatures(shapes, CHANGE_MS / 2).features()!!.size)
         assertTrue(fadeFeatures(shapes, CHANGE_MS).features()!!.isEmpty())

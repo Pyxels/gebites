@@ -18,7 +18,6 @@ import de.gebites.app.R
 import de.gebites.app.imports.ImportSource
 import de.gebites.app.imports.ServerFetch
 import de.gebites.app.ui.theme.LocalGebitesColors
-import de.gebites.app.ui.theme.boardCard
 import de.gebites.core.api.GarminCheckStatus
 import de.gebites.core.api.PolarStatus
 import de.gebites.core.imports.FetchOutcomes
@@ -157,9 +156,12 @@ internal fun ProblemText(
     )
 }
 
-/** The card of the Import screen for one source ("From Polar", "Garmin Connect"): the status and what the server's checks found in the last 8 days. */
+/**
+ * The part of the Import screen for one source ("From Polar", "Garmin Connect"): the status and what the server's
+ * checks found in the last 8 days.
+ */
 @Composable
-fun FetchCard(
+fun FetchSection(
     fetch: FetchUi,
     enabled: Boolean,
     actions: FetchActions,
@@ -167,49 +169,46 @@ fun FetchCard(
 ) {
     val state = fetch.state ?: return
     val usable = enabled && fetch.importing == null
-    Column(
-        modifier
-            .fillMaxWidth()
-            .boardCard(LocalGebitesColors.current, ImportCardShape)
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        CardTitle(
-            R.drawable.ic_import,
-            stringResource(
-                when (fetch.source) {
-                    ImportSource.Garmin -> R.string.garmin_title
-                    ImportSource.Polar -> R.string.run_origin_polar
-                },
-            ),
-        )
-        SecondaryText(
-            if (fetch.importing != null) stringResource(R.string.fetch_importing) else fetchStatusText(state),
-        )
-        if (!state.offered) {
-            SecondaryText(
-                stringResource(
-                    when (fetch.source) {
-                        ImportSource.Garmin -> R.string.garmin_not_offered_import
-                        ImportSource.Polar -> R.string.polar_not_offered_import
-                    },
-                ),
-            )
+    val title =
+        when (fetch.source) {
+            ImportSource.Garmin -> R.string.garmin_title
+            ImportSource.Polar -> R.string.run_origin_polar
         }
-        fetch.importProblem?.let { ProblemText(it, fetch.source) }
-        if (fetch.rows.isEmpty()) SecondaryText(stringResource(R.string.fetch_card_empty, sourceName(fetch.source)))
-        fetch.rows.forEach { row ->
-            FetchedRowView(
-                stringResource(kindLabel(row.kind)),
-                row.startMs,
-                row.endMs,
-                row.distanceM,
-                fetchOutcomeText(row),
-                usable,
-                onAnyway = { actions.onAnyway(row.id) }.takeIf { row.canImportAnyway },
-                onAgain = { actions.onAgain(row.id) }.takeIf { row.canImportAgain },
-                onOpen = row.openRunId?.let { id -> { actions.onOpenRun(id) } },
-            )
+    val notOffered =
+        when (fetch.source) {
+            ImportSource.Garmin -> R.string.garmin_not_offered_import
+            ImportSource.Polar -> R.string.polar_not_offered_import
+        }
+    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        SectionLabel(stringResource(title))
+        Block {
+            item {
+                SectionNote(
+                    if (fetch.importing != null) stringResource(R.string.fetch_importing) else fetchStatusText(state),
+                )
+            }
+            if (!state.offered) item { SectionNote(stringResource(notOffered)) }
+            fetch.importProblem?.let {
+                item { ProblemText(it, fetch.source, Modifier.padding(horizontal = 18.dp, vertical = 14.dp)) }
+            }
+            if (fetch.rows.isEmpty()) {
+                item { SectionNote(stringResource(R.string.fetch_card_empty, sourceName(fetch.source))) }
+            }
+            fetch.rows.forEach { row ->
+                item {
+                    FetchedRowView(
+                        stringResource(kindLabel(row.kind)),
+                        row.startMs,
+                        row.endMs,
+                        row.distanceM,
+                        fetchOutcomeText(row),
+                        usable,
+                        onAnyway = { actions.onAnyway(row.id) }.takeIf { row.canImportAnyway },
+                        onAgain = { actions.onAgain(row.id) }.takeIf { row.canImportAgain },
+                        onOpen = row.openRunId?.let { id -> { actions.onOpenRun(id) } },
+                    )
+                }
+            }
         }
     }
 }

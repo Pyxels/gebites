@@ -96,7 +96,7 @@ data class FetchConnectDialog(
 
 /**
  * What the server fetches for me from Polar (rules 34 to 37) or, with my key on the server, from Garmin (rules 26 to
- * 29): its section of the settings and its card on the Import screen. [state] is the server's, null until it answered
+ * 29): its section of the import settings and its card on the Import screen. [state] is the server's, null until it answered
  * ([loadFailed] when it did not).
  */
 @Immutable
@@ -120,8 +120,11 @@ data class FetchUi(
 ) {
     val connected: Boolean get() = state?.connected == true
 
+    /** The server did not answer yet, and the last try failed. */
+    val unanswered: Boolean get() = state == null && loadFailed
+
     /** The settings have a Polar section: offered or still connected, or it could not be asked for (Retry). */
-    val showsSettings: Boolean get() = if (state == null) loadFailed else state.offered || state.connected
+    val showsSettings: Boolean get() = if (state == null) unanswered else state.offered || state.connected
 
     /** The Import screen offers "Connect Polar": the host offers it and I am not connected. */
     val connectable: Boolean get() = state != null && state.offered && !state.connected

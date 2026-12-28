@@ -1,32 +1,33 @@
 package de.gebites.app.ui
 
 import androidx.annotation.DrawableRes
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import de.gebites.app.R
-import de.gebites.app.ui.theme.InfoChip
 import de.gebites.app.ui.theme.LocalGebitesColors
 import de.gebites.app.ui.theme.boardCard
 import de.gebites.app.ui.theme.boardText
@@ -42,7 +43,7 @@ enum class WhatsNewList { New, All }
 class WhatsNewActions(
     /** Show on the map's card. */
     val onOpen: () -> Unit = {},
-    /** "What's new" in the settings: every entry. */
+    /** "What's new" on the You screen: every entry. */
     val onOpenAll: () -> Unit = {},
     /** The card's X. */
     val onDismiss: () -> Unit = {},
@@ -74,7 +75,10 @@ internal fun whatsNewIcon(name: String): Int? =
         else -> null
     }
 
-/** The map's card after an update: the first of [entries] by name and how many more, with Show and an X. */
+/**
+ * The map's card after an update: the first of [entries] by name and how many more, with Show and an X. Its first line
+ * names the version, so it reads as news of the app and not of the game.
+ */
 @Composable
 fun WhatsNewCard(
     entries: List<WhatsNewEntry>,
@@ -82,96 +86,119 @@ fun WhatsNewCard(
     modifier: Modifier = Modifier,
 ) {
     val first = entries.firstOrNull() ?: return
-    NewsCard(
-        title = stringResource(R.string.whats_new),
-        onDismiss = actions.onDismiss,
-        modifier = modifier,
-        text =
-            if (entries.size == 1) {
-                first.title
-            } else {
-                pluralStringResource(R.plurals.whats_new_more, entries.size - 1, first.title, entries.size - 1)
-            },
-        action = stringResource(R.string.whats_new_show),
-        onAction = actions.onOpen,
-    )
+    val colors = LocalGebitesColors.current
+    Column(modifier.fillMaxWidth().boardCard(colors).padding(start = 18.dp, end = 8.dp, top = 4.dp, bottom = 14.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                stringResource(R.string.whats_new_in, versionsOf(entries).first().first),
+                Modifier.weight(1f),
+                style = MaterialTheme.typography.bodyMedium,
+                color = colors.inkSecondary,
+            )
+            IconTap(R.drawable.ic_close, stringResource(R.string.close), actions.onDismiss, size = 20.dp)
+        }
+        Row(Modifier.padding(end = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(first.title, style = boardText(18.sp, FontWeight.W900), color = colors.ink)
+                if (entries.size > 1) {
+                    Text(
+                        pluralStringResource(R.plurals.whats_new_more, entries.size - 1, entries.size - 1),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = colors.inkSecondary,
+                    )
+                }
+            }
+            SmallButton(stringResource(R.string.whats_new_show), actions.onOpen)
+        }
+    }
 }
 
+/** [entries] by version, the newest first, each version's entries in the order they have. */
+internal fun versionsOf(entries: List<WhatsNewEntry>): List<Pair<String, List<WhatsNewEntry>>> =
+    entries.groupBy { it.version }.toList().sortedByDescending { (_, of) -> of.maxOf { it.id } }
+
 /**
- * The What's new list: a card per entry with what changed and, where there is something to see, a button to it; under
- * a heading per version with [byVersion] (the settings' list of all).
+ * The What's new list: a row per entry with what changed and, where there is something to see, a link to it, under a
+ * heading per version.
  */
 @Composable
 fun WhatsNewScreen(
     entries: List<WhatsNewEntry>,
     actions: WhatsNewActions,
     modifier: Modifier = Modifier,
-    byVersion: Boolean = false,
 ) {
-    val colors = LocalGebitesColors.current
     HeaderedScreen(stringResource(R.string.whats_new), actions.onClose, modifier) { padding ->
-        LazyColumn(
-            Modifier.fillMaxSize(),
-            contentPadding = padding,
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            // Without versions one group without a heading
-            entries.groupBy { it.version.takeIf { byVersion } }.forEach { (version, group) ->
-                version?.let {
-                    item(key = it) {
-                        Text(
-                            stringResource(R.string.whats_new_version, it),
-                            Modifier.padding(start = 4.dp, top = 4.dp).semantics { heading() },
-                            style = boardText(14.sp, FontWeight.W800),
-                            color = colors.inkSecondary,
-                        )
-                    }
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = padding) {
+            versionsOf(entries).forEachIndexed { v, (version, group) ->
+                item(key = version) {
+                    SectionLabel(
+                        stringResource(R.string.you_version, version),
+                        Modifier.padding(top = if (v > 0) 18.dp else 0.dp),
+                    )
                 }
-                items(group, key = { it.id }) { EntryCard(it, actions.onTry) }
+                itemsIndexed(group, key = { _, entry -> entry.id }) { i, entry ->
+                    if (i > 0) BlockDivider()
+                    EntryRow(entry, actions.onTry)
+                }
             }
         }
     }
 }
 
 @Composable
-private fun EntryCard(
+private fun EntryRow(
     entry: WhatsNewEntry,
     onTry: (WhatsNewTarget) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalGebitesColors.current
-    Column(
+    Row(
         modifier
             .fillMaxWidth()
-            .boardCard(colors)
-            .padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = if (entry.open == null) 14.dp else 2.dp),
+            .padding(start = 4.dp, end = 4.dp, top = 16.dp, bottom = if (entry.open == null) 16.dp else 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            whatsNewIcon(entry.icon)?.let {
-                Icon(painterResource(it), contentDescription = null, Modifier.size(24.dp), tint = colors.ink)
-            }
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(entry.title, style = MaterialTheme.typography.titleMedium, color = colors.ink)
-                Text(entry.text, style = MaterialTheme.typography.bodyMedium, color = colors.ink)
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    if (entry.rule) InfoChip(stringResource(R.string.whats_new_rule))
+        whatsNewIcon(entry.icon)?.let { IconDisc(it) }
+        Column(Modifier.weight(1f)) {
+            Text(entry.title, style = boardText(18.sp, FontWeight.W800), color = colors.ink)
+            Text(
+                entry.text,
+                Modifier.padding(top = 2.dp, bottom = 6.dp),
+                style = MaterialTheme.typography.bodyLarge,
+                color = colors.ink,
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (entry.rule) {
                     Text(
-                        formatShortDay(dayMs(entry.date)),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colors.inkSecondary,
+                        stringResource(R.string.whats_new_rule),
+                        style = boardText(14.sp, FontWeight.W800),
+                        color = colors.primary,
                     )
                 }
-            }
-        }
-        entry.open?.let { target ->
-            TextButton(onClick = { onTry(target) }, Modifier.align(Alignment.End)) {
                 Text(
-                    stringResource(if (target.howItWorks != null) R.string.how_it_works else R.string.whats_new_try),
-                    style = MaterialTheme.typography.labelLarge,
+                    formatShortDay(dayMs(entry.date)),
+                    style = boardText(14.sp, FontWeight.W600),
+                    color = colors.inkSecondary,
                 )
+            }
+            entry.open?.let { target ->
+                val label = if (target.howItWorks != null) R.string.how_it_works else R.string.whats_new_try
+                Row(
+                    Modifier
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable(role = Role.Button, onClick = { onTry(target) })
+                        .heightIn(min = 48.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(stringResource(label), style = boardText(16.sp, FontWeight.W800), color = colors.primary)
+                    Icon(
+                        painterResource(R.drawable.ic_chevron_end),
+                        contentDescription = null,
+                        Modifier.size(17.dp),
+                        tint = colors.primary,
+                    )
+                }
             }
         }
     }

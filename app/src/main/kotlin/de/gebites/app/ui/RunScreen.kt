@@ -6,6 +6,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -13,11 +14,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -76,8 +75,17 @@ fun RunScreen(
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             StatCard(run, waiting = run.points.isEmpty() && !run.paused)
             when {
-                permissionProblem != null -> PermissionCard(permissionProblem, onOpenAppSettings)
-                run.gpsOff -> GpsOffCard(onTurnOnLocation)
+                permissionProblem != null -> {
+                    PermissionCard(permissionProblem, onOpenAppSettings)
+                }
+
+                run.gpsOff -> {
+                    AskCard(
+                        stringResource(R.string.gps_off),
+                        stringResource(R.string.turn_on_location),
+                        onTurnOnLocation,
+                    )
+                }
             }
             if (run.logFailing) NoticeCard(stringResource(R.string.run_log_failing))
             if (run.loopPreviewOff) NoticeCard(stringResource(R.string.loop_preview_off))
@@ -96,7 +104,6 @@ fun RunScreen(
                 RoundActionButton(
                     label = stringResource(R.string.resume),
                     color = colors.primary,
-                    shadow = colors.primary.copy(alpha = 0.35f),
                     onClick = onResume,
                 )
             } else if (run.canPause) {
@@ -104,7 +111,6 @@ fun RunScreen(
                 RoundActionButton(
                     label = stringResource(R.string.pause),
                     color = colors.surface,
-                    shadow = colors.ink.copy(alpha = 0.18f),
                     onClick = onPause,
                     labelColor = colors.ink,
                 )
@@ -112,25 +118,25 @@ fun RunScreen(
             RoundActionButton(
                 label = stringResource(R.string.stop),
                 color = colors.ink,
-                shadow = colors.ink.copy(alpha = 0.35f),
                 onClick = { confirmStop = true },
             )
         }
     }
     if (confirmStop) {
-        AlertDialog(
-            onDismissRequest = { confirmStop = false },
-            confirmButton = {
-                TextButton(onClick = {
-                    confirmStop = false
-                    onStop()
-                }) { Text(stringResource(R.string.stop)) }
+        AppDialog(
+            stringResource(R.string.stop_confirm_title),
+            onDismiss = { confirmStop = false },
+            buttons = {
+                DialogButton(stringResource(R.string.keep_running), onClick = { confirmStop = false })
+                DialogButton(
+                    stringResource(R.string.stop),
+                    onClick = {
+                        confirmStop = false
+                        onStop()
+                    },
+                    look = ButtonLook.MAIN,
+                )
             },
-            dismissButton = {
-                TextButton(onClick = { confirmStop = false }) { Text(stringResource(R.string.keep_running)) }
-            },
-            title = { Text(stringResource(R.string.stop_confirm_title)) },
-            containerColor = colors.surface,
         )
     }
 }
@@ -158,14 +164,10 @@ fun InterruptedRunDialog(
         onDismiss = {},
         buttons = {
             DialogButton(stringResource(R.string.interrupted_finish), onFinish)
-            DialogButton(stringResource(R.string.interrupted_continue), onContinue)
+            DialogButton(stringResource(R.string.interrupted_continue), onContinue, look = ButtonLook.MAIN)
         },
     ) {
-        Text(
-            stringResource(R.string.interrupted_ask_text),
-            style = MaterialTheme.typography.bodyMedium,
-            color = LocalGebitesColors.current.ink,
-        )
+        DialogText(stringResource(R.string.interrupted_ask_text))
     }
 }
 
@@ -208,11 +210,8 @@ private fun StatCard(
             .padding(horizontal = 20.dp, vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        Row(
-            Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.Bottom,
-        ) {
+        // The time goes under the distance where both do not fit
+        FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Stat(stringResource(R.string.km_value, formatKm(run.distanceM)), stringResource(R.string.stat_distance))
             Stat(formatDuration(movingMs), stringResource(R.string.stat_time))
         }
@@ -297,26 +296,9 @@ private fun Stat(
         modifier.clearAndSetSemantics { contentDescription = "$label $value" },
         style = MaterialTheme.typography.headlineLarge,
         color = colors.ink,
+        maxLines = 1,
+        softWrap = false,
     )
-}
-
-@Composable
-private fun GpsOffCard(
-    onTurnOnLocation: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val colors = LocalGebitesColors.current
-    Column(
-        modifier
-            .fillMaxWidth()
-            .boardCard(colors)
-            .padding(horizontal = 20.dp, vertical = 14.dp),
-    ) {
-        Text(stringResource(R.string.gps_off), style = MaterialTheme.typography.bodyLarge, color = colors.ink)
-        TextButton(onClick = onTurnOnLocation, Modifier.align(Alignment.End)) {
-            Text(stringResource(R.string.turn_on_location), style = MaterialTheme.typography.labelLarge)
-        }
-    }
 }
 
 @Composable

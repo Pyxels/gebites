@@ -4,6 +4,7 @@ import de.gebites.app.account.Identity
 import de.gebites.app.run.RecordingState
 import de.gebites.app.sync.SyncFailure
 import de.gebites.app.sync.SyncStatus
+import de.gebites.app.ui.AgingSoonUi
 import de.gebites.app.ui.DisputeConfirmUi
 import de.gebites.app.ui.HistoryUi
 import de.gebites.app.ui.InterruptedRunUi
@@ -66,16 +67,16 @@ class TrailTest {
 
         val standings = view(map.copy(leaderboardOpen = true))
         assertEquals(listOf(TrailEvent.ScreenChange("map", "standings")), trailEvents(start, standings))
-        // My runs opened in the settings closes back to them
-        val settings = view(map.copy(leaderboardOpen = true, settingsOpen = true))
-        assertEquals(listOf(TrailEvent.ScreenChange("standings", "settings")), trailEvents(standings, settings))
-        val myRuns = view(map.copy(leaderboardOpen = true, settingsOpen = true, myRunsOpen = true))
-        assertEquals(listOf(TrailEvent.ScreenChange("my-runs", "settings")), trailEvents(myRuns, settings))
+        // My runs opened over the You screen closes back to it
+        val you = view(map.copy(leaderboardOpen = true, youOpen = true))
+        assertEquals(listOf(TrailEvent.ScreenChange("standings", "you")), trailEvents(standings, you))
+        val myRuns = view(map.copy(leaderboardOpen = true, youOpen = true, myRunsOpen = true))
+        assertEquals(listOf(TrailEvent.ScreenChange("my-runs", "you")), trailEvents(myRuns, you))
         // A run's detail opens over My runs and closes back to it; Delete asks there too
         val detailUi =
             map.copy(
                 leaderboardOpen = true,
-                settingsOpen = true,
+                youOpen = true,
                 myRunsOpen = true,
                 runDetail = emptyRunDetail(),
             )
@@ -98,6 +99,8 @@ class TrailTest {
         val land = view(map.copy(landStory = landStory()))
         assertEquals(listOf(TrailEvent.Dialog("land", true)), trailEvents(start, land))
         assertEquals(listOf(TrailEvent.Dialog("land", false)), trailEvents(land, start))
+        assertEquals(setOf("run-menu"), view(map.copy(runMenuOpen = true)).dialogs)
+        assertEquals(setOf("aging"), view(map.copy(aging = AgingSoonUi(open = true))).dialogs)
         // Kept under a run detail opened from it, but not shown there
         assertEquals(setOf(), view(detailUi.copy(landStory = landStory())).dialogs)
         // History over the map, with a land story at the time shown

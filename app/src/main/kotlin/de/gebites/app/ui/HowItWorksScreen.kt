@@ -18,6 +18,8 @@ import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -62,18 +64,17 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import de.gebites.app.R
-import de.gebites.app.ui.map.BadgeIcons
+import de.gebites.app.ui.map.LandNames
 import de.gebites.app.ui.map.StripePatterns
 import de.gebites.app.ui.theme.Effect
 import de.gebites.app.ui.theme.EffectChip
 import de.gebites.app.ui.theme.LocalGebitesColors
 import de.gebites.app.ui.theme.PlayerColors
-import de.gebites.app.ui.theme.boardCard
 import de.gebites.app.ui.theme.boardText
 import de.gebites.core.PlayerPalette
 import de.gebites.core.story.AwardKind
 
-private val HelpCardShape = RoundedCornerShape(20.dp)
+private val SectionsShape = RoundedCornerShape(24.dp)
 private val SampleShape = RoundedCornerShape(14.dp)
 
 /** A section of "How it works" that another screen can open directly, folded open and scrolled to. */
@@ -103,47 +104,59 @@ fun HowItWorksScreen(
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
                 .padding(padding),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             InShort()
-            HelpSection(R.string.help_loops_title, HelpTopic.LOOPS, unfolded, open, toggle) {
-                HelpText(R.string.help_loops_text)
-                HelpText(R.string.help_take_text)
-            }
-            HelpSection(R.string.help_points_title, HelpTopic.POINTS, unfolded, open, toggle) {
-                HelpText(R.string.help_points_text)
-                AgingSteps()
-                HelpText(R.string.help_aging_text)
-                GroupBonus()
-                HelpText(R.string.help_steal_text)
-                HelpText(R.string.help_seasons_text)
-            }
-            HelpSection(R.string.help_awards_title, HelpTopic.AWARDS, unfolded, open, toggle) {
-                HelpText(R.string.help_awards_text)
-                Awards()
-                HelpText(R.string.help_awards_rules)
-            }
-            HelpSection(R.string.help_together_title, HelpTopic.TOGETHER, unfolded, open, toggle) {
-                HelpText(R.string.help_together_text)
-                HelpText(R.string.help_dispute_text)
-            }
-            HelpSection(R.string.help_map_title, HelpTopic.MAP, unfolded, open, toggle) {
-                Legend(myColorIndex)
-            }
-            HelpSection(R.string.help_history_title, HelpTopic.HISTORY, unfolded, open, toggle) {
-                HelpText(R.string.help_history_text)
-            }
-            HelpSection(R.string.help_landmarks_title, HelpTopic.LANDMARKS, unfolded, open, toggle) {
-                HelpText(R.string.help_landmarks_text)
-            }
-            HelpSection(R.string.help_delete_title, HelpTopic.DELETE, unfolded, open, toggle) {
-                HelpText(R.string.help_delete_text)
-            }
-            HelpSection(R.string.help_close_title, HelpTopic.CLOSE, unfolded, open, toggle) {
-                HelpText(R.string.help_close_text)
-            }
-            HelpSection(R.string.help_import_title, HelpTopic.IMPORT, unfolded, open, toggle) {
-                HelpText(R.string.help_import_text)
+            SectionLabel(stringResource(R.string.help_in_detail), Modifier.padding(top = 12.dp))
+            Column(Modifier.clip(SectionsShape).background(LocalGebitesColors.current.ground, SectionsShape)) {
+                HelpSection(R.string.help_loops_title, HelpTopic.LOOPS, unfolded, open, toggle) {
+                    HelpText(R.string.help_loops_text)
+                    HelpText(R.string.help_take_text)
+                }
+                BlockDivider()
+                HelpSection(R.string.help_points_title, HelpTopic.POINTS, unfolded, open, toggle) {
+                    HelpText(R.string.help_points_text)
+                    AgingSteps()
+                    HelpText(R.string.help_aging_text)
+                    GroupBonus()
+                    HelpText(R.string.help_steal_text)
+                    HelpText(R.string.help_seasons_text)
+                }
+                BlockDivider()
+                HelpSection(R.string.help_awards_title, HelpTopic.AWARDS, unfolded, open, toggle) {
+                    HelpText(R.string.help_awards_text)
+                    Awards()
+                    HelpText(R.string.help_awards_rules)
+                }
+                BlockDivider()
+                HelpSection(R.string.help_together_title, HelpTopic.TOGETHER, unfolded, open, toggle) {
+                    HelpText(R.string.help_together_text)
+                    HelpText(R.string.help_dispute_text)
+                }
+                BlockDivider()
+                HelpSection(R.string.help_map_title, HelpTopic.MAP, unfolded, open, toggle) {
+                    Legend(myColorIndex)
+                }
+                BlockDivider()
+                HelpSection(R.string.help_history_title, HelpTopic.HISTORY, unfolded, open, toggle) {
+                    HelpText(R.string.help_history_text)
+                }
+                BlockDivider()
+                HelpSection(R.string.help_landmarks_title, HelpTopic.LANDMARKS, unfolded, open, toggle) {
+                    HelpText(R.string.help_landmarks_text)
+                }
+                BlockDivider()
+                HelpSection(R.string.help_delete_title, HelpTopic.DELETE, unfolded, open, toggle) {
+                    HelpText(R.string.help_delete_text)
+                }
+                BlockDivider()
+                HelpSection(R.string.help_close_title, HelpTopic.CLOSE, unfolded, open, toggle) {
+                    HelpText(R.string.help_close_text)
+                }
+                BlockDivider()
+                HelpSection(R.string.help_import_title, HelpTopic.IMPORT, unfolded, open, toggle) {
+                    HelpText(R.string.help_import_text)
+                }
             }
         }
     }
@@ -152,30 +165,20 @@ fun HowItWorksScreen(
 /** The rules most players need, in four lines with an icon each. */
 @Composable
 private fun InShort() {
-    val colors = LocalGebitesColors.current
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .boardCard(colors, HelpCardShape)
-            .padding(horizontal = 18.dp, vertical = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        Text(
-            stringResource(R.string.help_in_short),
-            Modifier.semantics { heading() },
-            style = boardText(19.sp, FontWeight.W900),
-            color = colors.ink,
-        )
-        listOf(
-            R.drawable.ic_landmark_flag to R.string.help_short_loop,
-            R.drawable.ic_standings to R.string.help_short_points,
-            R.drawable.ic_expand to R.string.help_short_take,
-            R.drawable.ic_clock to R.string.help_short_season,
-        ).forEach { (icon, text) ->
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(painterResource(icon), contentDescription = null, Modifier.size(22.dp), tint = colors.ink)
-                Text(stringResource(text), style = MaterialTheme.typography.bodyLarge, color = colors.ink)
-            }
+    SectionLabel(stringResource(R.string.help_in_short))
+    listOf(
+        R.drawable.ic_landmark_flag to R.string.help_short_loop,
+        R.drawable.ic_standings to R.string.help_short_points,
+        R.drawable.ic_expand to R.string.help_short_take,
+        R.drawable.ic_clock to R.string.help_short_season,
+    ).forEach { (icon, text) ->
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconDisc(icon, size = 42.dp)
+            Text(
+                stringResource(text),
+                style = boardText(16.sp, FontWeight.W700),
+                color = LocalGebitesColors.current.ink,
+            )
         }
     }
 }
@@ -194,16 +197,18 @@ private fun AgingSteps() {
     ) {
         AGING_STEPS.forEachIndexed { i, percent ->
             Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(
+                BasicText(
                     stringResource(R.string.help_aging_step, percent),
                     Modifier
                         .fillMaxWidth()
-                        .background(if (i == 0) colors.ground else colors.agingTint, StepShape)
+                        .background(if (i == 0) colors.surface else colors.agingTint, StepShape)
                         .padding(vertical = 4.dp),
-                    style = boardText(13.sp, FontWeight.W900),
-                    color = if (i == 0) colors.ink else colors.aging,
-                    textAlign = TextAlign.Center,
+                    style =
+                        boardText(13.sp, FontWeight.W900)
+                            .copy(color = if (i == 0) colors.ink else colors.aging, textAlign = TextAlign.Center),
                     maxLines = 1,
+                    softWrap = false,
+                    autoSize = TextAutoSize.StepBased(minFontSize = 7.sp, maxFontSize = 13.sp, stepSize = 0.5.sp),
                 )
                 val under = if (i < AGING_STEPS.lastIndex) R.string.help_aging_days else R.string.help_aging_then
                 Text(
@@ -260,8 +265,8 @@ private fun GroupBonus() {
 private val GROUP_BONUS = listOf(5 to "2", 10 to "3", 15 to "4", 20 to "5+")
 
 /**
- * The section of [topic]: its heading, a tap on which folds it open or shut ([unfoldedTopics], [onToggle]), over a
- * white card. As [focusTopic] the screen scrolls to it once.
+ * The section of [topic]: its heading, a tap on which folds it open or shut ([unfoldedTopics], [onToggle]), in the
+ * block of all. As [focusTopic] the screen scrolls to it once.
  */
 @Composable
 private fun HelpSection(
@@ -282,36 +287,33 @@ private fun HelpSection(
     Column(
         modifier
             .fillMaxWidth()
-            .bringIntoViewRequester(requester)
-            .boardCard(colors, HelpCardShape)
-            .clip(HelpCardShape),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+            .bringIntoViewRequester(requester),
     ) {
         Row(
             Modifier
                 .fillMaxWidth()
-                .heightIn(min = 56.dp)
                 .clickable(role = Role.Button, onClick = { onToggle(topic) })
+                .heightIn(min = 58.dp)
                 .semantics { stateDescription = state }
-                .padding(horizontal = 18.dp, vertical = 12.dp),
+                .padding(horizontal = 18.dp, vertical = 9.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
                 stringResource(title),
                 Modifier.weight(1f).semantics { heading() },
-                style = boardText(19.sp, FontWeight.W900),
+                style = boardText(17.sp, FontWeight.W800),
                 color = colors.ink,
             )
             Icon(
                 painterResource(R.drawable.ic_chevron_down),
                 contentDescription = null,
                 modifier = Modifier.size(22.dp).rotate(if (unfolded) 180f else 0f),
-                tint = colors.ink,
+                tint = colors.primary,
             )
         }
         if (unfolded) {
             Column(
-                Modifier.padding(start = 18.dp, end = 18.dp, bottom = 16.dp),
+                Modifier.padding(start = 18.dp, end = 18.dp, bottom = 18.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) { content() }
         }
@@ -331,7 +333,7 @@ private fun HelpText(
     )
 }
 
-/** What the map draws, each next to a sample made the way the map makes it (its badges and stripe patterns). */
+/** What the map draws, each next to a sample made the way the map makes it (its names and stripe patterns). */
 @Composable
 private fun Legend(
     myColorIndex: Int,
@@ -343,13 +345,13 @@ private fun Legend(
     val samples =
         remember(myColorIndex, context, meName) {
             val me = OwnerUi("me", meName, myColorIndex, isMe = true)
-            // Another player in the next colour, shown by an initial as the map shows others
-            val other = OwnerUi("other", "A", (myColorIndex + 1).mod(PlayerPalette.size), isMe = false)
+            // Another player in the next colour
+            val other = OwnerUi("other", "Ann", (myColorIndex + 1).mod(PlayerPalette.size), isMe = false)
             val group = OwnerGroupUi("me,other", listOf(me, other))
             LegendImages(
-                myBadge = BadgeIcons.render(context, me).asImageBitmap(),
-                otherBadge = BadgeIcons.render(context, other).asImageBitmap(),
-                groupBadge = BadgeIcons.render(context, group).asImageBitmap(),
+                myName = LandNames.render(context, OwnerGroupUi(me.id, listOf(me))).asImageBitmap(),
+                otherName = LandNames.render(context, OwnerGroupUi(other.id, listOf(other))).asImageBitmap(),
+                groupName = LandNames.render(context, group).asImageBitmap(),
                 stripes = StripePatterns.render(context, group).asImageBitmap(),
             )
         }
@@ -357,31 +359,31 @@ private fun Legend(
     val others = colors.players[(myColorIndex + 1).mod(colors.players.size)]
     Column(modifier, verticalArrangement = Arrangement.spacedBy(14.dp)) {
         LegendRow(R.string.help_legend_land) { size ->
-            land(size, mine.pastel)
-            badge(samples.myBadge, size)
+            land(size, mine)
+            name(samples.myName, size)
         }
         LegendRow(R.string.help_legend_shared) { size ->
-            stripedLand(size, samples.stripes)
-            badge(samples.groupBadge, size)
+            stripedLand(size, samples.stripes, mine.base)
+            name(samples.groupName, size)
         }
         LegendRow(R.string.help_legend_lost) { size ->
-            land(size, others.pastel)
+            land(size, others)
             outline(size, mine.base, 3.dp, dashed = DashLost)
-            badge(samples.otherBadge, size)
+            name(samples.otherName, size)
         }
         LegendRow(R.string.help_legend_selected) { size ->
-            land(size, others.pastel)
+            land(size, others)
             outline(size, others.base, 4.dp)
-            badge(samples.otherBadge, size)
+            name(samples.otherName, size)
         }
         LegendRow(R.string.help_legend_pending) { size -> pendingLand(size, mine) }
     }
 }
 
 private class LegendImages(
-    val myBadge: ImageBitmap,
-    val otherBadge: ImageBitmap,
-    val groupBadge: ImageBitmap,
+    val myName: ImageBitmap,
+    val otherName: ImageBitmap,
+    val groupName: ImageBitmap,
     val stripes: ImageBitmap,
 )
 
@@ -405,7 +407,7 @@ private fun LegendRow(
                 Color.White,
                 Offset(0f, size.height * 0.92f),
                 Offset(size.width, size.height * 0.18f),
-                strokeWidth = 7.dp.toPx(),
+                strokeWidth = 4.dp.toPx(),
                 cap = StrokeCap.Round,
             )
             draw(size)
@@ -439,27 +441,33 @@ private fun DrawScope.landPath(size: Size): Path =
         close()
     }
 
-/** Opaque pastel land with the thick white rounded border of the map. Line widths as in the map's style. */
+/** Pastel land with the map's glow and edge in its owner's colour. Line widths as in the map's style. */
 private fun DrawScope.land(
     size: Size,
-    pastel: Color,
+    owner: PlayerColors,
 ) {
     val path = landPath(size)
-    drawPath(path, pastel, alpha = LAND_OPACITY)
-    whiteBorder(path)
+    drawPath(path, owner.pastel, alpha = LAND_OPACITY)
+    border(path, owner.base)
 }
 
 private fun DrawScope.stripedLand(
     size: Size,
     stripes: ImageBitmap,
+    edge: Color,
 ) {
     val path = landPath(size)
     drawPath(path, ShaderBrush(ImageShader(stripes, TileMode.Repeated, TileMode.Repeated)), alpha = LAND_OPACITY)
-    whiteBorder(path)
+    border(path, edge)
 }
 
-private fun DrawScope.whiteBorder(path: Path) {
-    drawPath(path, Color.White, style = Stroke(6.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+private fun DrawScope.border(
+    path: Path,
+    color: Color,
+) {
+    fun line(width: Dp) = Stroke(width.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+    drawPath(path, color, alpha = GLOW_OPACITY, style = line(10.dp))
+    drawPath(path, color, style = line(2.dp))
 }
 
 /** The land's outline in [color], [width] wide; with [dashed] in that pattern (in line widths). */
@@ -493,8 +501,8 @@ private fun DrawScope.pendingLand(
     outline(size, mine.base, 3.dp, dashed = DashPending)
 }
 
-/** A badge bitmap (made at the display's density, so drawn 1:1) in the middle of the land. */
-private fun DrawScope.badge(
+/** A name's bitmap (made at the display's density, so drawn 1:1) in the middle of the land. */
+private fun DrawScope.name(
     image: ImageBitmap,
     size: Size,
 ) {
@@ -502,4 +510,5 @@ private fun DrawScope.badge(
 }
 
 private const val LAND_OPACITY = 0.88f
+private const val GLOW_OPACITY = 0.2f
 private const val PENDING_OPACITY = 0.5f

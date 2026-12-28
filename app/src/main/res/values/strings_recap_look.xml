@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The season recap's title: the month, read out with what it is, over its year -->
+    <string name="recap_title_spoken">Season recap: %1$s</string>
+    <string name="recap_final_since">%1$s, final since %2$s</string>
+</resources>

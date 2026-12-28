@@ -28,7 +28,9 @@ fun Screen.trailName(): String =
         Screen.MyRuns -> "my-runs"
         is Screen.RunDetail -> "run-detail"
         is Screen.OtherRunDetail -> "other-run-detail"
-        Screen.Settings -> "settings"
+        Screen.You -> "you"
+        Screen.About -> "about"
+        Screen.ImportSettings -> "import-settings"
         Screen.Devices -> "devices"
         Screen.HowItWorks -> "how-it-works"
         Screen.WhatsNew -> "whats-new"
@@ -75,6 +77,8 @@ fun trailView(
             if (ui.joinSheet != null) add("ran-with")
             if (myRunsConfirm && (screen == Screen.MyRuns || screen is Screen.RunDetail)) add("delete-run")
             if (ui.landStory != null && (screen == Screen.Map || screen == Screen.History)) add("land")
+            if (ui.runMenuOpen && screen == Screen.Map) add("run-menu")
+            if (ui.aging.open && screen == Screen.Map) add("aging")
             if (backgroundNotice) add("background")
             if (ui.interruptedRun != null && screen == Screen.Run) add("run-interrupted")
         }

@@ -52,7 +52,6 @@ import de.gebites.core.api.PairingCodeDto
 import de.gebites.core.api.PlayerDto
 import de.gebites.core.api.UploadResult
 import de.gebites.core.score.Season
-import de.gebites.core.story.AgingStep
 import de.gebites.core.version.AppVersion
 import de.gebites.core.version.Verdict
 import kotlinx.coroutines.Dispatchers
@@ -118,6 +117,8 @@ class MainViewModel(
     notificationsOn: () -> Boolean = { true },
     /** What changed for the player; null shows nothing (tests). */
     private val whatsNew: WhatsNew? = null,
+    /** The "Aging reminders" switch and the land let age. */
+    agingReminders: AgingReminders = AgingReminders(),
 ) : ViewModel() {
     private val scope = viewModelScope
     private val claims = claimLog.state
@@ -235,12 +236,8 @@ class MainViewModel(
         }.distinctUntilChanged()
             .flowOn(Dispatchers.Default)
 
-    /** The aging step of my land the map tells of. */
-    private val aging: Flow<AgingStep?> =
-        combine(claims, identity, minuteTicks(clock)) { log, me, now ->
-            guarded("Aging soon", null) { agingSoon(log.timeline, me?.playerId, now) }
-        }.distinctUntilChanged()
-            .flowOn(Dispatchers.Default)
+    /** My land about to age: the line and the edges on the map, and the card behind them. */
+    val aging = AgingSoonController(claims, identity, minuteTicks(clock), agingReminders, clock)
 
     /** Proposing a landmark: picking its spot on the map, then its name and icon. */
     val propose =
@@ -311,6 +308,7 @@ class MainViewModel(
                 { closeLoop },
                 { proposal },
                 sync = { sync.requestSync() },
+                closeAging = { aging.close() },
             ),
             closeLoop.closing,
         )
@@ -325,6 +323,7 @@ class MainViewModel(
             clock,
             object : ImportHooks {
                 override fun closeLand() {
+                    aging.close()
                     land.close()
                     player.close()
                     landmark.close()
@@ -338,14 +337,14 @@ class MainViewModel(
             garminSync,
         )
 
-    /** The Garmin section of the settings; runs Check now imported upload with the next sync. */
+    /** The Garmin section of the import settings; runs Check now imported upload with the next sync. */
     val garmin =
         GarminController(scope, garminSync, garminPlace) { imported ->
             sync.requestSync()
             messages.show(UiMessage.GarminImported(imported.size, imported.last().distanceM))
         }
 
-    /** Polar on the server: its section of the settings and its card on the Import screen. */
+    /** Polar on the server: its section of the import settings and its card on the Import screen. */
     val polar = FetchController(ImportSource.Polar, scope, SyncPolar(sync), clock, FetchedHooks(ImportSource.Polar))
 
     /** Garmin with my key on the server: the same; asked for only while the server holds it ([garminServerShown]). */
@@ -423,6 +422,7 @@ class MainViewModel(
                 { closeLoop },
                 { proposal },
                 whatsNewSeen = ::dismissWhatsNew,
+                closeAging = { aging.close() },
             ),
             joined = { identity.value != null },
         )
@@ -477,6 +477,9 @@ class MainViewModel(
         if (screen is Screen.RunDetail || screen is Screen.OtherRunDetail) {
             otherRun.tap(lon, lat)
         } else {
+            aging.close()
+            // Play rests while the player reads a card, which may stand where Pause is
+            if (screen == Screen.History) history.stop()
             this.landmark.tapMap(lon, lat, badge, landmark)
         }
     }
@@ -499,7 +502,7 @@ class MainViewModel(
             deviceLabel,
         )
 
-    /** My devices in the settings: Sign out on another one, and "Add a device". */
+    /** My devices, from the You screen: Sign out on another one, and "Add a device". */
     val devices = DevicesController(scope, SyncDevices(sync), clock)
 
     val update = UpdateCheck(syncData, appVersion, updateNotice.dismissed, updateNotice::dismiss)
@@ -573,7 +576,7 @@ class MainViewModel(
                 board.pendingRuns,
                 board.pendingLand,
                 board.players,
-                combine(join.ui, landmarks.needsVote, news, follow.follows, aging, ::PlayersPart),
+                combine(join.ui, landmarks.needsVote, news, follow.follows, aging.ui, ::PlayersPart),
                 ::SyncPart,
             ),
             combine(
@@ -598,11 +601,13 @@ class MainViewModel(
                 territory = screens.land.territory,
                 landmarks = screens.land.landmarks,
                 mapRuns = screens.land.runs,
+                runMenuOpen = screens.nav.runMenu,
                 leaderboardOpen = screens.nav.leaderboard,
                 landmarksOpen = screens.nav.landmarks,
-                settingsOpen = screens.nav.settings,
+                youOpen = screens.nav.you,
+                aboutOpen = screens.nav.about,
                 devicesOpen = screens.nav.devices,
-                settingsAt = screens.nav.settingsAt,
+                importSettings = screens.nav.importSettings,
                 howItWorksOpen = screens.nav.howItWorks,
                 howItWorksAt = screens.nav.howItWorksAt,
                 whatsNewOpen = screens.nav.whatsNew,
@@ -616,7 +621,7 @@ class MainViewModel(
                 players = syncPart.players,
                 news = syncPart.others.news,
                 follows = syncPart.others.follows,
-                agingSoon = syncPart.others.agingSoon,
+                aging = syncPart.others.aging,
                 disputeConfirm = syncPart.join.disputeConfirm,
                 joinRequests = syncPart.join.requests,
                 joinPrompt = syncPart.join.prompt,
@@ -636,6 +641,7 @@ class MainViewModel(
                 history = detail.history.shown,
                 historyAvailable = detail.history.available,
                 standingsSeason = screens.nav.standingsSeason,
+                standingsJump = screens.nav.standingsJump,
                 recap = detail.history.recap.open,
                 recapLoading =
                     screens.nav.recap
@@ -654,9 +660,13 @@ class MainViewModel(
             UiState(recorder.state.value, runStore.runs.value, identity = identity.value),
         )
 
-    /** A screen with Polar on it shows: the settings or Import. */
+    /** Something with Polar on it shows: the import settings, Import or the Run menu. */
     val polarShown: Flow<Boolean> =
-        ui.map { it.screen == Screen.Settings || it.screen == Screen.Import }.distinctUntilChanged()
+        ui
+            .map {
+                it.screen == Screen.ImportSettings || it.screen == Screen.Import ||
+                    (it.screen == Screen.Map && it.runMenuOpen)
+            }.distinctUntilChanged()
 
     /** The same for Garmin on the server, only while it holds my key. */
     val garminServerShown: Flow<Boolean> =
@@ -664,7 +674,7 @@ class MainViewModel(
 
     init {
         garmin.refresh()
-        // The Import screen lists what the server fetched; the settings only count it, so there nothing is seen
+        // The Import screen lists what the server fetched; the import settings only count it, so there nothing is seen
         for (fetch in listOf(polar, garminServer)) {
             scope.launch {
                 combine(imports.open, fetch.ui.map { it.state }.distinctUntilChanged()) { open, state ->
@@ -711,7 +721,7 @@ class MainViewModel(
         }
     }
 
-    /** Every What's new entry, for the settings. */
+    /** Every What's new entry, for the You screen. */
     val allWhatsNew: List<WhatsNewEntry> get() = whatsNew?.entries.orEmpty()
 
     /** The X on the What's new card, or its list closed. */
@@ -752,6 +762,9 @@ class MainViewModel(
     fun requestSync() {
         sync.requestSync(full = true)
     }
+
+    /** When a sync last went through since the app started. */
+    val lastSyncMs: StateFlow<Long?> get() = sync.lastOkMs
 
     /** "My runs" opened: a sync, which lists my runs on the server again (those this phone does not have show too). */
     fun refreshServerRuns() = sync.refreshServerRuns()
@@ -813,14 +826,15 @@ class MainViewModel(
         }
     }
 
-    /** The aging pill tapped: the map shows that land; the pill says the step already. */
-    fun showAgingSoon(step: AgingStep) {
+    /** The line about land that ages soon tapped: its card opens. */
+    fun openAging() {
         closeCards()
-        recap.showAging(step, tell = false)
+        aging.open()
     }
 
     /** An open card would keep the camera. */
     private fun closeCards() {
+        aging.close()
         player.close()
         landmark.close()
         land.close()
@@ -860,10 +874,16 @@ class MainViewModel(
         }
     }
 
-    /** Changes this player's colour; a notice says so when the server did not take it. */
-    fun changeColor(colorIndex: Int) {
+    /** Changes this player's colour; a notice says so when the server did not take it, and [onFailed] is told. */
+    fun changeColor(
+        colorIndex: Int,
+        onFailed: () -> Unit,
+    ) {
         scope.launch {
-            if (!sync.changeColor(colorIndex)) messages.show(UiMessage.ColorChangeFailed)
+            if (!sync.changeColor(colorIndex)) {
+                messages.show(UiMessage.ColorChangeFailed)
+                onFailed()
+            }
         }
     }
 
@@ -896,6 +916,7 @@ class MainViewModel(
                         onScreen = { graph.foreground },
                         notificationsOn = graph.notifier::allowed,
                         whatsNew = graph.whatsNew,
+                        agingReminders = graph.agingReminders,
                         loaded =
                             flow {
                                 emit(false)
@@ -924,9 +945,11 @@ internal fun navigationHooks(
     closeLoop: () -> CloseLoopController,
     proposal: () -> ProposalViewController,
     whatsNewSeen: () -> Unit = {},
+    closeAging: () -> Unit = {},
 ): NavigationHooks =
     object : NavigationHooks {
         override fun closeLand() {
+            closeAging()
             land().close()
             player().close()
             landmark().close()
@@ -936,7 +959,10 @@ internal fun navigationHooks(
 
         override fun backFromPicking() = propose().back()
 
-        override fun openPlayer(playerId: String) = player().open(playerId)
+        override fun openPlayer(playerId: String) {
+            closeAging()
+            player().open(playerId)
+        }
 
         override fun dismissSummary() = session().dismissSummary()
 
@@ -966,11 +992,13 @@ internal fun runSessionHooks(
     closeLoop: () -> CloseLoopController,
     proposal: () -> ProposalViewController,
     sync: () -> Unit,
+    closeAging: () -> Unit = {},
 ): RunSessionHooks =
     object : RunSessionHooks {
         override fun closeHistory() = nav().closeHistory()
 
         override fun closeLand() {
+            closeAging()
             land().close()
             player().close()
             landmark().close()
@@ -1110,7 +1138,7 @@ private class PlayersPart(
     val landmarkVotes: Int,
     val news: List<MapNews>,
     val follows: Set<String>?,
-    val agingSoon: AgingStep?,
+    val aging: AgingSoonUi,
 )
 
 private class SyncPart(

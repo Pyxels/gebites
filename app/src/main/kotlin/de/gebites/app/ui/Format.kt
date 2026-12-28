@@ -91,7 +91,7 @@ private const val COMPACT_FROM = 100_000L
 private const val THOUSAND = 1_000L
 private const val MILLION = 1_000_000L
 
-/** Points from tenths for the narrow strip: as [formatPoints] below 100,000, else floored to 0.1k ("123.4k") or 0.1M. */
+/** Points from tenths for the narrow header: as [formatPoints] below 100,000, else floored to 0.1k ("123.4k") or 0.1M. */
 fun formatPointsCompact(tenths: Long): String {
     val points = tenths / 10
     val (unit, suffix) =
@@ -145,6 +145,16 @@ fun formatRunTime(
     return (if (nearNow(at, nowMs, zone)) RunTimeFormat else RunTimeYearFormat).format(at)
 }
 
+/** A moment as short as it is clear: "21:47" today, else as [formatRunTime]. */
+fun formatClockOrDay(
+    ms: Long,
+    nowMs: Long = System.currentTimeMillis(),
+    zone: ZoneId = ZoneId.systemDefault(),
+): String {
+    fun day(at: Long) = Instant.ofEpochMilli(at).atZone(zone).toLocalDate()
+    return if (day(ms) == day(nowMs)) formatClock(ms, zone) else formatRunTime(ms, nowMs, zone)
+}
+
 /** How far from now a day goes without its year: a date of the last (or next) 11 months is clear without one. */
 private const val YEARLESS_MONTHS = 11L
 
@@ -165,6 +175,16 @@ fun formatPace(msPerKm: Long): String {
 }
 
 private val HeaderDayFormat = DateTimeFormatter.ofPattern("EEE, MMM d", Locale.ENGLISH)
+
+/** A day soon to come, like "Tue, Dec 29"; more than 11 months from [nowMs] with the year. */
+fun formatComingDay(
+    ms: Long,
+    nowMs: Long,
+    zone: ZoneId = ZoneId.systemDefault(),
+): String {
+    val at = Instant.ofEpochMilli(ms).atZone(zone)
+    return (if (nearNow(at, nowMs, zone)) HeaderDayFormat else DayFormat).format(at)
+}
 
 /**
  * A run's day and times in one line for its detail, "Mon, Dec 7 · 13:36–13:47"; more than 11 months from [nowMs] with
@@ -190,7 +210,10 @@ fun formatDay(ms: Long): String = DayFormat.format(Instant.ofEpochMilli(ms).atZo
 private val ClockFormat = DateTimeFormatter.ofPattern("HH:mm", Locale.ENGLISH)
 
 /** A time of day in local time, for example "18:42". */
-fun formatClock(ms: Long): String = ClockFormat.format(Instant.ofEpochMilli(ms).atZone(ZoneId.systemDefault()))
+fun formatClock(
+    ms: Long,
+    zone: ZoneId = ZoneId.systemDefault(),
+): String = ClockFormat.format(Instant.ofEpochMilli(ms).atZone(zone))
 
 private val ShortDayFormat = DateTimeFormatter.ofPattern("MMM d", Locale.ENGLISH)
 private val YearDayFormat = DateTimeFormatter.ofPattern("MMM d, yyyy", Locale.ENGLISH)

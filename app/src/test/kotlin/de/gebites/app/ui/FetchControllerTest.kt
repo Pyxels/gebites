@@ -254,6 +254,16 @@ class FetchControllerTest {
         }
 
     @Test
+    fun aFailedLoadIsNotShownAgainAfterLeaving() =
+        withPolar { c, server, _ ->
+            server.fail = ApiError.Http(503, "down")
+            c.reload()
+            assertTrue(c.until { it.loadFailed }.unanswered)
+            c.left()
+            assertFalse(c.ui.value.unanswered)
+        }
+
+    @Test
     fun aRefusedCheckSaysWhy() =
         withPolar { c, server, _ ->
             server.state = connected

@@ -12,6 +12,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameMillis
 import de.gebites.app.ui.OwnerGroupUi
 import de.gebites.app.ui.argbToHex
+import de.gebites.core.PlayerColor
 import de.gebites.core.geo.Geo
 import de.gebites.core.geo.GeoCodec
 import de.gebites.core.geo.MultiPolygonCoords
@@ -41,12 +42,12 @@ import kotlin.math.sin
 
 /*
  * The claim stamp and land changing hands (Look > Motion): land the map has not shown yet comes down onto its place,
- * from slightly larger and faint to its size, and its white border pulses once; land it took from others fades from
+ * from slightly larger and faint to its size, and its glow pulses once; land it took from others fades from
  * the look the map last showed to its own instead, its badge swapping halfway. The timing is the web app's
  * (web/src/stamp.ts).
  */
 
-/** The land comes down for this long, then its border pulses for [STAMP_SETTLE_MS]. */
+/** The land comes down for this long, then its glow pulses for [STAMP_SETTLE_MS]. */
 const val STAMP_DROP_MS = 260L
 const val STAMP_SETTLE_MS = 160L
 const val STAMP_MS = STAMP_DROP_MS + STAMP_SETTLE_MS
@@ -57,9 +58,9 @@ const val CHANGE_MS = 400L
 /** How much larger the land starts. */
 const val STAMP_SCALE = 1.18
 
-/** The land's own fill opacity and white border (board style). */
+/** The land's own fill opacity and the width of its glow, which pulses (board style). */
 private const val LAND_FILL = 0.88
-private const val CASING_WIDTH = 6.0
+private const val CASING_WIDTH = 10.0
 private const val PULSE_WIDTH = 6.0
 
 /** How one stamp looks some time after it started (see [stampFrame]). */
@@ -79,7 +80,7 @@ fun stampFrame(t: Long): StampLook? {
         val e = easeOut(t.toDouble() / STAMP_DROP_MS)
         return StampLook(STAMP_SCALE + (1 - STAMP_SCALE) * e, LAND_FILL * e, e, CASING_WIDTH)
     }
-    // Down: the overlay gives way to the land under it as the border pulses
+    // Down: the overlay gives way to the land under it as its glow pulses
     val q = (t - STAMP_DROP_MS).toDouble() / STAMP_SETTLE_MS
     return StampLook(1.0, LAND_FILL * (1 - q), 1 - q * q, CASING_WIDTH + PULSE_WIDTH * sin(PI * q))
 }
@@ -101,15 +102,24 @@ fun changeFrame(t: Long): ChangeLook? =
         else -> ChangeLook(LAND_FILL * (1 - easeOut(t.toDouble() / CHANGE_MS)), t < CHANGE_MS / 2)
     }
 
-/** The white over land earning [percent] (rule 30), as the board style's territory-aging layer draws it. */
+/** The steps of what land earns (rule 30), each with its own look. */
+val AGING_PERCENTS = listOf(100, 75, 50, 25, 10)
+
+/** How much white is mixed into the pastel of land earning [percent] (rule 30), so each step is told apart. */
 fun agingWhite(percent: Int): Double =
     when {
         percent >= 100 -> 0.0
-        percent >= 75 -> 0.08
-        percent >= 50 -> 0.16
-        percent >= 25 -> 0.24
-        else -> 0.32
+        percent >= 75 -> 0.34
+        percent >= 50 -> 0.56
+        percent >= 25 -> 0.73
+        else -> 0.86
     }
+
+/** The fill of [color]'s land earning [percent]: its pastel, lighter at each step. */
+fun agedPastel(
+    color: PlayerColor,
+    percent: Int,
+): String = lighten(color.pastel, agingWhite(percent))
 
 /** What the map does with its land for the mark (Look > Motion), see [stampStep]. */
 sealed interface StampStep {
@@ -156,13 +166,12 @@ class OldBadge(
 
 /**
  * The look land changing hands comes from, its old owners' as the map last showed it: [pastel] and [base], [pattern]
- * the stripes of co-owners, [agingPercent] (rule 30), and their [badges] inside it.
+ * the stripes of co-owners, both as light as that land's aging step (rule 30), and their [badges] inside it.
  */
 class FromLook(
     val pastel: String,
     val base: String,
     val pattern: String?,
-    val agingPercent: Int,
     val badges: List<OldBadge>,
 )
 
@@ -204,10 +213,9 @@ fun stampShapeOf(
         fromGroup?.takeIf { land.from != null }?.let { g ->
             val c = g.members.first().color
             FromLook(
-                pastel = argbToHex(c.pastel),
+                pastel = agedPastel(c, land.fromAgingPercent),
                 base = argbToHex(c.base),
-                pattern = if (g.isSolo) null else stripeImage(g),
-                agingPercent = land.fromAgingPercent,
+                pattern = if (g.isSolo) null else stripeImage(g, land.fromAgingPercent),
                 badges = land.fromBadges.map { OldBadge(it.lon, it.lat, it.areaM2, badgeImage(g)) },
             )
         }
@@ -217,9 +225,9 @@ fun stampShapeOf(
         south = env.minY,
         east = env.maxX,
         north = env.maxY,
-        pastel = argbToHex(color.pastel),
+        pastel = agedPastel(color, land.agingPercent),
         base = argbToHex(color.base),
-        pattern = if (group.isSolo) null else stripeImage(group),
+        pattern = if (group.isSolo) null else stripeImage(group, land.agingPercent),
         slot = slot,
         from = from,
     )
@@ -305,7 +313,7 @@ private fun geometryOf(shape: StampShape): MultiPolygon =
 
 /**
  * The fade layers' features [elapsed] ms into a batch of [shapes]: the old look over the land changing hands, fading
- * out (its aging white as `ao`), and the old owners' badges until halfway.
+ * out, and the old owners' badges until halfway.
  */
 fun fadeFeatures(
     shapes: List<StampShape>,
@@ -321,8 +329,6 @@ fun fadeFeatures(
                 addStringProperty("base", from.base)
                 addNumberProperty("o", look.fill)
                 from.pattern?.let { addStringProperty("pattern", it) }
-                val white = agingWhite(from.agingPercent)
-                if (white > 0) addNumberProperty("ao", white * look.fill / LAND_FILL)
             }
         if (!look.oldBadges) continue
         for (b in from.badges) {

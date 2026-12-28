@@ -69,7 +69,7 @@ data class GarminRow(
     val canImportAgain: Boolean = false,
 )
 
-/** The Garmin section of the settings and the Import screen's card. */
+/** The Garmin section of the import settings and the Import screen's card. */
 @Immutable
 data class GarminUi(
     val hasKey: Boolean = false,

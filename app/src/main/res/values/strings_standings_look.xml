@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The standings: "2026, 3 days left" under the month -->
+    <string name="standings_days">%1$s, %2$s</string>
+    <string name="standings_last_day">last day</string>
+    <!-- The red mark of a run in Recent runs -->
+    <string name="history_recent_run_loss">Took land from you</string>
+</resources>

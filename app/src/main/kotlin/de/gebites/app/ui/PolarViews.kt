@@ -1,5 +1,6 @@
 package de.gebites.app.ui
 
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -16,7 +17,7 @@ import de.gebites.app.imports.ImportSource
 import de.gebites.app.ui.theme.LocalGebitesColors
 
 /**
- * The Polar section of the settings: "Connect Polar", or once connected the status with Check now and Disconnect;
+ * The Polar section of the import settings: "Connect Polar", or once connected the status with Check now and Disconnect;
  * Connect again in place of Check now when Polar stopped the checks.
  */
 @Composable
@@ -28,8 +29,8 @@ fun PolarSection(
     val colors = LocalGebitesColors.current
     var disconnect by rememberSaveable { mutableStateOf(false) }
     val state = polar.state
-    val line = Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 8.dp)
-    val button = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 14.dp)
+    val line = Modifier.padding(start = 18.dp, end = 18.dp, top = 14.dp, bottom = 8.dp)
+    val button = Modifier.fillMaxWidth().padding(start = 18.dp, end = 18.dp, top = 6.dp, bottom = 18.dp)
     SettingsSection(stringResource(R.string.polar_title), modifier) {
         Text(
             when {
@@ -38,14 +39,14 @@ fun PolarSection(
                 else -> stringResource(R.string.polar_intro)
             },
             line,
-            style = MaterialTheme.typography.bodyMedium,
+            style = SectionText,
             color = if (polar.connected) colors.ink else colors.inkSecondary,
         )
         if (state?.connected == true && !state.offered) {
             Text(
                 stringResource(R.string.polar_not_offered),
-                Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
-                style = MaterialTheme.typography.bodyMedium,
+                Modifier.padding(start = 18.dp, end = 18.dp, bottom = 8.dp),
+                style = SectionText,
                 color = colors.inkSecondary,
             )
         }
@@ -53,24 +54,23 @@ fun PolarSection(
             ProblemText(
                 it,
                 polar.source,
-                Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
+                Modifier.padding(start = 18.dp, end = 18.dp, bottom = 8.dp),
             )
         }
         if (state == null) {
             SettingsActionRow(stringResource(R.string.fetch_retry), onClick = actions.onRetry)
         } else if (!state.connected) {
-            PrimaryPillButton(stringResource(R.string.polar_connect), actions.onConnect, button, compact = true)
+            BigButton(stringResource(R.string.polar_connect), actions.onConnect, button)
         } else {
             if (state.offered && state.stopped) {
-                PrimaryPillButton(
+                BigButton(
                     stringResource(R.string.polar_connect_again),
                     actions.onConnect,
                     button,
                     enabled = !polar.acting,
-                    compact = true,
                 )
             } else if (state.offered) {
-                SettingsDivider()
+                BlockDivider()
                 SettingsActionRow(
                     stringResource(R.string.garmin_check_now),
                     onClick = actions.onCheckNow,
@@ -85,7 +85,7 @@ fun PolarSection(
                     )
                 }
             }
-            SettingsDivider()
+            BlockDivider()
             SettingsActionRow(
                 stringResource(R.string.polar_disconnect),
                 onClick = { disconnect = true },
@@ -121,13 +121,15 @@ private fun PolarConnectDialogView(
             DialogButton(
                 stringResource(if (state.opening) R.string.polar_opening else R.string.polar_continue),
                 actions.onContinue,
+                look = ButtonLook.MAIN,
+                enabled = !state.opening,
             )
         },
     ) {
         for (text in CONNECT_TEXTS) {
-            Text(stringResource(text), style = MaterialTheme.typography.bodyMedium, color = colors.ink)
+            DialogText(stringResource(text))
         }
-        DialogButton(stringResource(R.string.polar_privacy), onClick = { actions.onOpenUrl(POLAR_PRIVACY_URL) })
+        TextAction(stringResource(R.string.polar_privacy), onClick = { actions.onOpenUrl(POLAR_PRIVACY_URL) })
         state.problem?.let { ProblemText(it, ImportSource.Polar) }
     }
 }
@@ -151,13 +153,9 @@ private fun PolarDisconnectDialog(
         onDismiss = onCancel,
         buttons = {
             DialogButton(stringResource(R.string.cancel), onCancel)
-            DialogButton(stringResource(R.string.polar_disconnect), onConfirm, danger = true)
+            DialogButton(stringResource(R.string.polar_disconnect), onConfirm, look = ButtonLook.DANGER)
         },
     ) {
-        Text(
-            stringResource(R.string.polar_disconnect_text),
-            style = MaterialTheme.typography.bodyMedium,
-            color = LocalGebitesColors.current.ink,
-        )
+        DialogText(stringResource(R.string.polar_disconnect_text))
     }
 }

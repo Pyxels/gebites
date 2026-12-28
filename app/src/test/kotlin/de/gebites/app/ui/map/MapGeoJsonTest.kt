@@ -39,6 +39,7 @@ class MapGeoJsonTest {
         assertNotEquals(stripeImage(group("?")), stripeImage(group("Bob")))
         assertEquals(badgeImage(group("Bob")), badgeImage(group("Bob")))
         assertNotEquals(badgeImage(group("Bob")), stripeImage(group("Bob")))
+        assertNotEquals(stripeImage(group("Bob")), stripeImage(group("Bob"), 75))
         // The look is the whole name, not the initial drawn: two emoji that share their first UTF-16 unit differ
         assertNotEquals(badgeImage(group("\uD83C\uDFC3")), badgeImage(group("\uD83C\uDFC1")))
     }
@@ -145,6 +146,8 @@ class MapGeoJsonTest {
         assertEquals(setOf("p1+p2", "p2"), badges.map { it.getStringProperty("key") }.toSet())
     }
 
+    private fun fill(percent: Int) = agedPastel(PlayerPalette[0], percent)
+
     private fun ownerOf(icon: String): String = icon.removePrefix("badge-").substringBefore("-")
 
     @Test
@@ -161,11 +164,11 @@ class MapGeoJsonTest {
             )
         val territory = World.replay(claims).territory
         val aged = territoryFeatures(mapLandsOf(territory, start + step), owners::resolveGroup).features().orEmpty()
-        assertEquals(listOf(75, 100), aged.map { it.getNumberProperty("aging").toInt() })
+        assertEquals(listOf(75, 100).map(::fill), aged.map { it.getStringProperty("pastel") })
         assertEquals(listOf(1L, 2L), aged.map { it.getNumberProperty("gained").toLong() })
         // Both at the floor: one piece
         val old = territoryFeatures(mapLandsOf(territory, start + 10 * step), owners::resolveGroup).features().orEmpty()
-        assertEquals(listOf(10), old.map { it.getNumberProperty("aging").toInt() })
+        assertEquals(listOf(fill(10)), old.map { it.getStringProperty("pastel") })
     }
 
     @Test

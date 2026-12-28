@@ -11,12 +11,11 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -31,7 +30,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
@@ -52,14 +50,23 @@ import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.layoutId
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
@@ -71,49 +78,43 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import de.gebites.app.R
-import de.gebites.app.ui.theme.InfoChip
 import de.gebites.app.ui.theme.LocalGebitesColors
-import de.gebites.app.ui.theme.boardCard
 import de.gebites.app.ui.theme.boardText
+import de.gebites.app.ui.theme.lightText
 import de.gebites.core.story.AwardKind
+import de.gebites.core.story.SeasonOpening
 import java.util.Locale
 import kotlin.math.hypot
 
-private val StoryCard = RoundedCornerShape(20.dp)
-private val StoryStep = RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp)
-
-/** Behind the month's land, a little darker than the ground. */
-private val LAND_GROUND = Color(0xFFDFE7EF)
-
-/** The medal's fill and ring until its winner shows. */
-private val MEDAL_HIDDEN = Color(0xFFCBD5E1)
-private val MEDAL_RING = Color(0xFF7B8499)
-
-/** Pages keep to this width on a tablet or in landscape. */
-private val STORY_WIDTH = 520.dp
+private val StoryCard = RoundedCornerShape(28.dp)
 
 /** Screens up to this height leave the medal out, as the web app's: the places matter more. */
 private val LOW_SCREEN = 640.dp
 
-/** What the rest of an award's page takes beside its picture, at the standard font size. */
-private val AWARD_WORDS = 390.dp
+/** On a narrower screen the opening's numbers are smaller. */
+private val NARROW_SCREEN = 360.dp
 
-/** What the opening's title and numbers take of the page, at the standard font size. */
-private val OPENING_WORDS = 190.dp
+/** Cards reach this far past the texts of a page. */
+private val CARD_OUTSET = 8.dp
+
+/** The round Previous button, and the height of Next beside it. */
+private val TURN_HEIGHT = 64.dp
 
 private const val CONFETTI = 70
 private const val CONFETTI_MINE = 150
 
 /** How much higher the story's podium is than the overview's, where there is room. */
-private const val STORY_PODIUM = 1.7f
+private const val STORY_PODIUM = RECAP_PODIUM * 1.9f
 
 /** The time of a page in ms, up to [STORY_STILL_MS]. */
 @Stable
@@ -194,7 +195,7 @@ internal fun RecapStoryScreen(
     BoxWithConstraints(
         modifier
             .fillMaxSize()
-            .background(colors.ground)
+            .background(colors.surface)
             .clipToBounds()
             .semantics { paneTitle = label }
             // The winner's colour fills the page from the picture outwards
@@ -202,75 +203,59 @@ internal fun RecapStoryScreen(
                 val hero = heroes.firstOrNull() ?: return@drawBehind
                 val f = easeOut(progress(clock.ms, STORY_REVEAL_MS, 650f))
                 if (f > 0f) {
-                    drawCircle(
-                        Color(hero.color.pastel),
-                        hypot(size.width, size.height) * f,
-                        Offset(size.width / 2, size.height * 0.38f),
-                    )
+                    val middle = Offset(size.width / 2, size.height * 0.38f)
+                    val filled = Path().apply { addOval(Rect(middle, hypot(size.width, size.height) * f)) }
+                    clipPath(filled) {
+                        drawRect(Color(hero.color.pastel))
+                        // Paler to the lower end
+                        drawRect(
+                            Brush.verticalGradient(
+                                listOf(Color.White.copy(alpha = 0f), Color.White.copy(alpha = 0.55f)),
+                            ),
+                        )
+                    }
                 }
             }.pointerInput(Unit) { detectTapGestures { onTap() } },
         contentAlignment = Alignment.TopCenter,
     ) {
         val insets = WindowInsets.safeDrawing.asPaddingValues()
         val low = maxHeight - insets.calculateTopPadding() - insets.calculateBottomPadding() <= LOW_SCREEN
-        Column(
-            Modifier
-                .safeDrawingPadding()
-                .widthIn(max = STORY_WIDTH)
-                .fillMaxSize()
-                .padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
+        Column(Modifier.safeDrawingPadding().widthIn(max = RECAP_WIDTH).fillMaxSize()) {
             StoryHeader(pages.size, index, clock, onDone, feedback)
             BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
-                val room = maxHeight
-                Column(
-                    Modifier
-                        .fillMaxWidth()
-                        .verticalScroll(remember(index) { ScrollState(0) })
-                        .heightIn(min = room),
-                    verticalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterVertically),
-                    horizontalAlignment = Alignment.CenterHorizontally,
+                val least = if (low && page is StoryPage.OfAward) 96.dp else 130.dp
+                StoryBody(
+                    room = maxHeight,
+                    // The opening's land and the podium take all there is
+                    picture = least..(if (page is StoryPage.OfAward) 300.dp else maxHeight),
+                    Modifier.verticalScroll(remember(index) { ScrollState(0) }),
                 ) {
                     when (page) {
-                        is StoryPage.Opening -> {
-                            OpeningPage(
-                                page.opening,
-                                recap,
-                                clock,
-                                (
-                                    room -
-                                        OPENING_WORDS * LocalDensity.current.fontScale
-                                ).coerceAtLeast(130.dp),
-                            )
-                        }
-
-                        is StoryPage.OfAward -> {
-                            AwardPage(page.award, clock, revealed, low, room)
-                        }
-
-                        StoryPage.Podium -> {
-                            PodiumPage(recap, clock, revealed, low)
-                        }
+                        is StoryPage.Opening -> OpeningPage(page.opening, recap, clock)
+                        is StoryPage.OfAward -> AwardPage(page.award, clock, revealed, low)
+                        StoryPage.Podium -> PodiumPage(recap, clock, revealed, low)
                     }
                 }
             }
-            // How I did stays in view above the buttons, however much a low screen scrolls
-            MineCard(page, recap, clock)
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (index > 0) {
-                    PreviousButton(previous)
-                } else {
-                    // Its room stays, and takes taps: a second tap on Previous must not go on again
-                    Spacer(Modifier.size(48.dp).pointerInput(Unit) { detectTapGestures {} })
+            Column(Modifier.padding(start = RECAP_SIDES, top = 4.dp, end = RECAP_SIDES, bottom = 20.dp)) {
+                // How I did stays in view above the buttons, however much a low screen scrolls
+                MineCard(page, recap, clock)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    if (index > 0) {
+                        PreviousButton(previous)
+                    } else {
+                        // Its room stays, and takes taps: a second tap on Previous must not go on again
+                        Spacer(Modifier.size(TURN_HEIGHT).pointerInput(Unit) { detectTapGestures {} })
+                    }
+                    BigButton(
+                        stringResource(if (index == pages.lastIndex) R.string.story_end else R.string.story_next),
+                        next,
+                        Modifier.weight(1f).heightIn(min = TURN_HEIGHT),
+                    )
                 }
-                PrimaryPillButton(
-                    stringResource(if (index == pages.lastIndex) R.string.story_end else R.string.story_next),
-                    next,
-                    Modifier.weight(1f),
-                    // Grows with a label that large fonts wrap beside Previous
-                    compact = true,
-                )
             }
         }
         if (heroes.isNotEmpty()) {
@@ -281,16 +266,68 @@ internal fun RecapStoryScreen(
     }
 }
 
-/** One page back: a small round button beside the large one that goes on. */
+private const val PICTURE = "picture"
+
+/** The parts of a page in a [StoryBody]. */
+private object StoryBodyScope {
+    /** Takes the room the other parts leave. */
+    fun Modifier.asPicture(): Modifier = layoutId(PICTURE)
+}
+
+/**
+ * A page of the story in the [room] between header and buttons: its parts from top to bottom, left aligned. The one
+ * marked [StoryBodyScope.asPicture] gets the height the others leave, within [picture]'s, but never less than it
+ * needs; a page that is higher than its room scrolls.
+ */
+@Composable
+private fun StoryBody(
+    room: Dp,
+    picture: ClosedRange<Dp>,
+    modifier: Modifier = Modifier,
+    content: @Composable StoryBodyScope.() -> Unit,
+) {
+    Layout(
+        { StoryBodyScope.content() },
+        modifier.fillMaxWidth().padding(start = RECAP_SIDES, top = 6.dp, end = RECAP_SIDES, bottom = 8.dp),
+    ) {
+        measurables,
+        constraints,
+        ->
+        val width = constraints.maxWidth
+        val gap = 12.dp.roundToPx()
+        val others =
+            measurables.map { if (it.layoutId == PICTURE) null else it.measure(Constraints(maxWidth = width)) }
+        val taken = others.sumOf { it?.height ?: 0 } + gap * (measurables.size - 1)
+        val left = (room - 14.dp).roundToPx() - taken
+        val least = picture.start.roundToPx()
+        val most = maxOf(least, picture.endInclusive.roundToPx())
+        val placeables =
+            others.mapIndexed { i, other ->
+                other ?: measurables[i].let {
+                    it.measure(
+                        Constraints.fixed(width, maxOf(left.coerceIn(least, most), it.minIntrinsicHeight(width))),
+                    )
+                }
+            }
+        layout(width, placeables.sumOf { it.height } + gap * (placeables.size - 1)) {
+            var y = 0
+            placeables.forEach {
+                it.placeRelative(0, y)
+                y += it.height + gap
+            }
+        }
+    }
+}
+
+/** One page back: a round white button beside the large one that goes on. */
 @Composable
 private fun PreviousButton(onClick: () -> Unit) {
     val colors = LocalGebitesColors.current
     Box(
         Modifier
-            .size(48.dp)
+            .size(TURN_HEIGHT)
             .clip(CircleShape)
             .background(colors.surface)
-            .border(2.dp, colors.line, CircleShape)
             .clickable(role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
@@ -325,12 +362,12 @@ private fun StoryHeader(
     feedback: (@Composable () -> Unit)?,
 ) {
     val colors = LocalGebitesColors.current
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+    Row(Modifier.padding(start = 18.dp, top = 8.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.weight(1f).padding(end = 8.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             repeat(pages) { i ->
                 Box(
                     Modifier.weight(1f).height(5.dp).clip(CircleShape).drawBehind {
-                        drawRect(colors.ink.copy(alpha = 0.16f))
+                        drawRect(colors.ink.copy(alpha = 0.18f))
                         val f =
                             if (i < index) {
                                 1f
@@ -345,9 +382,7 @@ private fun StoryHeader(
             }
         }
         feedback?.invoke()
-        TextButton(onClick = onSkip) {
-            Text(stringResource(R.string.story_skip), style = boardText(15.sp, FontWeight.W800), color = colors.ink)
-        }
+        TextAction(stringResource(R.string.story_skip), onSkip, color = colors.ink)
     }
 }
 
@@ -355,98 +390,126 @@ private fun StoryHeader(
 private fun StoryTitle(
     text: String,
     modifier: Modifier = Modifier,
+    size: TextUnit = 34.sp,
 ) = Text(
     text,
     modifier.semantics { heading() },
-    style = boardText(28.sp, FontWeight.W900),
+    style = recapHeadlineStyle(size),
     color = LocalGebitesColors.current.ink,
-    textAlign = TextAlign.Center,
 )
+
+/** A line of a page in its usual size. */
+@Composable
+private fun StoryText(
+    text: String,
+    modifier: Modifier = Modifier,
+    color: Color = LocalGebitesColors.current.ink,
+) = Text(text, modifier, style = boardText(16.sp, FontWeight.W600), color = color)
 
 /** The month's land stamping in where most of it is, and its numbers counting up. */
 @Composable
-private fun ColumnScope.OpeningPage(
+private fun StoryBodyScope.OpeningPage(
     ui: SeasonOpeningUi,
     recap: SeasonRecapUi,
     clock: StoryClock,
-    height: Dp,
 ) {
     val colors = LocalGebitesColors.current
     val opening = ui.opening
-    Column(Modifier.rise(clock, 0f), horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(
-            stringResource(R.string.story_kicker),
-            style = boardText(15.sp, FontWeight.W800),
-            color = colors.inkSecondary,
-        )
-        StoryTitle(formatSeason(recap.season))
+    Column(Modifier.rise(clock, 0f)) {
+        StoryText(stringResource(R.string.story_kicker), color = colors.inkSecondary)
+        val title = formatSeason(recap.season)
+        LightTitle(formatMonth(recap.season), Modifier.semantics { contentDescription = title }, size = 48.sp)
     }
     val scene = remember(ui) { OpeningScene(opening.sketch, ui.owners::get) }
-    Canvas(
-        Modifier
-            .fillMaxWidth()
-            .height(height)
-            .clip(StoryCard)
-            .background(LAND_GROUND),
-    ) {
-        drawOpening(clock.ms, scene)
-    }
+    Canvas(Modifier.asPicture().fillMaxSize().clipToBounds()) { drawOpening(clock.ms, scene) }
+    OpeningNumbers(opening, clock)
     if (opening.elsewhere > 0) {
-        InfoChip(
+        StoryText(
             pluralStringResource(R.plurals.story_elsewhere, opening.elsewhere, opening.elsewhere),
             Modifier.rise(clock, 2_200f),
+            colors.inkSecondary,
         )
     }
+}
+
+/** One of the opening's numbers: how it reads while it counts to [value], and its [label] below. */
+private class OpeningNumber(
+    val value: Double,
+    val label: String,
+    val text: (Double) -> String,
+)
+
+/** The month's runs, hectares and players in large light numbers, all as large as the width holds them side by side. */
+@Composable
+private fun OpeningNumbers(
+    opening: SeasonOpening,
+    clock: StoryClock,
+) {
     val whole = { v: Double -> String.format(Locale.ENGLISH, "%,.0f", v) }
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    val numbers =
         listOf(
-            Triple(opening.runs.toDouble(), whole, pluralStringResource(R.plurals.story_runs, opening.runs)),
-            Triple(opening.claimedM2, ::formatHa, stringResource(R.string.story_claimed)),
-            Triple(opening.players.toDouble(), whole, pluralStringResource(R.plurals.story_players, opening.players)),
-        ).forEachIndexed { i, (value, text, label) ->
-            val spoken = text(value) + " " + label
-            Column(
-                Modifier
-                    .weight(1f)
-                    .rise(clock, 300f + i * 150)
-                    .clearAndSetSemantics { contentDescription = spoken },
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                CountedText(clock, 28) { t -> text(value * easeOut(progress(t, 300f, 2_000f))) }
-                Text(
-                    label,
-                    style = boardText(14.sp, FontWeight.W800),
-                    color = colors.inkSecondary,
-                    textAlign = TextAlign.Center,
-                )
+            OpeningNumber(opening.runs.toDouble(), pluralStringResource(R.plurals.story_runs, opening.runs), whole),
+            OpeningNumber(opening.claimedM2, stringResource(R.string.story_claimed), ::formatHa),
+            OpeningNumber(
+                opening.players.toDouble(),
+                pluralStringResource(R.plurals.story_players, opening.players),
+                whole,
+            ),
+        )
+    val measurer = rememberTextMeasurer()
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val largest = if (maxWidth + RECAP_SIDES * 2 < NARROW_SCREEN) 34 else 46
+        val room = constraints.maxWidth - with(LocalDensity.current) { 24.dp.roundToPx() }
+        val labelStyle = boardText(16.sp, FontWeight.W600)
+        val size =
+            remember(opening, largest, room, measurer) {
+                (largest downTo SMALLEST_NUMBER step 2).firstOrNull { size ->
+                    numbers.sumOf {
+                        maxOf(
+                            measurer.measure(it.text(it.value), lightText(size.sp)).size.width,
+                            measurer.measure(it.label, labelStyle).size.width,
+                        )
+                    } <= room
+                } ?: SMALLEST_NUMBER
+            }
+        FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            numbers.forEachIndexed { i, number ->
+                val spoken = number.text(number.value) + " " + number.label
+                Column(Modifier.rise(clock, 300f + i * 150).clearAndSetSemantics { contentDescription = spoken }) {
+                    CountedText(clock, lightText(size.sp).copy(lineHeight = 1.1.em)) { t ->
+                        number.text(number.value * easeOut(progress(t, 300f, 2_000f)))
+                    }
+                    Text(number.label, style = labelStyle, color = LocalGebitesColors.current.inkSecondary)
+                }
             }
         }
     }
 }
 
+/** The opening's numbers do not go below this size (in sp); the last then moves to a line of its own. */
+private const val SMALLEST_NUMBER = 24
+
 /** A number as it counts: [text] as of the clock's time, redrawn only when it reads differently. */
 @Composable
 private fun CountedText(
     clock: StoryClock,
-    sizeSp: Int,
+    style: TextStyle,
     text: (Float) -> String,
 ) {
     val latest by rememberUpdatedState(text)
     val shown by remember(clock) { derivedStateOf { latest(clock.ms) } }
-    Text(shown, style = boardText(sizeSp.sp, FontWeight.W900), color = LocalGebitesColors.current.ink, maxLines = 1)
+    Text(shown, style = style, color = LocalGebitesColors.current.ink, maxLines = 1)
 }
 
-/** An award: its medal, its picture, who won it and the first three places (mine below them). */
+/** An award: its medal, its picture, who won it with what, and the first three places (mine below them). */
 @Composable
-private fun ColumnScope.AwardPage(
+private fun StoryBodyScope.AwardPage(
     award: AwardUi,
     clock: StoryClock,
     revealed: Boolean,
     low: Boolean,
-    room: Dp,
 ) {
-    val colors = LocalGebitesColors.current
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+    Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
         if (!low) {
             Box(
                 Modifier.graphicsLayer {
@@ -455,17 +518,13 @@ private fun ColumnScope.AwardPage(
                     scaleY = f
                 },
             ) {
-                if (revealed) WonMedal(award) else HiddenMedal(award.kind)
+                if (revealed) WonMedal(award, white = true) else HiddenMedal(award.kind)
             }
         }
-        StoryTitle(stringResource(award.kind.title), Modifier.rise(clock, 100f))
-        Text(
-            stringResource(award.kind.help),
-            Modifier.rise(clock, 200f),
-            style = boardText(15.sp, FontWeight.W700),
-            color = colors.ink,
-            textAlign = TextAlign.Center,
-        )
+        Column(Modifier.weight(1f)) {
+            StoryTitle(stringResource(award.kind.title), Modifier.rise(clock, 100f), size = 27.sp)
+            StoryText(stringResource(award.kind.help), Modifier.rise(clock, 200f))
+        }
     }
     val measurer = rememberTextMeasurer()
     val you = stringResource(R.string.you)
@@ -473,22 +532,44 @@ private fun ColumnScope.AwardPage(
         remember(award, measurer, you) {
             AwardScene(award.kind, award.winners.flatten(), award.from, award.sketch, you, measurer)
         }
-    // The picture gives way first, so that all places fit
-    val height = (room - AWARD_WORDS * LocalDensity.current.fontScale).coerceIn(110.dp, 190.dp)
-    Canvas(Modifier.fillMaxWidth().height(height)) { drawAward(clock.ms, scene) }
-    Text(
-        winnerLine(award.winners, null),
-        Modifier.rise(clock, STORY_REVEAL_MS),
-        style = boardText(26.sp, FontWeight.W900),
-        color = colors.ink,
-        textAlign = TextAlign.Center,
-    )
+    Canvas(Modifier.asPicture().fillMaxSize()) { drawAward(clock.ms, scene) }
+    Winner(award, Modifier.rise(clock, STORY_REVEAL_MS))
     if (award.ranking.places.isNotEmpty()) {
         Column(
-            Modifier.fillMaxWidth().boardCard(colors, StoryCard).padding(horizontal = 14.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
+            Modifier
+                .outset(CARD_OUTSET)
+                .fillMaxWidth()
+                .background(LocalGebitesColors.current.surface, StoryCard)
+                .padding(start = 18.dp, top = 6.dp, end = 18.dp, bottom = 8.dp),
         ) {
-            award.ranking.places.forEachIndexed { i, place -> PlaceRow(award, place, placeMs(i, place.rank), clock) }
+            award.ranking.places.forEachIndexed { i, place ->
+                if (i > 0) BlockDivider()
+                PlaceRow(award, place, placeMs(i, place.rank), clock)
+            }
+        }
+    }
+}
+
+/** "Tom wins" and, large beside it (below it with large fonts), what with. */
+@Composable
+private fun Winner(
+    award: AwardUi,
+    modifier: Modifier = Modifier,
+) {
+    val winner = winnerLine(award.winners, null)
+    val value = awardNumber(award.kind, award.value)
+    val unit = awardUnit(award.kind, award.value)
+    val style = recapHeadlineStyle(28.sp)
+    val ink = LocalGebitesColors.current.ink
+    if (LocalDensity.current.fontScale > STACK_TILES_FONT_SCALE) {
+        Column(modifier) {
+            Text(winner, style = style, color = ink)
+            LightAmount(value, unit, 42.sp)
+        }
+    } else {
+        Row(modifier, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text(winner, Modifier.weight(1f).alignByBaseline(), style = style, color = ink)
+            LightAmount(value, unit, 42.sp, Modifier.alignByBaseline())
         }
     }
 }
@@ -498,7 +579,7 @@ private fun ColumnScope.AwardPage(
 private fun HiddenMedal(kind: AwardKind) {
     Box(Modifier.size(64.dp, 80.dp)) {
         Box(
-            Modifier.size(64.dp).background(MEDAL_HIDDEN, CircleShape).border(4.dp, MEDAL_RING, CircleShape),
+            Modifier.size(64.dp).background(HIDDEN, CircleShape).border(3.dp, HIDDEN_DARK, CircleShape),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
@@ -526,64 +607,64 @@ private fun PlaceRow(
         derivedStateOf { countedAward(award.kind, place.value, easeOut(progress(clock.ms, atMs, 600f))) }
     }
     Row(
-        Modifier.fillMaxWidth().rise(clock, atMs).clearAndSetSemantics { contentDescription = spoken },
+        Modifier
+            .fillMaxWidth()
+            .rise(clock, atMs)
+            .clearAndSetSemantics { contentDescription = spoken }
+            .padding(top = 7.dp, bottom = 9.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
-        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(
-            place.rank.toString(),
-            Modifier.widthIn(min = 22.dp),
-            style = boardText(20.sp, FontWeight.W900),
-            color = colors.ink,
-            textAlign = TextAlign.Center,
-        )
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            val style = boardText(15.sp, if (place.isMine) FontWeight.W900 else FontWeight.W800)
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(
-                    names,
-                    Modifier.weight(1f),
-                    style = style,
-                    color = colors.ink,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(awardAmount(award.kind, counted), style = style, color = colors.ink, maxLines = 1)
-            }
-            val fill = barFill(place.owners)
+        // On two colours at once no digit reads: a pair's stands on the plain ground
+        val owner = place.owners.singleOrNull()
+        Box(
+            Modifier
+                .circleAround(24.dp)
+                .background(owner?.let { ownersFill(place.owners) } ?: SolidColor(colors.ground), CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                place.rank.toString(),
+                style = boardText(13.sp, FontWeight.W800),
+                color = owner?.let { Color(it.color.badgeText) } ?: colors.ink,
+            )
+        }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            BarLabel(names, awardAmount(award.kind, counted), isMine = place.isMine)
+            val share = if (award.value > 0) (place.value / award.value).toFloat().coerceIn(0f, 1f) else 0f
             Box(
-                Modifier
-                    .fillMaxWidth()
-                    .height(12.dp)
-                    .clip(CircleShape)
-                    .background(colors.ground),
-            ) {
-                Box(
-                    Modifier
-                        .fillMaxWidth(
-                            if (award.value >
-                                0
-                            ) {
-                                (place.value / award.value).toFloat().coerceIn(0f, 1f)
-                            } else {
-                                0f
-                            },
-                        ).fillMaxHeight()
-                        .graphicsLayer {
-                            scaleX = easeOut(progress(clock.ms, atMs, 600f))
-                            transformOrigin = TransformOrigin(0f, 0.5f)
-                        }.background(fill, CircleShape),
-                )
-            }
+                Modifier.fillMaxWidth().height(7.dp).drawBehind {
+                    val width = size.width * share * easeOut(progress(clock.ms, atMs, 600f))
+                    if (width > 0f) {
+                        val radius = CornerRadius(4.dp.toPx())
+                        drawRoundRect(
+                            barFill(place.owners, width),
+                            size = size.copy(width = width),
+                            cornerRadius = radius,
+                        )
+                    }
+                },
+            )
         }
     }
 }
 
-/** A bar in its owner's colour; a pair's half and half. */
-private fun barFill(owners: List<OwnerUi>): Brush {
+/** The [owners]' colours side by side. */
+private fun ownersFill(
+    owners: List<OwnerUi>,
+    width: Float = Float.POSITIVE_INFINITY,
+): Brush {
     val first = Color(owners.first().color.base)
     val second = Color(owners.last().color.base)
-    return Brush.horizontalGradient(0f to first, 0.5f to first, 0.5f to second, 1f to second)
+    return Brush.horizontalGradient(0f to first, 0.5f to first, 0.5f to second, 1f to second, endX = width)
+}
+
+/** A bar [width] wide in its owner's colour, from their pastel on; a pair's half and half. */
+private fun barFill(
+    owners: List<OwnerUi>,
+    width: Float,
+): Brush {
+    val color = owners.singleOrNull()?.color ?: return ownersFill(owners, width)
+    return Brush.horizontalGradient(listOf(Color(color.pastel), Color(color.base)), endX = width)
 }
 
 /** "Tom wins", "You win", "Lena and Mia share it"; of a [month] "Tom wins December". */
@@ -605,30 +686,36 @@ private fun winnerLine(
 
 /** The finale: third, second and first rise in turn, the winner with a crown. */
 @Composable
-private fun ColumnScope.PodiumPage(
+private fun StoryBodyScope.PodiumPage(
     recap: SeasonRecapUi,
     clock: StoryClock,
     revealed: Boolean,
     low: Boolean,
 ) {
-    val colors = LocalGebitesColors.current
     val firsts = recap.podium.filter { it.rank == 1 }.map { listOf(it.owner) }
-    Column(Modifier.rise(clock, 0f), horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(formatSeason(recap.season), style = boardText(15.sp, FontWeight.W800), color = colors.inkSecondary)
+    Column(Modifier.rise(clock, 0f)) {
+        StoryText(formatSeason(recap.season))
         StoryTitle(
             if (revealed) winnerLine(firsts, formatMonth(recap.season)) else stringResource(R.string.story_winner_is),
         )
     }
-    Spacer(Modifier.height(16.dp))
     val description = stringResource(R.string.recap_podium)
     Row(
-        Modifier.fillMaxWidth().semantics { contentDescription = description },
+        Modifier
+            .asPicture()
+            .fillMaxWidth()
+            .semantics { contentDescription = description }
+            // What still comes up is cut off at the foot of the podium only
+            .drawWithContent {
+                val far = size.maxDimension
+                clipRect(-far, -far, size.width + far, size.height) { this@drawWithContent.drawContent() }
+            },
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.Bottom,
     ) {
         podiumColumns(recap.podium).forEach { row ->
             Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-                if (row != null) PodiumPlace(row, if (low) 1f else STORY_PODIUM, clock)
+                if (row != null) PodiumPlace(row, if (low) RECAP_PODIUM else STORY_PODIUM, clock)
             }
         }
     }
@@ -637,7 +724,7 @@ private fun ColumnScope.PodiumPage(
 @Composable
 private fun PodiumPlace(
     row: StandingUi,
-    /** How much higher its step is than the overview's. */
+    /** How much higher its step is than [podiumStep] says. */
     height: Float,
     clock: StoryClock,
 ) {
@@ -661,7 +748,7 @@ private fun PodiumPlace(
             Icon(
                 painterResource(R.drawable.ic_crown),
                 contentDescription = null,
-                Modifier.size(32.dp).graphicsLayer {
+                Modifier.padding(bottom = 2.dp).size(30.dp).graphicsLayer {
                     val f = progress(clock.ms, at + 350, 450f)
                     alpha = f
                     translationY = (overshoot(f) - 1) * 40.dp.toPx()
@@ -669,50 +756,15 @@ private fun PodiumPlace(
                 tint = colors.ink,
             )
         }
-        StoryBadge(row.owner, if (first) 72 else 54)
-        Spacer(Modifier.height(4.dp))
-        Text(
-            name,
-            style = boardText(15.sp, FontWeight.W800),
-            color = colors.ink,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-        CountedText(clock, 17) { t -> formatPoints(countedAt(0, row.pointsTenths, progress(t, at, 700f).toDouble())) }
-        Spacer(Modifier.height(4.dp))
-        Box(
-            Modifier.fillMaxWidth().height(step).background(Color(row.owner.color.base), StoryStep),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(
-                row.rank.toString(),
-                style = boardText(26.sp, FontWeight.W900),
-                color = Color(row.owner.color.badgeText),
-            )
+        PodiumBadge(row.owner, if (first) 72.dp else 54.dp)
+        PodiumName(row.owner)
+        val points by remember(clock, row) {
+            derivedStateOf { formatPoints(countedAt(0, row.pointsTenths, progress(clock.ms, at, 700f).toDouble())) }
         }
-    }
-}
-
-/** A player's badge as large as the podium's, its initial with it; mine without a word, as the name under it says it. */
-@Composable
-private fun StoryBadge(
-    owner: OwnerUi,
-    sizeDp: Int,
-) {
-    Box(
-        Modifier
-            .size(sizeDp.dp)
-            .background(Color(owner.color.base), CircleShape)
-            .border(3.dp, LocalGebitesColors.current.surface, CircleShape),
-        contentAlignment = Alignment.Center,
-    ) {
-        if (!owner.isMe) {
-            Text(
-                initialOf(owner.name.orEmpty()),
-                style = boardText((sizeDp * 0.42f).sp, FontWeight.W900),
-                color = Color(owner.color.badgeText),
-            )
-        }
+        PodiumPoints(points)
+        // On the winner's own colour theirs would not show
+        val fill = if (first) colors.surface.copy(alpha = 0.72f) else Color(row.owner.color.pastel)
+        PodiumStep(row.rank, step, SolidColor(fill))
     }
 }
 
@@ -735,26 +787,20 @@ private fun MineCard(
         }
     Column(
         Modifier
+            .padding(bottom = 12.dp)
+            .outset(CARD_OUTSET)
             .fillMaxWidth()
             .rise(clock, STORY_MINE_MS)
-            .boardCard(colors, StoryCard)
+            .background(colors.surface, StoryCard)
             .semantics(mergeDescendants = true) {}
-            .padding(horizontal = 16.dp, vertical = 8.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
+            .padding(horizontal = 22.dp, vertical = 12.dp),
     ) {
-        Text(title, style = boardText(18.sp, FontWeight.W900), color = colors.ink, textAlign = TextAlign.Center)
+        Text(title, style = boardText(20.sp, FontWeight.W800), color = colors.ink)
         val circles =
             (page as? StoryPage.OfAward)?.award?.circles?.let {
                 stringResource(R.string.story_circles, formatHa(it.claimedM2), formatHa(it.circleM2))
             }
-        listOfNotNull(line, circles).forEach {
-            Text(
-                it,
-                style = boardText(14.sp, FontWeight.W700),
-                color = colors.inkSecondary,
-                textAlign = TextAlign.Center,
-            )
-        }
+        listOfNotNull(line, circles).forEach { StoryText(it, color = colors.inkSecondary) }
     }
 }
 

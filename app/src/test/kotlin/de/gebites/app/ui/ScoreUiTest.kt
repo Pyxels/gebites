@@ -18,23 +18,6 @@ import kotlin.test.assertTrue
 class ScoreUiTest {
     private fun owner(id: String) = OwnerUi(id, if (id == "me") null else id, 0, id == "me")
 
-    private fun row(
-        rank: Int,
-        id: String,
-    ) = StandingUi(rank, owner(id), (10 - rank).toLong(), 0.0)
-
-    @Test
-    fun strip() {
-        val meLast = listOf(row(1, "a"), row(2, "b"), row(3, "c"), row(4, "d"), row(5, "me"))
-        assertEquals(listOf("a", "b", "me"), stripOf(meLast, "me").map { it.owner.id })
-        assertEquals(5, stripOf(meLast, "me").last().rank)
-        val meSecond = listOf(row(1, "a"), row(2, "me"), row(3, "c"), row(4, "d"))
-        assertEquals(meSecond.take(3), stripOf(meSecond, "me"))
-        val solo = listOf(row(1, "me"))
-        assertEquals(solo, stripOf(solo, "me"))
-        assertEquals(emptyList(), stripOf(emptyList(), "me"))
-    }
-
     @Test
     fun theLandColumnSaysHectaresAndLandmarks() {
         assertEquals(LandColumnUi("1,003", 20L), landColumn(1_003.2 * 10_000.0, LANDMARK_M2))
@@ -52,7 +35,6 @@ class ScoreUiTest {
             listOf(StandingUi(1, owner("me"), 0, 0.0, breakdown = ShownBreakdown(0, 0, 0, 0, 0))),
             score.current.rows,
         )
-        assertEquals(score.current.rows, score.strip)
         assertTrue(score.history.isEmpty())
     }
 
@@ -97,7 +79,7 @@ class ScoreUiTest {
     }
 
     @Test
-    fun historyStripIsTheStripAsItWasThen() {
+    fun historyRowsAreTheStandingsAsTheyWereThen() {
         val t0 = Instant.parse("2026-11-20T10:00:00Z").toEpochMilli()
         val day = 24 * 60 * 60_000L
         val timeline =
@@ -109,20 +91,20 @@ class ScoreUiTest {
             )
         for (t in listOf(t0 + 3 * day, t0 + 10 * day + 7, t0 + 13 * day, t0 + 16 * day)) {
             val prefix = timeline.filter { it.tMs <= t }
-            // As the live strip then, without the players who had nothing yet
-            val live = buildScoreUi(prefix, t, "me", ::owner, setOf("a", "b", "c")).strip
+            // As the live standings then, without the players who had nothing yet
+            val live = buildScoreUi(prefix, t, "me", ::owner, setOf("a", "b", "c")).current.rows
             assertEquals(
                 live.filter { it.owner.id == "me" || it.pointsTenths > 0 || it.areaM2 > 0 },
-                historyStrip(timeline, t, "me", ::owner, setOf("a", "b", "c")),
+                historyRows(timeline, t, "me", ::owner, setOf("a", "b", "c")),
             )
         }
         // November's standings in November, though later claims exist; Bob (no land, no points yet) is left out, I am not
-        val nov = historyStrip(timeline, t0 + 3 * day, "me", ::owner, setOf("a", "b"))
+        val nov = historyRows(timeline, t0 + 3 * day, "me", ::owner, setOf("a", "b"))
         assertEquals(listOf("a", "me"), nov.map { it.owner.id })
-        val before = historyStrip(timeline, t0 - day, "me", ::owner, setOf("a", "b"))
+        val before = historyRows(timeline, t0 - day, "me", ::owner, setOf("a", "b"))
         assertEquals(listOf("me"), before.map { it.owner.id })
         assertEquals(Season(2026, 11), Season.of(t0 + 3 * day))
-        val dec = historyStrip(timeline, t0 + 16 * day, "me", ::owner)
+        val dec = historyRows(timeline, t0 + 16 * day, "me", ::owner)
         assertTrue(dec.first().pointsTenths > 0)
     }
 

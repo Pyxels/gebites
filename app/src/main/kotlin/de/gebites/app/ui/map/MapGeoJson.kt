@@ -19,6 +19,7 @@ import org.maplibre.geojson.LineString
 import org.maplibre.geojson.MultiLineString
 import org.maplibre.geojson.MultiPolygon
 import org.maplibre.geojson.Point
+import kotlin.math.roundToInt
 import org.locationtech.jts.geom.LineString as JtsLineString
 import org.locationtech.jts.geom.MultiPolygon as JtsMultiPolygon
 
@@ -99,9 +100,9 @@ class MapLandsMemo {
 
 /**
  * One feature per piece of [lands] ([mapLandsOf]: the land of one owner set in one aging step), with its [OwnerSet.key] as `key` (a player view keeps its player's land bright by it), the (first) owner's
- * colours as `pastel` and `base`, and what it earns ([de.gebites.core.score.Aging], 100 to 10) as `aging`: the style
- * draws aged land slightly lighter at each step. Co-owned land also gets its stripe image as `pattern` (the style
- * draws it striped instead of plain). `gained` is the seq of the piece's newest claim: where two lands meet, the newer
+ * colours as `pastel` and `base`; the pastel is mixed with more white at each step of what the land earns
+ * ([agingWhite]). Co-owned land also gets its stripe image as `pattern` (the style draws it striped instead of plain).
+ * `gained` is the seq of the piece's newest claim: where two lands meet, the newer
  * one's coloured edge is drawn on top.
  */
 fun territoryFeatures(
@@ -114,11 +115,10 @@ fun territoryFeatures(
             val color = g.members.first().color
             Feature.fromGeometry(piece.land.toGeoJson()).apply {
                 addStringProperty("key", piece.owners.key)
-                addStringProperty("pastel", argbToHex(color.pastel))
+                addStringProperty("pastel", agedPastel(color, piece.agingPercent))
                 addStringProperty("base", argbToHex(color.base))
                 addNumberProperty("gained", piece.lastGainSeq)
-                addNumberProperty("aging", piece.agingPercent)
-                if (!g.isSolo) addStringProperty("pattern", stripeImage(g))
+                if (!g.isSolo) addStringProperty("pattern", stripeImage(g, piece.agingPercent))
             }
         },
     )
@@ -129,8 +129,14 @@ fun territoryFeatures(
  */
 fun badgeImage(group: OwnerGroupUi): String = "badge-${group.key}-${lookOf(group)}"
 
-/** The stripe pattern image name of a co-owner group, by key and look as [badgeImage]. */
-fun stripeImage(group: OwnerGroupUi): String = "stripes-${group.key}-${lookOf(group)}"
+/**
+ * The stripe pattern image name of a co-owner group, by key and look as [badgeImage], and by the aging step of land
+ * earning [agingPercent] (its stripes are lighter).
+ */
+fun stripeImage(
+    group: OwnerGroupUi,
+    agingPercent: Int = 100,
+): String = "stripes-${group.key}-${lookOf(group)}-${(agingWhite(agingPercent) * 100).roundToInt()}"
 
 private fun lookOf(group: OwnerGroupUi): String = Integer.toHexString(group.members.hashCode())
 

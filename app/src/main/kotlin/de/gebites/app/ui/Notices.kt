@@ -1,7 +1,6 @@
 package de.gebites.app.ui
 
 import androidx.annotation.DrawableRes
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -38,10 +37,8 @@ import androidx.compose.ui.unit.sp
 import de.gebites.app.R
 import de.gebites.app.imports.ImportSource
 import de.gebites.app.ui.theme.LocalGebitesColors
-import de.gebites.app.ui.theme.blocksMap
 import de.gebites.app.ui.theme.boardCard
 import de.gebites.app.ui.theme.boardText
-import de.gebites.app.ui.theme.flatShadow
 import de.gebites.app.whatsnew.WhatsNewEntry
 import de.gebites.core.api.LandmarkRefusals
 import de.gebites.core.landmark.Landmarks
@@ -141,6 +138,10 @@ fun mapNotices(
         // Without land and last month's points the new month's card says how to start: the first card's place
         if (welcome && monthStart?.welcome != true) add(MapNotice.Welcome)
     }
+
+/** The [notices] (from [mapNotices]) that stay while a card is open on the map: no account and the passing message. */
+fun besideCard(notices: List<MapNotice>): List<MapNotice> =
+    notices.filter { it == MapNotice.Unauthorized || it is MapNotice.Message }
 
 /**
  * How many of [notices] (from [mapNotices]) show while folded: those that never fold (no account, the transient
@@ -298,9 +299,7 @@ private fun MorePill(
         text,
         modifier
             .minimumInteractiveComponentSize()
-            .flatShadow(2.dp, colors.ink.copy(alpha = 0.08f), CircleShape)
-            .background(colors.surface, CircleShape)
-            .blocksMap()
+            .boardCard(colors, CircleShape)
             .clip(CircleShape)
             .clickable(role = Role.Button, onClickLabel = description, onClick = onClick)
             .semantics {
@@ -546,5 +545,26 @@ fun NoticeCard(
             Icon(painterResource(icon), contentDescription = null, Modifier.size(22.dp), tint = colors.bonus)
         }
         Text(text, style = MaterialTheme.typography.titleMedium, color = colors.ink)
+    }
+}
+
+/** What stands in the way ([text]) and, when something can be done about it, the button that does it ([action]). */
+@Composable
+internal fun AskCard(
+    text: String,
+    action: String?,
+    onAction: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = LocalGebitesColors.current
+    Column(
+        modifier
+            .fillMaxWidth()
+            .boardCard(colors)
+            .padding(horizontal = 20.dp, vertical = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Text(text, style = boardText(16.sp, FontWeight.W600), color = colors.ink)
+        action?.let { SmallButton(it, onAction, Modifier.align(Alignment.End)) }
     }
 }

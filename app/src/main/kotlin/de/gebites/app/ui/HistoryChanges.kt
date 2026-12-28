@@ -7,7 +7,7 @@ import de.gebites.core.territory.WorldHistory
 
 /**
  * A claim as a change on the history slider: the minute it shows from ([ms]), its claimer ([playerId], drawn in
- * [colorIndex]), whether it took land from me ([takenFromMe]) and whether it is mine ([mine]).
+ * [colorIndex]) and whether it took land from me ([takenFromMe]).
  */
 @Immutable
 data class ClaimMark(
@@ -15,24 +15,33 @@ data class ClaimMark(
     val playerId: String,
     val colorIndex: Int,
     val takenFromMe: Boolean,
-    val mine: Boolean = false,
+)
+
+/** A run as the slider draws it: from when ([ms]) it claimed [m2] of land, who ran it and whether it took land from me. */
+@Immutable
+data class SkylineRun(
+    val ms: Long,
+    val m2: Double,
+    val runners: List<String>,
+    val takesFromMe: Boolean = false,
 )
 
 /**
- * One bar on the slider track, [x] px from the track's start: the [count] claims within a bar's room of each other
- * merged. [colorIndex] is the colour of the player with the most of them (the newest such claim's on a tie);
- * [otherColorIndex] the runner-up's when they are of several players, so the bar shows both; [lost] when one of them
- * took land from me; [mine] when one of them is mine (a full height bar).
+ * One bar on the slider track, [x] px from the track's start: [count] runs merged, together [m2] of land, in the
+ * colours of [players] from the most land to the least (a tie: the later first; runners of one run share its land);
+ * [lost] when one of them took land from me.
  */
 @Immutable
-data class ChangeBar(
+data class SkylineBar(
     val x: Float,
     val count: Int,
-    val colorIndex: Int,
-    val otherColorIndex: Int? = null,
+    val m2: Double,
+    val players: List<String>,
     val lost: Boolean = false,
-    val mine: Boolean = false,
 )
+
+/** The most colours a bar is split into. */
+private const val MAX_BAR_PLAYERS = 3
 
 /**
  * The claim reached in history: number [index] of [history] (see [claimReached]). Only a move makes one, with a new
@@ -76,61 +85,59 @@ fun historyChanges(
 ): List<ClaimMark> =
     historyMarksOf(state, owners.meId).map {
         val owner = owners.resolve(it.playerId)
-        ClaimMark(it.ms, it.playerId, owner.colorIndex, it.takenFromMe, owner.isMe)
+        ClaimMark(it.ms, it.playerId, owner.colorIndex, it.takenFromMe)
     }
 
 /**
- * The bars for [changes] (in time order) on a track [widthPx] wide from [startMs] to [endMs]: a bar sits midway
- * between its first and last claim, and a claim closer than [gapPx] to the bar before (where it is drawn) joins it.
- * So no two bars are closer than [gapPx] (a bar with its loss mark, as wide as they get). Pure.
+ * The bars for [runs] (in time order) on a track [widthPx] wide from [startMs] to [endMs]: a bar sits midway between
+ * its first and last run, and a run closer than [gapPx] to the bar before (where it is drawn) joins it. So no two bars
+ * are closer than [gapPx]. Pure.
  */
-fun mergeChanges(
-    changes: List<ClaimMark>,
+fun skyline(
+    runs: List<SkylineRun>,
     startMs: Long,
     endMs: Long,
     widthPx: Float,
     gapPx: Float,
-): List<ChangeBar> {
-    if (changes.isEmpty() || widthPx <= 0f) return emptyList()
+): List<SkylineBar> {
+    if (runs.isEmpty() || widthPx <= 0f) return emptyList()
     val span = (endMs - startMs).coerceAtLeast(1).toDouble()
     val xOf = { ms: Long -> (widthPx * ((ms - startMs) / span)).toFloat().coerceIn(0f, widthPx) }
-    val bars = ArrayList<ChangeBar>()
+    val bars = ArrayList<SkylineBar>()
     var first = 0
-    while (first < changes.size) {
-        val x0 = xOf(changes[first].ms)
+    while (first < runs.size) {
+        val x0 = xOf(runs[first].ms)
         var last = first
         // Joining moves the bar on (never back), so the gap to the bar before only grows
-        while (last + 1 < changes.size && xOf(changes[last + 1].ms) - (x0 + xOf(changes[last].ms)) / 2 < gapPx) last++
-        val group = changes.subList(first, last + 1)
-        val (top, second) = leadingPlayers(group)
+        while (last + 1 < runs.size && xOf(runs[last + 1].ms) - (x0 + xOf(runs[last].ms)) / 2 < gapPx) last++
+        val group = runs.subList(first, last + 1)
         bars +=
-            ChangeBar(
+            SkylineBar(
                 x = (x0 + xOf(group.last().ms)) / 2,
                 count = group.size,
-                colorIndex = top.colorIndex,
-                otherColorIndex = second?.colorIndex,
-                lost = group.any { it.takenFromMe },
-                mine = group.any { it.mine },
+                m2 = group.sumOf { it.m2 },
+                players = leadingPlayers(group),
+                lost = group.any { it.takesFromMe },
             )
         first = last + 1
     }
     return bars
 }
 
-/**
- * The newest claim of the player with the most claims in [group] and of the runner-up (null for one player only);
- * a tie goes to the player who claimed last.
- */
-private fun leadingPlayers(group: List<ClaimMark>): Pair<ClaimMark, ClaimMark?> {
-    val ranked =
-        group
-            .withIndex()
-            .groupBy { it.value.playerId }
-            .values
-            .sortedWith(
-                compareByDescending<List<IndexedValue<ClaimMark>>> { it.size }.thenByDescending { it.last().index },
-            ).map { it.last().value }
-    return ranked[0] to ranked.getOrNull(1)
+/** The players of [group] with the most land in it, at most [MAX_BAR_PLAYERS], a tie to the one who ran last. */
+private fun leadingPlayers(group: List<SkylineRun>): List<String> {
+    // In the order they come, so a full tie is stable too
+    val land = LinkedHashMap<String, Double>()
+    val lastRun = HashMap<String, Int>()
+    group.forEachIndexed { i, run ->
+        for (id in run.runners) {
+            land.merge(id, run.m2 / run.runners.size, Double::plus)
+            lastRun[id] = i
+        }
+    }
+    return land.keys
+        .sortedWith(compareByDescending<String> { land.getValue(it) }.thenByDescending { lastRun.getValue(it) })
+        .take(MAX_BAR_PLAYERS)
 }
 
 /**

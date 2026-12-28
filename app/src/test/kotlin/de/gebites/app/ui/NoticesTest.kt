@@ -102,6 +102,32 @@ class NoticesTest {
     }
 
     @Test
+    fun besideAnOpenCardOnlyTheMessageAndNoAccountStay() {
+        val notices = mapNotices(true, update, null, listOf(join("new")), UiMessage.JoinSent)
+        assertEquals(listOf(MapNotice.Unauthorized, MapNotice.Message(UiMessage.JoinSent)), besideCard(notices))
+    }
+
+    @Test
+    fun theVersionsOfWhatsNewGoByTheirNewestEntry() {
+        fun entry(
+            id: Int,
+            version: String,
+        ) = WhatsNewEntry(
+            id,
+            version,
+            "2026-12-26",
+            listOf(WhatsNewPlatform.App),
+            icon = "bell",
+            title = "A",
+            text = "B.",
+        )
+        // A changed rule of an older version leads the list
+        val versions = versionsOf(listOf(entry(2, "0.17.0"), entry(4, "0.18.0"), entry(3, "0.18.0")))
+        assertEquals(listOf("0.18.0", "0.17.0"), versions.map { it.first })
+        assertEquals(listOf(4, 3), versions.first().second.map { it.id })
+    }
+
+    @Test
     fun whatsNewComesAfterTheNewMonthsCard() {
         val me = StandingUi(2, OwnerUi("me", null, 0, true), 120, 10_000.0)
         val start = MonthStartUi(Season(2026, 11), Season(2026, 11).finalAtMs, me, null)

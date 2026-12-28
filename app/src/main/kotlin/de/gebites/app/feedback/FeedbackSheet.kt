@@ -1,27 +1,13 @@
 package de.gebites.app.feedback
 
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Switch
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -29,10 +15,22 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import de.gebites.app.R
+import de.gebites.app.ui.AppSheet
+import de.gebites.app.ui.AppTextField
+import de.gebites.app.ui.BigButton
+import de.gebites.app.ui.Block
+import de.gebites.app.ui.FieldError
+import de.gebites.app.ui.SectionNote
+import de.gebites.app.ui.Segments
+import de.gebites.app.ui.SmallButton
+import de.gebites.app.ui.SwitchRow
 import de.gebites.app.ui.formatRunTime
 import de.gebites.app.ui.theme.LocalGebitesColors
+import de.gebites.app.ui.theme.boardText
 import de.gebites.core.api.FeedbackKind
 
 /** What the sheet and its markup view call back. */
@@ -56,7 +54,6 @@ class FeedbackActions(
  * run. Send puts the report in the queue the next sync sends; dismissing it is Cancel. Mark up opens the markup view
  * over it.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun FeedbackSheet(
     ui: FeedbackUi,
@@ -65,77 +62,64 @@ fun FeedbackSheet(
 ) {
     if (!ui.open) return
     val colors = LocalGebitesColors.current
-    val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    ModalBottomSheet(
-        onDismissRequest = actions.onCancel,
-        modifier = modifier,
-        sheetState = state,
-        containerColor = colors.ground,
-        contentColor = colors.ink,
-    ) {
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp)
-                .padding(bottom = 16.dp)
-                .navigationBarsPadding(),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Text(stringResource(R.string.feedback_title), style = MaterialTheme.typography.headlineMedium)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FeedbackKind.entries.forEach { kind ->
-                    FilterChip(
-                        selected = ui.kind == kind,
-                        onClick = { actions.onPick(kind) },
-                        label = { Text(stringResource(kindLabel(kind))) },
+    AppSheet(stringResource(R.string.feedback_title), actions.onCancel, modifier) {
+        Segments(
+            FeedbackKind.entries.map { it to stringResource(kindLabel(it)) },
+            ui.kind,
+            actions.onPick,
+        )
+        AppTextField(
+            ui.text,
+            actions.onType,
+            label = stringResource(R.string.feedback_text),
+            minLines = 3,
+            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+        )
+        Block {
+            item {
+                SwitchRow(
+                    stringResource(R.string.feedback_with_picture),
+                    on = ui.includePicture,
+                    onToggle = { actions.onIncludePicture(!ui.includePicture) },
+                )
+            }
+            if (ui.includePicture) item { PictureRow(ui, actions.onMarkUp) }
+            // Without a run there is nothing to include: no switch
+            ui.runOffer?.let { offer ->
+                item {
+                    SwitchRow(
+                        if (offer.current) {
+                            pluralStringResource(R.plurals.feedback_with_current_run, offer.points, offer.points)
+                        } else {
+                            stringResource(R.string.feedback_with_last_run, formatRunTime(offer.startedAtMs))
+                        },
+                        on = ui.includeRun,
+                        onToggle = { actions.onIncludeRun(!ui.includeRun) },
                     )
                 }
             }
-            OutlinedTextField(
-                value = ui.text,
-                onValueChange = actions.onType,
-                label = { Text(stringResource(R.string.feedback_text)) },
-                minLines = 3,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            SwitchRow(stringResource(R.string.feedback_with_picture), ui.includePicture, actions.onIncludePicture)
-            if (ui.includePicture) PictureRow(ui, actions.onMarkUp)
-            // Without a run there is nothing to include: no switch
-            ui.runOffer?.let { offer ->
-                val runLabel =
-                    if (offer.current) {
-                        pluralStringResource(R.plurals.feedback_with_current_run, offer.points, offer.points)
-                    } else {
-                        stringResource(R.string.feedback_with_last_run, formatRunTime(offer.startedAtMs))
-                    }
-                SwitchRow(runLabel, ui.includeRun, actions.onIncludeRun)
-            }
-            Text(
-                stringResource(R.string.feedback_details),
-                style = MaterialTheme.typography.bodySmall,
-                color = colors.inkSecondary,
-            )
-            ui.line?.let {
-                Text(
-                    stringResource(
-                        when (it) {
-                            FeedbackLine.QueueFull -> R.string.feedback_queue_full
-                            FeedbackLine.Failed -> R.string.feedback_failed
-                        },
-                    ),
-                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
-                )
-            }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
-                TextButton(onClick = actions.onCancel, enabled = !ui.sending) {
-                    Text(stringResource(R.string.cancel))
-                }
-                Button(onClick = actions.onSend, enabled = ui.canSend) {
-                    Text(stringResource(if (ui.sending) R.string.feedback_sending else R.string.feedback_send))
-                }
-            }
         }
+        Text(
+            stringResource(R.string.feedback_details),
+            style = boardText(14.sp, FontWeight.W600),
+            color = colors.inkSecondary,
+        )
+        ui.line?.let {
+            FieldError(
+                stringResource(
+                    when (it) {
+                        FeedbackLine.QueueFull -> R.string.feedback_queue_full
+                        FeedbackLine.Failed -> R.string.feedback_failed
+                    },
+                ),
+            )
+        }
+        BigButton(
+            stringResource(if (ui.sending) R.string.feedback_sending else R.string.feedback_send),
+            actions.onSend,
+            Modifier.fillMaxWidth(),
+            enabled = ui.canSend,
+        )
     }
     val marking = ui.marking
     val picture = ui.picture
@@ -159,60 +143,37 @@ private fun PictureRow(
     onMarkUp: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val colors = LocalGebitesColors.current
     val picture = ui.picture
     when {
         ui.capturing -> {
-            Text(stringResource(R.string.feedback_picture_pending), modifier, color = colors.inkSecondary)
+            SectionNote(stringResource(R.string.feedback_picture_pending), modifier)
         }
 
         picture == null -> {
-            Text(stringResource(R.string.feedback_picture_none), modifier, color = colors.inkSecondary)
+            SectionNote(stringResource(R.string.feedback_picture_none), modifier)
         }
 
         else -> {
-            val shape = RoundedCornerShape(8.dp)
             Row(
-                modifier,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                modifier.padding(horizontal = 18.dp, vertical = 14.dp),
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 MarkedPicture(
                     picture,
                     ui.strokes,
                     stringResource(R.string.feedback_picture),
-                    Modifier
-                        .heightIn(max = 160.dp)
-                        .clip(shape)
-                        .border(1.dp, colors.inkSecondary, shape),
+                    Modifier.heightIn(max = 160.dp).clip(RoundedCornerShape(14.dp)),
                 )
-                OutlinedButton(onClick = onMarkUp) {
-                    Text(
-                        stringResource(
-                            if (ui.strokes.isEmpty()) R.string.feedback_mark_up else R.string.feedback_mark_change,
-                        ),
-                    )
-                }
+                SmallButton(
+                    stringResource(
+                        if (ui.strokes.isEmpty()) R.string.feedback_mark_up else R.string.feedback_mark_change,
+                    ),
+                    onMarkUp,
+                    Modifier.weight(1f, fill = false),
+                )
             }
         }
-    }
-}
-
-@Composable
-private fun SwitchRow(
-    label: String,
-    checked: Boolean,
-    onChange: (Boolean) -> Unit,
-    modifier: Modifier = Modifier,
-    enabled: Boolean = true,
-) {
-    Row(
-        modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(label, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
-        Switch(checked = checked, onCheckedChange = onChange, enabled = enabled)
     }
 }
 

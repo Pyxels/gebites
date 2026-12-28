@@ -7,13 +7,13 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -26,10 +26,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.liveRegion
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
@@ -132,29 +129,25 @@ fun GarminKeyDialogView(
             DialogButton(stringResource(R.string.cancel), onCancel)
             DialogButton(
                 stringResource(if (state.saving) R.string.garmin_key_saving else R.string.garmin_key_save),
-                onClick = { if (!state.saving) onSave(key) },
+                onClick = { onSave(key) },
+                look = ButtonLook.MAIN,
+                enabled = !state.saving,
             )
         },
     ) {
-        Text(stringResource(R.string.garmin_key_help), style = MaterialTheme.typography.bodyMedium, color = colors.ink)
-        DialogButton(stringResource(R.string.garmin_key_open), onClick = { onOpenUrl(GARMIN_KEY_URL) })
-        OutlinedTextField(
-            value = key,
+        DialogText(stringResource(R.string.garmin_key_help))
+        TextAction(
+            stringResource(R.string.garmin_key_open),
+            onClick = { onOpenUrl(GARMIN_KEY_URL) },
+            // In line with the text around it
+            Modifier.offset(x = -ActionSides),
+        )
+        AppTextField(
+            key,
             onValueChange = { key = it },
-            modifier = Modifier.fillMaxWidth(),
-            label = { Text(stringResource(R.string.garmin_key_field)) },
-            supportingText =
-                state.error?.let { error ->
-                    {
-                        Text(
-                            stringResource(keyErrorText(error)),
-                            Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-                        )
-                    }
-                },
-            isError = state.error != null,
+            label = stringResource(R.string.garmin_key_field),
+            error = state.error?.let { stringResource(keyErrorText(it)) },
             enabled = !state.saving,
-            singleLine = true,
             visualTransformation = PasswordVisualTransformation(),
             keyboardOptions =
                 KeyboardOptions(
@@ -170,7 +163,12 @@ fun GarminKeyDialogView(
             style = MaterialTheme.typography.bodySmall,
             color = colors.inkSecondary,
         )
-        DialogButton(stringResource(R.string.garmin_key_terms), onClick = { onOpenUrl(GARMIN_TERMS_URL) })
+        TextAction(
+            stringResource(R.string.garmin_key_terms),
+            onClick = { onOpenUrl(GARMIN_TERMS_URL) },
+            // In line with the text around it
+            Modifier.offset(x = -ActionSides),
+        )
     }
 }
 
@@ -193,19 +191,15 @@ fun GarminRemoveDialog(
         onDismiss = onCancel,
         buttons = {
             DialogButton(stringResource(R.string.cancel), onCancel)
-            DialogButton(stringResource(R.string.garmin_remove_confirm), onConfirm, danger = true)
+            DialogButton(stringResource(R.string.garmin_remove_confirm), onConfirm, look = ButtonLook.DANGER)
         },
     ) {
-        Text(
-            stringResource(text),
-            style = MaterialTheme.typography.bodyMedium,
-            color = LocalGebitesColors.current.ink,
-        )
+        DialogText(stringResource(text))
     }
 }
 
 /**
- * My Garmin key on the server (rules 26 to 29), in the Garmin section of the settings: the status, how often the server
+ * My Garmin key on the server (rules 26 to 29), in the Garmin section of the import settings: the status, how often the server
  * checks, Check now and Remove key, as the web app has them. [onPhone] when this phone holds a key too: then the
  * section offers the phone's own Remove key as well, and this one says which key it means.
  */
@@ -220,12 +214,29 @@ fun GarminServerRows(
         val state = fetch.state
         if (state?.connected == true) {
             ServerKeyRows(state, fetch, actions, onPhone)
-        } else if (state == null && fetch.loadFailed) {
-            SettingsDivider()
+        } else if (fetch.unanswered) {
+            Text(
+                stringResource(R.string.garmin_load_failed),
+                Modifier.padding(start = 18.dp, end = 18.dp, bottom = 14.dp),
+                style = SectionText,
+                color = LocalGebitesColors.current.ink,
+            )
+            BlockDivider()
             SettingsActionRow(stringResource(R.string.fetch_retry), onClick = actions.onRetry)
         }
     }
 }
+
+/** My key is on the server, which did not answer: the way to its settings, with their Retry. */
+@Composable
+internal fun GarminUnansweredRow(onOpenSettings: () -> Unit) =
+    BlockRow(
+        stringResource(R.string.run_source_garmin),
+        icon = R.drawable.ic_import,
+        text = stringResource(R.string.garmin_load_failed),
+        onClick = onOpenSettings,
+        chevron = true,
+    )
 
 @Composable
 private fun ColumnScope.ServerKeyRows(
@@ -237,11 +248,11 @@ private fun ColumnScope.ServerKeyRows(
     val colors = LocalGebitesColors.current
     var removing by rememberSaveable { mutableStateOf(false) }
     var choosing by rememberSaveable { mutableStateOf(false) }
-    val line = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp)
+    val line = Modifier.padding(start = 18.dp, end = 18.dp, bottom = 8.dp)
     Text(
         fetchStatusText(state),
         line.padding(top = if (onPhone) 0.dp else 8.dp),
-        style = MaterialTheme.typography.bodyMedium,
+        style = SectionText,
         color = colors.ink,
     )
     if (!state.offered) {
@@ -257,11 +268,11 @@ private fun ColumnScope.ServerKeyRows(
     val free = !fetch.acting && !state.checking
     val interval = state.intervalMinutes
     if (state.offered && interval != null) {
-        SettingsDivider()
+        BlockDivider()
         SettingsActionRow(stringResource(intervalLabel(interval)), onClick = { choosing = true }, enabled = free)
     }
     if (state.offered && !state.stopped) {
-        SettingsDivider()
+        BlockDivider()
         SettingsActionRow(
             stringResource(R.string.garmin_check_now),
             onClick = actions.onCheckNow,
@@ -276,7 +287,7 @@ private fun ColumnScope.ServerKeyRows(
             )
         }
     }
-    SettingsDivider()
+    BlockDivider()
     SettingsActionRow(
         stringResource(if (onPhone) R.string.garmin_remove_server_key else R.string.garmin_remove_key),
         onClick = { removing = true },

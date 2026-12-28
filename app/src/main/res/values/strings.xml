@@ -1,10 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">gebites</string>
-    <string name="season_pill">%1$s season</string>
-    <string name="season_pill_days">%1$s · %2$s</string>
-    <string name="days_short">%1$d d</string>
-    <string name="season_last_day">last day</string>
     <plurals name="season_pill_spoken">
         <item quantity="one">%1$s season, %2$d day left</item>
         <item quantity="other">%1$s season, %2$d days left</item>
@@ -22,10 +18,6 @@
     <string name="standings_land_graph">Land this month per player, landmarks counted as 20 ha each. Touch to see everyone\'s land at that time.</string>
     <string name="graph_points">Points</string>
     <string name="graph_land">Land</string>
-    <plurals name="season_days_left">
-        <item quantity="one">%d d left</item>
-        <item quantity="other">%d d left</item>
-    </plurals>
     <plurals name="season_days_left_spoken">
         <item quantity="one">%d day left</item>
         <item quantity="other">%d days left</item>
@@ -36,12 +28,11 @@
     <string name="season_provisional_pill">%1$s final in %2$s</string>
     <string name="season_final_since">Final since %1$s</string>
     <string name="season_not_scored">%1$s did not score in %2$s.</string>
-    <string name="season_mine_folded">You: %1$s · %2$s</string>
+    <string name="season_mine_folded">You: %1$s, %2$s</string>
     <string name="no_land">No land</string>
     <string name="rank_none">–</string>
     <string name="rank_none_description">No rank yet</string>
     <string name="wrap_up_title">%1$s is final</string>
-    <string name="recap_kicker">Season recap · final since %1$s</string>
     <string name="recap_close">Close</string>
     <string name="story_play">Play the story</string>
     <string name="story_skip">Skip</string>
@@ -92,7 +83,6 @@
     <string name="recap_part_landmarks">+%1$s landmarks</string>
     <string name="recap_part_group">+%1$s group</string>
     <string name="recap_part_steal">+%1$s steal</string>
-    <string name="recap_ha">%1$s ha</string>
     <string name="recap_land_end">land at month end</string>
     <plurals name="recap_runs">
         <item quantity="one">run that claimed land</item>
@@ -158,11 +148,26 @@
     <string name="recap_open_last_day">%1$s ends today. One loop puts you on the board; its land keeps scoring in %2$s.</string>
     <string name="recap_start_run">Start a run</string>
     <string name="recap_next_for_land">Next for your land</string>
-    <string name="aging_step">%1$s ha of your land drop to %2$d %% on %3$s.</string>
-    <string name="aging_chip">%1$s ha → %2$d %% on %3$s</string>
+    <string name="aging_step">%1$s ha of your land drop to %2$d\u00A0%% on %3$s.</string>
+    <plurals name="aging_step_more">
+        <item quantity="one">%1$s ha of your land drop to %2$d\u00A0%% on %3$s, and %4$d more soon.</item>
+        <item quantity="other">%1$s ha of your land drop to %2$d\u00A0%% on %3$s, and %4$d more soon.</item>
+    </plurals>
+    <string name="aging_chip">%1$s\u00A0ha → %2$d\u00A0%% on %3$s</string>
     <string name="aging_keep">Run a loop around them again to keep full points.</string>
     <string name="aging_back">Run a loop around them again to get back to full points.</string>
     <string name="aging_show">Show on map</string>
+    <string name="aging_open">Show the land about to age</string>
+    <plurals name="aging_more">
+        <item quantity="one">and %1$d more</item>
+        <item quantity="other">and %1$d more</item>
+    </plurals>
+    <string name="aging_title">About to age</string>
+    <string name="aging_land">%1$s\u00A0ha → %2$d\u00A0%%</string>
+    <string name="aging_quiet">Quiet until you claim it again</string>
+    <string name="aging_let">Let it age</string>
+    <string name="aging_undo">Undo</string>
+    <string name="aging_note" formatted="false">A new loop around it earns 100 % again.</string>
     <string name="recap_standings">%1$s standings</string>
     <string name="recap_show_land">Show my land</string>
     <string name="recap_open">Recap</string>
@@ -178,12 +183,12 @@
     <string name="month_start_rank_chip">You %1$s · %2$s</string>
     <string name="month_start_done">Got it</string>
     <string name="whats_new">What\'s new</string>
+    <string name="whats_new_in">What\'s new in v%1$s</string>
     <plurals name="whats_new_more">
-        <item quantity="one">%1$s, and %2$d more</item>
-        <item quantity="other">%1$s, and %2$d more</item>
+        <item quantity="one">and %1$d more</item>
+        <item quantity="other">and %1$d more</item>
     </plurals>
     <string name="whats_new_show">Show</string>
-    <string name="whats_new_version">Version %1$s</string>
     <string name="whats_new_rule">Rule change</string>
     <string name="whats_new_try">Try it</string>
     <string name="wrap_up_notification_text">Your rank: %1$d. Your points: %2$s.</string>
@@ -234,18 +239,11 @@
     </plurals>
     <string name="summary_title">Run saved</string>
     <string name="ha_gained">+%1$s ha</string>
-    <plurals name="summary_stats">
-        <item quantity="one">%1$s km · %2$s · %3$d loop</item>
-        <item quantity="other">%1$s km · %2$s · %3$d loops</item>
-    </plurals>
     <string name="already_yours">Already yours: %1$s ha</string>
     <string name="summary_all_yours">All yours already</string>
-    <string name="taken_from">Taken from</string>
-    <string name="shared_heading">Shared with</string>
     <string name="ha_value">%1$s ha</string>
     <string name="no_loop">No loop closed</string>
     <string name="loops_on_upload">Loops are worked out when the run uploads</string>
-    <string name="summary_stats_plain">%1$s km · %2$s</string>
     <string name="no_loop_hint">Come back within 50 m of your track to claim the land inside.</string>
     <string name="done">Done</string>
     <string name="first_start_title">Join gebites</string>
@@ -263,7 +261,6 @@
         <item quantity="one">%1$s has this colour too</item>
         <item quantity="other">%1$s have this colour too</item>
     </plurals>
-    <string name="color_picker_title">Your colour</string>
     <string name="standings_open">Open standings</string>
     <string name="strip_show_land">Show land</string>
     <string name="strip_card_spoken">%1$s, rank %2$d, %3$s points</string>
@@ -286,6 +283,7 @@
     </string-array>
     <string name="invite_code">Invite code</string>
     <string name="join">Join</string>
+    <string name="joining">Joining…</string>
     <string name="error_unreachable">Can\'t reach this server. Check the address and that you are online.</string>
     <string name="error_insecure">The address has to start with https://</string>
     <string name="error_invalid_url">This doesn\'t look like a server address. It should look like run.example.org.</string>
@@ -302,7 +300,6 @@
     <string name="rejected_bad_run">The server found this run implausible, so it claims no land.</string>
     <string name="rejected_too_large">This run is too large for the server, so it can\'t claim land.</string>
     <string name="rejected_run_conflict">Another player uploaded a run with the same id, so this one can\'t claim land.</string>
-    <string name="sync_running">Syncing…</string>
     <string name="sync_loading_map">Loading the map…</string>
     <plurals name="sync_pending">
         <item quantity="one">%d run waiting</item>
@@ -356,9 +353,11 @@
     <string name="import_error_save">The run could not be saved</string>
     <string name="import_error_no_route">This session has no route in Health Connect. Export a GPX in its app and import it here.</string>
     <string name="import_error_no_route_app">%1$s shared no route with Health Connect. Export a GPX there and import it here.</string>
-    <string name="import_fast_confirm">This looks like a ride (%1$d km/h). Import anyway?</string>
-    <string name="import_deleted_confirm">You deleted this run before. Import it again? It counts as a new run and claims its land as of now.</string>
-    <string name="import_duplicate_confirm">You already recorded a run at this time (%1$s). Import anyway?</string>
+    <string name="import_anyway_title">Import anyway?</string>
+    <string name="import_again_title">Import it again?</string>
+    <string name="import_fast_confirm">This looks like a ride (%1$d km/h).</string>
+    <string name="import_deleted_confirm">You deleted this run before. It counts as a new run and claims its land as of now.</string>
+    <string name="import_duplicate_confirm">You already recorded a run at this time (%1$s).</string>
     <string name="import_error_route_denied">Route access was not allowed</string>
     <string name="import_error_health">Health Connect did not answer. Try again.</string>
     <string name="health_rationale_title">Health Connect in gebites</string>
@@ -376,10 +375,15 @@
         <item quantity="one">+%1$s point</item>
         <item quantity="other">+%1$s points</item>
     </plurals>
-    <string name="visit_claimed">%1$s claimed %2$s ha</string>
+    <string name="visit_took">%1$s took from you</string>
+    <plurals name="visit_took_many">
+        <item quantity="one">%1$d player took from you</item>
+        <item quantity="other">%1$d players took from you</item>
+    </plurals>
+    <string name="visit_claimed">%1$s claimed</string>
     <plurals name="visit_claimed_more">
-        <item quantity="one">%1$s and %2$d other claimed %3$s ha</item>
-        <item quantity="other">%1$s and %2$d others claimed %3$s ha</item>
+        <item quantity="one">%1$s and %2$d other claimed</item>
+        <item quantity="other">%1$s and %2$d others claimed</item>
     </plurals>
     <string name="notices_more">+%1$d</string>
     <string name="notices_fewer">Fewer</string>
@@ -460,14 +464,11 @@
     <string name="background_start_run">Start run</string>
     <string name="background_never">Don\'t show again</string>
     <string name="background_more">More options</string>
-    <string name="my_runs_entry">My runs</string>
     <string name="my_runs_title">My runs</string>
     <string name="run_shared_with">with %1$s</string>
     <string name="my_runs_empty">No runs yet.</string>
     <string name="run_details">%1$s km · %2$s</string>
-    <string name="run_details_land">%1$s km · %2$s ha · %3$s</string>
     <string name="run_details_server_no_loop">No loop · %1$s</string>
-    <string name="run_details_server">%1$s ha · %2$s</string>
     <string name="run_source_recorded">Recorded</string>
     <string name="run_source_gpx">GPX file</string>
     <string name="run_source_health">Health Connect</string>
@@ -492,12 +493,6 @@
     <string name="run_detail_claimed">%1$s ha claimed</string>
     <string name="run_detail_preview">%1$s ha (preview)</string>
     <string name="run_detail_deleted">Its land went back</string>
-    <string name="run_detail_paused">paused %1$s</string>
-    <plurals name="run_loops">
-        <item quantity="one">%d loop</item>
-        <item quantity="other">%d loops</item>
-    </plurals>
-    <string name="run_detail_held">%1$s of %2$s ha still yours</string>
     <string name="run_route_loading">Loading the route…</string>
     <string name="run_route_missing">The route is not available</string>
     <string name="replay_run">Replay run</string>
@@ -520,7 +515,6 @@
     <string name="closed_by_hand_line">Loop closed by hand · %1$s back · +%2$s ha</string>
     <string name="closed_by_hand_line_plain">Loop closed by hand · +%1$s ha</string>
     <string name="closed_by_hand">closed by hand</string>
-    <string name="story_closed_by_hand">Loop closed by hand</string>
     <string name="loop_closed_by_hand">Loop closed: +%1$s ha</string>
     <string name="close_nothing">The line back adds no land</string>
     <string name="close_closed">Too late to close this loop</string>
@@ -530,30 +524,21 @@
     <string name="import_error_deleted">You deleted this run, so it can\'t be imported again</string>
     <string name="health_deleted">Deleted</string>
     <string name="land_since">since %1$s</string>
-    <string name="land_run_yours">Your run · %1$s</string>
-    <string name="land_run_of">%1$s\'s run · %2$s</string>
     <string name="land_run_yours_plain">Your run</string>
     <string name="land_run_of_plain">%1$s\'s run</string>
-    <string name="land_run_row">Run · %1$s</string>
-    <string name="land_run_row_plain">Run</string>
     <string name="open_run">Open run</string>
     <string name="land_before">Before</string>
     <string name="land_pending">not uploaded yet</string>
-    <string name="player_stats">Rank %1$d · %2$s pts · %3$s ha</string>
-    <string name="player_stats_unranked">No points yet · %1$s ha</string>
     <string name="player_runs">Land claimed and lost</string>
     <string name="player_runs_empty">No land claimed or lost yet</string>
     <string name="player_run_land">+%1$s ha</string>
     <string name="player_run_from">From %1$s</string>
-    <string name="player_run_from_shared">From %1$s · shared with %2$s</string>
     <string name="player_run_closed">Closed by hand</string>
-    <string name="player_run_closed_after">%1$s · closed by hand</string>
     <string name="player_loss_land">−%1$s ha</string>
     <string name="player_loss_by">Taken by %1$s</string>
     <string name="player_run_show">Show on map</string>
     <string name="player_you">you</string>
     <string name="player_open">Show their land</string>
-    <string name="landmark_proposed_by">Proposed by %1$s</string>
     <string name="landmark_held_line">%1$s · since %2$s</string>
     <string name="landmark_bonus">+%1$s ha</string>
     <string name="landmark_propose">Propose a landmark</string>
@@ -649,7 +634,6 @@
     <string name="landmarks_approved">All landmarks</string>
     <string name="landmarks_approved_empty">No landmarks yet.</string>
     <string name="landmarks_mine">Your past proposals</string>
-    <string name="landmarks_propose">Propose</string>
     <string name="landmark_voted_yes">You approved</string>
     <string name="landmark_voted_no">You rejected</string>
     <string name="landmark_change_to_reject">Reject instead</string>
@@ -715,6 +699,7 @@
     </plurals>
     <string name="history">History</string>
     <string name="history_back_to_now">Back to now</string>
+    <string name="history_now">Now</string>
     <string name="history_play">Play</string>
     <string name="history_pause">Pause</string>
     <string name="history_slider">Time shown</string>
@@ -735,7 +720,7 @@
     </plurals>
     <string name="effect_steal">+%1$s steal</string>
     <string name="breakdown_land">Land</string>
-    <string name="breakdown_land_aged">Land · %1$s</string>
+    <string name="breakdown_land_aged">Land %1$s</string>
     <string name="breakdown_aged">−%1$s aged</string>
     <string name="breakdown_bonus">+%1$s</string>
     <string name="breakdown_group">Group bonus</string>

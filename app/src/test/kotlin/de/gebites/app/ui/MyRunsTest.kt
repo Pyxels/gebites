@@ -332,6 +332,24 @@ class MyRunsTest {
     }
 
     @Test
+    fun aRowSaysWhomItsLandIsFrom() {
+        val owners = Owners(listOf(PlayerDto("bob", "Bob", 1)), PlayerDto("me", "Me", 0))
+        val bobs = claimOf(1, playerId = "bob", acceptedAtMs = now - 2 * DAY)
+        val mine = claimOf(2, playerId = "me", runId = "j", acceptedAtMs = now - DAY)
+        val data = SyncData(results = mapOf("j" to UploadResult("j", 1, mine, claimM2 = 900.0)))
+        val runs = listOf(run("j", now - DAY))
+        val took = buildMyRuns(runs, data, state(listOf(bobs, mine)), now, owners = owners).single()
+        assertEquals(listOf("Bob"), took.takenFrom.map { it.name })
+        val free = buildMyRuns(runs, data, state(listOf(mine)), now, owners = owners).single()
+        assertTrue(free.takenFrom.isEmpty())
+        // Not in the log yet: the server's answer
+        val answer = UploadResult("j", 1, mine, claimM2 = 900.0, takenFrom = mapOf("bob" to 300.0))
+        val fresh =
+            buildMyRuns(runs, SyncData(results = mapOf("j" to answer)), state(emptyList()), now, owners = owners)
+        assertEquals(listOf("Bob"), fresh.single().takenFrom.map { it.name })
+    }
+
+    @Test
     fun theSyncedLandIsMadeOnlyWhenNeeded() {
         val claim = claimOf(7, playerId = "me", runId = "up", acceptedAtMs = now - DAY)
         val claims = state(listOf(claim))

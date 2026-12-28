@@ -3,9 +3,16 @@ package de.gebites.app.ui
 import android.os.SystemClock
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.safeDrawingPadding
-import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -15,8 +22,11 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.SaveableStateHolder
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.graphics.toArgb
@@ -29,7 +39,9 @@ import androidx.compose.ui.unit.dp
 import de.gebites.app.BuildConfig
 import de.gebites.app.R
 import de.gebites.app.account.Prefill
-import de.gebites.app.feedback.FeedbackButton
+import de.gebites.app.feedback.FeedbackIcon
+import de.gebites.app.feedback.FeedbackSlot
+import de.gebites.app.feedback.LocalFeedback
 import de.gebites.app.feedback.MapCapture
 import de.gebites.app.feedback.alignment
 import de.gebites.app.feedback.capturePicture
@@ -46,6 +58,7 @@ import de.gebites.app.ui.map.BoardMapState
 import de.gebites.app.ui.map.EMPTY_COLLECTION
 import de.gebites.app.ui.map.LandmarkRender
 import de.gebites.app.ui.map.MapMode
+import de.gebites.app.ui.map.MapReveal
 import de.gebites.app.ui.theme.LocalGebitesColors
 import de.gebites.app.whatsnew.WhatsNewEntry
 import de.gebites.core.geo.Geo
@@ -55,7 +68,7 @@ import kotlinx.coroutines.async
 /**
  * One map underneath; on top the Run screen while recording, First start until registered, the summary of a saved
  * run, "Update required" while the server no longer serves this app, the Import screen, a run's detail, "My runs", the
- * settings (my devices over them), the leaderboard, the Landmarks screen, history, or the Map screen. [actions] holds what they do, by feature; Back goes through
+ * import settings, the You screen (my devices and About over it), the leaderboard, the Landmarks screen, history, or the Map screen. [actions] holds what they do, by feature; Back goes through
  * [NavActions.onBack] wherever [NavigationController.handlesBack] says the app handles it. In feedback mode
  * ([RootFeedback.on]) every screen has a Feedback button.
  */
@@ -74,6 +87,8 @@ fun GebitesRoot(
     landmarks: LandmarksUi,
     devices: DevicesUi,
     background: BackgroundStatus?,
+    notificationsOn: Boolean?,
+    lastSyncMs: Long?,
     actions: RootActions,
     modifier: Modifier = Modifier,
     feedback: RootFeedback = RootFeedback(),
@@ -82,7 +97,7 @@ fun GebitesRoot(
     stampSeen: Long? = null,
     /** When the map last showed the aging steps of its land (Look > Motion): land that stepped down since fades. */
     agingSeen: Long? = null,
-    /** Every What's new entry (the settings' list); those not seen yet are in [ui]. */
+    /** Every What's new entry (the You screen's list); those not seen yet are in [ui]. */
     allWhatsNew: List<WhatsNewEntry> = emptyList(),
 ) {
     val run = ui.recording as? RecordingState.Recording
@@ -93,7 +108,6 @@ fun GebitesRoot(
     val screen = ui.screen
     // Every run starts following the position
     var follow by rememberSaveable(run?.id) { mutableStateOf(true) }
-    var picking by rememberSaveable { mutableStateOf(false) }
     val layer = rememberGraphicsLayer()
     val mapCapture = remember { MapCapture() }
     val scope = rememberCoroutineScope()
@@ -111,28 +125,55 @@ fun GebitesRoot(
     // The same for the player view's card, measured anew each time it opens (not per player: switching players
     // keeps the card in place, which may not measure it again)
     val playerViewOpen = ui.playerView != null
+    var agingCardSpace by remember(ui.aging.open) { mutableStateOf<Dp?>(null) }
     var playerCardSpace by remember(playerViewOpen) { mutableStateOf<Dp?>(null) }
     // The same for the landmark card opened from the Landmarks screen, which frames its landmark above it
     val landmarkCardOpen = ui.landmarkView != null
     var landmarkCardSpace by remember(landmarkCardOpen) { mutableStateOf<Dp?>(null) }
+    // A landmark was framed above a card without a photo: its marker stays in sight when one is added and the card
+    // grows, until the map is moved by hand
+    var framedWithoutPhoto by remember(ui.landmarkFrame?.key, landmarkCardOpen) {
+        mutableStateOf(ui.landmarkFrame != null && ui.landmarkView?.let { it.photo == null } == true)
+    }
     // A pending proposal shown on the map from the Landmarks screen: its card's room, measured anew each time it
-    // opens, and the list's place under it, so Back returns to where the list was (anew each time the list opens)
+    // opens
     val proposal = ui.proposalView.takeIf { screen == Screen.Proposal }
     var proposalCardSpace by remember(proposal != null) { mutableStateOf<Dp?>(null) }
-    val landmarksList = rememberSaveable(ui.landmarksOpen, saver = LazyListState.Saver) { LazyListState() }
+    // The screens other screens open from: Back returns to the place in them; anew each time they open
+    val places = rememberSaveableStateHolder()
+    ForgetsPlace(places, PLACE_STANDINGS, ui.leaderboardOpen)
+    ForgetsPlace(places, PLACE_YOU, ui.youOpen)
+    ForgetsPlace(places, PLACE_MY_RUNS, ui.myRunsOpen)
+    ForgetsPlace(places, PLACE_IMPORT, ui.importOpen)
+    ForgetsPlace(places, PLACE_LANDMARKS, ui.landmarksOpen)
     // The same for history's panel, above which the map frames a run picked in Recent runs
     val historyOpen = screen == Screen.History
     var historyCardSpace by remember(historyOpen) { mutableStateOf<Dp?>(null) }
     // How far down the map's notices reach: the land a news card shows is framed below it
     var noticesBottom by remember { mutableStateOf(0.dp) }
+    var headerBottom by remember { mutableStateOf(0.dp) }
+    // The spot tapped on the map, until the map is moved or goes to a run of history: a story's card must not cover it
+    var tapped by remember { mutableStateOf<PickTarget?>(null) }
+    val historyActions =
+        remember(actions.history) {
+            actions.history.copy(
+                onShowRun = {
+                    tapped = null
+                    actions.history.onShowRun(it)
+                },
+            )
+        }
+    var storyCardSpace by remember(ui.landStory != null) { mutableStateOf<Dp?>(null) }
     // Replay run on a run's detail (Look > Motion): the map plays the run again each time it goes up
     var playbackKey by remember { mutableIntStateOf(0) }
     // Taps on "My location": each one goes to the last known position, keyed by the time of the tap (so the same spot
     // goes again); shown on every map at home, the camera goes there once
     var myLocation by remember { mutableStateOf<PickTarget?>(null) }
+    val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val opaque =
         screen == Screen.Leaderboard || screen == Screen.FirstStart || screen == Screen.Import ||
-            screen == Screen.MyRuns || screen == Screen.Settings || screen == Screen.Devices ||
+            screen == Screen.MyRuns || screen == Screen.You || screen == Screen.About ||
+            screen == Screen.ImportSettings || screen == Screen.Devices ||
             screen == Screen.UpdateRequired || screen == Screen.HowItWorks || screen == Screen.Landmarks ||
             screen == Screen.Recap || screen == Screen.WhatsNew
     val ground = LocalGebitesColors.current.ground.toArgb()
@@ -140,9 +181,11 @@ fun GebitesRoot(
         val picture = scope.async { capturePicture(layer, mapCapture, ground, needsMap = !opaque) }
         feedback.onFeedback(screen.trailName(), picture)
     }
+    val feedbackSlot = if (feedbackOn) FeedbackSlot(feedback.saved, onFeedbackTap) else null
+    // For the screens that place it among their own buttons
     val inlineFeedback: (@Composable () -> Unit)? =
         if (feedbackOn) {
-            { FeedbackButton(saved = feedback.saved, onClick = onFeedbackTap) }
+            { FeedbackIcon(floating = true) }
         } else {
             null
         }
@@ -176,11 +219,16 @@ fun GebitesRoot(
             ui.landStory,
             ui.playerView,
             playerCardSpace,
+            storyCardSpace,
+            tapped,
+            agingCardSpace,
+            ui.aging,
             ui.landmarkView,
             ui.landmarkFrame,
             landmarkCardSpace,
             ui.history?.render,
             ui.history?.landmarks,
+            ui.history?.landmark,
             ui.history?.outline,
             historyCardSpace,
             ui.identity?.colorIndex,
@@ -193,6 +241,8 @@ fun GebitesRoot(
             proposalCardSpace,
             agingFocus,
             noticesBottom,
+            headerBottom,
+            statusTop,
             playbackKey,
         ) {
             val myColorIndex = ui.identity?.colorIndex ?: 0
@@ -279,9 +329,11 @@ fun GebitesRoot(
                                 ?.members
                                 ?.first()
                                 ?.colorIndex ?: 0,
+                        highlightKeys = brightFor(story, ui.history?.landmark),
                         historic = true,
                         reached = ui.history?.outline,
                         frameBottom = historyCardSpace,
+                        reveal = revealOf(tapped, story, ui.history?.landmark, historyCardSpace, headerBottom),
                     )
                 }
 
@@ -313,19 +365,27 @@ fun GebitesRoot(
                         landmarks = proposal?.render ?: ui.landmarks,
                         frame = proposal?.frame,
                         frameBottom = proposalCardSpace,
+                        // Only the feedback button is over the map here, no header
+                        frameTop = statusTop + FEEDBACK_ROOM,
                     )
                 }
 
-                Screen.Map, Screen.Leaderboard, Screen.FirstStart, Screen.Import, Screen.MyRuns, Screen.Settings,
+                Screen.Map, Screen.Leaderboard, Screen.FirstStart, Screen.Import, Screen.MyRuns, Screen.You,
+                Screen.About, Screen.ImportSettings,
                 Screen.Devices, Screen.UpdateRequired, Screen.HowItWorks, Screen.Landmarks, Screen.Recap,
                 Screen.WhatsNew,
                 -> {
                     val story = ui.landStory.takeIf { screen == Screen.Map }
                     val player = ui.playerView.takeIf { screen == Screen.Map }
+                    val landmark = ui.landmarkView.takeIf { screen == Screen.Map }
                     // A landmark card opened from the Landmarks screen frames its landmark above the card
                     val landmarkFrame = ui.landmarkFrame.takeIf { screen == Screen.Map && ui.landmarkView != null }
+                    val grown = landmark?.takeIf { landmarkFrame != null && framedWithoutPhoto && it.photo != null }
                     // The land of an aging step tapped (on the recap or the new month's card), or land taken: framed and outlined
                     val aging = agingFocus.takeIf { screen == Screen.Map && player == null && landmarkFrame == null }
+                    // My land about to age: dashed on the map, and behind its line the card with my land bright
+                    val due = ui.aging.takeIf { screen == Screen.Map && player == null && story == null }
+                    val dueCard = due?.takeIf { it.open }
                     BoardMapState(
                         MapMode.Home,
                         runs = ui.mapRuns,
@@ -340,25 +400,44 @@ fun GebitesRoot(
                                 ?.members
                                 ?.first()
                                 ?.colorIndex ?: 0,
-                        highlightKeys = player?.brightKeys,
+                        highlightKeys =
+                            player?.brightKeys ?: brightFor(story, landmark) ?: dueCard?.myKeys,
+                        dueLand = due?.told.orEmpty().map { it.land },
                         // A run picked in a player view stands out as in its detail
                         focusLand = player?.focus ?: Geo.EMPTY,
                         focusColorIndex = player?.player?.colorIndex ?: 0,
-                        frame = player?.frame ?: landmarkFrame ?: aging?.takeIf { it.framing }?.frame,
+                        frame = player?.frame ?: landmarkFrame ?: dueCard?.frame ?: aging?.takeIf { it.framing }?.frame,
                         frameBottom =
                             when {
                                 player != null -> playerCardSpace
                                 landmarkFrame != null -> landmarkCardSpace
+                                dueCard != null -> agingCardSpace
                                 else -> AGING_FRAME_BOTTOM
                             },
                         // A news card stays while its land shows
-                        frameTop = if (player == null && landmarkFrame == null) noticesBottom else 0.dp,
+                        frameTop =
+                            if (player == null && landmarkFrame == null &&
+                                dueCard == null
+                            ) {
+                                noticesBottom
+                            } else {
+                                headerBottom
+                            },
+                        // One opened from the Landmarks screen is framed, and revealed only when a photo comes to it
+                        reveal =
+                            revealOf(
+                                if (grown != null) PickTarget(0, grown.lon, grown.lat) else tapped,
+                                story,
+                                landmark.takeIf { landmarkFrame == null } ?: grown,
+                                if (landmark != null) landmarkCardSpace else storyCardSpace,
+                                headerBottom,
+                            ),
                         playerTrack = player?.track,
                         reached = aging?.outline,
                         // Only the bare map: not under a card, a player view or the opaque screens
                         stamps =
                             screen == Screen.Map && story == null && player == null && landmarkFrame == null &&
-                                ui.landmarkView == null,
+                                ui.landmarkView == null && dueCard == null,
                     )
                 }
             }.let { state ->
@@ -383,17 +462,24 @@ fun GebitesRoot(
         BoardMap(
             mapState,
             follow,
-            onGesture = { follow = false },
+            onGesture = {
+                follow = false
+                tapped = null
+                framedWithoutPhoto = false
+            },
             mapModifier,
             capture = mapCapture,
-            onTap = nav.onTapMap,
+            onTap = { lon, lat, badge, landmark ->
+                // Not in a run's detail, which has no such card
+                if (screen == Screen.Map || screen == Screen.History) {
+                    tapped = PickTarget(SystemClock.elapsedRealtime(), lon, lat)
+                }
+                nav.onTapMap(lon, lat, badge, landmark)
+            },
             onLongPress = actions.propose.onLongPress,
             onCentre = actions.propose.onMoved,
             onReachTarget = actions.propose.onTargetApplied,
             onHomeIdle = actions.landmarks.onMapIdle,
-            // The map's (i) sits in the gutter under the map's own cards; a run's detail and summary leave too little
-            // room under theirs, so it goes above them
-            cardSpace = detailCardSpace ?: summaryCardSpace,
             stampSeen = stampSeen,
             onStampMark = app.onStampMark,
             agingSeen = agingSeen,
@@ -403,12 +489,12 @@ fun GebitesRoot(
         // The screens only, so a feedback picture has them over the map's own picture; recorded while the mode is on
         Box(Modifier.fillMaxSize().then(if (feedbackOn) Modifier.captured(layer) else Modifier)) {
             // The Map, History and Run screens place the message themselves; the others in their own layout
-            CompositionLocalProvider(LocalScreenMessage provides ui.message) {
+            CompositionLocalProvider(LocalScreenMessage provides ui.message, LocalFeedback provides feedbackSlot) {
                 // The land story, or on the map the player view or the landmark card: Back closes it first (picking a
                 // landmark spot handles Back itself)
                 val landStoryOpen =
                     ui.landStory != null ||
-                        (screen == Screen.Map && (ui.playerView != null || ui.landmarkView != null)) ||
+                        (screen == Screen.Map && (ui.playerView != null || ui.landmarkView != null || ui.aging.open)) ||
                         (screen == Screen.History && ui.history?.landmark != null)
                 BackHandler(enabled = NavigationController.handlesBack(screen, landStoryOpen)) {
                     nav.onBack(screen, landStoryOpen)
@@ -447,9 +533,15 @@ fun GebitesRoot(
                         UpdateRequiredScreen(it.min, BuildConfig.VERSION_NAME, app.onDownloadUpdate)
                     }
                 } else if (screen == Screen.Recap && ui.recap != null) {
-                    SeasonRecapScreen(ui.recap, actions.recap, story = ui.recapStory, feedback = inlineFeedback)
+                    SeasonRecapScreen(
+                        ui.recap,
+                        actions.recap,
+                        story = ui.recapStory,
+                        me = ui.me,
+                        feedback = inlineFeedback,
+                    )
                 } else if (screen == Screen.Recap && ui.recapLoading != null) {
-                    RecapLoadingScreen(ui.recapLoading, actions.recap.onClose, feedback = inlineFeedback)
+                    RecapLoadingScreen(ui.recapLoading, actions.recap.onClose, me = ui.me, feedback = inlineFeedback)
                 } else if (screen == Screen.HowItWorks) {
                     HowItWorksScreen(
                         ui.identity?.colorIndex ?: 0,
@@ -460,30 +552,31 @@ fun GebitesRoot(
                     WhatsNewScreen(
                         if (ui.whatsNewOpen == WhatsNewList.New) ui.whatsNew else allWhatsNew,
                         actions.whatsNew,
-                        byVersion = ui.whatsNewOpen == WhatsNewList.All,
                     )
                 } else if (screen == Screen.Import) {
                     val imports = actions.imports
-                    ImportScreen(
-                        importUi,
-                        garmin,
-                        onBack = nav.onCloseImport,
-                        onChooseGpx = imports.onChooseGpx,
-                        onInstallHealth = imports.onInstallHealth,
-                        onAllowHealth = imports.onAllowHealth,
-                        onRetryHealth = imports.onRetryHealth,
-                        onSession = imports.onSession,
-                        onConfirm = imports.onConfirm,
-                        onCancel = imports.onCancel,
-                        onGarminAnyway = imports.onGarminAnyway,
-                        onGarminAgain = imports.onGarminAgain,
-                        onOpenRun = imports.onOpenRun,
-                        onConnect = nav.onOpenSettingsAt,
-                        polar = polar,
-                        polarActions = actions.polar,
-                        garminServer = garminServer,
-                        garminServerActions = actions.garminServer,
-                    )
+                    places.SaveableStateProvider(PLACE_IMPORT) {
+                        ImportScreen(
+                            importUi,
+                            garmin,
+                            onBack = nav.onCloseImport,
+                            onChooseGpx = imports.onChooseGpx,
+                            onInstallHealth = imports.onInstallHealth,
+                            onAllowHealth = imports.onAllowHealth,
+                            onRetryHealth = imports.onRetryHealth,
+                            onSession = imports.onSession,
+                            onConfirm = imports.onConfirm,
+                            onCancel = imports.onCancel,
+                            onGarminAnyway = imports.onGarminAnyway,
+                            onGarminAgain = imports.onGarminAgain,
+                            onOpenRun = imports.onOpenRun,
+                            onConnect = nav.onOpenImportSettings,
+                            polar = polar,
+                            polarActions = actions.polar,
+                            garminServer = garminServer,
+                            garminServerActions = actions.garminServer,
+                        )
+                    }
                 } else if (screen is Screen.OtherRunDetail) {
                     // Anew for each run (a tap on land opens another in its place), so its card is measured again
                     key(detailRunId) {
@@ -503,6 +596,7 @@ fun GebitesRoot(
                     key(detailRunId) {
                         RunDetailScreen(
                             screen.detail,
+                            me = ui.me,
                             onBack = nav.onCloseRunDetail,
                             onCloseToMap = nav.onCloseRunToMap,
                             onDelete = actions.delete.onDelete,
@@ -514,35 +608,55 @@ fun GebitesRoot(
                         )
                     }
                 } else if (screen == Screen.MyRuns) {
-                    MyRunsScreen(myRuns, onBack = nav.onCloseMyRuns, onOpen = nav.onOpenRun)
-                } else if (screen == Screen.Settings && ui.identity != null) {
-                    SettingsScreen(
-                        ui.identity,
+                    places.SaveableStateProvider(PLACE_MY_RUNS) {
+                        MyRunsScreen(myRuns, onBack = nav.onCloseMyRuns, onOpen = nav.onOpenRun)
+                    }
+                } else if (screen == Screen.You && ui.identity != null) {
+                    places.SaveableStateProvider(PLACE_YOU) {
+                        YouScreen(
+                            ui.identity,
+                            ui.players,
+                            DeviceUi(
+                                notifications = notificationsOn,
+                                background = background,
+                                agingOn = ui.aging.on,
+                                feedbackOn = feedbackOn,
+                                feedbackWaiting = feedback.waiting,
+                                sync = ui.syncStatus,
+                                lastSyncMs = lastSyncMs,
+                                devices = devices.devices?.size,
+                            ),
+                            newest = allWhatsNew.firstOrNull()?.version,
+                            YouActions(
+                                onBack = nav.onCloseYou,
+                                onPickColor = app.onChangeColor,
+                                onNotifications = app.onNotificationSettings,
+                                onAllowBackground = app.onAllowBackground,
+                                onBatterySettings = app.onBatterySettings,
+                                onAppSettings = app.onOpenAppSettings,
+                                onBackgroundHelp = app.onBackgroundHelp,
+                                onToggleAging = app.onToggleAgingReminders,
+                                onToggleFeedback = feedback.onToggle,
+                                onSync = app.onSync,
+                                onDevices = actions.devices.onOpen,
+                                onHowItWorks = nav.onOpenHowItWorks,
+                                onWhatsNew = actions.whatsNew.onOpenAll,
+                                onAbout = nav.onOpenAbout,
+                            ),
+                        )
+                    }
+                } else if (screen == Screen.About && ui.identity != null) {
+                    AboutScreen(ui.identity.serverUrl, onBack = nav.onCloseAbout)
+                } else if (screen == Screen.ImportSettings) {
+                    ImportSettingsScreen(
                         garmin,
+                        actions.garmin,
+                        garminServer,
+                        actions.garminServer,
                         polar,
-                        background,
-                        feedbackOn,
-                        feedback.waiting,
-                        SettingsActions(
-                            onBack = nav.onCloseSettings,
-                            onChangeColor = { picking = true },
-                            onOpenMyRuns = nav.onOpenMyRuns,
-                            onAllowBackground = app.onAllowBackground,
-                            onBatterySettings = app.onBatterySettings,
-                            onAppSettings = app.onOpenAppSettings,
-                            onHelp = app.onBackgroundHelp,
-                            onToggleFeedback = feedback.onToggle,
-                            onHowItWorks = nav.onOpenHowItWorks,
-                            onAddGarminKey = actions.garmin.onAddKey,
-                            onCheckGarmin = actions.garmin.onCheckNow,
-                            onRemoveGarminKey = actions.garmin.onRemoveKey,
-                            onDevices = actions.devices.onOpen,
-                            onWhatsNew = actions.whatsNew.onOpenAll,
-                        ),
                         actions.polar,
-                        garminServer = garminServer,
-                        garminServerActions = actions.garminServer,
-                        at = ui.settingsAt,
+                        at = ui.importSettings ?: SettingsPlace.Garmin,
+                        onBack = nav.onCloseImportSettings,
                     )
                     garminKey?.let {
                         GarminKeyDialogView(
@@ -555,28 +669,31 @@ fun GebitesRoot(
                 } else if (screen == Screen.Devices && ui.identity != null) {
                     DevicesScreen(devices, ui.identity.serverUrl, actions.devices)
                 } else if (screen == Screen.Leaderboard) {
-                    LeaderboardScreen(
-                        score,
-                        refreshing = ui.syncStatus == SyncStatus.Running,
-                        onRefresh = app.onSync,
-                        onBack = nav.onCloseLeaderboard,
-                        onOpenSettings = nav.onOpenSettings,
-                        focusSeason = ui.standingsSeason,
-                        onOpenPlayer = nav.onOpenPlayer,
-                        onOpenRecap = nav.onOpenRecap,
-                        onHowPoints = nav.onOpenHowPoints,
-                        loading = ui.scoresLoading(score),
-                    )
+                    places.SaveableStateProvider(PLACE_STANDINGS) {
+                        LeaderboardScreen(
+                            score,
+                            refreshing = ui.syncStatus == SyncStatus.Running,
+                            onRefresh = app.onSync,
+                            onBack = nav.onCloseLeaderboard,
+                            focusSeason = ui.standingsSeason,
+                            focusJump = ui.standingsJump,
+                            onOpenPlayer = nav.onOpenPlayer,
+                            onOpenRecap = nav.onOpenRecap,
+                            onHowPoints = nav.onOpenHowPoints,
+                            loading = ui.scoresLoading(score),
+                        )
+                    }
                 } else if (screen == Screen.Landmarks) {
-                    LandmarksScreen(
-                        landmarks,
-                        onBack = actions.landmarks.onClose,
-                        onVote = actions.landmarks.onVote,
-                        onOpenLandmark = actions.landmarks.onOpenLandmark,
-                        onPropose = actions.landmarks.onPropose,
-                        onOpenProposal = actions.landmarks.onOpenProposal,
-                        listState = landmarksList,
-                    )
+                    places.SaveableStateProvider(PLACE_LANDMARKS) {
+                        LandmarksScreen(
+                            landmarks,
+                            onBack = actions.landmarks.onClose,
+                            onVote = actions.landmarks.onVote,
+                            onOpenLandmark = actions.landmarks.onOpenLandmark,
+                            onPropose = actions.landmarks.onPropose,
+                            onOpenProposal = actions.landmarks.onOpenProposal,
+                        )
+                    }
                 } else if (screen == Screen.Proposal && proposal != null) {
                     ProposalViewScreen(
                         proposal,
@@ -588,23 +705,25 @@ fun GebitesRoot(
                     HistoryScreen(
                         ui.history,
                         ui,
-                        actions.history,
+                        historyActions,
                         onCardSpace = { historyCardSpace = it },
-                        feedback = inlineFeedback,
+                        onHeaderBottom = { headerBottom = it },
+                        headerBottom = headerBottom,
+                        onYou = nav.onOpenYou,
+                        onHowItWorks = nav.onOpenHowItWorks,
                     )
                 } else if (screen == Screen.PickLandmark && pickSpot != null) {
                     LandmarkPickingScreen(pickSpot, actions.propose, feedback = inlineFeedback)
                     ui.propose.sheet?.let { ProposeLandmarkSheet(it, actions.propose) }
                 } else {
-                    // Last month's recap opens by itself over the map, once
-                    val auto = ui.autoRecap.takeIf { screen == Screen.Map }
+                    // Last month's recap opens by itself over the map, once; not over the Run menu
+                    val auto = ui.autoRecap.takeIf { screen == Screen.Map && !ui.runMenuOpen }
                     LaunchedEffect(auto) { auto?.let(app.onAutoRecap) }
                     MapScreen(
                         ui,
                         score,
-                        actions.run.onRun,
+                        nav.onOpenRunMenu,
                         nav.onOpenLeaderboard,
-                        nav.onOpenImport,
                         app.onSync,
                         NoticeActions(
                             onJoinAgain = app.onJoinAgain,
@@ -625,8 +744,10 @@ fun GebitesRoot(
                             onHowItWorks = nav.onOpenHowItWorks,
                             whatsNew = actions.whatsNew,
                         ),
+                        onYou = nav.onOpenYou,
                         onOpenRun = nav.onOpenStoryRun,
                         onCloseLand = nav.onCloseLand,
+                        onLandCardSpace = { storyCardSpace = it },
                         onCloseLandmark = nav.onCloseLandmark,
                         onProposeLandmark = actions.propose.onOpen,
                         onOpenLandmarks = actions.landmarks.onOpen,
@@ -645,25 +766,21 @@ fun GebitesRoot(
                         onMyLocation = { lon, lat ->
                             myLocation = PickTarget(SystemClock.elapsedRealtime(), lon, lat)
                         },
-                        onShowAging = app.onShowAgingSoon,
+                        onOpenAging = app.onOpenAging,
+                        aging =
+                            AgingCardActions(
+                                onShow = app.onShowAging,
+                                onLetAge = app.onLetAge,
+                                onClose = app.onCloseAging,
+                                onCardSpace = { agingCardSpace = it },
+                            ),
                         onNoticesBottom = { noticesBottom = it },
-                        feedback = inlineFeedback,
+                        onHeaderBottom = { headerBottom = it },
+                        headerBottom = headerBottom,
                     )
-                }
-                val me = ui.identity
-                // The colour is chosen in the settings only
-                val pickScreen = screen == Screen.Settings
-                val canPick = me != null && pickScreen
-                // A run, summary or First start in between closes the picker
-                LaunchedEffect(canPick) { if (!canPick) picking = false }
-                if (picking && me != null && pickScreen) {
-                    ColorPickerDialog(
-                        current = me.colorIndex,
-                        meId = me.playerId,
-                        players = ui.players,
-                        onPick = app.onChangeColor,
-                        onDismiss = { picking = false },
-                    )
+                    if (ui.runMenuOpen && screen == Screen.Map) {
+                        RunMenu(myRuns, garmin, garminServer, polar, runMenuActions(actions))
+                    }
                 }
                 // Neither over First start nor over "Update required" (the server would not take it)
                 val blocked = screen == Screen.UpdateRequired
@@ -713,26 +830,115 @@ fun GebitesRoot(
                     )
                 }
                 val sheet = ui.joinSheet
-                if (sheet != null && (screen is Screen.Summary || screen is Screen.RunDetail)) {
+                val onRun = screen is Screen.Summary || screen is Screen.RunDetail || screen is Screen.OtherRunDetail
+                if (sheet != null && onRun) {
                     JoinCandidatesDialog(sheet, onAsk = join.onPropose, onDismiss = join.onCloseCandidates)
                 }
             }
         }
-        // The Map and History screens hold the button in their row of pills, clear of their notices, the recap in its page
+        // Whose data the map shows: in the gutter under the map's own cards; a run's detail and summary leave too little
+        // room under theirs, so there it stands above them
+        val cardSpace = detailCardSpace ?: summaryCardSpace
+        if (!opaque) {
+            MapAttribution(
+                Modifier
+                    .align(if (cardSpace == null) Alignment.BottomCenter else Alignment.BottomStart)
+                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
+                    .then(
+                        if (cardSpace != null) {
+                            Modifier.padding(bottom = cardSpace)
+                        } else {
+                            Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))
+                        },
+                    ).padding(horizontal = 8.dp),
+            )
+        }
+        // Most screens hold the button in their header (see [FeedbackIcon]), clear of their notices
         val spot = feedbackSpot(screen)
         if (feedbackOn && spot != null) {
-            FeedbackButton(
-                saved = feedback.saved,
-                onClick = onFeedbackTap,
-                modifier =
+            CompositionLocalProvider(LocalFeedback provides feedbackSlot) {
+                FeedbackIcon(
                     Modifier
                         .align(spot.corner.alignment())
                         .safeDrawingPadding()
                         .placedAt(spot),
-            )
+                    floating = true,
+                )
+            }
         }
     }
 }
 
-/** The room under the land of an aging step framed on the map: the bottom bar's. */
+/** What the Run menu does: it closes, then the entry's screen opens over the map. */
+private fun runMenuActions(actions: RootActions): RunMenuActions {
+    val nav = actions.nav
+
+    fun leaving(go: () -> Unit): () -> Unit =
+        {
+            nav.onCloseRunMenu()
+            go()
+        }
+    return RunMenuActions(
+        onStart = leaving(actions.run.onRun),
+        onOpenRun = { run -> leaving { nav.onOpenRun(run) }() },
+        onOpenMyRuns = leaving(nav.onOpenMyRuns),
+        // The chooser over the Import screen, which says what became of the file
+        onChooseGpx =
+            leaving {
+                nav.onOpenImport()
+                actions.imports.onChooseGpx()
+            },
+        onOpenImport = leaving(nav.onOpenImport),
+        onOpenImportSettings = { place -> leaving { nav.onOpenImportSettings(place) }() },
+        onClose = nav.onCloseRunMenu,
+    )
+}
+
+private const val PLACE_STANDINGS = "standings"
+private const val PLACE_YOU = "you"
+private const val PLACE_MY_RUNS = "my-runs"
+private const val PLACE_IMPORT = "import"
+private const val PLACE_LANDMARKS = "landmarks"
+
+/** Once the screen [name] is not [open] any more, [places] forgets where it stood. */
+@Composable
+private fun ForgetsPlace(
+    places: SaveableStateHolder,
+    name: String,
+    open: Boolean,
+) {
+    LaunchedEffect(open) { if (!open) places.removeState(name) }
+}
+
+/** The room the feedback button over the map takes below the status bar. */
+private val FEEDBACK_ROOM = 56.dp
+
+/** Tapped land stays at least this far above its card, clear of the shape that breaks out of it. */
+private val REVEAL_ABOVE = 65.dp
+
+/** A landmark's marker needs less: its card is flat on top, and with a photo leaves little map. */
+private val MARKER_ABOVE = 40.dp
+
+/** The land a [story]'s or a [landmark]'s card keeps bright: its owners'; null (nothing dims) for a landmark nobody holds. */
+private fun brightFor(
+    story: LandStoryUi?,
+    landmark: LandmarkUi?,
+): List<String>? = (story?.owners ?: landmark?.holder)?.let { listOf(it.key) }
+
+/** What the card of the [tapped] land or landmark, [cardSpace] high, must not cover, below the header's end. */
+private fun revealOf(
+    tapped: PickTarget?,
+    story: LandStoryUi?,
+    landmark: LandmarkUi?,
+    cardSpace: Dp?,
+    headerBottom: Dp,
+): MapReveal? =
+    when {
+        tapped == null || cardSpace == null -> null
+        landmark != null -> MapReveal(tapped.key, landmark.lon, landmark.lat, headerBottom, cardSpace + MARKER_ABOVE)
+        story != null -> MapReveal(tapped.key, tapped.lon, tapped.lat, headerBottom, cardSpace + REVEAL_ABOVE)
+        else -> null
+    }
+
+/** The room under the land of an aging step framed on the map: the dock's. */
 private val AGING_FRAME_BOTTOM = 150.dp

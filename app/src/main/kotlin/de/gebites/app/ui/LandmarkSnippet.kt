@@ -7,17 +7,17 @@ import android.net.NetworkCapabilities
 import android.util.LruCache
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material3.Icon
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -27,22 +27,20 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import de.gebites.app.R
 import de.gebites.app.logWarn
-import de.gebites.app.ui.map.LandmarkDrawables
 import de.gebites.app.ui.theme.LocalGebitesColors
 import de.gebites.app.ui.theme.boardText
 import org.maplibre.android.camera.CameraPosition
@@ -65,9 +63,9 @@ private val SnippetShape = RoundedCornerShape(14.dp)
  * A small still map of the spot at [lon]/[lat], with the proposal's [icon] as a hollow pin at its centre: a picture of
  * the app's own map style, made once per landmark ([MapSnapshotter], off screen, kept for the process), so a list of
  * them costs no live map. One made while the phone is offline is not kept (its tiles may be missing), so the screen
- * makes it anew next time. Until it is there (or when it fails) the pin shows on the ground colour. With [onOpen] the
- * snippet is a button that shows the spot on the map itself (the snippet cannot be moved or zoomed), and a small mark
- * in its corner says so.
+ * makes it anew next time. Until it is there (or when it fails) the pin shows on the ground colour. A small mark in its
+ * corner says that a tap [opens] the spot on the map itself (the snippet cannot be moved or zoomed); the row it is in
+ * takes the tap.
  */
 @Composable
 fun LandmarkSnippet(
@@ -76,28 +74,16 @@ fun LandmarkSnippet(
     lat: Double,
     icon: String,
     modifier: Modifier = Modifier,
-    onOpen: (() -> Unit)? = null,
+    opens: Boolean = false,
 ) {
     val colors = LocalGebitesColors.current
     val context = LocalContext.current
     val density = LocalDensity.current
     val description = stringResource(R.string.landmark_snippet)
-    val opens =
-        if (onOpen == null) {
-            Modifier
-        } else {
-            Modifier.clickable(
-                role = Role.Button,
-                onClickLabel = stringResource(R.string.landmark_show),
-                onClick = onOpen,
-            )
-        }
     BoxWithConstraints(
         modifier
             .clip(SnippetShape)
             .background(colors.ground)
-            .border(1.dp, colors.line, SnippetShape)
-            .then(opens)
             .semantics { contentDescription = description },
         contentAlignment = Alignment.Center,
     ) {
@@ -137,40 +123,28 @@ fun LandmarkSnippet(
                 contentScale = ContentScale.Crop,
             )
             // The map's data, as the live map credits it
-            Text(
+            BasicText(
                 stringResource(R.string.landmark_snippet_credit),
                 Modifier
                     .align(Alignment.BottomCenter)
-                    .padding(bottom = 3.dp)
-                    .background(colors.surface.copy(alpha = 0.75f), RoundedCornerShape(4.dp))
-                    .padding(horizontal = 3.dp),
-                style = boardText(7.sp, FontWeight.W700),
-                color = colors.inkSecondary,
+                    .fillMaxWidth()
+                    .background(colors.ground.copy(alpha = 0.85f))
+                    .padding(horizontal = 8.dp),
+                style = boardText(12.sp, FontWeight.W600).copy(colors.inkSecondary, textAlign = TextAlign.Center),
+                maxLines = 1,
+                // Large fonts must not cut it: it shrinks to the picture's width
+                autoSize = TextAutoSize.StepBased(minFontSize = 7.sp, maxFontSize = 12.sp),
             )
         }
-        Box(
-            Modifier
-                .size(30.dp)
-                .background(colors.surface, CircleShape)
-                .border(2.dp, Color(UNHELD_LANDMARK_FILL), CircleShape),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                painterResource(LandmarkDrawables.of(icon)),
-                contentDescription = null,
-                modifier = Modifier.size(18.dp),
-                tint = Color(UNHELD_LANDMARK_FILL),
-            )
-        }
-        if (onOpen != null) {
+        ProposalIcon(icon)
+        if (opens) {
             // In the action colour, on white so it shows on any ground: the snippet opens
             Box(
                 Modifier
                     .align(Alignment.TopEnd)
                     .padding(5.dp)
                     .size(24.dp)
-                    .background(colors.surface, CircleShape)
-                    .border(1.dp, colors.line, CircleShape),
+                    .background(colors.surface, CircleShape),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(

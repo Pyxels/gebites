@@ -22,36 +22,43 @@ sealed interface RunTarget {
     ) : RunTarget
 }
 
-/** A section the settings can open at. */
+/** A section the import settings can open at. */
 enum class SettingsPlace { Garmin, Polar }
 
 /**
- * The screens opened on top of the map: the leaderboard, the settings (opened from it), "My runs" (from the
- * settings), the Landmarks screen and a run's detail ([runDetail], from "My runs", a land story or a tap on land while
+ * The screens opened on top of the map: the leaderboard, the You screen (from my badge), the Run menu, "My runs" (from
+ * it), the Landmarks screen and a run's detail ([runDetail], from "My runs", a land story or a tap on land while
  * a detail shows; [alreadyImportedId] when an import of a run imported already opened it). Import, history, the
  * summary, the land story and a proposal shown on the map keep their own state; see [UiState.screen] for which one
  * shows.
  */
 data class NavState(
+    /** What the Run button opens, a sheet over the map: each of its entries closes it. */
+    val runMenu: Boolean = false,
     val leaderboard: Boolean = false,
-    val settings: Boolean = false,
+    /** The You screen, from my badge; Back returns to the map or history. */
+    val you: Boolean = false,
     val myRuns: Boolean = false,
     val runDetail: RunTarget? = null,
     val alreadyImportedId: String? = null,
     /** The past season the leaderboard opened at (expanded and scrolled to), like "2026-11"; null for the top. */
     val standingsSeason: String? = null,
-    /** "How it works", from the settings, the season pill, the map's first card, the leaderboard or a recap; Back returns there. */
+    /** Goes up each time the open leaderboard is sent to a past season, also to the same one again. */
+    val standingsJump: Int = 0,
+    /** "How it works", from the You screen, the header's month, the map's first card, the leaderboard or a recap; Back returns there. */
     val howItWorks: Boolean = false,
     /** The section "How it works" opened at (the leaderboard's (i): points and seasons, a recap's: the awards); null for the top. */
     val howItWorksAt: HelpTopic? = null,
-    /** The What's new list, from the map's card (the new entries) or the settings (all); null when closed. Back returns there. */
+    /** The What's new list, from the map's card (the new entries) or the You screen (all); null when closed. Back returns there. */
     val whatsNew: WhatsNewList? = null,
     /** The Landmarks screen, from the map's Landmarks button or a proposal's notification; Back returns to the map. */
     val landmarks: Boolean = false,
-    /** My devices, from the settings; Back returns there. */
+    /** My devices, from the You screen; Back returns there. */
     val devices: Boolean = false,
-    /** The section the settings opened at (the Import screen's "Connect Garmin" or "Connect Polar"); null for the top. */
-    val settingsAt: SettingsPlace? = null,
+    /** The version, licences and map data, from the You screen; Back returns there. */
+    val about: Boolean = false,
+    /** The import settings, opened at that section from the Run menu or the Import screen; Back returns there. */
+    val importSettings: SettingsPlace? = null,
     /** The season ("2026-11") whose recap is open over the map or the leaderboard; Back returns there. */
     val recap: String? = null,
     /** The open recap tells its story first: when it opened by itself or from its notification, or was asked to. */
@@ -100,7 +107,7 @@ interface NavigationHooks {
 
 /**
  * Opens and closes the screens of [NavState] and history, and decides what Back does on each screen ([back]): each
- * screen closes back to the next one open, so Back from "My runs" opened in the settings returns there, and Back
+ * screen closes back to the next one open, so Back from "My runs" opened in the Run menu returns there, and Back
  * from a run's detail to "My runs" (or to history, when it was opened from a land story there). Main thread only.
  */
 class NavigationController(
@@ -114,8 +121,18 @@ class NavigationController(
 
     val state: StateFlow<NavState> = mutableState.asStateFlow()
 
+    /** The Run menu over the map; a land story or a player's card under it closes. */
+    fun openRunMenu() {
+        mutableState.update { it.copy(runMenu = true) }
+        hooks.closeLand()
+    }
+
+    fun closeRunMenu() {
+        mutableState.update { it.copy(runMenu = false) }
+    }
+
     fun openLeaderboard() {
-        mutableState.update { it.copy(leaderboard = true, standingsSeason = null) }
+        mutableState.update { it.copy(leaderboard = true, standingsSeason = null, standingsJump = 0) }
         hooks.closeLand()
     }
 
@@ -125,7 +142,13 @@ class NavigationController(
      */
     fun openStandings(seasonKey: String) {
         history.close()
-        mutableState.value = NavState(leaderboard = true, standingsSeason = seasonKey)
+        mutableState.update {
+            NavState(
+                leaderboard = true,
+                standingsSeason = seasonKey,
+                standingsJump = if (it.leaderboard) it.standingsJump + 1 else 0,
+            )
+        }
         hooks.closeImport()
         hooks.closeLand()
         hooks.leftRunDetail()
@@ -179,7 +202,9 @@ class NavigationController(
     fun openRecapStandings(seasonKey: String) {
         val from = mutableState.value
         if (from.leaderboard) {
-            mutableState.update { it.copy(recap = null, standingsSeason = seasonKey) }
+            mutableState.update {
+                it.copy(recap = null, standingsSeason = seasonKey, standingsJump = it.standingsJump + 1)
+            }
         } else {
             openStandings(seasonKey)
             mutableState.update { it.copy(recapUnder = from.recap) }
@@ -189,7 +214,13 @@ class NavigationController(
     /** Back and the leaderboard's close: to the recap it was opened from ([NavState.recapUnder]), else the map. */
     fun closeLeaderboard() {
         mutableState.update {
-            it.copy(leaderboard = false, standingsSeason = null, recap = it.recap ?: it.recapUnder, recapUnder = null)
+            it.copy(
+                leaderboard = false,
+                standingsSeason = null,
+                standingsJump = 0,
+                recap = it.recap ?: it.recapUnder,
+                recapUnder = null,
+            )
         }
     }
 
@@ -198,7 +229,9 @@ class NavigationController(
      * of [playerId] (my own row too); Back then leaves the view on the map.
      */
     fun openPlayer(playerId: String) {
-        mutableState.update { it.copy(leaderboard = false, standingsSeason = null, recapUnder = null) }
+        mutableState.update {
+            it.copy(leaderboard = false, standingsSeason = null, standingsJump = 0, recapUnder = null)
+        }
         hooks.openPlayer(playerId)
     }
 
@@ -249,25 +282,37 @@ class NavigationController(
         hooks.openImport()
     }
 
-    /** The settings, opened from the leaderboard; Back returns there. */
-    fun openSettings() {
-        mutableState.update { it.copy(settings = true) }
+    /** The You screen, opened from my badge on the map or in history; Back returns there. */
+    fun openYou() {
+        history.stop()
+        mutableState.update { it.copy(you = true) }
+        hooks.closeLand()
     }
 
-    /**
-     * The settings at [place], from the Import screen's "Connect Garmin" or "Connect Polar": Import closes (it would show over the
-     * settings), and so does a What's new list under it; Back from the settings returns to the map.
-     */
-    fun openSettingsAt(place: SettingsPlace) {
-        mutableState.update { it.copy(settings = true, settingsAt = place, whatsNew = null) }
-        hooks.closeImport()
+    fun closeYou() {
+        mutableState.update { it.copy(you = false, devices = false, about = false) }
     }
 
-    fun closeSettings() {
-        mutableState.update { it.copy(settings = false, devices = false, settingsAt = null) }
+    /** The version, licences and map data, from the You screen: Back returns there. */
+    fun openAbout() {
+        mutableState.update { it.copy(about = true) }
     }
 
-    /** My devices, from the settings: Back returns there. */
+    fun closeAbout() {
+        mutableState.update { it.copy(about = false) }
+    }
+
+    /** Garmin or Polar ([place]) in the import settings, over the map (the Run menu) or the Import screen. */
+    fun openImportSettings(place: SettingsPlace) {
+        mutableState.update { it.copy(importSettings = place) }
+        hooks.closeLand()
+    }
+
+    fun closeImportSettings() {
+        mutableState.update { it.copy(importSettings = null) }
+    }
+
+    /** My devices, from the You screen: Back returns there. */
     fun openDevices() {
         mutableState.update { it.copy(devices = true) }
     }
@@ -276,7 +321,7 @@ class NavigationController(
         mutableState.update { it.copy(devices = false) }
     }
 
-    /** "How it works" over the screen it was opened from (the map, the settings, the leaderboard or a recap). */
+    /** "How it works" over the screen it was opened from (the map, the You screen, the leaderboard or a recap). */
     fun openHowItWorks(at: HelpTopic? = null) {
         mutableState.update { it.copy(howItWorks = true, howItWorksAt = at) }
         hooks.closeLand()
@@ -286,7 +331,7 @@ class NavigationController(
         mutableState.update { it.copy(howItWorks = false, howItWorksAt = null) }
     }
 
-    /** The What's new [list], over the map (its card) or the settings. */
+    /** The What's new [list], over the map (its card) or the You screen. */
     fun openWhatsNew(list: WhatsNewList) {
         mutableState.update { it.copy(whatsNew = list) }
         hooks.closeLand()
@@ -299,8 +344,8 @@ class NavigationController(
 
     /**
      * An entry's button on the What's new list. "How it works" and Import open over the list, so Back returns to it. The
-     * other screens take its place over the map (the settings under it close too); the list is not left as seen then,
-     * so its card is still on the map after.
+     * other screens take its place over the map (the You screen and history under it close too); the list is not left as
+     * seen then, so its card is still on the map after.
      */
     fun openFromWhatsNew(target: WhatsNewTarget) {
         val topic = target.howItWorks
@@ -314,6 +359,8 @@ class NavigationController(
             }
 
             else -> {
+                // The You screen may have been opened from history
+                history.close()
                 mutableState.value = NavState()
                 when (target) {
                     WhatsNewTarget.Standings -> openLeaderboard()
@@ -347,6 +394,16 @@ class NavigationController(
         mutableState.update {
             it.copy(runDetail = RunTarget.Mine(runId), alreadyImportedId = runId.takeIf { alreadyImported })
         }
+    }
+
+    /**
+     * My run's detail from the notification of its import: over everything, as [openStandings], so Back returns to the
+     * map. Ignored before joining (First start).
+     */
+    fun openRunFromNotice(runId: String) {
+        if (!joined()) return
+        closeRunToMap()
+        openRunDetail(runId)
     }
 
     /** The detail of [target] (mine or another player's run), from a land story: Back returns there. */
@@ -433,7 +490,9 @@ class NavigationController(
             Screen.Import -> hooks.closeImport()
             is Screen.RunDetail, is Screen.OtherRunDetail -> closeRunDetail()
             Screen.MyRuns -> closeMyRuns()
-            Screen.Settings -> closeSettings()
+            Screen.You -> closeYou()
+            Screen.About -> closeAbout()
+            Screen.ImportSettings -> closeImportSettings()
             Screen.Devices -> closeDevices()
             Screen.HowItWorks -> closeHowItWorks()
             Screen.WhatsNew -> closeWhatsNew()

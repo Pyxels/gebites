@@ -13,7 +13,6 @@ import de.gebites.core.api.AwardPlaceDto
 import de.gebites.core.api.RecapDto
 import de.gebites.core.api.SketchDto
 import de.gebites.core.api.StandingDto
-import de.gebites.core.geo.Geo
 import de.gebites.core.geo.GeoCodec
 import de.gebites.core.notify.isAfterSeen
 import de.gebites.core.notify.wrapUpSeason
@@ -630,14 +629,10 @@ class RecapController(
 
     /**
      * Shows the land of [step] (mine, as it is now) on the map: framed and outlined in my colour for a few seconds
-     * ([agingFocus]), with the step as a notice ("115 ha → 75 % on Jan 7") unless what was tapped says it already
-     * ([tell] false). Nothing when none of it is left.
+     * ([agingFocus]), with the step as a notice ("115 ha → 75 % on Jan 7"). Nothing when none of it is left.
      */
-    fun showAging(
-        step: AgingStep,
-        tell: Boolean = true,
-    ) {
-        showLand(UiMessage.AgingShown(step).takeIf { tell }, held = false) { state, me ->
+    fun showAging(step: AgingStep) {
+        showLand(UiMessage.AgingShown(step), held = false) { state, me ->
             listOf(agingLand(state.territory, me, step) to colorOf(me))
         }
     }
