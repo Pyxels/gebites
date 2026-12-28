@@ -354,7 +354,7 @@ internal fun recapHeadlineText(
     }
 
 /** The plural quantity for points shown as [tenths]: "1 point" only for exactly one whole point. */
-private fun pointsQuantity(tenths: Long): Int = if (tenths == 10L) 1 else 2
+internal fun pointsQuantity(tenths: Long): Int = if (tenths == 10L) 1 else 2
 
 /**
  * The podium in three columns: the first in the middle with a crown and a larger badge, the second on the left, the

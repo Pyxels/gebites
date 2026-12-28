@@ -19,6 +19,7 @@ import de.gebites.app.landmark.PhotoQueue
 import de.gebites.app.net.GebitesApi
 import de.gebites.app.notify.SeasonRecapStore
 import de.gebites.app.run.ClaimLog
+import de.gebites.app.run.RecordingState
 import de.gebites.app.run.RunRecorder
 import de.gebites.app.run.RunStore
 import de.gebites.app.sync.DisputeOutcome
@@ -42,6 +43,7 @@ import de.gebites.core.api.DeviceLimits
 import de.gebites.core.api.PairingCodeDto
 import de.gebites.core.api.PlayerDto
 import de.gebites.core.score.Season
+import de.gebites.core.story.AgingStep
 import de.gebites.core.version.AppVersion
 import de.gebites.core.version.Verdict
 import kotlinx.coroutines.Dispatchers
@@ -67,14 +69,14 @@ import java.io.IOException
  * of their own, collected apart.
  */
 class MainViewModel(
-    recorder: RunRecorder,
+    private val recorder: RunRecorder,
     runStore: RunStore,
     claimLog: ClaimLog,
     private val syncStore: SyncStore,
     private val identityStore: IdentityStore,
     private val sync: SyncEngine,
     apiFor: (String, String?) -> GebitesApi,
-    clock: () -> Long,
+    private val clock: () -> Long,
     importer: RunImporter,
     health: HealthReader,
     /** The Garmin Connect import with the player's own key. */
@@ -220,6 +222,13 @@ class MainViewModel(
     private val news: Flow<List<MapNews>> =
         combine(claims, syncData, board.owners, minuteTicks(clock)) { log, data, owners, now ->
             guarded("News on the map", emptyList()) { mapNewsOf(log, data, owners, now) }
+        }.distinctUntilChanged()
+            .flowOn(Dispatchers.Default)
+
+    /** The aging step of my land the map tells of. */
+    private val aging: Flow<AgingStep?> =
+        combine(claims, identity, minuteTicks(clock)) { log, me, now ->
+            guarded("Aging soon", null) { agingSoon(log.timeline, me?.playerId, now) }
         }.distinctUntilChanged()
             .flowOn(Dispatchers.Default)
 
@@ -490,7 +499,7 @@ class MainViewModel(
                 board.pendingRuns,
                 board.pendingLand,
                 board.players,
-                combine(join.ui, landmarks.needsVote, news, follow.follows, ::PlayersPart),
+                combine(join.ui, landmarks.needsVote, news, follow.follows, aging, ::PlayersPart),
                 ::SyncPart,
             ),
             combine(
@@ -533,6 +542,7 @@ class MainViewModel(
                 players = syncPart.players,
                 news = syncPart.others.news,
                 follows = syncPart.others.follows,
+                agingSoon = syncPart.others.agingSoon,
                 disputeConfirm = syncPart.join.disputeConfirm,
                 joinRequests = syncPart.join.requests,
                 joinPrompt = syncPart.join.prompt,
@@ -572,6 +582,14 @@ class MainViewModel(
 
     init {
         garmin.refresh()
+        // Without the minute: time alone takes no land off a card
+        recap.watchNews(
+            news =
+                combine(claims, syncData, board.owners) { log, data, owners ->
+                    guarded("News shown", emptyList()) { mapNewsOf(log, data, owners, clock()) }
+                }.flowOn(Dispatchers.Default),
+            running = recorder.state.map { it is RecordingState.Recording },
+        )
         // The background job imported while the app is open: a line on the map (its notification waits for closed)
         scope.launch {
             garminSync.backgroundImports.collect { imported ->
@@ -606,8 +624,28 @@ class MainViewModel(
         photos.tellRefused()
     }
 
-    /** The app went to the background: Play pauses. */
-    fun onBackground() = history.stop()
+    /** The app went to the background: Play pauses, and the map counts as looked at (see [visitMarkLeaving]). */
+    fun onBackground() {
+        history.stop()
+        val ask = marks.ask()
+        val syncedAt = sync.lastOkMs.value
+        scope.launch(Dispatchers.IO) {
+            val log = claims.value
+            val data = syncData.value
+            val now = clock()
+            val mark =
+                guarded("Visit", data.visit) {
+                    val news = mapNewsOf(log, data, board.owners.value, now)
+                    visitMarkLeaving(data.visit, log, news, syncedAt, now)
+                }
+            if (mark == data.visit) return@launch
+            try {
+                marks.write(ask) { if (it.visit == data.visit) it.copy(visit = mark) else it }
+            } catch (_: IOException) {
+                // Then the next card looks back further; nothing worse
+            }
+        }
+    }
 
     /** The sync chip or a pull on the leaderboard: everything, the version and the players included. */
     fun requestSync() {
@@ -650,27 +688,41 @@ class MainViewModel(
         }
     }
 
-    /** Show on the card of land taken: the map shows the land it tells of, and the card goes. */
-    fun showTaken(news: MapNews.Taken) {
-        dismissNews(news)
-        // An open card would keep the camera
+    /** Show on a news card: the map shows the land it tells of, outlined until the card is put away. */
+    fun showNews(news: MapNews) {
+        closeCards()
+        when (news) {
+            is MapNews.Taken -> recap.showNews(news.seqs)
+            is MapNews.Visit -> recap.showNews(news.taken?.seqs.orEmpty(), news.claimed?.seqs.orEmpty())
+            is MapNews.Shared, is MapNews.Accepted -> Unit
+        }
+    }
+
+    /** The aging pill tapped: the map shows that land; the pill says the step already. */
+    fun showAgingSoon(step: AgingStep) {
+        closeCards()
+        recap.showAging(step, tell = false)
+    }
+
+    /** An open card would keep the camera. */
+    private fun closeCards() {
         player.close()
         landmark.close()
         land.close()
-        recap.showTaken(news.seqs)
     }
 
-    /** The X (or Show) on a news card: it does not come back, and its notification goes. */
+    /** The X on a news card: it does not come back, and its notification and outline go. */
     fun dismissNews(news: MapNews) {
         val ask = marks.ask()
+        val now = clock()
         when (news) {
-            is MapNews.Taken -> Unit
+            is MapNews.Taken, is MapNews.Visit -> recap.clearNews()
             is MapNews.Shared -> sync.forgetShared(news.claimSeq)
             is MapNews.Accepted -> sync.forgetJoined(news.eventSeq)
         }
         scope.launch(Dispatchers.IO) {
             try {
-                marks.write(ask) { it.without(news) }
+                marks.write(ask) { it.without(news, now) }
             } catch (_: IOException) {
                 // Then the card stays; nothing worse
             }
@@ -901,12 +953,13 @@ private class ScreensPart(
     val interruptedRun: InterruptedRunUi? = session.second
 }
 
-/** What other players do: join requests, votes to cast, the news on the map and whom I follow. */
+/** Join requests, votes to cast, the news on the map, whom I follow, and my land that ages soon. */
 private class PlayersPart(
     val join: JoinUi,
     val landmarkVotes: Int,
     val news: List<MapNews>,
     val follows: Set<String>?,
+    val agingSoon: AgingStep?,
 )
 
 private class SyncPart(

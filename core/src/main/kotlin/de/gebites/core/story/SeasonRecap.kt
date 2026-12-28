@@ -41,13 +41,14 @@ data class AgingStep(
 /**
  * The next aging step of [playerId]'s land as of [nowMs] (the land held after the last entry of [timeline]): the land
  * of the claims that step down first, within [withinMs], what it earns then and when. Land of claims of the same
- * minute steps down together; less than [AGING_MIN_M2] is not told. Null when none of it ages within [withinMs].
+ * minute steps down together; less than [minM2] is not told. Null when none of it ages within [withinMs].
  */
 fun nextAgingStep(
     timeline: List<TimelineEntry>,
     playerId: String,
     nowMs: Long,
     withinMs: Long = AGING_AHEAD_MS,
+    minM2: Double = AGING_MIN_M2,
 ): AgingStep? {
     val land = timeline.lastOrNull()?.land?.get(playerId) ?: return null
     val steps = HashMap<Pair<Long, Int>, Double>()
@@ -61,7 +62,7 @@ fun nextAgingStep(
         minutes.getOrPut(at to percent) { sortedSetOf() } += land.fromMinutes[i]
     }
     return steps.entries
-        .filter { it.value >= AGING_MIN_M2 }
+        .filter { it.value >= minM2 }
         .minByOrNull { it.key.first }
         ?.let { (key, m2) -> AgingStep(m2, key.second, key.first, minutes.getValue(key)) }
 }

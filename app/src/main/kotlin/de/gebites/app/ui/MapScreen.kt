@@ -42,6 +42,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
@@ -72,6 +74,7 @@ import de.gebites.app.ui.theme.boardCard
 import de.gebites.app.ui.theme.boardText
 import de.gebites.app.ui.theme.flatShadow
 import de.gebites.core.score.Season
+import de.gebites.core.story.AgingStep
 import de.gebites.core.version.Verdict
 import kotlinx.coroutines.delay
 
@@ -85,7 +88,8 @@ private val StripCardShape = RoundedCornerShape(18.dp)
  * standings through [onOpenSeason]), the sync chip, the notices (the most important one, the rest behind "+N"; the
  * first card for a new player last), and the bottom bar with "My location" ([onMyLocation] with the last known
  * position, with location permission) just above Run; while a player view, a landmark card or a land story is open
- * its card instead of the bottom bar.
+ * its card instead of the bottom bar. [onNoticesBottom] gets the room the strip, the pills and the notices take from
+ * the top of the screen.
  */
 @Composable
 fun MapScreen(
@@ -109,16 +113,21 @@ fun MapScreen(
     onOpenSeason: (String) -> Unit = {},
     onHowItWorks: () -> Unit = {},
     onMyLocation: (lon: Double, lat: Double) -> Unit = { _, _ -> },
+    onShowAging: (AgingStep) -> Unit = {},
+    onNoticesBottom: (Dp) -> Unit = {},
     feedback: (@Composable () -> Unit)? = null,
 ) {
     val scoresLoading = ui.scoresLoading(score)
+    val density = LocalDensity.current
     Box(
         modifier
             .fillMaxSize()
             .safeDrawingPadding(),
     ) {
         Column(
-            Modifier.padding(start = 14.dp, end = 14.dp, top = 16.dp),
+            Modifier
+                .onGloballyPositioned { onNoticesBottom(with(density) { it.boundsInRoot().bottom.toDp() }) }
+                .padding(start = 14.dp, end = 14.dp, top = 16.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             StandingsStrip(
@@ -140,6 +149,10 @@ fun MapScreen(
                 }
                 feedback?.invoke()
                 SyncChip(ui.syncStatus, ui.pendingCount, onSyncTap, loadingMap = ui.loadingMap)
+                // The new month's card says it too
+                ui.agingSoon?.takeIf { ui.monthStart?.nextAging == null }?.let { step ->
+                    AgingPill(step, score.nowMs, onClick = { onShowAging(step) })
+                }
             }
             NoticeStack(
                 mapNotices(
@@ -680,6 +693,53 @@ fun SeasonPill(
             color = colors.ink,
         )
         Icon(painterResource(R.drawable.ic_help), contentDescription = null, Modifier.size(15.dp), tint = colors.ink)
+    }
+}
+
+/**
+ * My land that ages soon, in the aging amber: "12.4 ha → 75 % on Jan 7". A tap shows that land on the map. Read out as
+ * the sentence.
+ */
+@Composable
+private fun AgingPill(
+    step: AgingStep,
+    nowMs: Long,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = LocalGebitesColors.current
+    val day = formatShortDay(step.atMs, nowMs)
+    val spoken = stringResource(R.string.aging_step, formatHa(step.m2), step.percent, day)
+    Row(
+        modifier
+            .minimumInteractiveComponentSize()
+            .flatShadow(2.dp, colors.ink.copy(alpha = 0.08f), CircleShape)
+            .background(colors.agingTint, CircleShape)
+            .blocksMap()
+            .clip(CircleShape)
+            .clickable(role = Role.Button, onClickLabel = stringResource(R.string.aging_show), onClick = onClick)
+            .padding(start = 10.dp, end = 8.dp, top = 4.dp, bottom = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            painterResource(R.drawable.ic_hourglass),
+            contentDescription = null,
+            Modifier.size(14.dp),
+            tint = colors.aging,
+        )
+        Text(
+            stringResource(R.string.aging_chip, formatHa(step.m2), step.percent, day),
+            Modifier.semantics { contentDescription = spoken },
+            style = boardText(12.sp, FontWeight.W800),
+            color = colors.aging,
+        )
+        Icon(
+            painterResource(R.drawable.ic_chevron_end),
+            contentDescription = null,
+            Modifier.size(15.dp),
+            tint = colors.aging,
+        )
     }
 }
 

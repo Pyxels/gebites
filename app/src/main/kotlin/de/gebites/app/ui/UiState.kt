@@ -333,6 +333,8 @@ data class UiState(
     val autoRecap: Season? = null,
     /** The new month's card on the map while last month is provisional (see [RecapController.monthStart]). */
     val monthStart: MonthStartUi? = null,
+    /** The aging step of my land the map tells of (see [agingSoon]), null when none comes soon. */
+    val agingSoon: AgingStep? = null,
     /** A sync went through since the app started, so the claim log is the server's (see [showsWelcome]). */
     val synced: Boolean = false,
     /** What changed for the player that this phone has not shown yet: a card on the map (see [WhatsNewList.New]). */

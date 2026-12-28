@@ -100,6 +100,8 @@ data class SyncData(
     val newsTakenSeq: Long? = null,
     val newsSharedSeq: Long? = null,
     val newsLinkSeq: Long? = null,
+    /** What the map's card of what changed looks back to; null: none yet, no card. */
+    val visit: VisitMark? = null,
     /**
      * The players this player follows (rule 45) and since when (server time), as the server last said; null: not known,
      * or an older server.
@@ -110,6 +112,13 @@ data class SyncData(
      * from), as it waits while [follows] cannot be asked for.
      */
     val followNotifiedSeq: Long? = null,
+)
+
+/** The map as last looked at: when ([atMs]), and the newest claim the phone had then ([claimSeq]). */
+@Serializable
+data class VisitMark(
+    val atMs: Long,
+    val claimSeq: Long,
 )
 
 /**

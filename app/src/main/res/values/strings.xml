@@ -369,6 +369,18 @@
     <string name="land_taken_by">%1$s took %2$s ha from you</string>
     <string name="land_taken_someone">Someone</string>
     <string name="land_taken_show">Show</string>
+    <string name="visit_title">Since %1$s</string>
+    <string name="visit_rank_up">Up to %1$s</string>
+    <string name="visit_rank_down">Down to %1$s</string>
+    <plurals name="visit_points">
+        <item quantity="one">+%1$s point</item>
+        <item quantity="other">+%1$s points</item>
+    </plurals>
+    <string name="visit_claimed">%1$s claimed %2$s ha</string>
+    <plurals name="visit_claimed_more">
+        <item quantity="one">%1$s and %2$d other claimed %3$s ha</item>
+        <item quantity="other">%1$s and %2$d others claimed %3$s ha</item>
+    </plurals>
     <string name="notices_more">+%1$d</string>
     <string name="notices_fewer">Fewer</string>
     <plurals name="notices_more_description">

@@ -4,6 +4,7 @@ import de.gebites.app.feedback.Picture
 import de.gebites.app.imports.HealthSession
 import de.gebites.core.api.DeviceDto
 import de.gebites.core.score.Season
+import de.gebites.core.story.AgingStep
 import kotlinx.coroutines.Deferred
 
 /** First start: check the server address, and join, or "I already play" with a code from another device. */
@@ -160,7 +161,7 @@ class DevicesActions(
 class JoinActions(
     val onDismissNews: (MapNews) -> Unit,
     /** Show on land taken: the map shows it. */
-    val onShowTaken: (MapNews.Taken) -> Unit,
+    val onShowNews: (MapNews) -> Unit,
     /** "We didn't run together" on the card of a run found to be shared. */
     val onDisputeNews: (MapNews.Shared) -> Unit,
     val onRequestDispute: (Long) -> Unit,
@@ -197,10 +198,14 @@ class AppActions(
     val onLaterUpdate: () -> Unit,
     /** Last month's recap opens by itself (the map is on screen): once, and no notification follows. */
     val onAutoRecap: (Season) -> Unit,
+    /** The map's camera went to that frame. */
+    val onFrame: (MapFrame) -> Unit,
     val onOpenMonthStart: (MonthStartUi) -> Unit,
     val onCloseMonthStart: (MonthStartUi) -> Unit,
     /** The aging step on the new month's card: the card goes, the map shows that land. */
     val onShowMonthStartAging: (MonthStartUi) -> Unit,
+    /** The aging pill on the map: the map shows that land. */
+    val onShowAgingSoon: (AgingStep) -> Unit,
     val onOpenAppSettings: () -> Unit,
     val onAllowBackground: () -> Unit,
     val onBatterySettings: () -> Unit,
@@ -356,7 +361,7 @@ fun rootActions(
         join =
             JoinActions(
                 onDismissNews = vm::dismissNews,
-                onShowTaken = vm::showTaken,
+                onShowNews = vm::showNews,
                 onDisputeNews = { news -> news.disputeSeq?.let { join.requestDispute(it, news.claimSeq) } },
                 onRequestDispute = { join.requestDispute(it) },
                 onConfirmDispute = join::confirmDispute,
@@ -391,9 +396,11 @@ fun rootActions(
                 onDownloadUpdate = system.onDownloadUpdate,
                 onLaterUpdate = vm.update::later,
                 onAutoRecap = vm.recap::autoOpen,
+                onFrame = vm.recap::framed,
                 onOpenMonthStart = { vm.recap.openMonthStartStandings(it.season) },
                 onCloseMonthStart = { vm.recap.closeMonthStart(it.season) },
                 onShowMonthStartAging = vm.recap::showMonthStartAging,
+                onShowAgingSoon = vm::showAgingSoon,
                 onOpenAppSettings = system.onOpenAppSettings,
                 onAllowBackground = system.onAllowBackground,
                 onBatterySettings = system.onBatterySettings,

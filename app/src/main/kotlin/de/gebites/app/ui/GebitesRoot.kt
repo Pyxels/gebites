@@ -121,6 +121,8 @@ fun GebitesRoot(
     // The same for history's panel, above which the map frames a run picked in Recent runs
     val historyOpen = screen == Screen.History
     var historyCardSpace by remember(historyOpen) { mutableStateOf<Dp?>(null) }
+    // How far down the map's notices reach: the land a news card shows is framed below it
+    var noticesBottom by remember { mutableStateOf(0.dp) }
     // Replay run on a run's detail (Look > Motion): the map plays the run again each time it goes up
     var playbackKey by remember { mutableIntStateOf(0) }
     // Taps on "My location": each one goes to the last known position, keyed by the time of the tap (so the same spot
@@ -187,6 +189,7 @@ fun GebitesRoot(
             proposal?.frame,
             proposalCardSpace,
             agingFocus,
+            noticesBottom,
             playbackKey,
         ) {
             val myColorIndex = ui.identity?.colorIndex ?: 0
@@ -335,13 +338,15 @@ fun GebitesRoot(
                         // A run picked in a player view stands out as in its detail
                         focusLand = player?.focus ?: Geo.EMPTY,
                         focusColorIndex = player?.player?.colorIndex ?: 0,
-                        frame = player?.frame ?: landmarkFrame ?: aging?.frame,
+                        frame = player?.frame ?: landmarkFrame ?: aging?.takeIf { it.framing }?.frame,
                         frameBottom =
                             when {
                                 player != null -> playerCardSpace
                                 landmarkFrame != null -> landmarkCardSpace
                                 else -> AGING_FRAME_BOTTOM
                             },
+                        // A news card stays while its land shows
+                        frameTop = if (player == null && landmarkFrame == null) noticesBottom else 0.dp,
                         playerTrack = player?.track,
                         reached = aging?.outline,
                         // Only the bare map: not under a card, a player view or the opaque screens
@@ -387,6 +392,7 @@ fun GebitesRoot(
             onStampMark = app.onStampMark,
             agingSeen = agingSeen,
             onAgingMark = app.onAgingMark,
+            onFrame = app.onFrame,
         )
         // The screens only, so a feedback picture has them over the map's own picture; recorded while the mode is on
         Box(Modifier.fillMaxSize().then(if (feedbackOn) Modifier.captured(layer) else Modifier)) {
@@ -595,7 +601,7 @@ fun GebitesRoot(
                             news =
                                 NewsActions(
                                     onDismiss = join.onDismissNews,
-                                    onShow = join.onShowTaken,
+                                    onShow = join.onShowNews,
                                     onDispute = join.onDisputeNews,
                                 ),
                             onOpenMonthStart = app.onOpenMonthStart,
@@ -624,6 +630,8 @@ fun GebitesRoot(
                         onMyLocation = { lon, lat ->
                             myLocation = PickTarget(SystemClock.elapsedRealtime(), lon, lat)
                         },
+                        onShowAging = app.onShowAgingSoon,
+                        onNoticesBottom = { noticesBottom = it },
                         feedback = inlineFeedback,
                     )
                 }
