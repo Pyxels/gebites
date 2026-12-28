@@ -44,6 +44,8 @@ class MainTest {
             val process =
                 ProcessBuilder(java, "-cp", System.getProperty("java.class.path"), LockProbe::class.java.name, db)
                     .redirectErrorStream(true)
+                    // With these set the JVM prints "Picked up ..." before the answer
+                    .apply { environment().keys.removeAll(setOf("JAVA_TOOL_OPTIONS", "_JAVA_OPTIONS")) }
                     .start()
             val out =
                 process.inputStream
