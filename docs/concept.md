@@ -127,7 +127,7 @@ with its own leaderboard.
 
 ## Feedback
 
-16. Feedback mode is on by default and switched off in the settings. While
+16. Feedback mode is on by default and switched off on the You screen. While
     it is on, every screen has a Feedback button. A report holds its kind
     (bug, idea, other), the player's words, optionally a picture of the
     screen with marks in magenta, optionally the current or last run, and
@@ -175,13 +175,14 @@ with its own leaderboard.
     button where there is something to see ("Try it", or "How it works" at
     its section). They are written with the change into
     `app/src/main/assets/whats-new.json`, which the phone and the web app
-    share; an entry names the apps it is for. A card on the map ("What's new",
-    the first title "and 2 more") opens the entries this device has not shown
-    yet, changed rules first, without versions; closing that list or the
-    card's X puts them away, while an entry's button leaves the card there.
+    share; an entry names the apps it is for. A card on the map ("What's new in
+    v0.18.0", with the newest version so it reads as news of the app and not of
+    the game, the first title "and 2 more") opens the entries this device has not shown
+    yet under their versions, in each changed rules first; closing that list or
+    the card's X puts them away, while an entry's button leaves the card there.
     Each device remembers the newest entry it saw. A device without an
     account counts all as seen, so a new player is never told of the past. An
-    update without entries shows nothing. Settings lists every entry under
+    update without entries shows nothing. The You screen lists every entry under
     its version.
 
 ## Landmarks
@@ -290,18 +291,17 @@ with its own leaderboard.
 
 ## Screens
 
-- Map: the shared territory in each player's color with a badge per owner, a
-  compact standings strip (rank, name, points) on top (a tap on a card opens
-  that player's view, mine showing my land; a player without land has nothing
-  to frame, so their card opens the leaderboard), and at the bottom three
-  buttons: Import on the left, the Run button in the middle and Standings (the
-  leaderboard) on the right, Import as large as Standings. Above Import a
-  Landmarks pill, its badge counting the proposals that need your vote (none
-  at 0); above Standings a History pill. Just above Run "My location" (with
+- Map: the shared territory in each player's color with a name per owner, the
+  header with the season, my points and the best two others (rank, name,
+  points) on top (a tap on one opens that player's view, mine showing my land;
+  a player without land has nothing to frame, so theirs opens the
+  leaderboard), and the dock at the bottom: Landmarks, its badge counting the
+  proposals that need your vote (none at 0), History, Standings (the
+  leaderboard) and Run, whose menu holds the ways to add a run (Look > Dock).
+  Above the dock "My location" (with
   location permission): the map goes to my last known position and shows it as a dot
-  for a minute ("Your location is not known yet" without one). While I hold no land (as soon as that
-  is known) Import wears the primary look, a blue border, icon and label, so
-  the two ways to add a run stand out. A message of the moment always shows under the strip, and so does
+  for a minute ("Your location is not known yet" without one).
+  A message of the moment always shows under the header, and so does
   the first news card: what a notification told is there when its tap opens
   the map, and stays until put away with its X, on each phone. There are three:
   land taken ("Bob took 1.20 ha from you", all of it since the card was last
@@ -310,14 +310,14 @@ with its own leaderboard.
   puts the card away), a run found
   to be shared with mine ("Shared with Bob", with "We didn't run together"
   while that is possible) and a request of mine accepted ("Bob accepted"). A
-  run deleted or disputed meanwhile takes its card along. In the app (not in
-  the web app yet) land taken is part of a larger card once the last look is 4
+  run deleted or disputed meanwhile takes its card along. Land taken is part of a larger card once the last look is 4
   hours or more ago, "Since Dec 24, 21:47": my new rank and the points won
   this season ("Up to 4th · +38 points"), the land taken from me, and the land
   others claimed ("Cleo and 2 others claimed 24.1 ha"; runs with me, what they
   took from me and gains under 0.1 ha left out). Show frames and outlines
-  all of that land the same way (the newest 20 claims of each kind) until
-  one of those runs is deleted or disputed too. It shows only to a player
+  all of that land the same way (the newest 20 claims of each kind), in the
+  app until one of those runs is deleted or disputed too. In the web app no
+  other card shows beside it. It shows only to a player
   who claimed land before, and only when the rank changed or land was taken
   or claimed: points alone always grow. The last look is when the card was
   put away, or when the app was left, freshly synced, with nothing of this
@@ -326,9 +326,9 @@ with its own leaderboard.
   through, for a player who never claimed land (a run without a loop does not
   count; a deleted run is as if never run) and holds none, a first card,
   "Claim your first land" ("Run a closed loop or import one. The land inside
-  is yours.", "How it works"); "+N" unfolds the rest. The season pill says the month and the days
-  left ("January · 17 d", "January · last day"); a tap opens "How it works". In
-  the first 48 hours of a month a pill with a clock next to the season says
+  is yours.", "How it works"); "+N" unfolds the rest. The header says the month and the days
+  left ("January 17 days left"); a tap opens "How it works". In
+  the first 48 hours of a month a line under the score says
   when last month is final ("December final in 33 h") and opens its
   standings. A season is provisional until it is final, and the screens use
   just these two words for it. In those 48 hours the new month's card
@@ -339,7 +339,7 @@ with its own leaderboard.
   if I scored ("You 1st · 22,562"), and the next aging step of my land
   (below) as an amber chip ("115 ha → 75 % on Jan 7"), which shows that land
   on the map when tapped (the card goes then). When last month is final only
-  the pill next to the season says. What can still change last
+  the line under the score says. What can still change last
   month is said once, in the leaderboard.
   Got it puts it away; "December standings" opens last month in the
   leaderboard and the card is still there after. A player who holds no land
@@ -348,24 +348,25 @@ with its own leaderboard.
   good moment to start, and how land is claimed; "How it works" and Got it. No
   notification comes for it. Once last month is final its recap (below)
   opens once by itself over the map, for every player who was in that
-  month, whether they scored or not (remembered per season). The sync button sits
-  in the pills, always there; a tap syncs now, and a green check shows for
-  a moment once that sync went through. On its own it is a round sync icon
-  that spins while syncing; it has words only when there is something
-  to say: red with a warning while it fails ("Sync failed", or the runs
-  waiting), an hourglass with the count while runs wait ("2 runs waiting"), "Loading the map…" on a new
-  phone's first sync. In the app (not in the web app yet) an amber pill
-  follows while land of mine steps down within 3 days ("12.4 ha → 75 % on
-  Jan 7"): at least 1 ha of it, or a quarter of my land when that is less. A
-  tap shows that land; the new month's card takes its place while it tells of
-  a step. The next aging step of my land, where the new month's card or the
+  month, whether they scored or not (remembered per season). My badge in the
+  header shows a sync, and lines under the score say when one failed or runs
+  wait ("2 runs waiting"), a tap syncs now (Look > Dock). An amber line under
+  the score follows while land of mine steps down within 3 days ("12.4 ha →
+  75 % on Jan 7"): at least 1 ha of it. That land has a dashed amber edge on
+  the map, and more than one step reads "… and 2 more". A tap opens "About to
+  age": each piece with its shape, what it drops to and when, the map framing
+  the first (or the one tapped) with my land bright. "Let it age" on a piece,
+  for land far away or not worth the run, takes its edge and its line away
+  until it is claimed again, on this device; Undo next to it brings them
+  back. "Aging reminders" on You turns the line and the edges off. The new month's card takes the line's
+  place while it tells of a step. The next aging step of my land, where the new month's card or the
   recap tells it, is tappable: the map frames that land and
   outlines it for a few seconds, and a toast says the step ("115 ha → 75 % on
-  Jan 7"). You show as "You" in your color everywhere (strip, leaderboard,
-  badges, land story). Badges do not overlap: your own
+  Jan 7"). You show as "You" in your color everywhere (header, leaderboard,
+  land, land story). Names do not overlap: your own
   go first, then the largest land; zoomed out, small land has none. From
   street level (zoom 14) faint streets show over the land, and from zoom 15
-  the names of main streets, below the badges. Tap land for its story: who
+  the names of main streets, below them. Tap land for its story: who
   holds it and since when in one line ("Bob · since Dec 4, 08:10"), the run
   that took it as one tappable row ("Run · 34.9 ha", "Cleo's run · 2.1 ha"
   when its runner holds none of it; with its land in hectares;
@@ -374,7 +375,7 @@ with its own leaderboard.
   "Loop closed by hand" when that land came from closing a run's loop, rule
   21; the row opens its detail, another player's too), earlier holders (holdings of under 10 minutes that only became a joint
   holding are left out); the outline marks the part of that run's land the
-  holders still hold. Tap a player's badge (solo land; a shared badge tells
+  holders still hold. Tap a player's name (solo land; a shared one tells
   the land's story) or their row in the leaderboard (mine too) for the player
   view: their land now (shared land included) stays bright while other land
   dims, the camera frames it, and a card shows their badge, name, rank,
@@ -403,7 +404,7 @@ with its own leaderboard.
   has a photo (rule 38; one waiting on the phone counts, so it shows at once);
   pending proposals do not show (one opened from the Landmarks screen shows
   there). Landmarks always show, above the land and
-  its badges, which give way to them; zoomed out they shrink. A tap on one
+  its names, which give way to them; zoomed out they shrink. A tap on one
   opens its card: icon, name, "Y · since Dec 4", the day Y
   became its holder (the claim that made them its holder, or its
   approval when they held it already), or "Nobody yet", and a green "+20 ha"
@@ -415,7 +416,7 @@ with its own leaderboard.
   Back or a tap elsewhere closes it; it never shows with the land story or
   the player view. A long press on the map (no card open) or "Propose a
   landmark" on a landmark's card opens picking mode, with a player who has 3
-  pending proposals told so instead: the cards and the strip go, one line
+  pending proposals told so instead: the header and the dock go, one line
   says "Move the map to place the pin", a pin stands
   fixed at the centre of the map (on the spot pressed) and the map moves under
   it. The approved landmarks and the pending proposals (hollow markers, shown
@@ -483,20 +484,19 @@ with its own leaderboard.
   longer pending (approved, rejected, expired, gone) closes the view; expired
   and rejected ones do not open.
 - History (from the map): a time slider over all seasons with month marks
-  shows land, badges, landmarks (those approved by then, in their holder's
+  shows land, names, landmarks (those approved by then, in their holder's
   color then, a tap opening the card with the photo of that holding) and standings at any past moment (players without land
   or points then are left out, except you), with Play (one day per second)
-  and Back to now ("Close" when at now). Each claim is a thin bar on the slider
-  in its claimer's color, taller for your own claims (claims too close to
-  tell apart merge into one bar in the color of the player with the most of
-  them, the newest on a tie, with the runner-up's color in its lower half),
+  and "Now" ("Close" when at now). Each run is a bar on the slider in its
+  runner's color, as tall as the land it claimed (runs too close to tell apart
+  merge into one bar with the colors of up to three players),
   with a red mark above it when it took land from you; the played part of
   the track is lightly tinted and season starts are notches below it. Previous
   and next change jump from claim to claim; the claim reached by them, a drag
   or Play is outlined on the map in its claimer's color for a moment (the last
-  one when several pass at once). Its panel takes the place of the map's
-  bottom buttons; Back to now ("Close") and Back close history. Tapping land there tells its story up to that
-  moment. A list button in the panel, next to Close, opens "Recent runs", a
+  one when several pass at once). Its panel takes the place of the
+  dock; "Close" and Back close history. Tapping land there tells its story up to that
+  moment. A list button in the panel, at its right, opens "Recent runs", a
   sheet over the map (the panel keeps its height): every claim of everyone,
   newest first, under a heading per month, one row each in its claimer's
   color: who ("You"; a run run together names its runners in one row), when
@@ -651,23 +651,28 @@ with its own leaderboard.
   it); each final month "Final since Jan 3", with a Recap button that
   opens its recap (for every final month ever) and, unfolded, after its
   rows who was in it without scoring ("Dan and Eve did not score in
-  December."); a button to the settings.
+  December.").
   Opened from the recap or the new month's card, that month shows expanded.
-- Settings: your name, color (the only place to change it; the chips show who
-  uses which color by initials) and server; one card of plain rows: Devices
-  (rule 24) with "Add a device", My runs, How it works; Garmin
+- You (the settings, opened by my badge on the map): my badge, name and
+  color (the only place to change it; the chips show who uses which color by
+  initials). This device: Notifications (in the web app one switch; in the
+  Android app whether they are on, a tap opens Android's page for them),
+  whether Android lets a run record with the screen off (with a check when it
+  does; a tap says why it matters, what is in the way and links to fix it),
+  "Aging reminders" (the map's line and edges of land about to age),
+  "Feedback button" (on every screen), "Sync now" with when it last synced,
+  and Devices (rule 24), a screen of its own with "Add a device" as its last
+  row. Help: How it works, What's new with its version (rule 46), About with
+  the version, the server, licenses and map attribution. In the web app
+  "Sign out this device" comes last.
+- Import settings, opened from the Run menu and the Import screen: Garmin
   Connect (Add key, off by default: where to create a key, that it stays on
   the phone and goes only to Garmin, Garmin's terms; with a key a status
   line, "Checked Dec 7, 21:47 · 3 imported, 1 skipped" or what is wrong,
   Check now and Remove key); Polar, when the host offers it (Connect
-  Polar with what it means, then Polar's own page, on the phone in the browser; once connected a
-  status line, Check now and Disconnect); Notifications (web app only: one
-  switch, "Notifications on this device", over what they tell); whether Android lets a run
-  record with the screen off (one row with a check when it does, which
-  unfolds the details; else why it matters, what is in the way and links to
-  fix it); "Feedback button on every screen"; version, What's new (rule 46),
-  licenses and map attribution.
-- My runs (from the settings): the runs
+  Polar with what it means, then Polar's own page, on the phone in the
+  browser; once connected a status line, Check now and Disconnect).
+- My runs (from the Run menu): the runs
   on the phone with their status when it is not the usual one (waiting,
   upload failed, not accepted, deleted), with
   whom they are shared and "closed by hand", and my runs only on
@@ -706,7 +711,7 @@ with its own leaderboard.
   partners' share of it included); Back returns to where the first
   run was opened, the X on the card straight to the map. A run deleted
   meanwhile closes its detail.
-- Import (from the map): a GPX file ("Choose a GPX file", a button), or a run, walk or hike from Health
+- Import (from the Run menu): a GPX file ("Choose a GPX file", a button), or a run, walk or hike from Health
   Connect (its card titled "Health Connect · last 7 days"; the rule itself is
   in "How it works"). Before saving it asks "Import anyway?" when the run looks like a
   ride (median moving speed above about 20 km/h, pauses left out) or covers
@@ -727,14 +732,14 @@ with its own leaderboard.
   With Polar connected a Polar card, headed "From Polar", lists
   Polar's exercises of the last week in the same way. Without them, a row
   "Connect Garmin" (and "Connect Polar", when the host offers
-  it) opens that section of the settings, so the way runs get in by
+  it) opens that section of the import settings, so the way runs get in by
   themselves is found where runs come in.
 - Feedback sheet (feedback mode): kind, words, picture with marks, run.
 - First start: server address, name, color, invite code; the address and the
   code say what goes in them (from the group's host), and an error shows in
   plain words under its field. "I already play" takes the server address and
   a code from another device of mine instead (rule 23).
-- How it works (from the settings, the season pill, the first card, the
+- How it works (from the You screen, the header's month, the first card, the
   leaderboard's (i), the (i) of a recap's awards and the recap of a player who
   did not score; Back returns there): "In short",
   four lines with an icon each (a closed loop makes the land inside yours,
@@ -745,7 +750,7 @@ with its own leaderboard.
   points neutral, the aged steps amber), the
   group bonus (chips) and the steal bonus, the seven season awards, running
   together (shared land, stripes, disputes, "Ran with someone?"), a legend of the map drawn like the
-  map (land with its badge, striped shared land, the dashed outline of land
+  map (land with its name, striped shared land, the dashed outline of land
   lost lately, the outline of tapped land, land waiting to upload), the land
   story, history, landmarks (the bonus, the long press, the two approvals, the holder's photo),
   deleting runs, closing a loop by hand and imports.
@@ -795,21 +800,21 @@ The rules are the same; what differs:
   device (none of what came before joining). They are
   asked for once, never right after joining: a card when land of mine first
   shows on the map ("Notify me when my land is taken?", Turn on, Not now),
-  and in the settings (one switch, "Notifications on this device"); a tap opens what
+  and on the You screen (one switch, "Notifications on this device"); a tap opens what
   they are about. They belong to the device that turned them on (rule 25).
 - The new month's card and the season recap are the phone's, from the
   server: the recap opens by itself once per final month on each device (for a
   player who joined before that month ended), with its story as on the phone,
-  and from the leaderboard's final months. The card sits at the top under the strip, as on the phone, and the
-  season and "final in" pills under the strip; so does the first card for a
-  player who never claimed land, as on the phone.
-- With no Run, the bottom buttons are Landmarks on the left (a button as
-  large as Standings, with its badge), the round Import in the middle and
-  Standings on the right with the History pill above it, and "My location"
-  just above Import (the browser asks for the location the first time); each control keeps
-  its side as on the phone. On a wide window the buttons keep to the map
-  beside a panel; while the leaderboard is open as the panel, the strip hides
-  (its rows say the same) and Standings shows selected, a click closing it.
+  and from the leaderboard's final months. The card sits under the map's header; so does the first card for a
+  player who never claimed land.
+- The map has the new look (Look, Dock): header, dock and Run menu. It
+  records nothing, so the menu's main button is "Choose a GPX file", which
+  imports the file at once; Garmin and Polar are rows to connect, or say how
+  the last check went and open what came in. The browser asks for the location
+  the first time "My location" is used. On a wide window header and dock keep
+  to the map beside a panel; while the leaderboard is open as the panel, the
+  header leaves out the scores (its rows say the same) and Standings shows
+  selected, a click closing it.
 - History's "Recent runs" opens as the panel beside the map on a wide window,
   so the slider and the map stay in sight; a click on a row moves the slider
   and the map and keeps the list open.
@@ -825,8 +830,7 @@ The rules are the same; what differs:
 - My runs lists every run of mine the server holds, those without land too
   ("No loop", to close by hand or delete), since the web app keeps no runs
   of its own; the run summary opens any imported run with "Show run".
-- In feedback mode the Feedback button sits in the map's pills under the
-  strip, as on the phone, and in the header of every other screen, a recap's
+- In feedback mode Feedback is an icon in the map's header, and a button in the header of every other screen, a recap's
   story included.
 - The web app always comes from the server it talks to, so it never needs an
   update card or "Update required". What's new (rule 46) shows once the new
@@ -850,7 +854,7 @@ Web milestones:
     signed in as the same player: every device is a token of its own on the
     server, with a name ("Pixel 8", "Firefox on Linux") and when it was last
     used.
-23. A signed-in device adds another: "Add a device" in the settings shows a
+23. A signed-in device adds another: "Add a device" under Devices shows a
     one-time code (8 characters, valid 10 minutes) and a QR code of a link that
     holds it, with its time left as a chip and one line on what to do on the
     other device. On the new device First start has "I already play", where the
@@ -858,7 +862,7 @@ Web milestones:
     player, without the invite code. Nobody confirms it: whoever has the code
     within the 10 minutes is the player. Wrong codes are limited like wrong
     invite codes.
-24. The settings list my devices ("This device" first) with their name and
+24. The You screen leads to my devices ("This device" first) with their name and
     when they were last used; any of them signs out any other ("Sign out"),
     which then shows First start. The host's handover (a code for a player
     without a signed-in device, such as after losing the phone) stays.
@@ -899,7 +903,7 @@ Web milestones:
     device recorded skipped with the reason and "Import anyway" while under
     7 days old, deleted activities not again unless imported again by
     hand (rule 15). In the web app and the Android app alike, the Import
-    screen shows the Garmin card, and the settings show the status
+    screen shows the Garmin card, and the import settings show the status
     ("Checked Dec 7, 21:47 · 3 imported, 1 skipped" or what is wrong), the
     interval, Check now and Remove key. Only the web app gives the server a
     key: on Android a new one stays on the phone (rule 27).
@@ -1027,7 +1031,7 @@ is the oldest one the server serves (rule 17).
     before), keeps their runs, walks and hikes with their route as runs of
     the player's, which every player sees as land, and keeps the access Polar
     grants sealed (rule 37). Polar's own page then asks the player to allow
-    it. Disconnecting in the settings ends it at once. Runs that came from
+    it. Disconnecting in the import settings ends it at once. Runs that came from
     Polar stay, as all runs do, and can be deleted like any other (rule 15).
     Polar can change or end this service at any time; GPX files always work.
 36. Polar tells the server when a new exercise arrives; the server also
@@ -1036,7 +1040,7 @@ is the oldest one the server serves (rule 17).
     ended less than 7 days before, the same run for the same exercise,
     rides and runs another device recorded skipped with the reason and
     "Import anyway" while under 7 days old, deleted exercises not again
-    unless imported again by hand (rule 15). The settings show the status
+    unless imported again by hand (rule 15). The import settings show the status
     ("Checked Dec 7, 21:47 · 3 imported, 1 skipped" or what is wrong), Check
     now and Disconnect. A run from Polar says "from Polar" wherever its
     source shows.
@@ -1203,31 +1207,31 @@ is the oldest one the server serves (rule 17).
 
 ## Look
 
-Light theme only, direction "Board": the map reads like a friendly board game.
+Light theme only, direction "Board": the map reads like a friendly board game,
+in its calmer form, see Dock below.
 
 - Base map: very pale blue-grey ground, thick white rounded streets, soft blue
   water, soft green parks. No label clutter; the land is the loudest thing.
-- Land: opaque pastel fill in the owner's color with a thick white rounded
-  border, a thin line in the owner's color along its middle (where two lands
-  meet, the newer claim's line is on top), and a round owner badge (initial,
-  or "You") in the middle. Land of the same owner (or the same co-owners)
+- Land: opaque pastel fill in the owner's color with a thin line in that color
+  and a soft glow in it (where two lands meet, the newer claim's line is on
+  top), and the owner's name ("You", "Tom") in the middle. Land of the same owner (or the same co-owners)
   shows as one piece, except where its claims are in different aging steps
   (rule 30): there a border keeps them apart, so a fresh loop inside an aged
   one stands out, and the border comes and goes as the steps change. A tap
   still opens the story of the claim under the finger, its outline showing
   that claim's land. A piece under 0.1 ha (a strip left by re-running the
   same loop) draws as part of the owner's land next to it, and scores with
-  its own age all the same. Badges stay one per connected
-  land of an owner. Aged land is drawn slightly lighter at each step, so it
-  shows which land wants a run. The white border and the initial keep owners in the
-  same color apart; the colored line keeps land apart from the white streets.
-- UI: white rounded cards and pills with a flat drop shadow straight down, no
-  blur. Big round Run button in the primary blue with a white ring. Primary
+  its own age all the same. One name shows per connected
+  land of an owner. Aged land is drawn lighter at each step, so it
+  clearly shows which land wants a run, almost white at 10 %. The name keeps owners in the same color apart; the
+  colored line keeps land apart from the white streets.
+- UI: white rounded cards with a soft shadow over the map, pale blocks on white
+  screens. Primary
   blue is for actions and links only; numbers and headlines are in ink, Delete
   is red, and nothing that cannot be tapped looks like a button. Everything
   tappable is at least 48 dp; text grows with the system font size. The
-  map's (i) for its attribution sits in the gutter under the bottom buttons
-  and the map's cards (above a card whose gutter is too narrow), never on one.
+  map's attribution stands small under the dock and the map's cards, never on
+  one.
 - Effects (aging and bonuses) show as small rounded chips: bonuses with
   dark green text on a pale green tint ("+10 % group", "+12 steal"),
   aging with dark amber text on a pale amber tint ("−25 % aged"), both
@@ -1246,23 +1250,133 @@ Light theme only, direction "Board": the map reads like a friendly board game.
   and extend the set the same way. Text is never set in a player color on
   white unless it passes 4.5:1 contrast.
 
+### Dock
+
+The look of both apps: "Board" made calmer, with more map and fewer boxes.
+Screens says what each screen tells; where it describes an older layout, this
+holds.
+
+- Header: text on a white fade over the map, no cards or pills. Its first
+  line says the month and the days left ("December 4 days left ?") and opens
+  How it works; at its end feedback (feedback mode), a bare icon, and my
+  badge, my initial in my color, which opens You. While the map syncs a thin
+  ring turns around the badge; while that fails a red line under the score
+  says "Sync failed", with "Try again". Below, my rank and how
+  far the next one is ("21 behind Lena", "6 ahead of Tom" on rank 1) over my
+  score, by far the largest thing on the screen in a light weight, and beside
+  it the best two others with rank, name and points. In a month's first 48
+  hours a blue line under the score says when last month is final. When land
+  of mine is about to age, an amber line there says how much and when
+  ("12.4 ha → 75 % on Jan 7").
+- You: all that is about me and this device, not about the group, so the
+  leaderboard has no way to the settings (Screens > You).
+- News sits right under the header, white with a soft shadow, one card at a
+  time as under Screens.
+- Dock: one white row at the bottom with Landmarks (its badge the proposals
+  that need my vote), History, Standings and the blue Run button. "My
+  location" floats above its right end, the map's attribution stands small
+  underneath.
+- Run menu: everything about runs, from the Run button. My latest two runs
+  and "All runs"; where runs come in from, with how the last check went; and
+  the one main button, "Start a run" on the phone (which also has rows for a GPX
+  file and Health Connect), "Choose a GPX file" in the web app.
+- Land: pastel with a thin line in the owner's color and a soft glow in it
+  instead of the white border; the owner's name on it ("You", "Tom") instead
+  of a badge, short for shared land ("You + T"). A landmark standing there
+  hides the name. Ground, parks and water are paler and streets thinner, so
+  the land stands out more.
+- Bubbles only for the few things that count something. Shadows are soft, not
+  flat; corners are rounder.
+- Three kinds of card, told apart at a glance: a run is white with one big
+  light number; a person has a header in their soft color with the large
+  initial breaking out of it; land shows its own shape cut out, breaking out
+  of the card:
+  - Run: a sheet at the bottom, Back, feedback, Replay and X floating over
+    the map. Whose run and when, "55.4 ha claimed", then distance, moving
+    and paused time, pace and loops as numbers over their labels, and a bar
+    in the runner's color with "49.9 of 55.4 ha still yours". One grey block
+    lists whom land was taken from ("+14 steal"), whom it is shared with
+    ("+5 % group") and its landmarks ("+20 ha landmark"); the actions and
+    where the run came from close it.
+  - Person: rank, points and land in the colored header, their runs below as
+    a line in time: a dot in their color for land claimed ("From You, with
+    Ida"), a ring in the taker's color for land lost ("Taken by You").
+  - Land: "Your land", "Tom's land" or "You and Lena", since when, and a
+    strip of who held it, each as long as they did, today at the right end.
+    Its effects and the earlier holders follow, and one button opens the run
+    that took it ("Your run, 30.3 ha"). Other land dims, and
+    the map slides up when the card would cover the spot tapped.
+- A landmark's card has its marker, name, "+20 ha" and "You, since Dec 27",
+  the photo, and what I may do as rows: "Add a photo" or "Replace photo", "Use
+  your last photo", "Remove photo", "Propose a landmark". Its holders' land
+  stays bright while the rest dims.
+- The leaderboard is a pale screen with floating cards and round buttons: the
+  month in large light letters over "2026, 4 days left" with a (?) for how
+  points work, the Points | Land switch beside it, the graph's lines with the
+  soft glow of land, then the rows. Mine lies on a light blue ground. The past
+  seasons follow, each a card of its own with its Recap button.
+- A proposal's card is a landmark's with a hollow marker: "Proposed by Mia, 5 d
+  left", its approvals and rejections as rows of pips ("1 of 2", "with yours"
+  under the one my vote counts in), then Reject and Approve.
+- History: the date in large light numbers over a slider with a bar per run, in
+  its runners' colors and as tall as the land it claimed, standing on the
+  track; close ones merge, later ones than the time shown are pale, and a red
+  mark stands above one that took land from me. Previous, Play and Next are
+  below in the middle, Recent runs at the right; "Now" goes back and is "Close"
+  when there. Recent runs has the same bars and marks the run the map shows.
+- The recap is one white page with my color fading out at its top: the month in
+  large light letters over "2026, final since Dec 3", my result, the podium,
+  my awards as cards in my color, everyone else's as rows. Only the X and the
+  two buttons at the bottom stay while it scrolls. Its story has titles at the
+  left, the winner's amount in large light numbers beside "Tom wins", and the
+  winner's color fading to the bottom.
+- The Landmarks screen is pale with floating cards, as the leaderboard: a card
+  per proposal ("Mia, 5 d left", its pips, Reject and Approve as wide tinted
+  buttons), one card for all landmarks, one for my past proposals. The blue
+  "Propose a landmark" stays at the bottom while the list scrolls.
+- Proposing: a floating card at the top says "Propose a landmark" and "Move the
+  map to place the pin" or, in red, why not here; Cancel and Place here are
+  large buttons at the bottom. The sheet shows the icons without boxes, the
+  chosen one ringed.
+- Import, My runs and How it works are white with a large light title and pale
+  blue-grey blocks. An imported run says "+24.1 ha" in large light numbers, then
+  its distance, time and loops, whom land came from and is shared with, and
+  Show run and Done. How it works has its four rules with an icon in a tinted
+  circle each, then the folded sections in one block. The page to join is white
+  with a light title too.
+- Running: a white card at the top with distance and time in heavy numbers, to
+  read at arm's length, and round buttons at the bottom: Pause in white, Resume
+  in blue, Stop in ink.
+- Dialogs are white cards with their buttons side by side in one width.
+- Buttons: blue for the main one, tinted blue without an outline for the
+  others, tinted red for a final one (Delete); no hard lower edge.
+- In the web app, on a wide window the header is a floating card in the corner
+  with the news below it, and the dock stands centered on the free map. Cards float at the
+  left of it and leave the dock in use. On a phone on its side the header is
+  that card too, the news beside it (away while a panel is open), and a card
+  opened in history takes the slider's place until it is closed. In the app it
+  does so on a low screen or with large fonts, and a tap on the map there
+  pauses Play.
+- A card is never taller than the map leaves room for: its top with the X
+  stays, what is below scrolls.
+
 ### Motion
 
 Motion marks a change in the game, nothing else: land won, land lost, points
 and aging. The map stays still otherwise. On both apps, moving the same way.
 
 - Claim stamp: new land comes down onto its place like a stamp, from
-  slightly larger and faint to its size, then its white border pulses once
+  slightly larger and faint to its size, then its glow pulses once
   as the land settles. About 400 ms in all.
 - Land changing hands: land a claim took from others fades from the look
   the map last showed (its owners' color and aging step then) to the new
-  owner's, its badge swapping halfway. About 400 ms. Land becoming co-owned
+  owner's, its name swapping halfway. About 400 ms. Land becoming co-owned
   (rule 11) fades the same way to its co-owners' look. A claim that takes
   some land and claims some free land does both in its one turn: the land
   taken fades, the free land stamps in. Land I run again (mine already)
   stamps in. Where the map cannot tell the look it showed (its history not
   loaded yet), the land stamps in.
-- Points and rank: when my points change on screen (the standings strip, the
+- Points and rank: when my points change on screen (the header, the
   leaderboard), the number counts up or down to the new value in about
   600 ms; a changed rank slides into place in about 300 ms, up when better,
   down when worse. The season recap's overview counts my points up once when
