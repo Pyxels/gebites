@@ -429,6 +429,11 @@ class SeasonRecapTest {
             controller.framed(again.frame)
             assertEquals(false, controller.agingFocus.value?.framing)
             controller.clearNews()
+            // What others claimed is outlined in their colour, beside what they took from me
+            controller.showNews(listOf(3L), listOf(3L to "bob"))
+            val both = assertNotNull(controller.agingFocus.first { it != null })
+            assertEquals(2, Regex("\"base\"").findAll(both.outline.json).count())
+            controller.clearNews()
             scope.cancel()
         }
 

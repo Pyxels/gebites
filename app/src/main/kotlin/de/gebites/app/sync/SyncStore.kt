@@ -11,13 +11,13 @@ import de.gebites.core.api.PlayerDto
 import de.gebites.core.api.UploadResult
 import de.gebites.core.api.VersionDto
 import de.gebites.core.story.ClaimFacts
-import java.io.File
-import java.io.FileOutputStream
-import java.io.IOException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.serialization.Serializable
+import java.io.File
+import java.io.FileOutputStream
+import java.io.IOException
 
 /**
  * What the phone knows from the server besides the claims: the [players], the server's [results] per uploaded run

@@ -34,7 +34,6 @@ import de.gebites.core.story.boundsOf
 import de.gebites.core.story.monthStart
 import de.gebites.core.story.shownCentiHa
 import de.gebites.core.territory.OwnerSet
-import java.util.Locale
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -57,6 +56,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.util.Locale
 
 /**
  * An award of a season ([AwardDto]): [kind], its [value] in the kind's unit, and the [winners] (each one
@@ -712,7 +712,12 @@ class RecapController(
         val me = owners.value.meId ?: return null
         return scope.launch {
             val told = landsOf(me)
-            val lands = withContext(Dispatchers.Default) { told.map { (land, color) -> LandGeometry.of(land) to color } }
+            val lands =
+                withContext(Dispatchers.Default) {
+                    told.map { (land, color) ->
+                        LandGeometry.of(land) to color
+                    }
+                }
             val bounds = boundsOf(lands.map { it.first }) ?: return@launch
             val id = ++shown
             val json = withContext(Dispatchers.Default) { outlineFeatures(lands).toJson() }

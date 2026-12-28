@@ -26,14 +26,14 @@ import de.gebites.app.run.LocationService
 import de.gebites.core.api.ClaimDto
 import de.gebites.core.api.RunTrackDto
 import de.gebites.core.geo.GeoCodec
-import java.io.IOException
-import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import org.locationtech.jts.geom.MultiPolygon
+import java.io.IOException
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.TimeUnit
 
 /**
  * The background sync: uploads waiting runs, pulls the world and notifies about land taken. Platform JobScheduler

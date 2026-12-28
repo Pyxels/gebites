@@ -27,8 +27,7 @@ class VisitNewsTest {
     private val owners = Owners(listOf(ann, PlayerDto("p2", "Bob", 1), PlayerDto("p3", "Cat", 2)), ann)
     private val start = Season(2026, 12).startMs
 
-    private fun state(vararg claims: ClaimDto) =
-        TestServer(replayed(claims.toList()))
+    private fun state(vararg claims: ClaimDto) = TestServer(replayed(claims.toList()))
 
     /** A claim [atMs] into the month: a square of its own per [place], with sides of [sideM]. */
     private fun claim(

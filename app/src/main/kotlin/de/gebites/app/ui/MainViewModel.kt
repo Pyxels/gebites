@@ -254,7 +254,13 @@ class MainViewModel(
 
     /** What the notifications told, on the map until it is put away. */
     private val news: Flow<List<MapNews>> =
-        combine(claims, worldStore.scores, syncData, board.owners, minuteTicks(clock)) { log, scores, data, owners, now ->
+        combine(
+            claims,
+            worldStore.scores,
+            syncData,
+            board.owners,
+            minuteTicks(clock),
+        ) { log, scores, data, owners, now ->
             guarded("News on the map", emptyList()) { mapNewsOf(log, data, owners, now, scores) }
         }.distinctUntilChanged()
             .flowOn(Dispatchers.Default)

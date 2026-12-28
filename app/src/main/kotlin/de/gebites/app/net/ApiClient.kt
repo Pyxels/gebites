@@ -14,8 +14,8 @@ import de.gebites.core.api.FeedbackResult
 import de.gebites.core.api.FeedbackUpload
 import de.gebites.core.api.FollowChange
 import de.gebites.core.api.FollowsDto
-import de.gebites.core.api.GarminIntervalRequest
 import de.gebites.core.api.FreshDto
+import de.gebites.core.api.GarminIntervalRequest
 import de.gebites.core.api.GarminPhoneRequest
 import de.gebites.core.api.GarminStateDto
 import de.gebites.core.api.HistoryFrameDto
@@ -31,10 +31,10 @@ import de.gebites.core.api.MyViewDto
 import de.gebites.core.api.PairRequest
 import de.gebites.core.api.PairingCodeDto
 import de.gebites.core.api.PlayerDto
+import de.gebites.core.api.PlayerViewDto
 import de.gebites.core.api.PolarConnectDto
 import de.gebites.core.api.PolarConnectRequest
 import de.gebites.core.api.PolarStateDto
-import de.gebites.core.api.PlayerViewDto
 import de.gebites.core.api.RecapDto
 import de.gebites.core.api.RegisterRequest
 import de.gebites.core.api.RegisterResponse

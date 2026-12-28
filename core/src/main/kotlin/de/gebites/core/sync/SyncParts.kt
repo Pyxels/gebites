@@ -113,7 +113,8 @@ object SyncParts {
     /** The standings; those of past seasons and the aging change far less often than the points of now. */
     fun ofScores(scores: ScoresDto): Map<String, SyncPartDto> =
         mapOf(
-            SCORES to tagged(SyncPartDto(scores = scores.copy(past = emptyList(), nextAging = null, agingSoon = emptyList()))),
+            SCORES to
+                tagged(SyncPartDto(scores = scores.copy(past = emptyList(), nextAging = null, agingSoon = emptyList()))),
             PAST to tagged(SyncPartDto(past = scores.past)),
             AGING to tagged(SyncPartDto(aging = scores.nextAging, agingSoon = scores.agingSoon)),
         )
