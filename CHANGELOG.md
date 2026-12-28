@@ -1,5 +1,45 @@
 # Changelog
 
+## [0.18.0](https://github.com/Pyxels/gebites/compare/v0.17.0...v0.18.0) (2026-12-28)
+
+
+### ⚠ BREAKING CHANGES
+
+* **api:** work out the world on the server and sync only what changed
+* **core:** let a claim passing a landmark take it
+
+### Features
+
+* **api:** work out the world on the server and sync only what changed ([3be5ec9](https://github.com/Pyxels/gebites/commit/3be5ec9aa29fe6270d1bcfa8c6a96f685dae317d))
+* **app:** connect Polar and import its runs on the phone ([f7cd100](https://github.com/Pyxels/gebites/commit/f7cd10065c643f2c61c47242b756c6a3a6637e48))
+* **app:** move the Android app to the new look ([b2fbfb2](https://github.com/Pyxels/gebites/commit/b2fbfb21a9f13a799193f440ae106031806b18a2))
+* **app:** open and close runs that only the server has ([ba21b25](https://github.com/Pyxels/gebites/commit/ba21b252e61c5f0cd173328e0d7b4c79016e6241))
+* **app:** show and run the server's Garmin checks ([45f8f9a](https://github.com/Pyxels/gebites/commit/45f8f9a7ec411e40ca5c9e8f48aab8bddd0690f1))
+* **app:** show the world the server works out instead of replaying it ([3be5ec9](https://github.com/Pyxels/gebites/commit/3be5ec9aa29fe6270d1bcfa8c6a96f685dae317d))
+* **app:** show which land is about to age, and let it ([b2fbfb2](https://github.com/Pyxels/gebites/commit/b2fbfb21a9f13a799193f440ae106031806b18a2))
+* **app:** tell about the Polar runs the server fetched ([09886eb](https://github.com/Pyxels/gebites/commit/09886eb812a37405d6e50c15a6a56d913cdba8b9))
+* **app:** tell returning players what changed on the map ([f6b06cd](https://github.com/Pyxels/gebites/commit/f6b06cdbba951596bf4748aa62f7ac1ce5df1088))
+* **core:** let a claim passing a landmark take it ([6c98dee](https://github.com/Pyxels/gebites/commit/6c98dee3d11c87319fe004c22cf9231470b4ae22))
+* **server:** tell what changed since the last visit and what ages soon ([7572057](https://github.com/Pyxels/gebites/commit/7572057a0debfd6c99c8ee99e0106364fc0eef37))
+* **web:** move the web app to the new look ([e5a5b7f](https://github.com/Pyxels/gebites/commit/e5a5b7f503ea4c62bcaca21da1a0bb8e6ac6c58b))
+* **web:** show land about to age and let it age ([e5a5b7f](https://github.com/Pyxels/gebites/commit/e5a5b7f503ea4c62bcaca21da1a0bb8e6ac6c58b))
+* **web:** tell returning players what changed ([e5a5b7f](https://github.com/Pyxels/gebites/commit/e5a5b7f503ea4c62bcaca21da1a0bb8e6ac6c58b))
+* **whats-new:** tell players what changed after an update ([81330c6](https://github.com/Pyxels/gebites/commit/81330c6714603b7a4f120769a0ff6e560796b454))
+
+
+### Bug Fixes
+
+* **app:** open the "Ran with someone?" sheet for runs only on the server ([b2fbfb2](https://github.com/Pyxels/gebites/commit/b2fbfb21a9f13a799193f440ae106031806b18a2))
+* **app:** return to the map from screens opened by a notification ([b2fbfb2](https://github.com/Pyxels/gebites/commit/b2fbfb21a9f13a799193f440ae106031806b18a2))
+* **server:** refuse a claim that cannot be worked out instead of stopping for good ([3be5ec9](https://github.com/Pyxels/gebites/commit/3be5ec9aa29fe6270d1bcfa8c6a96f685dae317d))
+* **sync:** let one bad run hold up no other ([3be5ec9](https://github.com/Pyxels/gebites/commit/3be5ec9aa29fe6270d1bcfa8c6a96f685dae317d))
+
+
+### Performance Improvements
+
+* **core:** replay claims about twice as fast with an own noder ([3088d07](https://github.com/Pyxels/gebites/commit/3088d07e7c7072b8a420a3bdf9e93629402bb508))
+* **server:** start from a snapshot and replay link events from their claim on ([3be5ec9](https://github.com/Pyxels/gebites/commit/3be5ec9aa29fe6270d1bcfa8c6a96f685dae317d))
+
 ## [0.17.0](https://github.com/Pyxels/gebites/compare/v0.16.0...v0.17.0) (2026-12-26)
 
 
