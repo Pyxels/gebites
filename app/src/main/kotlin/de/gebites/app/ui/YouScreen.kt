@@ -312,14 +312,19 @@ private fun SyncRow(
     BlockRow(
         stringResource(R.string.sync_now),
         // Read out for a sync asked for here only: the others change the words every minute
-        modifier.semantics { if (askedAt != null || done) liveRegion = LiveRegionMode.Polite },
+        // (merged, as without a tap nothing else makes the row one stop)
+        modifier.semantics(mergeDescendants = true) {
+            if (askedAt != null || done) liveRegion = LiveRegionMode.Polite
+        },
         icon = R.drawable.ic_sync,
         text = syncText(status, lastMs),
-        onClick = {
-            askedAt = lastMs ?: 0
-            onSync()
-        },
-        enabled = !running && status != SyncStatus.Unauthorized,
+        // Signed out: nothing to tap, but not dimmed, as the words stay
+        onClick =
+            {
+                askedAt = lastMs ?: 0
+                onSync()
+            }.takeIf { status != SyncStatus.Unauthorized },
+        enabled = !running,
     ) {
         if (done) Icon(painterResource(R.drawable.ic_check), stringResource(R.string.sync_done), tint = colors.bonus)
     }

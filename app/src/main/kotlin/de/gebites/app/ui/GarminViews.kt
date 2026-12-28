@@ -215,6 +215,12 @@ fun GarminServerRows(
         if (state?.connected == true) {
             ServerKeyRows(state, fetch, actions, onPhone)
         } else if (fetch.unanswered) {
+            Text(
+                stringResource(R.string.garmin_load_failed),
+                Modifier.padding(start = 18.dp, end = 18.dp, bottom = 14.dp),
+                style = SectionText,
+                color = LocalGebitesColors.current.ink,
+            )
             BlockDivider()
             SettingsActionRow(stringResource(R.string.fetch_retry), onClick = actions.onRetry)
         }

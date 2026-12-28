@@ -271,9 +271,11 @@ class FetchController(
         }
     }
 
-    /** Leaving the import settings or Import: an error there is not shown again, nor a question left open. */
+    /** No screen shows it any more: an error there is not shown again, nor a question left open. */
     fun left() {
-        mutableUi.update { it.copy(problem = null, importProblem = null, connect = null, confirmAgain = null) }
+        mutableUi.update {
+            it.copy(loadFailed = false, problem = null, importProblem = null, connect = null, confirmAgain = null)
+        }
     }
 
     /** Another account on this phone (or none): nothing of the one before shows. */
