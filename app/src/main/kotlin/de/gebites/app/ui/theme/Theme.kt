@@ -55,6 +55,8 @@ data class GebitesColors(
     val dangerTint: Color = Color(0xFFFEE2E2),
     /** Quiet fills and lines: chips, tracks of switches. */
     val line: Color = Color(0xFFD5DCE6),
+    /** The row that is mine, and in Recent runs the run the map shows. */
+    val mineGround: Color = Color(0xFFEDF2FF),
     /** Between the rows of a block. */
     val divider: Color = Color(0xFFE3E9F3),
     /** Bonuses (Look, "Effects"): dark green on [bonusTint], 6.5:1 (7.1:1 on white). */

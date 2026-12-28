@@ -138,7 +138,7 @@ class ScoreTextsTest {
                 3_150,
             )
         assertEquals(
-            listOf("Land · [−34 aged] | 120", "Group bonus | {+12}", "Steal bonus | {+3}", "Landmarks | 180"),
+            listOf("Land [−34 aged] | 120", "Group bonus | {+12}", "Steal bonus | {+3}", "Landmarks | 180"),
             lines.map { it.marked() },
         )
         // Below 10 points with a decimal; nothing aged and no bonuses: land alone
@@ -157,7 +157,7 @@ class ScoreTextsTest {
         val shown = b.shown(row)
         assertEquals(row, shown.land + shown.groupBonus + shown.stealBonus + shown.landmarks)
         assertEquals(
-            listOf("Land · [−34 aged] | 120", "Group bonus | {+12}", "Steal bonus | {+3}", "Landmarks | 40"),
+            listOf("Land [−34 aged] | 120", "Group bonus | {+12}", "Steal bonus | {+3}", "Landmarks | 40"),
             breakdownLines(s, shown, row).map { it.marked() },
         )
     }

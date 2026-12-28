@@ -176,7 +176,7 @@ data class BreakdownLine(
 
 /**
  * The lines of a leaderboard row folded open: where its [rowTenths] points come from, adding up to them. Land always,
- * with what aging cost next to its label in amber ("Land · −34 aged" | "120"), then "Group bonus" | "+12" and "Steal
+ * with what aging cost next to its label in amber ("Land −34 aged" | "120"), then "Group bonus" | "+12" and "Steal
  * bonus" | "+3" with their numbers in green, and "Landmarks" | "40", when they gave any.
  */
 fun breakdownLines(

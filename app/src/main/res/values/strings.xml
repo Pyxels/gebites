@@ -18,10 +18,6 @@
     <string name="standings_land_graph">Land this month per player, landmarks counted as 20 ha each. Touch to see everyone\'s land at that time.</string>
     <string name="graph_points">Points</string>
     <string name="graph_land">Land</string>
-    <plurals name="season_days_left">
-        <item quantity="one">%d d left</item>
-        <item quantity="other">%d d left</item>
-    </plurals>
     <plurals name="season_days_left_spoken">
         <item quantity="one">%d day left</item>
         <item quantity="other">%d days left</item>
@@ -32,7 +28,7 @@
     <string name="season_provisional_pill">%1$s final in %2$s</string>
     <string name="season_final_since">Final since %1$s</string>
     <string name="season_not_scored">%1$s did not score in %2$s.</string>
-    <string name="season_mine_folded">You: %1$s · %2$s</string>
+    <string name="season_mine_folded">You: %1$s, %2$s</string>
     <string name="no_land">No land</string>
     <string name="rank_none">–</string>
     <string name="rank_none_description">No rank yet</string>
@@ -734,7 +730,7 @@
     </plurals>
     <string name="effect_steal">+%1$s steal</string>
     <string name="breakdown_land">Land</string>
-    <string name="breakdown_land_aged">Land · %1$s</string>
+    <string name="breakdown_land_aged">Land %1$s</string>
     <string name="breakdown_aged">−%1$s aged</string>
     <string name="breakdown_bonus">+%1$s</string>
     <string name="breakdown_group">Group bonus</string>

@@ -2,7 +2,6 @@ package de.gebites.app.ui
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -10,7 +9,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -19,6 +17,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
@@ -48,6 +48,7 @@ import androidx.compose.ui.layout.findRootCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -64,52 +65,65 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.lerp
 import androidx.compose.ui.unit.sp
 import de.gebites.app.R
 import de.gebites.app.sync.SyncStatus
 import de.gebites.app.ui.theme.GebitesColors
 import de.gebites.app.ui.theme.LocalGebitesColors
-import de.gebites.app.ui.theme.blocksMap
 import de.gebites.app.ui.theme.boardCard
 import de.gebites.app.ui.theme.boardText
-import de.gebites.app.ui.theme.flatShadow
+import de.gebites.app.ui.theme.lightText
+import de.gebites.app.ui.theme.primaryShadow
 import de.gebites.core.PlayerPalette
+import java.time.Instant
 import java.time.Month
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
 import java.util.Locale
 
-private val PanelShape = RoundedCornerShape(20.dp)
+private val PanelShape = RoundedCornerShape(34.dp)
+
+/** Below this width at the usual font size (large fonts count as a narrower screen) the time stands under the date. */
+private const val STACKED_DP = 380f
+
+/** Below this width the steps stand closer, clear of the Recent runs button at the end. */
+private const val NARROW_DP = 340
 
 /** The slider's thumb takes this half width at both ends of the track. */
-private val ThumbRadius = 13.dp
+private val ThumbRadius = 11.dp
 
 /** Letting go this close to a claim lands on it. */
 private val SnapDistance = 8.dp
 
-/** Month names under the ticks only when a month gets this much track; January always shows its year. */
+/** Month names under the notches only when a month gets this much track; January always shows its year. */
 private val MonthLabelRoom = 28.dp
 
-/**
- * A claim's bar on the track: [ChangeBarWidth] wide, [ChangeBarHeight] tall for others' claims and [MyBarHeight] for
- * mine, so the slider tells my story first. Land taken from me shows as a red mark [LossMarkWidth] wide above the bar,
- * clear of the thumb.
- */
-private val ChangeBarWidth = 2.5.dp
-private val ChangeBarHeight = 14.dp
-private val MyBarHeight = 22.dp
-private val LossMarkWidth = 6.dp
-private val LossMarkHeight = 4.5.dp
+/** The track's middle below the slider's top (the bars stand on the track), its height, and the labels' top. */
+private val TrackY = 62.dp
+private val TrackHeight = 6.dp
+private val LabelsTop = 74.dp
 
 /**
- * Bars are at least this far apart (centre to centre), so two loss marks never overlap and two bars keep a gap
- * between them: thin bars merge few claims, so most keep their claimer's colour.
+ * A run's bar stands on the track, [BarWidth] wide and as tall as its land, up to [BarMaxHeight] for the largest; land
+ * taken from me is a red mark [LossMarkWidth] wide above it. Runs after the time shown are pale ([AHEAD_ALPHA]).
  */
-private val BarGap = LossMarkWidth + 0.5.dp
+private val BarWidth = 5.dp
+private val BarMinHeight = 6.dp
+private val BarMaxHeight = 42.dp
+private val LossMarkWidth = 10.dp
+private val LossMarkHeight = 6.5.dp
+private const val AHEAD_ALPHA = 0.28f
+
+/** Bars are at least this far apart (middle to middle), closer runs merge. */
+private val BarGap = 7.dp
 
 /**
- * The map in history: the header with the standings and the season at the time shown, the message, and the panel with the date, Recent runs, "Back to now" ("Close" at now), Play, the previous and next change
- * and the time slider; a land story's card sits above the panel. Recent runs opens as a sheet over the map, so the
- * panel keeps its height; a tap on a run closes it and moves the slider and the map to that run.
+ * The map in history: the header with the standings and the season at the time shown, the message, and the panel with
+ * the date, the time slider, "Back to now" ("Close" when there), the previous change, Play, the next change and
+ * Recent runs; a land story's card sits above the panel. Recent runs opens as a sheet over the map, so the panel keeps
+ * its height; a tap on a run closes it and moves the slider and the map to that run.
  * [onCardSpace] gets the room the panel (and a card above it) takes at the bottom of the screen.
  */
 @Composable
@@ -154,12 +168,13 @@ fun HistoryScreen(
             ui.landStory?.let { LandStoryCard(it, onOpenRun = actions.onOpenRun, onClose = actions.onCloseLand) }
             // A landmark tapped: its card as it was then, with the photo of that holding; nothing to change or propose
             history.landmark?.let { LandmarkViewCard(it, onClose = actions.onCloseLandmark, proposes = false) }
-            HistoryPanel(history, actions, onOpenRuns = { runsOpen = true })
+            HistoryPanel(history, ui.me, actions, onOpenRuns = { runsOpen = true })
         }
     }
     if (runsOpen) {
         RecentRunsSheet(
             history.runs,
+            atMs = history.atMs,
             onPick = { seq ->
                 runsOpen = false
                 actions.onShowRun(seq)
@@ -188,89 +203,142 @@ class HistoryActions(
 )
 
 /**
- * The date and time shown, the button to Recent runs ([onOpenRuns]), "Back to now" (or "Close" at now), Play or Pause,
- * and the slider between the previous and the next change.
+ * The date and time shown with "Back to now" (or "Close" at now) beside them, the slider, and below it the previous
+ * change, Play or Pause and the next change in the middle and the button to Recent runs ([onOpenRuns]) at the end.
  */
 @Composable
 private fun HistoryPanel(
     history: HistoryUi,
+    me: OwnerUi,
     actions: HistoryActions,
     onOpenRuns: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val colors = LocalGebitesColors.current
     Column(
         modifier
             .fillMaxWidth()
-            .boardCard(colors, PanelShape)
-            .padding(14.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+            .boardCard(LocalGebitesColors.current, PanelShape)
+            .padding(start = 12.dp, top = 14.dp, end = 12.dp, bottom = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                // Beside Recent runs and "Back to now" a narrow phone has less room: the date shrinks to fit, whole
-                BasicText(
-                    formatDay(history.atMs),
-                    style = boardText(26.sp, FontWeight.W900).copy(color = colors.ink),
-                    maxLines = 1,
-                    autoSize = TextAutoSize.StepBased(minFontSize = 16.sp, maxFontSize = 26.sp),
-                )
-                Text(formatClock(history.atMs), style = boardText(20.sp, FontWeight.W800), color = colors.inkSecondary)
-            }
-            StepButton(R.drawable.ic_list, stringResource(R.string.history_recent_runs), true, onOpenRuns)
-            Spacer(Modifier.width(4.dp))
-            Box(
-                Modifier
-                    .heightIn(min = 40.dp)
-                    .clip(CircleShape)
-                    .background(colors.primary)
-                    .clickable(role = Role.Button, onClick = actions.onBackToNow)
-                    .padding(horizontal = 16.dp, vertical = 10.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                // Already at now there is nothing to go back to: it just closes
-                val atNow = history.atMs >= floorMinute(history.nowMs)
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    if (atNow) {
-                        Icon(
-                            painterResource(R.drawable.ic_close),
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp),
-                            tint = colors.surface,
-                        )
-                    }
-                    Text(
-                        stringResource(if (atNow) R.string.close else R.string.history_back_to_now),
-                        style = boardText(14.sp, FontWeight.W900),
-                        color = colors.surface,
-                    )
-                }
-            }
+        Row(
+            Modifier.padding(start = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            ShownTime(history.atMs, Modifier.weight(1f))
+            NowButton(history, actions.onBackToNow)
         }
-        Row(verticalAlignment = Alignment.Top) {
-            PlayButton(history.playing, actions.onTogglePlay)
-            Spacer(Modifier.width(6.dp))
-            StepButton(
-                R.drawable.ic_skip_previous,
-                stringResource(R.string.history_previous_change),
-                history.hasPrevious,
-                actions.onPreviousChange,
-            )
-            HistorySlider(history, actions.onScrub, actions.onScrubEnd, Modifier.weight(1f))
-            StepButton(
-                R.drawable.ic_skip_next,
-                stringResource(R.string.history_next_change),
-                history.hasNext,
-                actions.onNextChange,
+        HistorySlider(history, me, actions.onScrub, actions.onScrubEnd, Modifier.padding(horizontal = 4.dp))
+        Box(Modifier.fillMaxWidth()) {
+            Steps(history, actions, Modifier.align(Alignment.Center))
+            IconTap(
+                R.drawable.ic_list,
+                stringResource(R.string.history_recent_runs),
+                onOpenRuns,
+                Modifier.align(Alignment.CenterEnd),
+                size = 24.dp,
             )
         }
     }
 }
 
-/** The round Play or Pause button in primary blue with a white ring. */
+private val WeekdayClockFormat = DateTimeFormatter.ofPattern("EEE, HH:mm", Locale.ENGLISH)
+
+/**
+ * The day shown in large light letters with its weekday and time beside it, under it on a narrow screen. A day of
+ * another year is smaller with its year; its line keeps its height, so Play never moves the panel's edge.
+ */
+@Composable
+private fun ShownTime(
+    atMs: Long,
+    modifier: Modifier = Modifier,
+) {
+    val colors = LocalGebitesColors.current
+    val clock = WeekdayClockFormat.format(Instant.ofEpochMilli(atMs).atZone(ZoneId.systemDefault()))
+    val day = formatShortDay(atMs)
+    val size = if (',' in day) 28.sp else 34.sp
+    val lineHeight = with(LocalDensity.current) { 46.sp.toDp() }
+
+    @Composable
+    fun Day(modifier: Modifier = Modifier) {
+        BasicText(
+            day,
+            modifier.heightIn(min = lineHeight).wrapContentHeight(),
+            style = lightText(size).copy(color = colors.ink),
+            maxLines = 1,
+            autoSize = TextAutoSize.StepBased(minFontSize = 14.sp, maxFontSize = size),
+        )
+    }
+
+    @Composable
+    fun Clock(modifier: Modifier = Modifier) {
+        Text(
+            clock,
+            modifier,
+            style = boardText(16.sp, FontWeight.W600),
+            color = colors.inkSecondary,
+        )
+    }
+    if (textWidthDp() < STACKED_DP) {
+        Column(modifier) {
+            Day(Modifier)
+            Clock()
+        }
+    } else {
+        Row(modifier, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Day(Modifier.weight(1f, fill = false).alignByBaseline())
+            Clock(Modifier.alignByBaseline())
+        }
+    }
+}
+
+/** "Back to now", or "Close" when already there; its words wrap with large fonts, so the date keeps its room. */
+@Composable
+private fun NowButton(
+    history: HistoryUi,
+    onBackToNow: () -> Unit,
+) {
+    val atNow = history.atMs >= floorMinute(history.nowMs)
+    SmallButton(
+        stringResource(if (atNow) R.string.close else R.string.history_back_to_now),
+        onBackToNow,
+        Modifier.widthIn(max = 136.dp),
+    )
+}
+
+/** To the previous change, Play or Pause, to the next change; a step faded and off where there is none. */
+@Composable
+private fun Steps(
+    history: HistoryUi,
+    actions: HistoryActions,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier,
+        horizontalArrangement =
+            Arrangement.spacedBy(if (LocalConfiguration.current.screenWidthDp < NARROW_DP) 8.dp else 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        IconTap(
+            R.drawable.ic_skip_previous,
+            stringResource(R.string.history_previous_change),
+            actions.onPreviousChange,
+            size = 26.dp,
+            enabled = history.hasPrevious,
+        )
+        PlayButton(history.playing, actions.onTogglePlay)
+        IconTap(
+            R.drawable.ic_skip_next,
+            stringResource(R.string.history_next_change),
+            actions.onNextChange,
+            size = 26.dp,
+            enabled = history.hasNext,
+        )
+    }
+}
+
+/** The large round Play or Pause button in the primary blue with its glow. */
 @Composable
 private fun PlayButton(
     playing: Boolean,
@@ -279,68 +347,33 @@ private fun PlayButton(
     val colors = LocalGebitesColors.current
     Box(
         Modifier
-            .size(48.dp)
-            .flatShadow(3.dp, colors.primary.copy(alpha = 0.30f), CircleShape)
-            .background(colors.primary, CircleShape)
-            .border(3.dp, colors.surface, CircleShape)
+            .size(width = 60.dp, height = 52.dp)
+            .primaryShadow(colors, CircleShape)
             .clip(CircleShape)
+            .background(colors.primary, CircleShape)
             .clickable(role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         Icon(
             painterResource(if (playing) R.drawable.ic_pause else R.drawable.ic_play),
             contentDescription = stringResource(if (playing) R.string.history_pause else R.string.history_play),
-            modifier = Modifier.size(22.dp),
+            modifier = Modifier.size(26.dp),
             tint = colors.surface,
         )
     }
 }
 
 /**
- * A small round button (48 dp to touch, a 36 dp circle in ground grey) with [icon] described by [description]: to the
- * previous or next change, or to Recent runs. Faded and off while [enabled] is false (at the first or last claim).
- */
-@Composable
-private fun StepButton(
-    icon: Int,
-    description: String,
-    enabled: Boolean,
-    onClick: () -> Unit,
-) {
-    val colors = LocalGebitesColors.current
-    Box(
-        Modifier
-            .size(48.dp)
-            .clip(CircleShape)
-            .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) {
-        Box(
-            Modifier
-                .size(36.dp)
-                .background(colors.ground, CircleShape),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                painterResource(icon),
-                contentDescription = description,
-                modifier = Modifier.size(20.dp),
-                tint = if (enabled) colors.ink else colors.ink.copy(alpha = 0.3f),
-            )
-        }
-    }
-}
-
-/**
- * The time slider from the first season's start to now: the track lightly filled up to the time shown, a notch at each
- * season start with month names where they fit (the year at January), a bar at each claim in its claimer's colour
- * (close ones merged, see [mergeChanges]; taller for mine, a red mark above the thumb's reach when it took land from
- * me), and the thumb. The bars are drawn only, the slider tells its time as before. A tap or a drag moves the time;
- * letting go snaps to a claim within [SnapDistance].
+ * The time slider from the first season's start to now: the track lightly filled in my colour up to the time shown, a
+ * notch below it at each season start with month names where they fit (the year at January), a bar per run as tall as
+ * the land it claimed, in its runners' colours (close ones merged, see [skyline]; pale after the time shown, a red mark
+ * above when it took land from me), and the thumb. The bars are drawn only, the slider tells its time. A tap or a drag
+ * moves the time; letting go snaps to a claim within [SnapDistance].
  */
 @Composable
 private fun HistorySlider(
     history: HistoryUi,
+    me: OwnerUi,
     onScrub: (Long) -> Unit,
     onScrubEnd: (Long, Long) -> Unit,
     modifier: Modifier = Modifier,
@@ -356,18 +389,21 @@ private fun HistorySlider(
     val shown = "${formatDay(history.atMs)}, ${formatClock(history.atMs)}"
     var widthPx by remember { mutableIntStateOf(0) }
     val density = LocalDensity.current
-    // Merged again only when the claims, the span or the width change, not at each move of the thumb
+    // Made again only when the runs, the span or the width change, not at each move of the thumb
     val bars =
-        remember(history.changes, history.startMs, history.nowMs, widthPx, density) {
+        remember(history.runs, history.changes, history.startMs, history.nowMs, widthPx, density) {
             with(density) {
                 val track = widthPx - 2 * ThumbRadius.toPx()
-                mergeChanges(history.changes, history.startMs, history.nowMs, track, BarGap.toPx())
+                skyline(skylineRuns(history), history.startMs, history.nowMs, track, BarGap.toPx())
             }
         }
+    val barColors = remember(history.runs, history.changes) { skylineColors(history) }
+    // The month names below the track grow with the font
+    val height = LabelsTop + with(density) { 18.sp.toDp() }
     Canvas(
         modifier
             .fillMaxWidth()
-            .height(56.dp)
+            .height(height)
             .onSizeChanged { widthPx = it.width }
             .semantics {
                 contentDescription = description
@@ -397,7 +433,9 @@ private fun HistorySlider(
                 }
             },
     ) {
-        drawSlider(history, fraction, bars, colors, measurer)
+        drawSlider(history, fraction, Color(me.color.pastel), colors, measurer)
+        drawBars(bars, barColors, fraction, colors)
+        drawThumb(fraction, colors)
     }
 }
 
@@ -416,37 +454,44 @@ private class SliderScale(
     val tolerance: Long = (span * (snapPx / track).toDouble()).toLong()
 }
 
+/** The runs of [history] for its [skyline], oldest first; should they not be known, its claims, all of one height. */
+private fun skylineRuns(history: HistoryUi): List<SkylineRun> =
+    if (history.runs.isEmpty()) {
+        history.changes.map { SkylineRun(it.ms, 1.0, listOf(it.playerId), it.takenFromMe) }
+    } else {
+        history.runs
+            .map { run -> SkylineRun(run.ms, run.claimM2, run.runners.map { it.id }, run.takenFromMe) }
+            .sortedBy { it.ms }
+    }
+
+/** The colour of each player in [skylineRuns]. */
+private fun skylineColors(history: HistoryUi): Map<String, Color> =
+    history.changes.associate { it.playerId to playerColor(it.colorIndex) } +
+        history.runs.flatMap { it.runners }.associate { it.id to playerColor(it.colorIndex) }
+
+/** The track, filled with [played] up to [fraction], and the season notches with their names below it. */
 private fun DrawScope.drawSlider(
     history: HistoryUi,
     fraction: Float,
-    bars: List<ChangeBar>,
+    played: Color,
     colors: GebitesColors,
     measurer: TextMeasurer,
 ) {
     val pad = ThumbRadius.toPx()
-    val trackH = 10.dp.toPx()
-    // Level with the Play button's centre
-    val trackY = 24.dp.toPx()
+    val trackH = TrackHeight.toPx()
+    val top = TrackY.toPx() - trackH / 2
     val width = size.width - 2 * pad
     val span = (history.nowMs - history.startMs).coerceAtLeast(1).toFloat()
     val radius = CornerRadius(trackH / 2)
-    drawRoundRect(colors.ground, Offset(pad, trackY - trackH / 2), Size(width, trackH), radius)
-    // Lightly, so the claim colours read the same on both sides of the thumb
-    drawRoundRect(
-        colors.primary.copy(alpha = 0.22f),
-        Offset(pad, trackY - trackH / 2),
-        Size(width * fraction, trackH),
-        radius,
-    )
-    // Season notches below the track (apart from the claim bars), with month names where a month has room
-    val tickW = 2.dp.toPx()
-    val tickH = 6.dp.toPx()
+    drawRoundRect(colors.divider, Offset(pad, top), Size(width, trackH), radius)
+    drawRoundRect(played, Offset(pad, top), Size(width * fraction, trackH), radius)
+    val notch = Size(1.5.dp.toPx(), 5.dp.toPx())
     val monthPx = width / (span / AVERAGE_MONTH_MS)
-    val labelStyle = boardText(10.sp, FontWeight.W800)
+    val labelStyle = boardText(13.sp, FontWeight.W600)
     for (mark in history.marks) {
         val x = pad + width * ((mark.startMs - history.startMs) / span)
         if (x < pad - 1 || x > pad + width + 1) continue
-        drawRect(colors.inkSecondary, Offset(x - tickW / 2, trackY + trackH / 2), Size(tickW, tickH))
+        drawRect(colors.inkSecondary, Offset(x - notch.width / 2, top + trackH + 2.dp.toPx()), notch)
         // January carries its year; the other months their name, when there is room
         val label =
             when {
@@ -454,11 +499,8 @@ private fun DrawScope.drawSlider(
                     mark.season.year.toString()
                 }
 
-                monthPx >= MonthLabelRoom.toPx() -> {
-                    Month
-                        .of(
-                            mark.season.month,
-                        ).getDisplayName(TextStyle.SHORT, Locale.ENGLISH)
+                monthPx >= MonthLabelRoom.toPx() * fontScale -> {
+                    Month.of(mark.season.month).getDisplayName(TextStyle.SHORT, Locale.ENGLISH)
                 }
 
                 else -> {
@@ -468,41 +510,67 @@ private fun DrawScope.drawSlider(
         val text = measurer.measure(label, labelStyle)
         val left = (x - text.size.width / 2f).coerceIn(0f, size.width - text.size.width)
         // Below the thumb, so it never covers a name
-        drawText(text, colors.inkSecondary, Offset(left, trackY + pad + 4.dp.toPx()))
+        drawText(text, colors.inkSecondary, Offset(left, LabelsTop.toPx()))
     }
-    // A bar per claim (or per close claims merged) in the colour of the player with the most of them, the runner-up's
-    // in its lower half; full height when one is mine, a red mark above when one took land from me
-    val barW = ChangeBarWidth.toPx()
-    val barRadius = CornerRadius(barW / 2)
-    val markW = LossMarkWidth.toPx()
-    val markH = LossMarkHeight.toPx()
+}
+
+/** The [bars] on the track, each as tall as its land beside the largest and split into its [players]' colours. */
+private fun DrawScope.drawBars(
+    bars: List<SkylineBar>,
+    players: Map<String, Color>,
+    fraction: Float,
+    colors: GebitesColors,
+) {
+    val pad = ThumbRadius.toPx()
+    val shownX = (size.width - 2 * pad) * fraction
+    val tallest = bars.maxOfOrNull { it.m2 }?.coerceAtLeast(1.0) ?: return
+    val barW = BarWidth.toPx()
+    val foot = TrackY.toPx() - TrackHeight.toPx() / 2 - 2.dp.toPx()
     for (bar in bars) {
-        val h = (if (bar.mine) MyBarHeight else ChangeBarHeight).toPx()
+        val alpha = if (bar.x <= shownX + 1.dp.toPx()) 1f else AHEAD_ALPHA
+        val height = lerp(BarMinHeight, BarMaxHeight, (bar.m2 / tallest).toFloat()).toPx()
         val x = pad + bar.x
-        drawRoundRect(playerColor(bar.colorIndex), Offset(x - barW / 2, trackY - h / 2), Size(barW, h), barRadius)
-        bar.otherColorIndex?.let {
-            // Rounded at the bottom only, so the two colours meet on a straight line
-            drawRoundRect(playerColor(it), Offset(x - barW / 2, trackY), Size(barW, h / 2), barRadius)
-            drawRect(playerColor(it), Offset(x - barW / 2, trackY), Size(barW, barW / 2))
+        val part = Size(barW, height / bar.players.size)
+        // Several colours meet on straight lines, one alone is rounded
+        val radius = if (bar.players.size > 1) CornerRadius.Zero else CornerRadius(barW / 2)
+        bar.players.forEachIndexed { i, id ->
+            val top = foot - height + i * part.height
+            drawRoundRect(players[id] ?: colors.ink, Offset(x - barW / 2, top), part, radius, alpha = alpha)
         }
         if (bar.lost) {
-            // In a row above the thumb, so the claim the thumb stands on still shows it
-            val tip = trackY - pad - 1.5.dp.toPx()
-            val mark =
-                Path().apply {
-                    moveTo(x - markW / 2, tip - markH)
-                    lineTo(x + markW / 2, tip - markH)
-                    lineTo(x, tip)
-                    close()
-                }
-            drawPath(mark, colors.danger)
+            val tip = Offset(x, foot - height - 2.5.dp.toPx())
+            drawLossMark(tip, Size(LossMarkWidth.toPx(), LossMarkHeight.toPx()), colors.danger, alpha)
         }
     }
-    // The thumb: white with a primary ring and the flat shadow
-    val cx = pad + width * fraction
-    drawCircle(colors.ink.copy(alpha = 0.12f), pad, Offset(cx, trackY + 2.dp.toPx()))
-    drawCircle(colors.surface, pad, Offset(cx, trackY))
-    drawCircle(colors.primary, pad - 2.dp.toPx(), Offset(cx, trackY), style = Stroke(4.dp.toPx()))
+}
+
+/** Land taken from me: a red triangle of [size] pointing down at [tip]. */
+internal fun DrawScope.drawLossMark(
+    tip: Offset,
+    size: Size,
+    color: Color,
+    alpha: Float = 1f,
+) {
+    val mark =
+        Path().apply {
+            moveTo(tip.x - size.width / 2, tip.y - size.height)
+            lineTo(tip.x + size.width / 2, tip.y - size.height)
+            lineTo(tip.x, tip.y)
+            close()
+        }
+    drawPath(mark, color, alpha)
+}
+
+/** The thumb: white with a primary ring and a pale halo. */
+private fun DrawScope.drawThumb(
+    fraction: Float,
+    colors: GebitesColors,
+) {
+    val radius = ThumbRadius.toPx()
+    val center = Offset(radius + (size.width - 2 * radius) * fraction, TrackY.toPx())
+    drawCircle(colors.primary.copy(alpha = 0.14f), radius + 4.dp.toPx(), center)
+    drawCircle(colors.surface, radius, center)
+    drawCircle(colors.primary, radius - 2.dp.toPx(), center, style = Stroke(4.dp.toPx()))
 }
 
 private fun playerColor(index: Int) = Color(PlayerPalette[index.mod(PlayerPalette.size)].base)
