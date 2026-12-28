@@ -102,6 +102,18 @@ class FetchNoticeTest {
     }
 
     @Test
+    fun whatThisPhonesOwnGarminCheckFoundIsNotToldAgainFromTheServer() {
+        val server = polar(exercise("7", FetchOutcomes.SKIPPED_FAST)).copy(source = ImportSource.Garmin)
+        val data = nothingTold.withTold(ImportSource.Garmin, emptySet())
+        assertEquals(1, notices(server, data).skipped.size)
+        val told = data.withPhoneGarminTold(listOf("7"))
+        assertEquals(emptyList(), notices(server, told).skipped)
+        assertTrue(told.withPhoneGarminTold(listOf("7")) === told)
+        // No baseline yet: the first look still tells nothing
+        assertNull(nothingTold.withPhoneGarminTold(listOf("7")).notifiedGarminIds)
+    }
+
+    @Test
     fun anImportSaysWhatItsClaimDid() {
         val own = claimOf(2, runId = "r1")
         val claims = stateOf(listOf(rectClaim(1, 0.0, 0.0, 200.0, 200.0, playerId = "p2"), own))

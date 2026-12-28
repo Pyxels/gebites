@@ -52,10 +52,20 @@ private const val MAX_TOLD = 200
 fun fetchTold(
     state: ServerFetch,
     before: Set<String>?,
-): Set<String> {
-    val listed = tellable(state).mapTo(LinkedHashSet()) { it.id }
-    val gone = before.orEmpty().filter { it !in listed }
-    return gone.takeLast((MAX_TOLD - listed.size).coerceAtLeast(0)).toSet() + listed
+): Set<String> = before.orEmpty().toldToo(tellable(state).map { it.id })
+
+private fun Set<String>.toldToo(ids: Collection<String>): Set<String> {
+    val listed = ids.toSet()
+    return filter { it !in listed }.takeLast((MAX_TOLD - listed.size).coerceAtLeast(0)).toSet() + listed
+}
+
+/**
+ * With the Garmin activities this phone's own check knows ([ids]) as told: should my key move to the server, its first
+ * check finds the same ones again. Without a baseline nothing changes, as the first look tells nothing anyway.
+ */
+fun SyncData.withPhoneGarminTold(ids: Collection<String>): SyncData {
+    val told = notifiedGarminIds ?: return this
+    return if (told.containsAll(ids)) this else copy(notifiedGarminIds = told.toldToo(ids))
 }
 
 /** [state] lists an import this player was not told about: its run may be one the claim log cannot tell of. */

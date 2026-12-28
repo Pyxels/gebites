@@ -20,6 +20,7 @@ import de.gebites.app.notify.garminImportNotice
 import de.gebites.app.notify.garminSkipNotice
 import de.gebites.app.notify.hasNewImports
 import de.gebites.app.notify.withOpenLoop
+import de.gebites.app.notify.withPhoneGarminTold
 import de.gebites.app.notify.withTold
 import de.gebites.app.run.LocationService
 import de.gebites.core.api.RunTrackDto
@@ -121,6 +122,7 @@ class SyncJobService : JobService() {
                         val skips = garmin.skipsToTell.mapNotNull { garminSkipNotice(it, now) }
                         graph.garminNotifier.postSkipped(skips, graph.foreground, now)
                     }
+                    guarded("Garmin activities told", Unit) { keepPhoneGarminTold(graph) }
                     // Asked for before the sync, so the sync brings the claims of all the runs it lists
                     val askedAt = graph.clock()
                     val fetched = guarded("Fetched runs", emptyList()) { serverFetches(graph) }
@@ -180,6 +182,20 @@ class SyncJobService : JobService() {
         val state = stateOf(graph) { it.garminState().toFetch() }
         if (state != null && state.connected != graph.garminPlace.onServer.value) graph.garminPlace.refresh()
         return state
+    }
+
+    /** What this phone's own check found is told by it (or listed on Import), not again should the server find it. */
+    private fun keepPhoneGarminTold(graph: AppGraph) {
+        val ids =
+            graph.garmin.ui.value.rows
+                .map { it.id.toString() }
+        val data = graph.syncStore.state.value
+        if (data.withPhoneGarminTold(ids) === data) return
+        try {
+            graph.syncStore.update { it.withPhoneGarminTold(ids) }
+        } catch (_: IOException) {
+            // The next job tries again
+        }
     }
 
     private suspend fun stateOf(

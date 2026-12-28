@@ -111,7 +111,7 @@ class FetchControllerTest {
         val byHand = ArrayList<Double?>()
         val seen = ArrayList<ServerFetch>()
 
-        override fun seen(state: ServerFetch) {
+        override fun answered(state: ServerFetch) {
             seen += state
         }
 
@@ -394,6 +394,7 @@ class FetchControllerTest {
         val rows = rows(state).associateBy { it.id }
         assertEquals("r1", rows.getValue("in").openRunId)
         assertNull(rows.getValue("no-land").openRunId)
+        assertEquals(setOf(state.activities.first { it.id == "no-land" }.runId), unknownRuns(state) { it == "r1" })
         assertEquals(7L, rows.getValue("twice").overlapStartMs)
         assertEquals(listOf("twice"), rows.values.filter { it.canImportAnyway }.map { it.id })
         assertEquals(listOf("gone"), rows.values.filter { it.canImportAgain }.map { it.id })

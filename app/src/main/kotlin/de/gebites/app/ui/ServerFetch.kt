@@ -200,6 +200,15 @@ fun fetchRows(
     }
 }
 
+/** The runs [state] says were imported that this phone does not know ([known]): their rows cannot open yet. */
+fun unknownRuns(
+    state: ServerFetch,
+    known: (String) -> Boolean,
+): Set<String> =
+    state.activities
+        .filter { it.outcome == FetchOutcomes.IMPORTED }
+        .mapNotNullTo(HashSet()) { a -> a.runId?.takeIf { !known(it) } }
+
 private fun canClaim(
     e: FetchedActivity,
     nowMs: Long,

@@ -41,8 +41,8 @@ interface FetchServer {
 
 /** What a source leads to outside its section and card. */
 interface FetchHooks {
-    /** [state] is on screen: what it lists needs no notification. */
-    fun seen(state: ServerFetch)
+    /** The server answered with [state]. */
+    fun answered(state: ServerFetch)
 
     /** The server imported runs: a sync brings their land. */
     fun imported()
@@ -136,7 +136,7 @@ class FetchController(
         val before = mutableUi.value.state
         mutableUi.update { it.copy(state = state, loadFailed = false) }
         answers.value++
-        hooks.seen(state)
+        hooks.answered(state)
         if (before != null && (importedIds(state) - importedIds(before)).isNotEmpty()) hooks.imported()
         if (awaitingReturn && state.connected && !state.stopped) {
             awaitingReturn = false

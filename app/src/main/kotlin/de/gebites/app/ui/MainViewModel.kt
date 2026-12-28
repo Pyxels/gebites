@@ -361,8 +361,15 @@ class MainViewModel(
     private inner class FetchedHooks(
         private val source: ImportSource,
     ) : FetchHooks {
-        override fun seen(state: ServerFetch) {
-            fetchSeen(state)
+        /** Runs the server was asked to list, each once: one it never lists must not ask at every poll. */
+        private val askedFor = HashSet<String>()
+
+        override fun answered(state: ServerFetch) {
+            val data = syncData.value
+            val mine = runStore.runs.value
+            val unknown =
+                unknownRuns(state) { id -> mine.any { it.id == id } || knownOnServer(id, claims.value, data) }
+            if (askedFor.addAll(unknown)) sync.refreshServerRuns()
             // The key went from the server (here or in the web app): the phone may offer one of its own again
             if (source == ImportSource.Garmin && state.connected != garmin.keyOnServer.value) garmin.refresh()
         }
@@ -657,6 +664,14 @@ class MainViewModel(
 
     init {
         garmin.refresh()
+        // The Import screen lists what the server fetched; the settings only count it, so there nothing is seen
+        for (fetch in listOf(polar, garminServer)) {
+            scope.launch {
+                combine(imports.open, fetch.ui.map { it.state }.distinctUntilChanged()) { open, state ->
+                    state.takeIf { open }
+                }.collect { it?.let(::fetchSeen) }
+            }
+        }
         // Another account's Polar or Garmin must not show (the server forgot this phone, joined anew)
         scope.launch {
             identity
@@ -761,7 +776,7 @@ class MainViewModel(
     val stampSeen: StateFlow<Long?> =
         syncData.map { it.stampSeen }.stateIn(scope, SharingStarted.Eagerly, syncData.value.stampSeen)
 
-    /** The activities in [state] showed on screen: the background job tells of none of them. */
+    /** The activities in [state] showed on the Import screen: the background job tells of none of them. */
     private fun fetchSeen(state: ServerFetch) {
         val before = syncData.value.toldOf(state.source)
         if (fetchTold(state, before) == before) return

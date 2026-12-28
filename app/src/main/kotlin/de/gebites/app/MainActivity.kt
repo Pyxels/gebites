@@ -263,7 +263,15 @@ class MainActivity : ComponentActivity() {
         // Polar's state while the settings or Import show it: also anew when back from Polar's page in the browser
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
-                vm.polarShown.collectLatest { shown -> if (shown) vm.polar.watch() else vm.polar.left() }
+                vm.polarShown.collectLatest { shown ->
+                    if (shown) {
+                        // Where my Garmin key is may have changed in the web app meanwhile
+                        vm.garmin.refresh()
+                        vm.polar.watch()
+                    } else {
+                        vm.polar.left()
+                    }
+                }
             }
         }
         lifecycleScope.launch {
