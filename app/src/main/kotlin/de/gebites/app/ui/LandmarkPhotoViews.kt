@@ -13,15 +13,13 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -45,6 +43,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -84,15 +83,19 @@ class LandmarkPhotoActions(
 val LocalLandmarkPhotos = staticCompositionLocalOf { LandmarkPhotoActions() }
 
 private val PhotoShape = RoundedCornerShape(14.dp)
+private val MenuShape = RoundedCornerShape(20.dp)
 
 /**
- * The photo of [landmark]'s holding, 4:3 and cropped, "by Y" in a corner on co-owned land; a tap shows it whole. A
- * holder gets a menu in the other corner: Replace and Remove (asked first). Nothing without a photo.
+ * The photo of [landmark]'s holding, cropped to 4:3 or to a [height], "by Y" in a corner on co-owned land; a tap shows
+ * it whole. With [menu] a holder gets a button in the other corner: Replace and Remove (asked first); without it the
+ * caller has the same as rows ([landmarkPhotoRows]). Nothing without a photo.
  */
 @Composable
 fun LandmarkPhoto(
     landmark: LandmarkUi,
     modifier: Modifier = Modifier,
+    height: Dp? = null,
+    menu: Boolean = true,
 ) {
     val photo = landmark.photo ?: return
     val actions = LocalLandmarkPhotos.current
@@ -103,9 +106,9 @@ fun LandmarkPhoto(
     Box(
         modifier
             .fillMaxWidth()
-            .aspectRatio(4f / 3f)
+            .then(if (height != null) Modifier.height(height) else Modifier.aspectRatio(4f / 3f))
             .clip(PhotoShape)
-            .background(colors.inkSecondary.copy(alpha = 0.12f)),
+            .background(colors.line),
     ) {
         bitmap?.let { b ->
             Image(
@@ -127,7 +130,7 @@ fun LandmarkPhoto(
                 color = Color.White,
             )
         }
-        if (landmark.mayChangePhoto) {
+        if (menu && landmark.mayChangePhoto) {
             PhotoMenu(landmark, Modifier.align(Alignment.TopEnd).padding(4.dp))
         }
     }
@@ -155,7 +158,7 @@ fun LandmarkPhotoThumb(
             .semantics { contentDescription = description }
             .size(48.dp)
             .clip(ThumbShape)
-            .background(colors.inkSecondary.copy(alpha = 0.12f)),
+            .background(colors.line),
     ) {
         bitmap?.let { b ->
             Image(
@@ -176,51 +179,96 @@ private fun PhotoMenu(
     landmark: LandmarkUi,
     modifier: Modifier = Modifier,
 ) {
-    val actions = LocalLandmarkPhotos.current
     var open by remember { mutableStateOf(false) }
     var confirmRemove by remember { mutableStateOf(false) }
     val pick = rememberPhotoPickers(landmark)
     Box(modifier) {
-        Icon(
-            painterResource(R.drawable.ic_more),
-            contentDescription = stringResource(R.string.landmark_photo_menu),
-            modifier =
-                Modifier
-                    .clip(CircleShape)
-                    .background(Color(0xCCFFFFFF), CircleShape)
-                    .clickable(role = Role.Button) { open = true }
-                    // 48 dp to tap
-                    .padding(12.dp)
-                    .size(20.dp),
-        )
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+        FloatingIconButton(R.drawable.ic_more, stringResource(R.string.landmark_photo_menu), { open = true })
+        PhotoDropdown(open, { open = false }) {
             PhotoSourceItems(landmark, pick) { open = false }
-            DropdownMenuItem(
-                text = { Text(stringResource(R.string.landmark_photo_remove)) },
+            PhotoItem(stringResource(R.string.landmark_photo_remove)) {
+                open = false
+                confirmRemove = true
+            }
+        }
+    }
+    if (confirmRemove) RemovePhotoDialog(landmark) { confirmRemove = false }
+}
+
+/** "Remove the photo of X?": it goes for everyone, so it is asked first. */
+@Composable
+private fun RemovePhotoDialog(
+    landmark: LandmarkUi,
+    onDismiss: () -> Unit,
+) {
+    val actions = LocalLandmarkPhotos.current
+    AppDialog(
+        stringResource(R.string.landmark_photo_remove_title, landmark.name),
+        onDismiss,
+        buttons = {
+            DialogButton(stringResource(R.string.cancel), onDismiss)
+            DialogButton(
+                stringResource(R.string.landmark_photo_remove),
                 onClick = {
-                    open = false
-                    confirmRemove = true
+                    onDismiss()
+                    actions.onRemove(landmark.id, landmark.photo?.pictureId)
                 },
+                danger = true,
+            )
+        },
+    ) {
+        Text(
+            stringResource(R.string.landmark_photo_remove_body),
+            style = boardText(16.sp, FontWeight.W600),
+            color = LocalGebitesColors.current.ink,
+        )
+    }
+}
+
+/**
+ * What a holder may do with the photo of [landmark]'s holding, as rows of its card: "Add a photo" or "Replace photo"
+ * (the camera or the phone's pictures), "Use your last photo" (rule 40) and "Remove photo" (asked first). None for
+ * anyone else.
+ */
+internal fun BlockScope.landmarkPhotoRows(landmark: LandmarkUi) {
+    if (!landmark.mayChangePhoto) return
+    item {
+        var open by remember { mutableStateOf(false) }
+        val pick = rememberPhotoPickers(landmark)
+        Box {
+            BlockRow(
+                stringResource(
+                    if (landmark.photo == null) R.string.landmark_photo_add else R.string.landmark_photo_replace,
+                ),
+                icon = R.drawable.ic_camera,
+                onClick = { open = true },
+                chevron = true,
+            )
+            PhotoDropdown(open, { open = false }) { PhotoPickItems(pick) { open = false } }
+        }
+    }
+    landmark.reusablePhoto?.let { picture ->
+        item {
+            val actions = LocalLandmarkPhotos.current
+            BlockRow(
+                stringResource(R.string.landmark_photo_reuse),
+                icon = R.drawable.ic_history,
+                onClick = { actions.onReuse(landmark.id, picture) },
+                chevron = true,
             )
         }
     }
-    if (confirmRemove) {
-        val colors = LocalGebitesColors.current
-        AlertDialog(
-            onDismissRequest = { confirmRemove = false },
-            confirmButton = {
-                TextButton(onClick = {
-                    confirmRemove = false
-                    actions.onRemove(landmark.id, landmark.photo?.pictureId)
-                }) { Text(stringResource(R.string.landmark_photo_remove), color = colors.danger) }
-            },
-            dismissButton = {
-                TextButton(onClick = { confirmRemove = false }) { Text(stringResource(R.string.cancel)) }
-            },
-            title = { Text(stringResource(R.string.landmark_photo_remove_title, landmark.name)) },
-            text = { Text(stringResource(R.string.landmark_photo_remove_body)) },
-            containerColor = colors.surface,
-        )
+    if (landmark.photo != null) {
+        item {
+            var confirm by remember { mutableStateOf(false) }
+            BlockRow(
+                stringResource(R.string.landmark_photo_remove_row),
+                icon = R.drawable.ic_bin,
+                onClick = { confirm = true },
+                chevron = true,
+            )
+            if (confirm) RemovePhotoDialog(landmark) { confirm = false }
+        }
     }
 }
 
@@ -238,11 +286,54 @@ fun AddLandmarkPhotoButton(
     val pick = rememberPhotoPickers(landmark)
     Box(modifier) {
         TextButton(onClick = { open = true }) {
-            Text(stringResource(R.string.landmark_photo_add), style = MaterialTheme.typography.labelLarge)
+            Text(stringResource(R.string.landmark_photo_add), style = boardText(16.sp, FontWeight.W800))
         }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            PhotoSourceItems(landmark, pick) { open = false }
-        }
+        PhotoDropdown(open, { open = false }) { PhotoSourceItems(landmark, pick) { open = false } }
+    }
+}
+
+/** A small white menu under the button or row that opened it. */
+@Composable
+private fun PhotoDropdown(
+    open: Boolean,
+    onDismiss: () -> Unit,
+    items: @Composable ColumnScope.() -> Unit,
+) {
+    DropdownMenu(
+        expanded = open,
+        onDismissRequest = onDismiss,
+        shape = MenuShape,
+        containerColor = LocalGebitesColors.current.surface,
+        content = items,
+    )
+}
+
+@Composable
+private fun PhotoItem(
+    label: String,
+    onClick: () -> Unit,
+) {
+    DropdownMenuItem(
+        text = {
+            Text(label, style = boardText(16.sp, FontWeight.W800), color = LocalGebitesColors.current.ink)
+        },
+        onClick = onClick,
+    )
+}
+
+/** A new photo from the camera or the phone's pictures. */
+@Composable
+private fun ColumnScope.PhotoPickItems(
+    pick: PhotoPickers,
+    dismiss: () -> Unit,
+) {
+    PhotoItem(stringResource(R.string.landmark_photo_take)) {
+        dismiss()
+        pick.camera()
+    }
+    PhotoItem(stringResource(R.string.landmark_photo_choose)) {
+        dismiss()
+        pick.gallery()
     }
 }
 
@@ -254,28 +345,12 @@ private fun ColumnScope.PhotoSourceItems(
     dismiss: () -> Unit,
 ) {
     val actions = LocalLandmarkPhotos.current
-    DropdownMenuItem(
-        text = { Text(stringResource(R.string.landmark_photo_take)) },
-        onClick = {
-            dismiss()
-            pick.camera()
-        },
-    )
-    DropdownMenuItem(
-        text = { Text(stringResource(R.string.landmark_photo_choose)) },
-        onClick = {
-            dismiss()
-            pick.gallery()
-        },
-    )
+    PhotoPickItems(pick, dismiss)
     landmark.reusablePhoto?.let { picture ->
-        DropdownMenuItem(
-            text = { Text(stringResource(R.string.landmark_photo_reuse)) },
-            onClick = {
-                dismiss()
-                actions.onReuse(landmark.id, picture)
-            },
-        )
+        PhotoItem(stringResource(R.string.landmark_photo_reuse)) {
+            dismiss()
+            actions.onReuse(landmark.id, picture)
+        }
     }
 }
 

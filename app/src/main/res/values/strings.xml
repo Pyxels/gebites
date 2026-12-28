@@ -554,7 +554,6 @@
     <string name="player_run_show">Show on map</string>
     <string name="player_you">you</string>
     <string name="player_open">Show their land</string>
-    <string name="landmark_proposed_by">Proposed by %1$s</string>
     <string name="landmark_held_line">%1$s · since %2$s</string>
     <string name="landmark_bonus">+%1$s ha</string>
     <string name="landmark_propose">Propose a landmark</string>
@@ -650,7 +649,6 @@
     <string name="landmarks_approved">All landmarks</string>
     <string name="landmarks_approved_empty">No landmarks yet.</string>
     <string name="landmarks_mine">Your past proposals</string>
-    <string name="landmarks_propose">Propose</string>
     <string name="landmark_voted_yes">You approved</string>
     <string name="landmark_voted_no">You rejected</string>
     <string name="landmark_change_to_reject">Reject instead</string>

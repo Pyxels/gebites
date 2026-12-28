@@ -1,38 +1,34 @@
 package de.gebites.app.ui
 
 import android.content.Context
-import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.GenericShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -45,20 +41,29 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawOutline
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.error
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.LifecycleResumeEffect
@@ -66,40 +71,47 @@ import de.gebites.app.R
 import de.gebites.app.ui.map.LandmarkDrawables
 import de.gebites.app.ui.map.hasLocationPermission
 import de.gebites.app.ui.map.lastKnownLocation
-import de.gebites.app.ui.theme.Effect
-import de.gebites.app.ui.theme.EffectChip
 import de.gebites.app.ui.theme.InfoChip
 import de.gebites.app.ui.theme.LocalGebitesColors
-import de.gebites.app.ui.theme.blocksMap
 import de.gebites.app.ui.theme.boardCard
 import de.gebites.app.ui.theme.boardText
+import de.gebites.app.ui.theme.softShadow
 import de.gebites.core.api.LandmarkRefusals
-import de.gebites.core.landmark.LANDMARK_M2
 import de.gebites.core.landmark.LandmarkIcons
 import de.gebites.core.landmark.Landmarks
 import kotlinx.coroutines.delay
 
-private val PickCardShape = RoundedCornerShape(20.dp)
+private val PickCardShape = RoundedCornerShape(24.dp)
+private val PillShape = RoundedCornerShape(24.dp)
 
-/** The pin's size; its drawing's tip lies at 21.3 of its 24 units, so it is lifted to stand on the centre. */
-private val PinSize = 52.dp
-private val PinLift = PinSize * (21.3f / 24f) - PinSize / 2
+/** The pin's size; its tip (with the white edge) stands [PinTip] below its top. */
+private val PinWidth = 40.dp
+private val PinHeight = 52.dp
+private val PinTip = 51.dp
 
-/** The pin's hole is centred 2 of its 24 units above its middle. */
-private val PinHoleAbove = PinSize * (2f / 24f)
+/** The pin's drop, drawn for [PinWidth] by [PinHeight]. */
+private val PinShape =
+    GenericShape { size, _ ->
+        val u = size.width / 40f
+        moveTo(20 * u, 50 * u)
+        cubicTo(20 * u, 50 * u, 4 * u, 30 * u, 4 * u, 18 * u)
+        arcTo(Rect(4 * u, 2 * u, 36 * u, 34 * u), 180f, 180f, forceMoveTo = false)
+        cubicTo(36 * u, 30 * u, 20 * u, 50 * u, 20 * u, 50 * u)
+        close()
+    }
 
-/** The pin where the spot is not allowed: a solid grey that stands out on land and streets alike. */
-private val BlockedPin = Color(0xFF5B6478)
+/** The pin where the spot is not allowed: the grey of a landmark nobody holds. */
+private val BlockedPin = Color(UNHELD_LANDMARK_FILL)
 
 /** How long "Your location is not known yet" shows. */
 internal const val NO_FIX_MS = 3_000L
 
 /**
- * Picking a spot for a new landmark over the map: on top what to do, a pin fixed at the centre of the map that moves
- * under it (in primary blue where allowed, solid grey with the reason where not; a screen reader hears the reason
- * once the map comes to rest, not during a pan), and at the bottom "My location" (with location permission, precise
- * or approximate, checked again on each return to the app; a short line when no position is known), Cancel and "Place
- * here" (only where allowed). [feedback] is the Feedback button in feedback mode.
+ * Picking a spot for a new landmark over the map: a card on top says what to do or, in red, why no landmark can go
+ * here (a screen reader hears the reason once the map comes to rest, not during a pan), with [feedback] (the Feedback
+ * button in feedback mode) beside it; a pin fixed at the centre of the map, which moves under it (blue where allowed,
+ * grey where not); and at the bottom "My location" (with location permission, precise or approximate, checked again on
+ * each return to the app; a short line when no position is known), Cancel and "Place here" (only where allowed).
  */
 @Composable
 fun LandmarkPickingScreen(
@@ -108,56 +120,13 @@ fun LandmarkPickingScreen(
     modifier: Modifier = Modifier,
     feedback: (@Composable () -> Unit)? = null,
 ) {
-    val colors = LocalGebitesColors.current
-    val context = LocalContext.current
-    val reason = picking.refusal?.let { refusalText(it) }
+    val reason = picking.refusal?.takeIf { picking.lon != null }?.let { refusalText(it) }
     // The reason as of the last time the map came to rest: what a screen reader hears
     var announced by remember { mutableStateOf("") }
     LaunchedEffect(picking.settled, reason) { if (picking.settled) announced = reason.orEmpty() }
-    val located = locationPermission(context)
-    var noFix by remember { mutableIntStateOf(0) }
-    LaunchedEffect(noFix) {
-        if (noFix > 0) {
-            delay(NO_FIX_MS)
-            noFix = 0
-        }
-    }
     Box(modifier.fillMaxSize()) {
-        // The pin over the very centre of the map (the map is full screen, under the system bars too), on a white
-        // halo so it shows on any land
-        Box(Modifier.align(Alignment.Center).size(6.dp).background(colors.ink.copy(alpha = 0.6f), CircleShape))
-        Icon(
-            painterResource(R.drawable.ic_landmark_unknown),
-            contentDescription = null,
-            modifier = Modifier.align(Alignment.Center).offset(y = -PinLift).size(PinSize + 8.dp),
-            tint = colors.surface,
-        )
-        // The pin's hole filled white, so no badge shows through it
-        Box(
-            Modifier
-                .align(Alignment.Center)
-                .offset(y = -PinLift - PinHoleAbove)
-                .size(PinSize / 4)
-                .background(colors.surface, CircleShape),
-        )
-        Icon(
-            painterResource(R.drawable.ic_landmark_unknown),
-            contentDescription = stringResource(R.string.landmark_pin),
-            modifier = Modifier.align(Alignment.Center).offset(y = -PinLift).size(PinSize),
-            tint = if (picking.allowed) colors.primary else BlockedPin,
-        )
-        if (reason != null && picking.lon != null) {
-            Text(
-                reason,
-                Modifier
-                    .align(Alignment.Center)
-                    .offset(y = 28.dp)
-                    .boardCard(colors, CircleShape)
-                    .padding(horizontal = 12.dp, vertical = 6.dp),
-                style = boardText(13.sp, FontWeight.W800),
-                color = colors.ink,
-            )
-        }
+        // The tip on the very centre of the map (the map is full screen, under the system bars too)
+        Pin(picking.allowed, Modifier.align(Alignment.Center).offset(y = PinHeight / 2 - PinTip))
         // Read out when the reason changes at rest, never with each step of a pan
         Box(
             Modifier.size(1.dp).semantics {
@@ -167,64 +136,138 @@ fun LandmarkPickingScreen(
         )
         Box(Modifier.fillMaxSize().safeDrawingPadding()) {
             Row(
-                Modifier
-                    .align(Alignment.TopCenter)
-                    .padding(start = 14.dp, end = 14.dp, top = 16.dp)
-                    .fillMaxWidth()
-                    .boardCard(colors, PickCardShape)
-                    .padding(start = 18.dp, end = 8.dp, top = 12.dp, bottom = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
+                Modifier.align(Alignment.TopCenter).padding(horizontal = CARD_SIDES, vertical = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Text(
-                    stringResource(R.string.landmark_pick_hint),
-                    Modifier.weight(1f),
-                    style = boardText(17.sp, FontWeight.W800),
-                    color = colors.ink,
-                )
+                PickHint(reason, Modifier.weight(1f, fill = false))
                 feedback?.invoke()
             }
             Column(
                 Modifier
                     .align(Alignment.BottomCenter)
+                    .widthIn(max = 520.dp)
                     .fillMaxWidth()
-                    .padding(start = 18.dp, end = 18.dp, bottom = 26.dp),
+                    .padding(start = CARD_SIDES, end = CARD_SIDES, bottom = DOCK_GUTTER),
                 horizontalAlignment = Alignment.End,
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
-                if (noFix > 0) {
-                    Text(
-                        stringResource(R.string.landmark_no_location),
-                        Modifier
-                            .semantics { liveRegion = LiveRegionMode.Polite }
-                            .boardCard(colors, CircleShape)
-                            .padding(horizontal = 12.dp, vertical = 6.dp),
-                        style = boardText(13.sp, FontWeight.W800),
-                        color = colors.ink,
+                PickLocation(actions.onMyLocation)
+                ButtonRow {
+                    FloatingButton(stringResource(R.string.cancel), actions.onCancel)
+                    BigButton(
+                        stringResource(R.string.landmark_place_here),
+                        actions.onPlace,
+                        enabled = picking.allowed,
                     )
-                }
-                if (located) {
-                    MyLocationButton(onClick = {
-                        val fix = lastKnownLocation(context)
-                        if (fix == null) noFix++ else actions.onMyLocation(fix.longitude, fix.latitude)
-                    })
-                }
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .boardCard(colors, PickCardShape)
-                        .padding(horizontal = 12.dp, vertical = 10.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    TextButton(onClick = actions.onCancel) {
-                        Text(stringResource(R.string.cancel), style = MaterialTheme.typography.labelLarge)
-                    }
-                    Button(onClick = actions.onPlace, enabled = picking.allowed) {
-                        Text(stringResource(R.string.landmark_place_here), style = MaterialTheme.typography.labelLarge)
-                    }
                 }
             }
         }
+    }
+}
+
+/** The pin of the new landmark: a drop with a white edge and hole, on a soft shadow. */
+@Composable
+private fun Pin(
+    allowed: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val colors = LocalGebitesColors.current
+    val description = stringResource(R.string.landmark_pin)
+    Box(
+        modifier
+            .size(PinWidth, PinHeight)
+            .softShadow(PinShape, colors.ink.copy(alpha = 0.3f), blur = 6.dp, offsetY = 4.dp)
+            .drawBehind {
+                val drop = PinShape.createOutline(size, layoutDirection, this)
+                drawOutline(drop, if (allowed) colors.primary else BlockedPin)
+                drawOutline(drop, colors.surface, style = Stroke(3.dp.toPx(), join = StrokeJoin.Round))
+                drawCircle(colors.surface, 6.dp.toPx(), Offset(size.width / 2, 18.dp.toPx()))
+            }.semantics { contentDescription = description },
+    )
+}
+
+/** "Propose a landmark" over what to do, or in red over the [reason] why not here. */
+@Composable
+private fun PickHint(
+    reason: String?,
+    modifier: Modifier = Modifier,
+) {
+    val colors = LocalGebitesColors.current
+    Column(modifier.boardCard(colors, PickCardShape).padding(horizontal = 20.dp, vertical = 11.dp)) {
+        Text(
+            stringResource(R.string.landmark_propose),
+            Modifier.semantics { heading() },
+            style = boardText(16.sp, FontWeight.W800),
+            color = colors.ink,
+        )
+        Text(
+            reason ?: stringResource(R.string.landmark_pick_hint),
+            style = boardText(16.sp, FontWeight.W600),
+            color = if (reason != null) colors.danger else colors.ink,
+        )
+    }
+}
+
+/** "My location" as over the dock, with the short line while no position is known; nothing without permission. */
+@Composable
+private fun PickLocation(onMyLocation: (lon: Double, lat: Double) -> Unit) {
+    val colors = LocalGebitesColors.current
+    val context = LocalContext.current
+    if (!locationPermission(context)) return
+    var noFix by remember { mutableIntStateOf(0) }
+    LaunchedEffect(noFix) {
+        if (noFix > 0) {
+            delay(NO_FIX_MS)
+            noFix = 0
+        }
+    }
+    Row(
+        Modifier.padding(end = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (noFix > 0) {
+            Text(
+                stringResource(R.string.landmark_no_location),
+                Modifier
+                    .weight(1f, fill = false)
+                    .semantics { liveRegion = LiveRegionMode.Polite }
+                    .boardCard(colors, PillShape)
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                style = boardText(14.sp, FontWeight.W700),
+                color = colors.ink,
+            )
+        }
+        FloatingIconButton(
+            R.drawable.ic_recenter,
+            stringResource(R.string.landmark_my_location),
+            onClick = {
+                val fix = lastKnownLocation(context)
+                if (fix == null) noFix++ else onMyLocation(fix.longitude, fix.latitude)
+            },
+            tint = colors.primary,
+        )
+    }
+}
+
+/** A second [BigButton] over the map: white with the soft shadow, where the tint would drown in the land. */
+@Composable
+private fun FloatingButton(
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = LocalGebitesColors.current
+    Box(
+        modifier
+            .boardCard(colors, CircleShape)
+            .clip(CircleShape)
+            .clickable(role = Role.Button, onClick = onClick)
+            .heightIn(min = 60.dp)
+            .padding(horizontal = 18.dp, vertical = 8.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(label, style = boardText(18.sp, FontWeight.W800), color = colors.primary, textAlign = TextAlign.Center)
     }
 }
 
@@ -260,36 +303,13 @@ private fun refusalText(refusal: SpotRefusal): String =
         }
     }
 
-/** "My location": the map moves to the last known position. */
-@Composable
-internal fun MyLocationButton(
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val colors = LocalGebitesColors.current
-    Box(
-        modifier
-            .size(56.dp)
-            .boardCard(colors, CircleShape)
-            .clip(CircleShape)
-            .clickable(role = Role.Button, onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(
-            painterResource(R.drawable.ic_recenter),
-            contentDescription = stringResource(R.string.landmark_my_location),
-            tint = colors.primary,
-        )
-    }
-}
-
 /**
  * The sheet of a new landmark: the name (1 to 40 characters, cleaned as the server does; the field keeps its own text
- * so fast typing loses nothing), the icon grid with the choice marked, what happens next, the reason the last try
+ * so fast typing loses nothing), the icons with the choice ringed, what happens next, the reason the last try
  * failed, and Cancel and Propose. Cancel and a swipe close it also while it is sending. After a try without answer
  * the name and the icon lock and Propose becomes Retry (the same proposal again).
  */
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ProposeLandmarkSheet(
     sheet: ProposeSheetUi,
@@ -297,107 +317,134 @@ fun ProposeLandmarkSheet(
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalGebitesColors.current
-    val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var name by rememberSaveable(sheet.id) { mutableStateOf(sheet.name) }
     val editable = !sheet.sending && !sheet.locked
-    ModalBottomSheet(
-        onDismissRequest = actions.onCloseSheet,
-        modifier = modifier,
-        sheetState = state,
-        containerColor = colors.ground,
-        contentColor = colors.ink,
-    ) {
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp)
-                .padding(bottom = 16.dp)
-                .navigationBarsPadding(),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Text(stringResource(R.string.landmark_propose), style = MaterialTheme.typography.headlineMedium)
-            OutlinedTextField(
-                // Locked: as it was sent
-                value = if (sheet.locked) sheet.name else name,
-                onValueChange = {
-                    name = it
-                    actions.onName(it)
-                },
-                label = { Text(stringResource(R.string.landmark_name)) },
-                singleLine = true,
-                isError = sheet.nameInvalid,
-                // The field's limit says it; a counter only near it
-                supportingText =
-                    if (name.length >= Landmarks.MAX_NAME_CHARS - NAME_COUNT_FROM_END) {
-                        {
-                            Text(
-                                stringResource(
-                                    R.string.landmark_name_count,
-                                    name.length,
-                                    Landmarks.MAX_NAME_CHARS,
-                                ),
-                            )
-                        }
-                    } else {
-                        null
-                    },
-                keyboardOptions =
-                    KeyboardOptions(capitalization = KeyboardCapitalization.Words, imeAction = ImeAction.Done),
-                enabled = editable,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            Text(stringResource(R.string.landmark_icon), style = MaterialTheme.typography.titleSmall)
+    AppSheet(stringResource(R.string.landmark_propose), actions.onCloseSheet, modifier) {
+        NameField(
+            // Locked: as it was sent
+            name = if (sheet.locked) sheet.name else name,
+            onName = {
+                name = it
+                actions.onName(it)
+            },
+            invalid = sheet.nameInvalid,
+            enabled = editable,
+        )
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            FieldLabel(stringResource(R.string.landmark_icon))
             IconGrid(sheet.icon, enabled = editable, onPick = actions.onIcon)
-            // What happens next as three chips; read out as one sentence
-            val note = stringResource(R.string.landmark_note)
-            FlowRow(
-                Modifier.clearAndSetSemantics { contentDescription = note },
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                InfoChip(
-                    pluralStringResource(R.plurals.landmark_note_approvals, Landmarks.YES_VOTES, Landmarks.YES_VOTES),
-                )
-                InfoChip(pluralStringResource(R.plurals.landmark_note_days, NOTE_DAYS, NOTE_DAYS))
-                EffectChip(stringResource(R.string.landmark_bonus, formatHa(LANDMARK_M2)), Effect.BONUS)
-            }
-            if (sheet.locked) {
-                Text(
-                    stringResource(R.string.landmark_locked),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = colors.ink,
-                )
-            }
-            sheet.error?.let {
-                Text(
-                    errorText(it),
-                    Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
-                    color = colors.danger,
-                )
-            }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
-                TextButton(onClick = actions.onCloseSheet) {
-                    Text(stringResource(R.string.cancel))
-                }
-                Button(onClick = actions.onPropose, enabled = sheet.canPropose) {
-                    Text(
-                        stringResource(
-                            when {
-                                sheet.sending -> R.string.landmark_proposing
-                                sheet.locked -> R.string.landmark_retry
-                                else -> R.string.landmark_propose_send
-                            },
-                        ),
-                    )
-                }
-            }
+        }
+        // What happens next as three chips; read out as one sentence
+        val note = stringResource(R.string.landmark_note)
+        FlowRow(
+            Modifier.clearAndSetSemantics { contentDescription = note },
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            InfoChip(
+                pluralStringResource(R.plurals.landmark_note_approvals, Landmarks.YES_VOTES, Landmarks.YES_VOTES),
+            )
+            InfoChip(pluralStringResource(R.plurals.landmark_note_days, NOTE_DAYS, NOTE_DAYS))
+            LandmarkBonusChip()
+        }
+        sheet.error?.let {
+            Text(
+                errorText(it),
+                Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                style = boardText(14.sp, FontWeight.W700),
+                color = colors.danger,
+            )
+        }
+        if (sheet.locked) {
+            Text(
+                stringResource(R.string.landmark_locked),
+                style = boardText(16.sp, FontWeight.W600),
+                color = colors.inkSecondary,
+            )
+        }
+        ButtonRow(Modifier.padding(top = 4.dp)) {
+            BigButton(stringResource(R.string.cancel), actions.onCloseSheet, look = ButtonLook.TINT)
+            BigButton(
+                stringResource(
+                    when {
+                        sheet.sending -> R.string.landmark_proposing
+                        sheet.locked -> R.string.landmark_retry
+                        else -> R.string.landmark_propose_send
+                    },
+                ),
+                actions.onPropose,
+                enabled = sheet.canPropose,
+            )
         }
     }
 }
 
-private val IconCellShape = RoundedCornerShape(12.dp)
+/** The name of a field of the sheet. */
+@Composable
+private fun FieldLabel(text: String) {
+    Text(text, style = boardText(14.sp, FontWeight.W800), color = LocalGebitesColors.current.ink)
+}
+
+private val FieldShape = RoundedCornerShape(14.dp)
+
+/** The landmark's name: a white field with a grey edge, blue with the focus and red when [invalid]. */
+@Composable
+private fun NameField(
+    name: String,
+    onName: (String) -> Unit,
+    invalid: Boolean,
+    enabled: Boolean,
+) {
+    val colors = LocalGebitesColors.current
+    val label = stringResource(R.string.landmark_name)
+    val source = remember { MutableInteractionSource() }
+    val focused by source.collectIsFocusedAsState()
+    // The field's limit says it; a counter only near it
+    val count =
+        stringResource(R.string.landmark_name_count, name.length, Landmarks.MAX_NAME_CHARS)
+            .takeIf { name.length >= Landmarks.MAX_NAME_CHARS - NAME_COUNT_FROM_END }
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        // The field itself says its name to a screen reader
+        Box(Modifier.clearAndSetSemantics {}) { FieldLabel(label) }
+        BasicTextField(
+            name,
+            onName,
+            Modifier.fillMaxWidth().semantics {
+                contentDescription = label
+                if (invalid && count != null) error(count)
+            },
+            enabled = enabled,
+            textStyle = boardText(17.sp, FontWeight.W600).copy(color = colors.ink),
+            keyboardOptions =
+                KeyboardOptions(capitalization = KeyboardCapitalization.Words, imeAction = ImeAction.Done),
+            singleLine = true,
+            interactionSource = source,
+            cursorBrush = SolidColor(colors.primary),
+        ) { field ->
+            val edge =
+                when {
+                    invalid -> colors.danger
+                    focused -> colors.primary
+                    else -> colors.line
+                }
+            Box(
+                Modifier
+                    .alpha(if (enabled) 1f else DISABLED)
+                    .border(2.dp, edge, FieldShape)
+                    .heightIn(min = 48.dp)
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                contentAlignment = Alignment.CenterStart,
+            ) { field() }
+        }
+        count?.let {
+            Text(
+                it,
+                style = boardText(13.sp, FontWeight.W600),
+                color = if (invalid) colors.danger else colors.inkSecondary,
+            )
+        }
+    }
+}
 
 /** The name's counter shows from this many characters before the limit. */
 private const val NAME_COUNT_FROM_END = 10
@@ -408,7 +455,11 @@ private const val NOTE_DAYS = (Landmarks.EXPIRES_AFTER_MS / (24 * 60 * 60 * 1000
 /** The icons not chosen, faded while the grid is locked (sending, or after no answer). */
 private const val DISABLED_ICON_ALPHA = 0.4f
 
-/** Every icon of [LandmarkIcons.ALL] to pick from, [selected] filled in primary blue; the others fade unless [enabled]. */
+/** An icon to pick is 48 dp to tap, as many side by side as fit with this gap. */
+private val IconCell = 48.dp
+private val IconGap = 4.dp
+
+/** Every icon of [LandmarkIcons.ALL] as its marker, [selected] with a blue ring; the others fade unless [enabled]. */
 @Composable
 private fun IconGrid(
     selected: String?,
@@ -416,34 +467,44 @@ private fun IconGrid(
     onPick: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val colors = LocalGebitesColors.current
-    FlowRow(
-        modifier.fillMaxWidth().selectableGroup(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        LandmarkIcons.ALL.forEach { icon ->
-            val chosen = icon == selected
-            val label = LandmarkDrawables.LABELS[icon]?.let { stringResource(it) } ?: icon
-            Box(
-                Modifier
-                    .size(48.dp)
-                    .alpha(if (enabled || chosen) 1f else DISABLED_ICON_ALPHA)
-                    .clip(IconCellShape)
-                    .background(if (chosen) colors.primary else colors.surface, IconCellShape)
-                    .border(1.dp, if (chosen) colors.primary else colors.line, IconCellShape)
-                    .blocksMap()
-                    .selectable(selected = chosen, enabled = enabled, role = Role.RadioButton) { onPick(icon) },
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    painterResource(LandmarkDrawables.of(icon)),
-                    contentDescription = label,
-                    modifier = Modifier.size(26.dp),
-                    tint = if (chosen) colors.surface else colors.ink,
-                )
+    BoxWithConstraints(modifier.fillMaxWidth()) {
+        val columns = ((maxWidth + IconGap) / (IconCell + IconGap)).toInt().coerceAtLeast(1)
+        Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            LandmarkIcons.ALL.chunked(columns).forEach { row ->
+                Row(horizontalArrangement = Arrangement.spacedBy(IconGap)) {
+                    row.forEach { icon ->
+                        Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                            IconChoice(icon, icon == selected, enabled) { onPick(icon) }
+                        }
+                    }
+                    // The last row keeps the columns
+                    repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
+                }
             }
         }
+    }
+}
+
+@Composable
+private fun IconChoice(
+    icon: String,
+    chosen: Boolean,
+    enabled: Boolean,
+    onPick: () -> Unit,
+) {
+    val ring = LocalGebitesColors.current.primary
+    Box(
+        Modifier
+            .size(IconCell)
+            .alpha(if (enabled || chosen) 1f else DISABLED_ICON_ALPHA)
+            .drawBehind {
+                // Around the marker with a white gap, a little over the cell's edge
+                if (chosen) drawCircle(ring, 25.5.dp.toPx(), style = Stroke(3.dp.toPx()))
+            }.clip(CircleShape)
+            .selectable(selected = chosen, enabled = enabled, role = Role.RadioButton, onClick = onPick),
+        contentAlignment = Alignment.Center,
+    ) {
+        LandmarkBadge(icon, description = LandmarkDrawables.LABELS[icon]?.let { stringResource(it) } ?: icon)
     }
 }
 

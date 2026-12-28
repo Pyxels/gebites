@@ -48,6 +48,8 @@ fun HeaderedScreen(
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
     pale: Boolean = false,
+    /** The title in large light letters, else small and black. */
+    lightTitle: Boolean = !pale,
     body: @Composable (PaddingValues) -> Unit,
 ) {
     val colors = LocalGebitesColors.current
@@ -80,6 +82,12 @@ fun HeaderedScreen(
             val back = stringResource(R.string.back)
             if (pale) {
                 FloatingIconButton(R.drawable.ic_back, back, onBack)
+            } else {
+                IconTap(R.drawable.ic_back, back, onBack)
+            }
+            if (lightTitle) {
+                LightTitle(title, Modifier.weight(1f))
+            } else {
                 Text(
                     title,
                     Modifier.weight(1f).semantics { heading() },
@@ -88,9 +96,6 @@ fun HeaderedScreen(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-            } else {
-                IconTap(R.drawable.ic_back, back, onBack)
-                LightTitle(title, Modifier.weight(1f))
             }
             FeedbackIcon(floating = pale)
         }

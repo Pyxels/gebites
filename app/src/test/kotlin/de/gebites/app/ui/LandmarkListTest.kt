@@ -1,5 +1,6 @@
 package de.gebites.app.ui
 
+import androidx.compose.ui.graphics.Color
 import de.gebites.app.account.Identity
 import de.gebites.app.run.ClaimState
 import de.gebites.app.run.RunMeta
@@ -8,6 +9,7 @@ import de.gebites.app.run.squareLoop
 import de.gebites.app.sync.ProposeOutcome
 import de.gebites.app.sync.SyncData
 import de.gebites.app.sync.VoteOutcome
+import de.gebites.core.PlayerPalette
 import de.gebites.core.api.LandmarkDto
 import de.gebites.core.api.LandmarkRefusals
 import de.gebites.core.api.LandmarkVoteDto
@@ -498,4 +500,10 @@ class LandmarkListTest {
                 SyncData(landmarks = listOf(proposal("a", votes = listOf(yes("p3"), yes("p1", at = now + 1)))))
             assertEquals(true, ui { it.voted.singleOrNull()?.myVote == true }.voted.single().myVote)
         }
+
+    @Test
+    fun `a holder's name shows in their colour only where it reads on white`() {
+        val reads = PlayerPalette.colors.filter { readsOnWhite(Color(it.base)) }.map { it.name }
+        assertEquals(listOf("blue", "teal", "rose", "violet", "slate", "brown"), reads)
+    }
 }
