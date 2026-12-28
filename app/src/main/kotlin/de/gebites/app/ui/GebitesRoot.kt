@@ -669,6 +669,7 @@ fun GebitesRoot(
                             onRefresh = app.onSync,
                             onBack = nav.onCloseLeaderboard,
                             focusSeason = ui.standingsSeason,
+                            focusJump = ui.standingsJump,
                             onOpenPlayer = nav.onOpenPlayer,
                             onOpenRecap = nav.onOpenRecap,
                             onHowPoints = nav.onOpenHowPoints,

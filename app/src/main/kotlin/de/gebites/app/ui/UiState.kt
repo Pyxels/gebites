@@ -344,6 +344,8 @@ data class UiState(
     val historyAvailable: Boolean = false,
     /** The past season the leaderboard opened at (see [NavState.standingsSeason]). */
     val standingsSeason: String? = null,
+    /** See [NavState.standingsJump]. */
+    val standingsJump: Int = 0,
     /** The recap sheet of a final season open (see [NavState.recap]), null when none is. */
     val recap: SeasonRecapUi? = null,
     /** The season whose recap is open but not there yet: it comes from the server; else null. */

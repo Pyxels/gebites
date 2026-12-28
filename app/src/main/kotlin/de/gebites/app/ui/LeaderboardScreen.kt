@@ -86,7 +86,7 @@ private const val NARROW_DP = 340f
 /**
  * The standings: the current season with all rows, then completed seasons, collapsed until tapped (last month says
  * "provisional" for its first 48 hours). Opened at a past season ([focusSeason], from the season wrap-up), that one
- * starts expanded and scrolled to. Pulling down syncs ([refreshing] while
+ * starts expanded and scrolled to, again with each new [focusJump]. Pulling down syncs ([refreshing] while
  * it runs). The current season shows its points over the month as a graph; a tap on a name of it opens that player's
  * view on the map ([onOpenPlayer]; my own name mine), a tap elsewhere on a row folds it open. While [loading] (see
  * [UiState.scoresLoading]) the current season's rows show names only, with "…" for rank, land and points, and no graph.
@@ -101,6 +101,7 @@ fun LeaderboardScreen(
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
     focusSeason: String? = null,
+    focusJump: Int = 0,
     onOpenPlayer: (String) -> Unit = {},
     onOpenRecap: (String) -> Unit = {},
     onHowPoints: () -> Unit = {},
@@ -111,19 +112,15 @@ fun LeaderboardScreen(
     val listState = rememberLazyListState()
     val focusIndex = score.history.indexOfFirst { it.season.key == focusSeason }
     // The current season and the "Past seasons" heading come first
-    // Once per season: coming back from another screen keeps the place and what is unfolded
-    var focusedOn by rememberSaveable { mutableStateOf<String?>(null) }
-    LaunchedEffect(focusSeason, focusIndex >= 0) {
-        if (focusSeason != null && focusIndex >= 0 && focusSeason != focusedOn) {
-            focusedOn = focusSeason
+    // Once per jump: coming back from another screen keeps the place and what is unfolded
+    var jumped by rememberSaveable { mutableStateOf<Int?>(null) }
+    LaunchedEffect(focusSeason, focusJump, focusIndex >= 0) {
+        if (focusSeason != null && focusIndex >= 0 && focusJump != jumped) {
+            jumped = focusJump
             if (focusSeason !in expanded) expanded = expanded + focusSeason
-            listState.scrollToItem(2 + focusIndex)
+            // With the next measure, which has the month unfolded: a scroll now would stop at the end of the shorter list
+            listState.requestScrollToItem(2 + focusIndex)
         }
-    }
-    val openRecap = { season: String ->
-        // "Standings" on that recap comes back to its month, also when it was folded meanwhile
-        if (season == focusedOn) focusedOn = null
-        onOpenRecap(season)
     }
     HeaderedScreen(stringResource(R.string.standings), onBack, modifier, pale = true) { padding ->
         PullToRefreshBox(
@@ -166,7 +163,7 @@ fun LeaderboardScreen(
                         nowMs = score.nowMs,
                         expanded = key in expanded,
                         onToggle = { expanded = if (key in expanded) expanded - key else expanded + key },
-                        onOpenRecap = { openRecap(key) },
+                        onOpenRecap = { onOpenRecap(key) },
                     )
                 }
             }

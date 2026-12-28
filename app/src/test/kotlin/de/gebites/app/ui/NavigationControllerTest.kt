@@ -190,7 +190,17 @@ class NavigationControllerTest {
             // "November standings": back to the leaderboard with November open
             nav.openRecap("2026-11")
             nav.openRecapStandings("2026-11")
-            assertEquals(NavState(leaderboard = true, standingsSeason = "2026-11"), nav.state.value)
+            assertEquals(
+                NavState(leaderboard = true, standingsSeason = "2026-11", standingsJump = 1),
+                nav.state.value,
+            )
+            // Back from the recap is no new jump, its button is one again
+            nav.openRecap("2026-11")
+            nav.back(Screen.Recap, landStory = false)
+            assertEquals(1, nav.state.value.standingsJump)
+            nav.openRecap("2026-11")
+            nav.openRecapStandings("2026-11")
+            assertEquals(2, nav.state.value.standingsJump)
         }
 
     @Test
@@ -360,7 +370,11 @@ class NavigationControllerTest {
             nav.openHistory()
             calls.calls.clear()
             nav.openStandings("2026-11")
-            assertEquals(NavState(leaderboard = true, standingsSeason = "2026-11"), nav.state.value)
+            // The leaderboard was open under them: a jump there
+            assertEquals(
+                NavState(leaderboard = true, standingsSeason = "2026-11", standingsJump = 1),
+                nav.state.value,
+            )
             assertFalse(history.open.value)
             assertEquals(Screen.Leaderboard, screenOf(nav.state.value, history))
             assertEquals(listOf("closeImport", "closeLand", "leftRunDetail", "leftMyRuns"), calls.calls)

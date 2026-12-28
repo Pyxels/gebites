@@ -43,6 +43,8 @@ data class NavState(
     val alreadyImportedId: String? = null,
     /** The past season the leaderboard opened at (expanded and scrolled to), like "2026-11"; null for the top. */
     val standingsSeason: String? = null,
+    /** Goes up each time the open leaderboard is sent to a past season, also to the same one again. */
+    val standingsJump: Int = 0,
     /** "How it works", from the You screen, the header's month, the map's first card, the leaderboard or a recap; Back returns there. */
     val howItWorks: Boolean = false,
     /** The section "How it works" opened at (the leaderboard's (i): points and seasons, a recap's: the awards); null for the top. */
@@ -130,7 +132,7 @@ class NavigationController(
     }
 
     fun openLeaderboard() {
-        mutableState.update { it.copy(leaderboard = true, standingsSeason = null) }
+        mutableState.update { it.copy(leaderboard = true, standingsSeason = null, standingsJump = 0) }
         hooks.closeLand()
     }
 
@@ -140,7 +142,13 @@ class NavigationController(
      */
     fun openStandings(seasonKey: String) {
         history.close()
-        mutableState.value = NavState(leaderboard = true, standingsSeason = seasonKey)
+        mutableState.update {
+            NavState(
+                leaderboard = true,
+                standingsSeason = seasonKey,
+                standingsJump = if (it.leaderboard) it.standingsJump + 1 else 0,
+            )
+        }
         hooks.closeImport()
         hooks.closeLand()
         hooks.leftRunDetail()
@@ -194,7 +202,9 @@ class NavigationController(
     fun openRecapStandings(seasonKey: String) {
         val from = mutableState.value
         if (from.leaderboard) {
-            mutableState.update { it.copy(recap = null, standingsSeason = seasonKey) }
+            mutableState.update {
+                it.copy(recap = null, standingsSeason = seasonKey, standingsJump = it.standingsJump + 1)
+            }
         } else {
             openStandings(seasonKey)
             mutableState.update { it.copy(recapUnder = from.recap) }
@@ -204,7 +214,13 @@ class NavigationController(
     /** Back and the leaderboard's close: to the recap it was opened from ([NavState.recapUnder]), else the map. */
     fun closeLeaderboard() {
         mutableState.update {
-            it.copy(leaderboard = false, standingsSeason = null, recap = it.recap ?: it.recapUnder, recapUnder = null)
+            it.copy(
+                leaderboard = false,
+                standingsSeason = null,
+                standingsJump = 0,
+                recap = it.recap ?: it.recapUnder,
+                recapUnder = null,
+            )
         }
     }
 
@@ -213,7 +229,9 @@ class NavigationController(
      * of [playerId] (my own row too); Back then leaves the view on the map.
      */
     fun openPlayer(playerId: String) {
-        mutableState.update { it.copy(leaderboard = false, standingsSeason = null, recapUnder = null) }
+        mutableState.update {
+            it.copy(leaderboard = false, standingsSeason = null, standingsJump = 0, recapUnder = null)
+        }
         hooks.openPlayer(playerId)
     }
 

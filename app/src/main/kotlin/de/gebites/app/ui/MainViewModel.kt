@@ -641,6 +641,7 @@ class MainViewModel(
                 history = detail.history.shown,
                 historyAvailable = detail.history.available,
                 standingsSeason = screens.nav.standingsSeason,
+                standingsJump = screens.nav.standingsJump,
                 recap = detail.history.recap.open,
                 recapLoading =
                     screens.nav.recap
