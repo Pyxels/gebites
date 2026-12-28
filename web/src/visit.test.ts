@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { LandTaken } from "./taken";
 import type { NewsDto } from "./types";
-import { markLeaving, takenRow, VISIT_GAP_MS, visitOf } from "./visit";
+import { markLeaving, takenRow, VISIT_GAP_MS, visitOf, heardOf } from "./visit";
 
 const owners = {
   players: () => [
@@ -69,5 +69,19 @@ describe("markLeaving", () => {
     expect(markLeaving(old, 9, true, null, now)).toBe(old);
     expect(markLeaving(old, 9, true, now - 6 * 60_000, now)).toBe(old);
     expect(markLeaving(null, 0, true, now, now)).toBeNull();
+  });
+});
+
+describe("heardOf", () => {
+  const old = { atMs: 0, claimSeq: 3 };
+  it("has nothing to hear without a mark or while it is young", () => {
+    expect(heardOf(null, false, false, VISIT_GAP_MS)).toBe(true);
+    expect(heardOf(old, false, false, VISIT_GAP_MS - 1)).toBe(true);
+  });
+
+  it("is not heard on an old mark the server was not asked with yet, or has not answered", () => {
+    expect(heardOf(old, false, true, VISIT_GAP_MS)).toBe(false);
+    expect(heardOf(old, true, false, VISIT_GAP_MS)).toBe(false);
+    expect(heardOf(old, true, true, VISIT_GAP_MS)).toBe(true);
   });
 });

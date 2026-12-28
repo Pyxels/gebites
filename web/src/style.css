@@ -2689,7 +2689,7 @@ a:focus-visible {
 
   .my-location-button {
     position: absolute;
-    right: 24px;
+    right: calc(var(--safe-right) + 24px);
     bottom: 40px;
   }
 
@@ -2732,7 +2732,7 @@ a:focus-visible {
 /* A phone on its side: the header as a card at the left, the news beside it and scrolling clear of the dock */
 @media (orientation: landscape) and (max-height: 560px) {
   .map-top {
-    flex-flow: row wrap;
+    flex-flow: row nowrap;
     align-items: flex-start;
     justify-content: flex-start;
     gap: 12px;
@@ -2741,7 +2741,8 @@ a:focus-visible {
   }
 
   .top-area > .map-header {
-    width: 380px;
+    flex: 0 1 380px;
+    min-width: min(312px, 100%);
     max-width: 100%;
     padding: 4px 8px 10px 20px;
     border-radius: 32px;
@@ -2753,11 +2754,40 @@ a:focus-visible {
   .top-area > .notices {
     flex: 1 1 280px;
     width: auto;
+    min-width: 0;
     max-width: 440px;
     max-height: calc(100vh - var(--safe-top) - var(--safe-bottom) - 146px);
     margin: 0 -12px;
     padding: 0 12px 20px;
     overflow-y: auto;
+  }
+
+  /* Beside a panel there is no room for both: the news waits until that is closed */
+  .panel-open .top-area > .notices,
+  .map-panel-open .top-area > .notices {
+    display: none;
+  }
+}
+
+/* "My location" beside the dock where it fits, not over the news */
+@media (orientation: landscape) and (max-height: 560px) and (min-width: 660px) and (max-width: 899px) {
+  .my-location-button {
+    position: absolute;
+    right: calc(var(--safe-right) + 12px);
+    bottom: calc(var(--safe-bottom) + 51px);
+    margin: 0;
+  }
+
+  .dock {
+    /* Notches at the sides leave less room */
+    max-width: min(520px, calc(100% - 124px));
+  }
+}
+
+/* No height for a card in history and its slider: that waits until the card is closed */
+@media (orientation: landscape) and (max-height: 560px) and (max-width: 899px) {
+  .history-area:has(> .card-area) > .history-panel {
+    display: none;
   }
 }
 

@@ -73,6 +73,14 @@ export function takenRow(t: LandTaken): { text: string; ha: string } {
 }
 
 /**
+ * Whether the server was heard on what changed since [mark] as of [nowMs]: nothing to hear while it is young, else
+ * only once it was [asked] with it and has [answered]. By the clock now, not the page's, which may be behind after sleep.
+ */
+export function heardOf(mark: VisitMark | null, asked: boolean, answered: boolean, nowMs: number): boolean {
+  return !mark || nowMs - mark.atMs < VISIT_GAP_MS || (asked && answered);
+}
+
+/**
  * The mark when the map leaves the screen, as the app moves its own (`visitMarkLeaving`): to [nowMs] when it is old
  * enough for a card and there was [nothing] to tell, or when there is none yet. It stays while something waits to be
  * put away or is not known yet, while it is young, and unless a poll worked lately ([syncedAtMs]).
@@ -128,7 +136,8 @@ export function useNews(
   const latest = useRef<() => void>(() => {});
   latest.current = () => {
     const told = !!visit || !!taken || (lastSeq ?? 0) > (loadTakenSeen(meId) ?? -1);
-    const next = markLeaving(mark, lastSeq, !told && !unheard, syncedAtMs, Date.now());
+    const now = Date.now();
+    const next = markLeaving(mark, lastSeq, !told && heardOf(mark, due, !unheard, now), syncedAtMs, now);
     if (next && next !== mark) move(next);
   };
   const move = (next: VisitMark) => {

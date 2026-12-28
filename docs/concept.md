@@ -1365,7 +1365,8 @@ Connect and Garmin.
 - On a wide window the header is a floating card in the corner with the news
   below it, and the dock stands centered on the free map. Cards float at the
   left of it and leave the dock in use. On a phone on its side the header is
-  that card too, the news beside it.
+  that card too, the news beside it (away while a panel is open), and a card
+  opened in history takes the slider's place until it is closed.
 - A card is never taller than the map leaves room for: its top with the X
   stays, what is below scrolls.
 
