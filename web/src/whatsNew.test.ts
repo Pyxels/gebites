@@ -8,7 +8,6 @@ import {
   helpSection,
   NEWEST_ID,
   unseenEntries,
-  shortVersion,
   whatsNewMore,
   whatsNewTitle,
   type WhatsNewEntry,
@@ -43,8 +42,7 @@ describe("what's new", () => {
   it("has the newest version first when a changed rule is older", () => {
     const list = [entry(3, { version: "0.17.0", rule: true }), entry(4, { version: "0.18.0" })];
     expect(byVersion(list).map((g) => g.version)).toEqual(["0.18.0", "0.17.0"]);
-    expect(whatsNewTitle(list)).toBe("What's new in 0.18");
-    expect(shortVersion("0.18.2")).toBe("0.18.2");
+    expect(whatsNewTitle(list)).toBe("What's new in v0.18.0");
   });
 
   it("names the first and counts the rest", () => {

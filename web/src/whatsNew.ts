@@ -45,13 +45,10 @@ export function byVersion(list: WhatsNewEntry[]): { version: string; entries: Wh
     .sort((a, b) => newest(b.entries) - newest(a.entries));
 }
 
-/** A version as the player reads it: "0.18" for "0.18.0". */
-export const shortVersion = (version: string): string => version.replace(/\.0$/, "");
-
-/** The card's first line, so it reads as news of the app and not of the game: "What's new in 0.18", the newest. */
+/** The card's first line, so it reads as news of the app and not of the game: "What's new in v0.18.0", the newest. */
 export function whatsNewTitle(list: WhatsNewEntry[]): string {
   const version = byVersion(list)[0]?.version;
-  return version ? `What's new in ${shortVersion(version)}` : "What's new";
+  return version ? `What's new in v${version}` : "What's new";
 }
 
 /** The card's second line: how many more there are than the first, null for none. */

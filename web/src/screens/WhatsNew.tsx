@@ -6,7 +6,6 @@ import {
   byVersion,
   entryMs,
   helpSection,
-  shortVersion,
   whatsNewMore,
   whatsNewTitle,
   type WhatsNewEntry,
@@ -67,7 +66,7 @@ export function WhatsNew({
     <Screen title="What's new" onBack={onBack} plain>
       {byVersion(entries).map((g) => (
         <Fragment key={g.version}>
-          <h2 class="section-heading">Version {shortVersion(g.version)}</h2>
+          <h2 class="section-heading">v{g.version}</h2>
           {rows(g.entries)}
         </Fragment>
       ))}

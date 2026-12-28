@@ -177,7 +177,7 @@ with its own leaderboard.
     its section). They are written with the change into
     `app/src/main/assets/whats-new.json`, which the phone and the web app
     share; an entry names the apps it is for. A card on the map ("What's new in
-    0.18", with the newest version so it reads as news of the app and not of
+    v0.18.0", with the newest version so it reads as news of the app and not of
     the game, the first title "and 2 more") opens the entries this device has not shown
     yet under their versions, in each changed rules first (the Android app has
     no version on the card and in this list yet); closing that list or the
