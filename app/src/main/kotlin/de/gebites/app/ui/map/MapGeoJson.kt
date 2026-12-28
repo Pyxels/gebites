@@ -3,15 +3,14 @@ package de.gebites.app.ui.map
 import de.gebites.app.run.DisplayLine
 import de.gebites.app.ui.OwnerGroupUi
 import de.gebites.app.ui.argbToHex
+import de.gebites.app.world.LandMap
 import de.gebites.core.PlayerColor
 import de.gebites.core.TrackPoint
 import de.gebites.core.geo.Geo
 import de.gebites.core.geo.GeoCodec
+import de.gebites.core.territory.BadgePoint
 import de.gebites.core.territory.MapLand
 import de.gebites.core.territory.OwnerSet
-import de.gebites.core.territory.Territory
-import de.gebites.core.territory.agingStepsOf
-import de.gebites.core.territory.mapLandsOf
 import org.locationtech.jts.geom.Geometry
 import org.maplibre.geojson.Feature
 import org.maplibre.geojson.FeatureCollection
@@ -75,31 +74,7 @@ fun pendingFeatures(claims: List<JtsMultiPolygon>): FeatureCollection =
     FeatureCollection.fromFeatures(claims.filterNot { it.isEmpty }.map { Feature.fromGeometry(it.toGeoJson()) })
 
 /**
- * The land of a territory as the map draws it at a time ([mapLandsOf]), kept for the last territory and aging steps
- * asked for: a redraw for new names or colours, or at a time when no piece stepped down, unions nothing again.
- */
-class MapLandsMemo {
-    private var territory: Territory? = null
-    private var steps: List<Int>? = null
-    private var lands: List<MapLand> = emptyList()
-
-    @Synchronized
-    fun of(
-        territory: Territory,
-        atMs: Long,
-    ): List<MapLand> {
-        val steps = agingStepsOf(territory, atMs)
-        if (territory !== this.territory || steps != this.steps) {
-            lands = mapLandsOf(territory, atMs)
-            this.territory = territory
-            this.steps = steps
-        }
-        return lands
-    }
-}
-
-/**
- * One feature per piece of [lands] ([mapLandsOf]: the land of one owner set in one aging step), with its [OwnerSet.key] as `key` (a player view keeps its player's land bright by it), the (first) owner's
+ * One feature per piece of [lands] (the land of one owner set in one aging step), with its [OwnerSet.key] as `key` (a player view keeps its player's land bright by it), the (first) owner's
  * colours as `pastel` and `base`; the pastel is mixed with more white at each step of what the land earns
  * ([agingWhite]). Co-owned land also gets its stripe image as `pattern` (the style draws it striped instead of plain).
  * `gained` is the seq of the piece's newest claim: where two lands meet, the newer
@@ -144,7 +119,7 @@ private fun lookOf(group: OwnerGroupUi): String = Integer.toHexString(group.memb
 private const val BADGE_SORT_STEP = 1e9
 
 /**
- * One point per badge, with its image as `icon`, its owner set's key as `key` (a tap on a solo owner's badge opens
+ * One point per badge of [points], with its image as `icon`, its owner set's key as `key` (a tap on a solo owner's badge opens
  * their player view) and its land's area as `area`. The map hides badges that collide,
  * placing them by `sort`: the `keep` ones first, then my other badges ([meId] among the owners), then the others,
  * each by area, largest first. `keep` marks the badge of my largest land of each owner set: the style shows it at
@@ -152,11 +127,10 @@ private const val BADGE_SORT_STEP = 1e9
  * way to another `keep` badge.
  */
 fun badgeFeatures(
-    territory: Territory,
+    points: List<BadgePoint>,
     group: (OwnerSet) -> OwnerGroupUi,
     meId: String? = null,
 ): FeatureCollection {
-    val points = territory.badgePoints()
     val largest = points.groupBy { it.owners }.mapValues { (_, bs) -> bs.maxOf { it.areaM2 } }
     return FeatureCollection.fromFeatures(
         points.map { b ->
@@ -206,19 +180,19 @@ fun focusFeatures(
 private const val ON_BORDER_DEG = 1e-5
 
 /**
- * The outline of the land I lost ([lost]) without the pieces on a border of [territory]'s land: those are drawn as
+ * The outline of the land I lost ([lost]) without the pieces on a border of [lands]: those are drawn as
  * that land's edge already (where the taker's claim ends, or where my land goes on). What is left runs through the
  * taker's land: where my land used to end.
  */
 fun lostOutline(
     lost: JtsMultiPolygon,
-    territory: Territory,
+    lands: LandMap,
 ): Geometry {
     val outline = lost.boundary
     if (lost.isEmpty) return outline
     val envelope = lost.envelopeInternal
     val borders =
-        territory.byOwner.values
+        lands.byOwner.values
             .filter { it.envelopeInternal.intersects(envelope) }
             .map { it.boundary }
     if (borders.isEmpty()) return outline

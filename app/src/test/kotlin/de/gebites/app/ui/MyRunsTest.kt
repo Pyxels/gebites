@@ -1,7 +1,5 @@
 package de.gebites.app.ui
 
-import de.gebites.app.run.ClaimLog
-import de.gebites.app.run.ClaimState
 import de.gebites.app.run.RunMeta
 import de.gebites.app.run.claimOf
 import de.gebites.app.run.openSquare
@@ -12,6 +10,8 @@ import de.gebites.app.sync.ServerRuns
 import de.gebites.app.sync.SyncData
 import de.gebites.app.sync.UploadFailure
 import de.gebites.app.sync.pending
+import de.gebites.app.world.ServerWorld
+import de.gebites.app.world.servedWorld
 import de.gebites.core.RecordedRun
 import de.gebites.core.api.ApiLimits
 import de.gebites.core.api.ClaimDto
@@ -23,13 +23,13 @@ import de.gebites.core.api.MyRunDto
 import de.gebites.core.api.MyUnclaimedRunDto
 import de.gebites.core.api.PlayerDto
 import de.gebites.core.api.UploadResult
-import de.gebites.core.api.VersionDto
 import de.gebites.core.geo.Areas
 import de.gebites.core.geo.Geo
 import de.gebites.core.geo.GeoCodec
 import de.gebites.core.loop.LoopClosing
 import de.gebites.core.loop.LoopDetector
 import de.gebites.core.score.Season
+import de.gebites.core.story.ClaimState
 import de.gebites.core.story.disputedPartners
 import de.gebites.core.territory.ClaimEffect
 import de.gebites.core.territory.World
@@ -49,7 +49,7 @@ fun emptyRunDetail(runId: String = "r1"): RunDetailUi =
     buildRunDetail(
         RecordedRun(runId, 0, 1_000, 0.0, emptyList()),
         SyncData(),
-        ClaimState(emptyList(), World().territory.snapshot(), emptyMap(), emptyList(), 0),
+        ServerWorld.UNKNOWN,
         Owners.EMPTY,
         nowMs = 0,
         deleting = false,
@@ -72,7 +72,7 @@ class MyRunsTest {
 
     @Test
     fun garminRunsShowTheirSource() {
-        val claims = ClaimState(emptyList(), World().territory.snapshot(), emptyMap(), emptyList(), 0)
+        val claims = ServerWorld.UNKNOWN
         val row = buildMyRuns(listOf(run("g", now - DAY, "garmin")), SyncData(), claims, now).single()
         assertEquals(RunSource.Garmin, row.source)
     }
@@ -136,7 +136,7 @@ class MyRunsTest {
     @Test
     fun aFinalSeasonClosesTheWindow() {
         val nov = Season(2026, 11)
-        val empty = ClaimState(emptyList(), World().territory.snapshot(), emptyMap(), emptyList(), 0)
+        val empty = ServerWorld.UNKNOWN
         val deletable = { acceptedAtMs: Long, nowMs: Long ->
             val data = SyncData(results = mapOf("r" to UploadResult("r", 0, acceptedAtMs = acceptedAtMs)))
             buildMyRuns(listOf(run("r", acceptedAtMs)), data, empty, nowMs).single().deletable
@@ -177,20 +177,16 @@ class MyRunsTest {
     private val owners =
         Owners(listOf(PlayerDto("bob", "Bob", 2), PlayerDto("cleo", "Cleo", 1)), PlayerDto("me", "Ann", 0))
 
+    /** The world after a sync, as "me" (or p1 where nobody is). */
     private fun state(
         claims: List<ClaimDto>,
         links: List<LinkEventDto> = emptyList(),
-    ): ClaimState =
-        ClaimLog(tmp.newFolder())
-            .also {
-                it.append(claims)
-                if (links.isNotEmpty()) it.addLinkEvents(links)
-            }.state.value
+    ): ServerWorld = servedWorld(claims, links, meId = if (claims.any { it.playerId == "me" }) "me" else "p1")
 
     private fun detail(
         run: RecordedRun,
         data: SyncData,
-        claims: ClaimState,
+        claims: ServerWorld,
         nowMs: Long = now,
         loops: Int = 1,
     ) = buildRunDetail(
@@ -642,7 +638,7 @@ class MyRunsTest {
         val run =
             RecordedRun("r", now - DAY, now - DAY + 900_000, 1_500.0, resumed, 2, segmentStarts = listOf(start))
                 .copy(pausedMs = 60_000, imported = true, source = "gpx")
-        val claims = ClaimState(emptyList(), World().territory.snapshot(), emptyMap(), emptyList(), 0)
+        val claims = ServerWorld.UNKNOWN
         val land = LoopDetector.claimGeometry(LoopDetector.detect(run.points, run.segmentStarts))
         for (data in listOf(SyncData(), SyncData(results = mapOf("r" to UploadResult("r", 1, claimM2 = 9.0))))) {
             val full = buildRunDetail(run, data, claims, owners, now, deleting = false, loops = 1, land = land)
@@ -716,8 +712,9 @@ class MyRunsTest {
         assertEquals("Bob", bob.name)
         assertEquals(own.takenFrom.getValue("p2") + closing.takenFrom.getValue("p2"), takenM2, 1e-6)
         assertEquals(0.0, facts.alreadyOwnedM2, 1.0)
-        // The land shown is both claims'
-        val land = runLand(run, data, claims, meId = "p1") { Geo.EMPTY }
+        // The land shown is both claims', as soon as the server answered the closing
+        val answer = CloseRunResult("mine", claimList[2], 1, 91.0, 40_000.0, 40_000.0, acceptedAtMs = now - DAY)
+        val land = runLand(run, data.copy(closes = mapOf("mine" to answer)), claims, meId = "p1") { Geo.EMPTY }
         assertEquals(80_000.0, Areas.m2(land), 1_000.0)
     }
 
@@ -804,7 +801,6 @@ class MyRunsTest {
                 now,
                 LoopClosing.of(points, listOf(corner)),
                 5_000.0,
-                true,
                 false,
             )
         assertEquals(false, offer?.toRunStart)
@@ -842,7 +838,8 @@ class MyRunsTest {
         assertNull(facts.seq)
         assertNull(facts.askJoinSeq)
         assertEquals(closing.claimM2, facts.claimM2, 1e-6)
-        val land = runLand(run, data, claims, meId = "p1") { Geo.EMPTY }
+        val answer = CloseRunResult("mine", claimList[2], 1, 91.0, 40_000.0, 40_000.0, acceptedAtMs = now - DAY)
+        val land = runLand(run, data.copy(closes = mapOf("mine" to answer)), claims, meId = "p1") { Geo.EMPTY }
         assertEquals(40_000.0, Areas.m2(land), 500.0)
     }
 
@@ -875,15 +872,10 @@ class MyRunsTest {
     @Test
     fun theDetailOffersCloseWithThePhonesPreviewThenShowsTheClosedRun() {
         val run = RecordedRun("open", now - 2 * DAY, now - 2 * DAY + 1_000, 700.0, openSquare())
-        val older = SyncData(results = mapOf("open" to UploadResult("open", 0, acceptedAtMs = now - DAY)))
+        val data = SyncData(results = mapOf("open" to UploadResult("open", 0, acceptedAtMs = now - DAY)))
         val empty = state(emptyList())
         val cache = RunClaimCache()
-        // A server that does not say its version, or an older one, cannot close: not even replayed
-        assertEquals(null to 0.0, closingInputs(run, older, empty, "p1", cache, now))
-        val old = older.copy(serverVersion = VersionDto("0.6.0", "0.1.0"))
-        assertEquals(null to 0.0, closingInputs(run, old, empty, "p1", cache, now))
-        val data = older.copy(serverVersion = VersionDto("0.7.0", "0.1.0"))
-        // Nor after the window
+        // Not after the window
         assertEquals(null to 0.0, closingInputs(run, data, empty, "p1", cache, now + 7 * DAY))
         val (closing, addedM2) = closingInputs(run, data, empty, "p1", cache, now)
         assertNotNull(closing?.line)
@@ -891,7 +883,6 @@ class MyRunsTest {
         val offered = buildRunDetail(run, data, empty, annAndBob, now, false, 0, Geo.EMPTY, null, closing, addedM2)
         assertEquals(addedM2, offered.close?.addedM2)
         assertEquals(true, offered.close?.toRunStart)
-        assertNull(buildRunDetail(run, old, empty, annAndBob, now, false, 0, Geo.EMPTY, null, closing, addedM2).close)
         assertNull(offered.closed)
         assertTrue(offered.closeLine.isEmpty())
         assertEquals(0, offered.loops)
@@ -903,10 +894,11 @@ class MyRunsTest {
         val added = cache.addedLandOf(run, null, Geo.EMPTY)
         val claim = ClaimDto(1, "p1", "open", now, GeoCodec.toCoords(added), closing = true)
         val claims = state(listOf(claim))
-        // Closed: replayed for its line even after the window, and against an older server
-        val (after, nothing) = closingInputs(run, older, claims, "p1", cache, now + 30 * DAY)
+        // Closed: replayed for its line even after the window
+        val (after, nothing) = closingInputs(run, data, claims, "p1", cache, now + 30 * DAY)
         assertEquals(0.0, nothing)
-        val land = runLand(run, data, claims, cache::landOf, "p1") { Geo.EMPTY }
+        val answer = CloseRunResult("open", claim, 1, 91.0, 40_000.0, 40_000.0, acceptedAtMs = now)
+        val land = runLand(run, data.copy(closes = mapOf("open" to answer)), claims, cache::landOf, "p1") { Geo.EMPTY }
         val closed = buildRunDetail(run, data, claims, annAndBob, now, false, 0, land, null, after, 0.0)
         assertNull(closed.close)
         assertEquals(91.0, closed.closed!!.lineM!!, 1.0)

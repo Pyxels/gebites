@@ -1,7 +1,6 @@
 package de.gebites.app.ui
 
 import de.gebites.app.account.Identity
-import de.gebites.app.run.ClaimState
 import de.gebites.app.run.RecordingState
 import de.gebites.app.run.RunRecorder
 import de.gebites.app.run.RunStore
@@ -15,12 +14,12 @@ import de.gebites.app.sync.DisputeOutcome
 import de.gebites.app.sync.JoinOutcome
 import de.gebites.app.sync.ProposeOutcome
 import de.gebites.app.sync.SyncData
+import de.gebites.app.world.TestServer
+import de.gebites.app.world.replayed
 import de.gebites.core.RecordedRun
 import de.gebites.core.api.RunTrackDto
 import de.gebites.core.api.UploadResult
 import de.gebites.core.api.VersionDto
-import de.gebites.core.territory.CheckpointPolicy
-import de.gebites.core.territory.World
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
@@ -108,18 +107,8 @@ class ControllerWiringTest {
     private fun wired(block: suspend Wired.() -> Unit) =
         runBlocking {
             val scope = CoroutineScope(coroutineContext + Job())
-            val world = World.replay(listOf(claimOf(1, acceptedAtMs = now - 60_000)), checkpoints = CheckpointPolicy())
-            val claims =
-                MutableStateFlow(
-                    ClaimState(
-                        emptyList(),
-                        world.territory.snapshot(),
-                        emptyMap(),
-                        emptyList(),
-                        0,
-                        history = world.history(),
-                    ),
-                )
+            val server = TestServer(replayed(listOf(claimOf(1, acceptedAtMs = now - 60_000))))
+            val claims = MutableStateFlow(server.world)
             val syncData = MutableStateFlow(SyncData())
             val identity = MutableStateFlow<Identity?>(me)
             val owners = MutableStateFlow(Owners(emptyList(), null))
@@ -133,7 +122,7 @@ class ControllerWiringTest {
             val loads = CopyOnWriteArrayList<String>()
             val messages = MessageController(scope)
             val cache = RunClaimCache()
-            val history = HistoryController(scope, { now }, { claims.value.history }, { true })
+            val history = HistoryController(scope, { now }, { claims.value.historyIndex }, { true })
             val land =
                 LandStoryController(
                     claims,
@@ -142,6 +131,7 @@ class ControllerWiringTest {
                     flowOf(emptyList()),
                     MutableStateFlow(null),
                     MutableStateFlow(false),
+                    server,
                 ) {
                     true
                 }
@@ -152,7 +142,6 @@ class ControllerWiringTest {
                 PlayerTracks(
                     meId = { me.playerId },
                     localRun = store::load,
-                    serverServes = { serverServesTracks(syncData.value) },
                     fetch = { id ->
                         fetched += id
                         serverTracks[id]
@@ -197,7 +186,7 @@ class ControllerWiringTest {
             val nav =
                 NavigationController(
                     history,
-                    { claims.value.history.size > 0 },
+                    { claims.value.historyIndex.size > 0 },
                     navigationHooks(
                         { land },
                         { player },

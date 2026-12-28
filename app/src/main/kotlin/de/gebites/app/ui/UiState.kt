@@ -36,7 +36,10 @@ sealed interface UiMessage {
     /** A season recap this phone does not hold yet could not be fetched (offline). */
     data object RecapFailed : UiMessage
 
-    /** The server did not take the new colour (offline, or an older server). */
+    /** Something only the server knows (the land's story, the past) was asked for and it did not answer. */
+    data object Offline : UiMessage
+
+    /** The server did not take the new colour (offline). */
     data object ColorChangeFailed : UiMessage
 
     /**
@@ -63,7 +66,7 @@ sealed interface UiMessage {
     /** Too late to dispute (24 hours after the link, or its season is final). */
     data object DisputeClosed : UiMessage
 
-    /** The dispute did not go through (offline, not allowed, an older server). */
+    /** The dispute did not go through (offline, not allowed). */
     data object DisputeFailed : UiMessage
 
     /** "We ran together" was sent. */
@@ -80,7 +83,7 @@ sealed interface UiMessage {
     /** Asked already, or the runs cannot be joined (any more). */
     data object JoinNotPossible : UiMessage
 
-    /** Offline, not allowed (too many open requests), or an older server. */
+    /** Offline, or not allowed (too many open requests). */
     data object JoinFailed : UiMessage
 
     /** The run is deleted; its land went back. */
@@ -123,7 +126,7 @@ sealed interface UiMessage {
     /** Closing needs the server: offline, nothing was closed (nothing is queued). */
     data object CloseOffline : UiMessage
 
-    /** Closing did not go through for another reason (an older server, say). */
+    /** Closing did not go through for another reason. */
     data object CloseFailed : UiMessage
 
     /** Notifications were refused for good earlier: they are turned on in Android's settings. */
@@ -151,7 +154,7 @@ sealed interface UiMessage {
     /** My vote got no answer: it was not sent (nothing is queued). */
     data object LandmarkVoteOffline : UiMessage
 
-    /** My vote did not go through for another reason (an older server, say). */
+    /** My vote did not go through for another reason. */
     data object LandmarkVoteFailed : UiMessage
 
     /** The land of aging [step] shows on the map: "115 ha → 75 % on Jan 7", so it is clear what is outlined. */
@@ -312,7 +315,7 @@ data class UiState(
     val joinRequests: List<JoinRequestUi> = emptyList(),
     /** What the notifications told, for the map's cards (see [mapNewsOf]). */
     val news: List<MapNews> = emptyList(),
-    /** The players I follow (rule 45), null while not known or with an older server. */
+    /** The players I follow (rule 45), null while not known. */
     val follows: Set<String>? = null,
     /** The request a notification opened: accept or decline it. */
     val joinPrompt: JoinRequestUi? = null,
@@ -358,11 +361,11 @@ data class UiState(
     val monthStart: MonthStartUi? = null,
     /** My land that ages within three days, and the card about it. */
     val aging: AgingSoonUi = AgingSoonUi(),
-    /** A sync went through since the app started, so the claim log is the server's (see [showsWelcome]). */
+    /** A sync went through since the app started, so the world is the server's (see [showsWelcome]). */
     val synced: Boolean = false,
     /** What changed for the player that this phone has not shown yet: a card on the map (see [WhatsNewList.New]). */
     val whatsNew: List<WhatsNewEntry> = emptyList(),
-    /** The claim log holds a claim of mine (see [everClaimed]). */
+    /** The world holds a claim of mine (see [everClaimed]). */
     val everClaimed: Boolean = false,
 ) {
     /** Me, as the standings and badges name me ("You"). */
@@ -373,7 +376,7 @@ data class UiState(
 
     /**
      * Points, ranks and my land are not known yet, so the map and the standings show placeholders instead of zeros:
-     * before the claim log is loaded from the phone; with claims in the log ([historyAvailable]) until the territory and
+     * before the world is loaded from the phone; with claims in it ([historyAvailable]) until the territory and
      * [score] are made from them; and with none while a new phone pulls its first claims ([loadingMap]) or before any
      * sync went through ([synced]; an offline new phone). After a sync that found no claims, 0 is the truth.
      */

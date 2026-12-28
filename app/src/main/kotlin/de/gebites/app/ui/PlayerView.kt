@@ -1,11 +1,15 @@
 package de.gebites.app.ui
 
 import androidx.compose.runtime.Immutable
-import de.gebites.app.run.ClaimState
+import de.gebites.app.world.ServerWorld
+import de.gebites.core.api.PlayerViewDto
 import de.gebites.core.geo.Geo
+import de.gebites.core.geo.LandGeometry
+import de.gebites.core.story.ClaimFacts
 import de.gebites.core.story.PlayerLoss
 import de.gebites.core.story.PlayerRun
-import de.gebites.core.story.playerStoryOf
+import de.gebites.core.story.boundsOf
+import de.gebites.core.story.playerEntriesOf
 import de.gebites.core.territory.OwnerSet
 import org.locationtech.jts.geom.MultiPolygon
 
@@ -83,22 +87,24 @@ data class MapFrame(
 )
 
 /**
- * The player view of [playerId] from the claim log: the land they hold now (co-owned land included), their own claims
+ * The player view of [playerId] from the world [claims]: the land they hold now (co-owned land included), their own claims
  * that count (deleted runs left out) and the runs of others that took land from them, newest first. Each runner of a
  * group run together has a claim of their own, so a shared run shows in each partner's list once, with the others as
  * partners. [selectedSeq] selects one of them ([taps] counts the taps on it, so tapping it again frames it again); a
- * seq not among them selects nothing.
+ * seq not among them selects nothing. The land of the one selected only the server knows: it comes with [told], its
+ * answer for that seq (null until then, and offline).
  */
 fun buildPlayerView(
     playerId: String,
-    claims: ClaimState,
+    claims: ServerWorld,
     owners: Owners,
     selectedSeq: Long? = null,
     taps: Int = 0,
+    told: PlayerViewDto? = null,
 ): PlayerViewUi {
-    val story = playerStoryOf(playerId, claims, selectedSeq)
+    val held = claims.lands.lands.filter { playerId in it.owners }
     val entries =
-        story.entries.map { e ->
+        playerEntriesOf(playerId, claims).map { e ->
             when (e) {
                 is PlayerRun -> {
                     PlayerRunUi(
@@ -116,19 +122,28 @@ fun buildPlayerView(
                 }
             }
         }
-    val selected = story.selected
+    val selected = selectedSeq?.let { seq -> entries.firstOrNull { it.seq == seq } }
+    val land = told?.takeIf { selected != null && it.selectedSeq == selected.seq && it.playerId == playerId }
     val frame =
-        story.frame?.let {
-            if (story.frameSelected) MapFrame("run:${selected?.seq}:$taps", it) else MapFrame("player:$playerId", it)
+        when {
+            // Until the answer is there the camera stays where it is
+            selected != null && land == null -> {
+                null
+            }
+
+            else -> {
+                land?.frame?.let { MapFrame("run:${selected?.seq}:$taps", it) }
+                    ?: boundsOf(held.map { it.land })?.let { MapFrame("player:$playerId", it) }
+            }
         }
     return PlayerViewUi(
         player = owners.resolve(playerId),
-        heldM2 = story.heldM2,
-        landKeys = story.land.map { it.key },
+        heldM2 = claims.lands.areaM2(playerId),
+        landKeys = held.map { it.owners.key }.distinct(),
         entries = entries,
         selectedSeq = selected?.seq,
-        selection = story.selection,
-        focus = story.focus,
+        selection = land?.let { LandGeometry.of(it.selection) } ?: Geo.EMPTY,
+        focus = land?.let { LandGeometry.of(it.focus) } ?: Geo.EMPTY,
         frame = frame,
         trackRun = selected?.let { trackRunOf(it.seq, claims, owners) },
     )
@@ -141,7 +156,7 @@ fun buildPlayerView(
  */
 fun trackRunOf(
     seq: Long,
-    claims: ClaimState,
+    claims: ClaimFacts,
     owners: Owners,
 ): PlayerTrackRun? {
     val claim = claims.claimsBySeq[seq] ?: return null

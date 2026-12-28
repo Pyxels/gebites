@@ -3,9 +3,7 @@ package de.gebites.server
 import de.gebites.core.TrackPoint
 import de.gebites.core.api.AwardDto
 import de.gebites.core.api.AwardStandDto
-import de.gebites.core.api.BadgeDto
 import de.gebites.core.api.CircleLandDto
-import de.gebites.core.api.LandDto
 import de.gebites.core.api.LandmarkDto
 import de.gebites.core.api.LandmarkHolderDto
 import de.gebites.core.api.SketchCircleDto
@@ -41,15 +39,6 @@ private const val COORD_SCALE = 1_000_000.0
 
 /** [v] rounded to 6 decimals. */
 internal fun round6(v: Double): Double = (v * COORD_SCALE).roundToLong() / COORD_SCALE
-
-/** The land of [world], one entry per piece, aged as of [atMs] (see [landsOf]). */
-internal fun landsOf(
-    world: World,
-    atMs: Long,
-): List<LandDto> = landsOf(world.territory, atMs)
-
-/** The badges of [world] ([de.gebites.core.territory.Territory.badgePoints]). */
-internal fun badgesOf(world: World): List<BadgeDto> = badgesOf(world.territory)
 
 /** Who holds which approved landmark in [world], in the order of the approvals, with their holding's photo. */
 internal fun holdersOf(

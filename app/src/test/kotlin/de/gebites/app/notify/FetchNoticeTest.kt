@@ -3,20 +3,19 @@ package de.gebites.app.notify
 import de.gebites.app.imports.FetchedActivity
 import de.gebites.app.imports.ImportSource
 import de.gebites.app.imports.ServerFetch
-import de.gebites.app.run.ClaimState
 import de.gebites.app.run.claimOf
 import de.gebites.app.run.openSquare
 import de.gebites.app.run.rectClaim
 import de.gebites.app.sync.ServerRuns
 import de.gebites.app.sync.SyncData
 import de.gebites.app.sync.VisitMark
+import de.gebites.app.world.servedWorld
 import de.gebites.core.api.ClaimDto
 import de.gebites.core.api.MyUnclaimedRunDto
 import de.gebites.core.api.PlayerDto
 import de.gebites.core.api.RunTrackDto
-import de.gebites.core.api.VersionDto
 import de.gebites.core.imports.FetchOutcomes
-import de.gebites.core.territory.World
+import de.gebites.core.story.ClaimFacts
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -27,10 +26,7 @@ class FetchNoticeTest {
     private val now = 3_000L
     private val none = stateOf(emptyList())
 
-    private fun stateOf(claims: List<ClaimDto>): ClaimState {
-        val w = World.replay(claims)
-        return ClaimState(claims, w.territory.snapshot(), w.effects, w.timeline, 1)
-    }
+    private fun stateOf(claims: List<ClaimDto>): ClaimFacts = servedWorld(claims)
 
     private fun exercise(
         id: String,
@@ -56,7 +52,7 @@ class FetchNoticeTest {
     private fun notices(
         state: ServerFetch,
         data: SyncData,
-        claims: ClaimState = none,
+        claims: ClaimFacts = none,
         onPhone: Set<String> = emptySet(),
     ) = fetchNotices(state, claims, data, "p1", now, { it in onPhone }) { if (it == "mine") 7L else null }
 
@@ -156,19 +152,17 @@ class FetchNoticeTest {
         // Not listed yet: only the Import screen knows it
         assertEquals(NoticeTarget.Import, notices(state, nothingTold).imported.single().opens)
         val listed = ServerRuns(unclaimed = listOf(MyUnclaimedRunDto("r1", 1, 2, 2, true, "polar")))
-        val data = nothingTold.copy(serverRuns = listed, serverVersion = VersionDto("0.17.0", "0.1.0"))
+        val data = nothingTold.copy(serverRuns = listed)
         val notice = notices(state, data).imported.single()
         assertEquals(NoticeTarget.ServerRun, notice.opens)
         val track = RunTrackDto("r1", "p1", 1, 2, openSquare())
-        val open = notice.withOpenLoop(none, data, now) { track }
+        val open = notice.withOpenLoop(none, data, now, { track }, { error("no claim") })
         assertEquals(91.0, assertNotNull(open.openLoop).lineM, 3.0)
-        // No answer, or a server that closes none: as it was
-        assertEquals(notice, notice.withOpenLoop(none, data, now) { null })
-        val old = data.copy(serverVersion = null)
-        assertEquals(notice, notice.withOpenLoop(none, old, now) { error("not asked") })
+        // No answer: as it was
+        assertEquals(notice, notice.withOpenLoop(none, data, now, { null }, { null }))
         // Closed since
         val closed = stateOf(listOf(rectClaim(2, 0.0, 0.0, 200.0, 200.0, runId = "r1", closing = true)))
-        assertEquals(notice, notice.withOpenLoop(closed, data, now) { error("not asked") })
+        assertEquals(notice, notice.withOpenLoop(closed, data, now, { error("not asked") }, { error("not asked") }))
     }
 
     @Test

@@ -1,12 +1,10 @@
 package de.gebites.app.ui
 
 import androidx.compose.runtime.Immutable
-import de.gebites.app.sync.SyncData
 import de.gebites.core.RecordedRun
 import de.gebites.core.RunInfo
 import de.gebites.core.TrackPoint
 import de.gebites.core.api.RunTrackDto
-import de.gebites.core.version.AppVersion
 
 /**
  * The run whose track the player view draws: run [runId] of [playerId], in the colour [colorIndex]; [closed] when its
@@ -36,27 +34,15 @@ data class PlayerTrackUi(
     val endedAtMs: Long = 0,
 )
 
-/** The first server version that serves any player's run track (`GET /runs/{id}/track`). */
-val TRACK_SERVER_VERSION = AppVersion(0, 8, 0)
-
-/** The server, as last heard ([SyncData.serverVersion]), serves run tracks; unknown (not asked yet, older) does not. */
-fun serverServesTracks(data: SyncData): Boolean =
-    data.serverVersion
-        ?.version
-        ?.let(AppVersion::parse)
-        ?.let { it >= TRACK_SERVER_VERSION } == true
-
 /**
  * The tracks the player view draws, one run at a time and only on demand (never during a sync). My own runs come from
  * this phone ([localRun], read from the run's file each time: only the track shown is in memory) when it has them; the
- * others from the server ([fetch]), only when it serves them
- * ([serverServes]), kept in memory for the last [capacity] runs. A failed fetch (offline, a deleted run) is not kept,
+ * others from the server ([fetch]), kept in memory for the last [capacity] runs. A failed fetch (offline, a deleted run) is not kept,
  * so the next tap asks again, and draws nothing: the outline still shows.
  */
 class PlayerTracks(
     private val meId: () -> String?,
     private val localRun: (String) -> RecordedRun?,
-    private val serverServes: () -> Boolean,
     private val fetch: suspend (String) -> RunTrackDto?,
     /** The line back of my closed run (two points), from its replay. */
     private val closeLineOf: (RecordedRun) -> List<TrackPoint>,
@@ -93,7 +79,6 @@ class PlayerTracks(
     /** The track of [run], [known] or else from the server; null when there is none to draw. Off the main thread. */
     suspend fun load(run: PlayerTrackRun): PlayerTrackUi? {
         known(run)?.let { return it }
-        if (!serverServes()) return null
         val dto = fetch(run.runId)?.takeIf { it.runId == run.runId && it.points.isNotEmpty() } ?: return null
         synchronized(cache) { cache[run.runId] = dto }
         return dto.toUi(run)
@@ -101,8 +86,8 @@ class PlayerTracks(
 
     /**
      * My run [run] with its points from the server: for a run whose points this phone gave up (see
-     * `OldRunPoints`), fetched and kept as any track. Null when the server does not serve tracks, gives none or no
-     * answer (offline), or gives the track of another run. Off the main thread.
+     * `OldRunPoints`), fetched and kept as any track. Null when the server gives none or no answer
+     * (offline), or gives the track of another run. Off the main thread.
      */
     suspend fun serverRoute(run: RunInfo): RecordedRun? {
         val track = load(PlayerTrackRun(run.id, meId().orEmpty(), 0)) ?: return null

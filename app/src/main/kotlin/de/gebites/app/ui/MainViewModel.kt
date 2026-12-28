@@ -24,7 +24,6 @@ import de.gebites.app.notify.SeasonRecapStore
 import de.gebites.app.notify.fetchTold
 import de.gebites.app.notify.toldOf
 import de.gebites.app.notify.withTold
-import de.gebites.app.run.ClaimLog
 import de.gebites.app.run.RecordingState
 import de.gebites.app.run.RunRecorder
 import de.gebites.app.run.RunStore
@@ -44,6 +43,8 @@ import de.gebites.app.ui.map.TerritoryRender
 import de.gebites.app.update.UpdateNotice
 import de.gebites.app.whatsnew.WhatsNew
 import de.gebites.app.whatsnew.WhatsNewEntry
+import de.gebites.app.world.ServerViews
+import de.gebites.app.world.WorldStore
 import de.gebites.core.RecordedRun
 import de.gebites.core.RunInfo
 import de.gebites.core.api.DeviceDto
@@ -80,7 +81,9 @@ import java.io.IOException
 class MainViewModel(
     private val recorder: RunRecorder,
     private val runStore: RunStore,
-    claimLog: ClaimLog,
+    private val worldStore: WorldStore,
+    /** What only the server knows, asked for when it is looked at. */
+    private val views: ServerViews,
     private val syncStore: SyncStore,
     private val identityStore: IdentityStore,
     private val sync: SyncEngine,
@@ -103,7 +106,7 @@ class MainViewModel(
     allowHttp: Boolean = BuildConfig.DEBUG,
     /** This phone's name in the list of my devices, sent when it joins. */
     deviceLabel: String = DeviceLimits.DEFAULT_LABEL,
-    /** Whether the claim log, the sync file and the runs are loaded from disk (false at first after a cold start). */
+    /** Whether the world, the sync file and the runs are loaded from disk (false at first after a cold start). */
     private val loaded: Flow<Boolean> = flowOf(true),
     /** Where my Garmin key is (rule 27); null tells the server nothing (tests). */
     garminPlace: GarminKeyPlace? = null,
@@ -121,14 +124,20 @@ class MainViewModel(
     agingReminders: AgingReminders = AgingReminders(),
 ) : ViewModel() {
     private val scope = viewModelScope
-    private val claims = claimLog.state
+    private val claims = worldStore.state
     private val syncData = syncStore.state
     private val identity = identityStore.identity
 
     val messages = MessageController(scope)
 
-    /** A run's notification was tapped and waits for the claim log (see [openOtherRunFromNotice]). */
+    /** A run's notification was tapped and waits for the world to load (see [openOtherRunFromNotice]). */
     private val openingRun = MutableStateFlow(false)
+
+    /** Something only the server knows was asked for and it did not answer. */
+    private fun sayOffline() {
+        // Told from wherever the answer was waited for
+        scope.launch { messages.show(UiMessage.Offline) }
+    }
 
     /** The photos of the landmarks I hold: add, use again, remove (rules 38 to 41). */
     val photos =
@@ -150,6 +159,8 @@ class MainViewModel(
         BoardData(
             scope,
             claims,
+            worldStore.scores,
+            views,
             syncData,
             runStore.runs,
             identity,
@@ -165,12 +176,22 @@ class MainViewModel(
         HistoryController(
             scope,
             clock,
-            history = { claims.value.history },
+            history = { claims.value.historyIndex },
             canPlay = { ui.value.screen == Screen.History },
         )
 
     private val historyView =
-        HistoryView(scope, history, claims, board.landmarkData, board.owners, board::nextVersion, clock)
+        HistoryView(
+            scope,
+            history,
+            claims,
+            board.landmarkData,
+            board.owners,
+            views,
+            board::nextVersion,
+            ::sayOffline,
+            clock,
+        )
 
     val land =
         LandStoryController(
@@ -180,9 +201,10 @@ class MainViewModel(
             board.pendingClaims,
             historyView.frame,
             historyView.shown,
-            canTap = { ui.value.screen.let { it == Screen.Map || it == Screen.History } },
-            clock = clock,
+            views,
             historyAt = historyView.at,
+            onOffline = ::sayOffline,
+            canTap = { ui.value.screen.let { it == Screen.Map || it == Screen.History } },
         )
 
     /** The run tracks the player view and the detail of another player's run draw, loaded on demand. */
@@ -190,7 +212,6 @@ class MainViewModel(
         PlayerTracks(
             meId = { identity.value?.playerId },
             localRun = runStore::load,
-            serverServes = { serverServesTracks(syncData.value) },
             fetch = sync::fetchRunTrack,
             closeLineOf = { run ->
                 board.claimCache
@@ -209,7 +230,9 @@ class MainViewModel(
             canOpen = { PlayerViewController.opensOn(ui.value.screen) },
             canTapBadge = { ui.value.screen == Screen.Map },
             land = land,
+            views = views,
             tracks = tracks,
+            onOffline = ::sayOffline,
         )
 
     /** A landmark's card, from its marker on the map. */
@@ -231,13 +254,19 @@ class MainViewModel(
 
     /** What the notifications told, on the map until it is put away. */
     private val news: Flow<List<MapNews>> =
-        combine(claims, syncData, board.owners, minuteTicks(clock)) { log, data, owners, now ->
-            guarded("News on the map", emptyList()) { mapNewsOf(log, data, owners, now) }
+        combine(
+            claims,
+            worldStore.scores,
+            syncData,
+            board.owners,
+            minuteTicks(clock),
+        ) { log, scores, data, owners, now ->
+            guarded("News on the map", emptyList()) { mapNewsOf(log, data, owners, now, scores) }
         }.distinctUntilChanged()
             .flowOn(Dispatchers.Default)
 
     /** My land about to age: the line and the edges on the map, and the card behind them. */
-    val aging = AgingSoonController(claims, identity, minuteTicks(clock), agingReminders, clock)
+    val aging = AgingSoonController(worldStore.scores, claims, identity, minuteTicks(clock), agingReminders, clock)
 
     /** Proposing a landmark: picking its spot on the map, then its name and icon. */
     val propose =
@@ -409,7 +438,7 @@ class MainViewModel(
     val nav: NavigationController =
         NavigationController(
             history,
-            hasHistory = { claims.value.history.size > 0 },
+            hasHistory = { claims.value.historyIndex.size > 0 },
             navigationHooks(
                 { land },
                 { player },
@@ -444,6 +473,7 @@ class MainViewModel(
             closingIds = closeLoop.closing,
             serverRoute = { run -> if (runStore.pointsDropped(run.id)) tracks.serverRoute(run) else null },
             landmarks = board.landmarks,
+            views = views,
         )
 
     /** The detail of another player's run, and a tap on land while a run's detail shows. */
@@ -457,10 +487,12 @@ class MainViewModel(
             syncData,
             clock,
             nav,
+            views,
             tracks,
             runs.deletingIds,
             closeLoop.closing,
             board.claimCache,
+            ::sayOffline,
         )
 
     /**
@@ -515,7 +547,8 @@ class MainViewModel(
         RecapController(
             scope,
             board.score,
-            claims,
+            worldStore.scores,
+            views,
             board.owners,
             recaps,
             opened = nav.state.map { it.recap }.distinctUntilChanged(),
@@ -696,8 +729,8 @@ class MainViewModel(
         // Without the minute: time alone takes no land off a card
         recap.watchNews(
             news =
-                combine(claims, syncData, board.owners) { log, data, owners ->
-                    guarded("News shown", emptyList()) { mapNewsOf(log, data, owners, clock()) }
+                combine(claims, worldStore.scores, syncData, board.owners) { log, scores, data, owners ->
+                    guarded("News shown", emptyList()) { mapNewsOf(log, data, owners, clock(), scores) }
                 }.flowOn(Dispatchers.Default),
             running = recorder.state.map { it is RecordingState.Recording },
         )
@@ -707,8 +740,15 @@ class MainViewModel(
                 messages.show(UiMessage.GarminImported(imported.size, imported.last().distanceM))
             }
         }
-        // An emptied log (another server, a reset) leaves no history to show
-        scope.launch { claims.collect { history.logChanged(it.history) } }
+        // An emptied world (another server, a reset) leaves no history to show
+        scope.launch { claims.collect { history.logChanged(it.historyIndex) } }
+        // The server works the graphs out for whoever looks at them
+        scope.launch {
+            nav.state
+                .map { it.leaderboard }
+                .distinctUntilChanged()
+                .collect(board::showGraphs)
+        }
         // A photo change refused while the app is on screen: told at once; else when it comes back (onResume)
         photos.watchRefused(onScreen)
         // Land taken while the app is open: a message on the screens but the map, which has its card for it
@@ -742,12 +782,14 @@ class MainViewModel(
         val syncedAt = sync.lastOkMs.value
         scope.launch(Dispatchers.IO) {
             val log = claims.value
+            val scores = worldStore.scores.value
             val data = syncData.value
+            val owners = board.owners.value
             val now = clock()
             val mark =
                 guarded("Visit", data.visit) {
-                    val news = mapNewsOf(log, data, board.owners.value, now)
-                    visitMarkLeaving(data.visit, log, news, syncedAt, now)
+                    val news = mapNewsOf(log, data, owners, now, scores)
+                    visitMarkLeaving(data.visit, log, news, syncedAt, now, scores, owners.meId)
                 }
             if (mark == data.visit) return@launch
             try {
@@ -770,7 +812,7 @@ class MainViewModel(
     fun refreshServerRuns() = sync.refreshServerRuns()
 
     /**
-     * The detail of a followed player's run [runId] from its notification, once the claim log is loaded: a run it does
+     * The detail of a followed player's run [runId] from its notification, once the world is loaded: a run it does
      * not know has no detail. Here, so it outlives an activity made anew meanwhile.
      */
     fun openOtherRunFromNotice(runId: String) {
@@ -821,9 +863,14 @@ class MainViewModel(
         closeCards()
         when (news) {
             is MapNews.Taken -> recap.showNews(news.seqs)
-            is MapNews.Visit -> recap.showNews(news.taken?.seqs.orEmpty(), news.claimed?.seqs.orEmpty())
+            is MapNews.Visit -> recap.showNews(news.taken?.seqs.orEmpty(), claimersOf(news.claimed?.seqs.orEmpty()))
             is MapNews.Shared, is MapNews.Accepted -> Unit
         }
+    }
+
+    private fun claimersOf(seqs: List<Long>): List<Pair<Long, String>> {
+        val bySeq = claims.value.claimsBySeq
+        return seqs.mapNotNull { seq -> bySeq[seq]?.let { seq to it.playerId } }
     }
 
     /** The line about land that ages soon tapped: its card opens. */
@@ -894,7 +941,8 @@ class MainViewModel(
                     MainViewModel(
                         graph.recorder,
                         graph.runStore,
-                        graph.claimLog,
+                        graph.world,
+                        graph.views,
                         graph.syncStore,
                         graph.identity,
                         graph.sync,
@@ -1150,7 +1198,7 @@ private class SyncPart(
 ) {
     val status: SyncStatus = statusAndLoading.first
 
-    /** A new phone pulls its first claims (see [SyncEngine.loadingMap]). */
+    /** A new phone asks for its first world (see [SyncEngine.loadingMap]). */
     val loadingMap: Boolean = statusAndLoading.second
 
     val join: JoinUi = others.join

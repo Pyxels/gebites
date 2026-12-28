@@ -2,20 +2,23 @@ package de.gebites.app.ui
 
 import androidx.compose.runtime.Immutable
 import de.gebites.app.LastGood
-import de.gebites.app.guarded
-import de.gebites.app.run.ClaimState
 import de.gebites.app.sync.RecapSource
 import de.gebites.app.ui.map.outlineFeatures
+import de.gebites.app.world.Fetched
+import de.gebites.app.world.ServerViews
+import de.gebites.app.world.orNull
 import de.gebites.core.PlayerColor
 import de.gebites.core.PlayerPalette
+import de.gebites.core.api.AgingStepDto
 import de.gebites.core.api.AwardDto
 import de.gebites.core.api.AwardPlaceDto
 import de.gebites.core.api.RecapDto
+import de.gebites.core.api.ScoresDto
 import de.gebites.core.api.SketchDto
-import de.gebites.core.api.StandingDto
-import de.gebites.core.geo.GeoCodec
+import de.gebites.core.geo.LandGeometry
 import de.gebites.core.notify.isAfterSeen
 import de.gebites.core.notify.wrapUpSeason
+import de.gebites.core.score.MS_PER_MINUTE
 import de.gebites.core.score.Season
 import de.gebites.core.score.ShownBreakdown
 import de.gebites.core.story.AgingStep
@@ -27,14 +30,10 @@ import de.gebites.core.story.SeasonOpening
 import de.gebites.core.story.Sketch
 import de.gebites.core.story.SketchCircle
 import de.gebites.core.story.SketchShape
-import de.gebites.core.story.agingLand
 import de.gebites.core.story.boundsOf
 import de.gebites.core.story.monthStart
-import de.gebites.core.story.nextAgingStep
 import de.gebites.core.story.shownCentiHa
-import de.gebites.core.story.takenLandOf
 import de.gebites.core.territory.OwnerSet
-import de.gebites.core.territory.TimelineEntry
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -57,7 +56,6 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import org.locationtech.jts.geom.MultiPolygon
 import java.util.Locale
 
 /**
@@ -365,23 +363,23 @@ private const val DAY_MS = 24 * 60 * 60 * 1000L
 private const val M2_PER_CENTI_HA = 100.0
 
 /**
- * The recap of [season] as the server gave it ([recap]) for me ([Owners.meId]), with the next aging step of my land
- * (the end of [timeline]) as of [nowMs]; null without an account. An award this app does not know is left out.
+ * The recap of [season] as the server gave it ([recap]) for me ([Owners.meId]), with the [nextAging] step of my land
+ * as of the last sync, shown at [nowMs]; null without an account. An award this app does not know is left out.
  */
 fun seasonRecapUi(
     recap: RecapDto,
     season: Season,
     owners: Owners,
-    timeline: List<TimelineEntry>,
+    nextAging: AgingStep?,
     nowMs: Long,
 ): SeasonRecapUi? {
     val me = owners.meId ?: return null
     return SeasonRecapUi(
         season = season,
-        podium = recap.podium.map { standingUi(it, owners) },
-        mine = recap.mine?.let { standingUi(it, owners) },
+        podium = recap.podium.map { standingUi(it, owners::resolve) },
+        mine = recap.mine?.let { standingUi(it, owners::resolve) },
         runsClaimed = recap.runsClaimed,
-        nextAging = nextAgingStep(timeline, me, nowMs),
+        nextAging = nextAging,
         nowMs = nowMs,
         scorers = recap.scorers,
         awards = recap.awards.mapNotNull { a -> awardKind(a.kind)?.let { awardUi(it, a, owners) } },
@@ -430,28 +428,6 @@ private fun SketchDto.toSketch() =
         circle?.let { SketchCircle(it.x, it.y, it.r) },
     )
 
-/** [row] of the server as shown. */
-private fun standingUi(
-    row: StandingDto,
-    owners: Owners,
-): StandingUi =
-    StandingUi(
-        row.rank,
-        owners.resolve(row.playerId),
-        row.shownTenths ?: (row.points * 10),
-        row.areaM2,
-        row.bonusM2,
-        row.breakdown?.let {
-            ShownBreakdown(
-                it.landTenths,
-                it.agingCostTenths,
-                it.groupBonusTenths,
-                it.stealBonusTenths,
-                it.landmarksTenths,
-            )
-        },
-    )
-
 /** The [winners] of an award as shown: me first, then by name, within a pair and among those who share it. */
 private fun winnersUi(
     winners: List<List<String>>,
@@ -463,21 +439,43 @@ private fun winnersUi(
             compareBy({ w -> w.none { it.isMe } }, { it.first().name?.lowercase(Locale.ROOT) }, { it.first().id }),
         )
 
-/** The new month's card at [nowMs], unless [dismissedKey] covers last month; null outside its 48 hours. */
+/** An aging step as the server told it; the land it is comes along ([AgingStepDto.polygons]). */
+fun agingStepOf(step: AgingStepDto?): AgingStep? =
+    step?.let { AgingStep(it.m2, it.percent, it.atMs, setOfNotNull(it.fromMs?.div(MS_PER_MINUTE))) }
+
+/** The next aging step of my land the server told that is still to come at [nowMs]; null when none is known. */
+internal fun nextAgingOf(
+    scores: ScoresDto?,
+    nowMs: Long,
+): AgingStep? =
+    scores
+        ?.let { listOfNotNull(it.nextAging) + it.agingSoon }
+        ?.firstOrNull { it.atMs > nowMs }
+        ?.let(::agingStepOf)
+
+/** The new month's card at [nowMs] from the standings told, unless [dismissedKey] covers last month; null outside its 48 hours. */
 fun monthStartUi(
-    timeline: List<TimelineEntry>,
+    scores: ScoresDto?,
     owners: Owners,
     nowMs: Long,
     dismissedKey: String?,
 ): MonthStartUi? {
     val me = owners.meId ?: return null
-    val start = monthStart(timeline, me, nowMs)?.takeIf { isAfterSeen(it.season, dismissedKey) } ?: return null
+    val last = Season.of(nowMs).previous()
+    if (scores == null || !last.isProvisional(nowMs) || !isAfterSeen(last, dismissedKey)) return null
+    val mine = scores.current.rows.firstOrNull { it.playerId == me }
     return MonthStartUi(
-        start.season,
-        start.finalAtMs,
-        start.mine?.let { standingUi(it, owners::resolve) },
-        start.nextAging,
-        start.holdsLand,
+        last,
+        last.finalAtMs,
+        // Right after midnight the last sync may still tell last month as the current one
+        (scores.past + scores.current)
+            .firstOrNull { it.season == last.key }
+            ?.rows
+            ?.firstOrNull { it.playerId == me }
+            ?.let { standingUi(it, owners::resolve) }
+            ?.takeIf { it.ranked },
+        nextAgingOf(scores, nowMs),
+        mine != null && mine.areaM2 > 0,
     )
 }
 
@@ -509,7 +507,9 @@ fun autoRecapSeason(
 class RecapController(
     private val scope: CoroutineScope,
     score: StateFlow<ScoreUi>,
-    private val claims: StateFlow<ClaimState>,
+    /** The standings and the next aging step of my land as last told. */
+    private val scores: StateFlow<ScoresDto?>,
+    private val views: ServerViews,
     private val owners: StateFlow<Owners>,
     private val recaps: RecapSource,
     opened: Flow<String?>,
@@ -551,12 +551,13 @@ class RecapController(
 
     /** The open recap, null when none is or it is not there yet. */
     val ui: StateFlow<SeasonRecapUi?> =
-        combine(opened, recaps.recaps, claims, owners, minute) { key, held, c, o, now ->
+        combine(opened, recaps.recaps, scores, owners, minute) { key, held, told, o, now ->
             val season = key?.let(Season::parse) ?: return@combine null
             val recap = held[key] ?: return@combine null
             lastRecap
-                .of("Season recap", { Holder(null) }) { Holder(seasonRecapUi(recap, season, o, c.timeline, now)) }
-                .value
+                .of("Season recap", { Holder(null) }) {
+                    Holder(seasonRecapUi(recap, season, o, nextAgingOf(told, now), now))
+                }.value
         }.distinctUntilChanged()
             .flowOn(Dispatchers.Default)
             .stateIn(scope, SharingStarted.WhileSubscribed(5_000), null)
@@ -570,8 +571,8 @@ class RecapController(
 
     /** The new month's card, null when it does not show. */
     val monthStart: StateFlow<MonthStartUi?> =
-        combine(claims, owners, minute, monthStartSeen) { c, o, now, d ->
-            lastStart.of("New month", { Holder(null) }) { Holder(monthStartUi(c.timeline, o, now, d)) }.value
+        combine(scores, owners, minute, monthStartSeen) { told, o, now, d ->
+            lastStart.of("New month", { Holder(null) }) { Holder(monthStartUi(told, o, now, d)) }.value
         }.distinctUntilChanged()
             .flowOn(Dispatchers.Default)
             .stateIn(scope, SharingStarted.WhileSubscribed(5_000), null)
@@ -632,33 +633,39 @@ class RecapController(
      * ([agingFocus]), with the step as a notice ("115 ha → 75 % on Jan 7"). Nothing when none of it is left.
      */
     fun showAging(step: AgingStep) {
-        showLand(UiMessage.AgingShown(step), held = false) { state, me ->
-            listOf(agingLand(state.territory, me, step) to colorOf(me))
-        }
+        val told = scores.value?.let { listOfNotNull(it.nextAging) + it.agingSoon }.orEmpty()
+        val shown = told.firstOrNull { agingStepOf(it) == step } ?: return
+        showLand(UiMessage.AgingShown(step), held = false) { me -> listOf(shown.polygons to colorOf(me)) }
     }
 
     /**
-     * Show on a news card: the land the claims [taken] took from me in my colour, and that of the claims [claimed] in
-     * their claimers', framed once and outlined until [clearNews].
+     * Show on a news card: the land the claims [taken] took from me in my colour, and what is left of that of the
+     * claims [claimed] in their claimers' (the newest of them whole when nothing is), framed once and outlined until
+     * [clearNews]. Only the server knows it: without an answer a message says there is no connection.
      */
     fun showNews(
         taken: List<Long>,
-        claimed: List<Long> = emptyList(),
+        claimed: List<Pair<Long, String>> = emptyList(),
     ) {
         clearNews()
-        val lostTo = taken.takeLast(MAX_TAKEN_SHOWN)
-        val claims = claimed.takeLast(MAX_TAKEN_SHOWN)
-        newsShown.value = (lostTo + claims).toSet()
+        newsShown.value = (taken + claimed.map { it.first }).toSet()
         newsJob =
-            showLand(null, held = true) { state, me ->
-                guarded("Land of the news to show", emptyList()) {
-                    val lost = takenLandOf(me, lostTo, state) to colorOf(me)
-                    val others =
-                        claims.mapNotNull { state.claimsBySeq[it] }.map {
-                            GeoCodec.fromCoords(it.coordinates) to colorOf(it.playerId)
-                        }
-                    others + lost
+            showLand(null, held = true) { me ->
+                val lost = taken.minOrNull()?.let { views.taken(it - 1) }
+                val fresh = claimed.minOfOrNull { it.first }?.let { views.fresh(it - 1) }
+                if (lost == Fetched.Failed || fresh == Fetched.Failed) {
+                    showMessage(UiMessage.Offline, RECAP_FAILED_MS)
                 }
+                val claimers = claimed.toMap()
+                val mine = listOfNotNull(lost?.orNull()?.let { it.polygons to colorOf(me) })
+                val others =
+                    fresh?.orNull()?.lands.orEmpty().mapNotNull { land ->
+                        claimers[land.seq]?.let { land.polygons to colorOf(it) }
+                    }
+                // Nothing left of what they claimed: where the newest of it was
+                val gone = fresh is Fetched.Ok && others.isEmpty() && mine.all { it.first.isEmpty() }
+                val (seq, claimer) = claimed.maxByOrNull { it.first }?.takeIf { gone } ?: return@showLand others + mine
+                listOfNotNull(views.claim(seq).orNull()?.let { it.coordinates to colorOf(claimer) })
             }
     }
 
@@ -709,18 +716,24 @@ class RecapController(
         ]
 
     /**
-     * Frames and outlines the lands [landsOf] works out off the main thread, each in its colour, with [message] when
-     * there is any; [held] until [clearNews], else for a few seconds.
+     * Frames and outlines the lands [landsOf] gives, each in its colour, with [message] when there is any; [held]
+     * until [clearNews], else for a few seconds.
      */
     private fun showLand(
         message: UiMessage?,
         held: Boolean,
-        landsOf: (state: ClaimState, meId: String) -> List<Pair<MultiPolygon, PlayerColor>>,
+        landsOf: suspend (meId: String) -> List<Pair<List<List<List<List<Double>>>>, PlayerColor>>,
     ): Job? {
         val me = owners.value.meId ?: return null
-        val state = claims.value
+        val tap = ++taps
         return scope.launch {
-            val lands = withContext(Dispatchers.Default) { landsOf(state, me) }
+            val told = landsOf(me)
+            val lands =
+                withContext(Dispatchers.Default) {
+                    told.map { (land, color) ->
+                        LandGeometry.of(land) to color
+                    }
+                }
             val bounds = boundsOf(lands.map { it.first }) ?: return@launch
             val id = ++shown
             val json = withContext(Dispatchers.Default) { outlineFeatures(lands).toJson() }
@@ -729,6 +742,11 @@ class RecapController(
             val focus = AgingFocus(id, HistoryOutline(outlineId, json, AGING_OUTLINE_MS, held = held), bounds)
             // Framed once: back from another screen the outline shows again, but the camera is the player's
             if (held) newsFocus = focus.framed()
+            if (tap != taps) {
+                // Other land was tapped since: that has the map, and this shows after it without moving the camera
+                if (held && mutableAgingFocus.value == null) mutableAgingFocus.value = newsFocus
+                return@launch
+            }
             mutableAgingFocus.value = focus
             message?.let { showMessage(it, AGING_FOCUS_MS) }
             delay(AGING_FOCUS_MS)
@@ -737,6 +755,9 @@ class RecapController(
     }
 
     private var shown = 0L
+
+    /** Counts the land asked to show, to tell whether an answer is still what was tapped last. */
+    private var taps = 0L
 
     /** A value or none, so [LastGood] can keep "none" too. */
     private class Holder<T>(
@@ -762,14 +783,11 @@ class AgingFocus(
     fun framed() = AgingFocus(id, outline, bounds, framing = false)
 }
 
-/** How long the message shows that a recap could not be fetched. */
+/** How long the message shows that a recap (or land taken) could not be fetched. */
 private const val RECAP_FAILED_MS = 4_000L
 
 /** How long the land of an aging step shows outlined before it fades. */
 private const val AGING_OUTLINE_MS = 3_000L
-
-/** Working out the land of more claims would take long; as the server's `GET /view/taken`. */
-private const val MAX_TAKEN_SHOWN = 20
 
 /** How long it counts as shown: past the outline's fade, then the camera is the player's again. */
 private const val AGING_FOCUS_MS = 4_500L

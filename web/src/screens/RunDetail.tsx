@@ -4,7 +4,7 @@
 // "we didn't run together" when I ran it with them. The actions and their sheets ([useRunActions], [RunActionButtons],
 // [RunActionSheets]) serve the run's summary after an import too.
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { api, ApiError, paths } from "../api";
+import { api, ApiError, CLAIM_FAILED_TEXT, isClaimFailed, paths } from "../api";
 import { groupBonusText, runFigures, runOf } from "../cards";
 import {
   ConfirmSheet,
@@ -265,7 +265,8 @@ export function useRunActions(
       done(`Loop closed: +${formatHa(result.claimM2)} ha`);
     } catch (e) {
       const code = e instanceof ApiError ? e.code : "";
-      if (offline(e)) failed(OFFLINE);
+      if (isClaimFailed(e)) failed(CLAIM_FAILED_TEXT);
+      else if (offline(e)) failed(OFFLINE);
       else if (code === CloseRefusals.CLOSE_CLOSED) failed("Too late to close this loop");
       else if (code === CloseRefusals.NOTHING_TO_CLOSE) failed("The line back adds no land");
       else if (code === CloseRefusals.RUN_DELETED) failed("This run was deleted.");

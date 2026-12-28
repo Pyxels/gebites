@@ -3,22 +3,26 @@ package de.gebites.app.ui
 import de.gebites.app.LastGood
 import de.gebites.app.account.Identity
 import de.gebites.app.guarded
-import de.gebites.app.run.ClaimState
 import de.gebites.app.run.DisplayLine
 import de.gebites.app.run.RunMeta
 import de.gebites.app.sync.SyncData
 import de.gebites.app.sync.pending
 import de.gebites.app.ui.map.EMPTY_COLLECTION
 import de.gebites.app.ui.map.LandmarkRender
-import de.gebites.app.ui.map.MapLandsMemo
 import de.gebites.app.ui.map.RunsRender
+import de.gebites.app.ui.map.ServerMotion
 import de.gebites.app.ui.map.TerritoryRender
 import de.gebites.app.ui.map.lostFeatures
 import de.gebites.app.ui.map.lostOutline
+import de.gebites.app.world.ServerViews
+import de.gebites.app.world.ServerWorld
+import de.gebites.app.world.orNull
 import de.gebites.core.RecordedRun
 import de.gebites.core.api.ClaimDto
 import de.gebites.core.api.LandmarkDto
 import de.gebites.core.api.PlayerDto
+import de.gebites.core.api.ScoresDto
+import de.gebites.core.api.StandingsGraphDto
 import de.gebites.core.geo.Geo
 import de.gebites.core.geo.GeoCodec
 import de.gebites.core.loop.LoopClosing
@@ -26,23 +30,21 @@ import de.gebites.core.loop.LoopCount
 import de.gebites.core.loop.LoopDetector
 import de.gebites.core.loop.RunClosing
 import de.gebites.core.territory.Territory
-import de.gebites.core.territory.agingStepsOf
-import de.gebites.core.territory.nextAgingStepMs
+import de.gebites.core.territory.withoutSlivers
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.emitAll
-import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.transformLatest
@@ -50,9 +52,6 @@ import kotlinx.coroutines.withContext
 import org.locationtech.jts.geom.MultiPolygon
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
-
-/** Land lost within this window shows as a dashed outline. */
-const val LOST_WINDOW_MS = 7 * 24 * 60 * 60_000L
 
 /** The run the home map's camera frames, and whether the runs are [loaded]. */
 data class HomeRuns(
@@ -157,43 +156,11 @@ internal fun sameLines(
     b: List<RunMeta>,
 ): Boolean = a.size == b.size && a.indices.all { DisplayLine.same(a[it], b[it]) }
 
-/** The land is drawn again this long after a piece of it stepped down, so the new minute has begun. */
-private const val AGING_SLACK_MS = 1_000L
-
-/** The land's age is looked at again after at most this long, so a clock put forward or back shows within it. */
-private const val AGING_MAX_WAIT_MS = 60 * 60_000L
-
-/**
- * [render] of [territory] aged as of now, and again whenever a piece of it steps down (rule 30): only when what a piece
- * earns changed, so a clock put back by a minute draws nothing new. It waits for the next step, but at most
- * [AGING_MAX_WAIT_MS] at a time ([wait]: `delay`, or a test's), so a step missed while the phone slept or a clock put
- * back shows within that.
- */
-internal fun <T> agingRenders(
-    territory: Territory,
-    clock: () -> Long,
-    wait: suspend (Long) -> Unit = { delay(it) },
-    render: (Long) -> T,
-): Flow<T> =
-    flow {
-        var drawn: List<Int>? = null
-        while (true) {
-            val now = clock()
-            val steps = agingStepsOf(territory, now)
-            if (steps != drawn) {
-                emit(render(now))
-                drawn = steps
-            }
-            val next = nextAgingStepMs(territory, now)
-            wait(if (next == null) AGING_MAX_WAIT_MS else (next - now + AGING_SLACK_MS).coerceIn(1, AGING_MAX_WAIT_MS))
-        }
-    }
-
 /** A run whose closing could not be worked out: no line, nothing to offer. */
 private val NO_CLOSING = RunClosing(emptyList(), null, emptyList())
 
 /**
- * What the map shows of now, worked out from the claim log, the sync file and the runs: the [owners], the
+ * What the map shows of now, from the world as the server last told it, the sync file and the runs: the [owners], the
  * [territory], the [landmarks], the runs not uploaded yet with their land, the home runs and their lines
  * ([runsRender]), my land lost lately and the live [score].
  * Each falls back to the last value made well when making it fails (see [LastGood]).
@@ -204,11 +171,14 @@ private val NO_CLOSING = RunClosing(emptyList(), null, emptyList())
  */
 class BoardData(
     scope: CoroutineScope,
-    claimLog: StateFlow<ClaimState>,
+    world: StateFlow<ServerWorld>,
+    /** The standings as of the last sync, null before the first one. */
+    scores: StateFlow<ScoresDto?>,
+    private val views: ServerViews,
     syncData: StateFlow<SyncData>,
     runs: StateFlow<List<RunMeta>>,
     identity: StateFlow<Identity?>,
-    /** Whether the claim log, the sync file and the runs are loaded from disk (false at first after a cold start). */
+    /** Whether the world, the sync file and the runs are loaded from disk (false at first after a cold start). */
     loaded: Flow<Boolean>,
     clock: () -> Long,
     val claimCache: RunClaimCache,
@@ -224,7 +194,7 @@ class BoardData(
     private val lastMapRuns = LastGood<List<RunMeta>>()
     private val lastRunsRender = LastGood<RunsRender>()
     private val renderVersion = AtomicLong()
-    private val landsMemo = MapLandsMemo()
+    private val motion = ServerMotion(views)
 
     /** The next version of a render (the map redraws a new one). */
     fun nextVersion(): Long = renderVersion.incrementAndGet()
@@ -238,44 +208,35 @@ class BoardData(
         }.stateIn(scope, SharingStarted.Eagerly, Owners.EMPTY)
 
     /**
-     * The land for the map, aged as of now and drawn again whenever a piece of it steps down (rule 30); the empty
-     * render (version below 1) until the claim log is loaded.
+     * The land for the map, aged as of the last sync that changed it; the empty render (version below 1) until the
+     * world is loaded.
      */
-    @OptIn(ExperimentalCoroutinesApi::class)
     val territory: StateFlow<TerritoryRender> =
-        combine(claimLog, owners, loaded) { state, owners, ready -> Triple(state, owners, ready) }
-            .transformLatest { (state, owners, ready) ->
-                if (!ready) {
-                    emit(TerritoryRender.EMPTY)
-                    return@transformLatest
+        combine(
+            // The land alone: what claims did, or who asks to join, draws nothing new
+            world.distinctUntilChanged { a, b -> a.lands === b.lands && a.known == b.known },
+            owners,
+            loaded,
+        ) { state, owners, ready ->
+            if (ready) {
+                lastTerritory.of("Territory", { TerritoryRender.EMPTY }) {
+                    TerritoryRender.of(state.lands, owners, nextVersion(), state.known, motion)
                 }
-                emitAll(
-                    agingRenders(state.territory, clock) { now ->
-                        lastTerritory.of("Territory", { TerritoryRender.EMPTY }) {
-                            TerritoryRender.of(
-                                state.territory,
-                                owners,
-                                nextVersion(),
-                                now,
-                                landsMemo,
-                                fromClaims = state.claims.isNotEmpty(),
-                                history = state.history,
-                            )
-                        }
-                    },
-                )
-            }.flowOn(Dispatchers.Default)
+            } else {
+                TerritoryRender.EMPTY
+            }
+        }.flowOn(Dispatchers.Default)
             .stateIn(scope, SharingStarted.Eagerly, TerritoryRender.EMPTY)
 
     /** The landmarks as of the last sync, for history (pending and expired proposals among them). */
     val landmarkData: Flow<List<LandmarkDto>> = syncData.map { it.landmarks }.distinctUntilChanged()
 
     /**
-     * The approved landmarks, each with its holder now as scoring counts it (see [ClaimState.landmarkHolders]). One
-     * approved since the claim log was last replayed waits for that replay (it is not drawn unheld meanwhile).
+     * The approved landmarks, each with its holder now as scoring counts it (see [ServerWorld.landmarkHolders]). One
+     * approved since the last sync waits for the next (it is not drawn unheld meanwhile).
      */
     val landmarks: StateFlow<List<LandmarkUi>> =
-        combine(claimLog, landmarkData, owners, pendingPhotos) { state, landmarks, owners, pending ->
+        combine(world, landmarkData, owners, pendingPhotos) { state, landmarks, owners, pending ->
             lastLandmarks.of("Landmarks", { emptyList() }) {
                 liveLandmarks(state, landmarks, owners, pending)
             }
@@ -314,7 +275,7 @@ class BoardData(
 
     /** The run the home map's camera frames, and whether the runs are loaded. */
     val homeRuns: Flow<HomeRuns> =
-        combine(runs, syncData, claimLog, loaded) { runs, data, claims, ready ->
+        combine(runs, syncData, world, loaded) { runs, data, claims, ready ->
             lastHomeRuns.of("Home runs", { HomeRuns(null, ready) }) {
                 HomeRuns(cameraRun(runs, data, claims), ready)
             }
@@ -328,7 +289,7 @@ class BoardData(
      * them as they are. All of it off the main thread: the work grows with every run made.
      */
     val runsRender: StateFlow<RunsRender> =
-        combine(runs, syncData, claimLog) { runs, data, claims ->
+        combine(runs, syncData, world) { runs, data, claims ->
             lastMapRuns.of("Runs on the map", { emptyList() }) { mapRuns(runs, data, claims) }
         }.distinctUntilChanged(::sameLines)
             .map { shown ->
@@ -339,41 +300,69 @@ class BoardData(
             .stateIn(scope, SharingStarted.Eagerly, RunsRender.EMPTY)
 
     /**
-     * My land lost lately (land my runs not uploaded yet cover again is not lost), recomputed on each change of the
-     * log, my colour or those runs, and every hour.
+     * My land lost lately, as the server told it; land my runs not uploaded yet cover again is not lost.
      */
     val lostLand: Flow<String> =
-        combine(claimLog, owners, pendingLand, hourTicks(clock)) { claims, owners, pending, now ->
+        combine(world.distinctUntilChanged { a, b -> a.lost === b.lost && a.lands === b.lands }, owners, pendingLand) {
+            state,
+            owners,
+            pending,
+            ->
             val me = owners.meId ?: return@combine EMPTY_COLLECTION
             guarded("Land lost", EMPTY_COLLECTION) {
-                val lost = claims.history.lostLand(me, now - LOST_WINDOW_MS, claims.territory, pending)
+                val lost = lostWithout(state.lost, pending)
                 if (lost.isEmpty) {
                     EMPTY_COLLECTION
                 } else {
-                    lostFeatures(lostOutline(lost, claims.territory), owners.resolve(me).color).toJson()
+                    lostFeatures(lostOutline(lost, state.lands), owners.resolve(me).color).toJson()
                 }
             }
         }.distinctUntilChanged()
             .flowOn(Dispatchers.Default)
 
-    /** The live score, recomputed on each new claim, player change and minute; apart from the UI state for the tick. */
+    private val graphsWanted = MutableStateFlow(false)
+
+    /** The leaderboard is on screen, or not any more: only then the server is asked for its graphs. */
+    fun showGraphs(on: Boolean) {
+        graphsWanted.value = on
+    }
+
+    /** The current season over time while the leaderboard shows, asked for again with each sync; null before. */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val graphs: Flow<StandingsGraphDto?> =
+        combine(graphsWanted, scores, identity.map { it?.playerId }.distinctUntilChanged()) { on, s, me ->
+            Triple(on, s?.atMs, me)
+        }.distinctUntilChanged()
+            .transformLatest { (on, _, me) ->
+                if (on && me != null) views.standingsGraph().orNull()?.let { emit(me to it) }
+            }.combine(identity) { told, me -> told.second.takeIf { told.first == me?.playerId } }
+            .onStart<StandingsGraphDto?> { emit(null) }
+            .distinctUntilChanged()
+
+    /**
+     * The score as of the last sync, made anew with each, each player change and minute; apart from the UI state for
+     * the tick.
+     */
     val score: StateFlow<ScoreUi> =
-        combine(claimLog, owners, minuteTicks(clock)) { state, owners, now ->
-            lastScore.of("Score", { buildScoreUi(emptyList(), now, owners.meId, owners::resolve) }) {
-                buildScoreUi(
-                    state.timeline,
-                    now,
-                    owners.meId,
-                    owners::resolve,
-                    owners.ids,
-                    fromClaims = state.claims.isNotEmpty(),
-                    joinedAt = owners::joinedAt,
-                )
+        combine(scores, owners, minuteTicks(clock), graphs) { told, owners, now, graphs ->
+            lastScore.of("Score", { buildScoreUi(null, now, owners.meId, owners::resolve) }) {
+                buildScoreUi(told, now, owners.meId, owners::resolve, owners.ids, owners::joinedAt, graphs)
             }
         }.flowOn(Dispatchers.Default)
             .stateIn(
                 scope,
                 SharingStarted.WhileSubscribed(5_000),
-                buildScoreUi(emptyList(), clock(), null, Owners.EMPTY::resolve),
+                buildScoreUi(null, clock(), null, Owners.EMPTY::resolve),
             )
+}
+
+/** The land [lost] without what my runs not uploaded yet ([pending]) cover again, and the slivers that leaves. */
+internal fun lostWithout(
+    lost: MultiPolygon,
+    pending: List<MultiPolygon>,
+): MultiPolygon {
+    val envelope = lost.envelopeInternal
+    val again = pending.filter { !it.isEmpty && it.envelopeInternal.intersects(envelope) }
+    if (lost.isEmpty || again.isEmpty()) return lost
+    return withoutSlivers(Geo.difference(lost, Geo.unionAll(again)))
 }

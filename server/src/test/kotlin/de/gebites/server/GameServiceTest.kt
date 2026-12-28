@@ -30,9 +30,7 @@ class GameServiceTest {
     private val open = ArrayList<GameService>()
 
     private fun service(): GameService =
-        GameService(Store.open(tmp.root.resolve("g.db").path), INVITE, { now }, { diverged = it }).also { open += it }
-
-    private var diverged: Throwable? = null
+        GameService(Store.open(tmp.root.resolve("g.db").path), INVITE, { now }).also { open += it }
 
     @After
     fun close() {
@@ -324,8 +322,8 @@ class GameServiceTest {
         assertEquals(20_000.0, assertNotNull(shifted.takenFrom[a.id]), 1_000.0)
         assertEquals(listOf(1L, 2L), s.claimsAfter(0).map { it.seq })
         assertEquals(listOf(2L), s.claimsAfter(1).map { it.seq })
-        assertEquals(listOf(1L), s.claimsAfter(0, limit = 1).map { it.seq })
-        assertEquals(listOf(2L), s.claimsAfter(1, limit = 1).map { it.seq })
+        assertEquals(listOf(1L), s.claimsAfter(0).take(1).map { it.seq })
+        assertEquals(listOf(2L), s.claimsAfter(1).map { it.seq })
         assertEquals(emptyList(), s.claimsAfter(2))
     }
 
@@ -466,7 +464,6 @@ class GameServiceTest {
             ).copy(startedAtMs = Long.MIN_VALUE + 1, endedAtMs = Long.MIN_VALUE + 1, imported = true)
         assertApi(400, "bad_run") { s.upload(a, wrap) }
         assertEquals(emptyList(), s.claimsAfter(0))
-        assertNull(diverged)
     }
 
     @Test

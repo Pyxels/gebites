@@ -1,13 +1,12 @@
 package de.gebites.app.ui
 
 import de.gebites.app.account.Identity
-import de.gebites.app.run.ClaimState
 import de.gebites.app.run.RunMeta
 import de.gebites.app.ui.map.TerritoryRender
 import de.gebites.core.RecordedRun
 import de.gebites.core.api.ClaimDto
 import de.gebites.core.geo.Geo
-import de.gebites.core.territory.World
+import de.gebites.core.story.ClaimFacts
 import de.gebites.core.version.Verdict
 import org.locationtech.jts.geom.Coordinate
 import org.locationtech.jts.geom.GeometryFactory
@@ -80,7 +79,7 @@ class OnboardingTest {
         fun log(
             vararg claims: ClaimDto,
             retracted: Set<Long> = emptySet(),
-        ) = ClaimState(claims.toList(), World().territory.snapshot(), emptyMap(), emptyList(), 1, retracted = retracted)
+        ) = ClaimFacts(claims.toList(), emptyMap(), retracted = retracted)
         assertTrue(everClaimed(log(mine, theirs), "p1"))
         assertFalse(everClaimed(log(theirs), "p1"))
         assertFalse(everClaimed(log(mine, retracted = setOf(1)), "p1"))

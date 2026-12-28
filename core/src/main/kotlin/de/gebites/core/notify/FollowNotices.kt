@@ -1,6 +1,6 @@
 package de.gebites.core.notify
 
-import de.gebites.core.story.ClaimState
+import de.gebites.core.story.ClaimFacts
 
 /** Followed player [playerId] claimed [m2] with run [runId], claimed first by claim [claimSeq]. */
 data class FollowNotice(
@@ -22,7 +22,7 @@ object FollowNotices {
      * that took land from the player ([meId]), who is told that, and those run together with them.
      */
     fun collect(
-        state: ClaimState,
+        state: ClaimFacts,
         meId: String,
         follows: Map<String, Long>,
         lastNotifiedSeq: Long,
@@ -52,7 +52,7 @@ object FollowNotices {
 
     /** Whether claim [seq] is in a group run together with [meId], whoever's run came first. */
     private fun runWith(
-        state: ClaimState,
+        state: ClaimFacts,
         seq: Long,
         meId: String,
     ): Boolean {

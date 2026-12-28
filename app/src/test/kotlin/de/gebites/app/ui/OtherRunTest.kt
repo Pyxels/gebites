@@ -1,13 +1,14 @@
 package de.gebites.app.ui
 
-import de.gebites.app.run.ClaimLog
-import de.gebites.app.run.ClaimState
 import de.gebites.app.run.claimOf
 import de.gebites.app.run.openSquare
 import de.gebites.app.run.rectClaim
 import de.gebites.app.run.squareLoop
 import de.gebites.app.sync.ServerRuns
 import de.gebites.app.sync.SyncData
+import de.gebites.app.world.TestServer
+import de.gebites.app.world.orNull
+import de.gebites.app.world.replayed
 import de.gebites.core.RecordedRun
 import de.gebites.core.TrackPoint
 import de.gebites.core.api.ApiLimits
@@ -15,14 +16,13 @@ import de.gebites.core.api.ClaimDto
 import de.gebites.core.api.LinkEventDto
 import de.gebites.core.api.MyUnclaimedRunDto
 import de.gebites.core.api.PlayerDto
-import de.gebites.core.api.VersionDto
 import de.gebites.core.geo.GeoCodec
+import de.gebites.core.geo.LandGeometry
 import de.gebites.core.imports.ImportOutcome
 import de.gebites.core.imports.Imports
 import de.gebites.core.pathLengthM
 import de.gebites.core.story.BRIEF_HOLDING_MS
-import org.junit.Rule
-import org.junit.rules.TemporaryFolder
+import kotlinx.coroutines.runBlocking
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -41,9 +41,6 @@ private const val IN_LON = 8.6014
 private const val IN_LAT = 50.1009
 
 class OtherRunTest {
-    @get:Rule
-    val tmp = TemporaryFolder()
-
     /** Ann is me. */
     private val owners =
         Owners(listOf(PlayerDto("bob", "Bob", 2), PlayerDto("cleo", "Cleo", 1)), PlayerDto("me", "Ann", 0))
@@ -51,20 +48,41 @@ class OtherRunTest {
     private fun state(
         claims: List<ClaimDto>,
         links: List<LinkEventDto> = emptyList(),
-    ): ClaimState =
-        ClaimLog(tmp.newFolder())
-            .also {
-                it.append(claims)
-                if (links.isNotEmpty()) it.addLinkEvents(links)
-            }.state.value
+        nowMs: Long = 3_000,
+    ): TestServer = TestServer(replayed(claims, links), "me", now = nowMs)
+
+    /** The detail with the land the server tells. */
+    private fun buildOtherRun(
+        runId: String,
+        server: TestServer,
+        owners: Owners,
+        nowMs: Long,
+        track: OtherTrackUi = OtherTrackUi.Loading,
+    ): OtherRunUi? =
+        buildOtherRun(
+            runId,
+            server.world,
+            owners,
+            nowMs,
+            track,
+            LandGeometry.of(runBlocking { server.run(runId) }.orNull()?.land.orEmpty()),
+        )
+
+    private fun runAt(
+        server: TestServer,
+        runs: List<RecordedRun>,
+        open: RunTarget? = null,
+        lon: Double = IN_LON,
+        lat: Double = IN_LAT,
+    ): RunTarget? = server.storyAt(lon, lat)?.let { runAt(it, server.world, runs, "me", open) }
 
     @Test
     fun myRunOnlyOnTheServerOffersToCloseItsLoop() {
         val now = DAY_MS
         val none = state(emptyList())
         val list = ServerRuns(unclaimed = listOf(MyUnclaimedRunDto("m", 0, 1_000, 2_000, true, "polar")))
-        val data = SyncData(serverRuns = list, serverVersion = VersionDto("0.17.0", "0.1.0"))
-        val row = assertNotNull(serverRunRow("m", emptyList(), data, none, owners, now))
+        val data = SyncData(serverRuns = list)
+        val row = assertNotNull(serverRunRow("m", emptyList(), data, none.world, owners, now))
         val points = openSquare()
         val stats = trackStatsOf(points, emptyList(), points.first().tMs, points.last().tMs)
         val track = OtherTrackUi.Loaded(PlayerTrackUi("m", 0, points), stats)
@@ -74,19 +92,21 @@ class OtherRunTest {
 
         fun offer(
             of: OtherRunUi,
-            data: SyncData,
             atMs: Long,
-        ) = serverRunClose(of, data, none, atMs, RunClaimCache())
-        val offer = assertNotNull(offer(run, data, now))
+        ) = serverRunClose(of, null, atMs, RunClaimCache())
+        val offer = assertNotNull(offer(run, now))
         assertEquals(91.0, offer.lineM, 3.0)
         assertEquals(SQUARE_M2, offer.addedM2, 2_000.0)
         assertTrue(offer.toRunStart)
-        // An old server, too late, no track yet, being deleted, or another player's run
-        assertNull(offer(run, data.copy(serverVersion = null), now))
-        assertNull(offer(run, data, 2_000 + ApiLimits.DELETE_WINDOW_MS + 1))
-        assertNull(offer(run.copy(track = OtherTrackUi.Loading), data, now))
-        assertNull(offer(run.copy(mine = row.copy(deleting = true)), data, now))
-        assertNull(offer(run.copy(mine = null), data, now))
+        // Too late, no track yet, being deleted, or another player's run
+        assertNull(offer(run, 2_000 + ApiLimits.DELETE_WINDOW_MS + 1))
+        assertNull(offer(run.copy(track = OtherTrackUi.Loading), now))
+        assertNull(offer(run.copy(mine = row.copy(deleting = true)), now))
+        assertNull(offer(run.copy(mine = null), now))
+        // With a claim of its own not before its land is there: closing adds only what lies beyond it
+        val claimed = run.copy(facts = RunClaimFacts(seq = 1))
+        assertNull(offer(claimed, now))
+        assertNull(serverRunClose(claimed, GeoCodec.fromCoords(claimOf(1).coordinates), now, RunClaimCache()))
     }
 
     @Test
@@ -98,7 +118,11 @@ class OtherRunTest {
         assertEquals(1L, run.facts.askJoinSeq)
         // Not on Bob's run, and not once the window is over
         assertNull(assertNotNull(buildOtherRun("b", state(listOf(mine, bobs)), owners, 3_000)).facts.askJoinSeq)
-        assertNull(assertNotNull(buildOtherRun("m", state(listOf(mine, bobs)), owners, 3 * DAY_MS)).facts.askJoinSeq)
+        assertNull(
+            assertNotNull(
+                buildOtherRun("m", state(listOf(mine, bobs), nowMs = 3 * DAY_MS), owners, 3 * DAY_MS),
+            ).facts.askJoinSeq,
+        )
     }
 
     @Test
@@ -137,7 +161,7 @@ class OtherRunTest {
             assertNotNull(buildOtherRun("b", claims, owners, 30_000, OtherTrackUi.Loaded(track, stats(track))))
         assertEquals(100.0, assertNotNull(loaded.closed?.lineM), 5.0)
         // Its track draws closed, in Bob's colour
-        val trackRun = assertNotNull(otherTrackRunOf("b", claims, owners))
+        val trackRun = assertNotNull(otherTrackRunOf("b", claims.world, owners))
         assertTrue(trackRun.closed)
         assertEquals("bob", trackRun.playerId)
         assertEquals(2, trackRun.colorIndex)
@@ -148,7 +172,7 @@ class OtherRunTest {
         val bobs = claimOf(1, playerId = "bob", runId = "b").copy(retracted = true)
         assertNull(buildOtherRun("b", state(listOf(bobs)), owners, 3_000))
         assertNull(buildOtherRun("unknown", state(listOf(claimOf(2))), owners, 3_000))
-        assertNull(otherTrackRunOf("b", state(listOf(bobs)), owners))
+        assertNull(otherTrackRunOf("b", state(listOf(bobs)).world, owners))
     }
 
     @Test
@@ -277,32 +301,26 @@ class OtherRunTest {
         val mine = claimOf(1, playerId = "me", runId = "m", acceptedAtMs = 1_000)
         val bobs = claimOf(2, playerId = "bob", runId = "b", acceptedAtMs = 2 * BRIEF_HOLDING_MS)
         val claims = state(listOf(mine, bobs))
-        val history = claims.history.pointHistory(IN_LON, IN_LAT)
         val myRun = RecordedRun("m", 0, 1_000, 1_000.0, squareLoop())
-        assertEquals(RunTarget.Other("b"), runAt(history, claims, listOf(myRun), "me", IN_LON, IN_LAT))
+        assertEquals(RunTarget.Other("b"), runAt(claims, listOf(myRun)))
         // My land: my run on this phone, else as the server knows it
         val onlyMine = state(listOf(mine))
-        val mineHistory = onlyMine.history.pointHistory(IN_LON, IN_LAT)
-        assertEquals(RunTarget.Mine("m"), runAt(mineHistory, onlyMine, listOf(myRun), "me", IN_LON, IN_LAT))
-        assertEquals(RunTarget.Other("m"), runAt(mineHistory, onlyMine, emptyList(), "me", IN_LON, IN_LAT))
+        assertEquals(RunTarget.Mine("m"), runAt(onlyMine, listOf(myRun)))
+        assertEquals(RunTarget.Other("m"), runAt(onlyMine, emptyList()))
         // Nobody holds it
-        assertNull(runAt(claims.history.pointHistory(9.0, 51.0), claims, emptyList(), "me", 9.0, 51.0))
+        assertNull(runAt(claims, emptyList(), lon = 9.0, lat = 51.0))
+        // A claim this phone did not hear of yet has no detail to open
+        assertNull(runAt(assertNotNull(claims.storyAt(IN_LON, IN_LAT)), onlyMine.world, emptyList(), "me"))
     }
 
     @Test
     fun myLandTheLogDoesNotHaveYetOpensMyRun() {
-        val bobs = claimOf(1, playerId = "bob", runId = "b")
-        val claims = state(listOf(bobs))
-        val history = claims.history.pointHistory(IN_LON, IN_LAT)
         val pending = RecordedRun("p", 5_000, 6_000, 1_000.0, squareLoop())
         val land = GeoCodec.fromCoords(claimOf(9, playerId = "me", runId = "p").coordinates)
-        // Bob held it, but my run not uploaded yet (or not synced yet) covers it: that run, so the detail of it stays
-        assertEquals(
-            RunTarget.Mine("p"),
-            runAt(history, claims, listOf(pending), "me", IN_LON, IN_LAT, listOf(pending to land), RunTarget.Mine("p")),
-        )
+        // My run not uploaded yet (or not synced yet) covers it: that run, so the detail of it stays
+        assertEquals(RunTarget.Mine("p"), pendingRunAt(listOf(pending to land), IN_LON, IN_LAT))
         // Elsewhere it does not count
-        assertNull(runAt(emptyList(), claims, listOf(pending), "me", 9.0, 51.0, listOf(pending to land)))
+        assertNull(pendingRunAt(listOf(pending to land), 9.0, 51.0))
     }
 
     @Test
@@ -317,32 +335,20 @@ class OtherRunTest {
                 acceptedAtMs = 2_000,
             ).copy(jointWith = 1, jointKind = "course")
         val claims = state(listOf(bobs, mine))
-        val history = claims.history.pointHistory(IN_LON, IN_LAT)
-        assertEquals(RunTarget.Other("m"), runAt(history, claims, emptyList(), "me", IN_LON, IN_LAT))
-        assertNull(runAt(history, claims, emptyList(), "me", IN_LON, IN_LAT, open = RunTarget.Other("b")))
+        assertEquals(RunTarget.Other("m"), runAt(claims, emptyList()))
+        assertNull(runAt(claims, emptyList(), open = RunTarget.Other("b")))
         // Another run open: the joint run's
-        assertEquals(
-            RunTarget.Other("m"),
-            runAt(history, claims, emptyList(), "me", IN_LON, IN_LAT, open = RunTarget.Other("x")),
-        )
+        assertEquals(RunTarget.Other("m"), runAt(claims, emptyList(), open = RunTarget.Other("x")))
     }
 
     @Test
     fun theLandStoryOpensEveryRun() {
         val bobs = claimOf(1, playerId = "bob", runId = "b")
         val claims = state(listOf(bobs))
-        val story =
-            buildLandStory(
-                claims.history.pointHistory(IN_LON, IN_LAT),
-                claims,
-                emptyList(),
-                owners,
-                claims.territory,
-                IN_LON,
-                IN_LAT,
-            )
-        assertEquals(RunTarget.Other("b"), story?.run?.target)
-        assertNull(story?.run?.myRunId)
+        val told = assertNotNull(claims.storyAt(IN_LON, IN_LAT))
+        val story = landStoryUi(told, claims.world, emptyList(), owners)
+        assertEquals(RunTarget.Other("b"), story.run.target)
+        assertNull(story.run.myRunId)
     }
 
     private fun stats(track: PlayerTrackUi): TrackStatsUi = trackStatsOf(track.points, track.segmentStarts, 0, 1_000)

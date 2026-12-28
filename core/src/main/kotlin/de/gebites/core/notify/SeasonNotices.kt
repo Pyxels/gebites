@@ -67,19 +67,32 @@ fun seasonNotice(
     dismissedKey: String?,
     foreground: Boolean,
     allowed: Boolean,
+): SeasonNotice =
+    seasonNotice(nowMs, lastSyncOkMs, notifiedKey, dismissedKey, foreground, allowed) { season ->
+        Scoring
+            .standings(timeline, season, nowMs, listOf(meId))
+            .rows
+            .firstOrNull { it.playerId == meId }
+            ?.let { SeasonResult(season, it.rank, it.shownTenths) }
+    }
+
+/** [seasonNotice] with my place in the season as [resultOf] knows it (null: I have none), for the phone. */
+fun seasonNotice(
+    nowMs: Long,
+    lastSyncOkMs: Long?,
+    notifiedKey: String?,
+    dismissedKey: String?,
+    foreground: Boolean,
+    allowed: Boolean,
+    resultOf: (Season) -> SeasonResult?,
 ): SeasonNotice {
     val season = wrapUpSeason(nowMs) ?: return SeasonNotice.Wait
     if (!isAfterSeen(season, notifiedKey) || !isAfterSeen(season, dismissedKey)) return SeasonNotice.Wait
     if (lastSyncOkMs == null || lastSyncOkMs < season.finalAtMs) return SeasonNotice.Wait
     if (nowMs > season.finalAtMs + SEASON_NOTIFY_WINDOW_MS) return SeasonNotice.MarkOnly(season)
-    val mine =
-        Scoring
-            .standings(timeline, season, nowMs, listOf(meId))
-            .rows
-            .firstOrNull { it.playerId == meId }
-            ?.takeIf { it.shownTenths > 0 } ?: return SeasonNotice.MarkOnly(season)
+    val mine = resultOf(season)?.takeIf { it.pointsTenths > 0 } ?: return SeasonNotice.MarkOnly(season)
     if (foreground || !allowed) return SeasonNotice.MarkOnly(season)
-    return SeasonNotice.Post(SeasonResult(season, mine.rank, mine.shownTenths))
+    return SeasonNotice.Post(mine)
 }
 
 /**

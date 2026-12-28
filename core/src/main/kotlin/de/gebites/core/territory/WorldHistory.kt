@@ -86,6 +86,15 @@ class WorldHistory internal constructor(
     /** The seq of the claim applied as number [index] (from 0). */
     fun seqAt(index: Int): Long = applied[index].seq
 
+    /** The claim applied as number [index], with its joint target, its group's root and the box of its land. */
+    internal fun claimOf(index: Int): ClaimDto = applied[index]
+
+    internal fun jointOf(index: Int): JointTarget? = jointTargets[applied[index].seq]
+
+    internal fun rootOf(index: Int): Long? = roots[applied[index].seq]
+
+    internal fun envelopeOf(index: Int): Envelope = envelopes[index]
+
     /** The number (from 0) the claim [seq] was applied as, so [territoryAt] it is the land just before it; -1 if not applied. */
     fun indexOf(seq: Long): Int = applied.binarySearch { it.seq.compareTo(seq) }.coerceAtLeast(-1)
 
@@ -234,24 +243,7 @@ class WorldHistory internal constructor(
                 .values
                 .toList()
         val lost = Geo.difference(Geo.unionAll(held), Geo.unionAll(mine + alsoMine))
-        val kept =
-            (0 until lost.numGeometries)
-                .map { lost.getGeometryN(it) as Polygon }
-                .filter { Areas.m2(it) >= minM2 && wideEnough(it, minHalfWidthM) }
-        return if (kept.size == lost.numGeometries) lost else Geo.FACTORY.createMultiPolygon(kept.toTypedArray())
-    }
-
-    /** Whether [p] keeps some area when shrunk by [halfWidthM] on every side (in a local metric frame). */
-    private fun wideEnough(
-        p: Polygon,
-        halfWidthM: Double,
-    ): Boolean {
-        if (halfWidthM <= 0) return true
-        val centre = p.envelopeInternal.centre()
-        // Degrees of longitude to the length of degrees of latitude, so the buffer is round on the ground
-        val scale = cos(Math.toRadians(centre.y))
-        val local = AffineTransformation.scaleInstance(scale, 1.0).transform(p)
-        return !local.buffer(-halfWidthM / M_PER_DEGREE_LAT).isEmpty
+        return withoutSlivers(lost, minM2, minHalfWidthM)
     }
 
     /** How many claims [territoryAt] ([index]) applies after its checkpoint. */
@@ -329,6 +321,16 @@ class TerritoryCursor internal constructor(
         return true
     }
 
+    /** Applies claim number [index] and returns the territory itself after it, for reading before the next move. */
+    internal fun applyNext(): Territory {
+        history.applyTo(territory, index)
+        index++
+        return territory
+    }
+
+    /** The land by owner set at [index]; for reading before the next [seek] or [step]. */
+    val byOwner: Map<OwnerSet, MultiPolygon> get() = territory.byOwner
+
     /** The territory at [index], a copy later steps do not change. */
     fun snapshot(): Territory = territory.snapshot()
 }
@@ -368,6 +370,18 @@ internal class CheckpointKeeper(
         count(cp, +1)
         val keep = minOf(KEEP_NEWEST_CHECKPOINTS, policy.maxCount)
         while (checkpoints.size > keep && (checkpoints.size > policy.maxCount || coords > policy.maxCoords)) thin(keep)
+    }
+
+    /** Takes over what [from] keeps; only for a keeper that is still empty. */
+    fun take(from: CheckpointKeeper) {
+        check(applied.isEmpty() && checkpoints.isEmpty()) { "only an empty keeper takes over" }
+        applied += from.applied
+        envelopes += from.envelopes
+        jointTargets += from.jointTargets
+        moved += from.moved
+        checkpoints += from.checkpoints
+        refs += from.refs
+        coords = from.coords
     }
 
     /**
@@ -486,4 +500,30 @@ internal class CheckpointKeeper(
             HashMap(moved),
         )
     }
+}
+
+/** The polygons of [land] that are no slivers: at least [minM2] and nowhere only narrower than twice [minHalfWidthM]. */
+fun withoutSlivers(
+    land: MultiPolygon,
+    minM2: Double = LOST_MIN_M2,
+    minHalfWidthM: Double = LOST_MIN_HALF_WIDTH_M,
+): MultiPolygon {
+    val kept =
+        (0 until land.numGeometries)
+            .map { land.getGeometryN(it) as Polygon }
+            .filter { Areas.m2(it) >= minM2 && wideEnough(it, minHalfWidthM) }
+    return if (kept.size == land.numGeometries) land else Geo.FACTORY.createMultiPolygon(kept.toTypedArray())
+}
+
+/** Whether [p] keeps some area when shrunk by [halfWidthM] on every side (in a local metric frame). */
+private fun wideEnough(
+    p: Polygon,
+    halfWidthM: Double,
+): Boolean {
+    if (halfWidthM <= 0) return true
+    val centre = p.envelopeInternal.centre()
+    // Degrees of longitude to the length of degrees of latitude, so the buffer is round on the ground
+    val scale = cos(Math.toRadians(centre.y))
+    val local = AffineTransformation.scaleInstance(scale, 1.0).transform(p)
+    return !local.buffer(-halfWidthM / M_PER_DEGREE_LAT).isEmpty
 }

@@ -2,17 +2,22 @@ package de.gebites.server
 
 import de.gebites.core.GebitesJson
 import de.gebites.core.TrackPoint
+import de.gebites.core.api.AskJoinDto
 import de.gebites.core.api.BadgeDto
+import de.gebites.core.api.ClaimFactsDto
 import de.gebites.core.api.ClosedByHandDto
 import de.gebites.core.api.GraphLineDto
 import de.gebites.core.api.HistoryDto
 import de.gebites.core.api.HistoryMarkDto
+import de.gebites.core.api.JoinRequestDto
+import de.gebites.core.api.JoinStatus
 import de.gebites.core.api.LandDto
 import de.gebites.core.api.LandStoryDto
 import de.gebites.core.api.LandmarkHolderDto
 import de.gebites.core.api.PlayerEntryDto
 import de.gebites.core.api.PlayerEntryKind
 import de.gebites.core.api.RecentRunDto
+import de.gebites.core.api.RunNewsDto
 import de.gebites.core.api.SeasonGraphDto
 import de.gebites.core.api.SeasonMarkDto
 import de.gebites.core.api.StandingDto
@@ -21,6 +26,9 @@ import de.gebites.core.geo.Areas
 import de.gebites.core.geo.Geo
 import de.gebites.core.loop.ClosingLine
 import de.gebites.core.loop.LoopClosing
+import de.gebites.core.notify.ImportNotices
+import de.gebites.core.notify.JoinNotices
+import de.gebites.core.notify.RunNews
 import de.gebites.core.pathLengthM
 import de.gebites.core.score.MS_PER_MINUTE
 import de.gebites.core.score.Season
@@ -31,8 +39,11 @@ import de.gebites.core.story.LandStory
 import de.gebites.core.story.PlayerEntry
 import de.gebites.core.story.PlayerLoss
 import de.gebites.core.story.PlayerRun
+import de.gebites.core.story.RunStory
 import de.gebites.core.story.historyMarksOf
 import de.gebites.core.story.recentRunsOf
+import de.gebites.core.story.runStoryOf
+import de.gebites.core.story.toDto
 import de.gebites.core.territory.Territory
 import de.gebites.core.territory.agingKeyOf
 import de.gebites.core.territory.mapLandsOf
@@ -291,3 +302,52 @@ internal fun frameJson(
     "{\"seq\":$seq,\"atMs\":$atMs,$landJson" +
         ",\"holders\":" + GebitesJson.encodeToString(holdersSerializer, holders) +
         ",\"standings\":" + GebitesJson.encodeToString(standingsSerializer, standings) + "}"
+
+/** What my claims changed ([ClaimFactsDto.news]) is worked out for this long after they were accepted. */
+internal const val NEWS_MS = 24 * 60 * 60_000L
+
+/** Land lost longer ago than this no longer shows as lost. */
+internal const val LOST_MS = 7 * 24 * 60 * 60_000L
+
+/** What every claim of [state] did: the part of the facts that every player gets the same. */
+internal fun claimFactsDto(state: ClaimState): ClaimFactsDto =
+    ClaimFactsDto(
+        claims = state.claims.map { it.copy(coordinates = emptyList(), retracted = !state.counts(it)) },
+        effects = state.effects.values.map { it.toDto() },
+        links = state.links,
+        groups = state.groups.filterValues { it.isNotEmpty() },
+        linkedAt = state.linkedAt,
+        rootSharedM2 = state.groupNumbers.rootSharedM2,
+        groupM2 = state.groupNumbers.groupM2,
+    )
+
+/** The rest of the facts of [state], those only [meId] gets, at [now] with their join [requests]. */
+internal fun personalFactsDto(
+    state: ClaimState,
+    requests: List<JoinRequestDto>,
+    meId: String,
+    now: Long,
+    askJoinOf: (RunStory, ClaimState, String, Long) -> AskJoinDto?,
+): ClaimFactsDto {
+    val mine = state.claims.filter { it.playerId == meId && state.counts(it) }
+    return ClaimFactsDto(
+        joinRequests = requests,
+        overlapsM2 =
+            requests
+                .filter { it.status == JoinStatus.OPEN }
+                .associate { it.id to JoinNotices.overlapM2(state, it) },
+        askJoin =
+            mine
+                .filter { !it.closing && Season.isOpenFor(it.acceptedAtMs, now) }
+                .mapNotNull { c ->
+                    runStoryOf(c.runId, state, meId, now) { it }?.let { askJoinOf(it, state, meId, now) }
+                }.filter { it.candidates.isNotEmpty() },
+        news =
+            mine
+                .filter { now - it.acceptedAtMs <= NEWS_MS }
+                .mapNotNull { c -> ImportNotices.news(state, c.seq, meId, now)?.let { c.seq to it.toDto() } }
+                .toMap(),
+    )
+}
+
+private fun RunNews.toDto() = RunNewsDto(rank, landmarkIds, taken?.playerId, taken?.m2 ?: 0.0)

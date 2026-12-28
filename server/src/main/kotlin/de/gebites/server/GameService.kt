@@ -11,6 +11,7 @@ import de.gebites.core.api.AgingStepDto
 import de.gebites.core.api.ApiLimits
 import de.gebites.core.api.AskJoinDto
 import de.gebites.core.api.AwardPlaceDto
+import de.gebites.core.api.BadgeDto
 import de.gebites.core.api.BreakdownDto
 import de.gebites.core.api.ClaimDto
 import de.gebites.core.api.ClaimedLandDto
@@ -46,6 +47,7 @@ import de.gebites.core.api.LandmarkProposal
 import de.gebites.core.api.LandmarkRefusals
 import de.gebites.core.api.LandmarkState
 import de.gebites.core.api.LinkEventDto
+import de.gebites.core.api.LostDto
 import de.gebites.core.api.MapViewDto
 import de.gebites.core.api.MonthStartDto
 import de.gebites.core.api.MyRunDto
@@ -63,13 +65,18 @@ import de.gebites.core.api.RegisterRequest
 import de.gebites.core.api.RegisterResponse
 import de.gebites.core.api.RunDetailDto
 import de.gebites.core.api.RunPlaybackDto
+import de.gebites.core.api.RunRefusals
 import de.gebites.core.api.RunTrackDto
 import de.gebites.core.api.RunUpload
+import de.gebites.core.api.ScoresDto
 import de.gebites.core.api.SeasonOpeningDto
 import de.gebites.core.api.StandingDto
 import de.gebites.core.api.StandingsDto
 import de.gebites.core.api.StandingsGraphDto
 import de.gebites.core.api.StoryTrackDto
+import de.gebites.core.api.SyncDto
+import de.gebites.core.api.SyncPartDto
+import de.gebites.core.api.SyncRequest
 import de.gebites.core.api.TakenDto
 import de.gebites.core.api.TakerDto
 import de.gebites.core.api.UploadResult
@@ -107,8 +114,10 @@ import de.gebites.core.score.MS_PER_MINUTE
 import de.gebites.core.score.Scoring
 import de.gebites.core.score.Season
 import de.gebites.core.score.Standing
+import de.gebites.core.score.Standings
 import de.gebites.core.score.StealBonus
 import de.gebites.core.score.seasonGraph
+import de.gebites.core.story.AGING_TOLD_MS
 import de.gebites.core.story.AgingStep
 import de.gebites.core.story.ClaimState
 import de.gebites.core.story.MonthStart
@@ -134,12 +143,15 @@ import de.gebites.core.story.runStoryOf
 import de.gebites.core.story.seasonRecap
 import de.gebites.core.story.takenLandOf
 import de.gebites.core.story.visitChange
+import de.gebites.core.sync.SyncParts
 import de.gebites.core.territory.AGED_BACK_MS
-import de.gebites.core.territory.CheckpointPolicy
 import de.gebites.core.territory.ClaimEffect
 import de.gebites.core.territory.LandmarkHolder
+import de.gebites.core.territory.LandmarkTrace
 import de.gebites.core.territory.MAX_STAMPS
 import de.gebites.core.territory.OwnerSet
+import de.gebites.core.territory.ReplayedLog
+import de.gebites.core.territory.Territory
 import de.gebites.core.territory.World
 import de.gebites.core.territory.agedLandOf
 import de.gebites.core.territory.agedSinceOf
@@ -150,13 +162,22 @@ import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.builtins.serializer
 import org.locationtech.jts.geom.Envelope
 import org.slf4j.LoggerFactory
+import java.io.File
+import java.io.FileOutputStream
 import java.io.IOException
 import java.net.InetAddress
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
+import java.nio.file.attribute.PosixFilePermissions
 import java.security.MessageDigest
 import java.security.SecureRandom
 import java.sql.SQLException
 import java.util.Base64
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
+import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.withLock
@@ -194,9 +215,6 @@ private val pointsSerializer = ListSerializer(TrackPoint.serializer())
 private val coordsSerializer =
     ListSerializer(ListSerializer(ListSerializer(ListSerializer(Double.serializer()))))
 
-/** Exit status when memory can no longer follow the database; systemd restarts the server, which replays. */
-const val EXIT_DIVERGED = 70
-
 /**
  * The truth of the shared world, in memory: players, the claim log, the link events and the [World] replayed from
  * them at start (and again after each link event). The database is written first, then memory. Every method holds one
@@ -205,36 +223,39 @@ const val EXIT_DIVERGED = 70
  * Joint runs: an upload's claim is matched under the lock against other players' claims of the last
  * [JointMatcher.CLAIM_WINDOW_MS] (see [findJoint]), so two partners uploading at once always see each other.
  *
- * When applying a claim fails after it was committed, memory and database would diverge: [onDiverged] is called
- * (in production it halts the process, so the restart replays the database; tests inject their own). A link event is
- * replayed before it is committed instead ([appendLink]), so one that cannot be applied is never stored.
+ * A claim, a link event and an approval are worked out before they are committed, on another world than the one in
+ * use, so what cannot be applied is never stored: memory and database stay the same, and a restart replays all of it.
  *
  * Closing a run by hand (rule 21, [closeRun]) adds a second claim to a run, marked [ClaimDto.closing]: [claimByRun]
  * holds the runs' own claims, [closeByRun] their closing claims.
  *
- * Landmarks: players propose them and vote on the proposals ([proposeLandmark], [voteLandmark]); an approval replays
- * the world with the approved landmarks before it is committed, as a link event does, since it changes the scores.
+ * Landmarks: players propose them and vote on the proposals ([proposeLandmark], [voteLandmark]); an approval
+ * changes the scores, but no land. Who held the landmark is worked out from the proposal on, away from the lock
+ * ([LandmarkTrace]), and [approve] puts it into the world (null: only a replay can).
  *
- * [replay] builds the world from claims, link events and approved landmarks ([World.replay]; tests inject failures).
+ * With a [snapshotFile] the world as it was some claims ago is kept there ([ReplayedLog.snapshot]), so a start only
+ * replays the claims since. It can go any time: without it, or when it is of another log, all of it is replayed.
+ *
+ * [replay] builds the world from claims, link events and approved landmarks, given the log replayed before them if any
+ * ([ReplayedLog.replayed], so a link event replays only from the claim it is about; tests inject failures).
  *
  * Devices (concept rules 22 to 25): every token is a device ([TokenRow]); a signed-in device makes a pairing code
  * ([createPairing]) another device joins with ([pair]), and any device signs any other of its player out
  * ([revokeDevice]).
  *
- * The web app does not replay the log: [mapView] and [myView] hand it the world worked out here, tagged with an ETag
+ * Neither the app nor the web app replays the log: [mapView] and [myView] hand it the world worked out here, tagged with an ETag
  * from [viewVersion] (bumped by every change those answers show), so an unchanged answer is not computed again. The
- * stories the phone tells from its replay ([landStoryView], [playerView], [runView], [historyView], [historyFrame],
- * [standingsGraph]) come from core's `story` package, over the log replayed once more with history ([storyState]):
- * outside the lock, when first asked after the log changed.
+ * stories ([landStoryView], [playerView], [runView], [historyView], [historyFrame], [standingsGraph]) come from core's
+ * `story` package, outside the lock, over a copy of the same world with its history ([storyState]).
  */
 class GameService(
     private val store: Store,
     private val inviteCode: String,
     private val clock: () -> Long = System::currentTimeMillis,
-    private val onDiverged: (Throwable) -> Unit = { Runtime.getRuntime().halt(EXIT_DIVERGED) },
-    private val replay: (List<ClaimDto>, List<LinkEventDto>, List<LandmarkPoint>) -> World = { c, l, m ->
-        World.replay(c, l, landmarks = m)
-    },
+    private val replay: (List<ClaimDto>, List<LinkEventDto>, List<LandmarkPoint>, ReplayedLog?) -> ReplayedLog =
+        { c, l, m, before -> before?.replayed(c, l, m) ?: ReplayedLog.of(c, l, m) },
+    private val approve: (ReplayedLog, LandmarkPoint, LandmarkTrace) -> ReplayedLog? = ReplayedLog::approved,
+    private val snapshotFile: File? = null,
 ) : AutoCloseable {
     private val lock = ReentrantLock()
     private val inviteLimits = InviteLimits(clock)
@@ -276,7 +297,26 @@ class GameService(
 
     /** New landmark pictures each player is sending now (being decoded), by player id; under [lock]. */
     private val uploadsInFlight = HashMap<String, Int>()
-    private var world: World
+    private var replayed: ReplayedLog
+
+    /** Who held the pending landmarks ([LandmarkTrace]), by id; what is missing or old is made up for on approval. */
+    private val traces = ConcurrentHashMap<String, LandmarkTrace>()
+
+    /** One [trace] at a time, so a vote waits for the one under way instead of doing it again. Never under [lock]. */
+    private val tracing = Any()
+    private val tracer = background("landmarks")
+
+    /** Writes [snapshotFile]. */
+    private val saver = background("snapshot")
+
+    /** The world last written to [snapshotFile], or read from it; only on [saver] once the server started. */
+    private var saved: World? = null
+
+    /** The world as it is now; under [lock]. */
+    private val world: World get() = replayed.world
+
+    /** How many claims the last replay applied (at the start, or for a link event or an approval), for tests. */
+    internal val claimsReplayed: Int get() = lock.withLock { replayed.appliedClaims }
 
     /** Bumped by every change the web app's views show ([mapView], [myView]); part of their ETags. */
     private var viewVersion = 0L
@@ -317,27 +357,17 @@ class GameService(
         }
 
     /**
-     * Serializes making the stories' state ([storyState]), so a changed log is replayed with history once; guards
-     * [story], [storyWorld], [storyReplays], [frames] and [frameChars]. Never taken under [lock] (the other way round
-     * is fine).
+     * Serializes making the stories' state ([storyState]); guards [story], [frames] and [frameChars]. Never taken
+     * under [lock] (the other way round is fine).
      */
     private val storyLock = Any()
 
     /** What [runLengths] worked out, by final season; guards itself, never taken under [lock]. */
     private val lengthsBySeason = HashMap<Season, List<RunLength>>()
 
-    /** The log replayed with history for the stories ([storyState]), by the key of the log it was replayed from. */
+    /** The world as the stories read it ([storyState]), by the key of the log it is of. */
+    @Volatile
     private var story: Pair<String, ClaimState>? = null
-
-    /**
-     * The world [story] was replayed into, with what it was replayed from, so claims added after it are applied to it
-     * instead of replaying the whole log again ([storyState]).
-     */
-    private var storyWorld: StoryWorld? = null
-
-    /** How many times [storyState] replayed the whole log, for tests. */
-    internal var storyReplays = 0
-        private set
 
     /** The land of history frames as JSON ([frameLand]) by claim count, of [story]: the [FRAME_CACHE] used last. */
     private val frames = LinkedHashMap<Int, String>(FRAME_CACHE, 0.75f, true)
@@ -352,9 +382,9 @@ class GameService(
         }
 
     /**
-     * The loops of runs' playback ([playbackLandsOf]), by run id, the log's newest claim and the seqs of the run's
+     * The loops of runs' playback ([playbackLandsOf]), by run id, the log's newest claim and link event and the seqs of the run's
      * counted claims (a run's track never changes; a closing by hand, a claim that stops counting or any new claim
-     * changes the key; a full story replay empties it), the [PLAYBACK_CACHE] used last.
+     * changes the key; a link event or an approval empties it), the [PLAYBACK_CACHE] used last.
      */
     private val playbackLands =
         object : LinkedHashMap<String, List<PlaybackLand>>(PLAYBACK_CACHE, 0.75f, true) {
@@ -381,19 +411,165 @@ class GameService(
         links += store.loadLinkEvents()
         store.loadJoinRequests().forEach { requests[it.id] = it }
         store.loadLandmarks().forEach { landmarks[it.id] = it }
-        world =
-            try {
-                replay(claims, links, scored())
+        replayed =
+            restored() ?: try {
+                replay(claims, links, scored(), null)
             } catch (e: RuntimeException) {
                 throw UnreadableDataException(replayFailure(e), e)
             }
+        saveSoon()
+        landmarks.keys.forEach(::traceSoon)
         log.info(
-            "Replayed {} claims and {} link events of {} players in {} ms",
+            "Replayed {} of {} claims and {} link events of {} players in {} ms",
+            replayed.appliedClaims,
             claims.size,
             links.size,
             players.size,
             (System.nanoTime() - started) / 1_000_000,
         )
+    }
+
+    /** The log from [snapshotFile] and the claims since; null when there is none or it is of another log. */
+    private fun restored(): ReplayedLog? {
+        val file = snapshotFile?.takeIf { it.isFile } ?: return null
+        return try {
+            ReplayedLog
+                .restored(file.readBytes(), claims, links, scored()) { log.info("{} is not used: {}", file.name, it) }
+                ?.also {
+                    // Still the oldest copy, or the claims since were enough to need another one written
+                    if (it.copySizes.first() == claims.size - it.appliedClaims) saved = it.oldest
+                }
+        } catch (e: IOException) {
+            log.warn("{} cannot be read; replaying all claims", file, e)
+            null
+        } catch (e: RuntimeException) {
+            // The replay from the start says which claim it is
+            log.warn("The claims after {} cannot be applied; replaying all of them", file.name, e)
+            null
+        }
+    }
+
+    /** Writes [snapshotFile] in the background when another world is the one to keep. After every change of the log. */
+    private fun saveSoon() {
+        if (snapshotFile != null) inBackground(saver) { save(snapshotFile) }
+    }
+
+    private fun save(file: File) {
+        val (oldest, encode) =
+            lock.withLock {
+                val oldest = replayed.oldest ?: return
+                if (oldest === saved) return
+                oldest to (replayed.snapshot(links, scored()) ?: return)
+            }
+        val started = System.nanoTime()
+        val bytes = encode()
+        // Whole or not at all, and like the database for the server's user only
+        val next = File(file.path + ".new")
+        try {
+            next.delete()
+            val free = file.absoluteFile.parentFile.usableSpace
+            if (free < 2L * bytes.size) throw IOException("Only ${free / 1024} KB free for ${bytes.size / 1024} KB")
+            Files.createFile(next.toPath(), PosixFilePermissions.asFileAttribute(OWNER_ONLY))
+            FileOutputStream(next).use {
+                it.write(bytes)
+                it.fd.sync()
+            }
+            Files.move(
+                next.toPath(),
+                file.toPath(),
+                StandardCopyOption.ATOMIC_MOVE,
+                StandardCopyOption.REPLACE_EXISTING,
+            )
+            saved = oldest
+            log.info(
+                "Wrote {}: {} KB in {} ms",
+                file.name,
+                bytes.size / 1024,
+                (System.nanoTime() - started) / 1_000_000,
+            )
+        } catch (e: IOException) {
+            log.warn("{} cannot be written; the next start replays more", file, e)
+        } finally {
+            // On a full disk the part written would take the room the database needs
+            next.delete()
+        }
+    }
+
+    /** Works out in the background who held landmark [id], if it is pending: the approval then takes no time. */
+    private fun traceSoon(id: String) {
+        if (landmarks[id]?.let { it.stateAt(clock()).state == LandmarkState.PENDING } == true) {
+            inBackground(tracer) { trace(id) }
+        }
+    }
+
+    /** Brings the trace of landmark [id] up to the log as it is now. Not under [lock]. */
+    private fun trace(id: String) {
+        synchronized(tracing) {
+            val (l, history) =
+                lock.withLock {
+                    val now = clock()
+                    traces.keys.removeIf { landmarks[it]?.stateAt(now)?.state != LandmarkState.PENDING }
+                    val l = landmarks[id] ?: return
+                    if (l.stateAt(now).state != LandmarkState.PENDING) return
+                    l to world.history()
+                }
+            traces[id] = LandmarkTrace.of(history, l.lon, l.lat, traces[id])
+        }
+    }
+
+    private fun background(name: String): ExecutorService =
+        Executors.newSingleThreadExecutor { Thread(it, name).apply { isDaemon = true } }
+
+    /** Runs [work] on [executor]; a failure is logged, as nothing waits for it. Ignored once closed. */
+    private fun inBackground(
+        executor: ExecutorService,
+        work: () -> Unit,
+    ) {
+        try {
+            executor.execute {
+                try {
+                    work()
+                } catch (e: RuntimeException) {
+                    log.warn("Background work failed", e)
+                }
+            }
+        } catch (_: RejectedExecutionException) {
+            // Closing
+        }
+    }
+
+    /**
+     * Stores a claim with [insert], which returns its seq (null: the run claims nothing), and applies it as [claim]
+     * makes it of the seq: both or neither. A claim that cannot be worked out is answered 503 `claim_failed`: nothing is
+     * wrong with the run, only with its land beside the land there is now, so the phone keeps it and sends it again
+     * later (waiting longer each time). Call under the lock; the caller adds the claim to [claims].
+     */
+    private fun <T : Long?> claiming(
+        insert: () -> T,
+        claim: (Long) -> ClaimDto,
+    ): Triple<T, ClaimDto?, ClaimEffect?> {
+        val (seq, dto, next) =
+            store.transaction {
+                val seq = insert()
+                val dto = seq?.let(claim)
+                val next =
+                    try {
+                        dto?.let(replayed::with)
+                    } catch (e: RuntimeException) {
+                        log.error("The claim of run {} cannot be applied; not stored", dto?.runId, e)
+                        throw ApiException(
+                            503,
+                            RunRefusals.CLAIM_FAILED,
+                            "The land of this run cannot be worked out now",
+                        )
+                    }
+                Triple(seq, dto, next)
+            }
+        if (dto == null || next == null) return Triple(seq, null, null)
+        replayed = next.first
+        claims += dto
+        saveSoon()
+        return Triple(seq, dto, checkNotNull(next.second) { "new claim $seq is retracted" })
     }
 
     /**
@@ -408,7 +584,7 @@ class GameService(
             val mid = (lo + hi) ushr 1
             val fails =
                 try {
-                    replay(claims.subList(0, mid), links, scored())
+                    replay(claims.subList(0, mid), links, scored(), null)
                     false
                 } catch (_: RuntimeException) {
                     true
@@ -831,36 +1007,26 @@ class GameService(
                     source,
                 )
             val claimInsert = coords?.let { ClaimInsert(now, encode(it), joint?.root, joint?.kind) }
-            val seq = store.insertRun(run, claimInsert)
+            val (seq, dto, effect) =
+                claiming({ store.insertRun(run, claimInsert) }) {
+                    ClaimDto(
+                        it,
+                        player.id,
+                        req.id,
+                        now,
+                        checkNotNull(coords),
+                        joint?.root,
+                        joint?.kind,
+                        runEndedAtMs = req.endedAtMs,
+                    )
+                }
             bumpView()
             if (seq != null) tracks[req.id] = track
             val result =
-                if (seq == null || coords == null) {
+                if (dto == null || effect == null) {
                     UploadResult(req.id, loopCount, acceptedAtMs = now)
                 } else {
-                    val dto =
-                        ClaimDto(
-                            seq,
-                            player.id,
-                            req.id,
-                            now,
-                            coords,
-                            joint?.root,
-                            joint?.kind,
-                            runEndedAtMs = req.endedAtMs,
-                        )
-                    val effect =
-                        try {
-                            (world.apply(dto) ?: error("new claim $seq is retracted")).also {
-                                claims += dto
-                                claimByRun[dto.runId] = dto
-                            }
-                        } catch (t: Throwable) {
-                            // Committed but not in memory: only a restart (replay) brings the two together again
-                            log.error("Claim {} is stored but could not be applied; stopping", seq, t)
-                            onDiverged(t)
-                            throw t
-                        }
+                    claimByRun[dto.runId] = dto
                     result(req.id, loopCount, dto, effect)
                 }
             log.info(
@@ -877,37 +1043,12 @@ class GameService(
         }
     }
 
-    /** Claims with a seq above [after], oldest first, at most [limit] (clamped to 1..[ApiLimits.CLAIMS_PAGE]). */
-    fun claimsAfter(
-        after: Long,
-        limit: Int = ApiLimits.CLAIMS_PAGE,
-    ): List<ClaimDto> =
+    /** Claim [seq] with its land, for the outline of a run; 404 `no_claim` when there is none or its run was deleted. */
+    fun claim(seq: Long): ClaimDto =
         lock.withLock {
-            val n = limit.coerceIn(1, ApiLimits.CLAIMS_PAGE)
-            // Insertion point of the first seq above [after]
-            var lo = 0
-            var hi = claims.size
-            while (lo < hi) {
-                val mid = (lo + hi) ushr 1
-                if (claims[mid].seq <= after) lo = mid + 1 else hi = mid
-            }
-            claims.subList(lo, minOf(claims.size, lo + n)).toList()
-        }
-
-    /** Link events with a seq above [after], oldest first, at most [limit] (clamped to 1..[ApiLimits.LINKS_PAGE]). */
-    fun linksAfter(
-        after: Long,
-        limit: Int = ApiLimits.LINKS_PAGE,
-    ): List<LinkEventDto> =
-        lock.withLock {
-            val n = limit.coerceIn(1, ApiLimits.LINKS_PAGE)
-            var lo = 0
-            var hi = links.size
-            while (lo < hi) {
-                val mid = (lo + hi) ushr 1
-                if (links[mid].seq <= after) lo = mid + 1 else hi = mid
-            }
-            links.subList(lo, minOf(links.size, lo + n)).toList()
+            val i = claims.binarySearchBy(seq) { it.seq }
+            claims.getOrNull(i)?.takeIf { !it.retracted && !world.isRetracted(seq) }
+                ?: throw ApiException(404, "no_claim", "No such claim")
         }
 
     /**
@@ -1072,19 +1213,13 @@ class GameService(
             checkCloseWindow(ref)
             val geometry = checkNotNull(coords) { "run $runId lost its closing claim" }
             val now = clock()
-            val seq = store.insertClosingClaim(runId, player.id, now, encode(geometry))
-            val dto = ClaimDto(seq, player.id, runId, now, geometry, closing = true, runEndedAtMs = run.endedAtMs)
-            try {
-                checkNotNull(world.apply(dto)) { "new closing claim $seq is retracted" }
-                claims += dto
-                closeByRun[runId] = dto
-                bumpView()
-            } catch (t: Throwable) {
-                // Committed but not in memory: only a restart (replay) brings the two together again
-                log.error("Closing claim {} is stored but could not be applied; stopping", seq, t)
-                onDiverged(t)
-                throw t
-            }
+            val (seq, dto) =
+                claiming({ store.insertClosingClaim(runId, player.id, now, encode(geometry)) }) {
+                    ClaimDto(it, player.id, runId, now, geometry, closing = true, runEndedAtMs = run.endedAtMs)
+                }
+            checkNotNull(dto)
+            closeByRun[runId] = dto
+            bumpView()
             val result = closeResult(dto, closing)
             log.info(
                 "{} closed run {} by hand: seq {}, line {} m, {} m²",
@@ -1173,7 +1308,8 @@ class GameService(
 
     /**
      * Appends link events: [write] stores them (with whatever belongs to them) and returns them in seq order, in one
-     * transaction, and before the commit the world is replayed from [nextClaims] and the links with the new events.
+     * transaction, and before the commit the world is replayed from [nextClaims] and the links with the new events (from
+     * the first claim they change).
      * Events the replay refuses are rolled back and the call fails (500), so the database never holds an event that a
      * restart would only refuse again. Memory (links and world) is swapped after the commit; the caller swaps its own
      * state (claims, requests) after this returns. Call under the lock.
@@ -1182,12 +1318,14 @@ class GameService(
         nextClaims: List<ClaimDto> = claims,
         write: () -> List<LinkEventDto>,
     ): List<LinkEventDto> {
+        // Out of date in a moment: a replay from the start needs its memory
+        story = null
         val (events, next) =
             store.transaction {
                 val events = write()
                 val next =
                     try {
-                        replay(nextClaims, links + events, scored())
+                        replay(nextClaims, links + events, scored(), replayed)
                     } catch (e: RuntimeException) {
                         log.error(
                             "Link events {} ({}) cannot be applied; not stored",
@@ -1200,7 +1338,10 @@ class GameService(
                 events to next
             }
         links += events
-        world = next
+        replayed = next
+        saveSoon()
+        log.info("Replayed {} of {} claims for link events", next.appliedClaims, claims.size)
+        forgetPlaybacks()
         bumpView()
         return events
     }
@@ -1328,12 +1469,19 @@ class GameService(
         return row
     }
 
-    /** Marks open requests older than [JoinCandidates.WINDOW_MS] as expired. Call under the lock. */
+    /**
+     * Marks open requests older than [JoinCandidates.WINDOW_MS] as expired. Never fails, as reads call it too: one that
+     * cannot be stored (a full disk) is expired all the same, and again at the next start. Call under the lock.
+     */
     private fun expireRequests(now: Long) {
         for (row in requests.values.toList()) {
             if (row.status == JoinStatus.OPEN && now - row.createdAtMs >= JoinCandidates.WINDOW_MS) {
-                store.setJoinRequestStatus(row.id, JoinStatus.EXPIRED, now)
                 requests[row.id] = row.copy(status = JoinStatus.EXPIRED, decidedAtMs = now)
+                try {
+                    store.setJoinRequestStatus(row.id, JoinStatus.EXPIRED, now)
+                } catch (e: SQLException) {
+                    log.warn("Join request {} cannot be stored as expired", row.id, e)
+                }
             }
         }
     }
@@ -1391,6 +1539,7 @@ class GameService(
             store.insertLandmark(row)
             landmarks[row.id] = row
             bumpView()
+            traceSoon(row.id)
             log.info("{} proposed landmark {} ({})", player.name, row.id, row.icon)
             row.stateAt(now)
         }
@@ -1399,8 +1548,7 @@ class GameService(
     /**
      * [player] votes [yes] or no on the pending landmark [id], replacing an earlier vote of theirs. The vote that makes
      * [Landmarks.YES_VOTES] yes votes approves it as of now (or of the last claim, should the clock have stepped back
-     * before it): the world is replayed with it before the commit, so an
-     * approval that cannot be replayed is not stored. The vote that makes [Landmarks.NO_VOTES] no votes rejects it as
+     * before it): it is put into the world before the commit, so an approval that cannot be is not stored. The vote that makes [Landmarks.NO_VOTES] no votes rejects it as
      * of now; the scores stay as they are. Votes are taken one at a time, so of two that race the later finds the
      * proposal decided: 404 `no_landmark`, 403 `own_proposal`, 409 `not_pending` (approved, expired or rejected).
      */
@@ -1408,8 +1556,10 @@ class GameService(
         player: PlayerRow,
         id: String,
         yes: Boolean,
-    ): LandmarkDto =
-        lock.withLock {
+    ): LandmarkDto {
+        // What the approval needs, before the lock: at once when it was worked out since the proposal
+        if (yes && lock.withLock { decides(player, id) }) trace(id)
+        return lock.withLock {
             val now = clock()
             val l = landmarks[id] ?: throw ApiException(404, LandmarkRefusals.NO_LANDMARK, "No such landmark")
             when (Landmarks.voteRefusal(l, player.id, now)) {
@@ -1431,23 +1581,42 @@ class GameService(
                 store.putLandmarkVote(id, vote, null, next.rejectedAtMs)
                 if (next.rejectedAtMs != null) log.info("Landmark {} rejected by {}'s vote", id, player.name)
             } else {
-                val approved = Landmarks.scored(landmarks.values.map { if (it.id == id) next else it })
-                world =
+                val point = LandmarkPoint(id, next.lon, next.lat, approveAt)
+                // Only the claims since the trace above, mostly none
+                val trace = LandmarkTrace.of(world.history(), point.lon, point.lat, traces.remove(id))
+                replayed =
                     store.transaction {
                         store.putLandmarkVote(id, vote, next.approvedAtMs)
                         try {
-                            replay(claims, links, approved)
+                            approve(replayed, point, trace) ?: run {
+                                // As in [appendLinks]
+                                story = null
+                                replay(claims, links, scored() + point, replayed)
+                            }
                         } catch (e: RuntimeException) {
                             log.error("Landmark {} cannot be approved; not stored", id, e)
                             throw e
                         }
                     }
+                forgetPlaybacks()
                 log.info("Landmark {} approved by {}'s vote", id, player.name)
             }
             landmarks[id] = next
+            if (next.approvedAtMs != null) saveSoon()
             bumpView()
             next.stateAt(now)
         }
+    }
+
+    /** Whether a yes of [player] approves landmark [id] now. Call under the lock. */
+    private fun decides(
+        player: PlayerRow,
+        id: String,
+    ): Boolean {
+        val now = clock()
+        val l = landmarks[id]?.takeIf { Landmarks.voteRefusal(it, player.id, now) == null } ?: return false
+        return Landmarks.withVote(l, player.id, true, now).approvedAtMs != null
+    }
 
     /**
      * [player] changes the photo of their holding of landmark [id] (rules 38 to 41): a new picture ([req] `jpeg`,
@@ -1645,48 +1814,50 @@ class GameService(
     }
 
     /** The standings of [season] (default: the current one), every player included. */
-    fun standings(season: Season? = null): StandingsDto =
-        lock.withLock {
-            val now = clock()
-            val s = Scoring.standings(world.timeline, season ?: Season.of(now), now, players.keys)
-            StandingsDto(
-                s.season.key,
-                s.final,
-                s.rows.map { row -> standingDto(row, players[row.playerId]) },
-                ended = s.ended,
-            )
-        }
+    fun standings(season: Season? = null): StandingsDto = lock.withLock { standingsAt(season, clock()) }
+
+    /** Call under the lock. */
+    private fun standingsAt(
+        season: Season?,
+        now: Long,
+    ): StandingsDto {
+        val s = Scoring.standings(world.timeline, season ?: Season.of(now), now, players.keys)
+        return StandingsDto(
+            s.season.key,
+            s.final,
+            s.rows.map { row -> standingDto(row, players[row.playerId]) },
+            ended = s.ended,
+        )
+    }
 
     /**
      * `GET /view/map` for [player]: the world as a phone draws it after a sync, with the players, the landmarks as
      * [landmarks] answers them for [player], and [player]'s own runs as simplified lines. Returns the answer's ETag
      * and the answer, or null instead of it when the tag is one of [known] (the request's `If-None-Match`): then
-     * nothing is computed. Tracks not simplified yet are read under the lock and simplified outside it.
+     * nothing is computed. The land is made outside
+     * the lock, and tracks not simplified yet are read under it and simplified outside it.
      */
     fun mapView(
         player: PlayerRow,
         known: Set<String> = emptySet(),
     ): Pair<String, MapViewDto?> {
+        val territory: Territory
         val (tag, view, missing) =
             lock.withLock {
                 val marks = landmarks(player.id)
                 val now = clock()
                 // Landmark states change with the clock (a proposal expires) without any call, and so does land's age
-                val tag = viewTag("map", player, marks.hashCode() * 31 + agingOf(world.territory, now))
+                val tag =
+                    viewTag(
+                        "map",
+                        player,
+                        marks.hashCode() * 31 + agingOf(world.territory, now),
+                    )
                 if (tag in known) return tag to null
                 val runIds = store.liveRunInfosOf(player.id).map { it.id }
                 val cached = runIds.associateWith { trackLinesByRun[it] }
-                val view =
-                    MapViewDto(
-                        lastSeq = claims.lastOrNull()?.seq ?: 0,
-                        atMs = now,
-                        lands = landsOf(world, now),
-                        badges = badgesOf(world),
-                        holders = holdersOf(world, landmarks),
-                        players = players(),
-                        landmarks = marks,
-                        tracks = emptyMap(),
-                    )
+                val view = mapWithoutLand(marks, now)
+                territory = world.territory.snapshot()
                 val missing = cached.filterValues { it == null }.keys.mapNotNull { store.findRun(it) }
                 Triple(tag, view to cached, missing)
             }
@@ -1698,7 +1869,8 @@ class GameService(
         if (simplified.isNotEmpty()) lock.withLock { trackLinesByRun.putAll(simplified) }
         val (dto, cached) = view
         val tracks = cached.mapValues { (id, lines) -> lines ?: simplified[id].orEmpty() }
-        return tag to dto.copy(tracks = tracks)
+        return tag to
+            dto.copy(tracks = tracks, lands = landsOf(territory, dto.atMs), badges = badgesOf(territory))
     }
 
     /**
@@ -2030,10 +2202,11 @@ class GameService(
         val state = storyState()
         val counted = countedClaimsOf(runId, state)
         // The loops depend on the run's track, its claims (a closing by hand adds one) and the land joint claims moved
-        // beside it (rule 33), which a later claim can change: the log's newest claim is part of the key, and a full
-        // replay (a link event) empties the cache
+        // beside it (rule 33), which a later claim can change: the log's newest claim is part of the key, and a link
+        // event empties the cache
         val newest = state.claims.lastOrNull()?.seq ?: 0
-        val key = "$runId:$newest:" + counted.joinToString(",") { "${it.seq}${if (it.closing) "c" else ""}" }
+        val event = state.links.lastOrNull()?.seq ?: 0
+        val key = "$runId:$newest:$event:" + counted.joinToString(",") { "${it.seq}${if (it.closing) "c" else ""}" }
         val cached = synchronized(playbackLands) { playbackLands[key] }
         val points = if (cached == null) GebitesJson.decodeFromString(pointsSerializer, run.trackJson) else null
         if (counted.isEmpty()) throw ApiException(404, "no_run", "No such run")
@@ -2132,18 +2305,19 @@ class GameService(
      * `GET /view/history/at` for [player]: the world right after claim [seq] (0: before the first; 404 `no_claim` when
      * the history does not have it), with the landmarks approved by [atMs] (default: the minute that claim shows from)
      * and their holders then, and the standings at [atMs]. As JSON ([frameJson]): the land of a frame is kept as text
-     * in a small cache ([frameLand]).
+     * in a small cache ([frameLand]); without it ([withLand] false) for who has it already and only moves the time.
      */
     fun historyFrame(
         player: PlayerRow,
         seq: Long,
         atMs: Long? = null,
         known: Set<String> = emptySet(),
+        withLand: Boolean = true,
     ): TaggedView<String> {
         var photos: Map<String, List<LandmarkPhotoDto>> = emptyMap()
         val (tag, approved, rows) =
             lock.withLock {
-                val tag = viewTag("history-at:$seq:${atMs ?: ""}", player, 0)
+                val tag = viewTag("history-at:$seq:${atMs ?: ""}:$withLand", player, 0)
                 if (tag in known) return TaggedView.notModified(tag)
                 val approved =
                     landmarks.values
@@ -2179,7 +2353,8 @@ class GameService(
         val byId = rows.associateBy { it.id }
         val standings =
             historyStandings(state.timeline, at, player.id, byId.keys).map { s -> standingDto(s, byId[s.playerId]) }
-        return TaggedView(tag, frameJson(seq, at, frameLand(state, index), holders, standings))
+        val land = if (withLand) frameLand(state, index) else frameLandJson(Territory.ofLands(emptyList()), 0)
+        return TaggedView(tag, frameJson(seq, at, land, holders, standings))
     }
 
     /** The number of claims the history of [state] shows right after claim [seq]; 404 `no_claim` when it lacks it. */
@@ -2510,6 +2685,162 @@ class GameService(
         return TaggedView(tag, view)
     }
 
+    /** The map with the landmarks [marks], but no land, badges and tracks. Call under the lock. */
+    private fun mapWithoutLand(
+        marks: List<LandmarkDto>,
+        now: Long,
+    ) = MapViewDto(
+        lastSeq = claims.lastOrNull()?.seq ?: 0,
+        atMs = now,
+        lands = emptyList(),
+        badges = emptyList(),
+        holders = holdersOf(world, landmarks),
+        players = players(),
+        landmarks = marks,
+        tracks = emptyMap(),
+    )
+
+    /** What every player gets the same of a sync, for the log and the aging of [key]; the land as of [atMs]. */
+    private class SharedParts(
+        val key: String,
+        val atMs: Long,
+        val badges: List<BadgeDto>,
+        val parts: Map<String, SyncPartDto>,
+    )
+
+    /** The last [SharedParts]; under [partsLock], as [ownParts] (each with its key, by part and player). */
+    private var sharedParts: SharedParts? = null
+    private val ownParts =
+        object : LinkedHashMap<String, Pair<String, SyncPartDto>>(OWN_PARTS_CACHE, 0.75f, true) {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Pair<String, SyncPartDto>>) =
+                size > OWN_PARTS_CACHE
+        }
+
+    /** Never taken under [lock], which is not taken under it either. */
+    private val partsLock = Any()
+
+    /**
+     * `POST /sync` for [player]: the map without tracks, what every claim did, the standings and, when asked for, their
+     * land lost in the last [LOST_MS], as of one moment; only the parts [request] does not have yet ([SyncParts]).
+     * What takes work is kept as long as the log and the clock leave it the same.
+     */
+    fun sync(
+        player: PlayerRow,
+        request: SyncRequest,
+    ): SyncDto {
+        val now: Long
+        lateinit var state: ClaimState
+        lateinit var log: String
+        lateinit var mineKey: String
+        lateinit var requests: List<JoinRequestDto>
+        lateinit var map: MapViewDto
+        lateinit var scores: ScoresDto
+        synchronized(storyLock) {
+            lock.withLock {
+                // Not before: every claim there is was accepted by then
+                now = clock()
+                state = storyState()
+                log = storyKey()
+                requests = joinRequests(player)
+                // What is still open or new changes with the clock: the news of a day, a season that becomes final
+                val today = claims.count { it.playerId == player.id && now - it.acceptedAtMs <= NEWS_MS }
+                val open = claims.count { it.playerId == player.id && Season.isOpenFor(it.acceptedAtMs, now) }
+                // "Ran with someone?" is over a day after the later of the two claims, which can be the other player's
+                val joinable = claims.count { now - it.acceptedAtMs <= JoinCandidates.WINDOW_MS }
+                map = mapWithoutLand(landmarks(player.id), now)
+                scores = scoresOf(player, now)
+                // The news tell the rank, which points growing with time change too
+                val rank =
+                    scores.current.rows
+                        .firstOrNull { it.playerId == player.id }
+                        ?.rank
+                mineKey = "$log:$today:$open:$joinable:$rank:${Season.of(now).key}:${requests.hashCode()}"
+            }
+        }
+        val parts = LinkedHashMap<String, SyncPartDto>()
+        synchronized(partsLock) {
+            val shared = sharedPartsOf(state, "$log:${agingOf(state.territory, now)}", now)
+            parts += SyncParts.ofMap(map.copy(badges = shared.badges, atMs = shared.atMs))
+            parts += shared.parts
+            parts[SyncParts.MINE] =
+                ownPart(SyncParts.MINE, player, mineKey) {
+                    SyncParts.ofMine(personalFactsDto(state, requests, player.id, now, ::askJoinOf))
+                }
+            if (request.lost) {
+                val since = now - LOST_MS
+                // Without a call it changes only when a claim gets older than that
+                val before = state.claims.count { minuteOf(it.acceptedAtMs) <= minuteOf(since) }
+                parts[SyncParts.LOST] =
+                    ownPart(SyncParts.LOST, player, "$log:$before") {
+                        val land = state.history.lostLand(player.id, since, state.territory)
+                        SyncParts.tagged(SyncPartDto(lost = LostDto(polygonsOf(land))))
+                    }
+            }
+        }
+        parts += SyncParts.ofScores(scores)
+        return SyncParts.answer(parts, request)
+    }
+
+    /** Call under [partsLock]. */
+    private fun sharedPartsOf(
+        state: ClaimState,
+        key: String,
+        now: Long,
+    ): SharedParts {
+        sharedParts?.takeIf { it.key == key }?.let { return it }
+        val lands = SyncParts.ofLands(landsOf(state.territory, now))
+        val claims = SyncParts.ofClaims(claimFactsDto(state))
+        return SharedParts(key, now, badgesOf(state.territory), claims + lands).also { sharedParts = it }
+    }
+
+    /** Part [name] of [player] as worked out for [key], or by [make]. Call under [partsLock]. */
+    private fun ownPart(
+        name: String,
+        player: PlayerRow,
+        key: String,
+        make: () -> SyncPartDto,
+    ): SyncPartDto {
+        val slot = "$name:${player.id}"
+        ownParts[slot]?.takeIf { it.first == key }?.let { return it.second }
+        return make().also { ownParts[slot] = key to it }
+    }
+
+    /** The standings now and those of every past season, and the next aging steps of [player]'s land. Under the lock. */
+    private fun scoresOf(
+        player: PlayerRow,
+        now: Long,
+    ): ScoresDto {
+        val past =
+            pastStandings(now).map { s ->
+                StandingsDto(
+                    s.season.key,
+                    s.final,
+                    s.rows.filter { it.shownTenths > 0 }.map { standingDto(it, players[it.playerId]) },
+                    ended = s.ended,
+                )
+            }
+        val step = nextAgingStep(world.timeline, player.id, now)
+        val aging = step?.let { agingStepDto(it, player.id) }
+        val soon =
+            agingStepsSoon(world.timeline, player.id, now, AGING_TOLD_MS).map {
+                if (it == step && aging != null) aging else agingStepDto(it, player.id)
+            }
+        return ScoresDto(now, standingsAt(null, now), past, aging, soon)
+    }
+
+    /**
+     * The standings of the seasons over at [now], newest first. A season's points stop growing at its end, so they are
+     * worked out again only when the log, the season or whether it is final changed. Call under the lock.
+     */
+    private fun pastStandings(now: Long): List<Standings> {
+        val last = Season.of(now).previous()
+        val key = "$viewVersion:${last.key}:${last.isFinal(now)}"
+        past?.takeIf { it.first == key }?.let { return it.second }
+        return Scoring.history(world.timeline, now).also { past = key to it }
+    }
+
+    private var past: Pair<String, List<Standings>>? = null
+
     /** [step] of [playerId]'s land with that land as it is now, so the web app can show it. Under the lock. */
     private fun agingStepDto(
         step: AgingStep,
@@ -2534,100 +2865,36 @@ class GameService(
     )
 
     /**
-     * The log replayed with history ([STORY_CHECKPOINTS]) for the stories, made when first needed after the log
-     * changed: the claims, link events and approved landmarks are copied under the lock and replayed outside it, one
-     * caller at a time (the others wait for that replay). When only claims were added since the last state (a run
-     * synced, a loop closed by hand), they are applied to the world that state came from ([storyWorld]), as the live
-     * world takes them, so a new claim costs its own replay and not the log's ([World] gives the same at once or claim
-     * by claim). Anything else (a link event, so a dispute, join or deletion, or an approval) replays the whole log;
-     * the state before is then dropped first, with its frames, so two such replays never take memory at once.
+     * The world with its history as the stories read it: a copy made under the lock when first needed after the log
+     * changed (cheap: the geometries are shared), then read outside it.
      */
-    private fun storyState(): ClaimState {
+    private fun storyState(): ClaimState =
         synchronized(storyLock) {
-            // The log is copied only when it changed since the last replay
             val current = story
-            val inputs =
+            val next =
                 lock.withLock {
                     val key = storyKey()
-                    if (current != null && current.first == key) {
-                        null
-                    } else {
-                        StoryInputs(key, ArrayList(claims), ArrayList(links), scored())
-                    }
+                    if (current != null && current.first == key) return current.second
+                    val marks = scored().mapTo(HashSet()) { it.id }
+                    key to ClaimState.of(world, ArrayList(claims), ArrayList(links), marks, 0)
                 }
-            if (inputs == null) return current!!.second
-            val (key, logged, events, marks) = inputs
             frames.clear()
             frameChars = 0
-            val grown = storyWorld?.takeIf { it.isGrownTo(inputs) }
-            // Kept again only once it took every new claim: a failure half way (an Error too) never leaves it behind
-            storyWorld = null
-            val world =
-                grown?.let { base ->
-                    try {
-                        for (i in base.claims.size until logged.size) base.world.apply(logged[i])
-                        base.world
-                    } catch (e: RuntimeException) {
-                        // The world is half way through a claim: replay the whole log instead
-                        log.warn("Applying new claims to the stories' world failed, replaying the log", e)
-                        null
-                    }
-                } ?: run {
-                    story = null
-                    storyWorld = null
-                    synchronized(playbackLands) { playbackLands.clear() }
-                    storyReplays++
-                    World.replay(logged, events, STORY_CHECKPOINTS, marks)
-                }
-            val state = ClaimState.of(world, logged, events, marks.mapTo(HashSet()) { it.id }, 0)
-            story = key to state
-            storyWorld = StoryWorld(world, logged, events, marks)
-            return state
+            story = next
+            next.second
         }
-    }
 
-    /** What [storyState] replays. */
-    private data class StoryInputs(
-        val key: String,
-        val claims: List<ClaimDto>,
-        val links: List<LinkEventDto>,
-        val landmarks: List<LandmarkPoint>,
-    )
+    /** The playbacks worked out so far may be of claims that count no more; see [playbackLands]. */
+    private fun forgetPlaybacks() = synchronized(playbackLands) { playbackLands.clear() }
 
-    /**
-     * The stories' [world], replayed from [claims], [links] and [landmarks] (copies of the log then, never changed):
-     * it takes claims added after them as they come, as long as nothing else changed.
-     */
-    private class StoryWorld(
-        val world: World,
-        val claims: List<ClaimDto>,
-        val links: List<LinkEventDto>,
-        val landmarks: List<LandmarkPoint>,
-    ) {
-        /**
-         * Whether [inputs] are [claims] with claims of higher seqs after them, the same link events and landmarks: a
-         * claim changed in place (a deletion blanks it) or anything else changed needs the whole log again.
-         */
-        fun isGrownTo(inputs: StoryInputs): Boolean {
-            val next = inputs.claims
-            if (next.size <= claims.size || inputs.links != links || inputs.landmarks != landmarks) return false
-            if (claims.indices.any { next[it] !== claims[it] }) return false
-            var last = claims.lastOrNull()?.seq ?: Long.MIN_VALUE
-            for (i in claims.size until next.size) {
-                if (next[i].seq <= last) return false
-                last = next[i].seq
-            }
-            return true
-        }
-    }
-
-    /** Drops the stories' state, so the next [storyState] replays the whole log; for tests. */
-    internal fun dropStoryState() {
+    /** Replays the whole log from the start, for tests: the world must come out as it was. */
+    internal fun replayFromStart() {
         synchronized(storyLock) {
+            lock.withLock { replayed = replay(claims, links, scored(), null) }
             story = null
-            storyWorld = null
             frames.clear()
             frameChars = 0
+            forgetPlaybacks()
         }
     }
 
@@ -2746,7 +3013,7 @@ class GameService(
     fun logMarks(): Pair<Long, Long> =
         lock.withLock { (claims.lastOrNull()?.seq ?: 0L) to (links.lastOrNull()?.seq ?: 0L) }
 
-    /** The log replayed as the stories read it ([storyState]), for the pushes; outside the lock, cached. */
+    /** The world as the stories read it ([storyState]), for the pushes; read outside the lock, cached. */
     fun claimState(): ClaimState = storyState()
 
     /** Player [playerId]'s runs on the server, not deleted, without their tracks (for the duplicate check). */
@@ -2775,6 +3042,9 @@ class GameService(
 
     /** Closes the store once no call is running. */
     override fun close() {
+        tracer.shutdownNow()
+        saver.shutdown()
+        if (!saver.awaitTermination(SAVE_WAIT_S, TimeUnit.SECONDS)) log.warn("The snapshot is not written in time")
         lock.withLock {
             closed = true
             store.close()
@@ -2933,17 +3203,18 @@ class GameService(
 
         /** How many history frames' land ([frameLand]) stays in memory, and at most how many characters of it. */
         private const val FRAME_CACHE = 48
-        private const val FRAME_CHARS = 48_000_000L
+        private const val FRAME_CHARS = 24_000_000L
+
+        /** How long closing waits for the snapshot being written; without it the next start replays more. */
+        private const val SAVE_WAIT_S = 5L
+
+        private val OWNER_ONLY = PosixFilePermissions.fromString("rw-------")
+
+        /** How many parts of single players are kept ([ownPart]), two a player. */
+        private const val OWN_PARTS_CACHE = 128
 
         /** How many runs' [RunFacts] stay in memory. */
         private const val RUN_FACTS_CACHE = 512
-
-        /**
-         * The checkpoints of the stories' history ([storyState]): fewer than the phone keeps (a frame then replays up
-         * to 16 claims, a few milliseconds each), so the history stays far below the heap whatever the log's length.
-         * The live world keeps none.
-         */
-        private val STORY_CHECKPOINTS = CheckpointPolicy(every = 16, maxCount = 64, maxCoords = 150_000)
 
         /** How many runs' playback loops ([playbackLands]) stay in memory. */
         private const val PLAYBACK_CACHE = 32

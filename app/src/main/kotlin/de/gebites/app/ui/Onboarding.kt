@@ -1,6 +1,6 @@
 package de.gebites.app.ui
 
-import de.gebites.app.run.ClaimState
+import de.gebites.core.story.ClaimFacts
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -8,7 +8,7 @@ import org.locationtech.jts.geom.MultiPolygon
 
 /**
  * Whether the map shows the first card ("Run a closed loop..."): only once the runs and the land are loaded and a sync
- * went through this session ([synced], so the claim log is the server's and the card never flashes for a player who
+ * went through this session ([synced], so the world is the server's and the card never flashes for a player who
  * has land there, a new phone after a handover included), while the log has never had a claim of mine ([everClaimed]:
  * a player whose land was all taken knows the game), I hold no land (shared land included) and no run waits to upload
  * with land. A run without a loop leaves it: I still have no land.
@@ -25,9 +25,9 @@ fun showsWelcome(
 val UiState.showsWelcome: Boolean
     get() = showsWelcome(homeReady, synced, everClaimed, territory.myAreaM2, pendingLand)
 
-/** Whether the claim log holds a claim of [meId] that was not deleted (a deleted run counts as never run). */
+/** Whether the [claims] hold a claim of [meId] that was not deleted (a deleted run counts as never run). */
 fun everClaimed(
-    claims: ClaimState,
+    claims: ClaimFacts,
     meId: String?,
 ): Boolean = meId != null && claims.claims.any { it.playerId == meId && it.seq !in claims.retracted }
 

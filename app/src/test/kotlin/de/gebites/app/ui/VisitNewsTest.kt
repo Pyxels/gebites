@@ -1,16 +1,16 @@
 package de.gebites.app.ui
 
-import de.gebites.app.run.ClaimState
 import de.gebites.app.run.claimOf
 import de.gebites.app.run.squareLoop
+import de.gebites.app.sync.MyStanding
 import de.gebites.app.sync.SyncData
 import de.gebites.app.sync.VisitMark
+import de.gebites.app.world.TestServer
+import de.gebites.app.world.replayed
 import de.gebites.core.api.ClaimDto
 import de.gebites.core.api.PlayerDto
 import de.gebites.core.score.Season
 import de.gebites.core.story.agingStepsSoon
-import de.gebites.core.territory.CheckpointPolicy
-import de.gebites.core.territory.World
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -27,14 +27,7 @@ class VisitNewsTest {
     private val owners = Owners(listOf(ann, PlayerDto("p2", "Bob", 1), PlayerDto("p3", "Cat", 2)), ann)
     private val start = Season(2026, 12).startMs
 
-    private fun state(vararg claims: ClaimDto) =
-        ClaimState.of(
-            World.replay(claims.toList(), emptyList(), CheckpointPolicy()),
-            claims.toList(),
-            emptyList(),
-            emptySet(),
-            1,
-        )
+    private fun state(vararg claims: ClaimDto) = TestServer(replayed(claims.toList()))
 
     /** A claim [atMs] into the month: a square of its own per [place], with sides of [sideM]. */
     private fun claim(
@@ -46,13 +39,26 @@ class VisitNewsTest {
     ) = claimOf(seq, squareLoop(50.1 + place * 0.1, sideM = sideM), playerId, acceptedAtMs = start + atMs)
 
     private fun news(
-        state: ClaimState,
+        state: TestServer,
         mark: VisitMark?,
         nowMs: Long,
-    ) = mapNewsOf(state, SyncData(newsTakenSeq = mark?.claimSeq, visit = mark), owners, start + nowMs)
+    ) = mapNewsOf(
+        state.world,
+        SyncData(newsTakenSeq = mark?.claimSeq, visit = mark),
+        owners,
+        start + nowMs,
+        state.scoresAt(start + nowMs),
+    )
+
+    private fun soon(
+        state: TestServer,
+        atMs: Long,
+    ) = agingStepsSoon(state.state.timeline, "p1", atMs)
 
     private val mine = claim(1, "p1", HOUR)
-    private val mark = VisitMark(start + DAY, 1)
+
+    /** Left a day into the month, when only my claim was known: first with 3.8 points. */
+    private val mark = VisitMark(start + DAY, 1, MyStanding("2026-12", 1, 38))
 
     @Test
     fun aLookLongAfterTellsWhatOthersClaimedAndMyRankAndPoints() {
@@ -69,8 +75,9 @@ class VisitNewsTest {
         assertNull(visit.taken)
         // Put away: nothing until something happens again
         val seen = SyncData(newsTakenSeq = 1, visit = mark).without(visit, start + 3 * DAY)
-        assertEquals(VisitMark(start + 3 * DAY, 2), seen.visit)
-        assertEquals(emptyList(), mapNewsOf(s, seen, owners, start + 5 * DAY))
+        assertEquals(VisitMark(start + 3 * DAY, 2, MyStanding("2026-12", 2, 110)), seen.visit)
+        val later = start + 5 * DAY
+        assertEquals(emptyList(), mapNewsOf(s.world, seen, owners, later, s.scoresAt(later)))
     }
 
     @Test
@@ -181,6 +188,24 @@ class VisitNewsTest {
     }
 
     @Test
+    fun standingsFromBeforeTheNewMonthTellNeitherRankNorPoints() {
+        val s = state(mine, claim(2, "p3", 20 * DAY, place = 1, sideM = 600.0))
+        // Not synced since December: its points are not this season's
+        val old = s.scoresAt(start + 30 * DAY)
+        val january = start + 32 * DAY
+        val visit =
+            assertIs<MapNews.Visit>(
+                mapNewsOf(s.world, SyncData(newsTakenSeq = 1, visit = mark), owners, january, old).single(),
+            )
+        assertNull(visit.rank)
+        assertEquals(0L, visit.pointsTenths)
+        // Nor does the card after it take December's row for January's
+        val seen = SyncData(newsTakenSeq = 1).without(visit, january)
+        val later = january + DAY
+        assertEquals(emptyList(), mapNewsOf(s.world, seen, owners, later, s.scoresAt(later)))
+    }
+
+    @Test
     fun severalPlayersNameTheOneWhoClaimedMost() {
         val s =
             state(mine, claim(2, "p2", DAY + HOUR, place = 1), claim(3, "p3", DAY + HOUR, place = 2, sideM = 600.0))
@@ -191,7 +216,7 @@ class VisitNewsTest {
 
     @Test
     fun leavingMovesTheMarkOnlyWhenNothingWaitsToBeTold() {
-        val s = state(mine)
+        val s = state(mine).world
         val now = start + 3 * DAY
         val moved = VisitMark(now, 1)
         val taken = MapNews.Taken(UiMessage.LandTaken(listOf("Bob"), 12_000.0, 1), listOf(1L))
@@ -205,28 +230,30 @@ class VisitNewsTest {
         assertEquals(young, visitMarkLeaving(young, s, news = emptyList(), syncedAtMs = now, nowMs = now))
         assertEquals(mark, visitMarkLeaving(mark, s, news = emptyList(), syncedAtMs = null, nowMs = now))
         assertEquals(mark, visitMarkLeaving(mark, s, news = emptyList(), syncedAtMs = now - HOUR, nowMs = now))
-        assertNull(visitMarkLeaving(null, state(), news = emptyList(), syncedAtMs = now, nowMs = now))
+        assertNull(visitMarkLeaving(null, state().world, news = emptyList(), syncedAtMs = now, nowMs = now))
         // The clock was set back
         assertEquals(
             moved,
             visitMarkLeaving(VisitMark(now + DAY, 1), s, news = emptyList(), syncedAtMs = now, nowMs = now),
         )
+        // My row then goes along, for the next card to compare with
+        val scores = state(mine).scoresAt(now)
+        val kept = visitMarkLeaving(mark, s, emptyList(), syncedAtMs = now, nowMs = now, scores = scores, meId = "p1")
+        assertEquals(MyStanding("2026-12", 1, 110), kept?.standing)
     }
 
     @Test
     fun landThatAgesWithinThreeDaysIsToldFromOneHectareOn() {
         val s = state(mine, claim(2, "p1", 2 * DAY, place = 1, sideM = 1_000.0))
         // The 4 ha of the first claim age on day 30, of 104 ha in all
-        assertEquals(emptyList(), agingStepsSoon(s.timeline, "p1", start + 26 * DAY))
-        val step = agingStepsSoon(s.timeline, "p1", start + 28 * DAY).first()
+        assertEquals(emptyList(), soon(s, start + 26 * DAY))
+        val step = soon(s, start + 28 * DAY).single()
         assertEquals(75, step.percent)
         assertEquals(40_000.0, step.m2, 800.0)
         // Both claims age within three days: the soonest first
-        assertEquals(1, agingStepsSoon(s.timeline, "p1", start + 28 * DAY).size)
-        val both = agingStepsSoon(s.timeline, "p1", start + 30 * DAY)
+        val both = soon(s, start + 30 * DAY)
         assertEquals(listOf(30, 32), both.map { ((it.atMs - start) / DAY).toInt() })
         // 0.36 ha is not told, even when it is all I have
-        val small = state(claim(1, "p1", HOUR, sideM = 60.0)).timeline
-        assertEquals(emptyList(), agingStepsSoon(small, "p1", start + 28 * DAY))
+        assertEquals(emptyList(), soon(state(claim(1, "p1", HOUR, sideM = 60.0)), start + 28 * DAY))
     }
 }

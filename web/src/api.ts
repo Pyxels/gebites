@@ -66,6 +66,10 @@ export class ApiError extends Error {
   }
 }
 
+/** The server is there, but cannot work out the land of a run beside the land there is now (503 `claim_failed`). */
+export const CLAIM_FAILED_TEXT = "The server can't work out this run's land right now. Try again later.";
+export const isClaimFailed = (e: unknown): boolean => e instanceof ApiError && e.code === "claim_failed";
+
 let onUnauthorized: () => void = () => {};
 
 /** What happens when the server answers 401 to a call with the token. */
@@ -312,10 +316,14 @@ export const api = {
     }
     return p;
   },
-  /** The claim [seq] with its land (from the claim log). */
+  /** The claim [seq] with its land; null for a deleted one. */
   claim: async (seq: number): Promise<LoggedClaimDto | null> => {
-    const list = await json<LoggedClaimDto[]>(`/claims?after=${seq - 1}&limit=1`);
-    return list.find((c) => c.seq === seq) ?? null;
+    try {
+      return await json<LoggedClaimDto>(`/claims/${seq}`);
+    } catch (e) {
+      if (e instanceof ApiError && e.code === "no_claim") return null;
+      throw e;
+    }
   },
   deleteRun: (id: string) => json<DeleteRunResult>(`/runs/${q(id)}/delete`, { method: "POST" }),
   closeRun: (id: string) => json<CloseRunResult>(`/runs/${q(id)}/close`, { method: "POST" }),

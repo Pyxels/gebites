@@ -37,6 +37,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import de.gebites.app.R
+import de.gebites.app.sync.SyncFailure
 import de.gebites.app.sync.SyncStatus
 import de.gebites.app.ui.theme.LocalGebitesColors
 import de.gebites.app.ui.theme.boardText
@@ -234,7 +235,7 @@ private fun MapLines(
 }
 
 /**
- * "Sync failed" in red with "Try again", also while it tries (so the line does not come and go); else the runs that
+ * "Sync failed" (or that the server needs an update) in red with "Try again", also while it tries (so the line does not come and go); else the runs that
  * wait for their upload, and a tap syncs now. Nothing while all is well: the ring around my badge shows a sync.
  */
 @Composable
@@ -245,13 +246,16 @@ private fun SyncLine(
 ) {
     val colors = LocalGebitesColors.current
     val running = status == SyncStatus.Running
-    var failing by remember { mutableStateOf(status is SyncStatus.Failed) }
-    LaunchedEffect(status) { if (!running) failing = status is SyncStatus.Failed }
+    var failing by remember { mutableStateOf(status as? SyncStatus.Failed) }
+    LaunchedEffect(status) { if (!running) failing = status as? SyncStatus.Failed }
     val waiting = if (pending > 0) pluralStringResource(R.plurals.sync_pending, pending, pending) else null
-    if (status is SyncStatus.Failed || (running && failing)) {
+    val failed = status as? SyncStatus.Failed ?: failing.takeIf { running }
+    if (failed != null) {
         HeaderLine(
             R.drawable.ic_warning,
-            stringResource(R.string.sync_failed),
+            stringResource(
+                if (failed.reason == SyncFailure.OldServer) R.string.sync_old_server else R.string.sync_failed,
+            ),
             colors.danger,
             onClick = onSync,
             more = waiting,

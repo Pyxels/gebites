@@ -647,9 +647,7 @@ fun BoardMap(
     // Map screen: see homeCameraAction. Not in history, where only a run picked moves it.
     val lastRun = state.cameraRun
     val runStart = lastRun?.startedAtMs
-    val hasLand =
-        state.territory.territory.byOwner
-            .isNotEmpty()
+    val hasLand = !state.territory.lands.isEmpty
     val systemTop = WindowInsets.statusBars.getTop(density)
     val atHome = state.mode == MapMode.Home && !state.historic
     // Never while picking a landmark spot: the camera is the player's (and the pin's) then
@@ -998,9 +996,9 @@ private fun landCamera(
     top: Dp,
     bottom: Dp,
 ): CameraUpdate? {
-    val land = territory.territory.byOwner.values
+    val land = territory.lands.lands
     if (land.isEmpty()) return null
-    val env = Envelope().apply { land.forEach { expandToInclude(it.envelopeInternal) } }
+    val env = Envelope().apply { land.forEach { expandToInclude(it.land.envelopeInternal) } }
     val minRoom = with(density) { FIT_MIN_ROOM.roundToPx() }
     val sidePx = with(density) { FIT_SIDE_SPACE.roundToPx() }
     val side = fitPadding(sidePx, sidePx, view.width, minRoom).first
@@ -1014,7 +1012,7 @@ private fun landCamera(
         return CameraUpdateFactory.newLatLngBounds(bounds, side, topPx, side, bottomPx)
     }
     val near = lastKnownGps(context)?.let { it.longitude to it.latitude }
-    val focus = landFocus(territory.territory, near) ?: return null
+    val focus = landFocus(land, near) ?: return null
     val padding = doubleArrayOf(side.toDouble(), topPx.toDouble(), side.toDouble(), bottomPx.toDouble())
     return CameraUpdateFactory.newCameraPosition(
         CameraPosition

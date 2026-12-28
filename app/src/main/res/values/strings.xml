@@ -306,6 +306,7 @@
         <item quantity="other">%d runs waiting</item>
     </plurals>
     <string name="sync_failed">Sync failed</string>
+    <string name="sync_old_server">The server needs an update</string>
     <string name="sync_now">Sync now</string>
     <string name="sync_done">Synced</string>
     <string name="unauthorized">This phone was signed out</string>
@@ -434,7 +435,6 @@
     <string name="join_prompt_text">You would share that land. Either of you can undo it for 24 h.</string>
     <string name="join_ask">Ran with someone?</string>
     <string name="join_sheet_text">They have 24 h to accept. Then you share the overlap.</string>
-    <string name="join_sheet_looking">Looking for runs</string>
     <string name="join_sheet_empty">Nobody else ran here around the same time.</string>
     <string name="join_candidate_meta">%1$s · %2$s ha overlap</string>
     <string name="join_ask_send">Ask</string>

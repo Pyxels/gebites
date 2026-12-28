@@ -1,19 +1,18 @@
 package de.gebites.app.ui
 
 import de.gebites.app.account.Identity
-import de.gebites.app.run.ClaimState
 import de.gebites.app.run.RunRecorder
 import de.gebites.app.run.RunStore
 import de.gebites.app.run.openSquare
 import de.gebites.app.run.rectClaim
 import de.gebites.app.run.squareWithSmallLoop
 import de.gebites.app.sync.SyncData
+import de.gebites.app.world.ServerWorld
 import de.gebites.core.RecordedRun
 import de.gebites.core.api.CloseRunResult
 import de.gebites.core.api.PlayerDto
 import de.gebites.core.api.UploadResult
 import de.gebites.core.api.VersionDto
-import de.gebites.core.territory.World
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
@@ -52,9 +51,7 @@ class SummaryCloseTest {
     fun closeIsOfferedOnceSyncedAndAClosedRunCountsItsClosingClaim() =
         runBlocking {
             val scope = CoroutineScope(coroutineContext + Job())
-            val empty = World()
-            val claims =
-                MutableStateFlow(ClaimState(emptyList(), empty.territory.snapshot(), emptyMap(), emptyList(), 0))
+            val claims = MutableStateFlow(ServerWorld.UNKNOWN)
             val syncData = MutableStateFlow(SyncData())
             val owners = MutableStateFlow(Owners(emptyList(), PlayerDto("p1", "Me", 0)))
             val closing = MutableStateFlow<Set<String>>(emptySet())
@@ -94,7 +91,7 @@ class SummaryCloseTest {
             closing.value = setOf("open")
             assertTrue(summary { it.closing }.closing)
             closing.value = emptySet()
-            // Closed: the server's answer counts before the claim log has the closing claim; its loops are counted here,
+            // Closed: the server's answer counts before the sync brings the closing claim; its loops are counted here,
             // as an older server counts small ones too
             val claim = rectClaim(1, 0.0, 0.0, 200.0, 200.0, runId = "open", acceptedAtMs = now, closing = true)
             val answer = CloseRunResult("open", claim, 3, 91.0, 40_000.0, 40_000.0, acceptedAtMs = now)

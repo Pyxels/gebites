@@ -5,8 +5,7 @@ import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
 
 /*
- * What the server works out from the log for a client that does not replay it (the web app): the phone replays the
- * claims with the shared module, the web app takes these answers instead. Coordinates are [lon, lat] pairs as in
+ * What the server works out from the log for its clients, the phone and the web app, which replay nothing. Coordinates are [lon, lat] pairs as in
  * GeoJSON, rounded to 6 decimals (about 0.1 m); a polygon is its rings (the outer ring first, then its holes), each
  * closed (the last pair equal to the first).
  */
@@ -274,7 +273,7 @@ data class AwardPlaceDto(
 
 /**
  * `GET /api/v1/view/recap?season=2026-11` (default: last month): the recap of a final season (`seasonRecap` in core),
- * for the web app and the phone (which works out [nextAging] itself); 404 `not_final` for a season that is not final.
+ * for the web app and the phone (which keeps it, so it takes [nextAging] from its sync); 404 `not_final` for a season that is not final.
  * [podium] is the first three rows that scored, [mine] my row (absent when I did not score), [runsClaimed] my runs that
  * claimed in it, [awards] its awards in the order they show and [myBestAward] my best place when I won none of them,
  * [nextAging] the next aging step of my land now (absent without one within about 30 days), [scorers] how many players
@@ -456,4 +455,85 @@ data class PlaybackLoopDto(
 data class TakerDto(
     val owners: List<String>,
     val m2: Double,
+)
+
+/**
+ * What claim [seq] did, for a client that replays nothing (`ClaimEffect` in core, which says what each number is).
+ * [owners] are absent for a run run alone (its player's), [stolenFrom] when it is [takenFrom].
+ */
+@Serializable
+data class EffectDto(
+    val seq: Long,
+    val claimM2: Double,
+    val gainedM2: Double,
+    val takenFrom: Map<String, Double> = emptyMap(),
+    val owners: List<String>? = null,
+    val sharedM2: Double = 0.0,
+    val jointWith: Long? = null,
+    val stolenM2: Double = 0.0,
+    val stolenFrom: Map<String, Double>? = null,
+    val newM2: Double = 0.0,
+)
+
+/**
+ * What a claim of mine changed (`ImportNotices.news` in core): the [rank] it brought me to, the landmarks it took
+ * ([landmarks], ids) and the player most land was taken from ([takenFrom], [takenM2]).
+ */
+@Serializable
+data class RunNewsDto(
+    val rank: Int? = null,
+    val landmarks: List<String> = emptyList(),
+    val takenFrom: String? = null,
+    val takenM2: Double = 0.0,
+)
+
+/**
+ * What every claim did, without any land, so the phone lists runs, players and notices
+ * from it, also offline (`ClaimFacts` in core). [claims] is the claim log in seq order with empty coordinates (deleted
+ * runs' claims included, marked [ClaimDto.retracted]), [effects] what each claim that counts did, [links] the link
+ * events, [groups] the runs run together (root seq to member seqs) and [linkedAt] since when each member is linked.
+ *
+ * Numbers only the land tells: [rootSharedM2] by group root the land of its claim the others ran around too,
+ * [groupM2] by group root the land its runs claimed together, and
+ * [overlapsM2] by id the land the two runs of each of my open [joinRequests] have in common (the requests are those of
+ * `GET /api/v1/join-requests`). For my own claims: [askJoin] "Ran with someone?" where it has candidates, and [news] by
+ * seq what those accepted in the last day changed. Comes in the parts of a sync ([SyncPartDto.facts]).
+ */
+@Serializable
+data class ClaimFactsDto(
+    val claims: List<ClaimDto> = emptyList(),
+    val effects: List<EffectDto> = emptyList(),
+    val links: List<LinkEventDto> = emptyList(),
+    val groups: Map<Long, List<Long>> = emptyMap(),
+    val linkedAt: Map<Long, Long> = emptyMap(),
+    val rootSharedM2: Map<Long, Double> = emptyMap(),
+    val groupM2: Map<Long, Double> = emptyMap(),
+    val joinRequests: List<JoinRequestDto> = emptyList(),
+    val overlapsM2: Map<String, Double> = emptyMap(),
+    val askJoin: List<AskJoinDto> = emptyList(),
+    val news: Map<Long, RunNewsDto> = emptyMap(),
+)
+
+/**
+ * The standings at [atMs], those of the [current] season with every player and those of the
+ * [past] ones (newest first; only who scored), and the [nextAging] step of my land, absent without one within about
+ * 30 days; [agingSoon] are those within a week large enough for the map to tell of (`agingStepsSoon` in core), the
+ * soonest first. Comes with a sync ([SyncPartDto.scores]).
+ */
+@Serializable
+data class ScoresDto(
+    val atMs: Long,
+    val current: StandingsDto,
+    val past: List<StandingsDto> = emptyList(),
+    val nextAging: AgingStepDto? = null,
+    val agingSoon: List<AgingStepDto> = emptyList(),
+)
+
+/**
+ * The land I held in the last 7 days and hold no longer ([polygons] as in
+ * [LandDto.polygons]), without slivers, for the map's dashed outline ([SyncPartDto.lost]).
+ */
+@Serializable
+data class LostDto(
+    val polygons: List<List<List<List<Double>>>> = emptyList(),
 )

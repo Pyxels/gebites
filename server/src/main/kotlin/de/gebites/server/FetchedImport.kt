@@ -2,6 +2,7 @@ package de.gebites.server
 
 import de.gebites.core.RecordedRun
 import de.gebites.core.TrackPoint
+import de.gebites.core.api.RunRefusals
 import de.gebites.core.api.UploadResult
 import de.gebites.core.api.toUpload
 import de.gebites.core.geo.Geo
@@ -12,6 +13,7 @@ import de.gebites.core.imports.Imports
 import de.gebites.core.imports.RunChecks
 import de.gebites.core.notify.ImportNotices
 import de.gebites.core.notify.OpenLoop
+import java.util.concurrent.ConcurrentHashMap
 
 /** What became of a fetched activity's track: see [FetchedImport.importFetched]. */
 sealed interface FetchResult {
@@ -29,7 +31,8 @@ sealed interface FetchResult {
         val overlapRunId: String?,
     ) : FetchResult
 
-    /** No run: the [outcome] to remember, null to try again later (a clock that is off for now). */
+    /** No run: the [outcome] to remember, null to try again later (a clock that is off for now, land that cannot be
+     * worked out now). */
     data class No(
         val outcome: String?,
     ) : FetchResult
@@ -121,6 +124,35 @@ class FetchedImport(
     private val game: GameService,
 ) {
     /**
+     * The runs whose land could not be worked out, by run id: the tries so far and when the next is due. Only in
+     * memory: a restarted server, perhaps one that can, tries at once.
+     */
+    private val waiting = ConcurrentHashMap<String, Waiting>()
+
+    private class Waiting(
+        val tries: Int,
+        val untilMs: Long,
+    )
+
+    /** Whether the checks leave [runId] alone at [nowMs], its file too: its land could not be worked out lately. */
+    fun waits(
+        runId: String,
+        nowMs: Long,
+    ): Boolean = waiting[runId].let { it != null && nowMs < it.untilMs }
+
+    private fun tryLater(
+        runId: String,
+        nowMs: Long,
+    ) {
+        waiting.values.removeIf { nowMs - it.untilMs > Imports.MAX_AGE_MS }
+        waiting.compute(runId) { _, before ->
+            val tries = (before?.tries ?: 0) + 1
+            val wait = minOf(FIRST_WAIT_MS shl minOf(tries - 1, MAX_WAIT_SHIFT), MAX_WAIT_MS)
+            Waiting(tries, nowMs + wait)
+        }
+    }
+
+    /**
      * The run [runId] (the import slot's id, see [GameService.importSlot]) of [player]'s activity [key] of [kind] from
      * its [segments] at [nowMs], uploaded with [source]. With [checks] (the background import) a ride or a run one of
      * the player's runs on the server covers at least half of is skipped instead; without (Import anyway) it is
@@ -160,11 +192,27 @@ class FetchedImport(
                 game.upload(player, run.toUpload(), source)
             } catch (e: ApiException) {
                 return when (e.code) {
-                    STALE_IMPORT -> FetchResult.No(FetchOutcomes.STALE)
-                    BAD_RUN -> FetchResult.No(FetchOutcomes.NOT_IMPORTABLE)
-                    else -> throw e
+                    STALE_IMPORT -> {
+                        FetchResult.No(FetchOutcomes.STALE)
+                    }
+
+                    BAD_RUN -> {
+                        FetchResult.No(FetchOutcomes.NOT_IMPORTABLE)
+                    }
+
+                    // Tried again later ([waits]), and the check goes on with the other runs; by hand the player is told
+                    RunRefusals.CLAIM_FAILED -> {
+                        if (!checks) throw e
+                        tryLater(runId, nowMs)
+                        FetchResult.No(null)
+                    }
+
+                    else -> {
+                        throw e
+                    }
                 }
             }
+        waiting.remove(runId)
         return FetchResult.Imported(run, result)
     }
 
@@ -203,5 +251,10 @@ class FetchedImport(
     private companion object {
         const val STALE_IMPORT = "stale_import"
         const val BAD_RUN = "bad_run"
+
+        /** The wait after the first failure to work out a run's land; doubled with each up to [MAX_WAIT_MS]. */
+        const val FIRST_WAIT_MS = 60 * 60_000L
+        const val MAX_WAIT_MS = 6 * 60 * 60_000L
+        const val MAX_WAIT_SHIFT = 3
     }
 }

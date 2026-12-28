@@ -2,13 +2,14 @@ package de.gebites.app.ui
 
 import androidx.compose.ui.graphics.Color
 import de.gebites.app.account.Identity
-import de.gebites.app.run.ClaimState
 import de.gebites.app.run.RunMeta
 import de.gebites.app.run.runOf
 import de.gebites.app.run.squareLoop
 import de.gebites.app.sync.ProposeOutcome
 import de.gebites.app.sync.SyncData
 import de.gebites.app.sync.VoteOutcome
+import de.gebites.app.world.TestServer
+import de.gebites.app.world.replayed
 import de.gebites.core.PlayerPalette
 import de.gebites.core.api.LandmarkDto
 import de.gebites.core.api.LandmarkRefusals
@@ -16,9 +17,7 @@ import de.gebites.core.api.LandmarkVoteDto
 import de.gebites.core.api.PlayerDto
 import de.gebites.core.geo.LocalProjection
 import de.gebites.core.landmark.Landmarks
-import de.gebites.core.territory.CheckpointPolicy
 import de.gebites.core.territory.OwnerSet
-import de.gebites.core.territory.World
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -274,18 +273,8 @@ class LandmarkListTest {
         block: suspend Harness.() -> Unit,
     ) = runBlocking {
         val scope = CoroutineScope(coroutineContext + Job())
-        val world = World.replay(emptyList(), checkpoints = CheckpointPolicy())
-        val claims =
-            MutableStateFlow(
-                ClaimState(
-                    emptyList(),
-                    world.territory.snapshot(),
-                    emptyMap(),
-                    emptyList(),
-                    0,
-                    history = world.history(),
-                ),
-            )
+        val server = TestServer(replayed(emptyList()))
+        val claims = MutableStateFlow(server.world)
         val syncData = MutableStateFlow(SyncData(landmarks = landmarks))
         val identity = MutableStateFlow<Identity?>(Identity("https://example.org", "p1", "t", "Dana", 0))
         val owners = MutableStateFlow(listOwners)
@@ -299,6 +288,7 @@ class LandmarkListTest {
                 flowOf(emptyList()),
                 MutableStateFlow(null),
                 MutableStateFlow(false),
+                server,
             ) { true }
         val player = PlayerViewController(claims, owners, { true }, { true }, land)
         // As on the Landmarks screen: taps on the map do not count there

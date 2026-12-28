@@ -397,7 +397,7 @@ internal fun messageText(message: UiMessage): String =
             stringResource(R.string.delete_closed_message)
         }
 
-        UiMessage.DeleteOffline -> {
+        UiMessage.Offline, UiMessage.DeleteOffline -> {
             stringResource(R.string.offline)
         }
 

@@ -27,22 +27,21 @@ import de.gebites.app.notify.NotificationAsk
 import de.gebites.app.notify.SeasonNotifier
 import de.gebites.app.notify.SeasonRecapStore
 import de.gebites.app.run.BackgroundCheck
-import de.gebites.app.run.ClaimLog
 import de.gebites.app.run.RecordingState
 import de.gebites.app.run.RunRecorder
 import de.gebites.app.run.RunStore
 import de.gebites.app.run.Tombstones
-import de.gebites.app.run.WorldSnapshotFile
 import de.gebites.app.sync.OldRunPoints
 import de.gebites.app.sync.Recaps
 import de.gebites.app.sync.SyncEngine
 import de.gebites.app.sync.SyncStore
 import de.gebites.app.ui.AgingReminders
-import de.gebites.app.ui.serverServesTracks
 import de.gebites.app.update.UpdateNotice
 import de.gebites.app.whatsnew.whatsNewOf
+import de.gebites.app.world.ApiViews
+import de.gebites.app.world.ServerViews
+import de.gebites.app.world.WorldStore
 import de.gebites.core.garmin.HttpGarminApi
-import de.gebites.core.landmark.Landmarks
 import de.gebites.core.version.AppVersion
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -68,20 +67,8 @@ class AppGraph(
     val runStore = RunStore(filesDir)
     val syncStore = SyncStore(filesDir, clock)
 
-    /**
-     * The claims, replayed with the approved landmarks of the sync data (loaded first when need be). Their world is
-     * kept in `world.snapshot` for the next start, also across app updates that replay as before.
-     */
-    val claimLog =
-        ClaimLog(
-            filesDir,
-            landmarks = {
-                syncStore.load()
-                Landmarks.scored(syncStore.state.value.landmarks)
-            },
-            snapshot = WorldSnapshotFile(File(filesDir, WORLD_SNAPSHOT_FILE), WORLD_SNAPSHOT_BUILD),
-            clock = clock,
-        )
+    /** The world as the server last told it, kept for the next start and offline. */
+    val world = WorldStore(filesDir, BuildConfig.VERSION_NAME)
     val tombstones = Tombstones(filesDir, clock)
     val recorder = RunRecorder(filesDir, runStore)
 
@@ -129,7 +116,7 @@ class AppGraph(
     /** "Garmin run imported" and "Garmin run skipped", from the background job. */
     val garminNotifier = GarminNotifier(context)
 
-    /** Completed once the start-up loading of the claim log, sync file and runs is done; syncs wait for it. */
+    /** Completed once the start-up loading of the world, sync file and runs is done; syncs wait for it. */
     val ready = CompletableDeferred<Unit>()
 
     /** True while the main activity is started: land taken then shows in the app, not as a notification. */
@@ -188,6 +175,12 @@ class AppGraph(
             identity.identity.value?.let { apiFor(it.serverUrl, it.token) }
         }
 
+    /** The server no longer has what the phone still shows. */
+    private fun syncAsBehind() = sync.requestSync()
+
+    /** What is asked of the server when it is looked at: the past, the land's story, a run's land. */
+    val views: ServerViews = ApiViews(appScope, identity.identity, apiFor, onGone = ::syncAsBehind)
+
     /** The recaps of final seasons, from the server. */
     val recaps = Recaps(filesDir, identity.identity, apiFor, appScope, BuildConfig.VERSION_NAME)
 
@@ -196,7 +189,7 @@ class AppGraph(
             identity,
             apiFor,
             runStore,
-            claimLog,
+            world,
             syncStore,
             tombstones,
             clock,
@@ -215,17 +208,6 @@ class AppGraph(
                     tombstones,
                     clock,
                     recording = { recorder.state.value !is RecordingState.Idle },
-                    serverServes = ::serverServesTracks,
                 ),
         )
 }
-
-private const val WORLD_SNAPSHOT_FILE = "world.snapshot"
-
-/**
- * The app's part of what the world snapshot is bound to. Core binds it to how claims replay
- * ([de.gebites.core.territory.WorldSnapshot.REPLAY]), so an update keeps the snapshot unless it replays differently.
- * Raise this only for an app change that makes the same claims, link events and landmarks replay differently without
- * a change to core (none is known).
- */
-private const val WORLD_SNAPSHOT_BUILD = "app-1"

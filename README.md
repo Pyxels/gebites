@@ -280,6 +280,11 @@ dynamic user, that directory is a link into `/var/lib/private/gebites`. The
 claims and link events are append-only; the map and scores are replayed from
 them at start.
 
+`gebites.db.world` beside it is only a shortcut: the map as it was some claims
+ago, so a start replays the claims since and not all of them. It needs no
+backup and can be deleted at any time; one that does not fit the database (a
+backup restored, a row fixed by hand) is ignored and written anew.
+
 - Server updates migrate the database by themselves. Before a migration the
   server keeps a copy, `gebites.db.before-v<new>-from-v<old>`. Remove it once
   the new version runs well.

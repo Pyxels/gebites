@@ -2,9 +2,8 @@ package de.gebites.core.notify
 
 import de.gebites.core.api.JoinRequestDto
 import de.gebites.core.api.JoinStatus
-import de.gebites.core.joint.JoinCandidates
 import de.gebites.core.joint.LinkEvents
-import de.gebites.core.story.ClaimState
+import de.gebites.core.story.ClaimFacts
 
 /** An incoming "we ran together" request: [fromPlayerId] asks, the claims overlap by [overlapM2]. */
 data class JoinNotice(
@@ -36,7 +35,7 @@ object JoinNotices {
         requests: List<JoinRequestDto>,
         meId: String,
         notified: Set<String>,
-        state: ClaimState,
+        state: ClaimFacts,
         nowMs: Long,
     ): List<JoinNotice> =
         incoming(requests, meId, nowMs)
@@ -45,17 +44,11 @@ object JoinNotices {
 
     /** The land the two claims of [request] have in common, m²; 0 when the log does not hold both. */
     fun overlapM2(
-        state: ClaimState,
+        state: ClaimFacts,
         request: JoinRequestDto,
     ): Double {
         if (request.fromClaimSeq in state.retracted || request.toClaimSeq in state.retracted) return 0.0
-        val a = state.claimsBySeq[request.fromClaimSeq] ?: return 0.0
-        val b = state.claimsBySeq[request.toClaimSeq] ?: return 0.0
-        return try {
-            JoinCandidates.overlapM2(a, b)
-        } catch (_: IllegalArgumentException) {
-            0.0
-        }
+        return state.overlapOf(request)
     }
 
     /**
@@ -63,7 +56,7 @@ object JoinNotices {
      * claim deleted since are no news.
      */
     fun accepted(
-        state: ClaimState,
+        state: ClaimFacts,
         meId: String,
         afterSeq: Long,
     ): List<AcceptedNotice> =
@@ -79,7 +72,7 @@ object JoinNotices {
 
     /** [accepted] for the card on the map: only while that join still holds (not disputed since). */
     fun acceptedStanding(
-        state: ClaimState,
+        state: ClaimFacts,
         meId: String,
         afterSeq: Long,
     ): List<AcceptedNotice> {

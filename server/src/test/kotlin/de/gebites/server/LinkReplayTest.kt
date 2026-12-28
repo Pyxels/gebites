@@ -3,7 +3,6 @@ package de.gebites.server
 import de.gebites.core.api.JoinStatus
 import de.gebites.core.api.RegisterRequest
 import de.gebites.core.joint.LinkEvents
-import de.gebites.core.territory.World
 import org.junit.After
 import org.junit.Rule
 import org.junit.rules.TemporaryFolder
@@ -23,7 +22,6 @@ class LinkReplayTest {
     /** 2026-12-06 12:00 UTC */
     private var now = 1_796_558_400_000L
     private val open = ArrayList<GameService>()
-    private var diverged: Throwable? = null
     private var failReplay = false
 
     /** A replay with this claim fails. */
@@ -32,14 +30,13 @@ class LinkReplayTest {
     private val path get() = tmp.root.resolve("g.db").path
 
     private fun service(): GameService =
-        GameService(Store.open(path), "code", { now }, { diverged = it }, { c, l, m ->
-            if (failReplay || c.any { it.seq == badSeq }) error("replay refused") else World.replay(c, l, landmarks = m)
+        GameService(Store.open(path), "code", { now }, { c, l, m, before ->
+            if (failReplay || c.any { it.seq == badSeq }) error("replay refused") else replayOf(c, l, m, before)
         }).also { open += it }
 
     @After
     fun close() {
         open.forEach { it.close() }
-        assertNull(diverged)
     }
 
     private fun restart(s: GameService): GameService {

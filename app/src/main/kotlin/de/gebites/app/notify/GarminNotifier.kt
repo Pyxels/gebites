@@ -17,7 +17,6 @@ import de.gebites.app.imports.ImportSource
 import de.gebites.app.imports.garmin.GarminOutcome
 import de.gebites.app.imports.garmin.GarminSeen
 import de.gebites.app.imports.garmin.GarminSync
-import de.gebites.app.run.ClaimState
 import de.gebites.app.sync.SyncData
 import de.gebites.app.ui.formatDistance
 import de.gebites.app.ui.formatHa
@@ -25,14 +24,15 @@ import de.gebites.app.ui.formatKm
 import de.gebites.app.ui.formatOrdinal
 import de.gebites.app.ui.formatRunTime
 import de.gebites.app.ui.joinNames
-import de.gebites.app.ui.serverCanClose
 import de.gebites.core.RecordedRun
 import de.gebites.core.RunDeletion
+import de.gebites.core.api.ClaimDto
 import de.gebites.core.geo.Geo
 import de.gebites.core.geo.GeoCodec
 import de.gebites.core.imports.Imports
 import de.gebites.core.notify.ImportNotices
 import de.gebites.core.notify.OpenLoop
+import de.gebites.core.story.ClaimFacts
 
 /** What a tap on "run imported" opens: the run on this phone, the run only on the server, or the Import screen. */
 enum class NoticeTarget { MyRun, ServerRun, Import }
@@ -58,13 +58,13 @@ data class GarminImportNotice(
 )
 
 /**
- * The notice for [run] of [meId] at [nowMs] given the claim log [state] and the sync's [data]: the land of its claim
- * when the sync brought one back, and what [ImportNotices] says about it. The open loop only for a run the server took
+ * The notice for [run] of [meId] at [nowMs] given what the claims did ([state]) and the sync's [data]: the land of its claim
+ * when the sync brought one back, and what the server says it changed. The open loop only for a run the server took
  * and can still close. Replays the run: off the main thread.
  */
 fun garminImportNotice(
     run: RecordedRun,
-    state: ClaimState,
+    state: ClaimFacts,
     data: SyncData = SyncData(),
     meId: String? = null,
     nowMs: Long = 0,
@@ -77,29 +77,28 @@ fun garminImportNotice(
     val plain = GarminImportNotice(run.id, run.distanceM, m2, noLoop = result?.loops == 0 && !closed)
     val acceptedAtMs = result?.claim?.acceptedAtMs ?: result?.acceptedAtMs
     val closable =
-        serverCanClose(data) && acceptedAtMs != null && RunDeletion.isOpen(acceptedAtMs, nowMs) && !closed
+        acceptedAtMs != null && RunDeletion.isOpen(acceptedAtMs, nowMs) && !closed
     if (closable) {
         val own = result?.claim?.let { GeoCodec.fromCoords(it.coordinates) } ?: Geo.EMPTY
         ImportNotices.openLoop(run, own)?.let { return plain.copy(openLoop = it) }
     }
-    return if (claim == null || meId == null) plain else plain.withNews(state, claim.seq, data, meId, nowMs)
+    return if (claim == null || meId == null) plain else plain.withNews(state, claim, data, meId)
 }
 
-/** With what claim [seq] of [meId] changed, as [ImportNotices.news] says. */
+/** With what [claim] of [meId] changed, as the server says. */
 internal fun GarminImportNotice.withNews(
-    state: ClaimState,
-    seq: Long,
+    state: ClaimFacts,
+    claim: ClaimDto,
     data: SyncData,
     meId: String,
-    nowMs: Long,
 ): GarminImportNotice {
-    val news = ImportNotices.news(state, seq, meId, nowMs) ?: return this
+    val news = state.news[claim.seq]?.takeIf { claim.playerId == meId } ?: return this
     val names = data.landmarks.associate { it.id to it.name }
     return copy(
         rank = news.rank,
-        landmarks = news.landmarkIds.mapNotNull(names::get),
-        takenM2 = news.taken?.m2,
-        takenFrom = news.taken?.let { t -> data.players.firstOrNull { it.id == t.playerId }?.name },
+        landmarks = news.landmarks.mapNotNull(names::get),
+        takenM2 = news.takenM2.takeIf { news.takenFrom != null },
+        takenFrom = news.takenFrom?.let { id -> data.players.firstOrNull { it.id == id }?.name },
     )
 }
 

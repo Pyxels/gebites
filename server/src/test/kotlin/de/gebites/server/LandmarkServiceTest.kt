@@ -36,27 +36,19 @@ class LandmarkServiceTest {
     /** 2026-12-06 12:00 UTC */
     private var now = 1_796_558_400_000L
     private val open = ArrayList<GameService>()
-    private var diverged: Throwable? = null
-    private var failReplayWithLandmarks = false
+    private var failApproval = false
 
     /** Metres east and north of the test tracks' origin. */
     private val proj = LocalProjection(52.5, 13.4)
 
     private fun service(): GameService =
-        GameService(Store.open(tmp.root.resolve("g.db").path), "code", { now }, { diverged = it }, { c, l, m ->
-            if (failReplayWithLandmarks &&
-                m.isNotEmpty()
-            ) {
-                error("replay refused")
-            } else {
-                World.replay(c, l, landmarks = m)
-            }
+        GameService(Store.open(tmp.root.resolve("g.db").path), "code", { now }, approve = { log, l, trace ->
+            if (failApproval) error("approval refused") else log.approved(l, trace)
         }).also { open += it }
 
     @After
     fun close() {
         open.forEach { it.close() }
-        assertNull(diverged)
     }
 
     private fun GameService.player(
@@ -320,7 +312,7 @@ class LandmarkServiceTest {
         val cat = s.player("Cat", 2)
         val l = s.proposeLandmark(ann, proposal(0.0))
         s.voteLandmark(bob, l.id, true)
-        failReplayWithLandmarks = true
+        failApproval = true
         assertFailsWith<IllegalStateException> { s.voteLandmark(cat, l.id, true) }
         assertEquals(LandmarkState.PENDING, s.landmarks().single().state)
         assertEquals(
@@ -331,7 +323,7 @@ class LandmarkServiceTest {
                 .votes
                 .map { it.playerId },
         )
-        failReplayWithLandmarks = false
+        failApproval = false
         s.close()
         open.clear()
         val again = service()

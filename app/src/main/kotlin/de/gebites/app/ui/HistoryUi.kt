@@ -3,10 +3,9 @@ package de.gebites.app.ui
 import androidx.compose.runtime.Immutable
 import de.gebites.app.ui.map.LandmarkRender
 import de.gebites.app.ui.map.TerritoryRender
+import de.gebites.core.api.StandingDto
 import de.gebites.core.score.MS_PER_MINUTE
 import de.gebites.core.score.Season
-import de.gebites.core.story.historyStandings
-import de.gebites.core.territory.TimelineEntry
 
 /** Play moves this much history time per frame ([PLAY_FRAME_MS]): one day per second. */
 const val PLAY_STEP_MS = 144 * MS_PER_MINUTE
@@ -102,15 +101,3 @@ fun nearestClaimTime(
         .filter { kotlin.math.abs(it - ms) <= toleranceMs }
         .minByOrNull { kotlin.math.abs(it - ms) }
 }
-
-/**
- * The standings as of [atMs] in its season: the players of [playerIds] with land or points then, and always
- * [meId]; players who had neither (not joined yet, say) are left out.
- */
-fun historyRows(
-    timeline: List<TimelineEntry>,
-    atMs: Long,
-    meId: String?,
-    resolve: (String) -> OwnerUi,
-    playerIds: Set<String> = emptySet(),
-): List<StandingUi> = historyStandings(timeline, atMs, meId, playerIds).map { standingUi(it, resolve) }

@@ -59,6 +59,8 @@ import de.gebites.core.api.RunTrackDto
 import de.gebites.core.api.RunUpload
 import de.gebites.core.api.StandingsDto
 import de.gebites.core.api.StandingsGraphDto
+import de.gebites.core.api.SyncDto
+import de.gebites.core.api.SyncRequest
 import de.gebites.core.api.TakenDto
 import de.gebites.core.api.UploadResult
 import de.gebites.core.api.VersionDto
@@ -95,7 +97,9 @@ import kotlinx.serialization.SerializationException
 import kotlinx.serialization.builtins.ListSerializer
 import org.locationtech.jts.geom.Envelope
 import org.slf4j.LoggerFactory
+import java.io.ByteArrayOutputStream
 import java.io.File
+import java.util.zip.GZIPOutputStream
 
 private val log = LoggerFactory.getLogger("de.gebites.server.Http")
 
@@ -219,24 +223,19 @@ fun Application.module(
                     blocking { service.runTrack(id) }
                 }
             }
-            get("/claims") {
-                call.api(ListSerializer(ClaimDto.serializer())) {
+            get("/claims/{seq}") {
+                call.api(ClaimDto.serializer()) {
                     call.requirePlayer(service)
-                    val params = call.request.queryParameters
-                    val after = params["after"]?.let { it.toLongOrNull() ?: badQuery("after") } ?: 0L
-                    val limit =
-                        params["limit"]?.let { it.toIntOrNull() ?: badQuery("limit") } ?: ApiLimits.CLAIMS_PAGE
-                    blocking { service.claimsAfter(after, limit) }
+                    val seq = call.parameters["seq"]?.toLongOrNull() ?: badQuery("seq")
+                    blocking { service.claim(seq) }
                 }
             }
-            get("/links") {
-                call.api(ListSerializer(LinkEventDto.serializer())) {
-                    call.requirePlayer(service)
-                    val params = call.request.queryParameters
-                    val after = params["after"]?.let { it.toLongOrNull() ?: badQuery("after") } ?: 0L
-                    val limit =
-                        params["limit"]?.let { it.toIntOrNull() ?: badQuery("limit") } ?: ApiLimits.LINKS_PAGE
-                    blocking { service.linksAfter(after, limit) }
+            // All the phone polls, see GameService.sync
+            post("/sync") {
+                call.api(SyncDto.serializer()) {
+                    val player = call.requirePlayer(service)
+                    val req = call.decode(SyncRequest.serializer(), ApiLimits.MAX_SYNC_BYTES)
+                    blocking { service.sync(player, req) }
                 }
             }
             post("/links/void") {
@@ -344,7 +343,7 @@ fun Application.module(
                     }
                 }
             }
-            // For the web app, which does not replay the log; see GameService.mapView
+            // For the apps, which do not replay the log; see GameService.mapView
             route("/view") {
                 get("/map") {
                     call.tagged(MapViewDto.serializer()) { known ->
@@ -402,7 +401,8 @@ fun Application.module(
                         val params = call.request.queryParameters
                         val seq = params["seq"]?.toLongOrNull()?.takeIf { it >= 0 } ?: badQuery("seq")
                         val at = params["at"]?.let { it.toLongOrNull() ?: badQuery("at") }
-                        blocking { service.historyFrame(player, seq, at, known) }
+                        val withLand = params["land"] != "0"
+                        blocking { service.historyFrame(player, seq, at, known, withLand) }
                     }
                 }
                 get("/recap") {
@@ -823,8 +823,52 @@ private suspend fun ApplicationCall.answer(block: suspend () -> Pair<HttpStatusC
             log.error("Request {} {} failed", request.local.method.value, request.local.uri, e)
             HttpStatusCode.InternalServerError to error("internal", "Internal error")
         }
-    if (body == null) respond(status) else respondText(body, ContentType.Application.Json, status)
+    if (body == null) respond(status) else respondJson(body, status)
 }
+
+/** Answers with the JSON [body], gzipped when it is long and the client takes that (coordinates shrink to a third). */
+private suspend fun ApplicationCall.respondJson(
+    body: String,
+    status: HttpStatusCode,
+) {
+    if (body.length < GZIP_FROM_CHARS) return respondText(body, ContentType.Application.Json, status)
+    response.header(HttpHeaders.Vary, HttpHeaders.AcceptEncoding)
+    if (!takesGzip(request.headers.getAll(HttpHeaders.AcceptEncoding).orEmpty())) {
+        return respondText(body, ContentType.Application.Json, status)
+    }
+    val bytes =
+        withContext(Dispatchers.Default) {
+            ByteArrayOutputStream()
+                .also { out ->
+                    GZIPOutputStream(out).use { it.write(body.toByteArray()) }
+                }.toByteArray()
+        }
+    response.header(HttpHeaders.ContentEncoding, "gzip")
+    respondBytes(bytes, ContentType.Application.Json, status)
+}
+
+/** Whether a client that sent the [accepted] `Accept-Encoding` headers takes gzip: named, and not with `q=0`. */
+internal fun takesGzip(accepted: List<String>): Boolean =
+    accepted
+        .flatMap { it.split(',') }
+        .map {
+            it
+                .trim()
+                .lowercase()
+                .split(';')
+                .map(String::trim)
+        }.any { parts ->
+            val quality =
+                parts
+                    .drop(1)
+                    .firstOrNull { it.startsWith("q=") }
+                    ?.removePrefix("q=")
+                    ?.toDoubleOrNull()
+            parts.first() == "gzip" && quality != 0.0
+        }
+
+/** Shorter answers are sent as they are. */
+private const val GZIP_FROM_CHARS = 1_400
 
 private fun error(
     code: String,

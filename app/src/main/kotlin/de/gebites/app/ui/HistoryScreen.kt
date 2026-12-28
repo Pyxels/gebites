@@ -156,6 +156,8 @@ fun HistoryScreen(
                 me = ui.me,
                 myName = ui.identity?.name.orEmpty(),
                 live = false,
+                // My row is always among them: none means that the server has not told that time yet
+                loading = history.rows.isEmpty(),
                 onYou = onYou,
                 onHowItWorks = onHowItWorks,
                 modifier =

@@ -94,12 +94,3 @@ fun agingKeyOf(
     territory: Territory,
     atMs: Long,
 ): Int = agingStepsOf(territory, atMs).hashCode()
-
-/** The next time after [atMs] at which a piece of [territory] steps down (rule 30), null when none will. */
-fun nextAgingStepMs(
-    territory: Territory,
-    atMs: Long,
-): Long? =
-    territory.pieces
-        .mapNotNull { piece -> Aging.stateOf(piece.fromMs, atMs).nextAtMs?.takeIf { it > atMs } }
-        .minOrNull()

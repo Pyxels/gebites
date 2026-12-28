@@ -1,9 +1,7 @@
 package de.gebites.core.story
 
 import de.gebites.core.api.ClaimDto
-import de.gebites.core.geo.Areas
 import de.gebites.core.geo.Geo
-import de.gebites.core.geo.GeoCodec
 import de.gebites.core.joint.DisputeWindow
 import de.gebites.core.joint.LinkEvents
 import de.gebites.core.score.StealBonus
@@ -64,7 +62,7 @@ data class RunStory(
 /** The claims of run [runId] that count (not deleted), all of one runner: its own claim and its closing by hand. */
 fun countedClaimsOf(
     runId: String,
-    claims: ClaimState,
+    claims: ClaimFacts,
 ): List<ClaimDto> {
     val counted = claims.claims.filter { it.runId == runId && claims.counts(it) }
     val runner = counted.firstOrNull()?.playerId ?: return emptyList()
@@ -80,7 +78,7 @@ fun countedClaimsOf(
  */
 fun runStoryOf(
     runId: String,
-    claims: ClaimState,
+    claims: ClaimFacts,
     meId: String?,
     nowMs: Long,
     nameOf: (String) -> String,
@@ -104,7 +102,7 @@ fun runStoryOf(
     val sharedM2 =
         when {
             group == null || effect == null -> 0.0
-            group.first() == seq -> rootSharedM2(claims, group)
+            group.first() == seq -> claims.sharedOfRoot(seq)
             else -> effect.sharedM2
         }
     return RunStory(
@@ -136,7 +134,7 @@ fun runStoryOf(
 /** The players of [group] but [without], sorted by [nameOf] in lower case. */
 fun playersOf(
     group: List<Long>,
-    claims: ClaimState,
+    claims: ClaimFacts,
     without: String?,
     nameOf: (String) -> String,
 ): List<String> =
@@ -152,7 +150,7 @@ fun playersOf(
  * with them.
  */
 private fun myDisputes(
-    claims: ClaimState,
+    claims: ClaimFacts,
     group: List<Long>,
     seq: Long,
     runner: String,
@@ -193,22 +191,11 @@ fun withClosingTaken(
 
 /** The claims of [seq]'s group as replayed: its root first, then the members. */
 fun groupOf(
-    claims: ClaimState,
+    claims: ClaimFacts,
     seq: Long,
 ): List<Long> {
     val root = claims.rootOf(seq)
     return listOf(root) + claims.groups[root].orEmpty()
-}
-
-/** The land of the [group]'s root claim that its members ran around too. */
-fun rootSharedM2(
-    claims: ClaimState,
-    group: List<Long>,
-): Double {
-    val root = claims.claimsBySeq[group.first()] ?: return 0.0
-    val members = group.drop(1).mapNotNull { claims.claimsBySeq[it] }.map { GeoCodec.fromCoords(it.coordinates) }
-    if (members.isEmpty()) return 0.0
-    return Areas.m2(Geo.intersection(GeoCodec.fromCoords(root.coordinates), Geo.unionAll(members)))
 }
 
 /**
@@ -226,14 +213,14 @@ fun disputeTarget(
  * [de.gebites.core.api.ApiLimits.DISPUTE_WINDOW_MS] old, and its season not final ([DisputeWindow]).
  */
 fun isDisputable(
-    claims: ClaimState,
+    claims: ClaimFacts,
     seq: Long,
     nowMs: Long,
 ): Boolean = disputeClosesAt(claims, seq)?.let { nowMs <= it } == true
 
 /** The last moment the link of the joint member [seq] can be voided ([DisputeWindow.closesAt]); null when not linked. */
 fun disputeClosesAt(
-    claims: ClaimState,
+    claims: ClaimFacts,
     seq: Long,
 ): Long? {
     val linkedAt = claims.linkedAt[seq] ?: return null
@@ -247,7 +234,7 @@ fun disputeClosesAt(
  * its link is younger than the dispute window.
  */
 fun disputesOf(
-    claims: ClaimState,
+    claims: ClaimFacts,
     group: List<Long>,
     seq: Long,
     partners: List<String>,
@@ -268,7 +255,7 @@ fun disputesOf(
  * since does not count).
  */
 fun disputedKeeper(
-    claims: ClaimState,
+    claims: ClaimFacts,
     seq: Long,
 ): String? {
     val voids = claimVoids(claims)
@@ -283,12 +270,12 @@ fun disputedKeeper(
     return claims.claimsBySeq[void.claimSeq]?.playerId
 }
 
-private fun claimVoids(claims: ClaimState): List<LinkEvents.Void> =
+private fun claimVoids(claims: ClaimFacts): List<LinkEvents.Void> =
     LinkEvents.voids(claims.links) { claims.claimsBySeq[it]?.jointWith }
 
 /** The claims ever linked to the group of [root] (not deleted): its members now and those voided out of it since. */
 private fun everLinked(
-    claims: ClaimState,
+    claims: ClaimFacts,
     voids: List<LinkEvents.Void>,
     root: Long,
 ): Set<Long> {
@@ -306,7 +293,7 @@ private fun everLinked(
  * then goes several ways, and nobody is named).
  */
 fun overlapKeeper(
-    claims: ClaimState,
+    claims: ClaimFacts,
     target: Long,
 ): String? {
     val root = claims.rootOf(target)
@@ -320,7 +307,7 @@ fun overlapKeeper(
  * them (they still can ask).
  */
 fun disputedPartners(
-    claims: ClaimState,
+    claims: ClaimFacts,
     mySeq: Long,
     meId: String,
 ): Set<String> {

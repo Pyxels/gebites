@@ -30,7 +30,7 @@ class GebitesApplication : Application() {
                 graph.interruptNotifier.createChannel()
                 graph.seasonNotifier.createChannel()
                 graph.garminNotifier.createChannel()
-                graph.claimLog.load()
+                graph.world.load()
                 graph.syncStore.load()
                 graph.runStore.refresh()
             } finally {

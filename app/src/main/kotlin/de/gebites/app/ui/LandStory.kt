@@ -1,19 +1,18 @@
 package de.gebites.app.ui
 
 import androidx.compose.runtime.Immutable
-import de.gebites.app.run.ClaimState
 import de.gebites.core.RunInfo
 import de.gebites.core.api.ClaimDto
+import de.gebites.core.api.LandStoryDto
+import de.gebites.core.api.StoryHolderDto
 import de.gebites.core.geo.Areas
+import de.gebites.core.geo.LandGeometry
 import de.gebites.core.score.AgingState
+import de.gebites.core.story.ClaimFacts
 import de.gebites.core.story.STORY_PREVIOUS_MAX
 import de.gebites.core.story.componentAt
-import de.gebites.core.story.foldBriefHoldings
 import de.gebites.core.story.groupOf
-import de.gebites.core.story.landStoryOf
-import de.gebites.core.territory.Holding
 import de.gebites.core.territory.OwnerSet
-import de.gebites.core.territory.Territory
 import org.locationtech.jts.geom.MultiPolygon
 
 /**
@@ -70,122 +69,130 @@ data class StoryHolderUi(
 )
 
 /**
- * The story of the point ([lon], [lat]) from its [holdings] (see [de.gebites.core.territory.WorldHistory.pointHistory]),
- * with the claims of [claims], this phone's [runs] and the land [shown] on the map; null when nobody holds the point.
- * The land of my runs not uploaded yet ([pending], each with its claim) comes first: the newest that covers the point.
- * The claim told of is that of the piece under the finger, and the land's age is that at [atMs] (none without).
+ * The land's story as the server [told] it, with the claims [facts] and this phone's [runs] (which "Open run" opens).
  */
-fun buildLandStory(
-    holdings: List<Holding>,
-    claims: ClaimState,
+fun landStoryUi(
+    told: LandStoryDto,
+    facts: ClaimFacts,
     runs: List<RunInfo>,
     owners: Owners,
-    shown: Territory,
-    lon: Double,
-    lat: Double,
-    pending: List<Pair<RunInfo, MultiPolygon>> = emptyList(),
-    atMs: Long? = null,
-): LandStoryUi? {
-    pendingStory(holdings, owners, pending, lon, lat)?.let { return it }
-    val story = landStoryOf(holdings, claims, shown, lon, lat, atMs) ?: return null
-    val claim = story.claim
+): LandStoryUi {
+    val percent = told.agingPercent
+    val since = told.agingSinceMs
     return LandStoryUi(
-        owners = owners.resolveGroup(story.owners),
-        sinceMs = story.sinceMs,
+        owners = owners.resolveGroup(OwnerSet.of(told.owners)),
+        sinceMs = told.sinceMs,
         run =
             StoryRunUi(
-                claimer = owners.resolve(story.claimer),
-                atMs = story.sinceMs,
-                claimM2 = story.claimM2,
-                target = claim?.let { runTargetOf(it, runs, owners.meId) },
-                closedByHand = story.closedByHand,
+                claimer = owners.resolve(told.claimer),
+                atMs = told.sinceMs,
+                claimM2 = told.claimM2,
+                target = runTargetOf(told, facts, runs, owners.meId),
+                closedByHand = told.closedByHand,
             ),
-        previous = story.previous.map { StoryHolderUi(owners.resolveGroup(it.owners), it.fromMs, it.untilMs) },
-        moreEarlier = story.moreEarlier,
-        selection = story.selection,
-        aging = story.aging,
-        groupBonusPercent = story.groupBonusPercent,
-        runners = story.runners,
-        stealPoints = story.stealPoints,
+        previous = told.previous.map { it.toUi(owners) },
+        moreEarlier = told.moreEarlier,
+        selection = LandGeometry.of(told.outline),
+        aging =
+            if (percent != null && since != null) {
+                AgingState(percent, since, told.nextAgingPercent, told.nextAgingAtMs)
+            } else {
+                null
+            },
+        groupBonusPercent = told.groupBonusPercent,
+        runners = told.runners,
+        stealPoints = told.stealPoints,
     )
 }
 
+private fun StoryHolderDto.toUi(owners: Owners) =
+    StoryHolderUi(owners.resolveGroup(OwnerSet.of(this.owners)), fromMs, untilMs)
+
+/** The newest of my runs not uploaded yet ([pending], each with its land) that covers the point, with that part. */
+private fun pendingAt(
+    pending: List<Pair<RunInfo, MultiPolygon>>,
+    lon: Double,
+    lat: Double,
+): Triple<RunInfo, MultiPolygon, MultiPolygon>? =
+    pending
+        .sortedByDescending { it.first.startedAtMs }
+        .firstNotNullOfOrNull { (run, land) ->
+            componentAt(land, lon, lat).takeUnless { it.isEmpty }?.let { Triple(run, land, it) }
+        }
+
+/**
+ * My run that a tap at the point opens before the server is asked: my land it does not count yet ([pending]: my runs
+ * not uploaded, or uploaded but not synced, each with its land), the newest that covers the point.
+ */
+fun pendingRunAt(
+    pending: List<Pair<RunInfo, MultiPolygon>>,
+    lon: Double,
+    lat: Double,
+): RunTarget? = pendingAt(pending, lon, lat)?.let { RunTarget.Mine(it.first.id) }
+
 /**
  * The run whose detail a tap on land opens while the detail of [open] shows: the run that took the land for its
- * holders now ([holdings] of the point, see [buildLandStory]), as the land story names it. My land the claim log does
- * not have yet ([pending]: my runs not uploaded, or uploaded but not synced, each with its land) comes first: the newest
- * that covers the point. Null when nobody holds the point, its claim is not known, or the holding came from the open
+ * holders now, as the server [told] its story. Null when its claim is not known, or the holding came from the open
  * run's group with its runner among the holders (a partner's claim that made the open run's land shared): the open
  * run's own land opens nothing.
  */
 fun runAt(
-    holdings: List<Holding>,
-    claims: ClaimState,
+    told: LandStoryDto,
+    facts: ClaimFacts,
     runs: List<RunInfo>,
     meId: String?,
-    lon: Double,
-    lat: Double,
-    pending: List<Pair<RunInfo, MultiPolygon>> = emptyList(),
     open: RunTarget? = null,
 ): RunTarget? {
-    pending
-        .sortedByDescending { it.first.startedAtMs }
-        .firstOrNull { (_, land) -> !componentAt(land, lon, lat).isEmpty }
-        ?.let { return RunTarget.Mine(it.first.id) }
-    val current = foldBriefHoldings(holdings).lastOrNull() ?: return null
-    val claim = claims.claimsBySeq[current.fromSeq] ?: return null
-    if (open != null && fromOpenGroup(claim, current.owners, claims, open.id)) return null
-    return runTargetOf(claim, runs, meId)
+    val claim = told.claimSeq?.let { facts.claimsBySeq[it] }
+    if (claim != null && open != null && fromOpenGroup(claim, OwnerSet.of(told.owners), facts, open.id)) return null
+    return runTargetOf(told, facts, runs, meId)
 }
 
 /** [claim] belongs to the group of a claim of run [runId], whose runner is among the [holders]. */
 private fun fromOpenGroup(
     claim: ClaimDto,
     holders: OwnerSet,
-    claims: ClaimState,
+    claims: ClaimFacts,
     runId: String,
 ): Boolean =
     claims.claims
         .filter { it.runId == runId && !it.closing && !it.retracted && it.seq !in claims.retracted }
         .any { own -> own.playerId in holders && claim.seq in groupOf(claims, own.seq) }
 
-/** The run of [claim]: my run when this phone has it ([runs]), else the run as the server knows it. */
+/** The run the server [told] of: my run when this phone has it ([runs]), else as the server knows it; null for none. */
 private fun runTargetOf(
-    claim: ClaimDto,
+    told: LandStoryDto,
+    facts: ClaimFacts,
     runs: List<RunInfo>,
     meId: String?,
-): RunTarget =
-    if (claim.playerId == meId && runs.any { it.id == claim.runId }) {
-        RunTarget.Mine(claim.runId)
-    } else {
-        RunTarget.Other(claim.runId)
-    }
+): RunTarget? {
+    // A run this phone did not hear of yet (or that is gone) has no detail
+    val runId = told.runId?.takeIf { told.claimSeq in facts.claimsBySeq } ?: return null
+    return if (told.claimer == meId && runs.any { it.id == runId }) RunTarget.Mine(runId) else RunTarget.Other(runId)
+}
 
-/** The story of my newest pending run whose land covers the point, or null. */
-private fun pendingStory(
-    holdings: List<Holding>,
+/**
+ * The story of my newest run not uploaded yet ([pending], each with its land) that covers the point, or null; the
+ * holders the server [told] of (null: nobody, or no answer) are the earlier ones.
+ */
+fun pendingStory(
+    told: LandStoryDto?,
     owners: Owners,
     pending: List<Pair<RunInfo, MultiPolygon>>,
     lon: Double,
     lat: Double,
 ): LandStoryUi? {
     val me = owners.meId ?: return null
-    val (run, land, selection) =
-        pending
-            .sortedByDescending { it.first.startedAtMs }
-            .firstNotNullOfOrNull { (run, land) ->
-                componentAt(land, lon, lat).takeUnless { it.isEmpty }?.let { Triple(run, land, it) }
-            } ?: return null
-    val earlier = foldBriefHoldings(holdings).asReversed()
+    val (run, land, selection) = pendingAt(pending, lon, lat) ?: return null
+    // Who holds it now is still on the map, under my run
+    val now = told?.let { StoryHolderUi(owners.resolveGroup(OwnerSet.of(it.owners)), it.sinceMs, null) }
+    val earlier = listOfNotNull(now) + told?.previous.orEmpty().map { it.toUi(owners) }
     return LandStoryUi(
         owners = owners.resolveGroup(OwnerSet.solo(me)),
         sinceMs = run.endedAtMs,
         run = StoryRunUi(owners.resolve(me), run.startedAtMs, Areas.m2(land), RunTarget.Mine(run.id)),
-        previous =
-            earlier.take(STORY_PREVIOUS_MAX).map {
-                StoryHolderUi(owners.resolveGroup(it.owners), it.fromMs, it.untilMs)
-            },
-        moreEarlier = (earlier.size - STORY_PREVIOUS_MAX).coerceAtLeast(0),
+        previous = earlier.take(STORY_PREVIOUS_MAX),
+        moreEarlier = (earlier.size - STORY_PREVIOUS_MAX).coerceAtLeast(0) + (told?.moreEarlier ?: 0),
         selection = selection,
         pending = true,
     )

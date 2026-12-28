@@ -12,7 +12,7 @@ import de.gebites.core.geo.LocalProjection
 import de.gebites.core.joint.LinkEvents
 import de.gebites.core.loop.LoopClosing
 import de.gebites.core.score.Season
-import de.gebites.core.territory.World
+import de.gebites.core.territory.ReplayedLog
 import org.junit.After
 import org.junit.Rule
 import org.junit.rules.TemporaryFolder
@@ -35,10 +35,9 @@ class CloseRunTest {
     /** 2026-12-06 12:00 UTC */
     private var now = 1_796_558_400_000L
     private val open = ArrayList<GameService>()
-    private var diverged: Throwable? = null
 
     private fun service(): GameService =
-        GameService(Store.open(tmp.root.resolve("g.db").path), "code", { now }, { diverged = it }).also { open += it }
+        GameService(Store.open(tmp.root.resolve("g.db").path), "code", { now }).also { open += it }
 
     /** The server stopped and started again on the same database. */
     private fun restart(): GameService {
@@ -50,7 +49,6 @@ class CloseRunTest {
     @After
     fun close() {
         open.forEach { it.close() }
-        assertNull(diverged)
     }
 
     private fun GameService.player(
@@ -378,21 +376,23 @@ class CloseRunTest {
     }
 
     @Test
-    fun aClosingClaimThatCannotBeAppliedStopsTheServer() {
-        // A world that has seen a later seq already refuses the next claim, after it was stored
+    fun aClosingClaimThatCannotBeAppliedIsNotStored() {
+        // A world that has seen a later seq already refuses the next claim
         val s =
-            GameService(Store.open(tmp.root.resolve("g.db").path), "code", { now }, { diverged = it }, { c, l, m ->
-                World.replay(c + ClaimDto(1_000, "x", "x", 0, emptyList(), retracted = true), l, landmarks = m)
+            GameService(Store.open(tmp.root.resolve("g.db").path), "code", { now }, { c, l, m, _ ->
+                ReplayedLog.of(c + ClaimDto(1_000, "x", "x", 0, emptyList(), retracted = true), l, m)
             }).also { open += it }
         val ann = s.player("Ann", 0)
         val run = upload(lateStart())
         s.upload(ann, run)
-        assertFailsWith<IllegalArgumentException> { s.closeRun(ann, run.id) }
-        assertTrue(diverged is IllegalArgumentException)
-        diverged = null
-        // Stored, so the restart replays it; never served from memory
+        assertApi(503, "claim_failed") { s.closeRun(ann, run.id) }
+        // Neither in memory nor on disk, and the server goes on
         assertTrue(s.claimsAfter(0).isEmpty())
-        Store.open(tmp.root.resolve("g.db").path).use { assertTrue(it.loadClaims().single().closing) }
+        Store.open(tmp.root.resolve("g.db").path).use { assertTrue(it.loadClaims().isEmpty()) }
+        // A run whose own claim cannot be applied is not stored either, so it can come again
+        val loop = upload(square())
+        assertApi(503, "claim_failed") { s.upload(ann, loop) }
+        Store.open(tmp.root.resolve("g.db").path).use { assertEquals(null, it.findRun(loop.id)) }
     }
 
     @Test

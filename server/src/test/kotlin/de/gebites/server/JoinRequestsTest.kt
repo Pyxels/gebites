@@ -7,6 +7,7 @@ import de.gebites.core.joint.LinkEvents
 import org.junit.After
 import org.junit.Rule
 import org.junit.rules.TemporaryFolder
+import java.sql.DriverManager
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -23,15 +24,13 @@ class JoinRequestsTest {
     /** 2026-12-06 12:00 UTC */
     private var now = 1_796_558_400_000L
     private val open = ArrayList<GameService>()
-    private var diverged: Throwable? = null
 
     private fun service(): GameService =
-        GameService(Store.open(tmp.root.resolve("g.db").path), "code", { now }, { diverged = it }).also { open += it }
+        GameService(Store.open(tmp.root.resolve("g.db").path), "code", { now }).also { open += it }
 
     @After
     fun close() {
         open.forEach { it.close() }
-        assertNull(diverged)
     }
 
     private fun GameService.player(
@@ -126,6 +125,25 @@ class JoinRequestsTest {
         // Ann may not ask again; Bob may (say he tapped Decline by mistake)
         assertApi(409, "request_declined") { s.proposeJoin(a, 1, 2) }
         assertEquals(JoinStatus.OPEN, s.proposeJoin(b, 2, 1).status)
+    }
+
+    @Test
+    fun aRequestExpiresAlsoWhenThatCannotBeStored() {
+        val (s, a, b) = setUp()
+        s.proposeJoin(a, 1, 2)
+        val db = "jdbc:sqlite:${tmp.root.resolve("g.db").path}"
+        DriverManager.getConnection(db).use { c ->
+            c.createStatement().use {
+                it.execute(
+                    "CREATE TRIGGER full BEFORE UPDATE ON join_requests BEGIN SELECT RAISE(ABORT, 'disk full'); END",
+                )
+            }
+        }
+        now += 24 * HOUR
+        assertEquals(JoinStatus.EXPIRED, s.joinRequests(a).single().status)
+        assertEquals(JoinStatus.EXPIRED, s.joinRequests(b).single().status)
+        // And at the next start too
+        assertEquals(JoinStatus.EXPIRED, service().joinRequests(a).single().status)
     }
 
     @Test

@@ -214,9 +214,9 @@ class WorldSnapshotTest {
             MissReason.LINKS,
             reason(bytes, with(log.links + LinkEventDto(next, LinkEvents.RETRACT, solo.seq, null, "x", 5))),
         )
-        // Also for a claim the phone does not hold yet: it applies when the claim comes
+        // About a claim it does not cover: the event applies when that claim comes
         assertEquals(
-            MissReason.LINKS,
+            null,
             reason(bytes, with(log.links + LinkEventDto(next, LinkEvents.VOID, 9_999, null, "x", 5))),
         )
         // Events that settle the same make the same world: the order they are held in, a kind nobody knows

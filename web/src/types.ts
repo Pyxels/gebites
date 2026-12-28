@@ -781,7 +781,7 @@ export interface LinkEventDto {
   atMs: number;
 }
 
-/** A claim of the log with its land (`GET /api/v1/claims?after=&limit=`), as GeoJSON MultiPolygon coordinates. */
+/** A claim of the log with its land (`GET /api/v1/claims/{seq}`), as GeoJSON MultiPolygon coordinates. */
 export interface LoggedClaimDto extends ClaimDto {
   coordinates: PolygonCoords[];
   retracted?: boolean;

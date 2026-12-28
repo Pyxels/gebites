@@ -8,6 +8,7 @@ import de.gebites.app.net.ApiError
 import de.gebites.core.api.GarminErrors
 import de.gebites.core.api.PolarChecks
 import de.gebites.core.api.PolarErrors
+import de.gebites.core.api.RunRefusals
 import de.gebites.core.imports.FetchOutcomes
 import de.gebites.core.imports.FetchStatus
 
@@ -57,6 +58,9 @@ enum class FetchProblem {
                         PolarErrors.FAILED, GarminErrors.FAILED -> Failed
 
                         PolarErrors.BUSY, GarminErrors.BUSY -> Busy
+
+                        // The server is there, only this land it cannot work out now
+                        RunRefusals.CLAIM_FAILED -> Other
 
                         else -> if (e.status >= SERVER_ERROR) Offline else Other
                     }

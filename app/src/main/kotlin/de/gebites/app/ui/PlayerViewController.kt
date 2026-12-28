@@ -1,7 +1,11 @@
 package de.gebites.app.ui
 
 import de.gebites.app.guarded
-import de.gebites.app.run.ClaimState
+import de.gebites.app.world.Fetched
+import de.gebites.app.world.ServerViews
+import de.gebites.app.world.ServerWorld
+import de.gebites.app.world.orNull
+import de.gebites.core.api.PlayerViewDto
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -10,6 +14,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.transformLatest
 import kotlinx.coroutines.flow.update
 
@@ -28,14 +33,17 @@ private data class Shown(
  * view shows at once and gets the track once it is there.
  */
 class PlayerViewController(
-    claimLog: StateFlow<ClaimState>,
+    world: StateFlow<ServerWorld>,
     owners: StateFlow<Owners>,
     /** Whether the view opens now: see [opensOn] (taps can reach the map under other screens). */
     private val canOpen: () -> Boolean,
     /** Badges count only on the Map screen: in history a tap tells the land's story at the time shown. */
     private val canTapBadge: () -> Boolean,
     private val land: LandStoryController,
+    private val views: ServerViews = ServerViews.NONE,
     private val tracks: PlayerTracks? = null,
+    /** The land of the entry selected could not be asked for: said on the map. */
+    private val onOffline: () -> Unit = {},
 ) {
     private val shown = MutableStateFlow<Shown?>(null)
 
@@ -80,12 +88,45 @@ class PlayerViewController(
         shown.value = null
     }
 
-    /** The view of the player shown, as the claim log stands; null when none is open. */
+    /** The last answer for an entry selected, for a new collection too (the app comes back with the view open). */
+    @Volatile
+    private var held: PlayerViewDto? = null
+
+    /**
+     * The server's answer for the entry selected (its land), asked for again with each tap on it and with new claims;
+     * null while it is on its way, or without an answer.
+     */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val selected: Flow<PlayerViewDto?> =
+        combine(
+            shown,
+            world.distinctUntilChanged { a, b -> a.lastSeq == b.lastSeq && a.lastLinkSeq == b.lastLinkSeq },
+        ) { s, state -> s?.selectedSeq?.let { Triple(s.playerId, it, s.taps) } to state }
+            .distinctUntilChanged()
+            .transformLatest { (row, _) ->
+                if (row == null) {
+                    held = null
+                    emit(null)
+                    return@transformLatest
+                }
+                // The land of the row before stays until this one's is there: it shows for its own row only
+                val told = views.player(row.first, row.second)
+                val had = held?.let { it.playerId == row.first && it.selectedSeq == row.second } == true
+                if (told is Fetched.Failed && !had) onOffline()
+                told.orNull()?.let {
+                    held = it
+                    emit(it)
+                }
+            }.onStart { emit(held) }
+
+    /** The view of the player shown, as the world stands; null when none is open. */
     private val built: Flow<PlayerViewUi?> =
-        combine(shown, claimLog, owners) { s, claims, owners ->
+        combine(shown, world, owners, selected) { s, claims, owners, told ->
             s ?: return@combine null
             val view =
-                guarded("Player view", null) { buildPlayerView(s.playerId, claims, owners, s.selectedSeq, s.taps) }
+                guarded("Player view", null) {
+                    buildPlayerView(s.playerId, claims, owners, s.selectedSeq, s.taps, told)
+                }
             // A view that fails is closed, so it never shows up later on its own
             if (view == null) shown.compareAndSet(s, null)
             view
@@ -99,7 +140,7 @@ class PlayerViewController(
      */
     @OptIn(ExperimentalCoroutinesApi::class)
     private val track: Flow<PlayerTrackUi?> =
-        combine(shown, claimLog, owners) { s, claims, owners ->
+        combine(shown, world, owners) { s, claims, owners ->
             s?.selectedSeq?.let { seq -> trackRunOf(seq, claims, owners)?.let { it to s.taps } }
         }.distinctUntilChanged()
             .transformLatest { selected ->

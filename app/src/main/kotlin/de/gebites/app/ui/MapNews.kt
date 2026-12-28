@@ -20,20 +20,22 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import de.gebites.app.R
-import de.gebites.app.run.ClaimState
+import de.gebites.app.sync.MyStanding
 import de.gebites.app.sync.SyncData
 import de.gebites.app.sync.VisitMark
 import de.gebites.app.ui.theme.LocalGebitesColors
 import de.gebites.app.ui.theme.boardCard
 import de.gebites.app.ui.theme.boardText
+import de.gebites.core.api.ScoresDto
 import de.gebites.core.notify.JoinNotices
 import de.gebites.core.notify.SharedNotices
 import de.gebites.core.notify.TakenNotices
+import de.gebites.core.story.ClaimFacts
 import de.gebites.core.territory.OwnerSet
 import java.util.Locale
 
 /**
- * What a notification told, on the map until it is put away. Worked out from the claim log and the marks in [SyncData],
+ * What a notification told, on the map until it is put away. Worked out from what the claims did and the marks in [SyncData],
  * so a run deleted or disputed meanwhile takes its card along.
  */
 @Immutable
@@ -57,6 +59,8 @@ sealed interface MapNews {
         val taken: Taken?,
         val claimed: Claimed?,
         val claimSeq: Long,
+        /** My row now, for the next card to compare with; null when not known. */
+        val standing: MyStanding? = null,
     ) : MapNews
 
     /**
@@ -110,20 +114,21 @@ data class RankChange(
 }
 
 /**
- * The news of [data]'s marks as of [nowMs]: what changed since the last look at the map (with the land taken, see
+ * The news of [data]'s marks as of [nowMs], with the standings the server told last ([scores]): what changed since the last look at the map (with the land taken, see
  * [visitNews]) or else the land taken alone, then the oldest run shared, then the oldest join accepted;
  * putting one of these away brings the next. None without an account, or before the first sync set the marks.
  */
 fun mapNewsOf(
-    claims: ClaimState,
+    claims: ClaimFacts,
     data: SyncData,
     owners: Owners,
     nowMs: Long,
+    scores: ScoresDto? = null,
 ): List<MapNews> {
     val me = owners.meId ?: return emptyList()
     val taken = data.newsTakenSeq?.let { takenNews(claims, me, it, owners) }
     return listOfNotNull(
-        visitNews(claims, data.visit, owners, nowMs, taken) ?: taken,
+        visitNews(claims, scores, data.visit, owners, nowMs, taken) ?: taken,
         data.newsSharedSeq?.let { after ->
             SharedNotices.matched(claims, me, after, nowMs).firstOrNull()?.let { s ->
                 val partners = s.partnerIds.map(owners::resolve)
@@ -139,7 +144,7 @@ fun mapNewsOf(
 }
 
 private fun takenNews(
-    claims: ClaimState,
+    claims: ClaimFacts,
     meId: String,
     after: Long,
     owners: Owners,
@@ -163,7 +168,7 @@ fun SyncData.without(
     when (news) {
         is MapNews.Visit -> {
             val seq = maxOf(visit?.claimSeq ?: 0, news.claimSeq)
-            (news.taken?.let { without(it, nowMs) } ?: this).copy(visit = VisitMark(nowMs, seq))
+            (news.taken?.let { without(it, nowMs) } ?: this).copy(visit = VisitMark(nowMs, seq, news.standing))
         }
 
         is MapNews.Taken -> {

@@ -12,11 +12,9 @@ import de.gebites.app.net.ApiError
 import de.gebites.app.net.GebitesApi
 import de.gebites.app.net.Tagged
 import de.gebites.app.notify.LandNotifier
-import de.gebites.app.run.ClaimLog
-import de.gebites.app.run.ReplayFailedException
 import de.gebites.app.run.RunStore
 import de.gebites.app.run.Tombstones
-import de.gebites.core.api.ApiLimits
+import de.gebites.app.world.WorldStore
 import de.gebites.core.api.CloseRefusals
 import de.gebites.core.api.CloseRunResult
 import de.gebites.core.api.FeedbackNoticeDto
@@ -89,7 +87,10 @@ enum class SyncFailure {
     /** The server answered, but would not take it (a 4xx other than 401, say a proxy's 413). */
     Refused,
 
-    /** Anything else: the phone's own files, a claim it cannot replay, a bug. */
+    /** The server is older than this app and has no `POST /sync` yet. */
+    OldServer,
+
+    /** Anything else: the phone's own files, a bug. */
     Unexpected,
     ;
 
@@ -130,7 +131,7 @@ sealed interface DisputeOutcome {
     /** Not a member of the group, or the run is not shared (any more). */
     data object NotAllowed : DisputeOutcome
 
-    /** Offline, an older server, or anything else. */
+    /** Offline, or anything else. */
     data object Failed : DisputeOutcome
 }
 
@@ -144,7 +145,7 @@ sealed interface JoinOutcome {
     /** Not this player's to do, or too many open requests. */
     data object NotAllowed : JoinOutcome
 
-    /** Offline, an older server, or anything else. */
+    /** Offline, or anything else. */
     data object Failed : JoinOutcome
 }
 
@@ -163,7 +164,7 @@ sealed interface ProposeOutcome {
     /** No answer from the server; nothing is queued. */
     data object Offline : ProposeOutcome
 
-    /** Anything else (an older server, the account gone, an unexpected answer). */
+    /** Anything else (the account gone, an unexpected answer). */
     data object Failed : ProposeOutcome
 }
 
@@ -192,7 +193,7 @@ sealed interface VoteOutcome {
     /** No answer from the server; nothing is queued. */
     data object Offline : VoteOutcome
 
-    /** Anything else (an older server, the account gone, an unexpected answer). */
+    /** Anything else (the account gone, an unexpected answer). */
     data object Failed : VoteOutcome
 }
 
@@ -207,7 +208,7 @@ sealed interface DeleteOutcome {
     /** No answer from the server; nothing was deleted (and nothing is queued). */
     data object Offline : DeleteOutcome
 
-    /** Anything else (not this player's run, an older server, the phone's files). */
+    /** Anything else (not this player's run, the phone's files). */
     data object Failed : DeleteOutcome
 }
 
@@ -226,7 +227,7 @@ sealed interface CloseOutcome {
     /** No answer from the server (or a 5xx); nothing is queued, a retry is safe. */
     data object Offline : CloseOutcome
 
-    /** Anything else (an older server, the account gone, an unexpected answer). */
+    /** Anything else (the account gone, an unexpected answer). */
     data object Failed : CloseOutcome
 }
 
@@ -234,16 +235,17 @@ sealed interface CloseOutcome {
 typealias ApiFactory = (url: String, token: String?) -> GebitesApi
 
 /**
- * Uploads saved runs the server has not seen, then pulls the players, the landmarks, the link events and the claims
- * after the last one held, then tells the player about land others took (see [syncOnce]). One sync at a time: [requestSync] signals a conflated
- * channel that one coroutine in [scope] drains, and [syncNow] (the background job) waits its turn. Every result is
- * persisted run by run, so a network error never loses anything.
+ * Uploads saved runs the server has not seen, then pulls the world as the server tells it ([WorldStore.pull]: the land,
+ * what the claims did, the standings, the players and landmarks), then tells the player about land others took (see
+ * [syncOnce]). One sync at a time: [requestSync] signals a conflated channel that one coroutine in [scope] drains, and
+ * [syncNow] (the background job) waits its turn. Every result is persisted run by run, so a network error never loses
+ * anything.
  */
 class SyncEngine(
     private val identity: IdentityStore,
     private val apiFor: ApiFactory,
     private val runStore: RunStore,
-    private val claimLog: ClaimLog,
+    private val world: WorldStore,
     private val syncStore: SyncStore,
     /** The runs this player deleted; a deleted run is imported again only by hand, as a new run. */
     private val tombstones: Tombstones,
@@ -283,8 +285,8 @@ class SyncEngine(
     private val mutableLoadingMap = MutableStateFlow(false)
 
     /**
-     * True while a phone without claims pulls its first ones (a new phone): none of them show until all are in, so
-     * the map says it is loading.
+     * True while a phone that knows nothing of the world yet (a new one, or just updated) asks for it: the map says it
+     * is loading.
      */
     val loadingMap: StateFlow<Boolean> = mutableLoadingMap.asStateFlow()
 
@@ -294,9 +296,9 @@ class SyncEngine(
     @Volatile
     private var versionAtMs: Long? = null
 
-    /** When the players were last pulled; null: at the next sync. */
+    /** When it was last asked whom I follow; null: at the next sync. */
     @Volatile
-    private var playersAtMs: Long? = null
+    private var followsAtMs: Long? = null
 
     /** When the feedback reports were last asked for ([notifyFeedback]); null: at the next sync. */
     @Volatile
@@ -342,11 +344,20 @@ class SyncEngine(
         } catch (e: CancellationException) {
             throw e
         } catch (e: RuntimeException) {
-            // A bug, or the log does not replay with a newly approved landmark (the claim log takes it only once it
-            // does): said in the chip, the next sync tries again
+            // A bug: said in the chip, the next sync tries again
             warn("Sync failed", e)
             failed(SyncFailure.Unexpected)
         }
+    }
+
+    /** The server, as last heard, is from before `POST /sync`. */
+    private fun serverLacksSync(): Boolean {
+        val server =
+            AppVersion.parse(
+                syncStore.state.value.serverVersion
+                    ?.version ?: return false,
+            )
+        return server != null && server < SYNC_SERVER_VERSION
     }
 
     /** The status after a sync that failed for [reason]; failing since the first of a row. */
@@ -361,7 +372,7 @@ class SyncEngine(
 
     /**
      * Asks for a sync soon; requests while one is pending merge into one. [full] is the sync the player asks for by
-     * hand (the chip, a pull on the leaderboard): it also asks for the server's version and the players, which a
+     * hand (the chip, a pull on the leaderboard): it also asks for the server's version and whom I follow, which a
      * regular sync skips while they are fresh (see [syncOnce]), and it uploads every waiting run, also one that
      * waits after a failed upload (see [uploadPending]).
      */
@@ -381,12 +392,12 @@ class SyncEngine(
     private val uploadAllNow = AtomicBoolean(false)
 
     /**
-     * The next sync asks for the version and the players too (the app came on screen, Sync now). Runs that wait after
+     * The next sync asks for the version and whom I follow too (the app came on screen, Sync now). Runs that wait after
      * a failed upload keep waiting: only [requestSync] by hand ends that.
      */
     fun wantFullSync() {
         versionAtMs = null
-        playersAtMs = null
+        followsAtMs = null
         feedbackAtMs = null
     }
 
@@ -397,17 +408,15 @@ class SyncEngine(
      * `too_large`, `stale_import`) is marked rejected; any other error answer (a 5xx, or a proxy's page such as an
      * HTML 413) keeps it pending and the others still upload. When the rest of the sync then gets through, such a
      * run is uploaded again only after a wait that grows with each failure ([UploadFailure]), or when the player asks
-     * for a sync by hand. The players and claims are pulled unless the server is unreachable or no longer knows this
-     * phone.
+     * for a sync by hand. The world is pulled unless the server is unreachable or no longer knows this phone.
      *
      * First the server's version is fetched ([checkVersion]) when due; while the server no longer serves this app
      * ([updateRequired]) nothing else happens: no uploads, no pulls. The check itself goes on (every sync then), so an
      * update of the server's minimum unblocks.
      *
-     * A sync every minute would be six GETs; the version (every [VERSION_EVERY_MS]) and the players (every
-     * [PLAYERS_EVERY_MS], or at once when a claim or join request names a player not on the list) are skipped while
-     * fresh, so a quiet sync costs the claims, the links, the landmarks and the join requests, and for a feedback
-     * admin the feedback reports (everyone else asks every [FEEDBACK_EVERY_MS]). [wantFullSync] asks for all.
+     * A sync a minute asks for what changed in the world (the standings do every minute); the version (every [VERSION_EVERY_MS]) and whom I follow (every [FOLLOWS_EVERY_MS], or at once
+     * before telling of new claims) are skipped while fresh, and only a feedback admin asks for the reports each time
+     * (everyone else every [FEEDBACK_EVERY_MS]). [wantFullSync] asks for all.
      *
      * A failure sets [SyncStatus.Failed] with its class, logged; it stays until a sync goes through.
      */
@@ -425,14 +434,6 @@ class SyncEngine(
         try {
             retryUnconfirmed(api)
             val uploads = uploadPending(api)
-            // What the claims are scored and named with comes before them, and the claims come in one publish: the
-            // standings never show a log half caught up (the first sync of a new phone), without names or landmarks.
-            // None of it holds the claims up: what fails here fails the sync once the claims are in.
-            // The players first when due (at the first sync after a start); one that fails is pulled again below
-            val playersPulled = due(playersAtMs, now, PLAYERS_EVERY_MS) && pullPlayersBeforeClaims(api, me, now)
-            // The landmarks before the links: a replay for new link events takes them along, so one sync that brings
-            // both replays once. Events for claims not held yet apply when the claims come
-            val failures = ArrayList<Exception>()
             // Photo changes before the landmarks, so the pull brings them along
             photos?.let {
                 PhotoSender.sendQueued(it, api, photoCache) { stored ->
@@ -445,24 +446,18 @@ class SyncEngine(
                     }
                 }
             }
-            deferFailure(failures) { pullLandmarks(api) }
-            deferFailure(failures) { pullLinks(api) }
-            deferFailure(failures) { claimLog.refreshLandmarks() }
-            pullClaims(api)
-            failures.firstOrNull()?.let { first ->
-                failures.drop(1).forEach(first::addSuppressed)
-                throw first
-            }
-            pullJoinRequests(api)
-            // Players still due (their pull above failed), or ids the list lacks (a player who joined since): once
-            // more, unless they were pulled in this sync; ids the list still lacks then wait for the next sync
-            val playersDue = due(playersAtMs, now, PLAYERS_EVERY_MS)
-            if (!playersPulled && (playersDue || !pulledFor.containsAll(unknownPlayers()))) {
-                pullPlayers(api, me, now)
+            try {
+                pullWorld(api, me)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // The server may be there, only its answer no good: a report (maybe of just this) still goes
+                if ((e as? ApiError.Http)?.status != UNAUTHORIZED) sendFeedbackQuietly(api)
+                throw e
             }
             forgetDeletedElsewhere(me.playerId)
             // Before notifyTaken, whose mark is the first baseline of this one
-            notifyFollowed(api, me.playerId, playersAtMs == now)
+            notifyFollowed(api, me.playerId, now)
             notifyTaken(me.playerId)
             notifyJoins(me.playerId)
             notifyLandmarks(me.playerId)
@@ -486,26 +481,21 @@ class SyncEngine(
                 mutableStatus.value = SyncStatus.Unauthorized
             } else {
                 warn("Sync failed", e)
-                failed(SyncFailure.of(e))
+                val old = (e as? ApiError.Http)?.status == NOT_FOUND && serverLacksSync()
+                failed(if (old) SyncFailure.OldServer else SyncFailure.of(e))
             }
         } catch (e: IOException) {
-            // The phone's own files, or a claim or link event the phone cannot replay: the claim log kept nothing of
-            // what failed, so the next sync asks for the same again, and fails again for as long as it does not apply
+            // The phone's own files: the next sync asks for the same again
             warn("Sync failed on the phone's files", e)
-            // A phone stuck on what it cannot replay fails every sync before the reports go: they are its one way to
-            // tell about it, and the server answered, so they still go
-            if (e is ReplayFailedException) sendFeedbackQuietly(api)
             failed(SyncFailure.Unexpected)
         } finally {
             if (mutableStatus.value == SyncStatus.Running) mutableStatus.value = SyncStatus.Idle
-            // What this sync brought, also when it failed half way, is kept for the next start (it never throws)
-            claimLog.saveSnapshot()
         }
     }
 
     /**
-     * "My runs" opened: the next sync (asked for here) lists my runs on the server again, also when the claim log did
-     * not move since the last time (see [pullServerRuns]).
+     * "My runs" opened: the next sync (asked for here) lists my runs on the server again, also when no claim
+     * came since the last time (see [pullServerRuns]).
      */
     fun refreshServerRuns() {
         serverRunsWanted.set(true)
@@ -514,36 +504,30 @@ class SyncEngine(
 
     private val serverRunsWanted = AtomicBoolean(false)
 
-    /** The next sync lists my runs on the server again: the server has runs of mine the log cannot tell of. */
+    /** The next sync lists my runs on the server again: the server has runs of mine the claims cannot tell of. */
     fun expectServerRuns() {
         serverRunsWanted.set(true)
     }
 
     /**
      * My runs as the server lists them, into [SyncData.serverRuns], for "My runs" to show those this phone does not
-     * have (only these are kept). A run without land moves no log, so the list is asked for not only when the log moved
-     * since the last time or [refreshServerRuns] asked, but every [SERVER_RUNS_EVERY_MS] too; with the last answer's
-     * `ETag`, so an unchanged list costs a `304`. An older server (404) stores none; any other failure keeps the last
-     * list and never fails the sync.
+     * have (only these are kept). A run without land brings no claim, so the list is asked for not only when a claim or
+     * link event came since the last time or [refreshServerRuns] asked, but every [SERVER_RUNS_EVERY_MS] too; with the
+     * last answer's `ETag`, so an unchanged list costs a `304`. A failure keeps the last list and never fails the sync.
      */
     private fun pullServerRuns(api: GebitesApi) {
         val wanted = serverRunsWanted.getAndSet(false)
         val last = syncStore.state.value.serverRuns
         val now = clock()
-        val seqs = "${claimLog.lastSeq}:${claimLog.lastLinkSeq}"
+        val seqs = world.state.value.let { "${it.lastSeq}:${it.lastLinkSeq}" }
         val due = last == null || last.logSeqs != seqs || due(last.askedAtMs, now, SERVER_RUNS_EVERY_MS)
         if (!wanted && !due) return
         try {
             // Kept by an app that dropped the runs without land: a 304 would leave them out for good
             val etag = last?.etag?.takeIf { last.askedAtMs > 0 }
             val next =
-                try {
-                    api.myView(etag)?.let { serverRunsOf(it, seqs, now) }
-                        ?: last?.copy(logSeqs = seqs, askedAtMs = now)
-                } catch (e: ApiError.Http) {
-                    if (e.status != NOT_FOUND) throw e
-                    ServerRuns(logSeqs = seqs, askedAtMs = now)
-                }
+                api.myView(etag)?.let { serverRunsOf(it, seqs, now) }
+                    ?: last?.copy(logSeqs = seqs, askedAtMs = now)
             syncStore.update { it.copy(serverRuns = next) }
         } catch (e: ApiError) {
             warn("My runs on the server not fetched", e)
@@ -655,7 +639,7 @@ class SyncEngine(
         feedback?.let { queue -> FeedbackSender.sendQueued(queue, clock()) { api.sendFeedback(it) } }
     }
 
-    /** [sendFeedback] in a sync that failed already: whatever goes wrong here changes nothing about that. */
+    /** [sendFeedback] in a sync that failed already: its failure is not the one to tell. */
     private fun sendFeedbackQuietly(api: GebitesApi) {
         try {
             sendFeedback(api)
@@ -674,77 +658,52 @@ class SyncEngine(
     ): Boolean = atMs == null || nowMs - atMs >= everyMs || nowMs < atMs
 
     /**
-     * The players that claims, link events, join requests or landmarks held name but the list lacks (new players), so
-     * a proposal's notification has its proposer's name.
+     * Pulls the world ([WorldStore.pull]) and keeps what the rest of the app reads from the sync data: the players,
+     * the landmarks and my join requests; my name and colour come from the players too.
      */
-    private fun unknownPlayers(): Set<String> {
-        val data = syncStore.state.value
-        val known = data.players.mapTo(HashSet()) { it.id }
-        val state = claimLog.state.value
-        val named =
-            state.claims.map { it.playerId } + state.links.map { it.playerId } +
-                data.joinRequests.flatMap { listOf(it.fromPlayerId, it.toPlayerId) } +
-                data.landmarks.map { it.proposedBy }
-        return named.filterTo(HashSet()) { it !in known }
-    }
-
-    /**
-     * [pullPlayers] before the claims: true when it went through. An error answer or no answer is left to the pull
-     * after the claims (which then fails the sync); a 401 ends the sync at once.
-     */
-    private fun pullPlayersBeforeClaims(
+    private fun pullWorld(
         api: GebitesApi,
         me: Identity,
-        now: Long,
-    ): Boolean =
-        try {
-            pullPlayers(api, me, now)
-            true
-        } catch (e: ApiError) {
-            if (e is ApiError.Http && e.status == UNAUTHORIZED) throw e
-            false
-        }
-
-    /**
-     * Runs [step] (landmarks or link events before the claims); what fails in it goes to [failures] for after the
-     * claims: an error answer (not a 401), a replay that throws. No answer at all, a 401 and the phone's own files
-     * end the sync at once, as the claims would fail the same way.
-     */
-    private fun deferFailure(
-        failures: MutableList<Exception>,
-        step: () -> Unit,
     ) {
         try {
-            step()
-        } catch (e: ApiError.Http) {
-            if (e.status == UNAUTHORIZED) throw e
-            failures += e
-        } catch (e: ReplayFailedException) {
-            failures += e
-        } catch (e: CancellationException) {
-            throw e
+            if (!world.state.value.known) mutableLoadingMap.value = true
+            world.pull(api, withLost = isForeground())
+        } finally {
+            mutableLoadingMap.value = false
+        }
+        val told = world.state.value
+        val open = told.joinRequests.mapTo(HashSet()) { it.id }
+        syncStore.update {
+            it.copy(
+                players = told.players,
+                landmarks = told.landmarks,
+                joinRequests = told.joinRequests,
+                notifiedRequestIds = it.notifiedRequestIds intersect open,
+            )
+        }
+        reconcileIdentity(me, told.players)
+    }
+
+    /** The world after a call that changed it, best effort: the sync that follows pulls it anyway. */
+    private fun pullWorldQuietly(
+        api: GebitesApi,
+        me: Identity,
+    ) {
+        try {
+            pullWorld(api, me)
+        } catch (_: ApiError) {
+            // The next sync
+        } catch (_: IOException) {
+            // The same
         } catch (e: RuntimeException) {
-            // A landmark the log does not replay with: taken only once it does
-            failures += e
+            // A bug: the sync that follows says so
+            warn("World after a change", e)
         }
     }
 
-    /** Pulls the players into [SyncData.players], and takes my name and colour from them. */
-    private fun pullPlayers(
-        api: GebitesApi,
-        me: Identity,
-        now: Long,
-    ) {
-        val players = api.players()
-        syncStore.update { it.copy(players = players) }
-        reconcileIdentity(me, players)
-        playersAtMs = now
-        pulledFor = unknownPlayers()
-    }
-
     /**
-     * The players this player follows (rule 45): asked for with the players, and before telling of new claims, so a
-     * bell turned on another device holds here for the next run. An older server has none (404); any other failure
+     * The players this player follows (rule 45): asked for now and then, and before telling of new claims, so a
+     * bell turned on another device holds here for the next run. A failure
      * keeps the last ones and never fails the sync: false then.
      */
     private fun pullFollows(api: GebitesApi): Boolean {
@@ -753,11 +712,8 @@ class SyncEngine(
             try {
                 api.follows().since()
             } catch (e: ApiError) {
-                if (e !is ApiError.Http || e.status != NOT_FOUND) {
-                    warn("Followed players not fetched", e)
-                    return false
-                }
-                null
+                warn("Followed players not fetched", e)
+                return false
             }
         syncStore.update { if (followChanges.get() == changes) it.copy(follows = follows) else it }
         return true
@@ -765,21 +721,22 @@ class SyncEngine(
 
     /**
      * Notifies the runs of followed players that claimed land since [SyncData.followNotifiedSeq] ([FollowNotices]),
-     * also while the app is on screen: nothing on the map says it. Whom this player follows is asked for first
-     * ([refresh] asks also without new claims); while that fails, the claims wait for the next sync. As in
+     * also while the app is on screen: nothing on the map says it. Whom this player follows is asked for first (also
+     * without new claims when due at [now]); while that fails, the claims wait for the next sync. As in
      * [notifyTaken] the mark is written before anything shows, and the first sync tells nothing.
      */
     private fun notifyFollowed(
         api: GebitesApi,
         meId: String,
-        refresh: Boolean,
+        now: Long,
     ) {
         val data = syncStore.state.value
         val last = data.followNotifiedSeq ?: data.lastNotifiedSeq
-        val seq = claimLog.lastSeq
+        val seq = world.state.value.lastSeq
         val news = last == null || seq > last
-        if (!news && !refresh) return
+        if (!news && !due(followsAtMs, now, FOLLOWS_EVERY_MS)) return
         val asked = pullFollows(api)
+        if (asked) followsAtMs = now
         if (!news) return
         if (last == null || !asked) {
             syncStore.update { it.copy(followNotifiedSeq = last ?: seq) }
@@ -788,15 +745,11 @@ class SyncEngine(
         val follows =
             syncStore.state.value.follows
                 .orEmpty()
-        val followed = FollowNotices.collect(claimLog.state.value, meId, follows, last, clock())
+        val followed = FollowNotices.collect(world.state.value, meId, follows, last, clock())
         syncStore.update { it.copy(followNotifiedSeq = seq) }
         val players = syncStore.state.value.players
         followed.forEach { notifier.showFollowed(it, players) }
     }
-
-    /** The unknown players the last pull was for; only new unknown ones pull again before the regular time. */
-    @Volatile
-    private var pulledFor: Set<String> = emptySet()
 
     /**
      * Fetches the server's version into [SyncData.serverVersion]; true when the server answered and it was stored. A
@@ -825,99 +778,15 @@ class SyncEngine(
         appVersion != null && versionVerdict(appVersion, syncStore.state.value.serverVersion) is Verdict.UpdateRequired
 
     /**
-     * Pulls the claims after the last one held, page by page. A claim the phone cannot replay ends the pull with an
-     * [IOException]: the log keeps the claims before it and stays there, so every pull asks for it again.
-     */
-    private fun pullClaims(api: GebitesApi) {
-        // A phone without claims yet: once the server has some, the map says it is loading until all are in
-        val first = claimLog.lastSeq == 0L
-        try {
-            // Published once, not page by page: a long catch-up never shows as a part of the land and scores
-            claimLog.publishingOnce {
-                do {
-                    val page = api.claims(claimLog.lastSeq, ApiLimits.CLAIMS_PAGE)
-                    if (first && page.isNotEmpty()) mutableLoadingMap.value = true
-                    claimLog.append(page)
-                } while (page.size >= ApiLimits.CLAIMS_PAGE)
-            }
-        } finally {
-            mutableLoadingMap.value = false
-        }
-    }
-
-    /** The claims after closing a run, best effort: the next sync pulls them anyway. */
-    private fun pullClaimsQuietly(api: GebitesApi) {
-        try {
-            pullClaims(api)
-        } catch (_: ApiError) {
-            // The next sync
-        } catch (_: IOException) {
-            // The same, also for a claim the phone cannot replay: the sync that follows asks for it again and says so
-        } catch (e: RuntimeException) {
-            // A bug: the sync that follows says so
-            warn("Claims after closing a run", e)
-        }
-    }
-
-    /**
-     * Pulls the link events (disputes of joint runs) after the last one held; an older server has none (404). Events
-     * the log does not replay with end the pull with an [IOException] and are not kept: every pull asks for them again.
-     */
-    private fun pullLinks(api: GebitesApi) {
-        do {
-            val page =
-                try {
-                    api.links(claimLog.lastLinkSeq, ApiLimits.LINKS_PAGE)
-                } catch (e: ApiError.Http) {
-                    if (e.status == NOT_FOUND) return
-                    throw e
-                }
-            claimLog.addLinkEvents(page)
-        } while (page.size >= ApiLimits.LINKS_PAGE)
-    }
-
-    /**
-     * Pulls the landmarks into [SyncData.landmarks]; the claim log takes them at its next replay (link events, or
-     * [ClaimLog.refreshLandmarks] when the approved ones changed). An older server has none (404); any other failure
-     * fails the sync, as for the link events: scores without a landmark the server counts are wrong.
-     */
-    private fun pullLandmarks(api: GebitesApi) {
-        val list =
-            try {
-                api.landmarks()
-            } catch (e: ApiError.Http) {
-                if (e.status == NOT_FOUND) return
-                throw e
-            }
-        syncStore.update { it.copy(landmarks = list) }
-    }
-
-    /**
-     * Pulls this player's join requests; an older server has none (404). Any other error answer keeps the last list
-     * and lets the sync go on (no answer at all still fails it, as offline).
-     */
-    private fun pullJoinRequests(api: GebitesApi) {
-        val list =
-            try {
-                api.joinRequests()
-            } catch (e: ApiError.Http) {
-                if (e.status != NOT_FOUND) warn("Join requests failed: ${e.status} ${e.code}")
-                return
-            }
-        val ids = list.mapTo(HashSet()) { it.id }
-        syncStore.update { it.copy(joinRequests = list, notifiedRequestIds = it.notifiedRequestIds intersect ids) }
-    }
-
-    /**
      * Tells the player about new incoming join requests (each once) and about requests of theirs others accepted
      * (link events after [SyncData.lastNotifiedLinkSeq]; the first time only sets the baseline). As with land taken,
      * what was told is written before anything shows (at most once).
      */
     private fun notifyJoins(meId: String) {
         val data = syncStore.state.value
-        val state = claimLog.state.value
+        val state = world.state.value
         val fresh = JoinNotices.toNotify(data.joinRequests, meId, data.notifiedRequestIds, state, clock())
-        val lastLink = claimLog.lastLinkSeq
+        val lastLink = state.lastLinkSeq
         val accepted = data.lastNotifiedLinkSeq?.let { JoinNotices.accepted(state, meId, it) }.orEmpty()
         syncStore.update {
             it.copy(
@@ -958,32 +827,17 @@ class SyncEngine(
         fresh.forEach { notifier.showLandmarkProposal(it, data.players) }
     }
 
-    /** "We ran together": proposes to join my claim [fromSeq] with [toSeq], then pulls the requests. */
+    /** "We ran together": proposes to join my claim [fromSeq] with [toSeq], then pulls the world. */
     suspend fun proposeJoin(
         fromSeq: Long,
         toSeq: Long,
-    ): JoinOutcome =
-        joinCall { api ->
-            api.proposeJoin(fromSeq, toSeq)
-            refreshAfterJoin(api)
-        }
+    ): JoinOutcome = joinCall { api -> api.proposeJoin(fromSeq, toSeq) }
 
-    /**
-     * Accepts join request [id], then pulls the link events in order (never the answer alone: link seqs are global)
-     * and the requests, and removes its notification.
-     */
-    suspend fun acceptJoin(id: String): JoinOutcome =
-        joinCall(answering = id) { api ->
-            api.acceptJoin(id)
-            refreshAfterJoin(api)
-        }
+    /** Accepts join request [id], then pulls the world and removes its notification. */
+    suspend fun acceptJoin(id: String): JoinOutcome = joinCall(answering = id) { api -> api.acceptJoin(id) }
 
     /** Declines join request [id], then pulls as [acceptJoin] does and removes its notification. */
-    suspend fun declineJoin(id: String): JoinOutcome =
-        joinCall(answering = id) { api ->
-            api.declineJoin(id)
-            refreshAfterJoin(api)
-        }
+    suspend fun declineJoin(id: String): JoinOutcome = joinCall(answering = id) { api -> api.declineJoin(id) }
 
     /**
      * Proposes landmark [p] on the server, without waiting for a running sync (the call can take long when the
@@ -1042,8 +896,7 @@ class SyncEngine(
     /**
      * Votes [yes] or no on landmark proposal [id], without waiting for a running sync, as [proposeLandmark] does. Once
      * taken the answer replaces the proposal in [SyncData.landmarks] right away (when no sync runs; else the sync that
-     * follows brings it), an approval goes into the scores at once ([ClaimLog.refreshLandmarks]), its notification
-     * goes and a sync follows. `not_pending` and `no_landmark` ask for a sync too: this phone's list is behind. A 401
+     * follows brings it), its notification goes and a sync follows (an approval counts from then on). `not_pending` and `no_landmark` ask for a sync too: this phone's list is behind. A 401
      * also sets [SyncStatus.Unauthorized].
      */
     suspend fun voteLandmark(
@@ -1060,12 +913,8 @@ class SyncEngine(
                             syncStore.update { data ->
                                 data.copy(landmarks = data.landmarks.map { if (it.id == stored.id) stored else it })
                             }
-                            if (stored.approvedAtMs != null) claimLog.refreshLandmarks()
                         } catch (_: IOException) {
                             // The sync that follows brings it
-                        } catch (e: RuntimeException) {
-                            // A replay the phone cannot do: the sync that follows says so
-                            warn("Landmark vote: no local update", e)
                         } finally {
                             mutex.unlock()
                         }
@@ -1110,18 +959,6 @@ class SyncEngine(
     /** The map's card about the join accepted with link event [eventSeq] was put away: its notification goes too. */
     fun forgetJoined(eventSeq: Long) = notifier.cancelJoined(eventSeq)
 
-    /** After a join call went through: links and requests, best effort (the next sync pulls them anyway). */
-    private fun refreshAfterJoin(api: GebitesApi) {
-        try {
-            pullLinks(api)
-            pullJoinRequests(api)
-        } catch (_: ApiError) {
-            // The next sync
-        } catch (_: IOException) {
-            // The same; events the log does not replay with are asked for again there, and it says so
-        }
-    }
-
     /**
      * The track of any player's run [runId] from the server, for the player view; null without an answer (offline, an
      * older server, a deleted run, not joined). Outside the sync's mutex: a read that changes nothing here.
@@ -1143,7 +980,7 @@ class SyncEngine(
     ) = logWarn(TAG, message, error)
 
     /**
-     * Runs a join [call] under the mutex and maps the server's answer to a [JoinOutcome]. When [answering] a request,
+     * Runs a join [call] under the mutex, pulls the world and maps the server's answer to a [JoinOutcome]. When [answering] a request,
      * its notification goes once the request is answered or found closed.
      */
     private suspend fun joinCall(
@@ -1155,7 +992,9 @@ class SyncEngine(
                 mutex.withLock {
                     val me = identity.identity.value ?: return@withLock JoinOutcome.Failed
                     try {
-                        call(apiFor(me.serverUrl, me.token))
+                        val api = apiFor(me.serverUrl, me.token)
+                        call(api)
+                        pullWorldQuietly(api, me)
                         JoinOutcome.Ok
                     } catch (e: ApiError) {
                         when {
@@ -1191,9 +1030,8 @@ class SyncEngine(
     }
 
     /**
-     * "We didn't run together": voids the link of the joint claim [claimSeq] on the server, then pulls the link
-     * events (the new one and any before it, in order: link seqs are global, so the answer alone would skip events
-     * of others) and replays, and removes the "shared" notification [noticeSeq] (default [claimSeq]). A 401 also
+     * "We didn't run together": voids the link of the joint claim [claimSeq] on the server, then pulls the
+     * world and removes the "shared" notification [noticeSeq] (default [claimSeq]). A 401 also
      * sets [SyncStatus.Unauthorized].
      */
     suspend fun dispute(
@@ -1231,13 +1069,7 @@ class SyncEngine(
                             }
                         }
                     }
-                    try {
-                        pullLinks(api)
-                    } catch (_: ApiError) {
-                        // The next sync pulls them
-                    } catch (_: IOException) {
-                        // The same; events the log does not replay with are asked for again there, and it says so
-                    }
+                    pullWorldQuietly(api, me)
                     notifier.cancelShared(noticeSeq ?: claimSeq)
                     DisputeOutcome.Ok
                 }
@@ -1250,14 +1082,12 @@ class SyncEngine(
      * Deletes the run [runId] for good (rule 15), under the mutex so no upload runs meanwhile. The server is asked
      * first, whatever this phone thinks the run's status is (an upload whose answer got lost, or a lost `sync.json`,
      * leaves a run on the server that looks pending here). Then:
-     * - deleted there: the link events are pulled in order (the `retract` replays the world; the answer is never
-     *   stored by itself), and the run is forgotten here;
+     * - deleted there: the world is pulled (its land went back), and the run is forgotten here;
      * - `no_run` (the server never had it): forgotten here;
      * - too late (`delete_closed`): [DeleteOutcome.Closed], nothing changes;
      * - no answer (or a 5xx): an uploaded run stays ([DeleteOutcome.Offline], nothing queued); a run that looks
      *   pending or refused is forgotten here anyway, with an unconfirmed tombstone the next sync retries on the server
      *   ([retryUnconfirmed]);
-     * - a 404 from an older server without deleting: pending or refused runs are forgotten here, uploaded ones fail.
      * Forgetting means remembering the run as deleted (so no import brings it back) and deleting its file. A 401 also
      * sets [SyncStatus.Unauthorized]. A run of mine only on the server goes as [deleteServerRun] says.
      */
@@ -1277,7 +1107,7 @@ class SyncEngine(
                         val api = apiFor(me.serverUrl, me.token)
                         try {
                             api.deleteRun(runId)
-                            pullLinksQuietly(api)
+                            pullWorldQuietly(api, me)
                         } catch (e: ApiError) {
                             when (val step = deleteError(e, uploaded)) {
                                 DeleteStep.Forget -> Unit
@@ -1302,10 +1132,9 @@ class SyncEngine(
     }
 
     /**
-     * Closes the loop of my run [runId] by hand (rule 21), under the mutex so it never races an upload or a claim
-     * pull. Online only, nothing queued; the server answers a repeat with the same claim, so a retry after no answer
-     * is safe. Once closed, the answer is kept in [SyncData.closes] (the numbers show at once) and the claims are
-     * pulled, the closing claim among them; a sync follows, also after `run_deleted` and `no_run` (this phone is
+     * Closes the loop of my run [runId] by hand (rule 21), under the mutex so it never races an upload or a pull. Online only, nothing queued; the server answers a repeat with the same claim, so a retry after no answer
+     * is safe. Once closed, the answer is kept in [SyncData.closes] (the numbers show at once) and the world is
+     * pulled, the closing claim among it; a sync follows, also after `run_deleted` and `no_run` (this phone is
      * behind). A 401 also sets [SyncStatus.Unauthorized].
      */
     suspend fun closeRun(runId: String): CloseOutcome {
@@ -1323,9 +1152,9 @@ class SyncEngine(
                     try {
                         syncStore.update { it.copy(closes = it.closes + (runId to result)) }
                     } catch (_: IOException) {
-                        // The claim pull below brings the closing claim anyway
+                        // The pull below brings the closing claim anyway
                     }
-                    pullClaimsQuietly(api)
+                    pullWorldQuietly(api, me)
                     CloseOutcome.Ok(result)
                 }
             }
@@ -1339,6 +1168,12 @@ class SyncEngine(
 
     private fun closeError(e: ApiError): CloseOutcome =
         when {
+            // The server is there, only this land it cannot work out now
+            (e as? ApiError.Http)?.code == RunRefusals.CLAIM_FAILED -> {
+                warn("Closing a run failed", e)
+                CloseOutcome.Failed
+            }
+
             e !is ApiError.Http || e.status >= SERVER_ERROR -> {
                 warn("Closing a run: no answer", e)
                 CloseOutcome.Offline
@@ -1354,7 +1189,7 @@ class SyncEngine(
             }
 
             else -> {
-                // An older server without closing (404 not_found), or anything unexpected
+                // Anything unexpected
                 warn("Closing a run failed: ${e.status} ${e.code}")
                 CloseOutcome.Failed
             }
@@ -1363,7 +1198,7 @@ class SyncEngine(
     /**
      * Deletes my run [runId] that this phone does not have (from another device, or fetched by the server; see
      * [SyncData.serverRuns]): on the server only, as an uploaded run. Deleted there (or `no_run`, gone already): the
-     * link events are pulled (the `retract` stops its claims counting) and it leaves [SyncData.serverRuns]. No answer
+     * world is pulled (its claims no longer count) and it leaves [SyncData.serverRuns]. No answer
      * (or a 5xx) is [DeleteOutcome.Offline], too late [DeleteOutcome.Closed], anything else [DeleteOutcome.Failed]:
      * nothing changes then. No tombstone: there is no file here to keep from coming back, and the server never takes
      * a deleted run again. Call under the mutex.
@@ -1373,7 +1208,7 @@ class SyncEngine(
         val api = apiFor(me.serverUrl, me.token)
         try {
             api.deleteRun(runId)
-            pullLinksQuietly(api)
+            pullWorldQuietly(api, me)
         } catch (e: ApiError) {
             val step = deleteError(e, uploaded = true)
             if (step is DeleteStep.Stop) return step.outcome
@@ -1437,31 +1272,15 @@ class SyncEngine(
                 DeleteStep.Forget
             }
 
-            // An older server without deleting: only what never reached it can go
-            e.status == NOT_FOUND && !uploaded -> {
-                DeleteStep.Forget
-            }
-
             else -> {
                 DeleteStep.Stop(DeleteOutcome.Failed)
             }
         }
     }
 
-    /** Link events after a delete, best effort: the next sync pulls them anyway. */
-    private fun pullLinksQuietly(api: GebitesApi) {
-        try {
-            pullLinks(api)
-        } catch (_: ApiError) {
-            // The next sync
-        } catch (_: IOException) {
-            // The same; events the log does not replay with are asked for again there, and it says so
-        }
-    }
-
     /**
      * Runs deleted here while the server did not answer: deletes them there too. Confirmed once deleted, unknown
-     * there (`no_run`), too late (`delete_closed`) or unknown to an older server (404); kept on no answer or a 5xx. A
+     * there (`no_run`) or too late (`delete_closed`); kept on no answer or a 5xx. A
      * 401 ends the sync. Before the uploads, so nothing deleted here is uploaded meanwhile.
      */
     private fun retryUnconfirmed(api: GebitesApi) {
@@ -1471,19 +1290,19 @@ class SyncEngine(
             } catch (e: ApiError) {
                 if (e !is ApiError.Http || e.status >= SERVER_ERROR) return
                 if (e.status == UNAUTHORIZED) throw e
-                if (e.status != NOT_FOUND && e.code != "delete_closed") continue
+                if (e.code != "no_run" && e.code != "delete_closed") continue
             }
             tombstones.confirm(runId)
         }
     }
 
     /**
-     * Runs of mine deleted on another phone (the log retracted their claim) or known as deleted already are forgotten
+     * Runs of mine deleted on another device (their claims are retracted) or known as deleted already are forgotten
      * here exactly as after a delete in the app ([forgetRun]): gone from the map and from "My runs". A file that cannot
      * be deleted waits for the next sync.
      */
     private fun forgetDeletedElsewhere(meId: String) {
-        val state = claimLog.state.value
+        val state = world.state.value
         // By the run id of my retracted claims only: a seq alone may be another player's claim (a reissued log)
         val gone =
             state.retracted.mapNotNullTo(HashSet()) { seq ->
@@ -1619,7 +1438,7 @@ class SyncEngine(
     private val followChanges = AtomicInteger()
 
     /**
-     * Tells the player about land other players took since [SyncData.lastNotifiedSeq], from the replayed log, and
+     * Tells the player about land other players took since [SyncData.lastNotifiedSeq], as the facts tell it, and
      * about runs of others found to be shared with theirs.
      *
      * - No baseline yet (the first sync after registering, rejoining or installing): the baseline becomes the last
@@ -1634,13 +1453,13 @@ class SyncEngine(
      */
     private fun notifyTaken(meId: String) {
         val last = syncStore.state.value.lastNotifiedSeq
-        val seq = claimLog.lastSeq
+        val state = world.state.value
+        val seq = state.lastSeq
         if (last == null) {
             syncStore.update { it.copy(lastNotifiedSeq = seq, newsTakenSeq = seq, newsSharedSeq = seq) }
             return
         }
         if (seq <= last) return
-        val state = claimLog.state.value
         val taken = TakenNotices.collect(state.effects.values, meId, last)
         val shared = SharedNotices.collect(state, meId, last, clock())
         val open = isForeground()
@@ -1818,8 +1637,8 @@ class SyncEngine(
     ): JoinResult = joinWith(url) { it.pair(PairRequest(code, label, pairingId)) }
 
     /**
-     * Joins [url] with [call] (registering or pairing) and switches this phone over: the old claim log is backed up and
-     * emptied, all saved runs become pending (they claim when uploaded, rule 7), and the identity is saved last, so a
+     * Joins [url] with [call] (registering or pairing) and switches this phone over: what the old server told is
+     * forgotten, all saved runs become pending (they claim when uploaded, rule 7), and the identity is saved last, so a
      * crash before that leaves the phone unregistered. Then a sync is requested.
      */
     private suspend fun joinWith(
@@ -1836,9 +1655,8 @@ class SyncEngine(
                             return@withLock JoinResult.Failed(e)
                         }
                     try {
-                        // The sync data first: the claim log takes its landmarks from it
                         syncStore.reset()
-                        claimLog.reset(backup = true)
+                        world.reset()
                     } catch (_: IOException) {
                         return@withLock JoinResult.LocalFailure
                     }
@@ -1873,16 +1691,15 @@ class SyncEngine(
 
     /**
      * After the server forgot this phone: drops the identity (server, name and colour stay as First start prefill),
-     * the claim cache and the upload status. The run files stay; they upload again after joining.
+     * the world as last told and the upload status. The run files stay; they upload again after joining.
      */
     suspend fun rejoin(): Unit =
         withContext(io) {
             mutex.withLock {
                 identity.clear(keepPrefill = true)
                 try {
-                    // The sync data first: the claim log takes its landmarks from it
                     syncStore.reset()
-                    claimLog.reset(backup = false)
+                    world.reset()
                 } catch (_: IOException) {
                     // Registering resets both again
                 }
@@ -1898,6 +1715,9 @@ class SyncEngine(
         const val SERVER_ERROR = 500
         private const val TAG = "SyncEngine"
         const val NOT_FOUND = 404
+
+        /** The first server version with `POST /sync`. */
+        val SYNC_SERVER_VERSION = AppVersion(0, 18, 0)
 
         /** The refusals of a landmark proposal the app tells apart; any other error answer is a failure. */
         val PROPOSAL_REFUSALS =
@@ -1931,8 +1751,8 @@ class SyncEngine(
         /** The version is asked for at most this often by regular syncs. */
         const val VERSION_EVERY_MS = 15 * 60_000L
 
-        /** The players are pulled at most this often by regular syncs (unless a new one shows up). */
-        const val PLAYERS_EVERY_MS = 10 * 60_000L
+        /** Whom I follow is asked at most this often by regular syncs without a new claim. */
+        const val FOLLOWS_EVERY_MS = 10 * 60_000L
 
         /** Whether this player became a feedback admin is asked at most this often by regular syncs. */
         const val FEEDBACK_EVERY_MS = 10 * 60_000L

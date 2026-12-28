@@ -1,11 +1,15 @@
 package de.gebites.app.ui
 
+import de.gebites.app.world.graphsOf
+import de.gebites.app.world.scoresOf
+import de.gebites.app.world.standingOf
 import de.gebites.core.landmark.LANDMARK_HA
 import de.gebites.core.landmark.LANDMARK_M2
 import de.gebites.core.score.Scoring
 import de.gebites.core.score.Season
 import de.gebites.core.score.ShownBreakdown
 import de.gebites.core.score.shownTenths
+import de.gebites.core.story.historyStandings
 import de.gebites.core.territory.TimelineEntry
 import java.time.Instant
 import kotlin.test.Test
@@ -17,6 +21,20 @@ import kotlin.test.assertTrue
 
 class ScoreUiTest {
     private fun owner(id: String) = OwnerUi(id, if (id == "me") null else id, 0, id == "me")
+
+    /** The score as shown from what the server tells of [timeline] at [now]. */
+    private fun scoreOf(
+        timeline: List<TimelineEntry>,
+        now: Long,
+        ids: Set<String> = emptySet(),
+    ) = buildScoreUi(
+        scoresOf(timeline, now, ids + "me"),
+        now,
+        "me",
+        ::owner,
+        ids,
+        graphs = graphsOf(timeline, now, ids, "me"),
+    )
 
     @Test
     fun theLandColumnSaysHectaresAndLandmarks() {
@@ -30,7 +48,7 @@ class ScoreUiTest {
 
     @Test
     fun emptyTimelineShowsMeWithZero() {
-        val score = buildScoreUi(emptyList(), 1_796_000_000_000, "me", ::owner)
+        val score = scoreOf(emptyList(), 1_796_000_000_000)
         assertEquals(
             listOf(StandingUi(1, owner("me"), 0, 0.0, breakdown = ShownBreakdown(0, 0, 0, 0, 0))),
             score.current.rows,
@@ -40,7 +58,7 @@ class ScoreUiTest {
 
     @Test
     fun everyPlayerGetsARow() {
-        val score = buildScoreUi(emptyList(), 1_796_000_000_000, "me", ::owner, setOf("a", "b"))
+        val score = buildScoreUi(null, 1_796_000_000_000, "me", ::owner, setOf("a", "b"))
         assertEquals(
             setOf("me", "a", "b"),
             score.current.rows
@@ -78,6 +96,12 @@ class ScoreUiTest {
         assertEquals(1_020, msUntilNextMinute(59_000))
     }
 
+    private fun rowsAt(
+        timeline: List<TimelineEntry>,
+        t: Long,
+        ids: Set<String> = emptySet(),
+    ) = historyStandings(timeline, t, "me", ids).map { standingUi(standingOf(it), ::owner) }
+
     @Test
     fun historyRowsAreTheStandingsAsTheyWereThen() {
         val t0 = Instant.parse("2026-11-20T10:00:00Z").toEpochMilli()
@@ -92,19 +116,19 @@ class ScoreUiTest {
         for (t in listOf(t0 + 3 * day, t0 + 10 * day + 7, t0 + 13 * day, t0 + 16 * day)) {
             val prefix = timeline.filter { it.tMs <= t }
             // As the live standings then, without the players who had nothing yet
-            val live = buildScoreUi(prefix, t, "me", ::owner, setOf("a", "b", "c")).current.rows
+            val live = scoreOf(prefix, t, setOf("a", "b", "c")).current.rows
             assertEquals(
                 live.filter { it.owner.id == "me" || it.pointsTenths > 0 || it.areaM2 > 0 },
-                historyRows(timeline, t, "me", ::owner, setOf("a", "b", "c")),
+                rowsAt(timeline, t, setOf("a", "b", "c")),
             )
         }
         // November's standings in November, though later claims exist; Bob (no land, no points yet) is left out, I am not
-        val nov = historyRows(timeline, t0 + 3 * day, "me", ::owner, setOf("a", "b"))
+        val nov = rowsAt(timeline, t0 + 3 * day, setOf("a", "b"))
         assertEquals(listOf("a", "me"), nov.map { it.owner.id })
-        val before = historyRows(timeline, t0 - day, "me", ::owner, setOf("a", "b"))
+        val before = rowsAt(timeline, t0 - day, setOf("a", "b"))
         assertEquals(listOf("me"), before.map { it.owner.id })
         assertEquals(Season(2026, 11), Season.of(t0 + 3 * day))
-        val dec = historyRows(timeline, t0 + 16 * day, "me", ::owner)
+        val dec = rowsAt(timeline, t0 + 16 * day)
         assertTrue(dec.first().pointsTenths > 0)
     }
 
@@ -124,15 +148,14 @@ class ScoreUiTest {
                 TimelineEntry(start + 5 * day + 7 * minute, mapOf("a" to 5_000.0, "b" to 40_000.0, "me" to 10_000.0)),
             )
         val now = start + 9 * day + 3 * hour + 42_000
-        val owners = listOf(owner("a"), owner("me"), owner("b"), owner("c"))
-        val graph = assertNotNull(seasonGraph(timeline, dec, now, owners))
+        val graph = assertNotNull(scoreOf(timeline, now, setOf("a", "b", "c")).graph)
         // Start, the two claim minutes in the season, and the last scored minute
         assertEquals(
             listOf(start, start + 2 * day, start + 5 * day + 7 * minute, start + 9 * day + 3 * hour),
             graph.timesMs,
         )
         // Cleo has no points and is left out; I am never left out
-        assertEquals(listOf("a", "me", "b"), graph.lines.map { it.owner.id })
+        assertEquals(listOf("b", "a", "me"), graph.lines.map { it.owner.id })
         // At each sample the points are the standings then, to the minute
         for ((i, t) in graph.timesMs.withIndex()) {
             val standings = Scoring.standings(timeline, dec, t)
@@ -142,7 +165,7 @@ class ScoreUiTest {
             }
         }
         // 2 ha for 2 days, and straight in between: 1 point after half a day
-        assertEquals(4.0, graph.lines[0].values[1], 1e-9)
+        assertEquals(4.0, graph.lines.first { it.owner.id == "a" }.values[1], 1e-9)
         assertEquals(1.0, graph.valuesAt(start + day / 2).first { it.first.id == "a" }.second, 1e-9)
         // Within a straight piece every minute is exact too
         val mid = start + 7 * day + 11 * minute
@@ -170,7 +193,7 @@ class ScoreUiTest {
                 TimelineEntry(start + 3 * day, mapOf("me" to 90_000.0, "a" to 70_000.0)),
             )
         val now = start + 4 * day + 17 * minute
-        val score = buildScoreUi(timeline, now, "me", ::owner, setOf("a", "b"))
+        val score = scoreOf(timeline, now, setOf("a", "b"))
         val graph = assertNotNull(score.graph)
         assertEquals(listOf(start, start + hour, start + 3 * day, start + 4 * day + 17 * minute), graph.timesMs)
         for (row in score.current.rows.filter { it.pointsTenths > 0 }) {
@@ -197,7 +220,7 @@ class ScoreUiTest {
                 ),
             )
         val now = start + 4 * day + hour
-        val score = buildScoreUi(timeline, now, "me", ::owner)
+        val score = scoreOf(timeline, now)
         val rows = score.current.rows.associateBy { it.owner.id }
         // Land: 1 ha for 3 days and 0.5 ha for 1 day; the bonus for 2 days
         assertEquals((3 + 0.5 + 2 * LANDMARK_HA).toLong() * 10, rows.getValue("me").pointsTenths)
@@ -241,7 +264,7 @@ class ScoreUiTest {
                 ),
             )
         val now = start + 4 * day + hour + 30_000
-        val score = buildScoreUi(timeline, now, "me", ::owner, setOf("a", "c"))
+        val score = scoreOf(timeline, now, setOf("a", "c"))
         val graph = assertNotNull(score.landGraph)
         assertEquals(GraphKind.LAND, graph.kind)
         assertTrue(graph.stepped)
@@ -266,22 +289,52 @@ class ScoreUiTest {
     }
 
     @Test
-    fun noGraphWithNothingToDraw() {
+    fun noGraphUntilTheServerSentThatOfTheSeasonShown() {
         val start = dec.startMs
-        val owners = listOf(owner("me"), owner("a"))
-        // Nobody holds land
-        assertNull(seasonGraph(emptyList(), dec, start + 5 * day, owners))
-        assertNull(buildScoreUi(emptyList(), start + 5 * day, "me", ::owner).graph)
-        // Nobody to draw at all (no players, not joined): no graph either way, no crash
-        for (kind in GraphKind.entries) assertNull(seasonGraph(emptyList(), dec, start + 5 * day, emptyList(), kind))
-        // Land only from later in the month on
-        val later = listOf(TimelineEntry(start + 6 * day, mapOf("a" to 10_000.0)))
-        assertNull(seasonGraph(later, dec, start + 6 * day, owners))
-        assertNotNull(seasonGraph(later, dec, start + 6 * day + 10 * minute, owners))
-        // Land held, but the season is only minutes old
+        assertNull(scoreOf(emptyList(), start + 5 * day).graph)
         val held = listOf(TimelineEntry(start - day, mapOf("a" to 10_000.0)))
-        assertNull(seasonGraph(held, dec, start + 4 * minute + 59_999, owners))
-        assertNotNull(seasonGraph(held, dec, start + 5 * minute, owners))
+        val scores = scoresOf(held, start + 5 * day)
+        assertNull(buildScoreUi(scores, start + 5 * day, "me", ::owner).graph)
+        val november = graphsOf(held, start - hour, emptyList(), "me")
+        assertNull(buildScoreUi(scores, start + 5 * day, "me", ::owner, graphs = november).graph)
+        assertNotNull(scoreOf(held, start + 5 * day).graph)
+    }
+
+    @Test
+    fun aMonthThatBeganSinceTheLastSyncStartsAtZeroAndTheOneBeforeIsPast() {
+        val start = dec.startMs
+        val held = listOf(TimelineEntry(start - 3 * day, mapOf("a" to 20_000.0, "me" to 10_000.0)))
+        val told = scoresOf(held, start - hour, setOf("a", "me"))
+        val score = buildScoreUi(told, start + hour, "me", ::owner)
+        assertEquals(dec, score.current.season)
+        assertEquals(listOf(1 to 0L, 1 to 0L), score.current.rows.map { it.rank to it.pointsTenths })
+        assertEquals(
+            20_000.0,
+            score.current.rows
+                .first { it.owner.id == "a" }
+                .areaM2,
+        )
+        val november = score.history.first()
+        assertEquals(Season(2026, 11), november.season)
+        assertTrue(november.provisional)
+        assertEquals(
+            told.current.rows
+                .first()
+                .shownTenths,
+            november.rows.first().pointsTenths,
+        )
+        // Final by the clock, but told before it ended: not called final until a sync brings the points it ended with
+        val offline = buildScoreUi(told, Season(2026, 11).finalAtMs + hour, "me", ::owner).history.first()
+        assertFalse(offline.final)
+        // Nor provisional, which would count down to a time gone by
+        assertFalse(offline.provisional)
+        val synced = Season(2026, 11).finalAtMs + hour
+        val final = buildScoreUi(scoresOf(held, synced, setOf("a", "me")), synced, "me", ::owner).history.first()
+        assertTrue(final.final)
+        assertFalse(final.provisional)
+        // A phone's clock behind the server's shows the season the server told
+        val early = buildScoreUi(scoresOf(held, start + hour, setOf("a")), start - hour, "me", ::owner)
+        assertEquals(dec, early.current.season)
     }
 
     @Test

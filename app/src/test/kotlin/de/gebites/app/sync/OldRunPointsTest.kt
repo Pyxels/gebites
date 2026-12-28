@@ -7,7 +7,6 @@ import de.gebites.app.run.RunMeta
 import de.gebites.app.run.RunStore
 import de.gebites.app.run.Tombstones
 import de.gebites.app.run.squareLoop
-import de.gebites.app.ui.serverServesTracks
 import de.gebites.core.GebitesJson
 import de.gebites.core.RecordedRun
 import de.gebites.core.TrackPoint
@@ -50,7 +49,7 @@ class OldRunPointsTest {
     private val served = VersionDto("0.9.0", "0.1.0")
 
     private fun pass(perPass: Int = OldRunPoints.PER_PASS) =
-        OldRunPoints(store, tombstones, { now }, { recording }, ::serverServesTracks, perPass)
+        OldRunPoints(store, tombstones, { now }, { recording }, perPass)
 
     private fun trackOf(run: RecordedRun) =
         RunTrackDto(run.id, "p1", run.startedAtMs, run.endedAtMs, run.points, run.segmentStarts)
@@ -186,14 +185,6 @@ class OldRunPointsTest {
         assertKept(taken("a"))
         now = Season(2026, 10).finalAtMs + day
         assertEquals(listOf("a"), runPass(taken("a")))
-    }
-
-    @Test
-    fun anOlderServerOrAnUnknownOneIsNeverAsked() {
-        saveRun("a")
-        assertKept(taken("a").copy(serverVersion = VersionDto("0.7.0", "0.1.0")))
-        assertKept(taken("a").copy(serverVersion = null))
-        assertEquals(emptyList(), fetched)
     }
 
     @Test

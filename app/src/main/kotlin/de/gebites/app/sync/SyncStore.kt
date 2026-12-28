@@ -1,6 +1,5 @@
 package de.gebites.app.sync
 
-import de.gebites.app.run.ClaimState
 import de.gebites.core.GebitesJson
 import de.gebites.core.RunInfo
 import de.gebites.core.api.CloseRunResult
@@ -11,6 +10,7 @@ import de.gebites.core.api.MyUnclaimedRunDto
 import de.gebites.core.api.PlayerDto
 import de.gebites.core.api.UploadResult
 import de.gebites.core.api.VersionDto
+import de.gebites.core.story.ClaimFacts
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -59,7 +59,7 @@ data class SyncData(
     val notifiedRejectedIds: Set<String>? = null,
     /**
      * The server's answers to closing runs by hand (rule 21), by run id, so a closed run's numbers show at once; the
-     * claim log is the truth once it holds the closing claim.
+     * world is the truth once it holds the closing claim.
      */
     val closes: Map<String, CloseRunResult> = emptyMap(),
     /**
@@ -123,18 +123,30 @@ data class SyncData(
     val notifiedGarminIds: Set<String>? = null,
 )
 
-/** The map as last looked at: when ([atMs]), and the newest claim the phone had then ([claimSeq]). */
+/**
+ * The map as last looked at: when ([atMs]), the newest claim the phone had then ([claimSeq]), and my [standing] of the
+ * season then as the server had told it (null: not known).
+ */
 @Serializable
 data class VisitMark(
     val atMs: Long,
     val claimSeq: Long,
+    val standing: MyStanding? = null,
+)
+
+/** My row of [season]'s standings (its key): the [rank] (null without points), and the points in tenths as shown. */
+@Serializable
+data class MyStanding(
+    val season: String,
+    val rank: Int?,
+    val tenths: Long,
 )
 
 /**
  * The server's last answer to `GET /view/me`, without the runs on this phone: its [runs] (those that claimed land,
  * deleted ones left out) and those without land ([unclaimed]), with the [etag] it came with, asked for again with it.
- * [logSeqs] is where the claim log stood when it was last asked (its last claim and link event, "seq:linkSeq") and
- * [askedAtMs] when that was (0 from an app that did not keep [unclaimed]). An older server (404) leaves it without runs.
+ * [logSeqs] is where the claims stood when it was last asked (its last claim and link event, "seq:linkSeq") and
+ * [askedAtMs] when that was (0 from an app that did not keep [unclaimed]).
  */
 @Serializable
 data class ServerRuns(
@@ -184,7 +196,7 @@ data class UploadFailure(
 /** Whether the detail of my run [id] on the server can open: a claim of it counts, or it is listed without land. */
 fun knownOnServer(
     id: String,
-    claims: ClaimState,
+    claims: ClaimFacts,
     data: SyncData,
 ): Boolean =
     claims.claims.any { it.runId == id && claims.counts(it) } ||

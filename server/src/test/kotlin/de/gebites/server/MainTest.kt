@@ -15,7 +15,7 @@ class MainTest {
     @Test
     fun exitCodesThatStopRestartsAreNotTheJvms() {
         // 1: an uncaught exception; 3: -XX:+ExitOnOutOfMemoryError. Both must restart
-        val codes = listOf(EXIT_CONFIG, EXIT_UNREADABLE, EXIT_LOCKED, EXIT_DIVERGED, Admin.EXIT_USAGE)
+        val codes = listOf(EXIT_CONFIG, EXIT_UNREADABLE, EXIT_LOCKED, Admin.EXIT_USAGE)
         assertTrue(codes.none { it == 0 || it == 1 || it == 3 }, "$codes")
         assertEquals(codes.size, codes.toSet().size)
     }

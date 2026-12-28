@@ -1,11 +1,12 @@
 package de.gebites.app.ui
 
 import de.gebites.app.account.Identity
-import de.gebites.app.run.ClaimLog
-import de.gebites.app.run.ClaimState
 import de.gebites.app.run.claimOf
 import de.gebites.app.run.squareLoop
 import de.gebites.app.sync.RecapSource
+import de.gebites.app.world.TestServer
+import de.gebites.app.world.replayed
+import de.gebites.core.api.AgingStepDto
 import de.gebites.core.api.AwardDto
 import de.gebites.core.api.AwardPlaceDto
 import de.gebites.core.api.BreakdownDto
@@ -25,7 +26,6 @@ import de.gebites.core.story.CircleLand
 import de.gebites.core.story.Sketch
 import de.gebites.core.story.SketchCircle
 import de.gebites.core.story.SketchShape
-import de.gebites.core.story.nextAgingStep
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.awaitCancellation
@@ -36,8 +36,6 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.yield
-import org.junit.Rule
-import org.junit.rules.TemporaryFolder
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -65,16 +63,15 @@ private class FakeRecaps(
 }
 
 class SeasonRecapTest {
-    @get:Rule
-    val tmp = TemporaryFolder()
-
     private val nov = Season(2026, 11)
 
     private val owners =
         Owners(listOf(PlayerDto("bob", "Bob", 2), PlayerDto("cleo", "Cleo", 1)), PlayerDto("me", "Ann", 0))
 
-    private fun state(claims: List<ClaimDto>): ClaimState =
-        ClaimLog(tmp.newFolder()).also { it.append(claims) }.state.value
+    private fun server(
+        claims: List<ClaimDto>,
+        nowMs: Long,
+    ) = TestServer(replayed(claims), "me", now = nowMs)
 
     /** Bob from Nov 1, me from Nov 11 on land of our own (4 ha each); Cleo never ran. */
     private val claims =
@@ -115,8 +112,8 @@ class SeasonRecapTest {
 
     @Test
     fun theServersRecapShowsWithWhatOfMyLandAgesNext() {
-        val timeline = state(claims).timeline
-        val recap = assertNotNull(seasonRecapUi(told, nov, owners, timeline, nov.finalAtMs))
+        val aging = agingStepOf(server(claims, nov.finalAtMs).scores.nextAging)
+        val recap = assertNotNull(seasonRecapUi(told, nov, owners, aging, nov.finalAtMs))
         assertEquals(listOf("bob" to 1, "me" to 2), recap.podium.map { it.owner.id to it.rank })
         val mine = assertNotNull(recap.mine)
         assertEquals(
@@ -138,11 +135,11 @@ class SeasonRecapTest {
         val opening = assertNotNull(recap.opening)
         assertEquals(listOf(2, 2, 1), opening.opening.run { listOf(runs, players, elsewhere) })
         assertEquals(setOf("me"), opening.owners.keys)
-        // My land, claimed Nov 11, ages to 75 % on Dec 11: from the phone's own claims
+        // My land, claimed Nov 11, ages to 75 % on Dec 11: as the last sync told
         assertEquals(nov.startMs + 40 * DAY, recap.nextAging?.atMs)
         assertEquals(nov.finalAtMs, recap.nowMs)
         // Without an account there is no "me" to tell it to
-        assertNull(seasonRecapUi(told, nov, Owners(emptyList(), null), timeline, nov.finalAtMs))
+        assertNull(seasonRecapUi(told, nov, Owners(emptyList(), null), aging, nov.finalAtMs))
     }
 
     @Test
@@ -153,7 +150,7 @@ class SeasonRecapTest {
                 sketch = SketchDto(1_000, 1_000, listOf(shape), SketchCircleDto(500, 500, 450)),
                 circles = CircleLandDto(21_860_000.0, 61_030_000.0),
             )
-        val ui = seasonRecapUi(told.copy(awards = listOf(sent)), nov, owners, emptyList(), nov.finalAtMs)
+        val ui = seasonRecapUi(told.copy(awards = listOf(sent)), nov, owners, null, nov.finalAtMs)
         val circle = assertNotNull(ui).awards.single()
         assertEquals(AwardKind.CIRCLE to 39.1, circle.kind to circle.value)
         assertEquals(SketchCircle(500, 500, 450), circle.sketch?.circle)
@@ -172,7 +169,7 @@ class SeasonRecapTest {
                         award("night_owl", 3.0, listOf("bob")),
                     ),
             )
-        val awards = assertNotNull(seasonRecapUi(recap, nov, owners, emptyList(), nov.finalAtMs)).awards
+        val awards = assertNotNull(seasonRecapUi(recap, nov, owners, null, nov.finalAtMs)).awards
         assertEquals(listOf(AwardKind.BITE, AwardKind.TEAM), awards.map { it.kind })
         assertEquals(listOf("me", "bob"), awards[0].winners.map { it.single().id })
         assertEquals(listOf(listOf("me", "bob")), awards[1].winners.map { w -> w.map { it.id } })
@@ -181,13 +178,13 @@ class SeasonRecapTest {
     @Test
     fun myBestPlaceTellsTheWinnersValueAndMine() {
         val recap = told.copy(myBestAward = AwardPlaceDto("bite", 2, 30_000.0, listOf(listOf("bob"))))
-        val best = assertNotNull(seasonRecapUi(recap, nov, owners, emptyList(), nov.finalAtMs)?.myBestAward)
+        val best = assertNotNull(seasonRecapUi(recap, nov, owners, null, nov.finalAtMs)?.myBestAward)
         assertEquals(AwardKind.BITE to 2, best.kind to best.rank)
         assertTrue(best.me.isMe)
         assertEquals(listOf("4.00", "1.00"), listOf(best.best, best.mine).map(::formatHa))
         // Of an award this app does not know: left out
         val unknown = recap.copy(myBestAward = recap.myBestAward?.copy(kind = "night_owl"))
-        assertNull(seasonRecapUi(unknown, nov, owners, emptyList(), nov.finalAtMs)?.myBestAward)
+        assertNull(seasonRecapUi(unknown, nov, owners, null, nov.finalAtMs)?.myBestAward)
     }
 
     @Test
@@ -267,17 +264,23 @@ class SeasonRecapTest {
 
     @Test
     fun theNewMonthsCardShowsWhileLastMonthIsProvisional() {
-        val state = state(claims)
-        assertNull(monthStartUi(state.timeline, owners, nov.endMs - 1, null))
-        val start = assertNotNull(monthStartUi(state.timeline, owners, nov.endMs + DAY, null))
+        fun card(
+            nowMs: Long,
+            dismissed: String?,
+        ) = monthStartUi(server(claims, nowMs).scores, owners, nowMs, dismissed)
+        assertNull(card(nov.endMs - 1, null))
+        val start = assertNotNull(card(nov.endMs + DAY, null))
         assertEquals(nov, start.season)
         assertEquals(nov.finalAtMs, start.finalAtMs)
         assertEquals(2, start.mine?.rank)
         assertNotNull(start.nextAging)
         assertTrue(start.holdsLand)
         // Put away, or over
-        assertNull(monthStartUi(state.timeline, owners, nov.endMs + DAY, "2026-11"))
-        assertNull(monthStartUi(state.timeline, owners, nov.finalAtMs, null))
+        assertNull(card(nov.endMs + DAY, "2026-11"))
+        assertNull(card(nov.finalAtMs, null))
+        // Right after midnight the last sync still told November as the current season
+        val told = server(claims, nov.endMs - 60_000).scores
+        assertEquals(2, monthStartUi(told, owners, nov.endMs + 60_000, null)?.mine?.rank)
     }
 
     @Test
@@ -311,15 +314,16 @@ class SeasonRecapTest {
             val opened = mutableListOf<String>()
             val dismissed = mutableListOf<String>()
             val standings = mutableListOf<String>()
-            val state = state(claims)
             val now = nov.finalAtMs + DAY
-            val score = buildScoreUi(state.timeline, now, owners.meId, owners::resolve, owners.ids)
+            val server = server(claims, now)
+            val score = buildScoreUi(server.scores, now, owners.meId, owners::resolve, owners.ids)
             val open = MutableStateFlow<String?>(null)
             val controller =
                 RecapController(
                     scope,
                     MutableStateFlow(score),
-                    MutableStateFlow(state),
+                    MutableStateFlow(server.scores),
+                    server,
                     MutableStateFlow(owners),
                     FakeRecaps(told),
                     open,
@@ -345,7 +349,7 @@ class SeasonRecapTest {
             controller.openedFromNotice("nonsense")
             assertEquals(listOf("2026-11"), seen)
             // The aging step shows my land of it on the map: framed by its bounds and outlined for a few seconds
-            val step = assertNotNull(nextAgingStep(state.timeline, "me", now))
+            val step = assertNotNull(agingStepOf(server.scores.nextAging))
             val start = MonthStartUi(nov, nov.finalAtMs, null, step, holdsLand = true)
             controller.showMonthStartAging(start)
             assertEquals(listOf("2026-11"), dismissed)
@@ -363,18 +367,21 @@ class SeasonRecapTest {
             val scope = CoroutineScope(coroutineContext + Job())
             val now = nov.finalAtMs + DAY
             // Bob takes my land; I still hold some elsewhere
-            val state =
-                state(
+            val server =
+                server(
                     claims + claimOf(3, playerId = "bob", acceptedAtMs = nov.startMs + 11 * DAY) +
                         claimOf(4, squareLoop(50.3), "me", acceptedAtMs = nov.startMs + 12 * DAY),
+                    now,
                 )
             val hold = MutableStateFlow(true)
-            val score = buildScoreUi(state.timeline, now, owners.meId, owners::resolve, owners.ids)
+            val said = MutableStateFlow<UiMessage?>(null)
+            val score = buildScoreUi(server.scores, now, owners.meId, owners::resolve, owners.ids)
             val controller =
                 RecapController(
                     scope,
                     MutableStateFlow(score),
-                    MutableStateFlow(state),
+                    MutableStateFlow(server.scores),
+                    server,
                     MutableStateFlow(owners),
                     FakeRecaps(told),
                     MutableStateFlow(null),
@@ -385,12 +392,19 @@ class SeasonRecapTest {
                     dismissMonthStart = {},
                     openRecap = {},
                     openStandings = {},
+                    showMessage = { m, _ -> said.value = m },
                     hold = hold,
                 )
             // The recap of last month waits while something else opens
             assertNull(withTimeoutOrNull(200) { controller.auto.first { it != null } })
             hold.value = false
             assertEquals(nov, controller.auto.first { it != null })
+            // No connection: said, and nothing shows
+            server.offline = true
+            controller.showNews(listOf(3L))
+            assertEquals(UiMessage.Offline, withTimeout(10_000) { said.first { it != null } })
+            assertNull(controller.agingFocus.value)
+            server.offline = false
             controller.showNews(listOf(3L))
             val focus = assertNotNull(controller.agingFocus.first { it != null })
             // The test square: 200 m from 50.1, 8.6 on
@@ -402,8 +416,7 @@ class SeasonRecapTest {
             val still = assertNotNull(controller.agingFocus.first { it?.framing == false })
             assertEquals(focus.id, still.id)
             // An aging step over it, and the news land again once that is done
-            val me = assertNotNull(owners.meId)
-            controller.showAging(assertNotNull(nextAgingStep(state.timeline, me, now)))
+            controller.showAging(assertNotNull(agingStepOf(server.scores.nextAging)))
             val step = assertNotNull(controller.agingFocus.first { it?.id != focus.id })
             assertFalse(step.outline.held)
             assertEquals(focus.id, controller.agingFocus.first { it?.id != step.id }?.id)
@@ -417,6 +430,22 @@ class SeasonRecapTest {
             controller.framed(again.frame)
             assertEquals(false, controller.agingFocus.value?.framing)
             controller.clearNews()
+            // An aging step tapped while the news land is on its way keeps the map; the news land follows, unframed
+            controller.showNews(listOf(3L))
+            controller.showAging(assertNotNull(agingStepOf(server.scores.nextAging)))
+            val tapped = assertNotNull(controller.agingFocus.first { it != null && !it.outline.held })
+            val after = assertNotNull(controller.agingFocus.first { it?.id != tapped.id && it?.outline?.held == true })
+            assertFalse(after.framing)
+            controller.clearNews()
+            // Nothing left of a claim: where it was
+            controller.showNews(emptyList(), listOf(1L to "me"))
+            assertNotNull(controller.agingFocus.first { it != null })
+            controller.clearNews()
+            // What others claimed is outlined in their colour, beside what they took from me
+            controller.showNews(listOf(3L), listOf(3L to "bob"))
+            val both = assertNotNull(controller.agingFocus.first { it != null })
+            assertEquals(2, Regex("\"base\"").findAll(both.outline.json).count())
+            controller.clearNews()
             scope.cancel()
         }
 
@@ -425,13 +454,14 @@ class SeasonRecapTest {
         runBlocking {
             val scope = CoroutineScope(coroutineContext + Job())
             val now = nov.finalAtMs + DAY
-            val state = state(claims + claimOf(3, playerId = "bob", acceptedAtMs = nov.startMs + 11 * DAY))
-            val score = buildScoreUi(state.timeline, now, owners.meId, owners::resolve, owners.ids)
+            val server = server(claims + claimOf(3, playerId = "bob", acceptedAtMs = nov.startMs + 11 * DAY), now)
+            val score = buildScoreUi(server.scores, now, owners.meId, owners::resolve, owners.ids)
             val controller =
                 RecapController(
                     scope,
                     MutableStateFlow(score),
-                    MutableStateFlow(state),
+                    MutableStateFlow(server.scores),
+                    server,
                     MutableStateFlow(owners),
                     FakeRecaps(told),
                     MutableStateFlow(null),
@@ -472,8 +502,8 @@ class SeasonRecapTest {
         runBlocking {
             val scope = CoroutineScope(coroutineContext + Job())
             val now = nov.finalAtMs + DAY
-            val state = state(claims)
-            val score = buildScoreUi(state.timeline, now, owners.meId, owners::resolve, owners.ids)
+            val server = server(claims, now)
+            val score = buildScoreUi(server.scores, now, owners.meId, owners::resolve, owners.ids)
             val recaps = FakeRecaps(told).also { it.online = false }
             val open = MutableStateFlow<String?>(null)
             val message = MutableStateFlow<UiMessage?>(null)
@@ -482,7 +512,8 @@ class SeasonRecapTest {
                 RecapController(
                     scope,
                     MutableStateFlow(score),
-                    MutableStateFlow(state),
+                    MutableStateFlow(server.scores),
+                    server,
                     MutableStateFlow(owners),
                     recaps,
                     open,
@@ -623,5 +654,17 @@ class SeasonRecapTest {
         assertFalse(MonthStartUi(nov, nov.finalAtMs, null, null, holdsLand = true).welcome)
         val mine = StandingUi(2, owners.resolve("me"), 40, 0.0)
         assertFalse(MonthStartUi(nov, nov.finalAtMs, mine, null, holdsLand = false).welcome)
+    }
+
+    @Test
+    fun anAgingStepWhoseTimePassedWithoutASyncGivesWayToTheNext() {
+        val hour = 60 * 60_000L
+        val first = AgingStepDto(20_000.0, 75, nov.startMs + hour, fromMs = 60_000)
+        val second = AgingStepDto(30_000.0, 50, nov.startMs + 5 * hour, fromMs = 120_000)
+        val told = server(claims, nov.startMs).scores.copy(nextAging = first, agingSoon = listOf(first, second))
+        assertEquals(agingStepOf(first), nextAgingOf(told, nov.startMs))
+        assertEquals(agingStepOf(second), nextAgingOf(told, first.atMs))
+        assertNull(nextAgingOf(told, second.atMs))
+        assertNull(nextAgingOf(null, nov.startMs))
     }
 }

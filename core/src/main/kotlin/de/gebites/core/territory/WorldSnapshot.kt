@@ -47,7 +47,7 @@ class ReplayInputs(
  */
 object WorldSnapshot {
     /** The layout of the bytes; raised whenever it changes. */
-    const val FORMAT = 5
+    const val FORMAT = 6
 
     /**
      * How claims replay: raised with every change to core (or to JTS) that makes a replay come out differently, so a
@@ -76,11 +76,11 @@ object WorldSnapshot {
         /** Made with another checkpoint policy, other constants, or by another [WorldSnapshot.REPLAY]. */
         POLICY,
 
-        /** Made with link events that settle differently. */
-        LINKS,
-
         /** Made with other landmarks. */
         LANDMARKS,
+
+        /** Made with link events that settle the claims it covers differently. */
+        LINKS,
 
         /** The claims it covers are not the first of the claims given: one was changed, or there are fewer. */
         CLAIMS,
@@ -124,7 +124,10 @@ object WorldSnapshot {
         build: String,
     ): ByteArray {
         val read = AsRead(inputs)
-        require(world.isMadeWith(read.overrides, read.joinedAtMs, read.retracted, inputs.checkpoints, read.landmarks)) {
+        require(
+            world.hasPolicy(inputs.checkpoints) &&
+                world.agreesWith(read.overrides, read.joinedAtMs, read.retracted, inputs.landmarks),
+        ) {
             "the world was not made with these link events, landmarks and policy"
         }
         require(world.hasTaken(read.claims)) { "the world did not take exactly these claims" }
@@ -134,9 +137,9 @@ object WorldSnapshot {
         out.int(0)
         out.text(build)
         out.raw(policyDigest(inputs.checkpoints))
-        out.raw(linksDigest(read))
         out.raw(landmarksDigest(read.landmarks))
         out.count(read.claims.size)
+        out.raw(linksDigest(read, read.claims.size))
         out.raw(claimsDigest(read.claims))
         world.writeState(out)
         out.putInt(LENGTH_AT, out.size - BODY_AT)
@@ -180,10 +183,10 @@ object WorldSnapshot {
         val read = AsRead(inputs)
         if (input.text() != build) return Miss(MissReason.BUILD)
         if (!input.raw(DIGEST_BYTES).contentEquals(policyDigest(inputs.checkpoints))) return Miss(MissReason.POLICY)
-        if (!input.raw(DIGEST_BYTES).contentEquals(linksDigest(read))) return Miss(MissReason.LINKS)
         if (!input.raw(DIGEST_BYTES).contentEquals(landmarksDigest(read.landmarks))) return Miss(MissReason.LANDMARKS)
         val covered = input.number()
         if (covered > read.claims.size) return Miss(MissReason.CLAIMS)
+        if (!input.raw(DIGEST_BYTES).contentEquals(linksDigest(read, covered))) return Miss(MissReason.LINKS)
         val taken = read.claims.subList(0, covered)
         if (!input.raw(DIGEST_BYTES).contentEquals(claimsDigest(taken))) return Miss(MissReason.CLAIMS)
         val world = World(read.overrides, read.joinedAtMs, read.retracted, inputs.checkpoints, read.landmarks)
@@ -246,20 +249,25 @@ object WorldSnapshot {
     /**
      * The link events as replay settles them: each claim's link target, the time of its join, and the claims
      * retracted. Events that settle the same (a kind this build does not know, added by a newer server) make the same
-     * world, so they keep the snapshot.
+     * world, so they keep the snapshot. So do events about claims after the first [covered]: they come with the tail.
      */
-    private fun linksDigest(read: AsRead): ByteArray =
+    private fun linksDigest(
+        read: AsRead,
+        covered: Int,
+    ): ByteArray =
         digest { out, _ ->
-            out.sorted(read.overrides) { seq, target ->
+            val last = if (covered == 0) 0L else read.claims[covered - 1].seq
+            out.sorted(read.overrides.filterKeys { it <= last }) { seq, target ->
                 out.long(seq)
                 out.optionalLong(target)
             }
-            out.sorted(read.joinedAtMs) { seq, ms ->
+            out.sorted(read.joinedAtMs.filterKeys { it <= last }) { seq, ms ->
                 out.long(seq)
                 out.long(ms)
             }
-            out.count(read.retracted.size)
-            read.retracted.sorted().forEach(out::long)
+            val retracted = read.retracted.filter { it <= last }.sorted()
+            out.count(retracted.size)
+            retracted.forEach(out::long)
         }
 
     /** The landmarks in the order replay goes through them: the state names them by their place in it. */

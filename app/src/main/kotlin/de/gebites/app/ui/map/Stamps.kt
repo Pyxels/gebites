@@ -19,9 +19,6 @@ import de.gebites.core.geo.MultiPolygonCoords
 import de.gebites.core.territory.FreshLand
 import de.gebites.core.territory.MAX_STAMPS
 import de.gebites.core.territory.STAMP_STAGGER_MS
-import de.gebites.core.territory.freshBefore
-import de.gebites.core.territory.freshLandOf
-import de.gebites.core.territory.newestPieceSeq
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.locationtech.jts.simplify.TopologyPreservingSimplifier
@@ -386,10 +383,10 @@ const val STAMP_PART = "stamp"
 /**
  * Land not shown yet stamps in or changes hands (Look > Motion) while [stampable] (the map shows with nothing over it,
  * the app is on screen and the home camera is placed): the newest few claims of [render] in view, one after another,
- * the land they took from others fading from the look the map last showed (read from [TerritoryRender.history]) into
+ * the land they took from others fading from the look the map last showed (asked of [TerritoryRender.motion]) into
  * the `fade` source, the rest into the `stamp` source. The map holds the land of [render] back ([gate]) until the
- * first frame is drawn, so the old look shows before the new one. The mark moves on at once ([onStampMark]), land out
- * of view counting as shown; with no mark yet ([stampSeen] null: a new phone, a join) the land only sets it. New land
+ * first frame is drawn, so the old look shows before the new one. The mark moves on ([onStampMark]) once the server
+ * answered or did not in time (that land just shows), not when cut off before; land out of view counts as shown; with no mark yet ([stampSeen] null: a new phone, a join) the land only sets it. New land
  * cuts a running batch short.
  */
 @Composable
@@ -425,23 +422,28 @@ fun StampEffect(
             if (!stampable || !render.fromClaims) return@LaunchedEffect
             // No saved mark (a new phone, a join) wins over this map's: it was reset
             val seen = currentStampSeen?.let { marked ?: it }
-            val step = stampStep(seen, newestPieceSeq(render.territory))
+            val step = stampStep(seen, render.lands.newestSeq)
             if (step is StampStep.Mark) {
                 marked = step.seq
                 currentOnStampMark(step.seq)
             }
             if (step !is StampStep.Stamp) return@LaunchedEffect
-            marked = step.upTo
-            currentOnStampMark(step.upTo)
+            val markSeen = {
+                marked = step.upTo
+                currentOnStampMark(step.upTo)
+            }
             // Reduced motion: the land just shows as it is
-            if (!ValueAnimator.areAnimatorsEnabled()) return@LaunchedEffect
+            if (!ValueAnimator.areAnimatorsEnabled()) {
+                markSeen()
+                return@LaunchedEffect
+            }
             val view = m.projection.visibleRegion.latLngBounds
             // Half a pixel: finer detail does not show, and the shapes are rebuilt every frame
             val tolerance = (view.latitudeNorth - view.latitudeSouth) / mapView.height.coerceAtLeast(1) / 2
             val shapes =
                 withContext(Dispatchers.Default) {
-                    val before = freshBefore(render.history, render.territory, step.since)
-                    val fresh = freshLandOf(render.territory, step.since, render.agedAtMs, MAX_STAMPS, before)
+                    // A claim newer than this render stamps in with the render that has it
+                    val fresh = render.motion.fresh(step.since).filter { it.seq <= step.upTo }
                     val shown =
                         stampsInView(
                             fresh,
@@ -456,6 +458,8 @@ fun StampEffect(
                         stampShapeOf(land, group, tolerance, slots[i], land.from?.let { known[it.key] })
                     }
                 }
+            // Only now: cut off while the server was asked, the land still stamps in next time
+            markSeen()
             if (shapes.isEmpty() || !s.live) return@LaunchedEffect
             val stamp = s.getSourceAs<GeoJsonSource>("stamp") ?: return@LaunchedEffect
             val changes = shapes.any { it.from != null }

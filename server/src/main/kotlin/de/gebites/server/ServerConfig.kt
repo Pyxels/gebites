@@ -49,9 +49,8 @@ data class ServerConfig(
         /**
          * The oldest app version this server code still serves, the default of [minAppVersion]. Raise it to the first
          * app release that speaks the new wire format whenever a change breaks older apps (a request or response
-         * they cannot handle); additive changes that older apps ignore leave it as it is. 0.18.0: a claim within
-         * 10 m of a landmark takes it from land covering it (rule 20), and older apps would replay the holders and the
-         * standings without that.
+         * they cannot handle); additive changes that older apps ignore leave it as it is. 0.18.0: the app gets the
+         * world with `POST /sync` instead of replaying the claims, whose list (`GET /claims`, `/links`) is gone.
          */
         const val OLDEST_SUPPORTED_APP = "0.18.0"
 

@@ -17,7 +17,10 @@ import org.locationtech.jts.geom.Envelope
 import org.locationtech.jts.geom.MultiPolygon
 import org.locationtech.jts.geom.Point
 import org.locationtech.jts.geom.Polygon
+import org.locationtech.jts.geom.TopologyException
 import org.locationtech.jts.geom.prep.PreparedGeometryFactory
+import org.locationtech.jts.operation.relateng.RelateNG
+import org.locationtech.jts.operation.relateng.RelatePredicate
 import java.util.TreeMap
 
 /** Taken areas below this are snap-rounding slivers along shared borders, not land taken. */
@@ -563,7 +566,7 @@ class Territory internal constructor(
                     val p = land.getGeometryN(n) as Polygon
                     if (!p.envelopeInternal.intersects(box) || Areas.m2(p) >= TAKEN_EPSILON_M2) continue
                     val target =
-                        mine.firstOrNull { it.second.intersects(p) }?.first
+                        mine.firstOrNull { touches(it.second, p) }?.first
                             ?: mine.firstOrNull { crumbWithinGap(p, it.second, metric.value) }?.first
                             ?: continue
                     byTarget.getOrPut(target) { TreeMap() }.getOrPut(set) { ArrayList() } +=
@@ -980,10 +983,10 @@ class Territory internal constructor(
                 val hole = Geo.FACTORY.createPolygon(q.getInteriorRingN(h))
                 val e = hole.envelopeInternal
                 if (!box.covers(e)) continue
-                val touches =
-                    (e.intersects(claimLand.envelopeInternal) && hole.intersects(claimLand)) ||
-                        (!gap.isEmpty && e.intersects(gap.envelopeInternal) && hole.intersects(gap))
-                if (!touches) continue
+                val beside =
+                    (e.intersects(claimLand.envelopeInternal) && touches(claimLand, hole)) ||
+                        (!gap.isEmpty && e.intersects(gap.envelopeInternal) && touches(gap, hole))
+                if (!beside) continue
                 val holeM = m.toMetres(Geo.FACTORY.createMultiPolygon(arrayOf(hole)))
                 if (ThinStrips.narrow(holeM, OWN_STRIP_HALF_WIDTH_M) != true) continue
                 val holeP = holeM.getGeometryN(0) as Polygon
@@ -1032,7 +1035,7 @@ class Territory internal constructor(
         for (n in 0 until rest.numGeometries) {
             val p = rest.getGeometryN(n) as Polygon
             val crumb =
-                p.envelopeInternal.intersects(box) && Areas.m2(p) < TAKEN_EPSILON_M2 && p.intersects(region) &&
+                p.envelopeInternal.intersects(box) && Areas.m2(p) < TAKEN_EPSILON_M2 && touches(region, p) &&
                     InteriorPointArea.getInteriorPoint(p).let { it == null || beside(Geo.FACTORY.createPoint(it)) }
             if (crumb) crumbs += p else kept += p
         }
@@ -1108,6 +1111,15 @@ class Territory internal constructor(
             mine.remove(piece.key)
             if (mine.isEmpty()) playerPieces.remove(id)
         }
+    }
+
+    /** Only an empty territory takes [lands] this way; see [ofLands]. */
+    private fun take(lands: List<MapLand>) {
+        for ((key, group) in lands.groupBy { it.owners }) {
+            set(key, group.singleOrNull()?.land ?: Geo.unionAll(group.map { it.land }))
+            gainedAt[key] = group.maxOf { it.lastGainSeq }
+        }
+        for (l in lands) setPiece(LandPiece(l.lastGainSeq, l.owners, 0, l.land, l.areaM2))
     }
 
     /**
@@ -1201,4 +1213,27 @@ class Territory internal constructor(
                     BadgePoint(owner, c.x, c.y, a)
                 }
         }
+
+    companion object {
+        /**
+         * The territory of [lands] as drawn, for a client that got them from the server and replayed nothing: who holds
+         * what, for a preview of a claim on top ([World.preview]). When the land was claimed is not known here, so
+         * [earnings] say nothing.
+         */
+        fun ofLands(lands: List<MapLand>): Territory = Territory().apply { take(lands.filter { !it.land.isEmpty }) }
+    }
 }
+
+/**
+ * Whether [land] and [p] share a point. The overlays may leave a ring that touches itself, which the plain predicate
+ * refuses on rare occasions; JTS's newer one takes such rings, and a claim must never fail on them.
+ */
+internal fun touches(
+    land: MultiPolygon,
+    p: Polygon,
+): Boolean =
+    try {
+        land.intersects(p)
+    } catch (_: TopologyException) {
+        RelateNG.relate(land, p, RelatePredicate.intersects())
+    }

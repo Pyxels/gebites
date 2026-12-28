@@ -3,13 +3,13 @@ package de.gebites.app.ui
 import androidx.compose.runtime.Immutable
 import de.gebites.app.account.Identity
 import de.gebites.app.guarded
-import de.gebites.app.run.ClaimState
 import de.gebites.app.run.RecordingNotices
 import de.gebites.app.run.RecordingState
 import de.gebites.app.run.RunRecorder
 import de.gebites.app.run.StopResult
 import de.gebites.app.runInOrder
 import de.gebites.app.sync.SyncData
+import de.gebites.app.world.ServerWorld
 import de.gebites.core.RecordedRun
 import de.gebites.core.TrackPoint
 import de.gebites.core.api.ClaimDto
@@ -17,7 +17,9 @@ import de.gebites.core.geo.Geo
 import de.gebites.core.geo.GeoCodec
 import de.gebites.core.loop.LoopCount
 import de.gebites.core.loop.LoopDetector
+import de.gebites.core.story.ClaimFacts
 import de.gebites.core.territory.ClaimEffect
+import de.gebites.core.territory.Territory
 import de.gebites.core.territory.World
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -125,7 +127,7 @@ interface RunSessionHooks {
 class RunSessionController(
     private val scope: CoroutineScope,
     private val recorder: RunRecorder,
-    private val claimLog: StateFlow<ClaimState>,
+    private val world: StateFlow<ServerWorld>,
     syncData: StateFlow<SyncData>,
     owners: StateFlow<Owners>,
     private val identity: StateFlow<Identity?>,
@@ -153,7 +155,7 @@ class RunSessionController(
 
     /** The summary of the saved run, as it stands; null when none shows. */
     val summary: Flow<RunSummary?> =
-        combine(draft, syncData, owners, claimLog, closingIds) { draft, data, owners, claims, closingNow ->
+        combine(draft, syncData, owners, world, closingIds) { draft, data, owners, claims, closingNow ->
             // Deleted on another phone and forgotten by a sync: dismissed, as after a delete here
             if (draft != null && data.results[draft.run.id]?.deleted == true) {
                 this.draft.compareAndSet(draft, null)
@@ -339,13 +341,13 @@ class RunSessionController(
         val me = identity.value?.playerId ?: return null
         if (claim.isEmpty) return null
         return try {
-            val state = claimLog.value
-            val claims = state.claims
-            val seq = (claims.lastOrNull()?.seq ?: 0) + 1
+            val state = world.value
+            val seq = (state.claims.lastOrNull()?.seq ?: 0) + 1
             // Solo: only the server can match a joint run
-            World
-                .replay(claims, state.links)
-                .apply(ClaimDto(seq, me, runId, clock(), GeoCodec.toCoords(claim)))
+            World.preview(
+                Territory.ofLands(state.lands.lands),
+                ClaimDto(seq, me, runId, clock(), GeoCodec.toCoords(claim)),
+            )
         } catch (_: RuntimeException) {
             // Geometry trouble: no preview, the server's numbers follow
             null
@@ -371,7 +373,7 @@ class RunSessionController(
 private fun SummaryDraft.toSummary(
     data: SyncData,
     owners: Owners,
-    claims: ClaimState,
+    claims: ClaimFacts,
     nowMs: Long,
     cache: RunClaimCache,
     closingNow: Boolean,

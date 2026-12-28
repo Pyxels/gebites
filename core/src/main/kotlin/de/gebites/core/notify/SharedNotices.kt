@@ -1,7 +1,7 @@
 package de.gebites.core.notify
 
 import de.gebites.core.joint.LinkEvents
-import de.gebites.core.story.ClaimState
+import de.gebites.core.story.ClaimFacts
 
 /**
  * Another player's run was matched as run together with this player's: [partnerIds] now share [m2] with this player
@@ -22,7 +22,7 @@ object SharedNotices {
      * The joint claims of others after [lastNotifiedSeq] that [meId] co-owns, with a shared part of at least [min].
      */
     fun collect(
-        state: ClaimState,
+        state: ClaimFacts,
         meId: String,
         lastNotifiedSeq: Long,
         nowMs: Long,
@@ -53,7 +53,7 @@ object SharedNotices {
      * it already. One that others of the group joined is told.
      */
     fun matched(
-        state: ClaimState,
+        state: ClaimFacts,
         meId: String,
         afterSeq: Long,
         nowMs: Long,
@@ -78,7 +78,7 @@ object SharedNotices {
 
     /** See [de.gebites.core.story.isDisputable]. */
     fun isDisputable(
-        state: ClaimState,
+        state: ClaimFacts,
         seq: Long,
         nowMs: Long,
     ): Boolean =

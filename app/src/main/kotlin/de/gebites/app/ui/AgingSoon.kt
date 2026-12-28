@@ -5,12 +5,14 @@ import androidx.compose.runtime.Immutable
 import androidx.core.content.edit
 import de.gebites.app.account.Identity
 import de.gebites.app.guarded
+import de.gebites.app.world.LandMap
+import de.gebites.app.world.ServerWorld
+import de.gebites.core.api.ScoresDto
+import de.gebites.core.geo.LandGeometry
 import de.gebites.core.score.Aging
 import de.gebites.core.score.MS_PER_MINUTE
+import de.gebites.core.story.AGING_SOON_MS
 import de.gebites.core.story.AgingStep
-import de.gebites.core.story.ClaimState
-import de.gebites.core.story.agingLand
-import de.gebites.core.story.agingStepsSoon
 import de.gebites.core.story.boundsOf
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -20,6 +22,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import org.locationtech.jts.geom.MultiPolygon
 
@@ -122,35 +125,35 @@ internal fun roomAround(bounds: List<Double>): List<Double> {
     return listOf(west - x, south - y, east + x, north + y)
 }
 
-/** My land about to age as of [nowMs], none without a player. */
+/** My land about to age as of [nowMs] from what the server told ([scores]), none without a player. */
 internal fun agingSoonOf(
-    claims: ClaimState,
+    scores: ScoresDto?,
+    lands: LandMap,
     meId: String?,
     quiet: Set<Long>,
     nowMs: Long,
 ): AgingSoonUi {
-    val steps = agingStepsSoon(claims.timeline, meId ?: return AgingSoonUi(), nowMs)
-    if (steps.isEmpty()) return AgingSoonUi()
+    if (meId == null || scores == null) return AgingSoonUi()
+    val told = scores.agingSoon.filter { it.atMs - nowMs in 1..AGING_SOON_MS }
+    if (told.isEmpty()) return AgingSoonUi()
     return AgingSoonUi(
         lands =
-            steps.map { step ->
+            told.mapNotNull { dto ->
+                val step = agingStepOf(dto) ?: return@mapNotNull null
                 AgingLandUi(
                     step,
-                    agingLand(claims.territory, meId, step),
+                    LandGeometry.of(dto.polygons),
                     quiet = step.fromMinutes.isNotEmpty() && quiet.containsAll(step.fromMinutes),
                 )
             },
-        myKeys =
-            claims.territory.pieces
-                .filter { meId in it.owners }
-                .map { it.owners.key }
-                .distinct(),
+        myKeys = lands.owners.filter { meId in it }.map { it.key },
     )
 }
 
 /** What the map tells of my land about to age ([ui]), and the card behind it. */
 class AgingSoonController(
-    claims: StateFlow<ClaimState>,
+    scores: Flow<ScoresDto?>,
+    world: Flow<ServerWorld>,
     identity: StateFlow<Identity?>,
     minutes: Flow<Long>,
     private val reminders: AgingReminders,
@@ -166,11 +169,17 @@ class AgingSoonController(
     private var frames = 0
 
     private val lands: Flow<AgingSoonUi> =
-        combine(claims, identity, minutes, reminders.on, reminders.quiet) { log, me, now, on, quiet ->
+        combine(
+            combine(scores, world.map { it.lands }.distinctUntilChanged { a, b -> a === b }, ::Pair),
+            identity,
+            minutes,
+            reminders.on,
+            reminders.quiet,
+        ) { (scores, lands), me, now, on, quiet ->
             if (!on) {
                 AgingSoonUi(on = false)
             } else {
-                guarded("Aging soon", AgingSoonUi()) { agingSoonOf(log, me?.playerId, quiet, now) }
+                guarded("Aging soon", AgingSoonUi()) { agingSoonOf(scores, lands, me?.playerId, quiet, now) }
             }
         }.distinctUntilChanged()
             .flowOn(Dispatchers.Default)

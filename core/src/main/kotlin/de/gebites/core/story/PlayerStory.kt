@@ -74,26 +74,7 @@ fun playerStoryOf(
     selectedSeq: Long? = null,
 ): PlayerStory {
     val held = claims.territory.byOwner.filterKeys { playerId in it }
-    val counted = claims.claims.filter { claims.counts(it) }
-    val runs =
-        counted
-            .filter { it.playerId == playerId }
-            .mapNotNull { c -> claims.effects[c.seq]?.let { c to it } }
-            .map { (c, effect) ->
-                PlayerRun(
-                    seq = c.seq,
-                    atMs = c.acceptedAtMs,
-                    claimM2 = effect.claimM2,
-                    takenFrom =
-                        effect.takenFrom.entries
-                            .filter { it.key != playerId }
-                            .sortedByDescending { it.value }
-                            .map { it.key },
-                    sharedWith = partnersOf(c.seq, playerId, claims),
-                    closedByHand = c.closing,
-                )
-            }
-    val entries = (runs + lossesOf(playerId, counted, claims)).sortedByDescending { it.seq }
+    val entries = playerEntriesOf(playerId, claims)
     val selected = selectedSeq?.let { seq -> entries.firstOrNull { it.seq == seq } }
     val seqs = if (selected is PlayerLoss) selected.claimSeqs else listOfNotNull(selected?.seq)
     val claimLands = seqs.mapNotNull { claims.claimsBySeq[it] }.map { it.seq to GeoCodec.fromCoords(it.coordinates) }
@@ -113,6 +94,36 @@ fun playerStoryOf(
         frame = if (frameSelected) boundsOf(framed) else boundsOf(held.values.toList()),
         frameSelected = frameSelected,
     )
+}
+
+/**
+ * The runs of [playerId] that claimed land and the land others took from them, newest first (see [playerStoryOf]);
+ * needs no land, so the phone lists them from the facts it holds.
+ */
+fun playerEntriesOf(
+    playerId: String,
+    claims: ClaimFacts,
+): List<PlayerEntry> {
+    val counted = claims.claims.filter { claims.counts(it) }
+    val runs =
+        counted
+            .filter { it.playerId == playerId }
+            .mapNotNull { c -> claims.effects[c.seq]?.let { c to it } }
+            .map { (c, effect) ->
+                PlayerRun(
+                    seq = c.seq,
+                    atMs = c.acceptedAtMs,
+                    claimM2 = effect.claimM2,
+                    takenFrom =
+                        effect.takenFrom.entries
+                            .filter { it.key != playerId }
+                            .sortedByDescending { it.value }
+                            .map { it.key },
+                    sharedWith = partnersOf(c.seq, playerId, claims),
+                    closedByHand = c.closing,
+                )
+            }
+    return (runs + lossesOf(playerId, counted, claims)).sortedByDescending { it.seq }
 }
 
 /**
@@ -140,7 +151,7 @@ fun wholeRunLandOf(
 private fun lossesOf(
     playerId: String,
     counted: List<ClaimDto>,
-    claims: ClaimState,
+    claims: ClaimFacts,
 ): List<PlayerLoss> =
     counted
         .mapNotNull { c ->
@@ -192,18 +203,18 @@ private fun takenPart(
     claimLands: List<Pair<Long, MultiPolygon>>,
     claims: ClaimState,
 ): MultiPolygon {
+    // Oldest first, so the land goes through the history once and not from a checkpoint for every claim
+    val cursor = claims.history.cursor()
     val parts =
-        claimLands.flatMap { (seq, land) ->
-            val index = claims.history.indexOf(seq)
-            if (index < 0) return@flatMap emptyList()
-            val before =
-                claims.history
-                    .territoryAt(index)
-                    .byOwner
-                    .filterKeys { playerId in it }
-                    .values
-            listOf(heldPart(land, before))
-        }
+        claimLands
+            .map { (seq, land) -> claims.history.indexOf(seq) to land }
+            .filter { (index, _) -> index >= 0 }
+            .sortedBy { (index, _) -> index }
+            .map { (index, land) ->
+                cursor.seek(index)
+                while (cursor.step()) Unit
+                heldPart(land, cursor.byOwner.filterKeys { playerId in it }.values)
+            }
     return runCatching { Geo.unionAll(parts) }.getOrDefault(Geo.EMPTY)
 }
 
@@ -211,7 +222,7 @@ private fun takenPart(
 private fun partnersOf(
     seq: Long,
     playerId: String,
-    claims: ClaimState,
+    claims: ClaimFacts,
 ): List<String> {
     val group = groupOf(claims, seq)
     if (group.size < 2) return emptyList()

@@ -27,16 +27,13 @@ class AdminTest {
     /** 2026-12-06 12:00 UTC */
     private var now = 1_796_558_400_000L
     private val open = ArrayList<GameService>()
-    private var diverged: Throwable? = null
     private val path get() = tmp.root.resolve("g.db").path
 
-    private fun service(): GameService =
-        GameService(Store.open(path), "code", { now }, { diverged = it }).also(open::add)
+    private fun service(): GameService = GameService(Store.open(path), "code", { now }).also(open::add)
 
     @After
     fun close() {
         open.forEach { it.close() }
-        assertNull(diverged)
     }
 
     /** Runs an admin command with the server stopped; its exit status and output. */

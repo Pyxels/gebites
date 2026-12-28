@@ -1,15 +1,14 @@
 package de.gebites.app.ui
 
 import androidx.compose.runtime.Immutable
+import de.gebites.core.api.ScoresDto
+import de.gebites.core.api.SeasonGraphDto
+import de.gebites.core.api.StandingDto
+import de.gebites.core.api.StandingsGraphDto
 import de.gebites.core.score.MS_PER_MINUTE
 import de.gebites.core.score.SEASON_ZONE
-import de.gebites.core.score.Scoring
 import de.gebites.core.score.Season
 import de.gebites.core.score.ShownBreakdown
-import de.gebites.core.score.Standing
-import de.gebites.core.score.Standings
-import de.gebites.core.score.seasonGraph
-import de.gebites.core.territory.TimelineEntry
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
@@ -39,7 +38,8 @@ data class StandingUi(
 
 /**
  * A season's standings as shown: [final] once nothing can change them any more (48 hours after the end),
- * [provisional] after the end until then (disputes, joins and deletions of its runs still count). For a past season
+ * [provisional] after the end until then (disputes, joins and deletions of its runs still count); neither when those
+ * hours are over but the points are of a sync before that. For a past season
  * [notScored] are the players who were in it (joined before it ended) without points in it, me first.
  */
 @Immutable
@@ -71,8 +71,8 @@ fun notScoredIn(
 
 /**
  * The score as of [nowMs]: the [current] season, completed seasons newest first, and the
- * current season's [graph] of points and [landGraph] of land (null while there is nothing to draw). [fromClaims]:
- * scored from a claim log that held claims (an empty log's zeros say nothing yet when claims are on their way).
+ * current season's [graph] of points and [landGraph] of land (null while there is nothing to draw, and until the server
+ * sent them). [fromClaims]: the server told the standings (the zeros before the first sync say nothing).
  */
 @Immutable
 data class ScoreUi(
@@ -112,54 +112,80 @@ fun standingOf(
     playerId: String,
 ): StandingUi? = score.current.rows.firstOrNull { it.owner.id == playerId }
 
-/** [row] as shown, its owner resolved by [resolve]. */
+/** [row] of the server as shown, its owner resolved by [resolve]. */
 fun standingUi(
-    row: Standing,
+    row: StandingDto,
     resolve: (String) -> OwnerUi,
 ): StandingUi =
     StandingUi(
         row.rank,
         resolve(row.playerId),
-        row.shownTenths,
+        row.shownTenths ?: (row.points * 10),
         row.areaM2,
         row.bonusM2,
-        row.breakdown.shown(row.shownTenths),
+        row.breakdown?.let {
+            ShownBreakdown(
+                it.landTenths,
+                it.agingCostTenths,
+                it.groupBonusTenths,
+                it.stealBonusTenths,
+                it.landmarksTenths,
+            )
+        },
     )
 
 /**
- * Scores [timeline] as of [nowMs]; every id in [playerIds] and [meId] has a row in the current season, with 0 points
- * if need be. [fromClaims]: the timeline comes from a claim log that held claims (see [ScoreUi.fromClaims]).
+ * The standings the server told ([scores], null before the first sync) as shown at [nowMs]: every id in [playerIds]
+ * and [meId] has a row in the current season, with 0 points if need be. The points are those of the last sync. When a
+ * month began since then, the season told as current is over and the new one starts at 0 points with the land held.
  */
 fun buildScoreUi(
-    timeline: List<TimelineEntry>,
+    scores: ScoresDto?,
     nowMs: Long,
     meId: String?,
     resolve: (String) -> OwnerUi,
     playerIds: Set<String> = emptySet(),
-    fromClaims: Boolean = false,
     joinedAt: (String) -> Long? = { null },
+    graphs: StandingsGraphDto? = null,
 ): ScoreUi {
     val players = playerIds + listOfNotNull(meId)
-
-    fun Standings.toUi(past: Boolean = false): SeasonUi {
-        val shown = rows.map { standingUi(it, resolve) }
-        // A past season lists who scored; the others are named in one line
-        return SeasonUi(
-            season,
-            if (past) shown.filter { it.ranked } else shown,
-            final,
-            provisional,
-            if (past) notScoredIn(season, shown, players, joinedAt, resolve) else emptyList(),
-        )
-    }
-    val current = Scoring.standings(timeline, Season.of(nowMs), nowMs, players = players).toUi()
+    val now = Season.of(nowMs)
+    val told = scores?.current?.let { Season.parse(it.season) }
+    // A phone's clock behind the server's: the season the server is in
+    val season = if (told != null && told > now) told else now
+    val rolled = told != null && told < season
+    val rows = scores?.current?.rows.orEmpty()
+    val current =
+        if (rolled) {
+            rows.map { it.copy(rank = 1, points = 0, shownTenths = 0, breakdown = null) }
+        } else {
+            rows
+        }.map { standingUi(it, resolve) }
+    val missing = players - current.mapTo(HashSet()) { it.owner.id }
+    val everyone =
+        current + missing.sorted().map { StandingUi(current.count { r -> r.ranked } + 1, resolve(it), 0, 0.0) }
+    val past = listOfNotNull(scores?.current?.takeIf { rolled }) + scores?.past.orEmpty()
     return ScoreUi(
         nowMs = nowMs,
-        current = current,
-        history = Scoring.history(timeline, nowMs).map { it.toUi(past = true) },
-        graph = seasonGraph(timeline, current.season, nowMs, current.rows.map { it.owner }),
-        landGraph = seasonGraph(timeline, current.season, nowMs, current.rows.map { it.owner }, GraphKind.LAND),
-        fromClaims = fromClaims,
+        current = SeasonUi(season, everyone, season.isFinal(nowMs), season.isProvisional(nowMs)),
+        history =
+            past.mapNotNull { s ->
+                val of = Season.parse(s.season) ?: return@mapNotNull null
+                // A past season lists who scored; the others are named in one line
+                val final = s.final || (of.isFinal(nowMs) && (scores?.atMs ?: 0) >= of.finalAtMs)
+                val scored = s.rows.map { standingUi(it, resolve) }.filter { it.ranked }
+                SeasonUi(
+                    of,
+                    scored,
+                    final,
+                    // Past its 48 hours but told before that (no sync since): neither, as no countdown is left
+                    !final && of.isProvisional(nowMs),
+                    notScoredIn(of, scored, players, joinedAt, resolve),
+                )
+            },
+        graph = graphs?.takeIf { it.season == season.key }?.points?.let { graphUi(it, GraphKind.POINTS, resolve) },
+        landGraph = graphs?.takeIf { it.season == season.key }?.land?.let { graphUi(it, GraphKind.LAND, resolve) },
+        fromClaims = scores != null,
     )
 }
 
@@ -208,37 +234,19 @@ data class SeasonGraphUi(
     }
 }
 
-/**
- * The graph of [season] as of [nowMs] by [kind], one line per player of [owners] (in standings order) with points (or,
- * for land, with land at some time), and mine always; null while it is too young or nobody has any (see
- * [de.gebites.core.score.seasonGraph]).
- */
-fun seasonGraph(
-    timeline: List<TimelineEntry>,
-    season: Season,
-    nowMs: Long,
-    owners: List<OwnerUi>,
-    kind: GraphKind = GraphKind.POINTS,
-): SeasonGraphUi? {
-    val graph =
-        seasonGraph(
-            timeline,
-            season,
-            nowMs,
-            owners.map { it.id },
-            owners.firstOrNull { it.isMe }?.id,
-            de.gebites.core.score.GraphKind
-                .valueOf(kind.name),
-        ) ?: return null
-    val byId = owners.associateBy { it.id }
-    return SeasonGraphUi(
+/** The server's [graph] by [kind], a line per player in standings order. */
+private fun graphUi(
+    graph: SeasonGraphDto,
+    kind: GraphKind,
+    resolve: (String) -> OwnerUi,
+): SeasonGraphUi =
+    SeasonGraphUi(
         graph.timesMs,
-        graph.lines.map { GraphLineUi(byId.getValue(it.playerId), it.values) },
+        graph.lines.map { GraphLineUi(resolve(it.playerId), it.values) },
         graph.dayStartsMs,
         graph.yTicks,
         kind,
     )
-}
 
 /**
  * Vertical positions for labels wanted at [ys] (their centres), at least [gap] apart and within [min]..[max], each as
@@ -290,17 +298,5 @@ fun minuteTicks(clock: () -> Long): Flow<Long> =
             val now = clock()
             emit(now)
             delay(msUntilNextMinute(now))
-        }
-    }
-
-private const val MS_PER_HOUR = 60 * MS_PER_MINUTE
-
-/** Emits [clock]'s time now and right after each following hour boundary. */
-fun hourTicks(clock: () -> Long): Flow<Long> =
-    flow {
-        while (true) {
-            val now = clock()
-            emit(now)
-            delay(MS_PER_HOUR - Math.floorMod(now, MS_PER_HOUR) + TICK_SLACK_MS)
         }
     }

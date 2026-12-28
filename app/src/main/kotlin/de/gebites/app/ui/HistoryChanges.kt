@@ -1,9 +1,8 @@
 package de.gebites.app.ui
 
 import androidx.compose.runtime.Immutable
-import de.gebites.app.run.ClaimState
+import de.gebites.core.story.ClaimFacts
 import de.gebites.core.story.historyMarksOf
-import de.gebites.core.territory.WorldHistory
 
 /**
  * A claim as a change on the history slider: the minute it shows from ([ms]), its claimer ([playerId], drawn in
@@ -44,14 +43,13 @@ data class SkylineBar(
 private const val MAX_BAR_PLAYERS = 3
 
 /**
- * The claim reached in history: number [index] of [history] (see [claimReached]). Only a move makes one, with a new
+ * The claim [seq] reached in history (see [claimReached]). Only a move makes one, with a new
  * [id], so reaching the same claim again outlines it again, and nothing else (showing it again) does. [picked] in
  * Recent runs, the map goes there too; any other move leaves the camera.
  */
 class ReachedClaim(
     val id: Long,
-    val history: WorldHistory,
-    val index: Int,
+    val seq: Long,
     val picked: Boolean = false,
 )
 
@@ -80,7 +78,7 @@ const val OUTLINE_HOLD_MS = 1_000L
 
 /** Every claim of the history of [state] in order as a [ClaimMark], drawn by [owners]. Off the main thread. */
 fun historyChanges(
-    state: ClaimState,
+    state: ClaimFacts,
     owners: Owners,
 ): List<ClaimMark> =
     historyMarksOf(state, owners.meId).map {

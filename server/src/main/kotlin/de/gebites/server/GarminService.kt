@@ -627,6 +627,7 @@ class GarminService(
         if (slot.live) return seen(GarminOutcomes.IMPORTED, slot.id)
         if (activity.startLatitude == null) return seen(GarminOutcomes.NO_GPS)
         if (!Imports.isFresh(end, nowMs)) return seen(GarminOutcomes.STALE)
+        if (fetched.waits(slot.id, nowMs)) return null
         val bytes =
             try {
                 session.fit(id)
