@@ -78,7 +78,6 @@ with its own leaderboard.
     Only claims synced within 24 hours of each other are matched. The server
     decides, with no tagging. A third runner joins an existing group. Both
     runs must have closed a loop.
-
 11. Where the partners' loops overlap the land is co-owned, and every
     co-owner scores it fully. Each runner's own extra land stays solo,
     except strips of it narrower than 30 m, which are shared (rule 33).
@@ -170,7 +169,7 @@ with its own leaderboard.
     code works with, raised in the code when the wire format breaks; the host
     can set it higher.
 
-18. After an update the app says what changed for the player ("What's new"), a
+46. After an update the app says what changed for the player ("What's new"), a
     few highlights in the player's words, never every change: one title and
     one sentence each, a "Rule change" chip on a changed game rule, and a
     button where there is something to see ("Try it", or "How it works" at
@@ -236,7 +235,8 @@ with its own leaderboard.
 
 ## Landmark photos
 
-38. A holding of a landmark lasts from when its holder became its holder (rule 20) until they stop being it; co-owners hold it together, as one holding.
+38. A holding of a landmark lasts from when its holder became its holder (rule
+    20) until they stop being it; co-owners hold it together, as one holding.
     A holding has at most one photo, shown on the landmark's card while the
     holding lasts. Any of its holders adds it, replaces it or removes it, at
     any time while they hold the landmark: from the landmark's card, or from
@@ -984,15 +984,15 @@ is the oldest one the server serves (rule 17).
 42. A season has seven awards, always the same, so players can aim for them.
     They pay no points and never change the standings:
 
-    | Award           | Goes to                                                                                               |
-    | --------------- | ----------------------------------------------------------------------------------------------------- |
-    | Biggest bite    | the largest single claim                                                                              |
-    | Land thief      | the most land taken from others, as the steal bonus counts it (rule 32)                               |
-    | Explorer        | the most land claimed that nobody held                                                                |
-    | Gardener        | the most own land claimed again (co-owned land included), whatever its age                            |
+    | Award | Goes to |
+    |---|---|
+    | Biggest bite | the largest single claim |
+    | Land thief | the most land taken from others, as the steal bonus counts it (rule 32) |
+    | Explorer | the most land claimed that nobody held |
+    | Gardener | the most own land claimed again (co-owned land included), whatever its age |
     | Landmark keeper | the most landmark days: one per landmark and day held, to the minute, each co-owner in full (rule 18) |
-    | Full circle     | the roundest runs for their distance, averaged over all of a player's runs                            |
-    | Dream team      | the two players with the most land run together                                                       |
+    | Full circle | the roundest runs for their distance, averaged over all of a player's runs |
+    | Dream team | the two players with the most land run together |
 
 43. Awards count the claims accepted within the season, and landmark days
     within it. All but Biggest bite add up over the season, so the same land
@@ -1424,9 +1424,9 @@ and aging. The map stays still otherwise. On both apps, moving the same way.
     run once around, then the land that run got comes down inside it.
   - Dream team: two unknown runners come from either side, meet in the
     middle, and show who they are.
-    Confetti falls in the winner's colors, and more of it in everybody's
-    colors when I won, with a short buzz on a phone. Nothing outside the story
-    takes this as its measure.
+  Confetti falls in the winner's colors, and more of it in everybody's
+  colors when I won, with a short buzz on a phone. Nothing outside the story
+  takes this as its measure.
 - What moves is what the map has not shown yet, not what just arrived: each
   device remembers the last claim its map showed, as the open map does for
   land taken. When the map comes on screen or a sync brings claims, every
