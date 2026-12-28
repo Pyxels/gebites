@@ -1,22 +1,24 @@
 // The land story (tapped land) and the player view (a badge or a leaderboard row), as the app's LandStoryCard and
 // PlayerViewCard, over the map: at the bottom on a phone, as a panel on a wide window.
-import { useEffect, useMemo, useRef } from "preact/hooks";
+import { useEffect, useId, useMemo, useRef } from "preact/hooks";
 import { paths } from "../api";
-import { EffectChips, Icon, MapPanel, OverlappingBadges, OwnerBadge } from "../components";
+import { entryFacts, holdsOf, landOf, playerFigures, runOf, type Hold } from "../cards";
+import { EffectChips, Face, FigureText, Icon, MapPanel, OverlappingBadges, RunIcon } from "../components";
 import {
   agingEffect,
   formatHa,
   formatHoldRange,
-  formatPoints,
   formatRunTime,
+  formatShortDay,
   groupEffect,
   joinNames,
-  runRowLabel,
   stealEffect,
 } from "../format";
 import { FollowBell } from "../follow";
-import { boxBounds, NO_OVERLAY, trackLines, type Overlay } from "../map/features";
+import { boundsOf, boxBounds, NO_OVERLAY, outerPoints, trackLines, type Overlay } from "../map/features";
+import { shapePath } from "../map/shape";
 import { groupKey, type Owner } from "../owners";
+import { agedPastel, lighten } from "../palette";
 import type { LandStoryDto, LonLat, PlayerEntryDto, PlayerViewDto } from "../types";
 import { useView } from "../view";
 import { ownerOf, useOverlay, useTrack, type MapContext } from "./mapContext";
@@ -25,20 +27,23 @@ import { ownerOf, useOverlay, useTrack, type MapContext } from "./mapContext";
 const namesOf = (owners: Owner[]) => joinNames(owners.map((o) => o.name));
 
 /**
- * The story of the land tapped at [at] ([seq]: up to that claim, in history): who holds it and since when, the run
- * that took it with "Open run", the earlier holders; the part of that run's land they still hold outlined. Nobody
+ * The story of the land tapped at [at] ([seq]: up to that claim, in history): the land cut out as its face, who
+ * holds it and since when, who held it before, the run that took it; the part of that run's land they still hold outlined, the land of others dimmed. Nobody
  * holding it closes the card.
  */
 export function LandStoryCard({
   ctx,
   at,
   seq,
+  atMs,
   onClose,
   onOpenRun,
 }: {
   ctx: MapContext;
   at: LonLat;
   seq?: number;
+  /** In history: the moment shown. */
+  atMs?: number;
   onClose: () => void;
   onOpenRun: (runId: string) => void;
 }) {
@@ -50,32 +55,50 @@ export function LandStoryCard({
   const group = data ? world.owners.group(data.owners) : null;
   const overlay = useMemo<Overlay>(() => {
     if (!data || !group || !data.outline.length) return NO_OVERLAY;
-    return { ...NO_OVERLAY, selected: { polygons: data.outline, color: group.members[0]!.color } };
+    return { ...NO_OVERLAY, bright: [group.key], selected: { polygons: data.outline, color: group.members[0]!.color } };
   }, [data, group?.key]);
   useOverlay(ctx, overlay);
+  // Once the card has its height, the land tapped stays in sight above it
+  useEffect(() => {
+    if (data) ctx.reveal(at);
+  }, [!!data]);
 
-  const head = group ? (
-    <span class="owner-line">
-      <OverlappingBadges owners={group.members} />
-      <strong class="card-title grow">
-        {namesOf(group.members)} <span class="secondary small">· since {formatRunTime(data!.sinceMs)}</span>
-      </strong>
-    </span>
+  const now = atMs ?? Date.now();
+  const members = group?.members ?? [];
+  const path = data ? shapeOf(data, SHAPE) : null;
+  const head = data ? (
+    <>
+      <strong class="card-title">{landOf(members)}</strong>
+      <span class="secondary card-sub">
+        since {formatRunTime(data.sinceMs)}
+        {data.closedByHand ? ", loop closed by hand" : ""}
+      </span>
+    </>
   ) : (
     <strong class="card-title">Land</strong>
   );
+  const holds = data ? holdsOf(data, world.owners, now) : [];
   return (
-    <MapPanel wide={ctx.asPanel} label="Land story" head={head} onClose={onClose} cardRef={ctx.cardRef}>
+    <MapPanel
+      wide={ctx.asPanel}
+      label="Land story"
+      kind="land"
+      art={path ? <LandShape path={path} members={members} agingPercent={data?.agingPercent} /> : null}
+      head={head}
+      onClose={onClose}
+      cardRef={ctx.cardRef}
+    >
       {!data ? (
         <p class="secondary">{error ? "The story of this land could not be loaded." : "Loading…"}</p>
       ) : (
         <>
-          <RunLine
-            story={data}
-            claimer={world.owners.resolve(data.claimer)}
-            byHolder={data.owners.includes(data.claimer)}
-            onOpenRun={onOpenRun}
-          />
+          {holds.length ? (
+            <HoldStrip
+              holds={holds}
+              from={formatShortDay(Math.min(...data.previous.map((h) => h.fromMs)), now)}
+              until={atMs == null ? "now" : formatShortDay(atMs, Date.now())}
+            />
+          ) : null}
           <EffectChips
             effects={[
               agingEffect(data),
@@ -84,8 +107,7 @@ export function LandStoryCard({
             ]}
           />
           {data.previous.length ? (
-            <>
-              <h3 class="facts-heading">Before</h3>
+            <div class="holders">
               {data.previous.map((h) => {
                 const g = world.owners.group(h.owners);
                 return (
@@ -97,48 +119,105 @@ export function LandStoryCard({
                 );
               })}
               {data.moreEarlier ? <p class="secondary small">and {data.moreEarlier} earlier</p> : null}
-            </>
+            </div>
           ) : null}
+          <RunButton story={data} claimer={world.owners.resolve(data.claimer)} onOpenRun={onOpenRun} />
         </>
       )}
     </MapPanel>
   );
 }
 
-/**
- * The run that took the land as one row that opens it: "Run · 4.0 ha ›" when its runner holds the land ([byHolder]),
- * else "Bob's run · 2.1 ha ›" ("Your run" for mine); "Loop closed by hand" under it.
- */
-function RunLine({
+const SHAPE = 84;
+
+/** The land the story outlines as a path of [size] pixels; null when none of that run's land is left. */
+function shapeOf(story: LandStoryDto, size: number): string | null {
+  const b = boundsOf(outerPoints(story.outline));
+  return b ? shapePath(story.outline, [...b[0], ...b[1]], size, true) : null;
+}
+
+/** The tapped land itself, cut out of the map: in its owner's pastel as aged as it is, striped when shared. */
+function LandShape({ path, members, agingPercent }: { path: string; members: Owner[]; agingPercent?: number }) {
+  const id = useId();
+  const fills = members.map((m) => agedPastel(m.color, agingPercent));
+  const pad = 12;
+  const side = SHAPE + 2 * pad;
+  return (
+    <svg class="land-shape" viewBox={`${-pad} ${-pad} ${side} ${side}`} width={side} height={side} aria-hidden="true">
+      <pattern id={id} width={8 * fills.length} height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+        {fills.map((f, i) => (
+          <rect key={i} x={8 * i} width="8" height="8" fill={f} />
+        ))}
+      </pattern>
+      <path d={path} fill="#fff" stroke="#fff" stroke-width="14" stroke-linejoin="round" />
+      <path
+        d={path}
+        fill={fills.length > 1 ? `url(#${id})` : fills[0]}
+        fill-rule="evenodd"
+        stroke={members[0]?.color.base}
+        stroke-width="3"
+        stroke-linejoin="round"
+      />
+    </svg>
+  );
+}
+
+/** Who held the land, as long as they held it, today at the right end; the rows below say it in words. */
+function HoldStrip({ holds, from, until }: { holds: Hold[]; from: string; until: string }) {
+  return (
+    <div class="hold-strip" aria-hidden="true">
+      <div>
+        {holds.map((h, i) => {
+          const color = h.members[0]!.color;
+          const solo = h.members.length === 1;
+          const last = i === holds.length - 1 && solo;
+          const bands = h.members.map((m, k) => `${m.color.pastel} ${9 * k}px ${9 * (k + 1)}px`).join(", ");
+          return (
+            <span
+              key={h.key}
+              style={{
+                flexGrow: h.ms,
+                background: solo ? (last ? color.base : color.pastel) : `repeating-linear-gradient(135deg, ${bands})`,
+                color: last ? color.badgeText : undefined,
+              }}
+            >
+              {h.text}
+            </span>
+          );
+        })}
+      </div>
+      <p class="secondary small">
+        <span>{from}</span>
+        <span>{until}</span>
+      </p>
+    </div>
+  );
+}
+
+/** The run that took the land, opening it: "Your run, 30.3 ha", "Tom's run, 2.10 ha". */
+function RunButton({
   story,
   claimer,
-  byHolder,
   onOpenRun,
 }: {
   story: LandStoryDto;
   claimer: Owner;
-  byHolder: boolean;
   onOpenRun: (runId: string) => void;
 }) {
-  const text = runRowLabel(claimer, byHolder, story.claimM2);
-  const content = (
-    <span class="grow">
-      <span>{text}</span>
-      {story.closedByHand ? <span class="secondary small">Loop closed by hand</span> : null}
-    </span>
-  );
-  if (!story.runId) return <div class="fact-row">{content}</div>;
+  const text = `${runOf(claimer)}${story.claimM2 != null ? `, ${formatHa(story.claimM2)} ha` : ""}`;
+  if (!story.runId) return <p class="secondary">{text}</p>;
   return (
-    <button class="fact-row row-button" onClick={() => onOpenRun(story.runId!)} aria-label={`Open run, ${text}`}>
-      {content}
+    <button class="card-button" onClick={() => onOpenRun(story.runId!)} aria-label={`Open run: ${text}`}>
+      <RunIcon size={22} />
+      {text}
       <Icon name="chevron_end" size={18} />
     </button>
   );
 }
 
 /**
- * The player view: their land bright while the rest dims, the camera framing it, and a card with their badge, name,
- * rank, points and land and their runs that claimed land and the runs of others that took land from them. A tap on
+ * The player view: their land bright while the rest dims, the camera framing it, and a card in their colour with
+ * their face, rank, points and land, their runs that claimed land and the runs of others that took land from them. A tap on
  * a row ([onSelect]) frames it: a run's land in pastel with its track, a loss outlined with the taking run's track.
  */
 export function PlayerViewCard({
@@ -189,34 +268,27 @@ export function PlayerViewCard({
   }, [view]);
 
   const owner = ownerOf(world.owners, id, view ?? undefined);
-  const line = (
-    <span class="owner-line grow">
-      <OwnerBadge owner={owner} />
-      <span class="grow">
-        <strong class="card-title ellipsis">{owner.name}</strong>
-        {view ? (
-          <span class="secondary small">
-            {view.rank != null
-              ? `Rank ${view.rank} · ${formatPoints(view.shownTenths ?? (view.points ?? 0) * 10)} pts · ${formatHa(view.heldM2)} ha`
-              : `${formatHa(view.heldM2)} ha`}
-          </span>
-        ) : null}
-      </span>
-    </span>
-  );
-  const head = owner.isMe ? (
-    line
-  ) : (
-    <span class="head-with-action">
-      {line}
-      <FollowBell id={id} name={owner.name} toast={ctx.toast} />
-    </span>
-  );
+  // My card says "You" with my own initial, as my badge on the map
+  const name = owner.isMe ? (world.owners.me?.name ?? owner.name) : owner.name;
+  const { pastel } = owner.color;
   return (
     <MapPanel
       wide={ctx.asPanel}
       label={`${owner.name}: land claimed and lost`}
-      head={head}
+      kind="person"
+      tint={`linear-gradient(105deg, ${pastel}, ${lighten(pastel, 0.45)})`}
+      art={<Face owner={owner} name={name} size={78} />}
+      head={
+        <span class="head-with-action">
+          <strong class="card-title ellipsis">{owner.name}</strong>
+          {owner.isMe ? null : <FollowBell id={id} name={owner.name} toast={ctx.toast} />}
+        </span>
+      }
+      under={
+        <div class="figures">
+          {view ? playerFigures(view).map((f) => <FigureText key={f.label} figure={f} />) : null}
+        </div>
+      }
       onClose={onClose}
       cardRef={ctx.cardRef}
     >
@@ -225,12 +297,13 @@ export function PlayerViewCard({
       ) : view.entries.length === 0 ? (
         <p class="secondary">No land claimed or lost yet</p>
       ) : (
-        <ul class={`entries${ctx.asPanel ? "" : " entries-scroll"}`}>
+        <ul class="entries">
           {view.entries.map((e) => (
             <li key={e.seq}>
               <EntryRow
                 entry={e}
                 owners={world.owners}
+                color={owner.color.base}
                 selected={e.seq === view.selectedSeq}
                 onClick={() => onSelect(e.seq === view.selectedSeq ? null : e.seq)}
               />
@@ -245,22 +318,28 @@ export function PlayerViewCard({
 function EntryRow({
   entry,
   owners,
+  color,
   selected,
   onClick,
 }: {
   entry: PlayerEntryDto;
   owners: MapContext["world"]["owners"];
+  color: string;
   selected: boolean;
   onClick: () => void;
 }) {
   const loss = entry.kind === "loss";
-  const facts = loss
-    ? `Taken by ${namesOf((entry.takers ?? []).map((t) => owners.resolve(t)))}`
-    : runFacts(entry, owners);
+  const facts = entryFacts(entry, owners);
+  // A run of theirs is a dot in their colour, a loss a ring in the taker's
+  const taker = loss && entry.takers?.length ? owners.resolve(entry.takers[0]!).color.base : null;
   return (
     <button class={`entry-row${selected ? " entry-selected" : ""}`} aria-pressed={selected} onClick={onClick}>
+      <span
+        class="entry-dot"
+        style={loss ? { borderColor: taker ?? "var(--ink-secondary)" } : { borderColor: color, background: color }}
+      />
       <span class="grow">
-        <span>{formatRunTime(entry.atMs)}</span>
+        <strong>{formatRunTime(entry.atMs)}</strong>
         {facts ? <span class="secondary small">{facts}</span> : null}
       </span>
       <strong class={`entry-land${loss ? " secondary" : ""}`}>
@@ -269,21 +348,4 @@ function EntryRow({
       </strong>
     </button>
   );
-}
-
-/** "From You and Bob · shared with Cat", either part alone; a loop closed by hand adds "· closed by hand". */
-function runFacts(entry: PlayerEntryDto, owners: MapContext["world"]["owners"]): string | null {
-  const names = (ids: string[] | undefined) => (ids?.length ? namesOf(ids.map((i) => owners.resolve(i))) : null);
-  const from = names(entry.takenFrom);
-  const shared = names(entry.sharedWith);
-  const facts =
-    from && shared
-      ? `From ${from} · shared with ${shared}`
-      : from
-        ? `From ${from}`
-        : shared
-          ? `Shared with ${shared}`
-          : null;
-  if (!entry.closedByHand) return facts;
-  return facts ? `${facts} · closed by hand` : "Closed by hand";
 }

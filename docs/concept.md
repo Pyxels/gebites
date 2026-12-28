@@ -1267,7 +1267,7 @@ It is moving to a calmer look, see Dock below.
 The look both apps move to, step by step: "Board" made calmer, with more map
 and fewer boxes. The web app starts; until a part has moved, what is above
 and under Screens holds for it. Moved so far: the web app's map (header,
-dock, Run menu, land, news), What's new, You with its screens, and Import settings. Still to move there: the cards, run detail,
+dock, Run menu, land, news), What's new, You with its screens, and Import settings, and the cards of a run, a person and land. Still to move there:
 leaderboard, history and recap. Then the Android app, where the Run menu also
 starts a run and holds GPX, Health Connect and Garmin.
 
@@ -1305,9 +1305,26 @@ starts a run and holds GPX, Health Connect and Garmin.
 - Three kinds of card, told apart at a glance: a run is white with one big
   light number; a person has a header in their soft color with the large
   initial breaking out of it; land shows its own shape cut out, breaking out
-  of the card.
+  of the card. In the web app they say what the Android app's cards say
+  (Screens), laid out anew:
+  - Run: a sheet at the bottom, Back, feedback, Replay and X floating over
+    the map. Whose run and when, "55.4 ha claimed", then distance, moving
+    and paused time, pace and loops as numbers over their labels, and a bar
+    in the runner's color with "49.9 of 55.4 ha still yours". One grey block
+    lists whom land was taken from ("+14 steal"), whom it is shared with
+    ("+5 % group") and its landmarks ("+20 ha landmark"); the actions and
+    where the run came from close it.
+  - Person: rank, points and land in the colored header, their runs below as
+    a line in time: a dot in their color for land claimed ("From You, with
+    Ida"), a ring in the taker's color for land lost ("Taken by You").
+  - Land: "Your land", "Tom's land" or "You and Lena", since when, and a
+    strip of who held it, each as long as they did, today at the right end.
+    Its effects and the earlier holders follow, and one button opens the run
+    that took it ("Your run, 30.3 ha"). Other land dims, and
+    the map slides up when the card would cover the spot tapped.
 - On a wide window the header is a floating card in the corner with the news
-  below it, and the dock stands centered on the free map.
+  below it, and the dock stands centered on the free map. Cards float at the
+  left of it and leave the dock in use.
 
 ### Motion
 

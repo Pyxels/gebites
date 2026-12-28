@@ -90,6 +90,9 @@ const MY_LOCATION_DOT_MS = 60_000;
 /** Room the header (top) and the dock (bottom) leave for framed land. */
 const INSETS = { top: 170, bottom: 140 };
 
+/** Tapped land stays at least this far above its card, clear of the shape that breaks out of it. */
+const REVEAL_ABOVE_PX = 90;
+
 /** What the map is asked to do when it comes back from another screen. */
 export type MapIntent =
   | { kind: "landmark"; id: string }
@@ -520,6 +523,11 @@ export function MapScreen({
       const phoneCard = !asPanel ? (cardArea.current?.getBoundingClientRect().height ?? 0) : 0;
       void b.fit(bounds, { top: INSETS.top, bottom: phoneCard + 24 });
     },
+    reveal: (at) => {
+      const area = latest.current.history ? historyArea.current : cardArea.current;
+      if (asPanel || !area) return;
+      board.current?.reveal(at, area.getBoundingClientRect().height + REVEAL_ABOVE_PX);
+    },
     flash: (polygons, color) => void board.current?.flashReached(polygons, color),
     play: (p) => void board.current?.playRun(p),
     stopPlay: () => void board.current?.stopPlay(),
@@ -656,7 +664,7 @@ export function MapScreen({
         </>
       ) : (
         <>
-          {detail || proposal ? <FeedbackButton extraClass="map-feedback" /> : null}
+          {proposal ? <FeedbackButton extraClass="map-feedback" /> : null}
           {proposal && shownProposal ? (
             <div class="card-area" ref={proposalArea}>
               <ProposalCard l={shownProposal} nav={proposal} world={world} />
@@ -741,6 +749,7 @@ export function MapScreen({
                     ctx={{ ...ctx, cardRef: { current: null } }}
                     at={card.at}
                     seq={card.seq}
+                    atMs={card.seq == null ? undefined : frame?.atMs}
                     onClose={() => setCard(null)}
                     onOpenRun={onOpenRun}
                   />
@@ -782,6 +791,7 @@ export function MapScreen({
                 ctx={ctx}
                 at={card.at}
                 seq={card.seq}
+                atMs={card.seq == null ? undefined : frame?.atMs}
                 onClose={() => setCard(null)}
                 onOpenRun={onOpenRun}
               />
@@ -818,7 +828,7 @@ export function MapScreen({
                 />
               </div>
             ) : null}
-            {!card && !history ? (
+            {(!card || (asPanel && storyCard)) && !history ? (
               <Dock
                 onMyLocation={canLocate ? locate : null}
                 votes={votes}

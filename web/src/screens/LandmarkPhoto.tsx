@@ -113,7 +113,7 @@ export function LandmarkPhoto({
   const by = holder?.photoBy && holder.owners.length > 1 ? owners.resolve(holder.photoBy).name : null;
   const description = `Photo of ${landmark.name}`;
   return (
-    <div class="landmark-photo-block">
+    <div class={`landmark-photo-block${holder?.photo ? "" : " no-photo"}`}>
       {holder?.photo ? (
         <button class="landmark-photo" onClick={() => url && setWhole(true)} aria-label={description}>
           {url ? <img src={url} alt={description} /> : null}

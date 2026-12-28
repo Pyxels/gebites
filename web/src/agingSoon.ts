@@ -2,6 +2,7 @@
 // amber edge and the card behind the line. Land its player lets age stays quiet on this device until it is claimed
 // again; the "Aging reminders" switch on You turns all of it off.
 import { useState } from "preact/hooks";
+import { shapePath } from "./map/shape";
 import { agedPastel, type PlayerColor } from "./palette";
 import { agingChip } from "./recap";
 import { loadAgingQuiet, saveAgingQuiet } from "./storage";
@@ -49,15 +50,8 @@ export function aroundOf(step: AgingStepDto | undefined): number[] | null {
 
 /** The outer lines of [step]'s land as a path within [size] pixels, north up; null without its land. */
 export function outlineOf(step: AgingStepDto, size: number): string | null {
-  const b = step.bounds;
-  if (!step.polygons?.length || b?.length !== 4) return null;
-  const [west, south, east, north] = b as [number, number, number, number];
-  const squeeze = Math.cos((((south + north) / 2) * Math.PI) / 180);
-  const [w, h] = [(east - west) * squeeze, north - south];
-  const scale = size / Math.max(w, h, 1e-9);
-  const x = (lon: number) => ((size - w * scale) / 2 + (lon - west) * squeeze * scale).toFixed(1);
-  const y = (lat: number) => ((size - h * scale) / 2 + (north - lat) * scale).toFixed(1);
-  return step.polygons.map((p) => `M${p[0]!.map(([lon, lat]) => `${x(lon!)} ${y(lat!)}`).join("L")}Z`).join("");
+  if (!step.polygons?.length || step.bounds?.length !== 4) return null;
+  return shapePath(step.polygons, step.bounds, size);
 }
 
 /** What the map tells of [steps]: those not [quiet] in [told], and the land let age or not. */

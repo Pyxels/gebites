@@ -7,7 +7,7 @@ import type { RunPlay } from "../map/board";
 import { NO_OVERLAY, type Bounds, type Overlay } from "../map/features";
 import type { Owner, Owners } from "../owners";
 import { playerColor } from "../palette";
-import type { PolygonCoords, RunTrackDto } from "../types";
+import type { LonLat, PolygonCoords, RunTrackDto } from "../types";
 import type { World } from "../world";
 
 export interface MapContext {
@@ -21,6 +21,8 @@ export interface MapContext {
   setOverlay: (overlay: Overlay) => void;
   /** Moves the camera to [bounds] in the part of the map the cards leave free. */
   fit: (bounds: Bounds | null) => void;
+  /** Slides the map up when the cards at the bottom cover [at] or come close to it; the zoom stays. */
+  reveal: (at: LonLat) => void;
   /** History: [polygons] outlined in [color] for a moment. */
   flash: (polygons: PolygonCoords[], color: string) => void;
   /** A run's detail: plays the run back on the map (Look > Motion); a new one cuts a running one short. */

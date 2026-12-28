@@ -1402,8 +1402,302 @@ button:disabled {
 }
 
 .map-card {
+  position: relative;
   max-width: 520px;
   margin: 0 auto;
+  border-radius: 30px;
+  box-shadow: var(--float);
+}
+
+.card-area > .map-attribution {
+  display: block;
+  width: fit-content;
+  height: 28px;
+  margin: 0 auto -16px;
+  padding: 7px 12px 0;
+  font-size: 11px;
+  color: var(--ink-secondary);
+  text-decoration: none;
+}
+
+.history-area .card-area > .map-attribution {
+  display: none;
+}
+
+/* The top of a card: its title and X, for a person in their colour, its face or shape breaking out */
+.card-head.beside-art {
+  margin-left: 100px;
+  min-height: 66px;
+}
+
+.card-sub {
+  display: block;
+  font-size: 15px;
+  line-height: 1.3;
+}
+
+.card-person .card-title,
+.card-land .card-title {
+  display: block;
+  font-size: 23px;
+  font-weight: 800;
+  line-height: 1.25;
+}
+
+.card-land .card-top,
+.card-person .card-top {
+  position: relative;
+}
+
+.card-land .beside-art {
+  margin-left: 104px;
+}
+
+.land-shape {
+  position: absolute;
+  left: -8px;
+  top: -46px;
+  overflow: visible;
+  filter: drop-shadow(0 6px 10px rgba(27, 36, 64, 0.2));
+}
+
+.face {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  font-weight: 800;
+}
+
+.card-person {
+  padding-top: 0;
+}
+
+.card-person .card-top {
+  margin: 0 -18px 4px;
+  padding: 16px 18px 14px;
+  border-radius: 30px 30px 0 0;
+}
+
+.card-person .card-top > .face {
+  position: absolute;
+  left: 20px;
+  top: -22px;
+  border: 5px solid var(--surface);
+  box-sizing: content-box;
+  box-shadow: 0 8px 18px rgba(27, 36, 64, 0.2);
+}
+
+.card-person .beside-art {
+  margin-left: 104px;
+  min-height: 60px;
+}
+
+.card-person .head-with-action {
+  align-items: center;
+}
+
+/* On a person's colour grey is too pale */
+.card-person .figure > span {
+  color: var(--ink);
+}
+
+.figures {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.figure > strong,
+.figure > span {
+  display: block;
+  line-height: 1.25;
+}
+
+.figure > strong {
+  font-size: 21px;
+  font-weight: 800;
+}
+
+.figure > span {
+  font-size: 14px;
+  color: var(--ink-secondary);
+}
+
+/* Who held tapped land, how long each */
+.hold-strip > div {
+  display: flex;
+  gap: 3px;
+  height: 34px;
+}
+
+.hold-strip > div > span {
+  flex: 1 1 0;
+  min-width: 46px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  border-radius: 6px;
+  font-size: 14px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.hold-strip > div > span:first-child {
+  border-top-left-radius: 17px;
+  border-bottom-left-radius: 17px;
+}
+
+.hold-strip > div > span:last-child {
+  border-top-right-radius: 17px;
+  border-bottom-right-radius: 17px;
+}
+
+.hold-strip > p {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 4px;
+}
+
+.holders .fact-row {
+  min-height: 38px;
+}
+
+.card-button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 50px;
+  margin-top: 4px;
+  padding: 0 16px;
+  border: none;
+  border-radius: 25px;
+  background: var(--primary-tint);
+  color: var(--primary);
+  font-size: 16px;
+  font-weight: 800;
+}
+
+/* A run: a white sheet with one big number, its buttons floating above it */
+.card-area-run {
+  padding-left: 0;
+  padding-right: 0;
+  padding-bottom: 0;
+}
+
+.card-area-run .card-run {
+  max-height: 58vh;
+  overflow-y: auto;
+  border-radius: 30px 30px 0 0;
+  padding: 16px 20px calc(var(--safe-bottom) + 18px);
+}
+
+.card-tools {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.map-layer ~ .card-tools,
+.map-screen > .card-tools {
+  position: absolute;
+  z-index: 2;
+  top: calc(var(--safe-top) + 14px);
+  left: calc(var(--safe-left) + 14px);
+  right: calc(var(--safe-right) + 14px);
+  pointer-events: none;
+}
+
+.card-tools .map-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 48px;
+  height: 48px;
+  border: none;
+  border-radius: 999px;
+  background: none;
+  color: var(--ink);
+}
+
+.map-screen > .card-tools > button {
+  pointer-events: auto;
+  background: var(--surface);
+  box-shadow: var(--float);
+}
+
+.run-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 8px;
+}
+
+.run-top > .secondary {
+  margin-left: auto;
+  font-size: 15px;
+}
+
+.run-claimed {
+  font-size: 25px;
+  line-height: 1.1;
+}
+
+.run-claimed > span {
+  font-size: 60px;
+  font-weight: 300;
+  letter-spacing: -0.02em;
+}
+
+/* From whom, with whom, and the landmarks */
+.run-facts {
+  margin-top: 6px;
+  padding: 2px 14px;
+  border-radius: 24px;
+  background: #f3f6fa;
+}
+
+.run-facts > * {
+  min-height: 60px;
+  padding: 6px 0;
+}
+
+.run-facts > * + * {
+  border-top: 1px solid #e3e8ef;
+}
+
+.run-facts .grow > span {
+  display: block;
+}
+
+.run-landmark {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+}
+
+.run-landmark > .fact-row {
+  flex: 1 1 150px;
+}
+
+.run-landmark > .landmark-photo-block {
+  width: 100%;
+}
+
+.run-landmark > .landmark-photo-block.no-photo {
+  width: auto;
+  margin: 0;
+}
+
+.bonus-text {
+  color: var(--bonus-ink);
+  font-size: 14px;
+  font-weight: 700;
 }
 
 .landmark-name {
@@ -1687,19 +1981,6 @@ button:disabled {
   margin-left: -8px;
 }
 
-.map-back {
-  position: absolute;
-  top: calc(var(--safe-top) + 12px);
-  left: calc(var(--safe-left) + 12px);
-  background: var(--surface);
-  box-shadow: 0 3px 0 var(--shadow);
-}
-
-.map-card-scroll {
-  max-height: 55vh;
-  overflow-y: auto;
-}
-
 .map-card .card-head {
   align-items: flex-start;
 }
@@ -1709,7 +1990,6 @@ button:disabled {
   margin: -12px -8px -12px 0;
 }
 
-/* A run's detail: its title with Replay run at its end, on the title's first line */
 .head-with-action {
   display: flex;
   align-items: flex-start;
@@ -1727,9 +2007,33 @@ button:disabled {
   padding: 0;
 }
 
-.entries-scroll {
-  max-height: 240px;
+/* A person's runs as a line in time */
+.card-person .entries {
+  max-height: min(300px, 36vh);
+  margin: 0 -8px;
   overflow-y: auto;
+}
+
+.entry-dot {
+  position: relative;
+  box-sizing: border-box;
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin-right: 6px;
+  border: 4px solid;
+  border-radius: 999px;
+  background: var(--surface);
+}
+
+.entries li + li .entry-dot::before {
+  content: "";
+  position: absolute;
+  left: 3px;
+  bottom: 16px;
+  width: 2px;
+  height: 40px;
+  background: #e3e8ef;
 }
 
 .entry-row {
@@ -1737,7 +2041,7 @@ button:disabled {
   align-items: center;
   gap: 10px;
   width: 100%;
-  min-height: 48px;
+  min-height: 60px;
   padding: 6px 8px;
   border: none;
   border-radius: 14px;
@@ -1761,30 +2065,10 @@ button:disabled {
   gap: 6px;
 }
 
-.detail-day {
-  font-size: 17px;
-  font-weight: 800;
-}
-
-.detail-claimed {
-  font-size: 32px;
-  font-weight: 900;
-}
-
-.detail-headline {
-  font-size: 26px;
-  font-weight: 900;
-}
-
 .pills {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
-}
-
-.map-panel .tag,
-.map-panel .detail .join-card {
-  background: var(--surface);
 }
 
 .danger-text {
@@ -1793,6 +2077,16 @@ button:disabled {
 
 .detail-actions {
   margin-top: 4px;
+}
+
+.card-run .detail-actions {
+  justify-content: flex-start;
+  gap: 0 10px;
+  margin: 0 -8px;
+}
+
+.card-run .detail-actions .danger-text {
+  margin-left: auto;
 }
 
 .join-card {
@@ -2302,14 +2596,47 @@ a:focus-visible {
     --panel: 400px;
   }
 
-  .map-screen .screen.map-panel {
-    z-index: 5;
-  }
-
   .screen {
     right: auto;
     width: 400px;
     box-shadow: 4px 0 0 var(--shadow);
+  }
+
+  /* A card floats in the panel's place, room above it for what breaks out of its top */
+  .map-panel {
+    position: absolute;
+    z-index: 5;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    width: 400px;
+    padding: 48px 0 20px 20px;
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    pointer-events: none;
+  }
+
+  .map-panel > .card {
+    width: 100%;
+    min-height: 0;
+    margin: 0;
+    pointer-events: auto;
+  }
+
+  .map-panel > .card-run,
+  .map-panel > .card-plain {
+    margin-top: -28px;
+    overflow-y: auto;
+  }
+
+  .map-panel > .card-run .card-tools {
+    margin: -8px -10px 0;
+    gap: 0;
+  }
+
+  .map-panel .card-person .entries {
+    max-height: none;
   }
 
   /* What floats on the map keeps to the part beside the panel */
@@ -3389,17 +3716,17 @@ a:focus-visible {
 
 /* How much of a run's land its runner still holds: a thin two-tone bar under the line */
 .held-bar {
-  height: 4px;
+  height: 8px;
   border-radius: 999px;
   background: var(--line);
   overflow: hidden;
-  margin-top: 4px;
+  margin: 6px 0 4px;
 }
 
 .held-bar > span {
   display: block;
   height: 100%;
-  background: var(--ink-secondary);
+  border-radius: 999px;
 }
 
 /* Read out, not shown: what a row of chips says in words */
@@ -3611,8 +3938,4 @@ a:focus-visible {
   max-width: 100%;
   max-height: 100%;
   object-fit: contain;
-}
-
-.run-landmark + .run-landmark {
-  margin-top: 12px;
 }

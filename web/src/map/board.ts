@@ -229,6 +229,12 @@ export class BoardMap {
     this.updateLandmarks();
   }
 
+  /** Slides the map up so [at] lies at least [bottom] pixels above its lower edge; nothing when it does. */
+  reveal(at: LonLat, bottom: number) {
+    const hidden = this.map.project(at).y - (this.map.getContainer().clientHeight - bottom);
+    if (hidden > 0) this.map.panBy([0, hidden]);
+  }
+
   /** My land about to age gets a dashed amber edge; [] takes it away. */
   async setDue(polygons: PolygonCoords[]) {
     await this.ready;

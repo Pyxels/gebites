@@ -2,7 +2,7 @@
 // button, whose menu holds everything about runs.
 import { useRef } from "preact/hooks";
 import { paths } from "../api";
-import { Icon, RunIcon } from "../components";
+import { Icon, MapAttribution, RunIcon } from "../components";
 import { formatHa, formatRunTime, joinNames } from "../format";
 import { garminConnectable, garminPlace, garminStatusText } from "../garmin";
 import { useEscape } from "../keys";
@@ -76,15 +76,7 @@ export function Dock({
           Run
         </button>
       </nav>
-      <a
-        class="map-attribution"
-        href="https://www.openstreetmap.org/copyright"
-        target="_blank"
-        rel="noreferrer"
-        aria-label="Map data by OpenStreetMap contributors"
-      >
-        © OpenStreetMap
-      </a>
+      <MapAttribution />
     </div>
   );
 }
