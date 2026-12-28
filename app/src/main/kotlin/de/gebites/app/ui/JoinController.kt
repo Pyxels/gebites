@@ -7,6 +7,7 @@ import de.gebites.app.sync.DisputeOutcome
 import de.gebites.app.sync.JoinOutcome
 import de.gebites.app.sync.SyncData
 import de.gebites.core.api.JoinCandidateDto
+import de.gebites.core.joint.JoinCandidates
 import de.gebites.core.notify.JoinNotices
 import de.gebites.core.notify.SharedNotices
 import de.gebites.core.score.Season
@@ -30,12 +31,15 @@ fun joinCandidatesOf(
     state: ClaimFacts,
     mySeq: Long,
     nowMs: Long,
-): List<JoinCandidateDto> =
-    state.askJoin[mySeq]
-        // The season may have become final since the last sync
-        ?.takeIf { Season.isOpenFor(state.claimsBySeq[mySeq]?.acceptedAtMs ?: 0, nowMs) }
+): List<JoinCandidateDto> {
+    val mineAtMs = state.claimsBySeq[mySeq]?.acceptedAtMs ?: return emptyList()
+    // Since the last sync the season may have become final and a run too old to join
+    if (!Season.isOpenFor(mineAtMs, nowMs)) return emptyList()
+    return state.askJoin[mySeq]
         ?.candidates
         .orEmpty()
+        .filter { nowMs - maxOf(mineAtMs, it.atMs) <= JoinCandidates.WINDOW_MS }
+}
 
 /** An incoming "we ran together" request: [from] says my run of [myRunAtMs] was run with theirs; [overlapM2] shared. */
 @Immutable

@@ -157,18 +157,22 @@ internal class FrameCache(
             frames
                 .getOrPut(spot) {
                     scope.async {
-                        when (val frame = views.historyAt(spot.seq, spot.atMs)) {
-                            is Fetched.Ok -> {
-                                guarded(
-                                    "History frame",
-                                    Fetched.Failed,
-                                ) { Fetched.Ok(FrameLand.of(frame.value)) }
-                            }
+                        val land =
+                            when (val frame = views.historyAt(spot.seq, spot.atMs)) {
+                                is Fetched.Ok -> {
+                                    guarded(
+                                        "History frame",
+                                        Fetched.Failed,
+                                    ) { Fetched.Ok(FrameLand.of(frame.value)) }
+                                }
 
-                            Fetched.Failed -> {
-                                Fetched.Failed
+                                Fetched.Failed -> {
+                                    Fetched.Failed
+                                }
                             }
-                        }
+                        // Asked for ahead and not had: asked for again when its time comes
+                        if (land is Fetched.Failed) synchronized(frames) { frames.remove(spot) }
+                        land
                     }
                 }.also {
                     val eldest = frames.entries.iterator()

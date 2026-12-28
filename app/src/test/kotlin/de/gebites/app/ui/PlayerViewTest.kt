@@ -276,11 +276,11 @@ class PlayerViewTest {
         assertTrue(
             west.selection.covers(west.selection.factory.createPoint(Coordinate(8.6 + HUNDRED_M_LON * 0.5, 50.1009))),
         )
-        // Until the server told it, the row is selected and the camera stays with the player
+        // Until the server told it, the row is selected and the camera stays where it is
         val bare = buildPlayerView("p1", state.world, owners, selectedSeq = 2)
         assertEquals(2L, bare.selectedSeq)
         assertTrue(bare.selection.isEmpty)
-        assertEquals("player:p1", bare.frame?.key)
+        assertNull(bare.frame)
     }
 
     @Test

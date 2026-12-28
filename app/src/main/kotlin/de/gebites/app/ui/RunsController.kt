@@ -166,8 +166,9 @@ class RunsController(
                         ?: cache.cachedLoops(run.id)
                         ?: 0
                 val uploaded = statusOf(run, data, claims) == RunStatus.Uploaded
-                val land =
-                    told?.takeIf { uploaded && it.first == run.id }?.second ?: runLand(
+                val toldHere = told?.takeIf { uploaded && it.first == run.id }?.second
+                val known = {
+                    runLand(
                         run,
                         data,
                         claims,
@@ -175,6 +176,14 @@ class RunsController(
                         meId = owners.meId,
                     ) {
                         route?.let { cache.localClaim(it).second } ?: cache.cachedClaim(run.id) ?: Geo.EMPTY
+                    }
+                }
+                // Closed on this phone: the answer to it has land the server's detail may not have told yet
+                val land =
+                    when {
+                        toldHere == null -> known()
+                        run.id in data.closes -> Geo.union(toldHere, known())
+                        else -> toldHere
                     }
                 val (closing, addedM2) =
                     route?.let { closingInputs(it, data, claims, owners.meId, cache, clock()) } ?: (null to 0.0)

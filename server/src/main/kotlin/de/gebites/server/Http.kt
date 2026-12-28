@@ -355,10 +355,10 @@ fun Application.module(
                     call.tagged(MapViewDto.serializer()) { known ->
                         val caller = call.requireCaller(service)
                         // The web app polls the map only while it is on screen: no pushes to this device of what it
-                        // shows then
+                        // shows then. The phone (without tracks) also asks in the background: that is no look at it
                         val withTracks = call.request.queryParameters["tracks"] != "0"
                         blocking {
-                            push?.mapViewed(caller)
+                            if (withTracks) push?.mapViewed(caller)
                             service.mapView(caller.player, known, withTracks)
                         }
                     }
@@ -427,7 +427,8 @@ fun Application.module(
                         val params = call.request.queryParameters
                         val seq = params["seq"]?.toLongOrNull()?.takeIf { it >= 0 } ?: badQuery("seq")
                         val at = params["at"]?.let { it.toLongOrNull() ?: badQuery("at") }
-                        blocking { service.historyFrame(player, seq, at, known) }
+                        val withLand = params["land"] != "0"
+                        blocking { service.historyFrame(player, seq, at, known, withLand) }
                     }
                 }
                 get("/recap") {

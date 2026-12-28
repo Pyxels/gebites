@@ -781,6 +781,57 @@ class SyncEngineTest {
         assertEquals(emptyList(), queue.ids())
     }
 
+    @Test
+    fun feedbackStillGoesWhileTheServerCannotTellTheWorld() {
+        val queue = FeedbackQueue(tmp.newFolder())
+        val withFeedback =
+            SyncEngine(
+                identity,
+                { _, _ -> api },
+                runStore,
+                world,
+                syncStore,
+                tombstones,
+                { now },
+                CoroutineScope(Dispatchers.Unconfined),
+                Dispatchers.Unconfined,
+                notifier,
+                feedback = queue,
+            )
+        api.failPull = { ApiError.Http(500, "internal") }
+        val first = report()
+        queue.add(first)
+        withFeedback.syncOnce()
+        assertEquals(SyncStatus.Failed(SyncFailure.Server, 10_000), withFeedback.status.value)
+        assertEquals(listOf(first.id), api.feedbackSent)
+        // No answer to the next report changes nothing about the failure, and keeps the report
+        val second = report()
+        queue.add(second)
+        api.feedbackError = ApiError.Network(IOException("down"))
+        withFeedback.syncOnce()
+        assertEquals(SyncStatus.Failed(SyncFailure.Server, 10_000), withFeedback.status.value)
+        assertEquals(listOf(second.id), queue.ids())
+    }
+
+    @Test
+    fun aClaimThatCameWithAnotherCallIsToldOnceByTheNextSync() {
+        api.players = listOf(PlayerDto("p1", "Ann", 0), bob)
+        myUploadedRun()
+        // Bob takes my land; closing my run pulls the world with it, but tells nothing
+        bobTakes(3)
+        assertIs<CloseOutcome.Ok>(runBlocking { engine.closeRun("mine") })
+        assertTrue(world.state.value.lastSeq > 3)
+        assertTrue(notifier.shown.isEmpty())
+        engine.syncOnce()
+        engine.syncOnce()
+        assertEquals(
+            setOf("p2"),
+            notifier.shown
+                .single()
+                .totals.keys,
+        )
+    }
+
     private fun engineAt(app: String) =
         SyncEngine(
             identity,

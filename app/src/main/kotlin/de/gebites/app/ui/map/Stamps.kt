@@ -428,10 +428,15 @@ fun StampEffect(
                 currentOnStampMark(step.seq)
             }
             if (step !is StampStep.Stamp) return@LaunchedEffect
-            marked = step.upTo
-            currentOnStampMark(step.upTo)
+            val markSeen = {
+                marked = step.upTo
+                currentOnStampMark(step.upTo)
+            }
             // Reduced motion: the land just shows as it is
-            if (!ValueAnimator.areAnimatorsEnabled()) return@LaunchedEffect
+            if (!ValueAnimator.areAnimatorsEnabled()) {
+                markSeen()
+                return@LaunchedEffect
+            }
             val view = m.projection.visibleRegion.latLngBounds
             // Half a pixel: finer detail does not show, and the shapes are rebuilt every frame
             val tolerance = (view.latitudeNorth - view.latitudeSouth) / mapView.height.coerceAtLeast(1) / 2
@@ -453,6 +458,8 @@ fun StampEffect(
                         stampShapeOf(land, group, tolerance, slots[i], land.from?.let { known[it.key] })
                     }
                 }
+            // Only now: cut off while the server was asked, the land still stamps in next time
+            markSeen()
             if (shapes.isEmpty() || !s.live) return@LaunchedEffect
             val stamp = s.getSourceAs<GeoJsonSource>("stamp") ?: return@LaunchedEffect
             val changes = shapes.any { it.from != null }

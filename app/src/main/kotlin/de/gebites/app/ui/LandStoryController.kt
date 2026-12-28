@@ -14,8 +14,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.emitAll
-import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.transformLatest
 import org.locationtech.jts.geom.MultiPolygon
@@ -45,7 +43,11 @@ private class StoryAnswer(
     val asked: StoryQuestion,
     val told: LandStoryDto?,
     val failed: Boolean = false,
-)
+) {
+    /** The missing answer was dealt with: it is no news later on. */
+    @Volatile
+    var seen = false
+}
 
 /**
  * The story of the land tapped on the map ([story]): who held it since when, now or (while history shows) at the time
@@ -88,42 +90,40 @@ class LandStoryController(
         tapped.value = null
     }
 
+    /** The last [answer], for a new collection too (the app comes back with the story open). */
+    @Volatile
+    private var last: StoryAnswer? = null
+
     /**
      * The server's answer for the point tapped, asked for again when the land changes or history shows another claim;
-     * the one before stays until then, and when a later question gets no answer.
+     * the one before stays until then, and when a later question about the point gets no answer. Null at once while
+     * the first is on its way: the rest of the screen never waits for the server.
      */
     @OptIn(ExperimentalCoroutinesApi::class)
     private val answer: Flow<StoryAnswer?> =
-        flow {
-            var last: StoryAnswer? = null
-            emitAll(
-                combine(
-                    tapped,
-                    world.distinctUntilChanged { a, b -> a.lands === b.lands && a.lastSeq == b.lastSeq },
-                    historyFrame,
-                    historyShown,
-                ) { tap, state, frame, open ->
-                    // In history the story goes up to the claim shown
-                    tap?.let { StoryQuestion(it, if (open) frame?.seq else null) to state.takeUnless { open } }
-                }.distinctUntilChanged()
-                    .transformLatest { question ->
-                        val asked = question?.first
-                        if (asked == null) {
-                            last = null
-                            emit(null)
-                            return@transformLatest
-                        }
-                        val told = views.landStory(asked.tap.lon, asked.tap.lat, asked.seq)
-                        if (told is Fetched.Failed && last?.asked == asked &&
-                            last?.failed == false
-                        ) {
-                            return@transformLatest
-                        }
-                        last = StoryAnswer(asked, told.orNull(), told is Fetched.Failed)
-                        emit(last)
-                    },
-            )
-        }
+        combine(
+            tapped,
+            world.distinctUntilChanged { a, b -> a.lands === b.lands && a.lastSeq == b.lastSeq },
+            historyFrame,
+            historyShown,
+        ) { tap, state, frame, open ->
+            // In history the story goes up to the claim shown
+            tap?.let { StoryQuestion(it, if (open) frame?.seq else null) to state.takeUnless { open } }
+        }.distinctUntilChanged()
+            .transformLatest { question ->
+                val asked = question?.first
+                if (asked == null) {
+                    last = null
+                    emit(null)
+                    return@transformLatest
+                }
+                emit(last)
+                val told = views.landStory(asked.tap.lon, asked.tap.lat, asked.seq)
+                val held = last
+                if (told is Fetched.Failed && held?.asked == asked && !held.failed) return@transformLatest
+                last = StoryAnswer(asked, told.orNull(), told is Fetched.Failed)
+                emit(last)
+            }
 
     /**
      * The story of the land tapped, as it stands: null when none is tapped, nobody holds it now or the server did not
@@ -137,20 +137,28 @@ class LandStoryController(
             owners,
             combine(runs, pendingClaims, historyShown, historyAt, ::StorySources),
         ) { tap, answer, state, owners, sources ->
-            if (tap == null || answer == null) return@combine null
+            if (tap == null) return@combine null
+            val mine = answer?.takeIf { it.asked.tap == tap }
+            if (!sources.historyShown) {
+                // My run waiting to upload covers the point: what the phone knows shows at once
+                guarded("Land story", null) {
+                    pendingStory(mine?.told, owners, sources.pending, tap.lon, tap.lat)
+                }?.let { story ->
+                    mine?.seen = true
+                    return@combine story
+                }
+            }
+            if (answer == null) return@combine null
             // The story of the point tapped before stays until the new one's is there
             val at = answer.asked.tap
             val story =
                 guarded("Land story", null) {
                     val told = answer.told
-                    if (sources.historyShown) {
-                        told?.let { landStoryUi(it, state, sources.runs, owners).copy(shownMs = sources.historyAt) }
-                    } else {
-                        pendingStory(told, owners, sources.pending, at.lon, at.lat)
-                            ?: told?.let { landStoryUi(it, state, sources.runs, owners) }
-                    }
+                    told
+                        ?.let { landStoryUi(it, state, sources.runs, owners) }
+                        ?.let { if (sources.historyShown) it.copy(shownMs = sources.historyAt) else it }
                 }
-            if (story == null && tapped.compareAndSet(at, null) && answer.failed) onOffline()
+            if (story == null && tapped.compareAndSet(at, null) && answer.failed && !answer.seen) onOffline()
             story
         }.distinctUntilChanged()
             .flowOn(Dispatchers.Default)

@@ -6,6 +6,7 @@ import de.gebites.app.net.Tagged
 import de.gebites.app.run.claimOf
 import de.gebites.app.run.squareLoop
 import de.gebites.core.api.ClaimDto
+import de.gebites.core.api.LinkEventDto
 import org.junit.Rule
 import org.junit.rules.TemporaryFolder
 import java.io.File
@@ -37,6 +38,18 @@ private class ViewApi(
     var server = TestServer(replayed(claims))
         private set
 
+    var links: List<LinkEventDto> = emptyList()
+        set(value) {
+            field = value
+            server = TestServer(replayed(claims, value))
+        }
+
+    /** Part of the map's tag: it changes without a claim, as when land ages. */
+    var mapVersion = 0
+
+    /** A map no phone can make land of. */
+    var badMap = false
+
     /** What was asked for, with the tag it was asked with: `"map null"`. */
     val asked = ArrayList<String>()
     val full = ArrayList<String>()
@@ -51,13 +64,16 @@ private class ViewApi(
     ): Tagged<T>? {
         before(name)
         asked += "$name $etag"
-        val tag = "$name-${claims.size}"
+        val tag = "$name-${claims.size}${"+".repeat(links.size)}${if (name == "map") ".$mapVersion" else ""}"
         if (tag == etag) return null
         full += name
         return Tagged(tag, body())
     }
 
-    override fun mapView(etag: String?) = tagged("map", etag) { server.map }
+    override fun mapView(etag: String?) =
+        tagged("map", etag) {
+            server.map.let { m -> if (badMap) m.copy(lands = m.lands.map { it.copy(owners = emptyList()) }) else m }
+        }
 
     override fun factsView(etag: String?) = tagged("facts", etag) { server.facts }
 
@@ -104,7 +120,7 @@ class WorldStoreTest {
         api.forget()
         store.pull(api, withLost = true)
         assertEquals(emptyList(), api.full)
-        assertEquals(setOf("map map-2", "facts facts-2", "scores scores-2", "lost lost-2"), api.asked.toSet())
+        assertEquals(setOf("map map-2.0", "facts facts-2", "scores scores-2", "lost lost-2"), api.asked.toSet())
         // The same object: nothing on screen is worked out again
         assertSame(held, store.state.value)
         api.claims += claimOf(3, squareLoop(50.3))
@@ -174,6 +190,58 @@ class WorldStoreTest {
             val world = store.state.value
             assertEquals(world.claims.any { it.seq == 3L }, world.lands.areaM2("p3") > 0, part)
         }
+    }
+
+    @Test
+    fun aRunDeletedBetweenTheAnswersNeverCountsWithoutItsLand() {
+        // The seqs stay as they are: only the link event is new
+        api.before = {
+            if (it == "map" && api.asked.size == 1) {
+                api.links = listOf(LinkEventDto(1, "retract", 2, null, "p2", 5))
+            }
+        }
+        store.pull(api, withLost = false)
+        val world = store.state.value
+        assertEquals(0.0, world.lands.areaM2("p2"))
+        assertFalse(world.counts(world.claimsBySeq.getValue(2)))
+    }
+
+    @Test
+    fun aWorldKeepsNoEarlierOneAlive() {
+        store.pull(api, withLost = true)
+        val facts = store.state.value.facts
+        repeat(3) {
+            api.mapVersion++
+            store.pull(api, withLost = true)
+            assertSame(facts, store.state.value.facts)
+        }
+        assertFalse(facts is ServerWorld)
+    }
+
+    @Test
+    fun anAnswerNoWorldComesOfIsNotKept() {
+        store.pull(api, withLost = true)
+        val held = store.state.value
+        api.mapVersion++
+        api.badMap = true
+        assertFailsWith<RuntimeException> { store.pull(api, withLost = true) }
+        assertSame(held, store.state.value)
+        assertTrue(
+            WorldStore(tmp.root, "1")
+                .also { it.load() }
+                .state.value.known,
+        )
+        // Asked for again, not taken as held
+        api.badMap = false
+        store.pull(api, withLost = true)
+        assertNotSame(held, store.state.value)
+        // Kept by a version that could read it: this one starts without it
+        val text = file("map.json").readText()
+        file("map.json").writeText(text.replace(Regex("\"owners\":\\[[^]]*]"), "\"owners\":[]"))
+        val next = WorldStore(tmp.root, "1").also { it.load() }
+        assertFalse(next.state.value.known)
+        next.pull(api, withLost = true)
+        assertTrue(next.state.value.known)
     }
 
     @Test

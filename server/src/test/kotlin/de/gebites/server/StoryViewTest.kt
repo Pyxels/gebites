@@ -902,6 +902,13 @@ class StoryViewTest {
             assertTrue(frame.standings.any { it.playerId == ann.id })
         }
         // Before the approval the landmark does not show
+        val bare = assertNotNull(service.historyFrame(ann, 2, now, withLand = false).body)
+        val full = GebitesJson.decodeFromString<HistoryFrameDto>(assertNotNull(service.historyFrame(ann, 2, now).body))
+        assertTrue(full.lands.isNotEmpty())
+        assertEquals(
+            full.copy(lands = emptyList(), badges = emptyList()),
+            GebitesJson.decodeFromString<HistoryFrameDto>(bare),
+        )
         val early = service.historyFrame(ann, 2).body
         assertTrue(GebitesJson.decodeFromString(HistoryFrameDto.serializer(), assertNotNull(early)).holders.isEmpty())
         // Twice the same frame (from the cache): the same answer

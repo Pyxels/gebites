@@ -88,6 +88,10 @@ class PlayerViewController(
         shown.value = null
     }
 
+    /** The last answer for an entry selected, for a new collection too (the app comes back with the view open). */
+    @Volatile
+    private var held: PlayerViewDto? = null
+
     /**
      * The server's answer for the entry selected (its land), asked for again with each tap on it and with new claims;
      * null while it is on its way, or without an answer.
@@ -101,14 +105,19 @@ class PlayerViewController(
             .distinctUntilChanged()
             .transformLatest { (row, _) ->
                 if (row == null) {
+                    held = null
                     emit(null)
                     return@transformLatest
                 }
                 // The land of the row before stays until this one's is there: it shows for its own row only
                 val told = views.player(row.first, row.second)
-                if (told is Fetched.Failed) onOffline()
-                told.orNull()?.let { emit(it) }
-            }.onStart { emit(null) }
+                val had = held?.let { it.playerId == row.first && it.selectedSeq == row.second } == true
+                if (told is Fetched.Failed && !had) onOffline()
+                told.orNull()?.let {
+                    held = it
+                    emit(it)
+                }
+            }.onStart { emit(held) }
 
     /** The view of the player shown, as the world stands; null when none is open. */
     private val built: Flow<PlayerViewUi?> =

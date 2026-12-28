@@ -26,10 +26,12 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onCompletion
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.transform
@@ -264,16 +266,32 @@ class HistoryView(
     /** Counts up to ask again after no answer. */
     private val retry = MutableStateFlow(0)
 
-    /** No answer came since the last one: said once. */
-    private var offline = false
+    /** Without an answer the last time: the land, the standings. Said once until both have one again. */
+    private var frameMissing = false
+    private var standingsMissing = false
     private var retryJob: Job? = null
+
+    /** Whether the app looks at history ([ui] is collected): nothing is asked for again behind its back. */
+    private val watched = MutableStateFlow(false)
+
+    /** The outline made last, for a new collection. */
+    @Volatile
+    private var lastOutline: HistoryOutline? = null
 
     /** The landmark whose card is open in history, by id. */
     private val openLandmark = MutableStateFlow<String?>(null)
 
     init {
         // Out of history the card goes
-        scope.launch { shown.collect { if (!it) openLandmark.value = null } }
+        scope.launch {
+            shown.collect {
+                if (!it) {
+                    openLandmark.value = null
+                    lastOutline = null
+                    frames.clear()
+                }
+            }
+        }
     }
 
     /** A tap on landmark [id] in history: its card as it was then. */
@@ -323,16 +341,23 @@ class HistoryView(
     private fun framesOf(w: ServerWorld): Flow<HistoryFrame?> {
         frames.clear()
         val history = w.historyIndex
+        var made: FrameKey? = null
         return combine(landmarkPast, controller.at, owners, retry) { past, at, owners, n ->
             FrameKey(FrameSpot.of(history, past, at), owners, past, past.shownAt(at), past.photosAt(at)) to n
         }.distinctUntilChanged()
             .conflate()
             .transform { (key, _) ->
+                // Asked again for the standings only: this land is there
+                if (key == made) {
+                    answered(frame = true)
+                    return@transform
+                }
                 if (controller.playing.value) askAhead(history, key.spot)
                 val land = frames.get(key.spot)
-                answered(land is Fetched.Ok)
+                answered(frame = land is Fetched.Ok)
                 if (land is Fetched.Ok) {
                     guarded("History frame", null) { HistoryFrame.of(key, land.value, version()) }?.let { emit(it) }
+                    made = key
                     delay(FRAME_GAP_MS)
                 }
             }
@@ -346,24 +371,34 @@ class HistoryView(
         for (i in next until minOf(next + PREFETCH, history.size)) frames.ask(FrameSpot(history.seqAt(i)))
     }
 
-    /** Whether the server answered: the first time it does not is said, and it is asked again a little later. */
-    private fun answered(ok: Boolean) {
-        if (!ok) {
-            if (!offline) onOffline()
-            // One at a time, however many moments a drag asked for in vain
-            retryJob?.cancel()
-            retryJob =
-                scope.launch {
-                    delay(RETRY_MS)
-                    retry.update { it + 1 }
-                }
-        }
-        offline = !ok
+    /**
+     * Whether the server answered for the land ([frame]) or the [standings]: the first time it does not is said, and
+     * it is asked again a little later, while history is looked at.
+     */
+    @Synchronized
+    private fun answered(
+        frame: Boolean = !frameMissing,
+        standings: Boolean = !standingsMissing,
+    ) {
+        val before = frameMissing || standingsMissing
+        frameMissing = !frame
+        standingsMissing = !standings
+        // One at a time, however many moments a drag asked for in vain
+        retryJob?.cancel()
+        if (!frameMissing && !standingsMissing) return
+        if (!before) onOffline()
+        retryJob =
+            scope.launch {
+                delay(RETRY_MS)
+                watched.first { it }
+                retry.update { it + 1 }
+            }
     }
 
     /**
      * The standings of the time shown itself: between claims points go on growing, so they are asked for once the
-     * time rests (and now and then while it moves). Null until then: those at the last claim stand in.
+     * time rests (and now and then while it moves). Null until then: those at the last claim stand in (see
+     * [standings]).
      */
     private val exact: Flow<ExactStandings?> =
         shown
@@ -371,7 +406,8 @@ class HistoryView(
                 if (!open) {
                     flowOf(null)
                 } else {
-                    combine(past, controller.at, ::Pair)
+                    var had: ExactStandings? = null
+                    combine(past, controller.at, retry, ::Triple)
                         .conflate()
                         .transform { (w, _) ->
                             delay(EXACT_REST_MS)
@@ -379,9 +415,19 @@ class HistoryView(
                             val at = controller.at.value
                             val h = w.historyIndex
                             val index = h.indexAt(at)
-                            if (index == 0 || h.shownFrom(index - 1) == floorMinute(at)) return@transform
+                            if (index == 0 || h.shownFrom(index - 1) == floorMinute(at)) {
+                                answered(standings = true)
+                                return@transform
+                            }
                             val seq = h.seqAt(index - 1)
-                            views.historyAt(seq, at).orNull()?.let { emit(ExactStandings(seq, at, it.standings)) }
+                            // Asked again for the land only: these are there
+                            if (had?.seq == seq && had?.atMs == at) {
+                                answered(standings = true)
+                                return@transform
+                            }
+                            val rows = views.standingsAt(seq, at).orNull()
+                            answered(standings = rows != null)
+                            if (rows != null) emit(ExactStandings(seq, at, rows).also { had = it })
                             delay(EXACT_GAP_MS)
                         }.onStart<ExactStandings?> { emit(null) }
                 }
@@ -391,11 +437,20 @@ class HistoryView(
     private val standings: Flow<List<StandingUi>> =
         combine(frame, exact, controller.at, owners) { frame, exact, at, owners ->
             frame ?: return@combine emptyList()
-            val atClaim =
-                world.value.historyIndex.let { h ->
-                    h.indexAt(at).let { it > 0 && h.shownFrom(it - 1) == at }
+            val h = world.value.historyIndex
+            val claimAt = h.indexOf(frame.seq).let { if (it >= 0) h.shownFrom(it) else null }
+            val season = Season.of(at)
+            val rows =
+                when {
+                    claimAt == floorMinute(at) -> frame.standings
+
+                    exact?.seq == frame.seq && Season.of(exact.atMs) == season -> exact.rows
+
+                    claimAt == null || Season.of(claimAt) == season -> frame.standings
+
+                    // Another month's points would be wrong: none until those of this one are there
+                    else -> emptyList()
                 }
-            val rows = exact?.takeIf { it.seq == frame.seq && !atClaim }?.rows ?: frame.standings
             rows.map { standingUi(it, owners::resolve) }
         }.distinctUntilChanged()
             .flowOn(Dispatchers.Default)
@@ -435,13 +490,21 @@ class HistoryView(
             .distinctUntilChanged()
             .conflate()
             .transform { reached ->
-                emit(
-                    reached?.let { r ->
-                        outlineOf(r)
-                    },
-                )
-                if (reached != null) delay(OUTLINE_GAP_MS)
-            }.flowOn(Dispatchers.Default)
+                val held = lastOutline
+                if (reached == null) {
+                    emit(null)
+                } else if (held?.id == reached.id) {
+                    emit(held)
+                } else {
+                    val outline = outlineOf(reached)
+                    // The server took its time: another claim may be reached by now
+                    if (controller.reached.value?.id != reached.id) return@transform
+                    lastOutline = outline
+                    emit(outline)
+                    delay(OUTLINE_GAP_MS)
+                }
+            }.onStart { emit(lastOutline?.takeIf { it.id == controller.reached.value?.id }) }
+            .flowOn(Dispatchers.Default)
 
     /** The map in history, null when it shows now. */
     val ui: Flow<HistoryUi?> =
@@ -470,7 +533,8 @@ class HistoryView(
                     card,
                 )
             }
-        }
+        }.onStart { watched.value = true }
+            .onCompletion { watched.value = false }
 
     /** There is history to look at (the log has a claim). */
     val available: Flow<Boolean> = world.map { it.historyIndex.size > 0 }.distinctUntilChanged()

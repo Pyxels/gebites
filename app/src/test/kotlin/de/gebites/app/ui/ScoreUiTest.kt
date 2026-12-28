@@ -323,6 +323,14 @@ class ScoreUiTest {
                 .shownTenths,
             november.rows.first().pointsTenths,
         )
+        // Final by the clock, but told before it ended: not called final until a sync brings the points it ended with
+        val offline = buildScoreUi(told, Season(2026, 11).finalAtMs + hour, "me", ::owner).history.first()
+        assertFalse(offline.final)
+        assertTrue(offline.provisional)
+        val synced = Season(2026, 11).finalAtMs + hour
+        val final = buildScoreUi(scoresOf(held, synced, setOf("a", "me")), synced, "me", ::owner).history.first()
+        assertTrue(final.final)
+        assertFalse(final.provisional)
         // A phone's clock behind the server's shows the season the server told
         val early = buildScoreUi(scoresOf(held, start + hour, setOf("a")), start - hour, "me", ::owner)
         assertEquals(dec, early.current.season)

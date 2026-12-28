@@ -1,0 +1,304 @@
+package de.gebites.app.ui
+
+import de.gebites.app.run.RunMeta
+import de.gebites.app.run.claimOf
+import de.gebites.app.run.squareLoop
+import de.gebites.app.world.Fetched
+import de.gebites.app.world.ServerViews
+import de.gebites.app.world.TestServer
+import de.gebites.app.world.replayed
+import de.gebites.core.RecordedRun
+import de.gebites.core.RunInfo
+import de.gebites.core.api.ClaimDto
+import de.gebites.core.api.LandStoryDto
+import de.gebites.core.api.PlayerDto
+import de.gebites.core.api.PlayerViewDto
+import de.gebites.core.geo.GeoCodec
+import de.gebites.core.score.MS_PER_MINUTE
+import de.gebites.core.score.Season
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import org.locationtech.jts.geom.MultiPolygon
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+/**
+ * The map's stories while the server is slow or gone. The screens collect these flows together, so one that says
+ * nothing until the server does would hold up all of them.
+ */
+class SlowServerTest {
+    private val dec = Season(2026, 12)
+    private val now = dec.startMs + 20 * 24 * 60 * MS_PER_MINUTE
+    private val me = PlayerDto("p1", "Ann", 0)
+    private val owners = MutableStateFlow(Owners(listOf(me, PlayerDto("p2", "Bob", 1)), me))
+    private val server =
+        TestServer(
+            replayed(
+                listOf(
+                    claimOf(1, playerId = "p2", acceptedAtMs = now - 60 * MS_PER_MINUTE),
+                    claimOf(2, squareLoop(50.2), playerId = "p2", acceptedAtMs = now - 30 * MS_PER_MINUTE),
+                ),
+            ),
+            players = listOf(me, PlayerDto("p2", "Bob", 1)),
+            now = now,
+        )
+
+    /** Answers as [server] once [gate] opens. */
+    private class Slow(
+        private val server: TestServer,
+    ) : ServerViews by server {
+        var gate = CompletableDeferred(Unit)
+
+        override suspend fun landStory(
+            lon: Double,
+            lat: Double,
+            seq: Long?,
+        ): Fetched<LandStoryDto?> {
+            gate.await()
+            return server.landStory(lon, lat, seq)
+        }
+
+        override suspend fun player(
+            playerId: String,
+            selected: Long,
+        ): Fetched<PlayerViewDto> {
+            gate.await()
+            return server.player(playerId, selected)
+        }
+
+        override suspend fun claim(seq: Long): Fetched<ClaimDto?> {
+            gate.await()
+            return server.claim(seq)
+        }
+    }
+
+    private val slow = Slow(server)
+    private val pending = MutableStateFlow<List<Pair<RunInfo, MultiPolygon>>>(emptyList())
+    private var told = 0
+    private val land =
+        LandStoryController(
+            MutableStateFlow(server.world),
+            owners,
+            MutableStateFlow(emptyList()),
+            pending,
+            MutableStateFlow(null),
+            MutableStateFlow(false),
+            slow,
+            onOffline = { told++ },
+        ) { true }
+
+    private fun test(block: suspend CoroutineScope.() -> Unit) = runBlocking<Unit> { withTimeout(20_000) { block() } }
+
+    private suspend fun LandStoryController.told(match: (LandStoryUi?) -> Boolean) = story.first(match)
+
+    @Test
+    fun aStoryOpenWhenTheAppComesBackShowsBeforeTheServerAnswers() =
+        test {
+            land.tap(8.601, 50.1009)
+            val before = land.told { it != null }
+            slow.gate = CompletableDeferred()
+            // A new collection, as after some seconds in the background
+            assertEquals(before, withTimeout(1_000) { land.told { it != null } })
+            // And stays when the server is gone, without a word
+            server.offline = true
+            slow.gate.complete(Unit)
+            val job = launch { land.story.collect { } }
+            delay(100)
+            job.cancel()
+            assertTrue(land.isOpen)
+            assertEquals(0, told)
+        }
+
+    @Test
+    fun theFirstStoryNeverHoldsUpTheScreen() =
+        test {
+            slow.gate = CompletableDeferred()
+            land.tap(8.601, 50.1009)
+            assertNull(withTimeout(1_000) { land.story.first() })
+            assertTrue(land.isOpen)
+        }
+
+    @Test
+    fun myWaitingRunTellsItsStoryAtOnceAndTheEarlierHoldersLater() =
+        test {
+            val run = RecordedRun("mine", now - 10 * MS_PER_MINUTE, now, 600.0, squareLoop())
+            pending.value = listOf(RunMeta.of(run) to GeoCodec.fromCoords(claimOf(9).coordinates))
+            slow.gate = CompletableDeferred()
+            land.tap(8.601, 50.1009)
+            val first = assertNotNull(withTimeout(1_000) { land.told { it != null } })
+            assertTrue(first.pending)
+            assertTrue(first.previous.isEmpty())
+            slow.gate.complete(Unit)
+            assertEquals(1, land.told { it?.previous?.isNotEmpty() == true }?.previous?.size)
+            // Uploaded meanwhile, after an answer that never came: no word of being offline
+            land.close()
+            assertNull(land.story.first())
+            server.offline = true
+            land.tap(8.6011, 50.1009)
+            val job = launch { land.story.collect { } }
+            delay(100)
+            pending.value = emptyList()
+            delay(100)
+            job.cancel()
+            assertEquals(0, told)
+        }
+
+    @Test
+    fun theCameraGoesFromRunToRunAndStaysWhenTheAppComesBack() =
+        test {
+            val player =
+                PlayerViewController(
+                    MutableStateFlow(server.world),
+                    owners,
+                    { true },
+                    { true },
+                    land,
+                    slow,
+                    onOffline = { told++ },
+                )
+            player.open("p2")
+            val keys = ArrayList<String?>()
+            val job =
+                launch {
+                    player.view.collect { v ->
+                        v?.frame?.key.let {
+                            if (keys.lastOrNull() !=
+                                it
+                            ) {
+                                keys += it
+                            }
+                        }
+                    }
+                }
+            delay(100)
+            for (seq in listOf(1L, 2L)) {
+                slow.gate = CompletableDeferred()
+                player.select(seq)
+                delay(100)
+                slow.gate.complete(Unit)
+                delay(100)
+            }
+            job.cancel()
+            assertEquals(listOf("player:p2", "run:1:0", "run:2:0"), keys.filterNotNull())
+            slow.gate = CompletableDeferred()
+            assertEquals("run:2:0", withTimeout(1_000) { player.view.first() }?.frame?.key)
+            assertEquals(0, told)
+        }
+
+    private class History(
+        val controller: HistoryController,
+        val view: HistoryView,
+        val world: MutableStateFlow<de.gebites.app.world.ServerWorld>,
+    )
+
+    private fun history(
+        views: ServerViews,
+        block: suspend CoroutineScope.(History) -> Unit,
+    ) = test {
+        val job = Job()
+        val scope = CoroutineScope(coroutineContext + job)
+        try {
+            val world = MutableStateFlow(server.world)
+            val c =
+                HistoryController(
+                    scope,
+                    { now + 40L * 24 * 60 * MS_PER_MINUTE },
+                    { world.value.historyIndex },
+                    { true },
+                )
+            val view =
+                HistoryView(
+                    scope,
+                    c,
+                    world,
+                    flowOf(emptyList()),
+                    owners,
+                    views,
+                    { 1L },
+                    { told++ },
+                    { now + 40L * 24 * 60 * MS_PER_MINUTE },
+                )
+            block(History(c, view, world))
+        } finally {
+            job.cancel()
+        }
+    }
+
+    @Test
+    fun historyShowsWhileTheOutlineIsOnItsWay() =
+        history(slow) { h ->
+            h.controller.open()
+            h.view.ui.first { it?.render != null }
+            h.controller.previousChange()
+            slow.gate = CompletableDeferred()
+            assertNotNull(withTimeout(1_000) { h.view.ui.first { it != null } })
+            slow.gate.complete(Unit)
+            assertNotNull(h.view.ui.first { it?.outline != null })
+        }
+
+    @Test
+    fun anotherMonthsStandingsNeverStandInAndComeOnceTheServerIsBack() =
+        history(server) { h ->
+            h.controller.open()
+            h.view.ui.first { it?.render != null }
+            val job = launch { h.view.ui.collect { } }
+            delay(700)
+            server.offline = true
+            // January 5: the last claim was in December
+            h.controller.scrubTo(dec.endMs + 5 * 24 * 60 * MS_PER_MINUTE)
+            delay(700)
+            assertTrue(assertNotNull(h.view.ui.first()).strip.isEmpty())
+            assertEquals(1, told)
+            server.offline = false
+            val rows = h.view.ui.first { it?.strip?.isNotEmpty() == true }
+            assertTrue(assertNotNull(rows).strip.first { it.owner.id == "p2" }.pointsTenths > 0)
+            assertEquals(1, told)
+            job.cancel()
+        }
+
+    @Test
+    fun nothingIsAskedAgainWhileNobodyLooks() =
+        history(server) { h ->
+            server.offline = true
+            h.controller.open()
+            val job = launch { h.view.ui.collect { } }
+            delay(500)
+            job.cancel()
+            delay(100)
+            val asked = server.asked.size
+            assertTrue(asked > 0)
+            delay(6_000)
+            assertEquals(asked, server.asked.size)
+            // Back on screen it goes on
+            server.offline = false
+            assertNotNull(h.view.ui.first { it?.render != null })
+        }
+
+    @Test
+    fun aServerThatNeverAnswersLeavesHistoryOpenable() =
+        history(
+            object : ServerViews by server {
+                override suspend fun claim(seq: Long): Fetched<ClaimDto?> = awaitCancellation()
+            },
+        ) { h ->
+            h.controller.open()
+            assertNotNull(h.view.ui.first { it?.render != null })
+            h.controller.previousChange()
+            h.controller.close()
+            assertNull(h.view.ui.first { it == null })
+            assertFalse(h.controller.open.value)
+        }
+}

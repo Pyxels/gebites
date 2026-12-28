@@ -14,7 +14,8 @@ import org.locationtech.jts.geom.MultiPolygon
  * land [lost] in the last week. Nothing here is worked out on the phone.
  */
 class ServerWorld(
-    private val facts: ClaimFacts,
+    /** The claims as told, without the rest: what the next world can share. */
+    val facts: ClaimFacts,
     val lands: LandMap = LandMap.EMPTY,
     val landmarkHolders: Map<String, LandmarkHolder> = emptyMap(),
     /** The approved landmarks and pending proposals, as [landmarkHolders] knows them. */

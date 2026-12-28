@@ -145,6 +145,7 @@ import de.gebites.core.territory.LandmarkHolder
 import de.gebites.core.territory.MAX_STAMPS
 import de.gebites.core.territory.OwnerSet
 import de.gebites.core.territory.ReplayedLog
+import de.gebites.core.territory.Territory
 import de.gebites.core.territory.World
 import de.gebites.core.territory.agedLandOf
 import de.gebites.core.territory.agedSinceOf
@@ -2141,18 +2142,19 @@ class GameService(
      * `GET /view/history/at` for [player]: the world right after claim [seq] (0: before the first; 404 `no_claim` when
      * the history does not have it), with the landmarks approved by [atMs] (default: the minute that claim shows from)
      * and their holders then, and the standings at [atMs]. As JSON ([frameJson]): the land of a frame is kept as text
-     * in a small cache ([frameLand]).
+     * in a small cache ([frameLand]); without it ([withLand] false) for who has it already and only moves the time.
      */
     fun historyFrame(
         player: PlayerRow,
         seq: Long,
         atMs: Long? = null,
         known: Set<String> = emptySet(),
+        withLand: Boolean = true,
     ): TaggedView<String> {
         var photos: Map<String, List<LandmarkPhotoDto>> = emptyMap()
         val (tag, approved, rows) =
             lock.withLock {
-                val tag = viewTag("history-at:$seq:${atMs ?: ""}", player, 0)
+                val tag = viewTag("history-at:$seq:${atMs ?: ""}:$withLand", player, 0)
                 if (tag in known) return TaggedView.notModified(tag)
                 val approved =
                     landmarks.values
@@ -2188,7 +2190,8 @@ class GameService(
         val byId = rows.associateBy { it.id }
         val standings =
             historyStandings(state.timeline, at, player.id, byId.keys).map { s -> standingDto(s, byId[s.playerId]) }
-        return TaggedView(tag, frameJson(seq, at, frameLand(state, index), holders, standings))
+        val land = if (withLand) frameLand(state, index) else frameLandJson(Territory.ofLands(emptyList()), 0)
+        return TaggedView(tag, frameJson(seq, at, land, holders, standings))
     }
 
     /** The number of claims the history of [state] shows right after claim [seq]; 404 `no_claim` when it lacks it. */
@@ -2535,7 +2538,10 @@ class GameService(
                 // What is still open or new changes with the clock: the news of a day, a season that becomes final
                 val today = claims.count { it.playerId == player.id && now - it.acceptedAtMs <= NEWS_MS }
                 val open = claims.count { it.playerId == player.id && Season.isOpenFor(it.acceptedAtMs, now) }
-                val tag = viewTag("facts:$today:$open:${Season.of(now).key}", player, requests.hashCode())
+                // Not with viewVersion: a vote or a new color changes no fact, and the answer grows with the log
+                val parts =
+                    listOf("facts", bootId, storyKey(), today, open, Season.of(now).key, requests.hashCode(), player.id)
+                val tag = "\"" + sha256(parts.joinToString(":")).take(ETAG_CHARS) + "\""
                 if (tag in known) return TaggedView.notModified(tag)
                 tag to requests
             }

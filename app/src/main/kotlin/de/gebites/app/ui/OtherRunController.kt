@@ -14,6 +14,7 @@ import de.gebites.core.story.ClaimFacts
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -28,6 +29,7 @@ import kotlinx.coroutines.flow.transformLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.locationtech.jts.geom.MultiPolygon
+import java.util.concurrent.atomic.AtomicReference
 
 /** The land of run [runId], empty until the server told it. */
 private class LandOf(
@@ -141,6 +143,8 @@ class OtherRunController(
         }.distinctUntilChanged()
             .flowOn(Dispatchers.Default)
 
+    private var tapping: Job? = null
+
     /**
      * A tap on the map at ([lon], [lat]) while a run's detail shows: the run that took the land there for its holders
      * now replaces it (see [runAt]); land nobody holds, or of the run shown, changes nothing.
@@ -150,23 +154,26 @@ class OtherRunController(
         lat: Double,
     ) {
         val open = nav.state.value.runDetail
-        scope.launch {
-            val claims = world.value
-            val mine = runs.value
-            val waiting =
-                withContext(Dispatchers.Default) {
-                    guarded("Run at a tap", null) {
-                        pendingRunAt(pending.value + unsyncedLand(mine, syncData.value, claims), lon, lat)
+        // The last tap counts, whichever answer comes first
+        tapping?.cancel()
+        tapping =
+            scope.launch {
+                val claims = world.value
+                val mine = runs.value
+                val waiting =
+                    withContext(Dispatchers.Default) {
+                        guarded("Run at a tap", null) {
+                            pendingRunAt(pending.value + unsyncedLand(mine, syncData.value, claims), lon, lat)
+                        }
                     }
-                }
-            val target =
-                waiting ?: when (val told = views.landStory(lon, lat)) {
-                    is Fetched.Ok -> told.value?.let { runAt(it, claims, mine, owners.value.meId, open) }
-                    Fetched.Failed -> null.also { onOffline() }
-                }
-            // The detail may have closed, or shown another run, while the server was asked
-            if (target != null && nav.state.value.runDetail == open) nav.hopToRun(target)
-        }
+                val target =
+                    waiting ?: when (val told = views.landStory(lon, lat)) {
+                        is Fetched.Ok -> told.value?.let { runAt(it, claims, mine, owners.value.meId, open) }
+                        Fetched.Failed -> null.also { onOffline() }
+                    }
+                // The detail may have closed, or shown another run, while the server was asked
+                if (target != null && nav.state.value.runDetail == open) nav.hopToRun(target)
+            }
     }
 
     /** My runs the server took whose claim is not synced yet, each with that claim's land. */
@@ -208,12 +215,17 @@ internal fun runLands(
     shown: Flow<String?>,
     world: Flow<ServerWorld>,
     views: ServerViews,
-): Flow<Pair<String, List<List<List<List<Double>>>>>?> =
-    combine(
+): Flow<Pair<String, List<List<List<List<Double>>>>>?> {
+    // For a new collection too: the app comes back with the detail open
+    val held = AtomicReference<Pair<String, List<List<List<List<Double>>>>>?>()
+    return combine(
         shown,
         world.map { it.lastSeq to it.lastLinkSeq }.distinctUntilChanged(),
         ::Pair,
     ).distinctUntilChanged()
         .transformLatest { (id, _) ->
-            if (id == null) emit(null) else views.run(id).orNull()?.let { emit(id to it.land) }
-        }.onStart { emit(null) }
+            val told = if (id == null) null else id to (views.run(id).orNull()?.land ?: return@transformLatest)
+            held.set(told)
+            emit(told)
+        }.onStart { emit(held.get()) }
+}

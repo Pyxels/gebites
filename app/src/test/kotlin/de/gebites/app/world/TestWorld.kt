@@ -296,6 +296,11 @@ class TestServer(
         atMs: Long?,
     ) = answer("history $seq${atMs?.let { " at $it" }.orEmpty()}") { frameAt(seq, atMs) }
 
+    override suspend fun standingsAt(
+        seq: Long,
+        atMs: Long,
+    ) = answer("standings $seq at $atMs") { frameAt(seq, atMs).standings }
+
     fun frameAt(
         seq: Long,
         atMs: Long? = null,

@@ -49,6 +49,9 @@ class WorldStore(
     private var facts: SavedView<ClaimFactsDto>? = null
     private var score: SavedView<ScoresDto>? = null
     private var lost: SavedView<LostDto>? = null
+
+    /** The [facts] as read: never a [ServerWorld] made of them, which would keep the land of its time in memory. */
+    private var claimFacts: ClaimFacts? = null
     private val mutableState = MutableStateFlow(ServerWorld.UNKNOWN)
 
     /** The world as of the last sync; [ServerWorld.UNKNOWN] before the first one. */
@@ -68,7 +71,17 @@ class WorldStore(
         facts = read(FACTS, ClaimFactsDto.serializer())
         score = read(SCORES, ScoresDto.serializer())
         lost = read(LOST, LostDto.serializer())
-        publish(null, null, null)
+        try {
+            show(worldOf(ServerWorld.UNKNOWN, map, facts, lost), facts, score)
+        } catch (e: RuntimeException) {
+            // Read, but no world comes of it: as if nothing was kept, the next pull asks for all of it
+            logWarn(TAG, "The world kept makes no sense", e)
+            map = null
+            facts = null
+            score = null
+            lost = null
+            show(null, null, null)
+        }
     }
 
     /**
@@ -81,13 +94,20 @@ class WorldStore(
         withLost: Boolean,
     ) {
         load()
-        val before = Triple(map, facts, lost)
         var nextFacts = ask(facts) { api.factsView(it) }
-        val nextMap = ask(map) { api.mapView(it) }
-        // A claim came in between the two
-        if (nextMap.body.lastSeq > nextFacts.lastSeq) nextFacts = ask(nextFacts) { api.factsView(it) }
+        var nextMap = ask(map) { api.mapView(it) }
+        // Another map: the log may have moved between the two. Once more, until neither did (a 304 each, mostly)
+        var tries = 0
+        while (nextMap !== map && tries++ < AGREE_TRIES) {
+            val again = ask(nextFacts) { api.factsView(it) }
+            if (again === nextFacts) break
+            nextFacts = again
+            nextMap = ask(nextMap) { api.mapView(it) }
+        }
         val nextScores = ask(score) { api.scoresView(it) }
         val nextLost = if (withLost) ask(lost) { api.lostView(it) } else lost
+        // Before anything is kept: an answer no world comes of fails this sync and is asked for again
+        val next = worldOf(state.value, nextMap, nextFacts, nextLost)
         save(MAP, MapViewDto.serializer(), map, nextMap)
         save(FACTS, ClaimFactsDto.serializer(), facts, nextFacts)
         save(SCORES, ScoresDto.serializer(), score, nextScores)
@@ -97,12 +117,10 @@ class WorldStore(
             facts = nextFacts
             score = nextScores
             lost = nextLost
-            publish(before.first, before.second, before.third)
+            show(next, nextFacts, nextScores)
         }
         deleteClaimLog()
     }
-
-    private val SavedView<ClaimFactsDto>.lastSeq get() = body.claims.lastOrNull()?.seq ?: 0
 
     /** Forgets everything: another account's world is none of this one's. */
     @Synchronized
@@ -117,36 +135,46 @@ class WorldStore(
         facts = null
         score = null
         lost = null
-        publish(null, null, null)
+        show(null, null, null)
     }
 
-    /** [state] and [scores] from what is held; what did not change since the answers given keeps its objects. */
-    private fun publish(
-        oldMap: SavedView<MapViewDto>?,
-        oldFacts: SavedView<ClaimFactsDto>?,
-        oldLost: SavedView<LostDto>?,
+    private fun show(
+        world: ServerWorld?,
+        facts: SavedView<ClaimFactsDto>?,
+        score: SavedView<ScoresDto>?,
     ) {
+        claimFacts = if (facts == null) null else world?.facts
         mutableScores.value = score?.body
-        val m = map?.body
-        val f = facts?.body
-        if (m == null || f == null) {
-            mutableState.value = ServerWorld.UNKNOWN
-            return
-        }
-        val held = mutableState.value
-        if (held.known && map === oldMap && facts === oldFacts && lost === oldLost) return
-        mutableState.value =
-            ServerWorld(
-                facts = if (held.known && facts === oldFacts) held else ClaimFacts.of(f),
-                lands = if (held.known && map === oldMap) held.lands else LandMap.of(m.lands, m.badges, m.atMs),
-                landmarkHolders =
-                    m.holders.associate { it.landmarkId to LandmarkHolder(OwnerSet.of(it.owners), it.sinceMs) },
-                landmarks = m.landmarks,
-                players = m.players,
-                lost =
-                    if (held.known && lost === oldLost) held.lost else LandGeometry.of(lost?.body?.polygons.orEmpty()),
-                joinRequests = f.joinRequests,
-            )
+        mutableState.value = world ?: ServerWorld.UNKNOWN
+    }
+
+    /**
+     * The world of the answers given, null without a map or facts. What is the same as [held] has keeps its objects;
+     * the world itself when all of it is.
+     */
+    private fun worldOf(
+        held: ServerWorld,
+        nextMap: SavedView<MapViewDto>?,
+        nextFacts: SavedView<ClaimFactsDto>?,
+        nextLost: SavedView<LostDto>?,
+    ): ServerWorld? {
+        val m = nextMap?.body ?: return null
+        val f = nextFacts?.body ?: return null
+        val old = held.takeIf { it.known }
+        val sameMap = old != null && nextMap === map
+        val sameFacts = old != null && nextFacts === facts
+        val sameLost = old != null && nextLost === lost
+        if (sameMap && sameFacts && sameLost) return old
+        return ServerWorld(
+            facts = claimFacts?.takeIf { sameFacts } ?: ClaimFacts.of(f),
+            lands = old?.lands?.takeIf { sameMap } ?: LandMap.of(m.lands, m.badges, m.atMs),
+            landmarkHolders =
+                m.holders.associate { it.landmarkId to LandmarkHolder(OwnerSet.of(it.owners), it.sinceMs) },
+            landmarks = m.landmarks,
+            players = m.players,
+            lost = old?.lost?.takeIf { sameLost } ?: LandGeometry.of(nextLost?.body?.polygons.orEmpty()),
+            joinRequests = f.joinRequests,
+        )
     }
 
     /** What [ask] answers to the tag of [old]: [old] itself when the server says it still holds. */
@@ -211,6 +239,8 @@ class WorldStore(
     }
 
     private companion object {
+        /** How often a pull asks again for facts and map that do not go together, before the next sync does. */
+        const val AGREE_TRIES = 3
         const val TAG = "WorldStore"
         const val MAP = "map.json"
         const val FACTS = "facts.json"

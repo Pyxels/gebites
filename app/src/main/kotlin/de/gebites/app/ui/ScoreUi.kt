@@ -171,12 +171,14 @@ fun buildScoreUi(
             past.mapNotNull { s ->
                 val of = Season.parse(s.season) ?: return@mapNotNull null
                 // A past season lists who scored; the others are named in one line
+                val final = s.final || (of.isFinal(nowMs) && (scores?.atMs ?: 0) >= of.finalAtMs)
                 val scored = s.rows.map { standingUi(it, resolve) }.filter { it.ranked }
                 SeasonUi(
                     of,
                     scored,
-                    of.isFinal(nowMs),
-                    of.isProvisional(nowMs),
+                    final,
+                    // Final by now, but as told before that: those points may still have moved
+                    !final && nowMs >= of.endMs,
                     notScoredIn(of, scored, players, joinedAt, resolve),
                 )
             },

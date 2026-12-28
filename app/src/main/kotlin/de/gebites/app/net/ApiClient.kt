@@ -279,10 +279,12 @@ interface GebitesApi {
         selected: Long,
     ): PlayerViewDto = throw ApiError.Http(404, "not_found")
 
-    /** The world right after claim [seq], with the standings at [atMs] (null: when the claim shows). */
+    /** The world right after claim [seq], with the standings at [atMs] (null: when the claim shows); see [land]. */
     fun historyAt(
         seq: Long,
         atMs: Long?,
+        /** False leaves the land and badges out. */
+        land: Boolean = true,
     ): HistoryFrameDto = throw ApiError.Http(404, "not_found")
 
     /** The land of the claims after [since] as it survives, to stamp in. */
@@ -520,10 +522,11 @@ class ApiClient(
     override fun historyAt(
         seq: Long,
         atMs: Long?,
+        land: Boolean,
     ): HistoryFrameDto =
         call(
             "GET",
-            "/view/history/at?seq=$seq${atMs?.let { "&at=$it" }.orEmpty()}",
+            "/view/history/at?seq=$seq${atMs?.let { "&at=$it" }.orEmpty()}${if (land) "" else "&land=0"}",
             null,
             HistoryFrameDto.serializer(),
         )

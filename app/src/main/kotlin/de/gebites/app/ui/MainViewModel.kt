@@ -134,7 +134,10 @@ class MainViewModel(
     private val openingRun = MutableStateFlow(false)
 
     /** Something only the server knows was asked for and it did not answer. */
-    private fun sayOffline() = messages.show(UiMessage.Offline)
+    private fun sayOffline() {
+        // Told from wherever the answer was waited for
+        scope.launch { messages.show(UiMessage.Offline) }
+    }
 
     /** The photos of the landmarks I hold: add, use again, remove (rules 38 to 41). */
     val photos =

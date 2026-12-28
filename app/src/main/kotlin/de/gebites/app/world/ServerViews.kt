@@ -11,6 +11,7 @@ import de.gebites.core.api.HistoryFrameDto
 import de.gebites.core.api.LandStoryDto
 import de.gebites.core.api.PlayerViewDto
 import de.gebites.core.api.RunDetailDto
+import de.gebites.core.api.StandingDto
 import de.gebites.core.api.StandingsGraphDto
 import de.gebites.core.api.TakenDto
 import kotlinx.coroutines.CoroutineDispatcher
@@ -57,6 +58,12 @@ interface ServerViews {
         seq: Long,
         atMs: Long? = null,
     ): Fetched<HistoryFrameDto> = Fetched.Failed
+
+    /** The standings [atMs], right after claim [seq] or later. */
+    suspend fun standingsAt(
+        seq: Long,
+        atMs: Long,
+    ): Fetched<List<StandingDto>> = Fetched.Failed
 
     /** The land of the claims after [since] as it survives. */
     suspend fun fresh(since: Long): Fetched<FreshDto> = Fetched.Failed
@@ -110,6 +117,11 @@ class ApiViews(
         seq: Long,
         atMs: Long?,
     ) = ask("History") { it.historyAt(seq, atMs) }
+
+    override suspend fun standingsAt(
+        seq: Long,
+        atMs: Long,
+    ) = ask("Standings then") { it.historyAt(seq, atMs, land = false).standings }
 
     override suspend fun fresh(since: Long) = ask("Fresh land") { it.freshView(since) }
 

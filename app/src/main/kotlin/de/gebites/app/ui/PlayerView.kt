@@ -125,8 +125,17 @@ fun buildPlayerView(
     val selected = selectedSeq?.let { seq -> entries.firstOrNull { it.seq == seq } }
     val land = told?.takeIf { selected != null && it.selectedSeq == selected.seq && it.playerId == playerId }
     val frame =
-        land?.frame?.let { MapFrame("run:${selected?.seq}:$taps", it) }
-            ?: boundsOf(held.map { it.land })?.let { MapFrame("player:$playerId", it) }
+        when {
+            // Until the answer is there the camera stays where it is
+            selected != null && land == null -> {
+                null
+            }
+
+            else -> {
+                land?.frame?.let { MapFrame("run:${selected?.seq}:$taps", it) }
+                    ?: boundsOf(held.map { it.land })?.let { MapFrame("player:$playerId", it) }
+            }
+        }
     return PlayerViewUi(
         player = owners.resolve(playerId),
         heldM2 = claims.lands.areaM2(playerId),

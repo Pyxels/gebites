@@ -434,7 +434,13 @@ class SyncEngine(
                     }
                 }
             }
-            pullWorld(api, me)
+            try {
+                pullWorld(api, me)
+            } catch (e: ApiError.Http) {
+                // The server is there: a report (maybe of just this) still goes
+                if (e.status != UNAUTHORIZED) sendFeedbackQuietly(api)
+                throw e
+            }
             forgetDeletedElsewhere(me.playerId)
             // Before notifyTaken, whose mark is the first baseline of this one
             notifyFollowed(api, me.playerId, now)
@@ -622,6 +628,17 @@ class SyncEngine(
     /** Sends the waiting feedback reports (see [FeedbackSender.sendQueued]); a 401 is thrown on. */
     private fun sendFeedback(api: GebitesApi) {
         feedback?.let { queue -> FeedbackSender.sendQueued(queue, clock()) { api.sendFeedback(it) } }
+    }
+
+    /** [sendFeedback] in a sync that failed already: its failure is not the one to tell. */
+    private fun sendFeedbackQuietly(api: GebitesApi) {
+        try {
+            sendFeedback(api)
+        } catch (e: ApiError) {
+            warn("Feedback not sent", e)
+        } catch (e: IOException) {
+            warn("Feedback not sent", e)
+        }
     }
 
     /** Whether something last done at [atMs] (null: never) is due again at [nowMs], after [everyMs]. */
