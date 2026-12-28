@@ -457,3 +457,78 @@ data class TakerDto(
     val owners: List<String>,
     val m2: Double,
 )
+
+/**
+ * What claim [seq] did, for a client that replays nothing (`ClaimEffect` in core, which says what each number is).
+ * [owners] are absent for a run run alone (its player's).
+ */
+@Serializable
+data class EffectDto(
+    val seq: Long,
+    val claimM2: Double,
+    val gainedM2: Double,
+    val takenFrom: Map<String, Double> = emptyMap(),
+    val owners: List<String>? = null,
+    val sharedM2: Double = 0.0,
+    val jointWith: Long? = null,
+    val stolenM2: Double = 0.0,
+)
+
+/**
+ * What a claim of mine changed (`ImportNotices.news` in core): the [rank] it brought me to, the landmarks it took
+ * ([landmarks], ids) and the player most land was taken from ([takenFrom], [takenM2]).
+ */
+@Serializable
+data class RunNewsDto(
+    val rank: Int? = null,
+    val landmarks: List<String> = emptyList(),
+    val takenFrom: String? = null,
+    val takenM2: Double = 0.0,
+)
+
+/**
+ * `GET /api/v1/view/facts`: what every claim did, without any land, so the phone lists runs, players and notices
+ * from it, also offline (`ClaimFacts` in core). [claims] is the claim log in seq order with empty coordinates (deleted
+ * runs' claims included, marked [ClaimDto.retracted]), [effects] what each claim that counts did, [links] the link
+ * events, [groups] the runs run together (root seq to member seqs) and [linkedAt] since when each member is linked.
+ *
+ * Numbers only the land tells: [rootSharedM2] by group root the land of its claim the others ran around too, and
+ * [overlapsM2] by id the land the two runs of each of my open [joinRequests] have in common (the requests are those of
+ * `GET /api/v1/join-requests`). For my own claims: [askJoin] "Ran with someone?" where it has candidates, and [news] by
+ * seq what those accepted in the last day changed. Carries an `ETag`.
+ */
+@Serializable
+data class ClaimFactsDto(
+    val claims: List<ClaimDto> = emptyList(),
+    val effects: List<EffectDto> = emptyList(),
+    val links: List<LinkEventDto> = emptyList(),
+    val groups: Map<Long, List<Long>> = emptyMap(),
+    val linkedAt: Map<Long, Long> = emptyMap(),
+    val rootSharedM2: Map<Long, Double> = emptyMap(),
+    val joinRequests: List<JoinRequestDto> = emptyList(),
+    val overlapsM2: Map<String, Double> = emptyMap(),
+    val askJoin: List<AskJoinDto> = emptyList(),
+    val news: Map<Long, RunNewsDto> = emptyMap(),
+)
+
+/**
+ * `GET /api/v1/view/scores`: the standings at [atMs], those of the [current] season with every player and those of the
+ * [past] ones (newest first; only who scored), and the [nextAging] step of my land, absent without one within about
+ * 30 days. Carries an `ETag`, which changes every minute.
+ */
+@Serializable
+data class ScoresDto(
+    val atMs: Long,
+    val current: StandingsDto,
+    val past: List<StandingsDto> = emptyList(),
+    val nextAging: AgingStepDto? = null,
+)
+
+/**
+ * `GET /api/v1/view/lost`: the land I held in the last 7 days and hold no longer ([polygons] as in
+ * [LandDto.polygons]), without slivers, for the map's dashed outline. Carries an `ETag`.
+ */
+@Serializable
+data class LostDto(
+    val polygons: List<List<List<List<Double>>>> = emptyList(),
+)

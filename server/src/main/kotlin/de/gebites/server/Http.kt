@@ -4,6 +4,7 @@ import de.gebites.core.GebitesJson
 import de.gebites.core.api.AgedDto
 import de.gebites.core.api.ApiLimits
 import de.gebites.core.api.ClaimDto
+import de.gebites.core.api.ClaimFactsDto
 import de.gebites.core.api.CloseRunResult
 import de.gebites.core.api.ColorChange
 import de.gebites.core.api.ColorUsageDto
@@ -33,6 +34,7 @@ import de.gebites.core.api.LandmarkPhotoLimits
 import de.gebites.core.api.LandmarkProposal
 import de.gebites.core.api.LandmarkVote
 import de.gebites.core.api.LinkEventDto
+import de.gebites.core.api.LostDto
 import de.gebites.core.api.MapViewDto
 import de.gebites.core.api.MonthStartDto
 import de.gebites.core.api.MyViewDto
@@ -57,6 +59,7 @@ import de.gebites.core.api.RunDetailDto
 import de.gebites.core.api.RunPlaybackDto
 import de.gebites.core.api.RunTrackDto
 import de.gebites.core.api.RunUpload
+import de.gebites.core.api.ScoresDto
 import de.gebites.core.api.StandingsDto
 import de.gebites.core.api.StandingsGraphDto
 import de.gebites.core.api.TakenDto
@@ -95,7 +98,9 @@ import kotlinx.serialization.SerializationException
 import kotlinx.serialization.builtins.ListSerializer
 import org.locationtech.jts.geom.Envelope
 import org.slf4j.LoggerFactory
+import java.io.ByteArrayOutputStream
 import java.io.File
+import java.util.zip.GZIPOutputStream
 
 private val log = LoggerFactory.getLogger("de.gebites.server.Http")
 
@@ -344,17 +349,37 @@ fun Application.module(
                     }
                 }
             }
-            // For the web app, which does not replay the log; see GameService.mapView
+            // For the apps, which do not replay the log; see GameService.mapView
             route("/view") {
                 get("/map") {
                     call.tagged(MapViewDto.serializer()) { known ->
                         val caller = call.requireCaller(service)
                         // The web app polls the map only while it is on screen: no pushes to this device of what it
                         // shows then
+                        val withTracks = call.request.queryParameters["tracks"] != "0"
                         blocking {
                             push?.mapViewed(caller)
-                            service.mapView(caller.player, known)
+                            service.mapView(caller.player, known, withTracks)
                         }
+                    }
+                }
+                // For the phone's lists, standings and notices; see GameService.factsView and the ones after it
+                get("/facts") {
+                    call.view(ClaimFactsDto.serializer()) { known ->
+                        val player = call.requirePlayer(service)
+                        blocking { service.factsView(player, known) }
+                    }
+                }
+                get("/scores") {
+                    call.view(ScoresDto.serializer()) { known ->
+                        val player = call.requirePlayer(service)
+                        blocking { service.scoresView(player, known) }
+                    }
+                }
+                get("/lost") {
+                    call.view(LostDto.serializer()) { known ->
+                        val player = call.requirePlayer(service)
+                        blocking { service.lostView(player, known) }
                     }
                 }
                 get("/me") {
@@ -823,8 +848,52 @@ private suspend fun ApplicationCall.answer(block: suspend () -> Pair<HttpStatusC
             log.error("Request {} {} failed", request.local.method.value, request.local.uri, e)
             HttpStatusCode.InternalServerError to error("internal", "Internal error")
         }
-    if (body == null) respond(status) else respondText(body, ContentType.Application.Json, status)
+    if (body == null) respond(status) else respondJson(body, status)
 }
+
+/** Answers with the JSON [body], gzipped when it is long and the client takes that (coordinates shrink to a third). */
+private suspend fun ApplicationCall.respondJson(
+    body: String,
+    status: HttpStatusCode,
+) {
+    if (body.length < GZIP_FROM_CHARS) return respondText(body, ContentType.Application.Json, status)
+    response.header(HttpHeaders.Vary, HttpHeaders.AcceptEncoding)
+    if (!takesGzip(request.headers.getAll(HttpHeaders.AcceptEncoding).orEmpty())) {
+        return respondText(body, ContentType.Application.Json, status)
+    }
+    val bytes =
+        withContext(Dispatchers.Default) {
+            ByteArrayOutputStream()
+                .also { out ->
+                    GZIPOutputStream(out).use { it.write(body.toByteArray()) }
+                }.toByteArray()
+        }
+    response.header(HttpHeaders.ContentEncoding, "gzip")
+    respondBytes(bytes, ContentType.Application.Json, status)
+}
+
+/** Whether a client that sent the [accepted] `Accept-Encoding` headers takes gzip: named, and not with `q=0`. */
+internal fun takesGzip(accepted: List<String>): Boolean =
+    accepted
+        .flatMap { it.split(',') }
+        .map {
+            it
+                .trim()
+                .lowercase()
+                .split(';')
+                .map(String::trim)
+        }.any { parts ->
+            val quality =
+                parts
+                    .drop(1)
+                    .firstOrNull { it.startsWith("q=") }
+                    ?.removePrefix("q=")
+                    ?.toDoubleOrNull()
+            parts.first() == "gzip" && quality != 0.0
+        }
+
+/** Shorter answers are sent as they are. */
+private const val GZIP_FROM_CHARS = 1_400
 
 private fun error(
     code: String,

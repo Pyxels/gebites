@@ -1,7 +1,12 @@
 package de.gebites.core.story
 
 import de.gebites.core.api.ClaimDto
+import de.gebites.core.api.JoinRequestDto
 import de.gebites.core.api.LinkEventDto
+import de.gebites.core.geo.Areas
+import de.gebites.core.geo.Geo
+import de.gebites.core.geo.GeoCodec
+import de.gebites.core.joint.JoinCandidates
 import de.gebites.core.joint.LinkEvents
 import de.gebites.core.territory.ClaimEffect
 import de.gebites.core.territory.LandmarkHolder
@@ -18,42 +23,40 @@ import de.gebites.core.territory.WorldHistory
  * The [history] rebuilds any past state and a point's owners. [landmarkHolders] holds who holds each approved landmark
  * (by id) now, as scoring counts it, of the approved landmarks the log was replayed with ([landmarkIds]).
  *
- * The phone publishes one after each change of its copy of the log; the server makes one for the web app's stories
- * (see [of]). The stories in this package read it, so phone and server tell the same ones.
+ * The server makes one for the stories it tells (see [of]). Those that need no land read the [ClaimFacts] alone, so the
+ * phone, which has only these, tells them the same.
  */
 class ClaimState(
-    val claims: List<ClaimDto>,
+    claims: List<ClaimDto>,
     val territory: Territory,
-    val effects: Map<Long, ClaimEffect>,
+    effects: Map<Long, ClaimEffect>,
     val timeline: List<TimelineEntry>,
     val version: Long,
-    val links: List<LinkEventDto> = emptyList(),
-    val groups: Map<Long, List<Long>> = emptyMap(),
-    val linkedAt: Map<Long, Long> = emptyMap(),
-    /** The claims of runs their owner deleted: still in [claims], but replay skips them. */
-    val retracted: Set<Long> = emptySet(),
+    links: List<LinkEventDto> = emptyList(),
+    groups: Map<Long, List<Long>> = emptyMap(),
+    linkedAt: Map<Long, Long> = emptyMap(),
+    retracted: Set<Long> = emptySet(),
     val history: WorldHistory = WorldHistory.EMPTY,
     val landmarkHolders: Map<String, LandmarkHolder> = emptyMap(),
     val landmarkIds: Set<String> = emptySet(),
-) {
-    /** The claims by seq. */
-    val claimsBySeq: Map<Long, ClaimDto> by lazy { claims.associateBy { it.seq } }
-
-    /**
-     * The closing claims ([ClaimDto.closing], rule 21) by run id, retracted ones included: callers check the player
-     * and [retracted].
-     */
-    val closingByRun: Map<String, ClaimDto> by lazy { claims.filter { it.closing }.associateBy { it.runId } }
-
-    private val roots: Map<Long, Long> by lazy {
-        groups.entries.flatMap { (root, members) -> members.map { it to root } }.toMap()
+) : ClaimFacts(claims, effects, links, groups, linkedAt, retracted) {
+    override fun sharedOfRoot(root: Long): Double {
+        val own = claimsBySeq[root] ?: return 0.0
+        val members =
+            groups[root].orEmpty().mapNotNull { claimsBySeq[it] }.map { GeoCodec.fromCoords(it.coordinates) }
+        if (members.isEmpty()) return 0.0
+        return Areas.m2(Geo.intersection(GeoCodec.fromCoords(own.coordinates), Geo.unionAll(members)))
     }
 
-    /** The group root of claim [seq] as replayed: [seq] itself unless it is a joint member. */
-    fun rootOf(seq: Long): Long = roots[seq] ?: seq
-
-    /** Whether claim [seq] counts: neither deleted by a `retract` event nor marked [ClaimDto.retracted]. */
-    fun counts(claim: ClaimDto): Boolean = !claim.retracted && claim.seq !in retracted
+    override fun overlapOf(request: JoinRequestDto): Double {
+        val a = claimsBySeq[request.fromClaimSeq] ?: return 0.0
+        val b = claimsBySeq[request.toClaimSeq] ?: return 0.0
+        return try {
+            JoinCandidates.overlapM2(a, b)
+        } catch (_: IllegalArgumentException) {
+            0.0
+        }
+    }
 
     companion object {
         /**

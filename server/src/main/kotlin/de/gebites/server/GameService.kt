@@ -13,6 +13,7 @@ import de.gebites.core.api.AskJoinDto
 import de.gebites.core.api.AwardPlaceDto
 import de.gebites.core.api.BreakdownDto
 import de.gebites.core.api.ClaimDto
+import de.gebites.core.api.ClaimFactsDto
 import de.gebites.core.api.ClaimedLandDto
 import de.gebites.core.api.ClaimedSinceDto
 import de.gebites.core.api.CloseOfferDto
@@ -46,6 +47,7 @@ import de.gebites.core.api.LandmarkProposal
 import de.gebites.core.api.LandmarkRefusals
 import de.gebites.core.api.LandmarkState
 import de.gebites.core.api.LinkEventDto
+import de.gebites.core.api.LostDto
 import de.gebites.core.api.MapViewDto
 import de.gebites.core.api.MonthStartDto
 import de.gebites.core.api.MyRunDto
@@ -65,6 +67,7 @@ import de.gebites.core.api.RunDetailDto
 import de.gebites.core.api.RunPlaybackDto
 import de.gebites.core.api.RunTrackDto
 import de.gebites.core.api.RunUpload
+import de.gebites.core.api.ScoresDto
 import de.gebites.core.api.SeasonOpeningDto
 import de.gebites.core.api.StandingDto
 import de.gebites.core.api.StandingsDto
@@ -107,6 +110,7 @@ import de.gebites.core.score.MS_PER_MINUTE
 import de.gebites.core.score.Scoring
 import de.gebites.core.score.Season
 import de.gebites.core.score.Standing
+import de.gebites.core.score.Standings
 import de.gebites.core.score.StealBonus
 import de.gebites.core.score.seasonGraph
 import de.gebites.core.story.AgingStep
@@ -1659,20 +1663,26 @@ class GameService(
      * `GET /view/map` for [player]: the world as a phone draws it after a sync, with the players, the landmarks as
      * [landmarks] answers them for [player], and [player]'s own runs as simplified lines. Returns the answer's ETag
      * and the answer, or null instead of it when the tag is one of [known] (the request's `If-None-Match`): then
-     * nothing is computed. Tracks not simplified yet are read under the lock and simplified outside it.
+     * nothing is computed. [withTracks] false leaves the lines out (the phone draws its own). Tracks not simplified yet are read under the lock and simplified outside it.
      */
     fun mapView(
         player: PlayerRow,
         known: Set<String> = emptySet(),
+        withTracks: Boolean = true,
     ): Pair<String, MapViewDto?> {
         val (tag, view, missing) =
             lock.withLock {
                 val marks = landmarks(player.id)
                 val now = clock()
                 // Landmark states change with the clock (a proposal expires) without any call, and so does land's age
-                val tag = viewTag("map", player, marks.hashCode() * 31 + agingOf(world.territory, now))
+                val tag =
+                    viewTag(
+                        if (withTracks) "map" else "map-only",
+                        player,
+                        marks.hashCode() * 31 + agingOf(world.territory, now),
+                    )
                 if (tag in known) return tag to null
-                val runIds = store.liveRunInfosOf(player.id).map { it.id }
+                val runIds = if (withTracks) store.liveRunInfosOf(player.id).map { it.id } else emptyList()
                 val cached = runIds.associateWith { trackLinesByRun[it] }
                 val view =
                     MapViewDto(
@@ -2506,6 +2516,84 @@ class GameService(
                 existed = row.createdAtMs < start.season.endMs,
             )
         return TaggedView(tag, view)
+    }
+
+    /**
+     * `GET /view/facts` for [player]: what every claim did, without any land ([ClaimFactsDto]), for the phone, which
+     * lists runs and players and decides its notices from it. Read from the replayed log outside the lock, as
+     * [takenView]; the tag changes with the join requests too (one expires without a call).
+     */
+    fun factsView(
+        player: PlayerRow,
+        known: Set<String> = emptySet(),
+    ): TaggedView<ClaimFactsDto> {
+        val now = clock()
+        val (tag, requests) =
+            lock.withLock {
+                val requests = joinRequests(player)
+                // What is still open or new changes with the clock: the news of a day, a season that becomes final
+                val today = claims.count { it.playerId == player.id && now - it.acceptedAtMs <= NEWS_MS }
+                val open = claims.count { it.playerId == player.id && Season.isOpenFor(it.acceptedAtMs, now) }
+                val tag = viewTag("facts:$today:$open:${Season.of(now).key}", player, requests.hashCode())
+                if (tag in known) return TaggedView.notModified(tag)
+                tag to requests
+            }
+        val state = storyState()
+        return TaggedView(tag, factsDto(state, requests, player.id, now, ::askJoinOf))
+    }
+
+    /**
+     * `GET /view/scores` for [player]: the standings now and those of every past season, and the next aging step of
+     * their land. The tag changes every minute, as the points do.
+     */
+    fun scoresView(
+        player: PlayerRow,
+        known: Set<String> = emptySet(),
+    ): TaggedView<ScoresDto> =
+        lock.withLock {
+            val now = clock()
+            val tag = viewTag("scores:${minuteOf(now)}", player, 0)
+            if (tag in known) return@withLock TaggedView.notModified(tag)
+            val past =
+                pastStandings(now).map { s ->
+                    StandingsDto(
+                        s.season.key,
+                        s.final,
+                        s.rows.filter { it.shownTenths > 0 }.map { standingDto(it, players[it.playerId]) },
+                        ended = s.ended,
+                    )
+                }
+            val aging = nextAgingStep(world.timeline, player.id, now)?.let { agingStepDto(it, player.id) }
+            TaggedView(tag, ScoresDto(now, standings(), past, aging))
+        }
+
+    /**
+     * The standings of the seasons over at [now], newest first. A season's points stop growing at its end, so they are
+     * worked out again only when the log, the season or whether it is final changed. Call under the lock.
+     */
+    private fun pastStandings(now: Long): List<Standings> {
+        val last = Season.of(now).previous()
+        val key = "$viewVersion:${last.key}:${last.isFinal(now)}"
+        past?.takeIf { it.first == key }?.let { return it.second }
+        return Scoring.history(world.timeline, now).also { past = key to it }
+    }
+
+    private var past: Pair<String, List<Standings>>? = null
+
+    /** `GET /view/lost` for [player]: their land lost in the last [LOST_MS], for the phone's dashed outline. */
+    fun lostView(
+        player: PlayerRow,
+        known: Set<String> = emptySet(),
+    ): TaggedView<LostDto> {
+        val since = clock() - LOST_MS
+        val tag =
+            lock.withLock {
+                // Without a call it changes only when a claim gets older than that
+                val before = claims.count { minuteOf(it.acceptedAtMs) <= minuteOf(since) }
+                viewTag("lost:$before", player, 0).also { if (it in known) return TaggedView.notModified(it) }
+            }
+        val state = storyState()
+        return TaggedView(tag, LostDto(polygonsOf(state.history.lostLand(player.id, since, state.territory))))
     }
 
     /** [step] of [playerId]'s land with that land as it is now, so the web app can show it. Under the lock. */
