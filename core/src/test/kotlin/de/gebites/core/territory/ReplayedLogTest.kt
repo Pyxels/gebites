@@ -84,4 +84,23 @@ class ReplayedLogTest {
         // A landmark approved, or one gone, replays everything
         assertEquals(60, held.replayed(log.claims, log.links, log.landmarks.drop(1)).appliedClaims)
     }
+
+    @Test
+    fun copiesThinOutWithAgeAndGoWhenTheyHoldTooMuchLand() {
+        val log = RandomLogs.log(4, count = 150, landmarks = 0)
+        val held = ReplayedLog.of(emptyList(), log.links, log.landmarks)
+        for ((i, c) in log.claims.withIndex()) {
+            held.apply(c)
+            val sizes = held.copySizes
+            assertEquals((maxOf(i - 3, 1)..i + 1).toList(), sizes.takeLast(minOf(5, i + 1)))
+            assertTrue(sizes.size <= 14, "$sizes")
+        }
+        // The same ones as when all came at once
+        assertEquals(held.copySizes, ReplayedLog.of(log.claims, log.links, log.landmarks).copySizes)
+        assertEquals(listOf(32, 64, 96, 112, 120, 128, 136, 140, 144), held.copySizes.dropLast(5))
+        // Too much land in them: the newest stay only
+        val few = ReplayedLog.of(log.claims, log.links, log.landmarks, maxCoords = 1)
+        assertEquals(listOf(147, 148, 149, 150), few.copySizes)
+        assertEquals(few.copySizes, few.replayed(log.claims, log.links, log.landmarks).copySizes)
+    }
 }

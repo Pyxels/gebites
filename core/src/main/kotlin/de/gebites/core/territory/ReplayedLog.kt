@@ -4,15 +4,19 @@ import de.gebites.core.api.ClaimDto
 import de.gebites.core.api.LinkEventDto
 import de.gebites.core.joint.LinkEvents
 import de.gebites.core.landmark.LandmarkPoint
+import org.locationtech.jts.geom.MultiPolygon
+import java.util.Collections
+import java.util.IdentityHashMap
 
 /**
  * A [world] replayed from the claim log, with copies of it from before its recent claims, so a changed log is replayed
  * from the first claim the change touches and not from the start ([replayed]). A link event about a claim leaves
  * everything before that claim as it was.
  *
- * Copies are kept after each of the [NEWEST] last claims and after every [EVERY]th of the [SPAN] before them: runs can
- * be deleted, disputed and joined for a few days only. A change further back replays from the start. They share their
- * geometries with the world, so each costs little.
+ * Copies are kept after each of the last claims and at growing gaps back to [SPAN] claims ago (see [staysAt]): runs can
+ * be deleted, disputed and joined for a few days only. A change further back replays from the start. A copy shares the
+ * land no later claim changed, but large land that changes often is there many times over, so the oldest copies go when
+ * all of them hold more than [MAX_COORDS] coordinates.
  *
  * Not thread-safe. [replayed] leaves this log as it is, so a change that is not stored after all is dropped with the
  * log it gave.
@@ -23,6 +27,7 @@ class ReplayedLog private constructor(
     private val copies: ArrayList<Copy>,
     /** How many claims were applied to make [world]; for tests and the log. */
     val appliedClaims: Int,
+    private val maxCoords: Int,
 ) {
     /** The world after the first [size] claims of the log. */
     private class Copy(
@@ -55,13 +60,14 @@ class ReplayedLog private constructor(
         while (same < taken.size && same < claims.size && taken[same] === claims[same]) same++
         val base =
             copies.lastOrNull { it.size <= same && it.world.agreesWith(overrides, joinedAt, retracted, landmarks) }
-                ?: return of(claims, links, landmarks)
+                ?: return of(claims, links, landmarks, maxCoords = maxCoords)
         val next =
             ReplayedLog(
                 base.world.copyWith(overrides, joinedAt, retracted),
                 ArrayList(claims.subList(0, base.size)),
                 copies.filterTo(ArrayList()) { it.size <= base.size },
                 claims.size - base.size,
+                maxCoords,
             )
         next.take(claims)
         return next
@@ -74,28 +80,59 @@ class ReplayedLog private constructor(
             taken += all[i]
             if (staysAt(taken.size, all.size)) copies += Copy(taken.size, world.copy())
         }
-        copies.removeAll { !staysAt(it.size, all.size) }
+        thin()
     }
 
     private fun keep(size: Int) {
         copies += Copy(size, world.copy())
-        copies.removeAll { !staysAt(it.size, size) }
+        thin()
     }
 
+    /** Drops the copies that no longer stay, and the oldest while all hold too much land; the [NEWEST] always stay. */
+    private fun thin() {
+        copies.removeAll { !staysAt(it.size, taken.size) }
+        // Newest first; land shared by several counts once, as in the history's checkpoints
+        val seen = Collections.newSetFromMap(IdentityHashMap<MultiPolygon, Boolean>())
+        var coords = 0L
+        for (i in copies.indices.reversed()) {
+            val territory = copies[i].world.territory
+            for (land in territory.byOwner.values) if (seen.add(land)) coords += land.numPoints
+            for (piece in territory.pieces) if (seen.add(piece.land)) coords += piece.land.numPoints
+            if (coords > maxCoords && copies.size - i > NEWEST) {
+                copies.subList(0, i + 1).clear()
+                return
+            }
+        }
+    }
+
+    /** The sizes of the copies kept; for tests. */
+    internal val copySizes: List<Int> get() = copies.map { it.size }
+
     companion object {
-        /** After each of this many last claims there is a copy, */
-        private const val NEWEST = 8
+        /** Before each of this many last claims there is a copy, */
+        private const val NEWEST = 4
 
-        /** and after every so many claims before them, */
-        private const val EVERY = 8
-
-        /** back to this many claims before the last. */
+        /** and none further back than this. */
         private const val SPAN = 128
 
+        /** The most coordinates all copies hold. */
+        private const val MAX_COORDS = 750_000
+
+        /** Whether the copy after [size] claims stays when there are [of]. One that went never has to come back. */
         private fun staysAt(
             size: Int,
             of: Int,
-        ): Boolean = of - size < NEWEST || (size % EVERY == 0 && of - size <= SPAN)
+        ): Boolean {
+            val age = of - size
+            return when {
+                age <= NEWEST -> true
+                age <= 16 -> size % 4 == 0
+                age <= 32 -> size % 8 == 0
+                age <= 64 -> size % 16 == 0
+                age <= SPAN -> size % 32 == 0
+                else -> false
+            }
+        }
 
         /** [claims] (in seq order) replayed from the start, with history by the [checkpoints] policy. */
         fun of(
@@ -103,6 +140,7 @@ class ReplayedLog private constructor(
             links: List<LinkEventDto>,
             landmarks: List<LandmarkPoint>,
             checkpoints: CheckpointPolicy? = SERVER_CHECKPOINTS,
+            maxCoords: Int = MAX_COORDS,
         ): ReplayedLog {
             val world =
                 World(
@@ -112,7 +150,7 @@ class ReplayedLog private constructor(
                     checkpoints,
                     landmarks,
                 )
-            return ReplayedLog(world, ArrayList(), ArrayList(), claims.size).also { it.take(claims) }
+            return ReplayedLog(world, ArrayList(), ArrayList(), claims.size, maxCoords).also { it.take(claims) }
         }
 
         /**

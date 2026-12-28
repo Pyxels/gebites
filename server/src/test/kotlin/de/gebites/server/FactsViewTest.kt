@@ -180,6 +180,21 @@ class FactsViewTest {
     }
 
     @Test
+    fun theTagChangesWhenRanWithSomeoneEndsByTheOthersLaterClaim() {
+        val ann = player("Ann")
+        val bob = player("Bob", 1)
+        service.upload(ann, upload(square()))
+        now += 10 * 60 * MINUTE
+        service.upload(bob, upload(square(100.0)))
+        now += 20 * 60 * MINUTE
+        val before = service.factsView(ann)
+        assertEquals(1, assertNotNull(before.body).askJoin.size)
+        now += 5 * 60 * MINUTE
+        val after = service.factsView(ann, setOf(before.tag))
+        assertTrue(assertNotNull(after.body).askJoin.isEmpty())
+    }
+
+    @Test
     fun theTagStaysUntilSomethingChanges() {
         val (ann, _, cleo) = aBusyLog()
         val tag = service.factsView(ann).tag

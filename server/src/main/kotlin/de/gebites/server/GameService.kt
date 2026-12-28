@@ -352,7 +352,7 @@ class GameService(
         }
 
     /**
-     * The loops of runs' playback ([playbackLandsOf]), by run id, the log's newest claim and the seqs of the run's
+     * The loops of runs' playback ([playbackLandsOf]), by run id, the log's newest claim and link event and the seqs of the run's
      * counted claims (a run's track never changes; a closing by hand, a claim that stops counting or any new claim
      * changes the key; a link event or an approval empties it), the [PLAYBACK_CACHE] used last.
      */
@@ -1665,13 +1665,15 @@ class GameService(
      * `GET /view/map` for [player]: the world as a phone draws it after a sync, with the players, the landmarks as
      * [landmarks] answers them for [player], and [player]'s own runs as simplified lines. Returns the answer's ETag
      * and the answer, or null instead of it when the tag is one of [known] (the request's `If-None-Match`): then
-     * nothing is computed. [withTracks] false leaves the lines out (the phone draws its own). Tracks not simplified yet are read under the lock and simplified outside it.
+     * nothing is computed. [withTracks] false leaves the lines out (the phone draws its own). The land is made outside
+     * the lock, and tracks not simplified yet are read under it and simplified outside it.
      */
     fun mapView(
         player: PlayerRow,
         known: Set<String> = emptySet(),
         withTracks: Boolean = true,
     ): Pair<String, MapViewDto?> {
+        val territory: Territory
         val (tag, view, missing) =
             lock.withLock {
                 val marks = landmarks(player.id)
@@ -1690,13 +1692,14 @@ class GameService(
                     MapViewDto(
                         lastSeq = claims.lastOrNull()?.seq ?: 0,
                         atMs = now,
-                        lands = landsOf(world, now),
-                        badges = badgesOf(world),
+                        lands = emptyList(),
+                        badges = emptyList(),
                         holders = holdersOf(world, landmarks),
                         players = players(),
                         landmarks = marks,
                         tracks = emptyMap(),
                     )
+                territory = world.territory.snapshot()
                 val missing = cached.filterValues { it == null }.keys.mapNotNull { store.findRun(it) }
                 Triple(tag, view to cached, missing)
             }
@@ -1708,7 +1711,8 @@ class GameService(
         if (simplified.isNotEmpty()) lock.withLock { trackLinesByRun.putAll(simplified) }
         val (dto, cached) = view
         val tracks = cached.mapValues { (id, lines) -> lines ?: simplified[id].orEmpty() }
-        return tag to dto.copy(tracks = tracks)
+        return tag to
+            dto.copy(tracks = tracks, lands = landsOf(territory, dto.atMs), badges = badgesOf(territory))
     }
 
     /**
@@ -2043,7 +2047,8 @@ class GameService(
         // beside it (rule 33), which a later claim can change: the log's newest claim is part of the key, and a link
         // event empties the cache
         val newest = state.claims.lastOrNull()?.seq ?: 0
-        val key = "$runId:$newest:" + counted.joinToString(",") { "${it.seq}${if (it.closing) "c" else ""}" }
+        val event = state.links.lastOrNull()?.seq ?: 0
+        val key = "$runId:$newest:$event:" + counted.joinToString(",") { "${it.seq}${if (it.closing) "c" else ""}" }
         val cached = synchronized(playbackLands) { playbackLands[key] }
         val points = if (cached == null) GebitesJson.decodeFromString(pointsSerializer, run.trackJson) else null
         if (counted.isEmpty()) throw ApiException(404, "no_run", "No such run")
@@ -2538,9 +2543,12 @@ class GameService(
                 // What is still open or new changes with the clock: the news of a day, a season that becomes final
                 val today = claims.count { it.playerId == player.id && now - it.acceptedAtMs <= NEWS_MS }
                 val open = claims.count { it.playerId == player.id && Season.isOpenFor(it.acceptedAtMs, now) }
+                // "Ran with someone?" is over a day after the later of the two claims, which can be the other player's
+                val joinable = claims.count { now - it.acceptedAtMs <= JoinCandidates.WINDOW_MS }
                 // Not with viewVersion: a vote or a new color changes no fact, and the answer grows with the log
                 val parts =
-                    listOf("facts", bootId, storyKey(), today, open, Season.of(now).key, requests.hashCode(), player.id)
+                    listOf("facts", bootId, storyKey(), today, open, joinable, Season.of(now).key) +
+                        listOf(requests.hashCode(), player.id)
                 val tag = "\"" + sha256(parts.joinToString(":")).take(ETAG_CHARS) + "\""
                 if (tag in known) return TaggedView.notModified(tag)
                 tag to requests

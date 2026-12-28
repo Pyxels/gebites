@@ -40,6 +40,21 @@ class ClaimState(
     val landmarkHolders: Map<String, LandmarkHolder> = emptyMap(),
     val landmarkIds: Set<String> = emptySet(),
 ) : ClaimFacts(claims, effects, links, groups, linkedAt, retracted) {
+    /** [sharedOfRoot] and [areaOfGroup] of every group, worked out once: each player's facts have them all. */
+    val groupNumbers: GroupNumbers by lazy {
+        val roots = groups.filterValues { it.isNotEmpty() }.keys
+        GroupNumbers(
+            roots.associateWith(::sharedOfRoot),
+            roots.mapNotNull { root -> areaOfGroup(root)?.let { root to it } }.toMap(),
+        )
+    }
+
+    /** By group root: the land of its claim the others ran around too, and the land its runs claimed together. */
+    class GroupNumbers(
+        val rootSharedM2: Map<Long, Double>,
+        val groupM2: Map<Long, Double>,
+    )
+
     override fun sharedOfRoot(root: Long): Double {
         val own = claimsBySeq[root] ?: return 0.0
         val members =
