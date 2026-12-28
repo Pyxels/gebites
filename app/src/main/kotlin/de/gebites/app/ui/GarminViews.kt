@@ -221,7 +221,7 @@ fun GarminServerRows(
         if (state?.connected == true) {
             ServerKeyRows(state, fetch, actions, onPhone)
         } else if (state == null && fetch.loadFailed) {
-            SettingsDivider()
+            BlockDivider()
             SettingsActionRow(stringResource(R.string.fetch_retry), onClick = actions.onRetry)
         }
     }
@@ -237,11 +237,11 @@ private fun ColumnScope.ServerKeyRows(
     val colors = LocalGebitesColors.current
     var removing by rememberSaveable { mutableStateOf(false) }
     var choosing by rememberSaveable { mutableStateOf(false) }
-    val line = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp)
+    val line = Modifier.padding(start = 18.dp, end = 18.dp, bottom = 8.dp)
     Text(
         fetchStatusText(state),
         line.padding(top = if (onPhone) 0.dp else 8.dp),
-        style = MaterialTheme.typography.bodyMedium,
+        style = SectionText,
         color = colors.ink,
     )
     if (!state.offered) {
@@ -257,11 +257,11 @@ private fun ColumnScope.ServerKeyRows(
     val free = !fetch.acting && !state.checking
     val interval = state.intervalMinutes
     if (state.offered && interval != null) {
-        SettingsDivider()
+        BlockDivider()
         SettingsActionRow(stringResource(intervalLabel(interval)), onClick = { choosing = true }, enabled = free)
     }
     if (state.offered && !state.stopped) {
-        SettingsDivider()
+        BlockDivider()
         SettingsActionRow(
             stringResource(R.string.garmin_check_now),
             onClick = actions.onCheckNow,
@@ -276,7 +276,7 @@ private fun ColumnScope.ServerKeyRows(
             )
         }
     }
-    SettingsDivider()
+    BlockDivider()
     SettingsActionRow(
         stringResource(if (onPhone) R.string.garmin_remove_server_key else R.string.garmin_remove_key),
         onClick = { removing = true },

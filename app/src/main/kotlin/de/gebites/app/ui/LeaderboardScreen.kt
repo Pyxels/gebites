@@ -70,6 +70,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import de.gebites.app.R
@@ -98,7 +99,6 @@ fun LeaderboardScreen(
     refreshing: Boolean,
     onRefresh: () -> Unit,
     onBack: () -> Unit,
-    onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
     focusSeason: String? = null,
     onOpenPlayer: (String) -> Unit = {},
@@ -112,10 +112,7 @@ fun LeaderboardScreen(
     val focusIndex = score.history.indexOfFirst { it.season.key == focusSeason }
     // The current season and the "Past seasons" heading come first
     LaunchedEffect(focusSeason, focusIndex >= 0) { if (focusIndex >= 0) listState.scrollToItem(2 + focusIndex) }
-    val settings: @Composable () -> Unit = {
-        HeaderButton(R.drawable.ic_settings, stringResource(R.string.settings_open), onOpenSettings)
-    }
-    HeaderedScreen(stringResource(R.string.standings), onBack, modifier, action = settings) { padding ->
+    HeaderedScreen(stringResource(R.string.standings), onBack, modifier, pale = true) { padding ->
         PullToRefreshBox(
             isRefreshing = refreshing,
             onRefresh = onRefresh,
@@ -670,7 +667,7 @@ internal val RankTextStyle = boardText(14.sp, FontWeight.W900)
 internal const val RANK_SAMPLE = "0"
 
 /**
- * The rank circle in the player's colour (see [RANK_CIRCLE]); empty for a [rank] not known yet (null), a dash for a
+ * The rank circle in the player's colour, [size] wide at the least (see [RANK_CIRCLE]); empty for a [rank] not known yet (null), a dash for a
  * player who has no points to rank by ([unranked], see [StandingUi.ranked]). With [slides] (live standings, not
  * history) a new rank slides into place (Look > Motion).
  */
@@ -681,12 +678,14 @@ fun RankCircle(
     modifier: Modifier = Modifier,
     unranked: Boolean = false,
     slides: Boolean = false,
+    size: Dp = RANK_CIRCLE,
+    textSize: TextUnit = RankTextStyle.fontSize,
 ) {
     val player = LocalGebitesColors.current.players.let { it[owner.colorIndex.mod(it.size)] }
     val none = stringResource(R.string.rank_none_description)
     Box(
         modifier
-            .circleAround(RANK_CIRCLE)
+            .circleAround(size)
             .clip(CircleShape)
             .background(player.base, CircleShape),
         contentAlignment = Alignment.Center,
@@ -714,7 +713,7 @@ fun RankCircle(
                         else -> Modifier
                     },
                 ),
-                style = RankTextStyle,
+                style = RankTextStyle.copy(fontSize = textSize),
                 color = if (rank == null) Color.Transparent else player.badgeText,
             )
         }

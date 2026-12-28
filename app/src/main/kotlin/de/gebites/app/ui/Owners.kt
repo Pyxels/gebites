@@ -30,11 +30,11 @@ data class OwnerGroupUi(
     val isSolo: Boolean get() = members.size == 1
 }
 
-/** From this many members a badge shows the first and a count ("You+3"). */
+/** From this many members land shows the first and a count ("You+3"). */
 const val GROUP_COUNT_FROM = 4
 
 /**
- * The parts of a group's badge: "You" for the own player, else the initial; from [GROUP_COUNT_FROM] members the
+ * The parts of a group's name on land: "You" for the own player, else the initial; from [GROUP_COUNT_FROM] members the
  * first member and the count of the others.
  */
 fun groupSegments(
@@ -74,11 +74,21 @@ fun chipInitials(names: List<String>): String {
     }
 }
 
-/** A group's badge text: "You+T", "M+T", "You+M+T", "You+3". */
-fun groupLabel(
+/** Longer names on land end in "…", so a name stays on its land. */
+private const val LAND_NAME_MAX = 14
+
+/** What stands on the land of [members]: "You" or the name, for shared land the short parts ("You + T", "You + 3"). */
+fun landLabel(
     members: List<OwnerUi>,
     you: String,
-): String = groupSegments(members, you).joinToString(OwnerSet.SEPARATOR)
+): String {
+    if (members.size > 1) return groupSegments(members, you).joinToString(" + ")
+    val owner = members.first()
+    if (owner.isMe) return you
+    val name = owner.name.orEmpty()
+    if (name.codePointCount(0, name.length) <= LAND_NAME_MAX) return name
+    return name.substring(0, name.offsetByCodePoints(0, LAND_NAME_MAX - 1)).trimEnd() + "…"
+}
 
 /** The name shown for an owner the player list does not know (yet). */
 const val UNKNOWN_NAME = "?"

@@ -42,7 +42,7 @@ import org.maplibre.geojson.LineString as GeoLine
 /*
  * Aging (Look > Motion): land that reached its next aging step (rule 30) since the map last showed it fades to its
  * lighter fill, and the border between it and fresher land of the same owners draws in. The old look goes into the
- * `aged` source of the board style: its fill under the land's borders (aged-fill, aged-stripes, aged-aging), and a line
+ * `aged` source of the board style: its fill under the land's borders (aged-fill, aged-stripes), and a line
  * in the old look over the new border (aged-cover) that gives way from its start to its end. The timing is the web
  * app's (web/src/aging.ts).
  */
@@ -53,7 +53,7 @@ const val AGING_MS = 400L
 /** The land's own fill opacity (board style). */
 private const val LAND_FILL = 0.88
 
-/** The line in the old look over the new border: wider than the border's white line (6) and colored edge. */
+/** The line in the old look over the new border: wider than the border's edge and the middle of its glow. */
 private const val COVER_WIDTH = 8.0
 
 /** [argb] mixed with [white] (0 to 1) of white, as "#RRGGBB": the old look of aged land in one color. */
@@ -148,16 +148,14 @@ fun agingBounds(
     }
 
 /**
- * Land fading to its lighter fill, in its old look: [coords] (rings of lon/lat) in [pastel] or the stripes [pattern],
- * with [white] of white over it, and its new border [edge] (lines of lon/lat) covered in [cover].
+ * Land fading to its lighter fill, in its old look: [coords] (rings of lon/lat) in [pastel] or the stripes [pattern]
+ * (both as light as its old step), and its new border [edge] (lines of lon/lat) covered in the pastel.
  */
 class AgingShape(
     val coords: MultiPolygonCoords,
     val edge: List<LineString>,
     val pastel: String,
     val pattern: String?,
-    val white: Double,
-    val cover: String,
 )
 
 /**
@@ -177,14 +175,11 @@ fun agingShapeOf(
             .map { land.edge.getGeometryN(it) as LineString }
             .map { if (tolerance > 0) DouglasPeuckerSimplifier.simplify(it, tolerance) as LineString else it }
             .filter { !it.isEmpty }
-    val white = agingWhite(land.fromPercent)
     return AgingShape(
         coords = GeoCodec.toCoords(shape),
         edge = lines,
-        pastel = argbToHex(color.pastel),
-        pattern = if (group.isSolo) null else stripeImage(group),
-        white = white,
-        cover = lighten(color.pastel, white),
+        pastel = agedPastel(color, land.fromPercent),
+        pattern = if (group.isSolo) null else stripeImage(group, land.fromPercent),
     )
 }
 
@@ -222,14 +217,13 @@ fun agingFeatures(
             Feature.fromGeometry(geometry).apply {
                 addStringProperty("pastel", shape.pastel)
                 addNumberProperty("o", LAND_FILL * look.old)
-                if (shape.white > 0) addNumberProperty("ao", shape.white * look.old)
                 shape.pattern?.let { addStringProperty("pattern", it) }
             }
         for (line in shape.edge) {
             val rest = trimmed(line, look.drawn) ?: continue
             features +=
                 Feature.fromGeometry(GeoLine.fromLngLats(rest.coordinates.map { Point.fromLngLat(it.x, it.y) })).apply {
-                    addStringProperty("cover", shape.cover)
+                    addStringProperty("cover", shape.pastel)
                     addNumberProperty("w", COVER_WIDTH)
                     addNumberProperty("lo", LAND_FILL)
                 }

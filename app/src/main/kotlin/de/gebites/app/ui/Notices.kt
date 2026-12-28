@@ -298,9 +298,7 @@ private fun MorePill(
         text,
         modifier
             .minimumInteractiveComponentSize()
-            .flatShadow(2.dp, colors.ink.copy(alpha = 0.08f), CircleShape)
-            .background(colors.surface, CircleShape)
-            .blocksMap()
+            .boardCard(colors, CircleShape)
             .clip(CircleShape)
             .clickable(role = Role.Button, onClickLabel = description, onClick = onClick)
             .semantics {

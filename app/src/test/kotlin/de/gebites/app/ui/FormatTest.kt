@@ -1,6 +1,7 @@
 package de.gebites.app.ui
 
 import de.gebites.core.score.Season
+import java.time.Instant
 import java.time.LocalDateTime
 import java.time.ZoneId
 import kotlin.test.Test
@@ -180,5 +181,14 @@ class FormatTest {
         assertEquals("Dec 28, 2025 – Jan 3, 2026", range("2025-12-28T10:00", "2026-01-03T10:00"))
         assertEquals("Mar 1, 2025 – Mar 9, 2025", range("2025-03-01T10:00", "2025-03-09T10:00"))
         assertEquals("since Dec 4", range("2026-12-04T10:00", null))
+    }
+
+    @Test
+    fun aMomentOfTodayIsItsClockOnly() {
+        val zone = ZoneId.of("Europe/Berlin")
+        val now = Instant.parse("2026-12-06T20:47:00Z").toEpochMilli()
+        assertEquals("21:47", formatClockOrDay(now, now, zone))
+        // 23:30 the evening before
+        assertEquals("Dec 5, 23:30", formatClockOrDay(Instant.parse("2026-12-05T22:30:00Z").toEpochMilli(), now, zone))
     }
 }

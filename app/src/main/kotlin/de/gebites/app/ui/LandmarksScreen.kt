@@ -85,7 +85,7 @@ fun LandmarksScreen(
     onOpenProposal: (String) -> Unit = {},
     listState: LazyListState = rememberLazyListState(),
 ) {
-    HeaderedScreen(stringResource(R.string.landmarks_title), onBack, modifier) { padding ->
+    HeaderedScreen(stringResource(R.string.landmarks_title), onBack, modifier, pale = true) { padding ->
         LazyColumn(
             Modifier.fillMaxSize(),
             state = listState,

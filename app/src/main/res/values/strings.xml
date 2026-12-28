@@ -1,10 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">gebites</string>
-    <string name="season_pill">%1$s season</string>
-    <string name="season_pill_days">%1$s · %2$s</string>
-    <string name="days_short">%1$d d</string>
-    <string name="season_last_day">last day</string>
     <plurals name="season_pill_spoken">
         <item quantity="one">%1$s season, %2$d day left</item>
         <item quantity="other">%1$s season, %2$d days left</item>
@@ -263,7 +259,6 @@
         <item quantity="one">%1$s has this colour too</item>
         <item quantity="other">%1$s have this colour too</item>
     </plurals>
-    <string name="color_picker_title">Your colour</string>
     <string name="standings_open">Open standings</string>
     <string name="strip_show_land">Show land</string>
     <string name="strip_card_spoken">%1$s, rank %2$d, %3$s points</string>
@@ -302,7 +297,6 @@
     <string name="rejected_bad_run">The server found this run implausible, so it claims no land.</string>
     <string name="rejected_too_large">This run is too large for the server, so it can\'t claim land.</string>
     <string name="rejected_run_conflict">Another player uploaded a run with the same id, so this one can\'t claim land.</string>
-    <string name="sync_running">Syncing…</string>
     <string name="sync_loading_map">Loading the map…</string>
     <plurals name="sync_pending">
         <item quantity="one">%d run waiting</item>
@@ -460,7 +454,6 @@
     <string name="background_start_run">Start run</string>
     <string name="background_never">Don\'t show again</string>
     <string name="background_more">More options</string>
-    <string name="my_runs_entry">My runs</string>
     <string name="my_runs_title">My runs</string>
     <string name="run_shared_with">with %1$s</string>
     <string name="my_runs_empty">No runs yet.</string>

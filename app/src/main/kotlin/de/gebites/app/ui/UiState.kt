@@ -207,15 +207,22 @@ sealed interface Screen {
         val run: OtherRunUi,
     ) : Screen
 
-    data object Settings : Screen
+    /** My name and colour, this device and help, from my badge. */
+    data object You : Screen
 
-    /** My devices (from the settings): Sign out on another one, and "Add a device". */
+    /** The version, licences and map data (from the You screen). */
+    data object About : Screen
+
+    /** Garmin and Polar: connecting them and how their checks went (from the Run menu or the Import screen). */
+    data object ImportSettings : Screen
+
+    /** My devices (from the You screen): Sign out on another one, and "Add a device". */
     data object Devices : Screen
 
     /** "How it works": the rules in short and a legend of the map. */
     data object HowItWorks : Screen
 
-    /** What changed for the player: the new entries (from the map's card) or all (from the settings). */
+    /** What changed for the player: the new entries (from the map's card) or all (from the You screen). */
     data object WhatsNew : Screen
 
     /** The proposals to vote on, the approved landmarks, my proposals, and how to propose one. */
@@ -264,20 +271,24 @@ data class UiState(
     /** The approved landmarks for the map, with their holders now. */
     val landmarks: LandmarkRender = LandmarkRender.EMPTY,
     val leaderboardOpen: Boolean = false,
-    /** Settings, opened from the leaderboard. */
-    val settingsOpen: Boolean = false,
-    /** "How it works", from the settings, the season pill or the map's first card. */
+    /** The Run menu is open over the map (see [NavState.runMenu]). */
+    val runMenuOpen: Boolean = false,
+    /** The You screen, opened from my badge. */
+    val youOpen: Boolean = false,
+    /** The version, licences and map data, opened from the You screen. */
+    val aboutOpen: Boolean = false,
+    /** "How it works", from the You screen, the map's header or the map's first card. */
     val howItWorksOpen: Boolean = false,
     /** The section "How it works" opens at; null for the top. */
     val howItWorksAt: HelpTopic? = null,
-    /** The What's new list, from the map's card or the settings; null when closed. */
+    /** The What's new list, from the map's card or the You screen; null when closed. */
     val whatsNewOpen: WhatsNewList? = null,
-    /** "My runs", opened from the settings. */
+    /** "My runs", opened from the Run menu. */
     val myRunsOpen: Boolean = false,
-    /** My devices, opened from the settings. */
+    /** My devices, opened from the You screen. */
     val devicesOpen: Boolean = false,
-    /** The section the settings opened at, from the Import screen; null for the top. */
-    val settingsAt: SettingsPlace? = null,
+    /** The import settings, opened at that section from the Run menu or the Import screen; null when closed. */
+    val importSettings: SettingsPlace? = null,
     /** The run detail open (from "My runs"), null when none or its run is gone. */
     val runDetail: RunDetailUi? = null,
     /** The detail of another player's run open (see [RunTarget.Other]), null when none or its run is gone. */
@@ -352,6 +363,9 @@ data class UiState(
     /** The claim log holds a claim of mine (see [everClaimed]). */
     val everClaimed: Boolean = false,
 ) {
+    /** Me, as the standings and badges name me ("You"). */
+    val me: OwnerUi get() = OwnerUi(identity?.playerId.orEmpty(), null, identity?.colorIndex ?: 0, isMe = true)
+
     /** The runs and the land are loaded, so the home camera can decide where to look. */
     val homeReady: Boolean get() = homeLoaded && territory.version > 0
 
@@ -370,12 +384,12 @@ data class UiState(
 
     /**
      * Recording shows the Run screen; else First start until registered; else a pending summary; else "Update
-     * required" while the server no longer serves this app; else "How it works"; else a season's recap; else the open
+     * required" while the server no longer serves this app; else "How it works"; else a season's recap; else the import settings; else the open
      * Import screen; else a run's detail; else "My runs"; else the What's new list (over the map or the
-     * settings); else my devices (over the settings); else the settings; else the open
+     * You screen); else my devices or About (over the You screen); else the You screen; else the open
      * leaderboard; else the Landmarks screen (a proposal of it shown on the map first); else history; else picking a
      * spot for a landmark; else the Map. Each
-     * closes back to the next one open, so Back from "My runs" opened in the settings returns there, and Back from a
+     * closes back to the next one open, so Back from "How it works" opened on the You screen returns there, and Back from a
      * run's detail to "My runs" (or to history, when it was opened from a land story there). A run being recorded
      * comes before the block, and so does its summary: it is saved on the phone and uploads after the update.
      */
@@ -388,13 +402,15 @@ data class UiState(
                 update is Verdict.UpdateRequired -> Screen.UpdateRequired
                 howItWorksOpen -> Screen.HowItWorks
                 recap != null || recapLoading != null -> Screen.Recap
+                importSettings != null -> Screen.ImportSettings
                 importOpen -> Screen.Import
                 runDetail != null -> Screen.RunDetail(runDetail)
                 otherRun != null -> Screen.OtherRunDetail(otherRun)
                 myRunsOpen -> Screen.MyRuns
                 whatsNewOpen != null -> Screen.WhatsNew
-                settingsOpen && devicesOpen -> Screen.Devices
-                settingsOpen -> Screen.Settings
+                youOpen && devicesOpen -> Screen.Devices
+                youOpen && aboutOpen -> Screen.About
+                youOpen -> Screen.You
                 leaderboardOpen -> Screen.Leaderboard
                 landmarksOpen && proposalView != null -> Screen.Proposal
                 landmarksOpen -> Screen.Landmarks

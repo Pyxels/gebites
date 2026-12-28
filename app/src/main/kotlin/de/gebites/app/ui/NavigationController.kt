@@ -22,19 +22,22 @@ sealed interface RunTarget {
     ) : RunTarget
 }
 
-/** A section the settings can open at. */
+/** A section the import settings can open at. */
 enum class SettingsPlace { Garmin, Polar }
 
 /**
- * The screens opened on top of the map: the leaderboard, the settings (opened from it), "My runs" (from the
- * settings), the Landmarks screen and a run's detail ([runDetail], from "My runs", a land story or a tap on land while
+ * The screens opened on top of the map: the leaderboard, the settings (from my badge), the Run menu, "My runs" (from
+ * it), the Landmarks screen and a run's detail ([runDetail], from "My runs", a land story or a tap on land while
  * a detail shows; [alreadyImportedId] when an import of a run imported already opened it). Import, history, the
  * summary, the land story and a proposal shown on the map keep their own state; see [UiState.screen] for which one
  * shows.
  */
 data class NavState(
+    /** What the Run button opens, a sheet over the map: each of its entries closes it. */
+    val runMenu: Boolean = false,
     val leaderboard: Boolean = false,
-    val settings: Boolean = false,
+    /** The You screen, from my badge; Back returns to the map or history. */
+    val you: Boolean = false,
     val myRuns: Boolean = false,
     val runDetail: RunTarget? = null,
     val alreadyImportedId: String? = null,
@@ -48,10 +51,12 @@ data class NavState(
     val whatsNew: WhatsNewList? = null,
     /** The Landmarks screen, from the map's Landmarks button or a proposal's notification; Back returns to the map. */
     val landmarks: Boolean = false,
-    /** My devices, from the settings; Back returns there. */
+    /** My devices, from the You screen; Back returns there. */
     val devices: Boolean = false,
-    /** The section the settings opened at (the Import screen's "Connect Garmin" or "Connect Polar"); null for the top. */
-    val settingsAt: SettingsPlace? = null,
+    /** The version, licences and map data, from the You screen; Back returns there. */
+    val about: Boolean = false,
+    /** The import settings, opened at that section from the Run menu or the Import screen; Back returns there. */
+    val importSettings: SettingsPlace? = null,
     /** The season ("2026-11") whose recap is open over the map or the leaderboard; Back returns there. */
     val recap: String? = null,
     /** The open recap tells its story first: when it opened by itself or from its notification, or was asked to. */
@@ -113,6 +118,16 @@ class NavigationController(
     private val mutableState = MutableStateFlow(NavState())
 
     val state: StateFlow<NavState> = mutableState.asStateFlow()
+
+    /** The Run menu over the map; a land story or a player's card under it closes. */
+    fun openRunMenu() {
+        mutableState.update { it.copy(runMenu = true) }
+        hooks.closeLand()
+    }
+
+    fun closeRunMenu() {
+        mutableState.update { it.copy(runMenu = false) }
+    }
 
     fun openLeaderboard() {
         mutableState.update { it.copy(leaderboard = true, standingsSeason = null) }
@@ -249,25 +264,37 @@ class NavigationController(
         hooks.openImport()
     }
 
-    /** The settings, opened from the leaderboard; Back returns there. */
-    fun openSettings() {
-        mutableState.update { it.copy(settings = true) }
+    /** The You screen, opened from my badge on the map or in history; Back returns there. */
+    fun openYou() {
+        history.stop()
+        mutableState.update { it.copy(you = true) }
+        hooks.closeLand()
     }
 
-    /**
-     * The settings at [place], from the Import screen's "Connect Garmin" or "Connect Polar": Import closes (it would show over the
-     * settings), and so does a What's new list under it; Back from the settings returns to the map.
-     */
-    fun openSettingsAt(place: SettingsPlace) {
-        mutableState.update { it.copy(settings = true, settingsAt = place, whatsNew = null) }
-        hooks.closeImport()
+    fun closeYou() {
+        mutableState.update { it.copy(you = false, devices = false, about = false) }
     }
 
-    fun closeSettings() {
-        mutableState.update { it.copy(settings = false, devices = false, settingsAt = null) }
+    /** The version, licences and map data, from the You screen: Back returns there. */
+    fun openAbout() {
+        mutableState.update { it.copy(about = true) }
     }
 
-    /** My devices, from the settings: Back returns there. */
+    fun closeAbout() {
+        mutableState.update { it.copy(about = false) }
+    }
+
+    /** Garmin or Polar ([place]) in the import settings, over the map (the Run menu) or the Import screen. */
+    fun openImportSettings(place: SettingsPlace) {
+        mutableState.update { it.copy(importSettings = place) }
+        hooks.closeLand()
+    }
+
+    fun closeImportSettings() {
+        mutableState.update { it.copy(importSettings = null) }
+    }
+
+    /** My devices, from the You screen: Back returns there. */
     fun openDevices() {
         mutableState.update { it.copy(devices = true) }
     }
@@ -433,7 +460,9 @@ class NavigationController(
             Screen.Import -> hooks.closeImport()
             is Screen.RunDetail, is Screen.OtherRunDetail -> closeRunDetail()
             Screen.MyRuns -> closeMyRuns()
-            Screen.Settings -> closeSettings()
+            Screen.You -> closeYou()
+            Screen.About -> closeAbout()
+            Screen.ImportSettings -> closeImportSettings()
             Screen.Devices -> closeDevices()
             Screen.HowItWorks -> closeHowItWorks()
             Screen.WhatsNew -> closeWhatsNew()

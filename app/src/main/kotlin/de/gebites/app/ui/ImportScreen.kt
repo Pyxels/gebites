@@ -132,59 +132,6 @@ fun ImportScreen(
     }
 }
 
-/** A back button and a title, as at the top of the opaque screens; [action] (a [HeaderButton]) sits at the end. */
-@Composable
-fun ScreenHeader(
-    title: String,
-    onBack: () -> Unit,
-    modifier: Modifier = Modifier,
-    action: (@Composable () -> Unit)? = null,
-) {
-    val colors = LocalGebitesColors.current
-    Row(
-        modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        HeaderButton(R.drawable.ic_back, stringResource(R.string.back), onBack)
-        Text(
-            title,
-            Modifier.weight(1f),
-            style = MaterialTheme.typography.headlineMedium,
-            color = colors.ink,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-        action?.invoke()
-    }
-}
-
-/** A round white 44 dp button with an icon, as in the header of the opaque screens. */
-@Composable
-fun HeaderButton(
-    @DrawableRes icon: Int,
-    description: String,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val colors = LocalGebitesColors.current
-    Box(
-        modifier
-            .size(44.dp)
-            .boardCard(colors, CircleShape)
-            .clip(CircleShape)
-            .clickable(role = Role.Button, onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(
-            painterResource(icon),
-            contentDescription = description,
-            modifier = Modifier.size(22.dp),
-            tint = colors.ink,
-        )
-    }
-}
-
 /** How runs get in by themselves: a row that opens where a watch is connected ([label], "Connect Garmin"). */
 @Composable
 private fun ConnectCard(

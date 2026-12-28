@@ -50,6 +50,7 @@ class BoardStyleTest {
                 "stamp",
                 "fade",
                 "aged",
+                "due",
                 "playback",
                 "territory",
                 "badges",
@@ -64,7 +65,7 @@ class BoardStyleTest {
             listOf(
                 "territory-fill",
                 "territory-stripes",
-                "territory-aging",
+                "territory-line",
                 "badges",
                 "landmarks",
                 "runs-line",
@@ -84,12 +85,10 @@ class BoardStyleTest {
                 "stamp-line",
                 "fade-fill",
                 "fade-stripes",
-                "fade-aging",
                 "fade-cover",
                 "fade-badges",
                 "aged-fill",
                 "aged-stripes",
-                "aged-aging",
                 "aged-cover",
                 "playback-start",
                 "playback-dot-ring",
@@ -104,15 +103,15 @@ class BoardStyleTest {
     @Test
     fun motionDrawsOverTheLandItChanges() {
         val ids = layers.map { it.str("id") }
-        val fade = listOf("fade-fill", "fade-stripes", "fade-aging", "fade-cover", "fade-badges")
+        val fade = listOf("fade-fill", "fade-stripes", "fade-cover", "fade-badges")
         // The old look over the land as it is now, under the stamps
         assertEquals(fade, ids.filter { it.startsWith("fade-") })
         assertEquals(ids.indexOf("aged-cover") + 1, ids.indexOf("fade-fill"))
         // Aged land's old look under the land's borders, the cover of its new border over them
-        val aged = listOf("aged-fill", "aged-stripes", "aged-aging", "aged-cover")
+        val aged = listOf("aged-fill", "aged-stripes", "aged-cover")
         assertEquals(aged, ids.filter { it.startsWith("aged-") })
-        assertEquals(ids.indexOf("territory-aging") + 1, ids.indexOf("aged-fill"))
-        assertEquals(ids.indexOf("aged-aging") + 1, ids.indexOf("territory-line"))
+        assertEquals(ids.indexOf("territory-stripes") + 1, ids.indexOf("aged-fill"))
+        assertEquals(ids.indexOf("aged-stripes") + 1, ids.indexOf("territory-line"))
         assertEquals(ids.indexOf("territory-edge") + 1, ids.indexOf("aged-cover"))
         assertEquals(ids.indexOf("fade-badges") + 1, ids.indexOf("stamp-fill"))
         // The playback's dot over every track
@@ -121,6 +120,15 @@ class BoardStyleTest {
         val tracks = ids.filter { it.startsWith("track-") || it.startsWith("player-track-") || "close-line" in it }
         assertTrue(tracks.isNotEmpty())
         assertTrue(tracks.all { ids.indexOf(it) < ids.indexOf("playback-start") })
+    }
+
+    @Test
+    fun theEdgeOfLandAboutToAgeIsOverTheLandAndUnderTracksAndNames() {
+        val ids = layers.map { it.str("id") }
+        assertEquals(ids.indexOf("due-casing") + 1, ids.indexOf("due-line"))
+        assertTrue(ids.indexOf("due-casing") > ids.indexOf("territory-edge"))
+        assertTrue(ids.indexOf("due-line") < ids.indexOf("player-track-casing"))
+        assertTrue(ids.indexOf("due-line") < ids.indexOf("badges"))
     }
 
     @Test
@@ -217,6 +225,7 @@ class BoardStyleTest {
                 "to-string",
                 "to-number",
                 "to-boolean",
+                "*",
                 "concat",
                 "geometry-type",
             )

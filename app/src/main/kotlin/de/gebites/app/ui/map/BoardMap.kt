@@ -7,7 +7,6 @@ import android.graphics.PointF
 import android.graphics.RectF
 import android.location.LocationManager
 import android.os.SystemClock
-import android.view.Gravity
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.WindowInsets
@@ -112,6 +111,9 @@ private val FIT_MIN_ROOM = 64.dp
 /** The territory's fill opacity, and what it is dimmed to around a run's detail. */
 private const val LAND_OPACITY = 0.88f
 private const val LAND_DIMMED_OPACITY = 0.30f
+
+/** The glow around land in its owner's colour, as in the board style. */
+private const val GLOW_OPACITY = 0.2f
 private const val BADGE_DIMMED_OPACITY = 0.45f
 
 /** The claim reached in history shows outlined for its hold, then fades out over this. */
@@ -258,8 +260,6 @@ fun BoardMap(
     onCentre: (lon: Double, lat: Double, settled: Boolean) -> Unit = { _, _, _ -> },
     onReachTarget: (key: Long) -> Unit = {},
     onHomeIdle: (lon: Double, lat: Double) -> Unit = { _, _ -> },
-    /** The room a card takes at the bottom of the screen (from its top down), null without one: the (i) goes above. */
-    cardSpace: Dp? = null,
     /** The newest claim the map showed (Look > Motion); null: none yet. */
     stampSeen: Long? = null,
     /** The map showed the claims up to a seq: stamped in, or out of view. */
@@ -301,8 +301,8 @@ fun BoardMap(
                         isTiltGesturesEnabled = false
                         isCompassEnabled = false
                         isLogoEnabled = false
-                        isAttributionEnabled = true
-                        attributionGravity = Gravity.BOTTOM or Gravity.START
+                        // The app shows its own (see MapAttribution)
+                        isAttributionEnabled = false
                     }
                     m.setMaxZoomPreference(MAX_ZOOM)
                     m.addOnCameraMoveStartedListener { reason ->
@@ -373,15 +373,7 @@ fun BoardMap(
         }
     }
 
-    // Edge to edge: keep the attribution above the navigation bar, in the 26 dp gutter under the bottom bar and the
-    // map's cards (its 21 dp icon 4 dp up), or above a card ([cardSpace]) with a narrower gutter, never on a card
     val navigationBottom = WindowInsets.navigationBars.getBottom(density)
-    val cardBottom = cardSpace?.let { with(density) { it.roundToPx() } }
-    LaunchedEffect(map, navigationBottom, cardBottom) {
-        val side = with(density) { 8.dp.roundToPx() }
-        val bottom = with(density) { (if (cardBottom == null) 4.dp else 8.dp).roundToPx() }
-        map?.uiSettings?.setAttributionMargins(side, 0, 0, maxOf(navigationBottom, cardBottom ?: 0) + bottom)
-    }
 
     LaunchedEffect(style, state.track, state.trackSegmentStarts, state.recording) {
         val s = style ?: return@LaunchedEffect
@@ -521,17 +513,11 @@ fun BoardMap(
     // A run's detail: the other land steps back; a player view: all but the player's land
     val dimmed = state.mode == MapMode.Detail
     val highlight = state.highlightKeys.takeIf { state.mode == MapMode.Home && !state.historic }
-    // The style's lighter fill of aged land, by step; dimmed land is not lightened on top
-    val agingOpacity = remember(style) { style?.getLayerAs<FillLayer>("territory-aging")?.fillOpacity?.expression }
     LaunchedEffect(style, dimmed, highlight) {
         val s = style ?: return@LaunchedEffect
         val land = opacityOf(dimmed, highlight, LAND_OPACITY, LAND_DIMMED_OPACITY)
         for (id in listOf("territory-fill", "territory-stripes")) {
             s.getLayerAs<FillLayer>(id)?.setProperties(PropertyFactory.fillOpacity(land))
-        }
-        agingOpacity?.let { aging ->
-            val lit = Expression.product(aging, opacityOf(dimmed, highlight, 1f, 0f))
-            s.getLayerAs<FillLayer>("territory-aging")?.setProperties(PropertyFactory.fillOpacity(lit))
         }
         for (id in listOf("badges", "landmarks")) {
             s
@@ -543,6 +529,8 @@ fun BoardMap(
             .getLayerAs<LineLayer>(
                 "territory-edge",
             )?.setProperties(PropertyFactory.lineOpacity(opacityOf(dimmed, highlight, 1f, LAND_DIMMED_OPACITY)))
+        val glow = opacityOf(dimmed, highlight, GLOW_OPACITY, GLOW_OPACITY * LAND_DIMMED_OPACITY)
+        s.getLayerAs<LineLayer>("territory-line")?.setProperties(PropertyFactory.lineOpacity(glow))
     }
     // Badge and stripe images first (named by look, so only new looks are drawn; land without its image is
     // invisible), then the land and the badges, once motion drew the look the map showed before over it ([MotionGate]).
@@ -556,11 +544,14 @@ fun BoardMap(
         for (group in territory.owners) {
             val badge = badgeImage(group)
             wanted += badge
-            if (images.add(badge)) s.addImage(badge, BadgeIcons.render(context, group))
+            if (images.add(badge)) s.addImage(badge, LandNames.render(context, group))
             if (!group.isSolo) {
-                val stripes = stripeImage(group)
-                wanted += stripes
-                if (images.add(stripes)) s.addImage(stripes, StripePatterns.render(context, group))
+                // Every aging step: motion also draws the look the land had before
+                for (percent in AGING_PERCENTS) {
+                    val stripes = stripeImage(group, percent)
+                    wanted += stripes
+                    if (images.add(stripes)) s.addImage(stripes, StripePatterns.render(context, group, percent))
+                }
             }
         }
         motionGate.await(territory.version)

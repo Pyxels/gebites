@@ -1,5 +1,23 @@
 [
   {
+    "id": 10,
+    "version": "0.18.0",
+    "date": "2026-12-28",
+    "on": ["web"],
+    "icon": "photo",
+    "title": "A new, calmer look",
+    "text": "More map, fewer boxes: your score on top, everything else in one row below. Your badge opens your settings."
+  },
+  {
+    "id": 9,
+    "version": "0.18.0",
+    "date": "2026-12-28",
+    "on": ["web"],
+    "icon": "clock",
+    "title": "See which land is about to age",
+    "text": "Its edge turns dashed amber three days before. Tap the line under your score to see it all, or let it age."
+  },
+  {
     "id": 8,
     "version": "0.18.0",
     "date": "2026-12-28",
@@ -13,7 +31,7 @@
     "id": 7,
     "version": "0.18.0",
     "date": "2026-12-27",
-    "on": ["app"],
+    "on": ["app", "web"],
     "icon": "history",
     "title": "What changed since your last visit",
     "text": "Back after a while? A card on the map tells your new rank, the land you lost and what others claimed."

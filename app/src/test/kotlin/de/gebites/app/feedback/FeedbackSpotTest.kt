@@ -11,7 +11,28 @@ import kotlin.test.assertNull
 
 class FeedbackSpotTest {
     @Test
-    fun everyScreenHasASpot() {
+    fun screensWithAHeaderHoldTheButtonThere() {
+        val headered =
+            listOf(
+                Screen.Map,
+                Screen.History,
+                Screen.Recap,
+                Screen.Leaderboard,
+                Screen.Landmarks,
+                Screen.Import,
+                Screen.MyRuns,
+                Screen.You,
+                Screen.About,
+                Screen.ImportSettings,
+                Screen.Devices,
+                Screen.HowItWorks,
+                Screen.WhatsNew,
+            )
+        for (screen in headered) assertNull(feedbackSpot(screen), "$screen")
+    }
+
+    @Test
+    fun itFloatsOverTheOthers() {
         val summary =
             Screen.Summary(
                 RunSummary(
@@ -24,39 +45,9 @@ class FeedbackSpotTest {
                     status = SummaryStatus.Pending,
                 ),
             )
-        val screens =
-            listOf(
-                Screen.Map,
-                Screen.Run,
-                Screen.FirstStart,
-                Screen.Leaderboard,
-                Screen.Recap,
-                Screen.History,
-                Screen.Import,
-                Screen.MyRuns,
-                Screen.Settings,
-                Screen.Devices,
-                Screen.HowItWorks,
-                Screen.WhatsNew,
-                Screen.UpdateRequired,
-                summary,
-                Screen.RunDetail(emptyRunDetail()),
-            )
-        val spots = screens.associateWith(::feedbackSpot)
-        assertEquals(screens.size, spots.size)
-        // The Map and history hold it in their row of pills, so notices flow below it
-        assertNull(feedbackSpot(Screen.Map))
-        assertNull(feedbackSpot(Screen.History))
-        // As does a recap in its story's header and beside its result, clear of its Play button
-        assertNull(feedbackSpot(Screen.Recap))
         assertEquals(FeedbackCorner.BottomStart, feedbackSpot(Screen.Run)?.corner)
-        assertEquals(FeedbackCorner.TopEnd, feedbackSpot(summary)?.corner)
-        assertEquals(FeedbackCorner.TopEnd, feedbackSpot(Screen.Leaderboard)?.corner)
-        assertEquals(FeedbackCorner.TopEnd, feedbackSpot(Screen.Settings)?.corner)
-        assertEquals(feedbackSpot(Screen.Settings), feedbackSpot(Screen.HowItWorks))
-        assertEquals(feedbackSpot(Screen.Settings), feedbackSpot(Screen.Devices))
-        assertEquals(FeedbackCorner.TopEnd, feedbackSpot(Screen.UpdateRequired)?.corner)
-        // Level with the detail's Back button, as over My runs
-        assertEquals(feedbackSpot(Screen.MyRuns), feedbackSpot(Screen.RunDetail(emptyRunDetail())))
+        for (screen in listOf(summary, Screen.RunDetail(emptyRunDetail()), Screen.UpdateRequired, Screen.FirstStart)) {
+            assertEquals(FeedbackCorner.TopEnd, feedbackSpot(screen)?.corner)
+        }
     }
 }

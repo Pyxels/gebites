@@ -34,16 +34,23 @@ class RunActions(
 /** Opening and closing the screens over the map, and Back (see [NavigationController.back]). */
 class NavActions(
     val onBack: (screen: Screen, landStory: Boolean) -> Unit,
+    /** The Run button: the Run menu. */
+    val onOpenRunMenu: () -> Unit,
+    val onCloseRunMenu: () -> Unit,
     val onOpenLeaderboard: () -> Unit,
     /** The leaderboard at a past season (the "provisional" pill). */
     val onOpenSeason: (String) -> Unit,
     /** Recap on a final month of the leaderboard: its recap over it. */
     val onOpenRecap: (String) -> Unit,
     val onCloseLeaderboard: () -> Unit,
-    val onOpenSettings: () -> Unit,
-    /** "Connect Garmin" or "Connect Polar" on the Import screen: the settings there. */
-    val onOpenSettingsAt: (SettingsPlace) -> Unit,
-    val onCloseSettings: () -> Unit,
+    /** My badge: the You screen. */
+    val onOpenYou: () -> Unit,
+    val onCloseYou: () -> Unit,
+    val onOpenAbout: () -> Unit,
+    val onCloseAbout: () -> Unit,
+    /** Garmin or Polar in the Run menu or on the Import screen: their settings. */
+    val onOpenImportSettings: (SettingsPlace) -> Unit,
+    val onCloseImportSettings: () -> Unit,
     val onOpenMyRuns: () -> Unit,
     val onCloseMyRuns: () -> Unit,
     /** A run of "My runs": its own detail, or for a run only on the server the one of a land story's run. */
@@ -234,6 +241,7 @@ class AppActions(
     val onAllowBackground: () -> Unit,
     val onBatterySettings: () -> Unit,
     val onBackgroundHelp: () -> Unit,
+    val onNotificationSettings: () -> Unit,
     /** The map showed the claims up to a seq (Look > Motion). */
     val onStampMark: (Long) -> Unit = {},
     /** The map showed the aging steps of its land as of a time (Look > Motion). */
@@ -291,6 +299,8 @@ class SystemActions(
     val onAllowBackground: () -> Unit,
     val onBatterySettings: () -> Unit,
     val onBackgroundHelp: () -> Unit,
+    /** Android's page for this app's notifications. */
+    val onNotificationSettings: () -> Unit,
     val onOpenUrl: (String) -> Unit,
     /** Following turned on: Android's notification question when they are not allowed. */
     val onAskNotifications: () -> Unit,
@@ -329,19 +339,29 @@ fun rootActions(
         nav =
             NavActions(
                 onBack = nav::back,
+                onOpenRunMenu = {
+                    nav.openRunMenu()
+                    vm.refreshServerRuns()
+                    vm.garmin.refresh()
+                },
+                onCloseRunMenu = nav::closeRunMenu,
                 onOpenLeaderboard = nav::openLeaderboard,
                 onOpenSeason = nav::openStandings,
                 onOpenRecap = { nav.openRecap(it) },
                 onCloseLeaderboard = nav::closeLeaderboard,
-                onOpenSettings = {
-                    nav.openSettings()
+                onOpenYou = {
+                    nav.openYou()
+                    // The row says how many there are
+                    vm.devices.open()
+                },
+                onCloseYou = nav::closeYou,
+                onOpenAbout = nav::openAbout,
+                onCloseAbout = nav::closeAbout,
+                onOpenImportSettings = {
+                    nav.openImportSettings(it)
                     vm.garmin.refresh()
                 },
-                onOpenSettingsAt = {
-                    nav.openSettingsAt(it)
-                    vm.garmin.refresh()
-                },
-                onCloseSettings = nav::closeSettings,
+                onCloseImportSettings = nav::closeImportSettings,
                 onOpenMyRuns = {
                     nav.openMyRuns()
                     vm.refreshServerRuns()
@@ -431,6 +451,7 @@ fun rootActions(
                 onAllowBackground = system.onAllowBackground,
                 onBatterySettings = system.onBatterySettings,
                 onBackgroundHelp = system.onBackgroundHelp,
+                onNotificationSettings = system.onNotificationSettings,
                 onStampMark = vm::stampsShown,
                 onAgingMark = vm::agingShown,
             ),

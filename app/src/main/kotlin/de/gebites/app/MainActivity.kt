@@ -82,6 +82,9 @@ class MainActivity : ComponentActivity() {
     /** Whether Android needs asking for notifications, as of the last resume or answer (see [NotificationAsk]). */
     private var notificationsNeeded by mutableStateOf(false)
 
+    /** Android shows our notifications, as of the last resume; null before. */
+    private var notificationsOn by mutableStateOf<Boolean?>(null)
+
     /**
      * Asked once, at the first Run ([MainViewModel.runAsk]) or the first land of mine; no notification is ever owed (the
      * notifiers check the permission before posting). Asked before a run, either answer goes on to the location
@@ -154,6 +157,7 @@ class MainActivity : ComponentActivity() {
                 val myRuns by vm.runs.myRuns.collectAsStateWithLifecycle()
                 val landmarks by vm.landmarks.ui.collectAsStateWithLifecycle()
                 val devices by vm.devices.ui.collectAsStateWithLifecycle()
+                val lastSyncMs by vm.lastSyncMs.collectAsStateWithLifecycle()
                 val feedbackUi by feedback.ui.collectAsStateWithLifecycle()
                 val feedbackOn by feedback.on.collectAsStateWithLifecycle()
                 val feedbackWaiting by feedback.waiting.collectAsStateWithLifecycle()
@@ -177,6 +181,8 @@ class MainActivity : ComponentActivity() {
                         landmarks = landmarks,
                         devices = devices,
                         background = backgroundStatus,
+                        notificationsOn = notificationsOn,
+                        lastSyncMs = lastSyncMs,
                         actions = actions,
                         feedback =
                             RootFeedback(
@@ -361,6 +367,7 @@ class MainActivity : ComponentActivity() {
             onAllowBackground = ::askForUnrestrictedBattery,
             onBatterySettings = ::openBatterySettings,
             onBackgroundHelp = ::openBackgroundHelp,
+            onNotificationSettings = ::openNotificationSettings,
             onOpenUrl = { open(Intent(Intent.ACTION_VIEW, it.toUri())) },
             onAskNotifications = ::askNotifications,
         )
@@ -499,6 +506,7 @@ class MainActivity : ComponentActivity() {
         vm.onResume()
         // Allowed or taken away in the system settings meanwhile
         notificationsNeeded = graph.notificationAsk.needed()
+        notificationsOn = graph.notifier.allowed()
         // Back from the settings the notice and the settings screen link to: show what changed
         val status = graph.backgroundCheck.status()
         backgroundStatus = status
@@ -623,6 +631,12 @@ class MainActivity : ComponentActivity() {
         } catch (_: ActivityNotFoundException) {
             openAppSettings()
         }
+    }
+
+    /** Android's page for this app's notifications: allowed or not, and each kind on its own. */
+    private fun openNotificationSettings() {
+        val page = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
+        if (!launchSafely { startActivity(page) }) openAppSettings()
     }
 
     private fun openBackgroundHelp() {

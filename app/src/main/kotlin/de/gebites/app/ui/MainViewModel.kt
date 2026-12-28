@@ -599,11 +599,13 @@ class MainViewModel(
                 territory = screens.land.territory,
                 landmarks = screens.land.landmarks,
                 mapRuns = screens.land.runs,
+                runMenuOpen = screens.nav.runMenu,
                 leaderboardOpen = screens.nav.leaderboard,
                 landmarksOpen = screens.nav.landmarks,
-                settingsOpen = screens.nav.settings,
+                youOpen = screens.nav.you,
+                aboutOpen = screens.nav.about,
                 devicesOpen = screens.nav.devices,
-                settingsAt = screens.nav.settingsAt,
+                importSettings = screens.nav.importSettings,
                 howItWorksOpen = screens.nav.howItWorks,
                 howItWorksAt = screens.nav.howItWorksAt,
                 whatsNewOpen = screens.nav.whatsNew,
@@ -655,9 +657,13 @@ class MainViewModel(
             UiState(recorder.state.value, runStore.runs.value, identity = identity.value),
         )
 
-    /** A screen with Polar on it shows: the settings or Import. */
+    /** Something with Polar on it shows: the import settings, Import or the Run menu. */
     val polarShown: Flow<Boolean> =
-        ui.map { it.screen == Screen.Settings || it.screen == Screen.Import }.distinctUntilChanged()
+        ui
+            .map {
+                it.screen == Screen.ImportSettings || it.screen == Screen.Import ||
+                    (it.screen == Screen.Map && it.runMenuOpen)
+            }.distinctUntilChanged()
 
     /** The same for Garmin on the server, only while it holds my key. */
     val garminServerShown: Flow<Boolean> =
@@ -753,6 +759,9 @@ class MainViewModel(
     fun requestSync() {
         sync.requestSync(full = true)
     }
+
+    /** When a sync last went through since the app started. */
+    val lastSyncMs: StateFlow<Long?> get() = sync.lastOkMs
 
     /** "My runs" opened: a sync, which lists my runs on the server again (those this phone does not have show too). */
     fun refreshServerRuns() = sync.refreshServerRuns()

@@ -13,10 +13,12 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.dropShadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.shadow.Shadow
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -25,36 +27,43 @@ import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import de.gebites.app.R
 import de.gebites.core.PlayerColor
 import de.gebites.core.PlayerPalette
 
-/** The "Board" look: pale ground, white cards, primary blue, and the player colours from core. */
+/** The look (concept, Look): pale ground, white cards, primary blue, and the player colours from core. */
 @Immutable
 data class GebitesColors(
-    val ground: Color = Color(0xFFEEF3F8),
+    /** The map's ground, pale screens and the blocks on white ones. */
+    val ground: Color = Color(0xFFF3F6FA),
     val ink: Color = Color(0xFF1B2440),
     val inkSecondary: Color = Color(0xFF55607A),
     val surface: Color = Color(0xFFFFFFFF),
     /** Actions and links only; numbers and headlines are in [ink]. */
     val primary: Color = Color(0xFF1E40AF),
+    /** Behind [primary] on second actions: a tinted button. */
+    val primaryTint: Color = Color(0xFFDFE8FD),
     /** Destructive actions (Delete); 6.5:1 on white. */
     val danger: Color = Color(0xFFB91C1C),
     /** Behind [danger] where something failed (the sync chip): 5.4:1. */
     val dangerTint: Color = Color(0xFFFEE2E2),
-    /** Quiet fills and lines: chips, tracks of switches, dividers. */
+    /** Quiet fills and lines: chips, tracks of switches. */
     val line: Color = Color(0xFFD5DCE6),
+    /** Between the rows of a block. */
+    val divider: Color = Color(0xFFE3E9F3),
     /** Bonuses (Look, "Effects"): dark green on [bonusTint], 6.5:1 (7.1:1 on white). */
     val bonus: Color = Color(0xFF166534),
     val bonusTint: Color = Color(0xFFDCFCE7),
     /** Aging (Look, "Effects"): dark amber on [agingTint], 6.2:1 (6.9:1 on white); apart from [danger]'s red. */
     val aging: Color = Color(0xFF854D0E),
     val agingTint: Color = Color(0xFFFEF3C7),
-    val park: Color = Color(0xFFCFEFCB),
-    val water: Color = Color(0xFFBFE2FF),
+    val park: Color = Color(0xFFE0F1DD),
+    val water: Color = Color(0xFFD3E9FB),
     val players: List<PlayerColors> = PlayerPalette.colors.map(::PlayerColors),
 )
 
@@ -133,6 +142,7 @@ val LocalGebitesColors = staticCompositionLocalOf { GebitesColors() }
 
 val Nunito =
     FontFamily(
+        Font(R.font.nunito_light, FontWeight.W300),
         Font(R.font.nunito_semibold, FontWeight.W600),
         Font(R.font.nunito_bold, FontWeight.W700),
         Font(R.font.nunito_extrabold, FontWeight.W800),
@@ -141,8 +151,8 @@ val Nunito =
 
 /**
  * All 15 Material text styles in Nunito, so nothing falls back to Roboto (dialog titles use headlineSmall, small
- * texts bodySmall and labelSmall). Display and headline in Black, titles and labels in ExtraBold, body in SemiBold
- * (the lightest weight bundled).
+ * texts bodySmall and labelSmall). Display and headline in Black, titles and labels in ExtraBold, body in SemiBold;
+ * Light is for the few large titles and numbers only ([lightText]).
  */
 private val typography =
     Typography().run {
@@ -180,6 +190,12 @@ fun boardText(
     weight: FontWeight,
 ): TextStyle =
     TextStyle(fontFamily = Nunito, fontWeight = weight, fontSize = size, fontFeatureSettings = TABULAR_FIGURES)
+
+/**
+ * Large light letters: a screen's title, the month, my score, a run's hectares. [size] at 28 sp or more, thinner
+ * strokes do not read below it.
+ */
+fun lightText(size: TextUnit): TextStyle = boardText(size, FontWeight.W300).copy(letterSpacing = (-0.02).em)
 
 /** Big numbers and the Run button label. */
 val ButtonTextStyle =
@@ -262,13 +278,27 @@ fun Modifier.flatShadow(
         translate(top = offsetY.toPx()) { drawOutline(outline, color) }
     }
 
-private val CardShape = RoundedCornerShape(18.dp)
+/** The soft shadow of what floats on the map or a pale screen, in [color]. */
+fun Modifier.softShadow(
+    shape: Shape,
+    color: Color = Color(0xFF1B2440).copy(alpha = 0.14f),
+    blur: Dp = 34.dp,
+    offsetY: Dp = 10.dp,
+): Modifier = dropShadow(shape, Shadow(radius = blur, color = color, offset = DpOffset(0.dp, offsetY)))
 
-/** A white Board card: rounded, with the flat shadow; it takes the touches on it, so they never reach the map below. */
+/** The glow under a large button in the primary blue. */
+fun Modifier.primaryShadow(
+    colors: GebitesColors,
+    shape: Shape,
+): Modifier = softShadow(shape, colors.primary.copy(alpha = 0.32f), blur = 20.dp, offsetY = 6.dp)
+
+private val CardShape = RoundedCornerShape(28.dp)
+
+/** A white card: rounded, with the soft shadow; it takes the touches on it, so they never reach the map below. */
 fun Modifier.boardCard(
     colors: GebitesColors,
     shape: Shape = CardShape,
-): Modifier = flatShadow(3.dp, colors.ink.copy(alpha = 0.10f), shape).background(colors.surface, shape).blocksMap()
+): Modifier = softShadow(shape).background(colors.surface, shape).blocksMap()
 
 /** Takes the touches on this element (without handling them), so they do not fall through to the map below. */
 fun Modifier.blocksMap(): Modifier = pointerInput(Unit) {}

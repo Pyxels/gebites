@@ -67,15 +67,18 @@ class OwnersTest {
     }
 
     @Test
-    fun groupLabels() {
+    fun landLabels() {
         val m = OwnerUi("m", null, 0, true)
         val t = OwnerUi("t", "bob", 1, false)
         val a = OwnerUi("a", "Ann", 2, false)
         val x = OwnerUi("x", "Cat", 3, false)
-        assertEquals("You+B", groupLabel(listOf(m, t), "You"))
-        assertEquals("A+B", groupLabel(listOf(a, t), "You"))
-        assertEquals("You+A+B", groupLabel(listOf(m, a, t), "You"))
-        assertEquals("You+3", groupLabel(listOf(m, a, t, x), "You"))
+        assertEquals("You + B", landLabel(listOf(m, t), "You"))
+        assertEquals("A + B", landLabel(listOf(a, t), "You"))
+        assertEquals("You + A + B", landLabel(listOf(m, a, t), "You"))
+        assertEquals("You + 3", landLabel(listOf(m, a, t, x), "You"))
+        assertEquals("You", landLabel(listOf(m), "You"))
+        assertEquals("Fourteen chars", landLabel(listOf(OwnerUi("f", "Fourteen chars", 5, false)), "You"))
+        assertEquals("One more than…", landLabel(listOf(OwnerUi("o", "One more than it", 6, false)), "You"))
         assertEquals(listOf("A", "3"), groupSegments(listOf(a, t, x, OwnerUi("y", "Yan", 4, false)), "You"))
     }
 

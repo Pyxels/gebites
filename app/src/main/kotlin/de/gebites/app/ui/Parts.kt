@@ -1,0 +1,352 @@
+package de.gebites.app.ui
+
+import androidx.annotation.DrawableRes
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.TextAutoSize
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import de.gebites.app.R
+import de.gebites.app.ui.theme.LocalGebitesColors
+import de.gebites.app.ui.theme.boardCard
+import de.gebites.app.ui.theme.boardText
+import de.gebites.app.ui.theme.lightText
+import de.gebites.app.ui.theme.primaryShadow
+
+/*
+ * The parts every screen of the new look is made of (concept, Look > Dock): light titles, pale blocks of rows, big and
+ * small buttons, bare and floating icon buttons, bottom sheets.
+ */
+
+/** Disabled things show at this opacity. */
+internal const val DISABLED = 0.45f
+
+/** A screen's title or a month in large light letters, smaller only where the width does not hold it. */
+@Composable
+fun LightTitle(
+    text: String,
+    modifier: Modifier = Modifier,
+    size: TextUnit = 34.sp,
+) {
+    BasicText(
+        text,
+        modifier.semantics { heading() },
+        style = lightText(size).copy(color = LocalGebitesColors.current.ink),
+        maxLines = 1,
+        autoSize = TextAutoSize.StepBased(minFontSize = 18.sp, maxFontSize = size),
+    )
+}
+
+/** The quiet name of the block under it ("This device", "In short"). */
+@Composable
+fun SectionLabel(
+    text: String,
+    modifier: Modifier = Modifier,
+) {
+    Text(
+        text,
+        modifier.padding(start = 4.dp).semantics { heading() },
+        style = boardText(16.sp, FontWeight.W600),
+        color = LocalGebitesColors.current.inkSecondary,
+    )
+}
+
+/** The rows of a [Block]. */
+class BlockScope internal constructor() {
+    internal val items = mutableListOf<@Composable () -> Unit>()
+
+    fun item(content: @Composable () -> Unit) {
+        items += content
+    }
+}
+
+private val BlockShape = RoundedCornerShape(24.dp)
+
+/** A pale rounded block of rows on a white screen or sheet, a thin line between each two; nothing without rows. */
+@Composable
+fun Block(
+    modifier: Modifier = Modifier,
+    build: BlockScope.() -> Unit,
+) {
+    val colors = LocalGebitesColors.current
+    val items = BlockScope().apply(build).items
+    if (items.isEmpty()) return
+    Column(modifier.fillMaxWidth().clip(BlockShape).background(colors.ground, BlockShape)) {
+        items.forEachIndexed { i, item ->
+            if (i > 0) BlockDivider()
+            item()
+        }
+    }
+}
+
+/** The thin line between two rows. */
+@Composable
+fun BlockDivider(modifier: Modifier = Modifier) {
+    Box(modifier.fillMaxWidth().height(1.dp).background(LocalGebitesColors.current.divider))
+}
+
+/**
+ * A row of a [Block], at least 60 dp high: an [icon] in blue, [title] over [text], and what stands at its [end]; with
+ * [chevron] it leads to a screen. Tappable with [onClick].
+ */
+@Composable
+fun BlockRow(
+    title: String,
+    modifier: Modifier = Modifier,
+    @DrawableRes icon: Int? = null,
+    text: String? = null,
+    onClick: (() -> Unit)? = null,
+    onClickLabel: String? = null,
+    enabled: Boolean = true,
+    chevron: Boolean = false,
+    titleColor: Color = LocalGebitesColors.current.ink,
+    end: (@Composable RowScope.() -> Unit)? = null,
+) {
+    val colors = LocalGebitesColors.current
+    Row(
+        modifier
+            .fillMaxWidth()
+            .then(
+                if (onClick != null) {
+                    Modifier.clickable(
+                        enabled = enabled,
+                        onClickLabel = onClickLabel,
+                        role = Role.Button,
+                        onClick = onClick,
+                    )
+                } else {
+                    Modifier
+                },
+            ).alpha(if (enabled) 1f else DISABLED)
+            .heightIn(min = 60.dp)
+            .padding(horizontal = 18.dp, vertical = 9.dp),
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        icon?.let {
+            Icon(painterResource(it), contentDescription = null, Modifier.size(22.dp), tint = colors.primary)
+        }
+        Column(Modifier.weight(1f)) {
+            Text(title, style = boardText(16.sp, FontWeight.W800), color = titleColor)
+            text?.let { Text(it, style = boardText(14.sp, FontWeight.W600), color = colors.inkSecondary) }
+        }
+        end?.invoke(this)
+        if (chevron) {
+            Icon(
+                painterResource(R.drawable.ic_chevron_end),
+                contentDescription = null,
+                Modifier.size(20.dp),
+                tint = colors.primary,
+            )
+        }
+    }
+}
+
+/** How a [BigButton] or [SmallButton] looks: the main action, a second one, or a final one (red on a pale red). */
+enum class ButtonLook { MAIN, TINT, DANGER }
+
+@Composable
+private fun ButtonLook.fill(): Color =
+    LocalGebitesColors.current.let {
+        when (this) {
+            ButtonLook.MAIN -> it.primary
+            ButtonLook.TINT -> it.primaryTint
+            ButtonLook.DANGER -> it.dangerTint
+        }
+    }
+
+@Composable
+private fun ButtonLook.ink(): Color =
+    LocalGebitesColors.current.let {
+        when (this) {
+            ButtonLook.MAIN -> it.surface
+            ButtonLook.TINT -> it.primary
+            ButtonLook.DANGER -> it.danger
+        }
+    }
+
+/**
+ * A screen's or a card's large button, 60 dp high: the main one in blue with its glow, others tinted. It takes the
+ * width given ([modifier]); disabled it fades.
+ */
+@Composable
+fun BigButton(
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    look: ButtonLook = ButtonLook.MAIN,
+    @DrawableRes icon: Int? = null,
+    enabled: Boolean = true,
+) {
+    val colors = LocalGebitesColors.current
+    val ink = look.ink()
+    Row(
+        modifier
+            .alpha(if (enabled) 1f else DISABLED)
+            .then(if (look == ButtonLook.MAIN && enabled) Modifier.primaryShadow(colors, CircleShape) else Modifier)
+            .clip(CircleShape)
+            .background(look.fill(), CircleShape)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .heightIn(min = 60.dp)
+            .padding(horizontal = 18.dp, vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        icon?.let { Icon(painterResource(it), contentDescription = null, Modifier.size(24.dp), tint = ink) }
+        Text(label, style = boardText(18.sp, FontWeight.W800), color = ink, textAlign = TextAlign.Center)
+    }
+}
+
+/** A button in a card or a row, 48 dp high ("Show", "Connect"), tinted unless it is the main one. */
+@Composable
+fun SmallButton(
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    look: ButtonLook = ButtonLook.TINT,
+    enabled: Boolean = true,
+) {
+    Box(
+        modifier
+            .alpha(if (enabled) 1f else DISABLED)
+            .clip(CircleShape)
+            .background(look.fill(), CircleShape)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .heightIn(min = 48.dp)
+            .padding(horizontal = 18.dp, vertical = 8.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(label, style = boardText(16.sp, FontWeight.W800), color = look.ink(), textAlign = TextAlign.Center)
+    }
+}
+
+/** An icon to tap without a shape of its own, 48 dp around it. */
+@Composable
+fun IconTap(
+    @DrawableRes icon: Int,
+    description: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    tint: Color = LocalGebitesColors.current.ink,
+    size: Dp = 22.dp,
+    enabled: Boolean = true,
+) {
+    Box(
+        modifier
+            .size(48.dp)
+            .clip(CircleShape)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .alpha(if (enabled) 1f else DISABLED),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(painterResource(icon), description, Modifier.size(size), tint = tint)
+    }
+}
+
+/** A round white button with the soft shadow, 48 dp, over the map or a pale screen. */
+@Composable
+fun FloatingIconButton(
+    @DrawableRes icon: Int,
+    description: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    tint: Color = LocalGebitesColors.current.ink,
+) {
+    IconTap(
+        icon,
+        description,
+        onClick,
+        modifier.boardCard(LocalGebitesColors.current, CircleShape),
+        tint = tint,
+    )
+}
+
+/** The small round "?" beside a line that opens How it works. */
+@Composable
+fun HelpMark(modifier: Modifier = Modifier) {
+    val colors = LocalGebitesColors.current
+    Box(modifier.size(20.dp).background(colors.divider, CircleShape), contentAlignment = Alignment.Center) {
+        Text("?", style = boardText(13.sp, FontWeight.W800), color = colors.inkSecondary)
+    }
+}
+
+private val SheetShape = RoundedCornerShape(topStart = 30.dp, topEnd = 30.dp)
+
+/** A white bottom sheet over the dimmed map, its [title] beside an X; it scrolls when it is higher than the screen. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun AppSheet(
+    title: String,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val colors = LocalGebitesColors.current
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        modifier = modifier,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        shape = SheetShape,
+        containerColor = colors.surface,
+        contentColor = colors.ink,
+        scrimColor = colors.ink.copy(alpha = 0.35f),
+        dragHandle = null,
+    ) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .navigationBarsPadding()
+                .padding(start = 20.dp, end = 20.dp, top = 10.dp, bottom = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    title,
+                    Modifier.weight(1f).semantics { heading() },
+                    style = boardText(20.sp, FontWeight.W900),
+                    color = colors.ink,
+                )
+                IconTap(R.drawable.ic_close, stringResource(R.string.close), onDismiss)
+            }
+            content()
+        }
+    }
+}

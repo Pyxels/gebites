@@ -170,9 +170,13 @@ fun SeasonRecapScreen(
             }
             Row(Modifier.align(Alignment.TopEnd), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (pages.isNotEmpty()) {
-                    HeaderButton(R.drawable.ic_play, stringResource(R.string.story_play), { actions.onStory(true) })
+                    FloatingIconButton(
+                        R.drawable.ic_play,
+                        stringResource(R.string.story_play),
+                        { actions.onStory(true) },
+                    )
                 }
-                HeaderButton(R.drawable.ic_close, stringResource(R.string.recap_close), actions.onClose)
+                FloatingIconButton(R.drawable.ic_close, stringResource(R.string.recap_close), actions.onClose)
             }
             if (scroll.canScrollForward) {
                 Box(
@@ -233,7 +237,7 @@ fun RecapLoadingScreen(
             )
         }
         Row(Modifier.align(Alignment.TopEnd), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            HeaderButton(R.drawable.ic_close, stringResource(R.string.recap_close), onClose)
+            FloatingIconButton(R.drawable.ic_close, stringResource(R.string.recap_close), onClose)
         }
         if (slow && feedback != null) Box(Modifier.align(Alignment.BottomEnd)) { feedback() }
     }

@@ -2,6 +2,8 @@ package de.gebites.app.ui.map
 
 import de.gebites.app.ui.OwnerGroupUi
 import de.gebites.app.ui.OwnerUi
+import de.gebites.app.ui.argbToHex
+import de.gebites.core.PlayerPalette
 import de.gebites.core.geo.Geo
 import de.gebites.core.geo.GeoCodec
 import de.gebites.core.score.Aging
@@ -66,8 +68,8 @@ class AgingFadeTest {
     }
 
     @Test
-    fun theWhiteOfEachStepAsTheBoardStyleLaysIt() {
-        assertEquals(listOf(0.0, 0.08, 0.16, 0.24, 0.32), listOf(100, 75, 50, 25, 10).map(::agingWhite))
+    fun theWhiteOfEachStep() {
+        assertEquals(listOf(0.0, 0.34, 0.56, 0.73, 0.86), listOf(100, 75, 50, 25, 10).map(::agingWhite))
         assertEquals("#FFFFFF", lighten(0xFF000000, 1.0))
         assertEquals("#808080", lighten(0xFF000000, 0.5))
         assertEquals("#123456", lighten(0xFF123456, 0.0))
@@ -77,15 +79,14 @@ class AgingFadeTest {
     fun theOldLookFadesAllAtOnceAndTheCoverGivesWayFromItsStart() {
         val shapes = listOf(agingShapeOf(aged(), ann), agingShapeOf(aged(75, 50, dx = 0.01), us))
         assertNull(shapes[0].pattern)
-        assertEquals(stripeImage(us), shapes[1].pattern)
-        assertEquals(0.0, shapes[0].white)
-        assertEquals(0.08, shapes[1].white)
+        assertEquals(stripeImage(us, 75), shapes[1].pattern)
+        assertEquals(argbToHex(PlayerPalette[0].pastel), shapes[0].pastel)
+        assertEquals(agedPastel(PlayerPalette[0], 75), shapes[1].pastel)
         val start = assertNotNull(agingFeatures(shapes, 0)).features()!!
         // Both lands and both covers at once
         assertEquals(4, start.size)
         val lands = start.filter { !it.hasProperty("cover") }
         assertEquals(listOf(0.88, 0.88), lands.map { it.getNumberProperty("o").toDouble() })
-        assertTrue(!lands[0].hasProperty("ao") && lands[1].hasProperty("ao"))
         val cover = start.first { it.hasProperty("cover") }.geometry() as LineString
         assertEquals(s, cover.coordinates().first().latitude(), 1e-9)
         // Half way the cover is left only towards its end

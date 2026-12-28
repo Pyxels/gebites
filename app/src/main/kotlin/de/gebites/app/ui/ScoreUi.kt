@@ -70,7 +70,7 @@ fun notScoredIn(
 }
 
 /**
- * The score as of [nowMs]: the [current] season, its [strip] for the map, completed seasons newest first, and the
+ * The score as of [nowMs]: the [current] season, completed seasons newest first, and the
  * current season's [graph] of points and [landGraph] of land (null while there is nothing to draw). [fromClaims]:
  * scored from a claim log that held claims (an empty log's zeros say nothing yet when claims are on their way).
  */
@@ -78,7 +78,6 @@ fun notScoredIn(
 data class ScoreUi(
     val nowMs: Long,
     val current: SeasonUi,
-    val strip: List<StandingUi>,
     val history: List<SeasonUi>,
     val graph: SeasonGraphUi? = null,
     val landGraph: SeasonGraphUi? = null,
@@ -112,19 +111,6 @@ fun standingOf(
     score: ScoreUi,
     playerId: String,
 ): StandingUi? = score.current.rows.firstOrNull { it.owner.id == playerId }
-
-private const val STRIP_SIZE = 3
-
-/** The first three rows; when [meId] is not among them, the third slot is my row with my real rank. */
-fun stripOf(
-    rows: List<StandingUi>,
-    meId: String?,
-): List<StandingUi> {
-    val top = rows.take(STRIP_SIZE)
-    if (top.any { it.owner.id == meId }) return top
-    val mine = rows.firstOrNull { it.owner.id == meId } ?: return top
-    return rows.take(STRIP_SIZE - 1) + mine
-}
 
 /** [row] as shown, its owner resolved by [resolve]. */
 fun standingUi(
@@ -170,7 +156,6 @@ fun buildScoreUi(
     return ScoreUi(
         nowMs = nowMs,
         current = current,
-        strip = stripOf(current.rows, meId),
         history = Scoring.history(timeline, nowMs).map { it.toUi(past = true) },
         graph = seasonGraph(timeline, current.season, nowMs, current.rows.map { it.owner }),
         landGraph = seasonGraph(timeline, current.season, nowMs, current.rows.map { it.owner }, GraphKind.LAND),
