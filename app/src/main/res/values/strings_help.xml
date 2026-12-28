@@ -3,6 +3,7 @@
     <!-- "How it works", the first card on the map and the notification question (first run or first land) -->
     <string name="how_it_works">How it works</string>
     <string name="help_in_short">In short</string>
+    <string name="help_in_detail">In detail</string>
     <string name="help_short_loop">Run a closed loop: the land inside is yours.</string>
     <string name="help_short_points">1 ha scores 1 point per day.</string>
     <string name="help_short_take">A loop around land takes it.</string>
@@ -68,5 +69,5 @@
     <string name="help_close_text">Watch started late and the run ended away from its start? Close the loop on its summary or in My runs: it counts as if you ran straight back, claimed as of now. Works for 7 days like deleting, and everyone sees it. Only for runs that really came back.</string>
 
     <string name="help_import_title">Importing runs</string>
-    <string name="help_import_text">Import on the map takes a GPX file, or a run, walk or hike from Health Connect, that ended in the last 7 days. With Garmin or Polar connected in the settings, runs come in by themselves.</string>
+    <string name="help_import_text">Import on the map takes a GPX file, or a run, walk or hike from Health Connect, that ended in the last 7 days. With Garmin or Polar connected in Import settings, runs come in by themselves.</string>
 </resources>

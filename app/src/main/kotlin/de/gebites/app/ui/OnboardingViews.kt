@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -27,24 +26,24 @@ fun WelcomeCard(
         modifier
             .fillMaxWidth()
             .boardCard(colors)
-            .padding(start = 20.dp, end = 12.dp, top = 14.dp),
+            .padding(start = 18.dp, end = 18.dp, top = 16.dp, bottom = 14.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Text(
             stringResource(R.string.welcome_title),
-            Modifier.padding(end = 8.dp),
             style = MaterialTheme.typography.titleMedium,
             color = colors.ink,
         )
         Text(
             stringResource(R.string.welcome_text),
-            Modifier.padding(end = 8.dp),
             style = MaterialTheme.typography.bodyMedium,
             color = colors.inkSecondary,
         )
-        TextButton(onClick = onHowItWorks, Modifier.align(Alignment.End)) {
-            Text(stringResource(R.string.how_it_works), style = MaterialTheme.typography.labelLarge)
-        }
+        SmallButton(
+            stringResource(R.string.how_it_works),
+            onHowItWorks,
+            Modifier.align(Alignment.End).padding(top = 4.dp),
+        )
     }
 }
 

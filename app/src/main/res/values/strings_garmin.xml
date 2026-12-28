@@ -9,7 +9,7 @@
     <string name="garmin_on_server_note">The server imports your Garmin runs. To keep the key on this phone instead, remove it from the server first.</string>
     <string name="garmin_server_key_rejected">Garmin key expired or deleted. Remove it, then add a new one.</string>
     <string name="garmin_not_offered">This server no longer fetches Garmin runs. Remove the key to take it off the server.</string>
-    <string name="garmin_not_offered_import">This server no longer fetches Garmin runs. You can remove the key in the settings.</string>
+    <string name="garmin_not_offered_import">This server no longer fetches Garmin runs. You can remove the key in Import settings.</string>
     <string name="garmin_interval_title">Check Garmin</string>
     <string name="garmin_interval_30">Checks every 30 minutes</string>
     <string name="garmin_interval_60">Checks every hour</string>

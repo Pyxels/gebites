@@ -2,6 +2,7 @@ package de.gebites.app.ui.theme
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -84,8 +85,6 @@ fun GebitesColors.tintOf(effect: Effect): Color =
         Effect.AGING -> agingTint
     }
 
-private val EffectChipShape = RoundedCornerShape(8.dp)
-
 /**
  * A small rounded chip for an effect, "+10 % group" or "−25 % aged": the effect's colour on its tint. Not tappable.
  * Its text wraps rather than being cut, so the word that says what it is always shows.
@@ -100,8 +99,8 @@ fun EffectChip(
     Text(
         text,
         modifier
-            .background(colors.tintOf(effect), EffectChipShape)
-            .padding(horizontal = 8.dp, vertical = 2.dp),
+            .background(colors.tintOf(effect), CircleShape)
+            .padding(horizontal = 9.dp, vertical = 2.dp),
         style = boardText(13.sp, FontWeight.W800),
         color = colors.textOf(effect),
     )
@@ -121,11 +120,11 @@ fun InfoChip(
     Text(
         text,
         modifier
-            .background(colors.ground, EffectChipShape)
+            .background(colors.ground, CircleShape)
             .then(if (spoken != null) Modifier.clearAndSetSemantics { contentDescription = spoken } else Modifier)
-            .padding(horizontal = 8.dp, vertical = 2.dp),
+            .padding(horizontal = 9.dp, vertical = 2.dp),
         style = boardText(13.sp, FontWeight.W800),
-        color = colors.ink,
+        color = colors.inkSecondary,
     )
 }
 
@@ -157,7 +156,13 @@ val Nunito =
 private val typography =
     Typography().run {
         fun TextStyle.board(weight: FontWeight) =
-            copy(fontFamily = Nunito, fontWeight = weight, fontFeatureSettings = TABULAR_FIGURES)
+            copy(
+                fontFamily = Nunito,
+                fontWeight = weight,
+                fontFeatureSettings = TABULAR_FIGURES,
+                // Material spaces the letters of its own font
+                letterSpacing = 0.sp,
+            )
         Typography(
             displayLarge = displayLarge.board(FontWeight.W900),
             displayMedium = displayMedium.board(FontWeight.W900),

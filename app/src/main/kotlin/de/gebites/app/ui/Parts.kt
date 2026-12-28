@@ -74,6 +74,21 @@ fun LightTitle(
     )
 }
 
+/** An [icon] in blue on a pale blue disc, before a rule or something new. */
+@Composable
+fun IconDisc(
+    @DrawableRes icon: Int,
+    modifier: Modifier = Modifier,
+    size: Dp = 44.dp,
+) {
+    val colors = LocalGebitesColors.current
+    Box(modifier.size(size).background(colors.primaryTint, CircleShape), contentAlignment = Alignment.Center) {
+        Icon(painterResource(icon), contentDescription = null, Modifier.size(size * ICON_PART), tint = colors.primary)
+    }
+}
+
+private const val ICON_PART = 0.54f
+
 /** The quiet name of the block under it ("This device", "In short"). */
 @Composable
 fun SectionLabel(
@@ -97,7 +112,8 @@ class BlockScope internal constructor() {
     }
 }
 
-private val BlockShape = RoundedCornerShape(24.dp)
+private val BLOCK_CORNER = 24.dp
+private val BlockShape = RoundedCornerShape(BLOCK_CORNER)
 
 /** A pale rounded block of rows on a white screen or sheet, a thin line between each two; nothing without rows. */
 @Composable
@@ -113,6 +129,26 @@ fun Block(
             if (i > 0) BlockDivider()
             item()
         }
+    }
+}
+
+/**
+ * Row [index] of [count] in a lazy list as part of one [Block]: the pale ground, the block's corners at its first and
+ * last row, and the line over every other.
+ */
+@Composable
+fun BlockPart(
+    index: Int,
+    count: Int,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
+) {
+    val top = if (index == 0) BLOCK_CORNER else 0.dp
+    val bottom = if (index == count - 1) BLOCK_CORNER else 0.dp
+    val shape = RoundedCornerShape(top, top, bottom, bottom)
+    Column(modifier.fillMaxWidth().clip(shape).background(LocalGebitesColors.current.ground, shape)) {
+        if (index > 0) BlockDivider()
+        content()
     }
 }
 

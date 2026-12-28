@@ -7,10 +7,11 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -29,8 +30,6 @@ import de.gebites.app.ui.theme.LocalGebitesColors
 import de.gebites.app.ui.theme.boardCard
 import de.gebites.app.ui.theme.boardText
 
-private val RunCardShape = RoundedCornerShape(20.dp)
-
 /**
  * "My runs": the runs saved on this phone and those of mine only on the server, newest first, each with its status and
  * with whom it is shared. A tap on a run opens its detail ([onOpen]): my run's own, with Delete, or for a run only on
@@ -48,7 +47,6 @@ fun MyRunsScreen(
         LazyColumn(
             Modifier.fillMaxSize(),
             contentPadding = padding,
-            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             if (state.runs.isEmpty()) {
                 item(key = "empty") {
@@ -59,54 +57,40 @@ fun MyRunsScreen(
                     )
                 }
             }
-            items(state.runs, key = { it.runId }) { run ->
-                RunCard(run, onOpen = { onOpen(run.target) })
+            itemsIndexed(state.runs, key = { _, run -> run.runId }) { i, run ->
+                BlockPart(i, state.runs.size) { RunRow(run, onOpen = { onOpen(run.target) }) }
             }
         }
     }
 }
 
 @Composable
-private fun RunCard(
+private fun RunRow(
     run: MyRunUi,
     onOpen: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalGebitesColors.current
     val source = sourceLabel(run.source)
-    val distanceM = run.distanceM
-    val claimM2 = run.claimM2
+    val claimM2 = run.claimM2?.takeIf { it > 0 }
     val details =
         when {
-            distanceM == null && (claimM2 == null || claimM2 <= 0) -> {
-                stringResource(R.string.run_details_server_no_loop, source)
-            }
-
-            distanceM == null -> {
-                stringResource(R.string.run_details_server, formatHa(claimM2 ?: 0.0), source)
-            }
-
-            claimM2 != null -> {
-                stringResource(R.string.run_details_land, formatKm(distanceM), formatHa(claimM2), source)
-            }
-
-            else -> {
-                stringResource(R.string.run_details, formatKm(distanceM), source)
-            }
+            run.distanceM != null -> stringResource(R.string.run_details, formatKm(run.distanceM), source)
+            claimM2 == null -> stringResource(R.string.run_details_server_no_loop, source)
+            else -> source
         }
     Row(
         modifier
             .fillMaxWidth()
-            .boardCard(colors, RunCardShape)
-            .clip(RunCardShape)
             .clickable(role = Role.Button, onClickLabel = stringResource(R.string.run_open), onClick = onOpen)
-            .padding(start = 16.dp, top = 12.dp, bottom = 12.dp, end = 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+            .heightIn(min = 60.dp)
+            .padding(horizontal = 18.dp, vertical = 9.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(formatRunTime(run.startedAtMs), style = boardText(16.sp, FontWeight.W800), color = colors.ink)
-            Text(details, style = boardText(12.sp, FontWeight.W700), color = colors.inkSecondary)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(formatRunTime(run.startedAtMs), style = boardText(17.sp, FontWeight.W800), color = colors.ink)
+            Text(details, style = MaterialTheme.typography.bodyMedium, color = colors.inkSecondary)
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -121,12 +105,12 @@ private fun RunCard(
         }
         if (run.deleting) {
             CircularProgressIndicator(
-                Modifier
-                    .padding(12.dp)
-                    .size(22.dp),
+                Modifier.size(22.dp),
                 color = colors.ink,
                 strokeWidth = 3.dp,
             )
+        } else if (claimM2 != null) {
+            HaText(claimM2)
         }
     }
 }

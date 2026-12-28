@@ -68,12 +68,11 @@ import de.gebites.app.ui.theme.Effect
 import de.gebites.app.ui.theme.EffectChip
 import de.gebites.app.ui.theme.LocalGebitesColors
 import de.gebites.app.ui.theme.PlayerColors
-import de.gebites.app.ui.theme.boardCard
 import de.gebites.app.ui.theme.boardText
 import de.gebites.core.PlayerPalette
 import de.gebites.core.story.AwardKind
 
-private val HelpCardShape = RoundedCornerShape(20.dp)
+private val SectionsShape = RoundedCornerShape(24.dp)
 private val SampleShape = RoundedCornerShape(14.dp)
 
 /** A section of "How it works" that another screen can open directly, folded open and scrolled to. */
@@ -103,47 +102,59 @@ fun HowItWorksScreen(
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
                 .padding(padding),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             InShort()
-            HelpSection(R.string.help_loops_title, HelpTopic.LOOPS, unfolded, open, toggle) {
-                HelpText(R.string.help_loops_text)
-                HelpText(R.string.help_take_text)
-            }
-            HelpSection(R.string.help_points_title, HelpTopic.POINTS, unfolded, open, toggle) {
-                HelpText(R.string.help_points_text)
-                AgingSteps()
-                HelpText(R.string.help_aging_text)
-                GroupBonus()
-                HelpText(R.string.help_steal_text)
-                HelpText(R.string.help_seasons_text)
-            }
-            HelpSection(R.string.help_awards_title, HelpTopic.AWARDS, unfolded, open, toggle) {
-                HelpText(R.string.help_awards_text)
-                Awards()
-                HelpText(R.string.help_awards_rules)
-            }
-            HelpSection(R.string.help_together_title, HelpTopic.TOGETHER, unfolded, open, toggle) {
-                HelpText(R.string.help_together_text)
-                HelpText(R.string.help_dispute_text)
-            }
-            HelpSection(R.string.help_map_title, HelpTopic.MAP, unfolded, open, toggle) {
-                Legend(myColorIndex)
-            }
-            HelpSection(R.string.help_history_title, HelpTopic.HISTORY, unfolded, open, toggle) {
-                HelpText(R.string.help_history_text)
-            }
-            HelpSection(R.string.help_landmarks_title, HelpTopic.LANDMARKS, unfolded, open, toggle) {
-                HelpText(R.string.help_landmarks_text)
-            }
-            HelpSection(R.string.help_delete_title, HelpTopic.DELETE, unfolded, open, toggle) {
-                HelpText(R.string.help_delete_text)
-            }
-            HelpSection(R.string.help_close_title, HelpTopic.CLOSE, unfolded, open, toggle) {
-                HelpText(R.string.help_close_text)
-            }
-            HelpSection(R.string.help_import_title, HelpTopic.IMPORT, unfolded, open, toggle) {
-                HelpText(R.string.help_import_text)
+            SectionLabel(stringResource(R.string.help_in_detail), Modifier.padding(top = 12.dp))
+            Column(Modifier.clip(SectionsShape).background(LocalGebitesColors.current.ground, SectionsShape)) {
+                HelpSection(R.string.help_loops_title, HelpTopic.LOOPS, unfolded, open, toggle) {
+                    HelpText(R.string.help_loops_text)
+                    HelpText(R.string.help_take_text)
+                }
+                BlockDivider()
+                HelpSection(R.string.help_points_title, HelpTopic.POINTS, unfolded, open, toggle) {
+                    HelpText(R.string.help_points_text)
+                    AgingSteps()
+                    HelpText(R.string.help_aging_text)
+                    GroupBonus()
+                    HelpText(R.string.help_steal_text)
+                    HelpText(R.string.help_seasons_text)
+                }
+                BlockDivider()
+                HelpSection(R.string.help_awards_title, HelpTopic.AWARDS, unfolded, open, toggle) {
+                    HelpText(R.string.help_awards_text)
+                    Awards()
+                    HelpText(R.string.help_awards_rules)
+                }
+                BlockDivider()
+                HelpSection(R.string.help_together_title, HelpTopic.TOGETHER, unfolded, open, toggle) {
+                    HelpText(R.string.help_together_text)
+                    HelpText(R.string.help_dispute_text)
+                }
+                BlockDivider()
+                HelpSection(R.string.help_map_title, HelpTopic.MAP, unfolded, open, toggle) {
+                    Legend(myColorIndex)
+                }
+                BlockDivider()
+                HelpSection(R.string.help_history_title, HelpTopic.HISTORY, unfolded, open, toggle) {
+                    HelpText(R.string.help_history_text)
+                }
+                BlockDivider()
+                HelpSection(R.string.help_landmarks_title, HelpTopic.LANDMARKS, unfolded, open, toggle) {
+                    HelpText(R.string.help_landmarks_text)
+                }
+                BlockDivider()
+                HelpSection(R.string.help_delete_title, HelpTopic.DELETE, unfolded, open, toggle) {
+                    HelpText(R.string.help_delete_text)
+                }
+                BlockDivider()
+                HelpSection(R.string.help_close_title, HelpTopic.CLOSE, unfolded, open, toggle) {
+                    HelpText(R.string.help_close_text)
+                }
+                BlockDivider()
+                HelpSection(R.string.help_import_title, HelpTopic.IMPORT, unfolded, open, toggle) {
+                    HelpText(R.string.help_import_text)
+                }
             }
         }
     }
@@ -152,30 +163,20 @@ fun HowItWorksScreen(
 /** The rules most players need, in four lines with an icon each. */
 @Composable
 private fun InShort() {
-    val colors = LocalGebitesColors.current
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .boardCard(colors, HelpCardShape)
-            .padding(horizontal = 18.dp, vertical = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        Text(
-            stringResource(R.string.help_in_short),
-            Modifier.semantics { heading() },
-            style = boardText(19.sp, FontWeight.W900),
-            color = colors.ink,
-        )
-        listOf(
-            R.drawable.ic_landmark_flag to R.string.help_short_loop,
-            R.drawable.ic_standings to R.string.help_short_points,
-            R.drawable.ic_expand to R.string.help_short_take,
-            R.drawable.ic_clock to R.string.help_short_season,
-        ).forEach { (icon, text) ->
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(painterResource(icon), contentDescription = null, Modifier.size(22.dp), tint = colors.ink)
-                Text(stringResource(text), style = MaterialTheme.typography.bodyLarge, color = colors.ink)
-            }
+    SectionLabel(stringResource(R.string.help_in_short))
+    listOf(
+        R.drawable.ic_landmark_flag to R.string.help_short_loop,
+        R.drawable.ic_standings to R.string.help_short_points,
+        R.drawable.ic_expand to R.string.help_short_take,
+        R.drawable.ic_clock to R.string.help_short_season,
+    ).forEach { (icon, text) ->
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconDisc(icon, size = 42.dp)
+            Text(
+                stringResource(text),
+                style = boardText(16.sp, FontWeight.W700),
+                color = LocalGebitesColors.current.ink,
+            )
         }
     }
 }
@@ -198,7 +199,7 @@ private fun AgingSteps() {
                     stringResource(R.string.help_aging_step, percent),
                     Modifier
                         .fillMaxWidth()
-                        .background(if (i == 0) colors.ground else colors.agingTint, StepShape)
+                        .background(if (i == 0) colors.surface else colors.agingTint, StepShape)
                         .padding(vertical = 4.dp),
                     style = boardText(13.sp, FontWeight.W900),
                     color = if (i == 0) colors.ink else colors.aging,
@@ -260,8 +261,8 @@ private fun GroupBonus() {
 private val GROUP_BONUS = listOf(5 to "2", 10 to "3", 15 to "4", 20 to "5+")
 
 /**
- * The section of [topic]: its heading, a tap on which folds it open or shut ([unfoldedTopics], [onToggle]), over a
- * white card. As [focusTopic] the screen scrolls to it once.
+ * The section of [topic]: its heading, a tap on which folds it open or shut ([unfoldedTopics], [onToggle]), in the
+ * block of all. As [focusTopic] the screen scrolls to it once.
  */
 @Composable
 private fun HelpSection(
@@ -282,36 +283,33 @@ private fun HelpSection(
     Column(
         modifier
             .fillMaxWidth()
-            .bringIntoViewRequester(requester)
-            .boardCard(colors, HelpCardShape)
-            .clip(HelpCardShape),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+            .bringIntoViewRequester(requester),
     ) {
         Row(
             Modifier
                 .fillMaxWidth()
-                .heightIn(min = 56.dp)
                 .clickable(role = Role.Button, onClick = { onToggle(topic) })
+                .heightIn(min = 58.dp)
                 .semantics { stateDescription = state }
-                .padding(horizontal = 18.dp, vertical = 12.dp),
+                .padding(horizontal = 18.dp, vertical = 9.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
                 stringResource(title),
                 Modifier.weight(1f).semantics { heading() },
-                style = boardText(19.sp, FontWeight.W900),
+                style = boardText(17.sp, FontWeight.W800),
                 color = colors.ink,
             )
             Icon(
                 painterResource(R.drawable.ic_chevron_down),
                 contentDescription = null,
                 modifier = Modifier.size(22.dp).rotate(if (unfolded) 180f else 0f),
-                tint = colors.ink,
+                tint = colors.primary,
             )
         }
         if (unfolded) {
             Column(
-                Modifier.padding(start = 18.dp, end = 18.dp, bottom = 16.dp),
+                Modifier.padding(start = 18.dp, end = 18.dp, bottom = 18.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) { content() }
         }

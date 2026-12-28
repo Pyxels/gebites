@@ -479,7 +479,6 @@ fun GebitesRoot(
                     WhatsNewScreen(
                         if (ui.whatsNewOpen == WhatsNewList.New) ui.whatsNew else allWhatsNew,
                         actions.whatsNew,
-                        byVersion = ui.whatsNewOpen == WhatsNewList.All,
                     )
                 } else if (screen == Screen.Import) {
                     val imports = actions.imports

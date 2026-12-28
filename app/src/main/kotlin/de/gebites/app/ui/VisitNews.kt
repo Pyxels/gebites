@@ -26,8 +26,9 @@ fun visitNews(
     val change = visitChange(claims, me, mark.atMs, mark.claimSeq, nowMs) ?: return null
     val claimed =
         change.claimed?.let { c ->
-            val names = c.top.map { owners.resolve(it).name ?: UNKNOWN_NAME }
-            MapNews.Claimed(names.takeIf { UNKNOWN_NAME !in it }.orEmpty(), c.others, c.m2, c.seqs)
+            val top = c.top.map(owners::resolve)
+            val names = top.map { it.name ?: UNKNOWN_NAME }
+            MapNews.Claimed(names.takeIf { UNKNOWN_NAME !in it }.orEmpty(), c.others, c.m2, c.seqs, top)
         }
     val rank = change.rankTo?.let { RankChange(change.rankFrom, it) }
     if (taken == null && claimed == null && rank == null) return null

@@ -182,12 +182,9 @@
     <string name="month_start_rank_chip">You %1$s · %2$s</string>
     <string name="month_start_done">Got it</string>
     <string name="whats_new">What\'s new</string>
-    <plurals name="whats_new_more">
-        <item quantity="one">%1$s, and %2$d more</item>
-        <item quantity="other">%1$s, and %2$d more</item>
-    </plurals>
+    <string name="whats_new_in">What\'s new in v%1$s</string>
+    <string name="whats_new_more">and %1$d more</string>
     <string name="whats_new_show">Show</string>
-    <string name="whats_new_version">Version %1$s</string>
     <string name="whats_new_rule">Rule change</string>
     <string name="whats_new_try">Try it</string>
     <string name="wrap_up_notification_text">Your rank: %1$d. Your points: %2$s.</string>
@@ -378,10 +375,15 @@
         <item quantity="one">+%1$s point</item>
         <item quantity="other">+%1$s points</item>
     </plurals>
-    <string name="visit_claimed">%1$s claimed %2$s ha</string>
+    <string name="visit_took">%1$s took from you</string>
+    <plurals name="visit_took_many">
+        <item quantity="one">%1$d player took from you</item>
+        <item quantity="other">%1$d players took from you</item>
+    </plurals>
+    <string name="visit_claimed">%1$s claimed</string>
     <plurals name="visit_claimed_more">
-        <item quantity="one">%1$s and %2$d other claimed %3$s ha</item>
-        <item quantity="other">%1$s and %2$d others claimed %3$s ha</item>
+        <item quantity="one">%1$s and %2$d other claimed</item>
+        <item quantity="other">%1$s and %2$d others claimed</item>
     </plurals>
     <string name="notices_more">+%1$d</string>
     <string name="notices_fewer">Fewer</string>
@@ -466,9 +468,7 @@
     <string name="run_shared_with">with %1$s</string>
     <string name="my_runs_empty">No runs yet.</string>
     <string name="run_details">%1$s km · %2$s</string>
-    <string name="run_details_land">%1$s km · %2$s ha · %3$s</string>
     <string name="run_details_server_no_loop">No loop · %1$s</string>
-    <string name="run_details_server">%1$s ha · %2$s</string>
     <string name="run_source_recorded">Recorded</string>
     <string name="run_source_gpx">GPX file</string>
     <string name="run_source_health">Health Connect</string>

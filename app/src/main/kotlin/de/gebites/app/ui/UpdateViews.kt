@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -19,16 +18,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import de.gebites.app.R
 import de.gebites.app.ui.theme.LocalGebitesColors
 import de.gebites.app.ui.theme.boardCard
-import de.gebites.app.ui.theme.boardText
 import de.gebites.core.version.AppVersion
-
-private val UpdateCardShape = RoundedCornerShape(20.dp)
 
 /** On the map: a newer gebites, [latest], is out ("Update to 0.5.0"). Download, or Later for this version. */
 @Composable
@@ -43,20 +37,23 @@ fun UpdateCard(
         modifier
             .fillMaxWidth()
             .boardCard(colors)
-            .padding(start = 20.dp, end = 20.dp, top = 14.dp),
+            .padding(start = 18.dp, end = 18.dp, top = 16.dp, bottom = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Text(
             stringResource(R.string.update_available, latest.toString()),
             style = MaterialTheme.typography.titleMedium,
             color = colors.ink,
         )
-        Row(Modifier.align(Alignment.End)) {
+        Row(
+            Modifier.align(Alignment.End),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             TextButton(onClick = onLater) {
                 Text(stringResource(R.string.update_later), style = MaterialTheme.typography.labelLarge)
             }
-            TextButton(onClick = onDownload) {
-                Text(stringResource(R.string.update_download), style = MaterialTheme.typography.labelLarge)
-            }
+            SmallButton(stringResource(R.string.update_download), onDownload)
         }
     }
 }
@@ -76,37 +73,25 @@ fun UpdateRequiredScreen(
     Column(
         modifier
             .fillMaxSize()
-            .background(colors.ground)
+            .background(colors.surface)
             .pointerInput(Unit) {}
             .verticalScroll(rememberScrollState())
             .safeDrawingPadding()
-            .padding(16.dp),
-        verticalArrangement = Arrangement.Center,
+            .padding(20.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterVertically),
     ) {
-        ScreenMessage(Modifier.padding(bottom = 12.dp))
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .boardCard(colors, UpdateCardShape)
-                .padding(20.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Text(
-                stringResource(R.string.update_required_title),
-                style = boardText(28.sp, FontWeight.W900),
-                color = colors.ink,
-            )
-            Text(
-                stringResource(R.string.update_required_text, min.toString(), current),
-                style = MaterialTheme.typography.bodyLarge,
-                color = colors.ink,
-            )
-            Text(
-                stringResource(R.string.update_required_runs),
-                style = MaterialTheme.typography.bodyMedium,
-                color = colors.inkSecondary,
-            )
-            PrimaryPillButton(stringResource(R.string.update_download), onDownload, Modifier.padding(top = 4.dp))
-        }
+        ScreenMessage()
+        LightTitle(stringResource(R.string.update_required_title))
+        Text(
+            stringResource(R.string.update_required_text, min.toString(), current),
+            style = MaterialTheme.typography.bodyLarge,
+            color = colors.ink,
+        )
+        Text(
+            stringResource(R.string.update_required_runs),
+            style = MaterialTheme.typography.bodyMedium,
+            color = colors.inkSecondary,
+        )
+        BigButton(stringResource(R.string.update_download), onDownload, Modifier.padding(top = 6.dp))
     }
 }
