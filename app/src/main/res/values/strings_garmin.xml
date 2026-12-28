@@ -75,6 +75,7 @@
         <item quantity="other">%d Garmin runs imported</item>
     </plurals>
     <string name="run_source_garmin">Garmin</string>
+    <string name="garmin_load_failed">Could not load Garmin settings.</string>
     <string name="garmin_channel_name">Imported runs</string>
     <string name="garmin_channel_description">Tells you when a run from Garmin or Polar was imported, or skipped</string>
     <string name="garmin_imported_title">Garmin run imported</string>

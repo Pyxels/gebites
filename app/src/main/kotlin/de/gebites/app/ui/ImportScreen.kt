@@ -111,6 +111,10 @@ fun ImportScreen(
                 item(key = "garmin-server") {
                     FetchSection(garminServer, enabled = !state.working, garminServerActions)
                 }
+            } else if (garmin.keyOnServer && !garmin.hasKey && garminServer.unanswered) {
+                item(key = "garmin-server") {
+                    Block { item { GarminUnansweredRow { onConnect(SettingsPlace.Garmin) } } }
+                }
             }
             if (polar.connected) {
                 item(key = "polar") { FetchSection(polar, enabled = !state.working, polarActions) }

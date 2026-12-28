@@ -130,6 +130,11 @@ fun GebitesRoot(
     // The same for the landmark card opened from the Landmarks screen, which frames its landmark above it
     val landmarkCardOpen = ui.landmarkView != null
     var landmarkCardSpace by remember(landmarkCardOpen) { mutableStateOf<Dp?>(null) }
+    // A landmark was framed above a card without a photo: its marker stays in sight when one is added and the card
+    // grows, until the map is moved by hand
+    var framedWithoutPhoto by remember(ui.landmarkFrame?.key, landmarkCardOpen) {
+        mutableStateOf(ui.landmarkFrame != null && ui.landmarkView?.let { it.photo == null } == true)
+    }
     // A pending proposal shown on the map from the Landmarks screen: its card's room, measured anew each time it
     // opens
     val proposal = ui.proposalView.takeIf { screen == Screen.Proposal }
@@ -375,6 +380,7 @@ fun GebitesRoot(
                     val landmark = ui.landmarkView.takeIf { screen == Screen.Map }
                     // A landmark card opened from the Landmarks screen frames its landmark above the card
                     val landmarkFrame = ui.landmarkFrame.takeIf { screen == Screen.Map && ui.landmarkView != null }
+                    val grown = landmark?.takeIf { landmarkFrame != null && framedWithoutPhoto && it.photo != null }
                     // The land of an aging step tapped (on the recap or the new month's card), or land taken: framed and outlined
                     val aging = agingFocus.takeIf { screen == Screen.Map && player == null && landmarkFrame == null }
                     // My land about to age: dashed on the map, and behind its line the card with my land bright
@@ -417,12 +423,12 @@ fun GebitesRoot(
                             } else {
                                 headerBottom
                             },
-                        // One opened from the Landmarks screen is framed
+                        // One opened from the Landmarks screen is framed, and revealed only when a photo comes to it
                         reveal =
                             revealOf(
-                                tapped,
+                                if (grown != null) PickTarget(0, grown.lon, grown.lat) else tapped,
                                 story,
-                                landmark.takeIf { landmarkFrame == null },
+                                landmark.takeIf { landmarkFrame == null } ?: grown,
                                 if (landmark != null) landmarkCardSpace else storyCardSpace,
                                 headerBottom,
                             ),
@@ -459,6 +465,7 @@ fun GebitesRoot(
             onGesture = {
                 follow = false
                 tapped = null
+                framedWithoutPhoto = false
             },
             mapModifier,
             capture = mapCapture,

@@ -115,9 +115,11 @@ private fun BlockScope.garminSource(
             }
         }
 
-        // On the server, whose answer is still on its way: nothing to connect
+        // On the server: nothing to connect, and nothing to say while its answer is still on its way
         garmin.keyOnServer -> {
-            Unit
+            if (server.unanswered) {
+                item { GarminUnansweredRow { actions.onOpenImportSettings(SettingsPlace.Garmin) } }
+            }
         }
 
         else -> {

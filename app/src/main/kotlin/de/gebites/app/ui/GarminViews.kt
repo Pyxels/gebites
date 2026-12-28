@@ -214,12 +214,23 @@ fun GarminServerRows(
         val state = fetch.state
         if (state?.connected == true) {
             ServerKeyRows(state, fetch, actions, onPhone)
-        } else if (state == null && fetch.loadFailed) {
+        } else if (fetch.unanswered) {
             BlockDivider()
             SettingsActionRow(stringResource(R.string.fetch_retry), onClick = actions.onRetry)
         }
     }
 }
+
+/** My key is on the server, which did not answer: the way to its settings, with their Retry. */
+@Composable
+internal fun GarminUnansweredRow(onOpenSettings: () -> Unit) =
+    BlockRow(
+        stringResource(R.string.run_source_garmin),
+        icon = R.drawable.ic_import,
+        text = stringResource(R.string.garmin_load_failed),
+        onClick = onOpenSettings,
+        chevron = true,
+    )
 
 @Composable
 private fun ColumnScope.ServerKeyRows(

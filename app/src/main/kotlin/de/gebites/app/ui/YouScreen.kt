@@ -298,7 +298,7 @@ private fun SyncRow(
     var done by remember { mutableStateOf(false) }
     LaunchedEffect(lastMs, status) {
         val asked = askedAt ?: return@LaunchedEffect
-        if (status is SyncStatus.Failed) askedAt = null
+        if (status is SyncStatus.Failed || status == SyncStatus.Unauthorized) askedAt = null
         if (running || lastMs == null || lastMs <= asked) return@LaunchedEffect
         askedAt = null
         done = true
@@ -319,13 +319,13 @@ private fun SyncRow(
             askedAt = lastMs ?: 0
             onSync()
         },
-        enabled = !running,
+        enabled = !running && status != SyncStatus.Unauthorized,
     ) {
         if (done) Icon(painterResource(R.drawable.ic_check), stringResource(R.string.sync_done), tint = colors.bonus)
     }
 }
 
-/** "Last synced 12:30", with its day once that was not today. */
+/** "Last synced 12:30", with its day once that was not today; that this phone was signed out, as no sync helps then. */
 @Composable
 private fun syncText(
     status: SyncStatus,
@@ -334,6 +334,7 @@ private fun syncText(
     val time = lastMs?.let { formatClockOrDay(it) }
     return when {
         status == SyncStatus.Running -> stringResource(R.string.you_syncing)
+        status == SyncStatus.Unauthorized -> stringResource(R.string.unauthorized)
         status is SyncStatus.Failed && time != null -> stringResource(R.string.you_sync_failed_since, time)
         status is SyncStatus.Failed -> stringResource(R.string.sync_failed)
         time != null -> stringResource(R.string.you_synced, time)
