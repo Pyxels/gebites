@@ -429,6 +429,17 @@ class SeasonRecapTest {
             controller.framed(again.frame)
             assertEquals(false, controller.agingFocus.value?.framing)
             controller.clearNews()
+            // An aging step tapped while the news land is on its way keeps the map; the news land follows, unframed
+            controller.showNews(listOf(3L))
+            controller.showAging(assertNotNull(agingStepOf(server.scores.nextAging)))
+            val tapped = assertNotNull(controller.agingFocus.first { it != null && !it.outline.held })
+            val after = assertNotNull(controller.agingFocus.first { it?.id != tapped.id && it?.outline?.held == true })
+            assertFalse(after.framing)
+            controller.clearNews()
+            // Nothing left of a claim: where it was
+            controller.showNews(emptyList(), listOf(1L to "me"))
+            assertNotNull(controller.agingFocus.first { it != null })
+            controller.clearNews()
             // What others claimed is outlined in their colour, beside what they took from me
             controller.showNews(listOf(3L), listOf(3L to "bob"))
             val both = assertNotNull(controller.agingFocus.first { it != null })

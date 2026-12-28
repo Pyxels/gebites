@@ -3,9 +3,8 @@ package de.gebites.core.api
 import kotlinx.serialization.Serializable
 
 /*
- * The stories the phone tells from its replay of the log (land story, player view, run detail, history, the
- * leaderboard graph), worked out by the server for a client that does not replay it (the web app), with the same
- * code (core's `story` package). Coordinates as in `ViewDto.kt`: [lon, lat] pairs rounded to 6 decimals, a polygon
+ * The stories of the log (land story, player view, run detail, history, the leaderboard graph), worked out by the
+ * server for the phone and the web app (core's `story` package). Coordinates as in `ViewDto.kt`: [lon, lat] pairs rounded to 6 decimals, a polygon
  * its rings (the outer ring first), each closed. Players are their ids; `GET /api/v1/players` names them. Every answer
  * carries an `ETag`; a request with a matching `If-None-Match` gets `304` without a body.
  */

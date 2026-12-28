@@ -35,7 +35,8 @@ fun visitNews(
         }
     val then = mark.standing
     val now = standingOf(scores, me)
-    val sameSeason = scores != null && Season.of(mark.atMs).key == scores.current.season
+    // The standings are of the last sync, which can be from last month
+    val sameSeason = then != null && then.season == now?.season && then.season == Season.of(nowMs).key
     val rank = now?.rank?.takeIf { sameSeason && it != then?.rank }?.let { RankChange(then?.rank, it) }
     if (taken == null && claimed == null && rank == null) return null
     return MapNews.Visit(
@@ -72,13 +73,12 @@ fun visitMarkLeaving(
     return VisitMark(nowMs, last, meId?.let { standingOf(scores, it) })
 }
 
-/** The row of [meId] of the season's standings in [scores]; null without points. */
+/** The row of [meId] in the season's standings of [scores], without rank or points when there is none. */
 private fun standingOf(
     scores: ScoresDto?,
     meId: String,
-): MyStanding? =
-    scores
-        ?.current
-        ?.rows
-        ?.firstOrNull { it.playerId == meId }
-        ?.let { row -> row.shownTenths?.takeIf { it > 0 }?.let { MyStanding(row.rank, it) } }
+): MyStanding? {
+    val current = scores?.current ?: return null
+    val row = current.rows.firstOrNull { it.playerId == meId && (it.shownTenths ?: 0) > 0 }
+    return MyStanding(current.season, row?.rank, row?.shownTenths ?: 0)
+}

@@ -59,7 +59,7 @@ sealed interface MapNews {
         val taken: Taken?,
         val claimed: Claimed?,
         val claimSeq: Long,
-        /** My row now, for the next card to compare with; null without points. */
+        /** My row now, for the next card to compare with; null when not known. */
         val standing: MyStanding? = null,
     ) : MapNews
 

@@ -31,6 +31,14 @@ import kotlinx.coroutines.withContext
 import org.locationtech.jts.geom.MultiPolygon
 import java.util.concurrent.atomic.AtomicReference
 
+/** What the detail shows besides the claims, as it stands. */
+private data class RunParts(
+    val nowMs: Long,
+    val track: TrackOf?,
+    val land: LandOf?,
+    val claimed: LandOf?,
+)
+
 /** The land of run [runId], empty until the server told it. */
 private class LandOf(
     val runId: String,
@@ -108,6 +116,23 @@ class OtherRunController(
         }
 
     /**
+     * The loop my run shown claimed by itself, which closing it by hand adds to: without the land rule 33 moved,
+     * which [land] has too. Null until it is there, and for others' runs.
+     */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val claimed: Flow<LandOf?> =
+        combine(shownId, world, owners) { id, claims, owners ->
+            claims.claims
+                .lastOrNull { it.runId == id && it.playerId == owners.meId && !it.closing && claims.counts(it) }
+                ?.let { it.runId to it.seq }
+        }.distinctUntilChanged()
+            .transformLatest { claim ->
+                emit(null)
+                val (id, seq) = claim ?: return@transformLatest
+                views.claim(seq).orNull()?.let { emit(LandOf(id, GeoCodec.fromCoords(it.coordinates))) }
+            }
+
+    /**
      * The detail of the other player's run open, as it stands: null when none is open or no claim of its run counts
      * any more (deleted); then the detail is forgotten too. My run only on the server has its "My runs" row along
      * ([serverRunRow]): where it came from and Delete, and "Close the loop" ([serverRunClose]). One of mine that
@@ -118,20 +143,26 @@ class OtherRunController(
             shownId,
             world,
             owners,
-            combine(minuteTicks(clock), track, land, ::Triple),
+            combine(minuteTicks(clock), track, land, claimed, ::RunParts),
             combine(syncData, deletingIds, closingIds, ::Triple),
-        ) { id, claims, owners, (now, track, land), (data, busy, closing) ->
+        ) { id, claims, owners, (now, track, land, claimed), (data, busy, closing) ->
             id ?: return@combine null
             val shown = track?.takeIf { it.runId == id }?.track ?: OtherTrackUi.Loading
             val run =
                 guarded("Run detail of $id", null) {
-                    val told = land?.takeIf { it.runId == id }?.land
                     val row = serverRunRow(id, runs.value, data, claims, owners, now, busy)
                     val known =
-                        buildOtherRun(id, claims, owners, now, shown, told ?: Geo.EMPTY)?.copy(mine = row)
+                        buildOtherRun(
+                            id,
+                            claims,
+                            owners,
+                            now,
+                            shown,
+                            land?.takeIf { it.runId == id }?.land ?: Geo.EMPTY,
+                        )?.copy(mine = row)
                             ?: owners.meId?.let { me -> row?.let { buildUnclaimedRun(it, me, owners, shown) } }
                     known?.copy(
-                        close = serverRunClose(known, told, now, cache),
+                        close = serverRunClose(known, claimed?.takeIf { it.runId == id }?.land, now, cache),
                         closing = id in closing,
                     )
                 }

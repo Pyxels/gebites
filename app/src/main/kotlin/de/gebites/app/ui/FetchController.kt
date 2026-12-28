@@ -122,7 +122,7 @@ class FetchController(
         } catch (e: ApiError) {
             if (mine != asked) return
             if (e is ApiError.Http && e.status == NOT_FOUND) {
-                // An older server, without it
+                // The server does not have it
                 accept(ServerFetch(source, offered = false))
             } else {
                 mutableUi.update { it.copy(loadFailed = true) }

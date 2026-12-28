@@ -14,8 +14,8 @@ import org.locationtech.jts.geom.MultiPolygon
 
 /*
  * The season recap (a final season looked back on), as the server works it out for the phone and the web app, and the
- * new month's card (the first 48 hours of a month, while last month is provisional), as the phone works it out from
- * its replay and the server for the web app. Pure.
+ * new month's card (the first 48 hours of a month, while last month is provisional), as the server works it out for
+ * the web app. Pure.
  */
 
 /** How far ahead [nextAgingStep] looks: about a month. */

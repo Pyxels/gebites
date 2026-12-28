@@ -1,6 +1,7 @@
 package de.gebites.core.sync
 
 import de.gebites.core.api.ClaimDto
+import de.gebites.core.api.AgingStepDto
 import de.gebites.core.api.ClaimFactsDto
 import de.gebites.core.api.EffectDto
 import de.gebites.core.api.LandDto
@@ -53,6 +54,8 @@ class SyncPartsTest {
                 5,
                 StandingsDto("2026-12", false, emptyList()),
                 listOf(StandingsDto("2026-11", true, emptyList())),
+                AgingStepDto(2_000.0, 75, 60_000),
+                listOf(AgingStepDto(20_000.0, 75, 120_000, fromMs = 60_000), AgingStepDto(30_000.0, 50, 180_000)),
             ),
             LostDto(),
         )

@@ -5,8 +5,7 @@ import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
 
 /*
- * What the server works out from the log for a client that does not replay it (the web app): the phone replays the
- * claims with the shared module, the web app takes these answers instead. Coordinates are [lon, lat] pairs as in
+ * What the server works out from the log for its clients, the phone and the web app, which replay nothing. Coordinates are [lon, lat] pairs as in
  * GeoJSON, rounded to 6 decimals (about 0.1 m); a polygon is its rings (the outer ring first, then its holes), each
  * closed (the last pair equal to the first).
  */
@@ -274,7 +273,7 @@ data class AwardPlaceDto(
 
 /**
  * `GET /api/v1/view/recap?season=2026-11` (default: last month): the recap of a final season (`seasonRecap` in core),
- * for the web app and the phone (which works out [nextAging] itself); 404 `not_final` for a season that is not final.
+ * for the web app and the phone (which keeps it, so it takes [nextAging] from its sync); 404 `not_final` for a season that is not final.
  * [podium] is the first three rows that scored, [mine] my row (absent when I did not score), [runsClaimed] my runs that
  * claimed in it, [awards] its awards in the order they show and [myBestAward] my best place when I won none of them,
  * [nextAging] the next aging step of my land now (absent without one within about 30 days), [scorers] how many players

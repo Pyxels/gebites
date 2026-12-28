@@ -125,7 +125,7 @@ data class SyncData(
 
 /**
  * The map as last looked at: when ([atMs]), the newest claim the phone had then ([claimSeq]), and my [standing] of the
- * season then as the server had told it (null without points).
+ * season then as the server had told it (null: not known).
  */
 @Serializable
 data class VisitMark(
@@ -134,10 +134,11 @@ data class VisitMark(
     val standing: MyStanding? = null,
 )
 
-/** My row of the standings: the [rank], and the points in tenths as shown ([tenths]). */
+/** My row of [season]'s standings (its key): the [rank] (null without points), and the points in tenths as shown. */
 @Serializable
 data class MyStanding(
-    val rank: Int,
+    val season: String,
+    val rank: Int?,
     val tenths: Long,
 )
 
@@ -145,7 +146,7 @@ data class MyStanding(
  * The server's last answer to `GET /view/me`, without the runs on this phone: its [runs] (those that claimed land,
  * deleted ones left out) and those without land ([unclaimed]), with the [etag] it came with, asked for again with it.
  * [logSeqs] is where the claims stood when it was last asked (its last claim and link event, "seq:linkSeq") and
- * [askedAtMs] when that was (0 from an app that did not keep [unclaimed]). An older server (404) leaves it without runs.
+ * [askedAtMs] when that was (0 from an app that did not keep [unclaimed]).
  */
 @Serializable
 data class ServerRuns(

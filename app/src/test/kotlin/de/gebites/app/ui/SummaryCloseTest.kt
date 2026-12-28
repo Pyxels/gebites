@@ -91,7 +91,7 @@ class SummaryCloseTest {
             closing.value = setOf("open")
             assertTrue(summary { it.closing }.closing)
             closing.value = emptySet()
-            // Closed: the server's answer counts before the claim log has the closing claim; its loops are counted here,
+            // Closed: the server's answer counts before the sync brings the closing claim; its loops are counted here,
             // as an older server counts small ones too
             val claim = rectClaim(1, 0.0, 0.0, 200.0, 200.0, runId = "open", acceptedAtMs = now, closing = true)
             val answer = CloseRunResult("open", claim, 3, 91.0, 40_000.0, 40_000.0, acceptedAtMs = now)

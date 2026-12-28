@@ -58,7 +58,7 @@ class VisitNewsTest {
     private val mine = claim(1, "p1", HOUR)
 
     /** Left a day into the month, when only my claim was known: first with 3.8 points. */
-    private val mark = VisitMark(start + DAY, 1, MyStanding(1, 38))
+    private val mark = VisitMark(start + DAY, 1, MyStanding("2026-12", 1, 38))
 
     @Test
     fun aLookLongAfterTellsWhatOthersClaimedAndMyRankAndPoints() {
@@ -75,7 +75,7 @@ class VisitNewsTest {
         assertNull(visit.taken)
         // Put away: nothing until something happens again
         val seen = SyncData(newsTakenSeq = 1, visit = mark).without(visit, start + 3 * DAY)
-        assertEquals(VisitMark(start + 3 * DAY, 2, MyStanding(2, 110)), seen.visit)
+        assertEquals(VisitMark(start + 3 * DAY, 2, MyStanding("2026-12", 2, 110)), seen.visit)
         val later = start + 5 * DAY
         assertEquals(emptyList(), mapNewsOf(s.world, seen, owners, later, s.scoresAt(later)))
     }
@@ -188,6 +188,24 @@ class VisitNewsTest {
     }
 
     @Test
+    fun standingsFromBeforeTheNewMonthTellNeitherRankNorPoints() {
+        val s = state(mine, claim(2, "p3", 20 * DAY, place = 1, sideM = 600.0))
+        // Not synced since December: its points are not this season's
+        val old = s.scoresAt(start + 30 * DAY)
+        val january = start + 32 * DAY
+        val visit =
+            assertIs<MapNews.Visit>(
+                mapNewsOf(s.world, SyncData(newsTakenSeq = 1, visit = mark), owners, january, old).single(),
+            )
+        assertNull(visit.rank)
+        assertEquals(0L, visit.pointsTenths)
+        // Nor does the card after it take December's row for January's
+        val seen = SyncData(newsTakenSeq = 1).without(visit, january)
+        val later = january + DAY
+        assertEquals(emptyList(), mapNewsOf(s.world, seen, owners, later, s.scoresAt(later)))
+    }
+
+    @Test
     fun severalPlayersNameTheOneWhoClaimedMost() {
         val s =
             state(mine, claim(2, "p2", DAY + HOUR, place = 1), claim(3, "p3", DAY + HOUR, place = 2, sideM = 600.0))
@@ -221,7 +239,7 @@ class VisitNewsTest {
         // My row then goes along, for the next card to compare with
         val scores = state(mine).scoresAt(now)
         val kept = visitMarkLeaving(mark, s, emptyList(), syncedAtMs = now, nowMs = now, scores = scores, meId = "p1")
-        assertEquals(MyStanding(1, 110), kept?.standing)
+        assertEquals(MyStanding("2026-12", 1, 110), kept?.standing)
     }
 
     @Test

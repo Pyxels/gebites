@@ -83,7 +83,7 @@ sealed interface UiMessage {
     /** Asked already, or the runs cannot be joined (any more). */
     data object JoinNotPossible : UiMessage
 
-    /** Offline, not allowed (too many open requests), or an older server. */
+    /** Offline, or not allowed (too many open requests). */
     data object JoinFailed : UiMessage
 
     /** The run is deleted; its land went back. */

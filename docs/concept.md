@@ -315,10 +315,10 @@ with its own leaderboard.
   this season ("Up to 4th · +38 points"), the land taken from me, and the land
   others claimed ("Cleo and 2 others claimed 24.1 ha"; runs with me, what they
   took from me and gains under 0.1 ha left out). Show frames and outlines
-  all of that land the same way (in the web app the newest 20 claims of each
-  kind; in the app of what others claimed what is left, of the newest 50
-  claims, which needs a connection), in the
-  app until one of those runs is deleted or disputed too. In the web app no
+  all of that land the same way until one of those runs is deleted or
+  disputed too: in the web app the newest 20 claims of each kind; in the app
+  of what others claimed what is left, of the newest 50 claims, or the newest
+  claim whole when nothing is, which needs a connection. In the web app no
   other card shows beside it. It shows only to a player
   who claimed land before, and only when the rank changed or land was taken
   or claimed: points alone always grow. The last look is when the card was

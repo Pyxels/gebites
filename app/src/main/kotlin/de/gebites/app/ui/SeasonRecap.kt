@@ -629,8 +629,8 @@ class RecapController(
 
     /**
      * Show on a news card: the land the claims [taken] took from me in my colour, and what is left of that of the
-     * claims [claimed] in their claimers', framed once and outlined until [clearNews]. Only the server knows it:
-     * without an answer a message says there is no connection.
+     * claims [claimed] in their claimers' (the newest of them whole when nothing is), framed once and outlined until
+     * [clearNews]. Only the server knows it: without an answer a message says there is no connection.
      */
     fun showNews(
         taken: List<Long>,
@@ -646,11 +646,15 @@ class RecapController(
                     showMessage(UiMessage.Offline, RECAP_FAILED_MS)
                 }
                 val claimers = claimed.toMap()
+                val mine = listOfNotNull(lost?.orNull()?.let { it.polygons to colorOf(me) })
                 val others =
                     fresh?.orNull()?.lands.orEmpty().mapNotNull { land ->
                         claimers[land.seq]?.let { land.polygons to colorOf(it) }
                     }
-                others + listOfNotNull(lost?.orNull()?.let { it.polygons to colorOf(me) })
+                // Nothing left of what they claimed: where the newest of it was
+                val gone = fresh is Fetched.Ok && others.isEmpty() && mine.all { it.first.isEmpty() }
+                val (seq, claimer) = claimed.maxByOrNull { it.first }?.takeIf { gone } ?: return@showLand others + mine
+                listOfNotNull(views.claim(seq).orNull()?.let { it.coordinates to colorOf(claimer) })
             }
     }
 
@@ -710,6 +714,7 @@ class RecapController(
         landsOf: suspend (meId: String) -> List<Pair<List<List<List<List<Double>>>>, PlayerColor>>,
     ): Job? {
         val me = owners.value.meId ?: return null
+        val tap = ++taps
         return scope.launch {
             val told = landsOf(me)
             val lands =
@@ -726,6 +731,11 @@ class RecapController(
             val focus = AgingFocus(id, HistoryOutline(outlineId, json, AGING_OUTLINE_MS, held = held), bounds)
             // Framed once: back from another screen the outline shows again, but the camera is the player's
             if (held) newsFocus = focus.framed()
+            if (tap != taps) {
+                // Other land was tapped since: that has the map, and this shows after it without moving the camera
+                if (held && mutableAgingFocus.value == null) mutableAgingFocus.value = newsFocus
+                return@launch
+            }
             mutableAgingFocus.value = focus
             message?.let { showMessage(it, AGING_FOCUS_MS) }
             delay(AGING_FOCUS_MS)
@@ -734,6 +744,9 @@ class RecapController(
     }
 
     private var shown = 0L
+
+    /** Counts the land asked to show, to tell whether an answer is still what was tapped last. */
+    private var taps = 0L
 
     /** A value or none, so [LastGood] can keep "none" too. */
     private class Holder<T>(

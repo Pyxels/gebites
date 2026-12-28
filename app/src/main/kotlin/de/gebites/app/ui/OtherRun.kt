@@ -32,7 +32,7 @@ data class TrackStatsUi(
 sealed interface OtherTrackUi {
     data object Loading : OtherTrackUi
 
-    /** No answer (offline), an older server, or a run the server no longer has: only the land shows. */
+    /** No answer (offline), or a run the server no longer has: only the land shows. */
     data object Missing : OtherTrackUi
 
     @Immutable
