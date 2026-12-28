@@ -148,10 +148,10 @@
     <string name="recap_open_last_day">%1$s ends today. One loop puts you on the board; its land keeps scoring in %2$s.</string>
     <string name="recap_start_run">Start a run</string>
     <string name="recap_next_for_land">Next for your land</string>
-    <string name="aging_step">%1$s ha of your land drop to %2$d %% on %3$s.</string>
+    <string name="aging_step">%1$s ha of your land drop to %2$d\u00A0%% on %3$s.</string>
     <plurals name="aging_step_more">
-        <item quantity="one">%1$s ha of your land drop to %2$d %% on %3$s, and %4$d more soon.</item>
-        <item quantity="other">%1$s ha of your land drop to %2$d %% on %3$s, and %4$d more soon.</item>
+        <item quantity="one">%1$s ha of your land drop to %2$d\u00A0%% on %3$s, and %4$d more soon.</item>
+        <item quantity="other">%1$s ha of your land drop to %2$d\u00A0%% on %3$s, and %4$d more soon.</item>
     </plurals>
     <string name="aging_chip">%1$s\u00A0ha → %2$d\u00A0%% on %3$s</string>
     <string name="aging_keep">Run a loop around them again to keep full points.</string>

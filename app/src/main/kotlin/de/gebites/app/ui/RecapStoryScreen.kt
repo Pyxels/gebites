@@ -538,6 +538,7 @@ private fun StoryBodyScope.AwardPage(
         Column(
             Modifier
                 .outset(CARD_OUTSET)
+                .fillMaxWidth()
                 .background(LocalGebitesColors.current.surface, StoryCard)
                 .padding(start = 18.dp, top = 6.dp, end = 18.dp, bottom = 8.dp),
         ) {
@@ -788,6 +789,7 @@ private fun MineCard(
         Modifier
             .padding(bottom = 12.dp)
             .outset(CARD_OUTSET)
+            .fillMaxWidth()
             .rise(clock, STORY_MINE_MS)
             .background(colors.surface, StoryCard)
             .semantics(mergeDescendants = true) {}

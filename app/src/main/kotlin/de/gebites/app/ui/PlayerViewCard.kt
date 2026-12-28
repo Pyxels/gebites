@@ -23,8 +23,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -35,7 +33,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -101,50 +99,66 @@ fun PlayerViewCard(
     headerBottom: Dp = 0.dp,
 ) {
     val colors = LocalGebitesColors.current
-    var top by remember { mutableStateOf(0.dp) }
-    val density = LocalDensity.current
+    val room = mapCardRoom(headerBottom, FaceAbove + EntriesBelow)
     // From the top of the initial to the bottom of the screen: the map frames the land above it
     Box(modifier.fillMaxWidth().reportsSpace(actions.onCardSpace).padding(top = FaceAbove)) {
-        Column(Modifier.fillMaxWidth().boardCard(colors, PlayerCardShape).padding(bottom = EntriesBelow)) {
-            PlayerTop(
-                view,
-                standing,
-                actions,
-                following,
-                Modifier.onSizeChanged { top = with(density) { it.height.toDp() } },
-            )
-            // The signed rows say what they are; the list keeps "Land claimed and lost" as its spoken name
-            val listName = stringResource(R.string.player_runs)
-            if (view.entries.isEmpty()) {
-                Text(
-                    stringResource(R.string.player_runs_empty),
-                    Modifier.padding(start = 18.dp, end = 18.dp, top = 14.dp),
-                    style = boardText(16.sp, FontWeight.W600),
-                    color = colors.inkSecondary,
-                )
-            } else {
-                val most = minOf(EntriesMax, mapCardListMax(headerBottom, FaceAbove + top + EntriesBelow))
-                LazyColumn(
-                    Modifier
-                        .fillMaxWidth()
-                        .heightIn(max = most)
-                        .padding(start = 10.dp, end = 10.dp, top = 4.dp)
-                        .semantics { contentDescription = listName },
-                ) {
-                    itemsIndexed(view.entries, key = { _, entry -> entry.seq }) { i, entry ->
-                        PlayerEntryRow(
-                            entry,
-                            Color(view.player.color.base),
-                            first = i == 0,
-                            last = i == view.entries.lastIndex,
-                            selected = entry.seq == view.selectedSeq,
-                            onClick = { actions.onSelectRun(entry.seq) },
-                        )
-                    }
-                }
+        // The list gets what the top leaves, in one go: the map frames the land by the card's first height
+        Layout(
+            contents =
+                listOf(
+                    { PlayerTop(view, standing, actions, following) },
+                    { Entries(view, actions.onSelectRun) },
+                ),
+            modifier = Modifier.fillMaxWidth().boardCard(colors, PlayerCardShape).padding(bottom = EntriesBelow),
+        ) { (tops, lists), constraints ->
+            val loose = constraints.copy(minHeight = 0)
+            val top = tops.first().measure(loose)
+            val most = (room.roundToPx() - top.height).coerceIn(ListLeast.roundToPx(), EntriesMax.roundToPx())
+            val left = (constraints.maxHeight - top.height).coerceAtLeast(0)
+            val list = lists.first().measure(loose.copy(maxHeight = minOf(most, left)))
+            layout(top.width, top.height + list.height) {
+                top.placeRelative(0, 0)
+                list.placeRelative(0, top.height)
             }
         }
         Face(view.player, myName, Modifier.offset(x = 20.dp, y = -FaceAbove))
+    }
+}
+
+/** The runs that claimed land and the land others took, newest first; one line when there are none. */
+@Composable
+private fun Entries(
+    view: PlayerViewUi,
+    onSelect: (Long) -> Unit,
+) {
+    val colors = LocalGebitesColors.current
+    // The signed rows say what they are; the list keeps "Land claimed and lost" as its spoken name
+    val listName = stringResource(R.string.player_runs)
+    if (view.entries.isEmpty()) {
+        Text(
+            stringResource(R.string.player_runs_empty),
+            Modifier.padding(start = 18.dp, end = 18.dp, top = 14.dp),
+            style = boardText(16.sp, FontWeight.W600),
+            color = colors.inkSecondary,
+        )
+    } else {
+        LazyColumn(
+            Modifier
+                .fillMaxWidth()
+                .padding(start = 10.dp, end = 10.dp, top = 4.dp)
+                .semantics { contentDescription = listName },
+        ) {
+            itemsIndexed(view.entries, key = { _, entry -> entry.seq }) { i, entry ->
+                PlayerEntryRow(
+                    entry,
+                    Color(view.player.color.base),
+                    first = i == 0,
+                    last = i == view.entries.lastIndex,
+                    selected = entry.seq == view.selectedSeq,
+                    onClick = { onSelect(entry.seq) },
+                )
+            }
+        }
     }
 }
 
@@ -155,13 +169,12 @@ private fun PlayerTop(
     standing: StandingUi?,
     actions: PlayerViewActions,
     following: Boolean?,
-    modifier: Modifier = Modifier,
 ) {
     val colors = LocalGebitesColors.current
     val name = ownerName(view.player)
     val pastel = Color(view.player.color.pastel)
     Column(
-        modifier
+        Modifier
             .fillMaxWidth()
             .background(Brush.linearGradient(listOf(pastel, lerp(pastel, Color.White, 0.45f))), PlayerTopShape)
             .padding(bottom = 14.dp),

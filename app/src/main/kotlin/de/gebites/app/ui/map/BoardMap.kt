@@ -125,12 +125,13 @@ private val BADGE_TAP_SLOP = 12.dp
 /** Which screen the map is under: it decides the camera and what is drawn. */
 enum class MapMode { Home, Recording, Summary, Detail }
 
-/** A spot that stays [bottom] above the lower edge of the map: once per tap ([key]) and room. */
+/** A spot that stays [bottom] above the lower edge of the map, but below [top]: once per tap ([key]) and room. */
 @Immutable
 data class MapReveal(
     val key: Long,
     val lon: Double,
     val lat: Double,
+    val top: Dp,
     val bottom: Dp,
 )
 
@@ -737,9 +738,14 @@ fun BoardMap(
         val spot = state.reveal ?: return@LaunchedEffect
         if (style == null) return@LaunchedEffect
         val at = m.projection.toScreenLocation(LatLng(spot.lat, spot.lon))
-        val hidden = at.y - (mapView.height - with(density) { spot.bottom.toPx() })
+        // Never up under the header, however little room the card leaves
+        val lowest =
+            maxOf(mapView.height - with(density) { spot.bottom.toPx() }, with(density) { (spot.top + 24.dp).toPx() })
+        val hidden = at.y - lowest
         if (hidden <= 0) return@LaunchedEffect
-        val target = m.projection.fromScreenLocation(PointF(mapView.width / 2f, mapView.height / 2f + hidden))
+        // From where the camera's target shows: framed land leaves a padding, so that is not the middle of the view
+        val centre = m.cameraPosition.target?.let(m.projection::toScreenLocation) ?: return@LaunchedEffect
+        val target = m.projection.fromScreenLocation(PointF(centre.x, centre.y + hidden))
         m.animateCamera(CameraUpdateFactory.newLatLng(target), FOLLOW_ANIMATION_MS)
         userMoved = true
     }

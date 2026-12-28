@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
@@ -26,8 +25,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -86,8 +85,7 @@ private val FootFade = 24.dp
  * Approve; those I voted on after them, with the vote to change; my own last, without a vote), the approved landmarks
  * in one card (a tap returns to the map with it framed and its card open), and my own past proposals (expired and
  * rejected ones greyed out); a section without anything in it does not show. "Propose a landmark" stays at the bottom
- * while the list scrolls. A tap on a proposal shows it on the map ([onOpenProposal]); [listState] is the list's place,
- * which the caller keeps while a proposal shows there.
+ * while the list scrolls. A tap on a proposal shows it on the map ([onOpenProposal]).
  */
 @Composable
 fun LandmarksScreen(
@@ -98,7 +96,6 @@ fun LandmarksScreen(
     onPropose: () -> Unit,
     modifier: Modifier = Modifier,
     onOpenProposal: (String) -> Unit = {},
-    listState: LazyListState = rememberLazyListState(),
 ) {
     HeaderedScreen(
         stringResource(R.string.landmarks_title),
@@ -111,14 +108,16 @@ fun LandmarksScreen(
         val density = LocalDensity.current
         val start = padding.calculateStartPadding(direction)
         val end = padding.calculateEndPadding(direction)
-        // The button at the bottom, higher with large fonts: the list ends above it
-        var foot by remember { mutableStateOf(0.dp) }
+        val listState = rememberLazyListState()
+        // The button at the bottom, higher with large fonts: the list ends above it. Saved, so on a return the list is
+        // as long as it was and finds its place again
+        var foot by rememberSaveable { mutableFloatStateOf(0f) }
         Box(Modifier.fillMaxSize()) {
             LazyColumn(
                 Modifier.fillMaxSize(),
                 state = listState,
                 contentPadding =
-                    PaddingValues(start = start, end = end, top = padding.calculateTopPadding(), bottom = foot),
+                    PaddingValues(start = start, end = end, top = padding.calculateTopPadding(), bottom = foot.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
                 landmarkSections(state, onVote, onOpenLandmark, onOpenProposal)
@@ -133,7 +132,7 @@ fun LandmarksScreen(
                 ),
                 Modifier
                     .align(Alignment.BottomCenter)
-                    .onSizeChanged { foot = with(density) { it.height.toDp() } },
+                    .onSizeChanged { foot = with(density) { it.height.toDp() }.value },
             )
         }
     }

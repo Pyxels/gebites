@@ -145,6 +145,7 @@ fun MapScreen(
                 onPropose = onProposeLandmark,
                 onCardSpace = onLandmarkCardSpace,
                 modifier = card,
+                headerBottom = headerEnd,
             )
         } else if (playerView != null) {
             PlayerViewCard(

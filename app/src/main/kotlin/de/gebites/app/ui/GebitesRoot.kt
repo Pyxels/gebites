@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -132,24 +131,24 @@ fun GebitesRoot(
     val landmarkCardOpen = ui.landmarkView != null
     var landmarkCardSpace by remember(landmarkCardOpen) { mutableStateOf<Dp?>(null) }
     // A pending proposal shown on the map from the Landmarks screen: its card's room, measured anew each time it
-    // opens, and the list's place under it, so Back returns to where the list was (anew each time the list opens)
+    // opens
     val proposal = ui.proposalView.takeIf { screen == Screen.Proposal }
     var proposalCardSpace by remember(proposal != null) { mutableStateOf<Dp?>(null) }
-    val landmarksList = rememberSaveable(ui.landmarksOpen, saver = LazyListState.Saver) { LazyListState() }
     // The screens other screens open from: Back returns to the place in them; anew each time they open
     val places = rememberSaveableStateHolder()
     ForgetsPlace(places, PLACE_STANDINGS, ui.leaderboardOpen)
     ForgetsPlace(places, PLACE_YOU, ui.youOpen)
     ForgetsPlace(places, PLACE_MY_RUNS, ui.myRunsOpen)
     ForgetsPlace(places, PLACE_IMPORT, ui.importOpen)
+    ForgetsPlace(places, PLACE_LANDMARKS, ui.landmarksOpen)
     // The same for history's panel, above which the map frames a run picked in Recent runs
     val historyOpen = screen == Screen.History
     var historyCardSpace by remember(historyOpen) { mutableStateOf<Dp?>(null) }
     // How far down the map's notices reach: the land a news card shows is framed below it
     var noticesBottom by remember { mutableStateOf(0.dp) }
     var headerBottom by remember { mutableStateOf(0.dp) }
-    // The spot tapped on the map, until the map is moved: a story's card must not cover it
-    var tapped by remember { mutableStateOf<PickTarget?>(null) }
+    // The spot tapped on the map, until the map is moved or history shows another time: a story's card must not cover it
+    var tapped by remember(ui.history?.atMs) { mutableStateOf<PickTarget?>(null) }
     var storyCardSpace by remember(ui.landStory != null) { mutableStateOf<Dp?>(null) }
     // Replay run on a run's detail (Look > Motion): the map plays the run again each time it goes up
     var playbackKey by remember { mutableIntStateOf(0) }
@@ -320,7 +319,7 @@ fun GebitesRoot(
                         historic = true,
                         reached = ui.history?.outline,
                         frameBottom = historyCardSpace,
-                        reveal = revealOf(tapped, story, ui.history?.landmark, historyCardSpace),
+                        reveal = revealOf(tapped, story, ui.history?.landmark, historyCardSpace, headerBottom),
                     )
                 }
 
@@ -416,6 +415,7 @@ fun GebitesRoot(
                                 story,
                                 landmark.takeIf { landmarkFrame == null },
                                 if (landmark != null) landmarkCardSpace else storyCardSpace,
+                                headerBottom,
                             ),
                         playerTrack = player?.track,
                         reached = aging?.outline,
@@ -454,7 +454,10 @@ fun GebitesRoot(
             mapModifier,
             capture = mapCapture,
             onTap = { lon, lat, badge, landmark ->
-                tapped = PickTarget(SystemClock.elapsedRealtime(), lon, lat)
+                // Not in a run's detail, which has no such card
+                if (screen == Screen.Map || screen == Screen.History) {
+                    tapped = PickTarget(SystemClock.elapsedRealtime(), lon, lat)
+                }
                 nav.onTapMap(lon, lat, badge, landmark)
             },
             onLongPress = actions.propose.onLongPress,
@@ -664,15 +667,16 @@ fun GebitesRoot(
                         )
                     }
                 } else if (screen == Screen.Landmarks) {
-                    LandmarksScreen(
-                        landmarks,
-                        onBack = actions.landmarks.onClose,
-                        onVote = actions.landmarks.onVote,
-                        onOpenLandmark = actions.landmarks.onOpenLandmark,
-                        onPropose = actions.landmarks.onPropose,
-                        onOpenProposal = actions.landmarks.onOpenProposal,
-                        listState = landmarksList,
-                    )
+                    places.SaveableStateProvider(PLACE_LANDMARKS) {
+                        LandmarksScreen(
+                            landmarks,
+                            onBack = actions.landmarks.onClose,
+                            onVote = actions.landmarks.onVote,
+                            onOpenLandmark = actions.landmarks.onOpenLandmark,
+                            onPropose = actions.landmarks.onPropose,
+                            onOpenProposal = actions.landmarks.onOpenProposal,
+                        )
+                    }
                 } else if (screen == Screen.Proposal && proposal != null) {
                     ProposalViewScreen(
                         proposal,
@@ -686,6 +690,7 @@ fun GebitesRoot(
                         ui,
                         actions.history,
                         onCardSpace = { historyCardSpace = it },
+                        onHeaderBottom = { headerBottom = it },
                         onYou = nav.onOpenYou,
                         onHowItWorks = nav.onOpenHowItWorks,
                     )
@@ -874,6 +879,7 @@ private const val PLACE_STANDINGS = "standings"
 private const val PLACE_YOU = "you"
 private const val PLACE_MY_RUNS = "my-runs"
 private const val PLACE_IMPORT = "import"
+private const val PLACE_LANDMARKS = "landmarks"
 
 /** Once the screen [name] is not [open] any more, [places] forgets where it stood. */
 @Composable
@@ -900,17 +906,18 @@ private fun brightFor(
     landmark: LandmarkUi?,
 ): List<String>? = (story?.owners ?: landmark?.holder)?.let { listOf(it.key) }
 
-/** What the card of the [tapped] land or landmark, [cardSpace] high, must not cover. */
+/** What the card of the [tapped] land or landmark, [cardSpace] high, must not cover, below the header's end. */
 private fun revealOf(
     tapped: PickTarget?,
     story: LandStoryUi?,
     landmark: LandmarkUi?,
     cardSpace: Dp?,
+    headerBottom: Dp,
 ): MapReveal? =
     when {
         tapped == null || cardSpace == null -> null
-        landmark != null -> MapReveal(tapped.key, landmark.lon, landmark.lat, cardSpace + MARKER_ABOVE)
-        story != null -> MapReveal(tapped.key, tapped.lon, tapped.lat, cardSpace + REVEAL_ABOVE)
+        landmark != null -> MapReveal(tapped.key, landmark.lon, landmark.lat, headerBottom, cardSpace + MARKER_ABOVE)
+        story != null -> MapReveal(tapped.key, tapped.lon, tapped.lat, headerBottom, cardSpace + REVEAL_ABOVE)
         else -> null
     }
 

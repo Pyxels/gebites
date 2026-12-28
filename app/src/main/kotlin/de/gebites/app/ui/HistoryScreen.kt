@@ -9,14 +9,18 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -43,6 +47,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.findRootCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
@@ -120,9 +125,10 @@ private val BarGap = 7.dp
 /**
  * The map in history: the header with the standings and the season at the time shown, the message, and the panel with
  * the date, the time slider, "Back to now" ("Close" when there), the previous change, Play, the next change and
- * Recent runs; a land story's card sits above the panel. Recent runs opens as a sheet over the map, so the panel keeps
- * its height; a tap on a run closes it and moves the slider and the map to that run.
- * [onCardSpace] gets the room the panel (and a card above it) takes at the bottom of the screen.
+ * Recent runs; a land story's or a landmark's card sits above the panel, on a low screen in its place. Recent runs
+ * opens as a sheet over the map, so the panel keeps its height; a tap on a run closes it and moves the slider and the
+ * map to that run.
+ * [onCardSpace] gets the room the panel and the card take at the bottom of the screen.
  */
 @Composable
 fun HistoryScreen(
@@ -131,11 +137,14 @@ fun HistoryScreen(
     actions: HistoryActions,
     onCardSpace: (Dp) -> Unit,
     modifier: Modifier = Modifier,
+    /** Where the header ends, without its fade into the map. */
+    onHeaderBottom: (Dp) -> Unit = {},
     onYou: () -> Unit = {},
     onHowItWorks: () -> Unit = {},
 ) {
     val density = LocalDensity.current
     var runsOpen by rememberSaveable { mutableStateOf(false) }
+    var headerEnd by remember { mutableStateOf(0.dp) }
     Box(modifier.fillMaxSize()) {
         Column {
             MapHeader(
@@ -147,6 +156,11 @@ fun HistoryScreen(
                 live = false,
                 onYou = onYou,
                 onHowItWorks = onHowItWorks,
+                modifier =
+                    Modifier.onGloballyPositioned {
+                        headerEnd = with(density) { it.boundsInRoot().bottom.toDp() } - HEADER_FADE
+                        onHeaderBottom(headerEnd)
+                    },
                 syncing = ui.syncStatus == SyncStatus.Running,
             )
             ui.message?.let { MessageCard(it, Modifier.padding(horizontal = CARD_SIDES)) }
@@ -154,8 +168,11 @@ fun HistoryScreen(
         Column(
             Modifier
                 .align(Alignment.BottomCenter)
-                .safeDrawingPadding()
-                .padding(start = CARD_SIDES, end = CARD_SIDES, bottom = DOCK_GUTTER)
+                // Never over the header
+                .padding(top = headerEnd.coerceAtLeast(0.dp))
+                .windowInsetsPadding(
+                    WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal),
+                ).padding(start = CARD_SIDES, end = CARD_SIDES, bottom = DOCK_GUTTER)
                 .onGloballyPositioned { cards ->
                     // From the top of the cards to the bottom of the screen: the map frames a run picked above them
                     val below = cards.findRootCoordinates().size.height - cards.positionInRoot().y
@@ -167,7 +184,9 @@ fun HistoryScreen(
             val card = Modifier.weight(1f, fill = false)
             ui.landStory?.let { LandStoryCard(it, actions.onOpenRun, actions.onCloseLand, card) }
             // A landmark tapped: its card as it was then, with the photo of that holding; nothing to change or propose
-            history.landmark?.let { LandmarkViewCard(it, actions.onCloseLandmark, card, proposes = false) }
+            history.landmark?.let {
+                LandmarkViewCard(it, actions.onCloseLandmark, card, proposes = false, headerBottom = headerEnd)
+            }
             // On a low screen (or with large fonts) the card takes the panel's place until it is closed, so some map stays
             val low = screenHeight().value / density.fontScale < BOTH_FROM_DP
             if (!low || (ui.landStory == null && history.landmark == null)) {
@@ -189,7 +208,7 @@ fun HistoryScreen(
 }
 
 /** From this height of the screen over the font scale on, a card fits above the panel. */
-private const val BOTH_FROM_DP = 600f
+private const val BOTH_FROM_DP = 850f
 
 /** What the history screen can do. */
 class HistoryActions(

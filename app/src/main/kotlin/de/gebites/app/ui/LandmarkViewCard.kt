@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -51,6 +52,9 @@ private const val PHOTO_SHARE = 0.2f
 /** The photo is at least this high, on a low screen too. */
 private val MinPhotoHeight = 120.dp
 
+/** The card's height at least, however small the screen. */
+private val LeastHeight = 280.dp
+
 /**
  * The card of a landmark tapped on the map: its marker, its name with the bonus it earns its holder as a green chip,
  * who holds it since when ("Nobody yet") and Close; below the holding's photo (rule 38) and, as rows, what I may do
@@ -66,6 +70,8 @@ fun LandmarkViewCard(
     onCardSpace: (Dp) -> Unit = {},
     /** "Propose a landmark" shows (not in history). */
     proposes: Boolean = true,
+    /** Where the map's header ends. */
+    headerBottom: Dp = 0.dp,
 ) {
     val holder = landmark.holder
     val since = landmark.sinceMs
@@ -80,7 +86,8 @@ fun LandmarkViewCard(
             },
         onClose = onClose,
         onCardSpace = onCardSpace,
-        modifier = modifier,
+        // With a photo and its rows it scrolls, so the map keeps room for the landmark
+        modifier = modifier.heightIn(max = mapCardRoom(headerBottom, 0.dp).coerceAtLeast(LeastHeight)),
     ) {
         val photoHeight = (screenHeight() * PHOTO_SHARE).coerceAtLeast(MinPhotoHeight)
         LandmarkPhoto(landmark, height = photoHeight, menu = false)

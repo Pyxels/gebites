@@ -87,7 +87,7 @@ internal fun screenHeight(): Dp =
 
 /** The least map that stays free between the header and a card with a list, and the least of the list that shows. */
 private val MapRoom = 160.dp
-private val ListLeast = 96.dp
+internal val ListLeast = 96.dp
 
 /**
  * How high the list in a card in the dock's place may be, so the map keeps room for the land the card is about:
@@ -97,9 +97,16 @@ private val ListLeast = 96.dp
 internal fun mapCardListMax(
     headerBottom: Dp,
     around: Dp,
+): Dp = mapCardRoom(headerBottom, around).coerceAtLeast(ListLeast)
+
+/** What the map leaves for a card in the dock's place, without [around]; may be less than its list needs at least. */
+@Composable
+internal fun mapCardRoom(
+    headerBottom: Dp,
+    around: Dp,
 ): Dp {
     val below = WindowInsets.safeDrawing.asPaddingValues().calculateBottomPadding() + DOCK_GUTTER
-    return (screenHeight() - headerBottom - MapRoom - around - below).coerceAtLeast(ListLeast)
+    return screenHeight() - headerBottom - MapRoom - around - below
 }
 
 /** Tells [onSpace] the room from this one's top to the bottom of the screen, each time it is placed. */
