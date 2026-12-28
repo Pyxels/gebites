@@ -118,7 +118,7 @@ import de.gebites.core.story.RunStory
 import de.gebites.core.story.VISIT_GAP_MS
 import de.gebites.core.story.VisitChange
 import de.gebites.core.story.agingLand
-import de.gebites.core.story.agingSoon
+import de.gebites.core.story.agingStepsSoon
 import de.gebites.core.story.boundsOf
 import de.gebites.core.story.countedClaimsOf
 import de.gebites.core.story.disputeClosesAt
@@ -2344,7 +2344,7 @@ class GameService(
     }
 
     /**
-     * `GET /view/news` for [player]: land of theirs that ages soon ([agingSoon]) and, with [atMs] and [claimSeq] of
+     * `GET /view/news` for [player]: land of theirs that ages soon ([agingStepsSoon]) and, with [atMs] and [claimSeq] of
      * their last look at the map, what changed since ([visitChange]), with the land of the newest [MAX_TAKEN_SHOWN]
      * claims it counts. The tag changes every minute with such a look, as rank and points do.
      */
@@ -2356,18 +2356,19 @@ class GameService(
     ): TaggedView<NewsDto> {
         val now = clock()
         val back = atMs != null && claimSeq != null && now - atMs >= VISIT_GAP_MS
-        val (tag, agingDto, lastSeq) =
+        val (tag, agingDtos, lastSeq) =
             lock.withLock {
-                val aging = agingSoon(world.timeline, player.id, now)
+                val aging = agingStepsSoon(world.timeline, player.id, now)
                 val tag =
                     viewTag(if (back) "news:$atMs:$claimSeq:${minuteOf(now)}" else "news", player, aging.hashCode())
                 if (tag in known) return TaggedView.notModified(tag)
-                Triple(tag, aging?.let { agingStepDto(it, player.id) }, claims.maxOfOrNull { it.seq } ?: 0L)
+                Triple(tag, aging.map { agingStepDto(it, player.id) }, claims.maxOfOrNull { it.seq } ?: 0L)
             }
-        if (!back) return TaggedView(tag, NewsDto(lastSeq, agingDto))
+        if (!back) return TaggedView(tag, NewsDto(lastSeq, agingDtos.firstOrNull(), agingDtos))
         val state = storyState()
         val visit = visitChange(state, player.id, atMs, claimSeq, now)?.let { visitDto(it, state) }
-        return TaggedView(tag, NewsDto(state.claims.maxOfOrNull { it.seq } ?: 0L, agingDto, visit))
+        val newest = state.claims.maxOfOrNull { it.seq } ?: 0L
+        return TaggedView(tag, NewsDto(newest, agingDtos.firstOrNull(), agingDtos, visit))
     }
 
     private fun visitDto(
@@ -2515,7 +2516,14 @@ class GameService(
         playerId: String,
     ): AgingStepDto {
         val land = agingLand(world.territory, playerId, step)
-        return AgingStepDto(step.m2, step.percent, step.atMs, polygonsOf(land), boundsOf(listOf(land)))
+        return AgingStepDto(
+            m2 = step.m2,
+            percent = step.percent,
+            atMs = step.atMs,
+            polygons = polygonsOf(land),
+            bounds = boundsOf(listOf(land)),
+            fromMs = step.fromMinutes.minOrNull()?.let { it * MS_PER_MINUTE },
+        )
     }
 
     private data class MonthStartParts(

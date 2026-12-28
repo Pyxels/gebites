@@ -402,9 +402,13 @@ class StoryViewTest {
         assertFalse(service.newsView(ann, look, 1, setOf(tag)).notModified)
         // Three days before it steps down, with the land
         now = first + 28 * DAY
-        val aging = assertNotNull(assertNotNull(service.newsView(ann, null, null).body).aging)
+        val soonest = assertNotNull(service.newsView(ann, null, null).body)
+        val aging = assertNotNull(soonest.aging)
         assertEquals(75, aging.percent)
         assertTrue(aging.polygons.isNotEmpty())
+        assertEquals(listOf(aging), soonest.agingSoon)
+        // What it ages from, 30 days before it steps down
+        assertEquals(aging.atMs - 30 * DAY, aging.fromMs)
     }
 
     @Test

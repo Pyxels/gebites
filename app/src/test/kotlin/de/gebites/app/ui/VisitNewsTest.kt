@@ -9,6 +9,7 @@ import de.gebites.core.api.ClaimDto
 import de.gebites.core.api.PlayerDto
 import de.gebites.core.score.Season
 import de.gebites.core.story.agingSoon
+import de.gebites.core.story.agingStepsSoon
 import de.gebites.core.territory.CheckpointPolicy
 import de.gebites.core.territory.World
 import kotlin.test.Test
@@ -214,18 +215,19 @@ class VisitNewsTest {
     }
 
     @Test
-    fun landThatAgesWithinThreeDaysIsToldWhenItIsEnough() {
+    fun landThatAgesWithinThreeDaysIsToldFromOneHectareOn() {
         val s = state(mine, claim(2, "p1", 2 * DAY, place = 1, sideM = 1_000.0))
         // The 4 ha of the first claim age on day 30, of 104 ha in all
         assertNull(agingSoon(s.timeline, "p1", start + 26 * DAY))
         val step = assertNotNull(agingSoon(s.timeline, "p1", start + 28 * DAY))
         assertEquals(75, step.percent)
         assertEquals(40_000.0, step.m2, 800.0)
-        // 0.36 ha is little, but all a small player has; next to 100 ha it is not told
-        val small = claim(1, "p1", HOUR, sideM = 60.0)
-        assertNotNull(agingSoon(state(small).timeline, "p1", start + 28 * DAY))
-        val next = claim(2, "p1", 10 * DAY, place = 1, sideM = 1_000.0)
-        assertNull(agingSoon(state(small, next).timeline, "p1", start + 28 * DAY))
+        // Both claims age within three days: the soonest first
+        assertEquals(1, agingStepsSoon(s.timeline, "p1", start + 28 * DAY).size)
+        val both = agingStepsSoon(s.timeline, "p1", start + 30 * DAY)
+        assertEquals(listOf(30, 32), both.map { ((it.atMs - start) / DAY).toInt() })
+        // 0.36 ha is not told, even when it is all I have
+        assertNull(agingSoon(state(claim(1, "p1", HOUR, sideM = 60.0)).timeline, "p1", start + 28 * DAY))
         assertNull(agingSoon(s.timeline, null, start + 28 * DAY))
     }
 }

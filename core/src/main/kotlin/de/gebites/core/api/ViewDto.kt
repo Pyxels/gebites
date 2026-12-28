@@ -170,7 +170,8 @@ object GpxRefusals {
 /**
  * Land that steps down soon (rule 30): [m2] of it earns [percent] from [atMs] on. [polygons] are that land as it is now
  * (as in [LandDto.polygons]) and [bounds] their box (west, south, east, north), so the map can show it; an older
- * server sends neither.
+ * server sends neither. [fromMs] is the minute that land ages from: it stays the same from step to step and only a new
+ * claim changes it, so the web app can keep land its player lets age quiet.
  */
 @Serializable
 data class AgingStepDto(
@@ -179,6 +180,7 @@ data class AgingStepDto(
     val atMs: Long,
     val polygons: List<List<List<List<Double>>>> = emptyList(),
     val bounds: List<Double>? = null,
+    val fromMs: Long? = null,
 )
 
 /**
@@ -327,14 +329,15 @@ data class TakenDto(
 
 /**
  * `GET /api/v1/view/news[?at=<ms>&claim=<seq>]`: what the web app's map tells me: the next [aging] step of my land when
- * it comes within three days and is enough to tell (`agingSoon` in core), and with a mark (I looked at the map at `at`,
- * knowing the claims up to `claim`) what changed since ([visit]; absent within four hours of it or while I never claimed
+ * it comes within three days and is enough to tell (`agingSoon` in core), every such step ([agingSoon], the soonest
+ * first), and with a mark (I looked at the map at `at`, knowing the claims up to `claim`) what changed since ([visit]; absent within four hours of it or while I never claimed
  * land). [lastSeq] is the newest claim it covers. Carries an `ETag`.
  */
 @Serializable
 data class NewsDto(
     val lastSeq: Long,
     val aging: AgingStepDto? = null,
+    val agingSoon: List<AgingStepDto> = emptyList(),
     val visit: VisitDto? = null,
 )
 

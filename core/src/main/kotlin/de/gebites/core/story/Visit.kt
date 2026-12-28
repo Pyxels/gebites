@@ -17,9 +17,8 @@ const val VISIT_GAP_MS = 4 * 60 * 60_000L
 /** The map tells of land that ages within this. */
 const val AGING_SOON_MS = 3L * 24 * 60 * 60_000
 
-/** Land from this on (1 ha) is worth telling when it ages soon, or [AGING_SOON_SHARE] of my land when that is less. */
+/** Land from this on (1 ha) is worth telling when it ages soon. */
 private const val AGING_SOON_M2 = 10_000.0
-private const val AGING_SOON_SHARE = 0.25
 
 /**
  * What changed for a player since a look at the map: their points of this season grew by [pointsTenths], their rank went
@@ -68,19 +67,19 @@ fun visitChange(
     )
 }
 
-/**
- * The next aging step of my land the map tells of: within [AGING_SOON_MS], of at least 1 ha or a quarter of my land.
- * Null when there is none.
- */
+/** The next aging step of my land the map tells of, the first of [agingStepsSoon]; null when there is none. */
 fun agingSoon(
     timeline: List<TimelineEntry>,
     meId: String?,
     nowMs: Long,
-): AgingStep? {
-    val mine = timeline.lastOrNull()?.areas?.get(meId ?: return null) ?: return null
-    val min = minOf(AGING_SOON_M2, mine * AGING_SOON_SHARE).coerceAtLeast(AGING_MIN_M2)
-    return nextAgingStep(timeline, meId, nowMs, AGING_SOON_MS, min)
-}
+): AgingStep? = agingStepsSoon(timeline, meId ?: return null, nowMs).firstOrNull()
+
+/** The aging steps of my land the map tells of: within [AGING_SOON_MS], of at least 1 ha, the soonest first. */
+fun agingStepsSoon(
+    timeline: List<TimelineEntry>,
+    meId: String,
+    nowMs: Long,
+): List<AgingStep> = agingSteps(timeline, meId, nowMs, AGING_SOON_MS, AGING_SOON_M2)
 
 private class RankAndPoints(
     val rank: Int,
