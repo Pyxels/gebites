@@ -5,6 +5,7 @@ import {
   breakdownLines,
   FINAL_AFTER_MS,
   formatFinalDay,
+  formatMonth,
   landColumn,
   formatSeason,
   formatRowPoints,
@@ -13,7 +14,6 @@ import {
   previousSeason,
   rankText,
   seasonEndMs,
-  seasonDaysChip,
   seasonDaysSpoken,
   seasonKey,
   seasonOf,
@@ -37,7 +37,6 @@ export function Leaderboard({
   season: opened,
   owners,
   onBack,
-  onOpenSettings,
   onOpenPlayer,
   onOpenRecap,
   onHowPoints,
@@ -47,7 +46,6 @@ export function Leaderboard({
   season?: string;
   owners: Owners;
   onBack: () => void;
-  onOpenSettings: () => void;
   /** A row of this month: that player's view on the map. */
   onOpenPlayer: (playerId: string) => void;
   /** Recap on a final month: its recap sheet. */
@@ -94,36 +92,37 @@ export function Leaderboard({
 
   const now = Date.now();
   const season = parseSeason(current?.season ?? "") ?? seasonOf(now);
+  const days = `${season.year}, ${seasonDaysSpoken(season, now)}`;
+  // This month's graph; the server hides it (null) while there is nothing to draw
+  const { data: graph } = useView<StandingsGraphDto>(paths.graph(), current);
+  const [land, setLand] = useState(false);
+  const hasGraph = !!graph?.points || !!graph?.land;
+  const shown = land ? graph?.land : graph?.points;
   return (
-    <Screen
-      title="Standings"
-      onBack={onBack}
-      action={
-        <button class="icon-button" onClick={onOpenSettings} aria-label="Settings">
-          <Icon name="settings" size={24} />
-        </button>
-      }
-    >
-      <section class="card">
+    <Screen title="Standings" onBack={onBack} floating>
+      <section class="card standings-card">
         <div class="season-title">
-          <h2>{formatSeason(season)}</h2>
-          <span class="info-chip" aria-label={seasonDaysSpoken(season, now)}>
-            {seasonDaysChip(season, now)}
-          </span>
+          <h2>{formatMonth(season)}</h2>
           {onHowPoints ? (
-            <button class="icon-button info-button" onClick={onHowPoints} aria-label="How points work">
-              <Icon name="help" size={22} />
+            <button class="season-days" onClick={onHowPoints} aria-label={`${days}. How points work`}>
+              {days}
+              <span class="season-help" aria-hidden="true">
+                ?
+              </span>
             </button>
-          ) : null}
+          ) : (
+            <span class="season-days">{days}</span>
+          )}
+          {hasGraph ? <GraphSwitch land={land} onLand={setLand} /> : null}
         </div>
-        <SeasonGraph version={current} owners={owners} />
+        {shown ? <StandingsGraph graph={shown} owners={owners} land={land} /> : null}
         {current ? (
           <Rows standings={current} owners={owners} onOpen={onOpenPlayer} live />
         ) : (
           <p class="secondary">Loading…</p>
         )}
       </section>
-      {past?.length ? <h2 class="section-heading">Past seasons</h2> : null}
+      {past?.length ? <h2 class="past-heading">Past seasons</h2> : null}
       {failed && !past?.length ? <p class="secondary">The past months could not be loaded.</p> : null}
       {past?.map((st) => {
         const s = parseSeason(st.season)!;
@@ -199,31 +198,24 @@ function resolveRow(owners: Owners, r: StandingDto) {
   return resolved.isMe || resolved.name !== "?" ? resolved : { ...resolved, name: r.name };
 }
 
-/** This month's graph with its Points | Land switch; nothing while the server hides it (null). */
-function SeasonGraph({ version, owners }: { version: unknown; owners: Owners }) {
-  const { data } = useView<StandingsGraphDto>(paths.graph(), version);
-  const [land, setLand] = useState(false);
-  const graph = land ? data?.land : data?.points;
-  if (!data?.points && !data?.land) return null;
+/** What the graph shows: points or land. */
+function GraphSwitch({ land, onLand }: { land: boolean; onLand: (land: boolean) => void }) {
   return (
-    <div class="graph-block">
-      <div class="switch" role="radiogroup" aria-label="Graph">
-        {(["Points", "Land"] as const).map((label) => {
-          const on = (label === "Land") === land;
-          return (
-            <button
-              key={label}
-              role="radio"
-              aria-checked={on}
-              class={`switch-option${on ? " switch-on" : ""}`}
-              onClick={() => setLand(label === "Land")}
-            >
-              {label}
-            </button>
-          );
-        })}
-      </div>
-      {graph ? <StandingsGraph graph={graph} owners={owners} land={land} /> : null}
+    <div class="switch" role="radiogroup" aria-label="Graph">
+      {(["Points", "Land"] as const).map((label) => {
+        const on = (label === "Land") === land;
+        return (
+          <button
+            key={label}
+            role="radio"
+            aria-checked={on}
+            class={`switch-option${on ? " switch-on" : ""}`}
+            onClick={() => onLand(label === "Land")}
+          >
+            {label}
+          </button>
+        );
+      })}
     </div>
   );
 }
@@ -278,7 +270,10 @@ function Rows({
           </span>
         );
         return (
-          <li key={r.playerId} class={`standing-item${r.breakdown ? " standing-foldable" : ""}`}>
+          <li
+            key={r.playerId}
+            class={`standing-item${r.breakdown ? " standing-foldable" : ""}${owner.isMe ? " standing-mine" : ""}`}
+          >
             <span class={`standing-row${owner.isMe ? " standing-me" : ""}`}>
               <RankCircle rank={rankText(r)} owner={owner} slides={rowMoves(owner.isMe, live).slides} />
               <span class="grow">
@@ -304,7 +299,7 @@ function Rows({
                 >
                   {points}
                   <span class={`fold-chevron${open ? " fold-open" : ""}`} aria-hidden="true">
-                    <Icon name="chevron_down" size={18} />
+                    <Icon name="chevron_down" size={20} />
                   </span>
                 </button>
               ) : (
@@ -334,12 +329,7 @@ function Breakdown({ row, breakdown }: { row: StandingDto; breakdown: BreakdownD
         <div key={l.label} class="breakdown-line">
           <dt>
             {l.label}
-            {l.note ? (
-              <>
-                <span class="secondary"> · </span>
-                <span class="breakdown-note small">{l.note}</span>
-              </>
-            ) : null}
+            {l.note ? <span class="breakdown-note"> {l.note}</span> : null}
           </dt>
           <dd class={`breakdown-points${l.bonus ? " bonus" : ""}`}>{l.points}</dd>
         </div>

@@ -4,7 +4,7 @@ import { App } from "./app";
 import { FeedbackProvider } from "./screens/Feedback";
 import "./style.css";
 
-// The badges on the map are drawn with Nunito: load its weights before the first one is drawn
+// The names on the map are drawn with Nunito: load its weights before the first one is drawn
 const fonts = ["600", "700", "800", "900"].map((w) => document.fonts.load(`${w} 16px Nunito`).catch(() => []));
 
 void Promise.all(fonts).then(() =>

@@ -70,6 +70,37 @@ export function rankText(row: { rank: number; points: number; shownTenths?: numb
   return hasPoints(row) ? String(row.rank) : "–";
 }
 
+/** A row's points in tenths as they are shown: one decimal below 10 points, whole points above. */
+function visibleTenths(row: { points: number; shownTenths?: number }): number {
+  const t = row.shownTenths ?? Math.floor(row.points) * 10;
+  return t < DECIMAL_POINTS_BELOW * 10 ? t : Math.floor(t / 10) * 10;
+}
+
+/**
+ * How far [meId] is from the next rank, over the score in the map's header: "21 behind Lena", "6 ahead of Tom" on
+ * rank 1, "level with Mia" when both show the same points. The difference is that of the points shown.
+ */
+export function gapText(
+  rows: { playerId: string; name: string; points: number; shownTenths?: number }[],
+  meId: string,
+): string {
+  const at = rows.findIndex((r) => r.playerId === meId);
+  const mine = rows[at];
+  if (!mine || !hasPoints(mine)) return "No points yet";
+  const other = at > 0 ? rows[at - 1]! : rows[1];
+  if (!other || !hasPoints(other)) return "In the lead";
+  const gap = Math.abs(visibleTenths(other) - visibleTenths(mine));
+  if (gap === 0) return `level with ${other.name}`;
+  // Whole points apart need no decimal, however close
+  const points = gap % 10 === 0 ? formatPointsCompact(gap / 10) : formatPoints(gap);
+  return at > 0 ? `${points} behind ${other.name}` : `${points} ahead of ${other.name}`;
+}
+
+/** The two others in the map's header: the best two of [rows] besides [meId], as they are ranked. */
+export function rivalsOf<T extends { playerId: string }>(rows: T[], meId: string): T[] {
+  return rows.filter((r) => r.playerId !== meId).slice(0, 2);
+}
+
 /**
  * A standings row's land column: [hectares] ("1,003 ha"; null without land, shown as "–") and the landmarks held as
  * their bonus in hectares ([landmarkHa], 20 per landmark; null without one), with how it is read out.
@@ -96,7 +127,7 @@ export function stripOpensPlayer(row: { areaM2: number }): boolean {
   return formatHa(row.areaM2) !== "0";
 }
 
-/** Whole points for the narrow strip: in full below 100,000 ("22,562"), else floored to 0.1k ("123.4k") or 0.1M. */
+/** Whole points for the map's header: in full below 100,000 ("22,562"), else floored to 0.1k ("123.4k") or 0.1M. */
 export function formatPointsCompact(points: number): string {
   const p = Math.floor(points);
   if (p < 100_000) return formatWholePoints(p);
@@ -185,6 +216,9 @@ export function formatShortDay(ms: number, nowMs: number = Date.now(), timeZone?
   const at = partsOf(ms, timeZone);
   return `${shortMonth(at.month)} ${at.day}${yearOf(ms, at, nowMs)}`;
 }
+
+/** "Tue" */
+export const formatWeekday = (ms: number, timeZone?: string): string => partsOf(ms, timeZone).weekday;
 
 /** A day for headers, for example "Sun, Dec 6, 2026". */
 export function formatDay(ms: number, timeZone?: string): string {
@@ -316,12 +350,6 @@ export function seasonDaysChip(s: Season, nowMs: number): string {
 export function seasonDaysSpoken(s: Season, nowMs: number): string {
   const days = seasonDaysLeft(s, nowMs);
   return days <= 0 ? "last day" : days === 1 ? "1 day left" : `${days} days left`;
-}
-
-/** The map's season pill: "January · 17 d", "January · last day". */
-export function seasonPill(s: Season, nowMs: number): string {
-  const days = seasonDaysLeft(s, nowMs);
-  return `${formatMonth(s)} · ${days <= 0 ? "last day" : `${days} d`}`;
 }
 
 const HOUR_MS = 3_600_000;
@@ -590,14 +618,4 @@ export function deleteRunText(landM2: number, closed: boolean, imported: boolean
         ? `Its ${formatHa(landM2)} ha go back, the loop closed by hand too, and points are counted again.`
         : `Its ${formatHa(landM2)} ha go back and points are counted again.`;
   return `${gone} ${imported ? "This can't be undone, but you can import it again." : "This can't be undone."}`;
-}
-
-/**
- * The land story's run row (the app's LandStoryCard RunLine): "Run · 4.0 ha" when its runner holds the land
- * ([byHolder], a joint holding too), else "Your run · 2.1 ha" for mine and "Bob's run · 2.1 ha" for another's; just
- * "Run", "Your run" or "Bob's run" when the land the claim took is not known.
- */
-export function runRowLabel(claimer: { name: string; isMe: boolean }, byHolder: boolean, claimM2?: number): string {
-  const run = byHolder ? "Run" : claimer.isMe ? "Your run" : `${claimer.name}'s run`;
-  return claimM2 != null ? `${run} · ${formatHa(claimM2)} ha` : run;
 }

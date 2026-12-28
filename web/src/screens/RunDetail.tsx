@@ -5,15 +5,22 @@
 // [RunActionSheets]) serve the run's summary after an import too.
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { api, ApiError, paths } from "../api";
-import { ConfirmSheet, EffectChip, Icon, LandmarkBadge, MapPanel, OverlappingBadges, OwnerBadge } from "../components";
+import { groupBonusText, runFigures, runOf } from "../cards";
+import {
+  ConfirmSheet,
+  Face,
+  FigureText,
+  Icon,
+  LandmarkBadge,
+  MapPanel,
+  OverlappingBadges,
+  OwnerBadge,
+} from "../components";
 import {
   deleteRunText,
   deletionLine,
   formatDistance,
-  formatDuration,
   formatHa,
-  formatKm,
-  formatPace,
   formatRunSpan,
   formatRunTime,
   formatShortDay,
@@ -25,11 +32,12 @@ import { useEscape } from "../keys";
 import { boundsOf, NO_OVERLAY, outerPoints, trackLines, type Overlay } from "../map/features";
 import type { Owner, Owners } from "../owners";
 import { reducedMotion } from "../playback";
-import type { CloseOfferDto, DisputeDto, JoinRequestDto, LonLat, RunDetailDto } from "../types";
+import type { CloseOfferDto, DisputeDto, JoinRequestDto, LandmarkDto, LonLat, RunDetailDto } from "../types";
 import { CloseRefusals } from "../types";
 import { askJoinOffer, closeOffer, deletable, disputeLabel, openDisputes } from "../runActions";
 import { useView } from "../view";
 import type { World } from "../world";
+import { FeedbackIconButton } from "./Feedback";
 import { LandmarkPhoto } from "./LandmarkPhoto";
 import { useNow, useOverlay, useTrack, type MapContext } from "./mapContext";
 
@@ -139,37 +147,31 @@ export function RunDetail({
       </button>
     ) : null;
 
-  const title = runner ? (
-    run?.mine ? (
-      <strong class="card-title">{formatRunSpan(run.startedAtMs, run.endedAtMs)}</strong>
-    ) : (
-      <span class="owner-line">
-        <OwnerBadge owner={runner} />
-        <strong class="card-title">{runner.isMe ? "Your run" : `${runner.name}'s run`}</strong>
-      </span>
-    )
-  ) : (
-    <strong class="card-title">Run</strong>
-  );
-  const head = replay ? (
-    <span class="head-with-action">
-      {title}
-      {replay}
-    </span>
-  ) : (
-    title
-  );
+  const head =
+    run && runner ? (
+      <div class="run-top">
+        <Face owner={runner} name={runner.isMe ? (owners.me?.name ?? runner.name) : runner.name} size={28} />
+        <strong>{runOf(runner)}</strong>
+        <span class="secondary">{formatRunSpan(run.startedAtMs, run.endedAtMs)}</span>
+      </div>
+    ) : null;
 
   return (
     <>
       <MapPanel
         wide={ctx.asPanel}
         label="Run detail"
+        kind="run"
         head={head}
+        tools={
+          <>
+            <FeedbackIconButton />
+            {replay}
+          </>
+        }
         onClose={onHome}
         onBack={onBack}
         cardRef={ctx.cardRef}
-        scroll
       >
         {!run || !runner ? (
           <p class="secondary">{error ? "This run could not be loaded." : "Loading…"}</p>
@@ -376,17 +378,21 @@ export function RunActionSheets({ run, owners, actions }: { run: RunDetailDto; o
   );
 }
 
-/** "6.90 of 9.57 ha still yours" over a thin bar: how much of a run's land its runner still holds. */
-function HeldBar({ heldM2, claimM2, whose }: { heldM2: number; claimM2: number; whose: string }) {
+/** "6.90 of 9.57 ha still yours" under a bar in their colour: how much of a run's land its runner still holds. */
+function HeldBar({ heldM2, claimM2, runner }: { heldM2: number; claimM2: number; runner: Owner }) {
   const share = claimM2 > 0 ? Math.min(1, Math.max(0, heldM2 / claimM2)) : 0;
+  const { pastel, base } = runner.color;
   return (
     <div class="held">
-      <p class="secondary small">
-        {formatHa(heldM2)} of {formatHa(claimM2)} ha still {whose}
-      </p>
       <div class="held-bar" aria-hidden="true">
-        <span style={{ width: `${share * 100}%` }} />
+        <span style={{ width: `${share * 100}%`, background: `linear-gradient(90deg, ${pastel}, ${base})` }} />
       </div>
+      <p class="small">
+        <strong>
+          {formatHa(heldM2)} of {formatHa(claimM2)} ha
+        </strong>{" "}
+        still {runner.isMe ? "yours" : `${runner.name}'s`}
+      </p>
     </div>
   );
 }
@@ -427,11 +433,11 @@ function DetailBody({
   const mine = run.mine === true;
   const loops = run.loops ?? 0;
   const claimed = run.claimSeq != null && (loops > 0 || run.closed);
-  const pace = run.paceMsPerKm != null ? formatPace(run.paceMsPerKm) : null;
-  const paused = (run.pausedMs ?? 0) > 0 ? `paused ${formatDuration(run.pausedMs!)}` : null;
   const taken = run.takenFrom ?? [];
-  const steal = stealEffect(run.stealPoints);
+  const steal = stealEffect(run.stealPoints)?.text ?? null;
   const shared = (run.sharedWith ?? []).map((id) => owners.resolve(id));
+  const landmarks = (run.landmarks ?? []).flatMap((id) => world.view?.landmarks.filter((l) => l.id === id) ?? []);
+  const notDeletable = deletionLine(run.acceptedAtMs, run.deleteUntilMs, now);
   // My requests sent about this run come with it; those addressed to me only from `GET /join-requests`
   const outgoing = (run.joinRequests ?? []).filter((r) => r.status !== "accepted");
   const incoming = mine
@@ -445,18 +451,18 @@ function DetailBody({
     : [];
   return (
     <div class="detail">
-      {!mine ? <p class="detail-day">{formatRunSpan(run.startedAtMs, run.endedAtMs, now)}</p> : null}
       {claimed ? (
-        <p class="detail-claimed">{formatHa(run.claimM2 ?? 0)} ha claimed</p>
+        <p class="run-claimed">
+          <span>{formatHa(run.claimM2 ?? 0)}</span> ha claimed
+        </p>
       ) : (
-        <p class="detail-headline">No loop closed</p>
+        <p class="run-claimed">No loop closed</p>
       )}
-      <p>
-        {formatKm(run.distanceM ?? 0)} km · {formatDuration(run.movingMs ?? 0)}
-        {pace ? ` · ${pace}` : ""}
-        {mine || loops ? ` · ${loops} ${loops === 1 ? "loop" : "loops"}` : ""}
-      </p>
-      {paused ? <p class="secondary small">{paused}</p> : null}
+      <div class="figures">
+        {runFigures(run).map((f) => (
+          <FigureText key={f.label} figure={f} />
+        ))}
+      </div>
       {trackMissing ? <p class="secondary small">The route is not available</p> : null}
       {trackLoading && !mine ? <p class="secondary small">Loading the route…</p> : null}
       {run.closed ? (
@@ -467,49 +473,44 @@ function DetailBody({
         </p>
       ) : null}
       {claimed && formatHa(run.heldNowM2 ?? 0) !== formatHa(run.claimM2 ?? 0) ? (
-        <HeldBar
-          heldM2={run.heldNowM2 ?? 0}
-          claimM2={run.claimM2 ?? 0}
-          whose={runner.isMe ? "yours" : `${runner.name}'s`}
-        />
+        <HeldBar heldM2={run.heldNowM2 ?? 0} claimM2={run.claimM2 ?? 0} runner={runner} />
       ) : null}
-      {mine ? (
-        <>
-          <p class="secondary small">{runSourceLine(run.imported, run.source, run.acceptedAtMs, now)}</p>
-          {deletionLine(run.acceptedAtMs, run.deleteUntilMs, now) ? (
-            <p class="secondary small">{deletionLine(run.acceptedAtMs, run.deleteUntilMs, now)}</p>
-          ) : null}
-        </>
-      ) : null}
-      {taken.length ? (
-        <>
-          <h3 class="facts-heading facts-heading-row">
-            Taken from
-            {steal ? <EffectChip effect={steal} /> : null}
-          </h3>
+      {taken.length || shared.length || landmarks.length ? (
+        <div class="run-facts">
           {taken.map((t) => {
             const o = owners.resolve(t.playerId);
             return (
               <div key={t.playerId} class="fact-row">
-                <OwnerBadge owner={o} />
-                <span class="grow">{o.name}</span>
+                <OwnerBadge owner={o} size={34} />
+                <span class="grow">
+                  <span>Taken from {o.name}</span>
+                  {steal && taken.length === 1 ? <span class="bonus-text">{steal}</span> : null}
+                </span>
                 <strong>{formatHa(t.m2)} ha</strong>
               </div>
             );
           })}
-        </>
+          {steal && taken.length !== 1 ? (
+            <div class="fact-row">
+              <span class="grow">For land taken</span>
+              <strong class="bonus-text">{steal}</strong>
+            </div>
+          ) : null}
+          {shared.length ? (
+            <div class="fact-row">
+              <OverlappingBadges owners={shared} size={34} />
+              <span class="grow">
+                <span>Shared with {namesOf(shared)}</span>
+                <span class="bonus-text">{groupBonusText(shared.length + 1)}</span>
+              </span>
+              <strong>{formatHa(run.sharedM2 ?? 0)} ha</strong>
+            </div>
+          ) : null}
+          {landmarks.map((l) => (
+            <RunLandmark key={l.id} landmark={l} world={world} toast={toast} />
+          ))}
+        </div>
       ) : null}
-      {shared.length ? (
-        <>
-          <h3 class="facts-heading">Shared with</h3>
-          <div class="fact-row">
-            <OverlappingBadges owners={shared} />
-            <span class="grow">{namesOf(shared)}</span>
-            <strong>{formatHa(run.sharedM2 ?? 0)} ha</strong>
-          </div>
-        </>
-      ) : null}
-      <RunLandmarks ids={run.landmarks ?? []} world={world} toast={toast} />
       {run.disputedKeeper ? (
         <p class="secondary small">
           {owners.resolve(run.disputedKeeper).isMe
@@ -541,32 +542,35 @@ function DetailBody({
         />
       ))}
       <RunActionButtons run={run} owners={owners} busy={busy} onAsk={onAsk} withDelete />
+      {mine ? <p class="secondary small">{runSourceLine(run.imported, run.source, run.acceptedAtMs, now)}</p> : null}
+      {mine && notDeletable ? <p class="secondary small">{notDeletable}</p> : null}
     </div>
   );
 }
 
-/** The landmarks a run's land holds now (rule 38), each with its photo, or Add a photo for its holder. */
-function RunLandmarks({ ids, world, toast }: { ids: string[]; world: World; toast: (text: string) => void }) {
-  const view = world.view;
-  const shown = view ? ids.flatMap((id) => view.landmarks.filter((l) => l.id === id)) : [];
-  if (!view || !shown.length) return null;
+/** A landmark the run's land holds now (rule 38), with its photo, or Add a photo for its holder. */
+function RunLandmark({
+  landmark: l,
+  world,
+  toast,
+}: {
+  landmark: LandmarkDto;
+  world: World;
+  toast: (text: string) => void;
+}) {
+  const holder = world.view?.holders.find((h) => h.landmarkId === l.id);
+  const group = holder ? world.owners.group(holder.owners) : null;
   return (
-    <>
-      <h3 class="facts-heading">Landmarks</h3>
-      {shown.map((l) => {
-        const holder = view.holders.find((h) => h.landmarkId === l.id);
-        const group = holder ? world.owners.group(holder.owners) : null;
-        return (
-          <div key={l.id} class="run-landmark">
-            <div class="fact-row">
-              <LandmarkBadge icon={l.icon} holders={group?.members ?? []} size={28} />
-              <span class="grow">{l.name}</span>
-            </div>
-            <LandmarkPhoto landmark={l} holder={holder} world={world} toast={toast} />
-          </div>
-        );
-      })}
-    </>
+    <div class="run-landmark">
+      <div class="fact-row">
+        <LandmarkBadge icon={l.icon} holders={group?.members ?? []} size={34} />
+        <span class="grow">
+          <span>{l.name}</span>
+          <span class="bonus-text">+20 ha landmark</span>
+        </span>
+      </div>
+      <LandmarkPhoto landmark={l} holder={holder} world={world} toast={toast} />
+    </div>
   );
 }
 

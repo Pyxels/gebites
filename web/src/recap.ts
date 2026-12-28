@@ -208,7 +208,7 @@ export interface PodiumPlace {
 }
 
 /** The podium's steps by rank: first, second, third and below. */
-export const PODIUM_STEPS = [96, 64, 40] as const;
+export const PODIUM_STEPS = [112, 74, 46] as const;
 
 /**
  * The podium's three columns from its [rows] (the first three that scored): second on the left, first in the middle,
@@ -362,7 +362,7 @@ export function didNotScore(
 /** A folded past month: my place under the winner's row, "You: 3rd · 4,084"; null when I won or did not score. */
 export function foldedMine(mine: StandingDto | undefined): string | null {
   if (!mine || mine.rank === 1 || tenthsOf(mine) <= 0) return null;
-  return `You: ${ordinal(mine.rank)} · ${formatPoints(tenthsOf(mine))}`;
+  return `You: ${ordinal(mine.rank)}, ${formatPoints(tenthsOf(mine))}`;
 }
 
 /** A part of "Where your points came from": its share in the bar and its chip. */

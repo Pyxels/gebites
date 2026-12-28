@@ -16,6 +16,7 @@ import {
   type TrailView,
 } from "../feedback";
 import { formatRunTime } from "../format";
+import { Icon, LineIcon } from "../components";
 import { useEscape } from "../keys";
 import { loadFeedbackOn, loadPlayer, saveFeedbackOn } from "../storage";
 import type { FeedbackDiagnostics, FeedbackKind, FeedbackRun, MyViewDto, RunDetailDto } from "../types";
@@ -161,13 +162,21 @@ export function FeedbackProvider({ children }: { children: ComponentChildren }) 
   );
 }
 
-/** "Feedback" (or "Saved" right after a report was saved), in feedback mode only: opens the Feedback sheet. */
-export function FeedbackButton({ extraClass = "" }: { extraClass?: string }) {
+/**
+ * Feedback, in feedback mode only: an icon that opens the Feedback sheet, a check right after a report was saved.
+ * With [extraClass] it stands alone in a corner.
+ */
+export function FeedbackIconButton({ extraClass = "" }: { extraClass?: string }) {
   const { on, saved, open } = useContext(FeedbackContext);
   if (!on) return null;
   return (
-    <button type="button" class={`pill feedback-pill ${extraClass}`.trim()} onClick={open}>
-      {saved ? "Saved" : "Feedback"}
+    <button
+      type="button"
+      class={`map-icon${saved ? " sync-done" : ""} ${extraClass}`.trim()}
+      onClick={open}
+      aria-label={saved ? "Feedback saved" : "Feedback"}
+    >
+      {saved ? <Icon name="check" size={22} /> : <LineIcon name="talk" />}
     </button>
   );
 }

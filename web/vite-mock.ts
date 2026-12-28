@@ -44,6 +44,7 @@ import {
   ME,
   pairingCode,
   mapView,
+  news,
   standings,
   uploadResult,
 } from "./src/dev/fixtures.ts";
@@ -292,6 +293,10 @@ export function mockApi(): Plugin {
           return send(200, d.mine ? { ...d, landmarks: held } : d);
         }
         if (path === "/view/taken") return send(200, taken(world, Number(q.get("since") ?? 0)));
+        if (path === "/view/news") {
+          const claim = q.get("claim");
+          return send(200, news(world, claim === null ? null : Number(claim), Date.now()));
+        }
         if (path === "/view/fresh") return send(200, fresh(world, Number(q.get("since") ?? 0), Date.now()));
         // Nothing ages and no run plays here yet
         if (path === "/view/aged") return send(200, { atMs: Date.now(), lands: [] });

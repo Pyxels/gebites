@@ -1,34 +1,39 @@
+import type { Ref } from "preact";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { api, cachedView, paths } from "../api";
-import { Icon, LandmarkBadge, RankCircle } from "../components";
+import { Icon, LandmarkBadge, MapAttribution, MapPanel, OverlappingBadges } from "../components";
 import { useEscape } from "../keys";
 import {
   FINAL_AFTER_MS,
-  formatMonth,
-  formatPointsCompact,
-  formatRowPoints,
+  formatHa,
+  formatRunTime,
   formatShortDay,
   joinNames,
   previousSeason,
-  rankText,
-  seasonDaysSpoken,
   seasonEndMs,
   seasonKey,
   seasonOf,
-  seasonPill,
   stripOpensPlayer,
+  timeLeft,
 } from "../format";
 import { showsWelcome, WELCOME_TEXT, WELCOME_TITLE } from "../onboarding";
+import { agingLineOf, useAgingSoon } from "../agingSoon";
 import { provisionalPill } from "../recap";
+import { AgingCard } from "./AgingCard";
 import {
+  expiresAtMs,
   myPending,
   myVote,
   needsMyVote,
+  noVotes,
   pickRefusal,
   stateOf,
   tooManyText,
+  yesVotes,
   LANDMARK_HA,
   MAX_PENDING,
+  NO_VOTES,
+  YES_VOTES,
 } from "../landmarks";
 import { PANEL_WIDTH } from "../layout";
 import { shouldAsk, type Push } from "../push";
@@ -36,6 +41,7 @@ import { loadPushAsked, savePushAsked } from "../storage";
 import { BoardMap, PICK_ZOOM, type Tap } from "../map/board";
 import {
   approvedLandmarks,
+  boundsOf,
   circles,
   landBounds,
   NO_OVERLAY,
@@ -46,6 +52,7 @@ import {
   type ImageMakers,
   type Overlay,
 } from "../map/features";
+import type { Owners } from "../owners";
 import { playerColor } from "../palette";
 import type {
   AgingStepDto,
@@ -57,22 +64,23 @@ import type {
   MonthStartDto,
   MyViewDto,
   RunDetailDto,
-  StandingDto,
 } from "../types";
 import { landTakenText, useLandTaken, LAND_OUTLINE_MS, type LandTaken } from "../taken";
 import { useMapMotion } from "../motion";
-import { countedRow, rowTenths, useCounted } from "../count";
+import { takenRow, useNews, type Visit } from "../visit";
 import { useView } from "../view";
 import type { World } from "../world";
-import { FeedbackButton } from "./Feedback";
+import { Dock } from "./Dock";
+import { FeedbackIconButton } from "./Feedback";
 import { HistoryPanel, RecentRuns, type RunPick } from "./History";
-import { useNow, type MapContext } from "./mapContext";
+import { useNow, useOverlay, type MapContext } from "./mapContext";
+import { MapHeader } from "./MapHeader";
 import { ProposeSheet } from "./ProposeSheet";
 import { MonthStartCard } from "./Recap";
 import { WhatsNewCard } from "./WhatsNew";
 import type { WhatsNewEntry } from "../whatsNew";
 import { LandmarkPhoto } from "./LandmarkPhoto";
-import { Progress, type Votes } from "./Landmarks";
+import type { Votes } from "./Landmarks";
 import { JoinRequestCard, RunDetail } from "./RunDetail";
 import { LandStoryCard, PlayerViewCard } from "./Stories";
 
@@ -86,8 +94,13 @@ const LOCATION_GRACE_MS = 5_000;
 /** How long the dot of "My location" shows. */
 const MY_LOCATION_DOT_MS = 60_000;
 
-/** Room the strip (top) and the buttons (bottom) leave for framed land. */
-const INSETS = { top: 150, bottom: 200 };
+/** Room the header (top) and the dock (bottom) leave for framed land. */
+const INSETS = { top: 170, bottom: 140 };
+
+/** Tapped land stays at least this far above its card, clear of the shape that breaks out of it. */
+const REVEAL_ABOVE_PX = 90;
+/** A landmark's marker needs less: its card is flat on top, and with a photo leaves little map. */
+const MARKER_ABOVE_PX = 40;
 
 /** What the map is asked to do when it comes back from another screen. */
 export type MapIntent =
@@ -104,11 +117,15 @@ export type MapIntent =
 /** The land that ages next stays outlined this long when shown from the recap or the new month's card. */
 const AGING_OUTLINE_MS = 3_000;
 
+const NO_STEPS: AgingStepDto[] = [];
+
 type Card =
   /** The story of the land at [at]; in history up to claim [seq]. */
   | { kind: "land"; at: LonLat; seq?: number }
   | { kind: "player"; id: string; selected: number | null }
   | { kind: "landmark"; id: string }
+  /** My land about to age, behind the line under the header. */
+  | { kind: "aging" }
   | null;
 
 /** A pending proposal shown on the map ([id]), from its row on the Landmarks screen. */
@@ -146,7 +163,7 @@ export function MapScreen({
   onCloseLeaderboard = () => {},
   standingsOpen = false,
   onOpenPlayer = () => {},
-  onOpenImport,
+  onOpenRunMenu,
   onOpenLandmarks,
   toast,
   push,
@@ -154,7 +171,9 @@ export function MapScreen({
   monthStart = null,
   onMonthStartDone = () => {},
   onOpenSeason = () => {},
+  agingOn = true,
   onShowAging = () => {},
+  onOpenYou,
   onHowItWorks = () => {},
   whatsNew = [],
   whatsNewOpen = false,
@@ -177,11 +196,12 @@ export function MapScreen({
   onOpenLeaderboard: () => void;
   /** The Standings button while their panel is open: closes it. */
   onCloseLeaderboard?: () => void;
-  /** The standings are open as a panel beside the map (a wide window): the strip hides, Standings shows selected. */
+  /** The standings are open as a panel beside the map (a wide window): the header leaves its scores out, Standings shows selected. */
   standingsOpen?: boolean;
-  /** A strip card of a player with land: their view on the map (my own card: my land). */
+  /** A score in the header of a player with land: their view on the map (my own card: my land). */
   onOpenPlayer?: (playerId: string) => void;
-  onOpenImport: () => void;
+  /** The Run button: the menu of everything about runs. */
+  onOpenRunMenu: () => void;
   onOpenLandmarks: () => void;
   toast: (text: string) => void;
   push: Push;
@@ -191,11 +211,15 @@ export function MapScreen({
   monthStart?: MonthStartDto | null;
   /** Got it on the new month's card. */
   onMonthStartDone?: () => void;
-  /** Last month's standings, from the new month's card or the provisional pill. */
+  /** Last month's standings, from the new month's card or the header. */
   onOpenSeason?: (season: string) => void;
+  /** The map tells of my land about to age (You's switch). */
+  agingOn?: boolean;
   /** The aging note on the new month's card tapped: the card is put away and the land shown. */
   onShowAging?: (step: AgingStepDto) => void;
-  /** "How it works", from the season pill and the newcomer's card. */
+  /** "How it works", from the header's season and the newcomer's card. */
+  /** The You screen, from my badge in the header. */
+  onOpenYou: () => void;
   onHowItWorks?: () => void;
   /** What changed for the player that this browser has not shown yet: a card, until seen or put away. */
   whatsNew?: WhatsNewEntry[];
@@ -230,7 +254,11 @@ export function MapScreen({
   const landmarks = view?.landmarks ?? [];
 
   // A card of the map's own as a panel beside it: on a wide window without a screen's panel there
-  const storyCard = card?.kind === "land" || card?.kind === "player";
+  const storyCard =
+    card?.kind === "land" ||
+    card?.kind === "player" ||
+    card?.kind === "aging" ||
+    (card?.kind === "landmark" && !history);
   const asPanel = wide && panel === 0;
   // On a wide window Recent runs is the panel beside the map, giving way to a land story opened from history
   const runsPanel = history && runsOpen && asPanel && !storyCard;
@@ -506,7 +534,12 @@ export function MapScreen({
         return;
       }
       const phoneCard = !asPanel ? (cardArea.current?.getBoundingClientRect().height ?? 0) : 0;
-      void b.fit(bounds, { top: 120, bottom: phoneCard + 24 });
+      void b.fit(bounds, { top: INSETS.top, bottom: phoneCard + 24 });
+    },
+    reveal: (at, above = REVEAL_ABOVE_PX) => {
+      const area = latest.current.history ? historyArea.current : cardArea.current;
+      if (asPanel || !area) return;
+      board.current?.reveal(at, area.getBoundingClientRect().height + above);
     },
     flash: (polygons, color) => void board.current?.flashReached(polygons, color),
     play: (p) => void board.current?.playRun(p),
@@ -569,7 +602,6 @@ export function MapScreen({
   const nowMs = useNow();
   const votes = needsMyVote(landmarks, me.id).length;
   const refusal = picking && center ? pickRefusal(center, landmarks, me.id) : null;
-  const stripRows = history ? (frame?.standings ?? []) : (standings?.rows ?? []);
   const season = seasonOf(nowMs);
   const last = previousSeason(season);
   const lastProvisional = nowMs < seasonEndMs(last) + FINAL_AFTER_MS;
@@ -582,13 +614,39 @@ export function MapScreen({
   const welcome = !!render && showsWelcome(mine?.runs, myAreaM2);
   // Land taken: on the map with nothing over it, until it is put away
   const taken = useLandTaken(me.id, view?.lastSeq ?? null, world.version, world.lastOkMs, owners, home);
+  const news = useNews(me.id, view?.lastSeq ?? null, world.version, world.lastOkMs, nowMs, owners, taken.message);
+  const colorOf = (id: string) => owners.resolve(id).color.base;
   const showLost = (t: LandTaken) => {
     taken.dismiss();
     const b = board.current;
     if (!b || !t.bounds) return;
     void b.fit(t.bounds, INSETS);
-    void b.flashReached(t.polygons, playerColor(owners.resolve(me.id).colorIndex).base, LAND_OUTLINE_MS);
+    void b.flashReached(t.polygons, colorOf(me.id), LAND_OUTLINE_MS);
   };
+  const dismissVisit = () => {
+    news.dismiss();
+    taken.dismiss();
+  };
+  /** The land of the card, others' first, so what I lost lies on top. */
+  const showVisit = (v: Visit) => {
+    dismissVisit();
+    const b = board.current;
+    const bounds = boundsOf([...(v.bounds ?? []), ...(v.taken?.bounds ?? [])]);
+    if (!b || !bounds) return;
+    void b.fit(bounds, INSETS);
+    const lands = v.lands.map((l) => ({ polygons: l.polygons, color: colorOf(l.playerId) }));
+    if (v.taken) lands.push({ polygons: v.taken.polygons, color: colorOf(me.id) });
+    void b.flashLands(lands, LAND_OUTLINE_MS);
+  };
+  const agingSteps = agingOn ? news.aging : NO_STEPS;
+  const aging = useAgingSoon(me.id, agingSteps);
+  // The new month's card tells of a step itself
+  const agingLine = monthStart?.nextAging || history ? null : agingLineOf(aging.told, nowMs);
+  // Land about to age has its edge on the map of now, but not under another story
+  const dueShown = !history && !detail && !proposal && !picking && card?.kind !== "land" && card?.kind !== "player";
+  const due = dueShown ? aging.told : NO_STEPS;
+  const dueKey = due.map((s) => `${s.fromMs}:${s.atMs}:${s.m2}`).join();
+  useEffect(() => void board.current?.setDue(due.flatMap((s) => s.polygons ?? [])), [dueKey]);
 
   return (
     <div
@@ -604,26 +662,28 @@ export function MapScreen({
               <circle cx="20" cy="18" r="6" fill="#fff" />
             </svg>
           </div>
-          <div class="top-area">
-            <p class="pill pick-hint">{refusal ?? "Move the map to place the pin"}</p>
-            <FeedbackButton />
+          <div class="top-area pick-top">
+            <p class={`pick-hint${refusal ? " pick-refused" : ""}`} role="status">
+              <strong>Propose a landmark</strong>
+              <span>{refusal ?? "Move the map to place the pin"}</span>
+            </p>
+            <FeedbackIconButton extraClass="lone-feedback" />
           </div>
           <div class="bottom-actions">
-            <button class="secondary-button" onClick={() => setPicking(null)}>
+            <button class="tint-button" onClick={() => setPicking(null)}>
               Cancel
             </button>
-            <button class="primary-button" disabled={!!refusal || !center} onClick={() => setPlacing(center)}>
+            <button class="big-button" disabled={!!refusal || !center} onClick={() => setPlacing(center)}>
               Place here
             </button>
+            <MapAttribution />
           </div>
         </>
       ) : (
         <>
-          {detail || proposal ? <FeedbackButton extraClass="map-feedback" /> : null}
+          {proposal ? <FeedbackIconButton extraClass="lone-feedback map-feedback" /> : null}
           {proposal && shownProposal ? (
-            <div class="card-area" ref={proposalArea}>
-              <ProposalCard l={shownProposal} nav={proposal} world={world} />
-            </div>
+            <ProposalCard l={shownProposal} nav={proposal} world={world} cardRef={proposalArea} />
           ) : null}
           {detail ? (
             <RunDetail
@@ -635,59 +695,65 @@ export function MapScreen({
             />
           ) : null}
           <div class="map-layer" style={{ display: detail || proposal ? "none" : "contents" }}>
-            <div class="top-area">
-              {/* Beside the open standings the strip would say their top rows again */}
-              {standingsOpen && !history ? null : (
-                <StandingsStrip
-                  // Anew on going into history and back, so its numbers there and on return just show
-                  key={history ? "history" : "live"}
-                  rows={stripRows}
-                  meId={me.id}
-                  owners={owners}
-                  onOpen={
-                    history
-                      ? undefined
-                      : (row) => (stripOpensPlayer(row) ? onOpenPlayer(row.playerId) : onOpenLeaderboard())
-                  }
-                />
-              )}
-              <div class="pill-row">
-                <button
-                  class="pill season-pill"
-                  onClick={onHowItWorks}
-                  aria-label={`${formatMonth(season)} season, ${seasonDaysSpoken(season, nowMs)}. How it works`}
-                >
-                  {seasonPill(season, nowMs)}{" "}
-                  <span class="pill-help" aria-hidden="true">
-                    ?
-                  </span>
-                </button>
-                {lastProvisional && !history ? (
-                  <button class="pill season-pill" onClick={() => onOpenSeason(seasonKey(last))}>
-                    <Icon name="clock" size={15} />
-                    {provisionalPill(last, nowMs)}
-                  </button>
-                ) : null}
-                {/* Beside a screen's panel that screen has its own */}
-                {panel ? null : <FeedbackButton />}
-                <SyncButton failed={world.failed} syncing={world.syncing} onSync={world.refresh} />
-              </div>
-              {/* The new month's card, under the strip as on the phone; join requests come first */}
-              {!card && !history && !incoming.length && monthStart ? (
-                <MonthStartCard
-                  start={monthStart}
-                  holdsLand={myAreaM2 > 0}
-                  onDone={onMonthStartDone}
-                  onOpenStandings={onOpenSeason}
-                  onShowAging={onShowAging}
-                  onHowItWorks={onHowItWorks}
-                />
-              ) : !card && !history && !incoming.length && (whatsNew.length || whatsNewOpen) ? (
-                whatsNewOpen ? null : (
-                  <WhatsNewCard entries={whatsNew} onShow={onOpenWhatsNew} onDone={onWhatsNewDone} />
-                )
-              ) : !card && !history && !incoming.length && welcome ? (
-                <WelcomeCard onHowItWorks={onHowItWorks} />
+            <div class="top-area map-top">
+              <MapHeader
+                season={history && frame ? seasonOf(frame.atMs) : season}
+                nowMs={history && frame ? frame.atMs : nowMs}
+                // Beside the open standings the scores would say their top rows again
+                rows={history ? frame?.standings : standingsOpen ? null : standings?.rows}
+                meId={me.id}
+                owners={owners}
+                live={!history}
+                final={
+                  lastProvisional && !history
+                    ? { text: provisionalPill(last, nowMs), onOpen: () => onOpenSeason(seasonKey(last)) }
+                    : null
+                }
+                aging={agingLine && { ...agingLine, onShow: () => setCard({ kind: "aging" }) }}
+                // Beside a screen's panel that screen has its own
+                feedback={!panel}
+                failed={world.failed}
+                syncing={world.syncing}
+                onSync={world.refresh}
+                onYou={onOpenYou}
+                onHowItWorks={onHowItWorks}
+                onOpenRow={(row) => (stripOpensPlayer(row) ? onOpenPlayer(row.playerId) : onOpenLeaderboard())}
+              />
+              {!card && !history ? (
+                <div class="notices">
+                  {/* Land taken first: what a notification told is there when its tap opens the map */}
+                  {news.visit ? (
+                    <VisitCard visit={news.visit} owners={owners} onShow={showVisit} onDismiss={dismissVisit} />
+                  ) : taken.message && !news.waiting ? (
+                    <LandTakenCard taken={taken.message} onShow={showLost} onDismiss={taken.dismiss} />
+                  ) : null}
+                  {/* The large card stands alone; what else waits comes after it */}
+                  {news.visit ? null : incoming.length ? (
+                    <JoinNotices requests={incoming} world={world} toast={toast} />
+                  ) : monthStart ? (
+                    <MonthStartCard
+                      start={monthStart}
+                      holdsLand={myAreaM2 > 0}
+                      onDone={onMonthStartDone}
+                      onOpenStandings={onOpenSeason}
+                      onShowAging={onShowAging}
+                      onHowItWorks={onHowItWorks}
+                    />
+                  ) : whatsNewOpen ? null : whatsNew.length ? (
+                    <WhatsNewCard entries={whatsNew} onShow={onOpenWhatsNew} onDone={onWhatsNewDone} />
+                  ) : welcome ? (
+                    <WelcomeCard onHowItWorks={onHowItWorks} />
+                  ) : mayAskPush && shouldAsk(push.state, pushAsked, myAreaM2 > 0) ? (
+                    <PushAsk
+                      push={push}
+                      onAnswered={(text) => {
+                        savePushAsked();
+                        setPushAsked(true);
+                        if (text) toast(text);
+                      }}
+                    />
+                  ) : null}
+                </div>
               ) : null}
             </div>
             {history ? (
@@ -698,15 +764,16 @@ export function MapScreen({
                     ctx={{ ...ctx, cardRef: { current: null } }}
                     at={card.at}
                     seq={card.seq}
+                    atMs={card.seq == null ? undefined : frame?.atMs}
                     onClose={() => setCard(null)}
                     onOpenRun={onOpenRun}
                   />
                 ) : card?.kind === "landmark" && shownView ? (
                   <LandmarkCard
+                    key={card.id}
+                    ctx={{ ...ctx, cardRef: { current: null } }}
                     id={card.id}
                     view={shownView}
-                    world={world}
-                    toast={toast}
                     past
                     onClose={() => setCard(null)}
                   />
@@ -723,12 +790,14 @@ export function MapScreen({
                   }}
                   pick={runPick}
                 />
+                <MapAttribution />
               </div>
             ) : null}
             {history && runsOpen && (!asPanel || runsPanel) && !detail ? (
               <RecentRuns
                 ctx={ctx}
                 wide={asPanel}
+                atMs={frame?.atMs}
                 onPick={(seq) => setRunPick((p) => ({ seq, n: (p?.n ?? 0) + 1 }))}
                 onClose={() => setRunsOpen(false)}
               />
@@ -739,6 +808,7 @@ export function MapScreen({
                 ctx={ctx}
                 at={card.at}
                 seq={card.seq}
+                atMs={card.seq == null ? undefined : frame?.atMs}
                 onClose={() => setCard(null)}
                 onOpenRun={onOpenRun}
               />
@@ -751,53 +821,42 @@ export function MapScreen({
                 onSelect={(selected) => setCard({ ...card, selected })}
                 onClose={() => setCard(null)}
               />
+            ) : card?.kind === "aging" ? (
+              <AgingCard
+                ctx={ctx}
+                steps={agingSteps}
+                quiet={aging.quiet}
+                mine={(view?.lands ?? [])
+                  .filter((l) => l.owners.includes(me.id))
+                  .map((l) => owners.group(l.owners).key)}
+                nowMs={nowMs}
+                onQuiet={aging.setQuiet}
+                onClose={() => setCard(null)}
+              />
             ) : card?.kind === "landmark" && !history && view ? (
-              <div class="card-area" ref={cardArea}>
-                <LandmarkCard
-                  id={card.id}
-                  view={view}
-                  world={world}
-                  toast={toast}
-                  onClose={() => setCard(null)}
-                  onPropose={() => startPicking(null)}
-                />
-              </div>
+              <LandmarkCard
+                key={card.id}
+                ctx={ctx}
+                id={card.id}
+                view={view}
+                onClose={() => setCard(null)}
+                onPropose={() => startPicking(null)}
+              />
             ) : null}
-            {!card && !history ? (
-              <>
-                {/* Land taken first: what a notification told is there when its tap opens the map */}
-                <div class="notices">
-                  {taken.message ? (
-                    <LandTakenCard taken={taken.message} onShow={showLost} onDismiss={taken.dismiss} />
-                  ) : null}
-                  {incoming.length ? (
-                    <JoinNotices requests={incoming} world={world} toast={toast} />
-                  ) : monthStart || whatsNew.length || whatsNewOpen ? null : mayAskPush &&
-                    shouldAsk(push.state, pushAsked, myAreaM2 > 0) ? (
-                    <PushAsk
-                      push={push}
-                      onAnswered={(text) => {
-                        savePushAsked();
-                        setPushAsked(true);
-                        if (text) toast(text);
-                      }}
-                    />
-                  ) : null}
-                </div>
-                <BottomBar
-                  onMyLocation={canLocate ? locate : null}
-                  votes={votes}
-                  historyEnabled={!!view && view.lastSeq > 0}
-                  standingsOpen={standingsOpen}
-                  onOpenLeaderboard={standingsOpen ? onCloseLeaderboard : onOpenLeaderboard}
-                  onOpenImport={onOpenImport}
-                  onOpenLandmarks={onOpenLandmarks}
-                  onOpenHistory={() => {
-                    setCard(null);
-                    setHistory(true);
-                  }}
-                />
-              </>
+            {(!card || (asPanel && storyCard)) && !history ? (
+              <Dock
+                onMyLocation={canLocate ? locate : null}
+                votes={votes}
+                historyEnabled={!!view && view.lastSeq > 0}
+                standingsOpen={standingsOpen}
+                onOpenLandmarks={onOpenLandmarks}
+                onOpenHistory={() => {
+                  setCard(null);
+                  setHistory(true);
+                }}
+                onOpenLeaderboard={standingsOpen ? onCloseLeaderboard : onOpenLeaderboard}
+                onOpenRunMenu={onOpenRunMenu}
+              />
             ) : null}
           </div>
         </>
@@ -819,7 +878,7 @@ export function MapScreen({
 }
 
 /**
- * Join requests addressed to me, on the map's notices above its buttons (newest first): one at a time, "+N" unfolds
+ * Join requests addressed to me, on the map's notices under its header (newest first): one at a time, "+N" unfolds
  * the rest. Accept or Decline asks the server at once.
  */
 function JoinNotices({
@@ -895,7 +954,7 @@ function LandTakenCard({
     <div class="card notice-card taken-card" role="status">
       <strong class="grow">{landTakenText(taken)}</strong>
       {taken.bounds ? (
-        <button class="link" onClick={() => onShow(taken)}>
+        <button class="show-button" onClick={() => onShow(taken)}>
           Show
         </button>
       ) : null}
@@ -906,9 +965,78 @@ function LandTakenCard({
   );
 }
 
+/** What changed since the map was last looked at: my rank and points, the land I lost, the land others claimed. */
+function VisitCard({
+  visit: v,
+  owners,
+  onShow,
+  onDismiss,
+}: {
+  visit: Visit;
+  owners: Owners;
+  onShow: (v: Visit) => void;
+  onDismiss: () => void;
+}) {
+  const title = `Since ${formatRunTime(v.sinceMs)}`;
+  const lost = v.taken ? takenRow(v.taken) : null;
+  const show =
+    v.bounds || v.taken?.bounds ? (
+      <button class="show-button" onClick={() => onShow(v)}>
+        Show
+      </button>
+    ) : null;
+  const badges = (ids: string[]) => <OverlappingBadges owners={ids.map((id) => owners.resolve(id))} />;
+  const facts =
+    lost || v.claimed ? (
+      <div class="news-facts grow">
+        {lost ? (
+          <div class="news-fact">
+            {v.taken!.takers === 1 ? badges(v.taken!.owners) : null}
+            <span class="grow">{lost.text}</span>
+            <strong class="news-lost">{lost.ha}</strong>
+          </div>
+        ) : null}
+        {v.claimed ? (
+          <div class="news-fact">
+            {badges(v.claimed.owners)}
+            <span class="grow">{v.claimed.text}</span>
+            <strong>{formatHa(v.claimed.m2)} ha</strong>
+          </div>
+        ) : null}
+      </div>
+    ) : null;
+  return (
+    <div class="card notice-card news-card" role="status" aria-label={title}>
+      <div class="news-top">
+        <span class="secondary grow">{title}</span>
+        <button class="icon-button" onClick={onDismiss} aria-label="Close">
+          <Icon name="close" size={21} />
+        </button>
+      </div>
+      {v.rank || v.points ? (
+        <>
+          <div class="news-line">
+            <span class="grow">
+              {v.rank ? <strong class="news-rank">{v.rank}</strong> : null}
+              {v.points ? <strong class="news-points">{v.points}</strong> : null}
+            </span>
+            {show}
+          </div>
+          {facts}
+        </>
+      ) : (
+        <div class="news-line">
+          {facts}
+          {show}
+        </div>
+      )}
+    </div>
+  );
+}
+
 /**
  * The one-time question about notifications (as the Android app asks once), when land of mine first shows: Turn on
- * asks the browser, Not now hides it. Either answer is kept, so it does not come back; the settings turn them on later.
+ * asks the browser, Not now hides it. Either answer is kept, so it does not come back; the You screen turns them on later.
  */
 function PushAsk({ push, onAnswered }: { push: Push; onAnswered: (toast: string | null) => void }) {
   const turnOn = async () => {
@@ -919,7 +1047,7 @@ function PushAsk({ push, onAnswered }: { push: Push; onAnswered: (toast: string 
       state === "on"
         ? "Notifications are on"
         : state === "blocked"
-          ? "Notifications are blocked. Settings tells how to allow them."
+          ? "Notifications are blocked. Your badge on the map leads to how to allow them."
           : null,
     );
   };
@@ -964,130 +1092,21 @@ function WelcomeCard({ onHowItWorks }: { onHowItWorks: () => void }) {
   );
 }
 
-/** The first three; when I am not among them, the third is my row with my real rank (app's `stripOf`). */
-export function stripOf(rows: StandingDto[], meId: string): StandingDto[] {
-  const top = rows.slice(0, 3);
-  if (top.some((r) => r.playerId === meId)) return top;
-  const mine = rows.find((r) => r.playerId === meId);
-  return mine ? [...rows.slice(0, 2), mine] : top;
-}
-
-/** A strip card's points, compact; mine count to a new value on the map (Look > Motion), not in history. */
-function StripPoints({ row, counts }: { row: StandingDto; counts: boolean }) {
-  const shown = countedRow(row, useCounted(rowTenths(row), counts));
-  return (
-    <span class="strip-points">{shown.points < 10 ? formatRowPoints(shown) : formatPointsCompact(shown.points)}</span>
-  );
-}
-
-function StandingsStrip({
-  rows,
-  meId,
-  owners,
-  onOpen,
-}: {
-  rows: StandingDto[];
-  meId: string;
-  owners: World["owners"];
-  /** A tap on a card, with its row; none in history. */
-  onOpen?: (row: StandingDto) => void;
-}) {
-  const strip = stripOf(rows, meId);
-  return (
-    <div class="strip">
-      {[0, 1, 2].map((i) => {
-        const row = strip[i];
-        if (!row) return <div key={i} class="strip-slot" />;
-        const owner = owners.resolve(row.playerId);
-        const named = owner.name === "?" ? { ...owner, name: row.name } : owner;
-        return (
-          <button
-            key={row.playerId}
-            class={`strip-card${owner.isMe ? " strip-me" : ""}`}
-            style={owner.isMe ? { borderColor: owner.color.base } : undefined}
-            onClick={onOpen ? () => onOpen(row) : undefined}
-            aria-label={`${named.name}, ${rankText(row) === "–" ? "no rank" : `rank ${row.rank}`}, ${formatRowPoints(row)} points${onOpen ? (stripOpensPlayer(row) ? ". Show land" : ". Open standings") : ""}`}
-          >
-            <RankCircle rank={rankText(row)} owner={named} slides={!!onOpen} />
-            <span class="strip-text">
-              <span class="strip-name">{named.name}</span>
-              <StripPoints row={row} counts={owner.isMe && !!onOpen} />
-            </span>
-          </button>
-        );
-      })}
-    </div>
-  );
-}
-
-/**
- * Landmarks (its badge counting the proposals that need my vote), the round Import, and History (greyed out while there
- * is no claim to look back on) above Standings, and "My location" ([onMyLocation], where the browser can locate) just
- * above Import; each keeps its side as in the app. While the standings are open as a
- * panel ([standingsOpen]) Standings shows selected and a click closes them.
- */
-function BottomBar({
-  onMyLocation,
-  votes,
-  historyEnabled,
-  standingsOpen,
-  onOpenLeaderboard,
-  onOpenImport,
-  onOpenLandmarks,
-  onOpenHistory,
-}: {
-  onMyLocation: (() => void) | null;
-  votes: number;
-  historyEnabled: boolean;
-  standingsOpen: boolean;
-  onOpenLeaderboard: () => void;
-  onOpenImport: () => void;
-  onOpenLandmarks: () => void;
-  onOpenHistory: () => void;
-}) {
-  const landmarksLabel =
-    votes > 0 ? `Landmarks, ${votes} ${votes === 1 ? "proposal needs" : "proposals need"} your vote` : "Landmarks";
-  return (
-    <div class="bottom-bar">
-      <div class="bottom-pills">
-        {onMyLocation ? (
-          <button class="my-location-button" onClick={onMyLocation} aria-label="My location" title="My location">
-            <Icon name="recenter" size={22} />
-          </button>
-        ) : null}
-        <button class="pill-button" disabled={!historyEnabled} onClick={onOpenHistory}>
-          <Icon name="history" size={18} />
-          History
-        </button>
-      </div>
-      <div class="bottom-row">
-        <button class="bar-button" onClick={onOpenLandmarks} aria-label={landmarksLabel}>
-          <Icon name="tower" size={22} />
-          <span>Landmarks</span>
-          {votes > 0 ? <span class="count-badge">{votes > 9 ? "9+" : votes}</span> : null}
-        </button>
-        <button class="round-button" onClick={onOpenImport}>
-          <Icon name="import" size={30} />
-          <span>Import</span>
-        </button>
-        <button
-          class={`bar-button${standingsOpen ? " bar-button-on" : ""}`}
-          aria-pressed={standingsOpen}
-          onClick={onOpenLeaderboard}
-        >
-          <Icon name="standings" size={22} />
-          <span>Standings</span>
-        </button>
-      </div>
-    </div>
-  );
-}
-
 /**
  * A pending proposal's card on the map: hollow marker, name, who proposed it, its approvals and time left; for one of
  * others also the vote. A vote the server took returns to the list; a refusal or no answer says why here.
  */
-function ProposalCard({ l, nav, world }: { l: LandmarkDto; nav: ProposalNav; world: World }) {
+function ProposalCard({
+  l,
+  nav,
+  world,
+  cardRef,
+}: {
+  l: LandmarkDto;
+  nav: ProposalNav;
+  world: World;
+  cardRef: Ref<HTMLDivElement>;
+}) {
   const me = world.owners.me!;
   const { sending, errors, vote } = nav.votes;
   const mine = l.proposedBy === me.id;
@@ -1097,142 +1116,151 @@ function ProposalCard({ l, nav, world }: { l: LandmarkDto; nav: ProposalNav; wor
     if (await vote(l, yes)) nav.onBack();
   };
   return (
-    <div class="card map-card">
-      <div class="card-head">
-        <span class="owner-line">
-          <LandmarkBadge icon={l.icon} pending size={40} />
-          <strong class="landmark-name">{l.name}</strong>
+    <MapPanel
+      wide={false}
+      label="Proposed landmark"
+      kind="landmark"
+      head={
+        <span class="landmark-head">
+          <LandmarkBadge icon={l.icon} pending size={44} />
+          <span class="grow">
+            <span class="landmark-title">
+              <strong class="card-title">{l.name}</strong>
+              <span class="effect-chip effect-bonus">+{LANDMARK_HA} ha</span>
+            </span>
+            <span class="secondary card-sub">
+              Proposed by {mine ? "you" : world.owners.resolve(l.proposedBy).name},{" "}
+              {timeLeft(expiresAtMs(l), Date.now())}
+            </span>
+          </span>
         </span>
-        <button class="icon-button" onClick={nav.onBack} aria-label="Close">
-          <Icon name="close" size={22} />
-        </button>
-      </div>
-      <p class="secondary small">Proposed by {world.owners.resolve(l.proposedBy).name}</p>
-      <Progress l={l} now={Date.now()} vote={mineVote ? mineVote.yes : null} />
+      }
+      onClose={nav.onBack}
+      cardRef={cardRef}
+    >
+      <VoteCounts l={l} vote={mineVote ? mineVote.yes : null} />
       {busy ? <p class="secondary small">Sending your vote…</p> : null}
       {errors[l.id] ? (
         <p class="field-error" role="alert">
           {errors[l.id]}
         </p>
       ) : null}
-      {mine ? null : (
-        <div class="card-actions">
-          {mineVote ? (
-            <button class="text-button" disabled={busy} onClick={() => void send(!mineVote.yes)}>
-              {mineVote.yes ? "Reject instead" : "Approve instead"}
-            </button>
-          ) : (
-            <>
-              <button class="secondary-button" disabled={busy} onClick={() => void send(false)}>
-                Reject
-              </button>
-              <button class="primary-button" disabled={busy} onClick={() => void send(true)}>
-                Approve
-              </button>
-            </>
-          )}
+      {mine ? null : mineVote ? (
+        <button class="tint-button" disabled={busy} onClick={() => void send(!mineVote.yes)}>
+          {mineVote.yes ? "Reject instead" : "Approve instead"}
+        </button>
+      ) : (
+        <div class="vote-buttons">
+          <button class="tint-button" disabled={busy} onClick={() => void send(false)}>
+            Reject
+          </button>
+          <button class="big-button" disabled={busy} onClick={() => void send(true)}>
+            Approve
+          </button>
         </div>
       )}
+    </MapPanel>
+  );
+}
+
+/** A proposal's approvals and rejections as rows, the one my [vote] counts in marked. */
+function VoteCounts({ l, vote }: { l: LandmarkDto; vote: boolean | null }) {
+  const row = (yes: boolean, n: number, needed: number) => (
+    <div class="vote-row">
+      <Icon name={yes ? "check" : "close"} size={20} />
+      <span class="grow">
+        <strong>{yes ? "Approvals" : "Rejections"}</strong>
+        {vote === yes ? <span class="secondary small">with yours</span> : null}
+      </span>
+      <span class="pips" aria-hidden="true">
+        {Array.from({ length: needed }, (_, i) => (
+          <span key={i} class={`pip${yes ? "" : " pip-no"}${i < n ? " pip-on" : ""}`} />
+        ))}
+      </span>
+      <span class="vote-count">
+        {n} of {needed}
+      </span>
+    </div>
+  );
+  return (
+    <div class="menu-group vote-counts">
+      {row(true, yesVotes(l), YES_VOTES)}
+      {row(false, noVotes(l), NO_VOTES)}
     </div>
   );
 }
 
 /**
- * A landmark's card: icon, name, who holds it since when, the bonus as a green chip, and the holding's photo. [view]
- * is the world shown: now, or a moment of history ([past]: the photo of then, nothing to change or propose).
+ * A landmark's card: icon, name, who holds it since when, the bonus as a green chip, the holding's photo and what I
+ * may do, as rows; its holders' land bright while the rest dims. [view] is the world shown: now, or a moment of
+ * history ([past]: the photo of then, nothing to change or propose).
  */
 function LandmarkCard({
+  ctx,
   id,
   view,
-  world,
-  toast,
   past = false,
   onClose,
   onPropose,
 }: {
+  ctx: MapContext;
   id: string;
   view: MapViewDto;
-  world: World;
-  toast: (text: string) => void;
   past?: boolean;
   onClose: () => void;
   onPropose?: () => void;
 }) {
+  const { world, toast } = ctx;
   const l = view.landmarks.find((x) => x.id === id);
-  if (!l) return null;
   const holder = view.holders.find((h) => h.landmarkId === id);
   const group = holder ? world.owners.group(holder.owners) : null;
-  return (
-    <div class="card map-card">
-      <div class="card-head">
-        <span class="owner-line">
-          <LandmarkBadge icon={l.icon} holders={group?.members ?? []} size={40} />
-          <strong class="landmark-name">{l.name}</strong>
-        </span>
-        <button class="icon-button" onClick={onClose} aria-label="Close">
-          <Icon name="close" size={22} />
-        </button>
-      </div>
-      <div class="chip-row">
-        <span class={group && holder ? "holder-line" : "secondary"}>
-          {group && holder
-            ? `${joinNames(group.members.map((m) => m.name))} · since ${formatShortDay(holder.sinceMs)}`
-            : "Nobody yet"}
-        </span>
-        <span class="effect-chip effect-bonus">+{LANDMARK_HA} ha</span>
-      </div>
-      <LandmarkPhoto key={l.id} landmark={l} holder={holder} world={world} toast={toast} past={past} />
-      {onPropose ? (
-        <div class="card-actions">
-          <button class="text-button" onClick={onPropose}>
-            Propose a landmark
-          </button>
-        </div>
-      ) : null}
-    </div>
-  );
-}
-
-/**
- * The sync button, always in the pills; a click polls now. On its own a round sync icon that spins while a poll
- * runs; red with a warning and "Sync failed" while polls fail. A poll started by a click that works shows a green
- * check for a moment (the automatic ones do not, to stay calm).
- */
-function SyncButton({ failed, syncing, onSync }: { failed: boolean; syncing: boolean; onSync: () => Promise<void> }) {
-  const [done, setDone] = useState(false);
-  const [asked, setAsked] = useState(false);
+  const overlay = useMemo<Overlay>(() => (group ? { ...NO_OVERLAY, bright: [group.key] } : NO_OVERLAY), [group?.key]);
+  useOverlay(ctx, overlay);
   useEffect(() => {
-    if (!done) return;
-    const t = setTimeout(() => setDone(false), 2000);
-    return () => clearTimeout(t);
-  }, [done]);
-  const sync = () => {
-    setDone(false);
-    setAsked(true);
-    void onSync().finally(() => {
-      setAsked(false);
-      setDone(true);
-    });
-  };
-  if (failed) {
-    return (
-      <button class="pill sync-chip sync-failed" onClick={sync} aria-label="Sync now">
-        <Icon name="warning" size={16} />
-        Sync failed
-      </button>
-    );
-  }
-  const spinning = syncing || asked;
-  const checked = done && !spinning;
+    if (l) ctx.reveal([l.lon, l.lat], MARKER_ABOVE_PX);
+  }, [id]);
+  if (!l) return null;
   return (
-    <button
-      class={`pill sync-chip sync-icon${checked ? " sync-done" : ""}`}
-      onClick={sync}
-      aria-label={spinning ? "Syncing" : checked ? "Synced" : "Sync now"}
+    <MapPanel
+      wide={ctx.asPanel && !past}
+      label="Landmark"
+      kind="landmark"
+      head={
+        <span class="landmark-head">
+          <LandmarkBadge icon={l.icon} holders={group?.members ?? []} size={44} />
+          <span class="grow">
+            <span class="landmark-title">
+              <strong class="card-title">{l.name}</strong>
+              <span class="effect-chip effect-bonus">+{LANDMARK_HA} ha</span>
+            </span>
+            <span class="secondary card-sub">
+              {group && holder
+                ? `${joinNames(group.members.map((m) => m.name))}, since ${formatShortDay(holder.sinceMs)}`
+                : "Nobody yet"}
+            </span>
+          </span>
+        </span>
+      }
+      onClose={onClose}
+      cardRef={ctx.cardRef}
     >
-      <span class={spinning ? "sync-spin" : undefined}>
-        <Icon name={checked ? "check" : "sync"} size={16} />
-      </span>
-    </button>
+      <LandmarkPhoto
+        key={l.id}
+        landmark={l}
+        holder={holder}
+        world={world}
+        toast={toast}
+        past={past}
+        rows={
+          onPropose ? (
+            <button class="list-row" onClick={onPropose}>
+              <Icon name="tower" size={22} />
+              <strong class="grow">Propose a landmark</strong>
+              <Icon name="chevron_end" size={18} />
+            </button>
+          ) : null
+        }
+      />
+    </MapPanel>
   );
 }

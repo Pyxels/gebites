@@ -18,6 +18,8 @@ export const LAND_OUTLINE_MS = 3_000;
  */
 export interface LandTaken {
   names: string[];
+  /** Who took the most. */
+  owners: string[];
   m2: number;
   takers: number;
   polygons: PolygonCoords[];
@@ -35,6 +37,7 @@ export function landTakenOf(taken: TakenDto, owners: Pick<Owners, "players">): L
   const polygons = taken.polygons ?? [];
   return {
     names: names.every((n) => n !== undefined) ? (names as string[]) : [],
+    owners: top.owners,
     m2: takers.reduce((sum, t) => sum + t.m2, 0),
     takers: takers.length,
     polygons,

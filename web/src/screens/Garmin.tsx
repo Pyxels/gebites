@@ -199,7 +199,7 @@ function IntervalSwitch({
 }
 
 /**
- * The Garmin section of the settings, shown when the host offers it (or a key of mine is still on the server):
+ * The Garmin section of Import settings, shown when the host offers it (or a key of mine is still on the server):
  * "Your Garmin key is on your phone", "Fetch runs from Garmin", or the status with the interval, Check now and Remove
  * key.
  */
@@ -316,7 +316,7 @@ export function GarminSettings({ garmin }: { garmin: Garmin }) {
         )}
         {errorLine}
         <div class="card-actions garmin-actions">
-          <button class="secondary-button" disabled={busy || checking} onClick={() => setRemoving(true)}>
+          <button class="text-button action-danger" disabled={busy || checking} onClick={() => setRemoving(true)}>
             Remove key
           </button>
           {state.offered && rejected ? (
@@ -616,7 +616,7 @@ export function FetchedCard<R extends FetchedListRow>({
                 )}
                 {anyway || againOk ? (
                   <button
-                    class="primary-button compact-button"
+                    class="tint-button compact-button"
                     disabled={locked}
                     onClick={() => (againOk ? setAgain(a) : void importIt(a, false))}
                   >
@@ -677,7 +677,7 @@ export function GarminCard({
       note={
         !state.offered ? (
           <p class="secondary small">
-            This server no longer fetches Garmin runs. You can remove the key in the settings.
+            This server no longer fetches Garmin runs. You can remove the key in Import settings.
           </p>
         ) : null
       }

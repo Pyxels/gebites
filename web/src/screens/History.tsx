@@ -9,6 +9,8 @@ import { Icon, MapPanel } from "../components";
 import {
   formatClock,
   formatDay,
+  formatShortDay,
+  formatWeekday,
   formatHa,
   formatRunTime,
   formatSeason,
@@ -24,12 +26,12 @@ import {
   claimReached,
   floorMinute,
   indexAt,
-  mergeChanges,
   nearestClaimTime,
   PLAY_FRAME_MS,
   PLAY_STEP_MS,
   playStep,
-  type ChangeBar,
+  skyline,
+  type SkylineRun,
 } from "../historyMath";
 import { boundsOf, outerPoints } from "../map/features";
 import type { Owner, Owners } from "../owners";
@@ -39,21 +41,23 @@ import { useView } from "../view";
 import type { MapContext } from "./mapContext";
 
 /** The thumb's half width at both ends of the track; letting go this close to a claim lands on it. */
-const THUMB_R = 13;
+const THUMB_R = 11;
 const SNAP_PX = 8;
 const MONTH_LABEL_ROOM = 28;
 /**
- * A claim's bar: BAR_W wide, BAR_H tall for others' claims and MY_BAR_H for mine; land taken from me is a red mark
- * LOSS_W wide above the thumb's reach. Bars keep BAR_GAP apart, so two loss marks never overlap.
+ * A run's bar stands on the track, BAR_W wide and as tall as its land, up to BAR_MAX_H for the largest; land taken from
+ * me is a red mark LOSS_W wide above it. Bars keep BAR_GAP apart. Runs after the time shown are pale.
  */
-const BAR_W = 2.5;
-const BAR_H = 14;
-const MY_BAR_H = 22;
-const LOSS_W = 6;
-const LOSS_H = 4.5;
-const BAR_GAP = LOSS_W + 0.5;
-const TRACK_Y = 24;
-const TRACK_H = 10;
+const BAR_W = 5;
+const BAR_MIN_H = 6;
+const BAR_MAX_H = 42;
+const LOSS_W = 10;
+const LOSS_H = 6.5;
+const BAR_GAP = 7;
+const AHEAD_ALPHA = 0.28;
+const TRACK_Y = 62;
+const TRACK_H = 6;
+const SLIDER_H = 92;
 const AVERAGE_MONTH_MS = 30.44 * 24 * 60 * 60 * 1000;
 /** Steps whose claim frames are asked for ahead while Play runs. */
 const PREFETCH = 5;
@@ -270,9 +274,6 @@ export function HistoryPanel({
   }, [pick?.n]);
 
   const atNow = at >= floorMinute(endMs);
-  const day = useRef<HTMLElement>(null);
-  // The date shows only once the history is loaded: that too fits it again
-  useFitText(day, `${formatDay(at)}|${atNow}|${marks.length > 0}`);
   const before = changeBefore(marks, at);
   const after = changeAfter(marks, at);
 
@@ -294,81 +295,55 @@ export function HistoryPanel({
 
   return (
     <div class="card history-panel" role="region" aria-label="History">
-      <div class="history-head">
-        <span class="grow">
-          <strong class="history-day" ref={day}>
-            {formatDay(at)}
-          </strong>
-          <span class="history-clock">{formatClock(at)}</span>
+      <span class="history-date">
+        <strong class="history-day">{formatShortDay(at)}</strong>
+        <span class="history-clock">
+          {formatWeekday(at)}, {formatClock(at)}
         </span>
-        <button class="step-button" onClick={onOpenRuns} aria-label="Recent runs">
-          <span>
-            <Icon name="list" size={20} />
-          </span>
-        </button>
-        <button class="history-now" onClick={() => (atNow ? onClose() : stopAnd(() => moveTo(endMs)))}>
-          {atNow ? <Icon name="close" size={16} /> : null}
-          {atNow ? "Close" : "Back to now"}
-        </button>
-      </div>
-      <div class="history-controls">
-        <button class="play-button" onClick={togglePlay} aria-label={playing ? "Pause" : "Play"}>
-          <Icon name={playing ? "pause" : "play"} size={22} />
-        </button>
+      </span>
+      <button
+        class="history-now"
+        onClick={() => (atNow ? onClose() : stopAnd(() => moveTo(endMs)))}
+        aria-label={atNow ? "Close" : "Back to now"}
+      >
+        {atNow ? "Close" : "Now"}
+      </button>
+      <Slider
+        history={history}
+        owners={world.owners}
+        startMs={startMs}
+        endMs={endMs}
+        atMs={at}
+        onScrub={(t) => stopAnd(() => moveTo(t, true))}
+        onScrubEnd={(t, tolerance) => stopAnd(() => moveTo(nearestClaimTime(marks, t, tolerance) ?? t))}
+        throttleMs={DRAG_GAP_MS}
+      />
+      <div class="history-steps">
         <button
-          class="step-button"
+          class="icon-button"
           disabled={before === null}
           onClick={() => before !== null && stopAnd(() => moveTo(before))}
           aria-label="Previous change"
         >
-          <span>
-            <Icon name="skip_previous" size={20} />
-          </span>
+          <Icon name="skip_previous" size={26} />
         </button>
-        <Slider
-          history={history}
-          owners={world.owners}
-          startMs={startMs}
-          endMs={endMs}
-          atMs={at}
-          onScrub={(t) => stopAnd(() => moveTo(t, true))}
-          onScrubEnd={(t, tolerance) => stopAnd(() => moveTo(nearestClaimTime(marks, t, tolerance) ?? t))}
-          throttleMs={DRAG_GAP_MS}
-        />
+        <button class="play-button" onClick={togglePlay} aria-label={playing ? "Pause" : "Play"}>
+          <Icon name={playing ? "pause" : "play"} size={26} />
+        </button>
         <button
-          class="step-button"
+          class="icon-button"
           disabled={after === null}
           onClick={() => after !== null && stopAnd(() => moveTo(after))}
           aria-label="Next change"
         >
-          <span>
-            <Icon name="skip_next" size={20} />
-          </span>
+          <Icon name="skip_next" size={26} />
         </button>
       </div>
+      <button class="icon-button history-runs" onClick={onOpenRuns} aria-label="Recent runs">
+        <Icon name="list" size={24} />
+      </button>
     </div>
   );
-}
-
-/** The date's size: beside Recent runs and "Back to now" a narrow phone has less room, so it shrinks to fit, whole. */
-const DAY_PX = 21;
-const DAY_MIN_PX = 14;
-
-/** Shrinks the text of [ref] (one line) step by step until it fits, again when [key] or its width changes. */
-function useFitText(ref: { current: HTMLElement | null }, key: string) {
-  useLayoutEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    const fit = () => {
-      let px = DAY_PX;
-      el.style.fontSize = "";
-      while (el.scrollWidth > el.clientWidth && px > DAY_MIN_PX) el.style.fontSize = `${--px}px`;
-    };
-    fit();
-    const ro = new ResizeObserver(fit);
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, [key]);
 }
 
 /**
@@ -380,11 +355,14 @@ function useFitText(ref: { current: HTMLElement | null }, key: string) {
 export function RecentRuns({
   ctx,
   wide,
+  atMs,
   onPick,
   onClose,
 }: {
   ctx: MapContext;
   wide: boolean;
+  /** The time the map shows: the last run until then is marked. */
+  atMs?: number;
   onPick: (seq: number) => void;
   onClose: () => void;
 }) {
@@ -392,6 +370,11 @@ export function RecentRuns({
   const { data: history, error } = useView<HistoryDto>(paths.history(), world.version);
   useEscape(onClose);
   const runs = history?.runs ?? [];
+  const shown = atMs == null ? undefined : runs.find((run) => floorMinute(run.ms) <= atMs)?.seq;
+  const largest = Math.max(1, ...runs.map((run) => run.claimM2));
+  // The list opens where the map stands
+  const marked = useRef<HTMLLIElement>(null);
+  useEffect(() => marked.current?.scrollIntoView?.({ block: "nearest" }), [!!history]);
   const months: { key: string; title: string; runs: RecentRunDto[] }[] = [];
   for (const run of runs) {
     const season = seasonOf(run.ms);
@@ -410,9 +393,11 @@ export function RecentRuns({
         <h3 class="recent-month-title">{m.title}</h3>
         <ul class="entries">
           {m.runs.map((run) => (
-            <li key={run.seq}>
+            <li key={run.seq} ref={run.seq === shown ? marked : undefined}>
               <RecentRunRow
                 run={run}
+                shown={run.seq === shown}
+                share={run.claimM2 / largest}
                 owners={world.owners}
                 onClick={() => {
                   onPick(run.seq);
@@ -447,8 +432,23 @@ export function RecentRuns({
   );
 }
 
-/** A run of Recent runs: "Ann and Bob", "Dec 20, 08:10 · from You · closed by hand", "+12.4 ha". */
-function RecentRunRow({ run, owners, onClick }: { run: RecentRunDto; owners: Owners; onClick: () => void }) {
+/**
+ * A run of Recent runs: "Ann and Bob", "Dec 20, 08:10, from You, closed by hand", "+12.4 ha"; its bar in its runners'
+ * colours, as tall as its [share] of the largest run's land.
+ */
+function RecentRunRow({
+  run,
+  shown,
+  share,
+  owners,
+  onClick,
+}: {
+  run: RecentRunDto;
+  shown: boolean;
+  share: number;
+  owners: Owners;
+  onClick: () => void;
+}) {
   // Me as "You" at the start, "you" in the middle of the line, as on the phone
   const runners = run.runners.map((id) => owners.resolve(id));
   const nameOf = (o: Owner, first: boolean) => (o.isMe && !first ? "you" : o.name);
@@ -456,16 +456,24 @@ function RecentRunRow({ run, owners, onClick }: { run: RecentRunDto; owners: Own
   const facts = [formatRunTime(run.ms)];
   if (from.length) facts.push(`from ${joinNames(from)}`);
   if (run.closedByHand) facts.push("closed by hand");
+  const n = Math.max(1, runners.length);
+  const stops = runners.map((o, i) => `${o.color.base} ${(i * 100) / n}% ${((i + 1) * 100) / n}%`);
   return (
-    <button class="entry-row" onClick={onClick}>
-      <svg class="recent-dot" width={10} height={28} aria-hidden="true">
-        <rect x={3.5} y={12} width={3} height={16} rx={1.5} fill={runners[0]?.color.base ?? INK} />
-        {run.takesFromMe ? <path d="M1.5,5h7L5,10Z" fill={DANGER} /> : null}
-      </svg>
+    <button class={`entry-row${shown ? " entry-selected" : ""}`} aria-current={shown || undefined} onClick={onClick}>
+      <span
+        class="recent-bar"
+        aria-hidden="true"
+        style={{ height: `${10 + 30 * share}px`, background: `linear-gradient(${stops.join(", ") || INK})` }}
+      />
       <span class="grow">
         <strong class="ellipsis">{joinNames(runners.map((o, i) => nameOf(o, i === 0)))}</strong>
-        <span class="secondary small">{facts.join(" · ")}</span>
+        <span class="secondary small">{facts.join(", ")}</span>
       </span>
+      {run.takesFromMe ? (
+        <svg width={12} height={9} role="img" aria-label="Took land from you">
+          <path d="M0,0h12l-6,8z" fill={DANGER} />
+        </svg>
+      ) : null}
       <strong class="entry-land">+{formatHa(run.claimM2)} ha</strong>
     </button>
   );
@@ -473,9 +481,8 @@ function RecentRunRow({ run, owners, onClick }: { run: RecentRunDto; owners: Own
 
 /**
  * The time slider: the track lightly filled to the time shown, a notch below it at each season start with month names
- * where they fit (the year at January), a bar per claim in its claimer's colour (close ones merged in the colours of
- * their two leading players; taller for mine, a red mark above the thumb's reach when it took land from me) and the
- * thumb. A tap or a drag moves the time; letting go snaps to a claim nearby.
+ * where they fit (the year at January), a bar per run as tall as the land it claimed, in its runners' colours (close
+ * ones merged; pale after the time shown, a red mark above when it took land from me) and the thumb. A tap or a drag moves the time; letting go snaps to a claim nearby.
  */
 function Slider({
   history,
@@ -516,17 +523,15 @@ function Slider({
     return startMs + span * f;
   };
   const tolerance = (span * SNAP_PX) / track;
-  const bars: ChangeBar[] = useMemo(
-    () =>
-      mergeChanges(
-        history.marks.map((m) => ({ ...m, mine: owners.resolve(m.playerId).isMe })),
-        startMs,
-        endMs,
-        track,
-        BAR_GAP,
-      ),
-    [history.marks, startMs, endMs, track, owners],
-  );
+  const bars = useMemo(() => {
+    // An older server sends no runs: its claims, all of one height
+    const runs: SkylineRun[] = history.runs?.length
+      ? history.runs.map((r) => ({ ms: r.ms, m2: r.claimM2, runners: r.runners, takesFromMe: r.takesFromMe }))
+      : history.marks.map((m) => ({ ms: m.ms, m2: 1, runners: [m.playerId], takesFromMe: m.takesFromMe }));
+    runs.sort((a, b) => a.ms - b.ms);
+    return skyline(runs, startMs, endMs, track, BAR_GAP);
+  }, [history, startMs, endMs, track]);
+  const tallest = Math.max(1, ...bars.map((b) => b.m2));
   const monthPx = track / (span / AVERAGE_MONTH_MS);
 
   const dragging = useRef(false);
@@ -590,16 +595,15 @@ function Slider({
       }}
     >
       {width > 0 ? (
-        <svg width={width} height={56} aria-hidden="true">
-          <rect x={THUMB_R} y={TRACK_Y - TRACK_H / 2} width={track} height={TRACK_H} rx={TRACK_H / 2} fill="#EEF3F8" />
+        <svg width={width} height={SLIDER_H} aria-hidden="true">
+          <rect x={THUMB_R} y={TRACK_Y - TRACK_H / 2} width={track} height={TRACK_H} rx={TRACK_H / 2} fill="#E3E9F3" />
           <rect
             x={THUMB_R}
             y={TRACK_Y - TRACK_H / 2}
             width={Math.max(0, fill - THUMB_R)}
             height={TRACK_H}
             rx={TRACK_H / 2}
-            fill="#1E40AF"
-            fill-opacity={0.22}
+            fill={owners.me ? owners.resolve(owners.me.id).color.pastel : "#A9BFFE"}
           />
           {history.seasons.map((s) => {
             const x = xOf(s.startMs);
@@ -615,9 +619,9 @@ function Slider({
             const lx = Math.min(width - 14, Math.max(14, x));
             return (
               <g key={s.season}>
-                <rect x={x - 1} y={TRACK_Y + TRACK_H / 2} width={2} height={6} fill="#55607A" />
+                <rect x={x - 0.75} y={TRACK_Y + TRACK_H / 2 + 2} width={1.5} height={5} fill="#55607A" />
                 {label ? (
-                  <text x={lx} y={TRACK_Y + THUMB_R + 14} text-anchor="middle" class="slider-label">
+                  <text x={lx} y={SLIDER_H - 5} text-anchor="middle" class="slider-label">
                     {label}
                   </text>
                 ) : null}
@@ -625,32 +629,33 @@ function Slider({
             );
           })}
           {bars.map((b, i) => {
-            // In the colour of the player with the most claims, the runner-up's in its lower half; full height when
-            // one is mine, a red mark in a row above the thumb when one took land from me
-            const h = b.mine ? MY_BAR_H : BAR_H;
+            const h = BAR_MIN_H + ((BAR_MAX_H - BAR_MIN_H) * b.m2) / tallest;
             const x = THUMB_R + b.x;
-            const tip = TRACK_Y - THUMB_R - 1.5;
+            const top = TRACK_Y - TRACK_H / 2 - 2 - h;
+            const part = h / b.players.length;
             return (
-              <g key={i}>
-                <rect
-                  x={x - BAR_W / 2}
-                  y={TRACK_Y - h / 2}
-                  width={BAR_W}
-                  height={h}
-                  rx={BAR_W / 2}
-                  fill={owners.resolve(b.playerId).color.base}
-                />
-                {b.otherPlayerId ? (
+              <g key={i} opacity={x <= fill + 1 ? 1 : AHEAD_ALPHA}>
+                {b.players.map((id, k) => (
+                  <rect
+                    key={id}
+                    x={x - BAR_W / 2}
+                    y={top + k * part}
+                    width={BAR_W}
+                    height={part}
+                    rx={b.players.length > 1 ? 0 : BAR_W / 2}
+                    fill={owners.resolve(id).color.base}
+                  />
+                ))}
+                {b.lost ? (
                   <path
-                    d={`M${x - BAR_W / 2},${TRACK_Y}h${BAR_W}v${h / 2 - BAR_W / 2}a${BAR_W / 2},${BAR_W / 2} 0 0 1 ${-BAR_W},0Z`}
-                    fill={owners.resolve(b.otherPlayerId).color.base}
+                    d={`M${x - LOSS_W / 2},${top - LOSS_H - 2.5}h${LOSS_W}l${-LOSS_W / 2},${LOSS_H}Z`}
+                    fill={DANGER}
                   />
                 ) : null}
-                {b.lost ? <path d={`M${x - LOSS_W / 2},${tip - LOSS_H}h${LOSS_W}L${x},${tip}Z`} fill={DANGER} /> : null}
               </g>
             );
           })}
-          <circle cx={fill} cy={TRACK_Y + 2} r={THUMB_R} fill="rgba(27,36,64,0.12)" />
+          <circle cx={fill} cy={TRACK_Y} r={THUMB_R + 4} fill="#1E40AF" fill-opacity={0.14} />
           <circle cx={fill} cy={TRACK_Y} r={THUMB_R} fill="#FFFFFF" />
           <circle cx={fill} cy={TRACK_Y} r={THUMB_R - 2} fill="none" stroke="#1E40AF" stroke-width={4} />
         </svg>

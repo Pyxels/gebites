@@ -35,17 +35,25 @@ export function unseenEntries(list: WhatsNewEntry[], seen: number): WhatsNewEntr
   return [...fresh.filter((e) => e.rule), ...fresh.filter((e) => !e.rule)];
 }
 
-/** [list] by version, newest first, for the settings' list of all. */
+/** [list] by version, newest first, each version's entries in the order they have. */
 export function byVersion(list: WhatsNewEntry[]): { version: string; entries: WhatsNewEntry[] }[] {
   const groups = new Map<string, WhatsNewEntry[]>();
   for (const e of list) groups.set(e.version, [...(groups.get(e.version) ?? []), e]);
-  return [...groups].map(([version, entries]) => ({ version, entries }));
+  const newest = (of: WhatsNewEntry[]) => Math.max(...of.map((e) => e.id));
+  return [...groups]
+    .map(([version, entries]) => ({ version, entries }))
+    .sort((a, b) => newest(b.entries) - newest(a.entries));
 }
 
-/** The card's line: the first title and how many more. */
-export function whatsNewLine(list: WhatsNewEntry[]): string {
-  const first = list[0]?.title ?? "";
-  return list.length > 1 ? `${first}, and ${list.length - 1} more` : first;
+/** The card's first line, so it reads as news of the app and not of the game: "What's new in v0.18.0", the newest. */
+export function whatsNewTitle(list: WhatsNewEntry[]): string {
+  const version = byVersion(list)[0]?.version;
+  return version ? `What's new in v${version}` : "What's new";
+}
+
+/** The card's second line: how many more there are than the first, null for none. */
+export function whatsNewMore(list: WhatsNewEntry[]): string | null {
+  return list.length > 1 ? `and ${list.length - 1} more` : null;
 }
 
 /** The section of "How it works" [target] opens, null for another screen. */

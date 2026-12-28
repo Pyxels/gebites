@@ -140,6 +140,7 @@ export interface StandingsDto {
 /**
  * Land that steps down soon (rule 30): [m2] of it earns [percent] from [atMs] on. [polygons] are that land now (as in
  * [LandDto]) and [bounds] their box (west, south, east, north); an older server sends neither.
+ * [fromMs] is what that land ages from: only a new claim changes it (absent from an older server).
  */
 export interface AgingStepDto {
   m2: number;
@@ -147,6 +148,7 @@ export interface AgingStepDto {
   atMs: number;
   polygons?: PolygonCoords[];
   bounds?: number[] | null;
+  fromMs?: number;
 }
 
 /**
@@ -159,6 +161,31 @@ export interface TakenDto {
   takers?: TakerDto[];
   polygons?: PolygonCoords[];
   bounds?: number[] | null;
+}
+
+/**
+ * `GET /api/v1/view/news[?at=<ms>&claim=<seq>]`: the next aging step of my land when it comes within three days,
+ * all such steps ([agingSoon], the soonest first; an older server sends only [aging]), and what changed since I looked at the map at `at`, knowing the claims up to `claim`. The land taken from me is not in
+ * it ([TakenDto]).
+ */
+export interface NewsDto {
+  lastSeq: number;
+  aging?: AgingStepDto;
+  agingSoon?: AgingStepDto[];
+  visit?: {
+    pointsTenths?: number;
+    /** Absent: none then. */
+    rankFrom?: number;
+    /** Absent: it did not change. */
+    rankTo?: number;
+    claimed?: {
+      top: string[];
+      others: number;
+      m2: number;
+      lands?: { playerId: string; polygons: PolygonCoords[] }[];
+      bounds?: number[] | null;
+    };
+  };
 }
 
 export interface TakerDto {

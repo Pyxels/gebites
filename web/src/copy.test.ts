@@ -25,7 +25,9 @@ const FILES = [
     "garmin.ts",
     "polar.ts",
     "push.ts",
+    "visit.ts",
     "whatsNew.ts",
+    "you.ts",
   ].map((f) => new URL(`./${f}`, import.meta.url)),
 ];
 

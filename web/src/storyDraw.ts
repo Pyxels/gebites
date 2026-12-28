@@ -113,9 +113,13 @@ export function drawOpening(
     c.translate(-p.x, -p.y);
     c.fillStyle = color.pastel;
     c.fill(p.path, "evenodd");
-    c.lineWidth = 2.5 / scale;
+    // A white rim, then the edge land has on the map
     c.lineJoin = "round";
+    c.lineWidth = 5 / scale;
     c.strokeStyle = WHITE;
+    c.stroke(p.path);
+    c.lineWidth = 1.75 / scale;
+    c.strokeStyle = color.base;
     c.stroke(p.path);
     c.restore();
   });

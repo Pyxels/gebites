@@ -41,7 +41,7 @@ import { useEscape } from "../keys";
 import { useView } from "../view";
 import { useCounted } from "../count";
 import { storyPages } from "../story";
-import { FeedbackButton } from "./Feedback";
+import { FeedbackIconButton } from "./Feedback";
 import { RecapStory } from "./RecapStory";
 
 /** The owner of a row: its name from the row when the player list does not know them yet. */
@@ -86,7 +86,7 @@ export function Recap({
   const s = parseSeason(season);
   const month = s ? formatMonth(s) : season;
   const now = Date.now();
-  const finalSince = s ? ` since ${formatFinalDay(seasonEndMs(s) + FINAL_AFTER_MS, now)}` : "";
+  const me = owners.me ? owners.resolve(owners.me.id) : null;
   const pages = data ? storyPages(data) : [];
   const telling = story && pages.length > 0;
   // Its own Escape, not the stack's (app.tsx): from the story to the overview, from there away
@@ -105,22 +105,32 @@ export function Recap({
   }
   return (
     <div class="screen recap">
-      <header class="recap-header">
-        <div class="grow">
-          <span class="secondary small recap-kicker">Season recap · final{finalSince}</span>
-          <h1>{s ? `${month} ${s.year}` : season}</h1>
-        </div>
-        <FeedbackButton />
-        {pages.length ? (
-          <button class="icon-button recap-close" onClick={() => onStory(true)} aria-label="Play the story">
-            <Icon name="play" size={24} />
-          </button>
-        ) : null}
-        <button class="icon-button recap-close" onClick={onClose} aria-label="Close">
+      {me ? (
+        <span
+          class="recap-glow"
+          aria-hidden="true"
+          style={{ background: `linear-gradient(${me.color.pastel}, transparent)` }}
+        />
+      ) : null}
+      {/* The X stays in sight, the rest scrolls away with the title */}
+      <div class="recap-close">
+        <button class="map-icon" onClick={onClose} aria-label="Close">
           <Icon name="close" size={24} />
         </button>
+      </div>
+      <header class="recap-title">
+        <h1 aria-label={`Season recap: ${month}`}>{month}</h1>
+        <span>{s ? `${s.year}, final since ${formatFinalDay(seasonEndMs(s) + FINAL_AFTER_MS, now)}` : null}</span>
+        <div class="recap-tools">
+          <FeedbackIconButton />
+          {pages.length ? (
+            <button class="map-icon" onClick={() => onStory(true)} aria-label="Play the story">
+              <Icon name="play" size={22} />
+            </button>
+          ) : null}
+        </div>
       </header>
-      <main class="screen-body">
+      <main class="recap-body">
         {data ? (
           <>
             {data.mine ? (
@@ -132,21 +142,21 @@ export function Recap({
             <Awards recap={data} owners={owners} now={now} onHow={onHowAwards} />
             {data.mine ? <MyPoints recap={data} mine={data.mine} owners={owners} /> : null}
             {data.nextAging ? (
-              <div class="recap-next">
-                <span class="secondary small recap-next-label">Next for your land</span>
+              <section>
+                <h2 class="recap-heading">Next for your land</h2>
                 <AgingNote step={data.nextAging} now={now} onShow={onShowAging} />
-              </div>
+              </section>
             ) : null}
             <div class="recap-actions">
-              <button class="secondary-button" onClick={() => onOpenStandings(data.season)}>
+              <button class="tint-button" onClick={() => onOpenStandings(data.season)}>
                 Standings
               </button>
               {data.mine ? (
-                <button class="primary-button" onClick={onShowMyLand}>
+                <button class="big-button" onClick={onShowMyLand}>
                   Show my land
                 </button>
               ) : (
-                <button class="primary-button" onClick={onImport}>
+                <button class="big-button" onClick={onImport}>
                   Import a run
                 </button>
               )}
@@ -214,7 +224,7 @@ function Invite({
 /** The top three in three columns, the first in the middle; steps by rank (ties stand equally high), a crown on first. */
 function Podium({ rows, owners }: { rows: StandingDto[]; owners: Owners }) {
   return (
-    <section class="card podium" aria-label="Top three">
+    <section class="podium" aria-label="Top three">
       {podiumColumns(rows).map((place, i) => {
         if (!place) return <div key={`empty-${i}`} class="podium-place" />;
         const r = place.row;
@@ -224,16 +234,19 @@ function Podium({ rows, owners }: { rows: StandingDto[]; owners: Owners }) {
           <div key={r.playerId} class={`podium-place${first ? " podium-first" : ""}`}>
             {first ? (
               <span class="podium-crown">
-                <Icon name="crown" size={22} />
+                <Icon name="crown" size={26} />
               </span>
             ) : null}
             {/* The name under it says "You" already: my badge without the word */}
-            <OwnerBadge owner={owner} size={first ? 48 : 40} label={false} />
+            <OwnerBadge owner={owner} size={first ? 68 : 52} label={false} />
             <span class="podium-name">{owner.name}</span>
             <span class="podium-points">{formatPoints(tenthsOf(r))}</span>
             <span
               class="podium-step"
-              style={{ background: owner.color.pastel, height: `${place.step}px` }}
+              style={{
+                background: `linear-gradient(${owner.color.pastel}, ${owner.color.pastel}55)`,
+                height: `${place.step}px`,
+              }}
               aria-label={`Rank ${r.rank}`}
             >
               {r.rank}
@@ -298,17 +311,21 @@ function Awards({ recap, owners, now, onHow }: { recap: RecapDto; owners: Owners
       : null;
   const me = owners.me ? owners.resolve(owners.me.id) : null;
   const how = (
-    <button class="icon-button info-button" onClick={onHow} aria-label="How awards work">
-      <Icon name="help" size={22} />
+    <button class="recap-how" onClick={onHow} aria-label="How awards work">
+      <span class="season-help" aria-hidden="true">
+        ?
+      </span>
     </button>
   );
   const first = me && (mine.length > 0 || best);
   return (
     <>
       {first ? (
-        <section class="my-awards" style={{ background: me.color.pastel }}>
+        <section class="my-awards" style={{ "--mine": me.color.pastel }}>
           <div class="awards-header">
-            <h2>{best ? "Your best place" : `You won ${mine.length} ${mine.length === 1 ? "award" : "awards"}`}</h2>
+            <h2 class="recap-heading">
+              {best ? "Your best place" : `You won ${mine.length} ${mine.length === 1 ? "award" : "awards"}`}
+            </h2>
             {how}
           </div>
           {best ? (
@@ -338,9 +355,9 @@ function Awards({ recap, owners, now, onHow }: { recap: RecapDto; owners: Owners
         </section>
       ) : null}
       {rest.length ? (
-        <section class="card awards">
+        <section class="awards">
           <div class="awards-header">
-            <h2>{!first ? "Awards" : best ? "Who won" : "Who won the rest"}</h2>
+            <h2 class="recap-heading">{!first ? "Awards" : best ? "Who won" : "Who won the rest"}</h2>
             {first ? null : how}
           </div>
           <ul>
@@ -415,9 +432,9 @@ function MyPoints({ recap, mine, owners }: { recap: RecapDto; mine: StandingDto;
   const myColor = owners.resolve(mine.playerId).color.base;
   return (
     <>
-      <section class="card">
+      <section>
         {/* Read out as the whole value at once */}
-        <h2 aria-label={`Where your ${formatPoints(tenths)} came from`}>
+        <h2 class="recap-heading" aria-label={`Where your ${formatPoints(tenths)} came from`}>
           Where your {formatPoints(counted)} came from
         </h2>
         {split && total > 0 ? (
@@ -445,12 +462,14 @@ function MyPoints({ recap, mine, owners }: { recap: RecapDto; mine: StandingDto;
         ) : null}
       </section>
       <div class="recap-tiles">
-        <div class="card recap-tile">
+        <div class="recap-tile">
           <strong>{runs}</strong>
           <span class="secondary small">{runsLabel(runs)}</span>
         </div>
-        <div class="card recap-tile">
-          <strong>{formatHa(mine.areaM2)} ha</strong>
+        <div class="recap-tile">
+          <strong>
+            {formatHa(mine.areaM2)} <small>ha</small>
+          </strong>
           <span class="secondary small">land at month end</span>
         </div>
       </div>
@@ -471,11 +490,10 @@ function AgingNote({ step, now, onShow }: { step: AgingStepDto; now: number; onS
   );
   if (!agingShowable(step)) return <p class="recap-aging">{text}</p>;
   return (
-    <button class="recap-aging aging-button" onClick={() => onShow(step)}>
+    <button class="recap-aging" onClick={() => onShow(step)}>
       {text}
-      <span class="aging-show">
-        Show on map <Icon name="chevron_end" size={16} />
-      </span>
+      <Icon name="chevron_end" size={20} />
+      <span class="sr-only">Show on the map</span>
     </button>
   );
 }

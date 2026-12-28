@@ -42,9 +42,16 @@ export const PRIMARY = "#1E40AF";
 export const DANGER = "#B91C1C";
 export const GROUND = "#EEF3F8";
 export const LINE = "#D5DCE6";
+/** The map's ground in the new look (concept, Look > Dock). */
+export const MAP_GROUND = "#F3F6FA";
+/** The soft glow around land, in its owner's colour. */
+export const GLOW_WIDTH = 10;
+export const GLOW_OPACITY = 0.2;
+/** The dashed edge of land about to age. */
+export const AGING_EDGE = "#B45309";
 
 /** How much white each aging step (rule 30) mixes into the land's pastel: 100, 75, 50, 25 and 10 %. */
-const AGED_WHITE: Record<number, number> = { 100: 0, 75: 0.17, 50: 0.31, 25: 0.42, 10: 0.52 };
+const AGED_WHITE: Record<number, number> = { 100: 0, 75: 0.34, 50: 0.56, 25: 0.73, 10: 0.86 };
 
 /** What [agingPercent] (100 for fresh land) mixes into the pastel: any other percent by the step it falls in. */
 export function agedWhite(agingPercent: number | undefined): number {
@@ -53,7 +60,7 @@ export function agedWhite(agingPercent: number | undefined): number {
   return AGED_WHITE[step]!;
 }
 
-/** [hex] ("#A9C0FF") mixed with [white] (0 to 1) of white: aged land is drawn slightly lighter at each step. */
+/** [hex] ("#A9C0FF") mixed with [white] (0 to 1) of white: aged land is drawn clearly lighter at each step. */
 export function lighten(hex: string, white: number): string {
   if (white <= 0) return hex;
   const n = parseInt(hex.slice(1), 16);

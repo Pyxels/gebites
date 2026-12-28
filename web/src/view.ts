@@ -9,6 +9,8 @@ export interface ViewState<T> {
   /** The last ask failed (the data, if any, is the one before). */
   error: ApiError | null;
   loading: boolean;
+  /** The version the last answer was asked with; undefined before the first one for this path. */
+  answered: unknown;
   reload: () => void;
 }
 
@@ -17,12 +19,14 @@ export function useView<T>(path: string | null, version: unknown = null): ViewSt
   const [error, setError] = useState<ApiError | null>(null);
   const [loading, setLoading] = useState(path !== null);
   const [n, setN] = useState(0);
+  const [answered, setAnswered] = useState<unknown>(undefined);
   const shown = useRef<string | null>(path);
 
   useEffect(() => {
     if (path === null) {
       shown.current = null;
       setData(undefined);
+      setAnswered(undefined);
       setLoading(false);
       return;
     }
@@ -30,6 +34,7 @@ export function useView<T>(path: string | null, version: unknown = null): ViewSt
     if (shown.current !== path) {
       shown.current = path;
       setData(cachedView<T>(path));
+      setAnswered(undefined);
       setError(null);
     }
     let gone = false;
@@ -38,6 +43,7 @@ export function useView<T>(path: string | null, version: unknown = null): ViewSt
       (value) => {
         if (gone) return;
         setData(value);
+        setAnswered(version);
         setError(null);
         setLoading(false);
       },
@@ -52,5 +58,5 @@ export function useView<T>(path: string | null, version: unknown = null): ViewSt
     };
   }, [path, n, version]);
 
-  return { data, error, loading, reload: () => setN((x) => x + 1) };
+  return { data, error, loading, answered, reload: () => setN((x) => x + 1) };
 }

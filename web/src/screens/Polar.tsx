@@ -129,7 +129,7 @@ export function PolarSettings({ polar }: { polar: Polar }) {
         ) : null}
         {errorLine}
         <div class="card-actions garmin-actions">
-          <button class="secondary-button" disabled={busy} onClick={() => setDisconnecting(true)}>
+          <button class="text-button action-danger" disabled={busy} onClick={() => setDisconnecting(true)}>
             Disconnect
           </button>
           {state.offered && stopped ? (
@@ -268,7 +268,9 @@ export function PolarCard({
       status={polarStatusText(state, nowMs)}
       note={
         !state.offered ? (
-          <p class="secondary small">This server no longer fetches Polar runs. You can disconnect in the settings.</p>
+          <p class="secondary small">
+            This server no longer fetches Polar runs. You can disconnect in Import settings.
+          </p>
         ) : null
       }
       empty="Nothing from Polar in the last 8 days"

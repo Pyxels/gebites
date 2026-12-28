@@ -4,7 +4,7 @@ import type { Feature, FeatureCollection, Geometry } from "geojson";
 import { Owners, type OwnerGroup } from "../owners";
 import { agedPastel, agedWhite, type PlayerColor } from "../palette";
 import type { LandmarkDto, LonLat, MapViewDto, PolygonCoords, RunTrackDto } from "../types";
-import { groupBadge, markerImageId, markerOf, pendingMarkerOf, stripes, marker, type MapImage } from "./images";
+import { landName, markerImageId, markerOf, pendingMarkerOf, stripes, marker, type MapImage } from "./images";
 
 export type Collection = FeatureCollection<Geometry>;
 
@@ -51,8 +51,8 @@ export function renderView(view: MapViewDto, owners: Owners): Render {
   for (const land of view.lands) {
     const g = owners.group(land.owners);
     const first = g.members[0]!;
-    // One entry per owner set and aging step: the white border between entries keeps the steps apart, and aged land
-    // is drawn slightly lighter at each step
+    // One entry per owner set and aging step: the edge between entries keeps the steps apart, and aged land
+    // is drawn clearly lighter at each step
     const props: Record<string, unknown> = {
       key: g.key,
       pastel: agedPastel(first.color, land.agingPercent),
@@ -81,7 +81,7 @@ export function renderView(view: MapViewDto, owners: Owners): Render {
   const badges: Feature[] = view.badges.map((b) => {
     const g = owners.group(b.owners);
     const id = badgeImageId(g);
-    if (!images.has(id)) images.set(id, () => groupBadge(g));
+    if (!images.has(id)) images.set(id, () => landName(g));
     const mine = !!meId && b.owners.includes(meId);
     const keep = mine && b.areaM2 === largest.get(g.key);
     const step = keep ? -BADGE_SORT_STEP : mine ? 0 : BADGE_SORT_STEP;

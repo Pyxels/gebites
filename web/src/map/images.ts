@@ -3,7 +3,6 @@
 import { LANDMARK_ICONS, UI_ICONS, type IconPath } from "../icons.gen";
 import { INK, lighten, UNHELD_LANDMARK_FILL } from "../palette";
 import { groupSegments, YOU, type Owner, type OwnerGroup } from "../owners";
-import { initialOf } from "../format";
 
 /** rgba(27, 36, 64, 0.15): the flat badge shadow of the Board look. */
 const SHADOW = "rgba(27, 36, 64, 0.15)";
@@ -29,101 +28,51 @@ function image(ctx: CanvasRenderingContext2D, ratio: number, c: HTMLCanvasElemen
   return { data: ctx.getImageData(0, 0, c.width, c.height), pixelRatio: ratio };
 }
 
-function roundRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) {
-  ctx.beginPath();
-  ctx.roundRect(x, y, w, h, r);
-}
-
-/** Text centred at (x, mid) vertically by its glyph box, as the app centres on ascent and descent. */
+/** Text with its edge centred at (x, mid) vertically by its glyph box, as the app centres on ascent and descent. */
 function centredText(ctx: CanvasRenderingContext2D, text: string, x: number, mid: number) {
   ctx.textAlign = "center";
   ctx.textBaseline = "alphabetic";
   const m = ctx.measureText(text);
   const ascent = m.fontBoundingBoxAscent ?? m.actualBoundingBoxAscent;
   const descent = m.fontBoundingBoxDescent ?? m.actualBoundingBoxDescent;
-  ctx.fillText(text, x, mid + (ascent - descent) / 2);
+  const y = mid + (ascent - descent) / 2;
+  ctx.strokeText(text, x, y);
+  ctx.fillText(text, x, y);
 }
 
-/** A solo badge: a "You" pill for me, a circle with the initial for others; white border, flat shadow below. */
-export function soloBadge(owner: Owner): MapImage {
-  const text = owner.isMe ? YOU : initialOf(owner.name);
-  const font = owner.isMe ? `800 14px ${FONT}` : `900 15px ${FONT}`;
-  const height = owner.isMe ? 34 : 38;
+/** Longer names end in "…", so a name stays on its land. */
+const NAME_MAX = 14;
+
+/** What stands on [group]'s land: "You" or the name, for shared land the short parts ("You + T", "You + 4"). */
+export function landLabel(group: OwnerGroup): string {
+  const [first] = group.members;
+  if (group.members.length > 1) return groupSegments(group.members).join(" + ");
+  if (first!.isMe) return YOU;
+  const name = [...first!.name];
+  return name.length > NAME_MAX
+    ? `${name
+        .slice(0, NAME_MAX - 1)
+        .join("")
+        .trimEnd()}…`
+    : first!.name;
+}
+
+/** The owner's name on their land: heavy ink with a thin white edge, so it reads past the land's rim too. */
+export function landName(group: OwnerGroup): MapImage {
+  const text = landLabel(group);
+  const font = `800 ${group.members.length > 1 ? 14 : 16}px ${FONT}`;
+  const edge = 3;
+  const height = 26;
   const [probe] = canvas(1, 1);
   probe.font = font;
-  const width = owner.isMe ? probe.measureText(text).width + 28 : height;
-  const shadow = 3;
-  const border = 3;
-  const r = height / 2;
-  const [ctx, ratio, c] = canvas(width, height + shadow);
-  ctx.fillStyle = SHADOW;
-  roundRect(ctx, 0, shadow, width, height, r);
-  ctx.fill();
-  ctx.fillStyle = WHITE;
-  roundRect(ctx, 0, 0, width, height, r);
-  ctx.fill();
-  ctx.fillStyle = owner.color.base;
-  roundRect(ctx, border, border, width - 2 * border, height - 2 * border, r - border);
-  ctx.fill();
+  const width = probe.measureText(text).width + 2 * edge + 2;
+  const [ctx, ratio, c] = canvas(width, height);
   ctx.font = font;
-  ctx.fillStyle = owner.color.badgeText;
+  ctx.lineJoin = "round";
+  ctx.lineWidth = edge;
+  ctx.strokeStyle = "rgba(255, 255, 255, 0.75)";
+  ctx.fillStyle = INK;
   centredText(ctx, text, width / 2, height / 2);
-  return image(ctx, ratio, c);
-}
-
-/** A co-owner badge: a pill with a segment per member in its colour and a "+" on the white seams ("You+T"). */
-export function groupBadge(group: OwnerGroup): MapImage {
-  if (group.members.length === 1) return soloBadge(group.members[0]!);
-  const texts = groupSegments(group.members);
-  const first = group.members[0]!;
-  const colors: [string, string][] =
-    texts.length < group.members.length
-      ? [
-          [first.color.base, first.color.badgeText],
-          [WHITE, INK],
-        ]
-      : group.members.map((m) => [m.color.base, m.color.badgeText]);
-  const font = `900 14px ${FONT}`;
-  const plusFont = `900 11px ${FONT}`;
-  const height = 34;
-  const border = 3;
-  const seam = 10;
-  const pad = 9;
-  const inner = height - 2 * border;
-  const [probe] = canvas(1, 1);
-  probe.font = font;
-  const widths = texts.map((t) => Math.max(probe.measureText(t).width + 2 * pad, inner));
-  const width = 2 * border + widths.reduce((a, b) => a + b, 0) + seam * (texts.length - 1);
-  const shadow = 3;
-  const r = height / 2;
-  const [ctx, ratio, c] = canvas(width, height + shadow);
-  ctx.fillStyle = SHADOW;
-  roundRect(ctx, 0, shadow, width, height, r);
-  ctx.fill();
-  ctx.fillStyle = WHITE;
-  roundRect(ctx, 0, 0, width, height, r);
-  ctx.fill();
-  ctx.save();
-  roundRect(ctx, border, border, width - 2 * border, height - 2 * border, r - border);
-  ctx.clip();
-  let x = border;
-  texts.forEach((text, k) => {
-    const [base, ink] = colors[k]!;
-    const w = widths[k]!;
-    ctx.fillStyle = base;
-    ctx.fillRect(x, border, w, height - 2 * border);
-    ctx.font = font;
-    ctx.fillStyle = ink;
-    centredText(ctx, text, x + w / 2, height / 2);
-    x += w;
-    if (k < texts.length - 1) {
-      ctx.font = plusFont;
-      ctx.fillStyle = INK;
-      centredText(ctx, "+", x + seam / 2, height / 2);
-      x += seam;
-    }
-  });
-  ctx.restore();
   return image(ctx, ratio, c);
 }
 

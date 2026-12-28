@@ -27,7 +27,7 @@ import {
 } from "./features";
 import type { AgedDto, PlaybackLoopDto, PolygonCoords, RunTrackDto } from "../types";
 import type { Owners } from "../owners";
-import type { PlayerColor } from "../palette";
+import { GLOW_OPACITY, type PlayerColor } from "../palette";
 import {
   grownLand,
   loopsDown,
@@ -228,6 +228,18 @@ export class BoardMap {
     this.updateLandmarks();
   }
 
+  /** Slides the map up so [at] lies at least [bottom] pixels above its lower edge; nothing when it does. */
+  reveal(at: LonLat, bottom: number) {
+    const hidden = this.map.project(at).y - (this.map.getContainer().clientHeight - bottom);
+    if (hidden > 0) this.map.panBy([0, hidden]);
+  }
+
+  /** My land about to age gets a dashed amber edge; [] takes it away. */
+  async setDue(polygons: PolygonCoords[]) {
+    await this.ready;
+    this.setData("due", polygonFeatures(polygons, {}));
+  }
+
   /**
    * What shows over the land for a story: land kept bright (the rest dimmed), a run's land in pastel, an outline, a
    * run's track with its line back dashed, my own tracks hidden. [NO_OVERLAY] is the plain map.
@@ -237,7 +249,8 @@ export class BoardMap {
     await this.ready;
     if (this.overlay !== overlay) return;
     const m = this.map;
-    const { bright } = overlay;
+    // Each set once: land in several aging steps has several entries, and the style takes no key twice
+    const bright = overlay.bright && [...new Set(overlay.bright)];
     const opacity = (on: number, off: number): DataDrivenPropertyValueSpecification<number> => {
       if (bright === null) return on;
       if (bright.length === 0) return off;
@@ -253,6 +266,7 @@ export class BoardMap {
       m.setPaintProperty(id, "fill-opacity", opacity(LAND_OPACITY, LAND_DIMMED_OPACITY));
     }
     m.setPaintProperty("territory-edge", "line-opacity", opacity(1, LAND_DIMMED_OPACITY));
+    m.setPaintProperty("territory-line", "line-opacity", opacity(GLOW_OPACITY, GLOW_OPACITY * LAND_DIMMED_OPACITY));
     for (const id of ["badges", "landmarks"]) {
       m.setPaintProperty(id, "icon-opacity", opacity(1, BADGE_DIMMED_OPACITY));
     }
@@ -277,12 +291,18 @@ export class BoardMap {
    * that ages next; a newer one starts over.
    */
   async flashReached(polygons: PolygonCoords[], color: string, holdMs: number = REACHED_HOLD_MS) {
+    return this.flashLands([{ polygons, color }], holdMs);
+  }
+
+  /** [flashReached] for the land of several players, each in its colour. */
+  async flashLands(lands: { polygons: PolygonCoords[]; color: string }[], holdMs: number) {
     await this.ready;
     if (this.reachedTimer) clearTimeout(this.reachedTimer);
     cancelAnimationFrame(this.reachedFrame);
     const layers = ["reached-casing", "reached-line"];
     for (const id of layers) this.map.setPaintProperty(id, "line-opacity", 1);
-    this.setData("reached", polygonFeatures(polygons, { base: color }));
+    const features = lands.flatMap((l) => polygonFeatures(l.polygons, { base: l.color }).features);
+    this.setData("reached", { type: "FeatureCollection", features });
     this.reachedTimer = setTimeout(() => {
       const start = performance.now();
       const step = () => {

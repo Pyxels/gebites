@@ -7,7 +7,7 @@ import { myRunRows } from "../runActions";
 import { useView } from "../view";
 
 /**
- * "My runs" (from the settings): my runs on the server, newest first, those without land ("No loop") too, so they can
+ * "My runs" (from the Run menu): my runs on the server, newest first, those without land ("No loop") too, so they can
  * still be closed by hand or deleted; a tap opens the run's detail.
  */
 export function MyRuns({
@@ -31,47 +31,41 @@ export function MyRuns({
       ) : rows.length === 0 ? (
         <p class="secondary">No runs yet.</p>
       ) : (
-        rows.map((row) => {
-          if (!row.claimed) {
+        <div class="menu-group">
+          {rows.map((row) => {
             const r = row.run;
+            const claim = row.claimed ? row.run : null;
+            const steal = claim ? stealEffect(claim.stealPoints) : null;
             return (
               <button
                 key={r.runId}
-                class="card run-card"
+                class="list-row"
                 onClick={() => onOpen(r.runId)}
                 aria-label={`Show run of ${formatRunTime(r.startedAtMs)}`}
               >
-                <strong>{formatRunTime(r.startedAtMs)}</strong>
-                <span class="secondary small">No loop · {runSourceText(r.imported, r.source)}</span>
+                <span class="grow">
+                  <strong>{formatRunTime(r.startedAtMs)}</strong>
+                  <span class="secondary small">
+                    {claim ? "" : "No loop · "}
+                    {runSourceText(r.imported, r.source)}
+                  </span>
+                  {claim && (claim.sharedWith.length || claim.closedM2 || steal) ? (
+                    <span class="pills">
+                      {claim.sharedWith.length ? (
+                        <RunPill text={`with ${joinNames(claim.sharedWith.map((id) => owners.resolve(id).name))}`} />
+                      ) : null}
+                      {claim.closedM2 ? <RunPill text="closed by hand" /> : null}
+                      {steal ? <EffectChip effect={steal} /> : null}
+                    </span>
+                  ) : null}
+                </span>
+                {claim ? (
+                  <strong class="menu-amount">{formatHa(claim.claimM2 + (claim.closedM2 ?? 0))} ha</strong>
+                ) : null}
               </button>
             );
-          }
-          const r = row.run;
-          const land = r.claimM2 + (r.closedM2 ?? 0);
-          const steal = stealEffect(r.stealPoints);
-          return (
-            <button
-              key={r.runId}
-              class="card run-card"
-              onClick={() => onOpen(r.runId)}
-              aria-label={`Show run of ${formatRunTime(r.startedAtMs)}`}
-            >
-              <strong>{formatRunTime(r.startedAtMs)}</strong>
-              <span class="secondary small">
-                {formatHa(land)} ha · {runSourceText(r.imported, r.source)}
-              </span>
-              {r.sharedWith.length || r.closedM2 || steal ? (
-                <span class="pills">
-                  {r.sharedWith.length ? (
-                    <RunPill text={`with ${joinNames(r.sharedWith.map((id) => owners.resolve(id).name))}`} />
-                  ) : null}
-                  {r.closedM2 ? <RunPill text="closed by hand" /> : null}
-                  {steal ? <EffectChip effect={steal} /> : null}
-                </span>
-              ) : null}
-            </button>
-          );
-        })
+          })}
+        </div>
       )}
     </Screen>
   );

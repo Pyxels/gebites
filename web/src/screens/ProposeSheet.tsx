@@ -65,7 +65,7 @@ export function ProposeSheet({
 
   return (
     <div class="sheet-backdrop">
-      <div class="sheet" role="dialog" aria-label="Propose a landmark">
+      <div class="sheet propose-sheet" role="dialog" aria-label="Propose a landmark">
         <h2>Propose a landmark</h2>
         <label class="field">
           <span>Name</span>
@@ -96,7 +96,7 @@ export function ProposeSheet({
                 class={`icon-choice${icon === n ? " icon-choice-selected" : ""}`}
                 onClick={() => setIcon(n)}
               >
-                <LandmarkBadge icon={n} size={36} />
+                <LandmarkBadge icon={n} size={44} />
               </button>
             ))}
           </div>
@@ -119,11 +119,11 @@ export function ProposeSheet({
           </p>
         ) : null}
         {locked ? <p class="secondary">No answer. Retry sends the same proposal; it never counts twice.</p> : null}
-        <div class="sheet-actions">
-          <button class="secondary-button" onClick={cancel}>
+        <div class="button-pair">
+          <button class="tint-button" onClick={cancel}>
             Cancel
           </button>
-          <button class="primary-button" disabled={sending} onClick={() => void send()}>
+          <button class="big-button" disabled={sending} onClick={() => void send()}>
             {sending ? "Proposing…" : locked ? "Retry" : "Propose"}
           </button>
         </div>

@@ -136,7 +136,7 @@ export function Landmarks({
   const nothing = !pending.length && !approved.length && !ended.length;
 
   return (
-    <Screen title="Landmarks" onBack={onBack}>
+    <Screen title="Landmarks" onBack={onBack} floating lightTitle>
       {pending.length ? <h2 class="section-heading">Open proposals</h2> : null}
       {pending.map((l) => {
         const own = l.proposedBy === me.id;
@@ -149,11 +149,13 @@ export function Landmarks({
               onClick={() => onShowProposal(l.id)}
               aria-label={proposalLabel(l, now, name(l.proposedBy), mineVote ? mineVote.yes : null)}
             >
-              <LandmarkBadge icon={l.icon} pending size={40} />
+              <LandmarkBadge icon={l.icon} pending size={46} />
               <span class="grow">
-                <strong>{l.name}</strong>
-                <span class="secondary small">{name(l.proposedBy)}</span>
-                <Progress l={l} now={now} vote={mineVote ? mineVote.yes : null} />
+                <strong class="proposal-name">{l.name}</strong>
+                <span class="secondary">
+                  {own ? "You" : name(l.proposedBy)}, {timeLeft(expiresAtMs(l), now)}
+                </span>
+                <Progress l={l} vote={mineVote ? mineVote.yes : null} />
               </span>
               <ShowMark />
             </button>
@@ -164,17 +166,17 @@ export function Landmarks({
               </p>
             ) : null}
             {own ? null : (
-              <div class="card-actions">
+              <div class="vote-buttons">
                 {mineVote ? (
-                  <button class="text-button" disabled={busy} onClick={() => void vote(l, !mineVote.yes)}>
+                  <button class="tint-button" disabled={busy} onClick={() => void vote(l, !mineVote.yes)}>
                     {mineVote.yes ? "Reject instead" : "Approve instead"}
                   </button>
                 ) : (
                   <>
-                    <button class="secondary-button" disabled={busy} onClick={() => void vote(l, false)}>
+                    <button class="tint-button" disabled={busy} onClick={() => void vote(l, false)}>
                       Reject
                     </button>
-                    <button class="primary-button" disabled={busy} onClick={() => void vote(l, true)}>
+                    <button class="tint-button" disabled={busy} onClick={() => void vote(l, true)}>
                       Approve
                     </button>
                   </>
@@ -199,7 +201,7 @@ export function Landmarks({
                 onClick={() => onShow(l.id)}
                 aria-label={`${l.name}.${holder?.photo ? " With a photo." : ""} Show on the map`}
               >
-                <LandmarkBadge icon={l.icon} holders={group?.members ?? []} size={36} />
+                <LandmarkBadge icon={l.icon} holders={group?.members ?? []} size={44} />
                 <span class="grow">
                   <strong>{l.name}</strong>
                   <span class="small holder-line" style={color ? { color: readableOn(color.base) } : undefined}>
@@ -220,7 +222,7 @@ export function Landmarks({
         <section class="card list">
           {ended.map((l) => (
             <div key={l.id} class="list-row expired">
-              <LandmarkBadge icon={l.icon} pending size={36} />
+              <LandmarkBadge icon={l.icon} pending size={44} />
               <span class="grow">
                 <strong>{l.name}</strong>
                 <span class="secondary small">{stateOf(l) === "rejected" ? "Rejected" : "Expired"}</span>
@@ -230,15 +232,17 @@ export function Landmarks({
         </section>
       ) : null}
 
-      <button
-        class="primary-button"
-        onClick={() => {
-          if (mine.length >= MAX_PENDING) toast(tooManyText(mine.length));
-          else onPropose();
-        }}
-      >
-        Propose
-      </button>
+      <div class="screen-foot">
+        <button
+          class="big-button"
+          onClick={() => {
+            if (mine.length >= MAX_PENDING) toast(tooManyText(mine.length));
+            else onPropose();
+          }}
+        >
+          Propose a landmark
+        </button>
+      </div>
     </Screen>
   );
 }
@@ -270,9 +274,9 @@ function proposalLabel(l: LandmarkDto, now: number, by: string | null = null, vo
 
 /**
  * A proposal's progress: my [vote] as a check or a cross (spoken), its approvals as round pips (spoken "1 of 2
- * approvals"), its rejections as square red pips (spoken "1 of 2 rejections") and its time left as a chip.
+ * approvals") and its rejections as square red pips (spoken "1 of 2 rejections").
  */
-export function Progress({ l, now, vote = null }: { l: LandmarkDto; now: number; vote?: boolean | null }) {
+function Progress({ l, vote = null }: { l: LandmarkDto; vote?: boolean | null }) {
   const yes = yesVotes(l);
   const no = noVotes(l);
   return (
@@ -292,7 +296,6 @@ export function Progress({ l, now, vote = null }: { l: LandmarkDto; now: number;
           <span key={i} class={`pip pip-no${i < no ? " pip-on" : ""}`} />
         ))}
       </span>
-      <span class="info-chip">{timeLeft(expiresAtMs(l), now)}</span>
     </span>
   );
 }

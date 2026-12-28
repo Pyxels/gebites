@@ -41,8 +41,8 @@ const sections = (colorIndex: number): { id: string; title: string; body: Compon
       <>
         <p>Every hectare you hold scores 1 point per day, counted to the minute.</p>
         <p>
-          Land earns less as it ages, in steps of 30 days. Run a loop around it again to make it fresh. Aged land is
-          drawn a little lighter.
+          Land earns less as it ages, in steps of 30 days. Run a loop around it again to make it fresh. The older the
+          land, the lighter it is drawn.
         </p>
         <div
           class="aging-bar"
@@ -179,9 +179,9 @@ const sections = (colorIndex: number): { id: string; title: string; body: Compon
       <>
         <p>
           This web app records nothing itself: on the iPhone it gets no location once the screen is off. Export a GPX
-          from your watch or running app and tap Import on the map, or drop the file on the window.
+          from your watch or running app and tap Run on the map, or drop the file on the window.
         </p>
-        <p>With Garmin or Polar connected in the settings, runs come in by themselves.</p>
+        <p>With Garmin or Polar connected under Run, runs come in by themselves.</p>
         <p>A run claims land when you import it, so it has to have ended less than 7 days ago.</p>
       </>
     ),
@@ -191,9 +191,9 @@ const sections = (colorIndex: number): { id: string; title: string; body: Compon
     title: "Several devices",
     body: (
       <p>
-        Play on your phone and your computer as the same player: Settings, Devices, Add a device shows a code. On the
-        other device choose I already play and type it, or scan its QR code. Any of your devices can sign out another
-        one.
+        Play on your phone and your computer as the same player: tap your badge on the map, then Devices, Add a device
+        for a code. On the other device choose I already play and type it, or scan its QR code. Any of your devices can
+        sign out another one.
       </p>
     ),
   },
@@ -202,8 +202,8 @@ const sections = (colorIndex: number): { id: string; title: string; body: Compon
     title: "Notifications",
     body: (
       <p>
-        Turn them on in Settings: land taken, run requests, landmark votes and month results come as notifications on
-        this device.
+        Tap your badge on the map to turn them on: land taken, run requests, landmark votes and month results come as
+        notifications on this device.
       </p>
     ),
   },
@@ -219,7 +219,7 @@ const IN_SHORT: [string, string][] = [
 
 /** The legend's entries: a sample drawn as the map draws it, then its words. */
 const LEGEND: [LegendKind, string][] = [
-  ["land", 'Your land is pastel in your colour with a "You" badge. Others show their initial.'],
+  ["land", 'Your land is pastel in your colour and says "You". Others show their name.'],
   ["shared", "Shared land is striped in the owners' colours."],
   ["selected", "Tap land for its story: who holds it, since when, and the run that took it."],
 ];
@@ -279,32 +279,37 @@ export function HowItWorks({
   }, [section]);
   return (
     <Screen title="How it works" onBack={onBack}>
-      <section class="card help">
-        <h2>In short</h2>
-        <ul class="in-short">
+      <section class="help">
+        <h2 class="section-heading">In short</h2>
+        <ul class="in-short rules">
           {IN_SHORT.map(([text, icon]) => (
             <li key={text}>
-              <Icon name={icon} size={20} />
+              <span class="rule-icon">
+                <Icon name={icon} size={22} />
+              </span>
               <span>{text}</span>
             </li>
           ))}
         </ul>
       </section>
-      {sections(colorIndex).map(({ id, title, body }) => (
-        <details
-          key={id}
-          id={`help-${id}`}
-          class="card help help-section"
-          open={id === section}
-          ref={id === section ? opened : undefined}
-        >
-          <summary>
-            <h2>{title}</h2>
-            <Icon name="chevron_down" size={22} />
-          </summary>
-          {body}
-        </details>
-      ))}
+      <h2 class="section-heading">In detail</h2>
+      <div class="menu-group">
+        {sections(colorIndex).map(({ id, title, body }) => (
+          <details
+            key={id}
+            id={`help-${id}`}
+            class="help help-section"
+            open={id === section}
+            ref={id === section ? opened : undefined}
+          >
+            <summary>
+              <h3>{title}</h3>
+              <Icon name="chevron_down" size={22} />
+            </summary>
+            {body}
+          </details>
+        ))}
+      </div>
     </Screen>
   );
 }

@@ -6,7 +6,7 @@ import { LANDMARK_ICONS, UI_ICONS, type IconPath } from "./icons.gen";
 import { chipInitials, initialOf, type Effect } from "./format";
 import { PLAYER_COLORS, playerColor, UNHELD_LANDMARK_FILL } from "./palette";
 import type { Owner } from "./owners";
-import { FeedbackButton } from "./screens/Feedback";
+import { FeedbackIconButton } from "./screens/Feedback";
 
 function Paths({ paths, color }: { paths: IconPath[]; color: string }) {
   return (
@@ -32,6 +32,57 @@ export function Icon({ name, size = 20, color = "currentColor" }: { name: string
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden="true" class="icon">
       <Paths paths={paths} color={color} />
+    </svg>
+  );
+}
+
+/** Line icons only the web app has (24 x 24, 2 wide). */
+const LINE_ICONS = {
+  camera: "M4 8h3.500l1.500-2.500h6L16.500 8H20v11H4zM12 10a3.200 3.200 0 1 0 0 6.400a3.200 3.200 0 1 0 0-6.400",
+  bin: "M4 7h16M9 7V4h6v3M6.500 7l1 13h9l1-13M10 11v5M14 11v5",
+  talk: "M20 15a3 3 0 0 1-3 3h-6l-5 3.5V18a3 3 0 0 1-2-3V7a3 3 0 0 1 3-3h10a3 3 0 0 1 3 3zM8 9.5h8M8 13h5",
+  phone:
+    "M9.5 3h5A2.5 2.5 0 0 1 17 5.5v13a2.5 2.5 0 0 1-2.5 2.5h-5A2.5 2.5 0 0 1 7 18.5v-13A2.5 2.5 0 0 1 9.5 3zM11 18h2",
+  spark: "M12 4l2.2 5.3L20 11.5l-5.8 2.2L12 19l-2.2-5.3L4 11.5l5.8-2.2z",
+  info: "M3.5 12a8.5 8.5 0 1 0 17 0a8.5 8.5 0 1 0-17 0zM12 11v5M12 7.8v.2",
+};
+
+export function LineIcon({ name, size = 22 }: { name: keyof typeof LINE_ICONS; size?: number }) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      aria-hidden="true"
+      class="icon"
+      fill="none"
+      stroke="currentColor"
+      stroke-width="2"
+      stroke-linecap="round"
+      stroke-linejoin="round"
+    >
+      <path d={LINE_ICONS[name]} />
+    </svg>
+  );
+}
+
+/** Someone running, for the Run button. */
+export function RunIcon({ size = 24 }: { size?: number }) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      aria-hidden="true"
+      class="icon"
+      fill="none"
+      stroke="currentColor"
+      stroke-width="2.2"
+      stroke-linecap="round"
+      stroke-linejoin="round"
+    >
+      <circle cx="14.5" cy="4.5" r="1.9" fill="currentColor" />
+      <path d="M8 9l4-2 3 3.5 3.5 1M12 7.5l-1.5 6 4 2.5-.5 5M10.5 13.5L9 17l-4.5.5" />
     </svg>
   );
 }
@@ -76,21 +127,27 @@ export function Screen({
   title,
   onBack,
   action,
+  floating = false,
+  lightTitle = !floating,
   children,
 }: {
   title: string;
   onBack: () => void;
+  /** A screen of cards: they and its round buttons float on a pale ground instead of the white one. */
+  floating?: boolean;
+  /** The large light title; the standings leave that to their month. */
+  lightTitle?: boolean;
   action?: ComponentChildren;
   children: ComponentChildren;
 }) {
   return (
-    <div class="screen">
+    <div class={`screen ${floating ? "screen-floating" : "screen-plain"}`}>
       <header class="screen-header">
         <button class="icon-button" onClick={onBack} aria-label="Back">
           <Icon name="back" size={24} />
         </button>
-        <h1>{title}</h1>
-        <FeedbackButton />
+        <h1 class={lightTitle ? "light-title" : undefined}>{title}</h1>
+        <FeedbackIconButton />
         <div class="screen-action">{action}</div>
       </header>
       <main class="screen-body">{children}</main>
@@ -124,7 +181,7 @@ export function RankCircle({ rank, owner, slides = false }: { rank: number | str
 
 /**
  * The colour chips: one per palette colour, [selected] ringed; [usedBy] (names per colour) shows who uses which by
- * initials, as the app's settings do.
+ * initials, as the Android app's settings do.
  */
 export function ColorChips({
   selected,
@@ -198,13 +255,35 @@ export function OwnerBadge({
   );
 }
 
+/** Me on the map and on the You screen: my initial in my colour, with a white rim and a soft ring. */
+export function YouBadge({ name, colorIndex, size }: { name: string; colorIndex: number; size: number }) {
+  const color = playerColor(colorIndex);
+  const rim = size > 40 ? 4 : 2;
+  return (
+    <span
+      class="you-badge"
+      style={{
+        background: color.base,
+        color: color.badgeText,
+        width: `${size}px`,
+        height: `${size}px`,
+        fontSize: `${Math.round(size * 0.47)}px`,
+        boxShadow: `0 0 0 ${rim}px var(--surface), 0 0 0 ${2 * rim}px ${color.pastel}`,
+      }}
+      aria-hidden="true"
+    >
+      {initialOf(name)}
+    </span>
+  );
+}
+
 /** [owners]' badges side by side, overlapping, the first on top. */
-export function OverlappingBadges({ owners }: { owners: Owner[] }) {
+export function OverlappingBadges({ owners, size }: { owners: Owner[]; size?: number }) {
   return (
     <span class="badges-row">
       {owners.map((o, i) => (
         <span key={o.id} style={{ zIndex: owners.length - i }}>
-          <OwnerBadge owner={o} />
+          <OwnerBadge owner={o} size={size} />
         </span>
       ))}
     </span>
@@ -280,28 +359,81 @@ export function ConfirmSheet({
   );
 }
 
+/** Whose data the map shows. */
+export function MapAttribution() {
+  return (
+    <a
+      class="map-attribution"
+      href="https://www.openstreetmap.org/copyright"
+      target="_blank"
+      rel="noreferrer"
+      aria-label="Map data by OpenStreetMap contributors"
+    >
+      © OpenStreetMap
+    </a>
+  );
+}
+
+/** A number over what it counts. */
+export function FigureText({ figure }: { figure: { value: string; label: string } }) {
+  return (
+    <span class="figure">
+      <strong>{figure.value}</strong> <span>{figure.label}</span>
+    </span>
+  );
+}
+
+/** [owner] as a big face on their card: the initial of [name] in their colour. */
+export function Face({ owner, name, size }: { owner: Owner; name: string; size: number }) {
+  return (
+    <span
+      class="face"
+      style={{
+        background: owner.color.base,
+        color: owner.color.badgeText,
+        width: `${size}px`,
+        height: `${size}px`,
+        fontSize: `${Math.round(size * 0.47)}px`,
+      }}
+      aria-hidden="true"
+    >
+      {initialOf(name)}
+    </span>
+  );
+}
+
 /**
- * A card over the map: at the bottom on a phone, a panel beside the map on a wide window, with [title] (or [head])
- * and its X ([onClose]). [onBack] adds Back (a run's detail).
+ * A card over the map: at the bottom on a phone, in the column beside the map on a wide window. What it is shows at a
+ * glance (concept, Look > Dock): a [kind] "person" or "land" has its [art] (a face, the land's shape) breaking out of
+ * the top, next to its [head], with [under] in the coloured top of a person; a "run" is a sheet of its own with Back
+ * ([onBack]), [tools] and its X above it.
  */
 export function MapPanel({
   wide,
   label,
+  kind = "plain",
+  art,
   head,
+  under,
+  tint,
+  tools,
   onClose,
   onBack,
   cardRef,
-  scroll = false,
   children,
 }: {
   wide: boolean;
   label: string;
+  kind?: "plain" | "run" | "person" | "land" | "landmark";
+  art?: ComponentChildren;
   head?: ComponentChildren;
+  under?: ComponentChildren;
+  /** The background of the top. */
+  tint?: string;
+  tools?: ComponentChildren;
   onClose: () => void;
   onBack?: () => void;
   cardRef?: Ref<HTMLDivElement>;
-  /** The card scrolls within a part of the screen (a run's detail). */
-  scroll?: boolean;
   children: ComponentChildren;
 }) {
   const close = (
@@ -309,37 +441,41 @@ export function MapPanel({
       <Icon name="close" size={22} />
     </button>
   );
-  if (wide) {
-    return (
-      <div class="screen map-panel" role="region" aria-label={label}>
-        <header class="screen-header">
-          {onBack ? (
-            <button class="icon-button" onClick={onBack} aria-label="Back">
-              <Icon name="back" size={24} />
-            </button>
-          ) : null}
-          <div class="panel-head">{head}</div>
-          {close}
-        </header>
-        <main class="screen-body">{children}</main>
+  const bar =
+    kind === "run" ? (
+      <div class="card-tools">
+        {onBack ? (
+          <button class="icon-button" onClick={onBack} aria-label="Back">
+            <Icon name="back" size={24} />
+          </button>
+        ) : null}
+        <span class="grow" />
+        {tools}
+        {close}
       </div>
-    );
-  }
+    ) : null;
   return (
     <>
-      {onBack ? (
-        <button class="icon-button map-back" onClick={onBack} aria-label="Back">
-          <Icon name="back" size={24} />
-        </button>
-      ) : null}
-      <div class="card-area" ref={cardRef}>
-        <div class={`card map-card${scroll ? " map-card-scroll" : ""}`} role="region" aria-label={label}>
-          <div class="card-head">
-            <div class="panel-head">{head}</div>
-            {close}
-          </div>
-          {children}
+      {wide ? null : bar}
+      <div class={wide ? "map-panel" : `card-area card-area-${kind}`} ref={cardRef}>
+        <div class={`card map-card card-${kind}`} role="region" aria-label={label}>
+          {wide ? bar : null}
+          {kind === "run" ? (
+            head
+          ) : (
+            <div class="card-top" style={tint ? { background: tint } : undefined}>
+              {art}
+              <div class={`card-head${art ? " beside-art" : ""}`}>
+                <div class="panel-head">{head}</div>
+                {close}
+              </div>
+              {under}
+            </div>
+          )}
+          {/* A run's card scrolls whole, a person's in its list; of the others what is below the top, its X in sight */}
+          {kind === "run" || kind === "person" ? children : <div class="card-body">{children}</div>}
         </div>
+        {wide || kind === "run" ? null : <MapAttribution />}
       </div>
     </>
   );
