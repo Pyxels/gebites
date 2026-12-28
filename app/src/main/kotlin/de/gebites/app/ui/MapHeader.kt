@@ -144,7 +144,7 @@ internal val HEADER_FADE = 34.dp
  * The map's header (concept, Look > Dock): the month as its title line with feedback and my badge ([onYou]; a ring
  * turns around it while [syncing]), below it my rank, how far the next one is and my score, large, with the best two
  * others beside it, and [lines] (last month's end, a failed sync, land about to age). Text on a white fade over the
- * map, no cards. While [loading] (a new phone's first claims) the numbers show as "…". In history ([live] false)
+ * map, no cards. While [loading] (a new phone's first claims, a time in history not told yet) the numbers show as "…". In history ([live] false)
  * numbers just show and a score opens nothing.
  */
 @Composable
@@ -384,7 +384,12 @@ private fun MyScore(
     val colors = LocalGebitesColors.current
     // Counts once known; read out as the new value at once
     val counted = if (loading) standing.pointsTenths else countedTenths(standing.pointsTenths, live)
-    val apart = if (loading) stringResource(R.string.sync_loading_map) else gapText(gap)
+    val apart =
+        when {
+            !loading -> gapText(gap)
+            live -> stringResource(R.string.sync_loading_map)
+            else -> UNKNOWN_NUMBER
+        }
     val spoken = "${spokenScore(standing, loading)}, $apart"
     Column(modifier.opens(standing, live, onOpen, spoken)) {
         ScoreLine(standing, live, loading) {

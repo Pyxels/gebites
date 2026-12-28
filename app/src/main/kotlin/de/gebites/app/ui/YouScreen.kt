@@ -34,6 +34,7 @@ import androidx.compose.ui.unit.sp
 import de.gebites.app.R
 import de.gebites.app.account.Identity
 import de.gebites.app.run.BackgroundStatus
+import de.gebites.app.sync.SyncFailure
 import de.gebites.app.sync.SyncStatus
 import de.gebites.app.ui.theme.LocalGebitesColors
 import de.gebites.app.ui.theme.boardText
@@ -340,6 +341,7 @@ private fun syncText(
     return when {
         status == SyncStatus.Running -> stringResource(R.string.you_syncing)
         status == SyncStatus.Unauthorized -> stringResource(R.string.unauthorized)
+        (status as? SyncStatus.Failed)?.reason == SyncFailure.OldServer -> stringResource(R.string.sync_old_server)
         status is SyncStatus.Failed && time != null -> stringResource(R.string.you_sync_failed_since, time)
         status is SyncStatus.Failed -> stringResource(R.string.sync_failed)
         time != null -> stringResource(R.string.you_synced, time)

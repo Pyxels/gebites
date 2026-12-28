@@ -443,6 +443,16 @@ private fun winnersUi(
 fun agingStepOf(step: AgingStepDto?): AgingStep? =
     step?.let { AgingStep(it.m2, it.percent, it.atMs, setOfNotNull(it.fromMs?.div(MS_PER_MINUTE))) }
 
+/** The next aging step of my land the server told that is still to come at [nowMs]; null when none is known. */
+internal fun nextAgingOf(
+    scores: ScoresDto?,
+    nowMs: Long,
+): AgingStep? =
+    scores
+        ?.let { listOfNotNull(it.nextAging) + it.agingSoon }
+        ?.firstOrNull { it.atMs > nowMs }
+        ?.let(::agingStepOf)
+
 /** The new month's card at [nowMs] from the standings told, unless [dismissedKey] covers last month; null outside its 48 hours. */
 fun monthStartUi(
     scores: ScoresDto?,
@@ -464,7 +474,7 @@ fun monthStartUi(
             ?.firstOrNull { it.playerId == me }
             ?.let { standingUi(it, owners::resolve) }
             ?.takeIf { it.ranked },
-        agingStepOf(scores.nextAging),
+        nextAgingOf(scores, nowMs),
         mine != null && mine.areaM2 > 0,
     )
 }
@@ -546,7 +556,7 @@ class RecapController(
             val recap = held[key] ?: return@combine null
             lastRecap
                 .of("Season recap", { Holder(null) }) {
-                    Holder(seasonRecapUi(recap, season, o, agingStepOf(told?.nextAging), now))
+                    Holder(seasonRecapUi(recap, season, o, nextAgingOf(told, now), now))
                 }.value
         }.distinctUntilChanged()
             .flowOn(Dispatchers.Default)

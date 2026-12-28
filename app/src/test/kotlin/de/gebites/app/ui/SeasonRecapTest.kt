@@ -6,6 +6,7 @@ import de.gebites.app.run.squareLoop
 import de.gebites.app.sync.RecapSource
 import de.gebites.app.world.TestServer
 import de.gebites.app.world.replayed
+import de.gebites.core.api.AgingStepDto
 import de.gebites.core.api.AwardDto
 import de.gebites.core.api.AwardPlaceDto
 import de.gebites.core.api.BreakdownDto
@@ -653,5 +654,17 @@ class SeasonRecapTest {
         assertFalse(MonthStartUi(nov, nov.finalAtMs, null, null, holdsLand = true).welcome)
         val mine = StandingUi(2, owners.resolve("me"), 40, 0.0)
         assertFalse(MonthStartUi(nov, nov.finalAtMs, mine, null, holdsLand = false).welcome)
+    }
+
+    @Test
+    fun anAgingStepWhoseTimePassedWithoutASyncGivesWayToTheNext() {
+        val hour = 60 * 60_000L
+        val first = AgingStepDto(20_000.0, 75, nov.startMs + hour, fromMs = 60_000)
+        val second = AgingStepDto(30_000.0, 50, nov.startMs + 5 * hour, fromMs = 120_000)
+        val told = server(claims, nov.startMs).scores.copy(nextAging = first, agingSoon = listOf(first, second))
+        assertEquals(agingStepOf(first), nextAgingOf(told, nov.startMs))
+        assertEquals(agingStepOf(second), nextAgingOf(told, first.atMs))
+        assertNull(nextAgingOf(told, second.atMs))
+        assertNull(nextAgingOf(null, nov.startMs))
     }
 }

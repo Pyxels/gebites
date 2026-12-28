@@ -235,7 +235,7 @@ private fun MapLines(
 }
 
 /**
- * "Sync failed" in red with "Try again", also while it tries (so the line does not come and go); else the runs that
+ * "Sync failed" (or that the server needs an update) in red with "Try again", also while it tries (so the line does not come and go); else the runs that
  * wait for their upload, and a tap syncs now. Nothing while all is well: the ring around my badge shows a sync.
  */
 @Composable

@@ -443,7 +443,7 @@ class HistoryView(
                 }
             }
 
-    /** The standings at the history time, every player with a row as on the live map (empty out of history). */
+    /** The standings at the history time: who had land or points then, and always me; empty while they are not known. */
     private val standings: Flow<List<StandingUi>> =
         combine(frame, exact, controller.at, owners) { frame, exact, at, owners ->
             frame ?: return@combine emptyList()

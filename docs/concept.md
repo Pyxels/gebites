@@ -965,8 +965,8 @@ Web milestones:
     land nobody held as new; all moved land is fresh for aging (rule 30), and
     it is shown and scored like the rest of the claim.
 
-Phone and server count aging, both bonuses and the strips with
-the same code (rule 20).
+The server counts aging, both bonuses and the strips; the phone and the web
+app show its numbers.
 Since older apps would count differently, the app version that brings them
 is the oldest one the server serves (rule 17).
 

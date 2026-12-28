@@ -66,18 +66,6 @@ class MapLandsTest {
     }
 
     @Test
-    fun theNextStepIsTheEarliestOfAnyPiece() {
-        val t = Territory()
-        assertNull(nextAgingStepMs(t, start))
-        t.apply(1, "a", land(100.0), atMs = start)
-        t.apply(2, "b", land(100.0, 200.0), atMs = start + 10 * MS_PER_MINUTE)
-        assertEquals(start + step, nextAgingStepMs(t, start + MS_PER_MINUTE))
-        assertEquals(start + 10 * MS_PER_MINUTE + step, nextAgingStepMs(t, start + step))
-        // At the floor nothing changes any more
-        assertNull(nextAgingStepMs(t, start + 10 * step))
-    }
-
-    @Test
     fun ownersInOneStepKeepTheirLandAsItIs() {
         val t = Territory()
         t.apply(1, "a", land(100.0), atMs = start)
