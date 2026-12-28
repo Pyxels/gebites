@@ -2,6 +2,7 @@ package de.gebites.app.ui
 
 import androidx.compose.runtime.Immutable
 import de.gebites.app.account.Identity
+import de.gebites.app.imports.ImportSource
 import de.gebites.app.run.RecordingState
 import de.gebites.app.run.RunMeta
 import de.gebites.app.sync.SyncStatus
@@ -167,8 +168,9 @@ sealed interface UiMessage {
     /** Back from Polar's page: the account is connected. */
     data object PolarConnected : UiMessage
 
-    /** The server imported a Polar exercise asked for by hand, [distanceM] long when known. */
-    data class PolarImported(
+    /** The server imported an activity of [source] asked for by hand, [distanceM] long when known. */
+    data class FetchImported(
+        val source: ImportSource,
         val distanceM: Double?,
     ) : UiMessage
 }

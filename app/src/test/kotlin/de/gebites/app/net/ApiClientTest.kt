@@ -8,6 +8,7 @@ import de.gebites.core.api.CloseRunResult
 import de.gebites.core.api.ColorChange
 import de.gebites.core.api.ColorUsageDto
 import de.gebites.core.api.DeviceDto
+import de.gebites.core.api.GarminIntervalRequest
 import de.gebites.core.api.JoinProposal
 import de.gebites.core.api.LinkEventDto
 import de.gebites.core.api.MyRunDto
@@ -108,6 +109,24 @@ class ApiClientTest {
         assertEquals(PolarConnectRequest(true), GebitesJson.decodeFromString(PolarConnectRequest.serializer(), body!!))
         assertEquals("r1", client.polarImport("e1", again = true).runId)
         assertEquals("", body)
+    }
+
+    @Test
+    fun garminOnTheServerIsCheckedChangedAndRemoved() {
+        respond("/me/garmin/check", 200, """{"offered":true,"place":"server","checking":true}""")
+        respond("/me/garmin/interval", 200, """{"offered":true,"place":"server","intervalMinutes":30}""")
+        respond("/me/garmin/remove", 200, """{"offered":true}""")
+        respond("/me/garmin/import/7", 200, """{"runId":"r1","loops":1}""")
+        server.start()
+        val client = ApiClient(url, "tok")
+        assertEquals(true, client.garminCheck().checking)
+        assertEquals(30, client.garminInterval(30).intervalMinutes)
+        assertEquals(
+            GarminIntervalRequest(30),
+            GebitesJson.decodeFromString(GarminIntervalRequest.serializer(), body!!),
+        )
+        assertEquals("none", client.garminRemove().place)
+        assertEquals("r1", client.garminImport("7", again = false).runId)
     }
 
     @Test

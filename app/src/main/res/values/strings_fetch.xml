@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- What the server fetches from Polar, or from Garmin with the key on the server (%1$s: which) -->
+    <string name="fetch_retry">Retry</string>
+    <string name="fetch_check_again_at">Check now works again at %1$s</string>
+    <string name="fetch_status_checking">Checking %1$s…</string>
+    <string name="fetch_status_busy">%1$s is busy, trying again later</string>
+    <string name="fetch_status_busy_until">%1$s is busy, trying again at %2$s</string>
+    <string name="fetch_status_failing">%1$s did not answer</string>
+    <string name="fetch_status_failing_until">%1$s did not answer, trying again at %2$s</string>
+    <string name="fetch_card_empty">Nothing from %1$s in the last 8 days</string>
+    <string name="fetch_importing">Importing…</string>
+    <string name="fetch_outcome_duplicate_plain">Covers one of your runs</string>
+    <string name="fetch_error_offline">No connection. Try again later.</string>
+    <string name="fetch_error_off">This server does not fetch %1$s runs.</string>
+    <string name="fetch_error_too_soon">%1$s was checked a moment ago. Try again in a few minutes.</string>
+    <string name="fetch_error_no_activity">This activity can no longer be imported.</string>
+    <string name="fetch_error_too_old">This run ended more than 7 days ago, so it can\'t claim land.</string>
+    <string name="fetch_error_not_importable">This activity holds no run that can be imported.</string>
+    <string name="fetch_error_failed">%1$s did not answer. Try again later.</string>
+    <string name="fetch_error_busy">%1$s is being checked for you. Try again in a moment.</string>
+    <string name="fetch_error_other">That did not work. Try again in a moment.</string>
+</resources>

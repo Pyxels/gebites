@@ -13,6 +13,7 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import de.gebites.app.MainActivity
 import de.gebites.app.R
+import de.gebites.app.imports.ImportSource
 import de.gebites.app.imports.garmin.GarminOutcome
 import de.gebites.app.imports.garmin.GarminSeen
 import de.gebites.app.imports.garmin.GarminSync
@@ -33,8 +34,8 @@ import de.gebites.core.imports.Imports
 import de.gebites.core.notify.ImportNotices
 import de.gebites.core.notify.OpenLoop
 
-/** Where an import came from by itself: Garmin (this phone's check) or Polar (the server's). */
-enum class ImportSource { Garmin, Polar }
+/** What a tap on "run imported" opens: the run on this phone, the run only on the server, or the Import screen. */
+enum class NoticeTarget { MyRun, ServerRun, Import }
 
 /**
  * What a notification about a Garmin or Polar import says: the run's distance and, once its claim is in, the land. [noLoop]
@@ -53,6 +54,7 @@ data class GarminImportNotice(
     val takenM2: Double? = null,
     val takenFrom: String? = null,
     val source: ImportSource = ImportSource.Garmin,
+    val opens: NoticeTarget = NoticeTarget.MyRun,
 )
 
 /**
@@ -116,6 +118,8 @@ data class GarminSkipNotice(
     /** 7 days after the activity ended (rule 8): Import anyway is gone then, and so is the notification. */
     val untilMs: Long,
     val source: ImportSource = ImportSource.Garmin,
+    /** The server skipped it, not this phone's check. */
+    val onServer: Boolean = false,
 )
 
 /**
@@ -137,12 +141,12 @@ fun garminSkipNotice(
 }
 
 /**
- * The notifications about runs that come in by themselves, from this phone's Garmin check and the server's Polar
- * checks (named so in place of Garmin), posted by the background job on one channel: not while the app is on screen
+ * The notifications about runs that come in by themselves, from this phone's Garmin check and the server's Polar and
+ * Garmin checks (Polar named in place of Garmin), posted by the background job on one channel: not while the app is on screen
  * and not without the permission.
  * - "Garmin run imported" with the distance (and once claimed the land and what it changed), or "Close the loop of your
  *   Garmin run?" for one that left its loop open, for each run the check imported (on screen the map tells); a tap
- *   opens the run's detail (for a Polar run without land, which only the server has, the Import screen).
+ *   opens the run's detail.
  * - "Garmin run skipped" with the reason, in the words of the Import screen's Garmin card, for each activity the
  *   check did not import by itself; a tap opens the Import screen. It goes when Import opens, and by itself once the
  *   activity is too old for Import anyway.
@@ -203,13 +207,10 @@ class GarminNotifier(
             Intent(context, MainActivity::class.java)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
                 .setAction(
-                    when {
-                        notice.source == ImportSource.Garmin -> MainActivity.ACTION_RUN
-
-                        // On the server only: the detail its claim gives, else its row on the Import screen
-                        notice.claimM2 != null -> MainActivity.ACTION_OTHER_RUN
-
-                        else -> MainActivity.ACTION_IMPORT
+                    when (notice.opens) {
+                        NoticeTarget.MyRun -> MainActivity.ACTION_RUN
+                        NoticeTarget.ServerRun -> MainActivity.ACTION_OTHER_RUN
+                        NoticeTarget.Import -> MainActivity.ACTION_IMPORT
                     },
                 ).putExtra(MainActivity.EXTRA_RUN_ID, notice.runId)
         val tap =
@@ -221,10 +222,14 @@ class GarminNotifier(
             )
         val text = importedText(notice)
         val title =
-            when {
-                notice.source == ImportSource.Polar -> R.string.polar_imported_message
-                notice.openLoop == null -> R.string.garmin_imported_title
-                else -> R.string.garmin_open_title
+            when (notice.source) {
+                ImportSource.Garmin -> {
+                    if (notice.openLoop == null) R.string.garmin_imported_title else R.string.garmin_open_title
+                }
+
+                ImportSource.Polar -> {
+                    if (notice.openLoop == null) R.string.polar_imported_message else R.string.polar_open_title
+                }
             }
         val n =
             NotificationCompat
@@ -327,9 +332,10 @@ class GarminNotifier(
                 notice.overlapStartMs?.let {
                     context.getString(R.string.garmin_outcome_duplicate, formatRunTime(it, nowMs))
                 } ?: context.getString(
-                    when (notice.source) {
-                        ImportSource.Garmin -> R.string.garmin_outcome_duplicate_plain
-                        ImportSource.Polar -> R.string.polar_outcome_duplicate_plain
+                    if (notice.onServer) {
+                        R.string.fetch_outcome_duplicate_plain
+                    } else {
+                        R.string.garmin_outcome_duplicate_plain
                     },
                 )
             }
