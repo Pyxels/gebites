@@ -96,7 +96,7 @@ export function You({
 
   const newest = byVersion(ENTRIES)[0]?.version;
   return (
-    <Screen title="You" onBack={onBack} plain>
+    <Screen title="You" onBack={onBack}>
       <div class="you-name">
         <YouBadge name={name} colorIndex={color} size={68} />
         <h2>{name}</h2>
@@ -290,7 +290,7 @@ export function Devices({ onBack }: { onBack: () => void }) {
   };
   useEffect(loadDevices, []);
   return (
-    <Screen title="Devices" onBack={onBack} plain>
+    <Screen title="Devices" onBack={onBack}>
       <DevicesCard state={devices} onRetry={loadDevices} onSignOut={setRevoking} onAdd={() => setAdding(true)} />
       {adding ? (
         <AddDeviceSheet
@@ -326,7 +326,7 @@ export function About({ onBack }: { onBack: () => void }) {
       .catch(() => setVersion(null));
   }, []);
   return (
-    <Screen title="About" onBack={onBack} plain>
+    <Screen title="About" onBack={onBack}>
       <section class="menu-group">
         <div class="list-row">
           <span class="grow">

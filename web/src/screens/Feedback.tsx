@@ -162,25 +162,17 @@ export function FeedbackProvider({ children }: { children: ComponentChildren }) 
   );
 }
 
-/** "Feedback" (or "Saved" right after a report was saved), in feedback mode only: opens the Feedback sheet. */
-export function FeedbackButton({ extraClass = "" }: { extraClass?: string }) {
-  const { on, saved, open } = useContext(FeedbackContext);
-  if (!on) return null;
-  return (
-    <button type="button" class={`pill feedback-pill ${extraClass}`.trim()} onClick={open}>
-      {saved ? "Saved" : "Feedback"}
-    </button>
-  );
-}
-
-/** Feedback in the map's header and on the screens in the new look: the same as an icon, a check once a report was saved. */
-export function FeedbackIconButton() {
+/**
+ * Feedback, in feedback mode only: an icon that opens the Feedback sheet, a check right after a report was saved.
+ * With [extraClass] it stands alone in a corner.
+ */
+export function FeedbackIconButton({ extraClass = "" }: { extraClass?: string }) {
   const { on, saved, open } = useContext(FeedbackContext);
   if (!on) return null;
   return (
     <button
       type="button"
-      class={`map-icon${saved ? " sync-done" : ""}`}
+      class={`map-icon${saved ? " sync-done" : ""} ${extraClass}`.trim()}
       onClick={open}
       aria-label={saved ? "Feedback saved" : "Feedback"}
     >

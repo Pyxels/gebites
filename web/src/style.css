@@ -173,13 +173,11 @@ button:disabled {
 .primary-button {
   background: var(--primary);
   color: #fff;
-  box-shadow: 0 3px 0 rgba(30, 64, 175, 0.3);
 }
 
 .secondary-button {
-  background: var(--surface);
+  background: var(--primary-tint);
   color: var(--primary);
-  box-shadow: inset 0 0 0 2px var(--line);
 }
 
 .danger-button {
@@ -634,6 +632,27 @@ button:disabled {
   gap: 10px;
 }
 
+.rules {
+  margin-top: 14px;
+  gap: 12px;
+}
+
+.rules > li {
+  font-size: 17px;
+}
+
+.rule-icon {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 999px;
+  background: var(--primary-tint);
+  color: var(--primary);
+}
+
 .in-short > li {
   display: flex;
   align-items: center;
@@ -644,17 +663,18 @@ button:disabled {
 /* A block, not the card's flex column: the folded body would still take a gap, the open one would get none */
 .help-section {
   display: block;
+  padding: 0 18px;
 }
 
-.help-section > * + * {
-  margin-top: 10px;
+.help-section[open] {
+  padding-bottom: 18px;
 }
 
 .help-section > summary {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  min-height: 48px;
+  min-height: 58px;
   cursor: pointer;
   list-style: none;
 }
@@ -663,8 +683,18 @@ button:disabled {
   display: none;
 }
 
-.help-section > summary > h2 {
+.help-section > summary > h3 {
   margin: 0;
+  font-size: 17px;
+  font-weight: 800;
+}
+
+.help-section > * + * {
+  margin-top: 10px;
+}
+
+.help-section > summary + * {
+  margin-top: 2px;
 }
 
 .help-section[open] > summary > .icon {
@@ -709,7 +739,7 @@ button:disabled {
 
 .aging-bar > span.aging-full {
   color: var(--ink);
-  background: var(--ground);
+  background: var(--surface);
 }
 
 .aging-bar > span:first-child {
@@ -723,16 +753,17 @@ button:disabled {
 .summary {
   display: flex;
   flex-direction: column;
+  gap: 14px;
+}
+
+.button-pair {
+  display: flex;
   gap: 10px;
+  margin-top: 4px;
 }
 
-.summary-big {
-  font-size: 44px;
-  font-weight: 900;
-}
-
-.summary-headline {
-  font-size: 28px;
+.button-pair > button {
+  flex: 1;
 }
 
 /* Effects: aging and bonuses as small rounded chips, their detail in small grey text */
@@ -776,31 +807,6 @@ button:disabled {
 
 .breakdown-points.bonus {
   color: var(--bonus-ink);
-}
-
-.facts-heading-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.facts-heading {
-  font-size: 14px;
-  font-weight: 800;
-  color: var(--ink-secondary);
-  margin-top: 10px;
-}
-
-.summary .secondary-button {
-  margin-top: 16px;
-}
-
-.summary .primary-button {
-  margin-top: 6px;
-}
-
-.summary .secondary-button + .primary-button {
-  margin-top: 0;
 }
 
 .import-card h2 {
@@ -1139,11 +1145,24 @@ button:disabled {
   }
 }
 
+.pick-top {
+  flex-direction: row;
+  align-items: flex-start;
+  justify-content: center;
+}
+
 .pick-hint {
-  max-width: 100%;
-  text-align: center;
-  padding: 10px 16px;
-  font-size: 14px;
+  display: flex;
+  flex-direction: column;
+  padding: 12px 20px;
+  border-radius: 24px;
+  background: var(--surface);
+  box-shadow: var(--float);
+  line-height: 1.35;
+}
+
+.pick-refused > span {
+  color: var(--danger);
 }
 
 /* The dock: one white row at the bottom, the Run button in it; "My location" floats above its right end */
@@ -1645,9 +1664,33 @@ button:disabled {
   right: 0;
   bottom: 0;
   display: flex;
+  flex-wrap: wrap;
   justify-content: center;
-  gap: 12px;
-  padding: 0 16px calc(var(--safe-bottom) + 24px);
+  gap: 8px 10px;
+  padding: 0 16px calc(var(--safe-bottom) + 8px);
+  pointer-events: none;
+}
+
+.bottom-actions > button {
+  flex: 1 1 130px;
+  max-width: 190px;
+  pointer-events: auto;
+}
+
+/* On the map the tint needs a white ground and a shadow */
+.bottom-actions > .tint-button {
+  background: var(--surface);
+  box-shadow: var(--float);
+}
+
+.bottom-actions > .map-attribution {
+  flex-basis: 100%;
+  width: fit-content;
+  text-align: center;
+  font-size: 11px;
+  color: var(--ink-secondary);
+  text-decoration: none;
+  pointer-events: auto;
 }
 
 .pin {
@@ -1659,7 +1702,7 @@ button:disabled {
   margin-left: -20px;
   margin-top: -51px;
   pointer-events: none;
-  filter: drop-shadow(0 3px 0 rgba(27, 36, 64, 0.2));
+  filter: drop-shadow(0 4px 6px rgba(27, 36, 64, 0.3));
 }
 
 .pin path {
@@ -1690,7 +1733,7 @@ button:disabled {
   max-width: 560px;
   max-height: 92%;
   overflow-y: auto;
-  border-radius: 24px 24px 0 0;
+  border-radius: 30px 30px 0 0;
   padding: 22px calc(var(--safe-right) + 20px) calc(var(--safe-bottom) + 20px) calc(var(--safe-left) + 20px);
   display: flex;
   flex-direction: column;
@@ -1700,22 +1743,27 @@ button:disabled {
 .icon-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(48px, 1fr));
-  gap: 6px;
+  gap: 6px 4px;
 }
 
 .icon-choice {
-  height: 52px;
-  border-radius: 14px;
-  border: 2px solid transparent;
-  background: var(--ground);
+  height: 50px;
+  border: none;
+  background: none;
+  padding: 0;
   display: inline-flex;
   align-items: center;
   justify-content: center;
 }
 
-.icon-choice-selected {
-  border-color: var(--primary);
-  background: #dbe4ff;
+.icon-choice > svg {
+  border-radius: 999px;
+}
+
+/* The chosen one in the primary blue with a ring, as the colour chosen in You */
+.icon-choice-selected > svg {
+  outline: 3px solid var(--primary);
+  outline-offset: 2px;
 }
 
 .toast {
@@ -1746,7 +1794,42 @@ button:disabled {
 /* A pending proposal's row: a tap shows it on the map */
 .landmark-row .proposal-open {
   display: flex;
+  gap: 14px;
   line-height: 1.4;
+}
+
+.proposal-name {
+  font-size: 19px;
+}
+
+.landmark-row {
+  gap: 12px;
+}
+
+.landmark-row .chip-row {
+  margin-top: 4px;
+}
+
+.landmark-row .vote-buttons > button {
+  min-height: 48px;
+  font-size: 16px;
+}
+
+/* The one main button of a screen, staying at its bottom while the rest scrolls */
+.screen-foot {
+  position: sticky;
+  bottom: calc(-28px - var(--safe-bottom));
+  z-index: 1;
+  display: flex;
+  margin: auto -12px calc(-28px - var(--safe-bottom));
+  padding: 24px 16px calc(var(--safe-bottom) + 18px);
+  background: linear-gradient(rgba(243, 246, 250, 0), #f3f6fa 24px);
+  pointer-events: none;
+}
+
+.screen-foot > button {
+  flex: 1;
+  pointer-events: auto;
 }
 
 .show-mark {
@@ -1760,6 +1843,24 @@ button:disabled {
 }
 
 /* Devices: joining with a code, the code another device shows, the list in the settings */
+
+/* White to the window's edges, past the page's own width */
+.page {
+  background: var(--surface);
+  box-shadow: 0 0 0 100vmax var(--surface);
+  clip-path: inset(0 -100vmax);
+}
+
+.page.first-start > h1 {
+  font-size: 34px;
+  font-weight: 300;
+  letter-spacing: -0.02em;
+}
+
+.first-start .primary-button {
+  min-height: 60px;
+  font-size: 18px;
+}
 
 .first-start-switch {
   display: flex;
@@ -2006,6 +2107,15 @@ button:disabled {
   gap: 6px;
 }
 
+.menu-group .tag {
+  background: var(--surface);
+}
+
+.confirm {
+  display: grid;
+  gap: 10px;
+}
+
 .danger-text {
   color: var(--danger);
 }
@@ -2092,12 +2202,6 @@ button:disabled {
   display: flex;
   flex-direction: column;
   gap: 8px;
-}
-
-.run-card {
-  border: none;
-  text-align: left;
-  gap: 4px;
 }
 
 .history-area {
@@ -2298,8 +2402,8 @@ button:disabled {
 }
 
 .garmin-row {
-  background: var(--ground);
-  border-radius: 14px;
+  background: var(--surface);
+  border-radius: 18px;
   padding: 10px 14px;
   display: flex;
   flex-direction: column;
@@ -2325,7 +2429,7 @@ button:disabled {
 }
 
 .compact-button {
-  min-height: 40px;
+  min-height: 48px;
   padding: 0 18px;
   font-size: 15px;
 }
@@ -2348,7 +2452,7 @@ button:disabled {
   .drop-zone {
     padding: 12px;
     border: 2px dashed var(--line);
-    border-radius: 14px;
+    border-radius: 42px;
   }
 
   .drop-label {
@@ -2357,12 +2461,14 @@ button:disabled {
 
   .primary-button:hover:not(:disabled),
   .danger-button:hover:not(:disabled),
+  .big-button:hover:not(:disabled),
   .dock-run:hover {
     filter: brightness(1.12);
   }
 
-  .secondary-button:hover:not(:disabled) {
-    background: #f3f6fd;
+  .secondary-button:hover:not(:disabled),
+  .tint-button:hover:not(:disabled) {
+    background: #d0ddfb;
   }
 
   .text-button:hover:not(:disabled),
@@ -2380,8 +2486,7 @@ button:disabled {
     background: rgba(27, 36, 64, 0.06);
   }
 
-  .chip:hover:not(:disabled),
-  .icon-choice:hover:not(:disabled) {
+  .chip:hover:not(:disabled) {
     box-shadow: 0 3px 0 rgba(27, 36, 64, 0.22);
   }
 
@@ -2666,7 +2771,7 @@ a:focus-visible {
   background: var(--surface);
 }
 
-.screen-plain .screen-header h1 {
+.screen-header h1.light-title {
   font-size: 34px;
   font-weight: 300;
   letter-spacing: -0.02em;
@@ -2967,20 +3072,19 @@ a:focus-visible {
 }
 
 /* Feedback mode: the Feedback pill in each screen's header, the map's row of pills, or a corner */
-.feedback-pill {
+/* Alone on the map or a page: round and white, as the map's other buttons */
+.lone-feedback {
+  display: inline-flex;
   flex: none;
-  min-height: 36px;
-  box-shadow: 0 3px 0 var(--shadow);
+  align-items: center;
+  justify-content: center;
+  width: 48px;
+  height: 48px;
+  border: none;
+  border-radius: 999px;
+  background: var(--surface);
   color: var(--ink);
-  cursor: pointer;
-}
-
-.screen-header .feedback-pill {
-  margin-right: 4px;
-}
-
-.feedback-pill + .screen-action:empty {
-  display: none;
+  box-shadow: var(--float);
 }
 
 .map-feedback,

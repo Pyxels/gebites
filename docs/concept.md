@@ -1266,8 +1266,7 @@ It is moving to a calmer look, see Dock below.
 
 The look both apps move to, step by step: "Board" made calmer, with more map
 and fewer boxes. The web app starts; until a part has moved, what is above
-and under Screens holds for it. Moved so far: the web app, but for the
-Landmarks list, Import and How it works, which keep the look above. Next the
+and under Screens holds for it. Moved so far: the web app. Next the
 Android app, where the Run menu also starts a run and holds GPX, Health
 Connect and Garmin.
 
@@ -1346,6 +1345,22 @@ Connect and Garmin.
   two buttons at the bottom stay while it scrolls. Its story has titles at the
   left, the winner's amount in large light numbers beside "Tom wins", and the
   winner's color fading to the bottom.
+- The Landmarks screen is pale with floating cards, as the leaderboard: a card
+  per proposal ("Mia, 5 d left", its pips, Reject and Approve as wide tinted
+  buttons), one card for all landmarks, one for my past proposals. The blue
+  "Propose a landmark" stays at the bottom while the list scrolls.
+- Proposing: a floating card at the top says "Propose a landmark" and "Move the
+  map to place the pin" or, in red, why not here; Cancel and Place here are
+  large buttons at the bottom. The sheet shows the icons without boxes, the
+  chosen one ringed.
+- Import, My runs and How it works are white with a large light title and pale
+  blue-grey blocks. An imported run says "+24.1 ha" in large light numbers, then
+  its distance, time and loops, whom land came from and is shared with, and
+  Show run and Done. How it works has its four rules with an icon in a tinted
+  circle each, then the folded sections in one block. The page to join is white
+  with a light title too.
+- Buttons: blue for the main one, tinted blue without an outline for the
+  others; no hard lower edge.
 - On a wide window the header is a floating card in the corner with the news
   below it, and the dock stands centered on the free map. Cards float at the
   left of it and leave the dock in use.

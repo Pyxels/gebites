@@ -25,7 +25,7 @@ import { useView } from "./view";
 import { useWorld } from "./world";
 import { polarReturnText, takePolarReturn } from "./polar";
 import { forgetPush, takeOpenTarget, usePush } from "./push";
-import { FeedbackButton, FeedbackContext, recordTrail, useTrailWatch } from "./screens/Feedback";
+import { FeedbackIconButton, FeedbackContext, recordTrail, useTrailWatch } from "./screens/Feedback";
 import { FirstStart } from "./screens/FirstStart";
 import { HowItWorks } from "./screens/HowItWorks";
 import { ImportScreen, type DroppedFile } from "./screens/ImportScreen";
@@ -107,7 +107,7 @@ export function App() {
     return (
       <>
         {page}
-        <FeedbackButton extraClass="corner-feedback" />
+        <FeedbackIconButton extraClass="lone-feedback corner-feedback" />
       </>
     );
   }

@@ -40,7 +40,7 @@ export function ImportSettings({
     !polar.state.offered &&
     !polar.state.connected;
   return (
-    <Screen title="Import settings" onBack={onBack} plain>
+    <Screen title="Import settings" onBack={onBack}>
       <p class="secondary">
         {nothing
           ? "This server fetches no runs from Garmin or Polar."

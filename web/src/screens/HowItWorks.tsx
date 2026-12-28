@@ -279,32 +279,37 @@ export function HowItWorks({
   }, [section]);
   return (
     <Screen title="How it works" onBack={onBack}>
-      <section class="card help">
-        <h2>In short</h2>
-        <ul class="in-short">
+      <section class="help">
+        <h2 class="section-heading">In short</h2>
+        <ul class="in-short rules">
           {IN_SHORT.map(([text, icon]) => (
             <li key={text}>
-              <Icon name={icon} size={20} />
+              <span class="rule-icon">
+                <Icon name={icon} size={22} />
+              </span>
               <span>{text}</span>
             </li>
           ))}
         </ul>
       </section>
-      {sections(colorIndex).map(({ id, title, body }) => (
-        <details
-          key={id}
-          id={`help-${id}`}
-          class="card help help-section"
-          open={id === section}
-          ref={id === section ? opened : undefined}
-        >
-          <summary>
-            <h2>{title}</h2>
-            <Icon name="chevron_down" size={22} />
-          </summary>
-          {body}
-        </details>
-      ))}
+      <h2 class="section-heading">In detail</h2>
+      <div class="menu-group">
+        {sections(colorIndex).map(({ id, title, body }) => (
+          <details
+            key={id}
+            id={`help-${id}`}
+            class="help help-section"
+            open={id === section}
+            ref={id === section ? opened : undefined}
+          >
+            <summary>
+              <h3>{title}</h3>
+              <Icon name="chevron_down" size={22} />
+            </summary>
+            {body}
+          </details>
+        ))}
+      </div>
     </Screen>
   );
 }

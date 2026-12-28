@@ -6,7 +6,7 @@ import { LANDMARK_ICONS, UI_ICONS, type IconPath } from "./icons.gen";
 import { chipInitials, initialOf, type Effect } from "./format";
 import { PLAYER_COLORS, playerColor, UNHELD_LANDMARK_FILL } from "./palette";
 import type { Owner } from "./owners";
-import { FeedbackButton, FeedbackIconButton } from "./screens/Feedback";
+import { FeedbackIconButton } from "./screens/Feedback";
 
 function Paths({ paths, color }: { paths: IconPath[]; color: string }) {
   return (
@@ -127,27 +127,27 @@ export function Screen({
   title,
   onBack,
   action,
-  plain = false,
   floating = false,
+  lightTitle = !floating,
   children,
 }: {
   title: string;
   onBack: () => void;
-  /** The new look (concept, Look > Dock): white, with a light title. */
-  plain?: boolean;
-  /** The new look for a screen of cards: they and its round buttons float on a pale ground. */
+  /** A screen of cards: they and its round buttons float on a pale ground instead of the white one. */
   floating?: boolean;
+  /** The large light title; the standings leave that to their month. */
+  lightTitle?: boolean;
   action?: ComponentChildren;
   children: ComponentChildren;
 }) {
   return (
-    <div class={`screen${plain ? " screen-plain" : floating ? " screen-floating" : ""}`}>
+    <div class={`screen ${floating ? "screen-floating" : "screen-plain"}`}>
       <header class="screen-header">
         <button class="icon-button" onClick={onBack} aria-label="Back">
           <Icon name="back" size={24} />
         </button>
-        <h1>{title}</h1>
-        {plain || floating ? <FeedbackIconButton /> : <FeedbackButton />}
+        <h1 class={lightTitle ? "light-title" : undefined}>{title}</h1>
+        <FeedbackIconButton />
         <div class="screen-action">{action}</div>
       </header>
       <main class="screen-body">{children}</main>

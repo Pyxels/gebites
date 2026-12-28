@@ -63,7 +63,7 @@ export function WhatsNew({
     </div>
   );
   return (
-    <Screen title="What's new" onBack={onBack} plain>
+    <Screen title="What's new" onBack={onBack}>
       {byVersion(entries).map((g) => (
         <Fragment key={g.version}>
           <h2 class="section-heading">v{g.version}</h2>

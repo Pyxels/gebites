@@ -616,7 +616,7 @@ export function FetchedCard<R extends FetchedListRow>({
                 )}
                 {anyway || againOk ? (
                   <button
-                    class="primary-button compact-button"
+                    class="tint-button compact-button"
                     disabled={locked}
                     onClick={() => (againOk ? setAgain(a) : void importIt(a, false))}
                   >

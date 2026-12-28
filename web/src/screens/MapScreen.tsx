@@ -71,7 +71,7 @@ import { takenRow, useNews, type Visit } from "../visit";
 import { useView } from "../view";
 import type { World } from "../world";
 import { Dock } from "./Dock";
-import { FeedbackButton } from "./Feedback";
+import { FeedbackIconButton } from "./Feedback";
 import { HistoryPanel, RecentRuns, type RunPick } from "./History";
 import { useNow, useOverlay, type MapContext } from "./mapContext";
 import { MapHeader } from "./MapHeader";
@@ -662,22 +662,26 @@ export function MapScreen({
               <circle cx="20" cy="18" r="6" fill="#fff" />
             </svg>
           </div>
-          <div class="top-area">
-            <p class="pill pick-hint">{refusal ?? "Move the map to place the pin"}</p>
-            <FeedbackButton />
+          <div class="top-area pick-top">
+            <p class={`pick-hint${refusal ? " pick-refused" : ""}`} role="status">
+              <strong>Propose a landmark</strong>
+              <span>{refusal ?? "Move the map to place the pin"}</span>
+            </p>
+            <FeedbackIconButton extraClass="lone-feedback" />
           </div>
           <div class="bottom-actions">
-            <button class="secondary-button" onClick={() => setPicking(null)}>
+            <button class="tint-button" onClick={() => setPicking(null)}>
               Cancel
             </button>
-            <button class="primary-button" disabled={!!refusal || !center} onClick={() => setPlacing(center)}>
+            <button class="big-button" disabled={!!refusal || !center} onClick={() => setPlacing(center)}>
               Place here
             </button>
+            <MapAttribution />
           </div>
         </>
       ) : (
         <>
-          {proposal ? <FeedbackButton extraClass="map-feedback" /> : null}
+          {proposal ? <FeedbackIconButton extraClass="lone-feedback map-feedback" /> : null}
           {proposal && shownProposal ? (
             <ProposalCard l={shownProposal} nav={proposal} world={world} cardRef={proposalArea} />
           ) : null}

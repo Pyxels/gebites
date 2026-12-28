@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { api, ApiError, paths } from "../api";
-import { EffectChip, Icon, Screen } from "../components";
+import { FigureText, Icon, OverlappingBadges, OwnerBadge, Screen } from "../components";
 import { formatDistance, formatDuration, formatHa, formatKm, formatRunTime, joinNames, stealEffect } from "../format";
 import type { Owners } from "../owners";
 import { GpxRefusals, type GpxPreviewDto, type RunDetailDto, type UploadResult } from "../types";
@@ -226,12 +226,12 @@ export function ImportScreen({
                 <strong>{q}</strong>
               </p>
             ))}
-            <div class="card-actions">
-              <button class="secondary-button" onClick={() => setStep({ kind: "choose", error: null })}>
+            <div class="button-pair">
+              <button class="tint-button" onClick={() => setStep({ kind: "choose", error: null })}>
                 Cancel
               </button>
               <button
-                class="primary-button"
+                class="big-button"
                 onClick={() => void (step.again ? read(step.again, true) : upload(step.preview))}
               >
                 Import
@@ -240,7 +240,7 @@ export function ImportScreen({
           </div>
         ) : (
           <div class="drop-zone">
-            <button class="primary-button" disabled={step.kind === "working"} onClick={() => input.current?.click()}>
+            <button class="big-button" disabled={step.kind === "working"} onClick={() => input.current?.click()}>
               {step.kind === "working" ? "Importing…" : "Choose a GPX file"}
             </button>
             <span class="drop-label secondary small">or drop it here</span>
@@ -277,7 +277,7 @@ export function ImportScreen({
         }}
       />
       {garminConnectable(garmin.state) || polarConnectable(polar.state) ? (
-        <section class="card list">
+        <section class="menu-group">
           {garminConnectable(garmin.state) ? (
             <button class="list-row" onClick={() => onConnect("garmin")}>
               <Icon name="import" size={22} />
@@ -372,25 +372,29 @@ function RunSummary({
   const claimed = loops > 0 || !!closed;
   const allYours = claimed && gained < ALREADY_OWNED_MIN_M2 && already >= ALREADY_OWNED_MIN_M2;
   const steal = stealEffect(detail?.stealPoints);
-  const stats = [
-    preview.distanceM != null ? `${formatKm(preview.distanceM)} km` : null,
-    formatDuration(preview.durationMs ?? 0),
-    `${loops} ${loops === 1 ? "loop" : "loops"}`,
-  ]
-    .filter((x) => x != null)
-    .join(" · ");
+  const figures = [
+    ...(preview.distanceM != null ? [{ value: formatKm(preview.distanceM), label: "km" }] : []),
+    { value: formatDuration(preview.durationMs ?? 0), label: "time" },
+    { value: String(loops), label: loops === 1 ? "loop" : "loops" },
+  ];
   return (
     <Screen title="Run imported" onBack={onDone}>
       <section class="summary">
         {preview.alreadyImported ? <span class="tag already">Already imported</span> : null}
         {!claimed ? (
-          <h2 class="summary-headline">No loop closed</h2>
+          <h2 class="run-claimed">No loop closed</h2>
         ) : allYours ? (
-          <h2 class="summary-big">All yours already</h2>
+          <h2 class="run-claimed">All yours already</h2>
         ) : (
-          <h2 class="summary-big">+{formatHa(gained)} ha</h2>
+          <h2 class="run-claimed">
+            <span>+{formatHa(gained)}</span> ha
+          </h2>
         )}
-        <p>{stats}</p>
+        <div class="figures">
+          {figures.map((f) => (
+            <FigureText key={f.label} figure={f} />
+          ))}
+        </div>
         {!claimed ? <p class="secondary">Come back within 50 m of your track to claim the land inside.</p> : null}
         {closed ? (
           <p class="secondary">
@@ -402,35 +406,35 @@ function RunSummary({
         {claimed && already >= ALREADY_OWNED_MIN_M2 && !allYours ? (
           <p class="secondary">Already yours: {formatHa(already)} ha</p>
         ) : null}
-        {taken.length ? (
-          <>
-            <h3 class="facts-heading facts-heading-row">
-              Taken from
-              {steal ? <EffectChip effect={steal} /> : null}
-            </h3>
+        {taken.length || shared.length ? (
+          <div class="run-facts">
             {taken.map(([id, m2]) => {
               const o = owners.resolve(id);
               return (
-                <p key={id} class="fact-row">
-                  <span class="dot" style={{ background: o.color.base }} />
-                  <span class="grow">{o.name}</span>
+                <div key={id} class="fact-row">
+                  <OwnerBadge owner={o} size={34} />
+                  <span class="grow">
+                    <span>Taken from {o.name}</span>
+                    {steal && taken.length === 1 ? <span class="bonus-text">{steal.text}</span> : null}
+                  </span>
                   <strong>{formatHa(m2)} ha</strong>
-                </p>
+                </div>
               );
             })}
-          </>
-        ) : null}
-        {shared.length ? (
-          <>
-            <h3 class="facts-heading">Shared with</h3>
-            <p class="fact-row">
-              {shared.map((id) => (
-                <span key={id} class="dot" style={{ background: owners.resolve(id).color.base }} />
-              ))}
-              <span class="grow">{joinNames(shared.map((id) => owners.resolve(id).name))}</span>
-              <strong>{formatHa(facts.sharedM2)} ha</strong>
-            </p>
-          </>
+            {steal && taken.length > 1 ? (
+              <div class="fact-row">
+                <span class="grow">Steal bonus</span>
+                <span class="bonus-text">{steal.text}</span>
+              </div>
+            ) : null}
+            {shared.length ? (
+              <div class="fact-row">
+                <OverlappingBadges owners={shared.map((id) => owners.resolve(id))} size={34} />
+                <span class="grow">Shared with {joinNames(shared.map((id) => owners.resolve(id).name))}</span>
+                <strong>{formatHa(facts.sharedM2)} ha</strong>
+              </div>
+            ) : null}
+          </div>
         ) : null}
         {detail?.disputedKeeper ? (
           <p class="secondary">
@@ -440,17 +444,18 @@ function RunSummary({
           </p>
         ) : null}
         {detail ? <RunActionButtons run={detail} owners={owners} busy={actions.busy} onAsk={actions.setAsk} /> : null}
-        {/* Any run of mine on the server opens, with or without land: to close it later or delete it */}
-        {deleted ? (
-          <p class="secondary">Deleted</p>
-        ) : (
-          <button class="secondary-button" onClick={() => onOpenRun(result.runId)}>
-            Show run
+        {deleted ? <p class="secondary">Deleted</p> : null}
+        <div class="button-pair">
+          {/* Any run of mine on the server opens, with or without land: to close it later or delete it */}
+          {deleted ? null : (
+            <button class="tint-button" onClick={() => onOpenRun(result.runId)}>
+              Show run
+            </button>
+          )}
+          <button class="big-button" onClick={onDone}>
+            Done
           </button>
-        )}
-        <button class="primary-button" onClick={onDone}>
-          Done
-        </button>
+        </div>
       </section>
       {detail ? <RunActionSheets run={detail} owners={owners} actions={actions} /> : null}
     </Screen>
