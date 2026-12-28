@@ -312,10 +312,14 @@ export const api = {
     }
     return p;
   },
-  /** The claim [seq] with its land (from the claim log). */
+  /** The claim [seq] with its land; null for a deleted one. */
   claim: async (seq: number): Promise<LoggedClaimDto | null> => {
-    const list = await json<LoggedClaimDto[]>(`/claims?after=${seq - 1}&limit=1`);
-    return list.find((c) => c.seq === seq) ?? null;
+    try {
+      return await json<LoggedClaimDto>(`/claims/${seq}`);
+    } catch (e) {
+      if (e instanceof ApiError && e.code === "no_claim") return null;
+      throw e;
+    }
   },
   deleteRun: (id: string) => json<DeleteRunResult>(`/runs/${q(id)}/delete`, { method: "POST" }),
   closeRun: (id: string) => json<CloseRunResult>(`/runs/${q(id)}/close`, { method: "POST" }),

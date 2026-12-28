@@ -887,8 +887,8 @@ class StoryViewTest {
         assertEquals(listOf(ann.id), history.runs[1].takenFrom)
         assertEquals(history.marks.reversed().map { it.ms }, history.runs.map { it.ms })
 
-        val claims = service.claimsAfter(0, 1_000)
-        val links = service.linksAfter(0, 1_000)
+        val claims = service.claimsAfter(0)
+        val links = service.linksAfter(0)
         val marks = Landmarks.scored(service.landmarks())
         for (seq in listOf(0L, 1L, 2L, 3L)) {
             val json = assertNotNull(service.historyFrame(ann, seq, now).body)

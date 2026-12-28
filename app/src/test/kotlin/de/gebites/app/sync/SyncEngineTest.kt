@@ -14,13 +14,11 @@ import de.gebites.app.run.Tombstones
 import de.gebites.app.run.claimOf
 import de.gebites.app.run.squareLoop
 import de.gebites.app.run.squareResumedAway
-import de.gebites.app.ui.serverServesTracks
 import de.gebites.app.world.TestServer
 import de.gebites.app.world.WorldStore
 import de.gebites.app.world.replayed
 import de.gebites.core.RecordedRun
 import de.gebites.core.api.ClaimDto
-import de.gebites.core.api.ClaimFactsDto
 import de.gebites.core.api.CloseRunResult
 import de.gebites.core.api.ColorUsageDto
 import de.gebites.core.api.DeleteRunResult
@@ -39,8 +37,6 @@ import de.gebites.core.api.LandmarkProposal
 import de.gebites.core.api.LandmarkRefusals
 import de.gebites.core.api.LandmarkVoteDto
 import de.gebites.core.api.LinkEventDto
-import de.gebites.core.api.LostDto
-import de.gebites.core.api.MapViewDto
 import de.gebites.core.api.MyRunDto
 import de.gebites.core.api.MyUnclaimedRunDto
 import de.gebites.core.api.MyViewDto
@@ -51,7 +47,8 @@ import de.gebites.core.api.RegisterRequest
 import de.gebites.core.api.RegisterResponse
 import de.gebites.core.api.RunTrackDto
 import de.gebites.core.api.RunUpload
-import de.gebites.core.api.ScoresDto
+import de.gebites.core.api.SyncDto
+import de.gebites.core.api.SyncRequest
 import de.gebites.core.api.UploadResult
 import de.gebites.core.api.VersionDto
 import de.gebites.core.api.toUpload
@@ -63,6 +60,7 @@ import de.gebites.core.notify.JoinNotice
 import de.gebites.core.notify.LandmarkNotice
 import de.gebites.core.notify.SharedNotice
 import de.gebites.core.score.Season
+import de.gebites.core.sync.SyncParts
 import de.gebites.core.version.AppVersion
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -76,7 +74,6 @@ import org.junit.Rule
 import org.junit.rules.TemporaryFolder
 import java.io.File
 import java.io.IOException
-import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
@@ -229,14 +226,14 @@ private class FakeApi(
     val uploads = ArrayList<RunUpload>()
     var claims: List<ClaimDto> = emptyList()
 
-    /** The tags the map was asked for with, sync by sync. */
-    val mapCalls = CopyOnWriteArrayList<String?>()
+    /** How often the world was asked for. */
+    @Volatile
+    var syncCalls = 0
     var players = listOf(PlayerDto("p1", "Ann", 0))
     var failUpload: (String) -> ApiError? = { null }
 
-    /** Why the server does not say what the world is; asked for each part of it. */
+    /** Why the server does not say what the world is. */
     var failPull: () -> ApiError? = { null }
-    var failScores: ApiError? = null
     var lastRegister: RegisterRequest? = null
     var register: (
         RegisterRequest,
@@ -259,7 +256,7 @@ private class FakeApi(
     var feedbackError: ApiError? = null
     val feedbackSent = ArrayList<String>()
 
-    /** The answer to [feedbackNotices]: notices, or an error (default 404, an older server). */
+    /** The answer to [feedbackNotices]: notices, or an error (default 404). */
     var feedbackNotices: Result<FeedbackNoticesDto> = Result.failure(ApiError.Http(404, "not_found"))
     var feedbackNoticeCalls = 0
 
@@ -274,7 +271,7 @@ private class FakeApi(
         return FeedbackResult(report.id)
     }
 
-    /** The answer to [version]: a version, or an error (default 404, an older server). */
+    /** The answer to [version]: a version, or an error (default 404). */
     var version: Result<VersionDto> = Result.failure(ApiError.Http(404, "not_found"))
     var versionCalls = 0
 
@@ -285,38 +282,14 @@ private class FakeApi(
 
     var landmarks: List<LandmarkDto> = emptyList()
 
-    /** What the server tells of its log now, and the tag of it. */
-    private fun told(): Pair<TestServer, String> {
-        failPull()?.let { throw it }
-        val server = TestServer(replayed(claims, links, landmarks), "p1", landmarks, requests, players, clock())
-        return server to "\"${listOf(claims, links, landmarks, requests, players).hashCode()}\""
-    }
-
-    private fun <T> tagged(
-        etag: String?,
-        body: (TestServer) -> T,
-    ): Tagged<T>? {
-        val (server, tag) = told()
-        return if (etag == tag) null else Tagged(tag, body(server))
-    }
-
-    override fun mapView(etag: String?): Tagged<MapViewDto>? {
-        mapCalls += etag
-        return tagged(etag) { it.map }
-    }
-
-    override fun factsView(etag: String?): Tagged<ClaimFactsDto>? = tagged(etag) { it.facts }
-
-    override fun scoresView(etag: String?): Tagged<ScoresDto>? {
-        failScores?.let { throw it }
-        return tagged(etag) { it.scores }
-    }
-
     var lostCalls = 0
 
-    override fun lostView(etag: String?): Tagged<LostDto>? {
-        lostCalls++
-        return tagged(etag) { it.lost }
+    override fun sync(request: SyncRequest): SyncDto {
+        syncCalls++
+        if (request.lost) lostCalls++
+        failPull()?.let { throw it }
+        val server = TestServer(replayed(claims, links, landmarks), "p1", landmarks, requests, players, clock())
+        return SyncParts.answer(server.parts(request.lost), request)
     }
 
     /** The error a vote answers with; null applies it to [landmarks] at [voteAtMs] as player p1, as the server does. */
@@ -346,7 +319,7 @@ private class FakeApi(
         return LandmarkDto(p.id, p.name, p.icon, p.lon, p.lat, "p1", 5_000)
     }
 
-    /** The answer to [myView]: my runs, or an error (default 404, an older server); its ETag follows the list. */
+    /** The answer to [myView]: my runs, or an error (default 404); its ETag follows the list. */
     var myRuns: Result<List<MyRunDto>> = Result.failure(ApiError.Http(404, "not_found"))
     var unclaimed: List<MyUnclaimedRunDto> = emptyList()
     val myViewCalls = ArrayList<String?>()
@@ -387,11 +360,8 @@ private class FakeApi(
     var failSetColor: ApiError? = null
     val colorCalls = ArrayList<Int>()
 
-    /** One at a time, for the outline of a claim. */
-    override fun claims(
-        after: Long,
-        limit: Int,
-    ): List<ClaimDto> = claims.filter { it.seq > after }.take(limit)
+    override fun claim(seq: Long): ClaimDto =
+        claims.firstOrNull { it.seq == seq } ?: throw ApiError.Http(404, "no_claim")
 
     override fun setColor(colorIndex: Int): PlayerDto {
         colorCalls += colorIndex
@@ -402,7 +372,7 @@ private class FakeApi(
 
     var links: List<LinkEventDto> = emptyList()
 
-    /** Whom I follow; null: an older server. */
+    /** Whom I follow; null: not found. */
     var follows: List<String>? = null
     var failFollows: ApiError? = null
 
@@ -604,7 +574,7 @@ class SyncEngineTest {
             CoroutineScope(Dispatchers.Unconfined),
             Dispatchers.Unconfined,
             notifier,
-            oldRuns = OldRunPoints(runStore, tombstones, { now }, recording, ::serverServesTracks),
+            oldRuns = OldRunPoints(runStore, tombstones, { now }, recording),
         )
 
     /** Run [id] saved, uploaded and taken by the server at [now], which then serves its track; 60 days pass. */
@@ -865,7 +835,7 @@ class SyncEngineTest {
         assertEquals(VersionDto("0.4.0", "0.3.0"), syncStore.state.value.serverVersion)
         assertTrue(engine.updateRequired())
         assertEquals(emptyList(), api.uploaded)
-        assertTrue(api.mapCalls.isEmpty())
+        assertEquals(0, api.syncCalls)
         assertEquals(SyncStatus.Idle, engine.status.value)
         // Offline the last answer stays: still blocked, and still nothing else is tried
         api.version = Result.failure(ApiError.Network(IOException("down")))
@@ -878,7 +848,7 @@ class SyncEngineTest {
         engine.syncOnce()
         assertFalse(engine.updateRequired())
         assertEquals(listOf("a"), api.uploaded)
-        assertEquals(1, api.mapCalls.size)
+        assertEquals(1, api.syncCalls)
     }
 
     @Test
@@ -1722,7 +1692,7 @@ class SyncEngineTest {
         api.players = listOf(PlayerDto("p1", "Ann", 0), PlayerDto("p2", "Bob", 1))
         engine.syncOnce()
         engine.start()
-        val callsBefore = api.mapCalls.size
+        val callsBefore = api.syncCalls
         assertTrue(runBlocking { engine.changeColor(1) })
         assertEquals(listOf(1), api.colorCalls)
         assertEquals(me.copy(colorIndex = 1), identity.identity.value)
@@ -1732,7 +1702,7 @@ class SyncEngineTest {
                 .map { it.colorIndex },
         )
         // The requested sync ran
-        assertTrue(api.mapCalls.size > callsBefore)
+        assertTrue(api.syncCalls > callsBefore)
     }
 
     @Test
@@ -2062,7 +2032,7 @@ class SyncEngineTest {
     }
 
     @Test
-    fun followsAreKeptWhenTheyCannotBeAskedForAndGoneWithAnOlderServer() {
+    fun followsAreKeptWhenTheyCannotBeAskedFor() {
         api.follows = listOf("p2")
         engine.syncOnce()
         api.failFollows = ApiError.Http(500, "internal")
@@ -2076,10 +2046,6 @@ class SyncEngineTest {
         assertEquals(mapOf("p2" to 7L, "p3" to 7L), syncStore.state.value.follows)
         assertTrue(runBlocking { engine.setFollow("p2", false) })
         assertEquals(mapOf("p3" to 7L), syncStore.state.value.follows)
-        api.follows = null
-        engine.wantFullSync()
-        engine.syncOnce()
-        assertNull(syncStore.state.value.follows)
     }
 
     @Test
@@ -2125,19 +2091,19 @@ class SyncEngineTest {
     }
 
     @Test
-    fun aPullThatFailsHalfwayKeepsTheLastWorldAsAWhole() {
+    fun aPullThatFailsKeepsTheLastWorld() {
         api.claims = listOf(claimOf(1))
         engine.syncOnce()
         val held = world.state.value
         bobTakes(2)
-        api.failScores = ApiError.Http(500, "internal")
+        api.failPull = { ApiError.Http(500, "internal") }
         now += 60_000
         engine.syncOnce()
         assertEquals(SyncStatus.Failed(SyncFailure.Server, now), engine.status.value)
         assertSame(held, world.state.value)
         assertTrue(notifier.shown.isEmpty())
         // The next one brings and tells it, once
-        api.failScores = null
+        api.failPull = { null }
         engine.syncOnce()
         engine.syncOnce()
         assertEquals(2L, world.state.value.lastSeq)
@@ -2173,7 +2139,7 @@ class SyncEngineTest {
     fun landmarksArePulledKeptAndScored() {
         val p = LocalProjection(50.1, 8.6)
         api.claims = listOf(claimOf(1))
-        // An older server has none: the sync goes through
+        // None yet
         engine.syncOnce()
         assertEquals(SyncStatus.Idle, engine.status.value)
         assertEquals(emptyList(), syncStore.state.value.landmarks)
@@ -2249,7 +2215,7 @@ class SyncEngineTest {
         }
         api.failPropose = ApiError.Network(IOException("gone"))
         assertEquals(ProposeOutcome.Offline, runBlocking { engine.proposeLandmark(proposal) })
-        // An older server
+        // An unknown route
         api.failPropose = ApiError.Http(404, "not_found")
         assertEquals(ProposeOutcome.Failed, runBlocking { engine.proposeLandmark(proposal) })
         api.failPropose = ApiError.Http(500, "internal")
@@ -2353,7 +2319,7 @@ class SyncEngineTest {
         }
         api.failVote = ApiError.Network(IOException("gone"))
         assertEquals(VoteOutcome.Offline, runBlocking { engine.voteLandmark("n1", true) })
-        // An older server without votes, a server error
+        // An unknown route, a server error
         api.failVote = ApiError.Http(404, "not_found")
         assertEquals(VoteOutcome.Failed, runBlocking { engine.voteLandmark("n1", true) })
         api.failVote = ApiError.Http(500, "internal")
@@ -2570,7 +2536,7 @@ class SyncEngineTest {
 
     @Test
     fun feedbackReportsAreAskedForRarelyUnlessAdminAndNeverFailTheSync() {
-        // An older server: no admin, asked again only after a while
+        // A server without feedback: no admin, asked again only after a while
         engine.syncOnce()
         engine.syncOnce()
         assertEquals(1, api.feedbackNoticeCalls)
@@ -2650,7 +2616,7 @@ class SyncEngineTest {
         assertEquals(DisputeOutcome.Closed, runBlocking { engine.dispute(2) })
         api.failVoid = ApiError.Http(403, "not_member")
         assertEquals(DisputeOutcome.NotAllowed, runBlocking { engine.dispute(2) })
-        // An older server
+        // An unknown route
         api.failVoid = ApiError.Http(404, "http_404")
         assertEquals(DisputeOutcome.Failed, runBlocking { engine.dispute(2) })
         api.failVoid = ApiError.Network(IOException("gone"))
@@ -2905,7 +2871,7 @@ class SyncEngineTest {
         assertEquals(CloseOutcome.Refused("bad_run"), close(ApiError.Http(400, "bad_run")))
         assertEquals(CloseOutcome.Offline, close(ApiError.Network(IOException("gone"))))
         assertEquals(CloseOutcome.Offline, close(ApiError.Http(503, "http_503")))
-        // An older server without closing
+        // An unknown route
         assertEquals(CloseOutcome.Failed, close(ApiError.Http(404, "not_found")))
         // Nothing kept, nothing queued
         assertTrue(
@@ -2975,7 +2941,7 @@ class SyncEngineTest {
     fun aRefusalForADeletedOrUnknownRunAsksForASync() {
         myUploadedRun()
         engine.start()
-        val syncs = { api.mapCalls.size }
+        val syncs = { api.syncCalls }
         val before = syncs()
         api.closeFail = ApiError.Http(409, "close_closed")
         assertEquals(CloseOutcome.Refused("close_closed"), runBlocking { engine.closeRun("mine") })
@@ -3005,7 +2971,7 @@ class SyncEngineTest {
         assertEquals(DeleteOutcome.Offline, runBlocking { engine.deleteRun("mine") })
         api.deleteFail = ApiError.Http(409, "delete_closed")
         assertEquals(DeleteOutcome.Closed, runBlocking { engine.deleteRun("mine") })
-        // An older server that cannot delete
+        // An unknown route
         api.deleteFail = ApiError.Http(404, "http_404")
         assertEquals(DeleteOutcome.Failed, runBlocking { engine.deleteRun("mine") })
         // Nothing deleted, nothing queued
@@ -3286,21 +3252,22 @@ class SyncEngineTest {
     }
 
     @Test
-    fun anOlderServerWithoutMyRunsIsAskedOncePerLogChange() {
+    fun myRunsAreAskedForOncePerLogChangeAndAFailureKeepsTheList() {
         api.claims = listOf(claimOf(1, runId = "web"))
+        api.myRuns = Result.success(listOf(myRun("web")))
         engine.syncOnce()
         assertEquals(1, api.myViewCalls.size)
-        assertEquals(emptyList(), serverRunIds())
+        assertEquals(listOf("web"), serverRunIds())
         assertTrue(engine.status.value !is SyncStatus.Failed)
         engine.syncOnce()
         assertEquals(1, api.myViewCalls.size)
 
-        // Any other failure keeps the last list and never fails the sync
+        // A failure keeps the last list and never fails the sync
         api.claims = api.claims + claimOf(2, squareLoop(lat0 = 50.12), runId = "web2")
         api.myRuns = Result.failure(ApiError.Http(500, "http_500"))
         engine.syncOnce()
         assertEquals(2, api.myViewCalls.size)
-        assertEquals(emptyList(), serverRunIds())
+        assertEquals(listOf("web"), serverRunIds())
         assertTrue(engine.status.value !is SyncStatus.Failed)
     }
 

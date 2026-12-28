@@ -24,7 +24,6 @@ import de.gebites.app.ui.formatKm
 import de.gebites.app.ui.formatOrdinal
 import de.gebites.app.ui.formatRunTime
 import de.gebites.app.ui.joinNames
-import de.gebites.app.ui.serverCanClose
 import de.gebites.core.RecordedRun
 import de.gebites.core.RunDeletion
 import de.gebites.core.api.ClaimDto
@@ -78,7 +77,7 @@ fun garminImportNotice(
     val plain = GarminImportNotice(run.id, run.distanceM, m2, noLoop = result?.loops == 0 && !closed)
     val acceptedAtMs = result?.claim?.acceptedAtMs ?: result?.acceptedAtMs
     val closable =
-        serverCanClose(data) && acceptedAtMs != null && RunDeletion.isOpen(acceptedAtMs, nowMs) && !closed
+        acceptedAtMs != null && RunDeletion.isOpen(acceptedAtMs, nowMs) && !closed
     if (closable) {
         val own = result?.claim?.let { GeoCodec.fromCoords(it.coordinates) } ?: Geo.EMPTY
         ImportNotices.openLoop(run, own)?.let { return plain.copy(openLoop = it) }

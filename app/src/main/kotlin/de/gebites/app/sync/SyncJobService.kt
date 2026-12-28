@@ -270,10 +270,7 @@ class SyncJobService : JobService() {
         claim: ClaimDto,
     ): MultiPolygon? =
         try {
-            api
-                .claims(claim.seq - 1, 1)
-                .firstOrNull { it.seq == claim.seq }
-                ?.let { GeoCodec.fromCoords(it.coordinates) }
+            GeoCodec.fromCoords(api.claim(claim.seq).coordinates)
         } catch (_: ApiError) {
             null
         }

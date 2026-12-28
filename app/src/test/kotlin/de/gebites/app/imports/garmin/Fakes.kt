@@ -154,10 +154,7 @@ class FakeGarminServer : GebitesApi {
 
     override fun setColor(colorIndex: Int): PlayerDto = unused()
 
-    override fun claims(
-        after: Long,
-        limit: Int,
-    ): List<ClaimDto> = unused()
+    override fun claim(seq: Long): ClaimDto = unused()
 
     override fun voidLink(claimSeq: Long): LinkEventDto = unused()
 

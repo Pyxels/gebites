@@ -269,8 +269,9 @@ object ApiLimits {
 
     /** Every other request body. */
     const val MAX_SMALL_BYTES = 4 * 1024
-    const val CLAIMS_PAGE = 500
-    const val LINKS_PAGE = 500
+
+    /** A sync request: about 40 bytes for each part the phone holds. */
+    const val MAX_SYNC_BYTES = 256 * 1024
 
     /** A joint link can be voided ("we didn't run together") this long after it was made (see `DisputeWindow`). */
     const val DISPUTE_WINDOW_MS = 24 * 60 * 60 * 1000L

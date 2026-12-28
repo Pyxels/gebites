@@ -142,7 +142,6 @@ class ControllerWiringTest {
                 PlayerTracks(
                     meId = { me.playerId },
                     localRun = store::load,
-                    serverServes = { serverServesTracks(syncData.value) },
                     fetch = { id ->
                         fetched += id
                         serverTracks[id]

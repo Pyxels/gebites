@@ -420,7 +420,6 @@ class PlayerViewTest {
             PlayerTracks(
                 meId = { "p1" },
                 localRun = { null },
-                serverServes = { true },
                 fetch = { id ->
                     fetched += id
                     RunTrackDto(id, "p2", 0, 1, points)

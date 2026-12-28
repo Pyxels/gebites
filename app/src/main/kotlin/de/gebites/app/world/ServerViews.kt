@@ -127,8 +127,7 @@ class ApiViews(
 
     override suspend fun fresh(since: Long) = ask("Fresh land") { it.freshView(since) }
 
-    override suspend fun claim(seq: Long) =
-        ask("Claim $seq") { api -> api.claims(seq - 1, 1).firstOrNull { it.seq == seq && !it.retracted } }
+    override suspend fun claim(seq: Long) = ask("Claim $seq") { it.claim(seq) }
 
     override suspend fun aged(
         since: Long,

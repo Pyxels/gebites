@@ -1,7 +1,6 @@
 package de.gebites.app.ui
 
 import androidx.compose.runtime.Immutable
-import de.gebites.app.sync.SyncData
 import de.gebites.core.RecordedRun
 import de.gebites.core.RunDeletion
 import de.gebites.core.TrackPoint
@@ -169,7 +168,6 @@ fun buildUnclaimedRun(
  */
 fun serverRunClose(
     run: OtherRunUi,
-    data: SyncData,
     land: MultiPolygon?,
     nowMs: Long,
     cache: RunClaimCache,
@@ -177,7 +175,7 @@ fun serverRunClose(
     val mine = run.mine?.takeUnless { it.deleting } ?: return null
     val acceptedAtMs = mine.acceptedAtMs ?: return null
     // Before the replay: most runs opened are too old or closed
-    if (run.closed != null || !serverCanClose(data) || !RunDeletion.isOpen(acceptedAtMs, nowMs)) return null
+    if (run.closed != null || !RunDeletion.isOpen(acceptedAtMs, nowMs)) return null
     val track = run.track as? OtherTrackUi.Loaded ?: return null
     val points = track.track.points
     val starts = track.track.segmentStarts

@@ -212,7 +212,6 @@ class MainViewModel(
         PlayerTracks(
             meId = { identity.value?.playerId },
             localRun = runStore::load,
-            serverServes = { serverServesTracks(syncData.value) },
             fetch = sync::fetchRunTrack,
             closeLineOf = { run ->
                 board.claimCache

@@ -5,7 +5,6 @@ import de.gebites.app.imports.ImportSource
 import de.gebites.app.imports.ServerFetch
 import de.gebites.app.sync.SyncData
 import de.gebites.app.sync.knownOnServer
-import de.gebites.app.ui.serverCanClose
 import de.gebites.core.RecordedRun
 import de.gebites.core.RunDeletion
 import de.gebites.core.api.ClaimDto
@@ -159,7 +158,7 @@ fun GarminImportNotice.withOpenLoop(
     val claim = claims.claims.lastOrNull { it.runId == runId && !it.closing && claims.counts(it) }
     val listed = data.serverRuns?.unclaimed?.firstOrNull { it.runId == runId }
     val acceptedAtMs = claim?.acceptedAtMs ?: listed?.uploadedAtMs ?: return this
-    val closable = serverCanClose(data) && RunDeletion.isOpen(acceptedAtMs, nowMs) && runId !in claims.closingByRun
+    val closable = RunDeletion.isOpen(acceptedAtMs, nowMs) && runId !in claims.closingByRun
     if (!closable) return this
     val route = track(runId) ?: return this
     val run =

@@ -317,7 +317,11 @@ export function mockApi(): Plugin {
           return f ? send(200, f) : send(404, { code: "no_claim", message: "No such claim" });
         }
         if (path === "/view/standings/graph") return send(200, standingsGraph(Date.now(), world));
-        if (path === "/claims") return send(200, claimOf(world, Number(q.get("after")) + 1));
+        const claim = /^\/claims\/(\d+)$/.exec(path);
+        if (claim) {
+          const c = claimOf(world, Number(claim[1])).at(0);
+          return c ? send(200, c) : send(404, { code: "no_claim", message: "No such claim" });
+        }
         const track = /^\/runs\/([^/]+)\/track$/.exec(path);
         if (track) {
           const t = runTrack(world, decodeURIComponent(track[1]!));

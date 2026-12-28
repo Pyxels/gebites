@@ -14,7 +14,6 @@ import de.gebites.core.api.ClaimDto
 import de.gebites.core.api.MyUnclaimedRunDto
 import de.gebites.core.api.PlayerDto
 import de.gebites.core.api.RunTrackDto
-import de.gebites.core.api.VersionDto
 import de.gebites.core.imports.FetchOutcomes
 import de.gebites.core.story.ClaimFacts
 import kotlin.test.Test
@@ -153,16 +152,14 @@ class FetchNoticeTest {
         // Not listed yet: only the Import screen knows it
         assertEquals(NoticeTarget.Import, notices(state, nothingTold).imported.single().opens)
         val listed = ServerRuns(unclaimed = listOf(MyUnclaimedRunDto("r1", 1, 2, 2, true, "polar")))
-        val data = nothingTold.copy(serverRuns = listed, serverVersion = VersionDto("0.17.0", "0.1.0"))
+        val data = nothingTold.copy(serverRuns = listed)
         val notice = notices(state, data).imported.single()
         assertEquals(NoticeTarget.ServerRun, notice.opens)
         val track = RunTrackDto("r1", "p1", 1, 2, openSquare())
         val open = notice.withOpenLoop(none, data, now, { track }, { error("no claim") })
         assertEquals(91.0, assertNotNull(open.openLoop).lineM, 3.0)
-        // No answer, or a server that closes none: as it was
+        // No answer: as it was
         assertEquals(notice, notice.withOpenLoop(none, data, now, { null }, { null }))
-        val old = data.copy(serverVersion = null)
-        assertEquals(notice, notice.withOpenLoop(none, old, now, { error("not asked") }, { error("not asked") }))
         // Closed since
         val closed = stateOf(listOf(rectClaim(2, 0.0, 0.0, 200.0, 200.0, runId = "r1", closing = true)))
         assertEquals(notice, notice.withOpenLoop(closed, data, now, { error("not asked") }, { error("not asked") }))

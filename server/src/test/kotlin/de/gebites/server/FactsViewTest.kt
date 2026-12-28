@@ -2,7 +2,10 @@ package de.gebites.server
 
 import de.gebites.core.GebitesJson
 import de.gebites.core.api.ClaimFactsDto
+import de.gebites.core.api.LandDto
 import de.gebites.core.api.RegisterRequest
+import de.gebites.core.api.SyncPartDto
+import de.gebites.core.api.SyncRequest
 import de.gebites.core.geo.Areas
 import de.gebites.core.geo.GeoCodec
 import de.gebites.core.notify.JoinNotices
@@ -16,6 +19,7 @@ import de.gebites.core.story.playerEntriesOf
 import de.gebites.core.story.playerStoryOf
 import de.gebites.core.story.recentRunsOf
 import de.gebites.core.story.runStoryOf
+import de.gebites.core.sync.SyncParts
 import org.junit.After
 import org.junit.Rule
 import org.junit.rules.TemporaryFolder
@@ -51,7 +55,7 @@ class FactsViewTest {
     ): PlayerRow = assertNotNull(service.authenticate(service.register(RegisterRequest(name, color, "code")).token))
 
     private fun factsOf(player: PlayerRow): Pair<ClaimFactsDto, ClaimFacts> {
-        val dto = assertNotNull(service.factsView(player).body)
+        val dto = service.synced(player).facts
         // Through JSON, as the phone reads them
         val read =
             GebitesJson.decodeFromString(
@@ -187,22 +191,52 @@ class FactsViewTest {
         now += 10 * 60 * MINUTE
         service.upload(bob, upload(square(100.0)))
         now += 20 * 60 * MINUTE
-        val before = service.factsView(ann)
-        assertEquals(1, assertNotNull(before.body).askJoin.size)
+        assertEquals(
+            1,
+            service
+                .synced(ann)
+                .facts.askJoin.size,
+        )
         now += 5 * 60 * MINUTE
-        val after = service.factsView(ann, setOf(before.tag))
-        assertTrue(assertNotNull(after.body).askJoin.isEmpty())
+        assertTrue(
+            service
+                .synced(ann)
+                .facts.askJoin
+                .isEmpty(),
+        )
     }
 
     @Test
     fun theTagStaysUntilSomethingChanges() {
         val (ann, _, cleo) = aBusyLog()
-        val tag = service.factsView(ann).tag
-        assertTrue(service.factsView(ann, setOf(tag)).notModified)
+        val first = service.sync(ann, SyncRequest(lost = true)).parts
+        val have = SyncRequest(first.mapValues { it.value.tag }, lost = true)
+
+        fun changed() =
+            service.sync(ann, have).parts.filter { (name, part) ->
+                part !=
+                    SyncPartDto(have.have[name].orEmpty())
+            }
+        assertTrue(changed().isEmpty())
         now += MINUTE
-        assertTrue(service.factsView(ann, setOf(tag)).notModified)
-        service.upload(cleo, upload(square(400.0)))
-        assertNotEquals(tag, service.factsView(ann, setOf(tag)).tag)
+        assertEquals(setOf(SyncParts.SCORES), changed().keys)
+        service.upload(cleo, upload(square(4_000.0)))
+        // Cleo's land and the claims since, nothing of the others' land; no matter what a restart forgot
+        val after = changed()
+        assertEquals(1, after.values.count { it.lands != null })
+        assertTrue(SyncParts.PAST !in after && SyncParts.LOST !in after)
+        val merged = assertNotNull(SyncParts.merge(first, have, service.sync(ann, have)))
+        assertEquals(service.synced(ann), SyncParts.world(merged))
+        GameService(Store.open(tmp.root.resolve("g.db").path), "code", { now }).use { again ->
+            assertEquals(
+                after.keys,
+                again
+                    .sync(ann, have)
+                    .parts
+                    .filter { it.value.tag != have.have[it.key] }
+                    .keys,
+            )
+        }
     }
 
     @Test
@@ -216,9 +250,9 @@ class FactsViewTest {
                 .seq
         assertNotNull(factsOf(cleo).first.news[seq]?.takenFrom)
         assertNull(factsOf(ann).first.news[seq])
-        val tag = service.factsView(cleo).tag
+        val tag = service.tagOf(cleo, SyncParts.MINE)
         now += DAY + HOUR
-        assertNotEquals(tag, service.factsView(cleo).tag)
+        assertNotEquals(tag, service.tagOf(cleo, SyncParts.MINE))
         assertTrue(factsOf(cleo).first.news.isEmpty())
     }
 
@@ -227,7 +261,7 @@ class FactsViewTest {
         val (ann) = aBusyLog()
         // Into the second month after
         now += 45 * DAY
-        val scores = assertNotNull(service.scoresView(ann).body)
+        val scores = service.synced(ann).scores
         val timeline = service.claimState().timeline
         assertEquals(now, scores.atMs)
         assertEquals(service.standings(), scores.current)
@@ -241,10 +275,6 @@ class FactsViewTest {
         assertEquals(Season.of(now).previous().key, scores.past.first().season)
         val step = assertNotNull(scores.nextAging)
         assertTrue(step.m2 > 0 && step.polygons.isNotEmpty())
-        val tag = service.scoresView(ann).tag
-        assertTrue(service.scoresView(ann, setOf(tag)).notModified)
-        now += MINUTE
-        assertNotEquals(tag, service.scoresView(ann, setOf(tag)).tag)
     }
 
     @Test
@@ -252,34 +282,33 @@ class FactsViewTest {
         val ann = player("Ann")
         val bob = player("Bob", 1)
         service.upload(ann, upload(square()))
-        assertTrue(assertNotNull(service.lostView(ann).body).polygons.isEmpty())
+        assertTrue(assertNotNull(service.synced(ann).lost).polygons.isEmpty())
         now += DAY
         service.upload(bob, upload(square(100.0)))
-        val lost = assertNotNull(service.lostView(ann).body).polygons
+        val lost = assertNotNull(service.synced(ann).lost).polygons
         val state = service.claimState()
         val expected = state.history.lostLand(ann.id, now - LOST_MS, state.territory)
         assertEquals(Areas.m2(expected), Areas.m2(GeoCodec.fromCoords(lost)), 100.0)
-        assertTrue(assertNotNull(service.lostView(bob).body).polygons.isEmpty())
-        val tag = service.lostView(ann).tag
-        assertTrue(service.lostView(ann, setOf(tag)).notModified)
+        assertTrue(assertNotNull(service.synced(bob).lost).polygons.isEmpty())
+        val tag = service.tagOf(ann, SyncParts.LOST)
         // Another color takes no land
         service.changeColor(bob, 5)
-        assertTrue(service.lostView(ann, setOf(tag)).notModified)
+        assertEquals(tag, service.tagOf(ann, SyncParts.LOST))
         now += 8 * DAY
-        assertNotEquals(tag, service.lostView(ann, setOf(tag)).tag)
-        assertTrue(assertNotNull(service.lostView(ann).body).polygons.isEmpty())
+        assertNotEquals(tag, service.tagOf(ann, SyncParts.LOST))
+        assertTrue(assertNotNull(service.synced(ann).lost).polygons.isEmpty())
     }
 
     @Test
-    fun aMapWithoutTracksHasATagOfItsOwn() {
-        val ann = player("Ann")
-        service.upload(ann, upload(square()))
-        val (tag, map) = service.mapView(ann, withTracks = false)
-        assertTrue(assertNotNull(map).tracks.isEmpty())
-        val (other, full) = service.mapView(ann)
-        assertEquals(1, assertNotNull(full).tracks.size)
-        assertNotEquals(tag, other)
-        assertEquals(full.copy(tracks = emptyMap()), map)
+    fun theMapOfASyncIsTheMapWithoutTracks() {
+        val (ann) = aBusyLog()
+        val map = assertNotNull(service.mapView(ann).second)
+        assertTrue(map.tracks.isNotEmpty())
+        val synced = service.synced(ann).map
+
+        fun List<LandDto>.byOwner() = associateBy { it.owners to it.agingPercent }
+        assertEquals(map.lands.byOwner(), synced.lands.byOwner())
+        assertEquals(map.copy(lands = emptyList(), tracks = emptyMap()), synced.copy(lands = emptyList()))
     }
 
     @Test

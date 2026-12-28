@@ -36,7 +36,6 @@ import de.gebites.app.sync.Recaps
 import de.gebites.app.sync.SyncEngine
 import de.gebites.app.sync.SyncStore
 import de.gebites.app.ui.AgingReminders
-import de.gebites.app.ui.serverServesTracks
 import de.gebites.app.update.UpdateNotice
 import de.gebites.app.whatsnew.whatsNewOf
 import de.gebites.app.world.ApiViews
@@ -209,7 +208,6 @@ class AppGraph(
                     tombstones,
                     clock,
                     recording = { recorder.state.value !is RecordingState.Idle },
-                    serverServes = ::serverServesTracks,
                 ),
         )
 }

@@ -27,7 +27,7 @@ class FollowController(
     /** What was asked for and not answered yet, by player id. */
     private val asked = MutableStateFlow<Map<String, Boolean>>(emptyMap())
 
-    /** The players I follow; null while not known, or with an older server: then there is no bell. */
+    /** The players I follow; null while not known: then there is no bell. */
     val follows: Flow<Set<String>?> =
         combine(syncData, asked) { data, asked ->
             data.follows?.let { known ->

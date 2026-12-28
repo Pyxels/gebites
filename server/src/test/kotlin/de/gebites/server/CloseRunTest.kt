@@ -385,13 +385,13 @@ class CloseRunTest {
         val ann = s.player("Ann", 0)
         val run = upload(lateStart())
         s.upload(ann, run)
-        assertApi(400, CloseRefusals.BAD_RUN) { s.closeRun(ann, run.id) }
+        assertApi(503, "claim_failed") { s.closeRun(ann, run.id) }
         // Neither in memory nor on disk, and the server goes on
         assertTrue(s.claimsAfter(0).isEmpty())
         Store.open(tmp.root.resolve("g.db").path).use { assertTrue(it.loadClaims().isEmpty()) }
         // A run whose own claim cannot be applied is not stored either, so it can come again
         val loop = upload(square())
-        assertApi(400, "bad_run") { s.upload(ann, loop) }
+        assertApi(503, "claim_failed") { s.upload(ann, loop) }
         Store.open(tmp.root.resolve("g.db").path).use { assertEquals(null, it.findRun(loop.id)) }
     }
 

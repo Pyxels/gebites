@@ -4,7 +4,6 @@ import de.gebites.core.GebitesJson
 import de.gebites.core.api.AgedDto
 import de.gebites.core.api.ApiLimits
 import de.gebites.core.api.ClaimDto
-import de.gebites.core.api.ClaimFactsDto
 import de.gebites.core.api.CloseRunResult
 import de.gebites.core.api.ColorChange
 import de.gebites.core.api.ColorUsageDto
@@ -34,7 +33,6 @@ import de.gebites.core.api.LandmarkPhotoLimits
 import de.gebites.core.api.LandmarkProposal
 import de.gebites.core.api.LandmarkVote
 import de.gebites.core.api.LinkEventDto
-import de.gebites.core.api.LostDto
 import de.gebites.core.api.MapViewDto
 import de.gebites.core.api.MonthStartDto
 import de.gebites.core.api.MyViewDto
@@ -59,9 +57,10 @@ import de.gebites.core.api.RunDetailDto
 import de.gebites.core.api.RunPlaybackDto
 import de.gebites.core.api.RunTrackDto
 import de.gebites.core.api.RunUpload
-import de.gebites.core.api.ScoresDto
 import de.gebites.core.api.StandingsDto
 import de.gebites.core.api.StandingsGraphDto
+import de.gebites.core.api.SyncDto
+import de.gebites.core.api.SyncRequest
 import de.gebites.core.api.TakenDto
 import de.gebites.core.api.UploadResult
 import de.gebites.core.api.VersionDto
@@ -224,24 +223,19 @@ fun Application.module(
                     blocking { service.runTrack(id) }
                 }
             }
-            get("/claims") {
-                call.api(ListSerializer(ClaimDto.serializer())) {
+            get("/claims/{seq}") {
+                call.api(ClaimDto.serializer()) {
                     call.requirePlayer(service)
-                    val params = call.request.queryParameters
-                    val after = params["after"]?.let { it.toLongOrNull() ?: badQuery("after") } ?: 0L
-                    val limit =
-                        params["limit"]?.let { it.toIntOrNull() ?: badQuery("limit") } ?: ApiLimits.CLAIMS_PAGE
-                    blocking { service.claimsAfter(after, limit) }
+                    val seq = call.parameters["seq"]?.toLongOrNull() ?: badQuery("seq")
+                    blocking { service.claim(seq) }
                 }
             }
-            get("/links") {
-                call.api(ListSerializer(LinkEventDto.serializer())) {
-                    call.requirePlayer(service)
-                    val params = call.request.queryParameters
-                    val after = params["after"]?.let { it.toLongOrNull() ?: badQuery("after") } ?: 0L
-                    val limit =
-                        params["limit"]?.let { it.toIntOrNull() ?: badQuery("limit") } ?: ApiLimits.LINKS_PAGE
-                    blocking { service.linksAfter(after, limit) }
+            // All the phone polls, see GameService.sync
+            post("/sync") {
+                call.api(SyncDto.serializer()) {
+                    val player = call.requirePlayer(service)
+                    val req = call.decode(SyncRequest.serializer(), ApiLimits.MAX_SYNC_BYTES)
+                    blocking { service.sync(player, req) }
                 }
             }
             post("/links/void") {
@@ -355,31 +349,11 @@ fun Application.module(
                     call.tagged(MapViewDto.serializer()) { known ->
                         val caller = call.requireCaller(service)
                         // The web app polls the map only while it is on screen: no pushes to this device of what it
-                        // shows then. The phone (without tracks) also asks in the background: that is no look at it
-                        val withTracks = call.request.queryParameters["tracks"] != "0"
+                        // shows then
                         blocking {
-                            if (withTracks) push?.mapViewed(caller)
-                            service.mapView(caller.player, known, withTracks)
+                            push?.mapViewed(caller)
+                            service.mapView(caller.player, known)
                         }
-                    }
-                }
-                // For the phone's lists, standings and notices; see GameService.factsView and the ones after it
-                get("/facts") {
-                    call.view(ClaimFactsDto.serializer()) { known ->
-                        val player = call.requirePlayer(service)
-                        blocking { service.factsView(player, known) }
-                    }
-                }
-                get("/scores") {
-                    call.view(ScoresDto.serializer()) { known ->
-                        val player = call.requirePlayer(service)
-                        blocking { service.scoresView(player, known) }
-                    }
-                }
-                get("/lost") {
-                    call.view(LostDto.serializer()) { known ->
-                        val player = call.requirePlayer(service)
-                        blocking { service.lostView(player, known) }
                     }
                 }
                 get("/me") {

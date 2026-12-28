@@ -2,9 +2,7 @@ package de.gebites.app.net
 
 import de.gebites.core.GebitesJson
 import de.gebites.core.api.AgedDto
-import de.gebites.core.api.ApiLimits
 import de.gebites.core.api.ClaimDto
-import de.gebites.core.api.ClaimFactsDto
 import de.gebites.core.api.CloseRunResult
 import de.gebites.core.api.ColorChange
 import de.gebites.core.api.ColorUsageDto
@@ -29,8 +27,6 @@ import de.gebites.core.api.LandmarkPhotoChange
 import de.gebites.core.api.LandmarkProposal
 import de.gebites.core.api.LandmarkVote
 import de.gebites.core.api.LinkEventDto
-import de.gebites.core.api.LostDto
-import de.gebites.core.api.MapViewDto
 import de.gebites.core.api.MyViewDto
 import de.gebites.core.api.PairRequest
 import de.gebites.core.api.PairingCodeDto
@@ -45,8 +41,9 @@ import de.gebites.core.api.RegisterResponse
 import de.gebites.core.api.RunDetailDto
 import de.gebites.core.api.RunTrackDto
 import de.gebites.core.api.RunUpload
-import de.gebites.core.api.ScoresDto
 import de.gebites.core.api.StandingsGraphDto
+import de.gebites.core.api.SyncDto
+import de.gebites.core.api.SyncRequest
 import de.gebites.core.api.TakenDto
 import de.gebites.core.api.UploadResult
 import de.gebites.core.api.VersionDto
@@ -59,7 +56,7 @@ import java.net.HttpURLConnection
 import java.net.URI
 import java.net.URISyntaxException
 
-/** The server API as the app uses it. Blocking: call it off the main thread. Errors are [ApiError]s. */
+/** The server API as the app uses it. Blocking: call it off the main thread. Errors are [ApiError]s. The defaults are for fakes. */
 interface GebitesApi {
     /** Answers when the address is a gebites server ("ok"); no token needed. */
     fun health()
@@ -74,7 +71,7 @@ interface GebitesApi {
     /** Sets this player's colour; the answer is the player as the server now has it. */
     fun setColor(colorIndex: Int): PlayerDto
 
-    /** The players I follow (rule 45); an older server answers 404 (the default, so fakes need not have it). */
+    /** The players I follow (rule 45). */
     fun follows(): FollowsDto = throw ApiError.Http(404, "not_found")
 
     /** Follows player [playerId] ([follow]) or no longer; the answer is everyone I follow then. */
@@ -83,11 +80,8 @@ interface GebitesApi {
         follow: Boolean,
     ): FollowsDto = throw ApiError.Http(404, "not_found")
 
-    /** The claims after [after], in order, at most [limit]; one deleted has no land. */
-    fun claims(
-        after: Long,
-        limit: Int = ApiLimits.CLAIMS_PAGE,
-    ): List<ClaimDto>
+    /** The claim [seq] with its land; 404 `no_claim` for an unknown or deleted one. */
+    fun claim(seq: Long): ClaimDto
 
     /** "We didn't run together": voids the link of the joint claim [claimSeq]; the answer is the event. */
     fun voidLink(claimSeq: Long): LinkEventDto
@@ -109,41 +103,34 @@ interface GebitesApi {
 
     /**
      * Closes the loop of my run [runId] by hand (rule 21): the answer holds the closing claim; the same claim when
-     * asked again. An older server answers 404 (the default, so fakes need not have it).
+     * asked again.
      */
     fun closeRun(runId: String): CloseRunResult = throw ApiError.Http(404, "not_found")
 
     /**
      * The track of any player's run [runId], with the line back of a run closed by hand. 404 `no_run` for an unknown
-     * or deleted run; an older server answers 404 (the default, so fakes need not have it).
+     * or deleted run.
      */
     fun runTrack(runId: String): RunTrackDto = throw ApiError.Http(404, "not_found")
 
-    /**
-     * The server's version and the oldest app it serves (public); an older server answers 404 (the default, so fakes
-     * need not have it).
-     */
+    /** The server's version and the oldest app it serves (public). */
     fun version(): VersionDto = throw ApiError.Http(404, "not_found")
 
     /** Sends a feedback report; a server without feedback answers 404 (the default, so fakes need not have it). */
     fun sendFeedback(report: FeedbackUpload): FeedbackResult = throw ApiError.Http(404, "not_found")
 
-    /**
-     * Whether this player is a feedback admin, and for one the recent reports of others; an older server answers 404
-     * (the default, so fakes need not have it).
-     */
+    /** Whether this player is a feedback admin, and for one the recent reports of others. */
     fun feedbackNotices(): FeedbackNoticesDto = throw ApiError.Http(404, "not_found")
 
     /**
      * Proposes a landmark; the answer is the proposal as stored. The same [LandmarkProposal.id] again returns the
-     * stored one, so a retry is safe. An older server answers 404 (the default, so fakes need not have it).
+     * stored one, so a retry is safe.
      */
     fun proposeLandmark(p: LandmarkProposal): LandmarkDto = throw ApiError.Http(404, "not_found")
 
     /**
-     * Votes [yes] or no on the pending proposal [id]; a later vote replaces the earlier one. The answer is the landmark
-     * with the vote, approved when it was the deciding yes. An older server answers 404 (the default, so fakes need not
-     * have it).
+     * Votes [yes] or no on the pending proposal [id]; a later vote replaces the earlier one. The answer is the
+     * landmark with the vote, approved when it was the deciding yes.
      */
     fun voteLandmark(
         id: String,
@@ -151,9 +138,9 @@ interface GebitesApi {
     ): LandmarkDto = throw ApiError.Http(404, "not_found")
 
     /**
-     * Sets, uses again or removes the photo of my holding of landmark [id] (rules 38 to 41); the answer is the landmark
-     * with its photos. The same [LandmarkPhotoChange.id] again returns it as stored. 403 `not_holder` once I no longer
-     * hold it; an older server answers 404 (the default, so fakes need not have it).
+     * Sets, uses again or removes the photo of my holding of landmark [id] (rules 38 to 41); the answer is the
+     * landmark with its photos. The same [LandmarkPhotoChange.id] again returns it as stored. 403 `not_holder` once I
+     * no longer hold it.
      */
     fun setLandmarkPhoto(
         id: String,
@@ -163,25 +150,16 @@ interface GebitesApi {
     /** The JPEG of landmark picture [pictureId]; 404 `no_photo` once deleted. */
     fun landmarkPicture(pictureId: String): ByteArray = throw ApiError.Http(404, "not_found")
 
-    /**
-     * Joins as the player of a pairing code another device of theirs showed (public; 403 `bad_code`). An older server
-     * answers 404 (the default, so fakes need not have it).
-     */
+    /** Joins as the player of a pairing code another device of theirs showed (public; 403 `bad_code`). */
     fun pair(r: PairRequest): RegisterResponse = throw ApiError.Http(404, "not_found")
 
-    /** My devices, this one marked current; an older server answers 404 (the default, so fakes need not have it). */
+    /** My devices, this one marked current. */
     fun devices(): List<DeviceDto> = throw ApiError.Http(404, "not_found")
 
-    /**
-     * Signs my device [id] out; the answer is my remaining devices. 404 `no_device` for an id not mine; an older server
-     * answers 404 (the default, so fakes need not have it).
-     */
+    /** Signs my device [id] out; the answer is my remaining devices. 404 `no_device` for an id not mine. */
     fun revokeDevice(id: String): List<DeviceDto> = throw ApiError.Http(404, "not_found")
 
-    /**
-     * A new one-time code for another device to join as me; an older server answers 404 (the default, so fakes need
-     * not have it).
-     */
+    /** A new one-time code for another device to join as me. */
     fun pairingCode(): PairingCodeDto = throw ApiError.Http(404, "not_found")
 
     /**
@@ -234,8 +212,7 @@ interface GebitesApi {
 
     /**
      * My runs that claimed land, as the server has them (from every device and the server's own imports), asked with
-     * the [etag] of the last answer: null when the server answers that it still holds (`304`). An older server
-     * answers 404 (the default, so fakes need not have it).
+     * the [etag] of the last answer: null when the server answers that it still holds (`304`).
      */
     fun myView(etag: String?): Tagged<MyViewDto>? = throw ApiError.Http(404, "not_found")
 
@@ -249,19 +226,10 @@ interface GebitesApi {
     ): Tagged<RecapDto>? = throw ApiError.Http(404, "not_found")
 
     /**
-     * The land now with the players and landmarks (`GET /view/map`, without run lines), as [myView] with the [etag] of
-     * the last answer. With the three below it is all the phone polls.
+     * The world as the server tells it now, in parts: those [request] has already come without what they hold
+     * (`POST /sync`). It is all the phone polls.
      */
-    fun mapView(etag: String?): Tagged<MapViewDto>? = throw ApiError.Http(404, "not_found")
-
-    /** What every claim did, without its land (`GET /view/facts`), as [mapView]. */
-    fun factsView(etag: String?): Tagged<ClaimFactsDto>? = throw ApiError.Http(404, "not_found")
-
-    /** The standings (`GET /view/scores`), as [mapView]. */
-    fun scoresView(etag: String?): Tagged<ScoresDto>? = throw ApiError.Http(404, "not_found")
-
-    /** My land lost in the last week (`GET /view/lost`), as [mapView]. */
-    fun lostView(etag: String?): Tagged<LostDto>? = throw ApiError.Http(404, "not_found")
+    fun sync(request: SyncRequest): SyncDto = throw ApiError.Http(404, "not_found")
 
     /** What tapping land at ([lon], [lat]) tells, in history up to claim [seq]; null when nobody holds the point. */
     fun landStory(
@@ -455,10 +423,7 @@ class ApiClient(
             FollowsDto.serializer(),
         )
 
-    override fun claims(
-        after: Long,
-        limit: Int,
-    ): List<ClaimDto> = call("GET", "/claims?after=$after&limit=$limit", null, ListSerializer(ClaimDto.serializer()))
+    override fun claim(seq: Long): ClaimDto = call("GET", "/claims/$seq", null, ClaimDto.serializer())
 
     override fun proposeJoin(
         fromClaimSeq: Long,
@@ -488,13 +453,8 @@ class ApiClient(
 
     override fun myView(etag: String?) = tagged("/view/me", etag, MyViewDto.serializer())
 
-    override fun mapView(etag: String?) = tagged("/view/map?tracks=0", etag, MapViewDto.serializer())
-
-    override fun factsView(etag: String?) = tagged("/view/facts", etag, ClaimFactsDto.serializer())
-
-    override fun scoresView(etag: String?) = tagged("/view/scores", etag, ScoresDto.serializer())
-
-    override fun lostView(etag: String?) = tagged("/view/lost", etag, LostDto.serializer())
+    override fun sync(request: SyncRequest): SyncDto =
+        call("POST", "/sync", encode(SyncRequest.serializer(), request), SyncDto.serializer())
 
     override fun landStory(
         lon: Double,

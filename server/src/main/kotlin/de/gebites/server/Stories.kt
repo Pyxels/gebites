@@ -309,8 +309,20 @@ internal const val NEWS_MS = 24 * 60 * 60_000L
 /** Land lost longer ago than this no longer shows as lost. */
 internal const val LOST_MS = 7 * 24 * 60 * 60_000L
 
-/** The facts of [state] for [meId] at [now] with their join [requests] ([GameService.factsView]). */
-internal fun factsDto(
+/** What every claim of [state] did: the part of the facts that every player gets the same. */
+internal fun claimFactsDto(state: ClaimState): ClaimFactsDto =
+    ClaimFactsDto(
+        claims = state.claims.map { it.copy(coordinates = emptyList(), retracted = !state.counts(it)) },
+        effects = state.effects.values.map { it.toDto() },
+        links = state.links,
+        groups = state.groups.filterValues { it.isNotEmpty() },
+        linkedAt = state.linkedAt,
+        rootSharedM2 = state.groupNumbers.rootSharedM2,
+        groupM2 = state.groupNumbers.groupM2,
+    )
+
+/** The rest of the facts of [state], those only [meId] gets, at [now] with their join [requests]. */
+internal fun personalFactsDto(
     state: ClaimState,
     requests: List<JoinRequestDto>,
     meId: String,
@@ -319,13 +331,6 @@ internal fun factsDto(
 ): ClaimFactsDto {
     val mine = state.claims.filter { it.playerId == meId && state.counts(it) }
     return ClaimFactsDto(
-        claims = state.claims.map { it.copy(coordinates = emptyList(), retracted = !state.counts(it)) },
-        effects = state.effects.values.map { it.toDto() },
-        links = state.links,
-        groups = state.groups.filterValues { it.isNotEmpty() },
-        linkedAt = state.linkedAt,
-        rootSharedM2 = state.groupNumbers.rootSharedM2,
-        groupM2 = state.groupNumbers.groupM2,
         joinRequests = requests,
         overlapsM2 =
             requests

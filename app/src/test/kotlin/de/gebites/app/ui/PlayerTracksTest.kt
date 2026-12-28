@@ -1,23 +1,18 @@
 package de.gebites.app.ui
 
 import de.gebites.app.run.squareLoop
-import de.gebites.app.sync.SyncData
 import de.gebites.core.RecordedRun
 import de.gebites.core.TrackPoint
 import de.gebites.core.api.RunTrackDto
-import de.gebites.core.api.VersionDto
 import kotlinx.coroutines.runBlocking
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFalse
 import kotlin.test.assertNull
-import kotlin.test.assertTrue
 
 class PlayerTracksTest {
     private val points = squareLoop()
     private val line = listOf(points.last(), points.first())
     private val fetched = ArrayList<String>()
-    private var serves = true
     private var answers = true
     private var closedOnServer = false
     private val local = HashMap<String, RecordedRun>()
@@ -26,7 +21,6 @@ class PlayerTracksTest {
         PlayerTracks(
             meId = { "me" },
             localRun = { local[it] },
-            serverServes = { serves },
             fetch = { id ->
                 fetched += id
                 if (answers) {
@@ -44,22 +38,6 @@ class PlayerTracksTest {
         player: String = "p2",
         closed: Boolean = false,
     ) = PlayerTrackRun(id, player, 3, closed)
-
-    @Test
-    fun onlyAServerFromVersion080ServesTracks() {
-        assertFalse(serverServesTracks(SyncData()))
-        assertFalse(serverServesTracks(SyncData(serverVersion = VersionDto("0.7.0", "0.1.0"))))
-        assertTrue(serverServesTracks(SyncData(serverVersion = VersionDto("0.8.0", "0.1.0"))))
-        assertTrue(serverServesTracks(SyncData(serverVersion = VersionDto("1.0.0", "0.1.0"))))
-    }
-
-    @Test
-    fun anOlderServerIsNeverAsked() =
-        runBlocking {
-            serves = false
-            assertNull(tracks().load(run("r1")))
-            assertTrue(fetched.isEmpty())
-        }
 
     @Test
     fun aFetchedTrackIsKeptForTheLastRuns() =

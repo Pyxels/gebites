@@ -48,9 +48,7 @@ class SnapshotStartTest {
     private fun GameService.all(tokens: List<String>): List<Any?> =
         tokens.map { assertNotNull(authenticate(it)) }.flatMap {
             listOf(
-                scoresView(it).body,
-                lostView(it).body,
-                factsView(it).body,
+                synced(it),
                 mapView(it).second,
                 historyFrame(it, claimsAfter(0).last().seq, now).body,
             )
@@ -132,11 +130,23 @@ class SnapshotStartTest {
         }
         run { assertEquals(fromTheLog(tokens), all(tokens)) }
         assertEquals(listOf(12, 12), fullReplays)
+        // An old one, as when the later ones could not be written: this start makes up for it
+        val old = file.readBytes()
+        run {
+            val ann = assertNotNull(authenticate(tokens[0]))
+            repeat(40) {
+                now += HOUR
+                upload(ann, upload(square(400 + 30.0 * it)))
+            }
+        }
+        file.writeBytes(old)
+        run { assertTrue(claimsReplayed >= 40) }
+        run { assertTrue(claimsReplayed < 40, "$claimsReplayed") }
         // Where it cannot be written the server runs all the same
         file.delete()
         file.mkdir()
         file.resolve("in the way").writeText("")
-        run { assertEquals(12, claimsReplayed) }
+        run { assertEquals(52, claimsReplayed) }
     }
 
     private companion object {

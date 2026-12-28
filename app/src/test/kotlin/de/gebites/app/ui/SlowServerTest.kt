@@ -290,7 +290,7 @@ class SlowServerTest {
             h.controller.scrubTo(now + 24 * 60 * MS_PER_MINUTE)
             val job = launch { h.view.ui.collect { } }
 
-            fun mine(u: HistoryUi?) = u?.strip?.firstOrNull { it.owner.id == "p1" }?.pointsTenths ?: 0
+            fun mine(u: HistoryUi?) = u?.rows?.firstOrNull { it.owner.id == "p1" }?.pointsTenths ?: 0
             h.view.ui.first { mine(it) > 0 }
             delay(1_500)
             current = after
@@ -308,14 +308,14 @@ class SlowServerTest {
         history(server, listOf(mark)) { h ->
             h.controller.open()
             h.controller.scrubTo(approved + 24 * 60 * MS_PER_MINUTE)
-            h.view.ui.first { it?.strip?.isNotEmpty() == true }
+            h.view.ui.first { it?.rows?.isNotEmpty() == true }
             val job = launch { h.view.ui.collect { } }
             delay(1_000)
             server.offline = true
             // Back in December the frame held is of January
             h.controller.scrubTo(dec.endMs - 24 * 60 * MS_PER_MINUTE)
             delay(700)
-            assertTrue(assertNotNull(h.view.ui.first()).strip.isEmpty())
+            assertTrue(assertNotNull(h.view.ui.first()).rows.isEmpty())
             job.cancel()
         }
     }
@@ -383,11 +383,11 @@ class SlowServerTest {
             // January 5: the last claim was in December
             h.controller.scrubTo(dec.endMs + 5 * 24 * 60 * MS_PER_MINUTE)
             delay(700)
-            assertTrue(assertNotNull(h.view.ui.first()).strip.isEmpty())
+            assertTrue(assertNotNull(h.view.ui.first()).rows.isEmpty())
             assertEquals(1, told)
             server.offline = false
-            val rows = h.view.ui.first { it?.strip?.isNotEmpty() == true }
-            assertTrue(assertNotNull(rows).strip.first { it.owner.id == "p2" }.pointsTenths > 0)
+            val rows = h.view.ui.first { it?.rows?.isNotEmpty() == true }
+            assertTrue(assertNotNull(rows).rows.first { it.owner.id == "p2" }.pointsTenths > 0)
             assertEquals(1, told)
             job.cancel()
         }

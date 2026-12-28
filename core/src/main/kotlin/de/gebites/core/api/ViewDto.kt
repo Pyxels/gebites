@@ -489,7 +489,7 @@ data class RunNewsDto(
 )
 
 /**
- * `GET /api/v1/view/facts`: what every claim did, without any land, so the phone lists runs, players and notices
+ * What every claim did, without any land, so the phone lists runs, players and notices
  * from it, also offline (`ClaimFacts` in core). [claims] is the claim log in seq order with empty coordinates (deleted
  * runs' claims included, marked [ClaimDto.retracted]), [effects] what each claim that counts did, [links] the link
  * events, [groups] the runs run together (root seq to member seqs) and [linkedAt] since when each member is linked.
@@ -498,7 +498,7 @@ data class RunNewsDto(
  * [groupM2] by group root the land its runs claimed together, and
  * [overlapsM2] by id the land the two runs of each of my open [joinRequests] have in common (the requests are those of
  * `GET /api/v1/join-requests`). For my own claims: [askJoin] "Ran with someone?" where it has candidates, and [news] by
- * seq what those accepted in the last day changed. Carries an `ETag`.
+ * seq what those accepted in the last day changed. Comes in the parts of a sync ([SyncPartDto.facts]).
  */
 @Serializable
 data class ClaimFactsDto(
@@ -516,10 +516,10 @@ data class ClaimFactsDto(
 )
 
 /**
- * `GET /api/v1/view/scores`: the standings at [atMs], those of the [current] season with every player and those of the
+ * The standings at [atMs], those of the [current] season with every player and those of the
  * [past] ones (newest first; only who scored), and the [nextAging] step of my land, absent without one within about
- * 30 days; [agingSoon] are those within a week large enough for the map to tell
- * of (`agingStepsSoon` in core), the soonest first. Carries an `ETag`, which changes every minute.
+ * 30 days; [agingSoon] are those within a week large enough for the map to tell of (`agingStepsSoon` in core), the
+ * soonest first. Comes with a sync ([SyncPartDto.scores]).
  */
 @Serializable
 data class ScoresDto(
@@ -531,8 +531,8 @@ data class ScoresDto(
 )
 
 /**
- * `GET /api/v1/view/lost`: the land I held in the last 7 days and hold no longer ([polygons] as in
- * [LandDto.polygons]), without slivers, for the map's dashed outline. Carries an `ETag`.
+ * The land I held in the last 7 days and hold no longer ([polygons] as in
+ * [LandDto.polygons]), without slivers, for the map's dashed outline ([SyncPartDto.lost]).
  */
 @Serializable
 data class LostDto(

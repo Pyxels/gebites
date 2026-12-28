@@ -16,7 +16,6 @@ import de.gebites.core.api.ClaimDto
 import de.gebites.core.api.LinkEventDto
 import de.gebites.core.api.MyUnclaimedRunDto
 import de.gebites.core.api.PlayerDto
-import de.gebites.core.api.VersionDto
 import de.gebites.core.geo.GeoCodec
 import de.gebites.core.geo.LandGeometry
 import de.gebites.core.imports.ImportOutcome
@@ -82,7 +81,7 @@ class OtherRunTest {
         val now = DAY_MS
         val none = state(emptyList())
         val list = ServerRuns(unclaimed = listOf(MyUnclaimedRunDto("m", 0, 1_000, 2_000, true, "polar")))
-        val data = SyncData(serverRuns = list, serverVersion = VersionDto("0.17.0", "0.1.0"))
+        val data = SyncData(serverRuns = list)
         val row = assertNotNull(serverRunRow("m", emptyList(), data, none.world, owners, now))
         val points = openSquare()
         val stats = trackStatsOf(points, emptyList(), points.first().tMs, points.last().tMs)
@@ -93,23 +92,21 @@ class OtherRunTest {
 
         fun offer(
             of: OtherRunUi,
-            data: SyncData,
             atMs: Long,
-        ) = serverRunClose(of, data, null, atMs, RunClaimCache())
-        val offer = assertNotNull(offer(run, data, now))
+        ) = serverRunClose(of, null, atMs, RunClaimCache())
+        val offer = assertNotNull(offer(run, now))
         assertEquals(91.0, offer.lineM, 3.0)
         assertEquals(SQUARE_M2, offer.addedM2, 2_000.0)
         assertTrue(offer.toRunStart)
-        // An old server, too late, no track yet, being deleted, or another player's run
-        assertNull(offer(run, data.copy(serverVersion = null), now))
-        assertNull(offer(run, data, 2_000 + ApiLimits.DELETE_WINDOW_MS + 1))
-        assertNull(offer(run.copy(track = OtherTrackUi.Loading), data, now))
-        assertNull(offer(run.copy(mine = row.copy(deleting = true)), data, now))
-        assertNull(offer(run.copy(mine = null), data, now))
+        // Too late, no track yet, being deleted, or another player's run
+        assertNull(offer(run, 2_000 + ApiLimits.DELETE_WINDOW_MS + 1))
+        assertNull(offer(run.copy(track = OtherTrackUi.Loading), now))
+        assertNull(offer(run.copy(mine = row.copy(deleting = true)), now))
+        assertNull(offer(run.copy(mine = null), now))
         // With a claim of its own not before its land is there: closing adds only what lies beyond it
         val claimed = run.copy(facts = RunClaimFacts(seq = 1))
-        assertNull(offer(claimed, data, now))
-        assertNull(serverRunClose(claimed, data, GeoCodec.fromCoords(claimOf(1).coordinates), now, RunClaimCache()))
+        assertNull(offer(claimed, now))
+        assertNull(serverRunClose(claimed, GeoCodec.fromCoords(claimOf(1).coordinates), now, RunClaimCache()))
     }
 
     @Test

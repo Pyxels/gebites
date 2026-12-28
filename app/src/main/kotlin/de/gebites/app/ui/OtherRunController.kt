@@ -131,7 +131,7 @@ class OtherRunController(
                         buildOtherRun(id, claims, owners, now, shown, told ?: Geo.EMPTY)?.copy(mine = row)
                             ?: owners.meId?.let { me -> row?.let { buildUnclaimedRun(it, me, owners, shown) } }
                     known?.copy(
-                        close = serverRunClose(known, data, told, now, cache),
+                        close = serverRunClose(known, told, now, cache),
                         closing = id in closing,
                     )
                 }

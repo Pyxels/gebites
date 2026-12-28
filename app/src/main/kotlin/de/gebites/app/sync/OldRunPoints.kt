@@ -22,7 +22,7 @@ import java.io.IOException
  *   deleting (the same window, rule 15), disputes and joins (about 48 hours from the sync, rules 13 and 14), the
  *   claim preview (only before the upload), all of them over once the season is final (up to about 33 days after
  *   the sync). A run whose result does not say when the server took it (an older server) keeps its points;
- * - the server serves tracks ([serverServes]), and the track it gives for the run is the run as this phone holds it:
+ * - the track the server gives for the run is the run as this phone holds it:
  *   the same id and player, times, points and segment starts. Never the only copy.
  *
  * One [pass] after each sync that got through, never while a run records ([recording]), with at most [perPass]
@@ -35,7 +35,6 @@ class OldRunPoints(
     private val tombstones: Tombstones,
     private val clock: () -> Long,
     private val recording: () -> Boolean,
-    private val serverServes: (SyncData) -> Boolean,
     private val perPass: Int = PER_PASS,
 ) {
     /** When a run last failed the check, by id; in memory, so a restart asks again. */
@@ -51,7 +50,7 @@ class OldRunPoints(
         meId: String,
         fetch: (String) -> RunTrackDto?,
     ): List<String> {
-        if (recording() || !serverServes(data)) return emptyList()
+        if (recording()) return emptyList()
         val now = clock()
         val candidates =
             runStore.runs.value

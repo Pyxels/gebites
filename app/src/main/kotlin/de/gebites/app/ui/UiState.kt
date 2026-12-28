@@ -39,7 +39,7 @@ sealed interface UiMessage {
     /** Something only the server knows (the land's story, the past) was asked for and it did not answer. */
     data object Offline : UiMessage
 
-    /** The server did not take the new colour (offline, or an older server). */
+    /** The server did not take the new colour (offline). */
     data object ColorChangeFailed : UiMessage
 
     /**
@@ -66,7 +66,7 @@ sealed interface UiMessage {
     /** Too late to dispute (24 hours after the link, or its season is final). */
     data object DisputeClosed : UiMessage
 
-    /** The dispute did not go through (offline, not allowed, an older server). */
+    /** The dispute did not go through (offline, not allowed). */
     data object DisputeFailed : UiMessage
 
     /** "We ran together" was sent. */
@@ -126,7 +126,7 @@ sealed interface UiMessage {
     /** Closing needs the server: offline, nothing was closed (nothing is queued). */
     data object CloseOffline : UiMessage
 
-    /** Closing did not go through for another reason (an older server, say). */
+    /** Closing did not go through for another reason. */
     data object CloseFailed : UiMessage
 
     /** Notifications were refused for good earlier: they are turned on in Android's settings. */
@@ -154,7 +154,7 @@ sealed interface UiMessage {
     /** My vote got no answer: it was not sent (nothing is queued). */
     data object LandmarkVoteOffline : UiMessage
 
-    /** My vote did not go through for another reason (an older server, say). */
+    /** My vote did not go through for another reason. */
     data object LandmarkVoteFailed : UiMessage
 
     /** The land of aging [step] shows on the map: "115 ha → 75 % on Jan 7", so it is clear what is outlined. */
@@ -315,7 +315,7 @@ data class UiState(
     val joinRequests: List<JoinRequestUi> = emptyList(),
     /** What the notifications told, for the map's cards (see [mapNewsOf]). */
     val news: List<MapNews> = emptyList(),
-    /** The players I follow (rule 45), null while not known or with an older server. */
+    /** The players I follow (rule 45), null while not known. */
     val follows: Set<String>? = null,
     /** The request a notification opened: accept or decline it. */
     val joinPrompt: JoinRequestUi? = null,

@@ -23,7 +23,6 @@ import de.gebites.core.api.MyRunDto
 import de.gebites.core.api.MyUnclaimedRunDto
 import de.gebites.core.api.PlayerDto
 import de.gebites.core.api.UploadResult
-import de.gebites.core.api.VersionDto
 import de.gebites.core.geo.Areas
 import de.gebites.core.geo.Geo
 import de.gebites.core.geo.GeoCodec
@@ -802,7 +801,6 @@ class MyRunsTest {
                 now,
                 LoopClosing.of(points, listOf(corner)),
                 5_000.0,
-                true,
                 false,
             )
         assertEquals(false, offer?.toRunStart)
@@ -874,15 +872,10 @@ class MyRunsTest {
     @Test
     fun theDetailOffersCloseWithThePhonesPreviewThenShowsTheClosedRun() {
         val run = RecordedRun("open", now - 2 * DAY, now - 2 * DAY + 1_000, 700.0, openSquare())
-        val older = SyncData(results = mapOf("open" to UploadResult("open", 0, acceptedAtMs = now - DAY)))
+        val data = SyncData(results = mapOf("open" to UploadResult("open", 0, acceptedAtMs = now - DAY)))
         val empty = state(emptyList())
         val cache = RunClaimCache()
-        // A server that does not say its version, or an older one, cannot close: not even replayed
-        assertEquals(null to 0.0, closingInputs(run, older, empty, "p1", cache, now))
-        val old = older.copy(serverVersion = VersionDto("0.6.0", "0.1.0"))
-        assertEquals(null to 0.0, closingInputs(run, old, empty, "p1", cache, now))
-        val data = older.copy(serverVersion = VersionDto("0.7.0", "0.1.0"))
-        // Nor after the window
+        // Not after the window
         assertEquals(null to 0.0, closingInputs(run, data, empty, "p1", cache, now + 7 * DAY))
         val (closing, addedM2) = closingInputs(run, data, empty, "p1", cache, now)
         assertNotNull(closing?.line)
@@ -890,7 +883,6 @@ class MyRunsTest {
         val offered = buildRunDetail(run, data, empty, annAndBob, now, false, 0, Geo.EMPTY, null, closing, addedM2)
         assertEquals(addedM2, offered.close?.addedM2)
         assertEquals(true, offered.close?.toRunStart)
-        assertNull(buildRunDetail(run, old, empty, annAndBob, now, false, 0, Geo.EMPTY, null, closing, addedM2).close)
         assertNull(offered.closed)
         assertTrue(offered.closeLine.isEmpty())
         assertEquals(0, offered.loops)
@@ -902,8 +894,8 @@ class MyRunsTest {
         val added = cache.addedLandOf(run, null, Geo.EMPTY)
         val claim = ClaimDto(1, "p1", "open", now, GeoCodec.toCoords(added), closing = true)
         val claims = state(listOf(claim))
-        // Closed: replayed for its line even after the window, and against an older server
-        val (after, nothing) = closingInputs(run, older, claims, "p1", cache, now + 30 * DAY)
+        // Closed: replayed for its line even after the window
+        val (after, nothing) = closingInputs(run, data, claims, "p1", cache, now + 30 * DAY)
         assertEquals(0.0, nothing)
         val answer = CloseRunResult("open", claim, 1, 91.0, 40_000.0, 40_000.0, acceptedAtMs = now)
         val land = runLand(run, data.copy(closes = mapOf("open" to answer)), claims, cache::landOf, "p1") { Geo.EMPTY }

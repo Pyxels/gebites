@@ -149,7 +149,7 @@ class ReplayedLog private constructor(
     }
 
     /** The sizes of the copies kept; for tests. */
-    internal val copySizes: List<Int> get() = copies.map { it.size }
+    val copySizes: List<Int> get() = copies.map { it.size }
 
     companion object {
         /** Before each of this many last claims there is a copy, */

@@ -322,8 +322,8 @@ class GameServiceTest {
         assertEquals(20_000.0, assertNotNull(shifted.takenFrom[a.id]), 1_000.0)
         assertEquals(listOf(1L, 2L), s.claimsAfter(0).map { it.seq })
         assertEquals(listOf(2L), s.claimsAfter(1).map { it.seq })
-        assertEquals(listOf(1L), s.claimsAfter(0, limit = 1).map { it.seq })
-        assertEquals(listOf(2L), s.claimsAfter(1, limit = 1).map { it.seq })
+        assertEquals(listOf(1L), s.claimsAfter(0).take(1).map { it.seq })
+        assertEquals(listOf(2L), s.claimsAfter(1).map { it.seq })
         assertEquals(emptyList(), s.claimsAfter(2))
     }
 

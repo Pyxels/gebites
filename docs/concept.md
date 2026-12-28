@@ -315,7 +315,9 @@ with its own leaderboard.
   this season ("Up to 4th · +38 points"), the land taken from me, and the land
   others claimed ("Cleo and 2 others claimed 24.1 ha"; runs with me, what they
   took from me and gains under 0.1 ha left out). Show frames and outlines
-  all of that land the same way (the newest 20 claims of each kind), in the
+  all of that land the same way (in the web app the newest 20 claims of each
+  kind; in the app of what others claimed what is left, of the newest 50
+  claims, which needs a connection), in the
   app until one of those runs is deleted or disputed too. In the web app no
   other card shows beside it. It shows only to a player
   who claimed land before, and only when the rank changed or land was taken
@@ -1188,9 +1190,12 @@ is the oldest one the server serves (rule 17).
   previews them, queues them until they are uploaded, and shows what the
   server says. It never replays the log, so an old phone is as quick with a
   long season as with a short one.
-- What the phone keeps: each sync asks for the land, the standings, my land
-  lost and the facts of every claim (who, when, how much, from whom, run
-  together with whom; no shapes), and only gets what changed since. They are
+- What the phone keeps: each sync is one request for the land, the standings,
+  my land lost and the facts of every claim (who, when, how much, from whom,
+  run together with whom; no shapes), all as of the same moment. The answer
+  is cut into parts (the land of each owner, every 64 claims, the standings
+  and so on); the phone says which it has and gets only the others, so a new
+  run costs the same however long the season is. They are
   kept in files, so the map, the standings, the player lists and "My runs"
   open at once and offline, as of the last sync. Whatever needs shapes of the
   past is asked for when opened and needs a connection: a land story, the

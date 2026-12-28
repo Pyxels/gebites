@@ -32,6 +32,7 @@ import de.gebites.core.api.StandingDto
 import de.gebites.core.api.StandingsDto
 import de.gebites.core.api.StandingsGraphDto
 import de.gebites.core.api.StoryHolderDto
+import de.gebites.core.api.SyncPartDto
 import de.gebites.core.api.TakenDto
 import de.gebites.core.geo.LandGeometry
 import de.gebites.core.joint.JoinCandidates
@@ -62,6 +63,7 @@ import de.gebites.core.story.runLandOf
 import de.gebites.core.story.runStoryOf
 import de.gebites.core.story.takenLandOf
 import de.gebites.core.story.toDto
+import de.gebites.core.sync.SyncParts
 import de.gebites.core.territory.CheckpointPolicy
 import de.gebites.core.territory.LandmarkHolder
 import de.gebites.core.territory.OwnerSet
@@ -127,6 +129,12 @@ class TestServer(
             atMs = now,
         )
     }
+
+    /** The parts of a sync with this world. */
+    fun parts(lost: Boolean): Map<String, SyncPartDto> =
+        SyncParts.ofClaims(facts) + SyncParts.ofLands(map.lands) + SyncParts.ofScores(scores) +
+            mapOf(SyncParts.MAP to SyncParts.ofMap(map), SyncParts.MINE to SyncParts.ofMine(facts)) +
+            if (lost) mapOf(SyncParts.LOST to SyncParts.tagged(SyncPartDto(lost = this.lost))) else emptyMap()
 
     val facts: ClaimFactsDto by lazy {
         val mine = state.claims.filter { it.playerId == meId && state.counts(it) }

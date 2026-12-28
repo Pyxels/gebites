@@ -128,7 +128,7 @@ sealed interface DisputeOutcome {
     /** Not a member of the group, or the run is not shared (any more). */
     data object NotAllowed : DisputeOutcome
 
-    /** Offline, an older server, or anything else. */
+    /** Offline, or anything else. */
     data object Failed : DisputeOutcome
 }
 
@@ -142,7 +142,7 @@ sealed interface JoinOutcome {
     /** Not this player's to do, or too many open requests. */
     data object NotAllowed : JoinOutcome
 
-    /** Offline, an older server, or anything else. */
+    /** Offline, or anything else. */
     data object Failed : JoinOutcome
 }
 
@@ -161,7 +161,7 @@ sealed interface ProposeOutcome {
     /** No answer from the server; nothing is queued. */
     data object Offline : ProposeOutcome
 
-    /** Anything else (an older server, the account gone, an unexpected answer). */
+    /** Anything else (the account gone, an unexpected answer). */
     data object Failed : ProposeOutcome
 }
 
@@ -190,7 +190,7 @@ sealed interface VoteOutcome {
     /** No answer from the server; nothing is queued. */
     data object Offline : VoteOutcome
 
-    /** Anything else (an older server, the account gone, an unexpected answer). */
+    /** Anything else (the account gone, an unexpected answer). */
     data object Failed : VoteOutcome
 }
 
@@ -205,7 +205,7 @@ sealed interface DeleteOutcome {
     /** No answer from the server; nothing was deleted (and nothing is queued). */
     data object Offline : DeleteOutcome
 
-    /** Anything else (not this player's run, an older server, the phone's files). */
+    /** Anything else (not this player's run, the phone's files). */
     data object Failed : DeleteOutcome
 }
 
@@ -224,7 +224,7 @@ sealed interface CloseOutcome {
     /** No answer from the server (or a 5xx); nothing is queued, a retry is safe. */
     data object Offline : CloseOutcome
 
-    /** Anything else (an older server, the account gone, an unexpected answer). */
+    /** Anything else (the account gone, an unexpected answer). */
     data object Failed : CloseOutcome
 }
 
@@ -401,8 +401,7 @@ class SyncEngine(
      * ([updateRequired]) nothing else happens: no uploads, no pulls. The check itself goes on (every sync then), so an
      * update of the server's minimum unblocks.
      *
-     * A sync a minute asks for the four views of the world, each a `304` while nothing changed (the standings change
-     * with the minute); the version (every [VERSION_EVERY_MS]) and whom I follow (every [FOLLOWS_EVERY_MS], or at once
+     * A sync a minute asks for what changed in the world (the standings do every minute); the version (every [VERSION_EVERY_MS]) and whom I follow (every [FOLLOWS_EVERY_MS], or at once
      * before telling of new claims) are skipped while fresh, and only a feedback admin asks for the reports each time
      * (everyone else every [FEEDBACK_EVERY_MS]). [wantFullSync] asks for all.
      *
@@ -498,10 +497,9 @@ class SyncEngine(
 
     /**
      * My runs as the server lists them, into [SyncData.serverRuns], for "My runs" to show those this phone does not
-     * have (only these are kept). A run without land brings no claim, so the list is asked for not only when a claim or link event came
-     * since the last time or [refreshServerRuns] asked, but every [SERVER_RUNS_EVERY_MS] too; with the last answer's
-     * `ETag`, so an unchanged list costs a `304`. An older server (404) stores none; any other failure keeps the last
-     * list and never fails the sync.
+     * have (only these are kept). A run without land brings no claim, so the list is asked for not only when a claim or
+     * link event came since the last time or [refreshServerRuns] asked, but every [SERVER_RUNS_EVERY_MS] too; with the
+     * last answer's `ETag`, so an unchanged list costs a `304`. A failure keeps the last list and never fails the sync.
      */
     private fun pullServerRuns(api: GebitesApi) {
         val wanted = serverRunsWanted.getAndSet(false)
@@ -514,13 +512,8 @@ class SyncEngine(
             // Kept by an app that dropped the runs without land: a 304 would leave them out for good
             val etag = last?.etag?.takeIf { last.askedAtMs > 0 }
             val next =
-                try {
-                    api.myView(etag)?.let { serverRunsOf(it, seqs, now) }
-                        ?: last?.copy(logSeqs = seqs, askedAtMs = now)
-                } catch (e: ApiError.Http) {
-                    if (e.status != NOT_FOUND) throw e
-                    ServerRuns(logSeqs = seqs, askedAtMs = now)
-                }
+                api.myView(etag)?.let { serverRunsOf(it, seqs, now) }
+                    ?: last?.copy(logSeqs = seqs, askedAtMs = now)
             syncStore.update { it.copy(serverRuns = next) }
         } catch (e: ApiError) {
             warn("My runs on the server not fetched", e)
@@ -696,7 +689,7 @@ class SyncEngine(
 
     /**
      * The players this player follows (rule 45): asked for now and then, and before telling of new claims, so a
-     * bell turned on another device holds here for the next run. An older server has none (404); any other failure
+     * bell turned on another device holds here for the next run. A failure
      * keeps the last ones and never fails the sync: false then.
      */
     private fun pullFollows(api: GebitesApi): Boolean {
@@ -705,11 +698,8 @@ class SyncEngine(
             try {
                 api.follows().since()
             } catch (e: ApiError) {
-                if (e !is ApiError.Http || e.status != NOT_FOUND) {
-                    warn("Followed players not fetched", e)
-                    return false
-                }
-                null
+                warn("Followed players not fetched", e)
+                return false
             }
         syncStore.update { if (followChanges.get() == changes) it.copy(follows = follows) else it }
         return true
@@ -1084,7 +1074,6 @@ class SyncEngine(
      * - no answer (or a 5xx): an uploaded run stays ([DeleteOutcome.Offline], nothing queued); a run that looks
      *   pending or refused is forgotten here anyway, with an unconfirmed tombstone the next sync retries on the server
      *   ([retryUnconfirmed]);
-     * - a 404 from an older server without deleting: pending or refused runs are forgotten here, uploaded ones fail.
      * Forgetting means remembering the run as deleted (so no import brings it back) and deleting its file. A 401 also
      * sets [SyncStatus.Unauthorized]. A run of mine only on the server goes as [deleteServerRun] says.
      */
@@ -1180,7 +1169,7 @@ class SyncEngine(
             }
 
             else -> {
-                // An older server without closing (404 not_found), or anything unexpected
+                // Anything unexpected
                 warn("Closing a run failed: ${e.status} ${e.code}")
                 CloseOutcome.Failed
             }
@@ -1263,11 +1252,6 @@ class SyncEngine(
                 DeleteStep.Forget
             }
 
-            // An older server without deleting: only what never reached it can go
-            e.status == NOT_FOUND && !uploaded -> {
-                DeleteStep.Forget
-            }
-
             else -> {
                 DeleteStep.Stop(DeleteOutcome.Failed)
             }
@@ -1276,7 +1260,7 @@ class SyncEngine(
 
     /**
      * Runs deleted here while the server did not answer: deletes them there too. Confirmed once deleted, unknown
-     * there (`no_run`), too late (`delete_closed`) or unknown to an older server (404); kept on no answer or a 5xx. A
+     * there (`no_run`) or too late (`delete_closed`); kept on no answer or a 5xx. A
      * 401 ends the sync. Before the uploads, so nothing deleted here is uploaded meanwhile.
      */
     private fun retryUnconfirmed(api: GebitesApi) {
@@ -1286,7 +1270,7 @@ class SyncEngine(
             } catch (e: ApiError) {
                 if (e !is ApiError.Http || e.status >= SERVER_ERROR) return
                 if (e.status == UNAUTHORIZED) throw e
-                if (e.status != NOT_FOUND && e.code != "delete_closed") continue
+                if (e.code != "no_run" && e.code != "delete_closed") continue
             }
             tombstones.confirm(runId)
         }

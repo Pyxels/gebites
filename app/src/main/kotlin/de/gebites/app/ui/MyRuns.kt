@@ -30,7 +30,6 @@ import de.gebites.core.story.disputesOf
 import de.gebites.core.story.groupOf
 import de.gebites.core.story.withClosingTaken
 import de.gebites.core.territory.ClaimEffect
-import de.gebites.core.version.AppVersion
 import org.locationtech.jts.geom.MultiPolygon
 
 /**
@@ -730,18 +729,8 @@ data class RunCloseUi(
     val toRunStart: Boolean = true,
 )
 
-/** The first server version with closing by hand (`POST /runs/{id}/close`, rule 21). */
-val CLOSE_SERVER_VERSION = AppVersion(0, 7, 0)
-
-/** The server, as last heard ([SyncData.serverVersion]), can close runs; unknown (not asked yet, older) cannot. */
-fun serverCanClose(data: SyncData): Boolean =
-    data.serverVersion
-        ?.version
-        ?.let(AppVersion::parse)
-        ?.let { it >= CLOSE_SERVER_VERSION } == true
-
 /**
- * "Close the loop" for run [runId] when offered: the server can close runs ([serverCloses], see [serverCanClose]), it
+ * "Close the loop" for run [runId] when offered: the server
  * took this one ([status] Uploaded), it is not [closed] yet, it was accepted at a known time ([acceptedAtMs]; an older
  * server does not say) and can still be deleted at [nowMs] (the same window, [RunDeletion]), it does not end at its
  * start ([closing] has a line) and the line adds at least [LoopTracker.MIN_AREA_M2] ([addedM2]). Else null. So the
@@ -755,12 +744,11 @@ fun closeOffer(
     nowMs: Long,
     closing: RunClosing?,
     addedM2: Double,
-    serverCloses: Boolean = true,
     toRunStart: Boolean = true,
 ): RunCloseUi? {
     val line = closing?.line ?: return null
     return when {
-        !serverCloses || status != RunStatus.Uploaded || closed || acceptedAtMs == null -> null
+        status != RunStatus.Uploaded || closed || acceptedAtMs == null -> null
         !RunDeletion.isOpen(acceptedAtMs, nowMs) -> null
         addedM2 < LoopTracker.MIN_AREA_M2 -> null
         else -> RunCloseUi(runId, line.lengthM, addedM2, listOf(line.from, line.to), toRunStart)
@@ -803,7 +791,7 @@ fun closingInputs(
     val closed = closingClaim(run.id, data, claims, meId) != null
     if (!closed) {
         val acceptedAtMs = acceptedAtOf(run, data)
-        if (!serverCanClose(data) || acceptedAtMs == null || !RunDeletion.isOpen(acceptedAtMs, nowMs)) {
+        if (acceptedAtMs == null || !RunDeletion.isOpen(acceptedAtMs, nowMs)) {
             return null to 0.0
         }
     }
@@ -861,7 +849,6 @@ fun runCloseState(
             nowMs,
             closing,
             addedM2,
-            serverCanClose(data),
             toStart,
         )
     return RunCloseState(null, offer, emptyList(), 0)
