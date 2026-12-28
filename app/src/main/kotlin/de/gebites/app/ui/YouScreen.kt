@@ -225,27 +225,28 @@ private fun DeviceBlock(
         item {
             SwitchRow(
                 stringResource(R.string.you_aging),
-                stringResource(R.string.you_aging_text),
-                R.drawable.ic_hourglass,
                 device.agingOn,
                 actions.onToggleAging,
+                text = stringResource(R.string.you_aging_text),
+                icon = R.drawable.ic_hourglass,
             )
         }
         item {
             SwitchRow(
                 stringResource(R.string.you_feedback),
-                if (device.feedbackWaiting > 0) {
-                    pluralStringResource(
-                        R.plurals.settings_feedback_waiting,
-                        device.feedbackWaiting,
-                        device.feedbackWaiting,
-                    )
-                } else {
-                    stringResource(R.string.you_feedback_text)
-                },
-                R.drawable.ic_feedback,
                 device.feedbackOn,
                 actions.onToggleFeedback,
+                text =
+                    if (device.feedbackWaiting > 0) {
+                        pluralStringResource(
+                            R.plurals.settings_feedback_waiting,
+                            device.feedbackWaiting,
+                            device.feedbackWaiting,
+                        )
+                    } else {
+                        stringResource(R.string.you_feedback_text)
+                    },
+                icon = R.drawable.ic_feedback,
             )
         }
         item { SyncRow(device.sync, device.lastSyncMs, actions.onSync) }

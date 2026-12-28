@@ -1,94 +1,97 @@
 package de.gebites.app.ui
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.FlowRowScope
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.MaterialTheme
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import de.gebites.app.ui.theme.LocalGebitesColors
 import de.gebites.app.ui.theme.boardCard
 import de.gebites.app.ui.theme.boardText
 
 private val AppDialogShape = RoundedCornerShape(30.dp)
 
-/** A disabled primary button that dims shows at this opacity. */
-private const val DISABLED_ALPHA = 0.4f
-
 /**
- * The app's dialog: a white card with its [title], the [content] below, and the [buttons] in a row at the end (see
- * [DialogButton]). Outside taps and Back call [onDismiss].
+ * The app's dialog: a white card with its [title], the [content] below, which scrolls when it is higher than the
+ * screen, and the [buttons] side by side at the bottom (see [DialogButton]). Outside taps and Back call [onDismiss].
  */
 @Composable
 fun AppDialog(
     title: String,
     onDismiss: () -> Unit,
-    buttons: @Composable RowScope.() -> Unit,
-    content: @Composable ColumnScope.() -> Unit,
+    buttons: @Composable FlowRowScope.() -> Unit,
+    content: (@Composable ColumnScope.() -> Unit)? = null,
 ) {
     val colors = LocalGebitesColors.current
-    Dialog(onDismissRequest = onDismiss) {
+    // Wider than Android makes a dialog, so two buttons keep their words on one line
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Column(
             Modifier
+                .padding(20.dp)
+                .widthIn(max = 420.dp)
                 .fillMaxWidth()
                 .boardCard(colors, AppDialogShape)
                 .padding(20.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            Text(title, style = boardText(20.sp, FontWeight.W900), color = colors.ink)
-            content()
-            Row(Modifier.align(Alignment.End), content = buttons)
+            Text(
+                title,
+                Modifier.semantics { heading() },
+                style = boardText(20.sp, FontWeight.W900),
+                color = colors.ink,
+            )
+            content?.let {
+                Column(
+                    Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    content = it,
+                )
+            }
+            FlowRow(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                content = buttons,
+            )
         }
     }
 }
 
-/** A text button of [AppDialog] or a card; [danger] for a final step (Delete), in red. */
+/** What a dialog says, in its body. */
 @Composable
-fun DialogButton(
-    label: String,
-    onClick: () -> Unit,
+fun DialogText(
+    text: String,
     modifier: Modifier = Modifier,
-    danger: Boolean = false,
 ) {
-    val red = if (danger) LocalGebitesColors.current.danger else null
-    val colors = red?.let { ButtonDefaults.textButtonColors(contentColor = it) } ?: ButtonDefaults.textButtonColors()
-    TextButton(onClick = onClick, modifier, colors = colors) {
-        Text(label, style = MaterialTheme.typography.labelLarge)
-    }
+    Text(text, modifier, style = boardText(16.sp, FontWeight.W600), color = LocalGebitesColors.current.ink)
 }
 
-/** The primary action in the whole width given (see [BigButton]). */
+/** A button of an [AppDialog], as wide as the ones beside it: tinted, blue for its main one, red for a final one. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun PrimaryPillButton(
+fun FlowRowScope.DialogButton(
     label: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    look: ButtonLook = ButtonLook.TINT,
     enabled: Boolean = true,
-    compact: Boolean = false,
-    dimWhenDisabled: Boolean = false,
 ) {
-    BigButton(label, onClick, modifier.fillMaxWidth(), enabled = enabled)
+    SmallButton(label, onClick, modifier.weight(1f).fillMaxRowHeight(), look = look, enabled = enabled)
 }

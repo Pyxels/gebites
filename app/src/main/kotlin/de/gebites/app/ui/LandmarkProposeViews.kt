@@ -379,15 +379,7 @@ fun ProposeLandmarkSheet(
     }
 }
 
-/** The name of a field of the sheet. */
-@Composable
-private fun FieldLabel(text: String) {
-    Text(text, style = boardText(14.sp, FontWeight.W800), color = LocalGebitesColors.current.ink)
-}
-
-private val FieldShape = RoundedCornerShape(14.dp)
-
-/** The landmark's name: a white field with a grey edge, blue with the focus and red when [invalid]. */
+/** The landmark's name; its counter shows only near the field's limit. */
 @Composable
 private fun NameField(
     name: String,
@@ -395,55 +387,18 @@ private fun NameField(
     invalid: Boolean,
     enabled: Boolean,
 ) {
-    val colors = LocalGebitesColors.current
-    val label = stringResource(R.string.landmark_name)
-    val source = remember { MutableInteractionSource() }
-    val focused by source.collectIsFocusedAsState()
-    // The field's limit says it; a counter only near it
     val count =
         stringResource(R.string.landmark_name_count, name.length, Landmarks.MAX_NAME_CHARS)
             .takeIf { name.length >= Landmarks.MAX_NAME_CHARS - NAME_COUNT_FROM_END }
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        // The field itself says its name to a screen reader
-        Box(Modifier.clearAndSetSemantics {}) { FieldLabel(label) }
-        BasicTextField(
-            name,
-            onName,
-            Modifier.fillMaxWidth().semantics {
-                contentDescription = label
-                if (invalid && count != null) error(count)
-            },
-            enabled = enabled,
-            textStyle = boardText(17.sp, FontWeight.W600).copy(color = colors.ink),
-            keyboardOptions =
-                KeyboardOptions(capitalization = KeyboardCapitalization.Words, imeAction = ImeAction.Done),
-            singleLine = true,
-            interactionSource = source,
-            cursorBrush = SolidColor(colors.primary),
-        ) { field ->
-            val edge =
-                when {
-                    invalid -> colors.danger
-                    focused -> colors.primary
-                    else -> colors.line
-                }
-            Box(
-                Modifier
-                    .alpha(if (enabled) 1f else DISABLED)
-                    .border(2.dp, edge, FieldShape)
-                    .heightIn(min = 48.dp)
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
-                contentAlignment = Alignment.CenterStart,
-            ) { field() }
-        }
-        count?.let {
-            Text(
-                it,
-                style = boardText(13.sp, FontWeight.W600),
-                color = if (invalid) colors.danger else colors.inkSecondary,
-            )
-        }
-    }
+    AppTextField(
+        name,
+        onName,
+        stringResource(R.string.landmark_name),
+        hint = count,
+        error = count.takeIf { invalid },
+        enabled = enabled,
+        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words, imeAction = ImeAction.Done),
+    )
 }
 
 /** The name's counter shows from this many characters before the limit. */

@@ -41,7 +41,6 @@ import de.gebites.app.ui.theme.LocalGebitesColors
 import de.gebites.app.ui.theme.blocksMap
 import de.gebites.app.ui.theme.boardCard
 import de.gebites.app.ui.theme.boardText
-import de.gebites.app.ui.theme.flatShadow
 import de.gebites.app.whatsnew.WhatsNewEntry
 import de.gebites.core.api.LandmarkRefusals
 import de.gebites.core.landmark.Landmarks
@@ -544,5 +543,26 @@ fun NoticeCard(
             Icon(painterResource(icon), contentDescription = null, Modifier.size(22.dp), tint = colors.bonus)
         }
         Text(text, style = MaterialTheme.typography.titleMedium, color = colors.ink)
+    }
+}
+
+/** What stands in the way ([text]) and, when something can be done about it, the button that does it ([action]). */
+@Composable
+internal fun AskCard(
+    text: String,
+    action: String?,
+    onAction: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = LocalGebitesColors.current
+    Column(
+        modifier
+            .fillMaxWidth()
+            .boardCard(colors)
+            .padding(horizontal = 20.dp, vertical = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Text(text, style = boardText(16.sp, FontWeight.W600), color = colors.ink)
+        action?.let { SmallButton(it, onAction, Modifier.align(Alignment.End)) }
     }
 }

@@ -91,16 +91,20 @@ private fun RunRow(
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(formatRunTime(run.startedAtMs), style = boardText(17.sp, FontWeight.W800), color = colors.ink)
             Text(details, style = MaterialTheme.typography.bodyMedium, color = colors.inkSecondary)
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                // Uploaded is the usual state: only the others show
-                statusLabel(run.status, run.uploadFailedStatus)?.let { RunPill(it, onPale = true) }
-                if (run.sharedWith.isNotEmpty()) {
-                    RunPill(stringResource(R.string.run_shared_with, ownerNames(run.sharedWith)), onPale = true)
-                }
-                if (run.closedByHand) RunPill(stringResource(R.string.closed_by_hand), onPale = true)
+            // Uploaded is the usual state: only the others show
+            val pills =
+                listOfNotNull(
+                    statusLabel(run.status, run.uploadFailedStatus),
+                    run.sharedWith
+                        .takeIf { it.isNotEmpty() }
+                        ?.let { stringResource(R.string.run_shared_with, ownerNames(it)) },
+                    if (run.closedByHand) stringResource(R.string.closed_by_hand) else null,
+                )
+            if (pills.isNotEmpty()) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) { pills.forEach { RunPill(it, onPale = true) } }
             }
         }
         if (run.deleting) {
@@ -142,9 +146,9 @@ fun DeleteRunDialog(
         onDismiss,
         buttons = {
             DialogButton(stringResource(R.string.cancel), onDismiss)
-            DialogButton(stringResource(R.string.delete_run_confirm), onConfirm, danger = true)
+            DialogButton(stringResource(R.string.delete_run_confirm), onConfirm, look = ButtonLook.DANGER)
         },
     ) {
-        Text(text, style = MaterialTheme.typography.bodyMedium, color = colors.ink)
+        DialogText(text)
     }
 }

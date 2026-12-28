@@ -394,9 +394,7 @@ private fun StoryHeader(
             }
         }
         feedback?.invoke()
-        TextButton(onClick = onSkip) {
-            Text(stringResource(R.string.story_skip), style = boardText(16.sp, FontWeight.W800), color = colors.ink)
-        }
+        TextAction(stringResource(R.string.story_skip), onSkip, color = colors.ink)
     }
 }
 

@@ -196,12 +196,3 @@ fun OutgoingJoinRow(
         }
     RunLine(text, modifier)
 }
-
-/** The buttons of a question at its end, side by side; they wrap when they do not fit on one line. */
-@Composable
-internal fun CardButtons(buttons: @Composable () -> Unit) {
-    FlowRow(
-        horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) { buttons() }
-}

@@ -999,12 +999,8 @@ fun MonthStartCard(
                 color = colors.ink,
             )
             FlowRow(Modifier.align(Alignment.End), horizontalArrangement = Arrangement.End) {
-                TextButton(onClick = actions.onHowItWorks) {
-                    Text(stringResource(R.string.how_it_works), style = MaterialTheme.typography.labelLarge)
-                }
-                TextButton(onClick = actions.onDone) {
-                    Text(stringResource(R.string.month_start_done), style = MaterialTheme.typography.labelLarge)
-                }
+                TextAction(stringResource(R.string.how_it_works), actions.onHowItWorks)
+                TextAction(stringResource(R.string.month_start_done), actions.onDone)
             }
             return@Column
         }
@@ -1043,12 +1039,8 @@ fun MonthStartCard(
         }
         // Under each other when they do not fit side by side (large fonts)
         FlowRow(Modifier.align(Alignment.End), horizontalArrangement = Arrangement.End) {
-            TextButton(onClick = actions.onDone) {
-                Text(stringResource(R.string.month_start_done), style = MaterialTheme.typography.labelLarge)
-            }
-            TextButton(onClick = actions.onOpenStandings) {
-                Text(stringResource(R.string.recap_standings, last), style = MaterialTheme.typography.labelLarge)
-            }
+            TextAction(stringResource(R.string.month_start_done), actions.onDone)
+            TextAction(stringResource(R.string.recap_standings, last), actions.onOpenStandings)
         }
     }
 }

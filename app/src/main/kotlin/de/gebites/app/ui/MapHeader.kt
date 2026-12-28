@@ -48,8 +48,11 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -468,8 +471,19 @@ fun HeaderLine(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(painterResource(icon), contentDescription = null, Modifier.size(18.dp), tint = color)
-        Text(text, Modifier.weight(1f, fill = false), style = style, color = color)
-        more?.let { Text(it, style = boardText(15.sp, FontWeight.W600), color = color) }
+        // One text, so it wraps as one with large fonts
+        Text(
+            buildAnnotatedString {
+                append(text)
+                more?.let {
+                    append(" ")
+                    withStyle(SpanStyle(fontWeight = FontWeight.W600)) { append(it) }
+                }
+            },
+            Modifier.weight(1f, fill = false),
+            style = style,
+            color = color,
+        )
         action?.let {
             Text(it, style = boardText(15.sp, FontWeight.W800), color = LocalGebitesColors.current.primary)
         }

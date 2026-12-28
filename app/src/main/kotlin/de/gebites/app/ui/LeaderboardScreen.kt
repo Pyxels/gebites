@@ -85,7 +85,7 @@ import de.gebites.core.score.ShownBreakdown
 private val RowShape = RoundedCornerShape(24.dp)
 
 /** Below this width at the usual font size (large fonts count as a narrower screen) rows and the month are smaller. */
-private const val COMPACT_DP = 380f
+internal const val COMPACT_DP = 380f
 
 /** Below this the switch stands under the month, and a row's land under its name, so names keep their room. */
 private const val NARROW_DP = 340f
@@ -252,48 +252,24 @@ private fun SeasonTitle(
     }
 }
 
-/** Points or Land for the graph: two options on a pale track, the chosen one white; 48 dp to tap. */
+/** Points or Land for the graph. */
 @Composable
 private fun GraphSwitch(
     kind: GraphKind,
     onChange: (GraphKind) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val colors = LocalGebitesColors.current
-    val sides = if (textWidthDp() < COMPACT_DP) 12.dp else 16.dp
-    Box(modifier) {
-        Box(Modifier.matchParentSize().padding(vertical = 3.dp).background(colors.ground, CircleShape))
-        Row(Modifier.padding(horizontal = 3.dp).selectableGroup()) {
-            for ((k, label) in listOf(
-                GraphKind.POINTS to R.string.graph_points,
-                GraphKind.LAND to R.string.graph_land,
-            )) {
-                val chosen = k == kind
-                Box(
-                    Modifier
-                        .clip(CircleShape)
-                        .selectable(selected = chosen, role = Role.Tab, onClick = { onChange(k) })
-                        .heightIn(min = 48.dp)
-                        .padding(vertical = 6.dp)
-                        .then(if (chosen) Modifier.optionGround(colors.surface) else Modifier)
-                        .heightIn(min = 36.dp)
-                        .padding(horizontal = sides),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        stringResource(label),
-                        style = boardText(14.sp, FontWeight.W800),
-                        color = if (chosen) colors.ink else colors.inkSecondary,
-                    )
-                }
-            }
-        }
-    }
+    Segments(
+        listOf(
+            GraphKind.POINTS to stringResource(R.string.graph_points),
+            GraphKind.LAND to stringResource(R.string.graph_land),
+        ),
+        kind,
+        onChange,
+        modifier,
+        role = Role.Tab,
+    )
 }
-
-/** The chosen option's white pill, with a small soft shadow on its track. */
-private fun Modifier.optionGround(surface: Color): Modifier =
-    softShadow(CircleShape, blur = 6.dp, offsetY = 2.dp).background(surface, CircleShape)
 
 @Composable
 private fun PastSeasonCard(

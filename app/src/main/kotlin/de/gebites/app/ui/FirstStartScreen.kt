@@ -6,6 +6,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -68,9 +69,6 @@ import de.gebites.core.api.ApiLimits
 import de.gebites.core.api.DeviceLimits
 import de.gebites.core.api.normalizeName
 
-private val FirstStartCardShape = RoundedCornerShape(20.dp)
-private val FieldShape = RoundedCornerShape(14.dp)
-
 /**
  * First start: the server address, a name, a colour and the invite code. Opaque over the map. Colours may repeat: once
  * the server has been checked the chips say who uses which, and without a prefill the least used one is suggested
@@ -110,99 +108,76 @@ fun FirstStartScreen(
             code.isNotBlank() &&
             !state.submitting
     val canPair = url.isNotBlank() && pairCode.length == DeviceLimits.PAIRING_CODE_LENGTH && !state.submitting
+    val error = state.error
     Column(
         modifier
             .fillMaxSize()
-            .background(colors.ground)
+            .background(colors.surface)
             .verticalScroll(rememberScrollState())
             .safeDrawingPadding()
             .imePadding()
-            .padding(16.dp),
-        verticalArrangement = Arrangement.Center,
+            .padding(horizontal = 20.dp, vertical = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(20.dp),
     ) {
-        ScreenMessage(Modifier.padding(bottom = 12.dp))
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .boardCard(colors, FirstStartCardShape)
-                .padding(20.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Text(
-                stringResource(if (pairing) R.string.first_start_pair_title else R.string.first_start_title),
-                style = boardText(28.sp, FontWeight.W900),
-                color = colors.ink,
+        LightTitle(
+            stringResource(if (pairing) R.string.first_start_pair_title else R.string.first_start_title),
+            // Beside it is room for the Feedback button
+            Modifier.padding(top = 4.dp, end = 60.dp),
+        )
+        ScreenMessage()
+        if (pairing) Intro(stringResource(R.string.first_start_pair_subtitle))
+        if (!pairing || localRuns > 0) {
+            Intro(
+                if (localRuns > 0) {
+                    pluralStringResource(R.plurals.first_start_runs, localRuns, localRuns)
+                } else {
+                    stringResource(R.string.first_start_subtitle)
+                },
             )
-            if (pairing) {
-                Text(
-                    stringResource(R.string.first_start_pair_subtitle),
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = colors.inkSecondary,
-                )
-            }
-            if (!pairing || localRuns > 0) {
-                Text(
-                    if (localRuns > 0) {
-                        pluralStringResource(R.plurals.first_start_runs, localRuns, localRuns)
+        }
+        ServerField(
+            url,
+            onValueChange = { url = it },
+            onCheck = { onCheckServer(url) },
+            error = error.at(FirstStartField.Server),
+            hint =
+                when {
+                    state.checking -> R.string.checking_server
+                    pairing -> R.string.pairing_server_hint
+                    else -> R.string.server_url_hint
+                },
+        )
+        if (pairing) {
+            PairingCodeField(
+                pairCode,
+                onValueChange = { typed ->
+                    // A pasted link of "Add a device" holds the server too
+                    val link = parsePairLink(typed)
+                    if (link != null) {
+                        url = link.server
+                        pairCode = link.code
                     } else {
-                        stringResource(R.string.first_start_subtitle)
-                    },
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = colors.inkSecondary,
-                )
-            }
-            val error = state.error
-            ServerField(
-                url,
-                onValueChange = { url = it },
-                onCheck = { onCheckServer(url) },
-                error = error?.takeIf { it.field == FirstStartField.Server },
-                hint = if (pairing) R.string.pairing_server_hint else R.string.server_url_hint,
+                        pairCode = normalizePairingCode(typed)
+                    }
+                },
+                onDone = { if (canPair) actions.onPair(url, pairCode) },
+                error = error.at(FirstStartField.Code),
             )
-            if (state.checking) {
-                Text(
-                    stringResource(R.string.checking_server),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = colors.inkSecondary,
+        } else {
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.Bottom) {
+                AppTextField(
+                    name,
+                    onValueChange = { name = it.take(ApiLimits.MAX_NAME_CHARS * 2) },
+                    label = stringResource(R.string.name_label),
+                    modifier = Modifier.weight(1f),
+                    error = error.at(FirstStartField.Name),
+                    keyboardOptions =
+                        KeyboardOptions(capitalization = KeyboardCapitalization.Words, imeAction = ImeAction.Next),
                 )
+                BadgePreview(name, color)
             }
-            if (pairing) {
-                PairingCodeField(
-                    pairCode,
-                    onValueChange = { typed ->
-                        // A pasted link of "Add a device" holds the server too
-                        val link = parsePairLink(typed)
-                        if (link != null) {
-                            url = link.server
-                            pairCode = link.code
-                        } else {
-                            pairCode = normalizePairingCode(typed)
-                        }
-                    },
-                    onDone = { if (canPair) actions.onPair(url, pairCode) },
-                    error = error?.takeIf { it.field == FirstStartField.Code },
-                )
-            } else {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    OutlinedTextField(
-                        value = name,
-                        onValueChange = { name = it.take(ApiLimits.MAX_NAME_CHARS * 2) },
-                        modifier = Modifier.weight(1f),
-                        label = { Text(stringResource(R.string.name_label)) },
-                        supportingText = error?.takeIf { it.field == FirstStartField.Name }?.let { { ErrorText(it) } },
-                        isError = error?.field == FirstStartField.Name,
-                        singleLine = true,
-                        shape = FieldShape,
-                        keyboardOptions =
-                            KeyboardOptions(capitalization = KeyboardCapitalization.Words, imeAction = ImeAction.Next),
-                    )
-                    BadgePreview(name, color, Modifier.padding(start = 12.dp))
-                }
-                Text(
-                    stringResource(R.string.color_label),
-                    style = MaterialTheme.typography.labelLarge,
-                    color = colors.ink,
-                )
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                FieldLabel(stringResource(R.string.color_label))
                 ColorChips(
                     selected = color,
                     // Before joining there is no player list (it needs a token): no "used by" names
@@ -212,51 +187,56 @@ fun FirstStartScreen(
                         colorTouched = true
                     },
                 )
-                OutlinedTextField(
-                    value = code,
-                    onValueChange = { code = it },
-                    modifier = Modifier.fillMaxWidth(),
-                    label = { Text(stringResource(R.string.invite_code)) },
-                    supportingText = {
-                        val codeError = error?.takeIf { it.field == FirstStartField.Code }
-                        if (codeError != null) ErrorText(codeError) else Text(stringResource(R.string.invite_code_hint))
-                    },
-                    isError = error?.field == FirstStartField.Code,
-                    singleLine = true,
-                    shape = FieldShape,
-                    keyboardOptions =
-                        KeyboardOptions(
-                            capitalization = KeyboardCapitalization.None,
-                            autoCorrectEnabled = false,
-                            keyboardType = KeyboardType.Password,
-                            imeAction = ImeAction.Done,
-                        ),
-                    keyboardActions = KeyboardActions(onDone = { if (canJoin) onJoin(url, name, color, code) }),
-                )
             }
-            error?.takeIf { it.field == null }?.let { ErrorText(it, large = true) }
-            PrimaryPillButton(
-                stringResource(R.string.join),
-                onClick = { if (pairing) actions.onPair(url, pairCode) else onJoin(url, name, color, code) },
-                enabled = if (pairing) canPair else canJoin,
-                dimWhenDisabled = true,
+            AppTextField(
+                code,
+                onValueChange = { code = it },
+                label = stringResource(R.string.invite_code),
+                hint = stringResource(R.string.invite_code_hint),
+                error = error.at(FirstStartField.Code),
+                keyboardOptions = CodeKeyboard,
+                keyboardActions = KeyboardActions(onDone = { if (canJoin) onJoin(url, name, color, code) }),
             )
-            TextButton(
+        }
+        error?.takeIf { it.field == null }?.let { FieldError(stringResource(it.text)) }
+        BigButton(
+            stringResource(R.string.join),
+            onClick = { if (pairing) actions.onPair(url, pairCode) else onJoin(url, name, color, code) },
+            Modifier.fillMaxWidth(),
+            enabled = if (pairing) canPair else canJoin,
+        )
+        FlowRow(
+            Modifier.align(Alignment.CenterHorizontally),
+            horizontalArrangement = Arrangement.Center,
+            itemVerticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (!pairing) Intro(stringResource(R.string.first_start_pair_hint))
+            TextAction(
+                stringResource(if (pairing) R.string.first_start_new_switch else R.string.first_start_pair_switch),
                 onClick = {
                     pairing = !pairing
                     actions.onSwitchForm()
                 },
-                modifier = Modifier.align(Alignment.CenterHorizontally),
                 enabled = !state.submitting,
-            ) {
-                Text(
-                    stringResource(if (pairing) R.string.first_start_new_switch else R.string.first_start_pair_switch),
-                    style = MaterialTheme.typography.labelLarge,
-                )
-            }
+            )
         }
     }
 }
+
+/** A quiet line of the form. */
+@Composable
+private fun Intro(text: String) {
+    Text(text, style = boardText(16.sp, FontWeight.W600), color = LocalGebitesColors.current.inkSecondary)
+}
+
+/** The keyboard for a secret typed as it is: no capitals, no corrections. */
+private val CodeKeyboard =
+    KeyboardOptions(
+        capitalization = KeyboardCapitalization.None,
+        autoCorrectEnabled = false,
+        keyboardType = KeyboardType.Password,
+        imeAction = ImeAction.Done,
+    )
 
 @Composable
 private fun ServerField(
@@ -264,26 +244,22 @@ private fun ServerField(
     onValueChange: (String) -> Unit,
     onCheck: () -> Unit,
     modifier: Modifier = Modifier,
-    error: FirstStartError? = null,
+    error: String? = null,
     @StringRes hint: Int = R.string.server_url_hint,
 ) {
     var focused by remember { mutableStateOf(false) }
-    OutlinedTextField(
-        value = url,
-        onValueChange = onValueChange,
+    AppTextField(
+        url,
+        onValueChange,
+        label = stringResource(R.string.server_url),
         modifier =
-            modifier
-                .fillMaxWidth()
-                .onFocusChanged {
-                    // Leaving the field checks the server
-                    if (focused && !it.isFocused) onCheck()
-                    focused = it.isFocused
-                },
-        label = { Text(stringResource(R.string.server_url)) },
-        supportingText = { if (error != null) ErrorText(error) else Text(stringResource(hint)) },
-        isError = error != null,
-        singleLine = true,
-        shape = FieldShape,
+            modifier.onFocusChanged {
+                // Leaving the field checks the server
+                if (focused && !it.hasFocus) onCheck()
+                focused = it.hasFocus
+            },
+        hint = stringResource(hint),
+        error = error,
         keyboardOptions =
             KeyboardOptions(
                 capitalization = KeyboardCapitalization.None,
@@ -305,26 +281,18 @@ private fun PairingCodeField(
     onValueChange: (String) -> Unit,
     onDone: () -> Unit,
     modifier: Modifier = Modifier,
-    error: FirstStartError? = null,
+    error: String? = null,
 ) {
-    OutlinedTextField(
-        value = code,
-        onValueChange = onValueChange,
-        modifier = modifier.fillMaxWidth(),
-        label = { Text(stringResource(R.string.pairing_code)) },
-        supportingText = { if (error != null) ErrorText(error) else Text(stringResource(R.string.pairing_code_hint)) },
-        isError = error != null,
-        singleLine = true,
-        shape = FieldShape,
-        textStyle = LocalTextStyle.current.copy(fontFamily = FontFamily.Monospace),
+    AppTextField(
+        code,
+        onValueChange,
+        label = stringResource(R.string.pairing_code),
+        modifier = modifier,
+        hint = stringResource(R.string.pairing_code_hint),
+        error = error,
+        monospace = true,
         visualTransformation = PairingCodeGroups,
-        keyboardOptions =
-            KeyboardOptions(
-                capitalization = KeyboardCapitalization.None,
-                autoCorrectEnabled = false,
-                keyboardType = KeyboardType.Password,
-                imeAction = ImeAction.Done,
-            ),
+        keyboardOptions = CodeKeyboard,
         keyboardActions = KeyboardActions(onDone = { onDone() }),
     )
 }
@@ -355,9 +323,8 @@ private fun BadgePreview(
     val player = LocalGebitesColors.current.players.let { it[colorIndex.mod(it.size)] }
     Box(
         modifier
-            .size(44.dp)
-            .background(player.base, CircleShape)
-            .border(3.dp, LocalGebitesColors.current.surface, CircleShape),
+            .size(48.dp)
+            .background(player.base, CircleShape),
         contentAlignment = Alignment.Center,
     ) {
         Text(
@@ -391,15 +358,15 @@ private val FirstStartError.field: FirstStartField?
 
 private enum class FirstStartField { Server, Name, Code }
 
-/** [error] in plain words, in red; [large] on its own line above Join, else under its field. */
+/** This error in words when it belongs to [field]. */
 @Composable
-private fun ErrorText(
-    error: FirstStartError,
-    modifier: Modifier = Modifier,
-    large: Boolean = false,
-) {
-    val text =
-        when (error) {
+private fun FirstStartError?.at(field: FirstStartField): String? =
+    this?.takeIf { it.field == field }?.let { stringResource(it.text) }
+
+/** The error in plain words. */
+private val FirstStartError.text: Int
+    @StringRes get() =
+        when (this) {
             FirstStartError.InvalidUrl -> R.string.error_invalid_url
             FirstStartError.Insecure -> R.string.error_insecure
             FirstStartError.Unreachable -> R.string.error_unreachable
@@ -410,20 +377,3 @@ private fun ErrorText(
             FirstStartError.BadName -> R.string.error_bad_name
             FirstStartError.Failed -> R.string.error_join_failed
         }
-    val errorText = stringResource(text)
-    Text(
-        errorText,
-        // Read out when it appears, and marked as an error
-        modifier.semantics {
-            liveRegion = LiveRegionMode.Polite
-            error(errorText)
-        },
-        style =
-            (if (large) MaterialTheme.typography.bodyLarge else MaterialTheme.typography.bodySmall)
-                .copy(fontWeight = FontWeight.W800),
-        color = ERROR_RED,
-    )
-}
-
-/** Dark red on white: 7:1. */
-private val ERROR_RED = Color(0xFFB91C1C)

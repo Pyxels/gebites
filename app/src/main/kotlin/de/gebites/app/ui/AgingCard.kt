@@ -112,13 +112,13 @@ fun AgingCard(
                 if (i > 0) BlockDivider()
                 AgingLandRow(land, colorIndex, nowMs, actions)
             }
+            Text(
+                stringResource(R.string.aging_note),
+                Modifier.padding(top = 8.dp),
+                style = MaterialTheme.typography.bodyMedium,
+                color = colors.inkSecondary,
+            )
         }
-        Text(
-            stringResource(R.string.aging_note),
-            Modifier.padding(top = 8.dp),
-            style = MaterialTheme.typography.bodyMedium,
-            color = colors.inkSecondary,
-        )
     }
 }
 
@@ -131,14 +131,9 @@ private fun AgingLandRow(
 ) {
     val colors = LocalGebitesColors.current
     val name = stringResource(R.string.aging_land, formatHa(land.step.m2), land.step.percent)
-    Row(
-        Modifier.fillMaxWidth().padding(vertical = 6.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
+    val what: @Composable (Modifier) -> Unit = { modifier ->
         Row(
-            Modifier
-                .weight(1f)
+            modifier
                 .clip(RoundedCornerShape(14.dp))
                 .clickable(
                     role = Role.Button,
@@ -166,6 +161,8 @@ private fun AgingLandRow(
                 )
             }
         }
+    }
+    val letAge: @Composable (Modifier) -> Unit = { modifier ->
         // Without the minute it ages from it could not be told apart from land claimed later
         if (land.step.fromMinutes.isNotEmpty()) {
             val label = stringResource(if (land.quiet) R.string.aging_undo else R.string.aging_let)
@@ -173,11 +170,30 @@ private fun AgingLandRow(
             SmallButton(
                 label,
                 onClick = { actions.onLetAge(land, !land.quiet) },
-                Modifier.semantics { contentDescription = spoken },
+                modifier.semantics { contentDescription = spoken },
             )
         }
     }
+    if (textWidthDp() < STACKED_DP) {
+        // Large fonts: the button gets a line of its own
+        Column(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            what(Modifier.fillMaxWidth())
+            letAge(Modifier.fillMaxWidth())
+        }
+    } else {
+        Row(
+            Modifier.fillMaxWidth().padding(vertical = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            what(Modifier.weight(1f))
+            letAge(Modifier)
+        }
+    }
 }
+
+/** Below this width (at the font's size) a row's button stands under its words. */
+private const val STACKED_DP = 300f
 
 /** The outer lines of [land] filled as on the map now, its edge dashed unless it is quiet. */
 @Composable

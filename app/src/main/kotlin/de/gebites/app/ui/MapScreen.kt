@@ -36,16 +36,17 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import de.gebites.app.R
 import de.gebites.app.sync.SyncStatus
-import de.gebites.app.ui.theme.ButtonTextStyle
 import de.gebites.app.ui.theme.LocalGebitesColors
 import de.gebites.app.ui.theme.boardCard
-import de.gebites.app.ui.theme.flatShadow
+import de.gebites.app.ui.theme.boardText
+import de.gebites.app.ui.theme.softShadow
 
 /** Between the map's cards and the sides of the screen. */
 val CARD_SIDES = 12.dp
@@ -195,21 +196,23 @@ private fun MapLines(
     // The new month's card says it too
     val told = ui.aging.told
     told.firstOrNull()?.step?.takeIf { ui.monthStart?.nextAging == null }?.let { step ->
-        val more = (told.size - 1).takeIf { it > 0 }?.let { stringResource(R.string.aging_more, it) }
+        val others = told.size - 1
+        val ha = formatHa(step.m2)
         val day = formatShortDay(step.atMs, score.nowMs)
         HeaderLine(
             R.drawable.ic_hourglass,
-            stringResource(R.string.aging_chip, formatHa(step.m2), step.percent, day),
+            stringResource(R.string.aging_chip, ha, step.percent, day),
             colors.aging,
             onClick = onOpenAging,
-            more = more,
+            more = if (others > 0) stringResource(R.string.aging_more, others) else null,
             chevron = true,
             onClickLabel = stringResource(R.string.aging_open),
             spoken =
-                listOfNotNull(
-                    stringResource(R.string.aging_step, formatHa(step.m2), step.percent, day),
-                    more,
-                ).joinToString(" "),
+                if (others > 0) {
+                    stringResource(R.string.aging_step_more, ha, step.percent, day, others)
+                } else {
+                    stringResource(R.string.aging_step, ha, step.percent, day)
+                },
         )
     }
 }
@@ -255,20 +258,7 @@ private fun SyncLine(
 internal fun UnauthorizedCard(
     onJoinAgain: () -> Unit,
     modifier: Modifier = Modifier,
-) {
-    val colors = LocalGebitesColors.current
-    Column(
-        modifier
-            .fillMaxWidth()
-            .boardCard(colors)
-            .padding(horizontal = 20.dp, vertical = 14.dp),
-    ) {
-        Text(stringResource(R.string.unauthorized), style = MaterialTheme.typography.bodyLarge, color = colors.ink)
-        TextButton(onClick = onJoinAgain, Modifier.align(Alignment.End)) {
-            Text(stringResource(R.string.join_again), style = MaterialTheme.typography.labelLarge)
-        }
-    }
-}
+) = AskCard(stringResource(R.string.unauthorized), stringResource(R.string.join_again), onJoinAgain, modifier)
 
 /** Location permission is missing; with "Open settings" when asking again will not help. */
 @Composable
@@ -276,45 +266,28 @@ fun PermissionCard(
     problem: PermissionProblem,
     onOpenAppSettings: () -> Unit,
     modifier: Modifier = Modifier,
-) {
-    val colors = LocalGebitesColors.current
-    Column(
-        modifier
-            .fillMaxWidth()
-            .boardCard(colors)
-            .padding(horizontal = 20.dp, vertical = 14.dp),
-    ) {
-        Text(
-            stringResource(R.string.permission_precise),
-            style = MaterialTheme.typography.bodyLarge,
-            color = colors.ink,
-        )
-        if (problem.openSettings) {
-            TextButton(onClick = onOpenAppSettings, Modifier.align(Alignment.End)) {
-                Text(stringResource(R.string.open_settings), style = MaterialTheme.typography.labelLarge)
-            }
-        }
-    }
-}
+) = AskCard(
+    stringResource(R.string.permission_precise),
+    stringResource(R.string.open_settings).takeIf { problem.openSettings },
+    onOpenAppSettings,
+    modifier,
+)
 
-/** The big round button of the Board look: Run in primary blue, Stop in ink. */
+/** A big round button while running: Resume in primary blue, Pause in white, Stop in ink. */
 @Composable
 fun RoundActionButton(
     label: String,
     color: Color,
-    shadow: Color,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     labelColor: Color = LocalGebitesColors.current.surface,
 ) {
-    val colors = LocalGebitesColors.current
     Box(
         modifier
             .size(96.dp)
-            .flatShadow(6.dp, shadow, CircleShape)
-            .background(color, CircleShape)
-            .border(5.dp, colors.surface, CircleShape)
+            .softShadow(CircleShape)
             .clip(CircleShape)
+            .background(color, CircleShape)
             .clickable(role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
@@ -322,9 +295,11 @@ fun RoundActionButton(
         BasicText(
             label,
             Modifier.padding(horizontal = 10.dp),
-            style = ButtonTextStyle.copy(color = labelColor, textAlign = TextAlign.Center),
+            style = boardText(RoundLabelSize, FontWeight.W900).copy(color = labelColor, textAlign = TextAlign.Center),
             maxLines = 1,
-            autoSize = TextAutoSize.StepBased(minFontSize = 12.sp, maxFontSize = ButtonTextStyle.fontSize),
+            autoSize = TextAutoSize.StepBased(minFontSize = 12.sp, maxFontSize = RoundLabelSize),
         )
     }
 }
+
+private val RoundLabelSize = 22.sp

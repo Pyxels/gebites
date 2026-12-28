@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -16,6 +17,8 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
@@ -49,6 +52,7 @@ import de.gebites.app.ui.theme.boardCard
 import de.gebites.app.ui.theme.boardText
 import de.gebites.app.ui.theme.lightText
 import de.gebites.app.ui.theme.primaryShadow
+import de.gebites.app.ui.theme.softShadow
 
 /*
  * The parts every screen of the new look is made of (concept, Look > Dock): light titles, pale blocks of rows, big and
@@ -292,6 +296,83 @@ fun SmallButton(
         Text(label, style = boardText(16.sp, FontWeight.W800), color = look.ink(), textAlign = TextAlign.Center)
     }
 }
+
+/** An action of a card or a sheet as text, 48 dp high, in blue unless in another [color] (red for a final one). */
+@Composable
+internal fun TextAction(
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    color: Color = LocalGebitesColors.current.primary,
+    enabled: Boolean = true,
+) {
+    Box(
+        modifier
+            .alpha(if (enabled) 1f else DISABLED)
+            .clip(CircleShape)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .heightIn(min = 48.dp)
+            .padding(horizontal = ActionSides, vertical = 6.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(label, style = boardText(16.sp, FontWeight.W800), color = color)
+    }
+}
+
+/** Room at the sides of a [TextAction]'s text. */
+internal val ActionSides = 8.dp
+
+/** The buttons of a question at its end, side by side; they wrap when they do not fit on one line. */
+@Composable
+internal fun CardButtons(buttons: @Composable () -> Unit) {
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) { buttons() }
+}
+
+/** One of a few [options] to choose, on a pale track, the chosen one white; 48 dp to tap. */
+@Composable
+internal fun <T> Segments(
+    options: List<Pair<T, String>>,
+    chosen: T,
+    onChange: (T) -> Unit,
+    modifier: Modifier = Modifier,
+    role: Role = Role.RadioButton,
+    enabled: Boolean = true,
+) {
+    val colors = LocalGebitesColors.current
+    val sides = if (textWidthDp() < COMPACT_DP) 12.dp else 16.dp
+    Box(modifier.alpha(if (enabled) 1f else DISABLED)) {
+        Box(Modifier.matchParentSize().padding(vertical = 3.dp).background(colors.ground, CircleShape))
+        Row(Modifier.padding(horizontal = 3.dp).selectableGroup()) {
+            for ((option, label) in options) {
+                val on = option == chosen
+                Box(
+                    Modifier
+                        .clip(CircleShape)
+                        .selectable(selected = on, enabled = enabled, role = role, onClick = { onChange(option) })
+                        .heightIn(min = 48.dp)
+                        .padding(vertical = 6.dp)
+                        .then(if (on) Modifier.optionGround(colors.surface) else Modifier)
+                        .heightIn(min = 36.dp)
+                        .padding(horizontal = sides),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        label,
+                        style = boardText(14.sp, FontWeight.W800),
+                        color = if (on) colors.ink else colors.inkSecondary,
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** The chosen option's white pill, with a small soft shadow on its track. */
+private fun Modifier.optionGround(surface: Color): Modifier =
+    softShadow(CircleShape, blur = 6.dp, offsetY = 2.dp).background(surface, CircleShape)
 
 /** An icon to tap without a shape of its own, 48 dp around it. */
 @Composable

@@ -1,6 +1,7 @@
 package de.gebites.app.ui
 
 import androidx.annotation.DrawableRes
+import androidx.annotation.StringRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -44,13 +45,10 @@ import de.gebites.app.ui.theme.LocalGebitesColors
 import de.gebites.app.ui.theme.boardCard
 import de.gebites.app.ui.theme.boardText
 
-internal val ImportCardShape = RoundedCornerShape(20.dp)
-private val RowShape = RoundedCornerShape(14.dp)
-
 /**
  * Import a run: from a GPX file, from Health Connect, or what the Garmin check (with a key) and the server's Polar
  * checks (when connected) found; without them "Connect Garmin" and "Connect Polar" (when the host offers it) open the
- * settings there ([onConnect]). Opaque over the map, like the leaderboard.
+ * settings there ([onConnect]).
  */
 @Composable
 fun ImportScreen(
@@ -84,33 +82,38 @@ fun ImportScreen(
         LazyColumn(
             Modifier.fillMaxSize(),
             contentPadding = padding,
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(22.dp),
         ) {
             if (state.working) item(key = "working") { WorkingRow() }
             state.error?.let { error -> item(key = "error") { NoticeCard(errorMessage(error, state.noRouteApp)) } }
-            item(key = "gpx") { GpxCard(enabled = !state.working, onChooseGpx) }
+            item(key = "gpx") {
+                BigButton(
+                    stringResource(R.string.import_gpx_choose),
+                    onChooseGpx,
+                    Modifier.fillMaxWidth(),
+                    icon = R.drawable.ic_file,
+                    enabled = !state.working,
+                )
+            }
             item(key = "health") {
-                HealthCard(state.health, !state.working, onInstallHealth, onAllowHealth, onRetryHealth, onSession)
+                HealthSection(state.health, !state.working, onInstallHealth, onAllowHealth, onRetryHealth, onSession)
             }
-            if (!garmin.hasKey && !garmin.keyOnServer) {
+            val connectGarmin = !garmin.hasKey && !garmin.keyOnServer
+            if (connectGarmin || polar.connectable) {
                 item(key = "connect") {
-                    ConnectCard(
-                        stringResource(R.string.import_connect_garmin),
-                        onClick = { onConnect(SettingsPlace.Garmin) },
-                    )
-                }
-            }
-            if (polar.connectable) {
-                item(key = "connect-polar") {
-                    ConnectCard(
-                        stringResource(R.string.polar_connect),
-                        onClick = { onConnect(SettingsPlace.Polar) },
-                    )
+                    Block {
+                        if (connectGarmin) {
+                            item { ConnectRow(R.string.import_connect_garmin) { onConnect(SettingsPlace.Garmin) } }
+                        }
+                        if (polar.connectable) {
+                            item { ConnectRow(R.string.polar_connect) { onConnect(SettingsPlace.Polar) } }
+                        }
+                    }
                 }
             }
             if (garmin.hasKey) {
                 item(key = "garmin") {
-                    GarminCard(
+                    GarminSection(
                         garmin,
                         enabled = !state.working && !garmin.busy,
                         onGarminAnyway,
@@ -122,11 +125,11 @@ fun ImportScreen(
             // My Garmin key on the server: what it found, in place of this phone's own checks
             if (garmin.keyOnServer && garminServer.connected) {
                 item(key = "garmin-server") {
-                    FetchCard(garminServer, enabled = !state.working, garminServerActions)
+                    FetchSection(garminServer, enabled = !state.working, garminServerActions)
                 }
             }
             if (polar.connected) {
-                item(key = "polar") { FetchCard(polar, enabled = !state.working, polarActions) }
+                item(key = "polar") { FetchSection(polar, enabled = !state.working, polarActions) }
             }
         }
     }
@@ -134,72 +137,27 @@ fun ImportScreen(
 
 /** How runs get in by themselves: a row that opens where a watch is connected ([label], "Connect Garmin"). */
 @Composable
-private fun ConnectCard(
-    label: String,
+private fun ConnectRow(
+    @StringRes label: Int,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val colors = LocalGebitesColors.current
-    Row(
-        modifier
-            .fillMaxWidth()
-            .heightIn(min = 56.dp)
-            .boardCard(colors, ImportCardShape)
-            .clip(ImportCardShape)
-            .clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(painterResource(R.drawable.ic_import), contentDescription = null, Modifier.size(22.dp), tint = colors.ink)
-        Text(label, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, color = colors.ink)
-        Icon(
-            painterResource(R.drawable.ic_chevron_end),
-            contentDescription = null,
-            modifier = Modifier.size(20.dp),
-            tint = colors.ink,
-        )
-    }
-}
+) = BlockRow(stringResource(label), icon = R.drawable.ic_import, onClick = onClick, chevron = true)
 
 @Composable
 private fun WorkingRow(modifier: Modifier = Modifier) {
     val colors = LocalGebitesColors.current
     Row(
-        modifier
-            .fillMaxWidth()
-            .boardCard(colors)
-            .padding(horizontal = 20.dp, vertical = 14.dp),
+        modifier.fillMaxWidth().padding(horizontal = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         CircularProgressIndicator(Modifier.size(22.dp), color = colors.primary, strokeWidth = 3.dp)
-        Text(stringResource(R.string.import_working), style = MaterialTheme.typography.titleMedium, color = colors.ink)
+        Text(stringResource(R.string.import_working), style = boardText(16.sp, FontWeight.W800), color = colors.ink)
     }
 }
 
+/** The runs, walks and hikes other apps put into Health Connect, or the way to them. */
 @Composable
-private fun GpxCard(
-    enabled: Boolean,
-    onChoose: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val colors = LocalGebitesColors.current
-    Column(
-        modifier
-            .fillMaxWidth()
-            .boardCard(colors, ImportCardShape)
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        CardTitle(R.drawable.ic_file, stringResource(R.string.import_gpx_title))
-        // An action, so a button in the primary colour, as on the Health Connect card and in the web app
-        PrimaryPillButton(stringResource(R.string.import_gpx_choose), onChoose, enabled = enabled, compact = true)
-    }
-}
-
-@Composable
-private fun HealthCard(
+private fun HealthSection(
     health: HealthUi,
     enabled: Boolean,
     onInstall: () -> Unit,
@@ -208,43 +166,75 @@ private fun HealthCard(
     onSession: (HealthSession) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val colors = LocalGebitesColors.current
-    Column(
-        modifier
-            .fillMaxWidth()
-            .boardCard(colors, ImportCardShape)
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        CardTitle(R.drawable.ic_heart, stringResource(R.string.health_title))
-        when (health) {
-            HealthUi.Checking -> {
-                SecondaryText(stringResource(R.string.health_checking))
-            }
+    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        SectionLabel(stringResource(R.string.health_title))
+        Block {
+            when (health) {
+                HealthUi.Checking -> {
+                    item { SectionNote(stringResource(R.string.health_checking)) }
+                }
 
-            HealthUi.Unavailable -> {
-                SecondaryText(stringResource(R.string.health_unavailable))
-            }
+                HealthUi.Unavailable -> {
+                    item { SectionNote(stringResource(R.string.health_unavailable)) }
+                }
 
-            HealthUi.NeedsInstall -> {
-                PrimaryPillButton(stringResource(R.string.health_install), onInstall, enabled = enabled, compact = true)
-            }
+                HealthUi.NeedsInstall -> {
+                    item { WayRow(null, R.string.health_install, onInstall, enabled) }
+                }
 
-            HealthUi.NeedsPermission -> {
-                SecondaryText(stringResource(R.string.health_allow_hint))
-                PrimaryPillButton(stringResource(R.string.health_allow), onAllow, enabled = enabled, compact = true)
-            }
+                HealthUi.NeedsPermission -> {
+                    item { WayRow(R.string.health_allow_hint, R.string.health_allow, onAllow, enabled) }
+                }
 
-            HealthUi.Failed -> {
-                SecondaryText(stringResource(R.string.health_failed))
-                PrimaryPillButton(stringResource(R.string.health_retry), onRetry, enabled = enabled, compact = true)
-            }
+                HealthUi.Failed -> {
+                    item { WayRow(R.string.health_failed, R.string.health_retry, onRetry, enabled) }
+                }
 
-            is HealthUi.Sessions -> {
-                if (health.sessions.isEmpty()) SecondaryText(stringResource(R.string.health_empty))
-                health.sessions.forEach { SessionRow(it, enabled, onClick = { onSession(it.session) }) }
+                is HealthUi.Sessions -> {
+                    if (health.sessions.isEmpty()) item { SectionNote(stringResource(R.string.health_empty)) }
+                    health.sessions.forEach { session ->
+                        item { SessionRow(session, enabled, onClick = { onSession(session.session) }) }
+                    }
+                }
             }
         }
+    }
+}
+
+/** A line of a block that only says something. */
+@Composable
+internal fun SectionNote(
+    text: String,
+    modifier: Modifier = Modifier,
+) {
+    Text(
+        text,
+        modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 16.dp),
+        style = boardText(16.sp, FontWeight.W600),
+        color = LocalGebitesColors.current.inkSecondary,
+    )
+}
+
+/** What stands before the sessions ([text]) and the button that goes on ([action]). */
+@Composable
+private fun WayRow(
+    @StringRes text: Int?,
+    @StringRes action: Int,
+    onAction: () -> Unit,
+    enabled: Boolean,
+) {
+    Column(
+        Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        text?.let {
+            Text(
+                stringResource(it),
+                style = boardText(16.sp, FontWeight.W600),
+                color = LocalGebitesColors.current.inkSecondary,
+            )
+        }
+        SmallButton(stringResource(action), onAction, enabled = enabled)
     }
 }
 
@@ -253,53 +243,27 @@ private fun SessionRow(
     item: HealthSessionUi,
     enabled: Boolean,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier,
 ) {
-    val colors = LocalGebitesColors.current
     val s = item.session
-    val start = formatClock(s.startMs)
-    val end = formatClock(s.endMs)
     val minutes = ((s.endMs - s.startMs) / MS_PER_MINUTE).toInt()
-    Row(
-        modifier
-            .fillMaxWidth()
-            .heightIn(min = 56.dp)
-            .clip(RowShape)
-            .background(colors.ground, RowShape)
-            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 10.dp),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-        verticalAlignment = Alignment.CenterVertically,
+    val gone = item.imported || item.deleted
+    BlockRow(
+        stringResource(
+            R.string.session_row,
+            stringResource(typeLabel(s.type)),
+            formatClock(s.startMs),
+            formatClock(s.endMs),
+            minutes,
+        ),
+        text = s.source,
+        onClick = onClick,
+        enabled = enabled,
+        chevron = !gone,
     ) {
-        Column(Modifier.weight(1f)) {
-            Text(
-                stringResource(R.string.session_row, stringResource(typeLabel(s.type)), start, end, minutes),
-                style = MaterialTheme.typography.titleMedium,
-                color = colors.ink,
-            )
-            Text(
-                s.source,
-                style = boardText(12.sp, FontWeight.W700),
-                color = colors.inkSecondary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-        if (item.imported || item.deleted) {
-            Text(
+        if (gone) {
+            RunPill(
                 stringResource(if (item.deleted) R.string.health_deleted else R.string.health_imported),
-                Modifier
-                    .background(colors.surface, CircleShape)
-                    .padding(horizontal = 10.dp, vertical = 4.dp),
-                style = boardText(12.sp, FontWeight.W800),
-                color = colors.inkSecondary,
-            )
-        } else {
-            Icon(
-                painterResource(R.drawable.ic_chevron_end),
-                contentDescription = null,
-                modifier = Modifier.size(20.dp),
-                tint = colors.ink,
+                onPale = true,
             )
         }
     }
@@ -312,7 +276,7 @@ private const val MS_PER_MINUTE = 60_000L
  * why it was not imported. The status line on top as in the settings.
  */
 @Composable
-private fun GarminCard(
+private fun GarminSection(
     garmin: GarminUi,
     enabled: Boolean,
     onAnyway: (Long) -> Unit,
@@ -320,29 +284,27 @@ private fun GarminCard(
     onOpenRun: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val colors = LocalGebitesColors.current
-    Column(
-        modifier
-            .fillMaxWidth()
-            .boardCard(colors, ImportCardShape)
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        CardTitle(R.drawable.ic_import, stringResource(R.string.garmin_title))
-        SecondaryText(garminStatusText(garmin))
-        if (garmin.rows.isEmpty()) SecondaryText(stringResource(R.string.garmin_card_empty))
-        garmin.rows.forEach { row ->
-            FetchedRowView(
-                stringResource(garminTypeLabel(row.typeKey)),
-                row.startMs,
-                row.endMs,
-                row.distanceM,
-                garminOutcomeText(row),
-                enabled,
-                onAnyway = { onAnyway(row.id) }.takeIf { row.canImportAnyway },
-                onAgain = { onAgain(row.id) }.takeIf { row.canImportAgain },
-                onOpen = row.runId?.takeIf { row.outcome == GarminOutcome.Imported }?.let { { onOpenRun(it) } },
-            )
+    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        SectionLabel(stringResource(R.string.garmin_title))
+        Block {
+            item { SectionNote(garminStatusText(garmin)) }
+            if (garmin.rows.isEmpty()) item { SectionNote(stringResource(R.string.garmin_card_empty)) }
+            garmin.rows.forEach { row ->
+                item {
+                    FetchedRowView(
+                        stringResource(garminTypeLabel(row.typeKey)),
+                        row.startMs,
+                        row.endMs,
+                        row.distanceM,
+                        garminOutcomeText(row),
+                        enabled,
+                        onAnyway = { onAnyway(row.id) }.takeIf { row.canImportAnyway },
+                        onAgain = { onAgain(row.id) }.takeIf { row.canImportAgain },
+                        onOpen =
+                            row.runId?.takeIf { row.outcome == GarminOutcome.Imported }?.let { { onOpenRun(it) } },
+                    )
+                }
+            }
         }
     }
 }
@@ -364,60 +326,25 @@ internal fun FetchedRowView(
     onOpen: (() -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
-    val colors = LocalGebitesColors.current
     val start = formatRunTime(startMs)
     val end = formatClock(endMs)
     val title =
         distanceM?.let { stringResource(R.string.garmin_row_distance, type, start, end, formatKm(it)) }
             ?: stringResource(R.string.garmin_row, type, start, end)
-    Column(
-        modifier
-            .fillMaxWidth()
-            .heightIn(min = 56.dp)
-            .clip(RowShape)
-            .background(colors.ground, RowShape)
-            .then(
-                if (onOpen != null) {
-                    Modifier.clickable(enabled = enabled, role = Role.Button, onClick = onOpen)
-                } else {
-                    Modifier
-                },
-            ).padding(horizontal = 14.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text(title, style = MaterialTheme.typography.titleMedium, color = colors.ink)
-                Text(
-                    outcome,
-                    style = boardText(12.sp, FontWeight.W700),
-                    color = colors.inkSecondary,
+    Column(modifier.fillMaxWidth()) {
+        BlockRow(title, text = outcome, onClick = onOpen, enabled = enabled || onOpen == null, chevron = onOpen != null)
+        for ((label, action) in listOf(
+            R.string.garmin_import_anyway to onAnyway,
+            R.string.garmin_import_again to onAgain,
+        )) {
+            action?.let {
+                SmallButton(
+                    stringResource(label),
+                    it,
+                    Modifier.padding(start = 18.dp, end = 18.dp, bottom = 14.dp),
+                    enabled = enabled,
                 )
             }
-            if (onOpen != null) {
-                Icon(
-                    painterResource(R.drawable.ic_chevron_end),
-                    contentDescription = null,
-                    modifier = Modifier.size(20.dp),
-                    tint = colors.ink,
-                )
-            }
-        }
-        if (onAnyway != null) {
-            PrimaryPillButton(
-                stringResource(R.string.garmin_import_anyway),
-                onAnyway,
-                enabled = enabled,
-                compact = true,
-            )
-        }
-        if (onAgain != null) {
-            PrimaryPillButton(
-                stringResource(R.string.garmin_import_again),
-                onAgain,
-                enabled = enabled,
-                compact = true,
-            )
         }
     }
 }
@@ -468,36 +395,6 @@ private fun garminOutcomeText(row: GarminRow): String =
         }
     }
 
-@Composable
-internal fun CardTitle(
-    icon: Int,
-    title: String,
-    modifier: Modifier = Modifier,
-) {
-    val colors = LocalGebitesColors.current
-    Row(
-        modifier,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(painterResource(icon), contentDescription = null, modifier = Modifier.size(22.dp), tint = colors.ink)
-        Text(title, style = boardText(17.sp, FontWeight.W900), color = colors.ink)
-    }
-}
-
-@Composable
-internal fun SecondaryText(
-    text: String,
-    modifier: Modifier = Modifier,
-) {
-    Text(
-        text,
-        modifier,
-        style = MaterialTheme.typography.bodyLarge,
-        color = LocalGebitesColors.current.inkSecondary,
-    )
-}
-
 private fun typeLabel(type: SessionType): Int =
     when (type) {
         SessionType.Run -> R.string.session_run
@@ -512,7 +409,6 @@ private fun ImportConfirmDialog(
     onConfirm: () -> Unit,
     onCancel: () -> Unit,
 ) {
-    val colors = LocalGebitesColors.current
     val text =
         when (warning) {
             is ImportWarning.Fast -> {
@@ -530,13 +426,14 @@ private fun ImportConfirmDialog(
                 stringResource(R.string.import_deleted_confirm)
             }
         }
-    AlertDialog(
-        onDismissRequest = onCancel,
-        confirmButton = { TextButton(onClick = onConfirm) { Text(stringResource(R.string.import_button)) } },
-        dismissButton = { TextButton(onClick = onCancel) { Text(stringResource(R.string.cancel)) } },
-        title = { Text(text) },
-        containerColor = colors.surface,
-    )
+    AppDialog(
+        stringResource(R.string.import_title),
+        onCancel,
+        buttons = {
+            DialogButton(stringResource(R.string.cancel), onCancel)
+            DialogButton(stringResource(R.string.import_button), onConfirm, look = ButtonLook.MAIN)
+        },
+    ) { DialogText(text) }
 }
 
 /** The text for [error]; no route names the app that wrote the session ([app]) when known. */

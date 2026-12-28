@@ -65,13 +65,9 @@ fun NotificationAskDialog(
         onDismiss = onDismiss,
         buttons = {
             DialogButton(stringResource(R.string.notify_ask_later), onNotNow)
-            DialogButton(stringResource(R.string.notify_ask_allow), onAllow)
+            DialogButton(stringResource(R.string.notify_ask_allow), onAllow, look = ButtonLook.MAIN)
         },
     ) {
-        Text(
-            stringResource(if (beforeRun) R.string.notify_ask_run_text else R.string.notify_ask_text),
-            style = MaterialTheme.typography.bodyLarge,
-            color = colors.ink,
-        )
+        DialogText(stringResource(if (beforeRun) R.string.notify_ask_run_text else R.string.notify_ask_text))
     }
 }

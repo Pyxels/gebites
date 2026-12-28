@@ -121,13 +121,15 @@ private fun PolarConnectDialogView(
             DialogButton(
                 stringResource(if (state.opening) R.string.polar_opening else R.string.polar_continue),
                 actions.onContinue,
+                look = ButtonLook.MAIN,
+                enabled = !state.opening,
             )
         },
     ) {
         for (text in CONNECT_TEXTS) {
-            Text(stringResource(text), style = MaterialTheme.typography.bodyMedium, color = colors.ink)
+            DialogText(stringResource(text))
         }
-        DialogButton(stringResource(R.string.polar_privacy), onClick = { actions.onOpenUrl(POLAR_PRIVACY_URL) })
+        TextAction(stringResource(R.string.polar_privacy), onClick = { actions.onOpenUrl(POLAR_PRIVACY_URL) })
         state.problem?.let { ProblemText(it, ImportSource.Polar) }
     }
 }
@@ -151,13 +153,9 @@ private fun PolarDisconnectDialog(
         onDismiss = onCancel,
         buttons = {
             DialogButton(stringResource(R.string.cancel), onCancel)
-            DialogButton(stringResource(R.string.polar_disconnect), onConfirm, danger = true)
+            DialogButton(stringResource(R.string.polar_disconnect), onConfirm, look = ButtonLook.DANGER)
         },
     ) {
-        Text(
-            stringResource(R.string.polar_disconnect_text),
-            style = MaterialTheme.typography.bodyMedium,
-            color = LocalGebitesColors.current.ink,
-        )
+        DialogText(stringResource(R.string.polar_disconnect_text))
     }
 }

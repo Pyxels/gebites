@@ -36,6 +36,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
@@ -210,7 +211,7 @@ private fun DockLabel(label: String) {
             boardText(14.sp, FontWeight.W700)
                 .copy(color = LocalGebitesColors.current.ink, textAlign = TextAlign.Center),
         maxLines = 1,
-        autoSize = TextAutoSize.StepBased(minFontSize = 8.sp, maxFontSize = 14.sp),
+        autoSize = TextAutoSize.StepBased(minFontSize = 6.sp, maxFontSize = 14.sp),
     )
 }
 
@@ -220,12 +221,14 @@ private fun CountBubble(
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalGebitesColors.current
+    // Grows with the digits, so one stays round
+    val size = with(LocalDensity.current) { 22.sp.toDp() }
     Text(
         if (count > MAX_BADGE_COUNT) "$MAX_BADGE_COUNT+" else count.toString(),
         modifier
             .clearAndSetSemantics {}
-            .heightIn(min = 22.dp)
-            .widthIn(min = 22.dp)
+            .heightIn(min = size)
+            .widthIn(min = size)
             .background(colors.primary, CircleShape)
             .border(2.dp, colors.surface, CircleShape)
             .padding(horizontal = 5.dp, vertical = 2.dp),

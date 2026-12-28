@@ -113,15 +113,11 @@ fun DevicesScreen(
                 DialogButton(
                     stringResource(R.string.devices_sign_out),
                     onClick = actions.onConfirmSignOut,
-                    danger = true,
+                    look = ButtonLook.DANGER,
                 )
             },
         ) {
-            Text(
-                stringResource(R.string.devices_sign_out_text),
-                style = MaterialTheme.typography.bodyLarge,
-                color = colors.ink,
-            )
+            DialogText(stringResource(R.string.devices_sign_out_text))
         }
     }
 }
@@ -159,10 +155,10 @@ private fun DeviceRow(
             )
         }
         if (!device.current) {
-            DialogButton(
+            TextAction(
                 stringResource(if (signingOut) R.string.devices_signing_out else R.string.devices_sign_out),
                 onClick = { if (canSignOut) onSignOut() },
-                danger = true,
+                color = colors.danger,
             )
         }
     }

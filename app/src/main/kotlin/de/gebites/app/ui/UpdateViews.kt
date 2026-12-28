@@ -50,9 +50,7 @@ fun UpdateCard(
             horizontalArrangement = Arrangement.spacedBy(4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            TextButton(onClick = onLater) {
-                Text(stringResource(R.string.update_later), style = MaterialTheme.typography.labelLarge)
-            }
+            TextAction(stringResource(R.string.update_later), onLater)
             SmallButton(stringResource(R.string.update_download), onDownload)
         }
     }

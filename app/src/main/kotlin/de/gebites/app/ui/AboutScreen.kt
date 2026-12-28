@@ -103,66 +103,64 @@ private fun LicensesDialog(onDismiss: () -> Unit) {
     var open by rememberSaveable { mutableStateOf<String?>(null) }
     val showText = R.string.licenses_show_text
     val hideText = R.string.licenses_hide_text
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.close)) } },
-        title = { Text(stringResource(R.string.licenses_title)) },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                LICENSES.forEach { licence ->
-                    val file = licence.file
-                    val expanded = file != null && open == file
-                    Column(
-                        Modifier
-                            .fillMaxWidth()
-                            .then(
-                                if (file != null) {
-                                    Modifier.clickable(
-                                        role = Role.Button,
-                                        onClickLabel = stringResource(if (expanded) hideText else showText),
-                                        onClick = { open = if (expanded) null else file },
-                                    )
-                                } else {
-                                    Modifier
-                                },
-                            ).padding(vertical = 8.dp),
-                        verticalArrangement = Arrangement.spacedBy(2.dp),
-                    ) {
+    AppDialog(
+        stringResource(R.string.licenses_title),
+        onDismiss,
+        buttons = { DialogButton(stringResource(R.string.close), onDismiss) },
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            LICENSES.forEach { licence ->
+                val file = licence.file
+                val expanded = file != null && open == file
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .then(
+                            if (file != null) {
+                                Modifier.clickable(
+                                    role = Role.Button,
+                                    onClickLabel = stringResource(if (expanded) hideText else showText),
+                                    onClick = { open = if (expanded) null else file },
+                                )
+                            } else {
+                                Modifier
+                            },
+                        ).padding(vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    Text(
+                        stringResource(licence.title),
+                        style = boardText(15.sp, FontWeight.W800),
+                        color = colors.ink,
+                    )
+                    Text(
+                        stringResource(licence.parts),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.inkSecondary,
+                    )
+                    if (file != null && !expanded) {
                         Text(
-                            stringResource(licence.title),
-                            style = boardText(15.sp, FontWeight.W800),
-                            color = colors.ink,
-                        )
-                        Text(
-                            stringResource(licence.parts),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = colors.inkSecondary,
-                        )
-                        if (file != null && !expanded) {
-                            Text(
-                                stringResource(R.string.licenses_show_text),
-                                style = MaterialTheme.typography.labelLarge,
-                                color = colors.primary,
-                            )
-                        }
-                    }
-                    if (expanded) {
-                        // As written: the texts are wrapped by hand, so they scroll sideways instead of wrapping again
-                        Text(
-                            texts?.get(file) ?: stringResource(R.string.licenses_missing),
-                            Modifier
-                                .horizontalScroll(rememberScrollState())
-                                .padding(bottom = 8.dp),
-                            style = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 11.sp, lineHeight = 15.sp),
-                            color = colors.inkSecondary,
-                            softWrap = false,
+                            stringResource(R.string.licenses_show_text),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = colors.primary,
                         )
                     }
                 }
+                if (expanded) {
+                    // As written: the texts are wrapped by hand, so they scroll sideways instead of wrapping again
+                    Text(
+                        texts?.get(file) ?: stringResource(R.string.licenses_missing),
+                        Modifier
+                            .horizontalScroll(rememberScrollState())
+                            .padding(bottom = 8.dp),
+                        style = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 11.sp, lineHeight = 15.sp),
+                        color = colors.inkSecondary,
+                        softWrap = false,
+                    )
+                }
             }
-        },
-        containerColor = colors.surface,
-    )
+        }
+    }
 }
 
 /** A licence entry: its [title] (part and licence), the [parts] under it, and its text in `assets/licenses/`. */

@@ -178,9 +178,8 @@ with its own leaderboard.
     share; an entry names the apps it is for. A card on the map ("What's new in
     v0.18.0", with the newest version so it reads as news of the app and not of
     the game, the first title "and 2 more") opens the entries this device has not shown
-    yet under their versions, in each changed rules first (the Android app has
-    no version on the card and in this list yet); closing that list or the
-    card's X puts them away, while an entry's button leaves the card there.
+    yet under their versions, in each changed rules first; closing that list or
+    the card's X puts them away, while an entry's button leaves the card there.
     Each device remembers the newest entry it saw. A device without an
     account counts all as seen, so a new player is never told of the past. An
     update without entries shows nothing. Settings lists every entry under
@@ -292,18 +291,17 @@ with its own leaderboard.
 
 ## Screens
 
-- Map: the shared territory in each player's color with a badge per owner, a
-  compact standings strip (rank, name, points) on top (a tap on a card opens
-  that player's view, mine showing my land; a player without land has nothing
-  to frame, so their card opens the leaderboard), and at the bottom three
-  buttons: Import on the left, the Run button in the middle and Standings (the
-  leaderboard) on the right, Import as large as Standings. Above Import a
-  Landmarks pill, its badge counting the proposals that need your vote (none
-  at 0); above Standings a History pill. Just above Run "My location" (with
+- Map: the shared territory in each player's color with a name per owner, the
+  header with the season, my points and the best two others (rank, name,
+  points) on top (a tap on one opens that player's view, mine showing my land;
+  a player without land has nothing to frame, so theirs opens the
+  leaderboard), and the dock at the bottom: Landmarks, its badge counting the
+  proposals that need your vote (none at 0), History, Standings (the
+  leaderboard) and Run, whose menu holds the ways to add a run (Look > Dock).
+  Above the dock "My location" (with
   location permission): the map goes to my last known position and shows it as a dot
-  for a minute ("Your location is not known yet" without one). While I hold no land (as soon as that
-  is known) Import wears the primary look, a blue border, icon and label, so
-  the two ways to add a run stand out. A message of the moment always shows under the strip, and so does
+  for a minute ("Your location is not known yet" without one).
+  A message of the moment always shows under the header, and so does
   the first news card: what a notification told is there when its tap opens
   the map, and stays until put away with its X, on each phone. There are three:
   land taken ("Bob took 1.20 ha from you", all of it since the card was last
@@ -328,9 +326,9 @@ with its own leaderboard.
   through, for a player who never claimed land (a run without a loop does not
   count; a deleted run is as if never run) and holds none, a first card,
   "Claim your first land" ("Run a closed loop or import one. The land inside
-  is yours.", "How it works"); "+N" unfolds the rest. The season pill says the month and the days
-  left ("January · 17 d", "January · last day"); a tap opens "How it works". In
-  the first 48 hours of a month a pill with a clock next to the season says
+  is yours.", "How it works"); "+N" unfolds the rest. The header says the month and the days
+  left ("January 17 days left"); a tap opens "How it works". In
+  the first 48 hours of a month a line under the score says
   when last month is final ("December final in 33 h") and opens its
   standings. A season is provisional until it is final, and the screens use
   just these two words for it. In those 48 hours the new month's card
@@ -341,7 +339,7 @@ with its own leaderboard.
   if I scored ("You 1st · 22,562"), and the next aging step of my land
   (below) as an amber chip ("115 ha → 75 % on Jan 7"), which shows that land
   on the map when tapped (the card goes then). When last month is final only
-  the pill next to the season says. What can still change last
+  the line under the score says. What can still change last
   month is said once, in the leaderboard.
   Got it puts it away; "December standings" opens last month in the
   leaderboard and the card is still there after. A player who holds no land
@@ -364,11 +362,11 @@ with its own leaderboard.
   place while it tells of a step. The next aging step of my land, where the new month's card or the
   recap tells it, is tappable: the map frames that land and
   outlines it for a few seconds, and a toast says the step ("115 ha → 75 % on
-  Jan 7"). You show as "You" in your color everywhere (strip, leaderboard,
-  badges, land story). Badges do not overlap: your own
+  Jan 7"). You show as "You" in your color everywhere (header, leaderboard,
+  land, land story). Names do not overlap: your own
   go first, then the largest land; zoomed out, small land has none. From
   street level (zoom 14) faint streets show over the land, and from zoom 15
-  the names of main streets, below the badges. Tap land for its story: who
+  the names of main streets, below them. Tap land for its story: who
   holds it and since when in one line ("Bob · since Dec 4, 08:10"), the run
   that took it as one tappable row ("Run · 34.9 ha", "Cleo's run · 2.1 ha"
   when its runner holds none of it; with its land in hectares;
@@ -377,7 +375,7 @@ with its own leaderboard.
   "Loop closed by hand" when that land came from closing a run's loop, rule
   21; the row opens its detail, another player's too), earlier holders (holdings of under 10 minutes that only became a joint
   holding are left out); the outline marks the part of that run's land the
-  holders still hold. Tap a player's badge (solo land; a shared badge tells
+  holders still hold. Tap a player's name (solo land; a shared one tells
   the land's story) or their row in the leaderboard (mine too) for the player
   view: their land now (shared land included) stays bright while other land
   dims, the camera frames it, and a card shows their badge, name, rank,
@@ -1210,32 +1208,31 @@ is the oldest one the server serves (rule 17).
 
 ## Look
 
-Light theme only, direction "Board": the map reads like a friendly board game.
-It is moving to a calmer look, see Dock below.
+Light theme only, direction "Board": the map reads like a friendly board game,
+in its calmer form, see Dock below.
 
 - Base map: very pale blue-grey ground, thick white rounded streets, soft blue
   water, soft green parks. No label clutter; the land is the loudest thing.
-- Land: opaque pastel fill in the owner's color with a thick white rounded
-  border, a thin line in the owner's color along its middle (where two lands
-  meet, the newer claim's line is on top), and a round owner badge (initial,
-  or "You") in the middle. Land of the same owner (or the same co-owners)
+- Land: opaque pastel fill in the owner's color with a thin line in that color
+  and a soft glow in it (where two lands meet, the newer claim's line is on
+  top), and the owner's name ("You", "Tom") in the middle. Land of the same owner (or the same co-owners)
   shows as one piece, except where its claims are in different aging steps
   (rule 30): there a border keeps them apart, so a fresh loop inside an aged
   one stands out, and the border comes and goes as the steps change. A tap
   still opens the story of the claim under the finger, its outline showing
   that claim's land. A piece under 0.1 ha (a strip left by re-running the
   same loop) draws as part of the owner's land next to it, and scores with
-  its own age all the same. Badges stay one per connected
+  its own age all the same. One name shows per connected
   land of an owner. Aged land is drawn lighter at each step, so it
-  clearly shows which land wants a run, almost white at 10 %. The white border and the initial keep owners in the
-  same color apart; the colored line keeps land apart from the white streets.
-- UI: white rounded cards and pills with a flat drop shadow straight down, no
-  blur. Big round Run button in the primary blue with a white ring. Primary
+  clearly shows which land wants a run, almost white at 10 %. The name keeps owners in the same color apart; the
+  colored line keeps land apart from the white streets.
+- UI: white rounded cards with a soft shadow over the map, pale blocks on white
+  screens. Primary
   blue is for actions and links only; numbers and headlines are in ink, Delete
   is red, and nothing that cannot be tapped looks like a button. Everything
   tappable is at least 48 dp; text grows with the system font size. The
-  map's (i) for its attribution sits in the gutter under the bottom buttons
-  and the map's cards (above a card whose gutter is too narrow), never on one.
+  map's attribution stands small under the dock and the map's cards, never on
+  one.
 - Effects (aging and bonuses) show as small rounded chips: bonuses with
   dark green text on a pale green tint ("+10 % group", "+12 steal"),
   aging with dark amber text on a pale amber tint ("−25 % aged"), both
@@ -1256,12 +1253,9 @@ It is moving to a calmer look, see Dock below.
 
 ### Dock
 
-The look both apps move to, step by step: "Board" made calmer, with more map
-and fewer boxes. The web app starts; until a part has moved, what is above
-and under Screens holds for it. Moved so far: the web app, and
-of the Android app the map with its header, dock and Run menu (which there
-also starts a run and holds GPX, Health Connect and Garmin), You with what
-it opens, and the land about to age. Next the rest of the Android app.
+The look of both apps: "Board" made calmer, with more map and fewer boxes.
+Screens says what each screen tells; where it describes an older layout, this
+holds.
 
 - Header: text on a white fade over the map, no cards or pills. Its first
   line says the month and the days left ("December 4 days left ?") and opens
@@ -1285,8 +1279,9 @@ it opens, and the land about to age. Next the rest of the Android app.
   underneath.
 - Run menu: everything about runs, from the Run button. My latest two runs
   and "All runs"; where runs come in from, with how the last check went; and
-  the one main button, "Start a run" on the phone, "Choose a GPX file" in the
-  web app. While a run records, the Run button shows its time.
+  the one main button, "Start a run" on the phone (which also has rows for a GPX
+  file and Health Connect), "Choose a GPX file" in the web app. While a run
+  records, the Run button shows its time.
 - Land: pastel with a thin line in the owner's color and a soft glow in it
   instead of the white border; the owner's name on it ("You", "Tom") instead
   of a badge, short for shared land ("You + T"). A landmark standing there
@@ -1297,8 +1292,7 @@ it opens, and the land about to age. Next the rest of the Android app.
 - Three kinds of card, told apart at a glance: a run is white with one big
   light number; a person has a header in their soft color with the large
   initial breaking out of it; land shows its own shape cut out, breaking out
-  of the card. In the web app they say what the Android app's cards say
-  (Screens), laid out anew:
+  of the card:
   - Run: a sheet at the bottom, Back, feedback, Replay and X floating over
     the map. Whose run and when, "55.4 ha claimed", then distance, moving
     and paused time, pace and loops as numbers over their labels, and a bar
@@ -1352,8 +1346,12 @@ it opens, and the land about to age. Next the rest of the Android app.
   Show run and Done. How it works has its four rules with an icon in a tinted
   circle each, then the folded sections in one block. The page to join is white
   with a light title too.
+- Running: a white card at the top with distance and time in heavy numbers, to
+  read at arm's length, and round buttons at the bottom: Pause in white, Resume
+  in blue, Stop in ink.
+- Dialogs are white cards with their buttons side by side in one width.
 - Buttons: blue for the main one, tinted blue without an outline for the
-  others; no hard lower edge.
+  others, tinted red for a final one (Delete); no hard lower edge.
 - On a wide window the header is a floating card in the corner with the news
   below it, and the dock stands centered on the free map. Cards float at the
   left of it and leave the dock in use. On a phone on its side the header is
@@ -1368,17 +1366,17 @@ Motion marks a change in the game, nothing else: land won, land lost, points
 and aging. The map stays still otherwise. On both apps, moving the same way.
 
 - Claim stamp: new land comes down onto its place like a stamp, from
-  slightly larger and faint to its size, then its white border pulses once
+  slightly larger and faint to its size, then its glow pulses once
   as the land settles. About 400 ms in all.
 - Land changing hands: land a claim took from others fades from the look
   the map last showed (its owners' color and aging step then) to the new
-  owner's, its badge swapping halfway. About 400 ms. Land becoming co-owned
+  owner's, its name swapping halfway. About 400 ms. Land becoming co-owned
   (rule 11) fades the same way to its co-owners' look. A claim that takes
   some land and claims some free land does both in its one turn: the land
   taken fades, the free land stamps in. Land I run again (mine already)
   stamps in. Where the map cannot tell the look it showed (its history not
   loaded yet), the land stamps in.
-- Points and rank: when my points change on screen (the standings strip, the
+- Points and rank: when my points change on screen (the header, the
   leaderboard), the number counts up or down to the new value in about
   600 ms; a changed rank slides into place in about 300 ms, up when better,
   down when worse. The season recap's overview counts my points up once when

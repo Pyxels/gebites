@@ -22,8 +22,9 @@
 
     <!-- First start: I already play -->
     <string name="first_start_pair_title">I already play</string>
-    <string name="first_start_pair_subtitle">Get a code on a device where you play: Settings, Devices, Add a device.</string>
-    <string name="first_start_pair_switch">I already play on another device</string>
+    <string name="first_start_pair_subtitle">Get a code on a device where you play: tap your badge on the map, then Devices, Add a device.</string>
+    <string name="first_start_pair_hint">Playing on another device already?</string>
+    <string name="first_start_pair_switch">I already play</string>
     <string name="first_start_new_switch">I\'m new here</string>
     <string name="pairing_code">Code</string>
     <string name="pairing_code_hint">8 characters, or the whole link</string>

@@ -96,11 +96,11 @@ internal fun LinkRow(
 @Composable
 internal fun SwitchRow(
     title: String,
-    text: String,
-    @DrawableRes icon: Int,
     on: Boolean,
     onToggle: () -> Unit,
     modifier: Modifier = Modifier,
+    text: String? = null,
+    @DrawableRes icon: Int? = null,
 ) {
     BlockRow(
         title,

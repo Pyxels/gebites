@@ -2,6 +2,7 @@ package de.gebites.app.ui
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -43,44 +44,41 @@ fun BackgroundNoticeDialog(
     onAppSettings: () -> Unit,
     onHelp: () -> Unit,
 ) {
-    val colors = LocalGebitesColors.current
     val status = notice.status
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        confirmButton = {
-            TextButton(onClick = onContinue) {
-                Text(stringResource(if (notice.beforeRun) R.string.background_start_run else R.string.close))
-            }
-        },
-        dismissButton =
+    AppDialog(
+        stringResource(R.string.background_title),
+        onDismiss,
+        buttons = {
             if (notice.beforeRun) {
-                { TextButton(onClick = onNeverAgain) { Text(stringResource(R.string.background_never)) } }
+                DialogButton(stringResource(R.string.background_never), onNeverAgain)
+                DialogButton(stringResource(R.string.background_start_run), onContinue, look = ButtonLook.MAIN)
             } else {
-                null
-            },
-        title = { Text(stringResource(R.string.background_title)) },
-        text = {
-            var more by rememberSaveable { mutableStateOf(false) }
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(stringResource(R.string.background_text), style = MaterialTheme.typography.bodyMedium)
-                // What stands in the way now, as the settings show it: a check or a warning per fact
-                BackgroundStatusRows(status)
-                if (status.batteryOptimized) {
-                    PrimaryPillButton(stringResource(R.string.background_allow), onAllow, compact = true)
-                }
-                if (more) {
-                    TextButton(onClick = onBatterySettings) {
-                        Text(stringResource(R.string.background_battery_settings))
-                    }
-                    if (status.backgroundRestricted) {
-                        TextButton(onClick = onAppSettings) { Text(stringResource(R.string.background_app_settings)) }
-                    }
-                    TextButton(onClick = onHelp) { Text(stringResource(R.string.background_help)) }
-                } else {
-                    TextButton(onClick = { more = true }) { Text(stringResource(R.string.background_more)) }
-                }
+                DialogButton(stringResource(R.string.close), onContinue)
             }
         },
-        containerColor = colors.surface,
-    )
+    ) {
+        var more by rememberSaveable { mutableStateOf(false) }
+        DialogText(stringResource(R.string.background_text))
+        // What stands in the way now, as the You screen shows it: a check or a warning per fact
+        BackgroundStatusRows(status)
+        if (status.batteryOptimized) {
+            SmallButton(
+                stringResource(R.string.background_allow),
+                onAllow,
+                Modifier.fillMaxWidth(),
+                look = if (notice.beforeRun) ButtonLook.TINT else ButtonLook.MAIN,
+            )
+        }
+        if (more) {
+            Column {
+                TextAction(stringResource(R.string.background_battery_settings), onBatterySettings)
+                if (status.backgroundRestricted) {
+                    TextAction(stringResource(R.string.background_app_settings), onAppSettings)
+                }
+                TextAction(stringResource(R.string.background_help), onHelp)
+            }
+        } else {
+            TextAction(stringResource(R.string.background_more), onClick = { more = true })
+        }
+    }
 }

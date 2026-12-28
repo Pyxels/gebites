@@ -214,7 +214,9 @@ private fun RowScope.DeleteAction(
         if (deleting) {
             ActionSpinner()
         } else {
-            TextAction(stringResource(R.string.delete_run), onClick = { onDelete(runId) }, danger = true)
+            TextAction(stringResource(R.string.delete_run), onClick = {
+                onDelete(runId)
+            }, color = LocalGebitesColors.current.danger)
         }
     }
 }

@@ -132,29 +132,20 @@ fun GarminKeyDialogView(
             DialogButton(stringResource(R.string.cancel), onCancel)
             DialogButton(
                 stringResource(if (state.saving) R.string.garmin_key_saving else R.string.garmin_key_save),
-                onClick = { if (!state.saving) onSave(key) },
+                onClick = { onSave(key) },
+                look = ButtonLook.MAIN,
+                enabled = !state.saving,
             )
         },
     ) {
-        Text(stringResource(R.string.garmin_key_help), style = MaterialTheme.typography.bodyMedium, color = colors.ink)
-        DialogButton(stringResource(R.string.garmin_key_open), onClick = { onOpenUrl(GARMIN_KEY_URL) })
-        OutlinedTextField(
-            value = key,
+        DialogText(stringResource(R.string.garmin_key_help))
+        TextAction(stringResource(R.string.garmin_key_open), onClick = { onOpenUrl(GARMIN_KEY_URL) })
+        AppTextField(
+            key,
             onValueChange = { key = it },
-            modifier = Modifier.fillMaxWidth(),
-            label = { Text(stringResource(R.string.garmin_key_field)) },
-            supportingText =
-                state.error?.let { error ->
-                    {
-                        Text(
-                            stringResource(keyErrorText(error)),
-                            Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-                        )
-                    }
-                },
-            isError = state.error != null,
+            label = stringResource(R.string.garmin_key_field),
+            error = state.error?.let { stringResource(keyErrorText(it)) },
             enabled = !state.saving,
-            singleLine = true,
             visualTransformation = PasswordVisualTransformation(),
             keyboardOptions =
                 KeyboardOptions(
@@ -170,7 +161,7 @@ fun GarminKeyDialogView(
             style = MaterialTheme.typography.bodySmall,
             color = colors.inkSecondary,
         )
-        DialogButton(stringResource(R.string.garmin_key_terms), onClick = { onOpenUrl(GARMIN_TERMS_URL) })
+        TextAction(stringResource(R.string.garmin_key_terms), onClick = { onOpenUrl(GARMIN_TERMS_URL) })
     }
 }
 
@@ -193,14 +184,10 @@ fun GarminRemoveDialog(
         onDismiss = onCancel,
         buttons = {
             DialogButton(stringResource(R.string.cancel), onCancel)
-            DialogButton(stringResource(R.string.garmin_remove_confirm), onConfirm, danger = true)
+            DialogButton(stringResource(R.string.garmin_remove_confirm), onConfirm, look = ButtonLook.DANGER)
         },
     ) {
-        Text(
-            stringResource(text),
-            style = MaterialTheme.typography.bodyMedium,
-            color = LocalGebitesColors.current.ink,
-        )
+        DialogText(stringResource(text))
     }
 }
 

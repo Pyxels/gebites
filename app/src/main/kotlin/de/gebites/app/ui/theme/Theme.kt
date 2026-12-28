@@ -204,15 +204,6 @@ fun boardText(
  */
 fun lightText(size: TextUnit): TextStyle = boardText(size, FontWeight.W300).copy(letterSpacing = (-0.02).em)
 
-/** Big numbers and the Run button label. */
-val ButtonTextStyle =
-    TextStyle(
-        fontFamily = Nunito,
-        fontWeight = FontWeight.W900,
-        fontSize = 22.sp,
-        fontFeatureSettings = TABULAR_FIGURES,
-    )
-
 @Composable
 fun GebitesTheme(content: @Composable () -> Unit) {
     val colors = GebitesColors()
@@ -273,17 +264,6 @@ fun GebitesTheme(content: @Composable () -> Unit) {
         MaterialTheme(colorScheme = scheme, typography = typography, content = content)
     }
 }
-
-/** A flat drop shadow: the shape drawn again [offsetY] lower, with no blur. */
-fun Modifier.flatShadow(
-    offsetY: Dp,
-    color: Color,
-    shape: Shape,
-): Modifier =
-    drawBehind {
-        val outline = shape.createOutline(size, layoutDirection, this)
-        translate(top = offsetY.toPx()) { drawOutline(outline, color) }
-    }
 
 /** The soft shadow of what floats on the map or a pale screen, in [color]. */
 fun Modifier.softShadow(

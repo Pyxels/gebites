@@ -430,30 +430,6 @@ internal fun RunFigures(
     )
 }
 
-/** An action of a card or a sheet as text, 48 dp high; [danger] for a final one (Delete), in red. */
-@Composable
-internal fun TextAction(
-    label: String,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    danger: Boolean = false,
-) {
-    val colors = LocalGebitesColors.current
-    Box(
-        modifier
-            .clip(CircleShape)
-            .clickable(role = Role.Button, onClick = onClick)
-            .heightIn(min = 48.dp)
-            .padding(horizontal = ActionSides, vertical = 6.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(label, style = boardText(16.sp, FontWeight.W800), color = if (danger) colors.danger else colors.primary)
-    }
-}
-
-/** Room at the sides of a [TextAction]'s text. */
-private val ActionSides = 8.dp
-
 /** A spinner in the place of an action that runs. */
 @Composable
 internal fun ActionSpinner(modifier: Modifier = Modifier) {

@@ -213,15 +213,11 @@ private fun RemovePhotoDialog(
                     onDismiss()
                     actions.onRemove(landmark.id, landmark.photo?.pictureId)
                 },
-                danger = true,
+                look = ButtonLook.DANGER,
             )
         },
     ) {
-        Text(
-            stringResource(R.string.landmark_photo_remove_body),
-            style = boardText(16.sp, FontWeight.W600),
-            color = LocalGebitesColors.current.ink,
-        )
+        DialogText(stringResource(R.string.landmark_photo_remove_body))
     }
 }
 
@@ -285,9 +281,7 @@ fun AddLandmarkPhotoButton(
     var open by remember { mutableStateOf(false) }
     val pick = rememberPhotoPickers(landmark)
     Box(modifier) {
-        TextButton(onClick = { open = true }) {
-            Text(stringResource(R.string.landmark_photo_add), style = boardText(16.sp, FontWeight.W800))
-        }
+        TextAction(stringResource(R.string.landmark_photo_add), onClick = { open = true })
         PhotoDropdown(open, { open = false }) { PhotoSourceItems(landmark, pick) { open = false } }
     }
 }
