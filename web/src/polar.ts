@@ -1,7 +1,7 @@
 // Polar on the server (concept rules 34 to 37) in words: the status line, the sport of an exercise, the errors of the
 // Polar routes and how coming back from Polar's page went. Never a raw code. The outcomes of exercises are Garmin's
 // (garmin.ts), so their words are too.
-import { ApiError } from "./api";
+import { ApiError, CLAIM_FAILED_TEXT, isClaimFailed } from "./api";
 import { fetchedRowTitle, garminCounts, GARMIN_POLL_MS } from "./garmin";
 import { formatClock, formatRunTime } from "./format";
 import { PolarErrors, PolarReturn, PolarStatus, type PolarExerciseDto, type PolarStateDto } from "./types";
@@ -92,6 +92,7 @@ export function polarRowTitle(e: PolarExerciseDto, nowMs: number = Date.now(), t
 /** The words for a failed call of a Polar route: every code of `PolarErrors` a player can meet, 503, no answer. */
 export function polarErrorText(e: unknown): string {
   if (!(e instanceof ApiError) || e.network) return "No connection. Try again later.";
+  if (isClaimFailed(e)) return CLAIM_FAILED_TEXT;
   switch (e.code) {
     case PolarErrors.OFF:
       return "This server does not fetch Polar runs.";

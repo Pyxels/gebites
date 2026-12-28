@@ -59,8 +59,8 @@ class SyncPartsTest {
 
     private fun parts(w: SyncedWorld): Map<String, SyncPartDto> =
         SyncParts.ofLands(w.map.lands) + SyncParts.ofClaims(w.facts) + SyncParts.ofScores(w.scores) +
+            SyncParts.ofMap(w.map) +
             mapOf(
-                SyncParts.MAP to SyncParts.ofMap(w.map),
                 SyncParts.MINE to SyncParts.ofMine(w.facts),
                 SyncParts.LOST to SyncParts.tagged(SyncPartDto(lost = w.lost)),
             )
@@ -70,7 +70,7 @@ class SyncPartsTest {
         val parts = parts(world)
         assertTrue(parts.keys.all(SyncParts::isName), "${parts.keys}")
         assertEquals(world, SyncParts.world(parts))
-        assertNull(SyncParts.world(parts - SyncParts.MAP))
+        assertNull(SyncParts.world(parts - SyncParts.MAP - SyncParts.PEOPLE))
         assertNull(SyncParts.world(parts - SyncParts.SCORES))
     }
 
@@ -98,5 +98,25 @@ class SyncPartsTest {
         val request = SyncRequest(mapOf("map" to "x"))
         assertNull(SyncParts.merge(emptyMap(), request, SyncDto(mapOf("map" to SyncPartDto("x")))))
         assertNull(SyncParts.merge(emptyMap(), request, SyncDto(mapOf("../map" to SyncPartDto("y")))))
+    }
+
+    @Test
+    fun aServerThatCutsItFinerIsUnderstoodToo() {
+        val whole =
+            world.copy(
+                lost = LostDto(listOf(listOf(listOf(listOf(1.0, 2.0))), listOf(listOf(listOf(3.0, 4.0))))),
+            )
+        val parts = parts(whole)
+        val lost =
+            checkNotNull(whole.lost).polygons.mapIndexed { i, p ->
+                "l-$i" to
+                    SyncParts.tagged(SyncPartDto(lost = LostDto(listOf(p))))
+            }
+        val finer = parts - SyncParts.LOST + lost
+        assertEquals(whole, SyncParts.world(finer))
+        // Not asked for, both stay
+        val request = SyncRequest(finer.mapValues { it.value.tag })
+        val merged = SyncParts.merge(finer, request, SyncParts.answer(parts - SyncParts.LOST, request))
+        assertEquals(whole, SyncParts.world(checkNotNull(merged)))
     }
 }

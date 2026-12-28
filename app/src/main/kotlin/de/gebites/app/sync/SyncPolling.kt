@@ -31,7 +31,7 @@ object SyncPolling {
         return if (waitHelps && !okMoved) previous + 1 else 0
     }
 
-    private val BACK_OFF = setOf(SyncFailure.Network, SyncFailure.Server)
+    private val BACK_OFF = setOf(SyncFailure.Network, SyncFailure.Server, SyncFailure.OldServer)
 
     private const val MAX_SHIFT = 8
 }

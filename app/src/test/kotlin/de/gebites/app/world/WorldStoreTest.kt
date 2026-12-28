@@ -55,7 +55,7 @@ private class ViewApi(
         fail?.let { throw it }
         val parts =
             server.parts(request.lost) +
-                (SyncParts.MAP to SyncParts.ofMap(server.map.copy(players = players))) +
+                SyncParts.ofMap(server.map.copy(players = players)) +
                 if (badMap) SyncParts.ofLands(server.map.lands.map { it.copy(owners = emptyList()) }) else emptyMap()
         return SyncParts.answer(parts, request).also { answer ->
             full += answer.parts.filter { it.value != SyncPartDto(it.value.tag) }.keys
@@ -73,7 +73,7 @@ class WorldStoreTest {
     private val api = ViewApi(listOf(mine, bobs))
     private val store by lazy { WorldStore(tmp.root, "1") }
 
-    private fun file(name: String) = File(tmp.root, "world/$name")
+    private fun part(name: String) = File(tmp.root, "world").listFiles()!!.single { it.name.startsWith("$name.") }
 
     @Test
     fun nothingIsKnownBeforeTheFirstPull() {
@@ -236,7 +236,7 @@ class WorldStoreTest {
     @Test
     fun aFileThatCannotBeReadIsAskedForAgain() {
         store.pull(api, withLost = true)
-        file("claims-0.json").writeText("{\"version\":")
+        part("claims-0").writeText("{\"version\":")
         val next = WorldStore(tmp.root, "1").also { it.load() }
         // Never a map without its claims
         assertFalse(next.state.value.known)
@@ -245,6 +245,34 @@ class WorldStoreTest {
         assertEquals(listOf("claims-0"), api.full)
         assertTrue(next.state.value.known)
         assertEquals(2, next.state.value.claims.size)
+    }
+
+    @Test
+    fun whatCannotBeWrittenOnceIsWrittenWithTheNextSync() {
+        store.pull(api, withLost = true)
+        api.claims += claimOf(3, squareLoop(50.3))
+        // The index is written last: without it the files of the sync before still make up a world
+        val index = File(tmp.root, "world/index.tmp").apply { mkdir() }
+        store.pull(api, withLost = true)
+        assertEquals(3L, store.state.value.lastSeq)
+
+        fun restarted() = WorldStore(tmp.root, "1").also { it.load() }.state.value
+        assertEquals(2L, restarted().lastSeq)
+        index.delete()
+        store.pull(api, withLost = true)
+        assertEquals(3L, restarted().lastSeq)
+        // And a part that could not be
+        val parts = api.server.parts(true).map { (name, part) -> "$name.${part.tag}.json" }
+        api.claims += claimOf(4, squareLoop(50.4))
+        val new = api.server.parts(true).map { (name, part) -> "$name.${part.tag}.json" } - parts.toSet()
+        val blocked = new.map { File(tmp.root, "world/$it.tmp").apply { mkdir() } }
+        store.pull(api, withLost = true)
+        assertEquals(3L, restarted().lastSeq)
+        blocked.forEach { it.delete() }
+        store.pull(api, withLost = true)
+        assertEquals(4L, restarted().lastSeq)
+        // Nothing of the earlier ones is left
+        assertEquals(api.server.parts(true).size + 1, File(tmp.root, "world").listFiles()!!.size)
     }
 
     @Test

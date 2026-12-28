@@ -306,6 +306,7 @@
         <item quantity="other">%d runs waiting</item>
     </plurals>
     <string name="sync_failed">Sync failed</string>
+    <string name="sync_old_server">The server needs an update</string>
     <string name="sync_now">Sync now</string>
     <string name="sync_done">Synced</string>
     <string name="unauthorized">This phone was signed out</string>

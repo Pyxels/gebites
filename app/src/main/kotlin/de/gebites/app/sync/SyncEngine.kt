@@ -87,6 +87,9 @@ enum class SyncFailure {
     /** The server answered, but would not take it (a 4xx other than 401, say a proxy's 413). */
     Refused,
 
+    /** The server is older than this app and has no `POST /sync` yet. */
+    OldServer,
+
     /** Anything else: the phone's own files, a bug. */
     Unexpected,
     ;
@@ -347,6 +350,16 @@ class SyncEngine(
         }
     }
 
+    /** The server, as last heard, is from before `POST /sync`. */
+    private fun serverLacksSync(): Boolean {
+        val server =
+            AppVersion.parse(
+                syncStore.state.value.serverVersion
+                    ?.version ?: return false,
+            )
+        return server != null && server < SYNC_SERVER_VERSION
+    }
+
     /** The status after a sync that failed for [reason]; failing since the first of a row. */
     private fun failed(reason: SyncFailure) {
         val since = (mutableStatus.value as? SyncStatus.Failed)?.sinceMs ?: failedSince ?: clock()
@@ -468,7 +481,8 @@ class SyncEngine(
                 mutableStatus.value = SyncStatus.Unauthorized
             } else {
                 warn("Sync failed", e)
-                failed(SyncFailure.of(e))
+                val old = (e as? ApiError.Http)?.status == NOT_FOUND && serverLacksSync()
+                failed(if (old) SyncFailure.OldServer else SyncFailure.of(e))
             }
         } catch (e: IOException) {
             // The phone's own files: the next sync asks for the same again
@@ -1154,6 +1168,12 @@ class SyncEngine(
 
     private fun closeError(e: ApiError): CloseOutcome =
         when {
+            // The server is there, only this land it cannot work out now
+            (e as? ApiError.Http)?.code == RunRefusals.CLAIM_FAILED -> {
+                warn("Closing a run failed", e)
+                CloseOutcome.Failed
+            }
+
             e !is ApiError.Http || e.status >= SERVER_ERROR -> {
                 warn("Closing a run: no answer", e)
                 CloseOutcome.Offline
@@ -1695,6 +1715,9 @@ class SyncEngine(
         const val SERVER_ERROR = 500
         private const val TAG = "SyncEngine"
         const val NOT_FOUND = 404
+
+        /** The first server version with `POST /sync`. */
+        val SYNC_SERVER_VERSION = AppVersion(0, 18, 0)
 
         /** The refusals of a landmark proposal the app tells apart; any other error answer is a failure. */
         val PROPOSAL_REFUSALS =

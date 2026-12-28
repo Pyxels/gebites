@@ -1,6 +1,6 @@
 // Garmin on the server (concept rules 26 to 29) in words: the status line, what became of an activity, and the
 // errors of the Garmin routes, as the app says them (strings_garmin.xml). Never a raw code.
-import { ApiError } from "./api";
+import { ApiError, CLAIM_FAILED_TEXT, isClaimFailed } from "./api";
 import { formatClock, formatKm, formatRunTime } from "./format";
 import {
   GarminCheckStatus,
@@ -171,6 +171,7 @@ export function canImportAgain(a: FetchedRow, nowMs: number = Date.now()): boole
 /** The words for a failed call of a Garmin route: every code of `GarminErrors`, 503, no answer. */
 export function garminErrorText(e: unknown): string {
   if (!(e instanceof ApiError) || e.network) return "No connection. Try again later.";
+  if (isClaimFailed(e)) return CLAIM_FAILED_TEXT;
   switch (e.code) {
     case GarminErrors.OFF:
       return "This server does not fetch Garmin runs.";

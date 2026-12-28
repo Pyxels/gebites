@@ -65,6 +65,7 @@ import de.gebites.core.api.RegisterRequest
 import de.gebites.core.api.RegisterResponse
 import de.gebites.core.api.RunDetailDto
 import de.gebites.core.api.RunPlaybackDto
+import de.gebites.core.api.RunRefusals
 import de.gebites.core.api.RunTrackDto
 import de.gebites.core.api.RunUpload
 import de.gebites.core.api.ScoresDto
@@ -551,7 +552,11 @@ class GameService(
                         dto?.let(replayed::with)
                     } catch (e: RuntimeException) {
                         log.error("The claim of run {} cannot be applied; not stored", dto?.runId, e)
-                        throw ApiException(503, "claim_failed", "The land of this run cannot be worked out now")
+                        throw ApiException(
+                            503,
+                            RunRefusals.CLAIM_FAILED,
+                            "The land of this run cannot be worked out now",
+                        )
                     }
                 Triple(seq, dto, next)
             }
@@ -2732,7 +2737,7 @@ class GameService(
         val parts = LinkedHashMap<String, SyncPartDto>()
         synchronized(partsLock) {
             val shared = sharedPartsOf(state, "$log:${agingOf(state.territory, now)}", now)
-            parts[SyncParts.MAP] = SyncParts.ofMap(map.copy(badges = shared.badges, atMs = shared.atMs))
+            parts += SyncParts.ofMap(map.copy(badges = shared.badges, atMs = shared.atMs))
             parts += shared.parts
             parts[SyncParts.MINE] =
                 ownPart(SyncParts.MINE, player, mineKey) {

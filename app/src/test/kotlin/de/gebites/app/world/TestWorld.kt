@@ -133,7 +133,7 @@ class TestServer(
     /** The parts of a sync with this world. */
     fun parts(lost: Boolean): Map<String, SyncPartDto> =
         SyncParts.ofClaims(facts) + SyncParts.ofLands(map.lands) + SyncParts.ofScores(scores) +
-            mapOf(SyncParts.MAP to SyncParts.ofMap(map), SyncParts.MINE to SyncParts.ofMine(facts)) +
+            SyncParts.ofMap(map) + mapOf(SyncParts.MINE to SyncParts.ofMine(facts)) +
             if (lost) mapOf(SyncParts.LOST to SyncParts.tagged(SyncPartDto(lost = this.lost))) else emptyMap()
 
     val facts: ClaimFactsDto by lazy {

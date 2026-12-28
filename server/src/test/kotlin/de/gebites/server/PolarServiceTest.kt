@@ -1,5 +1,6 @@
 package de.gebites.server
 
+import de.gebites.core.api.ClaimDto
 import de.gebites.core.api.PolarConnectRequest
 import de.gebites.core.api.PolarErrors
 import de.gebites.core.api.PolarReturn
@@ -9,6 +10,7 @@ import de.gebites.core.api.RegisterRequest
 import de.gebites.core.imports.FetchOutcomes
 import de.gebites.core.imports.FetchRules
 import de.gebites.core.imports.Imports
+import de.gebites.core.territory.ReplayedLog
 import org.junit.After
 import org.junit.Rule
 import org.junit.rules.TemporaryFolder
@@ -168,6 +170,42 @@ class PolarServiceTest {
                 .state(restarted)
                 .activities
                 .single()
+                .outcome,
+        )
+    }
+
+    @Test
+    fun aRunWhoseLandCannotBeWorkedOutNowHoldsUpNoOther() {
+        // A world that has seen a later seq refuses every claim
+        var failing = true
+        val broken =
+            GameService(Store.open(path), INVITE, { now }, { c, l, m, _ ->
+                val later = ClaimDto(1_000, "x", "x", 0, emptyList(), retracted = true)
+                ReplayedLog.of(if (failing) c + later else c, l, m)
+            }).also { games += it }
+        val player = broken.authenticate(broken.register(RegisterRequest("Ann", 0, INVITE)).token)!!
+        val service = newPolar(broken)
+        val state = stateOf(service.connect(player, PolarConnectRequest(acceptedConsent = true)).authorizationUrl)
+        walk("loop")
+        val open = square().let { it.take(it.size * 3 / 4) }
+        fake.add(ANN_POLAR, "open", endingAt(open, now - 20 * MINUTE_MS))
+        fake.codes["c"] = ANN_POLAR
+        assertEquals(PolarReturn.CONNECTED, service.callback("c", state, null))
+        assertTrue(service.runDue())
+        val done = service.state(player)
+        assertEquals(PolarStatus.OK, done.status)
+        assertEquals(listOf("open" to FetchOutcomes.IMPORTED), done.activities.map { it.id to it.outcome })
+        // Once it can be, the next check brings it
+        failing = false
+        broken.replayFromStart()
+        now += HOUR_MS
+        assertTrue(service.runDue())
+        assertEquals(
+            FetchOutcomes.IMPORTED,
+            service
+                .state(player)
+                .activities
+                .first { it.id == "loop" }
                 .outcome,
         )
     }

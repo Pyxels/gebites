@@ -2,6 +2,7 @@ package de.gebites.server
 
 import de.gebites.core.RecordedRun
 import de.gebites.core.TrackPoint
+import de.gebites.core.api.RunRefusals
 import de.gebites.core.api.UploadResult
 import de.gebites.core.api.toUpload
 import de.gebites.core.geo.Geo
@@ -29,7 +30,8 @@ sealed interface FetchResult {
         val overlapRunId: String?,
     ) : FetchResult
 
-    /** No run: the [outcome] to remember, null to try again later (a clock that is off for now). */
+    /** No run: the [outcome] to remember, null to try again later (a clock that is off for now, land that cannot be
+     * worked out now). */
     data class No(
         val outcome: String?,
     ) : FetchResult
@@ -161,7 +163,12 @@ class FetchedImport(
             } catch (e: ApiException) {
                 return when (e.code) {
                     STALE_IMPORT -> FetchResult.No(FetchOutcomes.STALE)
+
                     BAD_RUN -> FetchResult.No(FetchOutcomes.NOT_IMPORTABLE)
+
+                    // The next check tries again, and goes on with the other runs meanwhile; by hand the player is told
+                    RunRefusals.CLAIM_FAILED -> if (checks) FetchResult.No(null) else throw e
+
                     else -> throw e
                 }
             }

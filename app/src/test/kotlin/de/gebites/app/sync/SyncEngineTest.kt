@@ -1663,7 +1663,7 @@ class SyncEngineTest {
         assertEquals(403, assertIs<ApiError.Http>(assertIs<JoinResult.Failed>(result).error).status)
         assertNull(identity.identity.value)
         assertSame(before, world.state.value)
-        assertTrue(File(tmp.root, "world/map.json").isFile)
+        assertTrue(File(tmp.root, "world/index").isFile)
     }
 
     @Test
@@ -2088,6 +2088,19 @@ class SyncEngineTest {
         }
         engine.syncOnce()
         assertTrue(seen.none { it })
+    }
+
+    @Test
+    fun aServerWithoutTheSyncIsSaidToNeedAnUpdate() {
+        api.version = Result.success(VersionDto("0.17.0", "0.1.0"))
+        api.failPull = { ApiError.Http(404, "http_404") }
+        engine.syncOnce()
+        assertEquals(SyncStatus.Failed(SyncFailure.OldServer, now), engine.status.value)
+        // From a server that has it, it is a proxy's
+        api.version = Result.success(VersionDto("0.18.0", "0.1.0"))
+        engine.wantFullSync()
+        engine.syncOnce()
+        assertEquals(SyncFailure.Refused, (engine.status.value as SyncStatus.Failed).reason)
     }
 
     @Test
@@ -2871,6 +2884,7 @@ class SyncEngineTest {
         assertEquals(CloseOutcome.Refused("bad_run"), close(ApiError.Http(400, "bad_run")))
         assertEquals(CloseOutcome.Offline, close(ApiError.Network(IOException("gone"))))
         assertEquals(CloseOutcome.Offline, close(ApiError.Http(503, "http_503")))
+        assertEquals(CloseOutcome.Failed, close(ApiError.Http(503, "claim_failed")))
         // An unknown route
         assertEquals(CloseOutcome.Failed, close(ApiError.Http(404, "not_found")))
         // Nothing kept, nothing queued

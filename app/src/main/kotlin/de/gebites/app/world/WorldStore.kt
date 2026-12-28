@@ -51,6 +51,12 @@ class WorldStore(
     /** What of [parts] the server need not send again. */
     private var current: Set<String> = emptySet()
 
+    /** The files of parts this version wrote or found; one that failed to be written is not among them. */
+    private val onDisk = HashSet<String>()
+
+    /** The index as this start wrote or read it; null when it has to be written. */
+    private var written: Map<String, String>? = null
+
     /** [parts] put together; the same objects as long as what they were made of is the same. */
     private var synced: SyncedWorld? = null
 
@@ -73,13 +79,16 @@ class WorldStore(
         loaded = true
         val index = readFile(INDEX, indexSerializer) ?: return
         val saved =
-            index.keys.filter(SyncParts::isName).mapNotNull { name ->
-                readFile(fileOf(name), SavedPart.serializer())?.let { name to it }
-            }
+            index
+                .filter { (name, tag) -> SyncParts.isName(name) && SyncParts.isName(tag) }
+                .mapNotNull { (name, tag) ->
+                    val saved = readFile(fileOf(name, tag), SavedPart.serializer())
+                    saved?.takeIf { it.part.tag == tag }?.let { name to it }
+                }
         val held = saved.associate { (name, it) -> name to it.part }
         try {
-            // A part missing or of another sync: nothing shows without it, but the others need not be sent again
-            if (index == held.mapValues { it.value.tag }) {
+            // A part missing: nothing shows without it, but the others need not be sent again
+            if (index.keys == held.keys) {
                 val world = SyncParts.world(held)
                 show(worldOf(ServerWorld.UNKNOWN, world), world)
             }
@@ -91,6 +100,8 @@ class WorldStore(
         }
         parts = held
         current = saved.filter { it.second.version == appVersion }.mapTo(HashSet()) { it.first }
+        written = index
+        current.mapTo(onDisk) { fileOf(it, held.getValue(it).tag) }
     }
 
     /**
@@ -112,7 +123,7 @@ class WorldStore(
         val nextSynced =
             shareWith(synced, SyncParts.world(next) ?: throw ApiError.Network(IOException("The answer is no world")))
         val world = worldOf(state.value, nextSynced)
-        save(next, answer.parts.keys)
+        save(next, answer.parts.keys + current)
         synchronized(this) {
             // The land lost of another version stays, but is asked for again when it is needed
             current = answer.parts.keys + (current intersect next.keys)
@@ -134,6 +145,8 @@ class WorldStore(
         }
         parts = emptyMap()
         current = emptySet()
+        onDisk.clear()
+        written = null
         show(null, null)
     }
 
@@ -190,26 +203,29 @@ class WorldStore(
     }
 
     /**
-     * Writes the parts of [next] that are new, those the server just [told] in this version's name, then the index,
-     * and deletes those that are gone. When that fails the next start only asks for more.
+     * Writes the parts of [next] that are not [onDisk] ([own]: those of this version, the others are as they were
+     * read), then the index, and only then deletes the files it no longer names: until then the last index still
+     * makes up a whole world. What fails is written with the next sync.
      */
     private fun save(
         next: Map<String, SyncPartDto>,
-        told: Set<String>,
+        own: Set<String>,
     ) {
         try {
             if (!dir.isDirectory && !dir.mkdirs()) throw IOException("cannot create $dir")
-            var changed = parts.keys != next.keys || !File(dir, INDEX).isFile
             for ((name, part) in next) {
-                if (name in current && parts[name]?.tag == part.tag) continue
-                if (name !in told) continue
-                write(fileOf(name), SavedPart.serializer(), SavedPart(appVersion, part))
-                changed = true
+                val file = fileOf(name, part.tag)
+                if (name !in own || file in onDisk) continue
+                write(file, SavedPart.serializer(), SavedPart(appVersion, part))
+                onDisk += file
             }
-            if (!changed) return
-            write(INDEX, indexSerializer, next.mapValues { it.value.tag })
-            val kept = next.keys.mapTo(hashSetOf(INDEX), ::fileOf)
+            val index = next.mapValues { it.value.tag }
+            if (index == written) return
+            write(INDEX, indexSerializer, index)
+            written = index
+            val kept = index.mapTo(hashSetOf(INDEX)) { (name, tag) -> fileOf(name, tag) }
             dir.listFiles { f -> f.name !in kept }?.forEach { it.delete() }
+            onDisk.retainAll(kept)
         } catch (e: IOException) {
             logWarn(TAG, "The world is not kept", e)
         }
@@ -249,7 +265,10 @@ class WorldStore(
         }
     }
 
-    private fun fileOf(part: String) = "$part.json"
+    private fun fileOf(
+        part: String,
+        tag: String,
+    ) = "$part.$tag.json"
 
     /**
      * The claim log earlier versions replayed on the phone, once this one has the world from the server. The server
@@ -262,7 +281,7 @@ class WorldStore(
     private companion object {
         const val TAG = "WorldStore"
 
-        /** The tag of each part of the world, by name; written after them. No name of a part has a dot. */
+        /** The tag of each part of the world, by name; written after them. The files of parts have dots. */
         const val INDEX = "index"
         val indexSerializer = MapSerializer(String.serializer(), String.serializer())
         val OLD_FILES = listOf("claims.json", "links.json", "world.snapshot")

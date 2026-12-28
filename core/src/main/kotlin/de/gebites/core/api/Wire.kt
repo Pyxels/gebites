@@ -250,6 +250,12 @@ object RunRefusals {
     /** An import that ended 7 days ago or earlier. */
     const val STALE_IMPORT = "stale_import"
 
+    /**
+     * The server cannot work out the land beside the land there is now (503). Not for good, and not in [ALL]: the run
+     * stays with who sent it, to be sent again later.
+     */
+    const val CLAIM_FAILED = "claim_failed"
+
     val ALL = setOf(BAD_RUN, RUN_CONFLICT, TOO_LARGE, STALE_IMPORT)
 }
 

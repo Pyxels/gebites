@@ -25,6 +25,7 @@ data class SyncedWorld(
  */
 object SyncParts {
     const val MAP = "map"
+    const val PEOPLE = "people"
     const val MINE = "mine"
     const val SCORES = "scores"
     const val PAST = "past"
@@ -117,9 +118,15 @@ object SyncParts {
             AGING to tagged(SyncPartDto(aging = scores.nextAging, agingSoon = scores.agingSoon)),
         )
 
-    /** The map without its lands ([ofLands]) and tracks. */
-    fun ofMap(map: MapViewDto): SyncPartDto =
-        tagged(SyncPartDto(map = map.copy(lands = emptyList(), tracks = emptyMap())))
+    /** The map without its lands ([ofLands]) and tracks; the players and landmarks apart, as no claim changes them. */
+    fun ofMap(map: MapViewDto): Map<String, SyncPartDto> {
+        val bare = map.copy(lands = emptyList(), tracks = emptyMap())
+        val people = bare.copy(lastSeq = 0, atMs = 0, badges = emptyList(), holders = emptyList())
+        return mapOf(
+            MAP to tagged(SyncPartDto(map = bare.copy(players = emptyList(), landmarks = emptyList()))),
+            PEOPLE to tagged(SyncPartDto(map = people)),
+        )
+    }
 
     /** What to answer to [request] when [parts] are all there is. */
     fun answer(
@@ -130,7 +137,7 @@ object SyncParts {
 
     /**
      * The parts after [answer] for a phone that asked [request] and holds [held]; null when the answer leaves out a
-     * part that is not held, or names one as no part is named.
+     * part that is not held, or names one or its tag as none is named.
      */
     fun merge(
         held: Map<String, SyncPartDto>,
@@ -139,23 +146,40 @@ object SyncParts {
     ): Map<String, SyncPartDto>? {
         val next = LinkedHashMap<String, SyncPartDto>()
         for ((name, part) in answer.parts) {
-            if (!isName(name)) return null
+            if (!isName(name) || !isName(part.tag)) return null
             val unchanged = request.have[name] == part.tag
             next[name] = if (unchanged) held[name]?.takeIf { it.tag == part.tag } ?: return null else part
         }
-        if (!request.lost) held[LOST]?.let { next.putIfAbsent(LOST, it) }
+        if (!request.lost) {
+            held.filterValues { it.lost != null }.forEach { (name, part) ->
+                next.putIfAbsent(name, part)
+            }
+        }
         return next
     }
 
-    /** The world [parts] hold; null when they hold no map or no standings. */
+    /**
+     * The world [parts] hold; null when they hold no map or no standings. Everything that is a list is taken from all
+     * parts, whatever they are called, so a later server can cut them finer without another version of the app.
+     */
     fun world(parts: Map<String, SyncPartDto>): SyncedWorld? {
         val all = parts.values
-        val map = all.firstNotNullOfOrNull { it.map } ?: return null
+        val maps = all.mapNotNull { it.map }.ifEmpty { return null }
         val scores = all.firstNotNullOfOrNull { it.scores } ?: return null
         val lands = all.flatMap { it.lands.orEmpty() }
         return SyncedWorld(
-            // The newest on top, as the server gives them
-            map = map.copy(lands = lands.sortedWith(compareBy({ it.lastGainSeq }, { it.owners.joinToString() }))),
+            map =
+                MapViewDto(
+                    lastSeq = maps.maxOf { it.lastSeq },
+                    // The newest on top, as the server gives them
+                    lands = lands.sortedWith(compareBy({ it.lastGainSeq }, { it.owners.joinToString() })),
+                    badges = maps.flatMap { it.badges },
+                    holders = maps.flatMap { it.holders },
+                    players = maps.flatMap { it.players },
+                    landmarks = maps.flatMap { it.landmarks },
+                    tracks = emptyMap(),
+                    atMs = maps.maxOf { it.atMs },
+                ),
             facts = factsOf(all.mapNotNull { it.facts }),
             scores =
                 scores.copy(
@@ -163,7 +187,7 @@ object SyncParts {
                     nextAging = all.firstNotNullOfOrNull { it.aging },
                     agingSoon = all.flatMap { it.agingSoon.orEmpty() },
                 ),
-            lost = all.firstNotNullOfOrNull { it.lost },
+            lost = all.mapNotNull { it.lost }.ifEmpty { null }?.let { l -> LostDto(l.flatMap { it.polygons }) },
         )
     }
 

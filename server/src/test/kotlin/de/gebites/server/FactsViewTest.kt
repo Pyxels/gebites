@@ -52,7 +52,11 @@ class FactsViewTest {
     private fun player(
         name: String,
         color: Int = 0,
-    ): PlayerRow = assertNotNull(service.authenticate(service.register(RegisterRequest(name, color, "code")).token))
+    ): PlayerRow {
+        // Not in the same moment, which leaves their order open
+        now++
+        return assertNotNull(service.authenticate(service.register(RegisterRequest(name, color, "code")).token))
+    }
 
     private fun factsOf(player: PlayerRow): Pair<ClaimFactsDto, ClaimFacts> {
         val dto = service.synced(player).facts

@@ -16,7 +16,8 @@ data class SyncRequest(
 /**
  * The answer to a [SyncRequest]: every part there is now, by name. A part whose tag the phone sent comes with its tag
  * alone, and one that is not named is gone (but the land lost when it was not asked for). Names say nothing: the phone
- * puts together whatever the parts hold (`SyncParts` in core), so the server may cut them differently any time.
+ * puts together whatever the parts hold (`SyncParts` in core), so the server may cut everything that is a list into
+ * other parts any time (all but the numbers of [ScoresDto] and one [AgingStepDto]).
  */
 @Serializable
 data class SyncDto(
@@ -24,7 +25,8 @@ data class SyncDto(
 )
 
 /**
- * One part of the world. [tag] is of what it holds, so it stays the same over a restart of the server. The rest is
+ * One part of the world. [tag] is of what it holds, so it mostly stays the same over a restart of the server
+ * (but for the time the land is drawn as of, [MapViewDto.atMs]). The rest is
  * what it holds: [map] (its lands apart in [lands], no tracks), some of the claims or what they mean to me ([facts]),
  * the standings ([scores], those of [past] seasons and the next [aging] and those [agingSoon] of my land apart), my land [lost].
  */

@@ -66,6 +66,10 @@ export class ApiError extends Error {
   }
 }
 
+/** The server is there, but cannot work out the land of a run beside the land there is now (503 `claim_failed`). */
+export const CLAIM_FAILED_TEXT = "The server can't work out this run's land right now. Try again later.";
+export const isClaimFailed = (e: unknown): boolean => e instanceof ApiError && e.code === "claim_failed";
+
 let onUnauthorized: () => void = () => {};
 
 /** What happens when the server answers 401 to a call with the token. */

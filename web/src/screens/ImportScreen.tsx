@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "preact/hooks";
-import { api, ApiError, paths } from "../api";
+import { api, ApiError, CLAIM_FAILED_TEXT, isClaimFailed, paths } from "../api";
 import { FigureText, Icon, OverlappingBadges, OwnerBadge, Screen } from "../components";
 import { formatDistance, formatDuration, formatHa, formatKm, formatRunTime, joinNames, stealEffect } from "../format";
 import type { Owners } from "../owners";
@@ -41,6 +41,7 @@ export function gpxRefusalText(code: string): string {
 
 /** The text for a failed call of the import: a refused upload (RunRefusals), too large, or no answer. */
 export function importErrorText(e: unknown, reading = false): string {
+  if (isClaimFailed(e)) return CLAIM_FAILED_TEXT;
   if (!(e instanceof ApiError) || e.network || e.status >= 500) {
     return "No connection. Try again later.";
   }
