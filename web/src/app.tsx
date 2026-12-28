@@ -475,9 +475,7 @@ function Game({
       case "howto":
         return <HowItWorks onBack={back} section={"section" in s ? s.section : undefined} colorIndex={me.colorIndex} />;
       case "whatsnew":
-        return (
-          <WhatsNew entries={s.all ? ENTRIES : whatsNew} versions={s.all} onBack={back} onTry={openFromWhatsNew} />
-        );
+        return <WhatsNew entries={s.all ? ENTRIES : whatsNew} onBack={back} onTry={openFromWhatsNew} />;
       case "myruns":
         return <MyRuns owners={world.owners} version={world.version} onBack={back} onOpen={openRun} />;
       case "import":

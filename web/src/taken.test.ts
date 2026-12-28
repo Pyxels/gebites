@@ -44,6 +44,7 @@ describe("landTakenOf", () => {
     const t = landTakenOf(taken([[["bob"], 12_000]]), owners)!;
     expect(t).toEqual({
       names: ["Bob"],
+      owners: ["bob"],
       m2: 12_000,
       takers: 1,
       polygons: [square],

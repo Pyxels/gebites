@@ -8,7 +8,9 @@ import {
   helpSection,
   NEWEST_ID,
   unseenEntries,
-  whatsNewLine,
+  shortVersion,
+  whatsNewMore,
+  whatsNewTitle,
   type WhatsNewEntry,
 } from "./whatsNew";
 
@@ -38,9 +40,16 @@ describe("what's new", () => {
     ]);
   });
 
+  it("has the newest version first when a changed rule is older", () => {
+    const list = [entry(3, { version: "0.17.0", rule: true }), entry(4, { version: "0.18.0" })];
+    expect(byVersion(list).map((g) => g.version)).toEqual(["0.18.0", "0.17.0"]);
+    expect(whatsNewTitle(list)).toBe("What's new in 0.18");
+    expect(shortVersion("0.18.2")).toBe("0.18.2");
+  });
+
   it("names the first and counts the rest", () => {
-    expect(whatsNewLine([entry(1)])).toBe("T1");
-    expect(whatsNewLine([entry(3), entry(2), entry(1)])).toBe("T3, and 2 more");
+    expect(whatsNewMore([entry(1)])).toBeNull();
+    expect(whatsNewMore([entry(3), entry(2), entry(1)])).toBe("and 2 more");
   });
 
   it("has only icons, screens and help sections the web app knows", () => {

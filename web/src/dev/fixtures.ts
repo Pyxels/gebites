@@ -20,6 +20,7 @@ import type {
   RunTrackDto,
   SeasonGraphDto,
   StandingsGraphDto,
+  NewsDto,
   TakenDto,
   FreshDto,
   TrackPoint,
@@ -922,6 +923,51 @@ export function taken(w: MockWorld, since: number): TakenDto {
           Math.max(...pts.map((p) => p[1])),
         ]
       : null,
+  };
+}
+
+/**
+ * `GET /view/news`: since the claim [since] of a last look (null: no look to compare with) a rank won, points and what
+ * others claimed; my smallest land ages in two days.
+ */
+export function news(w: MockWorld, since: number | null, atMs: number): NewsDto {
+  const box = (polygons: PolygonCoords[]) => {
+    const pts = polygons.flatMap((p) => p[0]!);
+    const [lons, lats] = [pts.map((p) => p[0]), pts.map((p) => p[1])];
+    return pts.length ? [Math.min(...lons), Math.min(...lats), Math.max(...lons), Math.max(...lats)] : null;
+  };
+  const mine = alive(w)
+    .filter((r) => r.player === ME.id && !takerOf(w, r))
+    .sort((a, b) => a.r - b.r)[0];
+  const aging = mine && [[blob(mine.c, mine.r)]];
+  const others = since === null ? [] : alive(w).filter((r) => r.seq > since && !r.owners.includes(ME.id));
+  const lands = others.map((r) => ({ playerId: r.player, polygons: [[blob(r.c, r.r)]] }));
+  return {
+    lastSeq: lastSeqOf(w),
+    aging: aging && {
+      m2: area(mine.r),
+      percent: 75,
+      atMs: atMs + 2 * 86_400_000,
+      polygons: aging,
+      bounds: box(aging),
+    },
+    visit:
+      since === null
+        ? undefined
+        : {
+            pointsTenths: 380,
+            rankFrom: 5,
+            rankTo: 4,
+            claimed: others.length
+              ? {
+                  top: others[others.length - 1]!.owners,
+                  others: 2,
+                  m2: others.reduce((sum, r) => sum + area(r.r), 0),
+                  lands,
+                  bounds: box(lands.flatMap((l) => l.polygons)),
+                }
+              : undefined,
+          },
   };
 }
 

@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { api, cachedView, paths } from "../api";
-import { Icon, LandmarkBadge } from "../components";
+import { Icon, LandmarkBadge, OverlappingBadges } from "../components";
 import { useEscape } from "../keys";
 import {
   FINAL_AFTER_MS,
+  formatHa,
+  formatRunTime,
   formatShortDay,
   joinNames,
   previousSeason,
@@ -13,7 +15,7 @@ import {
   stripOpensPlayer,
 } from "../format";
 import { showsWelcome, WELCOME_TEXT, WELCOME_TITLE } from "../onboarding";
-import { provisionalPill } from "../recap";
+import { agingChip, provisionalPill } from "../recap";
 import {
   myPending,
   myVote,
@@ -30,6 +32,7 @@ import { loadPushAsked, savePushAsked } from "../storage";
 import { BoardMap, PICK_ZOOM, type Tap } from "../map/board";
 import {
   approvedLandmarks,
+  boundsOf,
   circles,
   landBounds,
   NO_OVERLAY,
@@ -40,6 +43,7 @@ import {
   type ImageMakers,
   type Overlay,
 } from "../map/features";
+import type { Owners } from "../owners";
 import { playerColor } from "../palette";
 import type {
   AgingStepDto,
@@ -54,6 +58,7 @@ import type {
 } from "../types";
 import { landTakenText, useLandTaken, LAND_OUTLINE_MS, type LandTaken } from "../taken";
 import { useMapMotion } from "../motion";
+import { takenRow, useNews, type Visit } from "../visit";
 import { useView } from "../view";
 import type { World } from "../world";
 import { Dock } from "./Dock";
@@ -576,13 +581,32 @@ export function MapScreen({
   const welcome = !!render && showsWelcome(mine?.runs, myAreaM2);
   // Land taken: on the map with nothing over it, until it is put away
   const taken = useLandTaken(me.id, view?.lastSeq ?? null, world.version, world.lastOkMs, owners, home);
+  const news = useNews(me.id, view?.lastSeq ?? null, world.version, world.lastOkMs, nowMs, owners, taken.message);
+  const colorOf = (id: string) => owners.resolve(id).color.base;
   const showLost = (t: LandTaken) => {
     taken.dismiss();
     const b = board.current;
     if (!b || !t.bounds) return;
     void b.fit(t.bounds, INSETS);
-    void b.flashReached(t.polygons, playerColor(owners.resolve(me.id).colorIndex).base, LAND_OUTLINE_MS);
+    void b.flashReached(t.polygons, colorOf(me.id), LAND_OUTLINE_MS);
   };
+  const dismissVisit = () => {
+    news.dismiss();
+    taken.dismiss();
+  };
+  /** The land of the card, others' first, so what I lost lies on top. */
+  const showVisit = (v: Visit) => {
+    dismissVisit();
+    const b = board.current;
+    const bounds = boundsOf([...(v.bounds ?? []), ...(v.taken?.bounds ?? [])]);
+    if (!b || !bounds) return;
+    void b.fit(bounds, INSETS);
+    const lands = v.lands.map((l) => ({ polygons: l.polygons, color: colorOf(l.playerId) }));
+    if (v.taken) lands.push({ polygons: v.taken.polygons, color: colorOf(me.id) });
+    void b.flashLands(lands, LAND_OUTLINE_MS);
+  };
+  // The new month's card tells of a step itself
+  const agingStep = monthStart?.nextAging ? null : news.aging;
 
   return (
     <div
@@ -643,6 +667,11 @@ export function MapScreen({
                     ? { text: provisionalPill(last, nowMs), onOpen: () => onOpenSeason(seasonKey(last)) }
                     : null
                 }
+                aging={
+                  agingStep && !history
+                    ? { text: agingChip(agingStep, nowMs), onShow: () => onShowAging(agingStep) }
+                    : null
+                }
                 // Beside a screen's panel that screen has its own
                 feedback={!panel}
                 failed={world.failed}
@@ -654,10 +683,13 @@ export function MapScreen({
               {!card && !history ? (
                 <div class="notices">
                   {/* Land taken first: what a notification told is there when its tap opens the map */}
-                  {taken.message ? (
+                  {news.visit ? (
+                    <VisitCard visit={news.visit} owners={owners} onShow={showVisit} onDismiss={dismissVisit} />
+                  ) : taken.message && !news.waiting ? (
                     <LandTakenCard taken={taken.message} onShow={showLost} onDismiss={taken.dismiss} />
                   ) : null}
-                  {incoming.length ? (
+                  {/* The large card stands alone; what else waits comes after it */}
+                  {news.visit ? null : incoming.length ? (
                     <JoinNotices requests={incoming} world={world} toast={toast} />
                   ) : monthStart ? (
                     <MonthStartCard
@@ -869,13 +901,82 @@ function LandTakenCard({
     <div class="card notice-card taken-card" role="status">
       <strong class="grow">{landTakenText(taken)}</strong>
       {taken.bounds ? (
-        <button class="link" onClick={() => onShow(taken)}>
+        <button class="show-button" onClick={() => onShow(taken)}>
           Show
         </button>
       ) : null}
       <button class="icon-button" onClick={onDismiss} aria-label="Close">
         <Icon name="close" size={22} />
       </button>
+    </div>
+  );
+}
+
+/** What changed since the map was last looked at: my rank and points, the land I lost, the land others claimed. */
+function VisitCard({
+  visit: v,
+  owners,
+  onShow,
+  onDismiss,
+}: {
+  visit: Visit;
+  owners: Owners;
+  onShow: (v: Visit) => void;
+  onDismiss: () => void;
+}) {
+  const title = `Since ${formatRunTime(v.sinceMs)}`;
+  const lost = v.taken ? takenRow(v.taken) : null;
+  const show =
+    v.bounds || v.taken?.bounds ? (
+      <button class="show-button" onClick={() => onShow(v)}>
+        Show
+      </button>
+    ) : null;
+  const badges = (ids: string[]) => <OverlappingBadges owners={ids.map((id) => owners.resolve(id))} />;
+  const facts =
+    lost || v.claimed ? (
+      <div class="news-facts grow">
+        {lost ? (
+          <div class="news-fact">
+            {v.taken!.takers === 1 ? badges(v.taken!.owners) : null}
+            <span class="grow">{lost.text}</span>
+            <strong class="news-lost">{lost.ha}</strong>
+          </div>
+        ) : null}
+        {v.claimed ? (
+          <div class="news-fact">
+            {badges(v.claimed.owners)}
+            <span class="grow">{v.claimed.text}</span>
+            <strong>{formatHa(v.claimed.m2)} ha</strong>
+          </div>
+        ) : null}
+      </div>
+    ) : null;
+  return (
+    <div class="card notice-card news-card" role="status" aria-label={title}>
+      <div class="news-top">
+        <span class="secondary grow">{title}</span>
+        <button class="icon-button" onClick={onDismiss} aria-label="Close">
+          <Icon name="close" size={21} />
+        </button>
+      </div>
+      {v.rank || v.points ? (
+        <>
+          <div class="news-line">
+            <span class="grow">
+              {v.rank ? <strong class="news-rank">{v.rank}</strong> : null}
+              {v.points ? <strong class="news-points">{v.points}</strong> : null}
+            </span>
+            {show}
+          </div>
+          {facts}
+        </>
+      ) : (
+        <div class="news-line">
+          {facts}
+          {show}
+        </div>
+      )}
     </div>
   );
 }

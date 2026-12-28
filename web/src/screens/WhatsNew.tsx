@@ -2,7 +2,16 @@
 import { Fragment } from "preact";
 import { Icon, Screen } from "../components";
 import { formatShortDay } from "../format";
-import { byVersion, entryMs, helpSection, whatsNewLine, type WhatsNewEntry, type WhatsNewTarget } from "../whatsNew";
+import {
+  byVersion,
+  entryMs,
+  helpSection,
+  shortVersion,
+  whatsNewMore,
+  whatsNewTitle,
+  type WhatsNewEntry,
+  type WhatsNewTarget,
+} from "../whatsNew";
 
 /** The first of [entries] by name and how many more, with Show and an X. */
 export function WhatsNewCard({
@@ -14,19 +23,22 @@ export function WhatsNewCard({
   onShow: () => void;
   onDone: () => void;
 }) {
+  const more = whatsNewMore(entries);
+  const title = whatsNewTitle(entries);
   return (
-    <div class="card notice-card month-card whats-new-card" role="group" aria-label="What's new">
-      <div class="fact-row">
+    <div class="card notice-card news-card" role="group" aria-label={title}>
+      <div class="news-top">
         <span class="grow">
-          <strong class="month-card-title">What's new</strong>
-          <span class="secondary">{whatsNewLine(entries)}</span>
+          <span class="secondary">{title}</span>
+          <strong class="news-title">{entries[0]?.title}</strong>
         </span>
         <button class="icon-button" onClick={onDone} aria-label="Close">
-          <Icon name="close" size={22} />
+          <Icon name="close" size={21} />
         </button>
       </div>
-      <div class="card-actions">
-        <button class="text-button" onClick={onShow}>
+      <div class="news-line">
+        <span class="secondary grow">{more}</span>
+        <button class="show-button" onClick={onShow}>
           Show
         </button>
       </div>
@@ -34,51 +46,54 @@ export function WhatsNewCard({
   );
 }
 
-/** A card per entry; under a heading per version with [versions] (the settings' list of all). */
+/** A row per entry, under a heading per version. */
 export function WhatsNew({
   entries,
-  versions,
   onBack,
   onTry,
 }: {
   entries: WhatsNewEntry[];
-  versions: boolean;
   onBack: () => void;
   onTry: (target: WhatsNewTarget) => void;
 }) {
-  const cards = (list: WhatsNewEntry[]) => list.map((e) => <EntryCard key={e.id} entry={e} onTry={onTry} />);
+  const rows = (list: WhatsNewEntry[]) => (
+    <div class="whats-new-list">
+      {list.map((e) => (
+        <EntryRow key={e.id} entry={e} onTry={onTry} />
+      ))}
+    </div>
+  );
   return (
-    <Screen title="What's new" onBack={onBack}>
-      {versions
-        ? byVersion(entries).map((g) => (
-            <Fragment key={g.version}>
-              <h2 class="section-heading">Version {g.version}</h2>
-              {cards(g.entries)}
-            </Fragment>
-          ))
-        : cards(entries)}
+    <Screen title="What's new" onBack={onBack} plain>
+      {byVersion(entries).map((g) => (
+        <Fragment key={g.version}>
+          <h2 class="section-heading">Version {shortVersion(g.version)}</h2>
+          {rows(g.entries)}
+        </Fragment>
+      ))}
     </Screen>
   );
 }
 
-/** What changed and, where there is something to see, a button to it. */
-function EntryCard({ entry: e, onTry }: { entry: WhatsNewEntry; onTry: (target: WhatsNewTarget) => void }) {
+/** What changed and, where there is something to see, a link to it. */
+function EntryRow({ entry: e, onTry }: { entry: WhatsNewEntry; onTry: (target: WhatsNewTarget) => void }) {
   return (
-    <section class="card whats-new-entry">
-      <Icon name={e.icon} size={24} />
+    <section class="whats-new-entry">
+      <span class="whats-new-icon">
+        <Icon name={e.icon} size={24} />
+      </span>
       <div class="grow">
         <strong>{e.title}</strong>
         <p>{e.text}</p>
-        <div class="chip-row">
-          {e.rule ? <span class="info-chip">Rule change</span> : null}
-          <span class="secondary small">{formatShortDay(entryMs(e.date))}</span>
+        <div class="whats-new-facts">
+          {e.rule ? <strong>Rule change</strong> : null}
+          <span>{formatShortDay(entryMs(e.date))}</span>
         </div>
         {e.open ? (
-          <div class="card-actions">
-            <button class="text-button" onClick={() => onTry(e.open!)}>
-              {helpSection(e.open) ? "How it works" : "Try it"}
-            </button>
-          </div>
+          <button class="link whats-new-link" onClick={() => onTry(e.open!)}>
+            {helpSection(e.open) ? "How it works" : "Try it"}
+            <Icon name="chevron_end" size={17} />
+          </button>
         ) : null}
       </div>
     </section>

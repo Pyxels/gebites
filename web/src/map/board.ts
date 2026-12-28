@@ -279,12 +279,18 @@ export class BoardMap {
    * that ages next; a newer one starts over.
    */
   async flashReached(polygons: PolygonCoords[], color: string, holdMs: number = REACHED_HOLD_MS) {
+    return this.flashLands([{ polygons, color }], holdMs);
+  }
+
+  /** [flashReached] for the land of several players, each in its colour. */
+  async flashLands(lands: { polygons: PolygonCoords[]; color: string }[], holdMs: number) {
     await this.ready;
     if (this.reachedTimer) clearTimeout(this.reachedTimer);
     cancelAnimationFrame(this.reachedFrame);
     const layers = ["reached-casing", "reached-line"];
     for (const id of layers) this.map.setPaintProperty(id, "line-opacity", 1);
-    this.setData("reached", polygonFeatures(polygons, { base: color }));
+    const features = lands.flatMap((l) => polygonFeatures(l.polygons, { base: l.color }).features);
+    this.setData("reached", { type: "FeatureCollection", features });
     this.reachedTimer = setTimeout(() => {
       const start = performance.now();
       const step = () => {

@@ -27,6 +27,7 @@ export function MapHeader({
   owners,
   live,
   final,
+  aging,
   feedback,
   failed,
   syncing,
@@ -45,6 +46,8 @@ export function MapHeader({
   live: boolean;
   /** While last month is provisional: its line ("December final in 33 h") and what it opens. */
   final: { text: string; onOpen: () => void } | null;
+  /** Land of mine that ages soon ("12.4 ha → 75 % on Jan 7"), shown on the map by a click. */
+  aging: { text: string; onShow: () => void } | null;
   /** The feedback icon shows here (beside a screen's panel that screen has its own). */
   feedback: boolean;
   failed: boolean;
@@ -85,6 +88,13 @@ export function MapHeader({
         <button class="map-final" onClick={final.onOpen}>
           <Icon name="clock" size={17} />
           {final.text}
+        </button>
+      ) : null}
+      {aging ? (
+        <button class="map-final map-aging" onClick={aging.onShow} aria-label={`${aging.text}. Show on map`}>
+          <Icon name="hourglass" size={18} />
+          {aging.text}
+          <Icon name="chevron_end" size={16} />
         </button>
       ) : null}
     </header>

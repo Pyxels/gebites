@@ -176,9 +176,11 @@ with its own leaderboard.
     button where there is something to see ("Try it", or "How it works" at
     its section). They are written with the change into
     `app/src/main/assets/whats-new.json`, which the phone and the web app
-    share; an entry names the apps it is for. A card on the map ("What's new",
-    the first title "and 2 more") opens the entries this device has not shown
-    yet, changed rules first, without versions; closing that list or the
+    share; an entry names the apps it is for. A card on the map ("What's new in
+    0.18", with the newest version so it reads as news of the app and not of
+    the game, the first title "and 2 more") opens the entries this device has not shown
+    yet under their versions, in each changed rules first (the Android app has
+    no version on the card and in this list yet); closing that list or the
     card's X puts them away, while an entry's button leaves the card there.
     Each device remembers the newest entry it saw. A device without an
     account counts all as seen, so a new player is never told of the past. An
@@ -310,14 +312,14 @@ with its own leaderboard.
   puts the card away), a run found
   to be shared with mine ("Shared with Bob", with "We didn't run together"
   while that is possible) and a request of mine accepted ("Bob accepted"). A
-  run deleted or disputed meanwhile takes its card along. In the app (not in
-  the web app yet) land taken is part of a larger card once the last look is 4
+  run deleted or disputed meanwhile takes its card along. Land taken is part of a larger card once the last look is 4
   hours or more ago, "Since Dec 24, 21:47": my new rank and the points won
   this season ("Up to 4th · +38 points"), the land taken from me, and the land
   others claimed ("Cleo and 2 others claimed 24.1 ha"; runs with me, what they
   took from me and gains under 0.1 ha left out). Show frames and outlines
-  all of that land the same way (the newest 20 claims of each kind) until
-  one of those runs is deleted or disputed too. It shows only to a player
+  all of that land the same way (the newest 20 claims of each kind), in the
+  app until one of those runs is deleted or disputed too. In the web app no
+  other card shows beside it. It shows only to a player
   who claimed land before, and only when the rank changed or land was taken
   or claimed: points alone always grow. The last look is when the card was
   put away, or when the app was left, freshly synced, with nothing of this
@@ -354,7 +356,7 @@ with its own leaderboard.
   that spins while syncing; it has words only when there is something
   to say: red with a warning while it fails ("Sync failed", or the runs
   waiting), an hourglass with the count while runs wait ("2 runs waiting"), "Loading the map…" on a new
-  phone's first sync. In the app (not in the web app yet) an amber pill
+  phone's first sync. An amber pill (in the web app a line under the score)
   follows while land of mine steps down within 3 days ("12.4 ha → 75 % on
   Jan 7"): at least 1 ha of it, or a quarter of my land when that is less. A
   tap shows that land; the new month's card takes its place while it tells of
@@ -1251,7 +1253,7 @@ It is moving to a calmer look, see Dock below.
 The look both apps move to, step by step: "Board" made calmer, with more map
 and fewer boxes. The web app starts; until a part has moved, what is above
 and under Screens holds for it. Moved so far: the web app's map (header,
-dock, Run menu, land). Still to move there: the cards, run detail,
+dock, Run menu, land, news) and its What's new list. Still to move there: the cards, run detail,
 leaderboard, history and recap. Then the Android app, where the Run menu also
 starts a run and holds GPX, Health Connect and Garmin.
 
@@ -1264,7 +1266,7 @@ starts a run and holds GPX, Health Connect and Garmin.
   it the best two others with rank, name and points. In a month's first 48
   hours a blue line under the score says when last month is final. When land
   of mine is about to age, an amber line there says how much and when
-  ("12.4 ha → 75 % on Jan 7"; not built yet).
+  ("12.4 ha → 75 % on Jan 7").
 - News sits right under the header, white with a soft shadow, one card at a
   time as under Screens.
 - Dock: one white row at the bottom with Landmarks (its badge the proposals

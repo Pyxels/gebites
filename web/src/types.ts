@@ -161,6 +161,30 @@ export interface TakenDto {
   bounds?: number[] | null;
 }
 
+/**
+ * `GET /api/v1/view/news[?at=<ms>&claim=<seq>]`: the next aging step of my land when it comes within three days, and
+ * what changed since I looked at the map at `at`, knowing the claims up to `claim`. The land taken from me is not in
+ * it ([TakenDto]).
+ */
+export interface NewsDto {
+  lastSeq: number;
+  aging?: AgingStepDto;
+  visit?: {
+    pointsTenths?: number;
+    /** Absent: none then. */
+    rankFrom?: number;
+    /** Absent: it did not change. */
+    rankTo?: number;
+    claimed?: {
+      top: string[];
+      others: number;
+      m2: number;
+      lands?: { playerId: string; polygons: PolygonCoords[] }[];
+      bounds?: number[] | null;
+    };
+  };
+}
+
 export interface TakerDto {
   owners: string[];
   m2: number;

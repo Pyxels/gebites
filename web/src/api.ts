@@ -253,6 +253,8 @@ export const paths = {
   graph: (season?: string) => `/view/standings/graph${season ? `?season=${q(season)}` : ""}`,
   recap: (season: string) => `/view/recap?season=${q(season)}`,
   monthStart: () => "/view/month-start",
+  news: (mark?: { atMs: number; claimSeq: number } | null) =>
+    `/view/news${mark ? `?at=${mark.atMs}&claim=${mark.claimSeq}` : ""}`,
   taken: (since: number) => `/view/taken?since=${since}`,
   fresh: (since: number) => `/view/fresh?since=${since}`,
   aged: (since: number, at?: number, bbox?: readonly number[]) =>

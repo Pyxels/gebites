@@ -97,15 +97,18 @@ export function Screen({
   title,
   onBack,
   action,
+  plain = false,
   children,
 }: {
   title: string;
   onBack: () => void;
+  /** The new look (concept, Look > Dock): white, with a light title. */
+  plain?: boolean;
   action?: ComponentChildren;
   children: ComponentChildren;
 }) {
   return (
-    <div class="screen">
+    <div class={`screen${plain ? " screen-plain" : ""}`}>
       <header class="screen-header">
         <button class="icon-button" onClick={onBack} aria-label="Back">
           <Icon name="back" size={24} />
