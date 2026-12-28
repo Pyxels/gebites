@@ -252,9 +252,7 @@ function PairForm({
     <form class="page first-start" onSubmit={submit} noValidate>
       <h1>I already play</h1>
       <SignedOutNotice shown={signedOut} />
-      <p class="secondary">
-        Get a code on a device where you play: your badge on the map (in the app, Settings), then Devices.
-      </p>
+      <p class="secondary">Get a code on a device where you play: your badge on the map, then Devices.</p>
       <label class="field">
         <span>Code</span>
         <input
