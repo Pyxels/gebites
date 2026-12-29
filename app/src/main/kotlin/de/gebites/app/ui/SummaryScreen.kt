@@ -100,7 +100,12 @@ private fun ColumnScope.SummaryBody(
     Figures(
         listOfNotNull(
             Figure(formatKm(summary.distanceM), stringResource(R.string.figure_km)),
-            Figure(formatDuration(summary.durationMs), stringResource(R.string.figure_time)),
+            // With a pause as in the run detail; without one the time is simply the time
+            Figure(
+                formatDuration(summary.durationMs),
+                stringResource(if (summary.pausedMs > 0) R.string.figure_moving else R.string.figure_time),
+            ),
+            pausedFigure(summary.pausedMs),
             if (summary.loopsUnknown) {
                 null
             } else {

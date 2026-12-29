@@ -213,7 +213,7 @@ data class AskJoinDto(
  * one, and another player's run that claimed nothing). Its [runner] ([mine] when it is mine) ran it from [startedAtMs]
  * to [endedAtMs] (as uploaded); the server took it at [uploadedAtMs], its first claim at [acceptedAtMs] (null without
  * one). [distanceM], [movingMs], [pausedMs] and [paceMsPerKm] (null below 100 m) come from its track (pauses as the
- * gaps between its parts). [loops] it closed, those closed by hand included.
+ * gaps between its parts and the long stops inside them). [loops] it closed, those closed by hand included.
  *
  * Its own claim [claimSeq] (null without one) and its closing by hand: [claimM2] claimed, [gainedM2] new, [takenFrom]
  * (most first; "from you"), [sharedWith] (player ids, by name) and [sharedM2] when run together, [disputedKeeper] who

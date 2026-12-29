@@ -275,6 +275,28 @@ class OtherRunTest {
     }
 
     @Test
+    fun aLongStopInsideAPartIsPausedTime() {
+        // About 7 m on after 57 minutes: a stop
+        val stop =
+            listOf(
+                TrackPoint(50.1, 8.6, 0),
+                TrackPoint(50.1, 8.602, 60_000),
+                TrackPoint(50.1, 8.6021, 3_480_000),
+                TrackPoint(50.1, 8.604, 3_540_000),
+            )
+        val stats = trackStatsOf(stop, emptyList(), 0, 3_540_000)
+        assertEquals(3_420_000L, stats.pausedMs)
+        assertEquals(120_000L, stats.movingMs)
+        assertEquals(pathLengthM(stop), stats.distanceM, 0.01)
+        assertEquals(paceMsPerKm(stats.distanceM, 120_000), stats.paceMsPerKm)
+        // Marked as a pause it counts once
+        assertEquals(3_420_000L, trackStatsOf(stop, listOf(2), 0, 3_540_000).pausedMs)
+        // 70 m on, it was run without GPS
+        val tunnel = stop.toMutableList().also { it[2] = TrackPoint(50.1, 8.603, 3_480_000) }
+        assertEquals(0L, trackStatsOf(tunnel, emptyList(), 0, 3_540_000).pausedMs)
+    }
+
+    @Test
     fun anImportShowsItsOwnerTheNumbersTheOthersSee() {
         // A watch's run with two stops (auto-pause): three parts of a minute each, 5 and 2 minutes apart
         val now = 1_796_558_400_000L

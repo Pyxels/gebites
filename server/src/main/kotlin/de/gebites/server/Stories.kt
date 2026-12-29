@@ -33,7 +33,6 @@ import de.gebites.core.pathLengthM
 import de.gebites.core.score.MS_PER_MINUTE
 import de.gebites.core.score.Season
 import de.gebites.core.score.SeasonGraph
-import de.gebites.core.segmentGapsMs
 import de.gebites.core.story.ClaimState
 import de.gebites.core.story.LandStory
 import de.gebites.core.story.PlayerEntry
@@ -47,6 +46,7 @@ import de.gebites.core.story.toDto
 import de.gebites.core.territory.Territory
 import de.gebites.core.territory.agingKeyOf
 import de.gebites.core.territory.mapLandsOf
+import de.gebites.core.trackPausedMs
 import kotlinx.serialization.builtins.ListSerializer
 import org.locationtech.jts.geom.MultiPolygon
 
@@ -147,10 +147,10 @@ internal fun playerEntryDto(
 
 /**
  * What a stored run and its track tell, worked out once per run (neither ever changes): its times as uploaded, the
- * loops it closed itself, its [distanceM] (without the jumps between its parts), [pausedMs] (the gaps between them)
- * and [movingMs]; its closing by hand ([LoopClosing], rule 21): the [line] back (null when it ends at its start, or
- * the replay failed), whether that goes to the run's start ([toRunStart]), what it adds to the loop count ([closingLoops])
- * and how much land it adds beyond the run's own claim ([addedM2]).
+ * loops it closed itself, its [distanceM] (without the jumps between its parts), [pausedMs] (the gaps between them and
+ * the stops inside them, [trackPausedMs]) and [movingMs]; its closing by hand ([LoopClosing], rule 21): the [line]
+ * back (null when it ends at its start, or the replay failed), whether that goes to the run's start ([toRunStart]),
+ * what it adds to the loop count ([closingLoops]) and how much land it adds beyond the run's own claim ([addedM2]).
  */
 internal class RunFacts(
     val startedAtMs: Long,
@@ -195,7 +195,7 @@ internal fun runFactsOf(
         } else {
             runCatching { Areas.m2(LoopClosing.addedLand(closing, own)) }.getOrDefault(0.0)
         }
-    val pausedMs = segmentGapsMs(points, segmentStarts)
+    val pausedMs = trackPausedMs(points, segmentStarts, run.startedAtMs, run.endedAtMs)
     return RunFacts(
         startedAtMs = run.startedAtMs,
         endedAtMs = run.endedAtMs,

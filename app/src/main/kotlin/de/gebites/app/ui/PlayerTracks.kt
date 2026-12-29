@@ -86,7 +86,8 @@ class PlayerTracks(
 
     /**
      * My run [run] with its points from the server: for a run whose points this phone gave up (see
-     * `OldRunPoints`), fetched and kept as any track. Null when the server gives none or no answer
+     * `OldRunPoints`), fetched and kept as any track. A run whose points went before the stops nobody paused for
+     * counted gets them now ([RecordedRun.withTrackPauses]). Null when the server gives none or no answer
      * (offline), or gives the track of another run. Off the main thread.
      */
     suspend fun serverRoute(run: RunInfo): RecordedRun? {
@@ -103,7 +104,7 @@ class PlayerTracks(
             segmentStarts = track.segmentStarts,
             pausedMs = run.pausedMs,
             sourceKey = run.sourceKey,
-        )
+        ).withTrackPauses()
     }
 
     /** The track of [runId] when it is kept. */

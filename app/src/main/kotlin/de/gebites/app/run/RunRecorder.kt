@@ -13,6 +13,7 @@ import de.gebites.core.loop.Loop
 import de.gebites.core.loop.LoopCount
 import de.gebites.core.loop.LoopTracker
 import de.gebites.core.pathLengthM
+import de.gebites.core.recordedPausedMs
 import de.gebites.core.track.RunTrack
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -177,6 +178,9 @@ class RunRecorder(
     /** The pauses that ended, for the paused time up to the run's end. Guarded by [lock]. */
     private val pauses = ArrayList<Pause>()
 
+    /** How many points came before the pause that runs ([Pause.afterPoints]). Guarded by [lock]. */
+    private var pausedAfterPoints = 0
+
     /** Monotonic time of the last accepted fix; not stored, so null after a restore (the next fix is accepted). */
     private var lastElapsedNs: Long? = null
 
@@ -247,7 +251,7 @@ class RunRecorder(
         if (r.points.size < 2 || store.has(r.header.id)) return
         try {
             val end = maxOf(r.header.startedAtMs, r.points.maxOf { it.tMs })
-            val trailing = r.pausedAtMs?.let { Pause(it, end).lengthMs } ?: 0
+            val pauses = r.pauses + listOfNotNull(r.pausedAtMs?.let { Pause(it, end, r.pausedAfterPoints) })
             val run =
                 RecordedRun(
                     id = r.header.id,
@@ -257,7 +261,7 @@ class RunRecorder(
                     points = r.points,
                     version = RecordedRun.VERSION,
                     segmentStarts = r.segmentStarts,
-                    pausedMs = r.pauses.sumOf { it.lengthBeforeMs(end) } + trailing,
+                    pausedMs = recordedPausedMs(r.points, r.segmentStarts, pauses, r.header.startedAtMs, end),
                 )
             store.save(run)
         } catch (e: IOException) {
@@ -306,6 +310,7 @@ class RunRecorder(
         if (recovered.breakPending) track.breakSegment()
         pauses.clear()
         pauses += recovered.pauses
+        pausedAfterPoints = recovered.pausedAfterPoints
         val starts = track.segmentStarts.toList()
         publish(
             RecordingState.Recording(
@@ -392,6 +397,7 @@ class RunRecorder(
             if (current.paused || stopping || !canPause()) return false
             val now = clock()
             append(RunLog.paused(now))
+            pausedAfterPoints = points.size
             publish(current.copy(pausedAtMs = now))
             true
         }
@@ -408,7 +414,7 @@ class RunRecorder(
             val now = clock()
             append(RunLog.resumed(now))
             track.breakSegment()
-            val pause = Pause(pausedAt, now)
+            val pause = Pause(pausedAt, now, pausedAfterPoints)
             pauses += pause
             publish(
                 current.copy(pausedAtMs = null, pausedMs = current.pausedMs + pause.lengthMs, canPause = canPause()),
@@ -507,8 +513,9 @@ class RunRecorder(
                     val endedAtMs = endOf(current.startedAtMs, atLastFix)
                     // Paused time up to the end only: a run resumed after process death may end at its last fix,
                     // before later pauses. Stopped while paused: that pause lasts up to the end
-                    val trailingPauseMs = current.pausedAtMs?.let { Pause(it, endedAtMs).lengthMs } ?: 0
-                    val pausedMs = pauses.sumOf { it.lengthBeforeMs(endedAtMs) } + trailingPauseMs
+                    val running = current.pausedAtMs?.let { Pause(it, endedAtMs, pausedAfterPoints) }
+                    val allPauses = pauses + listOfNotNull(running)
+                    val segmentStarts = track.segmentStarts.toList()
                     val run =
                         RecordedRun(
                             id = current.id,
@@ -517,8 +524,9 @@ class RunRecorder(
                             distanceM = current.distanceM,
                             points = points.toList(),
                             version = RecordedRun.VERSION,
-                            segmentStarts = track.segmentStarts.toList(),
-                            pausedMs = pausedMs,
+                            segmentStarts = segmentStarts,
+                            pausedMs =
+                                recordedPausedMs(points, segmentStarts, allPauses, current.startedAtMs, endedAtMs),
                         )
                     val loops = tracker
                     if (loops == null) {

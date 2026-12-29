@@ -126,15 +126,15 @@ class RunIndexTest {
     fun anIndexThatIsMissingBrokenOrOfAnotherVersionIsBuiltAnew() {
         val runs = threeRunsIndexed()
         val good = indexFile.readText()
-        assertTrue("\"schema\":1" in good)
+        assertTrue("\"schema\":2" in good)
         assertTrue("\"lineToleranceM\":2.0" in good)
         val spoiled =
             listOf<(File) -> Unit>(
                 { it.delete() },
-                { it.writeText("{\"schema\":1,\"entries\":{\"a.json\":") },
+                { it.writeText("{\"schema\":2,\"entries\":{\"a.json\":") },
                 { it.writeText("not json at all") },
                 // An older schema, and lines simplified with another tolerance: its entries are not gone by
-                { it.writeText(good.replace("\"schema\":1", "\"schema\":0")) },
+                { it.writeText(good.replace("\"schema\":2", "\"schema\":1")) },
                 { it.writeText(good.replace("\"lineToleranceM\":2.0", "\"lineToleranceM\":5.0")) },
             )
         for (spoil in spoiled) {
@@ -149,6 +149,46 @@ class RunIndexTest {
             val after = Reads()
             store(after).refresh()
             assertEquals(emptyList(), after.names)
+        }
+    }
+
+    @Test
+    fun runsIndexedBeforeStopsCountedGetTheirPausedTime() {
+        // Ten minutes standing at its middle, nothing marked as a pause
+        val square = squareLoop()
+        val points = square.take(50) + square.drop(50).map { it.copy(tMs = it.tMs + 600_000) }
+        val import =
+            run("import", 1_000, points)
+                .copy(endedAtMs = points.last().tMs, imported = true, source = "garmin", sourceKey = "garmin:1")
+        // Recorded, with a pause of 40 s tapped while standing there
+        val recorded =
+            run("recorded", 1_000, points)
+                .copy(endedAtMs = points.last().tMs, segmentStarts = listOf(50), pausedMs = 40_000)
+        store().apply { refresh() }.also {
+            it.save(import)
+            it.save(recorded)
+        }
+        val stopMs = 601_000L
+        // The index as the app before wrote it: another schema, no paused time
+        val written = indexFile.readText()
+        assertTrue("\"pausedMs\":$stopMs" in written)
+        indexFile.writeText(
+            written.replace("\"schema\":2", "\"schema\":1").replace("\"pausedMs\":$stopMs", "\"pausedMs\":0"),
+        )
+        val store = store()
+        store.refresh()
+        for (run in listOf(import, recorded)) {
+            assertEquals(stopMs, store.meta(run.id)?.pausedMs)
+            val read = assertNotNull(store.load(run.id))
+            // Only the paused time differs, and its file stays as it was saved
+            assertEquals(run.copy(pausedMs = stopMs), read)
+            assertEquals(jsonOf(run), runFile(run.id).readText())
+            // Saved as it was read, it reads the same
+            store.save(read)
+            assertEquals(read, store.load(run.id))
+            // Its points gone, the meta has it too
+            store.dropPoints(read)
+            assertEquals(stopMs, store.meta(run.id)?.pausedMs)
         }
     }
 
@@ -343,7 +383,8 @@ class RunIndexTest {
         // The old import's pause is the one worked out when it is read, in the list as in the run
         assertEquals(60_000L, built.meta("old-import")?.pausedMs)
         assertEquals(60_000L, built.load("old-import")?.pausedMs)
-        assertEquals(42_000L, built.meta("paused")?.pausedMs)
+        // A recorded one's too, for which 42 s were tapped
+        assertEquals(60_000L, built.meta("paused")?.pausedMs)
         assertEquals(2, built.meta("paused")?.segmentCount)
         assertEquals(1, built.meta("recorded")?.segmentCount)
         assertEquals(0, built.meta("empty")?.segmentCount)

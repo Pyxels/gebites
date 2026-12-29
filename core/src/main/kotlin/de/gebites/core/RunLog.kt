@@ -11,10 +11,12 @@ data class RunLogHeader(
     val startedAtMs: Long,
 )
 
-/** A completed pause of a run, by the phone's wall clock. */
+/** A completed pause of a run, by the phone's wall clock, or a stop by the times of its track ([stopsOf]). */
 data class Pause(
     val fromMs: Long,
     val toMs: Long,
+    /** How many points the run had when it began: its place in the track, whatever the clocks say. */
+    val afterPoints: Int,
 ) {
     val lengthMs: Long get() = (toMs - fromMs).coerceAtLeast(0)
 
@@ -48,6 +50,8 @@ object RunLog {
         val pauses: List<Pause> = emptyList(),
         /** When the last event is a pause: the run is restored paused, since then. */
         val pausedAtMs: Long? = null,
+        /** How many of the [points] came before that pause ([Pause.afterPoints]). */
+        val pausedAfterPoints: Int = 0,
         /** Resumed after the last point: the next point starts a segment. */
         val breakPending: Boolean = false,
     )
@@ -71,6 +75,7 @@ object RunLog {
         val starts = ArrayList<Int>()
         val pauses = ArrayList<Pause>()
         var pausedAt: Long? = null
+        var pausedAfter = 0
         // Resumed, and no point since: the next point starts a segment (as RunTrack does live)
         var resumed = false
         while (iterator.hasNext()) {
@@ -93,9 +98,12 @@ object RunLog {
             val pause = event.pausedAtMs
             val resume = event.resumedAtMs
             if (pause != null) {
-                if (pausedAt == null) pausedAt = pause
+                if (pausedAt == null) {
+                    pausedAt = pause
+                    pausedAfter = points.size
+                }
             } else if (resume != null && pausedAt != null) {
-                pauses += Pause(pausedAt, resume)
+                pauses += Pause(pausedAt, resume, pausedAfter)
                 pausedAt = null
                 resumed = true
             }
@@ -107,6 +115,7 @@ object RunLog {
             pauses.sumOf { it.lengthMs },
             pauses,
             pausedAt,
+            pausedAfter,
             breakPending = resumed && points.isNotEmpty(),
         )
     }

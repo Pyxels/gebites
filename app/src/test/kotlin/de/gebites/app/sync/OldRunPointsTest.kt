@@ -72,6 +72,8 @@ class OldRunPointsTest {
                 imported = sourceKey != null,
                 source = sourceKey?.let { Imports.SOURCE_GPX },
                 segmentStarts = listOf(40),
+                // The second between the points around the segment start
+                pausedMs = 1_000,
                 sourceKey = sourceKey,
             )
         store.save(run)
@@ -107,7 +109,7 @@ class OldRunPointsTest {
     @Test
     fun aRunTheServerTookLongAgoGivesUpItsPointsAndKeepsItsMeta() {
         val run = saveRun("a", sourceKey = "gpx:abc")
-        val meta = RunMeta.of(run.withImportPauses())
+        val meta = RunMeta.of(run.withTrackPauses())
         assertEquals(listOf("a"), runPass(taken("a")))
         assertEquals(listOf("a"), fetched)
         assertNull(store.load("a"))

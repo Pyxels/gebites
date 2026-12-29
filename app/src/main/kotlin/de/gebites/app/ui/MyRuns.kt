@@ -904,7 +904,8 @@ fun runLand(
  *
  * [route] is the run with its points ([run] itself when it has them), for the track on the map: from its file, or from
  * the server for an old run whose points the phone gave up. Null when there is none: the detail then has everything
- * but the track ([RunDetailUi.routeMissing]).
+ * but the track ([RunDetailUi.routeMissing]). The times and the pace are the route's when there is one: the meta of an
+ * old run may lack stops its track tells of (see [PlayerTracks.serverRoute]).
  */
 fun buildRunDetail(
     run: RunInfo,
@@ -930,14 +931,15 @@ fun buildRunDetail(
             RunStatus.Pending -> Areas.m2(land)
             RunStatus.Rejected, RunStatus.Deleted -> null
         }
+    val timed: RunInfo = route ?: run
     return RunDetailUi(
         runId = run.id,
         startedAtMs = run.startedAtMs,
         endedAtMs = run.endedAtMs,
         distanceM = run.distanceM,
-        movingMs = run.movingMs,
-        pausedMs = run.pausedMs,
-        paceMsPerKm = paceMsPerKm(run.distanceM, run.movingMs),
+        movingMs = timed.movingMs,
+        pausedMs = timed.pausedMs,
+        paceMsPerKm = paceMsPerKm(run.distanceM, timed.movingMs),
         loops = loops + close.loops,
         claimM2 = claimM2,
         source = sourceOf(run),

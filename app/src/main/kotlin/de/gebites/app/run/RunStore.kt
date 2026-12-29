@@ -69,7 +69,7 @@ class RunStore(
             // Left behind it is only skipped (the run file wins, see [refresh])
             if (meta.exists() && !meta.delete()) logWarn(TAG, "Meta file of a run saved again stays: ${meta.name}")
             // As a read of the file gives it (see [read]), so the meta never differs from the run it stands for
-            val entry = IndexEntry.of(file, RunMeta.of(run.withImportPauses()))
+            val entry = IndexEntry.of(file, RunMeta.of(run.withTrackPauses()))
             changed(entries - meta.name + (file.name to entry))
         }
 
@@ -234,7 +234,7 @@ class RunStore(
     /** [read] that leaves a file that does not parse where it is: for a check, not for a start. */
     private fun readOrNull(file: File): RecordedRun? =
         try {
-            GebitesJson.decodeFromString(RecordedRun.serializer(), readText(file)).withImportPauses()
+            GebitesJson.decodeFromString(RecordedRun.serializer(), readText(file)).withTrackPauses()
         } catch (_: IOException) {
             null
         } catch (_: IllegalArgumentException) {
@@ -274,12 +274,12 @@ class RunStore(
     /**
      * The run in [file], or null when it cannot be read. A file that does not parse is renamed aside
      * (`<id>.json.corrupt-<time>`, kept for a look) with a log line, so it is not tried at every start; one that cannot
-     * be read at all (a disk error) stays for the next try. An import saved without its paused time is read with it
-     * (see [RecordedRun.withImportPauses]); its file stays as it is.
+     * be read at all (a disk error) stays for the next try. A run saved without all its paused time is read with it
+     * (see [RecordedRun.withTrackPauses]); its file stays as it is.
      */
     private fun read(file: File): RecordedRun? =
         try {
-            GebitesJson.decodeFromString(RecordedRun.serializer(), readText(file)).withImportPauses()
+            GebitesJson.decodeFromString(RecordedRun.serializer(), readText(file)).withTrackPauses()
         } catch (e: IOException) {
             logWarn(TAG, "Run file unreadable: ${file.name}", e)
             null

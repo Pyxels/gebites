@@ -757,6 +757,35 @@ class StoryViewTest {
     }
 
     @Test
+    fun aLongStopInARunIsPausedTimeAndNothingElse() {
+        val ann = player("Ann")
+        val points = square()
+        val half = points.size / 2
+        // The same run with 57 minutes standing halfway, in one segment: the next point is 5 m on
+        val stopped = points.mapIndexed { k, p -> if (k < half) p else p.copy(tMs = p.tMs + 57 * MINUTE) }
+        val plain = upload(points)
+        service.upload(ann, plain)
+        val run = assertNotNull(service.runView(ann, plain.id).body)
+        val other = player("Bob", 1)
+        now += HOUR
+        val long = upload(stopped)
+        service.upload(other, long)
+        val seen = assertNotNull(service.runView(ann, long.id).body)
+        assertEquals(0, run.pausedMs)
+        // The gap is the stop and the 2 s to the next point
+        assertEquals(57 * MINUTE + 2_000, seen.pausedMs)
+        assertEquals(run.movingMs - 2_000, seen.movingMs)
+        assertEquals((seen.movingMs / (seen.distanceM / 1_000)).toLong(), seen.paceMsPerKm)
+        // Times, distance, loops and land are those of the run as uploaded
+        assertEquals(long.startedAtMs to long.endedAtMs, seen.startedAtMs to seen.endedAtMs)
+        assertEquals(run.distanceM, seen.distanceM)
+        assertEquals(run.loops, seen.loops)
+        assertEquals(run.claimM2, seen.claimM2)
+        val stored = Store.open(tmp.root.resolve("g.db").path).use { it.findRun(long.id) }
+        assertEquals(emptyList(), assertNotNull(stored).segmentStarts)
+    }
+
+    @Test
     fun closingALoopByHandIsPreviewedThenShown() {
         val ann = player("Ann")
         val bob = player("Bob", 1)

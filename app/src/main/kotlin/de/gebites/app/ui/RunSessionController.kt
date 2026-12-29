@@ -55,6 +55,7 @@ enum class SummaryKind { Recorded, Imported }
 data class RunSummary(
     val runId: String,
     val distanceM: Double,
+    /** The time spent moving, without [pausedMs]. */
     val durationMs: Long,
     val loops: Int,
     /** What its claim did and with whom it is shared, as in its run detail. */
@@ -75,6 +76,8 @@ data class RunSummary(
     val closing: Boolean = false,
     /** The line back of a closed run, drawn dashed; empty when not closed. */
     val closeLine: List<TrackPoint> = emptyList(),
+    /** The time paused, with the stops nobody paused for: the live time still had those. */
+    val pausedMs: Long = 0,
 )
 
 /**
@@ -404,5 +407,6 @@ private fun SummaryDraft.toSummary(
         close = close.offer,
         closing = closingNow,
         closeLine = close.line,
+        pausedMs = run.pausedMs,
     )
 }

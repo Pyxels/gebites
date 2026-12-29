@@ -22,6 +22,7 @@ import de.gebites.core.api.LinkEventDto
 import de.gebites.core.api.MyRunDto
 import de.gebites.core.api.MyUnclaimedRunDto
 import de.gebites.core.api.PlayerDto
+import de.gebites.core.api.RunTrackDto
 import de.gebites.core.api.UploadResult
 import de.gebites.core.geo.Areas
 import de.gebites.core.geo.Geo
@@ -33,6 +34,7 @@ import de.gebites.core.story.ClaimState
 import de.gebites.core.story.disputedPartners
 import de.gebites.core.territory.ClaimEffect
 import de.gebites.core.territory.World
+import kotlinx.coroutines.runBlocking
 import org.junit.Rule
 import org.junit.rules.TemporaryFolder
 import kotlin.test.Test
@@ -656,6 +658,47 @@ class MyRunsTest {
             assertEquals(RunSource.Gpx, bare.source)
         }
     }
+
+    @Test
+    fun anOldRunsDetailTakesItsTimesFromTheServersTrack() =
+        runBlocking {
+            // 1.5 km in 15 minutes, 10 of them standing at its middle; the server has the track
+            val points = squareLoop().let { all -> all.take(50) + all.drop(50).map { it.copy(tMs = it.tMs + 600_000) } }
+            val track = RunTrackDto("r", "me", 0, 900_000, points)
+            val tracks = PlayerTracks({ "me" }, { null }, { track }, { emptyList() })
+
+            suspend fun shown(imported: Boolean): Pair<RunDetailUi, RunDetailUi> {
+                // The points went before stops counted: the meta says 5 s
+                val run = RecordedRun("r", 0, 900_000, 1_500.0, points, 2, imported = imported, pausedMs = 5_000)
+                val meta = RunMeta.of(run)
+
+                fun detail(route: RecordedRun?) =
+                    buildRunDetail(
+                        meta,
+                        SyncData(),
+                        ServerWorld.UNKNOWN,
+                        owners,
+                        now,
+                        deleting = false,
+                        loops = 1,
+                        land = Geo.EMPTY,
+                        route = route,
+                    )
+                return detail(tracks.serverRoute(meta)) to detail(null)
+            }
+            for (imported in listOf(true, false)) {
+                val (online, offline) = shown(imported)
+                assertEquals(601_000L, online.pausedMs)
+                assertEquals(299_000L, online.movingMs)
+                assertEquals(paceMsPerKm(1_500.0, 299_000), online.paceMsPerKm)
+                assertEquals(1_500.0, online.distanceM)
+                // As everybody else sees it
+                assertEquals(trackStatsOf(points, emptyList(), 0, 900_000).pausedMs, online.pausedMs)
+                // Offline there is only the meta
+                assertTrue(offline.routeMissing)
+                assertEquals(5_000L, offline.pausedMs)
+            }
+        }
 
     @Test
     fun aRetractedSeqCountsOnlyForTheRunsOwnClaim() {

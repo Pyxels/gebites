@@ -40,8 +40,8 @@ data class RunMeta(
 ) : RunInfo {
     companion object {
         /**
-         * The meta of [run] as it was read ([RunStore] reads an import with its pauses, see
-         * [RecordedRun.withImportPauses], so the numbers here are the ones the full run shows). It looks at every
+         * The meta of [run] as it was read ([RunStore] reads a run with all its pauses, see
+         * [RecordedRun.withTrackPauses], so the numbers here are the ones the full run shows). It looks at every
          * point and simplifies the line: about as costly as reading the run, so only when its file is new or changed.
          */
         fun of(run: RecordedRun): RunMeta {

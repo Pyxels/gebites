@@ -703,9 +703,9 @@ with its own leaderboard.
   Importing a run again opens its detail, marked "Already imported".
   Another player's run (from a land story) shows the same over its land and
   track in their color: runner, date, times, distance, duration and pace
-  worked out from its track (pauses as the gaps between its parts; loaded
-  from the server, without an answer "The route is not available" and the
-  rest still shows), land, from whom, shared with,
+  worked out from its track (pauses as the gaps between its parts and the
+  stops inside them; loaded from the server, without an answer "The route
+  is not available" and the rest still shows), land, from whom, shared with,
   the closed-by-hand line and dashed line back; nothing to change but "we
   didn't run together" when I ran it with them. On any run's detail a tap on
   land opens instead the run that took it for its holders now, as the land
@@ -1306,7 +1306,9 @@ holds.
   of the card:
   - Run: a sheet at the bottom, Back, feedback, Replay and X floating over
     the map. Whose run and when, "55.4 ha claimed", then distance, moving
-    and paused time, pace and loops as numbers over their labels, and a bar
+    and paused time, pace and loops as numbers over their labels (a stop
+    nobody paused for, over 2 minutes with less than 50 m between the points
+    around it, counts as paused), and a bar
     in the runner's color with "49.9 of 55.4 ha still yours". One grey block
     lists whom land was taken from ("+14 steal"), whom it is shared with
     ("+5 % group") and its landmarks ("+20 ha landmark"); the actions and

@@ -45,6 +45,7 @@ class RunLogTest {
         assertEquals(points + c, recovered.points)
         assertEquals(listOf(1, 2), recovered.segmentStarts)
         assertEquals(2_000L + 1_000 + 500, recovered.pausedMs)
+        assertEquals(listOf(1, 2, 2), recovered.pauses.map { it.afterPoints })
         assertNull(recovered.pausedAtMs)
     }
 
@@ -62,6 +63,7 @@ class RunLogTest {
             listOf(RunLog.header(header), RunLog.point(points[0]), RunLog.point(points[1]), RunLog.paused(4_000))
         val recovered = RunLog.parse(lines.asSequence())!!
         assertEquals(4_000L, recovered.pausedAtMs)
+        assertEquals(2, recovered.pausedAfterPoints)
         assertEquals(emptyList(), recovered.segmentStarts)
         // Resumed but no point since: nothing split
         val resumed = RunLog.parse((lines + RunLog.resumed(5_000)).asSequence())!!

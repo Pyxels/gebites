@@ -109,8 +109,11 @@ internal class RunIndex(
     companion object {
         const val FILE_NAME = "run-index.json"
 
-        /** Raised when [RunMeta] or the way it is made changes, so every older index is made anew. */
-        const val SCHEMA = 1
+        /**
+         * Raised when [RunMeta] or the way it is made changes, so every older index is made anew. 2: the paused time
+         * of every run has the stops nobody paused for.
+         */
+        const val SCHEMA = 2
 
         private const val TAG = "RunIndex"
     }

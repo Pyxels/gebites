@@ -137,6 +137,20 @@ class ImportsTest {
     }
 
     @Test
+    fun aStopTheWatchDidNotMarkIsPausedTime() {
+        // Two parts of 2 s in one segment, half an hour and a few metres apart
+        val before = points(now - 40 * min)
+        val stopped = before + points(now - 10 * min + 2_000).map { it.copy(lat = it.lat + 0.00015) }
+        val outcome = Imports.buildRun("id", listOf(stopped), Imports.SOURCE_GARMIN, now)
+        val run = assertIs<ImportOutcome.Ok>(outcome).run
+        assertEquals(stopped, run.points)
+        assertEquals(emptyList(), run.segmentStarts)
+        assertEquals(30 * min, run.pausedMs)
+        assertEquals(4_000, run.movingMs)
+        assertEquals(run, run.withTrackPauses())
+    }
+
+    @Test
     fun healthRoutesSplitAtGaps() {
         val a = points(now - 600_000)
         val b = points(now - 300_000)

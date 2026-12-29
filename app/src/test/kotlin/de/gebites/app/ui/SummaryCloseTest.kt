@@ -70,7 +70,16 @@ class SummaryCloseTest {
                     NoHooks,
                     closing,
                 )
-            val run = RecordedRun("open", now - 3_600_000, now - 60_000, 700.0, openSquare(), imported = true)
+            val run =
+                RecordedRun(
+                    "open",
+                    now - 3_600_000,
+                    now - 60_000,
+                    700.0,
+                    openSquare(),
+                    imported = true,
+                    pausedMs = 600_000,
+                )
             session.showImported(run, SummaryKind.Imported)
 
             suspend fun summary(check: (RunSummary) -> Boolean): RunSummary =
@@ -79,6 +88,9 @@ class SummaryCloseTest {
             val pending = summary { it.status == SummaryStatus.Pending }
             assertNull(pending.close)
             assertEquals(0, pending.loops)
+            // The time moving, and the pause that makes it shorter than the run took
+            assertEquals(3_540_000L - 600_000, pending.durationMs)
+            assertEquals(600_000L, pending.pausedMs)
             // Synced, with a server that can close
             val result = UploadResult("open", 0, acceptedAtMs = now - 30_000)
             syncData.value = SyncData(results = mapOf("open" to result), serverVersion = VersionDto("0.7.0", "0.1.0"))

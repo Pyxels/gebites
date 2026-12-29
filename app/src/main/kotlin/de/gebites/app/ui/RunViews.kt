@@ -418,12 +418,17 @@ internal fun RunFigures(
         listOfNotNull(
             Figure(formatKm(distanceM), stringResource(R.string.figure_km)),
             Figure(formatDuration(movingMs), stringResource(R.string.figure_moving)),
-            if (pausedMs > 0) Figure(formatDuration(pausedMs), stringResource(R.string.figure_paused)) else null,
+            pausedFigure(pausedMs),
             paceMsPerKm?.let { Figure(formatPace(it).removeSuffix(" /km"), stringResource(R.string.figure_per_km)) },
             loops?.let { Figure("$it", pluralStringResource(R.plurals.figure_loops, it)) },
         ),
     )
 }
+
+/** The time a run was paused; null without a pause. */
+@Composable
+internal fun pausedFigure(pausedMs: Long): Figure? =
+    if (pausedMs > 0) Figure(formatDuration(pausedMs), stringResource(R.string.figure_paused)) else null
 
 /** A spinner in the place of an action that runs. */
 @Composable
