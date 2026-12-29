@@ -3,7 +3,6 @@
 import {
   Map as MlMap,
   type DataDrivenPropertyValueSpecification,
-  type GeoJSONSource,
   type LngLatLike,
   type MapGeoJSONFeature,
   type StyleSpecification,
@@ -25,6 +24,7 @@ import {
   type Overlay,
   type Render,
 } from "./features";
+import { fillSource, MAX_ZOOM } from "./sources";
 import type { AgedDto, PlaybackLoopDto, PolygonCoords, RunTrackDto } from "../types";
 import type { Owners } from "../owners";
 import { GLOW_OPACITY, type PlayerColor } from "../palette";
@@ -52,7 +52,6 @@ import {
 } from "../stamp";
 import { agingFeatures, agingInView, agingLandsOf } from "../aging";
 
-const MAX_ZOOM = 19;
 /** Picking a landmark spot zooms in at least this far, so 300 m show clearly. */
 export const PICK_ZOOM = 15;
 /** All land is framed at most this far out. */
@@ -213,7 +212,7 @@ export class BoardMap {
   }
 
   private setData(source: string, data: Collection) {
-    (this.map.getSource(source) as GeoJSONSource | undefined)?.setData(data);
+    fillSource(this.map, source, data);
   }
 
   /** Draws [render]; my uploaded tracks in [myColor]. */

@@ -68,7 +68,7 @@ import org.maplibre.geojson.Point
 import kotlin.math.hypot
 
 private const val STYLE_URI = "asset://board-style.json"
-private const val MAX_ZOOM = 19.0
+internal const val MAX_ZOOM = 19.0
 private const val FOLLOW_ZOOM = 16.5
 private const val FOLLOW_ANIMATION_MS = 500
 private const val LAST_KNOWN_ZOOM = 15.0
@@ -575,7 +575,7 @@ fun BoardMap(
         }
         motionGate.await(territory.version)
         if (!s.live) return@LaunchedEffect
-        s.getSourceAs<GeoJsonSource>("territory")?.setGeoJson(territory.landJson)
+        s.landSource("territory")?.setGeoJson(territory.landJson, territory.glowJson)
         s.getSourceAs<GeoJsonSource>("badges")?.setGeoJson(territory.badgesJson)
         for (name in unused - wanted) {
             s.removeImage(name)

@@ -5,6 +5,7 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.double
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -48,11 +49,13 @@ class BoardStyleTest {
                 "selected",
                 "reached",
                 "stamp",
+                "stamp-glow",
                 "fade",
                 "aged",
                 "due",
                 "playback",
                 "territory",
+                "territory-glow",
                 "badges",
                 "landmarks",
                 "pick-circles",
@@ -120,6 +123,24 @@ class BoardStyleTest {
         val tracks = ids.filter { it.startsWith("track-") || it.startsWith("player-track-") || "close-line" in it }
         assertTrue(tracks.isNotEmpty())
         assertTrue(tracks.all { ids.indexOf(it) < ids.indexOf("playback-start") })
+    }
+
+    @Test
+    fun theGlowFollowsASimplifiedBorderAtEveryZoom() {
+        for ((land, glow) in GLOW_SOURCES) {
+            val source = sources.getValue(glow).jsonObject
+            assertTrue(source.getValue("tolerance").jsonPrimitive.double > 1, "$glow is not simplified")
+            // MapLibre leaves a source's tiles at its own maxzoom (18 when not set) as they are
+            assertTrue(source.getValue("maxzoom").jsonPrimitive.double > MAX_ZOOM, "$glow is exact zoomed in")
+            assertTrue("tolerance" !in sources.getValue(land).jsonObject, "$land is not exact")
+        }
+        // Every blurred line is a glow, and nothing else draws from its copy
+        val blurred = layers.filter { it["paint"]?.jsonObject?.containsKey("line-blur") == true }
+        assertEquals(listOf("territory-line", "stamp-casing"), blurred.map { it.str("id") })
+        val fromCopies = layers.filter { it["source"]?.jsonPrimitive?.content in GLOW_SOURCES.values }
+        assertEquals(blurred, fromCopies)
+        // A round cap would darken the seam where each ring's line starts and ends (glowFeatures)
+        blurred.forEach { assertEquals("butt", it.getValue("layout").jsonObject.str("line-cap")) }
     }
 
     @Test

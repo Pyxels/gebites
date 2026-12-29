@@ -57,6 +57,15 @@
         "features": []
       }
     },
+    "territory-glow": {
+      "type": "geojson",
+      "maxzoom": 20,
+      "tolerance": 1.5,
+      "data": {
+        "type": "FeatureCollection",
+        "features": []
+      }
+    },
     "badges": {
       "type": "geojson",
       "data": {
@@ -122,6 +131,15 @@
     },
     "stamp": {
       "type": "geojson",
+      "data": {
+        "type": "FeatureCollection",
+        "features": []
+      }
+    },
+    "stamp-glow": {
+      "type": "geojson",
+      "maxzoom": 20,
+      "tolerance": 2.4,
       "data": {
         "type": "FeatureCollection",
         "features": []
@@ -554,9 +572,9 @@
     {
       "id": "territory-line",
       "type": "line",
-      "source": "territory",
+      "source": "territory-glow",
       "layout": {
-        "line-cap": "round",
+        "line-cap": "butt",
         "line-join": "round"
       },
       "paint": {
@@ -933,9 +951,9 @@
     {
       "id": "stamp-casing",
       "type": "line",
-      "source": "stamp",
+      "source": "stamp-glow",
       "layout": {
-        "line-cap": "round",
+        "line-cap": "butt",
         "line-join": "round"
       },
       "paint": {

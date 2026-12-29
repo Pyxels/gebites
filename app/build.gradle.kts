@@ -143,11 +143,14 @@ tasks
     .matching { it.name == "preReleaseBuild" || it.name == "validateSigningRelease" }
     .configureEach { dependsOn(checkReleaseKey) }
 
-// WhatsNewTest reads these itself: a change to them alone runs the tests again
+// WhatsNewTest and BoardStyleTest read these themselves: a change to them alone runs the tests again
 tasks.withType<Test>().configureEach {
     inputs
-        .files("src/main/assets/whats-new.json", rootProject.file("version.txt"))
-        .withPropertyName("whatsNew")
+        .files(
+            "src/main/assets/whats-new.json",
+            "src/main/assets/board-style.json",
+            rootProject.file("version.txt"),
+        ).withPropertyName("filesOfTests")
         .withPathSensitivity(PathSensitivity.RELATIVE)
 }
 

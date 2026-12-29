@@ -461,7 +461,7 @@ fun StampEffect(
             // Only now: cut off while the server was asked, the land still stamps in next time
             markSeen()
             if (shapes.isEmpty() || !s.live) return@LaunchedEffect
-            val stamp = s.getSourceAs<GeoJsonSource>("stamp") ?: return@LaunchedEffect
+            val stamp = s.landSource("stamp") ?: return@LaunchedEffect
             val changes = shapes.any { it.from != null }
             val fade = s.getSourceAs<GeoJsonSource>("fade").takeIf { changes }
             val badges = s.getLayerAs<SymbolLayer>("badges").takeIf { changes }
@@ -489,7 +489,7 @@ fun StampEffect(
             } finally {
                 // Not on a destroyed map's style (leaving the map mid-batch)
                 if (s.live) {
-                    stamp.setGeoJson(EMPTY_COLLECTION)
+                    stamp.clear()
                     fade?.setGeoJson(EMPTY_COLLECTION)
                     if (hidden.isNotEmpty()) badges?.setFilter(styleBadges ?: Expression.literal(true))
                 }

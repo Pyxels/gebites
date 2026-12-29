@@ -188,7 +188,7 @@ fun PlaybackEffect(
         val s = style ?: return@LaunchedEffect
         val m = map ?: return@LaunchedEffect
         val source = s.getSourceAs<GeoJsonSource>("playback") ?: return@LaunchedEffect
-        val stamp = s.getSourceAs<GeoJsonSource>("stamp")
+        val stamp = s.landSource("stamp")
         val focus = s.getSourceAs<GeoJsonSource>("focus")
         val track = currentPoints
         if (!playing || runId == null || framedRun != runId || track.isEmpty()) {
@@ -246,7 +246,7 @@ fun PlaybackEffect(
             }
             source.setGeoJson(playbackFeatures(path, PLAYBACK_MS, base))
             if (loops.isNotEmpty()) {
-                stamp?.setGeoJson(EMPTY_COLLECTION)
+                stamp?.clear()
                 focus?.setGeoJson(focusFeatures(currentLand, color, false))
                 outlined = false
             }
@@ -256,7 +256,7 @@ fun PlaybackEffect(
             // Leaving the detail or a replay: no dot, no markers, no stamp. A playback stopped mid-way while the detail
             // stays leaves the run's whole land outlined; another screen or run outlines its own (the map does)
             source.setGeoJson(EMPTY_COLLECTION)
-            stamp?.setGeoJson(EMPTY_COLLECTION)
+            stamp?.clear()
             if (outlined && currentRunId == runId) {
                 val now = PlayerPalette[currentColorIndex.mod(PlayerPalette.size)]
                 focus?.setGeoJson(focusFeatures(currentLand, now, false))
