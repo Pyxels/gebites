@@ -344,6 +344,20 @@ export interface LandmarkPhotoChange {
   removes?: string;
 }
 
+/** `GET /api/v1/landmark-photos/reactions`: one entry per picture with reactions (rule 47), the oldest first. */
+export interface PhotoReactionsDto {
+  pictureId: string;
+  reactions: PhotoReactionDto[];
+}
+
+/** A player's reaction to a picture; without [emoji] taken back, which only the player who added the photo hears of. */
+export interface PhotoReactionDto {
+  id: number;
+  playerId: string;
+  /** `Reaction` key: "heart", "laugh", "fire", "wow", "clap" or "muscle"; others from a newer server do not show. */
+  emoji?: string;
+}
+
 /** The limits of landmark photos (rule 41). */
 export const LandmarkPhotoLimits = {
   /** The long side of the JPEG a device makes, in pixels. */
@@ -1063,11 +1077,15 @@ export const PushErrors = {
 
 /** The screen a notification opens: `open` of a push payload. */
 export interface PushTarget {
-  screen: "map" | "run" | "landmarks" | "leaderboard" | "import" | "recap";
+  screen: "map" | "run" | "landmarks" | "leaderboard" | "import" | "recap" | "landmark";
   /** The run whose detail opens (screen `run`). */
   runId?: string;
   /** The leaderboard's or the recap's season, "2026-11" (screens `leaderboard` and `recap`). */
   season?: string;
+  /** The landmark whose card opens (screen `landmark`). */
+  landmarkId?: string;
+  /** With [landmarkId]: this photo of it shows whole, while the landmark still shows it. */
+  pictureId?: string;
 }
 
 /** `GET`/`POST /api/v1/me/follows`: the players I am told about when they claim land. */

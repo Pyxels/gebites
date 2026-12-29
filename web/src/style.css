@@ -3369,16 +3369,149 @@ a:focus-visible {
   inset: 0;
   z-index: 40;
   display: flex;
+  flex-direction: column;
+  outline: none;
   align-items: center;
   justify-content: center;
-  background: rgba(0, 0, 0, 0.9);
+  background: rgba(0, 0, 0, 0.96);
   cursor: zoom-out;
+}
+
+.photo-whole-image {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
 }
 
 .photo-whole img {
   max-width: 100%;
   max-height: 100%;
   object-fit: contain;
+}
+
+/* A click goes on to the photo around it, which closes on one anywhere */
+.photo-whole-close {
+  position: absolute;
+  top: calc(var(--safe-top) + 8px);
+  right: calc(var(--safe-right) + 8px);
+  background: rgba(0, 0, 0, 0.5);
+  color: #fff;
+}
+
+.photo-whole-reactions {
+  max-width: 100%;
+  padding: 0 16px calc(var(--safe-bottom) + 12px);
+  cursor: auto;
+}
+
+/* Room for the line below the chips, so the photo keeps its place when one opens */
+.photo-whole-reactions > .reactions {
+  min-height: 96px;
+}
+
+/* The reactions to a photo (rule 47): round chips, and a line below for choosing or who reacted */
+.reactions {
+  margin-top: 10px;
+}
+
+.reaction-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.reaction-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 40px;
+  padding: 0 14px;
+  border: 2px solid transparent;
+  border-radius: 999px;
+  background: var(--ground);
+  color: var(--ink);
+  font-size: 15px;
+  font-weight: 800;
+}
+
+.reaction-chip.mine,
+.reaction-choice > .mine {
+  border-color: var(--primary);
+  background: var(--primary-tint);
+}
+
+.reaction-chip[aria-expanded="true"]:not(.mine) {
+  border-color: var(--ink-secondary);
+}
+
+.reactions .emoji {
+  font-family: "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif;
+  font-size: 18px;
+  font-weight: 400;
+  line-height: 1;
+}
+
+.reaction-choice {
+  display: flex;
+  gap: 4px;
+  max-width: 340px;
+  margin-top: 8px;
+}
+
+.reaction-choice > button {
+  flex: 1;
+  min-width: 0;
+  height: 48px;
+  padding: 0;
+  border: 2px solid transparent;
+  border-radius: 999px;
+  background: var(--ground);
+}
+
+.reaction-choice .emoji {
+  font-size: 24px;
+}
+
+.reaction-who:not(:empty) {
+  margin-top: 8px;
+  overflow-wrap: anywhere;
+}
+
+.reaction-who .emoji {
+  margin-right: 8px;
+}
+
+/* On the black of the whole photo */
+.photo-whole-reactions .reaction-chips,
+.photo-whole-reactions .reaction-choice {
+  justify-content: center;
+  margin-left: auto;
+  margin-right: auto;
+}
+
+.photo-whole-reactions .reaction-chip,
+.photo-whole-reactions .reaction-choice > button {
+  background: #2f3542;
+  color: #fff;
+}
+
+.photo-whole-reactions .reaction-chip.mine,
+.photo-whole-reactions .reaction-choice > .mine {
+  border-color: #93b4fd;
+  background: #1e3a8a;
+}
+
+.photo-whole-reactions .reaction-choice {
+  width: 340px;
+  max-width: 100%;
+}
+
+.photo-whole-reactions .reaction-who {
+  color: #fff;
+  text-align: center;
 }
 
 /* The standings (concept, Look > Dock): cards and round buttons floating on a pale ground */

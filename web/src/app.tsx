@@ -1,12 +1,14 @@
 import { useContext, useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { api, paths, setUnauthorizedHandler } from "./api";
+import { api, ApiError, paths, setUnauthorizedHandler } from "./api";
 import { Icon, Toast } from "./components";
 import { takePairLink } from "./device";
 import { FollowsContext, FollowStore, followingText, otherPlayers } from "./follows";
 import { needsInstallPage } from "./install";
 import { useEscape } from "./keys";
+import { photoError } from "./landmarkPhotos";
 import { PANEL_WIDTH, useWide } from "./layout";
 import { agingChip, existed, isAfterSeen, monthStartDue, recapDue, shownMonthStart } from "./recap";
+import { ReactionsContext, ReactionStore } from "./reactions";
 import {
   loadBrowserOk,
   loadMonthStartSeen,
@@ -21,6 +23,7 @@ import {
   loadAgingOn,
   saveAgingOn,
 } from "./storage";
+import { PhotoRefusals } from "./types";
 import type { MonthStartDto, PlayerDto, PushTarget, RecapDto } from "./types";
 import { useView } from "./view";
 import { useWorld } from "./world";
@@ -359,6 +362,22 @@ function Game({
     [],
   );
   useEffect(() => () => follows.close(), [follows]);
+  // The reactions to landmark photos (rule 47), asked for after each poll that worked
+  const refreshRef = useRef(world.refresh);
+  refreshRef.current = world.refresh;
+  const reactions = useMemo(
+    () =>
+      new ReactionStore(api, me.id, (e) => {
+        toastRef.current(photoError(e));
+        // The photo went meanwhile: the card shows it no longer
+        if (e instanceof ApiError && e.code === PhotoRefusals.NO_PHOTO) void refreshRef.current();
+      }),
+    [me.id],
+  );
+  useEffect(() => () => reactions.close(), [reactions]);
+  useEffect(() => {
+    if (world.lastOkMs) void reactions.load();
+  }, [reactions, world.lastOkMs]);
 
   // A recap takes Escape itself: its story ends in its overview first
   useEscape(screen.kind !== "map" && screen.kind !== "recap" && back);
@@ -386,6 +405,10 @@ function Game({
       case "landmarks":
       case "import":
         setStack([MAP, { kind: t.screen }]);
+        break;
+      case "landmark":
+        setStack([MAP]);
+        if (t.landmarkId) setIntent({ kind: "landmark", id: t.landmarkId, pictureId: t.pictureId });
         break;
       default:
         setStack([MAP]);
@@ -581,89 +604,91 @@ function Game({
 
   return (
     <FollowsContext.Provider value={follows}>
-      <div class={`game${panelOpen ? " panel-open" : ""}`}>
-        <MapScreen
-          world={world}
-          visible={onMap || wide}
-          wide={wide}
-          panel={panelOpen ? PANEL_WIDTH : 0}
-          intent={intent}
-          onIntentDone={() => setIntent(null)}
-          detail={screen.kind === "run" ? { runId: screen.runId, onBack: back, onHome: home } : null}
-          proposal={
-            screen.kind === "proposal" ? { id: screen.id, votes, onBack: () => closeProposal(screen.id) } : null
-          }
-          onOpenRun={openRun}
-          onOpenLeaderboard={() => open("leaderboard")}
-          standingsOpen={panelOpen && screen.kind === "leaderboard"}
-          onCloseLeaderboard={back}
-          onOpenPlayer={(id) => {
-            setIntent({ kind: "player", id });
-            home();
-          }}
-          onOpenRunMenu={() => setRunMenu(true)}
-          onOpenLandmarks={() => open("landmarks")}
-          monthStart={monthStart}
-          onMonthStartDone={() => {
-            if (monthStart) saveMonthStartSeen(monthStart.season);
-            setMonthStartSeen(monthStart?.season ?? null);
-          }}
-          onOpenSeason={openStandings}
-          whatsNew={whatsNew}
-          whatsNewOpen={stack.some((s) => s.kind === "whatsnew")}
-          onOpenWhatsNew={() => setStack([MAP, { kind: "whatsnew", all: false }])}
-          onWhatsNewDone={seeWhatsNew}
-          agingOn={agingOn}
-          onShowAging={(step) => {
-            // Acted on: the card is put away, the land shown
-            if (monthStart) saveMonthStartSeen(monthStart.season);
-            setMonthStartSeen(monthStart?.season ?? null);
-            setIntent({ kind: "aging", step });
-            toast(agingChip(step, Date.now()));
-          }}
-          // Its panel beside the map open already: nothing on top of it
-          onOpenYou={() => (screen.kind === "you" ? undefined : setStack([MAP, { kind: "you" }]))}
-          onHowItWorks={() => open("howto")}
-          onMode={setMapMode}
-          toast={toast}
-          push={push}
-          mayAskPush={!joinedNow || imported}
-        />
-        {/* Every screen of the stack stays (its place, a summary shown) while one opened from it is on top */}
-        {stack.map((s, i) =>
-          s.kind === "map" || s.kind === "run" || s.kind === "proposal" ? null : (
-            <div
-              key={`${i}-${s.kind}${"season" in s ? s.season : ""}${"section" in s ? s.section : ""}`}
-              class="screen-slot"
-              style={s === screen ? undefined : { display: "none" }}
-            >
-              {render(s)}
-            </div>
-          ),
-        )}
-        {runMenu ? (
-          <RunMenu
-            owners={world.owners}
-            version={world.version}
-            onClose={() => setRunMenu(false)}
-            onFile={importFile}
-            onOpenRun={(id) => leaveMenu({ kind: "run", runId: id })}
-            onOpenMyRuns={() => leaveMenu({ kind: "myruns" })}
-            onOpenImport={() => leaveMenu({ kind: "import" })}
-            onOpenSettings={(section) => leaveMenu({ kind: "importsettings", section })}
-            onChanged={world.changed}
+      <ReactionsContext.Provider value={reactions}>
+        <div class={`game${panelOpen ? " panel-open" : ""}`}>
+          <MapScreen
+            world={world}
+            visible={onMap || wide}
+            wide={wide}
+            panel={panelOpen ? PANEL_WIDTH : 0}
+            intent={intent}
+            onIntentDone={() => setIntent(null)}
+            detail={screen.kind === "run" ? { runId: screen.runId, onBack: back, onHome: home } : null}
+            proposal={
+              screen.kind === "proposal" ? { id: screen.id, votes, onBack: () => closeProposal(screen.id) } : null
+            }
+            onOpenRun={openRun}
+            onOpenLeaderboard={() => open("leaderboard")}
+            standingsOpen={panelOpen && screen.kind === "leaderboard"}
+            onCloseLeaderboard={back}
+            onOpenPlayer={(id) => {
+              setIntent({ kind: "player", id });
+              home();
+            }}
+            onOpenRunMenu={() => setRunMenu(true)}
+            onOpenLandmarks={() => open("landmarks")}
+            monthStart={monthStart}
+            onMonthStartDone={() => {
+              if (monthStart) saveMonthStartSeen(monthStart.season);
+              setMonthStartSeen(monthStart?.season ?? null);
+            }}
+            onOpenSeason={openStandings}
+            whatsNew={whatsNew}
+            whatsNewOpen={stack.some((s) => s.kind === "whatsnew")}
+            onOpenWhatsNew={() => setStack([MAP, { kind: "whatsnew", all: false }])}
+            onWhatsNewDone={seeWhatsNew}
+            agingOn={agingOn}
+            onShowAging={(step) => {
+              // Acted on: the card is put away, the land shown
+              if (monthStart) saveMonthStartSeen(monthStart.season);
+              setMonthStartSeen(monthStart?.season ?? null);
+              setIntent({ kind: "aging", step });
+              toast(agingChip(step, Date.now()));
+            }}
+            // Its panel beside the map open already: nothing on top of it
+            onOpenYou={() => (screen.kind === "you" ? undefined : setStack([MAP, { kind: "you" }]))}
+            onHowItWorks={() => open("howto")}
+            onMode={setMapMode}
+            toast={toast}
+            push={push}
+            mayAskPush={!joinedNow || imported}
           />
-        ) : null}
-        <Toast text={toastText} />
-        {dragging ? (
-          <div class="drop-overlay" aria-hidden="true">
-            <div class="drop-card">
-              <Icon name="file" size={40} />
-              <strong>Drop the GPX file to import it</strong>
+          {/* Every screen of the stack stays (its place, a summary shown) while one opened from it is on top */}
+          {stack.map((s, i) =>
+            s.kind === "map" || s.kind === "run" || s.kind === "proposal" ? null : (
+              <div
+                key={`${i}-${s.kind}${"season" in s ? s.season : ""}${"section" in s ? s.section : ""}`}
+                class="screen-slot"
+                style={s === screen ? undefined : { display: "none" }}
+              >
+                {render(s)}
+              </div>
+            ),
+          )}
+          {runMenu ? (
+            <RunMenu
+              owners={world.owners}
+              version={world.version}
+              onClose={() => setRunMenu(false)}
+              onFile={importFile}
+              onOpenRun={(id) => leaveMenu({ kind: "run", runId: id })}
+              onOpenMyRuns={() => leaveMenu({ kind: "myruns" })}
+              onOpenImport={() => leaveMenu({ kind: "import" })}
+              onOpenSettings={(section) => leaveMenu({ kind: "importsettings", section })}
+              onChanged={world.changed}
+            />
+          ) : null}
+          <Toast text={toastText} />
+          {dragging ? (
+            <div class="drop-overlay" aria-hidden="true">
+              <div class="drop-card">
+                <Icon name="file" size={40} />
+                <strong>Drop the GPX file to import it</strong>
+              </div>
             </div>
-          </div>
-        ) : null}
-      </div>
+          ) : null}
+        </div>
+      </ReactionsContext.Provider>
     </FollowsContext.Provider>
   );
 }

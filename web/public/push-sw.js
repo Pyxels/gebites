@@ -6,7 +6,7 @@
 // that says so (`/#open=run&run=...`).
 
 const OPEN_MESSAGE = "gebites-open";
-const SCREENS = ["map", "run", "landmarks", "leaderboard", "import", "recap"];
+const SCREENS = ["map", "run", "landmarks", "leaderboard", "import", "recap", "landmark"];
 
 /** Where a notification leads, from the payload's `open`; the map for anything else. */
 function targetOf(open) {
@@ -14,6 +14,8 @@ function targetOf(open) {
   const target = { screen: open.screen };
   if (typeof open.runId === "string" && open.runId) target.runId = open.runId;
   if (typeof open.season === "string" && /^\d{4}-\d{2}$/.test(open.season)) target.season = open.season;
+  if (typeof open.landmarkId === "string" && open.landmarkId) target.landmarkId = open.landmarkId;
+  if (typeof open.pictureId === "string" && open.pictureId) target.pictureId = open.pictureId;
   return target;
 }
 
@@ -22,6 +24,8 @@ function targetUrl(target) {
   const p = new URLSearchParams({ open: target.screen });
   if (target.runId) p.set("run", target.runId);
   if (target.season) p.set("season", target.season);
+  if (target.landmarkId) p.set("landmark", target.landmarkId);
+  if (target.pictureId) p.set("picture", target.pictureId);
   return `/#${p.toString()}`;
 }
 

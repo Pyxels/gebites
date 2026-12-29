@@ -30,6 +30,7 @@ import type {
   MyViewDto,
   PairingCodeDto,
   PairRequest,
+  PhotoReactionsDto,
   PlayerDto,
   PlayerViewDto,
   PolarConnectDto,
@@ -352,6 +353,11 @@ export const api = {
   /** Sets, uses again or removes the photo of my holding of landmark [id]; the answer is the landmark. */
   setLandmarkPhoto: (id: string, change: LandmarkPhotoChange) =>
     json<LandmarkDto>(`/landmarks/${q(id)}/photo`, { json: change }),
+  /** The reactions to every landmark photo; an older server has no such route (404). */
+  reactions: (etag: string | null) => fresh<PhotoReactionsDto[]>("/landmark-photos/reactions", etag),
+  /** My reaction to a landmark photo is [emoji] now, null takes it back; the answer is all of the photo's. */
+  react: (pictureId: string, emoji: string | null) =>
+    json<PhotoReactionsDto>(`/landmark-photos/${q(pictureId)}/reaction`, { json: emoji ? { emoji } : {} }),
   vote: (id: string, yes: boolean) => json<LandmarkDto>(`/landmarks/${encodeURIComponent(id)}/vote`, { json: { yes } }),
   /** Garmin on the server: whether the host offers it, where my key is, and its state. The key never comes back. */
   garmin: () => json<GarminStateDto>("/me/garmin"),

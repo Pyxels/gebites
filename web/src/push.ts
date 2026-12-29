@@ -279,7 +279,15 @@ const browserDeps: PushDeps = {
 
 // ---- Where a notification leads
 
-const SCREENS: readonly PushTarget["screen"][] = ["map", "run", "landmarks", "leaderboard", "import", "recap"];
+const SCREENS: readonly PushTarget["screen"][] = [
+  "map",
+  "run",
+  "landmarks",
+  "leaderboard",
+  "import",
+  "recap",
+  "landmark",
+];
 
 /** Where a notification leads, from its payload's `open`: the map for anything this app does not know. */
 export function targetOf(open: unknown): PushTarget {
@@ -290,8 +298,11 @@ export function targetOf(open: unknown): PushTarget {
   const target: PushTarget = { screen };
   if (typeof o.runId === "string" && o.runId) target.runId = o.runId;
   if (typeof o.season === "string" && /^\d{4}-\d{2}$/.test(o.season)) target.season = o.season;
-  // A run's detail without a run: the map
-  return screen === "run" && !target.runId ? { screen: "map" } : target;
+  if (typeof o.landmarkId === "string" && o.landmarkId) target.landmarkId = o.landmarkId;
+  if (typeof o.pictureId === "string" && o.pictureId) target.pictureId = o.pictureId;
+  // A run's detail without a run, or a landmark's card without a landmark: the map
+  if ((screen === "run" && !target.runId) || (screen === "landmark" && !target.landmarkId)) return { screen: "map" };
+  return target;
 }
 
 /** The app's address that opens [target]: `/#open=run&run=<id>` (public/push-sw.js builds the same). */
@@ -299,6 +310,8 @@ export function targetUrl(target: PushTarget): string {
   const p = new URLSearchParams({ open: target.screen });
   if (target.runId) p.set("run", target.runId);
   if (target.season) p.set("season", target.season);
+  if (target.landmarkId) p.set("landmark", target.landmarkId);
+  if (target.pictureId) p.set("picture", target.pictureId);
   return `/#${p.toString()}`;
 }
 
@@ -307,7 +320,13 @@ export function targetOfHash(hash: string): PushTarget | null {
   const p = new URLSearchParams(hash.replace(/^#/, ""));
   const screen = p.get("open");
   if (screen === null) return null;
-  return targetOf({ screen, runId: p.get("run") ?? undefined, season: p.get("season") ?? undefined });
+  return targetOf({
+    screen,
+    runId: p.get("run") ?? undefined,
+    season: p.get("season") ?? undefined,
+    landmarkId: p.get("landmark") ?? undefined,
+    pictureId: p.get("picture") ?? undefined,
+  });
 }
 
 /** The target of the address the app was opened at from a notification, taken out of the address. */

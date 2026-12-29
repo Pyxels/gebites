@@ -1,7 +1,24 @@
 // What the three cards over the map say (concept, Look > Dock): a run, a person and a piece of land. Pure.
 import { formatDuration, formatHa, formatKm, formatPace, formatPoints, joinNames, ordinal } from "./format";
 import { groupSegments, type Owner, type Owners } from "./owners";
-import type { LandStoryDto, PlayerEntryDto, PlayerViewDto, RunDetailDto } from "./types";
+import type { LandStoryDto, LonLat, PlayerEntryDto, PlayerViewDto, RunDetailDto } from "./types";
+
+/** The card open over the map. */
+export type MapCard =
+  /** The story of the land at [at]; in history up to claim [seq]. */
+  | { kind: "land"; at: LonLat; seq?: number }
+  | { kind: "player"; id: string; selected: number | null }
+  /** With [pictureId] (from a notification) that photo of it whole; [past]: as it was at history's moment. */
+  | { kind: "landmark"; id: string; pictureId?: string; past?: boolean }
+  /** My land about to age, behind the line under the header. */
+  | { kind: "aging" }
+  | null;
+
+/** History closed: a card of its moment goes with it, one opened in its place (from a notification) stays. */
+export function cardAfterHistory(card: MapCard): MapCard {
+  const ofItsMoment = (card?.kind === "land" && card.seq != null) || (card?.kind === "landmark" && card.past);
+  return ofItsMoment ? null : card;
+}
 
 /** A number and what it counts, under it. */
 export interface Figure {

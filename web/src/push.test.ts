@@ -300,6 +300,12 @@ describe("where a notification leads", () => {
     expect(targetOf({ screen: "import" })).toEqual({ screen: "import" });
     // "November is final": its recap
     expect(targetOf({ screen: "recap", season: "2026-11" })).toEqual({ screen: "recap", season: "2026-11" });
+    // A reaction to my photo: the landmark's card with it
+    expect(targetOf({ screen: "landmark", landmarkId: "l1", pictureId: "p1" })).toEqual({
+      screen: "landmark",
+      landmarkId: "l1",
+      pictureId: "p1",
+    });
   });
 
   it("goes to the map for anything else", () => {
@@ -307,6 +313,7 @@ describe("where a notification leads", () => {
     expect(targetOf("run")).toEqual({ screen: "map" });
     expect(targetOf({ screen: "shop" })).toEqual({ screen: "map" });
     expect(targetOf({ screen: "run" })).toEqual({ screen: "map" });
+    expect(targetOf({ screen: "landmark", pictureId: "p1" })).toEqual({ screen: "map" });
     expect(targetOf({ screen: "leaderboard", season: "Nov" })).toEqual({ screen: "leaderboard" });
   });
 
@@ -314,6 +321,7 @@ describe("where a notification leads", () => {
     for (const t of [
       { screen: "map" },
       { screen: "run", runId: "a b/c" },
+      { screen: "landmark", landmarkId: "l&1", pictureId: "p 1" },
       { screen: "leaderboard", season: "2026-11" },
       { screen: "import" },
       { screen: "recap", season: "2026-11" },

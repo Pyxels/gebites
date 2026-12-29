@@ -1,6 +1,7 @@
 import type { Ref } from "preact";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { api, cachedView, paths } from "../api";
+import { cardAfterHistory, type MapCard } from "../cards";
 import { Icon, LandmarkBadge, MapAttribution, MapPanel, OverlappingBadges } from "../components";
 import { useEscape } from "../keys";
 import {
@@ -104,7 +105,8 @@ const MARKER_ABOVE_PX = 40;
 
 /** What the map is asked to do when it comes back from another screen. */
 export type MapIntent =
-  | { kind: "landmark"; id: string }
+  /** A landmark's card; with [pictureId] (from a notification) that photo of it whole. */
+  | { kind: "landmark"; id: string; pictureId?: string }
   | { kind: "pick" }
   /** History, from a What's new entry. */
   | { kind: "history" }
@@ -118,15 +120,6 @@ export type MapIntent =
 const AGING_OUTLINE_MS = 3_000;
 
 const NO_STEPS: AgingStepDto[] = [];
-
-type Card =
-  /** The story of the land at [at]; in history up to claim [seq]. */
-  | { kind: "land"; at: LonLat; seq?: number }
-  | { kind: "player"; id: string; selected: number | null }
-  | { kind: "landmark"; id: string }
-  /** My land about to age, behind the line under the header. */
-  | { kind: "aging" }
-  | null;
 
 /** A pending proposal shown on the map ([id]), from its row on the Landmarks screen. */
 export interface ProposalNav {
@@ -236,7 +229,7 @@ export function MapScreen({
   const proposalArea = useRef<HTMLDivElement>(null);
   const detailArea = useRef<HTMLDivElement>(null);
   const board = useRef<BoardMap | null>(null);
-  const [card, setCard] = useState<Card>(null);
+  const [card, setCard] = useState<MapCard>(null);
   const [history, setHistory] = useState(false);
   const [frame, setFrame] = useState<HistoryFrameDto | null>(null);
   // History's Recent runs open, and the run last picked there
@@ -315,7 +308,7 @@ export function MapScreen({
       const seq = frame?.seq ?? 0;
       if (t.kind === "land") setCard({ kind: "land", at: t.lngLat, seq });
       else if (t.kind === "badge") setCard({ kind: "land", at: t.at, seq });
-      else if (t.kind === "landmark") setCard({ kind: "landmark", id: t.id });
+      else if (t.kind === "landmark") setCard({ kind: "landmark", id: t.id, past: true });
       else setCard(null);
       return;
     }
@@ -468,6 +461,8 @@ export function MapScreen({
   // Back from another screen with something to show
   useEffect(() => {
     if (!intent || !visible) return;
+    // Opened from a notification: the landmarks come with the first poll
+    if (intent.kind === "landmark" && !view) return;
     if (intent.kind === "pick") {
       startPicking(null);
     } else if (intent.kind === "history") {
@@ -497,14 +492,18 @@ export function MapScreen({
           AGING_OUTLINE_MS,
         );
     } else {
+      // Its card shows the landmark now, whatever a notification's tap found open
+      setHistory(false);
+      setPicking(null);
+      setPlacing(null);
       const l = landmarks.find((x) => x.id === intent.id);
       if (l) {
         board.current?.flyTo([l.lon, l.lat], Math.max(board.current.map.getZoom(), PICK_ZOOM));
-        setCard({ kind: "landmark", id: l.id });
+        setCard({ kind: "landmark", id: l.id, pictureId: intent.pictureId });
       }
     }
     onIntentDone();
-  }, [intent, visible]);
+  }, [intent, visible, !view]);
 
   // Leaving history: the claim reached no longer outlined, the land of now again
   useEffect(() => {
@@ -513,8 +512,7 @@ export function MapScreen({
     setRunsOpen(false);
     setRunPick(null);
     void board.current?.clearReached();
-    // A card of history's moment closes with it
-    setCard((c) => ((c?.kind === "land" && c.seq != null) || c?.kind === "landmark" ? null : c));
+    setCard(cardAfterHistory);
   }, [history]);
 
   // The map's own cards and history stay mounted (hidden) under a run's detail, so Back finds them as they were
@@ -839,6 +837,7 @@ export function MapScreen({
                 ctx={ctx}
                 id={card.id}
                 view={view}
+                show={card}
                 onClose={() => setCard(null)}
                 onPropose={() => startPicking(null)}
               />
@@ -1193,6 +1192,7 @@ function LandmarkCard({
   id,
   view,
   past = false,
+  show,
   onClose,
   onPropose,
 }: {
@@ -1200,6 +1200,8 @@ function LandmarkCard({
   id: string;
   view: MapViewDto;
   past?: boolean;
+  /** The card as asked for, with the photo to show whole. */
+  show?: { pictureId?: string };
   onClose: () => void;
   onPropose?: () => void;
 }) {
@@ -1244,6 +1246,7 @@ function LandmarkCard({
         world={world}
         toast={toast}
         past={past}
+        show={show}
         rows={
           onPropose ? (
             <button class="list-row" onClick={onPropose}>

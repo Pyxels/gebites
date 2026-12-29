@@ -1,5 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { entryFacts, groupBonusText, holdsOf, landOf, playerFigures, runFigures, runOf } from "./cards";
+import {
+  cardAfterHistory,
+  entryFacts,
+  groupBonusText,
+  holdsOf,
+  landOf,
+  playerFigures,
+  runFigures,
+  runOf,
+} from "./cards";
 import { Owners } from "./owners";
 import type { LandStoryDto, PlayerEntryDto, PlayerViewDto, RunDetailDto } from "./types";
 
@@ -12,6 +21,19 @@ const players = ["Jonas", "Tom", "Lena", "Mia"].map((name, i) => ({
 const owners = new Owners(players, players[0]!);
 const who = (id: string) => owners.resolve(id);
 const DAY = 86_400_000;
+
+describe("the card over the map when history closes", () => {
+  it("goes when it was one of history's moment", () => {
+    expect(cardAfterHistory({ kind: "land", at: [10, 53], seq: 0 })).toBeNull();
+    expect(cardAfterHistory({ kind: "landmark", id: "l", past: true })).toBeNull();
+    expect(cardAfterHistory(null)).toBeNull();
+  });
+
+  it("stays when a notification opened it in history's place", () => {
+    const card = { kind: "landmark", id: "l", pictureId: "p" } as const;
+    expect(cardAfterHistory(card)).toBe(card);
+  });
+});
 
 describe("the run card", () => {
   const run = { runId: "r", runner: "tom", distanceM: 4_300, movingMs: 1_470_000 } as RunDetailDto;

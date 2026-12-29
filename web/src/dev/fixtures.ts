@@ -76,6 +76,54 @@ const LANDMARK_HOLDS = [
   { landmarkId: "lm-bridge", owners: [ME.id, "p-lena"].sort(), agoMs: 5 * HOUR },
 ];
 
+/** Who held which landmark at [atMs]. */
+export const holdersOf = (now: number, atMs: number) =>
+  LANDMARK_HOLDS.filter((h) => now - h.agoMs <= atMs).map((h) => ({
+    landmarkId: h.landmarkId,
+    owners: h.owners,
+    sinceMs: now - h.agoMs,
+  }));
+
+/** The photos the landmarks show when the mock starts: a picture's id, who added it, and what it shows (an SVG). */
+export const LANDMARK_PHOTOS = [
+  {
+    landmarkId: "lm-tower",
+    id: "pic-tower",
+    by: ME.id,
+    svg: scene("#f7b267", "#7a4b2a", "M700,1100V420L800,250L900,420V1100Z"),
+  },
+  {
+    landmarkId: "lm-bridge",
+    id: "pic-bridge",
+    by: "p-lena",
+    svg: scene(
+      "#8ecae6",
+      "#4a5568",
+      "M0,760H1600V840H0ZM300,760V430H350V760ZM1250,760V430H1300V760ZM325,430Q800,860 1275,430V460Q800,890 325,460Z",
+    ),
+  },
+];
+
+/** Reactions to them, the oldest first. */
+export const PHOTO_REACTIONS: { pictureId: string; playerId: string; emoji: string }[] = [
+  { pictureId: "pic-tower", playerId: "p-lena", emoji: "heart" },
+  { pictureId: "pic-tower", playerId: "p-tom", emoji: "wow" },
+  { pictureId: "pic-tower", playerId: "p-mia", emoji: "heart" },
+  { pictureId: "pic-bridge", playerId: "p-tom", emoji: "fire" },
+  { pictureId: "pic-bridge", playerId: "p-mia", emoji: "heart" },
+  { pictureId: "pic-bridge", playerId: "p-ida", emoji: "fire" },
+];
+
+/** A made-up picture: [shape] in [ink] before a [sky], water below. */
+function scene(sky: string, ink: string, shape: string): string {
+  return (
+    `<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1200" viewBox="0 0 1600 1200">` +
+    `<rect width="1600" height="1200" fill="${sky}"/><circle cx="1250" cy="260" r="90" fill="#fff4d6"/>` +
+    `<path d="M0,820Q400,640 800,780T1600,700V1200H0Z" fill="#5a8f5a"/>` +
+    `<path d="${shape}" fill="${ink}"/><rect y="980" width="1600" height="220" fill="#2f6690"/></svg>`
+  );
+}
+
 /** The map as the server would draw it now: the land of the newest run at each spot, my runs' tracks. */
 export function mapView(now: number, landmarks: LandmarkDto[], world: MockWorld = mockWorld()): MapViewDto {
   const lands = landsAt(world, Infinity, now);
@@ -83,7 +131,7 @@ export function mapView(now: number, landmarks: LandmarkDto[], world: MockWorld 
     lastSeq: lastSeqOf(world),
     lands,
     badges: badgesOf(lands),
-    holders: LANDMARK_HOLDS.map((h) => ({ landmarkId: h.landmarkId, owners: h.owners, sinceMs: now - h.agoMs })),
+    holders: holdersOf(now, now),
     players: PLAYERS,
     landmarks,
     tracks: Object.fromEntries(
@@ -1286,7 +1334,7 @@ export function historyFrame(w: MockWorld, seq: number, atMs: number): HistoryFr
       areaM2: lands.filter((l) => l.owners.includes(r.playerId)).reduce((s, l) => s + l.areaM2, 0),
     }))
     .map((r, i) => ({ ...r, rank: i + 1 }));
-  return { seq, atMs, lands, badges: badgesOf(lands), holders: [], standings: rows };
+  return { seq, atMs, lands, badges: badgesOf(lands), holders: holdersOf(w.start, atMs), standings: rows };
 }
 
 /** This month's graph: everyone's points growing, their land in steps. */

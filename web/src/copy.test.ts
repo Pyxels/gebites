@@ -19,6 +19,7 @@ const FILES = [
     "follow.tsx",
     "follows.ts",
     "format.ts",
+    "reactions.ts",
     "recap.ts",
     "story.ts",
     "landmarks.ts",

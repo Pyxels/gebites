@@ -41,8 +41,10 @@ import {
   gpxPreview,
   initialDevices,
   initialLandmarks,
+  LANDMARK_PHOTOS,
   ME,
   pairingCode,
+  PHOTO_REACTIONS,
   mapView,
   news,
   standings,
@@ -53,7 +55,7 @@ import type { GarminActivityDto, GarminKeyRequest, GarminStateDto } from "./src/
 import type { PolarConnectRequest, PolarExerciseDto, PolarStateDto } from "./src/types";
 import type { PushSubscriptionRequest } from "./src/types";
 import type { DeviceDto, JoinProposal, JoinRequestDto, LandmarkDto, LandmarkProposal, PairRequest } from "./src/types";
-import type { LandmarkPhotoChange, MapViewDto } from "./src/types";
+import type { LandmarkHolderDto, LandmarkPhotoChange } from "./src/types";
 
 function body(req: IncomingMessage): Promise<string> {
   return new Promise((resolve) => {
@@ -70,14 +72,23 @@ export function mockApi(): Plugin {
   const now = Date.now();
   let landmarks: LandmarkDto[] = initialLandmarks(now);
   // Landmark photos: the pictures sent, and the one each landmark's holding shows (one holding per landmark here)
-  const pictures = new Map<string, Buffer>();
-  const shownPhoto = new Map<string, string>();
-  const withPhotos = (v: MapViewDto): MapViewDto => ({
+  const pictures = new Map(LANDMARK_PHOTOS.map((p) => [p.id, Buffer.from(p.svg)]));
+  const shownPhoto = new Map(LANDMARK_PHOTOS.map((p) => [p.landmarkId, { id: p.id, by: p.by }]));
+  const withPhotos = <T extends { holders: LandmarkHolderDto[] }>(v: T): T => ({
     ...v,
     holders: v.holders.map((h) => {
       const photo = shownPhoto.get(h.landmarkId);
-      return photo ? { ...h, photo, photoBy: ME.id } : h;
+      return photo ? { ...h, photo: photo.id, photoBy: photo.by } : h;
     }),
+  });
+  // Reactions to them (rule 47), and a version for their ETag
+  let reactions = PHOTO_REACTIONS.map((r, i) => ({ ...r, id: i + 1 }));
+  let reactionVersion = 1;
+  const reactionsTo = (pictureId: string) => ({
+    pictureId,
+    reactions: reactions
+      .filter((r) => r.pictureId === pictureId)
+      .map(({ id, playerId, emoji }) => ({ id, playerId, emoji })),
   });
   let version = 1;
   // Whom I follow (the bell on a player's card)
@@ -314,7 +325,8 @@ export function mockApi(): Plugin {
           const seq = Number(q.get("seq"));
           const h = history(world, Date.now());
           const at = q.get("at") ?? h.marks.find((m) => m.seq === seq)?.ms ?? h.startMs;
-          const f = historyFrame(world, seq, Math.min(Date.now(), Number(at)));
+          const frame = historyFrame(world, seq, Math.min(Date.now(), Number(at)));
+          const f = frame && withPhotos(frame);
           return f ? send(200, f) : send(404, { code: "no_claim", message: "No such claim" });
         }
         if (path === "/view/standings/graph") return send(200, standingsGraph(Date.now(), world));
@@ -619,10 +631,12 @@ export function mockApi(): Plugin {
             if (!pictures.has(c.reuse)) return send(404, { code: "no_photo", message: "No such photo" });
             pictureId = c.reuse;
           } else {
-            const gone = shownPhoto.get(id);
+            const gone = shownPhoto.get(id)?.id;
             if (gone) pictures.delete(gone);
+            reactions = reactions.filter((r) => r.pictureId !== gone);
+            reactionVersion++;
           }
-          if (pictureId) shownPhoto.set(id, pictureId);
+          if (pictureId) shownPhoto.set(id, { id: pictureId, by: ME.id });
           else shownPhoto.delete(id);
           const after: LandmarkDto = {
             ...l,
@@ -632,12 +646,29 @@ export function mockApi(): Plugin {
           version++;
           return send(200, after);
         }
+        if (path === "/landmark-photos/reactions") {
+          const etag = `"r${reactionVersion}"`;
+          if (req.headers["if-none-match"] === etag) return send(304, undefined, { ETag: etag });
+          const ids = [...new Set(reactions.map((r) => r.pictureId))];
+          return send(200, ids.map(reactionsTo), { ETag: etag });
+        }
+        const reaction = /^\/landmark-photos\/([^/]+)\/reaction$/.exec(path);
+        if (reaction && req.method === "POST") {
+          const pictureId = decodeURIComponent(reaction[1]!);
+          const { emoji } = JSON.parse(await body(req)) as { emoji?: string };
+          if (!pictures.has(pictureId)) return send(404, { code: "no_photo", message: "No such photo" });
+          const before = reactions.find((r) => r.pictureId === pictureId && r.playerId === ME.id);
+          reactions = reactions.filter((r) => r !== before);
+          if (emoji) reactions.push({ id: before?.id ?? Date.now(), pictureId, playerId: ME.id, emoji });
+          reactionVersion++;
+          return send(200, reactionsTo(pictureId));
+        }
         const picture = /^\/landmark-photos\/([^/]+)$/.exec(path);
         if (picture) {
           const bytes = pictures.get(decodeURIComponent(picture[1]!));
           if (!bytes) return send(404, { code: "no_photo", message: "No such photo" });
           res.statusCode = 200;
-          res.setHeader("Content-Type", "image/jpeg");
+          res.setHeader("Content-Type", bytes[0] === 0x3c ? "image/svg+xml" : "image/jpeg");
           return res.end(bytes);
         }
         const vote = /^\/landmarks\/([^/]+)\/vote$/.exec(path);
