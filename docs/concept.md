@@ -717,7 +717,10 @@ with its own leaderboard.
   Connect (its card titled "Health Connect · last 7 days"; the rule itself is
   in "How it works"). Before saving it asks "Import anyway?" when the run looks like a
   ride (median moving speed above about 20 km/h, pauses left out) or covers
-  the same time as a run on the phone (at least half of the shorter one). A
+  the same time as a run on the phone (at least half of the shorter one). The
+  same activity imported another way already (Garmin, then its GPX file: both
+  imported, start and end within 5 seconds) opens that run instead, without a
+  question and without a second copy. A
   session without its route (Garmin Connect writes none to Health Connect)
   says so and points to exporting a GPX file in that app. With a Garmin key
   a Garmin card lists the activities of the last week: new runs, walks
@@ -776,7 +779,8 @@ The rules are the same; what differs:
   to 37), and claim at import like every import (rule 8: ended less than 7 days
   before). A web app on the iPhone cannot follow the location once the screen
   is off, so it records nothing itself. The server reads the file with the
-  same code as the phone, so an import counts the same from either.
+  same code as the phone, so an import counts the same from either. A file
+  of a run that came in another way already opens that run.
 - The web app shows the same answers of the server as the phone, but keeps
   nothing but its token, so it needs a connection and has no offline map.
 - A web app added to the home screen keeps its own storage apart from Safari,

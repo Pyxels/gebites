@@ -3,11 +3,13 @@ package de.gebites.core.imports
 import de.gebites.core.RecordedRun
 import de.gebites.core.RunInfo
 import de.gebites.core.haversineM
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /**
  * The pure checks before an import is taken, shared by the app (before it saves the run) and the server (the GPX
- * preview of the web app): whether it looks like a ride, and whether one of the player's runs covers the same time.
+ * preview of the web app): whether it looks like a ride, whether one of the player's runs covers the same time, and
+ * whether one is the same activity, imported another way.
  */
 object RunChecks {
     /** Above this median moving speed an import looks like a ride (decision: about 20 km/h). */
@@ -24,6 +26,9 @@ object RunChecks {
      * question asked by hand ([overlappingRun]), of the import's own for the automatic import ([coveringRun]).
      */
     const val MIN_OVERLAP = 0.5
+
+    /** Two imports whose starts and ends each lie at most this far apart are the same activity ([sameImport]). */
+    const val SAME_IMPORT_MS = 5_000L
 
     private const val MPS_TO_KMH = 3.6
     private const val MS_PER_S = 1_000.0
@@ -101,6 +106,27 @@ object RunChecks {
                 val overlap = overlapMs(run, other)
                 if (overlap > 0 && overlap >= MIN_OVERLAP * own) other to overlap else null
             }.maxByOrNull { it.second }
+            ?.first
+    }
+
+    /**
+     * The run of [mine] (another id) that is the same activity as [run], imported another way (Garmin and a GPX file,
+     * say): both [RunInfo.imported], their starts and their ends each within [SAME_IMPORT_MS]; the closest one, null
+     * when there is none. A run recorded by the phone never counts, since the watch's track of it may be wanted, and
+     * neither does a run without a duration.
+     */
+    fun <T : RunInfo> sameImport(
+        run: RunInfo,
+        mine: List<T>,
+    ): T? {
+        if (!run.imported || run.durationMs <= 0) return null
+        return mine
+            .filter { it.id != run.id && it.imported && it.durationMs > 0 }
+            .mapNotNull { other ->
+                val start = abs(run.startedAtMs - other.startedAtMs)
+                val end = abs(run.endedAtMs - other.endedAtMs)
+                if (start <= SAME_IMPORT_MS && end <= SAME_IMPORT_MS) other to start + end else null
+            }.minByOrNull { it.second }
             ?.first
     }
 

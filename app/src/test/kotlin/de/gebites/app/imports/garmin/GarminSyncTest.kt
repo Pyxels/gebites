@@ -37,7 +37,8 @@ class GarminSyncTest {
     private var me: String? = "p1"
     private val runStore by lazy { RunStore(tmp.root) }
     private val tombstones by lazy { Tombstones(tmp.root) { now } }
-    private val importer by lazy { RunImporter(runStore, tombstones) { now } }
+    private var refused = emptySet<String>()
+    private val importer by lazy { RunImporter(runStore, tombstones, { refused }) { now } }
     private val store = MapStore()
     private val box = FakeBox()
     private val secrets = GarminSecrets(store, box)
@@ -105,13 +106,15 @@ class GarminSyncTest {
 
     private fun outcome(id: Long) = state.load().seen(id)?.outcome
 
-    /** A run recorded on the phone from [startMs] to [endMs] (only its time window matters here). */
+    /** A run on the phone from [startMs] to [endMs], recorded or [imported] (only its time window matters here). */
     private fun phoneRun(
         id: String,
         startMs: Long,
         endMs: Long,
+        imported: Boolean = false,
     ) {
-        runStore.save(runOf(id, squareLoop(lat0 = 50.2)).copy(startedAtMs = startMs, endedAtMs = endMs))
+        val run = runOf(id, squareLoop(lat0 = 50.2))
+        runStore.save(run.copy(startedAtMs = startMs, endedAtMs = endMs, imported = imported))
     }
 
     @Test
@@ -218,6 +221,75 @@ class GarminSyncTest {
         assertEquals(2, sync.ui.value.imported)
         // Not skipped any more: no second Import anyway
         assertEquals(ImportResult.Failed(ImportError.GarminFailed), runBlocking { sync.importAnyway(21) })
+    }
+
+    @Test
+    fun importAnywayOfARunImportedAnotherWayGivesThatRun() {
+        withKey()
+        val a = activity(23)
+        // Its GPX file was imported by hand before the check
+        phoneRun("gpx", a.startMs!!, a.endMs!!, imported = true)
+        api.list = { listOf(a) }
+        assertEquals(emptyList(), check())
+        assertEquals(GarminOutcome.SkippedDuplicate, outcome(23))
+        val result = assertIs<ImportResult.AlreadyImported>(runBlocking { sync.importAnyway(23) })
+        assertEquals("gpx", result.run.id)
+        assertEquals(listOf("gpx"), runStore.runs.value.map { it.id })
+        // Still skipped, so it can be imported once the other run is gone
+        val row =
+            sync.ui.value.rows
+                .single()
+        assertEquals(GarminOutcome.SkippedDuplicate, row.outcome)
+        assertTrue(row.canImportAnyway)
+        runStore.delete("gpx")
+        val run = assertIs<ImportResult.Imported>(runBlocking { sync.importAnyway(23) }).run
+        assertEquals(RunImporter.garminRunId(23, "p1"), run.id)
+        assertEquals(listOf(run.id), runStore.runs.value.map { it.id })
+        assertEquals(GarminOutcome.Imported, outcome(23))
+    }
+
+    @Test
+    fun importAnywayPassesOverARunTheServerRefused() {
+        withKey()
+        val a = activity(25)
+        // Another account's import of the same activity, on this phone still
+        phoneRun("other", a.startMs!!, a.endMs!!, imported = true)
+        refused = setOf("other")
+        api.list = { listOf(a) }
+        check()
+        val run = assertIs<ImportResult.Imported>(runBlocking { sync.importAnyway(25) }).run
+        assertEquals(setOf("other", run.id), runStore.runs.value.mapTo(HashSet()) { it.id })
+    }
+
+    @Test
+    fun importAgainOfARunImportedAnotherWayGivesThatRun() {
+        withKey()
+        val a = activity(24)
+        api.list = { listOf(a) }
+        val run = check().single()
+        tombstones.add(run.id, run.sourceKey)
+        runStore.delete(run.id)
+        phoneRun("gpx", run.startedAtMs, run.endedAtMs, imported = true)
+        val before = state.load().seen(24)
+        val result = assertIs<ImportResult.AlreadyImported>(runBlocking { sync.importAgain(24) })
+        assertEquals("gpx", result.run.id)
+        assertEquals(listOf("gpx"), runStore.runs.value.map { it.id })
+        // Still deleted, so it can be imported again once the other run is gone
+        assertEquals(before, state.load().seen(24))
+        val row =
+            sync.ui.value.rows
+                .single()
+        assertEquals(GarminOutcome.Deleted, row.outcome)
+        assertTrue(row.canImportAgain)
+        runStore.delete("gpx")
+        val again = assertIs<ImportResult.Imported>(runBlocking { sync.importAgain(24) }).run
+        assertEquals(listOf(again.id), runStore.runs.value.map { it.id })
+        assertEquals(
+            GarminOutcome.Imported to again.id,
+            sync.ui.value.rows
+                .single()
+                .let { it.outcome to it.runId },
+        )
     }
 
     @Test

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { api, ApiError, CLAIM_FAILED_TEXT, isClaimFailed, paths } from "../api";
 import { FigureText, Icon, OverlappingBadges, OwnerBadge, Screen } from "../components";
 import { formatDistance, formatDuration, formatHa, formatKm, formatRunTime, joinNames, stealEffect } from "../format";
@@ -6,6 +6,7 @@ import type { Owners } from "../owners";
 import { GpxRefusals, type GpxPreviewDto, type RunDetailDto, type UploadResult } from "../types";
 import { useView } from "../view";
 import { garminConnectable } from "../garmin";
+import { nextAfterPreview, type GpxAnswers } from "../gpxImport";
 import { polarConnectable } from "../polar";
 import { GarminCard, useGarmin } from "./Garmin";
 import { PolarCard, usePolar } from "./Polar";
@@ -78,12 +79,13 @@ const DELETED_CONFIRM =
 type Step =
   | { kind: "choose"; error: string | null }
   | { kind: "working" }
-  /** "Import anyway?"; with [again] set, confirming reads [again] anew as a run deleted before. */
-  | { kind: "confirm"; preview: GpxPreviewDto; questions: string[]; again?: File }
+  /** The [questions] on [file]; Import reads it anew with [answers]: the same run may have come in meanwhile. */
+  | { kind: "confirm"; file: File; answers: GpxAnswers; questions: string[] }
   | { kind: "summary"; summary: Summary };
 
 /**
  * Import a GPX file: the server reads it, asks "Import anyway?" when it looks like a ride or a run I have, saves it.
+ * One I imported another way already opens that run instead.
  * A file [dropped] on the window is read at once ([onDroppedTaken] then forgets it). Garmin and Polar, where the host
  * offers them and they are not connected, as rows that open their place in Import settings ([onConnect]).
  */
@@ -114,17 +116,26 @@ export function ImportScreen({
   onImported: () => void;
   /** Runs came in by Garmin or Polar (by hand, or a check that ended): the map and the story views follow. */
   onChanged?: () => void;
-  /** The run's detail, from its summary. */
+  /** The run's detail, from its summary or when I imported it already. */
   onOpenRun: (runId: string) => void;
   /** "Connect Garmin" or "Connect Polar": Import settings at that section. */
   onConnect?: (section: "garmin" | "polar") => void;
-  /** How an action on the run's summary went ("Loop closed: +0.62 ha"). */
+  /** How an action on the run's summary went ("Loop closed: +0.62 ha"), or that I imported the run already. */
   toast?: (text: string) => void;
 }) {
   const [step, setStep] = useState<Step>({ kind: "choose", error: null });
   const input = useRef<HTMLInputElement>(null);
   const garmin = useGarmin(active && step.kind !== "summary", onChanged);
   const polar = usePolar(active && step.kind !== "summary", onChanged);
+
+  // Whether the screen shows right now, for an answer that comes after it was left
+  const shown = useRef(false);
+  useLayoutEffect(() => {
+    shown.current = active;
+    return () => {
+      shown.current = false;
+    };
+  }, [active]);
 
   const upload = async (preview: GpxPreviewDto) => {
     setStep({ kind: "working" });
@@ -141,27 +152,32 @@ export function ImportScreen({
     }
   };
 
-  const read = async (file: File, again = false) => {
+  const read = async (file: File, answers: GpxAnswers = {}) => {
     setStep({ kind: "working" });
     let preview: GpxPreviewDto;
     try {
-      preview = await api.importGpx(file, again);
+      preview = await api.importGpx(file, answers.again);
     } catch (e) {
       setStep({ kind: "choose", error: importErrorText(e, true) });
       return;
     }
-    if (preview.deletedBefore && !again) {
-      setStep({ kind: "confirm", preview, questions: [DELETED_CONFIRM], again: file });
-      return;
-    }
-    if (!preview.run) {
-      setStep({ kind: "choose", error: gpxRefusalText(preview.refusal ?? "") });
-      return;
-    }
-    // On the server already: sending it again is harmless and brings its summary back
-    if (preview.alreadyImported) {
-      await upload(preview);
-      return;
+    const next = nextAfterPreview(preview, answers);
+    switch (next.kind) {
+      case "askAgain":
+        setStep({ kind: "confirm", file, answers: { ...answers, again: true }, questions: [DELETED_CONFIRM] });
+        return;
+      case "refused":
+        setStep({ kind: "choose", error: gpxRefusalText(preview.refusal ?? "") });
+        return;
+      case "open":
+        setStep({ kind: "choose", error: null });
+        toast("You already imported this run");
+        // Import was left meanwhile: nothing opens over what is there now
+        if (shown.current) onOpenRun(next.runId);
+        return;
+      case "upload":
+        await upload(preview);
+        return;
     }
     const questions: string[] = [];
     if (preview.rideKmh != null) questions.push(`This looks like a ride (${preview.rideKmh} km/h). Import anyway?`);
@@ -177,8 +193,7 @@ export function ImportScreen({
           : "You already have a run at this time. Import anyway?",
       );
     }
-    if (questions.length) setStep({ kind: "confirm", preview, questions });
-    else await upload(preview);
+    setStep({ kind: "confirm", file, answers: { ...answers, confirmed: true }, questions });
   };
 
   useEffect(() => {
@@ -231,10 +246,7 @@ export function ImportScreen({
               <button class="tint-button" onClick={() => setStep({ kind: "choose", error: null })}>
                 Cancel
               </button>
-              <button
-                class="big-button"
-                onClick={() => void (step.again ? read(step.again, true) : upload(step.preview))}
-              >
+              <button class="big-button" onClick={() => void read(step.file, step.answers)}>
                 Import
               </button>
             </div>

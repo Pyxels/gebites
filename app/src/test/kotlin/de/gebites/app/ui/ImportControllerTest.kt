@@ -32,7 +32,8 @@ class ImportControllerTest {
     private val now = 1_796_558_400_000L
     private val store by lazy { RunStore(tmp.root) }
     private val tombstones by lazy { Tombstones(tmp.root) { now } }
-    private val importer by lazy { RunImporter(store, tombstones) { now } }
+    private var refused = emptySet<String>()
+    private val importer by lazy { RunImporter(store, tombstones, { refused }) { now } }
 
     /** The test square, one point per second, ending a minute before now. */
     private val points =
@@ -55,9 +56,10 @@ class ImportControllerTest {
             append("</trkseg></trk></gpx>")
         }.toByteArray()
 
-    /** A recorded run of mine over the same minutes: the import looks like the same run twice. */
-    private fun recordSameRun(): RecordedRun {
-        val run = RecordedRun("mine", points.first().tMs, points.last().tMs, pathLengthM(points), points)
+    /** A run of mine over the same minutes, recorded or [imported]: the import looks like the same run twice. */
+    private fun recordSameRun(imported: Boolean = false): RecordedRun {
+        val (start, end) = points.first().tMs to points.last().tMs
+        val run = RecordedRun("mine", start, end, pathLengthM(points), points, imported = imported)
         store.save(run)
         return run
     }
@@ -124,6 +126,69 @@ class ImportControllerTest {
             )
             assertFalse(c.open.value)
             assertNull(c.ui.value.confirm)
+        }
+
+    @Test
+    fun aRunImportedAnotherWayOpensInsteadOfASecondCopy() =
+        runBlocking {
+            // The same activity came in from Garmin before
+            val garmin = recordSameRun(imported = true)
+            val hooks = Hooks()
+            val c = controller(hooks)
+            c.openImport()
+            c.importGpx { gpx.inputStream() }
+            c.awaitIdle()
+            assertNull(c.ui.value.confirm)
+            assertEquals(listOf(garmin.id), hooks.already)
+            assertTrue(hooks.imported.isEmpty())
+            assertEquals(listOf(garmin.id), store.runs.value.map { it.id })
+            assertFalse(c.open.value)
+        }
+
+    @Test
+    fun aRunImportedAnotherWayWhileAQuestionIsOpenOpensInstead() =
+        runBlocking {
+            val mine = recordSameRun()
+            val hooks = Hooks()
+            val c = controller(hooks)
+            c.openImport()
+            c.importGpx { gpx.inputStream() }
+            assertEquals(ImportWarning.Duplicate(mine.startedAtMs), c.awaitQuestion())
+            // The Garmin check saves the same activity meanwhile
+            store.save(mine.copy(id = "garmin", imported = true))
+            c.confirmImport()
+            c.awaitIdle()
+            assertEquals(listOf("garmin"), hooks.already)
+            assertTrue(hooks.imported.isEmpty())
+            assertEquals(
+                setOf("mine", "garmin"),
+                store.runs.value
+                    .map { it.id }
+                    .toSet(),
+            )
+        }
+
+    @Test
+    fun aRefusedRunOfTheSameActivityDoesNotStopTheImport() =
+        runBlocking {
+            // Another account's import on this phone, which the server refused
+            val other = recordSameRun(imported = true)
+            refused = setOf(other.id)
+            val hooks = Hooks()
+            val c = controller(hooks)
+            c.openImport()
+            c.importGpx { gpx.inputStream() }
+            assertEquals(ImportWarning.Duplicate(other.startedAtMs), c.awaitQuestion())
+            c.confirmImport()
+            c.awaitIdle()
+            assertTrue(hooks.already.isEmpty())
+            val run = hooks.imported.single()
+            assertEquals(
+                setOf(other.id, run.id),
+                store.runs.value
+                    .map { it.id }
+                    .toSet(),
+            )
         }
 
     @Test

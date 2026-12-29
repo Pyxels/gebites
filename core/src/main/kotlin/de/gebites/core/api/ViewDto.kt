@@ -130,6 +130,9 @@ data class MyViewDto(
  * [overlapsRunId] when another of my runs on the server covers at least half of the shorter of the two: both ask
  * "Import anyway?".
  *
+ * [sameRunId]: another of my imported runs on the server is the same activity, imported another way (from Garmin,
+ * say); open that run instead of uploading [run] (absent from an older server).
+ *
  * [alreadyImported]: my run with this id is on the server (not deleted); [run] is still set, and uploading it again
  * only answers what it did. [deletedBefore]: I deleted the run of this file (rule 15); [run] is then null, without a
  * [refusal], unless the request asked again (`?again=true`, after "It was deleted before. Import it again?"): then
@@ -145,6 +148,7 @@ data class GpxPreviewDto(
     val overlapsRunId: String? = null,
     val alreadyImported: Boolean = false,
     val deletedBefore: Boolean = false,
+    val sameRunId: String? = null,
 )
 
 /** Why a GPX file cannot be imported. */

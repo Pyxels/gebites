@@ -521,6 +521,8 @@ export interface GpxPreviewDto {
   alreadyImported?: boolean;
   /** I deleted this file's run before ([run] is null): `?again=true` imports it as a new run. */
   deletedBefore?: boolean;
+  /** My run of the same activity, imported another way (from Garmin, say): opened instead of uploading [run]. */
+  sameRunId?: string;
 }
 
 /** The ways the server refuses a GPX file (`GpxRefusals`). */

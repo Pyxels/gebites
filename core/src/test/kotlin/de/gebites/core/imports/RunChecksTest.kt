@@ -153,6 +153,45 @@ class RunChecksTest {
         assertEquals(most, RunChecks.coveringRun(watch, listOf(some, most, short)))
     }
 
+    @Test
+    fun theSameActivityImportedAnotherWayIsFound() {
+        val gpx = window("new", 0, 60 * MINUTE).copy(imported = true)
+
+        fun other(
+            startMs: Long,
+            endMs: Long,
+            id: String = "other",
+        ) = window(id, startMs, endMs).copy(imported = true)
+        // The identical track, and one off by 5 s at both ends
+        for (same in listOf(other(0, 60 * MINUTE), other(-5_000, 60 * MINUTE + 5_000))) {
+            assertEquals(same, RunChecks.sameImport(gpx, listOf(same)))
+        }
+        // One end further off
+        assertNull(RunChecks.sameImport(gpx, listOf(other(5_001, 60 * MINUTE), other(0, 60 * MINUTE - 5_001))))
+        // The run itself
+        assertNull(RunChecks.sameImport(gpx, listOf(other(0, 60 * MINUTE, id = "new"))))
+        // The closest one is named
+        val near = other(1_000, 60 * MINUTE, "near")
+        assertEquals(near, RunChecks.sameImport(gpx, listOf(other(2_000, 60 * MINUTE + 2_000), near)))
+    }
+
+    @Test
+    fun aRunRecordedByThePhoneIsNoSameImport() {
+        val recorded = window("phone", 0, 60 * MINUTE)
+        val gpx = window("new", 0, 60 * MINUTE).copy(imported = true)
+        assertNull(RunChecks.sameImport(gpx, listOf(recorded)))
+        assertNull(RunChecks.sameImport(recorded, listOf(gpx)))
+    }
+
+    @Test
+    fun runsWithoutADurationAreNoSameImport() {
+        val none = window("new", 0, 0).copy(imported = true)
+        val short = window("a", 0, 1_000).copy(imported = true)
+        val negative = window("b", 1_000, 0).copy(imported = true)
+        assertNull(RunChecks.sameImport(none, listOf(short, negative)))
+        assertNull(RunChecks.sameImport(short, listOf(none, negative)))
+    }
+
     private companion object {
         const val MINUTE = 60_000L
     }

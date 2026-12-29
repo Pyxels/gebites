@@ -2923,7 +2923,8 @@ class GameService(
      * is set and there is no run unless [again]: then the next id, a new run that claims as of its upload. A file that
      * gives no run is answered with its [GpxRefusals] reason. [GpxPreviewDto.overlapsRunId] is another run of
      * [player]'s on the server (not deleted) overlapping it by at least half of the shorter of the two
-     * ([RunChecks.overlappingRun]).
+     * ([RunChecks.overlappingRun]), [GpxPreviewDto.sameRunId] one that is the same activity, imported another way
+     * ([RunChecks.sameImport]).
      */
     fun gpxPreview(
         player: PlayerRow,
@@ -2971,6 +2972,7 @@ class GameService(
             overlapsRunId = RunChecks.overlappingRun(run, mine)?.id,
             alreadyImported = live,
             deletedBefore = deletedBefore,
+            sameRunId = RunChecks.sameImport(run, mine)?.id,
         )
     }
 

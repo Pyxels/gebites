@@ -78,7 +78,7 @@ class AppGraph(
     /** The API client for a server and token; a factory so tests can put in fakes. */
     val apiFor: (String, String?) -> GebitesApi = ::ApiClient
 
-    val importer = RunImporter(runStore, tombstones, clock)
+    val importer = RunImporter(runStore, tombstones, refused = { syncStore.state.value.rejected.keys }, clock)
     val health = HealthConnectSource(context)
 
     /**

@@ -388,8 +388,8 @@ export function currentSeasonKey(now: number): string {
 
 /**
  * The preview of a made-up GPX file; words in the file pick the case: "ride", "overlap", "already" (on the server
- * already), "deleted" (deleted before, until imported [again]), "notrack", "noloop" (a run that closed no loop, to
- * close by hand), "together" (a group's first run, shared with Lena and Mia).
+ * already), "same" (imported another way already), "deleted" (deleted before, until imported [again]), "notrack",
+ * "noloop" (a run that closed no loop, to close by hand), "together" (a group's first run, shared with Lena and Mia).
  */
 export function gpxPreview(now: number, body: string, again = false): GpxPreviewDto {
   if (!body.includes("<gpx")) return { refusal: "unreadable" };
@@ -415,6 +415,7 @@ export function gpxPreview(now: number, body: string, again = false): GpxPreview
     rideKmh: body.includes("ride") ? 27 : undefined,
     overlapsRunId: body.includes("overlap") ? "run-1" : undefined,
     alreadyImported: body.includes("already") || undefined,
+    sameRunId: body.includes("same") ? "run-1" : undefined,
   };
 }
 

@@ -12,6 +12,7 @@ import de.gebites.core.gpx.Gpx
 import de.gebites.core.gpx.GpxException
 import de.gebites.core.imports.ImportOutcome
 import de.gebites.core.imports.Imports
+import de.gebites.core.imports.RunChecks
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.io.InputStream
@@ -73,8 +74,9 @@ sealed interface ImportResult {
     ) : ImportResult
 
     /**
-     * The same file or session was imported before (same id): that [run] as the phone has it, with its points or,
-     * for an old run that gave them up, without.
+     * The same file or session was imported before (same id), or the same activity another way
+     * ([RunImporter.sameImport]): that [run] as the phone has it, with its points or, for an old run that gave them up,
+     * without.
      */
     data class AlreadyImported(
         val run: RunInfo,
@@ -96,6 +98,8 @@ sealed interface ImportResult {
 class RunImporter(
     private val runStore: RunStore,
     private val tombstones: Tombstones,
+    /** The ids of the runs on this phone the server refused ([sameImport]). */
+    private val refused: () -> Set<String> = { emptySet() },
     private val clock: () -> Long,
 ) {
     /** Imports the GPX file [bytes] for [playerId]: [prepareGpx], then [save]. */
@@ -132,6 +136,16 @@ class RunImporter(
             // other players on this phone
         }
         return ImportResult.Imported(run)
+    }
+
+    /**
+     * The run on this phone that is the same activity as [run], imported another way ([RunChecks.sameImport]); null
+     * when there is none. One still waiting for its upload counts, one the server refused (of another account, say)
+     * does not: it claims nothing and must not stand in the way of [run].
+     */
+    fun sameImport(run: RecordedRun): RunInfo? {
+        val refused = refused()
+        return RunChecks.sameImport(run, runStore.runs.value.filter { it.id !in refused })
     }
 
     /** The id of the [n]-th import again of [source] ([kind]) by [playerId]; 0 is the first import. */

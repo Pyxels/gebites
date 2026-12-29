@@ -308,6 +308,30 @@ class WebViewTest {
     }
 
     @Test
+    fun aFileOfARunImportedAnotherWayNamesThatRun() {
+        val ann = player("Ann")
+        val points = timed(square(), now - 3 * HOUR)
+        val text = gpx(points)
+        // Recorded by the phone: only the question, the watch's track may be wanted
+        val recorded = upload(points)
+        service.upload(ann, recorded)
+        val asked = preview(ann, text)
+        assertEquals(recorded.id to null, asked.overlapsRunId to asked.sameRunId)
+        service.deleteRun(ann, recorded.id)
+        // From Garmin: the same activity
+        val fetched = upload(points).copy(imported = true)
+        service.upload(ann, fetched, Imports.SOURCE_GARMIN)
+        val same = preview(ann, text)
+        assertEquals(fetched.id, same.sameRunId)
+        assertNotEquals(fetched.id, same.run?.id)
+        assertFalse(same.alreadyImported)
+        // Not another player's, and not one deleted
+        assertNull(preview(player("Bob", 1), text).sameRunId)
+        service.deleteRun(ann, fetched.id)
+        assertNull(preview(ann, text).sameRunId)
+    }
+
+    @Test
     fun filesThatGiveNoRunAreRefused() {
         val ann = player("Ann")
         assertEquals(GpxRefusals.UNREADABLE, preview(ann, "not a gpx file").refusal)

@@ -346,11 +346,15 @@ class ImportController(
         mutableUi.update { it.copy(working = false, confirm = null) }
     }
 
+    /**
+     * Saves [run], unless the same activity was imported another way (looked up only now: the Garmin check may have
+     * saved it while a question was open): then that run opens.
+     */
     private suspend fun save(run: RecordedRun) {
         val saved =
             withContext(Dispatchers.IO) {
                 try {
-                    importer.save(run)
+                    importer.sameImport(run)?.let { ImportResult.AlreadyImported(it) } ?: importer.save(run)
                 } catch (_: RuntimeException) {
                     ImportResult.Failed(ImportError.SaveFailed)
                 }
@@ -364,7 +368,8 @@ class ImportController(
         session: HealthSession? = null,
     ) {
         when (result) {
-            // Built: asks first when it was deleted before, looks like a ride or like a run on this phone, else saves
+            // Built: the same activity imported another way opens that run; else asks first when it was deleted
+            // before, looks like a ride or like a run on this phone, else saves
             is ImportResult.Ready -> {
                 val checks =
                     withContext(Dispatchers.Default) {
@@ -377,7 +382,8 @@ class ImportController(
                     mutableUi.update { it.copy(working = false, confirm = null) }
                     return
                 }
-                if (warnings.isEmpty()) {
+                // Nothing to ask about the same activity either: save opens the run there is
+                if (warnings.isEmpty() || importer.sameImport(result.run) != null) {
                     save(result.run)
                 } else {
                     draft = result.run to warnings
@@ -394,6 +400,8 @@ class ImportController(
             // Nothing new happened: its detail tells what it did back then
             is ImportResult.AlreadyImported -> {
                 mutableUi.update { it.copy(working = false) }
+                // Import was left meanwhile (during a download, say): nothing opens over what is there now
+                if (!mutableOpen.value) return
                 mutableOpen.value = false
                 hooks.closeLand()
                 hooks.openAlreadyImported(result.run.id)

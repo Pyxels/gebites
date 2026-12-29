@@ -7,7 +7,10 @@ import de.gebites.app.run.RunStore
 import de.gebites.app.run.Tombstones
 import de.gebites.app.run.squareLoop
 import de.gebites.app.run.squareResumedAway
+import de.gebites.app.sync.SyncData
+import de.gebites.app.sync.pending
 import de.gebites.core.TrackPoint
+import de.gebites.core.api.RunRefusals
 import de.gebites.core.imports.Imports
 import de.gebites.core.loop.LoopDetector
 import org.junit.Rule
@@ -44,6 +47,20 @@ class RunImporterTest {
             }
             append("</trkseg></trk></gpx>")
         }.toByteArray()
+    }
+
+    @Test
+    fun theSameActivityCountsWhileItWaitsForItsUploadButNotOnceRefused() {
+        var data = SyncData()
+        val importer = RunImporter(store, tombstones, { data.rejected.keys }) { now }
+        val run = assertIs<ImportResult.Ready>(importer.prepareGpx(gpx(), "p1")).run
+        assertNull(importer.sameImport(run))
+        store.save(run.copy(id = "other"))
+        // Neither uploaded nor refused: it waits for its upload
+        assertEquals(listOf("other"), data.pending(store.runs.value).map { it.id })
+        assertEquals("other", importer.sameImport(run)?.id)
+        data = data.copy(rejected = mapOf("other" to RunRefusals.RUN_CONFLICT))
+        assertNull(importer.sameImport(run))
     }
 
     @Test

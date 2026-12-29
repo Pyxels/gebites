@@ -366,13 +366,15 @@ class GarminSync(
 
     /**
      * Import anyway on a skipped activity [activityId]: downloaded again and saved without the checks, while it is
-     * less than 7 days old. [ImportError.Stale] past that.
+     * less than 7 days old. [ImportError.Stale] past that, [ImportResult.AlreadyImported] when the phone has the same
+     * activity imported another way.
      */
     suspend fun importAnyway(activityId: Long): ImportResult = importByHand(activityId, again = false)
 
     /**
      * Import again on an activity whose run the player deleted (asked to confirm first): downloaded again and saved as
-     * a new run without the checks, while it is less than 7 days old. [ImportError.Stale] past that.
+     * a new run without the checks, while it is less than 7 days old. [ImportError.Stale] past that,
+     * [ImportResult.AlreadyImported] when the phone has the same activity imported another way.
      */
     suspend fun importAgain(activityId: Long): ImportResult = importByHand(activityId, again = true)
 
@@ -441,11 +443,13 @@ class GarminSync(
                 store.save(failed(state, e, now))
                 return ImportResult.Failed(ImportError.GarminFailed)
             }
-        val result =
-            when (val prepared = importer.prepareGarmin(activityId, bytes, me, again)) {
-                is ImportResult.Ready -> importer.save(prepared.run)
-                else -> prepared
-            }
+        val prepared = importer.prepareGarmin(activityId, bytes, me, again)
+        if (prepared is ImportResult.Ready) {
+            // The same activity imported another way (a GPX file, say): that run, not a second copy. Still listed as it
+            // was, so it can be imported by hand once that run is deleted
+            importer.sameImport(prepared.run)?.let { return ImportResult.AlreadyImported(it) }
+        }
+        val result = if (prepared is ImportResult.Ready) importer.save(prepared.run) else prepared
         state =
             when (result) {
                 is ImportResult.Imported -> {

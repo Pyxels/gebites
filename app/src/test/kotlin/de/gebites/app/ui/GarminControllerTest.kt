@@ -250,6 +250,41 @@ class GarminControllerTest {
         }
 
     @Test
+    fun aRunImportedAnotherWayDoesNotOpenOnceImportWasLeft() =
+        runBlocking {
+            val already = mutableListOf<String>()
+            val hooks =
+                object : ImportHooks {
+                    override fun closeLand() = Unit
+
+                    override suspend fun showImported(run: RecordedRun) = Unit
+
+                    override fun openAlreadyImported(runId: String) {
+                        already += runId
+                    }
+                }
+            val points = endingAt(squareLoop(), now - 60_000)
+            runStore.save(RecordedRun("gpx", points.first().tMs, points.last().tMs, 0.0, points, imported = true))
+            api.list = { listOf(activity(3)) }
+            garmin.setKey("k")
+            garmin.check(de.gebites.app.imports.garmin.GarminTrigger.Manual)
+            val imports = ImportController(this, importer, NoHealth, runStore.runs, { "p1" }, { now }, hooks, garmin)
+            imports.openImport()
+            imports.importGarmin(3)
+            // Left before the download is through
+            imports.closeImport()
+            withTimeout(10_000) { imports.ui.first { !it.working } }
+            assertEquals(2, api.fitCalls.size)
+            assertEquals(emptyList(), already)
+            // Still there: it opens
+            imports.openImport()
+            imports.importGarmin(3)
+            withTimeout(10_000) { imports.ui.first { !it.working } }
+            assertEquals(listOf("gpx"), already)
+            assertFalse(imports.open.value)
+        }
+
+    @Test
     fun importAgainFromTheImportScreenAsksFirst() =
         runBlocking {
             val hooks =
