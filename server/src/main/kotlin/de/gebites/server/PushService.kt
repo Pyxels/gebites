@@ -23,6 +23,8 @@ import de.gebites.core.notify.JoinNotices
 import de.gebites.core.notify.LandmarkNotice
 import de.gebites.core.notify.LandmarkNotices
 import de.gebites.core.notify.OpenLoop
+import de.gebites.core.notify.ReactionNotice
+import de.gebites.core.notify.ReactionNotices
 import de.gebites.core.notify.SeasonNotice
 import de.gebites.core.notify.SeasonResult
 import de.gebites.core.notify.SharedNotice
@@ -133,8 +135,9 @@ private class Outgoing(
  * seq ([lastLinkSeq]) looked at, the join requests told ([requestIds]), the landmark proposals told ([landmarkIds];
  * null: no baseline yet), the player's own rejected proposals told ([rejectedIds]; null: no baseline yet, as in a
  * state from before rejections), the newest season told or passed over ([seasonKey]), the land taken since the
- * map was last on screen, per taker key ([unseenTaken], m²), and for a feedback admin the reports of others told
- * ([feedbackIds]; null: none yet, as for every other player).
+ * map was last on screen, per taker key ([unseenTaken], m²), for a feedback admin the reports of others told
+ * ([feedbackIds]; null: none yet, as for every other player), and the reactions to the player's photos told
+ * ([reactionIds]; null: a state from before there were any).
  */
 @Serializable
 data class PushState(
@@ -146,6 +149,7 @@ data class PushState(
     val unseenTaken: Map<String, Double> = emptyMap(),
     val rejectedIds: Set<String>? = null,
     val feedbackIds: Set<String>? = null,
+    val reactionIds: Set<Long>? = null,
 )
 
 /**
@@ -153,8 +157,8 @@ data class PushState(
  * notifies, in the same words, worked out with the same core rules (`core.notify`) from the server's state: land
  * taken (one push per taker, the totals adding up until the map is on screen again), runs shared, runs of followed
  * players that claimed land, join requests and
- * accepted joins, landmark proposals that need the player's vote and the player's own rejected ones, the season's
- * final standings, the runs the server's Garmin and Polar checks imported or skipped by themselves, and to a feedback
+ * accepted joins, landmark proposals that need the player's vote and the player's own rejected ones, reactions to the
+ * player's landmark photos, the season's final standings, the runs the server's Garmin and Polar checks imported or skipped by themselves, and to a feedback
  * admin ([PlayerRow.feedbackAdmin]) the reports of others in [feedback].
  *
  * Push is on only with the server's public address ([publicUrl], the VAPID contact); the VAPID key pair is made once
@@ -168,7 +172,7 @@ data class PushState(
  * on screen (its `GET /view/map` within [ON_SCREEN_MS]: the web app polls it only while visible) gets no pushes of
  * land taken, landmark proposals and fetched runs (the map says it); the player's other subscribed devices do, and
  * these count as told all the same. With every subscribed device on screen none is sent (as Android in the
- * foreground). Rejections of the player's own proposals, the season's final standings and feedback reports go to every
+ * foreground). Rejections of the player's own proposals, reactions to their photos, the season's final standings and feedback reports go to every
  * device, one push per report. A player who became a feedback admin (the admin command, with the server stopped) is
  * told of the reports received since the server started. A map
  * fetch on any device starts the totals of land taken again.
@@ -410,6 +414,7 @@ class PushService(
         val requests = game.joinRequests(player)
         val landmarks = game.landmarks(me)
         val follows = game.follows(player).since()
+        val reactions = game.reactions(player).body.orEmpty()
         val out = ArrayList<Outgoing>()
         val toAll = { m: PushMessageDto -> out += Outgoing(m, offScreenOnly = false) }
         val offScreen = { m: PushMessageDto -> out += Outgoing(m, offScreenOnly = true) }
@@ -455,6 +460,12 @@ class PushService(
                 )
             // To every device, also with the map on screen: nothing on the map says it (as the season's push)
             rejected.forEach { toAll(rejectedMessage(it)) }
+            // Reactions to my photos (SyncEngine.notifyReactions): to every device, nothing on the map says them. A state
+            // from before there were any has told none, and none can be older than it
+            val toldIds = st.reactionIds.orEmpty()
+            val reacted = ReactionNotices.toNotify(reactions, landmarks, me, toldIds)
+            st = st.copy(reactionIds = ReactionNotices.notifiedAfter(reactions, landmarks, me, toldIds, reacted))
+            reacted.forEach { toAll(reactionMessage(it, names)) }
             // Last month's final standings (SeasonNotifier): the server's state is always current. Never as in the
             // foreground, also with the map on screen: the web app's recap opens once per device, the push tells
             // every device
@@ -513,6 +524,14 @@ class PushService(
             rejectedIds = LandmarkNotices.rejectedNotifiedAfter(landmarks, player.id, null, emptyList(), nowMs),
             seasonKey = wrapUpSeason(nowMs)?.key,
             feedbackIds = reports?.let { FeedbackNotices.baseline(it, null) },
+            reactionIds =
+                ReactionNotices.notifiedAfter(
+                    game.reactions(player).body.orEmpty(),
+                    landmarks,
+                    player.id,
+                    null,
+                    emptyList(),
+                ),
         )
     }
 
@@ -727,6 +746,17 @@ class PushService(
             tag = "landmark-${notice.landmarkId}",
             open = PushOpenDto(PushScreens.LANDMARKS),
         )
+
+    /** "Viola reacted ❤️" to a photo of the player's (rule 47); a tap opens the photo. */
+    private fun reactionMessage(
+        notice: ReactionNotice,
+        names: Map<String, String>,
+    ) = PushMessageDto(
+        title = "${namesOf(listOf(notice.playerId), names)} reacted ${notice.reaction.emoji}",
+        body = "To your photo of ${notice.landmarkName}",
+        tag = "reaction-${notice.id}",
+        open = PushOpenDto(PushScreens.LANDMARK, landmarkId = notice.landmarkId, pictureId = notice.pictureId),
+    )
 
     private fun seasonMessage(result: SeasonResult) =
         PushMessageDto(

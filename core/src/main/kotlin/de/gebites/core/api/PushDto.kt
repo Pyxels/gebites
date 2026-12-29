@@ -47,13 +47,15 @@ data class PushMessageDto(
 
 /**
  * What a tap on a push opens: [screen] one of [PushScreens]; [runId] for `run` (the id `GET /view/runs/{id}` takes),
- * [season] for `leaderboard` and `recap` (a key like "2026-11").
+ * [season] for `leaderboard` and `recap` (a key like "2026-11"), [landmarkId] and [pictureId] for `landmark`.
  */
 @Serializable
 data class PushOpenDto(
     val screen: String,
     val runId: String? = null,
     val season: String? = null,
+    val landmarkId: String? = null,
+    val pictureId: String? = null,
 )
 
 /** The screens a push opens ([PushOpenDto.screen]). */
@@ -66,6 +68,12 @@ object PushScreens {
 
     /** The recap of a final season ([PushOpenDto.season]); an older web app opens the map instead. */
     const val RECAP = "recap"
+
+    /**
+     * A landmark's card with one of its photos ([PushOpenDto.pictureId]) full screen; an older web app opens the map
+     * instead.
+     */
+    const val LANDMARK = "landmark"
 }
 
 /** The error codes of the push routes. */

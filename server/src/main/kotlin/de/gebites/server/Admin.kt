@@ -30,7 +30,7 @@ import java.time.Instant
  * - `remove <player>`: signs the player out (deleting their pairing codes too) and deletes all their runs, as if each was deleted in the app (a run
  *   closed by hand with both its claims): their land goes back to whoever held it before, from the start. Their
  *   pending landmark proposals and their votes on pending proposals are withdrawn; approved landmarks they proposed
- *   stay. Their landmark photos are deleted. Their Garmin key on the server and its state are deleted, and so is their link to Polar (the server asks
+ *   stay. Their landmark photos are deleted, and the reactions they gave to others'. Their Garmin key on the server and its state are deleted, and so is their link to Polar (the server asks
  *   Polar to withdraw its access once it runs again). The player stays listed with 0 points. The world is replayed (with the approved landmarks) before the
  *   commit, so a removal the server could not replay at its next start is not stored.
  *
@@ -212,6 +212,7 @@ class Admin(
         val runs = store.liveRunsOf(player.id)
         var proposals = 0
         var photos = 0
+        var reactions = 0
         try {
             store.transaction {
                 store.deleteTokens(player.id)
@@ -224,6 +225,7 @@ class Admin(
                 }
                 proposals = store.removePendingLandmarksOf(player.id, now - Landmarks.EXPIRES_AFTER_MS)
                 photos = store.deleteLandmarkPhotosOf(player.id)
+                reactions = store.deleteReactionsOf(player.id)
                 // What the server replays at its next start, checked before the commit
                 replay(
                     store.loadClaims().map(::claimDto),
@@ -238,7 +240,7 @@ class Admin(
         }
         out.println(
             "Removed ${player.name}: signed out, ${runs.size} runs deleted, $proposals pending landmark proposals " +
-                "withdrawn, $photos landmark photos deleted",
+                "withdrawn, $photos landmark photos and $reactions reactions deleted",
         )
     }
 

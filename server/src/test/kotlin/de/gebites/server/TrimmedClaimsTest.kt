@@ -75,8 +75,12 @@ class TrimmedClaimsTest {
         return assertNotNull(insertRun(run, ClaimInsert(atMs, geometryJson, jointWith, kind)))
     }
 
-    /** Back before version 19: the claims as they were stored, and nobody follows whoever joins (version 20). */
+    /**
+     * Back before version 19: the claims as they were stored, nobody follows whoever joins (version 20) and no
+     * reactions (version 21).
+     */
     private fun Store.toVersion18() {
+        execute("DROP TABLE landmark_reactions")
         execute("ALTER TABLE players DROP COLUMN follows_new")
         execute("PRAGMA user_version = 18")
     }

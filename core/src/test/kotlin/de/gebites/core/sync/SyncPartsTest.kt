@@ -8,6 +8,8 @@ import de.gebites.core.api.LandDto
 import de.gebites.core.api.LinkEventDto
 import de.gebites.core.api.LostDto
 import de.gebites.core.api.MapViewDto
+import de.gebites.core.api.PhotoReactionDto
+import de.gebites.core.api.PhotoReactionsDto
 import de.gebites.core.api.RunNewsDto
 import de.gebites.core.api.ScoresDto
 import de.gebites.core.api.StandingsDto
@@ -58,6 +60,7 @@ class SyncPartsTest {
                 listOf(AgingStepDto(20_000.0, 75, 120_000, fromMs = 60_000), AgingStepDto(30_000.0, 50, 180_000)),
             ),
             LostDto(),
+            listOf(PhotoReactionsDto("p", listOf(PhotoReactionDto(1, "b", "fire")))),
         )
 
     private fun parts(w: SyncedWorld): Map<String, SyncPartDto> =
@@ -66,6 +69,7 @@ class SyncPartsTest {
             mapOf(
                 SyncParts.MINE to SyncParts.ofMine(w.facts),
                 SyncParts.LOST to SyncParts.tagged(SyncPartDto(lost = w.lost)),
+                SyncParts.REACTIONS to SyncParts.tagged(SyncPartDto(reactions = w.reactions)),
             )
 
     @Test
@@ -75,6 +79,9 @@ class SyncPartsTest {
         assertEquals(world, SyncParts.world(parts))
         assertNull(SyncParts.world(parts - SyncParts.MAP - SyncParts.PEOPLE))
         assertNull(SyncParts.world(parts - SyncParts.SCORES))
+        // None yet is not the same as a server that has none
+        assertEquals(emptyList(), SyncParts.world(parts(world.copy(reactions = emptyList())))?.reactions)
+        assertEquals(world.copy(reactions = null), SyncParts.world(parts - SyncParts.REACTIONS))
     }
 
     @Test

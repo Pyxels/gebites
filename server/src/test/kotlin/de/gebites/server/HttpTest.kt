@@ -8,6 +8,8 @@ import de.gebites.core.api.ErrorDto
 import de.gebites.core.api.LandmarkDto
 import de.gebites.core.api.LandmarkProposal
 import de.gebites.core.api.LandmarkState
+import de.gebites.core.api.PhotoReactionDto
+import de.gebites.core.api.PhotoReactionsDto
 import de.gebites.core.api.RegisterRequest
 import de.gebites.core.api.RunTrackDto
 import de.gebites.core.api.VersionDto
@@ -16,6 +18,7 @@ import io.ktor.server.cio.CIO
 import io.ktor.server.engine.EmbeddedServer
 import io.ktor.server.engine.embeddedServer
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.builtins.ListSerializer
 import org.junit.After
 import org.junit.Rule
 import org.junit.rules.TemporaryFolder
@@ -236,6 +239,27 @@ class HttpTest {
         } finally {
             c.disconnect()
         }
+        // Reactions to it (rule 47)
+        val react = "/landmark-photos/$id/reaction"
+        val fire = """{"emoji":"fire"}"""
+        assertEquals(401, get(port, react, null, "POST", fire).first)
+        assertEquals(401, get(port, "/landmark-photos/reactions").first)
+        assertEquals(403, get(port, react, ann.token, "POST", fire).first)
+        assertEquals(400, get(port, react, bob.token, "POST", """{"emoji":"rocket"}""").first)
+        assertEquals(400, get(port, react, bob.token, "POST", "fire").first)
+        assertEquals(413, get(port, react, bob.token, "POST", "{\"emoji\":\"${"x".repeat(100_000)}\"}").first)
+        val mine = PhotoReactionsDto(id, listOf(PhotoReactionDto(1, bob.player.id, "fire")))
+        val (reacted, answer) = get(port, react, bob.token, "POST", fire)
+        assertEquals(200, reacted, answer)
+        assertEquals(mine, GebitesJson.decodeFromString(PhotoReactionsDto.serializer(), answer))
+        val (all, list) = get(port, "/landmark-photos/reactions", cat.token)
+        assertEquals(200, all, list)
+        assertEquals(
+            listOf(mine),
+            GebitesJson.decodeFromString(ListSerializer(PhotoReactionsDto.serializer()), list),
+        )
+        assertEquals(200, get(port, react, bob.token, "POST", "{}").first)
+        assertEquals("[]", get(port, "/landmark-photos/reactions", cat.token).second)
     }
 
     @Test

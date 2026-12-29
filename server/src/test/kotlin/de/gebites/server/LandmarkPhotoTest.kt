@@ -412,7 +412,7 @@ class LandmarkPhotoTest {
         val store = Store.open(tmp.root.resolve("g.db").path)
         val out = ByteArrayOutputStream()
         store.use { Admin(it, java.io.PrintStream(out), { now }).run(listOf("remove", "Ann")) }
-        assertTrue("1 landmark photos deleted" in out.toString(), out.toString())
+        assertTrue("1 landmark photos and 0 reactions deleted" in out.toString(), out.toString())
         val again = service()
         val l: LandmarkDto = again.landmarks().single()
         assertEquals(listOf(null), l.photos.map { it.pictureId })

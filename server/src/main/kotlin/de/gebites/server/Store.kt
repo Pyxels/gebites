@@ -8,6 +8,7 @@ import de.gebites.core.api.LandmarkDto
 import de.gebites.core.api.LandmarkPhotoDto
 import de.gebites.core.api.LandmarkVoteDto
 import de.gebites.core.api.LinkEventDto
+import de.gebites.core.api.PhotoReactionDto
 import de.gebites.core.api.nameKey
 import de.gebites.core.geo.Areas
 import de.gebites.core.geo.GeoCodec
@@ -687,14 +688,18 @@ class Store private constructor(
         }
 
     /**
-     * Deletes the landmark pictures [pictureIds]. Every change that showed one becomes a removal at its moment, so no
-     * photo it replaced shows again and its id stays taken (a retry cannot send it again). Returns how many pictures
-     * were deleted. Call in a transaction when it goes with other changes.
+     * Deletes the landmark pictures [pictureIds] with their reactions. Every change that showed one becomes a removal at
+     * its moment, so no photo it replaced shows again and its id stays taken (a retry cannot send it again). Returns how
+     * many pictures were deleted. Call in a transaction when it goes with other changes.
      */
     fun deleteLandmarkPictures(pictureIds: Collection<String>): Int {
         var n = 0
         for (id in pictureIds) {
             connection.prepareStatement("UPDATE landmark_photos SET picture_id = NULL WHERE picture_id = ?").use { st ->
+                st.setString(1, id)
+                st.executeUpdate()
+            }
+            connection.prepareStatement("DELETE FROM landmark_reactions WHERE picture_id = ?").use { st ->
                 st.setString(1, id)
                 st.executeUpdate()
             }
@@ -724,6 +729,54 @@ class Store private constructor(
             st.executeUpdate()
         }
         return n
+    }
+
+    /**
+     * Player [playerId]'s reaction to landmark picture [pictureId] is [emoji] from [atMs] on, null: taken back. Returns
+     * its id, the one it had before when they ever reacted to it.
+     */
+    fun putReaction(
+        pictureId: String,
+        playerId: String,
+        emoji: String?,
+        atMs: Long,
+    ): Long =
+        connection
+            .prepareStatement(
+                "INSERT INTO landmark_reactions(picture_id, player_id, emoji, at) VALUES (?, ?, ?, ?) " +
+                    "ON CONFLICT(picture_id, player_id) DO UPDATE SET emoji = excluded.emoji, at = excluded.at " +
+                    "RETURNING id",
+            ).use { st ->
+                st.setString(1, pictureId)
+                st.setString(2, playerId)
+                st.setString(3, emoji)
+                st.setLong(4, atMs)
+                st.executeQuery().use { rs ->
+                    check(rs.next()) { "no reaction stored" }
+                    rs.getLong(1)
+                }
+            }
+
+    /** Every reaction to a landmark picture by the picture's id, those taken back too, oldest first. */
+    fun loadReactions(): Map<String, List<PhotoReactionDto>> =
+        query("SELECT picture_id, id, player_id, emoji FROM landmark_reactions ORDER BY id") {
+            it.getString(1) to PhotoReactionDto(it.getLong(2), it.getString(3), it.getString(4))
+        }.groupBy({ it.first }, { it.second })
+
+    /** Deletes the reactions player [playerId] gave (a removed player); returns how many showed. */
+    fun deleteReactionsOf(playerId: String): Int {
+        val shown =
+            connection
+                .prepareStatement("SELECT count(*) FROM landmark_reactions WHERE player_id = ? AND emoji IS NOT NULL")
+                .use { st ->
+                    st.setString(1, playerId)
+                    st.executeQuery().use { rs -> if (rs.next()) rs.getInt(1) else 0 }
+                }
+        connection.prepareStatement("DELETE FROM landmark_reactions WHERE player_id = ?").use { st ->
+            st.setString(1, playerId)
+            st.executeUpdate()
+        }
+        return shown
     }
 
     /** The JPEG of landmark picture [id], or null when there is none (any more). */
@@ -1640,7 +1693,7 @@ class Store private constructor(
     }
 
     companion object {
-        const val SCHEMA_VERSION = 20
+        const val SCHEMA_VERSION = 21
 
         private val log = LoggerFactory.getLogger(Store::class.java)
 
@@ -1904,6 +1957,19 @@ class Store private constructor(
         /** Who follows whoever joins (1): a new player gets their row in `follows` with their own ([insertPlayer]). */
         private const val FOLLOWS_NEW = "ALTER TABLE players ADD COLUMN follows_new INTEGER NOT NULL DEFAULT 0"
 
+        /**
+         * The reactions to landmark photos (rule 47), one row per picture and player: `emoji` is a `Reaction` key, null
+         * once taken back (the row stays, so its adder is not told again), `at` when it last changed. No id is ever
+         * given twice, as devices remember the ones they told.
+         */
+        private val LANDMARK_REACTIONS =
+            """
+            CREATE TABLE landmark_reactions(id INTEGER PRIMARY KEY AUTOINCREMENT,
+              picture_id TEXT NOT NULL REFERENCES landmark_pictures(id),
+              player_id TEXT NOT NULL REFERENCES players(id), emoji TEXT, at INTEGER NOT NULL,
+              UNIQUE(picture_id, player_id))
+            """.trimIndent()
+
         /** The version whose stored loop counts are still all loops of a run, small ones too. */
         private const val LOOPS_RECOUNTED_FROM = 16
 
@@ -1991,6 +2057,8 @@ class Store private constructor(
                 CLAIMS_TRIMMED_FROM to emptyList(),
                 // Following whoever joins: off for everybody
                 19 to listOf(FOLLOWS_NEW),
+                // Reactions to landmark photos
+                20 to listOf(LANDMARK_REACTIONS),
             )
 
         private val SCHEMA =
@@ -2015,7 +2083,7 @@ class Store private constructor(
                 LINK_EVENTS,
                 HANDOVERS,
             ) + JOIN_REQUESTS + LANDMARKS + LANDMARKS_REJECTED + DEVICES + GARMIN + POLAR + PUSH +
-                FEEDBACK_ADMIN + LANDMARK_PHOTOS + FOLLOWS + FOLLOWS_NEW
+                FEEDBACK_ADMIN + LANDMARK_PHOTOS + FOLLOWS + FOLLOWS_NEW + LANDMARK_REACTIONS
 
         /**
          * Opens (or creates) the database at [path] in WAL mode and brings its schema up to date; by [clock] a

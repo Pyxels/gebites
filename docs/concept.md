@@ -277,6 +277,20 @@ with its own leaderboard.
     server stopped), as its holder's Remove does. A player the admin removes loses their photos, and their
     changes no longer count once the log is replayed (rule 39): a holding
     they shared shows its remaining holders' newest photo.
+47. Every player can react to a landmark photo of somebody else (co-holders to
+    each other's too) with one of six emojis: ❤️ 😂 🔥 😮 👏 💪. Nobody reacts
+    to a photo they added themselves. A player has one reaction per picture:
+    another emoji changes it, the same one again takes it back. Any photo that
+    shows takes reactions at any time, in History too. They belong to the
+    picture, not to the holding: a new photo starts without any, a photo used
+    again (rule 40) keeps those it had, and every holding that shows it shows
+    the same ones. A replaced photo keeps its reactions for History; removing
+    a photo deletes them, and a player the admin removes loses the ones they
+    gave. Everybody sees who reacted with what. The player who added the photo
+    is told of it once per picture and reacting player ("Viola reacted ❤️",
+    "To your photo of Siegestor"), whatever that player changes, takes back or
+    sets again later. Reactions need a connection (nothing is queued) and
+    never count for points; nobody is told of a new photo.
 
 ## Closing a loop by hand
 
@@ -418,7 +432,15 @@ with its own leaderboard.
   became its holder (the claim that made them its holder, or its
   approval when they held it already), or "Nobody yet", and a green "+20 ha"
   chip, with the holding's photo (rule 38) above them, "by Y" in a corner
-  for a co-owned holding; a tap opens it full screen. A holder whose holding
+  for a co-owned holding; a tap opens it full screen. Under the photo, there
+  and full screen, are its reactions (rule 47): a chip per emoji with how many
+  chose it, mine marked. A tap on a chip says below who they are ("You, Tom
+  and Lena"), one more puts that away. On a photo of somebody else the round
+  "React" button before them opens the six emojis in the same place, mine
+  marked; a tap on one sets, changes or takes back my reaction and closes
+  them. The chips change at once, and turn back with a notice when the server
+  does not take it or cannot be reached. A photo of mine has no button, and a
+  photo without a reaction only the button. A holder whose holding
   has none sees "Add a photo" (the camera or a picture from the phone, and
   "Use your last photo" when rule 40 offers one); with a photo, its menu
   offers a new one the same ways, and "Remove" (asked first). Close,
@@ -806,13 +828,13 @@ The rules are the same; what differs:
   web app added to the home screen, iOS 16.4 or later), the same ones the
   phone posts: land taken (the totals add up until the map is opened),
   shared land, "says you ran together" and accepted, a run of a player I
-  follow (rule 45), a landmark proposal
+  follow (rule 45), a reaction to my photo (rule 47; a tap opens the photo), a landmark proposal
   that needs my vote and one of mine rejected, the season being final (a tap opens its recap), a run the server fetched
   from Garmin or Polar (imported, with the open loop or what it changed as
   on the phone, or skipped), and for a feedback admin the reports of others (rule 16). The server works them out as
   the phone's sync does: nothing from before turning them on, each once, and
   land taken, proposals and fetched runs not to a device that has the map
-  open (the other devices still get them); a rejection and a followed player's run go to every device,
+  open (the other devices still get them); a rejection, a followed player's run and a reaction go to every device,
   since nothing on the map says them. The map says land taken itself, as the
   phone's card does: all of it since the card was last put away on that
   device (none of what came before joining). They are
@@ -1126,7 +1148,12 @@ is the oldest one the server serves (rule 17).
   brings a run of a followed player (rule 45) posts it on its own channel
   ("Followed players") on screen too; turning a bell or a switch of the
   Followed players screen on asks Android for
-  notifications when they are not allowed. A feedback admin's sync asks
+  notifications when they are not allowed. A sync that brings a reaction to a
+  photo of mine (rule 47) posts it on a channel of its own ("Photo
+  reactions"), on screen too, once per picture and reacting player; the first
+  sync that knows reactions only takes note of those there are. A tap opens
+  the landmark's card with that photo full screen (only the card, or the map,
+  once the photo is gone). A feedback admin's sync asks
   for the reports of others each time (everyone else's every 10 minutes,
   to learn that they became one) and posts them as rule 16 says, also
   while the app is on screen. No Play services, no
@@ -1204,7 +1231,10 @@ is the oldest one the server serves (rule 17).
   change nothing in the log. The picture itself is fetched when a
   card shows it and kept (the phone the last 60 on disk, the web app the
   last dozen), as a picture never changes under its id; without an answer
-  the card shows without it.
+  the card shows without it. Reactions travel apart from the land and the log:
+  a part of the phone's sync and a small answer of their own for the web app's
+  poll, each sent only when a reaction changed. An app on a server without
+  them shows none.
 - Shared logic: loop detection, territory and scoring live in one Kotlin module
   used by both app and server, so offline preview and server truth cannot
   drift apart.
@@ -1345,7 +1375,13 @@ holds.
 - A landmark's card has its marker, name, "+20 ha" and "You, since Dec 27",
   the photo, and what I may do as rows: "Add a photo" or "Replace photo", "Use
   your last photo", "Remove photo", "Propose a landmark". Its holders' land
-  stays bright while the rest dims.
+  stays bright while the rest dims. Under the photo its reactions stand in one
+  row of round chips, emoji and count, wrapping when they do not fit: pale
+  ground, mine tinted blue with a blue ring, on the black of the full screen
+  photo white on dark grey. "React" is a round chip with a smiling face; the
+  six emojis and the names of who reacted take the line below. A screen reader
+  says the emojis' names ("Heart, 2 reactions, one is yours"), not their
+  pictures.
 - The leaderboard is a pale screen with floating cards and round buttons: the
   month in large light letters over "2026, 4 days left" with a (?) for how
   points work, the Points | Land switch beside it, the graph's lines with the

@@ -50,6 +50,18 @@ object LandmarkPhotos {
         atMs: Long = Long.MAX_VALUE,
     ): String? = shown(l.photos, holder, atMs)
 
+    /**
+     * The landmark of [landmarks] picture [pictureId] is of, and the id of the player who added it: whoever sent it, as
+     * nobody else can use it again (rule 40). Null for a picture there is not (any more).
+     */
+    fun added(
+        landmarks: Collection<LandmarkDto>,
+        pictureId: String,
+    ): Pair<LandmarkDto, String>? =
+        landmarks.firstNotNullOfOrNull { l ->
+            l.photos.firstOrNull { it.id == pictureId && it.pictureId == pictureId }?.let { l to it.playerId }
+        }
+
     /** Whether [playerId] may change [l]'s photo now: they are among its holders ([holder] now). */
     fun mayChange(
         playerId: String,

@@ -28,7 +28,8 @@ data class SyncDto(
  * One part of the world. [tag] is of what it holds, so it mostly stays the same over a restart of the server
  * (but for the time the land is drawn as of, [MapViewDto.atMs]). The rest is
  * what it holds: [map] (its lands apart in [lands], no tracks), some of the claims or what they mean to me ([facts]),
- * the standings ([scores], those of [past] seasons and the next [aging] and those [agingSoon] of my land apart), my land [lost].
+ * the standings ([scores], those of [past] seasons and the next [aging] and those [agingSoon] of my land apart), my land
+ * [lost], and the [reactions] to landmark photos (rule 47), which an app older than them leaves alone.
  */
 @Serializable
 data class SyncPartDto(
@@ -41,4 +42,5 @@ data class SyncPartDto(
     val aging: AgingStepDto? = null,
     val agingSoon: List<AgingStepDto>? = null,
     val lost: LostDto? = null,
+    val reactions: List<PhotoReactionsDto>? = null,
 )

@@ -5,18 +5,23 @@ import de.gebites.core.api.ClaimFactsDto
 import de.gebites.core.api.LandDto
 import de.gebites.core.api.LostDto
 import de.gebites.core.api.MapViewDto
+import de.gebites.core.api.PhotoReactionsDto
 import de.gebites.core.api.ScoresDto
 import de.gebites.core.api.SyncDto
 import de.gebites.core.api.SyncPartDto
 import de.gebites.core.api.SyncRequest
 import java.security.MessageDigest
 
-/** The world as the phone shows it, put together again from its parts. */
+/**
+ * The world as the phone shows it, put together again from its parts. [reactions] is null from a server older than
+ * them.
+ */
 data class SyncedWorld(
     val map: MapViewDto,
     val facts: ClaimFactsDto,
     val scores: ScoresDto,
     val lost: LostDto?,
+    val reactions: List<PhotoReactionsDto>? = null,
 )
 
 /**
@@ -31,6 +36,7 @@ object SyncParts {
     const val PAST = "past"
     const val AGING = "aging"
     const val LOST = "lost"
+    const val REACTIONS = "reactions"
 
     /** How many seqs the claims of one part span. */
     const val CLAIMS_PER_PART = 64L
@@ -191,6 +197,7 @@ object SyncParts {
                     agingSoon = all.flatMap { it.agingSoon.orEmpty() },
                 ),
             lost = all.mapNotNull { it.lost }.ifEmpty { null }?.let { l -> LostDto(l.flatMap { it.polygons }) },
+            reactions = all.mapNotNull { it.reactions }.ifEmpty { null }?.flatten(),
         )
     }
 

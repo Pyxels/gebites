@@ -7,6 +7,7 @@ import de.gebites.core.api.LandmarkDto
 import de.gebites.core.api.LandmarkPhotoDto
 import de.gebites.core.api.LandmarkVoteDto
 import de.gebites.core.api.LinkEventDto
+import de.gebites.core.api.PhotoReactionDto
 import kotlinx.serialization.builtins.ListSerializer
 import org.junit.Rule
 import org.junit.rules.TemporaryFolder
@@ -537,7 +538,78 @@ class StoreTest {
     }
 
     /** Back before version 20: nobody follows whoever joins. */
-    private fun dropFollowsNew(store: Store) = store.execute("ALTER TABLE players DROP COLUMN follows_new")
+    private fun dropFollowsNew(store: Store) {
+        dropReactions(store)
+        store.execute("ALTER TABLE players DROP COLUMN follows_new")
+    }
+
+    /** Back before version 21: no reactions to landmark photos. */
+    private fun dropReactions(store: Store) = store.execute("DROP TABLE landmark_reactions")
+
+    /** An approved landmark `l1` of [player] with one photo of theirs, `c1`. */
+    private fun landmarkWithPhoto(store: Store) {
+        store.execute(
+            "INSERT INTO landmarks(id, name, icon, lon, lat, proposed_by, proposed_at, approved_at) " +
+                "VALUES ('l1', 'Mill', 'windmill', 13.4, 52.5, 'p1', 10, 20)",
+        )
+        store.insertLandmarkPhoto("l1", LandmarkPhotoDto("c1", "p1", 30, "c1"), byteArrayOf(1, 2, 3))
+    }
+
+    @Test
+    fun version20IsMigrated() {
+        Store.open(path).use { store ->
+            store.insertPlayer(player, token("hash"))
+            store.insertPlayer(player.copy(id = "p2", name = "Bob"), token("hash2", "p2"))
+            landmarkWithPhoto(store)
+            dropReactions(store)
+            store.execute("PRAGMA user_version = 20")
+        }
+        Store.open(path).use { store ->
+            assertEquals("${Store.SCHEMA_VERSION}", store.scalar("PRAGMA user_version"))
+            // The photo from before the update takes reactions
+            assertEquals(emptyMap(), store.loadReactions())
+            assertEquals(1, store.putReaction("c1", "p2", "fire", 40))
+        }
+        Store.open(path).use { store ->
+            assertEquals(mapOf("c1" to listOf(PhotoReactionDto(1, "p2", "fire"))), store.loadReactions())
+        }
+        assertTrue(Store.migrationCopy(path, 20).isFile)
+        // The table as a fresh database makes it
+        val fresh = tmp.root.resolve("fresh.db").path
+        Store.open(fresh).use {}
+
+        fun table(db: String) =
+            Store.open(db).use { it.scalar("SELECT sql FROM sqlite_master WHERE name = 'landmark_reactions'") }
+        assertEquals(table(fresh), table(path))
+    }
+
+    @Test
+    fun aReactionKeepsItsIdAndGoesWithItsPictureOrPlayer() {
+        Store.open(path).use { store ->
+            store.insertPlayer(player, token("hash"))
+            store.insertPlayer(player.copy(id = "p2", name = "Bob"), token("hash2", "p2"))
+            store.insertPlayer(player.copy(id = "p3", name = "Cat"), token("hash3", "p3"))
+            landmarkWithPhoto(store)
+            assertEquals(1, store.putReaction("c1", "p2", "fire", 40))
+            assertEquals(2, store.putReaction("c1", "p3", "heart", 41))
+            assertEquals(1, store.putReaction("c1", "p2", null, 42))
+            assertEquals(1, store.putReaction("c1", "p2", "wow", 43))
+            assertEquals(
+                listOf(PhotoReactionDto(1, "p2", "wow"), PhotoReactionDto(2, "p3", "heart")),
+                store.loadReactions()["c1"],
+            )
+            // Taken back ones do not count as deleted
+            store.putReaction("c1", "p2", null, 44)
+            assertEquals(0, store.deleteReactionsOf("p2"))
+            assertEquals(listOf(PhotoReactionDto(2, "p3", "heart")), store.loadReactions()["c1"])
+            assertEquals(1, store.deleteLandmarkPictures(listOf("c1")))
+            assertEquals(emptyMap(), store.loadReactions())
+            // No id is given twice
+            store.insertLandmarkPhoto("l1", LandmarkPhotoDto("c2", "p1", 50, "c2"), byteArrayOf(1))
+            assertTrue(store.putReaction("c2", "p3", "heart", 60) > 2)
+            assertEquals(1, store.deleteReactionsOf("p3"))
+        }
+    }
 
     @Test
     fun version19IsMigrated() {

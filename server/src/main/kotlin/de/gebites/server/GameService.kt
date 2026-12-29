@@ -56,10 +56,13 @@ import de.gebites.core.api.MyViewDto
 import de.gebites.core.api.NewsDto
 import de.gebites.core.api.PairRequest
 import de.gebites.core.api.PairingCodeDto
+import de.gebites.core.api.PhotoReactionDto
+import de.gebites.core.api.PhotoReactionsDto
 import de.gebites.core.api.PlaybackLoopDto
 import de.gebites.core.api.PlayerAreaDto
 import de.gebites.core.api.PlayerDto
 import de.gebites.core.api.PlayerViewDto
+import de.gebites.core.api.ReactionRefusals
 import de.gebites.core.api.RecapDto
 import de.gebites.core.api.RegisterRequest
 import de.gebites.core.api.RegisterResponse
@@ -101,6 +104,7 @@ import de.gebites.core.joint.MatchTrack
 import de.gebites.core.landmark.LandmarkPhotos
 import de.gebites.core.landmark.LandmarkPoint
 import de.gebites.core.landmark.Landmarks
+import de.gebites.core.landmark.Reaction
 import de.gebites.core.loop.LoopClosing
 import de.gebites.core.loop.LoopCount
 import de.gebites.core.loop.LoopDetector
@@ -292,6 +296,18 @@ class GameService(
     /** Landmarks by id, oldest proposal first, expired ones included. */
     private val landmarks = LinkedHashMap<String, LandmarkDto>()
 
+    /**
+     * The reactions to landmark pictures (rule 47) by the picture's id, each list the oldest first, those taken back too;
+     * under [lock].
+     */
+    private val reactions = HashMap<String, List<PhotoReactionDto>>()
+
+    /**
+     * Bumped by every change of [reactions], for the tag of [reactions]. Apart from [viewVersion]: no other answer shows
+     * them, so a reaction does not make every device fetch the map again.
+     */
+    private var reactionVersion = 0L
+
     /** The landmark pictures decoded at once ([setLandmarkPhoto]), so many uploads together cannot fill the heap. */
     private val pictureDecoding = java.util.concurrent.Semaphore(PICTURES_DECODED_AT_ONCE)
 
@@ -323,7 +339,7 @@ class GameService(
 
     /**
      * Told after every change of the game (a run, a deletion, a link event, a join request, a landmark proposal or
-     * vote), under the lock: it must return at once (the pushes only schedule a look, see [PushService]).
+     * vote, a reaction), under the lock: it must return at once (the pushes only schedule a look, see [PushService]).
      */
     @Volatile
     var onChange: () -> Unit = {}
@@ -411,6 +427,7 @@ class GameService(
         links += store.loadLinkEvents()
         store.loadJoinRequests().forEach { requests[it.id] = it }
         store.loadLandmarks().forEach { landmarks[it.id] = it }
+        reactions += store.loadReactions()
         replayed =
             restored() ?: try {
                 replay(claims, links, scored(), null)
@@ -1726,6 +1743,7 @@ class GameService(
                 }
             val next = l.copy(photos = kept + change)
             landmarks[id] = next
+            if (deleted != null && reactions.remove(deleted) != null) reactionVersion++
             log.info(
                 "{} {} the photo of landmark {}",
                 player.name,
@@ -1783,6 +1801,62 @@ class GameService(
     fun landmarkPicture(pictureId: String): ByteArray =
         lock.withLock { store.loadLandmarkPicture(pictureId) }
             ?: throw ApiException(404, LandmarkRefusals.NO_PHOTO, "No such photo")
+
+    /**
+     * [player]'s reaction to landmark picture [pictureId] is [emoji] now (a [Reaction] key), null takes it back (rule
+     * 47); the answer is the picture's reactions. As every player gets every picture ([landmarkPicture]), any there is
+     * takes reactions: the one that shows, one replaced, one of an earlier holding. 400 `bad_reaction`; 404 `no_photo`
+     * (no such picture, or removed meanwhile); 403 `own_photo` for the player who added it.
+     */
+    fun react(
+        player: PlayerRow,
+        pictureId: String,
+        emoji: String?,
+    ): PhotoReactionsDto {
+        if (emoji != null && Reaction.of(emoji) == null) {
+            throw ApiException(400, ReactionRefusals.BAD_REACTION, "No such reaction")
+        }
+        return lock.withLock {
+            ensureOpen()
+            val (_, adder) =
+                LandmarkPhotos.added(landmarks.values, pictureId)
+                    ?: throw ApiException(404, LandmarkRefusals.NO_PHOTO, "No such photo")
+            if (adder == player.id) throw ApiException(403, ReactionRefusals.OWN_PHOTO, "That is your photo")
+            val before = reactions[pictureId].orEmpty()
+            val mine = before.firstOrNull { it.playerId == player.id }
+            if (mine?.emoji != emoji) {
+                val id = store.putReaction(pictureId, player.id, emoji, clock())
+                val now = PhotoReactionDto(id, player.id, emoji)
+                reactions[pictureId] = if (mine == null) before + now else before.map { if (it == mine) now else it }
+                reactionVersion++
+                changed()
+            }
+            PhotoReactionsDto(pictureId, reactions[pictureId].orEmpty().filter { it.emoji != null })
+        }
+    }
+
+    /** The reactions to all landmark pictures as [player] gets them (see [reactionsFor]), with their ETag. */
+    fun reactions(
+        player: PlayerRow,
+        known: Set<String> = emptySet(),
+    ): TaggedView<List<PhotoReactionsDto>> =
+        lock.withLock {
+            val tag = "\"" + sha256("reactions:$bootId:$reactionVersion:${player.id}").take(ETAG_CHARS) + "\""
+            if (tag in known) TaggedView.notModified(tag) else TaggedView(tag, reactionsFor(player))
+        }
+
+    /**
+     * The reactions to all landmark pictures, the picture reacted to first first. One taken back comes only to the
+     * player who added the photo, so their devices know it when it is set again ([PhotoReactionDto.id]). Call under the
+     * lock.
+     */
+    private fun reactionsFor(player: PlayerRow): List<PhotoReactionsDto> =
+        reactions
+            .mapNotNull { (pictureId, all) ->
+                val mine = LandmarkPhotos.added(landmarks.values, pictureId)?.second == player.id
+                val told = if (mine) all else all.filter { it.emoji != null }
+                told.takeIf { it.isNotEmpty() }?.let { PhotoReactionsDto(pictureId, it) }
+            }.sortedBy { it.reactions.first().id }
 
     /**
      * The approved landmarks and the pending proposals with their votes, oldest proposal first. For [forPlayer] also
@@ -2747,7 +2821,8 @@ class GameService(
 
     /**
      * `POST /sync` for [player]: the map without tracks, what every claim did, the standings and, when asked for, their
-     * land lost in the last [LOST_MS], as of one moment; only the parts [request] does not have yet ([SyncParts]).
+     * land lost in the last [LOST_MS], and the reactions to landmark photos, as of one moment; only the parts [request]
+     * does not have yet ([SyncParts]).
      * What takes work is kept as long as the log and the clock leave it the same.
      */
     fun sync(
@@ -2761,6 +2836,7 @@ class GameService(
         lateinit var requests: List<JoinRequestDto>
         lateinit var map: MapViewDto
         lateinit var scores: ScoresDto
+        lateinit var photoReactions: List<PhotoReactionsDto>
         synchronized(storyLock) {
             lock.withLock {
                 // Not before: every claim there is was accepted by then
@@ -2774,6 +2850,7 @@ class GameService(
                 // "Ran with someone?" is over a day after the later of the two claims, which can be the other player's
                 val joinable = claims.count { now - it.acceptedAtMs <= JoinCandidates.WINDOW_MS }
                 map = mapWithoutLand(landmarks(player.id), now)
+                photoReactions = reactionsFor(player)
                 scores = scoresOf(player, now)
                 // The news tell the rank, which points growing with time change too
                 val rank =
@@ -2804,6 +2881,7 @@ class GameService(
             }
         }
         parts += SyncParts.ofScores(scores)
+        parts[SyncParts.REACTIONS] = SyncParts.tagged(SyncPartDto(reactions = photoReactions))
         return SyncParts.answer(parts, request)
     }
 

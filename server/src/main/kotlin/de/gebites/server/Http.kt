@@ -40,6 +40,8 @@ import de.gebites.core.api.MyViewDto
 import de.gebites.core.api.NewsDto
 import de.gebites.core.api.PairRequest
 import de.gebites.core.api.PairingCodeDto
+import de.gebites.core.api.PhotoReactionChange
+import de.gebites.core.api.PhotoReactionsDto
 import de.gebites.core.api.PlayerDto
 import de.gebites.core.api.PlayerViewDto
 import de.gebites.core.api.PolarConnectDto
@@ -322,6 +324,22 @@ fun Application.module(
                         val req = call.decode(LandmarkPhotoChange.serializer(), LandmarkPhotoLimits.MAX_REQUEST_BYTES)
                         blocking { service.setLandmarkPhoto(player, id, req) }
                     }
+                }
+            }
+            // The reactions to all landmark photos (rule 47), polled by the web app beside the map: small, and unchanged
+            // most of the time
+            get("/landmark-photos/reactions") {
+                call.view(ListSerializer(PhotoReactionsDto.serializer())) { known ->
+                    val player = call.requirePlayer(service)
+                    blocking { service.reactions(player, known) }
+                }
+            }
+            post("/landmark-photos/{id}/reaction") {
+                call.api(PhotoReactionsDto.serializer()) {
+                    val player = call.requirePlayer(service)
+                    val id = call.parameters["id"].orEmpty()
+                    val req = call.decode(PhotoReactionChange.serializer(), ApiLimits.MAX_SMALL_BYTES)
+                    blocking { service.react(player, id, req.emoji) }
                 }
             }
             // A landmark picture as JPEG: never changes under its id, so the device keeps it

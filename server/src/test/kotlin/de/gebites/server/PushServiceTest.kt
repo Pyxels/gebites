@@ -5,6 +5,7 @@ import de.gebites.core.RecordedRun
 import de.gebites.core.TrackPoint
 import de.gebites.core.api.FeedbackKind
 import de.gebites.core.api.FollowChange
+import de.gebites.core.api.LandmarkPhotoChange
 import de.gebites.core.api.LandmarkProposal
 import de.gebites.core.api.PairRequest
 import de.gebites.core.api.PushMessageDto
@@ -23,11 +24,15 @@ import de.gebites.core.score.Season
 import org.junit.After
 import org.junit.Rule
 import org.junit.rules.TemporaryFolder
+import java.awt.image.BufferedImage
+import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.security.KeyPair
 import java.security.interfaces.ECPublicKey
 import java.time.ZoneOffset
+import java.util.Base64
 import java.util.UUID
+import javax.imageio.ImageIO
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -328,6 +333,76 @@ class PushServiceTest {
         now += PushService.ON_SCREEN_MS
         push.runPass()
         assertEquals(emptyList(), messages())
+    }
+
+    /** [owner]'s photo of the landmark "Old Mill" on their land, approved by [voters]: the landmark's and its picture's id. */
+    private fun photoOf(
+        game: GameService,
+        owner: Caller,
+        vararg voters: Caller,
+    ): Pair<String, String> {
+        game.upload(owner.player, upload(square()))
+        val mill = game.proposeLandmark(owner.player, proposal(100.0, "Old Mill"))
+        voters.forEach { game.voteLandmark(it.player, mill.id, true) }
+        now += 1_000
+        val image = ByteArrayOutputStream()
+        ImageIO.write(BufferedImage(8, 8, BufferedImage.TYPE_INT_RGB), "jpeg", image)
+        val picture = UUID.randomUUID().toString()
+        val jpeg = Base64.getEncoder().encodeToString(image.toByteArray())
+        game.setLandmarkPhoto(owner.player, mill.id, LandmarkPhotoChange(picture, jpeg))
+        return mill.id to picture
+    }
+
+    @Test
+    fun aReactionToMyPhotoIsPushedOncePerPlayerAlsoOnScreen() {
+        val game = game()
+        val push = push(game)
+        val ann = game.caller("Ann", 0)
+        val lena = game.caller("Lena", 1)
+        val tom = game.caller("Tom", 2)
+        val (mill, picture) = photoOf(game, ann, lena, tom)
+        game.react(lena.player, picture, "fire")
+        push.subscribe(ann)
+        push.subscribe(tom)
+        push.runPass()
+        // Lena's is from before
+        assertEquals(emptyList(), messages())
+        push.mapViewed(ann)
+        game.react(tom.player, picture, "heart")
+        push.runPass()
+        val (endpoint, message) = takeSent().single()
+        assertTrue("Ann" in endpoint)
+        assertEquals("Tom reacted ❤️", message.title)
+        assertEquals("To your photo of Old Mill", message.body)
+        assertEquals("reaction-2", message.tag)
+        assertEquals(PushOpenDto(PushScreens.LANDMARK, landmarkId = mill, pictureId = picture), message.open)
+        // Changed, taken back and set again, by both: nothing more, after a restart neither
+        for (emoji in listOf("wow", null, "clap")) {
+            game.react(tom.player, picture, emoji)
+            game.react(lena.player, picture, emoji)
+            push.runPass()
+        }
+        push.close()
+        game.close()
+        push(game()).runPass()
+        assertEquals(emptyList(), messages())
+    }
+
+    @Test
+    fun theFirstReactionAfterTheUpdateIsPushed() {
+        // A state as an older server left it: no word of reactions
+        val state = GebitesJson.decodeFromString(PushState.serializer(), """{"lastSeq":0,"lastLinkSeq":0}""")
+        assertEquals(null, state.reactionIds)
+        val game = game()
+        val ann = game.caller("Ann", 0)
+        val lena = game.caller("Lena", 1)
+        val tom = game.caller("Tom", 2)
+        push(game).also { it.subscribe(ann) }.close()
+        game.withStore { it.putPushState(ann.player.id, GebitesJson.encodeToString(PushState.serializer(), state)) }
+        val (_, picture) = photoOf(game, ann, lena, tom)
+        game.react(lena.player, picture, "muscle")
+        push(game).runPass()
+        assertEquals(listOf("Lena reacted 💪"), messages().map { it.title })
     }
 
     @Test
