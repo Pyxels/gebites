@@ -10,6 +10,9 @@ import de.gebites.core.api.LinkEventDto
 import kotlinx.serialization.builtins.ListSerializer
 import org.junit.Rule
 import org.junit.rules.TemporaryFolder
+import java.io.File
+import java.nio.file.Files
+import java.nio.file.attribute.PosixFilePermissions
 import java.sql.DriverManager
 import java.sql.SQLException
 import kotlin.test.Test
@@ -17,6 +20,7 @@ import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -74,6 +78,140 @@ class StoreTest {
         Store.open(path).use {}
         assertEquals(modified, copy.lastModified())
         assertEquals(1, tmp.root.listFiles()!!.count { it.name.contains(".before-") })
+    }
+
+    /** A database of schema 18 with one claim, before the update to come. */
+    private fun oldDatabase() {
+        Store.open(path).use { store ->
+            store.insertPlayer(player, token("hash"))
+            store.insertRun(run("r1"), ClaimInsert(5, "[]"))
+            store.execute("PRAGMA user_version = 18")
+        }
+    }
+
+    /** The copies beside the database, finished or not. */
+    private fun copies(): Set<String> =
+        tmp.root
+            .list()!!
+            .filter { it.contains(".before-") }
+            .toSet()
+
+    @Test
+    fun anUnfinishedOrBrokenCopyIsNotTakenForOne() {
+        oldDatabase()
+        // What an older server left on a full disk under the copy's own name, and what one that was cut off leaves now
+        val broken = Store.migrationCopy(path, 18)
+        assertTrue(broken.createNewFile())
+        Store.partialCopy(path).writeText("half a copy")
+        File("${Store.partialCopy(path).path}-journal").writeText("its journal")
+        Store.open(path).use { assertEquals("${Store.SCHEMA_VERSION}", it.scalar("PRAGMA user_version")) }
+        val copy = Store.migrationCopy(path, 18, 2)
+        assertEquals(setOf(broken.name, copy.name), copies())
+        assertEquals(0, broken.length())
+        assertNull(Store.copyFault(copy, 18, "1"))
+    }
+
+    @Test
+    fun aFinishedCopyStaysAndLaterDaysGetTheirOwn() {
+        oldDatabase()
+        Store.open(path).use {}
+        val first = Store.migrationCopy(path, 18)
+        val bytes = first.readBytes()
+        // The copy restored, days of the older version, and the update again
+        first.copyTo(File(path), overwrite = true)
+        DriverManager.getConnection("jdbc:sqlite:$path").use { c ->
+            c.createStatement().use { it.execute("UPDATE claims SET accepted_at = 6") }
+        }
+        Store.open(path).use { assertEquals("${Store.SCHEMA_VERSION}", it.scalar("PRAGMA user_version")) }
+        val second = Store.migrationCopy(path, 18, 2)
+        assertEquals(setOf(first.name, second.name), copies())
+        assertContentEquals(bytes, first.readBytes())
+        DriverManager.getConnection("jdbc:sqlite:${second.path}").use { c ->
+            c.createStatement().use { st ->
+                st.executeQuery("SELECT accepted_at FROM claims").use { rs -> assertEquals(6, rs.getInt(1)) }
+            }
+        }
+    }
+
+    @Test
+    fun aMigrationThatFailsAtEveryStartMakesOneCopy() {
+        oldDatabase()
+        // A reference to a player who is not there: the step rolls back
+        DriverManager.getConnection("jdbc:sqlite:$path").use { c ->
+            c.createStatement().use { it.execute("UPDATE claims SET player_id = 'nobody'") }
+        }
+        repeat(3) { assertFailsWith<IllegalStateException> { Store.open(path) } }
+        assertEquals(setOf(Store.migrationCopy(path, 18).name), copies())
+    }
+
+    @Test
+    fun withoutACopyNothingIsMigrated() {
+        oldDatabase()
+        // Nothing can be written where the copy goes
+        val partial = Store.partialCopy(path)
+        assertTrue(partial.mkdir() && partial.resolve("in the way").createNewFile())
+        val e = assertFailsWith<IllegalStateException> { Store.open(path) }
+        assertTrue("not migrated" in e.message.orEmpty(), e.message)
+        assertEquals(setOf(partial.name), copies())
+        DriverManager.getConnection("jdbc:sqlite:$path").use { c ->
+            c.createStatement().use { st ->
+                st.executeQuery("PRAGMA user_version").use { rs -> assertEquals(18, rs.getInt(1)) }
+            }
+        }
+        // Once it can, the next start migrates
+        assertTrue(partial.deleteRecursively())
+        Store.open(path).use { assertEquals("${Store.SCHEMA_VERSION}", it.scalar("PRAGMA user_version")) }
+        assertEquals(setOf(Store.migrationCopy(path, 18).name), copies())
+    }
+
+    @Test
+    fun aCopyIsForTheServersUserOnlyAndOneItCannotReadCountsAsAnother() {
+        oldDatabase()
+        val unreadable = Store.migrationCopy(path, 18)
+        // Reading a folder as a file fails for every user, root too
+        assertTrue(unreadable.mkdir())
+        Store.open(path).use {}
+        val copy = Store.migrationCopy(path, 18, 2)
+        assertNull(Store.copyFault(copy, 18, "1"))
+        assertEquals("rw-------", PosixFilePermissions.toString(Files.getPosixFilePermissions(copy.toPath())))
+    }
+
+    @Test
+    fun aMigrationNeedsRoomForTheCopyAndItself() {
+        assertNull(Store.noRoomFault(size = 1024, free = 2048))
+        assertEquals("only 1 KB free, 2 KB needed", Store.noRoomFault(size = 1024, free = 2047))
+    }
+
+    @Test
+    fun aTransactionThatSQLiteEndedItselfSaysWhatWentWrongFirst() {
+        Store.open(path).use { store ->
+            val e =
+                assertFailsWith<IllegalStateException> {
+                    store.transaction {
+                        store.execute("ROLLBACK")
+                        error("the disk is full")
+                    }
+                }
+            assertEquals("the disk is full", e.message)
+            // And the next one works
+            store.transaction { store.insertPlayer(player, token("hash")) }
+            assertEquals("1", store.scalar("SELECT count(*) FROM players"))
+        }
+    }
+
+    @Test
+    fun aCopyIsCheckedBeforeItCounts() {
+        oldDatabase()
+        Store.open(path).use {}
+        val copy = Store.migrationCopy(path, 18)
+        assertNull(Store.copyFault(copy, 18, "1"))
+        assertNotNull(Store.copyFault(copy, 17, "1"))
+        assertNotNull(Store.copyFault(copy, 18, "2"))
+        assertNotNull(Store.copyFault(tmp.root.resolve("none"), 18, "1"))
+        assertFalse(tmp.root.resolve("none").exists())
+        assertNotNull(Store.copyFault(tmp.newFile("empty"), 18, "1"))
+        val cut = tmp.newFile("cut").also { it.writeBytes(copy.readBytes().copyOf((copy.length() / 2).toInt())) }
+        assertNotNull(Store.copyFault(cut, 18, "1"))
     }
 
     @Test

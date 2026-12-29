@@ -18,9 +18,15 @@ import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.builtins.serializer
 import org.slf4j.LoggerFactory
 import java.io.File
+import java.nio.channels.FileChannel
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
+import java.nio.file.StandardOpenOption
+import java.nio.file.attribute.PosixFilePermissions
 import java.sql.Connection
 import java.sql.DriverManager
 import java.sql.ResultSet
+import java.sql.SQLException
 import java.sql.Types
 import java.util.Locale
 
@@ -1371,16 +1377,17 @@ class Store private constructor(
     fun <T> transaction(block: () -> T): T {
         if (!connection.autoCommit) return block()
         connection.autoCommit = false
-        try {
-            val result = block()
-            connection.commit()
-            return result
-        } catch (t: Throwable) {
-            connection.rollback()
-            throw t
-        } finally {
-            connection.autoCommit = true
-        }
+        val result =
+            try {
+                block().also { connection.commit() }
+            } catch (t: Throwable) {
+                // On a full disk SQLite has rolled back by itself and refuses both: what went wrong first counts
+                runCatching { connection.rollback() }.onFailure(t::addSuppressed)
+                runCatching { connection.autoCommit = true }.onFailure(t::addSuppressed)
+                throw t
+            }
+        connection.autoCommit = true
+        return result
     }
 
     private fun <T> query(
@@ -1522,22 +1529,59 @@ class Store private constructor(
     }
 
     /**
-     * Copies the database to [migrationCopy] with `VACUUM INTO`: one consistent file, the WAL included. The copy is
-     * kept; the admin removes it once the new version runs well. A copy left by an earlier attempt of the same
-     * migration (which rolled back) is kept as it is. In-memory databases are not copied.
+     * Copies the database beside itself with `VACUUM INTO`: one consistent file, the WAL included, and the only way
+     * back past a migration. It is written under another name, checked ([copyFault]) and only then named
+     * ([migrationCopy]), so a file of that name is whole. Finished copies are never written over or removed (the admin
+     * does that once the new version runs well): the next free name is taken, unless the copy is the same as one there
+     * is, so a migration that fails at every start does not fill the disk. Like the database it is for the server's
+     * user only. Throws when there is no sound copy, or no room for one and the migration after it: then nothing may be
+     * migrated. In-memory databases are not copied.
      */
     private fun copyBeforeMigration(
         path: String,
         version: Int,
     ) {
         if (path.isEmpty() || path == ":memory:" || path.startsWith("file:")) return
-        val copy = migrationCopy(path, version)
-        if (copy.exists()) {
-            log.info("Schema {} to {}: the copy {} exists already, kept", version, SCHEMA_VERSION, copy)
-            return
+        val partial = partialCopy(path)
+        try {
+            // Left by a start that was cut off
+            deletePartial(partial)
+            // Asked first, or every try fills the disk to the brim for a moment
+            val folder = partial.absoluteFile.parentFile
+            noRoomFault(File(path).length() + File("$path-wal").length(), folder.usableSpace)?.let(::error)
+            Files.createFile(partial.toPath(), PosixFilePermissions.asFileAttribute(OWNER_ONLY))
+            execute("VACUUM INTO '${partial.path.replace("'", "''")}'")
+            copyFault(
+                partial,
+                version,
+                scalar("SELECT count(*) FROM claims"),
+            )?.let { error("the copy is not sound: $it") }
+            // On the disk before it has its name: SQLite does not wait for that here
+            FileChannel.open(partial.toPath(), StandardOpenOption.WRITE).use { it.force(true) }
+            val names = generateSequence(1) { it + 1 }.map { migrationCopy(path, version, it) }
+            val finished = names.takeWhile { it.exists() }.toList()
+            // One that cannot be read (moved about by root, say) counts as another
+            val same =
+                finished.lastOrNull {
+                    runCatching { Files.mismatch(it.toPath(), partial.toPath()) == -1L }.getOrDefault(false)
+                }
+            if (same != null) {
+                Files.delete(partial.toPath())
+                log.info("Schema {} to {}: {} is a copy of the database as it is, kept", version, SCHEMA_VERSION, same)
+                return
+            }
+            val copy = names.first { !it.exists() }
+            Files.move(partial.toPath(), copy.toPath(), StandardCopyOption.ATOMIC_MOVE)
+            // Its name on the disk too, before the database changes; not every file system can
+            runCatching { FileChannel.open(folder.toPath(), StandardOpenOption.READ).use { it.force(true) } }
+            log.info("Schema {} to {}: copied the database to {} first", version, SCHEMA_VERSION, copy)
+        } catch (e: Exception) {
+            // Half a copy only takes the room the next try needs
+            runCatching { deletePartial(partial) }
+            val why = "Schema $version to $SCHEMA_VERSION: not migrated, no copy of $path first (is the disk full?)"
+            log.error("{}: {}", why, e.message)
+            throw IllegalStateException(why, e)
         }
-        execute("VACUUM INTO '${copy.path.replace("'", "''")}'")
-        log.info("Schema {} to {}: copied the database to {} first", version, SCHEMA_VERSION, copy)
     }
 
     companion object {
@@ -1548,11 +1592,70 @@ class Store private constructor(
         /** Random bytes of a device id (16 hex characters). */
         const val DEVICE_ID_BYTES = 8
 
-        /** Where the database at [path] is copied before its schema [version] is migrated. */
+        /**
+         * Where the database at [path] is copied before its schema [version] is migrated: the [n]th copy, when it was
+         * migrated from there before (an older copy restored).
+         */
         fun migrationCopy(
             path: String,
             version: Int,
-        ): File = File("$path.before-v$SCHEMA_VERSION-from-v$version")
+            n: Int = 1,
+        ): File = File("$path.before-v$SCHEMA_VERSION-from-v$version" + if (n == 1) "" else "-$n")
+
+        /** The copy of the database at [path] while it is written and checked. */
+        internal fun partialCopy(path: String): File = File("$path.before-migration.tmp")
+
+        /** Why [free] bytes do not do for a database of [size]: the copy takes one, the migration may write another. */
+        internal fun noRoomFault(
+            size: Long,
+            free: Long,
+        ): String? = if (free < 2 * size) "only ${free / 1024} KB free, ${2 * size / 1024} KB needed" else null
+
+        private val OWNER_ONLY = PosixFilePermissions.fromString("rw-------")
+
+        /** Deletes the [partial] copy with its journal, which a full disk leaves and SQLite would play into the next. */
+        private fun deletePartial(partial: File) {
+            for (file in listOf(File("${partial.path}-journal"), partial)) Files.deleteIfExists(file.toPath())
+        }
+
+        /**
+         * What is wrong with [copy] of a database of schema [version] with [claims] claims, null when it is sound:
+         * another schema (0 for an empty file), damaged pages, or other claims.
+         */
+        internal fun copyFault(
+            copy: File,
+            version: Int,
+            claims: String,
+        ): String? =
+            try {
+                // Opening a file that is not there would make an empty one
+                if (!copy.isFile) return "no file"
+                DriverManager.getConnection("jdbc:sqlite:${copy.path}").use { c ->
+                    fun value(sql: String) =
+                        c.createStatement().use { st ->
+                            st.executeQuery(sql).use { rs -> if (rs.next()) rs.getString(1) else "" }
+                        }
+                    val found = value("PRAGMA user_version")
+                    val check = value("PRAGMA quick_check(1)")
+                    when {
+                        found != "$version" -> {
+                            "schema $found, not $version"
+                        }
+
+                        check != "ok" -> {
+                            check
+                        }
+
+                        else -> {
+                            value(
+                                "SELECT count(*) FROM claims",
+                            ).takeIf { it != claims }?.let { "$it claims, not $claims" }
+                        }
+                    }
+                }
+            } catch (e: SQLException) {
+                "${e.message}"
+            }
 
         private val startsSerializer = ListSerializer(Int.serializer())
         private val pointsSerializer = ListSerializer(TrackPoint.serializer())

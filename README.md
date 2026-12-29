@@ -286,10 +286,15 @@ backup and can be deleted at any time; one that does not fit the database (a
 backup restored, a row fixed by hand) is ignored and written anew.
 
 - Server updates migrate the database by themselves. Before a migration the
-  server keeps a copy, `gebites.db.before-v<new>-from-v<old>`. Remove it once
-  the new version runs well.
+  server keeps a copy, `gebites.db.before-v<new>-from-v<old>`, with `-2`, `-3`
+  and so on at the end when copies of that name are there already. Remove them
+  once the new version runs well.
+- A migration needs twice the size of the database in free room. When there is
+  less, or the copy is not sound, the server does not migrate and does not
+  start (the log says `not migrated`): free some room and start it again. With
+  the NixOS module it tries again every few seconds by itself.
 - An older server refuses a database written by a newer one. To go back past
-  a migration, restore that copy like a backup.
+  a migration, restore the newest of those copies like a backup.
 - A row the server cannot read stops it at start, with the row in the log
   (`Cannot start: Claim seq 42 ...`). Fix the row with `sqlite3` (server
   stopped, database copied first) or restore a backup.
