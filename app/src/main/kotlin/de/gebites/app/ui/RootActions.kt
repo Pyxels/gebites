@@ -268,6 +268,7 @@ class RootActions(
     val propose: ProposeActions,
     val landmarks: LandmarksActions,
     val devices: DevicesActions,
+    val followed: FollowedActions,
     val recap: RecapActions,
     val whatsNew: WhatsNewActions,
 )
@@ -354,8 +355,9 @@ fun rootActions(
                 onCloseLeaderboard = nav::closeLeaderboard,
                 onOpenYou = {
                     nav.openYou()
-                    // The row says how many there are
+                    // The rows say how many there are
                     vm.devices.open()
+                    vm.refreshFollows()
                 },
                 onCloseYou = nav::closeYou,
                 onOpenAbout = nav::openAbout,
@@ -386,7 +388,7 @@ fun rootActions(
                 onSelectPlayerRun = vm.player::select,
                 onClosePlayer = vm.player::close,
                 onFollow = { id, follow ->
-                    vm.follow.set(id, follow)
+                    vm.follow.set(FollowTap.Player(id, follow))
                     if (follow) system.onAskNotifications()
                 },
                 onCloseLandmark = vm.landmark::close,
@@ -515,6 +517,17 @@ fun rootActions(
                 onCancelSignOut = vm.devices::cancelSignOut,
                 onNewCode = vm.devices::newCode,
                 onClosePairing = vm.devices::closePairing,
+            ),
+        followed =
+            FollowedActions(
+                onOpen = nav::openFollowed,
+                onClose = nav::closeFollowed,
+                onSet = {
+                    vm.follow.set(it)
+                    if (it.on) system.onAskNotifications()
+                },
+                onRefresh = vm::refreshFollows,
+                onNotifications = system.onNotificationSettings,
             ),
         recap =
             RecapActions(

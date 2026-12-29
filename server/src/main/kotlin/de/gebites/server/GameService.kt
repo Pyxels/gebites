@@ -750,7 +750,9 @@ class GameService(
     }
 
     /** The players [player] follows (rule 45). */
-    fun follows(player: PlayerRow): FollowsDto = withStore { FollowsDto(it.loadFollows(player.id)) }
+    fun follows(player: PlayerRow): FollowsDto = withStore { it.followsOf(player.id) }
+
+    private fun Store.followsOf(playerId: String) = FollowsDto(loadFollows(playerId), followsNewPlayers(playerId))
 
     /** [player] follows another player, or no longer (rule 45); the answer is everyone they follow then. */
     fun setFollow(
@@ -766,7 +768,29 @@ class GameService(
             } else {
                 store.deleteFollow(player.id, change.playerId)
             }
-            FollowsDto(store.loadFollows(player.id))
+            store.followsOf(player.id)
+        }
+
+    /** [player] follows all other players there are now, or none of them (rule 45). */
+    fun followEveryone(
+        player: PlayerRow,
+        follow: Boolean,
+    ): FollowsDto =
+        lock.withLock {
+            ensureOpen()
+            if (follow) store.followEveryone(player.id, clock()) else store.followNobody(player.id)
+            store.followsOf(player.id)
+        }
+
+    /** [player] follows whoever joins from now on, or no longer (rule 45); whom they follow already stays. */
+    fun followNewPlayers(
+        player: PlayerRow,
+        follow: Boolean,
+    ): FollowsDto =
+        lock.withLock {
+            ensureOpen()
+            store.setFollowsNewPlayers(player.id, follow)
+            store.followsOf(player.id)
         }
 
     /** How many players use each palette colour, by palette index. */

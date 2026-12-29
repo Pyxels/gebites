@@ -281,7 +281,7 @@ export function PlayerViewCard({
       head={
         <span class="head-with-action">
           <strong class="card-title ellipsis">{owner.name}</strong>
-          {owner.isMe ? null : <FollowBell id={id} name={owner.name} toast={ctx.toast} />}
+          {owner.isMe ? null : <FollowBell id={id} name={owner.name} />}
         </span>
       }
       under={

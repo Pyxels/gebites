@@ -75,7 +75,13 @@ class TrimmedClaimsTest {
         return assertNotNull(insertRun(run, ClaimInsert(atMs, geometryJson, jointWith, kind)))
     }
 
-    /** The database as [fill] leaves it, of the version before; then the claims' land after the update, by seq. */
+    /** Back before version 19: the claims as they were stored, and nobody follows whoever joins (version 20). */
+    private fun Store.toVersion18() {
+        execute("ALTER TABLE players DROP COLUMN follows_new")
+        execute("PRAGMA user_version = 18")
+    }
+
+    /** The database as [fill] leaves it, of version 18; then the claims' land after the update, by seq. */
     private fun updated(
         atMs: Long = now,
         fill: Store.() -> Unit,
@@ -83,7 +89,7 @@ class TrimmedClaimsTest {
         Store.open(path) { now }.use {
             it.player("p1")
             it.fill()
-            it.execute("PRAGMA user_version = 18")
+            it.toVersion18()
         }
         return reopened(atMs)
     }
@@ -135,7 +141,7 @@ class TrimmedClaimsTest {
         )
         assertTrue(Store.migrationCopy(path, 18).isFile)
         // Once more changes nothing
-        Store.open(path) { now }.use { it.execute("PRAGMA user_version = 18") }
+        Store.open(path) { now }.use { it.toVersion18() }
         assertEquals(claims, reopened(now))
     }
 
@@ -223,7 +229,7 @@ class TrimmedClaimsTest {
         }
         val held = start { sync(assertNotNull(authenticate(token)), SyncRequest()).parts }
         assertTrue(snapshot.length() > 0)
-        Store.open(path) { now }.use { it.execute("PRAGMA user_version = 18") }
+        Store.open(path) { now }.use { it.toVersion18() }
         start {
             // The world kept from before is of other claims: all are replayed
             assertEquals(2, claimsReplayed)

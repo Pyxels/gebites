@@ -123,7 +123,10 @@ private const val UPLOADS_KEPT_MS = 24 * 60 * 60 * 1000L
 class Store private constructor(
     private val connection: Connection,
 ) : AutoCloseable {
-    /** Inserts a player with its first token, in one transaction. */
+    /**
+     * Inserts a player with its first token, followed from now on by those who follow new players
+     * ([setFollowsNewPlayers]), in one transaction.
+     */
     fun insertPlayer(
         p: PlayerRow,
         token: TokenRow,
@@ -143,6 +146,16 @@ class Store private constructor(
                     st.executeUpdate()
                 }
             insertTokenRow(token)
+            connection
+                .prepareStatement(
+                    "INSERT INTO follows(follower_id, player_id, at) " +
+                        "SELECT id, ?, ? FROM players WHERE follows_new = 1 AND id <> ?",
+                ).use { st ->
+                    st.setString(1, p.id)
+                    st.setLong(2, p.createdAtMs)
+                    st.setString(3, p.id)
+                    st.executeUpdate()
+                }
         }
 
     /** Adds a token for an existing player; earlier tokens stay valid. */
@@ -1323,6 +1336,48 @@ class Store private constructor(
         }
     }
 
+    /** [followerId] follows all other players there are from [atMs] on; those followed already keep since when. */
+    fun followEveryone(
+        followerId: String,
+        atMs: Long,
+    ) {
+        connection
+            .prepareStatement(
+                "INSERT OR IGNORE INTO follows(follower_id, player_id, at) SELECT ?, id, ? FROM players WHERE id <> ?",
+            ).use {
+                it.setString(1, followerId)
+                it.setLong(2, atMs)
+                it.setString(3, followerId)
+                it.executeUpdate()
+            }
+    }
+
+    /** [followerId] no longer follows any player there is. */
+    fun followNobody(followerId: String) {
+        connection.prepareStatement("DELETE FROM follows WHERE follower_id = ?").use {
+            it.setString(1, followerId)
+            it.executeUpdate()
+        }
+    }
+
+    /** Whether [followerId] follows whoever joins ([insertPlayer]). */
+    fun followsNewPlayers(followerId: String): Boolean =
+        connection.prepareStatement("SELECT follows_new FROM players WHERE id = ?").use { st ->
+            st.setString(1, followerId)
+            st.executeQuery().use { rs -> rs.next() && rs.getInt(1) == 1 }
+        }
+
+    fun setFollowsNewPlayers(
+        followerId: String,
+        on: Boolean,
+    ) {
+        connection.prepareStatement("UPDATE players SET follows_new = ? WHERE id = ?").use {
+            it.setInt(1, if (on) 1 else 0)
+            it.setString(2, followerId)
+            it.executeUpdate()
+        }
+    }
+
     /** The server's key pair named [name] (the VAPID keys), null before it was made. */
     fun serverKey(name: String): ServerKeyRow? =
         connection
@@ -1585,7 +1640,7 @@ class Store private constructor(
     }
 
     companion object {
-        const val SCHEMA_VERSION = 19
+        const val SCHEMA_VERSION = 20
 
         private val log = LoggerFactory.getLogger(Store::class.java)
 
@@ -1846,6 +1901,9 @@ class Store private constructor(
               PRIMARY KEY(follower_id, player_id))
             """.trimIndent()
 
+        /** Who follows whoever joins (1): a new player gets their row in `follows` with their own ([insertPlayer]). */
+        private const val FOLLOWS_NEW = "ALTER TABLE players ADD COLUMN follows_new INTEGER NOT NULL DEFAULT 0"
+
         /** The version whose stored loop counts are still all loops of a run, small ones too. */
         private const val LOOPS_RECOUNTED_FROM = 16
 
@@ -1931,6 +1989,8 @@ class Store private constructor(
                 17 to listOf(FOLLOWS),
                 // Claims keep only land at least 20 m wide: the stored ones of open seasons too ([trimClaims])
                 CLAIMS_TRIMMED_FROM to emptyList(),
+                // Following whoever joins: off for everybody
+                19 to listOf(FOLLOWS_NEW),
             )
 
         private val SCHEMA =
@@ -1955,7 +2015,7 @@ class Store private constructor(
                 LINK_EVENTS,
                 HANDOVERS,
             ) + JOIN_REQUESTS + LANDMARKS + LANDMARKS_REJECTED + DEVICES + GARMIN + POLAR + PUSH +
-                FEEDBACK_ADMIN + LANDMARK_PHOTOS + FOLLOWS
+                FEEDBACK_ADMIN + LANDMARK_PHOTOS + FOLLOWS + FOLLOWS_NEW
 
         /**
          * Opens (or creates) the database at [path] in WAL mode and brings its schema up to date; by [clock] a

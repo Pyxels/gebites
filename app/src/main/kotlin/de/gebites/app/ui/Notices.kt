@@ -377,6 +377,10 @@ internal fun messageText(message: UiMessage): String =
             stringResource(R.string.following_message, message.name ?: stringResource(R.string.land_taken_someone))
         }
 
+        UiMessage.FollowingEveryone -> {
+            stringResource(R.string.following_everyone_message)
+        }
+
         UiMessage.FollowFailed -> {
             stringResource(R.string.follow_failed_message)
         }

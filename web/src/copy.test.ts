@@ -17,6 +17,7 @@ const FILES = [
     "app.tsx",
     "components.tsx",
     "follow.tsx",
+    "follows.ts",
     "format.ts",
     "recap.ts",
     "story.ts",

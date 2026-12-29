@@ -82,6 +82,7 @@ export function mockApi(): Plugin {
   let version = 1;
   // Whom I follow (the bell on a player's card)
   const follows = new Set<string>();
+  let followsNew = false;
   let devices: DeviceDto[] | null = null;
   // Deleted runs, a loop closed by hand, disputes and join requests
   const world = mockWorld(now);
@@ -417,13 +418,18 @@ export function mockApi(): Plugin {
             standings(url.searchParams.get("season") ?? currentSeasonKey(Date.now()), Date.now(), world),
           );
         }
-        if (path === "/me/follows") {
+        if (path === "/me/follows" || path.startsWith("/me/follows/")) {
           if (req.method === "POST") {
             const { playerId, follow } = JSON.parse(await body(req)) as { playerId: string; follow: boolean };
-            if (follow) follows.add(playerId);
-            else follows.delete(playerId);
+            const others = mapView(Date.now(), landmarks, world).players.filter((p) => p.id !== ME.id);
+            if (path.endsWith("/new")) followsNew = follow;
+            else
+              for (const id of path.endsWith("/everyone") ? others.map((p) => p.id) : [playerId])
+                if (follow) follows.add(id);
+                else follows.delete(id);
           }
-          return send(200, { players: [...follows].map((playerId) => ({ playerId, sinceMs: now })) });
+          const players = [...follows].map((playerId) => ({ playerId, sinceMs: now }));
+          return send(200, { players, newPlayers: followsNew });
         }
         if (path === "/me/color") {
           const { colorIndex } = JSON.parse(await body(req)) as { colorIndex: number };

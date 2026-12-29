@@ -2,6 +2,7 @@ import type { ComponentChildren } from "preact";
 import { useContext, useEffect, useState } from "preact/hooks";
 import { api, ApiError } from "../api";
 import { ColorChips, Icon, LineIcon, Screen, YouBadge } from "../components";
+import { followedLine, otherPlayers, useFollows } from "../follows";
 import { useEscape } from "../keys";
 import { PLAYER_COLORS, playerColor } from "../palette";
 import { forgetPush, forgetPushOnServer, restorePushOnServer, type Push } from "../push";
@@ -14,7 +15,7 @@ import { FeedbackContext } from "./Feedback";
 import { AddDeviceSheet, DevicesCard, SignOutDeviceSheet, type DevicesState } from "./Devices";
 
 /**
- * What the badge on the map opens: my name and colour, this device (notifications, aging reminders, feedback mode, syncing, my devices),
+ * What the badge on the map opens: my name and colour, whom I follow (for all my devices), this device (notifications, aging reminders, feedback mode, syncing, my devices),
  * help, and signing out.
  */
 export function You({
@@ -23,6 +24,7 @@ export function You({
   active = true,
   onBack,
   onDevices,
+  onFollowed,
   onHowItWorks,
   onWhatsNew,
   onAbout,
@@ -37,6 +39,7 @@ export function You({
   active?: boolean;
   onBack: () => void;
   onDevices: () => void;
+  onFollowed: () => void;
   onHowItWorks: () => void;
   onWhatsNew: () => void;
   onAbout: () => void;
@@ -94,6 +97,9 @@ export function You({
     }
   };
 
+  const others = world.view ? otherPlayers(world.owners) : null;
+  // Asked for again on coming back, as the devices are, and when somebody joined
+  const { follows } = useFollows(`${active} ${others?.length}`);
   const newest = byVersion(ENTRIES)[0]?.version;
   return (
     <Screen title="You" onBack={onBack}>
@@ -107,6 +113,17 @@ export function You({
         <p class="field-error" role="alert">
           {error}
         </p>
+      ) : null}
+
+      {follows ? (
+        <section class="menu-group">
+          <LinkRow
+            icon={<Icon name="people" size={22} />}
+            title="Followed players"
+            text={followedLine(follows, others)}
+            onClick={onFollowed}
+          />
+        </section>
       ) : null}
 
       <h2 class="section-heading">This device</h2>
@@ -212,16 +229,25 @@ function FeedbackRow() {
   );
 }
 
-/** What notifications tell, and turning them on or off on this device; nothing when the server does not push. */
-function NotificationRow({ push }: { push: Push }) {
+/**
+ * Notifications with [text] (what they tell), and turning them on or off on this device; nothing when the server does
+ * not push.
+ */
+export function NotificationRow({
+  push,
+  text = "Land taken, run requests, landmark votes, month results",
+}: {
+  push: Push;
+  text?: string;
+}) {
   const { state, busy, error } = push;
   if (state === "loading" || state === "server_off" || state === "unsupported") return null;
-  const row = (text: string, end: ComponentChildren) => (
+  const row = (line: string, end: ComponentChildren) => (
     <>
       <Icon name="bell" size={22} />
       <span class="grow">
         <strong>Notifications</strong>
-        <span class="secondary small">{text}</span>
+        <span class="secondary small">{line}</span>
         {error ? (
           <span class="field-error small" role="alert">
             {error}
@@ -260,7 +286,7 @@ function NotificationRow({ push }: { push: Push }) {
       return (
         <label class="list-row">
           {row(
-            "Land taken, run requests, landmark votes, month results",
+            text,
             <input
               type="checkbox"
               role="switch"

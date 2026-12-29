@@ -227,7 +227,7 @@ fun BlockDivider(modifier: Modifier = Modifier) {
 }
 
 /**
- * A row of a [Block], at least 60 dp high: an [icon] in blue, [title] over [text], and what stands at its [end]; with
+ * A row of a [Block], at least 60 dp high: an [icon] in blue (or a [badge] in its place), [title] over [text], and what stands at its [end]; with
  * [chevron] it leads to a screen. Tappable with [onClick].
  */
 @Composable
@@ -235,6 +235,7 @@ fun BlockRow(
     title: String,
     modifier: Modifier = Modifier,
     @DrawableRes icon: Int? = null,
+    badge: (@Composable () -> Unit)? = null,
     text: String? = null,
     onClick: (() -> Unit)? = null,
     onClickLabel: String? = null,
@@ -267,6 +268,7 @@ fun BlockRow(
         icon?.let {
             Icon(painterResource(it), contentDescription = null, Modifier.size(22.dp), tint = colors.primary)
         }
+        badge?.invoke()
         Column(Modifier.weight(1f)) {
             Text(title, style = boardText(16.sp, FontWeight.W800), color = titleColor)
             text?.let { Text(it, style = boardText(14.sp, FontWeight.W600), color = colors.inkSecondary) }

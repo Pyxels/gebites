@@ -109,6 +109,8 @@ data class SyncData(
      * or an older server.
      */
     val follows: Map<String, Long>? = null,
+    /** Whether this player follows whoever joins (rule 45); null: not known, or an older server. */
+    val followsNew: Boolean? = null,
     /**
      * Claims up to this one were looked at for runs of followed players; apart from [lastNotifiedSeq] (which it starts
      * from), as it waits while [follows] cannot be asked for.

@@ -409,6 +409,7 @@
     <string name="followed_claimed">Claimed %1$s ha</string>
     <string name="follow_player">Notify me when %1$s claims land</string>
     <string name="following_message">You will hear when %1$s claims land</string>
+    <string name="following_everyone_message">You will hear when anyone claims land</string>
     <string name="follow_failed_message">That did not work. Try again when online.</string>
     <string name="dispute_action">We didn\'t run together</string>
     <string name="dispute_confirm_title">Didn\'t run together?</string>

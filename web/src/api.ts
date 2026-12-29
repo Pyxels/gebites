@@ -282,6 +282,10 @@ export const api = {
   follows: () => json<FollowsDto>("/me/follows"),
   /** Follows a player or no longer; the answer is everyone I follow then. */
   setFollow: (playerId: string, follow: boolean) => json<FollowsDto>("/me/follows", { json: { playerId, follow } }),
+  /** Follows all other players there are, or none of them; an older server has no such route, nor the next. */
+  followEveryone: (follow: boolean) => json<FollowsDto>("/me/follows/everyone", { json: { follow } }),
+  /** Follows whoever joins from now on, or no longer. */
+  followNewPlayers: (follow: boolean) => json<FollowsDto>("/me/follows/new", { json: { follow } }),
   mapView: (etag: string | null) => fresh<MapViewDto>("/view/map", etag),
   myView: () => json<MyViewDto>("/view/me"),
   /** Any of the story views by its path (see [paths]); null for 204. */

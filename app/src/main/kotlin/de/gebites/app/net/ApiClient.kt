@@ -13,6 +13,7 @@ import de.gebites.core.api.FeedbackNoticesDto
 import de.gebites.core.api.FeedbackResult
 import de.gebites.core.api.FeedbackUpload
 import de.gebites.core.api.FollowChange
+import de.gebites.core.api.FollowSwitch
 import de.gebites.core.api.FollowsDto
 import de.gebites.core.api.FreshDto
 import de.gebites.core.api.GarminIntervalRequest
@@ -79,6 +80,12 @@ interface GebitesApi {
         playerId: String,
         follow: Boolean,
     ): FollowsDto = throw ApiError.Http(404, "not_found")
+
+    /** Follows all other players there are ([follow]) or none of them; the answer as [setFollow]'s. */
+    fun followEveryone(follow: Boolean): FollowsDto = throw ApiError.Http(404, "not_found")
+
+    /** Follows whoever joins from now on ([follow]) or no longer; the answer as [setFollow]'s. */
+    fun followNewPlayers(follow: Boolean): FollowsDto = throw ApiError.Http(404, "not_found")
 
     /** The claim [seq] with its land; 404 `no_claim` for an unknown or deleted one. */
     fun claim(seq: Long): ClaimDto
@@ -422,6 +429,15 @@ class ApiClient(
             encode(FollowChange.serializer(), FollowChange(playerId, follow)),
             FollowsDto.serializer(),
         )
+
+    override fun followEveryone(follow: Boolean): FollowsDto = followSwitch("/me/follows/everyone", follow)
+
+    override fun followNewPlayers(follow: Boolean): FollowsDto = followSwitch("/me/follows/new", follow)
+
+    private fun followSwitch(
+        path: String,
+        follow: Boolean,
+    ): FollowsDto = call("POST", path, encode(FollowSwitch.serializer(), FollowSwitch(follow)), FollowsDto.serializer())
 
     override fun claim(seq: Long): ClaimDto = call("GET", "/claims/$seq", null, ClaimDto.serializer())
 

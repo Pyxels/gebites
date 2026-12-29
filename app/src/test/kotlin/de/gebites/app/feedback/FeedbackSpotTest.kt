@@ -25,6 +25,7 @@ class FeedbackSpotTest {
                 Screen.About,
                 Screen.ImportSettings,
                 Screen.Devices,
+                Screen.Followed,
                 Screen.HowItWorks,
                 Screen.WhatsNew,
             )

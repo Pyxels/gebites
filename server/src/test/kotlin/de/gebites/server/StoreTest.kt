@@ -85,6 +85,7 @@ class StoreTest {
         Store.open(path).use { store ->
             store.insertPlayer(player, token("hash"))
             store.insertRun(run("r1"), ClaimInsert(5, "[]"))
+            dropFollowsNew(store)
             store.execute("PRAGMA user_version = 18")
         }
     }
@@ -530,7 +531,50 @@ class StoreTest {
     }
 
     /** Back before version 18: nobody follows anybody. */
-    private fun dropFollows(store: Store) = store.execute("DROP TABLE follows")
+    private fun dropFollows(store: Store) {
+        dropFollowsNew(store)
+        store.execute("DROP TABLE follows")
+    }
+
+    /** Back before version 20: nobody follows whoever joins. */
+    private fun dropFollowsNew(store: Store) = store.execute("ALTER TABLE players DROP COLUMN follows_new")
+
+    @Test
+    fun version19IsMigrated() {
+        Store.open(path).use { store ->
+            store.insertPlayer(player, token("hash"))
+            store.insertPlayer(player.copy(id = "p2", name = "Bob"), token("hash2", "p2"))
+            store.insertFollow("p1", "p2", 5)
+            dropFollowsNew(store)
+            store.execute("PRAGMA user_version = 19")
+        }
+        Store.open(path).use { store ->
+            assertEquals("${Store.SCHEMA_VERSION}", store.scalar("PRAGMA user_version"))
+            assertEquals(listOf(FollowedDto("p2", 5)), store.loadFollows("p1"))
+            // Off for everybody, until turned on
+            assertFalse(store.followsNewPlayers("p1"))
+            store.insertPlayer(PlayerRow("p3", "Cat", 2, 7), token("hash3", "p3"))
+            store.setFollowsNewPlayers("p1", true)
+            store.insertPlayer(PlayerRow("p4", "Dan", 3, 8), token("hash4", "p4"))
+            assertEquals(listOf(FollowedDto("p2", 5), FollowedDto("p4", 8)), store.loadFollows("p1"))
+            assertEquals(emptyList(), store.loadFollows("p4"))
+        }
+        assertTrue(Store.migrationCopy(path, 19).isFile)
+    }
+
+    @Test
+    fun aPlayerNotInsertedIsNotFollowed() {
+        Store.open(path).use { store ->
+            store.insertPlayer(player, token("hash"))
+            assertFalse(store.followsNewPlayers("p1"))
+            store.setFollowsNewPlayers("p1", true)
+            assertFailsWith<SQLException> { store.insertPlayer(PlayerRow("p2", "Bob", 1, 2), token("hash", "p2")) }
+            assertEquals(emptyList(), store.loadFollows("p1"))
+            store.insertPlayer(PlayerRow("p2", "Bob", 1, 2), token("hash2", "p2"))
+            assertEquals(listOf(FollowedDto("p2", 2)), store.loadFollows("p1"))
+        }
+        Store.open(path).use { store -> assertTrue(store.followsNewPlayers("p1")) }
+    }
 
     @Test
     fun version17IsMigrated() {
@@ -650,7 +694,7 @@ class StoreTest {
                 }
             }
         assertEquals(columns(fresh), columns(path))
-        assertEquals("feedback_admin", columns(path).last())
+        assertEquals(listOf("feedback_admin", "follows_new"), columns(path).takeLast(2))
     }
 
     /** Back before version 14: no rejected landmark proposals. */

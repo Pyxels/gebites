@@ -55,6 +55,8 @@ class YouActions(
     val onToggleFeedback: () -> Unit,
     val onSync: () -> Unit,
     val onDevices: () -> Unit,
+    /** Whom I follow. */
+    val onFollowed: () -> Unit,
     val onHowItWorks: () -> Unit,
     /** "What's new": every entry. */
     val onWhatsNew: () -> Unit,
@@ -80,7 +82,8 @@ data class DeviceUi(
 )
 
 /**
- * What my badge on the map opens (concept, Screens > You): my name and colour, this device (notifications, recording
+ * What my badge on the map opens (concept, Screens > You): my name and colour, whom I follow ([follows], for all my
+ * devices; no row while not known), this device (notifications, recording
  * with the screen off, feedback mode, syncing, my devices) and help. [newest] is the version of the newest What's new
  * entry.
  */
@@ -89,6 +92,7 @@ fun YouScreen(
     identity: Identity,
     players: List<PlayerDto>,
     device: DeviceUi,
+    follows: FollowsUi?,
     newest: String?,
     actions: YouActions,
     modifier: Modifier = Modifier,
@@ -116,6 +120,21 @@ fun YouScreen(
                         },
                         enabled = picked == null,
                     )
+                }
+            }
+            if (follows != null) {
+                item(key = "followed") {
+                    val others = remember(players, identity.playerId) { players.others(identity.playerId) }
+                    Block {
+                        item {
+                            LinkRow(
+                                stringResource(R.string.followed_title),
+                                actions.onFollowed,
+                                icon = R.drawable.ic_people,
+                                subtitle = followedText(follows, others),
+                            )
+                        }
+                    }
                 }
             }
             item(key = "device") {

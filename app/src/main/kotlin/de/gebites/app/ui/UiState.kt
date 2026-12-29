@@ -57,6 +57,9 @@ sealed interface UiMessage {
         val name: String?,
     ) : UiMessage
 
+    /** I follow all other players now. */
+    data object FollowingEveryone : UiMessage
+
     /** The server did not take a change of whom I follow (offline, say). */
     data object FollowFailed : UiMessage
 
@@ -222,6 +225,9 @@ sealed interface Screen {
     /** My devices (from the You screen): Sign out on another one, and "Add a device". */
     data object Devices : Screen
 
+    /** Whom I follow (from the You screen): everyone, whoever joins, each player. */
+    data object Followed : Screen
+
     /** "How it works": the rules in short and a legend of the map. */
     data object HowItWorks : Screen
 
@@ -290,6 +296,8 @@ data class UiState(
     val myRunsOpen: Boolean = false,
     /** My devices, opened from the You screen. */
     val devicesOpen: Boolean = false,
+    /** Whom I follow, opened from the You screen. */
+    val followedOpen: Boolean = false,
     /** The import settings, opened at that section from the Run menu or the Import screen; null when closed. */
     val importSettings: SettingsPlace? = null,
     /** The run detail open (from "My runs"), null when none or its run is gone. */
@@ -316,7 +324,7 @@ data class UiState(
     /** What the notifications told, for the map's cards (see [mapNewsOf]). */
     val news: List<MapNews> = emptyList(),
     /** The players I follow (rule 45), null while not known. */
-    val follows: Set<String>? = null,
+    val follows: FollowsUi? = null,
     /** The request a notification opened: accept or decline it. */
     val joinPrompt: JoinRequestUi? = null,
     /** "Ran with someone?" is open. */
@@ -391,7 +399,7 @@ data class UiState(
      * Recording shows the Run screen; else First start until registered; else a pending summary; else "Update
      * required" while the server no longer serves this app; else "How it works"; else a season's recap; else the import settings; else the open
      * Import screen; else a run's detail; else "My runs"; else the What's new list (over the map or the
-     * You screen); else my devices or About (over the You screen); else the You screen; else the open
+     * You screen); else my devices, whom I follow or About (over the You screen); else the You screen; else the open
      * leaderboard; else the Landmarks screen (a proposal of it shown on the map first); else history; else picking a
      * spot for a landmark; else the Map. Each
      * closes back to the next one open, so Back from "How it works" opened on the You screen returns there, and Back from a
@@ -414,6 +422,7 @@ data class UiState(
                 myRunsOpen -> Screen.MyRuns
                 whatsNewOpen != null -> Screen.WhatsNew
                 youOpen && devicesOpen -> Screen.Devices
+                youOpen && followedOpen && follows != null -> Screen.Followed
                 youOpen && aboutOpen -> Screen.About
                 youOpen -> Screen.You
                 leaderboardOpen -> Screen.Leaderboard

@@ -240,6 +240,26 @@ class PushServiceTest {
     }
 
     @Test
+    fun aNewPlayersFirstRunIsPushedToThoseWhoFollowNewPlayers() {
+        val game = game()
+        val push = push(game)
+        val ann = game.caller("Ann", 0)
+        val bob = game.caller("Bob", 1)
+        game.followNewPlayers(ann.player, true)
+        push.subscribe(ann)
+        push.subscribe(bob)
+        push.runPass()
+        now += 60_000
+        val cleo = game.caller("Cleo", 2)
+        now += 60_000
+        val points = square()
+        val shift = now - points.last().tMs
+        game.upload(cleo.player, upload(points.map { it.copy(tMs = it.tMs + shift) }))
+        push.runPass()
+        assertEquals("Cleo ran", messages().single().title)
+    }
+
+    @Test
     fun aJoinRequestIsPushedOnceAndOpensMyRun() {
         val game = game()
         val push = push(game)

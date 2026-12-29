@@ -32,6 +32,7 @@ fun Screen.trailName(): String =
         Screen.About -> "about"
         Screen.ImportSettings -> "import-settings"
         Screen.Devices -> "devices"
+        Screen.Followed -> "followed-players"
         Screen.HowItWorks -> "how-it-works"
         Screen.WhatsNew -> "whats-new"
         Screen.Landmarks -> "landmarks"

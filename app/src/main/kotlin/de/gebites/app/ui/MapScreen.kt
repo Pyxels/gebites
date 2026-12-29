@@ -155,7 +155,11 @@ fun MapScreen(
                 playerView,
                 standing = standingOf(score, playerView.player.id),
                 actions = player,
-                following = ui.follows?.takeIf { !playerView.player.isMe }?.contains(playerView.player.id),
+                following =
+                    ui.follows
+                        ?.players
+                        ?.takeIf { !playerView.player.isMe }
+                        ?.contains(playerView.player.id),
                 modifier = card,
                 myName = ui.identity?.name.orEmpty(),
                 headerBottom = headerEnd,

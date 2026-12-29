@@ -1,5 +1,14 @@
 [
   {
+    "id": 12,
+    "version": "0.19.0",
+    "date": "2026-12-29",
+    "on": ["app", "web"],
+    "icon": "bell",
+    "title": "Follow everyone at once",
+    "text": "Tap your badge, then Followed players: switch on everyone, or whoever joins later, and hear when they claim land."
+  },
+  {
     "id": 11,
     "version": "0.19.0",
     "date": "2026-12-29",

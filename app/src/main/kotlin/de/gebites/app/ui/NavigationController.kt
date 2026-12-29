@@ -55,6 +55,8 @@ data class NavState(
     val landmarks: Boolean = false,
     /** My devices, from the You screen; Back returns there. */
     val devices: Boolean = false,
+    /** Whom I follow, from the You screen; Back returns there. */
+    val followed: Boolean = false,
     /** The version, licences and map data, from the You screen; Back returns there. */
     val about: Boolean = false,
     /** The import settings, opened at that section from the Run menu or the Import screen; Back returns there. */
@@ -290,7 +292,7 @@ class NavigationController(
     }
 
     fun closeYou() {
-        mutableState.update { it.copy(you = false, devices = false, about = false) }
+        mutableState.update { it.copy(you = false, devices = false, followed = false, about = false) }
     }
 
     /** The version, licences and map data, from the You screen: Back returns there. */
@@ -319,6 +321,15 @@ class NavigationController(
 
     fun closeDevices() {
         mutableState.update { it.copy(devices = false) }
+    }
+
+    /** Whom I follow, from the You screen: Back returns there. */
+    fun openFollowed() {
+        mutableState.update { it.copy(followed = true) }
+    }
+
+    fun closeFollowed() {
+        mutableState.update { it.copy(followed = false) }
     }
 
     /** "How it works" over the screen it was opened from (the map, the You screen, the leaderboard or a recap). */
@@ -494,6 +505,7 @@ class NavigationController(
             Screen.About -> closeAbout()
             Screen.ImportSettings -> closeImportSettings()
             Screen.Devices -> closeDevices()
+            Screen.Followed -> closeFollowed()
             Screen.HowItWorks -> closeHowItWorks()
             Screen.WhatsNew -> closeWhatsNew()
             Screen.Recap -> closeRecap()

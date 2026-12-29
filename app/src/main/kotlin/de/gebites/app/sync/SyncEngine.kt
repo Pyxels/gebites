@@ -19,6 +19,7 @@ import de.gebites.core.api.CloseRefusals
 import de.gebites.core.api.CloseRunResult
 import de.gebites.core.api.FeedbackNoticeDto
 import de.gebites.core.api.FeedbackNoticesDto
+import de.gebites.core.api.FollowsDto
 import de.gebites.core.api.LandmarkDto
 import de.gebites.core.api.LandmarkProposal
 import de.gebites.core.api.LandmarkRefusals
@@ -415,7 +416,7 @@ class SyncEngine(
      * update of the server's minimum unblocks.
      *
      * A sync a minute asks for what changed in the world (the standings do every minute); the version (every [VERSION_EVERY_MS]) and whom I follow (every [FOLLOWS_EVERY_MS], or at once
-     * before telling of new claims) are skipped while fresh, and only a feedback admin asks for the reports each time
+     * before telling of new claims and when somebody joined) are skipped while fresh, and only a feedback admin asks for the reports each time
      * (everyone else every [FEEDBACK_EVERY_MS]). [wantFullSync] asks for all.
      *
      * A failure sets [SyncStatus.Failed] with its class, logged; it stays until a sync goes through.
@@ -659,7 +660,8 @@ class SyncEngine(
 
     /**
      * Pulls the world ([WorldStore.pull]) and keeps what the rest of the app reads from the sync data: the players,
-     * the landmarks and my join requests; my name and colour come from the players too.
+     * the landmarks and my join requests; my name and colour come from the players too. Somebody new among the players
+     * may be followed already (rule 45, new players), so whom I follow is asked for with them.
      */
     private fun pullWorld(
         api: GebitesApi,
@@ -673,6 +675,10 @@ class SyncEngine(
         }
         val told = world.state.value
         val open = told.joinRequests.mapTo(HashSet()) { it.id }
+        val knew =
+            syncStore.state.value.players
+                .mapTo(HashSet()) { it.id }
+        if (told.players.any { it.id !in knew }) followsAtMs = null
         syncStore.update {
             it.copy(
                 players = told.players,
@@ -704,25 +710,43 @@ class SyncEngine(
     /**
      * The players this player follows (rule 45): asked for now and then, and before telling of new claims, so a
      * bell turned on another device holds here for the next run. A failure
-     * keeps the last ones and never fails the sync: false then.
+     * keeps the last ones and never fails the sync: false then. Dropped when the sync data was reset since [resets].
      */
-    private fun pullFollows(api: GebitesApi): Boolean {
+    private fun pullFollows(
+        api: GebitesApi,
+        resets: Long = syncStore.resets,
+    ): Boolean {
         val changes = followChanges.get()
         val follows =
             try {
-                api.follows().since()
+                api.follows()
             } catch (e: ApiError) {
                 warn("Followed players not fetched", e)
                 return false
             }
-        syncStore.update { if (followChanges.get() == changes) it.copy(follows = follows) else it }
+        syncStore.updateSince(resets) { if (followChanges.get() == changes) it.with(follows) else it }
         return true
     }
+
+    private fun SyncData.with(follows: FollowsDto): SyncData =
+        copy(follows = follows.since(), followsNew = follows.newPlayers)
+
+    /** Asks whom this player follows now, without a sync (the You screen shows it); a failure keeps the last answer. */
+    suspend fun refreshFollows(): Unit =
+        withContext(io) {
+            val resets = syncStore.resets
+            val me = identity.identity.value ?: return@withContext
+            try {
+                pullFollows(apiFor(me.serverUrl, me.token), resets)
+            } catch (e: IOException) {
+                warn("Followed players not written", e)
+            }
+        }
 
     /**
      * Notifies the runs of followed players that claimed land since [SyncData.followNotifiedSeq] ([FollowNotices]),
      * also while the app is on screen: nothing on the map says it. Whom this player follows is asked for first (also
-     * without new claims when due at [now]); while that fails, the claims wait for the next sync. As in
+     * without new claims when due at [now] or somebody joined, see [pullWorld]); while that fails, the claims wait for the next sync. As in
      * [notifyTaken] the mark is written before anything shows, and the first sync tells nothing.
      */
     private fun notifyFollowed(
@@ -1406,33 +1430,58 @@ class SyncEngine(
     }
 
     /**
-     * Follows player [playerId] (rule 45) or no longer ([follow]), on the server and then here, without waiting for a
-     * running sync (whose own answer is dropped when it may be older, see [followChanges]). False when there is no
-     * account or the server did not take it (nothing is queued); a 401 also sets [SyncStatus.Unauthorized].
+     * Follows player [playerId] (rule 45) or no longer ([follow]), on the server and then here; see [changeFollows].
      */
     suspend fun setFollow(
+        account: String,
         playerId: String,
         follow: Boolean,
+    ): Boolean = changeFollows(account) { it.setFollow(playerId, follow) }
+
+    /** Follows all other players there are, or none of them ([follow]); see [changeFollows]. */
+    suspend fun followEveryone(
+        account: String,
+        follow: Boolean,
+    ): Boolean = changeFollows(account) { it.followEveryone(follow) }
+
+    /** Follows whoever joins from now on, or no longer ([follow]); see [changeFollows]. */
+    suspend fun followNewPlayers(
+        account: String,
+        follow: Boolean,
+    ): Boolean = changeFollows(account) { it.followNewPlayers(follow) }
+
+    /**
+     * Changes whom the player of id [account] follows, one [change] at a time, without waiting for a running sync
+     * (whose own answer is dropped when it may be older, see [followChanges]). False when that is no longer this
+     * phone's player or the server did not take it (nothing is queued); a 401 also sets [SyncStatus.Unauthorized].
+     */
+    private suspend fun changeFollows(
+        account: String,
+        change: (GebitesApi) -> FollowsDto,
     ): Boolean =
         withContext(io) {
-            val resets = syncStore.resets
-            val me = identity.identity.value ?: return@withContext false
-            followChanges.incrementAndGet()
-            try {
-                val follows = apiFor(me.serverUrl, me.token).setFollow(playerId, follow).since()
+            followMutex.withLock {
+                val resets = syncStore.resets
+                val me = identity.identity.value?.takeIf { it.playerId == account } ?: return@withLock false
                 followChanges.incrementAndGet()
-                // This player only: the answers of two bells may come out of order
-                val mine = follows.filterKeys { it == playerId }
-                syncStore.updateSince(resets) { it.copy(follows = it.follows.orEmpty() - playerId + mine) }
-                true
-            } catch (e: ApiError) {
-                if (e is ApiError.Http && e.status == UNAUTHORIZED) mutableStatus.value = SyncStatus.Unauthorized
-                false
-            } catch (_: IOException) {
-                // Taken, but not written here: the next pull brings it
-                true
+                try {
+                    val follows = change(apiFor(me.serverUrl, me.token))
+                    followChanges.incrementAndGet()
+                    syncStore.updateSince(resets) { it.with(follows) }
+                    true
+                } catch (e: ApiError) {
+                    if (e is ApiError.Http && e.status == UNAUTHORIZED) mutableStatus.value = SyncStatus.Unauthorized
+                    // The server may have taken it all the same (no answer): the next sync asks
+                    followsAtMs = null
+                    false
+                } catch (_: IOException) {
+                    // Taken, but not written here: the next pull brings it
+                    true
+                }
             }
         }
+
+    private val followMutex = Mutex()
 
     /** Goes up before and after each change of a follow: a list asked for before that may miss it. */
     private val followChanges = AtomicInteger()

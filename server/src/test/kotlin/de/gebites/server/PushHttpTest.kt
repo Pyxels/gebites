@@ -18,6 +18,7 @@ import java.net.URI
 import java.security.interfaces.ECPublicKey
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 /** The push routes over a real (CIO) server. */
 class PushHttpTest {
@@ -129,6 +130,77 @@ class PushHttpTest {
         assertEquals(400 to "own_player", code(follow(ann.player.id, true)))
         assertEquals(404 to "no_player", code(follow("nobody", true)))
         assertEquals(emptyList(), ids(follow(bob.player.id, false)))
+    }
+
+    @Test
+    fun followingEveryoneAndNewPlayersAreTwoSwitches() {
+        val ann = service.register(RegisterRequest("Ann", 0, "code"))
+        val bob = service.register(RegisterRequest("Bob", 1, "code"))
+        val cleo = service.register(RegisterRequest("Cleo", 2, "code"))
+        val port = start(null)
+
+        fun post(
+            path: String,
+            body: String,
+        ): FollowsDto {
+            val (status, answer) = call(port, "/me/follows$path", "POST", ann.token, body)
+            assertEquals(200, status)
+            return GebitesJson.decodeFromString(FollowsDto.serializer(), answer)
+        }
+
+        fun follow(
+            id: String,
+            on: Boolean,
+        ) = post("", "{\"playerId\":\"$id\",\"follow\":$on}")
+
+        fun everyone(on: Boolean) = post("/everyone", "{\"follow\":$on}")
+
+        fun newPlayers(on: Boolean) = post("/new", "{\"follow\":$on}")
+
+        fun mine() =
+            GebitesJson.decodeFromString(FollowsDto.serializer(), call(port, "/me/follows", token = ann.token).second)
+
+        fun FollowsDto.ids() = players.map { it.playerId }.toSet()
+        assertEquals(401, call(port, "/me/follows/everyone", "POST", body = "{\"follow\":true}").first)
+        assertEquals(401, call(port, "/me/follows/new", "POST", body = "{\"follow\":true}").first)
+        assertEquals(400 to "bad_json", code(call(port, "/me/follows/everyone", "POST", ann.token, "{}")))
+        assertEquals(FollowsDto(emptyList(), newPlayers = false), mine())
+
+        // Everyone there is, never myself; one followed already keeps since when
+        val since = follow(bob.player.id, true).since().getValue(bob.player.id)
+        Thread.sleep(5)
+        val all = everyone(true)
+        assertEquals(setOf(bob.player.id, cleo.player.id), all.ids())
+        assertEquals(since, all.since()[bob.player.id])
+        assertTrue(all.since().getValue(cleo.player.id) > since)
+        assertEquals(all, everyone(true))
+        assertEquals(false, all.newPlayers)
+
+        // Whoever joins is followed only with the other switch on, from their joining
+        val dan = service.register(RegisterRequest("Dan", 3, "code"))
+        assertEquals(all, mine())
+        assertEquals(all.copy(newPlayers = true), newPlayers(true))
+        val eve = service.register(RegisterRequest("Eve", 4, "code"))
+        assertEquals(all.ids() + eve.player.id, mine().ids())
+        assertEquals(eve.createdAtMs, mine().since()[eve.player.id])
+
+        // One player off, as an older app sends it too: the others and the switch stay
+        assertEquals(
+            FollowsDto(mine().players.filter { it.playerId != bob.player.id }, true),
+            follow(bob.player.id, false),
+        )
+        assertEquals(FollowsDto(emptyList(), true), everyone(false))
+        assertEquals(setOf(dan.player.id), follow(dan.player.id, true).ids())
+        assertEquals(FollowsDto(mine().players, false), newPlayers(false))
+        service.register(RegisterRequest("Fay", 5, "code"))
+        assertEquals(setOf(dan.player.id), mine().ids())
+        // Nobody else follows anybody
+        val bobs =
+            GebitesJson.decodeFromString(
+                FollowsDto.serializer(),
+                call(port, "/me/follows", token = bob.token).second,
+            )
+        assertEquals(FollowsDto(emptyList(), false), bobs)
     }
 
     @Test

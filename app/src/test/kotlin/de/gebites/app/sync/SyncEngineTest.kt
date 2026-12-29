@@ -374,6 +374,7 @@ private class FakeApi(
 
     /** Whom I follow; null: not found. */
     var follows: List<String>? = null
+    var followsNew: Boolean? = null
     var failFollows: ApiError? = null
 
     /** Runs while the follows are on their way. */
@@ -381,7 +382,8 @@ private class FakeApi(
 
     override fun follows(): FollowsDto {
         failFollows?.let { throw it }
-        val answer = FollowsDto((follows ?: throw ApiError.Http(404, "http_404")).map { FollowedDto(it, 7) })
+        val ids = follows ?: throw ApiError.Http(404, "http_404")
+        val answer = FollowsDto(ids.map { FollowedDto(it, 7) }, followsNew)
         duringFollows?.invoke()
         return answer
     }
@@ -396,6 +398,18 @@ private class FakeApi(
                 .keys
                 .let { if (follow) it + playerId else it - playerId }
                 .toList()
+        return follows()
+    }
+
+    override fun followEveryone(follow: Boolean): FollowsDto {
+        follows()
+        follows = players.map { it.id }.filter { follow && it != "p1" }
+        return follows()
+    }
+
+    override fun followNewPlayers(follow: Boolean): FollowsDto {
+        follows()
+        followsNew = follow
         return follows()
     }
 
@@ -2021,7 +2035,7 @@ class SyncEngineTest {
         // The sync's list is read on the server before the bell's change, and answered after it
         api.duringFollows = {
             api.duringFollows = null
-            assertTrue(runBlocking { engine.setFollow("p2", true) })
+            assertTrue(runBlocking { engine.setFollow("p1", "p2", true) })
         }
         engine.syncOnce()
         assertEquals(
@@ -2040,12 +2054,113 @@ class SyncEngineTest {
         engine.syncOnce()
         assertEquals(SyncStatus.Idle, engine.status.value)
         assertEquals(mapOf("p2" to 7L), syncStore.state.value.follows)
-        assertFalse(runBlocking { engine.setFollow("p3", true) })
+        assertFalse(runBlocking { engine.setFollow("p1", "p3", true) })
         api.failFollows = null
-        assertTrue(runBlocking { engine.setFollow("p3", true) })
+        assertTrue(runBlocking { engine.setFollow("p1", "p3", true) })
         assertEquals(mapOf("p2" to 7L, "p3" to 7L), syncStore.state.value.follows)
-        assertTrue(runBlocking { engine.setFollow("p2", false) })
+        assertTrue(runBlocking { engine.setFollow("p1", "p2", false) })
         assertEquals(mapOf("p3" to 7L), syncStore.state.value.follows)
+    }
+
+    @Test
+    fun followingEveryoneAndNewPlayersIsTakenAsTheServerAnswers() {
+        api.players = listOf(PlayerDto("p1", "Ann", 0), bob, PlayerDto("p3", "Cleo", 2))
+        api.follows = listOf("p2")
+        engine.syncOnce()
+        // An older server
+        assertNull(syncStore.state.value.followsNew)
+        api.followsNew = false
+        assertTrue(runBlocking { engine.followEveryone("p1", true) })
+        assertEquals(
+            setOf("p2", "p3"),
+            syncStore.state.value.follows
+                ?.keys,
+        )
+        assertEquals(false, syncStore.state.value.followsNew)
+        assertTrue(runBlocking { engine.followNewPlayers("p1", true) })
+        assertTrue(runBlocking { engine.followEveryone("p1", false) })
+        assertEquals(emptyMap(), syncStore.state.value.follows)
+        assertEquals(true, syncStore.state.value.followsNew)
+        // Asked for by the account before this one: not sent
+        assertFalse(runBlocking { engine.followEveryone("p9", true) })
+        assertEquals(emptyList(), api.follows)
+        // Changed on another device
+        api.follows = listOf("p3")
+        api.followsNew = false
+        runBlocking { engine.refreshFollows() }
+        assertEquals(
+            setOf("p3"),
+            syncStore.state.value.follows
+                ?.keys,
+        )
+        assertEquals(false, syncStore.state.value.followsNew)
+    }
+
+    @Test
+    fun aNewPlayersBellShowsWithTheSyncThatBringsThem() {
+        api.players = listOf(PlayerDto("p1", "Ann", 0), bob)
+        api.follows = listOf("p2")
+        api.followsNew = true
+        engine.syncOnce()
+        // Bob is unfollowed elsewhere and nobody joined: not asked for yet
+        api.follows = emptyList()
+        engine.syncOnce()
+        assertEquals(
+            setOf("p2"),
+            syncStore.state.value.follows
+                ?.keys,
+        )
+        // Cleo joins, the server follows her for me; no claim, and the first asking fails
+        api.players += PlayerDto("p3", "Cleo", 2)
+        api.follows = listOf("p2", "p3")
+        api.failFollows = ApiError.Http(500, "internal")
+        engine.syncOnce()
+        assertEquals(
+            setOf("p2"),
+            syncStore.state.value.follows
+                ?.keys,
+        )
+        api.failFollows = null
+        engine.syncOnce()
+        assertEquals(
+            setOf("p2", "p3"),
+            syncStore.state.value.follows
+                ?.keys,
+        )
+    }
+
+    @Test
+    fun followsAskedForByTheAccountBeforeDoNotReachTheNextOne() {
+        api.follows = listOf("p2")
+        api.followsNew = true
+        engine.syncOnce()
+        // The phone joins anew while the answer for the old account is on its way
+        api.duringFollows = {
+            api.duringFollows = null
+            assertEquals(JoinResult.Joined(), runBlocking { engine.register("http://server", "Ann", 0, "code") })
+            syncStore.update { it.copy(follows = mapOf("p9" to 1L), followsNew = false) }
+        }
+        runBlocking { engine.refreshFollows() }
+        assertNull(api.duringFollows)
+        assertEquals(mapOf("p9" to 1L), syncStore.state.value.follows)
+        assertEquals(false, syncStore.state.value.followsNew)
+    }
+
+    @Test
+    fun aChangeOfFollowsThatFailedAsksForThemAtTheNextSync() {
+        api.follows = emptyList()
+        engine.syncOnce()
+        api.failFollows = ApiError.Network(IOException("timeout"))
+        assertFalse(runBlocking { engine.followEveryone("p1", true) })
+        // It reached the server all the same
+        api.failFollows = null
+        api.follows = listOf("p2")
+        engine.syncOnce()
+        assertEquals(
+            setOf("p2"),
+            syncStore.state.value.follows
+                ?.keys,
+        )
     }
 
     @Test

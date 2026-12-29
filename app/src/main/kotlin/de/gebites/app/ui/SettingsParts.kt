@@ -101,11 +101,13 @@ internal fun SwitchRow(
     modifier: Modifier = Modifier,
     text: String? = null,
     @DrawableRes icon: Int? = null,
+    badge: (@Composable () -> Unit)? = null,
 ) {
     BlockRow(
         title,
         modifier.toggleable(value = on, role = Role.Switch, onValueChange = { onToggle() }),
         icon = icon,
+        badge = badge,
         text = text,
     ) { SwitchMark(on) }
 }

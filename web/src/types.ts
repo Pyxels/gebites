@@ -1073,6 +1073,8 @@ export interface PushTarget {
 /** `GET`/`POST /api/v1/me/follows`: the players I am told about when they claim land. */
 export interface FollowsDto {
   players: { playerId: string; sinceMs: number }[];
+  /** Whoever joins from now on is followed too; missing from an older server, which has no switches for this and everyone. */
+  newPlayers?: boolean;
 }
 
 /** What a feedback report is about (`FeedbackKind`). */

@@ -22,6 +22,19 @@
     </plurals>
     <string name="you_version">v%1$s</string>
     <string name="you_about_text">Version, licences, map data</string>
+    <!-- Followed players -->
+    <string name="followed_title">Followed players</string>
+    <string name="followed_nobody">Nobody</string>
+    <plurals name="followed_players">
+        <item quantity="one">%d player</item>
+        <item quantity="other">%d players</item>
+    </plurals>
+    <string name="followed_everyone">Everyone</string>
+    <string name="followed_everyone_text">Tells you when any of them claims land</string>
+    <string name="followed_new">New players</string>
+    <string name="followed_new_text">Follow whoever joins later</string>
+    <string name="followed_notifications_off">Notifications are off</string>
+    <string name="followed_notifications_off_text">Allow them in Android\'s settings to hear on this phone.</string>
     <!-- Import settings -->
     <string name="import_settings_title">Import settings</string>
     <string name="import_settings_text">Runs, walks and hikes from your watch come in by themselves.</string>

@@ -40,6 +40,7 @@ const ui = [
   "photo",
   "bell",
   "bell_on",
+  "people",
   "award_bite",
   "award_thief",
   "award_explorer",

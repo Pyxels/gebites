@@ -249,8 +249,15 @@ class MainViewModel(
     val join =
         JoinController(scope, claims, syncData, board.owners, identity, clock, SyncJoinServer(sync), messages)
 
-    /** The bell on a player's card. */
-    val follow = FollowController(scope, syncData, board.owners, messages, notificationsOn, sync::setFollow)
+    /** The bell on a player's card, and the page Followed players. */
+    val follow =
+        FollowController(scope, syncData, board.owners, messages, notificationsOn) { account, tap ->
+            when (tap) {
+                is FollowTap.Player -> sync.setFollow(account, tap.id, tap.on)
+                is FollowTap.Everyone -> sync.followEveryone(account, tap.on)
+                is FollowTap.NewPlayers -> sync.followNewPlayers(account, tap.on)
+            }
+        }
 
     /** What the notifications told, on the map until it is put away. */
     private val news: Flow<List<MapNews>> =
@@ -640,6 +647,7 @@ class MainViewModel(
                 youOpen = screens.nav.you,
                 aboutOpen = screens.nav.about,
                 devicesOpen = screens.nav.devices,
+                followedOpen = screens.nav.followed,
                 importSettings = screens.nav.importSettings,
                 howItWorksOpen = screens.nav.howItWorks,
                 howItWorksAt = screens.nav.howItWorksAt,
@@ -810,6 +818,11 @@ class MainViewModel(
 
     /** "My runs" opened: a sync, which lists my runs on the server again (those this phone does not have show too). */
     fun refreshServerRuns() = sync.refreshServerRuns()
+
+    /** Whom I follow shows: asked for again, as another device of mine may have changed it. */
+    fun refreshFollows() {
+        scope.launch { sync.refreshFollows() }
+    }
 
     /**
      * The detail of a followed player's run [runId] from its notification, once the world is loaded: a run it does
@@ -1185,7 +1198,7 @@ private class PlayersPart(
     val join: JoinUi,
     val landmarkVotes: Int,
     val news: List<MapNews>,
-    val follows: Set<String>?,
+    val follows: FollowsUi?,
     val aging: AgingSoonUi,
 )
 

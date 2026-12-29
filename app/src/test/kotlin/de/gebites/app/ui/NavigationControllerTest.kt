@@ -110,6 +110,8 @@ class NavigationControllerTest {
             aboutOpen = nav.about,
             importSettings = nav.importSettings,
             devicesOpen = nav.devices,
+            followedOpen = nav.followed,
+            follows = FollowsUi(emptySet()),
             howItWorksOpen = nav.howItWorks,
             whatsNewOpen = nav.whatsNew,
             myRunsOpen = nav.myRuns,
@@ -481,6 +483,21 @@ class NavigationControllerTest {
             nav.openDevices()
             nav.closeYou()
             assertEquals(Screen.Leaderboard, screenOf(nav.state.value, history))
+            nav.openYou()
+            assertEquals(Screen.You, screenOf(nav.state.value, history))
+        }
+
+    @Test
+    fun followedPlayersReturnToTheYouScreen() =
+        withNav { nav, history, _ ->
+            nav.openYou()
+            nav.openFollowed()
+            assertEquals(Screen.Followed, screenOf(nav.state.value, history))
+            assertTrue(NavigationController.handlesBack(Screen.Followed, landStory = false))
+            nav.back(Screen.Followed, landStory = false)
+            assertEquals(Screen.You, screenOf(nav.state.value, history))
+            nav.openFollowed()
+            nav.closeYou()
             nav.openYou()
             assertEquals(Screen.You, screenOf(nav.state.value, history))
         }

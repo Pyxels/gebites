@@ -14,6 +14,7 @@ import de.gebites.core.api.FeedbackNoticesDto
 import de.gebites.core.api.FeedbackResult
 import de.gebites.core.api.FeedbackUpload
 import de.gebites.core.api.FollowChange
+import de.gebites.core.api.FollowSwitch
 import de.gebites.core.api.FollowsDto
 import de.gebites.core.api.FreshDto
 import de.gebites.core.api.GarminErrors
@@ -192,6 +193,20 @@ fun Application.module(
                     val player = call.requirePlayer(service)
                     val req = call.decode(FollowChange.serializer(), ApiLimits.MAX_SMALL_BYTES)
                     blocking { service.setFollow(player, req) }
+                }
+            }
+            post("/me/follows/everyone") {
+                call.api(FollowsDto.serializer()) {
+                    val player = call.requirePlayer(service)
+                    val req = call.decode(FollowSwitch.serializer(), ApiLimits.MAX_SMALL_BYTES)
+                    blocking { service.followEveryone(player, req.follow) }
+                }
+            }
+            post("/me/follows/new") {
+                call.api(FollowsDto.serializer()) {
+                    val player = call.requirePlayer(service)
+                    val req = call.decode(FollowSwitch.serializer(), ApiLimits.MAX_SMALL_BYTES)
+                    blocking { service.followNewPlayers(player, req.follow) }
                 }
             }
             post("/runs") {

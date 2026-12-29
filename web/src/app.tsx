@@ -1,7 +1,8 @@
-import { useContext, useEffect, useRef, useState } from "preact/hooks";
+import { useContext, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { api, paths, setUnauthorizedHandler } from "./api";
 import { Icon, Toast } from "./components";
 import { takePairLink } from "./device";
+import { FollowsContext, FollowStore, followingText, otherPlayers } from "./follows";
 import { needsInstallPage } from "./install";
 import { useEscape } from "./keys";
 import { PANEL_WIDTH, useWide } from "./layout";
@@ -24,8 +25,9 @@ import type { MonthStartDto, PlayerDto, PushTarget, RecapDto } from "./types";
 import { useView } from "./view";
 import { useWorld } from "./world";
 import { polarReturnText, takePolarReturn } from "./polar";
-import { forgetPush, takeOpenTarget, usePush } from "./push";
+import { forgetPush, loadPushState, takeOpenTarget, usePush, type PushState } from "./push";
 import { FeedbackIconButton, FeedbackContext, recordTrail, useTrailWatch } from "./screens/Feedback";
+import { Followed } from "./screens/Followed";
 import { FirstStart } from "./screens/FirstStart";
 import { HowItWorks } from "./screens/HowItWorks";
 import { ImportScreen, type DroppedFile } from "./screens/ImportScreen";
@@ -150,7 +152,10 @@ function PolarReturnPage({ value, onDone }: { value: string; onDone: () => void 
 }
 
 type Screen =
-  | { kind: "map" | "leaderboard" | "you" | "devices" | "about" | "howto" | "import" | "landmarks" | "myruns" }
+  | {
+      kind:
+        "map" | "leaderboard" | "you" | "devices" | "followed" | "about" | "howto" | "import" | "landmarks" | "myruns";
+    }
   /** The leaderboard with a past [season] ("2026-11") open, from its recap or the new month's card. */
   | { kind: "leaderboard"; season: string }
   /** The recap of the final [season]: by itself once, from its notification or the leaderboard. */
@@ -185,6 +190,8 @@ function trailName(s: Screen, mapMode: string | null): string {
       return "whats-new";
     case "you":
       return "settings";
+    case "followed":
+      return "followed-players";
     case "importsettings":
       return "import-settings";
     default:
@@ -332,6 +339,26 @@ function Game({
     toastTimer.current = setTimeout(() => setToastText(null), 4000);
   };
   const votes = useVotes(world, toast);
+  // Whom I follow, for the bells and the page alike
+  const ownersRef = useRef(world.owners);
+  ownersRef.current = world.owners;
+  const toastRef = useRef(toast);
+  toastRef.current = toast;
+  const follows = useMemo(
+    () =>
+      new FollowStore(api, {
+        others: () => otherPlayers(ownersRef.current).map((p) => p.id),
+        onFollowing: async (tap) => {
+          // Its row says it
+          if (tap.kind === "new") return;
+          const name = tap.kind === "player" ? ownersRef.current.resolve(tap.id).name : null;
+          toastRef.current(followingText(name, await loadPushState().catch((): PushState => "failed")));
+        },
+        onFailed: () => toastRef.current("That did not work. Try again when online."),
+      }),
+    [],
+  );
+  useEffect(() => () => follows.close(), [follows]);
 
   // A recap takes Escape itself: its story ends in its overview first
   useEscape(screen.kind !== "map" && screen.kind !== "recap" && back);
@@ -486,6 +513,7 @@ function Game({
             }}
             onBack={back}
             onDevices={() => open("devices")}
+            onFollowed={() => open("followed")}
             onHowItWorks={() => open("howto")}
             onWhatsNew={() => setStack((st) => [...st, { kind: "whatsnew", all: true }])}
             onAbout={() => open("about")}
@@ -495,6 +523,8 @@ function Game({
         );
       case "devices":
         return <Devices onBack={back} />;
+      case "followed":
+        return <Followed owners={world.owners} push={push} onBack={back} />;
       case "about":
         return <About onBack={back} />;
       case "importsettings":
@@ -550,86 +580,90 @@ function Game({
   };
 
   return (
-    <div class={`game${panelOpen ? " panel-open" : ""}`}>
-      <MapScreen
-        world={world}
-        visible={onMap || wide}
-        wide={wide}
-        panel={panelOpen ? PANEL_WIDTH : 0}
-        intent={intent}
-        onIntentDone={() => setIntent(null)}
-        detail={screen.kind === "run" ? { runId: screen.runId, onBack: back, onHome: home } : null}
-        proposal={screen.kind === "proposal" ? { id: screen.id, votes, onBack: () => closeProposal(screen.id) } : null}
-        onOpenRun={openRun}
-        onOpenLeaderboard={() => open("leaderboard")}
-        standingsOpen={panelOpen && screen.kind === "leaderboard"}
-        onCloseLeaderboard={back}
-        onOpenPlayer={(id) => {
-          setIntent({ kind: "player", id });
-          home();
-        }}
-        onOpenRunMenu={() => setRunMenu(true)}
-        onOpenLandmarks={() => open("landmarks")}
-        monthStart={monthStart}
-        onMonthStartDone={() => {
-          if (monthStart) saveMonthStartSeen(monthStart.season);
-          setMonthStartSeen(monthStart?.season ?? null);
-        }}
-        onOpenSeason={openStandings}
-        whatsNew={whatsNew}
-        whatsNewOpen={stack.some((s) => s.kind === "whatsnew")}
-        onOpenWhatsNew={() => setStack([MAP, { kind: "whatsnew", all: false }])}
-        onWhatsNewDone={seeWhatsNew}
-        agingOn={agingOn}
-        onShowAging={(step) => {
-          // Acted on: the card is put away, the land shown
-          if (monthStart) saveMonthStartSeen(monthStart.season);
-          setMonthStartSeen(monthStart?.season ?? null);
-          setIntent({ kind: "aging", step });
-          toast(agingChip(step, Date.now()));
-        }}
-        // Its panel beside the map open already: nothing on top of it
-        onOpenYou={() => (screen.kind === "you" ? undefined : setStack([MAP, { kind: "you" }]))}
-        onHowItWorks={() => open("howto")}
-        onMode={setMapMode}
-        toast={toast}
-        push={push}
-        mayAskPush={!joinedNow || imported}
-      />
-      {/* Every screen of the stack stays (its place, a summary shown) while one opened from it is on top */}
-      {stack.map((s, i) =>
-        s.kind === "map" || s.kind === "run" || s.kind === "proposal" ? null : (
-          <div
-            key={`${i}-${s.kind}${"season" in s ? s.season : ""}${"section" in s ? s.section : ""}`}
-            class="screen-slot"
-            style={s === screen ? undefined : { display: "none" }}
-          >
-            {render(s)}
-          </div>
-        ),
-      )}
-      {runMenu ? (
-        <RunMenu
-          owners={world.owners}
-          version={world.version}
-          onClose={() => setRunMenu(false)}
-          onFile={importFile}
-          onOpenRun={(id) => leaveMenu({ kind: "run", runId: id })}
-          onOpenMyRuns={() => leaveMenu({ kind: "myruns" })}
-          onOpenImport={() => leaveMenu({ kind: "import" })}
-          onOpenSettings={(section) => leaveMenu({ kind: "importsettings", section })}
-          onChanged={world.changed}
+    <FollowsContext.Provider value={follows}>
+      <div class={`game${panelOpen ? " panel-open" : ""}`}>
+        <MapScreen
+          world={world}
+          visible={onMap || wide}
+          wide={wide}
+          panel={panelOpen ? PANEL_WIDTH : 0}
+          intent={intent}
+          onIntentDone={() => setIntent(null)}
+          detail={screen.kind === "run" ? { runId: screen.runId, onBack: back, onHome: home } : null}
+          proposal={
+            screen.kind === "proposal" ? { id: screen.id, votes, onBack: () => closeProposal(screen.id) } : null
+          }
+          onOpenRun={openRun}
+          onOpenLeaderboard={() => open("leaderboard")}
+          standingsOpen={panelOpen && screen.kind === "leaderboard"}
+          onCloseLeaderboard={back}
+          onOpenPlayer={(id) => {
+            setIntent({ kind: "player", id });
+            home();
+          }}
+          onOpenRunMenu={() => setRunMenu(true)}
+          onOpenLandmarks={() => open("landmarks")}
+          monthStart={monthStart}
+          onMonthStartDone={() => {
+            if (monthStart) saveMonthStartSeen(monthStart.season);
+            setMonthStartSeen(monthStart?.season ?? null);
+          }}
+          onOpenSeason={openStandings}
+          whatsNew={whatsNew}
+          whatsNewOpen={stack.some((s) => s.kind === "whatsnew")}
+          onOpenWhatsNew={() => setStack([MAP, { kind: "whatsnew", all: false }])}
+          onWhatsNewDone={seeWhatsNew}
+          agingOn={agingOn}
+          onShowAging={(step) => {
+            // Acted on: the card is put away, the land shown
+            if (monthStart) saveMonthStartSeen(monthStart.season);
+            setMonthStartSeen(monthStart?.season ?? null);
+            setIntent({ kind: "aging", step });
+            toast(agingChip(step, Date.now()));
+          }}
+          // Its panel beside the map open already: nothing on top of it
+          onOpenYou={() => (screen.kind === "you" ? undefined : setStack([MAP, { kind: "you" }]))}
+          onHowItWorks={() => open("howto")}
+          onMode={setMapMode}
+          toast={toast}
+          push={push}
+          mayAskPush={!joinedNow || imported}
         />
-      ) : null}
-      <Toast text={toastText} />
-      {dragging ? (
-        <div class="drop-overlay" aria-hidden="true">
-          <div class="drop-card">
-            <Icon name="file" size={40} />
-            <strong>Drop the GPX file to import it</strong>
+        {/* Every screen of the stack stays (its place, a summary shown) while one opened from it is on top */}
+        {stack.map((s, i) =>
+          s.kind === "map" || s.kind === "run" || s.kind === "proposal" ? null : (
+            <div
+              key={`${i}-${s.kind}${"season" in s ? s.season : ""}${"section" in s ? s.section : ""}`}
+              class="screen-slot"
+              style={s === screen ? undefined : { display: "none" }}
+            >
+              {render(s)}
+            </div>
+          ),
+        )}
+        {runMenu ? (
+          <RunMenu
+            owners={world.owners}
+            version={world.version}
+            onClose={() => setRunMenu(false)}
+            onFile={importFile}
+            onOpenRun={(id) => leaveMenu({ kind: "run", runId: id })}
+            onOpenMyRuns={() => leaveMenu({ kind: "myruns" })}
+            onOpenImport={() => leaveMenu({ kind: "import" })}
+            onOpenSettings={(section) => leaveMenu({ kind: "importsettings", section })}
+            onChanged={world.changed}
+          />
+        ) : null}
+        <Toast text={toastText} />
+        {dragging ? (
+          <div class="drop-overlay" aria-hidden="true">
+            <div class="drop-card">
+              <Icon name="file" size={40} />
+              <strong>Drop the GPX file to import it</strong>
+            </div>
           </div>
-        </div>
-      ) : null}
-    </div>
+        ) : null}
+      </div>
+    </FollowsContext.Provider>
   );
 }

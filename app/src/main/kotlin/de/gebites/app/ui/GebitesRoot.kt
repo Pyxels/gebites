@@ -68,7 +68,7 @@ import kotlinx.coroutines.async
 /**
  * One map underneath; on top the Run screen while recording, First start until registered, the summary of a saved
  * run, "Update required" while the server no longer serves this app, the Import screen, a run's detail, "My runs", the
- * import settings, the You screen (my devices and About over it), the leaderboard, the Landmarks screen, history, or the Map screen. [actions] holds what they do, by feature; Back goes through
+ * import settings, the You screen (my devices, whom I follow and About over it), the leaderboard, the Landmarks screen, history, or the Map screen. [actions] holds what they do, by feature; Back goes through
  * [NavActions.onBack] wherever [NavigationController.handlesBack] says the app handles it. In feedback mode
  * ([RootFeedback.on]) every screen has a Feedback button.
  */
@@ -173,7 +173,7 @@ fun GebitesRoot(
     val opaque =
         screen == Screen.Leaderboard || screen == Screen.FirstStart || screen == Screen.Import ||
             screen == Screen.MyRuns || screen == Screen.You || screen == Screen.About ||
-            screen == Screen.ImportSettings || screen == Screen.Devices ||
+            screen == Screen.ImportSettings || screen == Screen.Devices || screen == Screen.Followed ||
             screen == Screen.UpdateRequired || screen == Screen.HowItWorks || screen == Screen.Landmarks ||
             screen == Screen.Recap || screen == Screen.WhatsNew
     val ground = LocalGebitesColors.current.ground.toArgb()
@@ -371,7 +371,7 @@ fun GebitesRoot(
                 }
 
                 Screen.Map, Screen.Leaderboard, Screen.FirstStart, Screen.Import, Screen.MyRuns, Screen.You,
-                Screen.About, Screen.ImportSettings,
+                Screen.About, Screen.ImportSettings, Screen.Followed,
                 Screen.Devices, Screen.UpdateRequired, Screen.HowItWorks, Screen.Landmarks, Screen.Recap,
                 Screen.WhatsNew,
                 -> {
@@ -626,6 +626,7 @@ fun GebitesRoot(
                                 lastSyncMs = lastSyncMs,
                                 devices = devices.devices?.size,
                             ),
+                            follows = ui.follows,
                             newest = allWhatsNew.firstOrNull()?.version,
                             YouActions(
                                 onBack = nav.onCloseYou,
@@ -639,6 +640,7 @@ fun GebitesRoot(
                                 onToggleFeedback = feedback.onToggle,
                                 onSync = app.onSync,
                                 onDevices = actions.devices.onOpen,
+                                onFollowed = actions.followed.onOpen,
                                 onHowItWorks = nav.onOpenHowItWorks,
                                 onWhatsNew = actions.whatsNew.onOpenAll,
                                 onAbout = nav.onOpenAbout,
@@ -668,6 +670,14 @@ fun GebitesRoot(
                     }
                 } else if (screen == Screen.Devices && ui.identity != null) {
                     DevicesScreen(devices, ui.identity.serverUrl, actions.devices)
+                } else if (screen == Screen.Followed && ui.identity != null && ui.follows != null) {
+                    FollowedScreen(
+                        ui.follows,
+                        ui.players,
+                        ui.identity.playerId,
+                        notificationsOn,
+                        actions.followed,
+                    )
                 } else if (screen == Screen.Leaderboard) {
                     places.SaveableStateProvider(PLACE_STANDINGS) {
                         LeaderboardScreen(

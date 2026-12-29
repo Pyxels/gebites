@@ -2253,6 +2253,11 @@ button:disabled {
   flex-direction: row;
 }
 
+/* A long name of one word breaks before the switch at its end */
+.player-name {
+  overflow-wrap: anywhere;
+}
+
 /* The bell on a player's card while I follow them */
 .icon-button[aria-pressed="true"] {
   color: var(--primary);

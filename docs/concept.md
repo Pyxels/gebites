@@ -664,7 +664,13 @@ with its own leaderboard.
   Opened from the recap or the new month's card, that month shows expanded.
 - You (the settings, opened by my badge on the map): my badge, name and
   color (the only place to change it; the chips show who uses which color by
-  initials). This device: Notifications (in the web app one switch; in the
+  initials). Followed players (rule 45, for all my devices) with "Everyone",
+  "3 players" or "Nobody", a screen of its own: the switch Everyone, the
+  switch New players ("Follow whoever joins later"), then every other player
+  by name with the switch that is the bell on their card; while notifications
+  are off on this device, its first row says so and leads to turning them on.
+  With nobody else in the game there is no Everyone, on an older server
+  neither of the two, or no row at all. This device: Notifications (in the web app one switch; in the
   Android app whether they are on, a tap opens Android's page for them),
   whether Android lets a run record with the screen off (with a check when it
   does; a tap says why it matters, what is in the way and links to fix it),
@@ -1028,6 +1034,13 @@ is the oldest one the server serves (rule 17).
     me or is shared with me. It comes after the run is synced, never while
     somebody is out running. Whom I follow is kept on the server for all my
     devices; nobody is told who follows them.
+    The screen Followed players (from You) has every bell in one list, and two
+    switches over it that do not change each other. Everyone is on exactly
+    when all other players are followed: turning it on follows the rest from
+    now on, turning it off follows nobody. New players, off until turned on,
+    follows whoever joins from their joining on; while it is off, somebody
+    joining turns Everyone off, as not all are followed any more. So all but
+    one, and new ones too, works.
 
 ## Polar on the server
 
@@ -1111,7 +1124,8 @@ is the oldest one the server serves (rule 17).
   Landmarks screen, not on the first sync, and also while the app is on
   screen, since nothing on the map says it. For the same reason one that
   brings a run of a followed player (rule 45) posts it on its own channel
-  ("Followed players") on screen too; turning a bell on asks Android for
+  ("Followed players") on screen too; turning a bell or a switch of the
+  Followed players screen on asks Android for
   notifications when they are not allowed. A feedback admin's sync asks
   for the reports of others each time (everyone else's every 10 minutes,
   to learn that they became one) and posts them as rule 16 says, also
