@@ -1,5 +1,26 @@
 # Changelog
 
+## [0.19.0](https://github.com/Pyxels/gebites/compare/v0.18.0...v0.19.0) (2026-12-29)
+
+
+### Features
+
+* **app:** react to landmark photos ([b6e0203](https://github.com/Pyxels/gebites/commit/b6e0203e629437c5c45497e68b38f235c80b6ee8))
+* **core:** claim only land at least 20 m wide ([8f50a57](https://github.com/Pyxels/gebites/commit/8f50a57903667bbddfd72edca28e2f3c0baaec32))
+* **follow:** follow everyone and new players from one page ([3a6f56b](https://github.com/Pyxels/gebites/commit/3a6f56b6784096d013d33aeff3914460123600fe))
+* **server:** take emoji reactions to landmark photos ([5a0885f](https://github.com/Pyxels/gebites/commit/5a0885f0d5782dbcf7bd32324b8dadf8f1026318))
+* **web:** react to landmark photos ([259515a](https://github.com/Pyxels/gebites/commit/259515a49ace41f4a035a7424dce200280f7c1a9))
+
+
+### Bug Fixes
+
+* **core:** leave long stops nobody paused for out of pace and moving time ([b85f18b](https://github.com/Pyxels/gebites/commit/b85f18bcfb9ab438d8232268f55a387c10295f56))
+* **import:** open the run that came in another way instead of a second copy ([ff0bb0b](https://github.com/Pyxels/gebites/commit/ff0bb0b3571792ff8e6fa17a8a9111d599f98fbc))
+* **map:** draw the glow of land without dark spikes on jagged borders ([b4cbf8b](https://github.com/Pyxels/gebites/commit/b4cbf8b982436772aa63405cc7c756dadccaf4d8))
+* **map:** put Show beside the land it shows on the "Since" card ([6434474](https://github.com/Pyxels/gebites/commit/6434474e6b17beee9e5ea993f95072c3cb7776de))
+* **server:** migrate only with a sound copy of the database ([e377028](https://github.com/Pyxels/gebites/commit/e377028ca32f2c0a1c9ee40365c129d5ac6b9537))
+* **server:** take the thin parts off the claims stored before ([5fb4835](https://github.com/Pyxels/gebites/commit/5fb4835c08bf569b85a55830cd60adcc8227415d))
+
 ## [0.18.0](https://github.com/Pyxels/gebites/compare/v0.17.0...v0.18.0) (2026-12-28)
 
 
