@@ -178,11 +178,13 @@ class RunsController(
                         route?.let { cache.localClaim(it).second } ?: cache.cachedClaim(run.id) ?: Geo.EMPTY
                     }
                 }
-                // Closed on this phone: the answer to it has land the server's detail may not have told yet
+                // Closed on this phone: the answer to it has land the server's detail may not have told yet. Once it
+                // has, only the server's counts: a server update may have cut thin parts off both claims (rule 2)
+                val closed = data.closes[run.id]?.claim
                 val land =
                     when {
                         toldHere == null -> known()
-                        run.id in data.closes -> Geo.union(toldHere, known())
+                        closed != null && !tellsClosing(toldHere, cache.landOf(closed)) -> Geo.union(toldHere, known())
                         else -> toldHere
                     }
                 val (closing, addedM2) =

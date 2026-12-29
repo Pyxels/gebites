@@ -5,6 +5,7 @@ import de.gebites.app.run.RecordingState
 import de.gebites.app.run.RunRecorder
 import de.gebites.app.run.RunStore
 import de.gebites.app.run.claimOf
+import de.gebites.app.run.rectClaim
 import de.gebites.app.run.runOf
 import de.gebites.app.run.squareLoop
 import de.gebites.app.run.squareWithSmallLoop
@@ -14,12 +15,20 @@ import de.gebites.app.sync.DisputeOutcome
 import de.gebites.app.sync.JoinOutcome
 import de.gebites.app.sync.ProposeOutcome
 import de.gebites.app.sync.SyncData
+import de.gebites.app.world.Fetched
+import de.gebites.app.world.ServerViews
 import de.gebites.app.world.TestServer
+import de.gebites.app.world.polygonsOf
 import de.gebites.app.world.replayed
 import de.gebites.core.RecordedRun
+import de.gebites.core.api.CloseRunResult
+import de.gebites.core.api.RunDetailDto
 import de.gebites.core.api.RunTrackDto
 import de.gebites.core.api.UploadResult
 import de.gebites.core.api.VersionDto
+import de.gebites.core.geo.Areas
+import de.gebites.core.geo.Geo
+import de.gebites.core.geo.GeoCodec
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
@@ -34,6 +43,7 @@ import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.Rule
 import org.junit.rules.TemporaryFolder
+import org.locationtech.jts.geom.MultiPolygon
 import java.io.File
 import java.io.IOException
 import java.util.concurrent.CopyOnWriteArrayList
@@ -99,6 +109,8 @@ class ControllerWiringTest {
         val serverTracks: MutableMap<String, RunTrackDto>,
         /** The tracks asked of the server, in order. */
         val fetched: List<String>,
+        /** The land the server tells in a run's detail, by run id (none: no answer, as offline). */
+        val toldLands: MutableMap<String, MultiPolygon>,
     ) {
         suspend fun detail(match: (RunDetailUi?) -> Boolean): RunDetailUi? =
             withTimeout(10_000) { details.first(match) }
@@ -137,6 +149,14 @@ class ControllerWiringTest {
                 }
             val serverTracks = java.util.concurrent.ConcurrentHashMap<String, RunTrackDto>()
             val fetched = CopyOnWriteArrayList<String>()
+            val toldLands = java.util.concurrent.ConcurrentHashMap<String, MultiPolygon>()
+            val views =
+                object : ServerViews {
+                    override suspend fun run(runId: String): Fetched<RunDetailDto> =
+                        toldLands[runId]?.let {
+                            Fetched.Ok(RunDetailDto(runId, "p1", true, 0, 0, 0, land = polygonsOf(it)))
+                        } ?: Fetched.Failed
+                }
             // As MainViewModel has them
             val tracks =
                 PlayerTracks(
@@ -247,6 +267,7 @@ class ControllerWiringTest {
                     onDeleted = session::runDeleted,
                     closingIds = closeLoop.closing,
                     serverRoute = { run -> if (store.pointsDropped(run.id)) tracks.serverRoute(run) else null },
+                    views = views,
                 )
             Wired(
                 nav,
@@ -269,6 +290,7 @@ class ControllerWiringTest {
                 unreadable,
                 serverTracks,
                 fetched,
+                toldLands,
             ).block()
             scope.cancel()
         }
@@ -447,6 +469,40 @@ class ControllerWiringTest {
             nav.hopToRun(RunTarget.Mine("r2"))
             assertTrue(assertNotNull(detail { it?.runId == "r2" }).routeMissing)
             assertEquals(listOf("r1", "r1"), fetched)
+        }
+
+    @Test
+    fun theServersLandAloneShowsOnceItHasTheClosing() =
+        wired {
+            store.save(run())
+            val own = claimOf(1)
+            // As the answer to closing it had it; an update of the server cut two thirds off since
+            val kept = rectClaim(2, 200.0, 0.0, 400.0, 200.0, runId = "r1", closing = true)
+            val closing = GeoCodec.fromCoords(rectClaim(2, 200.0, 0.0, 400.0, 66.0).coordinates)
+            // Land only the server knows of, so the detail that has it is made with what the server told
+            val moved = GeoCodec.fromCoords(rectClaim(3, 600.0, 0.0, 700.0, 100.0).coordinates)
+            syncData.value =
+                SyncData(
+                    results = mapOf("r1" to UploadResult("r1", 1, own, claimM2 = 40_000.0)),
+                    closes = mapOf("r1" to CloseRunResult("r1", kept, 1, 91.0, 40_000.0, 40_000.0, acceptedAtMs = 1)),
+                )
+
+            suspend fun landWith(told: MultiPolygon): MultiPolygon {
+                toldLands["r1"] = told
+                nav.openRunDetail("r1")
+                val shown = detail { it?.runId == "r1" && it.land.intersects(moved.interiorPoint) }
+                nav.closeRunDetail()
+                detail { it == null }
+                return assertNotNull(shown).land
+            }
+            val ownLand = GeoCodec.fromCoords(own.coordinates)
+            val told = Geo.unionAll(listOf(ownLand, closing, moved))
+            // The server's answer has six decimals: some square metres along the edges
+            assertEquals(0.0, Areas.m2(landWith(told).symDifference(told)), 100.0)
+            // Told without the closing: what the phone kept of it shows too
+            val before = Geo.union(ownLand, moved)
+            val both = Geo.union(before, GeoCodec.fromCoords(kept.coordinates))
+            assertEquals(0.0, Areas.m2(landWith(before).symDifference(both)), 100.0)
         }
 
     @Test

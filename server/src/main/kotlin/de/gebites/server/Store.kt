@@ -9,7 +9,11 @@ import de.gebites.core.api.LandmarkPhotoDto
 import de.gebites.core.api.LandmarkVoteDto
 import de.gebites.core.api.LinkEventDto
 import de.gebites.core.api.nameKey
+import de.gebites.core.geo.Areas
+import de.gebites.core.geo.GeoCodec
+import de.gebites.core.loop.ClaimTrim
 import de.gebites.core.loop.LoopCount
+import de.gebites.core.score.Season
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.builtins.serializer
 import org.slf4j.LoggerFactory
@@ -18,6 +22,7 @@ import java.sql.Connection
 import java.sql.DriverManager
 import java.sql.ResultSet
 import java.sql.Types
+import java.util.Locale
 
 /** A player as stored. Tokens live in their own table (a player can hold several). */
 data class PlayerRow(
@@ -106,8 +111,8 @@ private const val UPLOADS_KEPT_MS = 24 * 60 * 60 * 1000L
 /**
  * The SQLite database: one connection, plain JDBC, WAL. Blocking and not thread-safe: [GameService] serialises every
  * call. The claims table is append-only; a deleted run keeps its claim rows, retracted by link events, but its track
- * and its claims' geometry are blanked so nobody can read them any more. A run has at most one claim of its own and
- * one closing claim (rule 21).
+ * and its claims' geometry are blanked so nobody can read them any more, and one migration took the thin parts off the
+ * claims of open seasons. A run has at most one claim of its own and one closing claim (rule 21).
  */
 class Store private constructor(
     private val connection: Connection,
@@ -1405,8 +1410,12 @@ class Store private constructor(
     /**
      * Creates the schema, or brings an older one up to [SCHEMA_VERSION] step by step, each step in a transaction.
      * Before an older schema is touched, the database at [path] is copied beside itself ([copyBeforeMigration]).
+     * [nowMs] tells which seasons are final: no step changes those.
      */
-    private fun migrate(path: String) {
+    private fun migrate(
+        path: String,
+        nowMs: Long,
+    ) {
         var version = scalar("PRAGMA user_version").toInt()
         check(version <= SCHEMA_VERSION) {
             "database is newer than this server (user_version $version, expected $SCHEMA_VERSION)"
@@ -1428,6 +1437,7 @@ class Store private constructor(
                 transaction {
                     MIGRATIONS.getValue(from).forEach(::execute)
                     if (from == LOOPS_RECOUNTED_FROM) recountLoops()
+                    if (from == CLAIMS_TRIMMED_FROM) trimClaims(nowMs)
                     val broken = query("PRAGMA foreign_key_check") { it.getString(1) }
                     check(broken.isEmpty()) { "migration from $from breaks references in $broken" }
                     execute("PRAGMA user_version = ${from + 1}")
@@ -1468,6 +1478,50 @@ class Store private constructor(
     }
 
     /**
+     * Takes the thin parts off the stored claims, as new claims never have them ([ClaimTrim], rule 2). Only claims
+     * whose season is not final at [nowMs] or, with a clock that is behind, at the newest claim: a final season never
+     * changes (rule 6). A closing claim (rule 21) lay beside its run's own claim and only loses land, as that does, so
+     * the two stay apart. The row of every claim stays with its seq and links; the land is as it was where nothing is
+     * thin (the same text), where nothing would be left, and where the geometry cannot be read or trimmed (a start
+     * then says which claim it is, as before).
+     */
+    private fun trimClaims(nowMs: Long) {
+        val all = loadClaims()
+        val atMs = maxOf(nowMs, all.maxOfOrNull { it.acceptedAtMs } ?: nowMs)
+        val claims = all.filter { !it.retracted && Season.isOpenFor(it.acceptedAtMs, atMs) }
+        var changed = 0
+        var goneM2 = 0.0
+        for (claim in claims) {
+            val (land, trimmed) =
+                try {
+                    val land = GeoCodec.fromCoords(GebitesJson.decodeFromString(coordsSerializer, claim.geometryJson))
+                    land to ClaimTrim.of(land)
+                } catch (e: RuntimeException) {
+                    log.warn("Claim {} not trimmed", claim.seq, e)
+                    continue
+                }
+            if (trimmed === land) continue
+            if (trimmed.isEmpty) {
+                log.info("Claim {} is thin everywhere and stays as it is", claim.seq)
+                continue
+            }
+            connection.prepareStatement("UPDATE claims SET geometry_json = ? WHERE seq = ?").use { st ->
+                st.setString(1, GebitesJson.encodeToString(coordsSerializer, GeoCodec.toCoords(trimmed)))
+                st.setLong(2, claim.seq)
+                st.executeUpdate()
+            }
+            changed++
+            goneM2 += Areas.m2(land) - Areas.m2(trimmed)
+        }
+        log.info(
+            "Claims trimmed: {} of {} in open seasons changed, {} ha gone",
+            changed,
+            claims.size,
+            String.format(Locale.ROOT, "%.2f", goneM2 / 10_000),
+        )
+    }
+
+    /**
      * Copies the database to [migrationCopy] with `VACUUM INTO`: one consistent file, the WAL included. The copy is
      * kept; the admin removes it once the new version runs well. A copy left by an earlier attempt of the same
      * migration (which rolled back) is kept as it is. In-memory databases are not copied.
@@ -1487,7 +1541,7 @@ class Store private constructor(
     }
 
     companion object {
-        const val SCHEMA_VERSION = 18
+        const val SCHEMA_VERSION = 19
 
         private val log = LoggerFactory.getLogger(Store::class.java)
 
@@ -1692,6 +1746,9 @@ class Store private constructor(
         /** The version whose stored loop counts are still all loops of a run, small ones too. */
         private const val LOOPS_RECOUNTED_FROM = 16
 
+        /** The version whose stored claims may still have thin parts. */
+        private const val CLAIMS_TRIMMED_FROM = 18
+
         /** The statements that take the schema from version k to k + 1. */
         private val MIGRATIONS =
             mapOf(
@@ -1769,6 +1826,8 @@ class Store private constructor(
                 LOOPS_RECOUNTED_FROM to emptyList(),
                 // Following players: told when they claim land
                 17 to listOf(FOLLOWS),
+                // Claims keep only land at least 20 m wide: the stored ones of open seasons too ([trimClaims])
+                CLAIMS_TRIMMED_FROM to emptyList(),
             )
 
         private val SCHEMA =
@@ -1795,8 +1854,14 @@ class Store private constructor(
             ) + JOIN_REQUESTS + LANDMARKS + LANDMARKS_REJECTED + DEVICES + GARMIN + POLAR + PUSH +
                 FEEDBACK_ADMIN + LANDMARK_PHOTOS + FOLLOWS
 
-        /** Opens (or creates) the database at [path] in WAL mode and brings its schema up to date. */
-        fun open(path: String): Store {
+        /**
+         * Opens (or creates) the database at [path] in WAL mode and brings its schema up to date; by [clock] a
+         * migration knows which seasons are final.
+         */
+        fun open(
+            path: String,
+            clock: () -> Long = System::currentTimeMillis,
+        ): Store {
             val connection = DriverManager.getConnection("jdbc:sqlite:$path")
             try {
                 connection.createStatement().use { st ->
@@ -1811,7 +1876,7 @@ class Store private constructor(
                     st.execute("PRAGMA foreign_keys=ON")
                     st.execute("PRAGMA busy_timeout=5000")
                 }
-                return Store(connection).also { it.migrate(path) }
+                return Store(connection).also { it.migrate(path, clock()) }
             } catch (t: Throwable) {
                 connection.close()
                 throw t

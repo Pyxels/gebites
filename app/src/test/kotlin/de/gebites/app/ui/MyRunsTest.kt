@@ -887,6 +887,22 @@ class MyRunsTest {
     }
 
     @Test
+    fun theServersLandCountsOnceItHasTheClosing() {
+        val own = GeoCodec.fromCoords(claimOf(1).coordinates)
+        val closing = GeoCodec.fromCoords(claimOf(2, squareLoop(lon0 = 8.61)).coordinates)
+        assertFalse(tellsClosing(own, closing))
+        assertTrue(tellsClosing(Geo.union(own, closing), closing))
+        // A server update cut a part of it off since: still its land, without what the phone kept
+        val cut =
+            Geo.difference(
+                closing,
+                GeoCodec.fromCoords(claimOf(3, squareLoop(lat0 = 50.1005, lon0 = 8.61)).coordinates),
+            )
+        assertTrue(Areas.m2(cut) < Areas.m2(closing) / 3)
+        assertTrue(tellsClosing(Geo.union(own, cut), closing))
+    }
+
+    @Test
     fun closeIsOfferedForAnUploadedRunThatDoesNotEndAtItsStart() {
         val closing = LoopClosing.of(openSquare())
         val offer = { status: RunStatus, closed: Boolean, acceptedAtMs: Long?, addedM2: Double ->

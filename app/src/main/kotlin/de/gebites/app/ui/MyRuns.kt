@@ -897,6 +897,16 @@ fun runLand(
     }
 
 /**
+ * Whether the land of a run as the server [told] it has that of its [closing] claim by the answer to closing it. A
+ * part of it says so: the two claims of a run lie beside each other, and an update of the server may have cut thin
+ * parts off the closing one since (rule 2), half of it or more.
+ */
+internal fun tellsClosing(
+    told: MultiPolygon,
+    closing: MultiPolygon,
+): Boolean = Areas.m2(Geo.intersection(told, closing)) >= Areas.m2(closing) / 10
+
+/**
  * The detail of [run]: its times and numbers, upload status and Delete as in "My runs" ([deleting] when a delete runs),
  * the claim facts as in its summary, its own [loops], its [land] (see [runLand]) and how much of it is [heldNowM2] (a
  * caller can pass it computed already: it does not change with the time). Closing by hand (rule 21) comes from its

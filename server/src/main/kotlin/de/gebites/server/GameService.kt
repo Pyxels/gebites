@@ -212,7 +212,7 @@ private const val DECODE_WAIT_MS = 30_000L
 private const val DAY_MS = 24 * 60 * 60 * 1000L
 
 private val pointsSerializer = ListSerializer(TrackPoint.serializer())
-private val coordsSerializer =
+internal val coordsSerializer =
     ListSerializer(ListSerializer(ListSerializer(ListSerializer(Double.serializer()))))
 
 /**
