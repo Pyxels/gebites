@@ -597,6 +597,18 @@ class NavigationControllerTest {
         }
 
     @Test
+    fun aReactionsNotificationClearsTheWayToTheMap() =
+        withNav(history = { historyOf(1_000) }) { nav, history, calls ->
+            nav.openLeaderboard()
+            nav.openYou()
+            nav.openHistory()
+            calls.calls.clear()
+            nav.openMapFromNotice()
+            assertEquals(Screen.Map, screenOf(nav.state.value, history))
+            assertEquals(listOf("closeImport", "closeLand", "leftRunDetail", "leftMyRuns"), calls.calls)
+        }
+
+    @Test
     fun aProposalsNotificationIsIgnoredBeforeJoining() =
         runBlocking {
             val scope = CoroutineScope(coroutineContext + Job())

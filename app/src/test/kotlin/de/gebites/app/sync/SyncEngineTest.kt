@@ -33,6 +33,7 @@ import de.gebites.core.api.FollowsDto
 import de.gebites.core.api.JoinRequestDto
 import de.gebites.core.api.JoinStatus
 import de.gebites.core.api.LandmarkDto
+import de.gebites.core.api.LandmarkPhotoDto
 import de.gebites.core.api.LandmarkProposal
 import de.gebites.core.api.LandmarkRefusals
 import de.gebites.core.api.LandmarkVoteDto
@@ -41,6 +42,8 @@ import de.gebites.core.api.MyRunDto
 import de.gebites.core.api.MyUnclaimedRunDto
 import de.gebites.core.api.MyViewDto
 import de.gebites.core.api.PairRequest
+import de.gebites.core.api.PhotoReactionDto
+import de.gebites.core.api.PhotoReactionsDto
 import de.gebites.core.api.PlayerDto
 import de.gebites.core.api.RecapDto
 import de.gebites.core.api.RegisterRequest
@@ -48,16 +51,19 @@ import de.gebites.core.api.RegisterResponse
 import de.gebites.core.api.RunTrackDto
 import de.gebites.core.api.RunUpload
 import de.gebites.core.api.SyncDto
+import de.gebites.core.api.SyncPartDto
 import de.gebites.core.api.SyncRequest
 import de.gebites.core.api.UploadResult
 import de.gebites.core.api.VersionDto
 import de.gebites.core.api.toUpload
 import de.gebites.core.geo.LocalProjection
 import de.gebites.core.landmark.Landmarks
+import de.gebites.core.landmark.Reaction
 import de.gebites.core.notify.AcceptedNotice
 import de.gebites.core.notify.FollowNotice
 import de.gebites.core.notify.JoinNotice
 import de.gebites.core.notify.LandmarkNotice
+import de.gebites.core.notify.ReactionNotice
 import de.gebites.core.notify.SharedNotice
 import de.gebites.core.score.Season
 import de.gebites.core.sync.SyncParts
@@ -203,6 +209,20 @@ private class FakeNotifier(
         landmarksCleared++
     }
 
+    val reactions = ArrayList<ReactionNotice>()
+    var reactionsCleared = 0
+
+    override fun showReaction(
+        notice: ReactionNotice,
+        players: List<PlayerDto>,
+    ) {
+        reactions += notice
+    }
+
+    override fun clearReactions() {
+        reactionsCleared++
+    }
+
     val feedback = ArrayList<List<FeedbackNoticeDto>>()
     var feedbackCleared = 0
 
@@ -289,7 +309,38 @@ private class FakeApi(
         if (request.lost) lostCalls++
         failPull()?.let { throw it }
         val server = TestServer(replayed(claims, links, landmarks), "p1", landmarks, requests, players, clock())
-        return SyncParts.answer(server.parts(request.lost), request)
+        val parts = server.parts(request.lost).toMutableMap()
+        reactions?.let { parts[SyncParts.REACTIONS] = SyncParts.tagged(SyncPartDto(reactions = it)) }
+        duringSync?.invoke()
+        return SyncParts.answer(parts, request)
+    }
+
+    /** The reactions to landmark photos; null: a server older than them. */
+    var reactions: List<PhotoReactionsDto>? = null
+
+    /** Runs once the answer to a sync is worked out, before it arrives. */
+    var duringSync: (() -> Unit)? = null
+    var failReact: ApiError? = null
+
+    /** Runs while the server works on a reaction, before its answer arrives. */
+    var duringReact: (() -> Unit)? = null
+
+    override fun react(
+        pictureId: String,
+        emoji: String?,
+    ): PhotoReactionsDto {
+        failReact?.let { throw it }
+        duringReact?.invoke()
+        val mine = listOfNotNull(emoji?.let { PhotoReactionDto(50, "p1", it) })
+        val others =
+            reactions
+                .orEmpty()
+                .firstOrNull { it.pictureId == pictureId }
+                ?.reactions
+                .orEmpty()
+        val now = PhotoReactionsDto(pictureId, others.filter { it.playerId != "p1" } + mine)
+        reactions = reactions.orEmpty().filter { it.pictureId != pictureId } + now
+        return now
     }
 
     /** The error a vote answers with; null applies it to [landmarks] at [voteAtMs] as player p1, as the server does. */
@@ -2609,9 +2660,129 @@ class SyncEngineTest {
         // Joining again (here: after the account was gone) clears every landmark notification
         runBlocking { engine.rejoin() }
         assertEquals(1, notifier.landmarksCleared)
-        // Another account's feedback reports go too
+        // Another account's feedback reports and reactions go too
         assertEquals(1, notifier.feedbackCleared)
+        assertEquals(1, notifier.reactionsCleared)
     }
+
+    /** A landmark with my photo "mine" and Bob's "bobs". */
+    private fun withPhotos() =
+        proposalInMySquare("l").copy(
+            approvedAtMs = 6_000,
+            photos =
+                listOf(
+                    LandmarkPhotoDto("mine", "p1", 7_000, "mine"),
+                    LandmarkPhotoDto("bobs", "p2", 8_000, "bobs"),
+                ),
+        )
+
+    private fun reacted(
+        pictureId: String,
+        vararg reactions: Pair<String, String?>,
+        firstId: Long = 1,
+    ) = PhotoReactionsDto(
+        pictureId,
+        reactions.mapIndexed { i, (by, emoji) -> PhotoReactionDto(firstId + i, by, emoji) },
+    )
+
+    @Test
+    fun aReactionToMyPhotoNotifiesOncePerPlayerAlsoOnScreenAndNoneFromBefore() {
+        api.claims = listOf(claimOf(1))
+        api.landmarks = listOf(withPhotos())
+        // A server older than reactions: no baseline yet
+        engine.syncOnce()
+        assertNull(syncStore.state.value.notifiedReactionIds)
+        api.reactions = listOf(reacted("mine", "p2" to "heart"))
+        engine.syncOnce()
+        assertEquals(emptyList(), notifier.reactions)
+        foreground = true
+        api.reactions =
+            listOf(reacted("mine", "p2" to "fire", "p3" to "wow"), reacted("bobs", "p3" to "clap", firstId = 7))
+        engine.syncOnce()
+        engine.syncOnce()
+        val told = ReactionNotice(2, "mine", "l", "Tower l", "p3", Reaction.WOW)
+        assertEquals(listOf(told), notifier.reactions)
+        // Changed, taken back and set again: not told again
+        for (emoji in listOf("fire", null, "clap")) {
+            api.reactions = listOf(reacted("mine", "p2" to "fire", "p3" to emoji))
+            engine.syncOnce()
+        }
+        assertEquals(listOf(told), notifier.reactions)
+        assertEquals(setOf(1L, 2L), syncStore.state.value.notifiedReactionIds)
+    }
+
+    @Test
+    fun myReactionShowsAtOnceAndASyncThatAskedBeforeItDoesNotTakeItBack() {
+        api.claims = listOf(claimOf(1))
+        api.landmarks = listOf(withPhotos())
+        api.reactions = listOf(reacted("bobs", "p3" to "clap"))
+        engine.syncOnce()
+
+        fun shown() = world.reactions.value?.associate { of -> of.pictureId to of.reactions.map { it.emoji } }
+        api.duringSync = {
+            api.duringSync = null
+            assertEquals(ReactOutcome.Ok, runBlocking { engine.react("p1", "bobs", Reaction.HEART) })
+            assertEquals(mapOf("bobs" to listOf<String?>("clap", "heart")), shown())
+        }
+        engine.syncOnce()
+        assertEquals(mapOf("bobs" to listOf<String?>("clap", "heart")), shown())
+        // The next sync has it itself, and what came since
+        api.reactions = listOf(reacted("bobs", "p1" to "heart"))
+        engine.syncOnce()
+        assertEquals(mapOf("bobs" to listOf<String?>("heart")), shown())
+    }
+
+    @Test
+    fun aReactionAnsweredAfterJoiningAgainShowsNowhere() {
+        api.claims = listOf(claimOf(1))
+        api.landmarks = listOf(withPhotos())
+        api.reactions = emptyList()
+        engine.syncOnce()
+        api.duringReact = {
+            runBlocking {
+                engine.rejoin()
+                engine.register("http://server", "Ann", 0, "code")
+            }
+            engine.syncOnce()
+            assertEquals(emptyList(), world.reactions.value)
+        }
+        assertEquals(ReactOutcome.Ok, runBlocking { engine.react("p1", "bobs", Reaction.HEART) })
+        assertEquals(emptyList(), world.reactions.value)
+    }
+
+    @Test
+    fun aReactionWithoutAnAnswerAsksWhatTheServerHas() {
+        api.claims = listOf(claimOf(1))
+        api.reactions = emptyList()
+        engine.syncOnce()
+        engine.start()
+        // The server took it, only its answer was lost
+        api.reactions = listOf(reacted("bobs", "p1" to "heart"))
+        api.failReact = ApiError.Network(IOException("gone"))
+        assertEquals(ReactOutcome.Offline, runBlocking { engine.react("p1", "bobs", Reaction.HEART) })
+        assertEquals(api.reactions, world.reactions.value)
+    }
+
+    @Test
+    fun aReactionTheServerDoesNotTakeSaysWhy() =
+        runBlocking {
+            api.claims = listOf(claimOf(1))
+            api.reactions = emptyList()
+            engine.syncOnce()
+            api.failReact = ApiError.Network(IOException("gone"))
+            assertEquals(ReactOutcome.Offline, engine.react("p1", "x", Reaction.HEART))
+            api.failReact = ApiError.Http(502, "http_502")
+            assertEquals(ReactOutcome.Offline, engine.react("p1", "x", Reaction.HEART))
+            api.failReact = ApiError.Http(404, "no_photo")
+            assertEquals(ReactOutcome.Refused("no_photo"), engine.react("p1", "x", Reaction.HEART))
+            assertEquals(emptyList(), world.reactions.value)
+            // A tap of an account this phone no longer has
+            api.failReact = null
+            assertEquals(ReactOutcome.Failed, engine.react("p9", "x", Reaction.HEART))
+            api.failReact = ApiError.Http(401, "unauthorized")
+            assertEquals(ReactOutcome.Failed, engine.react("p1", "x", Reaction.HEART))
+            assertEquals(SyncStatus.Unauthorized, engine.status.value)
+        }
 
     private fun yes(by: String) = LandmarkVoteDto(by, true, 6_000)
 

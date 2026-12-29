@@ -70,6 +70,7 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import org.locationtech.jts.geom.MultiPolygon
 import java.io.IOException
 
@@ -130,8 +131,8 @@ class MainViewModel(
 
     val messages = MessageController(scope)
 
-    /** A run's notification was tapped and waits for the world to load (see [openOtherRunFromNotice]). */
-    private val openingRun = MutableStateFlow(false)
+    /** A run's or a photo's notification was tapped and waits for the world to load (see [openOtherRunFromNotice]). */
+    private val openingNotice = MutableStateFlow(false)
 
     /** Something only the server knows was asked for and it did not answer. */
     private fun sayOffline() {
@@ -258,6 +259,10 @@ class MainViewModel(
                 is FollowTap.NewPlayers -> sync.followNewPlayers(account, tap.on)
             }
         }
+
+    /** The reactions under a landmark's photo (rule 47). */
+    val reactions =
+        ReactionController(scope, worldStore.reactions, board.owners, messages, sync::react)
 
     /** What the notifications told, on the map until it is put away. */
     private val news: Flow<List<MapNews>> =
@@ -568,8 +573,11 @@ class MainViewModel(
             openStandings = { nav.openStandings(it) },
             dropRecap = nav::dropRecap,
             showMessage = messages::show,
-            // Also until the run's detail, worked out in the background, is there
-            hold = combine(openingRun, nav.state) { opening, state -> opening || state.otherRunId != null },
+            // Also until the run's detail, worked out in the background, is there, and while a landmark's card is open
+            hold =
+                combine(openingNotice, nav.state, landmark.open) { opening, state, card ->
+                    opening || state.otherRunId != null || card
+                },
         )
 
     /** The notification question before the first run; here so its step outlives the activity. */
@@ -829,11 +837,27 @@ class MainViewModel(
      * not know has no detail. Here, so it outlives an activity made anew meanwhile.
      */
     fun openOtherRunFromNotice(runId: String) {
-        openingRun.value = true
+        openingNotice.value = true
         scope.launch {
             loaded.first { it }
             nav.openOtherRunFromNotice(runId)
-            openingRun.value = false
+            openingNotice.value = false
+        }
+    }
+
+    /**
+     * The card of landmark [id] on the map from the notification of a reaction, once the world is loaded, with my photo
+     * [pictureId] whole while the landmark still shows it. A landmark that is gone leaves the map.
+     */
+    fun openLandmarkFromNotice(
+        id: String,
+        pictureId: String?,
+    ) {
+        openingNotice.value = true
+        scope.launch {
+            loaded.first { it }
+            openLandmarkFromNotice(id, pictureId, board.landmarks, nav, landmark, recorder, session, imports, propose)
+            openingNotice.value = false
         }
     }
 
@@ -988,6 +1012,32 @@ class MainViewModel(
                 }
             }
     }
+}
+
+/** How long a notification's landmark may take to show up after a cold start. */
+private const val NOTICE_WAIT_MS = 10_000L
+
+/**
+ * The map, whatever was open, and on it the card of landmark [id] with my photo [pictureId] whole. After a cold start
+ * the [landmarks] are worked out in the background: what the player opened over the map meanwhile stays, without it.
+ */
+internal suspend fun openLandmarkFromNotice(
+    id: String,
+    pictureId: String?,
+    landmarks: Flow<List<LandmarkUi>>,
+    nav: NavigationController,
+    landmark: LandmarkViewController,
+    recorder: RunRecorder,
+    session: RunSessionController,
+    imports: ImportController,
+    propose: LandmarkProposeController,
+) {
+    nav.openMapFromNotice()
+    withTimeoutOrNull(NOTICE_WAIT_MS) { landmarks.first { all -> all.any { it.id == id } } } ?: return
+    val covered =
+        recorder.state.value is RecordingState.Recording || session.summary.first() != null ||
+            imports.open.value || propose.isPicking
+    if (nav.onMap && !covered) landmark.show(id, pictureId)
 }
 
 /**

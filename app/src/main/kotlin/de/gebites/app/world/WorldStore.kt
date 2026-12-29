@@ -4,6 +4,7 @@ import de.gebites.app.logWarn
 import de.gebites.app.net.ApiError
 import de.gebites.app.net.GebitesApi
 import de.gebites.core.GebitesJson
+import de.gebites.core.api.PhotoReactionsDto
 import de.gebites.core.api.ScoresDto
 import de.gebites.core.api.SyncPartDto
 import de.gebites.core.api.SyncRequest
@@ -72,6 +73,32 @@ class WorldStore(
     /** The standings as of the last sync, apart from [state] as they change every minute; null before the first one. */
     val scores: StateFlow<ScoresDto?> = mutableScores.asStateFlow()
 
+    private val mutableReactions = MutableStateFlow<List<PhotoReactionsDto>?>(null)
+
+    /**
+     * The reactions to landmark photos (rule 47) as of the last sync, with those the server answered to my own taps
+     * since ([reacted]); null before the first one and from a server that knows none.
+     */
+    val reactions: StateFlow<List<PhotoReactionsDto>?> = mutableReactions.asStateFlow()
+
+    /**
+     * The answers to my taps no pull asked for after them has brought yet, by picture. They only show with a world, so
+     * those of before a [reset] never do: the pull that brings the next world drops them.
+     */
+    private val answered = LinkedHashMap<String, PhotoReactionsDto>()
+
+    /** The server took my reaction: [answer] is what the picture has now. A sync under way may not know it yet. */
+    @Synchronized
+    fun reacted(answer: PhotoReactionsDto) {
+        answered[answer.pictureId] = answer
+        showReactions()
+    }
+
+    private fun showReactions() {
+        val told = synced?.reactions
+        mutableReactions.value = told?.let { all -> all.filter { it.pictureId !in answered } + answered.values }
+    }
+
     /** Reads what the last sync left, once. */
     @Synchronized
     fun load() {
@@ -115,6 +142,8 @@ class WorldStore(
     ) {
         load()
         val request = SyncRequest(parts.filterKeys { it in current }.mapValues { it.value.tag }, withLost)
+        // What was answered before this pull asked is in what it gets; an answer from then on may not be
+        val known = synchronized(this) { answered.toMap() }
         val answer = api.sync(request)
         val next =
             SyncParts.merge(parts, request, answer)
@@ -128,6 +157,7 @@ class WorldStore(
             // The land lost of another version stays, but is asked for again when it is needed
             current = answer.parts.keys + (current intersect next.keys)
             parts = next
+            known.forEach { (id, of) -> if (answered[id] === of) answered.remove(id) }
             show(world, nextSynced)
         }
         deleteClaimLog()
@@ -157,6 +187,7 @@ class WorldStore(
         synced = from.takeIf { world != null }
         claimFacts = world?.facts
         mutableScores.value = synced?.scores
+        showReactions()
         mutableState.value = world ?: ServerWorld.UNKNOWN
     }
 
@@ -171,6 +202,7 @@ class WorldStore(
             facts = if (next.facts == old.facts) old.facts else next.facts,
             scores = if (next.scores == old.scores) old.scores else next.scores,
             lost = if (next.lost == old.lost) old.lost else next.lost,
+            reactions = if (next.reactions == old.reactions) old.reactions else next.reactions,
         )
     }
 

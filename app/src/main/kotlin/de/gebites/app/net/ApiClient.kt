@@ -31,6 +31,8 @@ import de.gebites.core.api.LinkEventDto
 import de.gebites.core.api.MyViewDto
 import de.gebites.core.api.PairRequest
 import de.gebites.core.api.PairingCodeDto
+import de.gebites.core.api.PhotoReactionChange
+import de.gebites.core.api.PhotoReactionsDto
 import de.gebites.core.api.PlayerDto
 import de.gebites.core.api.PlayerViewDto
 import de.gebites.core.api.PolarConnectDto
@@ -86,6 +88,12 @@ interface GebitesApi {
 
     /** Follows whoever joins from now on ([follow]) or no longer; the answer as [setFollow]'s. */
     fun followNewPlayers(follow: Boolean): FollowsDto = throw ApiError.Http(404, "not_found")
+
+    /** My reaction to landmark picture [pictureId] is [emoji] now (a `Reaction` key), null takes it back (rule 47). */
+    fun react(
+        pictureId: String,
+        emoji: String?,
+    ): PhotoReactionsDto = throw ApiError.Http(404, "not_found")
 
     /** The claim [seq] with its land; 404 `no_claim` for an unknown or deleted one. */
     fun claim(seq: Long): ClaimDto
@@ -438,6 +446,17 @@ class ApiClient(
         path: String,
         follow: Boolean,
     ): FollowsDto = call("POST", path, encode(FollowSwitch.serializer(), FollowSwitch(follow)), FollowsDto.serializer())
+
+    override fun react(
+        pictureId: String,
+        emoji: String?,
+    ): PhotoReactionsDto =
+        call(
+            "POST",
+            "/landmark-photos/${pathSegment(pictureId)}/reaction",
+            encode(PhotoReactionChange.serializer(), PhotoReactionChange(emoji)),
+            PhotoReactionsDto.serializer(),
+        )
 
     override fun claim(seq: Long): ClaimDto = call("GET", "/claims/$seq", null, ClaimDto.serializer())
 

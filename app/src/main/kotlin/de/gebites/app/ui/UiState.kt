@@ -110,6 +110,12 @@ sealed interface UiMessage {
         val code: String = LandmarkRefusals.NOT_HOLDER,
     ) : UiMessage
 
+    /** The photo I reacted to was removed meanwhile (rule 47). */
+    data object ReactionPhotoGone : UiMessage
+
+    /** The server did not take my reaction to a photo. */
+    data object ReactionFailed : UiMessage
+
     data object DeleteFailed : UiMessage
 
     /** A run's loop was closed by hand (rule 21): it added [m2]. */

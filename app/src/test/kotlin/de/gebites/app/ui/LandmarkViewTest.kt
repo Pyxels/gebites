@@ -82,12 +82,15 @@ class LandmarkViewTest {
         // The newest of the co-owners' changes, named
         assertEquals("mine", now.photo?.pictureId)
         assertEquals("p1", now.photo?.by?.id)
+        // I added it: others react to it, I do not
+        assertEquals(true, now.photo?.mine)
         assertTrue(now.mayChangePhoto)
         // Shown: nothing else of mine to use again
         assertNull(now.reusablePhoto)
         // In history the minute's photo; nothing to change
         val then = buildLandmarks(listOf(l), owners, atMs = 60_000) { holder }.single()
         assertEquals("bob", then.photo?.pictureId)
+        assertEquals(false, then.photo?.mine)
         assertFalse(then.mayChangePhoto)
         // A change of mine waiting shows at once; a removal shows none
         val waiting = mapOf("a" to PendingPhoto("a", localPath = "/x.jpg"))
@@ -218,6 +221,23 @@ class LandmarkViewTest {
             val landmark = LandmarkViewController(landmarks, { c.onMap }, land, player)
             c = Controllers(landmark, player, land, landmarks)
             c.block()
+        }
+
+    @Test
+    fun aReactionsNotificationShowsThePhotoWholeOnce() =
+        controllers {
+            landmark.show("l1", "pic")
+            assertEquals("l1", landmark.view.first()?.id)
+            assertEquals("pic", landmark.whole.value)
+            landmark.wholeShown()
+            assertNull(landmark.whole.value)
+            // Never on a card opened later by hand
+            landmark.show("l1", "pic")
+            landmark.close()
+            assertNull(landmark.whole.value)
+            landmark.show("l1", "pic")
+            landmark.open("l2")
+            assertNull(landmark.whole.value)
         }
 
     @Test

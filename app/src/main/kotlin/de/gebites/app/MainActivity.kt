@@ -165,7 +165,8 @@ class MainActivity : ComponentActivity() {
                 val stampSeen by vm.stampSeen.collectAsStateWithLifecycle()
                 val agingSeen by vm.agingSeen.collectAsStateWithLifecycle()
                 val actions = remember { rootActions(vm, systemActions()) }
-                val photoActions = remember { LandmarkPhotoActions.of(vm.photos) }
+                val photoActions =
+                    remember { LandmarkPhotoActions.of(vm.photos, vm.reactions, vm.landmark, vm.messages) }
                 CompositionLocalProvider(LocalLandmarkPhotos provides photoActions) {
                     GebitesRoot(
                         ui = ui,
@@ -417,7 +418,7 @@ class MainActivity : ComponentActivity() {
 
     /**
      * "We didn't run together" or a join request from a notification: the app asks to confirm first; the season
-     * wrap-up opens the standings of its season, a landmark proposal the Landmarks screen, a Garmin import its run's
+     * wrap-up opens the standings of its season, a landmark proposal the Landmarks screen, a reaction its photo, a Garmin import its run's
      * detail, a skipped Garmin activity the Import screen. Handled once: not again when the task is relaunched from
      * Recents (which redelivers the intent), and the action is cleared afterwards.
      */
@@ -436,6 +437,10 @@ class MainActivity : ComponentActivity() {
             }
         } else if (action == ACTION_LANDMARKS) {
             vm.nav.openLandmarksFromNotice()
+        } else if (action == ACTION_LANDMARK) {
+            intent.getStringExtra(EXTRA_LANDMARK_ID)?.let {
+                vm.openLandmarkFromNotice(it, intent.getStringExtra(EXTRA_PICTURE_ID))
+            }
         } else if (action == ACTION_RUN) {
             intent.getStringExtra(EXTRA_RUN_ID)?.let(vm.nav::openRunFromNotice)
         } else if (action == ACTION_OTHER_RUN) {
@@ -709,6 +714,11 @@ class MainActivity : ComponentActivity() {
         /** A landmark proposal's notification: opens the Landmarks screen. */
         const val ACTION_LANDMARKS = "de.gebites.app.action.LANDMARKS"
 
+        /** A reaction's notification: opens the card of landmark [EXTRA_LANDMARK_ID] with [EXTRA_PICTURE_ID] whole. */
+        const val ACTION_LANDMARK = "de.gebites.app.action.LANDMARK"
+        const val EXTRA_LANDMARK_ID = "de.gebites.app.extra.LANDMARK_ID"
+        const val EXTRA_PICTURE_ID = "de.gebites.app.extra.PICTURE_ID"
+
         /** A Garmin import's notification: opens the detail of run [EXTRA_RUN_ID]. */
         const val ACTION_RUN = "de.gebites.app.action.RUN"
         const val EXTRA_RUN_ID = "de.gebites.app.extra.RUN_ID"
@@ -733,6 +743,7 @@ class MainActivity : ComponentActivity() {
                 ACTION_JOIN_DECLINE,
                 ACTION_SEASON,
                 ACTION_LANDMARKS,
+                ACTION_LANDMARK,
                 ACTION_RUN,
                 ACTION_OTHER_RUN,
                 ACTION_IMPORT,

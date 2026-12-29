@@ -8,12 +8,15 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -22,6 +25,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -34,6 +38,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
@@ -48,10 +53,14 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.FileProvider
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import de.gebites.app.R
 import de.gebites.app.landmark.PhotoPrep
 import de.gebites.app.ui.theme.LocalGebitesColors
 import de.gebites.app.ui.theme.boardText
+import de.gebites.core.landmark.Reaction
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import java.io.File
 
 /** What the cards do with landmark photos: load a picture, add, use again or remove one (see [LandmarkPhotoController]). */
@@ -64,17 +73,35 @@ class LandmarkPhotoActions(
     val onReuse: (landmarkId: String, pictureId: String) -> Unit = { _, _ -> },
     /** Removes the photo of a landmark, the server's picture shown (null: none known). */
     val onRemove: (landmarkId: String, shown: String?) -> Unit = { _, _ -> },
+    /** The reactions to every picture (rule 47); null: none show. */
+    val reactions: StateFlow<ReactionsUi?> = MutableStateFlow(null),
+    /** A tap on an emoji for a picture: mine now, or taken back. */
+    val onReact: (pictureId: String, reaction: Reaction) -> Unit = { _, _ -> },
+    /** The picture a notification asked to show whole; [onWhole] once it does. */
+    val whole: StateFlow<String?> = MutableStateFlow(null),
+    val onWhole: () -> Unit = {},
+    /** The notice on screen: a photo shown whole covers it, so it shows there too. */
+    val message: StateFlow<UiMessage?> = MutableStateFlow(null),
 ) {
     companion object {
-        /** For [LandmarkPhotoController]. */
-        fun of(c: LandmarkPhotoController) =
-            LandmarkPhotoActions(
-                load = c::load,
-                loadThumb = c::loadThumb,
-                onAdd = c::add,
-                onReuse = c::reuse,
-                onRemove = c::remove,
-            )
+        /** For the controllers of the photos, their reactions, the landmark's card and the notices. */
+        fun of(
+            c: LandmarkPhotoController,
+            reactions: ReactionController,
+            landmark: LandmarkViewController,
+            messages: MessageController,
+        ) = LandmarkPhotoActions(
+            load = c::load,
+            loadThumb = c::loadThumb,
+            onAdd = c::add,
+            onReuse = c::reuse,
+            onRemove = c::remove,
+            reactions = reactions.reactions,
+            onReact = reactions::tap,
+            whole = landmark.whole,
+            onWhole = landmark::wholeShown,
+            message = messages.message,
+        )
     }
 }
 
@@ -101,6 +128,14 @@ fun LandmarkPhoto(
     val colors = LocalGebitesColors.current
     val bitmap by produceState<Bitmap?>(null, photo) { value = actions.load(photo) }
     var whole by remember { mutableStateOf(false) }
+    val asked by actions.whole.collectAsStateWithLifecycle()
+    val loaded = bitmap != null
+    LaunchedEffect(asked, photo.pictureId, loaded) {
+        if (loaded && asked != null && asked == photo.pictureId) {
+            whole = true
+            actions.onWhole()
+        }
+    }
     val description = stringResource(R.string.landmark_photo_of, landmark.name)
     Box(
         modifier
@@ -134,7 +169,7 @@ fun LandmarkPhoto(
         }
     }
     if (whole) {
-        bitmap?.let { WholePhoto(it, description) { whole = false } }
+        bitmap?.let { WholePhoto(it, photo, description) { whole = false } }
     }
 }
 
@@ -397,33 +432,53 @@ private fun rememberPhotoPickers(landmark: LandmarkUi): PhotoPickers {
     )
 }
 
-/** [bitmap] whole on black, over everything; a tap or Back closes it. */
+/**
+ * [bitmap], the picture of [photo], whole on black over everything, with its reactions below; a tap beside those or Back
+ * closes it.
+ */
 @Composable
 private fun WholePhoto(
     bitmap: Bitmap,
+    photo: LandmarkPhotoUi,
     description: String,
     onClose: () -> Unit,
 ) {
+    val message by LocalLandmarkPhotos.current.message.collectAsStateWithLifecycle()
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Box(
             Modifier
                 .fillMaxSize()
                 .background(Color.Black)
                 .clickable(role = Role.Button, onClick = onClose),
-            contentAlignment = Alignment.Center,
         ) {
-            Image(
-                bitmap.asImageBitmap(),
-                contentDescription = description,
-                contentScale = ContentScale.Fit,
-                modifier = Modifier.fillMaxSize(),
-            )
+            Column(Modifier.fillMaxSize()) {
+                Image(
+                    bitmap.asImageBitmap(),
+                    contentDescription = description,
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier.fillMaxWidth().weight(1f),
+                )
+                PhotoReactions(
+                    photo,
+                    Modifier
+                        // A tap between the chips is not one on the photo
+                        .pointerInput(Unit) { detectTapGestures {} }
+                        .padding(horizontal = 16.dp, vertical = 8.dp)
+                        // Room for the line below one row of chips, so the photo keeps its place when one opens; with
+                        // more rows (large letters) it makes way
+                        .heightIn(min = 100.dp),
+                    onBlack = true,
+                )
+            }
             Icon(
                 painterResource(R.drawable.ic_close),
                 contentDescription = stringResource(R.string.close),
                 tint = Color.White,
                 modifier = Modifier.align(Alignment.TopEnd).padding(24.dp).size(24.dp),
             )
+            message?.let {
+                MessageCard(it, Modifier.align(Alignment.TopCenter).padding(start = 16.dp, end = 72.dp, top = 12.dp))
+            }
         }
     }
 }

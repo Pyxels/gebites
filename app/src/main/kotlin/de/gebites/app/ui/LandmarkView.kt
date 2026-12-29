@@ -58,13 +58,15 @@ data class LandmarkUi(
 
 /**
  * A holding's photo as a card shows it: the picture [pictureId] on the server, or the [localPath] of one this phone
- * still has to send. [by] names who set it on co-owned land ("by Y"), null on land held alone.
+ * still has to send. [by] names who set it on co-owned land ("by Y"), null on land held alone. [mine]: I added it, so
+ * others react to it and I do not (rule 47).
  */
 @Immutable
 data class LandmarkPhotoUi(
     val pictureId: String? = null,
     val localPath: String? = null,
     val by: OwnerUi? = null,
+    val mine: Boolean = false,
 )
 
 /**
@@ -136,12 +138,17 @@ private fun photoOf(
             pending.pictureId,
             pending.localPath,
             owners.meId?.let(owners::resolve)?.takeIf { coOwned },
+            mine = true,
         )
     }
     // As the server's history frames decide it (the web app's): the changes up to the moment shown
     val change = LandmarkPhotos.deciding(l.photos, holder, atMs ?: Long.MAX_VALUE) ?: return null
     val picture = change.pictureId ?: return null
-    return LandmarkPhotoUi(picture, by = owners.resolve(change.playerId).takeIf { coOwned })
+    return LandmarkPhotoUi(
+        picture,
+        by = owners.resolve(change.playerId).takeIf { coOwned },
+        mine = change.playerId == owners.meId,
+    )
 }
 
 /**

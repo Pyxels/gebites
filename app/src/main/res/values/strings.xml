@@ -562,6 +562,31 @@
     <string name="landmark_photo_too_many">That\'s enough new photos for today: the photo of %1$s was not added</string>
     <string name="landmark_photo_gone">Your last photo of %1$s is gone</string>
     <string name="landmark_photo_unusable">The photo of %1$s could not be used. Try another one.</string>
+    <!-- Reactions to a landmark's photo (rule 47): the button, the emojis' names as read out, a chip as read out -->
+    <string name="reaction_react">React</string>
+    <string name="reaction_heart">Heart</string>
+    <string name="reaction_laugh">Laughing</string>
+    <string name="reaction_fire">Fire</string>
+    <string name="reaction_wow">Wow</string>
+    <string name="reaction_clap">Applause</string>
+    <string name="reaction_muscle">Strong</string>
+    <plurals name="reaction_chip">
+        <item quantity="one">%1$s, %2$d reaction</item>
+        <item quantity="other">%1$s, %2$d reactions</item>
+    </plurals>
+    <string name="reaction_chip_mine">%1$s, your reaction</string>
+    <!-- From two on: alone it is reaction_chip_mine -->
+    <plurals name="reaction_chip_with_mine">
+        <item quantity="one">%1$s, %2$d reaction, one is yours</item>
+        <item quantity="other">%1$s, %2$d reactions, one is yours</item>
+    </plurals>
+    <!-- Read out when the names below a chip show: the emoji's name, then the players -->
+    <string name="reaction_who">%1$s: %2$s</string>
+    <string name="reaction_photo_gone">That photo is gone.</string>
+    <string name="reaction_channel_name">Photo reactions</string>
+    <string name="reaction_channel_description">Tells you when someone reacts to your photo of a landmark</string>
+    <string name="reaction_notice_title">%1$s reacted %2$s</string>
+    <string name="reaction_notice_text">To your photo of %1$s</string>
     <string name="landmark_pick_hint">Move the map to place the pin</string>
     <string name="landmark_pick_too_close">Too close to %1$s</string>
     <string name="landmark_pick_too_close_expired">Too close to your expired %1$s</string>

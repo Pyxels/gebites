@@ -31,10 +31,12 @@ import de.gebites.core.api.RegisterResponse
 import de.gebites.core.api.RunRefusals
 import de.gebites.core.api.RunTrackDto
 import de.gebites.core.api.toUpload
+import de.gebites.core.landmark.Reaction
 import de.gebites.core.notify.FeedbackNotices
 import de.gebites.core.notify.FollowNotices
 import de.gebites.core.notify.JoinNotices
 import de.gebites.core.notify.LandmarkNotices
+import de.gebites.core.notify.ReactionNotices
 import de.gebites.core.notify.SharedNotices
 import de.gebites.core.notify.TakenNotices
 import de.gebites.core.version.AppVersion
@@ -196,6 +198,23 @@ sealed interface VoteOutcome {
 
     /** Anything else (the account gone, an unexpected answer). */
     data object Failed : VoteOutcome
+}
+
+/** How reacting to a landmark photo went. */
+sealed interface ReactOutcome {
+    /** The server took it; [WorldStore.reactions] has it. */
+    data object Ok : ReactOutcome
+
+    /** The server refused it: [code] is `no_photo` (gone meanwhile) or one of `ReactionRefusals`. */
+    data class Refused(
+        val code: String,
+    ) : ReactOutcome
+
+    /** No answer from the server (or a 5xx); nothing is queued. */
+    data object Offline : ReactOutcome
+
+    /** Anything else (the account gone). */
+    data object Failed : ReactOutcome
 }
 
 /** How deleting a run went. */
@@ -462,6 +481,7 @@ class SyncEngine(
             notifyTaken(me.playerId)
             notifyJoins(me.playerId)
             notifyLandmarks(me.playerId)
+            notifyReactions(me.playerId)
             // Last, so a large report never holds up runs, claims or links; no answer only stops the sending
             sendFeedback(api)
             mutableLastOk.value = clock()
@@ -850,6 +870,64 @@ class SyncEngine(
         if (isForeground()) return
         fresh.forEach { notifier.showLandmarkProposal(it, data.players) }
     }
+
+    /**
+     * Tells the player about reactions of others to their landmark photos (rule 47), once per picture and player
+     * ([ReactionNotices]), also while the app is on screen: nothing on the map says it. The first sync that knows
+     * reactions only takes note of them. As with land taken, what was told is written before anything shows.
+     */
+    private fun notifyReactions(meId: String) {
+        val reactions = world.reactions.value ?: return
+        val data = syncStore.state.value
+        val fresh = ReactionNotices.toNotify(reactions, data.landmarks, meId, data.notifiedReactionIds)
+        val told = ReactionNotices.notifiedAfter(reactions, data.landmarks, meId, data.notifiedReactionIds, fresh)
+        syncStore.update { it.copy(notifiedReactionIds = told) }
+        fresh.forEach { notifier.showReaction(it, data.players) }
+    }
+
+    /**
+     * The player of id [account] reacts to landmark picture [pictureId] with [reaction] (rule 47), null takes theirs
+     * back; without waiting for a running sync. [WorldStore.reactions] has the server's answer once this returns. A 401
+     * also sets [SyncStatus.Unauthorized].
+     */
+    suspend fun react(
+        account: String,
+        pictureId: String,
+        reaction: Reaction?,
+    ): ReactOutcome =
+        withContext(io) {
+            val resets = syncStore.resets
+            val me =
+                identity.identity.value?.takeIf { it.playerId == account } ?: return@withContext ReactOutcome.Failed
+            try {
+                val answer = apiFor(me.serverUrl, me.token).react(pictureId, reaction?.key)
+                // Another account since: its world is none of this one's
+                if (syncStore.resets == resets) world.reacted(answer)
+                ReactOutcome.Ok
+            } catch (e: ApiError.Network) {
+                warn("Reaction: no answer", e)
+                // It may have been taken all the same
+                requestSync()
+                ReactOutcome.Offline
+            } catch (e: ApiError.Http) {
+                when {
+                    e.status == UNAUTHORIZED -> {
+                        mutableStatus.value = SyncStatus.Unauthorized
+                        ReactOutcome.Failed
+                    }
+
+                    e.status >= SERVER_ERROR -> {
+                        ReactOutcome.Offline
+                    }
+
+                    else -> {
+                        // The photo went meanwhile, say: the sync brings what there is now
+                        requestSync()
+                        ReactOutcome.Refused(e.code)
+                    }
+                }
+            }
+        }
 
     /** "We ran together": proposes to join my claim [fromSeq] with [toSeq], then pulls the world. */
     suspend fun proposeJoin(
@@ -1712,6 +1790,7 @@ class SyncEngine(
                     // The old server's proposals are no business of this account
                     notifier.clearLandmarks()
                     notifier.clearFeedback()
+                    notifier.clearReactions()
                     val p = response.player
                     identity.save(Identity(url, p.id, response.token, p.name, p.colorIndex))
                     mutableStatus.value = SyncStatus.Idle
@@ -1754,6 +1833,7 @@ class SyncEngine(
                 }
                 notifier.clearLandmarks()
                 notifier.clearFeedback()
+                notifier.clearReactions()
                 mutableStatus.value = SyncStatus.Idle
                 wantFullSync()
             }

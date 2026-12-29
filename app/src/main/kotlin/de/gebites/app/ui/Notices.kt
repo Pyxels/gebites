@@ -443,7 +443,11 @@ internal fun messageText(message: UiMessage): String =
             stringResource(R.string.close_failed)
         }
 
-        UiMessage.DisputeFailed, UiMessage.JoinFailed, UiMessage.DeleteFailed -> {
+        UiMessage.ReactionPhotoGone -> {
+            stringResource(R.string.reaction_photo_gone)
+        }
+
+        UiMessage.DisputeFailed, UiMessage.JoinFailed, UiMessage.DeleteFailed, UiMessage.ReactionFailed -> {
             stringResource(R.string.dispute_failed_message)
         }
 

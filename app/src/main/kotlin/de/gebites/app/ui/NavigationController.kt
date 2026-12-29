@@ -247,10 +247,21 @@ class NavigationController(
      * The Landmarks screen from a proposal's notification: over everything, as [openStandings] (every other screen of
      * [NavState], Import and history close), so Back returns to the map. Ignored before joining (First start).
      */
-    fun openLandmarksFromNotice() {
+    fun openLandmarksFromNotice() = overEverything(NavState(landmarks = true))
+
+    /** The bare map, for the landmark card a reaction's notification opens; as [openLandmarksFromNotice]. */
+    fun openMapFromNotice() = overEverything(NavState())
+
+    /**
+     * No screen of [NavState] and no history over the map. For decisions as they stand: [UiState.screen] comes a moment
+     * later, and stands still while the app is in the background.
+     */
+    val onMap: Boolean get() = mutableState.value == NavState() && !history.open.value
+
+    private fun overEverything(state: NavState) {
         if (!joined()) return
         history.close()
-        mutableState.value = NavState(landmarks = true)
+        mutableState.value = state
         hooks.closeImport()
         hooks.closeLand()
         hooks.leftRunDetail()

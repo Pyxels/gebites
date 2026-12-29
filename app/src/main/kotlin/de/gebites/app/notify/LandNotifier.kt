@@ -24,6 +24,7 @@ import de.gebites.core.notify.AcceptedNotice
 import de.gebites.core.notify.FollowNotice
 import de.gebites.core.notify.JoinNotice
 import de.gebites.core.notify.LandmarkNotice
+import de.gebites.core.notify.ReactionNotice
 import de.gebites.core.notify.SharedNotice
 import de.gebites.core.territory.OwnerSet
 
@@ -98,6 +99,18 @@ interface LandNotifier {
     /** Removes every feedback report's notification (registering or rejoining: another account's reports). */
     fun clearFeedback()
 
+    /**
+     * "Viola reacted" with the emoji, "To your photo of Siegestor" (rule 47), whether or not the app is open; a tap
+     * opens the landmark's card with that photo full screen.
+     */
+    fun showReaction(
+        notice: ReactionNotice,
+        players: List<PlayerDto>,
+    )
+
+    /** Removes every reaction's notification (registering or rejoining: another account's photos). */
+    fun clearReactions()
+
     /** Removes the notification of landmark proposal [id] (voted on, or no longer pending). */
     fun cancelLandmark(id: String)
 
@@ -113,8 +126,8 @@ interface LandNotifier {
 
 /**
  * [LandNotifier] with local notifications on the `land_taken` channel: one per taker, plus a summary for two or more;
- * shared land and join requests on `land_shared`, runs of followed players on `followed`, landmark proposals and rejections on `landmarks`, feedback reports
- * for a feedback admin on `feedback`.
+ * shared land and join requests on `land_shared`, runs of followed players on `followed`, landmark proposals and rejections on `landmarks`, reactions to
+ * photos on `reactions`, feedback reports for a feedback admin on `feedback`.
  */
 class AndroidLandNotifier(
     context: Context,
@@ -148,6 +161,12 @@ class AndroidLandNotifier(
                 context.getString(R.string.landmark_channel_name),
                 NotificationManager.IMPORTANCE_DEFAULT,
             ).apply { description = context.getString(R.string.landmark_channel_description) }
+        val reactions =
+            NotificationChannel(
+                REACTION_CHANNEL_ID,
+                context.getString(R.string.reaction_channel_name),
+                NotificationManager.IMPORTANCE_DEFAULT,
+            ).apply { description = context.getString(R.string.reaction_channel_description) }
         val feedback =
             NotificationChannel(
                 FEEDBACK_CHANNEL_ID,
@@ -156,7 +175,7 @@ class AndroidLandNotifier(
             ).apply { description = context.getString(R.string.feedback_channel_description) }
         context
             .getSystemService(NotificationManager::class.java)
-            .createNotificationChannels(listOf(channel, shared, followed, landmarks, feedback))
+            .createNotificationChannels(listOf(channel, shared, followed, landmarks, reactions, feedback))
     }
 
     /** Whether notifications may be posted; not allowed or turned off is skipped silently (nothing piles up). */
@@ -548,6 +567,49 @@ class AndroidLandNotifier(
         }
     }
 
+    override fun showReaction(
+        notice: ReactionNotice,
+        players: List<PlayerDto>,
+    ) {
+        if (!allowed()) return
+        val tap =
+            PendingIntent.getActivity(
+                context,
+                // The photo is an extra, which does not count for telling PendingIntents apart
+                notice.id.hashCode(),
+                Intent(context, MainActivity::class.java)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                    .setAction(MainActivity.ACTION_LANDMARK)
+                    .putExtra(MainActivity.EXTRA_LANDMARK_ID, notice.landmarkId)
+                    .putExtra(MainActivity.EXTRA_PICTURE_ID, notice.pictureId),
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+            )
+        val name = namesOf(listOf(notice.playerId), players)
+        val n =
+            NotificationCompat
+                .Builder(context, REACTION_CHANNEL_ID)
+                .setSmallIcon(R.drawable.ic_notification_land)
+                .setColor(ContextCompat.getColor(context, R.color.primary))
+                .setContentIntent(tap)
+                .setAutoCancel(true)
+                .setCategory(NotificationCompat.CATEGORY_SOCIAL)
+                .setContentTitle(context.getString(R.string.reaction_notice_title, name, notice.reaction.emoji))
+                .setContentText(context.getString(R.string.reaction_notice_text, notice.landmarkName))
+                .build()
+        try {
+            manager.notify(REACTION_TAG_PREFIX + notice.id, REACTION_ID, n)
+        } catch (_: SecurityException) {
+            // The permission was taken away in between
+        }
+    }
+
+    override fun clearReactions() {
+        for (n in manager.activeNotifications) {
+            val tag = n.tag ?: continue
+            if (tag.startsWith(REACTION_TAG_PREFIX)) manager.cancel(tag, n.id)
+        }
+    }
+
     override fun cancelLandmark(id: String) {
         manager.cancel(LANDMARK_TAG_PREFIX + id, LANDMARK_ID)
     }
@@ -590,6 +652,9 @@ class AndroidLandNotifier(
         const val LANDMARK_CHANNEL_ID = "landmarks"
         const val LANDMARK_TAG_PREFIX = "landmark:"
         const val LANDMARK_ID = 1005
+        const val REACTION_CHANNEL_ID = "reactions"
+        const val REACTION_TAG_PREFIX = "reaction:"
+        const val REACTION_ID = 1008
         const val FEEDBACK_CHANNEL_ID = "feedback"
         const val FEEDBACK_GROUP = "feedback"
         const val FEEDBACK_SUMMARY_TAG = "feedback"

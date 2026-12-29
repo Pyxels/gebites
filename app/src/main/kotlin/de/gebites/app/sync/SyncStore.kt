@@ -117,6 +117,11 @@ data class SyncData(
      */
     val followNotifiedSeq: Long? = null,
     /**
+     * The reactions to my landmark photos (rule 47) this player was told about, by id, as long as the server lists
+     * them; null: no baseline yet (or an older server), the first look takes those there are as told.
+     */
+    val notifiedReactionIds: Set<Long>? = null,
+    /**
      * Polar exercises the server imported or skipped that this player was told about or saw on screen (the newest
      * of them, also once the server lists them no more); null: no baseline yet, the next look takes those listed as told.
      */

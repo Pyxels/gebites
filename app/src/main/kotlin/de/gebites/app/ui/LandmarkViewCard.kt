@@ -1,5 +1,6 @@
 package de.gebites.app.ui
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,6 +15,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
@@ -24,6 +26,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -57,9 +60,9 @@ private val LeastHeight = 280.dp
 
 /**
  * The card of a landmark tapped on the map: its marker, its name with the bonus it earns its holder as a green chip,
- * who holds it since when ("Nobody yet") and Close; below the holding's photo (rule 38) and, as rows, what I may do
- * with it (see [landmarkPhotoRows]) and "Propose a landmark" ([onPropose]: picking mode for a new one where the map
- * is). [onCardSpace] gets the room the card takes at the bottom of the screen.
+ * who holds it since when ("Nobody yet") and Close; below the holding's photo (rule 38), its reactions
+ * ([PhotoReactions]) and, as rows, what I may do with it (see [landmarkPhotoRows]) and "Propose a landmark"
+ * ([onPropose]: picking mode for a new one where the map is). [onCardSpace] gets the room the card takes at the bottom of the screen.
  */
 @Composable
 fun LandmarkViewCard(
@@ -91,6 +94,7 @@ fun LandmarkViewCard(
     ) {
         val photoHeight = (screenHeight() * PHOTO_SHARE).coerceAtLeast(MinPhotoHeight)
         LandmarkPhoto(landmark, height = photoHeight, menu = false)
+        landmark.photo?.let { PhotoReactions(it) }
         Block {
             landmarkPhotoRows(landmark)
             if (proposes) {
@@ -109,10 +113,10 @@ fun LandmarkViewCard(
 
 /**
  * The frame of a landmark's or a proposal's card on the map: its [marker], its [name] with the bonus as a chip, a
- * [line] below (read out as [spokenLine]) and Close, then the [content]. Higher than its room (large fonts) the [content] scrolls. [onCardSpace] gets the
- * room from the card's top to the bottom of the screen: the map frames the spot above it.
+ * [line] below (read out as [spokenLine]) and Close, then the [content]. Higher than its room (large fonts) the
+ * [content] scrolls, in large letters the title with it. [onCardSpace] gets the room from the card's top to the bottom
+ * of the screen: the map frames the spot above it.
  */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun LandmarkCard(
     marker: @Composable () -> Unit,
@@ -135,39 +139,73 @@ internal fun LandmarkCard(
             .padding(start = 18.dp, end = 18.dp, top = 4.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Row(
-                Modifier.weight(1f).padding(top = 12.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                marker()
-                Column(Modifier.weight(1f)) {
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        verticalArrangement = Arrangement.spacedBy(2.dp),
-                        itemVerticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(name, style = boardText(22.sp, FontWeight.W800), color = colors.ink)
-                        LandmarkBonusChip()
-                    }
-                    Text(
-                        line,
-                        Modifier.clearAndSetSemantics { contentDescription = spokenLine },
-                        style = boardText(15.sp, FontWeight.W600),
-                        color = colors.inkSecondary,
-                    )
-                }
+        // Large letters: the title takes most of the room, so it scrolls along
+        val titleScrolls = LocalDensity.current.fontScale > STACK_TILES_FONT_SCALE
+        val title: @Composable (Modifier) -> Unit = { LandmarkTitle(marker, name, line, spokenLine, it) }
+        // Its 48 dp reach into the card's padding, so the X lines up with the rows below; on white over what scrolls by
+        val close: @Composable (Modifier) -> Unit = {
+            IconTap(
+                R.drawable.ic_close,
+                stringResource(R.string.close),
+                onClose,
+                it.offset(x = 10.dp).background(colors.surface, CircleShape),
+            )
+        }
+        if (!titleScrolls) {
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                title(Modifier.weight(1f))
+                close(Modifier)
             }
-            // Its 48 dp reach into the card's padding, so the X lines up with the rows below
-            IconTap(R.drawable.ic_close, stringResource(R.string.close), onClose, Modifier.offset(x = 10.dp))
         }
         // Close stays in reach
-        Column(
-            Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(bottom = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-            content = content,
-        )
+        Box(Modifier.weight(1f, fill = false)) {
+            Column(
+                Modifier.verticalScroll(rememberScrollState()).padding(bottom = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                if (titleScrolls) title(Modifier.padding(end = 50.dp))
+                content()
+            }
+            if (titleScrolls) {
+                close(Modifier.align(Alignment.TopEnd))
+            }
+        }
+    }
+}
+
+/** The top of [LandmarkCard]: the [marker], the [name] with the bonus and the [line] below. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun LandmarkTitle(
+    marker: @Composable () -> Unit,
+    name: String,
+    line: String,
+    spokenLine: String,
+    modifier: Modifier = Modifier,
+) {
+    val colors = LocalGebitesColors.current
+    Row(
+        modifier.padding(top = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        marker()
+        Column(Modifier.weight(1f)) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+                itemVerticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(name, style = boardText(22.sp, FontWeight.W800), color = colors.ink)
+                LandmarkBonusChip()
+            }
+            Text(
+                line,
+                Modifier.clearAndSetSemantics { contentDescription = spokenLine },
+                style = boardText(15.sp, FontWeight.W600),
+                color = colors.inkSecondary,
+            )
+        }
     }
 }
 

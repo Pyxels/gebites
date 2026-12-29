@@ -1,9 +1,15 @@
 package de.gebites.app.ui
 
 import de.gebites.app.account.Identity
+import de.gebites.app.imports.HealthReader
+import de.gebites.app.imports.HealthSession
+import de.gebites.app.imports.HealthStatus
+import de.gebites.app.imports.RouteRead
+import de.gebites.app.imports.RunImporter
 import de.gebites.app.run.RecordingState
 import de.gebites.app.run.RunRecorder
 import de.gebites.app.run.RunStore
+import de.gebites.app.run.Tombstones
 import de.gebites.app.run.claimOf
 import de.gebites.app.run.rectClaim
 import de.gebites.app.run.runOf
@@ -30,14 +36,17 @@ import de.gebites.core.geo.Areas
 import de.gebites.core.geo.Geo
 import de.gebites.core.geo.GeoCodec
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
@@ -83,6 +92,24 @@ class ControllerWiringTest {
         override fun forgetJoinRequest(id: String) = Unit
     }
 
+    private object NoHealth : HealthReader {
+        override fun status() = HealthStatus.Unavailable
+
+        override suspend fun hasPermission() = false
+
+        override suspend fun recentSessions(nowMs: Long) = emptyList<HealthSession>()
+
+        override suspend fun route(id: String) = RouteRead.NoRoute
+    }
+
+    private object NoImports : ImportHooks {
+        override fun closeLand() = Unit
+
+        override suspend fun showImported(run: RecordedRun) = Unit
+
+        override fun openAlreadyImported(runId: String) = Unit
+    }
+
     private class Wired(
         val nav: NavigationController,
         val history: HistoryController,
@@ -111,7 +138,14 @@ class ControllerWiringTest {
         val fetched: List<String>,
         /** The land the server tells in a run's detail, by run id (none: no answer, as offline). */
         val toldLands: MutableMap<String, MultiPolygon>,
+        val imports: ImportController,
+        /** The landmarks on the map: l1. */
+        val landmarks: MutableStateFlow<List<LandmarkUi>>,
     ) {
+        /** A tap on the notification of a reaction to my photo "pic" of l1. */
+        suspend fun openReactionNotice() =
+            openLandmarkFromNotice("l1", "pic", landmarks, nav, landmark, recorder, session, imports, propose)
+
         suspend fun detail(match: (RunDetailUi?) -> Boolean): RunDetailUi? =
             withTimeout(10_000) { details.first(match) }
     }
@@ -169,7 +203,10 @@ class ControllerWiringTest {
                     closeLineOf = { emptyList() },
                 )
             val player = PlayerViewController(claims, owners, { true }, { true }, land)
-            val landmark = LandmarkViewController(MutableStateFlow(listOf(landmarkUi("l1"))), { true }, land, player)
+            val landmarks = MutableStateFlow(listOf(landmarkUi("l1")))
+            val landmark = LandmarkViewController(landmarks, { true }, land, player)
+            val importer = RunImporter(store, Tombstones(tmp.root) { now }, { emptySet() }) { now }
+            val imports = ImportController(scope, importer, NoHealth, store.runs, { me.playerId }, { now }, NoImports)
             val join = JoinController(scope, claims, syncData, owners, identity, { now }, NoJoins, messages)
             val recorder = RunRecorder(tmp.root, store, { now })
             val propose =
@@ -212,7 +249,7 @@ class ControllerWiringTest {
                         { player },
                         { landmark },
                         { session },
-                        { error("Import is not wired here") },
+                        { imports },
                         { runs },
                         { join },
                         { propose },
@@ -291,6 +328,8 @@ class ControllerWiringTest {
                 serverTracks,
                 fetched,
                 toldLands,
+                imports,
+                landmarks,
             ).block()
             scope.cancel()
         }
@@ -571,6 +610,67 @@ class ControllerWiringTest {
             assertTrue(NavigationController.handlesBack(Screen.Map, landStory = landmark.isOpen))
             nav.back(Screen.Map, landStory = true)
             assertFalse(landmark.isOpen)
+        }
+
+    @Test
+    fun aReactionsNotificationOpensThePhotoFromWhereverTheAppIs() =
+        wired {
+            val places =
+                mapOf<String, () -> Unit>(
+                    "map" to {},
+                    "standings" to nav::openLeaderboard,
+                    "landmarks" to nav::openLandmarks,
+                    "you" to nav::openYou,
+                    "history" to nav::openHistory,
+                    "run menu" to nav::openRunMenu,
+                    "my run" to { nav.openRunDetail("r1") },
+                    "import" to imports::openImport,
+                    "picking" to propose::openHere,
+                    "another card" to { land.tap(8.6, 50.1) },
+                )
+            for ((place, open) in places) {
+                open()
+                openReactionNotice()
+                assertTrue(nav.onMap, place)
+                assertEquals("l1", landmark.view.first()?.id, place)
+                assertEquals("pic", landmark.whole.value, place)
+                landmark.close()
+            }
+        }
+
+    @Test
+    fun aReactionsNotificationLeavesWhatWasOpenedWhileItsLandmarkLoads() =
+        wired {
+            val there = landmarks.value
+
+            suspend fun noticeThen(open: suspend () -> Unit) {
+                landmarks.value = emptyList()
+                coroutineScope {
+                    launch(start = CoroutineStart.UNDISPATCHED) { openReactionNotice() }
+                    open()
+                    landmarks.value = there
+                }
+            }
+            noticeThen {}
+            assertTrue(landmark.isOpen)
+            landmark.close()
+            val opened =
+                mapOf<String, suspend () -> Unit>(
+                    "standings" to { nav.openLeaderboard() },
+                    "history" to { nav.openHistory() },
+                    "import" to { imports.openImport() },
+                    "picking" to { propose.openHere() },
+                    "summary" to { session.showImported(run(), SummaryKind.Imported) },
+                    "run" to {
+                        session.startRun {}
+                        withTimeout(10_000) { recorder.state.first { it is RecordingState.Recording } }
+                    },
+                )
+            for ((what, open) in opened) {
+                noticeThen(open)
+                assertFalse(landmark.isOpen, what)
+                session.dismissSummary()
+            }
         }
 
     @Test

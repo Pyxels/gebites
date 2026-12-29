@@ -6,6 +6,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 
 /**
  * The landmark card ([view]): a landmark tapped on the map, with its name, who proposed it and who holds it since
@@ -26,7 +27,14 @@ class LandmarkViewController(
 ) {
     private val shown = MutableStateFlow<String?>(null)
     private val mutableFrame = MutableStateFlow<MapFrame?>(null)
+    private val mutableWhole = MutableStateFlow<String?>(null)
     private var frames = 0
+
+    /** The picture to show whole once the card of the landmark opened with it ([show]) has it; null: none. */
+    val whole: StateFlow<String?> = mutableWhole.asStateFlow()
+
+    /** Whether a card is open. */
+    val open: Flow<Boolean> = shown.map { it != null }.distinctUntilChanged()
 
     /** Where the camera goes for the card opened from the Landmarks screen ([show]); null leaves the camera. */
     val frame: StateFlow<MapFrame?> = mutableFrame.asStateFlow()
@@ -37,6 +45,7 @@ class LandmarkViewController(
         land.close()
         player.close()
         mutableFrame.value = null
+        mutableWhole.value = null
         shown.value = id
     }
 
@@ -44,12 +53,22 @@ class LandmarkViewController(
      * Opens the card of landmark [id] from the Landmarks screen, which closes to the map at the same time (so the
      * screen check of [open] does not apply), and frames the landmark above the card.
      */
-    fun show(id: String) {
+    fun show(
+        id: String,
+        /** From a notification about this photo: it shows whole at once, while the landmark still shows it. */
+        pictureId: String? = null,
+    ) {
         land.close()
         player.close()
         val l = landmarks.value.firstOrNull { it.id == id }
         mutableFrame.value = l?.let { MapFrame("landmark:$id:${++frames}", frameAround(it.lon, it.lat)) }
         shown.value = id
+        mutableWhole.value = pictureId
+    }
+
+    /** The photo of the landmark shown went whole on screen: not again. */
+    fun wholeShown() {
+        mutableWhole.value = null
     }
 
     /**
@@ -85,6 +104,7 @@ class LandmarkViewController(
     fun close() {
         shown.value = null
         mutableFrame.value = null
+        mutableWhole.value = null
         history?.closeLandmark()
     }
 

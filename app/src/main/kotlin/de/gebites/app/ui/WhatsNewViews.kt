@@ -67,6 +67,7 @@ internal fun whatsNewIcon(name: String): Int? =
         "import" -> R.drawable.ic_import
         "list" -> R.drawable.ic_list
         "photo" -> R.drawable.ic_photo
+        "react" -> R.drawable.ic_react
         "recenter" -> R.drawable.ic_recenter
         "replay" -> R.drawable.ic_replay
         "settings" -> R.drawable.ic_settings
