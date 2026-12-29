@@ -979,32 +979,7 @@ function VisitCard({
 }) {
   const title = `Since ${formatRunTime(v.sinceMs)}`;
   const lost = v.taken ? takenRow(v.taken) : null;
-  const show =
-    v.bounds || v.taken?.bounds ? (
-      <button class="show-button" onClick={() => onShow(v)}>
-        Show
-      </button>
-    ) : null;
   const badges = (ids: string[]) => <OverlappingBadges owners={ids.map((id) => owners.resolve(id))} />;
-  const facts =
-    lost || v.claimed ? (
-      <div class="news-facts grow">
-        {lost ? (
-          <div class="news-fact">
-            {v.taken!.takers === 1 ? badges(v.taken!.owners) : null}
-            <span class="grow">{lost.text}</span>
-            <strong class="news-lost">{lost.ha}</strong>
-          </div>
-        ) : null}
-        {v.claimed ? (
-          <div class="news-fact">
-            {badges(v.claimed.owners)}
-            <span class="grow">{v.claimed.text}</span>
-            <strong>{formatHa(v.claimed.m2)} ha</strong>
-          </div>
-        ) : null}
-      </div>
-    ) : null;
   return (
     <div class="card notice-card news-card" role="status" aria-label={title}>
       <div class="news-top">
@@ -1014,22 +989,40 @@ function VisitCard({
         </button>
       </div>
       {v.rank || v.points ? (
-        <>
-          <div class="news-line">
-            <span class="grow">
-              {v.rank ? <strong class="news-rank">{v.rank}</strong> : null}
-              {v.points ? <strong class="news-points">{v.points}</strong> : null}
-            </span>
-            {show}
-          </div>
-          {facts}
-        </>
-      ) : (
-        <div class="news-line">
-          {facts}
-          {show}
+        <div class="news-standing">
+          {v.rank ? <strong class="news-rank">{v.rank}</strong> : null}
+          {v.points ? <strong class="news-points">{v.points}</strong> : null}
         </div>
-      )}
+      ) : null}
+      {lost || v.claimed ? (
+        <div class="news-line news-land">
+          <div class="grow">
+            {lost ? (
+              <div class="news-fact">
+                {v.taken!.takers === 1 ? badges(v.taken!.owners) : null}
+                <div class="news-fact-text">
+                  <span>{lost.text}</span>
+                  <strong class="news-lost">{lost.ha}</strong>
+                </div>
+              </div>
+            ) : null}
+            {v.claimed ? (
+              <div class="news-fact">
+                {badges(v.claimed.owners)}
+                <div class="news-fact-text">
+                  <span>{v.claimed.text}</span>
+                  <strong>{formatHa(v.claimed.m2)} ha</strong>
+                </div>
+              </div>
+            ) : null}
+          </div>
+          {v.bounds || v.taken?.bounds ? (
+            <button class="show-button" onClick={() => onShow(v)}>
+              Show
+            </button>
+          ) : null}
+        </div>
+      ) : null}
     </div>
   );
 }

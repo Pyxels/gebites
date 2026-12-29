@@ -2865,7 +2865,7 @@ a:focus-visible {
   gap: 10px;
 }
 
-.news-line > span.grow {
+.news-standing {
   display: flex;
   flex-flow: row wrap;
   align-items: baseline;
@@ -2894,8 +2894,18 @@ a:focus-visible {
   font-weight: 800;
 }
 
-.news-facts {
+/* Show beside the land rows, or under them when the text would get too narrow (large font, zoomed page) */
+.news-land {
+  flex-wrap: wrap;
   margin-top: 6px;
+}
+
+.news-land > .grow {
+  flex: 1 1 10em;
+}
+
+.news-land > .show-button {
+  margin-left: auto;
 }
 
 .news-fact {
@@ -2903,9 +2913,26 @@ a:focus-visible {
   align-items: center;
   gap: 9px;
   min-height: 34px;
+  padding: 2px 0;
 }
 
-.news-fact > strong {
+/* The land at the right of its text, or under it when both do not fit in one line */
+.news-fact-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-flow: row wrap;
+  align-items: center;
+  justify-content: space-between;
+  column-gap: 9px;
+}
+
+/* A long name breaks rather than running under the button */
+.news-fact-text > span {
+  overflow-wrap: anywhere;
+}
+
+.news-fact-text > strong {
   white-space: nowrap;
 }
 

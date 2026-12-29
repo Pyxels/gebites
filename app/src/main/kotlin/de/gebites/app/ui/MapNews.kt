@@ -16,6 +16,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.isTraversalGroup
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -259,7 +261,6 @@ private fun VisitCard(
         news.pointsTenths.takeIf { it > 0 }?.let {
             pluralStringResource(R.plurals.visit_points, pointsQuantity(it), formatPoints(it))
         }
-    val shows = news.taken != null || news.claimed != null
     Column(modifier.fillMaxWidth().boardCard(colors).padding(start = 18.dp, end = 8.dp, top = 4.dp, bottom = 14.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
@@ -270,25 +271,38 @@ private fun VisitCard(
             )
             IconTap(R.drawable.ic_close, stringResource(R.string.close), onDismiss, size = 20.dp)
         }
-        Row(Modifier.padding(end = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                if (rank != null || points != null) {
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        itemVerticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        rank?.let { Text(it, style = boardText(25.sp, FontWeight.W900), color = colors.ink) }
-                        points?.let { Text(it, style = boardText(17.sp, FontWeight.W800), color = colors.bonus) }
-                    }
-                } else {
-                    VisitFacts(news)
+        if (rank != null || points != null) {
+            FlowRow(
+                Modifier.padding(end = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                itemVerticalAlignment = Alignment.CenterVertically,
+            ) {
+                rank?.let { Text(it, style = boardText(25.sp, FontWeight.W900), color = colors.ink) }
+                points?.let { Text(it, style = boardText(17.sp, FontWeight.W800), color = colors.bonus) }
+            }
+        }
+        if (news.taken != null || news.claimed != null) {
+            val show = stringResource(R.string.land_taken_show)
+            if (textWidthDp() < STACKED_DP) {
+                VisitFacts(news, Modifier.padding(top = 6.dp, end = 10.dp))
+                SmallButton(show, onShow, Modifier.align(Alignment.End).padding(top = 6.dp, end = 10.dp))
+            } else {
+                Row(
+                    Modifier.padding(top = 6.dp, end = 10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    // A group, or TalkBack reads the button, which stands beside both rows, between them
+                    VisitFacts(news, Modifier.weight(1f).semantics { isTraversalGroup = true })
+                    SmallButton(show, onShow)
                 }
             }
-            if (shows) SmallButton(stringResource(R.string.land_taken_show), onShow)
         }
-        if (shows && (rank != null || points != null)) VisitFacts(news, Modifier.padding(top = 6.dp, end = 10.dp))
     }
 }
+
+/** Below this width (at the font's size) Show stands under the land rows, so they keep room for whole words. */
+private const val STACKED_DP = 300f
 
 @Composable
 private fun VisitFacts(
@@ -332,23 +346,29 @@ private fun VisitFact(
     color: Color,
 ) {
     Row(
-        Modifier.heightIn(min = 36.dp),
+        Modifier.heightIn(min = 36.dp).padding(vertical = 3.dp),
         horizontalArrangement = Arrangement.spacedBy(9.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (owners.isNotEmpty()) OverlappingBadges(owners)
-        Text(
-            text,
+        // The land goes under the text when both do not fit in one line
+        FlowRow(
             Modifier.weight(1f),
-            style = MaterialTheme.typography.bodyLarge,
-            color = LocalGebitesColors.current.ink,
-        )
-        Text(
-            stringResource(R.string.ha_value, formatHa(m2)),
-            style = boardText(16.sp, FontWeight.W900),
-            color = color,
-            maxLines = 1,
-        )
+            horizontalArrangement = Arrangement.SpaceBetween,
+            itemVerticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text,
+                Modifier.padding(end = 9.dp),
+                style = MaterialTheme.typography.bodyLarge,
+                color = LocalGebitesColors.current.ink,
+            )
+            Text(
+                stringResource(R.string.ha_value, formatHa(m2)),
+                style = boardText(16.sp, FontWeight.W900),
+                color = color,
+            )
+        }
     }
 }
 
