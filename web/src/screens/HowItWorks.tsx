@@ -24,8 +24,8 @@ const sections = (colorIndex: number): { id: string; title: string; body: Compon
     body: (
       <>
         <p>
-          Run a route that comes back to itself. Each closed loop makes the land inside it yours, and one run can close
-          several. Your land counts once the run is imported.
+          Run a route that comes back to itself. Each closed loop makes the land inside it yours where it is at least 20
+          m wide, and one run can close several. Your land counts once the run is imported.
         </p>
         <p>
           Land stays yours until someone runs a loop around it. Where two runs overlap, the run uploaded later wins the

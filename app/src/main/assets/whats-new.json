@@ -1,5 +1,15 @@
 [
   {
+    "id": 11,
+    "version": "0.19.0",
+    "date": "2026-12-29",
+    "on": ["app", "web"],
+    "rule": true,
+    "icon": "check",
+    "title": "No more slivers of land",
+    "text": "Loops claim only land at least 20 m wide. Slivers from running out and back are gone, from December's land too."
+  },
+  {
     "id": 10,
     "version": "0.18.0",
     "date": "2026-12-28",

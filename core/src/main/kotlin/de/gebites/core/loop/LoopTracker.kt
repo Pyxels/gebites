@@ -510,8 +510,11 @@ object LoopDetector {
         return tracker.loops
     }
 
-    /** The claim of a run: the union of its loops. */
-    fun claimGeometry(loops: List<Loop>): MultiPolygon = Geo.unionAll(loops.map { it.geometry })
+    /**
+     * The claim of a run: the union of its loops without the parts too thin to claim ([ClaimTrim]). Empty also for a
+     * run whose loops are all that thin: such a run closed no loop ([LoopCount]).
+     */
+    fun claimGeometry(loops: List<Loop>): MultiPolygon = ClaimTrim.of(Geo.unionAll(loops.map { it.geometry }))
 }
 
 /** A growable, ascending int list with removal by value. */

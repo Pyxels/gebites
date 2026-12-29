@@ -408,7 +408,9 @@ function RunSummary({
             <FigureText key={f.label} figure={f} />
           ))}
         </div>
-        {!claimed ? <p class="secondary">Come back within 50 m of your track to claim the land inside.</p> : null}
+        {!claimed ? (
+          <p class="secondary">Come back within 50 m of your track. Only land at least 20 m wide counts.</p>
+        ) : null}
         {closed ? (
           <p class="secondary">
             {closed.lineM != null

@@ -5,7 +5,10 @@ import de.gebites.core.TrackPoint
 import de.gebites.core.api.ApiLimits
 import de.gebites.core.api.RegisterRequest
 import de.gebites.core.api.RunUpload
+import de.gebites.core.geo.Geo
+import de.gebites.core.geo.GeoCodec
 import de.gebites.core.imports.Imports
+import de.gebites.core.loop.LoopDetector
 import de.gebites.core.score.Scoring
 import de.gebites.core.score.Season
 import de.gebites.core.territory.World
@@ -291,6 +294,36 @@ class GameServiceTest {
         // Asked again: from the stored run
         assertEquals(1, s.upload(a, run).loops)
         assertEquals(1, s.runView(a, run.id).body?.loops)
+    }
+
+    @Test
+    fun aDetourOutAndBackIsNotClaimed() {
+        val s = service()
+        val a = assertNotNull(s.authenticate(s.join("Ann", 0).token))
+        val points = squareWithDetour()
+        val loops = LoopDetector.detect(points)
+        assertTrue(Geo.unionAll(loops.map { it.geometry }).numGeometries > 1)
+        val result = s.upload(a, upload(points))
+        assertEquals(1, result.loops)
+        // Stored as the phone works it out: the square, in one piece
+        val claim = assertNotNull(result.claim)
+        assertEquals(GeoCodec.toCoords(LoopDetector.claimGeometry(loops)), claim.coordinates)
+        assertEquals(1, claim.coordinates.size)
+        assertEquals(90_000.0, result.claimM2, 500.0)
+        assertEquals(listOf(claim), s.claimsAfter(0))
+    }
+
+    @Test
+    fun aLoopTooThinToClaimIsNone() {
+        val s = service()
+        val a = assertNotNull(s.authenticate(s.join("Ann", 0).token))
+        val run = upload(thinLoop())
+        assertEquals(1, LoopDetector.detect(run.points).size)
+        val result = s.upload(a, run)
+        assertEquals(0, result.loops)
+        assertNull(result.claim)
+        assertTrue(s.claimsAfter(0).isEmpty())
+        assertEquals(result, s.upload(a, run))
     }
 
     @Test

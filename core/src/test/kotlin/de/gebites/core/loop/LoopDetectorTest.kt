@@ -92,9 +92,13 @@ class LoopDetectorTest {
         val block = arrayOf(-10.0 to 0.0, -10.0 to -200.0, -210.0 to -200.0, -210.0 to 0.0, -10.0 to 0.0)
         val loops = LoopDetector.detect(track(*parallel, *block, jitterM = 2.0))
         // The block, and the strip between the two streets: back at the start after the block, the track reaches the
-        // start of the run, a part of it earlier than the block's, and that re-armed ring adds the strip. Claiming
-        // an out-and-back's strip there is accepted, missing a loop is not
-        assertNear(40_000.0 + 1000.0 * 20.0, Areas.m2(LoopDetector.claimGeometry(loops)), 0.02)
+        // start of the run, a part of it earlier than the block's, and that re-armed ring adds the strip
+        assertNear(40_000.0 + 1000.0 * 20.0, Areas.m2(Geo.unionAll(loops.map { it.geometry })), 0.02)
+        // The claim keeps the strip only where it is 20 m wide (rule 2): between streets 15 m apart nowhere
+        val narrow = arrayOf(0.0 to 0.0, 1000.0 to 0.0, 1000.0 to 15.0, 0.0 to 15.0, 0.0 to 0.0)
+        val beside = LoopDetector.detect(track(*narrow, *block, jitterM = 2.0))
+        assertNear(40_000.0 + 1000.0 * 15.0, Areas.m2(Geo.unionAll(beside.map { it.geometry })), 0.02)
+        assertNear(40_000.0, Areas.m2(LoopDetector.claimGeometry(beside)), 0.02)
     }
 
     @Test
@@ -442,10 +446,11 @@ class LoopDetectorTest {
             stored.take(1_234).forEach { restored.add(it) }
             stored.drop(1_234).forEach { restored.add(it) }
             assertSame(final, restored.tracker!!.loops)
-            // The run's claim equals the live union
+            // The run's claim equals the live union without its thin parts
+            val whole = Geo.unionAll(final.map { it.geometry })
+            assertEquals(Areas.m2(whole), tracker.unionAreaM2, 1.0)
             val claim = LoopDetector.claimGeometry(final)
-            assertEquals(Areas.m2(claim), tracker.unionAreaM2, 1.0)
-            assertTrue(Areas.m2(claim.symDifference(tracker.union)) < 1.0, "seed $seed")
+            assertTrue(Areas.m2(claim.symDifference(ClaimTrim.of(tracker.union))) < 1.0, "seed $seed")
         }
     }
 

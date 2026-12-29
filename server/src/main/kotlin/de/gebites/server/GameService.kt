@@ -971,8 +971,10 @@ class GameService(
         // CPU only, outside the lock
         val started = System.nanoTime()
         val loops = LoopDetector.detect(req.points, req.segmentStarts)
-        val loopCount = LoopCount.of(loops)
-        val geometry = LoopDetector.claimGeometry(loops).takeUnless { it.isEmpty }
+        val land = LoopDetector.claimGeometry(loops)
+        val loopCount = LoopCount.of(loops, land)
+        // Without land wide enough to claim (rule 2) the run closed no loop
+        val geometry = land.takeUnless { it.isEmpty }
         val coords = geometry?.let(GeoCodec::toCoords)
         // The same parse the world and the phones run: a claim they would refuse is refused here, before it is stored
         coords?.let {

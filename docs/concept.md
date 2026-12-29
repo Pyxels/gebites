@@ -32,10 +32,15 @@ with its own leaderboard.
 2. A loop closes when the track comes back to within about 50 m of an earlier
    point of the same run. One run can close several loops. Tiny loops from GPS
    jitter (below about 0.1 ha) are ignored. No loop closes across a pause that
-   resumes more than about 50 m from where it stopped. The number of loops
-   shown for a run leaves out small ones (a detour around a block, a wide
-   turn) that add less than 1 ha to it; they still claim their land. A run
-   that closed any loop shows at least one.
+   resumes more than about 50 m from where it stopped. Only land at least
+   20 m wide is claimed, in pieces of at least 0.1 ha, so a detour out and
+   back on the same path leaves no slivers beside the loop (its corners stay;
+   the live map shows slivers until the run ends). A run with no land left
+   that way closed no loop. The number of loops shown for a run leaves out
+   small ones (a detour around a block, a wide turn) that add less than 1 ha
+   to it; they still claim their land. A loop too thin to claim counts like
+   any other in a run that claimed land elsewhere. A run that closed any loop
+   shows at least one.
 3. Closing a loop gives you the whole enclosed area. Whatever others held
    inside it is now yours, and so are thin strips its edge leaves next to
    it (rule 33). There is no difference between new and old land.
@@ -211,6 +216,8 @@ with its own leaderboard.
 20. A claim whose land comes within 10 m of a landmark's point takes the
     landmark, even when someone else's land covers the point: which side of
     the point a run past it falls on is GPS jitter, not the runner's choice.
+    Only claimed land does so, not a detour out and back too thin to claim
+    (rule 2).
     The last such claim wins, and its owners (a solo player, or the
     co-owners of co-owned land; for a joint run, those of the part of its
     claim nearest to the point) hold it while they have land within 10 m,
@@ -282,12 +289,12 @@ with its own leaderboard.
     start (to where its last part began, after a pause that resumed more than
     about 50 m away; rule 2), however long that line is. The land this adds
     beyond the run's own land is claimed as of now, like a run synced now
-    (rule 7); pieces of it under 0.1 ha are dropped, and with none left there
-    is nothing to close. The run's own claim stays as it was: land others
-    took from it meanwhile stays theirs. The added land is never run together
-    (rules 10 and 14), a run is closed at most once, and deleting the run
-    removes the added land too. Everybody sees that the loop was closed by
-    hand. Honor system (rule 9).
+    (rule 7); parts of it under 20 m wide and pieces under 0.1 ha are dropped
+    (rule 2), and with none left there is nothing to close. The run's own
+    claim stays as it was: land others took from it meanwhile stays theirs.
+    The added land is never run together (rules 10 and 14), a run is closed at
+    most once, and deleting the run removes the added land too. Everybody sees
+    that the loop was closed by hand. Honor system (rule 9).
 
 ## Screens
 

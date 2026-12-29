@@ -387,6 +387,22 @@ class RunRecorderTest {
     }
 
     @Test
+    fun aDetourOutAndBackIsNoPartOfTheClaim() {
+        val r = recorder()
+        r.start()
+        squareWithDetour().forEach { r.fix(it) }
+        // Live the slivers of the detour still show; the run's claim is the square, as the server takes it
+        val live = assertIs<RecordingState.Recording>(r.state.value).loopUnion
+        assertTrue(live.numGeometries > 1)
+        val saved = assertIs<StopResult.Saved>(r.stop())
+        assertEquals(1, saved.claim.numGeometries)
+        assertEquals(40_000.0, saved.claimM2, 500.0)
+        assertEquals(saved.claimM2, Areas.m2(saved.claim), 1e-6)
+        val claim = LoopDetector.claimGeometry(LoopDetector.detect(saved.run.points))
+        assertEquals(0.0, Areas.m2(claim.symDifference(saved.claim)), 1.0)
+    }
+
+    @Test
     fun stopCarriesTheLoopsAndClaimsNothing() {
         val r = recorder()
         r.start()

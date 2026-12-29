@@ -6,6 +6,7 @@ import de.gebites.core.api.CloseRefusals
 import de.gebites.core.api.CloseRunResult
 import de.gebites.core.api.RegisterRequest
 import de.gebites.core.api.RunUpload
+import de.gebites.core.geo.Areas
 import de.gebites.core.geo.Geo
 import de.gebites.core.geo.GeoCodec
 import de.gebites.core.geo.LocalProjection
@@ -137,6 +138,60 @@ class CloseRunTest {
         assertEquals(result.claimM2, s.area(ann.id), 1.0)
         assertEquals(listOf(claim), s.claimsAfter(0))
         assertTrue(s.linksAfter(0).isEmpty())
+    }
+
+    @Test
+    fun closingDoesNotBringADetourBack() {
+        // A block that closes on its own and has a detour, then on round a square only the line back closes
+        val s = service()
+        val ann = s.player("Ann", 0)
+        val block = listOf(0.0 to 0.0, 300.0 to 0.0) + detour() + listOf(300.0 to 300.0, 0.0 to 300.0, 0.0 to 0.0)
+        val points = trackM(block + listOf(0.0 to -300.0, 300.0 to -300.0, 300.0 to -100.0))
+        val run = upload(points)
+        val own = assertNotNull(s.upload(ann, run).claim)
+        assertEquals(1, own.coordinates.size)
+        val result = s.closeRun(ann, run.id)
+        assertEquals(1, result.claim.coordinates.size)
+        // The line back starts 100 m off the block, and closes the loop where it comes within 50 m of it
+        assertEquals(78_750.0, Areas.m2(GeoCodec.fromCoords(result.claim.coordinates)), 1_000.0)
+        // A street up and back 15 m apart, on a square only the line back closes: thin, but over 0.1 ha
+        val look = listOf(420.0 to 165.0, 420.0 to 240.0, 420.0 to 165.0)
+        val street = listOf(300.0 to 150.0, 620.0 to 150.0, 620.0 to 165.0) + look + (300.0 to 165.0)
+        val around = listOf(91.0 to 0.0, 300.0 to 0.0) + street + listOf(300.0 to 300.0, 0.0 to 300.0, 0.0 to 0.0)
+        val again = upload(later(trackM(around)))
+        now += 5 * DAY
+        val uploaded = s.upload(ann, again)
+        assertEquals(0, uploaded.loops)
+        assertNull(uploaded.claim)
+        val closed = s.closeRun(ann, again.id)
+        assertEquals(1, closed.loops)
+        assertEquals(1, closed.claim.coordinates.size)
+        assertEquals(90_000.0, Areas.m2(GeoCodec.fromCoords(closed.claim.coordinates)), 500.0)
+    }
+
+    @Test
+    fun theLineBackOfARunThatClosedOnlyAThinLoopClosesOne() {
+        val s = service()
+        val ann = s.player("Ann", 0)
+        // A loop of 1.4 ha, 15 m wide (with a look into a side street), then on around a square only the line closes
+        val thin = listOf(0.0 to 0.0, 1_000.0 to 0.0, 1_000.0 to 15.0, 100.0 to 15.0, 100.0 to 90.0, 100.0 to 15.0)
+        val points = trackM(thin + listOf(0.0 to 15.0, 0.0 to -300.0, 300.0 to -300.0, 300.0 to -91.0))
+        val run = upload(points)
+        val uploaded = s.upload(ann, run)
+        assertEquals(0, uploaded.loops)
+        assertNull(uploaded.claim)
+        assertTrue(
+            LoopClosing
+                .of(points)
+                .loops
+                .single()
+                .addedM2 > 10_000.0,
+        )
+        assertEquals(1, s.closeRun(ann, run.id).loops)
+        val view = assertNotNull(s.runView(ann, run.id).body)
+        // The run closed one in all
+        assertEquals(1, view.loops)
+        assertEquals(1, view.closed?.loops)
     }
 
     @Test

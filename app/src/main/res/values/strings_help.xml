@@ -21,7 +21,7 @@
     <string name="notify_ask_later">Not now</string>
 
     <string name="help_loops_title">Run loops, claim land</string>
-    <string name="help_loops_text">Run a route that comes back to itself. Each closed loop makes the land inside it yours; one run can close several. It counts once the run is uploaded.</string>
+    <string name="help_loops_text">Run a route that comes back to itself. Each closed loop makes the land inside it yours where it is at least 20 m wide; one run can close several. It counts once the run is uploaded.</string>
     <string name="help_take_text">Land stays yours until someone runs a loop around it. Where two runs overlap, the run uploaded later wins the overlap.</string>
 
     <string name="help_points_title">Points and seasons</string>

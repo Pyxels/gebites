@@ -1,6 +1,7 @@
 package de.gebites.core.loop
 
 import de.gebites.core.TrackPoint
+import org.locationtech.jts.geom.MultiPolygon
 
 /**
  * How many loops a run is said to have closed (concept rule 2). Every accepted loop claims its land, but a detour
@@ -14,6 +15,15 @@ object LoopCount {
     /** The count of a run's [loops], in closing order; 0 only without any. */
     fun of(loops: List<Loop>): Int =
         if (loops.isEmpty()) 0 else loops.count { it.addedM2 >= MIN_ADDED_M2 }.coerceAtLeast(1)
+
+    /**
+     * The count of a run's [loops] with its [claim] ([LoopDetector.claimGeometry]): 0 when nothing of them was wide
+     * enough to claim ([ClaimTrim]), as such a run closed no loop.
+     */
+    fun of(
+        loops: List<Loop>,
+        claim: MultiPolygon,
+    ): Int = if (claim.isEmpty) 0 else of(loops)
 
     /**
      * The count of a run stored with [stored] loops, which may be all it closed (as counted before this rule): its

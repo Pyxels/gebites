@@ -5,6 +5,8 @@ import de.gebites.app.run.RecordingState
 import de.gebites.app.run.RunRecorder
 import de.gebites.app.run.RunStore
 import de.gebites.app.run.STALE_RUN_MS
+import de.gebites.app.run.runOf
+import de.gebites.app.run.thinLoop
 import de.gebites.app.sync.SyncData
 import de.gebites.app.world.ServerWorld
 import de.gebites.core.TrackPoint
@@ -22,6 +24,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -302,6 +305,24 @@ class RunSessionControllerTest {
             assertNull(session.interrupted.value)
             withTimeout(10_000) { session.summary.first { it != null } }
             assertEquals(b.tMs, store.loadAll().single().endedAtMs)
+        }
+
+    @Test
+    fun aRunWithOnlyAThinLoopSaysItClosedNone() =
+        restored(fixes = thinLoop()) {
+            // Stopped: from the live detection, which found it
+            assertEquals(1, assertIs<RecordingState.Recording>(recorder.state.value).loopCount)
+            now = thinLoop().last().tMs
+            session.stopRun()
+            val stopped = assertNotNull(withTimeout(10_000) { session.summary.first { it != null } })
+            assertEquals(0, stopped.loops)
+            assertFalse(stopped.loopsUnknown)
+            // Imported: found again
+            session.showImported(runOf("import", thinLoop()), SummaryKind.Imported)
+            val imported =
+                assertNotNull(withTimeout(10_000) { session.summary.first { it != null && it.runId == "import" } })
+            assertEquals(0, imported.loops)
+            assertFalse(imported.loopsUnknown)
         }
 
     @Test

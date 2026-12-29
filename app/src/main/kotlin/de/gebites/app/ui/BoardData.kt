@@ -144,7 +144,7 @@ class RunClaimCache {
         if (cachedLoops != null && cachedLand != null) return cachedLoops to cachedLand
         val detected = LoopDetector.detect(run.points, run.segmentStarts)
         val land = claims.getOrPut(run.id) { LoopDetector.claimGeometry(detected) }
-        val count = LoopCount.of(detected)
+        val count = LoopCount.of(detected, land)
         loops[run.id] = count
         return count to land
     }

@@ -43,6 +43,32 @@ fun lateStart(dx: Double = 0.0): List<TrackPoint> =
 /** 300 m out and the same way back: no loop. */
 fun outAndBack(): List<TrackPoint> = trackM(listOf(0.0 to 0.0, 300.0 to 0.0, 0.0 to 0.0))
 
+/**
+ * A 300 m square with a detour of 200 m from its right side out and back on the same path, the way back crossing the
+ * way out again and again as GPS does: slivers up to 6 m wide beside the square.
+ */
+fun squareWithDetour(): List<TrackPoint> =
+    trackM(listOf(0.0 to 0.0, 300.0 to 0.0) + detour() + listOf(300.0 to 300.0, 0.0 to 300.0, 0.0 to 0.0))
+
+/** The detour of [squareWithDetour], from 300 m, 150 m and back there. */
+fun detour(): List<Pair<Double, Double>> =
+    listOf(300.0 to 150.0, 500.0 to 150.0) +
+        (1..7).map { 500.0 - 25 * it to if (it % 2 == 0) 144.0 else 156.0 } + (300.0 to 150.0)
+
+/** Out on a line and back 12 m beside it, with a look into a side street on the way: one loop, thin everywhere. */
+fun thinLoop(): List<TrackPoint> =
+    trackM(
+        listOf(
+            0.0 to 0.0,
+            1_000.0 to 0.0,
+            1_000.0 to 12.0,
+            500.0 to 12.0,
+            500.0 to 90.0,
+            500.0 to 12.0,
+            0.0 to 12.0,
+        ),
+    )
+
 fun upload(
     points: List<TrackPoint>,
     id: String = UUID.randomUUID().toString(),

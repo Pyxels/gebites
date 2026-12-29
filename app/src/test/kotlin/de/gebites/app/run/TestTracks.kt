@@ -34,10 +34,37 @@ fun squareLoop(
 }
 
 /** [squareLoop] with a small loop on its first side: once around a 60 m block (0.36 ha) below it. Two loops, one big. */
-fun squareWithSmallLoop(): List<TrackPoint> {
+fun squareWithSmallLoop(): List<TrackPoint> =
+    squareWith(listOf(70.0 to 0.0, 70.0 to -60.0, 130.0 to -60.0, 130.0 to 0.0, 70.0 to 0.0))
+
+/** [squareLoop] with a detour of 200 m below its first side, out and back on the same path: slivers beside the square. */
+fun squareWithDetour(): List<TrackPoint> =
+    squareWith(
+        listOf(100.0 to 0.0, 100.0 to -200.0) + (1..7).map { (if (it % 2 == 0) 94.0 else 106.0) to -200.0 + 25 * it } +
+            (100.0 to 0.0),
+    )
+
+/** Out on a line and back 12 m beside it, with a look into a side street on the way: one loop, thin everywhere. */
+fun thinLoop(): List<TrackPoint> =
+    trackM(
+        listOf(
+            0.0 to 0.0,
+            1_000.0 to 0.0,
+            1_000.0 to 12.0,
+            500.0 to 12.0,
+            500.0 to 90.0,
+            500.0 to 12.0,
+            0.0 to 12.0,
+        ),
+    )
+
+/** [squareLoop] with [way] on its first side. */
+private fun squareWith(way: List<Pair<Double, Double>>): List<TrackPoint> =
+    trackM(listOf(0.0 to 0.0) + way + listOf(200.0 to 0.0, 200.0 to 200.0, 0.0 to 200.0, 0.0 to 10.0))
+
+/** Along [corners] (metres east and north of (50.1, 8.6)) at 1 Hz and 3 m per step. */
+private fun trackM(corners: List<Pair<Double, Double>>): List<TrackPoint> {
     val p = LocalProjection(50.1, 8.6)
-    val block = listOf(70.0 to 0.0, 70.0 to -60.0, 130.0 to -60.0, 130.0 to 0.0, 70.0 to 0.0)
-    val corners = listOf(0.0 to 0.0) + block + listOf(200.0 to 0.0, 200.0 to 200.0, 0.0 to 200.0, 0.0 to 10.0)
     val metres =
         corners.zipWithNext().flatMap { (a, b) ->
             val steps = (kotlin.math.hypot(b.first - a.first, b.second - a.second) / 3).toInt()

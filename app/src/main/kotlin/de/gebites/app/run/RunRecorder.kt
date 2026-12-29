@@ -7,8 +7,10 @@ import de.gebites.core.RunLog
 import de.gebites.core.RunLogHeader
 import de.gebites.core.TrackPoint
 import de.gebites.core.api.ApiLimits
+import de.gebites.core.geo.Areas
 import de.gebites.core.geo.Geo
 import de.gebites.core.haversineM
+import de.gebites.core.loop.ClaimTrim
 import de.gebites.core.loop.Loop
 import de.gebites.core.loop.LoopCount
 import de.gebites.core.loop.LoopTracker
@@ -42,7 +44,7 @@ sealed interface RecordingState {
         val loopCount: Int = 0,
         /** How many of them the Run screen counts ([LoopCount]). */
         val shownLoops: Int = 0,
-        /** The union of the loops so far, drawn as one pending area. */
+        /** The union of the loops so far, drawn as one pending area; what is too thin to claim goes on Stop. */
         val loopUnion: MultiPolygon = Geo.EMPTY,
         /** The area of [loopUnion]. */
         val loopAreaM2: Double = 0.0,
@@ -89,7 +91,7 @@ sealed interface StopResult {
         val run: RecordedRun,
         /** The run's loops, equal to the final detection on the saved points (the server runs that on upload). */
         val loops: List<Loop>,
-        /** The run's claim: the union of [loops] (empty without one). */
+        /** The run's claim: the union of [loops] without its thin parts ([ClaimTrim]); empty when nothing is left. */
         val claim: MultiPolygon,
         /** The area of [claim]. */
         val claimM2: Double,
@@ -546,7 +548,9 @@ class RunRecorder(
                 return failed()
             }
             synchronized(lock) { finish() }
-            snapshot
+            // The live union still has the thin parts (cutting them at every loop is too dear); the claim has not
+            val claim = ClaimTrim.of(snapshot.claim)
+            if (claim === snapshot.claim) snapshot else snapshot.copy(claim = claim, claimM2 = Areas.m2(claim))
         }
 
     /** Still recording; the next fix reopens the log. */

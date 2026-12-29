@@ -1,11 +1,9 @@
 package de.gebites.core.loop
 
 import de.gebites.core.TrackPoint
-import de.gebites.core.geo.Areas
 import de.gebites.core.geo.Geo
 import de.gebites.core.track.RunTrack
 import org.locationtech.jts.geom.MultiPolygon
-import org.locationtech.jts.geom.Polygon
 
 /**
  * A run replayed for closing by hand (rule 21): its own [loops], the [line] back to its start (null: it ends at its
@@ -17,8 +15,18 @@ class RunClosing(
     val line: ClosingLine?,
     val closingLoops: List<Loop>,
 ) {
-    /** How many loops the line adds to the run's count ([LoopCount]): 0 when it only closes small ones beside others. */
-    val closingLoopCount: Int get() = LoopCount.of(loops + closingLoops) - LoopCount.of(loops)
+    /**
+     * How many loops the line adds to the run's count ([LoopCount]): 0 when it only closes small ones beside others.
+     * A run whose own loops were too thin to claim counted none, so its line back brings the first and theirs still
+     * do not count.
+     */
+    val closingLoopCount: Int by lazy {
+        when {
+            closingLoops.isEmpty() -> 0
+            LoopDetector.claimGeometry(loops).isEmpty -> LoopCount.of(closingLoops)
+            else -> LoopCount.of(loops + closingLoops) - LoopCount.of(loops)
+        }
+    }
 }
 
 /** Closing a run's loop by hand (rule 21), the same answer on the phone (the offer) and the server (the claim). */
@@ -41,8 +49,10 @@ object LoopClosing {
 
     /**
      * The land closing adds beyond [claim] (the run's stored claim, [Geo.EMPTY] without one): the union of
-     * [RunClosing.closingLoops] minus [claim], parts under [LoopTracker.MIN_AREA_M2] dropped (slivers where the two
-     * boundaries meet), so it is [Geo.EMPTY] or at least that large.
+     * [RunClosing.closingLoops] minus [claim], without its thin parts and the pieces under
+     * [LoopTracker.MIN_AREA_M2] ([ClaimTrim]), so it is [Geo.EMPTY] or at least that large. The line's loops run along
+     * the track, so they have thin parts as the run's own do (a detour out and back, slivers where the two boundaries
+     * meet): those are no more claimed here than there.
      */
     fun addedLand(
         closing: RunClosing,
@@ -50,13 +60,7 @@ object LoopClosing {
     ): MultiPolygon {
         if (closing.closingLoops.isEmpty()) return Geo.EMPTY
         val union = Geo.unionAll(closing.closingLoops.map { it.geometry })
-        val rest = if (claim.isEmpty) union else Geo.difference(union, claim)
-        val parts =
-            (0 until rest.numGeometries)
-                .map { rest.getGeometryN(it) as Polygon }
-                .filter { Areas.m2(it) >= LoopTracker.MIN_AREA_M2 }
-        if (parts.isEmpty()) return Geo.EMPTY
-        return Geo.FACTORY.createMultiPolygon(parts.toTypedArray())
+        return ClaimTrim.of(if (claim.isEmpty) union else Geo.difference(union, claim))
     }
 
     /**

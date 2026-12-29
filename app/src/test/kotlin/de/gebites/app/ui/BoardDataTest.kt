@@ -6,6 +6,7 @@ import de.gebites.app.run.openSquare
 import de.gebites.app.run.runOf
 import de.gebites.app.run.squareLoop
 import de.gebites.app.run.squareWithSmallLoop
+import de.gebites.app.run.thinLoop
 import de.gebites.app.sync.SyncData
 import de.gebites.app.ui.map.RunsRender
 import de.gebites.app.world.ServerViews
@@ -13,6 +14,7 @@ import de.gebites.app.world.ServerWorld
 import de.gebites.core.RecordedRun
 import de.gebites.core.api.UploadResult
 import de.gebites.core.geo.Areas
+import de.gebites.core.loop.LoopDetector
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
@@ -44,6 +46,18 @@ class BoardDataTest {
         assertEquals(0, cache.syncedLoops(0, run))
         // Loops the server had stay loops, whatever the phone finds
         assertEquals(1, cache.syncedLoops(3, runOf("open", openSquare())))
+    }
+
+    @Test
+    fun aRunWithOnlyAThinLoopHasNone() {
+        val run = runOf("thin", thinLoop())
+        assertEquals(1, LoopDetector.detect(run.points).size)
+        val cache = RunClaimCache()
+        val (loops, land) = cache.localClaim(run)
+        assertEquals(0, loops)
+        assertTrue(land.isEmpty)
+        // And so from the cache
+        assertEquals(0, cache.localClaim(run).first)
     }
 
     private fun run(

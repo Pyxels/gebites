@@ -289,7 +289,12 @@ class RunSessionController(
                         // The live detection had failed: the loops are found again, as for an import (guarded)
                         showImported(result.run, SummaryKind.Recorded)
                     } else {
-                        showSummary(result.run, LoopCount.of(result.loops), result.claim, SummaryKind.Recorded)
+                        showSummary(
+                            result.run,
+                            LoopCount.of(result.loops, result.claim),
+                            result.claim,
+                            SummaryKind.Recorded,
+                        )
                     }
                 }
 
@@ -330,7 +335,8 @@ class RunSessionController(
             withContext(Dispatchers.Default) {
                 guarded<Pair<Int?, MultiPolygon>>("Loops of run ${run.id}", null to Geo.EMPTY) {
                     val loops = LoopDetector.detect(run.points, run.segmentStarts)
-                    LoopCount.of(loops) to (cache.cachedClaim(run.id) ?: LoopDetector.claimGeometry(loops))
+                    val claim = cache.cachedClaim(run.id) ?: LoopDetector.claimGeometry(loops)
+                    LoopCount.of(loops, claim) to claim
                 }
             }
         showSummary(run, loops, claim, kind)
