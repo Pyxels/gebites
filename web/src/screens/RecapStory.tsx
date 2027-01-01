@@ -27,6 +27,8 @@ import {
   placeMs,
   progress,
   REVEAL_MS,
+  specialMine,
+  specialPlaces,
   STILL_MS,
   storyMine,
   storyPlaces,
@@ -35,7 +37,7 @@ import {
   type StoryPage,
 } from "../story";
 import { drawAward, drawConfetti, drawOpening } from "../storyDraw";
-import type { AwardDto, RecapDto, SeasonOpeningDto, StandingDto } from "../types";
+import type { AwardDto, RecapDto, SeasonOpeningDto, SpecialAwardDto, StandingDto } from "../types";
 import { FeedbackIconButton } from "./Feedback";
 import { Medal, ownerOf } from "./Recap";
 
@@ -208,6 +210,8 @@ export function RecapStory({
           <Opening opening={page.opening} owners={owners} title={title} month={month} t={t} />
         ) : page.kind === "award" ? (
           <AwardPage award={page.award} owners={owners} t={t} />
+        ) : page.kind === "special" ? (
+          <SpecialPage award={page.award} owners={owners} t={t} />
         ) : (
           <PodiumPage recap={recap} owners={owners} title={title} month={month} t={t} />
         )}
@@ -244,6 +248,7 @@ export function RecapStory({
 /** How I did on a page: in its award, or in the season on the podium's; null on the opening. */
 function mineOf(page: StoryPage, recap: RecapDto, owners: Owners, month: string) {
   if (page.kind === "award") return storyMine(page.award, owners);
+  if (page.kind === "special") return specialMine(page.award, owners);
   if (page.kind === "podium" && recap.mine)
     return recapHeadline(recap.mine, recap.podium, recap.scorers ?? 0, month, (r) => ownerOf(owners, r).name);
   return null;
@@ -252,6 +257,7 @@ function mineOf(page: StoryPage, recap: RecapDto, owners: Owners, month: string)
 /** Who a page is about: the award's winners, or first on the podium. */
 function heroesOf(page: StoryPage, recap: RecapDto, owners: Owners): Owner[] {
   if (page.kind === "award") return awardWinners(page.award.winners, owners).flat();
+  if (page.kind === "special") return [owners.resolve(page.award.winner)];
   if (page.kind === "podium") return recap.podium.filter((r) => r.rank === 1).map((r) => ownerOf(owners, r));
   return [];
 }
@@ -363,6 +369,58 @@ function AwardPage({ award, owners, t }: { award: AwardDto; owners: Owners; t: n
           );
         })}
       </ol>
+    </>
+  );
+}
+
+/**
+ * The award given by hand: its medal, its winner's badge (a question mark until they show), who won it, and the places
+ * when there are runners-up. Nothing was measured, so there are no values.
+ */
+function SpecialPage({ award, owners, t }: { award: SpecialAwardDto; owners: Owners; t: number }) {
+  const places = specialPlaces(award, owners);
+  const winner = places[0]!;
+  const shown = t >= REVEAL_MS;
+  return (
+    <>
+      <div class="story-award">
+        <span style={{ transform: `scale(${overshoot(progress(t, 0, 450))})` }}>
+          <StoryMedal kind="special" winners={[[winner]]} shown={shown} />
+        </span>
+        <div class="story-title">
+          <h1 style={rise(t, 100)}>{award.title}</h1>
+          <span style={rise(t, 200)}>{award.text}</span>
+        </div>
+      </div>
+      <div class="story-picture story-special" aria-hidden="true">
+        {shown ? (
+          <span style={{ transform: `scale(${overshoot(progress(t, REVEAL_MS, 450))})` }}>
+            <Icon name="crown" size={30} />
+            <OwnerBadge owner={winner} size={96} label={false} />
+          </span>
+        ) : (
+          <span style={rise(t, 300)}>
+            <span class="story-unknown">?</span>
+          </span>
+        )}
+      </div>
+      <div class="story-winner" style={rise(t, REVEAL_MS)}>
+        <strong>{storyWinner([[winner]])}</strong>
+      </div>
+      {places.length > 1 ? (
+        <ol class="card story-places">
+          {places.map((o, i) => (
+            <li key={o.id} class={o.isMe ? "story-mine" : ""} style={rise(t, placeMs(i, i + 1))}>
+              <span class="story-rank" style={{ background: o.color.base, color: o.color.badgeText }}>
+                {i + 1}
+              </span>
+              <span class="grow award-bar-label">
+                <span>{o.name}</span>
+              </span>
+            </li>
+          ))}
+        </ol>
+      ) : null}
     </>
   );
 }

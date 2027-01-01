@@ -49,6 +49,7 @@ const ui = [
   "award_landmarks",
   "award_circle",
   "award_team",
+  "award_special",
 ];
 
 function attr(tag, name) {

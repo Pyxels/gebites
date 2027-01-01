@@ -1,5 +1,6 @@
 package de.gebites.server
 
+import de.gebites.core.score.Season
 import de.gebites.core.version.AppVersion
 import java.io.File
 import java.io.IOException
@@ -27,6 +28,8 @@ data class ServerConfig(
      * subscribed web apps (Web Push, its VAPID contact). Null: no pushes.
      */
     val publicUrl: String? = null,
+    /** The awards given by hand (concept rule 48), by season. */
+    val specialAwards: Map<Season, SpecialAward> = emptyMap(),
 ) {
     /** The VAPID contact when the server pushes: [publicUrl] when https (Apple takes no other URL), else null. */
     val pushContact: String? get() = publicUrl?.takeIf { it.startsWith("https://") }
@@ -36,7 +39,7 @@ data class ServerConfig(
         "ServerConfig(host=$host, port=$port, db=$db, inviteCode=<set>, trustedProxies=$trustedProxies, " +
             "feedbackDir=$feedbackDir, minAppVersion=$minAppVersion, webDir=$webDir, " +
             "garmin=${if (garminSecret == null) "off" else "on"}, polar=${polar ?: "off"}, " +
-            "push=${if (pushContact == null) "off" else "on"})"
+            "push=${if (pushContact == null) "off" else "on"}, specialAwards=${specialAwards.size})"
 
     companion object {
         const val DEFAULT_HOST = "127.0.0.1"
@@ -190,6 +193,9 @@ data class ServerConfig(
          * throws [IllegalStateException].
          *
          * Polar (concept rules 34 to 37) is on when its client id and secrets are set, see [polarOf].
+         *
+         * GEBITES_SPECIAL_AWARDS_FILE names the JSON file of the awards given by hand (concept rule 48), see
+         * [readSpecialAwards]; unset or blank means none.
          */
         fun fromEnv(env: Map<String, String> = System.getenv()): ServerConfig {
             val port = env["GEBITES_PORT"]?.let { it.toIntOrNull() ?: error("GEBITES_PORT is no number: $it") }
@@ -245,6 +251,11 @@ data class ServerConfig(
                 garminSecret = garminSecret,
                 polar = polarOf(env),
                 publicUrl = env["GEBITES_PUBLIC_URL"]?.takeIf { it.isNotBlank() }?.let(::publicUrl),
+                specialAwards =
+                    env["GEBITES_SPECIAL_AWARDS_FILE"]
+                        ?.takeIf { it.isNotBlank() }
+                        ?.let { readSpecialAwards(File(it)) }
+                        .orEmpty(),
             )
         }
     }

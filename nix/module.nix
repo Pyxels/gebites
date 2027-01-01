@@ -232,6 +232,49 @@ in {
       '';
     };
 
+    specialAwards = lib.mkOption {
+      type = lib.types.attrsOf (lib.types.submodule {
+        options = {
+          title = lib.mkOption {
+            type = lib.types.nonEmptyStr;
+            description = "The award's name; short, some 30 characters fit the phone well.";
+          };
+          text = lib.mkOption {
+            type = lib.types.nonEmptyStr;
+            description = "What it is for, a sentence or two.";
+          };
+          winner = lib.mkOption {
+            type = lib.types.nonEmptyStr;
+            description = ''
+              The winner's name, or their id (`gebites-admin players`), which stays when they are renamed. An award
+              whose winner is no player is left out, with a warning in the log.
+            '';
+          };
+          runnersUp = lib.mkOption {
+            type = lib.types.listOf lib.types.nonEmptyStr;
+            default = [];
+            description = "Names or ids of the runners-up, second place first.";
+          };
+        };
+      });
+      default = {};
+      example = lib.literalExpression ''
+        {
+          "2026-12" = {
+            title = "Mud king";
+            text = "Ran the forest loop in the worst rain of the year.";
+            winner = "Lena";
+            runnersUp = ["Tom" "Mia"];
+          };
+        }
+      '';
+      description = ''
+        Surprise awards given by hand, one per season ("year-month"), shown in that month's recap once it is final
+        (concept rule 48). Set one before that, 48 hours after the month's end: the recap's story opens by itself only
+        once. Keep old ones, or they go from their recaps. They are in the world-readable Nix store.
+      '';
+    };
+
     openFirewall = lib.mkOption {
       type = lib.types.bool;
       default = false;
@@ -291,6 +334,14 @@ in {
         assertion = lib.length (lib.filter (v: v == null) polarSettings) == 0 || lib.all (v: v == null) (lib.take 3 polarSettings);
         message = "services.gebites: polar.clientId, polar.clientSecretFile, polar.secretFile and publicUrl are set together, or none of the three polar options";
       }
+      {
+        assertion = lib.all (s: builtins.match "[0-9]{4}-(0[1-9]|1[0-2])" s != null) (lib.attrNames cfg.specialAwards);
+        message = "services.gebites: specialAwards are named by their season, like \"2026-12\"";
+      }
+      {
+        assertion = lib.all (a: lib.allUnique ([a.winner] ++ a.runnersUp)) (lib.attrValues cfg.specialAwards);
+        message = "services.gebites: a special award names the same player twice";
+      }
     ];
 
     # `sudo gebites-admin <command>` with the server stopped: account chores as the service's own user
@@ -337,6 +388,9 @@ in {
           GEBITES_DB = db;
           GEBITES_TRUSTED_PROXIES = lib.concatStringsSep "," cfg.trustedProxies;
           GEBITES_MIN_APP_VERSION = lib.mkIf (cfg.minAppVersion != null) cfg.minAppVersion;
+          GEBITES_SPECIAL_AWARDS_FILE =
+            lib.mkIf (cfg.specialAwards != {})
+            "${pkgs.writeText "gebites-special-awards.json" (builtins.toJSON cfg.specialAwards)}";
           GEBITES_WEB_DIR = lib.mkIf cfg.web.enable "${cfg.web.package}";
           GEBITES_PUBLIC_URL = lib.mkIf (cfg.publicUrl != null) cfg.publicUrl;
           GEBITES_POLAR_CLIENT_ID = lib.mkIf polarOn cfg.polar.clientId;

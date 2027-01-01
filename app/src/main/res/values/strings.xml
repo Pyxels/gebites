@@ -64,6 +64,7 @@
     <string name="story_i_won">You won it</string>
     <string name="story_team_won">Your team won it</string>
     <string name="story_i_came">You came %1$s of %2$d</string>
+    <string name="story_i_came_special">You came %1$s</string>
     <string name="story_team_came">Your team came %1$s of %2$d</string>
     <string name="story_ahead">%1$s ahead of %2$s</string>
     <string name="story_behind">%1$s behind %2$s</string>
@@ -97,6 +98,11 @@
     <string name="award_landmarks">Landmark keeper</string>
     <string name="award_circle">Full circle</string>
     <string name="award_team">Dream team</string>
+    <string name="award_special">Special award</string>
+    <plurals name="award_runners_up">
+        <item quantity="one">Runner-up: %1$s</item>
+        <item quantity="other">Runners-up: %1$s</item>
+    </plurals>
     <string name="award_pair">%1$s &amp; %2$s</string>
     <plurals name="awards_won">
         <item quantity="one">You won %1$d award</item>

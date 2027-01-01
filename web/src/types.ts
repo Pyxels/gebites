@@ -254,6 +254,15 @@ export interface AwardPlaceDto {
   winners: string[][];
 }
 
+/** The award the server's operator gave by hand for a season (concept rule 48): player ids, runners-up from second place on. */
+export interface SpecialAwardDto {
+  title: string;
+  text: string;
+  winner: string;
+  /** Absent without any. */
+  runnersUp?: string[];
+}
+
 /** `GET /api/v1/view/recap?season=`: a final season looked back on (404 `not_final` otherwise). */
 export interface RecapDto {
   season: string;
@@ -275,6 +284,8 @@ export interface RecapDto {
   scorers?: number;
   /** How its story opens; absent without a claim or from an older server. */
   opening?: SeasonOpeningDto;
+  /** The award given by hand; absent without one. */
+  special?: SpecialAwardDto;
 }
 
 /** `GET /api/v1/view/month-start`: the new month's card while last month is provisional (404 otherwise). */

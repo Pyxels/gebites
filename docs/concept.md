@@ -570,7 +570,9 @@ with its own leaderboard.
   its name, who won it (both players of a Dream team, every winner of a tie)
   and the value (under the names with large fonts). A player who reached no award's minimum sees only this list,
   as "Awards" with the (i). Without any award the section is left out. A
-  player who did not score sees the awards too.
+  player who did not score sees the awards too. A special award (rule 48)
+  follows as "Special award": one card on its winner's color with its medal
+  (a star), its name, who won it, its text and the runners-up.
   If I scored: "Where your 22,562 came from", a bar split into land (in my
   color), landmarks, the group and the steal bonus with the same parts as
   chips ("Land 21,976", "+475 landmarks", "+111 steal", what aging cost in
@@ -599,8 +601,8 @@ with its own leaderboard.
   it is told one screen at a time before the overview above; from the
   leaderboard it opens at the overview, where a play button beside the X
   ("Play the story") tells it again. Its pages: how the month opens, one for
-  each award somebody won (in the order of rule 42), and the podium last, as
-  the finale. A month without points or awards has no story.
+  each award somebody won (in the order of rule 42), the special award (rule
+  48) if there is one, and the podium last, as the finale. A month without points or awards has no story.
   - A bar per page at the top shows where I am, "Skip" beside it goes to the
     overview at any time. Nothing moves on by itself: "Next" (on the last
     page "See the overview") and a tap anywhere go on, a tap while a page
@@ -628,6 +630,10 @@ with its own leaderboard.
     it is the last of a few. Full circle adds, also when I did not get in,
     what my runs of the month claimed next to circles as long as them ("Your
     runs: 2,186 ha · as circles: 6,103 ha").
+  - A special award: its medal, name and text, a question mark that turns into
+    the winner's badge with a crown, "Tom wins", and with runners-up the
+    places, without values. The card says "You won it" or "You came 2nd" to
+    those in it, and is left out for everyone else.
   - The podium: "And the winner is…", then third, second and first come up in
     turn, the winner with a crown, "Tom wins November" and my result in the
     words of the overview.
@@ -1011,7 +1017,8 @@ is the oldest one the server serves (rule 17).
 
 ## Season awards
 
-42. A season has seven awards, always the same, so players can aim for them.
+42. A season has seven awards, always the same, so players can aim for them
+    (a special one may come on top, rule 48).
     They pay no points and never change the standings:
 
     | Award | Goes to |
@@ -1044,6 +1051,13 @@ is the oldest one the server serves (rule 17).
     disputes, joins and deletions never take one back. Every final season has
     them, also those from before there were awards. The server works them
     out; the phone and the web app show the same.
+
+48. On top of those, the server's admin can give a season one special award by
+    hand, a surprise: a name and a text of their own, a winner and, if they
+    like, runners-up in order. Nothing tells of it before the season is final,
+    and "How it works" and "What's new" never do. Like the others it pays no
+    points and changes no standings. It is set in the server's settings, not in
+    the apps; without one nothing shows.
 
 ## Following players
 

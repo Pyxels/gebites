@@ -3,17 +3,21 @@
 import { formatHa, ordinal } from "./format";
 import type { Owner, Owners } from "./owners";
 import { AWARDS, awardAmountText, awardWinners, winnerNames } from "./recap";
-import type { AwardDto, AwardStandDto, RecapDto, SeasonOpeningDto } from "./types";
+import type { AwardDto, AwardStandDto, RecapDto, SeasonOpeningDto, SpecialAwardDto } from "./types";
 
-/** One screen of the story: how the month opens, an award each, and the podium last. */
+/** One screen of the story: how the month opens, an award each, the one given by hand, and the podium last. */
 export type StoryPage =
-  { kind: "opening"; opening: SeasonOpeningDto } | { kind: "award"; award: AwardDto } | { kind: "podium" };
+  | { kind: "opening"; opening: SeasonOpeningDto }
+  | { kind: "award"; award: AwardDto }
+  | { kind: "special"; award: SpecialAwardDto }
+  | { kind: "podium" };
 
 /** The story of [recap]; empty when nobody scored or won anything (then only its overview shows). */
 export function storyPages(recap: RecapDto): StoryPage[] {
   const pages: StoryPage[] = (recap.awards ?? [])
     .filter((a) => AWARDS[a.kind] && a.winners.length)
     .map((award) => ({ kind: "award", award }));
+  if (recap.special) pages.push({ kind: "special", award: recap.special });
   if (recap.podium.length) pages.push({ kind: "podium" });
   if (pages.length && recap.opening) pages.unshift({ kind: "opening", opening: recap.opening });
   return pages;
@@ -125,6 +129,18 @@ export function storyMine(award: AwardDto, owners: Owners): { title: string; sub
         ? `${gap} behind ${rival}${award.rival.rank > 1 ? ` on ${ordinal(award.rival.rank)}` : ""}`
         : "",
   };
+}
+
+/** Who is on which place of the award given by hand, the winner first. */
+export function specialPlaces(award: SpecialAwardDto, owners: Owners): Owner[] {
+  return [award.winner, ...(award.runnersUp ?? [])].map((id) => owners.resolve(id));
+}
+
+/** "You won it" or "You came 2nd" in the award given by hand; null when I am not in it. */
+export function specialMine(award: SpecialAwardDto, owners: Owners): { title: string; sub: string } | null {
+  const i = specialPlaces(award, owners).findIndex((o) => o.isMe);
+  if (i < 0) return null;
+  return { title: i === 0 ? "You won it" : `You came ${ordinal(i + 1)}`, sub: "" };
 }
 
 /** "Tom wins", "You win", "Lena and Mia share": who won, in large. */

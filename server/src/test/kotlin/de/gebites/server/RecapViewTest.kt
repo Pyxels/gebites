@@ -1,6 +1,7 @@
 package de.gebites.server
 
 import de.gebites.core.api.RegisterRequest
+import de.gebites.core.api.SpecialAwardDto
 import de.gebites.core.score.Season
 import org.junit.After
 import org.junit.Rule
@@ -175,5 +176,32 @@ class RecapViewTest {
         )
         // A month that is not final has none
         assertApi(404, "not_final") { service.recapView(ann, Season(2026, 12)) }
+    }
+
+    @Test
+    fun aSpecialAwardShowsInItsSeasonsRecapOnceFinal() {
+        val awards =
+            mapOf(
+                nov to SpecialAward("Mud king", "Ran in the rain.", "BOB", listOf("Nobody", "Ann", "bob")),
+                nov.previous() to SpecialAward("Ghost", "Never seen.", "Casper"),
+            )
+        GameService(Store.open(tmp.root.resolve("s.db").path), "code", { now }, specialAwards = awards).use { service ->
+            fun join(
+                name: String,
+                color: Int,
+            ) = assertNotNull(service.authenticate(service.register(RegisterRequest(name, color, "code")).token))
+            val ann = join("Ann", 0)
+            val bob = join("Bob", 1)
+            assertEquals(listOf("2026-11: Nobody", "2026-10: Casper"), service.unknownSpecialPlayers())
+            now = nov.finalAtMs - 1
+            assertApi(404, "not_final") { service.recapView(ann) }
+            now = nov.finalAtMs
+            // Also in a month nobody ran in, and to everyone the same
+            val special = assertNotNull(assertNotNull(service.recapView(ann).body).special)
+            assertEquals(SpecialAwardDto("Mud king", "Ran in the rain.", bob.id, listOf(ann.id)), special)
+            assertEquals(special, service.recapView(bob).body?.special)
+            // Its winner is nobody: left out
+            assertNull(assertNotNull(service.recapView(ann, nov.previous()).body).special)
+        }
     }
 }

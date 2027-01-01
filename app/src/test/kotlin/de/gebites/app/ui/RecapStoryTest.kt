@@ -80,6 +80,14 @@ class RecapStoryTest {
                 storyHeroes(p, told).map { it.id }
             },
         )
+        // The award given by hand comes right before the podium
+        val special = SpecialAwardUi("Mud king", "Rain.", owners.resolve("bob"))
+        val withSpecial = told.copy(special = special)
+        assertEquals(
+            listOf(StoryPage.OfAward(bite), StoryPage.Special(special), StoryPage.Podium),
+            storyPages(withSpecial).drop(1),
+        )
+        assertEquals(listOf("bob"), storyHeroes(StoryPage.Special(special), withSpecial).map { it.id })
         // Nothing to tell: the overview only
         assertEquals(emptyList(), storyPages(recap(emptyList(), emptyList())))
     }

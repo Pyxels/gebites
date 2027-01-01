@@ -350,6 +350,7 @@ private fun RecapBody(
         }
         if (recap.podium.isNotEmpty()) Podium(recap.podium)
         if (recap.awards.isNotEmpty()) Awards(recap, actions.onHowAwards)
+        recap.special?.let { SpecialAward(it) }
         if (mine != null) MyPoints(mine, recap.runsClaimed, Modifier.padding(top = RECAP_GAP))
         recap.nextAging?.let { step ->
             RecapHeading(

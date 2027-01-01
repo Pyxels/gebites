@@ -147,6 +147,42 @@ internal fun Awards(
     }
 }
 
+/** The award given by hand: a card in its winner's colour with what it is for, who won it and the runners-up. */
+@Composable
+internal fun SpecialAward(
+    award: SpecialAwardUi,
+    modifier: Modifier = Modifier,
+) {
+    val ink = LocalGebitesColors.current.ink
+    Column(modifier.fillMaxWidth()) {
+        AwardsHeader(stringResource(R.string.award_special), null)
+        Row(
+            Modifier.myAwardCard(award.winner),
+            horizontalArrangement = Arrangement.spacedBy(18.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            WonMedal(R.drawable.ic_award_special, listOf(listOf(award.winner)))
+            Column(Modifier.weight(1f)) {
+                Text(award.title, style = boardText(15.sp, FontWeight.W700), color = ink)
+                Text(ownerName(award.winner), style = boardText(24.sp, FontWeight.W900), color = ink)
+                Text(award.text, style = boardText(15.sp, FontWeight.W600), color = ink)
+                if (award.runnersUp.isNotEmpty()) {
+                    Text(
+                        pluralStringResource(
+                            R.plurals.award_runners_up,
+                            award.runnersUp.size,
+                            ownerNames(award.runnersUp),
+                        ),
+                        Modifier.padding(top = 6.dp),
+                        style = boardText(13.sp, FontWeight.W600),
+                        color = ink,
+                    )
+                }
+            }
+        }
+    }
+}
+
 /** The title of a part of the awards, with a (?) when it has an [onHow]. */
 @Composable
 private fun AwardsHeader(
@@ -215,7 +251,7 @@ private fun MyAwardWide(
         horizontalArrangement = Arrangement.spacedBy(18.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        WonMedal(award)
+        WonMedal(award.kind.icon, award.winners)
         MyAwardText(award, nowMs, narrow, Modifier.weight(1f))
     }
 }
@@ -234,7 +270,7 @@ private fun MyAwardPair(
                 Modifier.weight(1f).fillMaxHeight().myAwardCard(me),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                WonMedal(award)
+                WonMedal(award.kind.icon, award.winners)
                 MyAwardText(award, nowMs, narrow)
             }
         }
@@ -415,16 +451,17 @@ private fun Medal(
 }
 
 /**
- * The medal of an [award] won: larger, with a ring in the winner's colour and ribbons in its winners' colours, its
+ * The medal of an award won, with its [icon]: larger, with a ring in the winner's colour and ribbons in its [winners]' colours, its
  * disc [white] on a page in the winner's colour.
  */
 @Composable
 internal fun WonMedal(
-    award: AwardUi,
+    @DrawableRes icon: Int,
+    winners: List<List<OwnerUi>>,
     white: Boolean = false,
 ) {
     val colors = LocalGebitesColors.current
-    val owners = medalOwners(award.winners)
+    val owners = medalOwners(winners)
     val left = Color(owners.first().color.base)
     val right = Color(owners.last().color.base)
     Box(
@@ -440,7 +477,7 @@ internal fun WonMedal(
                 .border(3.dp, left, CircleShape),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(painterResource(award.kind.icon), contentDescription = null, Modifier.size(32.dp), tint = colors.ink)
+            Icon(painterResource(icon), contentDescription = null, Modifier.size(32.dp), tint = colors.ink)
         }
     }
 }

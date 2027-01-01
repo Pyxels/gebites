@@ -64,7 +64,7 @@ data class SeasonOpeningUi(
     val owners: Map<String, OwnerUi>,
 )
 
-/** One screen of the story: how the month opens, an award each, and the podium last. */
+/** One screen of the story: how the month opens, an award each, the one given by hand, and the podium last. */
 sealed interface StoryPage {
     data class Opening(
         val opening: SeasonOpeningUi,
@@ -74,6 +74,10 @@ sealed interface StoryPage {
         val award: AwardUi,
     ) : StoryPage
 
+    data class Special(
+        val award: SpecialAwardUi,
+    ) : StoryPage
+
     data object Podium : StoryPage
 }
 
@@ -81,6 +85,7 @@ sealed interface StoryPage {
 fun storyPages(recap: SeasonRecapUi): List<StoryPage> {
     val told =
         recap.awards.map { StoryPage.OfAward(it) } +
+            listOfNotNull(recap.special?.let { StoryPage.Special(it) }) +
             listOfNotNull(StoryPage.Podium.takeIf { recap.podium.isNotEmpty() })
     if (told.isEmpty()) return told
     return listOfNotNull(recap.opening?.let { StoryPage.Opening(it) }) + told
@@ -94,6 +99,7 @@ fun storyHeroes(
     when (page) {
         is StoryPage.Opening -> emptyList()
         is StoryPage.OfAward -> page.award.winners.flatten()
+        is StoryPage.Special -> listOf(page.award.winner)
         StoryPage.Podium -> recap.podium.filter { it.rank == 1 }.map { it.owner }
     }
 

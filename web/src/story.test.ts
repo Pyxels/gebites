@@ -9,6 +9,7 @@ import {
   progress,
   REVEAL_MS,
   SECOND_MS,
+  specialMine,
   storyMine,
   storyPages,
   storyPlaces,
@@ -50,8 +51,25 @@ describe("the story's pages", () => {
       "award",
       "podium",
     ]);
+    const special = { title: "Mud king", text: "Rain.", winner: "bob" };
+    expect(kinds(recap({ opening, podium, awards: [award({})], special }))).toEqual([
+      "opening",
+      "award",
+      "special",
+      "podium",
+    ]);
     // Nothing to tell: the overview only
     expect(kinds(recap({ opening }))).toEqual([]);
+  });
+});
+
+describe("the award given by hand", () => {
+  it("says my place only to those in it", () => {
+    const mine = (winner: string, ...runnersUp: string[]) =>
+      specialMine({ title: "Mud king", text: "Rain.", winner, runnersUp }, owners)?.title ?? null;
+    expect(mine("me", "bob")).toBe("You won it");
+    expect(mine("bob", "cleo", "me")).toBe("You came 3rd");
+    expect(mine("bob")).toBeNull();
   });
 });
 
