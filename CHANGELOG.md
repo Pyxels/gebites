@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.20.0](https://github.com/Pyxels/gebites/compare/v0.19.0...v0.20.0) (2027-01-01)
+
+
+### Features
+
+* **awards:** give a season a special award by hand ([238df07](https://github.com/Pyxels/gebites/commit/238df07f638150cae66011328972205f942f5d19))
+
 ## [0.19.0](https://github.com/Pyxels/gebites/compare/v0.18.0...v0.19.0) (2026-12-29)
 
 
